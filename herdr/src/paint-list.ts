@@ -9,12 +9,14 @@ import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
 import type { DrawMemory } from './draw-memory'
 import type { PaneContext } from './paint-context'
 import { scrollFadeEl } from './paint-chrome'
+import { newRowsEls } from './paint-new-rows'
 import type { PageRow } from './paint-page'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { ReadGate } from './reads'
 import { isMark } from './paint-row-mark'
 import type { HomeKey } from './session-homes'
+import type { NewRowsButton } from './still-all'
 
 const LIST_ID = 'inbox-list'
 
@@ -53,10 +55,12 @@ type DrawnList = {
   /** `ListScroll.rowSteps` as the draw was worked out. */
   rowSteps: number
   isMoving: boolean
+  /** The button for the rows that wait to come onto All, or null. */
+  newRows: NewRowsButton | null
 }
 
 /**
- * The row `j` or `k` moved to, by its mark's place in the list. The list asks for it in each frame while the rows
+ * The row `j` or `k` moved to, by its mark's place in the list, or the block the person asked for. The list asks for it in each frame while the rows
  * around it move, for `framesLeft` frames, and in each draw until one shows it measured with every row at rest.
  */
 type Followed = { place: ListPlace; id: string; child: number; framesLeft: number }
@@ -99,6 +103,11 @@ export class ListScroll {
   rowSteps = 0
   private shownSteps = 0
   private followed: Followed | null = null
+  /** The block the person asked for in place of the selected row, until it is in view, or null. */
+  private wanted: string | null = null
+  /** The last button for new rows a finished draw showed, and the side of the window its rows go to. */
+  lastNewRows: NewRowsButton | null = null
+  private newRowsSide: ReturnType<ListScroll['sideOf']> = 'in'
 
   /**
    * Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. `memory` gives what
@@ -144,6 +153,8 @@ export class ListScroll {
     }
     this.landAt(place, list, place === this.shown ? null : revealed)
     this.follow(place, list)
+    this.lastNewRows = list.newRows ?? this.lastNewRows
+    this.newRowsSide = this.sideOf(this.lastNewRows?.afterId ?? null)
     this.watch(cx, place)
   }
 
@@ -151,6 +162,18 @@ export class ListScroll {
   showSelected(): void {
     this.rowSteps += 1
     this.landing = null
+    this.wanted = null
+  }
+
+  /** Has the next draw worked out from here on bring block `id` into view, which that draw can be the first to have. */
+  showBlock(id: string): void {
+    this.showSelected()
+    this.wanted = id
+  }
+
+  /** The side of the shown list's window that block `id` is on, or 'in' for one the last draw did not place. */
+  sideOf(id: string | null): 'above' | 'in' | 'below' {
+    return id === null || this.shown === null ? 'in' : this.memory().unseen.sideOf(id, this.readAt(this.shown))
   }
 
   /** Leaves the list where the person scrolls it. */
@@ -158,26 +181,30 @@ export class ListScroll {
     this.shownSteps = this.rowSteps
     this.followed = null
     this.landing = null
+    this.wanted = null
     this.scrolled()
   }
 
   /** The block a draw of `place` worked out after `rowSteps` brings into view, of the one it shows as selected, or null. */
   aimIn(place: ListPlace, selected: string | null, rowSteps: number): string | null {
     const isAsked = place === this.shown && rowSteps > this.shownSteps
-    const isFollowed = this.followed?.place === place && this.followed.id === selected
+    const sought = this.wanted ?? selected
+    const isFollowed = this.followed?.place === place && this.followed.id === sought
 
-    return isAsked || isFollowed ? selected : null
+    return isAsked || isFollowed ? sought : null
   }
 
   private follow(place: ListPlace, { rows, selected, rowSteps, isMoving }: DrawnList): void {
     const id = this.aimIn(place, selected, rowSteps)
-    const child = childOf(rows, isMark)
+    const isSought = (row: PageRow) => row.blockId === id
+    const child = id === null || id === selected ? childOf(rows, isMark) : childOf(rows, isSought)
     const isMeasured = rows.find(isMark)?.isMeasured ?? false
     this.shownSteps = Math.max(this.shownSteps, rowSteps)
     this.followed = null
     if (id === null || child === null) return
     const framesLeft = isMoving ? FOLLOW_FRAMES : 0
     if (isMoving || !isMeasured) this.followed = { place, id, child, framesLeft }
+    else this.wanted = null
     this.handles.get(place)?.scroll_to_item(child)
   }
 
@@ -303,8 +330,12 @@ export class ListScroll {
     const isMoved = this.readAt(place).y !== y
     this.lastReads.set(place, { y, height })
     const isEdgeChanged = was.isAbove !== now.isAbove || was.isBelow !== now.isBelow
+    const isArrowTurned = this.sideOf(this.lastNewRows?.afterId ?? null) !== this.newRowsSide
 
-    return { isMoved, isDue: isEdgeChanged || this.landing !== null || this.memory().near.isShortAt(place, y, height) }
+    return {
+      isMoved,
+      isDue: isEdgeChanged || isArrowTurned || this.landing !== null || this.memory().near.isShortAt(place, y, height),
+    }
   }
 }
 
@@ -313,6 +344,7 @@ type ListParts = {
   scroll: ListScroll | null
   place: ListPlace
   rows: Entity[]
+  newRows: NewRowsButton | null
   /** Whether the page is leaving, so nothing the person does acts on its list. */
   isLeaving: boolean
   /** The pane's own context for what the person does on the list. */
@@ -376,6 +408,7 @@ export function listEl(parts: ListParts): Element {
     .child(scrollFadeEl(edgePaint, 'top', edges.isAbove))
     .child(scrollFadeEl(edgePaint, 'bottom', edges.isBelow))
     .child(Scrollbar.vertical(LIST_ID).absolute().inset_0())
+    .children(newRowsEls(edgePaint, scroll, parts.newRows, isLeaving))
     .child(
       div()
         .absolute()

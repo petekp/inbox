@@ -27,7 +27,7 @@ type Look = {
   }
   /** What the last finished draw showed. */
   drawn: { runTimes: readonly number[] }
-  /** Whether the look's pane is on screen, whether or not Herdr's window has focus. */
+  /** Whether the look is on screen, whether or not Herdr's window has focus. An overlay is over a zoomed pane too. */
   isOnScreen(): boolean
   checkLook(): Promise<void>
   /** Looks for the person having gone to another tab. */

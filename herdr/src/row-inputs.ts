@@ -1,5 +1,6 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import type { PressedRow } from '../../core/view/still-page'
 import type { SettledRow } from '../../core/view/scoped-settled'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
@@ -11,6 +12,7 @@ import type { PressQueue } from './press-queue'
 import type { ResumeAllDraw } from './resume-all'
 import type { Sessions } from './scope'
 import type { SettledBySession, SettledViews } from './settled-views'
+import type { StillInputs } from './still-list'
 
 type Listed = ReturnType<HerdrProvider['list']>
 type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly RowOut[] }
@@ -45,36 +47,37 @@ export type TabRows = {
  * painting them reads is read again in every draw, and is no part of a block: the width, theme, hover and focus, the
  * marks that run and the time left on a button.
  */
-export type RowInputs = TabRows & {
-  scope: Scope
-  listed: Listed
-  tree: SessionTree
-  sessions: ReadonlyMap<SessionKey, RowSession>
-  /** The rows a press settled that keep their place. */
-  settled: SettledBySession
-  /** The rows an Undo opened again, which All shows past a goal's three rows. */
-  broughtBack: ReadonlySet<string>
-  /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
-  followedKey: SessionKey | null
-  selectedKey: string | null
-  typing: string | null
-  collapsedRows: ReadonlySet<string>
-  /** The rows whose long list of answers shows in full. */
-  optionsShown: ReadonlySet<string>
-  expandedFolds: ReadonlySet<string>
-  /** The order of All the last finished draw showed. */
-  shownOrder: ShownOrder
-  /** Whether this draw sorts the list afresh, as the person comes to it or sees it again. */
-  isOpening: boolean
-  pressErrors: ReadonlyMap<string, string>
-  localResults: ReadonlyMap<string, LocalResult>
-  drafts: ReadonlyMap<string, string>
-  resumeAll: ResumeAllDraw
-  /** The rows of the last finished draw, which say where the cursor of a row that closed goes. */
-  lastRowIds: readonly string[]
-  /** The next session's row the last finished draws showed on each tab, which stays while it waits. */
-  lastNextByTab: NextByTab
-}
+export type RowInputs = TabRows &
+  StillInputs & {
+    scope: Scope
+    listed: Listed
+    tree: SessionTree
+    sessions: ReadonlyMap<SessionKey, RowSession>
+    /** The rows a press settled that keep their place. */
+    settled: SettledBySession
+    /** The rows an Undo opened again, which All shows past a goal's three rows. */
+    broughtBack: ReadonlySet<string>
+    /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
+    followedKey: SessionKey | null
+    selectedKey: string | null
+    typing: string | null
+    collapsedRows: ReadonlySet<string>
+    /** The rows whose long list of answers shows in full. */
+    optionsShown: ReadonlySet<string>
+    expandedFolds: ReadonlySet<string>
+    /** The order of All the last finished draw showed. */
+    shownOrder: ShownOrder
+    /** Whether this draw sorts the list afresh, as the person comes to it or sees it again. */
+    isOpening: boolean
+    pressErrors: ReadonlyMap<string, string>
+    localResults: ReadonlyMap<string, LocalResult>
+    drafts: ReadonlyMap<string, string>
+    resumeAll: ResumeAllDraw
+    /** The rows of the last finished draw, which say where the cursor of a row that closed goes. */
+    lastRowIds: readonly string[]
+    /** The next session's row the last finished draws showed on each tab, which stays while it waits. */
+    lastNextByTab: NextByTab
+  }
 
 export function sessionInputs(
   { summaries, degraded, unread, terminals, tree, followedKey }: Sessions,
@@ -188,6 +191,10 @@ const INPUTS: Rules<RowInputs> = {
   /** Only a cursor on no row reads these, and `rowsFor` compares them then. */
   lastRowIds: { isSame: () => true },
   lastNextByTab: byText,
+  still: replaced,
+  pressedRows: mapOf<PressedRow>(replaced),
+  placing: replaced,
+  firstReadsUntil: replaced,
 }
 
 const heldQueue = mapOf<RowSession>({

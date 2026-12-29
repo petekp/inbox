@@ -307,6 +307,10 @@ const INPUT_CHANGES: Changes<Compared> = {
   resumeAll: resumeAll => ({ ...resumeAll, isIdle: false }),
   wasTabUsed: wasUsed => !wasUsed,
   lastNextByTab: () => ({ needsYou: { id: ROW, sessionKey: WORKER, isEarly: false } }),
+  still: () => null,
+  pressedRows: rows => new Map([...rows, [ROW, { then: 'closes' }]]),
+  placing: () => ROW,
+  firstReadsUntil: () => NOW + 1,
 }
 
 const LISTED_CHANGES: Changes<RowInputs['listed']> = {
@@ -443,6 +447,7 @@ test('a row that has gone and is selected again draws as a fresh build would', a
   w.draw()
   w.terminals.delete('worker')
   w.sync()
+  w.list.isOpening = true
   expect(w.draw().drawn.rowIds).not.toContain(gone)
   w.list.selectRow(gone, w.cx)
   const fresh = shownBy(w.fresh())
