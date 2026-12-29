@@ -1,7 +1,7 @@
 // Takes the questions of a dialog Codex's agent calls for as inbox rows, so that the hook can refuse the dialog.
 
 import { dialogQuestions, RECOMMENDED_SUFFIX } from '../../core/domain/catch-up-text'
-import { unsentAnswers } from '../../core/domain/last-actions'
+import { closedAnswers } from '../../core/domain/closed-answers'
 import { dismissedFindingOf, repeatsSettled, sameAsk } from '../../core/domain/ask-match'
 import { rewordsRequest } from '../../core/domain/ask-request'
 import { words } from '../../core/domain/ask-words'
@@ -98,7 +98,7 @@ type Taken<S extends Session> = { state: S; rowIds: (string | null)[]; reason: s
 function dialogTaken<S extends Session>(s: S, questions: unknown, now: number): Taken<S> | null {
   const entries = entriesOf(questions)
   if (!entries) return null
-  const unsent = unsentAnswers(s.ledger.closed, s.lastActions)
+  const answers = closedAnswers(s.ledger.closed, s.lastActions)
   const added = new Set<string>()
   const taken: TakenQuestion[] = []
   const rowIds: (string | null)[] = []
@@ -107,7 +107,7 @@ function dialogTaken<S extends Session>(s: S, questions: unknown, now: number): 
     const open = openRepeatOf(ledger, entry, added)
     const settled = open ? undefined : settledOf(ledger, entry)
     if (settled) {
-      taken.push({ is: 'settled', ask: entry.ask, why: settledRefusal(settled, unsent, TOOL_FIELDS) })
+      taken.push({ is: 'settled', ask: entry.ask, why: settledRefusal(settled, answers, TOOL_FIELDS) })
       rowIds.push(null)
       continue
     }
