@@ -33,7 +33,7 @@ test('a reply becomes open items, and "1. yes" carries the question', async ($, 
     'Waiting on the user:\n- (1) "Use Node or Python?"; options: Node / Python; recommended: Node (close id: i1)',
   )
   const unchanged = await $.prompt.submit({ text: 'also add a --loud flag', wait: false, origin: { kind: 'composer' } })
-  expect(unchanged.context?.join('\n') ?? '').not.toContain('Waiting on the user')
+  expect(unchanged.context).toBeUndefined()
 
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'answer-i1-0' })

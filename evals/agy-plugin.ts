@@ -8,7 +8,7 @@ import { CALL_MCP_TOOL } from '../antigravity/src/hooks-registration'
 import { agyStart } from './agy-keychain'
 import type { AgyStart } from './agy-keychain'
 import type { AgyHookTexts } from './agy-hook'
-import { PROBE, promptNotesFor } from './probe-tools'
+import { pressedNotes, PROBE, promptNotesFor } from './probe-tools'
 import { agyText } from './shell-invocations'
 
 /** The guidance agy's model reads, with the inbox's tool names mapped to the probe's. */
@@ -22,11 +22,14 @@ export function agyGuidance(): string {
 
 /** What the probe's hook gives agy's model for a case, as the inbox's hooks would for a session showing its inbox. */
 export function agyHookTexts(
-  c: { ledger?: Partial<Ledger>; prompt: string; delegate?: DelegateSession },
+  c: { ledger?: Partial<Ledger>; prompt: string; delegate?: DelegateSession; pressedFirst?: string[] },
   isGuided: boolean,
 ): AgyHookTexts {
   const shown = { ...EMPTY, ...c.ledger } as Ledger
-  const notes = promptNotesFor(ANTIGRAVITY, shown, c.prompt, c.delegate ?? null)
+  const notes = [
+    ...pressedNotes(ANTIGRAVITY, c.pressedFirst),
+    ...promptNotesFor(ANTIGRAVITY, shown, c.prompt, c.delegate ?? null),
+  ]
 
   return { guidance: isGuided ? agyGuidance() : null, notes }
 }

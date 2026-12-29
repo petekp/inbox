@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T07:18:12.394Z. 1147342 characters follow.
+// Built at 2026-12-29T08:31:40.011Z. 1147517 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2342,6 +2342,15 @@ function goalPressed(ledger, p, record, now) {
     return unchanged;
   return changed(typed);
 }
+
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
 
 // ../core/domain/presence.ts
 var AWAY_MS = 4 * 60 * 60000;
@@ -6653,6 +6662,10 @@ function isActiveTurn(v) {
   const t = fieldsOf2(v);
   return t !== null && isNumber(t.turn) && isTime2(t.at) && isRunner(t.runner) && isAbsentOr(t.id, "string");
 }
+function isTypedTime(v) {
+  const typed = fieldsOf2(v);
+  return typed !== null && isTime2(typed.at) && isTime2(typed.since);
+}
 var HOW_ENDED = { finished: true, failed: true, cancelled: true };
 function isTurnEnd(v) {
   const e = fieldsOf2(v);
@@ -6685,6 +6698,7 @@ function savedPresence(saved) {
     ...kept(fields, "turnStartedAt", isTime2),
     ...kept(fields, "lastReplyAt", isTime2),
     ...kept(fields, "lastTypedMessageAt", isTime2),
+    ...kept(fields, "typedTime", isTypedTime),
     ...kept(fields, "activeTurn", isActiveTurn),
     ...kept(fields, "lastTurnEnd", isTurnEnd),
     ...kept(fields, "lastHere", isLastHere),
@@ -18801,15 +18815,6 @@ review mark ready use take add remove delete update change apply land rebase ins
 edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
 pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
 code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\s+/));
-
-// ../core/domain/conversation.ts
-var FENCE = "```";
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
 
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue

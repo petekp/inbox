@@ -72,7 +72,7 @@ test('in a coordinator’s Herdr app terminal, the record tool and the update ad
   await $.turn.complete({ answer: 'Node or Python?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   await clock.settle()
 
-  expect(prompt.context?.join('\n') ?? '').not.toContain('delegate session')
+  expect(prompt.context).toBeUndefined()
   expect(String(answer.result)).toMatch(/^Recorded/)
   expect(storedAsks().items).toEqual([
     ['task', 'Sign in to the cache host'],
@@ -91,7 +91,7 @@ test('an agent the person started from another agent’s terminal, with no label
   const prompt = await $.prompt.submit({ text: 'add caching', wait: false, origin: { kind: 'composer' } })
   const answer = await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Sign in to the cache host' })
 
-  expect(prompt.context?.join('\n') ?? '').not.toContain('delegate session')
+  expect(prompt.context).toBeUndefined()
   expect(String(answer.result)).toMatch(/^Recorded/)
 })
 

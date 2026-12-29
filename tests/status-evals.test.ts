@@ -301,7 +301,7 @@ test('an optional timed-out retry keeps the first milestone completion in live a
     status: 'done',
     text: 'Live in the store',
   })
-  expect(step.session.ledger.overview?.goal?.text).not.toBe('Publish a price update')
+  expect(step.session.ledger.overview?.goal?.text).toBe('Notes 2.5 in the store')
   const old = { ...call }
   delete old.appliedStatus
   delete old.attemptLimits

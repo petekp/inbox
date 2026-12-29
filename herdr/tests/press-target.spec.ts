@@ -404,6 +404,8 @@ test('a read arriving before a new app home draws reaches its page, even when th
   const panel = await openedOnTwoHomes()
   const look = panel.panel
   const outgoing = look.page
+  const before = outgoing.readSession?.envelope.writtenAt
+  expect(before).toBeDefined()
   const cx = look.steps.contextOf(panel.cx as never)
   const at = now() + 500
   sessionFiles.set(pathOf(OTHER_HOME), fileOf(OTHER_HOME, at))
@@ -416,5 +418,6 @@ test('a read arriving before a new app home draws reaches its page, even when th
   await panel.settle()
   panel.paint()
   expect(look.page.readSession?.envelope.writtenAt).toBe(at)
-  expect(outgoing.readSession?.envelope.writtenAt).not.toBe(at)
+  expect(before).not.toBe(at)
+  expect(outgoing.readSession?.envelope.writtenAt).toBe(before)
 })

@@ -41,8 +41,10 @@ test('a Stop notes the dialogs the agent opened in the ending turn as open, and 
   )
   const activity = (await readState(dir, 's1')).pending[0]?.ex.activity ?? []
   assert.equal(activity.length, 1)
-  assert.match(activity[0]!, /Push the fix now\?.*Tag it\?/)
-  assert.doesNotMatch(activity[0]!, /Node or Python/)
+  const [recordedDialog] = activity
+  assert.ok(recordedDialog)
+  assert.match(recordedDialog, /Push the fix now\?.*Tag it\?/)
+  assert.doesNotMatch(recordedDialog, /Node or Python/)
 
   await handleHook(
     input('Stop', {

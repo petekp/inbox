@@ -32,14 +32,14 @@ test('/clear and /resume switch the inbox to the other conversation, and each ke
   await turn('fix the build')
   expect(await pane.find({ text: /Pin the Node version\?/ })).toBeDefined()
   expect(await pane.find({ text: /✓/ })).toBeUndefined()
-  expect((await pane.find({ key: 'answer-i1-0' }))?.props.label).not.toMatch(/again/)
+  expect((await pane.find({ key: 'answer-i1-0' }))?.props.label).toMatch(/Yes \(recommended\)$/)
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
   await promptIn($, 'session-1')
   await clock.settle()
 
   expect(await pane.find({ text: /Name the command greet\?/ })).toBeDefined()
   expect(await pane.find({ text: /Pin the Node version\?/ })).toBeUndefined()
-  expect(savedUi?.newRows).not.toHaveProperty('i2')
+  expect(savedUi?.newRows).toEqual({})
 
   await $.session.end({ reason: 'resume', sessionId: 'session-1', resume: { id: 'session-1' } })
   await promptIn($, 'session-2')
@@ -172,7 +172,10 @@ test('a ledger update held during clear cannot write its old question into the n
   await clearing
   await clock.settle()
   expect(await pane.find({ text: /Old question/ })).toBeUndefined()
-  expect(w.stored.get('s:session-2') ?? '').not.toContain('Keep the old cache?')
+  const second = w.stored.get('s:session-2')
+  if (!second) throw new Error('The second session was not saved')
+  expect(JSON.parse(second).ledger.items).toEqual([])
+  expect(second).not.toContain('Keep the old cache?')
 })
 
 test('a forked conversation keeps the parent’s findings and closed records, and dismissing the question that replaced a finding brings the finding back', async ($, on) => {

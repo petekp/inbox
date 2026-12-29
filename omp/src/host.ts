@@ -256,6 +256,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     sendToAgent,
     askFor,
     serverToolOf: name => serverToolIn(pi.getAllTools?.(), name),
+    commandNames: () => (pi.getCommands?.() ?? []).map(command => command.name),
     dropTools,
     showBand,
     inboxModelOf,

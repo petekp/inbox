@@ -150,33 +150,37 @@ test('Undo fades back in the rows its glide crosses as the glide starts, and a r
   assert.notEqual(lastShown(page.row('folded-steps-done-s3')), 1)
 })
 
-const fadeOut = (el: HTMLElement) => calls.filter(c => c.el === el && c.anim.playState !== 'idle').at(-1)
+const fadeOut = (el: HTMLElement) => {
+  const fade = calls.findLast(c => c.el === el && c.anim.playState !== 'idle')
+  if (!fade) throw new Error('Expected the milestone to be fading out')
+  return fade
+}
 
 test('a draw before the glide starts leaves the rows it crosses fading out from where they were', async context => {
   const page = await onPage(context, undo)
   page.draw(all)
   const first = fadeOut(page.row('goal-m2'))
-  const startedAt = first?.anim.startTime ?? document.timeline.currentTime
+  const startedAt = first.anim.startTime
   page.after(LEAVE_FADE_MS / 3)
   page.draw([])
   const fade = fadeOut(page.row('goal-m2'))
-  assert.notEqual(fade?.anim, first?.anim)
-  assert.equal(Number(fade?.frames[0]?.opacity), 1)
-  assert.equal(Number(fade?.frames.at(-1)?.opacity), 0)
-  assert.equal(fade?.anim.startTime, startedAt)
+  assert.notEqual(fade.anim, first.anim)
+  assert.equal(Number(fade.frames[0]?.opacity), 1)
+  assert.equal(Number(fade.frames.at(-1)?.opacity), 0)
+  assert.equal(fade.anim.startTime, startedAt)
 })
 
 test('a fade out a later draw cancelled starts again from the time it first started', async context => {
   const page = await onPage(context, undo)
   page.draw(all)
   const first = fadeOut(page.row('goal-m2'))
-  const startedAt = first?.anim.startTime ?? document.timeline.currentTime
+  const startedAt = first.anim.startTime
   page.after(LEAVE_FADE_MS / 2)
-  first?.anim.cancel()
+  first.anim.cancel()
   page.draw([])
   const fade = fadeOut(page.row('goal-m2'))
-  assert.notEqual(fade?.anim, first?.anim)
-  assert.equal(fade?.anim.startTime, startedAt)
+  assert.notEqual(fade.anim, first.anim)
+  assert.equal(fade.anim.startTime, startedAt)
 })
 
 test('a row faded out of the way of the glide fades where it is drawn while the layout moves under it', async context => {

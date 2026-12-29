@@ -451,6 +451,15 @@ var TOOL_FIELDS = {
 var MAX_STEPS = 3;
 var READ_STEPS = MAX_STEPS + 3;
 
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+
 // ../core/domain/presence.ts
 var AWAY_MS = 4 * 60 * 6e4;
 
@@ -649,15 +658,6 @@ code problem stuff part green current new old latest previous mentioned proposed
     /\s+/
   )
 );
-
-// ../core/domain/conversation.ts
-var FENCE = "```";
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
 
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(

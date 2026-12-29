@@ -444,12 +444,14 @@ describe('local-provider', () => {
     if (!row) throw new Error('no ask row in All')
 
     expect(summary.asks[0]?.options).toEqual(options)
-    expect(scopedAskButtons(row, false)[0]).toMatchObject({
+    const [recommended, other] = scopedAskButtons(row, false)
+    expect(recommended).toMatchObject({
       press: { action: 'answer', option: 'Eight' },
       label: 'Eight (recommended)',
       unmarkedLabel: 'Eight',
     })
-    expect(scopedAskButtons(row, false)[1]).not.toHaveProperty('unmarkedLabel')
+    expect(other).toMatchObject({ press: { action: 'answer', option: 'One' }, label: 'One' })
+    expect(other).not.toHaveProperty('unmarkedLabel')
   })
 
   test('sessionSummaryOf keeps a blocked helper past 14 that run and 14 that finished, and calls one that ended while blocked finished', () => {

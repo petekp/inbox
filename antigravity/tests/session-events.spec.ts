@@ -356,9 +356,9 @@ test('dialog-answered closes copied inbox questions with clean answer text and d
   expect(answered.state.openDialog).toBeNull()
   expect(answered.state.ledger.items.map(i => i.id)).toEqual(['i2'])
   expect(answered.state.ledger.closed.find(c => c.id === 'i1')).toMatchObject({ how: 'answered', outcome: 'Blue' })
-  expect(answered.state.turn.activity[0]).toContain('answer: Blue')
-  expect(answered.state.turn.activity[0]).not.toContain('A1:')
-  expect(answered.state.turn.activity[0]).not.toContain('Duration:')
+  const [activity] = answered.state.turn.activity
+  expect(activity).toContain('answer: Blue')
+  expect(activity).not.toMatch(/A1:|Duration:/)
 
   const skipped = applyTurnEvent(
     withCopies,

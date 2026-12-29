@@ -134,7 +134,7 @@ test('closed-loop workflow 2: dismissed item + paraphrase stays closed through p
   ]
   const steps = await runReplay(replay, { agent: 'claude', ask: async () => ({ text: answers.shift() ?? null }) })
   expect(steps[0]?.isStatusFailed).toBe(true)
-  expect(steps[0]?.session.overviewFailure).not.toBeNull()
+  expect(steps[0]?.session.overviewFailure?.cause).toBe('no-answer')
   expect(steps[1]?.isStatusFailed).toBe(false)
   expect(steps[1]?.session.overviewFailure).toBeNull()
   expect(steps[1]?.session.ledger.items).toEqual([])

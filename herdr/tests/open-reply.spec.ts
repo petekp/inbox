@@ -140,13 +140,16 @@ test('keys typed after the row of an open reply closed on its coordinator’s pa
   await drawTwice(panel)
   expect([panel.panel.input, keysHolder(), isLossSaid(panel)]).toEqual([null, 'panel', true])
   const selected = panel.panel.pages.under?.list.selectedKey
+  expect(selected).toBeTruthy()
   for (const key of LETTERS) panel.press(key)
   await panel.settle()
   expect([pressesSent(), panel.panel.pages.under?.list.selectedKey]).toEqual([[], selected])
   panel.press('escape')
   expect(isLossSaid(panel)).toBe(false)
   panel.press('j')
-  expect(panel.panel.pages.under?.list.selectedKey).not.toBe(selected)
+  const moved = panel.panel.pages.under?.list.selectedKey
+  expect(moved).toBeTruthy()
+  expect(moved).not.toBe(selected)
 })
 
 test('letters typed as a new session takes the followed terminal press nothing on its page until escape', async () => {

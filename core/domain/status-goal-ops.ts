@@ -2,6 +2,7 @@ import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from 
 import type { Op } from './status'
 import { editedPlanGoal, hasAgentPlan, isAgentsChange } from './status-agent-plan'
 import {
+  advancesMetGoal,
   goalRefusal,
   goalRevision,
   hasOnlyIdleWork,
@@ -286,7 +287,11 @@ function goalLineRefusal(
 ): GoalRefusal['why'] | null {
   const text = clipWords(op.text, DESCRIPTION_KEPT)
   const g = o.goal
-  const isCurrent = namesGoal(o, op, revisedFrom ?? o)
+  const kept = op.milestones
+    .slice(0, MILESTONES_MAX)
+    .map(m => ({ name: clipWords(m.name, NAME_KEPT), status: m.status }))
+  const isAdvanced = isGoalMet(o) && g !== null && advancesMetGoal(g, o.milestones, text, kept)
+  const isCurrent = namesGoal(o, op, revisedFrom ?? o) && !isAdvanced
   const isPrevious = g?.was != null && restatesGoal(text, g.was)
   const isRemoved = o.removedGoals.some(key => restatesGoal(text, key))
   if (op.milestones.length < MILESTONES_MIN) return 'few-milestones'

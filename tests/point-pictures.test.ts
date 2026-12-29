@@ -111,7 +111,9 @@ test('a point shows a copy of its picture, which stays when the agent overwrites
 
   w.put('/work/a.png', png(10, 10, 1))
   const second = await w.record(['/work/a.png', '/work/b.png'], first.ledger)
-  expect(previewsIn(second.ledger)?.[0]).not.toBe(colors)
+  const updated = previewsIn(second.ledger)?.[0]
+  expect(updated).toContain('/inbox/pictures/')
+  expect(updated).not.toBe(colors)
   expect(previewsIn(second.ledger)?.[1]).toBe(colors)
   expect(w.copies().length).toBe(2)
 })
