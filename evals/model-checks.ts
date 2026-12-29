@@ -1,5 +1,6 @@
 import type { Update } from '../core/domain/reply-parse'
 import type { Item, Ledger } from '../types'
+import { readOffer } from '../core/domain/milestone-offer'
 import { withMilestoneOfferSettled } from '../core/runtime/milestone-offer-settled'
 import { emptySession } from '../core/view/session-files'
 import { actionsOf } from '../core/view/action-plan'
@@ -47,6 +48,8 @@ export type Check =
   | { item: string; rec?: string | null; options?: string }
   | { waiting: string; options?: string; rec?: string }
   | { openItems: number }
+  /** The milestone the answer offers to start, or null for none, also when an open ask keeps the offer off the page. */
+  | { offer: string | null }
   /** NEW lines the code dropped as repeats, which the other checks cannot see. */
   | { dropped: number }
 
@@ -182,7 +185,7 @@ export function formatIssues(answer: string, update: Update, before: Ledger): st
     const m = FORMAT_LINE.exec(line)
     if (!m) return true
     const [, key = '', value = ''] = m
-    if (key === 'OFFER') return !milestones.has(value.split('|')[0]?.trim() ?? '')
+    if (key === 'OFFER') return !milestones.has(readOffer(value)?.id ?? '')
     if (!ID_KEYS.has(key)) return false
     const names = value.split('|').slice(0, key === 'ASKED' ? 2 : 1)
     const ids = names.flatMap(name => name.match(/\b[if]\d+\b/g) ?? [])
@@ -228,6 +231,9 @@ export function failures(
       if (problem) out.push(problem)
     } else if ('delta' in c) {
       out.push(...deltaProblems(before, after, added, c.delta))
+    } else if ('offer' in c) {
+      const offered = applied.milestoneOffer?.item.startsMilestone ?? null
+      if (offered !== c.offer) out.push(`offers to start ${offered ?? 'nothing'}`)
     } else if ('cleanFormat' in c) {
       if (droppedLines.length > 0) out.push(`line(s) outside the answer format: ${droppedLines.join(' ; ')}`)
     } else if ('open' in c && !isOpen(c.open)) out.push(`${c.open} closed`)

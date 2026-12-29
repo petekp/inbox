@@ -18,7 +18,7 @@ import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
-import { withOfferOlder, withOfferRead } from './milestone-offer'
+import { withOfferOlder, withOfferRead, withOfferRows, withoutOpenOffer } from './milestone-offer'
 import { plainUpdate } from './plain-rows'
 import { plainText } from './plain-text'
 import { hasUnansweredPoint } from './point-answers'
@@ -77,10 +77,12 @@ export function applyExchangeUpdate(
   const press = exchange.press
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === 'talk' ? press.id : null
   const read = withOfferRead(ledger, update, exchange, now)
-  const checked = exchangeChecked(read.ledger, read.update, [exchange])
+  const open = withoutOpenOffer(read.ledger)
+  const checked = exchangeChecked(open, read.update, [exchange])
   const closed = checked.closed.filter(c => c.id !== talkedAboutId)
+  const applied = applyUpdate(open, { ...checked, closed }, now, exchange.turn, promptAt, below, isAsking)
 
-  return applyUpdate(read.ledger, { ...checked, closed }, now, exchange.turn, promptAt, below, isAsking)
+  return withOfferRows(applied, read.ledger)
 }
 
 /**
@@ -97,8 +99,10 @@ export function applyCatchUp(
   isAsking: IsAsking = hasUnansweredPoint,
 ): Ledger {
   const older = withOfferOlder(ledger)
+  const open = withoutOpenOffer(older)
+  const checked = exchangeChecked(open, update, read)
 
-  return applyUpdate(older, exchangeChecked(older, update, read), now, ledger.turn, promptAt, below, isAsking)
+  return withOfferRows(applyUpdate(open, checked, now, ledger.turn, promptAt, below, isAsking), older)
 }
 
 /**

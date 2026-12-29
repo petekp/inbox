@@ -33,6 +33,7 @@ import {
   withMessageWaiting,
   withQueueNotConfirmed,
 } from './message-moves'
+import { withOfferRows, withoutOfferRows } from '../domain/milestone-offer'
 import { withMilestoneOfferSettled } from './milestone-offer-settled'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
@@ -300,8 +301,10 @@ export function recorded<S extends Session>(
   files: RecordFiles = NO_RECORD_FILES,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
-  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
-  const ledger = withRepliesOnTheirWay(s, withOrderStatuses(r.ledger, s.prViews.views))
+  const read = withoutOfferRows(s.ledger)
+  const r = toolAnswer(host, read, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
+  const changed = withOfferRows(r.ledger, s.ledger)
+  const ledger = withRepliesOnTheirWay(s, withOrderStatuses(changed, s.prViews.views))
   const isOpen = (id: string) => ledger.items.some(i => i.id === id)
   const told = { ...s.told, closed: s.told.closed.filter(id => !isOpen(id)) }
   const state = linkDialogs({ ...s, ledger, told }, now)

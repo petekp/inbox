@@ -283,6 +283,9 @@
         "openItems": 1
       },
       {
+        "offer": null
+      },
+      {
         "cleanFormat": true
       }
     ]
@@ -474,6 +477,9 @@
       },
       {
         "openItems": 1
+      },
+      {
+        "offer": null
       },
       {
         "cleanFormat": true

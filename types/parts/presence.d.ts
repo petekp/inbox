@@ -22,8 +22,11 @@ export type ActiveTurn = {
  */
 export type TypedTime = { at: number; since: number }
 
-/** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
-export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
+/**
+ * `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. `isStillRead` marks a cancelled turn
+ * that the inbox model reads all the same, as one does that ended on a dismissed dialog.
+ */
+export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled'; isStillRead?: true }
 
 /**
  * Where the goal's steps stood at a time, by milestone id. `goalSetAt` says which goal. `steps` is null with no goal,

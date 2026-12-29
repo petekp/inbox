@@ -129,6 +129,58 @@ test('a dismissed offer is not made again for its phase, Undo brings it back, an
   expect(w.rows()).toEqual(['i2 Start “Phase 3: search”? [Start] rec Start'])
 })
 
+test('only a line that asks for nothing but the go is left out beside the row', async () => {
+  const w = await offerWorld()
+  await w.turn({
+    ...FINISHED,
+    ledger: [
+      READY,
+      'NEW: decide | - | Push the branch now? | Yes / Not yet | -',
+      'TODO: Start phase 2',
+      'NEW: decide | - | Which remote should I push to? | - | -',
+      "NEW: decide | - | Force-push over the reviewer's commits? | Yes / No | -",
+      'NEW: decide | - | Import which notes first? | All / Last year | -',
+    ].join('\n'),
+  })
+
+  expect(w.read().ledger.items.map(i => i.ask)).toEqual([
+    'Which remote should I push to?',
+    "Force-push over the reviewer's commits?",
+    'Import which notes first?',
+  ])
+})
+
+test('a question the agent or the model asks about the phase after Explain is one of its own', async () => {
+  const w = await offered()
+  await w.press({ action: 'explain', id: 'i1' })
+  await w.start(w.delivered[0] ?? '')
+  await w.call('record', { kind: 'question', ask: 'Start phase 2: import?', options: ['Import all', 'Last year only'] })
+  await w.end({ reply: 'It reads the old format. All notes, or last year only?' })
+  expect(w.rows()).toEqual(['i2 Start phase 2: import? [Import all / Last year only]'])
+
+  const read = await offered()
+  await read.press({ action: 'explain', id: 'i1' })
+  await read.turn({
+    prompt: read.delivered[0] ?? '',
+    reply: 'It reads the old format. All notes, or last year only?',
+    ledger: 'NEW: decide | - | Start phase 2: import with which notes? | All / Last year | -',
+  })
+  expect(read.rows()).toEqual(['i2 Start phase 2: import with which notes? [All / Last year]'])
+})
+
+test('an unrelated question of a later turn leaves the row, and one of the turn that offers it again hides it', async () => {
+  const w = await offered()
+  await w.start('Tidy up')
+  await w.call('record', { kind: 'question', ask: 'Rename the logo file?', options: ['Rename', 'Keep'] })
+  await w.end({ reply: 'Tidied.' })
+  expect(w.rows()).toEqual([START_ALONE, 'i2 Rename the logo file? [Rename / Keep]'])
+
+  await w.start('Go on')
+  await w.call('record', { kind: 'question', ask: 'Keep the old CSV columns?', options: ['Keep', 'Drop'] })
+  await w.end({ reply: 'Ready for phase 2.', ledger: READY })
+  expect(w.read().ledger.items.map(i => i.id)).toEqual(['i2', 'i3'])
+})
+
 test('Explain keeps the row on screen until its reply is read', async () => {
   const w = await offered()
   await w.press({ action: 'explain', id: 'i1' })

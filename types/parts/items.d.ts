@@ -58,8 +58,8 @@ export type Item = {
  */
 export type MilestoneOffer = {
   item: Item
-  /** Whether the reply the inbox model read last made it, so no later reply says the milestone started. */
-  isFromLastReply: boolean
+  /** The turn whose reply made it last. The item keeps the turn that made it first. */
+  turn: number
 }
 
 /** One part of a question that asks for one decision on several things, such as one of seven design rules to approve. */

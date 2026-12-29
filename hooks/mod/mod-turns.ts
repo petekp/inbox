@@ -103,8 +103,14 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
 }
 
 function withTurnOver(s: Session, endedAt: number, { reason, answer }: TurnCompleteEvent): Session {
-  const isWorkLeft = sessionState.turnCommands.size > 0
-  const turnOver = withWorkLeft(turnEnded(s, endedAt, undefined, TURN_ENDS[reason]), isWorkLeft)
+  const ended = turnEnded(s, endedAt, undefined, TURN_ENDS[reason])
+  const { lastTurnEnd } = ended.presence
+  const isStillRead = sessionState.isDialogDismissed && lastTurnEnd
+  const noted = isStillRead
+    ? { ...ended, presence: { ...ended.presence, lastTurnEnd: { ...lastTurnEnd, isStillRead: true as const } } }
+    : ended
+  // `turnCommands` holds this turn's commands alone, so an earlier turn's mark goes first.
+  const turnOver = withWorkLeft(withWorkLeft(noted, false), sessionState.turnCommands.size > 0)
   // A stop can take back what Claude Code queued, so a queued message may never run. `submit` says so for each one this
   // process still waits on.
   const isStillAsked = (id: string) => s.sent.some(x => x.deliveryId === id && x.phase === 'attempting')

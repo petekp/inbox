@@ -19,7 +19,8 @@ function isEveryTurnRead({ presence, pending, overviewTurn, turn }: Session): bo
   const { isTurnRunning, turnsStarted, turnsApplied, lastTurnEnd } = presence
   const isStatusCurrent = pending.length === 0 && overviewTurn >= turnsApplied
   const isCutOff = turn.cutOff?.turnsStarted === turnsStarted
-  const endedWithNoReply = isCutOff || (lastTurnEnd?.turn === turnsStarted && lastTurnEnd.how !== 'finished')
+  const isLastTurnStopped = lastTurnEnd?.turn === turnsStarted && lastTurnEnd.how !== 'finished'
+  const endedWithNoReply = isCutOff || (isLastTurnStopped && !lastTurnEnd.isStillRead)
 
   return !isTurnRunning && isStatusCurrent && (turnsApplied >= turnsStarted || endedWithNoReply)
 }
@@ -51,28 +52,36 @@ function isRepliedTo(s: Session, id: string): boolean {
   return isReplyAction(last?.action) && hasArrived && hasAgentTakenUp(s, id)
 }
 
-/** Whether something else has to happen before the milestone can start, or an ask the person has open comes first. */
-function isHeldUp({ ledger, overviewFailure, presence }: Session, { item, isFromLastReply }: MilestoneOffer): boolean {
-  const { overview: o, items } = ledger
-  if (o === null || item.startsMilestone === undefined) return true
+/** Whether an open ask comes before the milestone: one of the reply that offered it, or one that holds it up. */
+function isAskFirst({ overview: o, items }: Ledger, { item, turn }: MilestoneOffer): boolean {
   const milestone = item.startsMilestone
-  const comesFirst = (i: Item) =>
-    i.turn >= item.turn || reachesMilestone(o, o.askSubjects[i.id] ?? [], milestone) || restates(i.ask, item.ask)
-  const isAskOpen = items.some(i => i.startsMilestone === undefined && comesFirst(i))
+  const holdsUp = (i: Item) =>
+    o !== null && milestone !== undefined && reachesMilestone(o, o.askSubjects[i.id] ?? [], milestone)
+
+  return items.some(
+    i => i.startsMilestone === undefined && (i.turn === turn || holdsUp(i) || restates(i.ask, item.ask)),
+  )
+}
+
+/** Whether something else has to happen before the milestone can start. */
+function isHeldUp({ ledger, overviewFailure, presence }: Session, offer: MilestoneOffer): boolean {
+  const { overview: o } = ledger
+  if (o === null) return true
   const isWorkRunning = o.children.some(c => c.endedAt === null) || presence.workLeftIn === presence.turnsStarted
   // With no Status after a later reply, nothing says that the milestone did not start in it.
-  const mayHaveStarted = overviewFailure !== null && !isFromLastReply
+  const mayHaveStarted = overviewFailure !== null && offer.turn < ledger.turn
 
-  return isAskOpen || isWorkRunning || mayHaveStarted
+  return isAskFirst(ledger, offer) || isWorkRunning || mayHaveStarted
 }
 
 /** Whether the row stays on screen through a turn: the person asked about it in that turn, or types a reply on it. */
-function isInUse(s: Session, id: string): boolean {
+function isInUse(s: Session, offer: MilestoneOffer): boolean {
+  const { id } = offer.item
   if (!s.ledger.items.some(i => i.id === id)) return false
   const last = s.lastActions[id]
   const isTurnAboutIt = last?.kind === 'talk' && s.presence.turnsStarted <= (last.turnsStarted ?? 0) + 1
 
-  return isTurnAboutIt || s.heldRows.includes(id) || s.typed?.drafts[id] !== undefined
+  return (isTurnAboutIt && !isAskFirst(s.ledger, offer)) || s.heldRows.includes(id) || s.typed?.drafts[id] !== undefined
 }
 
 /** `s` with the row back as an open one once the agent took the other step the person picked, such as "Push first". */
@@ -88,7 +97,7 @@ function withOffer<S extends Session>(s: S, offer: MilestoneOffer | null): S {
   if (offer === null) return { ...s, ledger: { ...ledger, items: others } }
   const { id } = offer.item
   const isClosed = closeOf(s.ledger, id) !== undefined
-  const isShown = !isClosed && (isInUse(s, id) || (isEveryTurnRead(s) && !isHeldUp(s, offer)))
+  const isShown = !isClosed && (isInUse(s, offer) || (isEveryTurnRead(s) && !isHeldUp(s, offer)))
   const items = isShown ? inIdOrder(others, offer.item) : others
 
   return { ...s, ledger: { ...ledger, items, milestoneOffer: offer } }

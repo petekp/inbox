@@ -189,10 +189,54 @@ test('a turn that ends with a command it started still running says so, and one 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await turn('run the tests', async () => undefined)
   expect(workLeftIn()).toBe(1)
+  await turn('run the slow ones', async () => undefined)
+  expect(workLeftIn()).toBe(2)
   await turn('run them again', () =>
     $.prompt.submit({ text: notice('b1', 'completed'), wait: false, origin: { kind: 'task-notification' } }),
   )
   expect(workLeftIn()).toBeNull()
   await turn('and again', () => $.tool.call({ tool: 'TaskStop', task_id: 'b1' }))
   expect(workLeftIn()).toBeNull()
+})
+
+test('Escape on a dialog brings the row that offers the next phase back once, after the turn is read', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  const start = async (text: string) => {
+    await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+    await $.turn.start({ text, turnId: text })
+  }
+  const end = async (turnId: string, reason: 'answer' | 'aborted') => {
+    await $.turn.complete({ answer: reason === 'answer' ? 'Phase 1 is done.' : '', reason, turnId } as never)
+    await clock.settle()
+  }
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await start('go')
+  const milestones = [{ name: 'Phase 1: export', status: 'done' }, { name: 'Phase 2: import' }]
+  await $.tool.call({ tool: 'mcp__inbox__set_milestones', goal: 'Notes 3.0 in the store', milestones } as never)
+  w.ledgerReply = 'OFFER: m2 | -'
+  w.statusReply = 'NO CHANGE'
+  await end('go', 'answer')
+
+  const drawn: boolean[] = []
+  class Saves extends Map<string, string> {
+    override set(key: string, json: string) {
+      const isShown = json.includes('"items":[{"id":"i1"')
+      if (key.startsWith('s:') && drawn.at(-1) !== isShown) drawn.push(isShown)
+      return super.set(key, json)
+    }
+  }
+  w.stored = new Saves(w.stored)
+  drawn.length = 0
+  w.ledgerReply = 'NONE'
+  w.dialogAnswer = { isError: true, result: 'User declined to answer questions', text: 'User declined' }
+  await start('next')
+  await $.tool.call({
+    tool: 'AskUserQuestion',
+    questions: [{ question: 'Push?', options: [{ label: 'Push' }] }],
+  } as never)
+  await end('next', 'aborted')
+
+  expect(drawn).toEqual([true, false, true])
 })

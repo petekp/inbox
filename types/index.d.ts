@@ -331,8 +331,8 @@ export type Item = {
  */
 export type MilestoneOffer = {
   item: Item
-  /** Whether the reply the inbox model read last made it, so no later reply says the milestone started. */
-  isFromLastReply: boolean
+  /** The turn whose reply made it last. The item keeps the turn that made it first. */
+  turn: number
 }
 
 /** One part of a question that asks for one decision on several things, such as one of seven design rules to approve. */
@@ -774,8 +774,11 @@ export type ActiveTurn = {
  */
 export type TypedTime = { at: number; since: number }
 
-/** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
-export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
+/**
+ * `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. `isStillRead` marks a cancelled turn
+ * that the inbox model reads all the same, as one does that ended on a dismissed dialog.
+ */
+export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled'; isStillRead?: true }
 
 /**
  * Where the goal's steps stood at a time, by milestone id. `goalSetAt` says which goal. `steps` is null with no goal,
