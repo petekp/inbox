@@ -29,7 +29,7 @@ export class PointComment {
   }
 
   /** Opens or closes the field as `point`, the one on screen, has it, and moves the keys to or from it. */
-  follow(point: PointView | null, cx: Context): void {
+  follow(point: PointView | null, cx: Pick<Context, 'notify'>): void {
     const name = point !== null && point.field !== null ? point.name : null
     if (name === (this.open?.name ?? null)) return
     const hadField = this.open !== null

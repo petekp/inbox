@@ -64,6 +64,8 @@ export class PointsWindow {
   private words: { key: string; height: number } | null = null
   /** The point on screen, and whether its picture was still on its way. */
   private shownAs: { name: string; isLoading: boolean } | null = null
+  /** The wait for the pane under it, once the page is closed. */
+  private leftSoon: unknown = null
   /** The picture on its way that fills the window, and since when. */
   private waiting: { key: string; since: number } | null = null
 
@@ -90,9 +92,7 @@ export class PointsWindow {
         await new Promise<void>(resolve => {
           link.changed = resolve
         })
-        this.readPage()
-        this.comment.follow(this.point, later)
-        later.notify()
+        this.changed(later)
       }
     })
   }
@@ -135,9 +135,15 @@ export class PointsWindow {
     this.changed(cx)
   }
 
-  private changed(cx: Context): void {
+  private changed(cx: Pick<Context, 'timer' | 'notify'>): void {
     if (!pointsLinks.has(this.own.name)) return
-    if (this.isLeaving) return void cx.timer.after(LEFT_MS, () => this.link?.left())
+    if (this.isLeaving) {
+      this.leftSoon ??= cx.timer.after(LEFT_MS, () => {
+        this.leftSoon = null
+        this.link?.left()
+      })
+      return
+    }
     this.readPage()
     this.comment.follow(this.point, cx)
     cx.notify()

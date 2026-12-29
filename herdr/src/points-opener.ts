@@ -61,7 +61,7 @@ export class PointsOpener {
     const isSame = open !== null && open.id === id && open.link.page === page
     if (isSame) return open.link.changed()
     const isPaneBehind = open !== null && id === null && !isShown
-    if (isPaneBehind) return
+    if (isPaneBehind) return open.link.changed()
     this.close()
     if (id !== null) this.show(page, id)
   }
