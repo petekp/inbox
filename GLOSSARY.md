@@ -96,8 +96,8 @@ once that button is gone. A press's message does not take it off.
 While its message is on its way to the agent it stays, whichever tab shows. It
 stays past that time while a press is under way on a row of its tab. It waits while the person uses
 the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
-pointer move. An unconfirmed message does not hold it. When its message is
-refused, the row opens again and says why. Its title keeps the color it had while
+pointer move. When its message is refused, or
+its answer is not confirmed, the row opens again and says so. Its title keeps the color it had while
 open, and its result stays muted. Its ✓ takes the done tone once the row was
 handled (`closedMarkTone`), then fades to muted on the clock of a new row's tint,
 from when a look first draws the row closed (`closedMarkClock`).

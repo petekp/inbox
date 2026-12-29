@@ -27,6 +27,7 @@ import {
   applyPress,
   sendsWithId,
   withAcceptedSend,
+  withAnswersReopened,
   withArrival,
   withDeliveries,
   withQueuedUnconfirmed,
@@ -140,14 +141,14 @@ export type SendOutcome =
  * row a host saved as queued for such an attempt reads unconfirmed. An attempt for a remote command stays, so
  * `recoverStrandedCommands` marks what it left as interrupted.
  */
-export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActions'>>(
+export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger'>>(
   s: S,
   isQuit: (x: Session['sent'][number]) => boolean = () => true,
 ): S {
   return markInterrupted(s, x => !x.commandIds?.length && isQuit(x))
 }
 
-function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions'>>(
+function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger'>>(
   s: S,
   interrupted: (x: Session['sent'][number]) => boolean,
 ): S {
@@ -163,23 +164,26 @@ function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions'>>(
       }),
     ]),
   )
-  return { ...s, lastActions, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
+  const sent = s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x))
+
+  return [...cutOffIds].reduce(withAnswersReopened, { ...s, lastActions, sent })
 }
 
 /**
  * Marks unconfirmed what a host's process left when it quit, for a host whose agent keeps its queue in that process: the
  * attempts it was making, and each message the agent had queued and not yet taken.
  */
-export function withQueueLost<S extends Pick<Session, 'sent' | 'lastActions'>>(s: S): S {
+export function withQueueLost<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger'>>(s: S): S {
   const { lastActions, sent, ...rest } = withAttemptsUncertain(s)
   const isLost = (x: Session['sent'][number]) => x.phase === 'accepted' && !x.commandIds?.length
+  const lostIds = sent.flatMap(x => (isLost(x) && x.deliveryId !== null ? [x.deliveryId] : []))
 
-  return {
+  return lostIds.reduce(withAnswersReopened, {
     ...s,
     ...rest,
     lastActions: withQueuedUnconfirmed(lastActions),
     sent: sent.map(x => (isLost(x) ? { ...x, phase: 'uncertain' as const } : x)),
-  }
+  })
 }
 
 /** The process an attempt names as its sender, from the host's command log. Nothing for a host with none. */
@@ -279,7 +283,7 @@ function completedAttempt<S extends Session>(
         : s,
     ),
   }
-  return { session, carried: { ids, arrived } }
+  return { session: accepted ? session : withAnswersReopened(session, deliveryId), carried: { ids, arrived } }
 }
 
 /**

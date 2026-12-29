@@ -1,7 +1,7 @@
 import type { Session, TypedTime } from '../../types'
 import { pressedFirstNote, stillQueuedNote } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
-import { reopenRefusedAnswers } from '../domain/ledger-reopen'
+import { reopenAnswersSentIn } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
 import { clip } from '../domain/text'
 import { sendsWithId, withArrival } from '../view/press-reducer'
@@ -117,6 +117,6 @@ export async function pressedBeforeRefused<S extends Session>(
     const rows = sendsWithId(s.lastActions, deliveryId).map(({ row, at }) => ({ id: row, at }))
     const refused = rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), s)
 
-    return { ...refused, ledger: reopenRefusedAnswers(refused.ledger, deliveryId) }
+    return { ...refused, ledger: reopenAnswersSentIn(refused.ledger, deliveryId) }
   })
 }

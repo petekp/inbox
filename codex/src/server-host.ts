@@ -44,7 +44,7 @@ import { lockedCommandStore } from '../../node-host/session-state'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
 import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
-import { newestTurnEvent, rolloutTail, turnIn, withCurrentRollout } from './transcript'
+import { newestTurnEvent, rolloutEnd, turnIn, withCurrentRollout } from './transcript'
 import { settleHandovers } from './handover'
 import { holdKept, isStopKept, keepIfWaiting, queueKept, waitsFor } from './kept'
 import { queueMessage } from './message-queue'
@@ -202,7 +202,7 @@ export function makeSessionHost(
         read: host.read,
         update: host.update,
         commands: host.commands,
-        lines: s => rolloutTail(s.transcriptPath),
+        logEnd: s => rolloutEnd(s.transcriptPath),
       }).finally(() => settling.delete(id)),
     )
   }

@@ -5,9 +5,9 @@ import { basename, dirname, join } from 'node:path'
 
 import { transcriptText } from '../../node-host/transcript-file'
 import { bytesBefore, canReadZstd } from './rollout-file'
-import { contentText, forkedFromId, isExecMeta, jsonRecord, readSessionMeta, textOf } from './rollout-rows'
+import { contentText, forkedFromId, isExecMeta, readSessionMeta } from './rollout-rows'
 import type { TranscriptLine } from './rollout-rows'
-import { rolloutOfLines, turnEventOf, turnOf, turnRowsOf, turnTriggers } from './rollout-turns'
+import { promptedTurnEvents, rolloutOfLines, turnEventOf, turnOf, turnRowsOf, turnTriggers } from './rollout-turns'
 import type { Rollout, TurnEvent, TurnRow, TurnRows } from './rollout-turns'
 
 /** The names under `dir` that match `pattern`, newest first. Empty when the folder cannot be read. */
@@ -143,24 +143,38 @@ async function linesBefore(
 const TURN_ROW_BYTES = 64 * 1024
 
 /**
+ * The end of the rollout with its turn events, as `promptedTurnEvents` gives them. `/compact` logs the history it keeps
+ * in one row, which can be longer than `TURN_ROW_BYTES`, so more is read when that hides the turn before it.
+ */
+async function newestTurnEvents(path: string) {
+  const near = await tailLines(path, TURN_ROW_BYTES)
+  const { events, isCut } = promptedTurnEvents(near)
+  if (!isCut) return { lines: near, events }
+  const lines = await tailLines(path, TAIL_BYTES)
+
+  return { lines, events: promptedTurnEvents(lines).events }
+}
+
+/**
  * The rollout's newest turn event. Its turn still runs when it is a start. Stop does not run for an interrupted turn,
  * and another plugin's Stop can continue a turn after the inbox's Stop ran, so only the rollout says whether the turn
- * runs. Only the last `TURN_ROW_BYTES` are read. Null when they hold no turn event, and `'unread'` when the file cannot be read.
+ * runs. A turn no prompt started counts only when the log holds no other. Null when the end of the rollout holds no turn
+ * event, and `'unread'` when the file cannot be read.
  */
 export async function newestTurnEvent(path: string): Promise<TurnEvent | null | 'unread'> {
   try {
-    for (const line of (await tailLines(path, TURN_ROW_BYTES)).reverse()) {
-      const event = turnEventOf(line)
-      if (event !== null) return event
-    }
+    const { lines, events } = await newestTurnEvents(path)
+    const newest = events.at(-1)
 
-    return null
+    return newest
+      ? { kind: newest.kind, id: newest.id }
+      : turnEventOf(lines.findLast(line => turnEventOf(line) !== null) ?? '')
   } catch {
     return 'unread'
   }
 }
 
-/** How a turn started: `trigger` is what started it, as Codex names it, and `before` is the turn before it, or null. */
+/** How a turn started: `trigger` is as `turnTriggers` gives it, and `before` is the last prompted turn before it, or null. */
 type TurnStart = {
   trigger: string | null
   before: { isStopped: boolean; startedAt: number; endedAt: number } | null
@@ -169,12 +183,7 @@ type TurnStart = {
 /** How the turn `turnId` started, by the end of the rollout, which may not hold its start yet. */
 export async function turnStartIn(path: string | null, turnId: string | undefined): Promise<TurnStart> {
   if (path === null || turnId === undefined) return { trigger: null, before: null }
-  const lines = await tailLines(path, TURN_ROW_BYTES).catch(() => [])
-  const events = lines.flatMap(line => {
-    const event = turnEventOf(line)
-
-    return event === null ? [] : [{ ...event, at: Date.parse(textOf(jsonRecord(line).timestamp)) }]
-  })
+  const { lines, events } = await newestTurnEvents(path).catch(() => ({ lines: [], events: [] }))
   const start = events.findIndex(event => event.kind === 'started' && event.id === turnId)
   const earlier = start < 0 ? events : events.slice(0, start)
   const last = earlier.at(-1)
@@ -234,10 +243,16 @@ export async function turnIn(path: string | null, turnId: string | undefined): P
   return turnOf(await rolloutTail(path), turnId)
 }
 
-/** The last few megabytes of a rollout, as lines. Empty when the file cannot be read. */
-export async function rolloutTail(path: string | null): Promise<string[]> {
-  return path === null ? [] : tailLines(path, TAIL_BYTES).catch(() => [])
+/** The last few megabytes of a rollout as lines, and whether earlier ones were left out. No lines when it cannot be read. */
+export async function rolloutEnd(path: string | null): Promise<{ lines: string[]; isCut: boolean }> {
+  if (path === null) return { lines: [], isCut: false }
+  const { lines, start } = await linesBefore(path, TAIL_BYTES).catch(() => ({ lines: [], start: 0 }))
+
+  return { lines, isCut: start > 0 }
 }
+
+/** The lines of `rolloutEnd`. */
+export const rolloutTail = async (path: string | null): Promise<string[]> => (await rolloutEnd(path)).lines
 
 /** The user messages the rollout's tail saved at or after `since`, in ms, with their trimmed text and time. */
 export async function userMessagesSince(path: string | null, since: number): Promise<{ text: string; at: number }[]> {

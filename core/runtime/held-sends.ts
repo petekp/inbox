@@ -7,7 +7,7 @@ import {
 } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { pressedEarlierLine } from '../domain/inbox-text'
-import { reopenRefusedAnswers, withAnswerMessage } from '../domain/ledger-reopen'
+import { reopenAnswersSentIn, withAnswerMessage } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
 import { isHeldSend, recordPress } from '../view/pressed'
 import {
@@ -459,6 +459,6 @@ async function sendDeferred<S extends Session>(
       return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) }
     }
     const refused = send.rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), after)
-    return { ...refused, ledger: reopenRefusedAnswers(refused.ledger, deliveryId) }
+    return { ...refused, ledger: reopenAnswersSentIn(refused.ledger, deliveryId) }
   })
 }

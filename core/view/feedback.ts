@@ -19,7 +19,8 @@ export type Feedback =
   /** The labels of a message on its way read as the row draws them, from `pressLabel`, as "Queued: Fix" or "↳ Queued: Yes". */
   | { is: 'sending'; label: string; at: number; sentAt: number }
   | { is: 'queued'; label: string; at: number }
-  | { is: 'unconfirmed'; label: string; at: number }
+  /** `retry` sends the answer again, since the agent may not have it. */
+  | { is: 'unconfirmed'; label: string; at: number; retry?: RowPress }
   | { is: 'notSent'; reason: string; retry: RowPress | null }
   /**
    * An open, copy or scroll's result. `talkOutSince` is when the row's talk press began, while that press still waits on
@@ -87,8 +88,11 @@ export function feedbackOf(
   const delivery = last.delivery
   const pending = pendingDeliveryAt(last, now)
   if (pending === 'waiting') return { is: 'queued', label: pressLabel('waiting', last), at: last.at }
-  if (pending === 'queued' || pending === 'unconfirmed')
-    return { is: pending, label: pressLabel(pending, last), at: last.at }
+  if (pending === 'queued') return { is: 'queued', label: pressLabel('queued', last), at: last.at }
+  if (pending === 'unconfirmed') {
+    const retry = last.action === 'answer' ? retryOf(id, last) : null
+    return { is: 'unconfirmed', label: pressLabel('unconfirmed', last), at: last.at, ...(retry ? { retry } : {}) }
+  }
   if (delivery?.state === 'failed') return { is: 'notSent', reason: delivery.reason, retry: retryOf(id, last) }
   const isAwaiting = isAwaitingReply(last, turns)
   const isUnreported = last.action === 'compare' && !(reportedAt !== undefined && reportedAt >= last.at)
@@ -285,10 +289,11 @@ export function outAction(last: LastAction | undefined, f: Feedback | null): str
 
 /**
  * Whether a button reads "… again". A first press gains "again" only once it settles, so its button keeps its width
- * while the press is out. A repeat press keeps "again" throughout.
+ * while the press is out. A repeat press keeps "again" throughout. An answer's button names what it sends, so it never
+ * reads "again".
  */
 export function isAgain(last: LastAction | undefined, action: string, isOut: boolean): boolean {
-  return isRepeatOf(last, action) && (!isOut || last?.isRepeat === true)
+  return action !== 'answer' && isRepeatOf(last, action) && (!isOut || last?.isRepeat === true)
 }
 
 /** What a PR row's buttons read their presses from. */

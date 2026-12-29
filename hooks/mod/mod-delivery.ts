@@ -2,7 +2,13 @@ import type { SessionAppendMessage } from 'claude-code'
 import type { Session } from '../../types'
 import type { SentBy } from '../../core/runtime/session-turns'
 import type { SendOutcome } from '../../core/runtime/session-presses'
-import { sendsWithId, withArrival, withRewrite, withUnconfirmed } from '../../core/view/press-reducer'
+import {
+  sendsWithId,
+  withAnswersReopened,
+  withArrival,
+  withRewrite,
+  withUnconfirmed,
+} from '../../core/view/press-reducer'
 
 export function messageText(message: SessionAppendMessage): string {
   return message.content.map(b => (b.type === 'text' ? b.text : '')).join('')
@@ -26,7 +32,10 @@ function isUntracked(record: Session['sent'][number]): boolean {
   return record.phase === 'uncertain' && record.deliveryId === null
 }
 
-/** Adds back, as uncertain, the sent record an older build lost for a row's queued message, and marks the row unconfirmed. */
+/**
+ * Adds back, as uncertain, the sent record an older build lost for a row's queued message. It marks the row unconfirmed,
+ * and opens the question that message answered.
+ */
 export function withLostSendsUncertain<S extends Session>(s: S): S {
   const lost = Object.entries(s.lastActions).flatMap(([row, action]) => {
     const delivery = action.delivery
@@ -35,16 +44,18 @@ export function withLostSendsUncertain<S extends Session>(s: S): S {
       !s.sent.some(x =>
         delivery.id ? x.deliveryId === delivery.id : x.text === delivery.message && x.pressedAt === action.at,
       )
-      ? [delivery.message]
+      ? [delivery]
       : []
   })
-  const fresh = lost.filter(text => !s.sent.some(x => isUntracked(x) && x.text === text))
+  const texts = lost.map(delivery => delivery.message)
+  const fresh = texts.filter(text => !s.sent.some(x => isUntracked(x) && x.text === text))
+  const lostIds = lost.flatMap(({ id }) => (id ? [id] : []))
 
-  return {
+  return lostIds.reduce(withAnswersReopened, {
     ...s,
     sent: [...s.sent, ...fresh.map(uncertainRecord)],
-    lastActions: lost.reduce((actions, text) => withUnconfirmed(actions, text), s.lastActions),
-  }
+    lastActions: texts.reduce((actions, text) => withUnconfirmed(actions, text), s.lastActions),
+  })
 }
 
 // Another plugin can rewrite a submitted message. Its final text may arrive in session.append before submit returns.

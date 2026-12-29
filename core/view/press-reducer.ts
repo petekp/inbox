@@ -1,5 +1,6 @@
 import type { Delivery, LastAction, Ledger, PointSend, Press, RowNote } from '../../types'
 import { reopenItem } from '../domain/ledger-close'
+import { reopenAnswersSentIn, reopenOnFailure } from '../domain/ledger-reopen'
 import { messages } from '../domain/press-messages'
 import { pressed } from './pressed'
 import type { PressContext } from './pressed'
@@ -150,6 +151,21 @@ export const sendsWithId = (lastActions: Record<string, LastAction>, id: string)
       delivery && 'id' in delivery && delivery.id === id ? [{ row, at }] : [],
     ),
   )
+
+/**
+ * `s` with each question open again whose answer went in message `deliveryId`, which may never have reached the agent, so
+ * the person can answer it again. A row the person closed since stays closed.
+ */
+export function withAnswersReopened<S extends { ledger: Ledger; lastActions: Record<string, LastAction> }>(
+  s: S,
+  deliveryId: string,
+): S {
+  const isAnswered = (id: string) => s.ledger.closed.some(c => c.id === id && c.how === 'answered')
+  const answered = sendsWithId(s.lastActions, deliveryId).filter(({ row }) => isAnswered(row))
+  const ledger = answered.reduce((l, { row, at }) => reopenOnFailure(l, row, at), s.ledger)
+
+  return { ...s, ledger: reopenAnswersSentIn(ledger, deliveryId) }
+}
 
 /** A known delivery id acknowledges its press; old id-less receipts match only old id-less actions by time. */
 export function withArrival(

@@ -10,7 +10,7 @@ import type { GiveLimits, HandoverHost } from './handover'
 import { GIVEN_BYTES, holdKept, keepIfWaiting, queueKept, refuseLong, waitsFor } from './kept'
 import { queueMessage, typedIntoQueueAt } from './message-queue'
 import type { SessionState } from './state'
-import { rolloutTail } from './transcript'
+import { rolloutEnd } from './transcript'
 
 /** What a hook of the main agent does with the messages Inbox keeps, through the `cli` it runs under. */
 export function hookHandover(
@@ -30,7 +30,7 @@ export function hookHandover(
     readDelegate: () => Promise<DelegateRead>
   },
 ) {
-  const host: HandoverHost = { ...held, lines: s => rolloutTail(s.transcriptPath) }
+  const host: HandoverHost = { ...held, logEnd: s => rolloutEnd(s.transcriptPath) }
   const delegate = () => readDelegate().catch(() => DELEGATE_UNREAD)
   const queue = async (s: SessionState, message: string): Promise<SendOutcome> =>
     cli === null

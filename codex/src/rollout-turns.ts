@@ -79,16 +79,19 @@ export type TurnRows = {
   unranDelegates: string[]
 }
 
-/** The `turn_trigger` of a `task_started` row, or null when it has none or names a parent turn. */
+/** What `turnTriggers` gives for a turn that another agent's turn started, whatever trigger its row names. */
+const ANOTHER_AGENT = 'another_agent'
+
+/** The `turn_trigger` of a `task_started` row, or null when it has none. */
 function triggerOf(row: RolloutRow): string | null {
   const attribution = record(record(row.payload).turn_attribution)
 
-  return textOf(attribution.parent_turn_id) === '' ? textOf(attribution.turn_trigger) || null : null
+  return textOf(attribution.parent_turn_id) === '' ? textOf(attribution.turn_trigger) || null : ANOTHER_AGENT
 }
 
 /**
- * What started each turn whose start `lines` hold, by turn id, as Codex names it. Null when the row does not say, or when
- * another agent's turn started it.
+ * What started each turn whose start `lines` hold, by turn id, as Codex names it, or `ANOTHER_AGENT`. Null when the row
+ * does not say.
  */
 export function turnTriggers(lines: string[]): Map<string, string | null> {
   const triggers = new Map<string, string | null>()
@@ -100,6 +103,37 @@ export function turnTriggers(lines: string[]): Map<string, string | null> {
   }
 
   return triggers
+}
+
+/** Whether a row is a message to the agent, as the prompt of its turn is. */
+const isUserMessage = (row: RolloutRow) =>
+  row.type === 'response_item' && record(row.payload).type === 'message' && record(row.payload).role === 'user'
+
+/**
+ * The turn events of `lines`, oldest first, without the turns no prompt started. Codex logs a turn for `/compact` and
+ * for a prompt a hook blocked, as Inbox blocks `$inbox`. Such a turn completes with no reply and holds no user message.
+ * `isCut` says that no event is left before such a turn, so an earlier part of the log can hold what came before it.
+ */
+export function promptedTurnEvents(lines: string[]): { events: (TurnEvent & { at: number })[]; isCut: boolean } {
+  let events: (TurnEvent & { at: number })[] = []
+  let isCut = false
+  let hasPrompt = false
+  for (const line of lines) {
+    const event = turnEventOf(line)
+    if (event === null) {
+      hasPrompt ||= line.includes('"user"') && isUserMessage(jsonRecord(line) as RolloutRow)
+      continue
+    }
+    const row = jsonRecord(line)
+    const isStartHeld = events.some(e => e.kind === 'started' && e.id === event.id)
+    const hasNoReply = event.kind === 'completed' && record(row.payload).last_agent_message === null
+    if (event.kind === 'started') hasPrompt = false
+    if (hasNoReply && isStartHeld && !hasPrompt) events = events.filter(e => e.id !== event.id)
+    else events.push({ ...event, at: Date.parse(textOf(row.timestamp)) })
+    if (hasNoReply && (!isStartHeld || events.length === 0)) isCut = true
+  }
+
+  return { events, isCut }
 }
 
 /** The lines of turn `turnId`, or of the newest one. When `lines` hold no turn's start, all of them count. */

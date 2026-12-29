@@ -95,7 +95,10 @@ threads a root thread and its forks belong to. They differ after a fork.
   before it runs the prompt hook, about 80 ms before it writes the message, so
   the hook can read the trigger there [live 2026-12-29, 0.180.0-alpha.5.1,
   stand-in model]. The log also shows whether the person stopped the turn
-  before, so the hook does not need the server to have seen the stop. In the app
+  before, so the hook does not need the server to have seen the stop. `/compact`, and a
+  prompt a hook blocks, as the inbox blocks `$inbox`, log a whole turn too, with
+  no user message and `last_agent_message: null`. `/compact` names no trigger
+  and runs no prompt hook [live 2026-12-29, 0.180.0-alpha.5.1]. In the app
   `composer` does not mean the message was just typed: one that waited in the
   app's own store starts its turn with `composer` too [live 2026-12-29, ChatGPT
   app 26.1218.51550]. The queue service starts the turn with

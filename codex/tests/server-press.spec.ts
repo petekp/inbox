@@ -275,7 +275,10 @@ test('a queue command failure leaves the released answer unconfirmed without ret
   at += SETTLE_WINDOW_MS
   await pollTab(call)
   const s = await readState(dir, 's1')
-  assert.equal(s.ledger.closed[0]?.id, 'i1')
+  assert.deepEqual(
+    s.ledger.items.map(i => i.id),
+    ['i1'],
+  )
   assert.equal(s.lastActions.i1?.delivery?.state, 'unconfirmed')
   assert.equal(s.sent[0]?.phase, 'uncertain')
   assert.equal(queueCalls(calls).length, 1)

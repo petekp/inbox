@@ -17,7 +17,8 @@ no matching delivery ID, so they consume the oldest matching record. A press who
 Unconfirmed feedback has no delay and is for a delivery in doubt: a delivery that failed to report, a message another plugin changed, or a restart that lost it. A newer
 identical press reads “Not confirmed” until a later arrival can confirm
 its record. Open rows and settled rows preserve that status
-without a success mark.
+without a success mark. A question whose answer reads “Not confirmed” opens again,
+and a pressed option gets Try again.
 
 The mod keeps sent-prompt records in its live plugin state across reloads.
 A saved session brought back into a new process starts with none. Its pending

@@ -12,7 +12,7 @@ import { isTabOpen } from './core'
 import { GIVEN_BYTES, givableMessages, notConfirmed, readyMessages, withEarlierLine, withoutKept } from './kept'
 import type { KeptSend } from './kept'
 import { contentText, jsonRecord, record } from './rollout-rows'
-import { linesOfTurn } from './rollout-turns'
+import { linesOfTurn, turnTriggers } from './rollout-turns'
 import type { Handover, SessionState } from './state'
 import { CODEX, handedOverText } from './texts'
 
@@ -24,8 +24,8 @@ export type HandoverHost = {
   read: () => Promise<SessionState>
   update: (change: (s: SessionState) => SessionState | Promise<SessionState>) => Promise<SessionState>
   commands?: CommandStore
-  /** The end of the chat's log, as lines. */
-  lines: (s: SessionState) => Promise<string[]>
+  /** The end of the chat's log as lines, and whether earlier ones were left out. */
+  logEnd: (s: SessionState) => Promise<{ lines: string[]; isCut: boolean }>
 }
 
 /** What bounds a handover: its room in bytes, whether the turn is ending, and when the person typed into Codex's queue. */
@@ -33,9 +33,9 @@ export type GiveLimits = { room?: number; isTurnEnd?: boolean; typedIntoQueueAt?
 
 /**
  * What a hook gives during the turn `turnId`, which is nothing while a stop still holds what waits. Two tool calls can
- * end together, so nothing goes while an earlier handover is open, or the agent could read a later answer first. A turn
- * that ends has no such call left. An answer never goes ahead of a message the person typed into Codex's queue before
- * pressing it.
+ * end together, so nothing goes while an earlier handover of the turn is open, or the agent could read a later answer
+ * first. A turn that ends has no such call left. An answer never goes ahead of a message the person typed into Codex's
+ * queue before pressing it.
  */
 export function nextToGive(
   s: SessionState,
@@ -44,7 +44,7 @@ export function nextToGive(
   { room, isTurnEnd = false, typedIntoQueueAt = Number.POSITIVE_INFINITY }: GiveLimits,
 ): KeptSend[] {
   if (s.stopped) return []
-  if (s.handovers?.some(h => !h.isBesidePrompt && (!isTurnEnd || h.turnId !== turnId))) return []
+  if (!isTurnEnd && s.handovers?.some(h => !h.isBesidePrompt && h.turnId === turnId)) return []
   const ready = readyMessages(s, now)
   const behindTyped = ready.findIndex(x => (x.pressedAt ?? x.at) >= typedIntoQueueAt)
 
@@ -159,7 +159,9 @@ function withArrived(s: SessionState, deliveryIds: readonly string[]): SessionSt
 /**
  * Settles each handed-over message by the chat's log. One the log holds has arrived. One its turn ended without, as when
  * the person stopped the turn first, reads not confirmed, so the person decides. `currentTurnId` is the turn whose
- * prompt hook asks, so every other turn is over. With `onlyArrivals`, as while the turn runs, only arrivals are settled.
+ * prompt hook asks, so every other turn is over. When the end of the log that was read starts after that turn did, its
+ * text may be in the part before, so the message still reads queued. With `onlyArrivals`, as while the turn runs, only
+ * arrivals are settled.
  */
 export async function settleHandovers(
   host: HandoverHost,
@@ -167,7 +169,8 @@ export async function settleHandovers(
 ): Promise<void> {
   const s = await host.read()
   if (!s.handovers?.length) return
-  const arrived = deliveriesIn(await host.lines(s), s, s.handovers)
+  const { lines, isCut } = await host.logEnd(s)
+  const arrived = deliveriesIn(lines, s, s.handovers)
   if (arrived.length > 0) {
     await host.update(x => withArrived(x, arrived))
     for (const id of arrived) await markArrived(host.commands, id)
@@ -176,8 +179,10 @@ export async function settleHandovers(
   const isIdleSince = (h: Handover) =>
     !s.presence.isTurnRunning && host.now() - Math.max(h.at, s.presence.lastReplyAt ?? 0) >= LOG_LAG_MS
   const isOver = (h: Handover) => (at.currentTurnId === undefined ? isIdleSince(h) : h.turnId !== at.currentTurnId)
+  const turnsRead = turnTriggers(lines)
+  const isWhollyRead = (h: Handover) => !isCut || turnsRead.has(h.turnId)
   for (const h of s.handovers) {
-    if (arrived.includes(h.deliveryId) || !isOver(h)) continue
+    if (arrived.includes(h.deliveryId) || !isOver(h) || !isWhollyRead(h)) continue
     await notConfirmed(host, h.deliveryId, 'Codex did not say whether it read this before its turn ended.')
     await host.update(x => withoutHandovers(x, [h.deliveryId]))
   }

@@ -1,4 +1,4 @@
-import { reopenRefusedAnswers } from '../../core/domain/ledger-reopen'
+import { reopenAnswersSentIn } from '../../core/domain/ledger-reopen'
 import { saveDeliveryOutcome, withRefusedSend } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
 import { reopenRefusedDone, sendsWithId, withFailure } from '../../core/view/press-reducer'
@@ -45,7 +45,7 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
       const last = actions[c.id]
       return last ? withFailure(actions, [c.id], last.at, reason, deliveryId) : actions
     }, lastActions)
-    ledger = reopenRefusedAnswers(reopenRefusedDone(ledger, deliveryId), deliveryId)
+    ledger = reopenAnswersSentIn(reopenRefusedDone(ledger, deliveryId), deliveryId)
   }
 
   return {

@@ -163,6 +163,7 @@ export async function chat({ isInApp = true, isListRefused = false, asks = ['Shi
       const content = [{ type: 'input_text', text: role === 'user' ? `<hook_prompt id="h">${escaped(text)}` : text }]
       logged('response_item', { type: 'message', role, content })
     },
+    logBytes: (bytes: number) => logged('event_msg', { type: 'agent_message', message: 'x'.repeat(bytes) }),
     beforeCall: () => hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }),
     async stop() {
       const out = await hook('Stop', { last_assistant_message: 'Done.' })
@@ -177,6 +178,14 @@ export async function chat({ isInApp = true, isListRefused = false, asks = ['Shi
       turn.id = `t${turn.n}`
       event('task_started', turn.id)
       event('task_complete', turn.id)
+      await look()
+    },
+    async turnWithoutPrompt(compacted?: string) {
+      turn.n += 1
+      turn.id = `t${turn.n}`
+      event('task_started', turn.id, compacted ? {} : { turn_attribution: { turn_id: turn.id, turn_trigger: 'user' } })
+      if (compacted) logged('compacted', { message: '', replacement_history: [{ role: 'user', content: compacted }] })
+      event('task_complete', turn.id, { last_agent_message: null })
       await look()
     },
     crash: () =>

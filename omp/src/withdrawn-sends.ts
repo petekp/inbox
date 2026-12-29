@@ -1,5 +1,5 @@
 import type { Session } from '../../types'
-import { reopenRefusedAnswers } from '../../core/domain/ledger-reopen'
+import { reopenAnswersSentIn } from '../../core/domain/ledger-reopen'
 import { saveDeliveryOutcome, withRefusedSend, type CommandStore } from '../../core/runtime/remote-command-state'
 import { reopenRefusedDone, sendsWithId, withFailure } from '../../core/view/press-reducer'
 
@@ -90,7 +90,7 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
       (actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined),
       lastActions,
     )
-    if (x.deliveryId !== null) ledger = reopenRefusedAnswers(reopenRefusedDone(ledger, x.deliveryId), x.deliveryId)
+    if (x.deliveryId !== null) ledger = reopenAnswersSentIn(reopenRefusedDone(ledger, x.deliveryId), x.deliveryId)
   }
 
   for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {

@@ -10,6 +10,7 @@ import { givePressedBefore, queuedBefore } from '../../core/runtime/pressed-befo
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { lockedCommandStore } from '../../node-host/session-state'
 import type { TypedTime } from '../../types'
+import { isPersonTrigger } from './core'
 import type { HookInput } from './hook-input'
 import {
   dropReplaced,
@@ -47,6 +48,13 @@ export const heldHost = (store: Store, dir: string, id: string, now: () => numbe
 export type HeldHost = ReturnType<typeof heldHost>
 
 /**
+ * Whether a turn's prompt can be one the person typed, by what started the turn. A typed message starts one with `user`
+ * in the CLI, and with `queue` when it waited in Codex's queue. An older Codex does not say what started a turn.
+ */
+const canBeTyped = (trigger: string | null) =>
+  trigger === null || trigger === 'user' || trigger === 'queue' || isPersonTrigger(trigger)
+
+/**
  * What the prompt in `input` says about a session as it was before it: whether it starts a turn, when the person typed
  * it, and what it does to a stop.
  */
@@ -62,7 +70,9 @@ export async function promptFacts(input: HookInput, rolloutPath: string | null) 
   }
   const isStopped = (s: SessionState): boolean => s.stopped === true || (startsTurn(s) && before?.isStopped === true)
   const isFromPress = (s: SessionState) => s.sent.some(x => x.text.trim() === prompt.trim())
-  const isTyped = (s: SessionState) => !input.agent_id && !isAgentMessage(prompt) && !isFromPress(s)
+  /** The trigger tells of the prompt that started the turn, and the person can type into a turn an automation started. */
+  const isTyped = (s: SessionState) =>
+    !input.agent_id && !isAgentMessage(prompt) && !isFromPress(s) && (!startsTurn(s) || canBeTyped(trigger))
 
   return {
     startsTurn,
@@ -75,7 +85,7 @@ export async function promptFacts(input: HookInput, rolloutPath: string | null) 
     typedTime(s: SessionState, at: number): TypedTime | null {
       const { turnStartedAt } = s.presence
       if (!startsTurn(s)) return s.stopped && turnStartedAt !== null ? typedAt(prompt, turnStartedAt) : null
-      if (trigger === 'queue') return null
+      if (trigger === 'queue' || !canBeTyped(trigger)) return null
       if (isStopped(s)) {
         const typed = typedAt(prompt, at)
         const isRightAfterStop = before === null || before.isStopped

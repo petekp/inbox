@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { chat } from './handover-fixtures'
+
+async function stoppedWithAnswer(options: Parameters<typeof chat>[0] = {}) {
+  const t = await chat(options)
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  t.pass(1_000)
+  await t.interrupt()
+
+  return t
+}
+
+const isWaitingForMessage = async (t: Awaited<ReturnType<typeof chat>>) => {
+  const delivery = (await t.state()).lastActions.i1?.delivery
+
+  return delivery?.state === 'held' && delivery.waitsForMessage === true
+}
+
+test('an automation’s prompt after a stop leaves the answers waiting for a message the person typed', async () => {
+  const t = await stoppedWithAnswer()
+
+  assert.doesNotMatch(await t.start('Check the build', { trigger: 'automation_heartbeat_scheduled' }), /Re "Ship it/)
+  assert.equal(await t.toolCall(), '')
+  assert.equal(await t.stop(), null)
+  await t.look()
+  assert.equal(await isWaitingForMessage(t), true)
+  assert.deepEqual(t.codex.texts(), [])
+
+  assert.match(await t.start('Stop, do not ship'), /"Ship it\?": Yes\nThe prompt is newer/)
+})
+
+test('a message typed into the turn an automation started releases the answers', async () => {
+  const t = await stoppedWithAnswer()
+  await t.start('Check the build', { trigger: 'automation_heartbeat_scheduled' })
+  t.pass(1_000)
+
+  assert.match(await t.steer('Go on'), /Re "Ship it\?": Yes/)
+})
+
+for (const [name, compacted] of [
+  ['$inbox', undefined],
+  ['/compact', 'x'.repeat(200_000)],
+] as const)
+  test(`${name} after a stop leaves the answers waiting, and the next typed message is the newer one`, async () => {
+    const t = await stoppedWithAnswer({ isInApp: false })
+    await t.turnWithoutPrompt(compacted)
+    await t.look()
+    assert.equal(await isWaitingForMessage(t), true)
+
+    t.pass(1_000)
+    assert.match(await t.start('Stop, do not ship'), /"Ship it\?": Yes\nThe prompt is newer/)
+  })
+
+test('an answer whose turn began before the part of the log Inbox reads stays queued, and holds back no later answer', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  t.reads(await t.toolCall())
+  t.logBytes(5 * 1024 * 1024)
+  await t.stop()
+  await t.start('What now?')
+  assert.equal(await t.delivery('i1'), 'queued')
+
+  await t.press('i2', 'No')
+  await t.settle()
+  assert.deepEqual(await t.given(await t.toolCall()), ['i2'])
+})
