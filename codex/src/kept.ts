@@ -54,6 +54,10 @@ const isInCodexQueue = (s: SessionState, x: Sent) =>
   !isGiven(s, x) &&
   sendsWithId(s.lastActions, x.deliveryId).some(({ row }) => s.lastActions[row]?.delivery?.state === 'queued')
 
+/** The messages Codex's queue holds or is about to, which the agent reads after a prompt typed now. */
+export const sentToCodexQueue = (s: SessionState): Sent[] =>
+  s.sent.filter(x => (x.phase === 'attempting' && !isKept(s, x)) || isInCodexQueue(s, x))
+
 /** Whether the agent has yet to read a message sent before `deliveryId`, so that one has to wait behind it. */
 const isBehindAnother = (s: SessionState, deliveryId?: string) =>
   s.sent.some(x => x.deliveryId !== deliveryId && (isKept(s, x) || x.phase === 'attempting' || isInCodexQueue(s, x)))

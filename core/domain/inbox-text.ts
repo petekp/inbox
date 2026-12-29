@@ -82,6 +82,13 @@ export function pressedFirstNote(host: Host, messages: string): string {
   ].join(NL)
 }
 
+/** What the agent reads beside a message the person typed, about `earlier`, which they sent before it and it has not read. */
+export function stillQueuedNote(earlier: string[]): string {
+  const [them, two] = earlier.length === 1 ? ['it', 'the two'] : ['them', 'they']
+
+  return `inbox: you may still get the user's earlier ${earlier.join(', and their earlier ')}. They typed this prompt after ${them}. Where ${two} differ, follow the prompt.`
+}
+
 /**
  * The line under `count` messages the person pressed before a message they typed. The agent usually reads the typed
  * message first. It can also read it later, or never, since the person can take back a message that waits.

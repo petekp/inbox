@@ -8264,6 +8264,10 @@ function pressedFirstNote(host, messages) {
     "The prompt is newer. Where the two differ, follow the prompt."
   ].join(NL6);
 }
+function stillQueuedNote(earlier) {
+  const [them, two] = earlier.length === 1 ? ["it", "the two"] : ["them", "they"];
+  return `inbox: you may still get the user's earlier ${earlier.join(", and their earlier ")}. They typed this prompt after ${them}. Where ${two} differ, follow the prompt.`;
+}
 function pressedEarlierLine(count) {
   const [pressed, answers] = count === 1 ? ["this", "this answer"] : ["these answers", "these answers"];
   return `The user pressed ${pressed} before the last message they typed. If that message is above, follow it where the two differ. If you see none, go by ${answers}.`;
@@ -28842,6 +28846,21 @@ async function givePressedBefore(names, host, text, typed, roomBytes = Infinity)
   await releaseRows(beside, ids, true, true).done;
   return given[0] ?? null;
 }
+function queuedBefore(s, text, typed) {
+  const isFromPress = s.sent.some((x) => x.text.trim() === text.trim());
+  if (!typed || isFromPress)
+    return null;
+  const isEarlier = (at) => at !== null && isPressedBefore(typed, at);
+  const earlier = s.sent.filter((send) => isEarlier(send.pressedAt) && send.phase !== "uncertain").flatMap((send) => {
+    const answers = s.ledger.closed.filter((c) => c.how === "answered" && c.answerMessage?.id === send.deliveryId && isEarlier(c.at));
+    if (answers.length > 0)
+      return answers.map((c) => `answer to "${c.ask}": ${firstLine(c.outcome)}`);
+    return [`message, which starts "${firstLine(send.text)}"`];
+  });
+  return earlier.length > 0 ? stillQueuedNote(earlier) : null;
+}
+var firstLine = (text) => clip(text.trim().split(`
+`, 1)[0] ?? "", 200).replace(/[.\s]+$/, "");
 async function pressedBeforeRead(host, deliveryId) {
   await host.update((s) => {
     const text = s.sent.find((send) => send.deliveryId === deliveryId)?.text;
@@ -28972,19 +28991,36 @@ function isRunByOmp(text, added) {
 // src/typed-messages.ts
 function typedMessages(commandNames) {
   const waiting = new Map;
+  const unread = new Map;
+  const read = (id, text) => {
+    const messages = unread.get(id) ?? [];
+    const at = messages.findLastIndex((message) => message.text === text.trim());
+    if (at < 0)
+      return null;
+    unread.set(id, messages.slice(at + 1));
+    return messages[at]?.typed ?? null;
+  };
   return {
     isWaiting: (id) => waiting.has(id),
     submitted: (id, text, at, isRunOpen) => {
       const typed = isRunByOmp(text, commandNames()) ? null : typedAt(text, at);
       waiting.set(id, isRunOpen ? null : typed);
+      if (typed)
+        unread.set(id, [...unread.get(id) ?? [], { text: text.trim(), typed }]);
       return typed;
     },
     settled: (id) => void waiting.delete(id),
-    pressedBefore: async (host, id, text) => {
+    forget: (id) => {
+      waiting.delete(id);
+      unread.delete(id);
+    },
+    notesBeside: async (host, id, text) => {
+      const typed = read(id, text);
       const pressed = await givePressedBefore(OMP2, host, text, waiting.get(id) ?? null);
       if (pressed)
         await pressedBeforeRead(host, pressed.deliveryId);
-      return pressed?.note ?? null;
+      const queued = queuedBefore(await host.read(), text, typed);
+      return [pressed?.note, queued].filter((note) => note !== undefined && note !== null);
     }
   };
 }
@@ -29117,7 +29153,7 @@ function turnHandlers(context, sessions, releasePanel) {
     let arrival;
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD);
     const isTyped = typed.isWaiting(id);
-    const pressedFirst = await typed.pressedBefore(hostFor(ctx), id, text);
+    const beside = await typed.notesBeside(hostFor(ctx), id, text);
     const written = await change(id, (s) => {
       const before = finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: "finished" }), at);
       const r = notePrompt(OMP2, before, text, openPanels.has(id), delegate, isTyped, at);
@@ -29127,8 +29163,7 @@ function turnHandlers(context, sessions, releasePanel) {
         typed.settled(id);
       return r.state;
     });
-    if (pressedFirst)
-      notes = [pressedFirst, ...notes];
+    notes = [...beside, ...notes];
     await markArrived(ompCommandStore(dir, id, deps.now, () => reportCounts(id)), arrival);
     if (update && needsUpdate(written))
       deps.background(runUpdates(update));
@@ -29219,7 +29254,7 @@ function turnHandlers(context, sessions, releasePanel) {
     context.openDialogs.delete(id);
     prepared.delete(id);
     cwds.delete(id);
-    typed.settled(id);
+    typed.forget(id);
     if (noted?.id === id)
       noted = null;
     if (agentTexts?.id === id)
@@ -29430,7 +29465,7 @@ function turnHandlers(context, sessions, releasePanel) {
       noted = null;
     if (agentTexts?.id === id)
       agentTexts = null;
-    typed.settled(id);
+    typed.forget(id);
     context.openDialogs.delete(id);
     await releasePanel(id, "clear");
     await change(id, (s) => ({ ...cleared(s), sent: [], heldRows: [], shownSince: null, ui: null })).catch(() => {

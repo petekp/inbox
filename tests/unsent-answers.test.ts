@@ -350,7 +350,7 @@ describe('the shared question history', () => {
 
     expect(answers(await host.read())).toEqual([])
     expect(await saved(settle)).toEqual([])
-    expect(place.files[path] ?? '').not.toContain('Yes')
+    expect(place.files[path]).toBeUndefined()
     expect(await saved(arrive)).toEqual(['Yes'])
     expect(place.files[path]).toContain('"answer":"Yes"')
   })

@@ -156,6 +156,7 @@ test('a newer build answers at once when it cannot read again what the process r
     { kind: 'question', ask: 'Ship it?', context: 'Ready.', options: ['Yes', 'No'] },
     { [ROOT_META]: CONV_A, [CONV_META]: CONV_A },
   )
+  expect(answered?.result).toBeDefined()
   expect(answered?.result).not.toHaveProperty('isError')
   expect((await viewOf(next)).needsYou.questions).toHaveLength(1)
   await next.server.end()

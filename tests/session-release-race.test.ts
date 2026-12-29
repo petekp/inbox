@@ -240,5 +240,7 @@ test('an Undo that leaves an answer and a Done notice due sends the notice only 
   expect(turn.events).toEqual(['Re "Use Node?": Yes sent with its row'])
   await turn.nextTurn()
   expect(turn.events).toEqual(['Re "Use Node?": Yes sent with its row'])
-  expect((await turn.host.read()).ledger.closed.find(c => c.id === npm)?.isSentToAgent).not.toBe(true)
+  const done = (await turn.host.read()).ledger.closed.find(c => c.id === npm)
+  expect(done?.how).toBe('done')
+  expect(done?.isSentToAgent).toBeUndefined()
 })

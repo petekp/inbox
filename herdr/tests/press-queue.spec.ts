@@ -55,7 +55,7 @@ test('while the session is not taking presses, a press is refused at once and wr
   expect(files.size).toBe(0)
   expect(queue.isAwaiting()).toBe(false)
   expect(queue.lines[rowId]?.source.is).toBe('local')
-  expect(queue.lines[rowId]?.tone).not.toBe('error')
+  expect(queue.lines[rowId]?.tone).toBe('muted')
   expect(endedOf(queue)).toEqual([{ uiPressId: 2, outcome: { error: null, note: null, isUnconfirmed: false } }])
   expect(queue.fadesAt()).toBe(NOW + SETTLED_MS)
   clock.now = NOW + SETTLED_MS

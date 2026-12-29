@@ -4,11 +4,11 @@ import { randomUUID } from 'node:crypto'
 
 import { pressedFirstNote } from '../../core/domain/inbox-text'
 import { isPressedBefore, typedAt, typedSinceTurn } from '../../core/domain/presence'
-import { givePressedBefore, pressedBeforeRead } from '../../core/runtime/pressed-before-typed'
+import { givePressedBefore, pressedBeforeRead, queuedBefore } from '../../core/runtime/pressed-before-typed'
 import { lockedCommandStore } from '../../node-host/session-state'
 import type { TypedTime } from '../../types'
 import type { HookInput } from './hook-input'
-import { givableMessages, notConfirmed, readyBesideTyped, withoutKept } from './kept'
+import { givableMessages, notConfirmed, readyBesideTyped, sentToCodexQueue, withoutKept } from './kept'
 import type { KeptSend } from './kept'
 import { SETTLE_WINDOW_MS } from './settle'
 import type { sessionStore, SessionState } from './state'
@@ -53,13 +53,18 @@ export async function giveBesidePrompt(
 ): Promise<string | null> {
   if (input.agent_id || !input.turn_id || !typed) return null
   const { turn_id: turnId, prompt = '' } = input
-  const room = CONTEXT_BYTES - Buffer.byteLength(notes.join('\n\n'))
+  const s = await host.read()
+  const queued = queuedBefore({ ...s, sent: sentToCodexQueue(s) }, prompt, typed)
+  const others = queued === null ? notes : [...notes, queued]
+  const room = CONTEXT_BYTES - Buffer.byteLength(others.join('\n\n'))
   const kept = await takeKept(host, { turnId, prompt, typed, room })
   const pressed = await givePressedBefore(CODEX, host, prompt, typed, room, kept)
-  if (!pressed) return kept.length > 0 ? pressedFirstNote(CODEX, kept.join('\n')) : null
-  await host.update(s => ({ ...s, besidePrompt: withDelivery(s.besidePrompt, turnId, pressed.deliveryId) }))
+  if (pressed)
+    await host.update(x => ({ ...x, besidePrompt: withDelivery(x.besidePrompt, turnId, pressed.deliveryId) }))
+  const first = pressed?.note ?? (kept.length > 0 ? pressedFirstNote(CODEX, kept.join('\n')) : null)
+  const both = [first, queued].filter(note => note !== null)
 
-  return pressed.note
+  return both.length > 0 ? both.join('\n\n') : null
 }
 
 const withDelivery = (beside: SessionState['besidePrompt'], turnId: string, deliveryId: string) => ({

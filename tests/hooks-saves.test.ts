@@ -398,7 +398,10 @@ test('resuming a conversation waits for its ledger write committed before clear'
   release()
   await Promise.all([resuming, adding])
   await clock.settle()
-  expect(w.stored.get('s:session-2')).not.toContain('Late finding')
+  const second = w.stored.get('s:session-2')
+  if (!second) throw new Error('The second session was not saved')
+  expect(JSON.parse(second).ledger.findings).toEqual([])
+  expect(second).not.toContain('Late finding')
   expect(w.stored.get('s:session-1')).toContain('continue here')
   expect(
     JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.findings.map((f: { title: string }) => f.title),

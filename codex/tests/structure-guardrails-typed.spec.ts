@@ -186,3 +186,94 @@ test('check-tick-waits enforces exact match and count on Antigravity exemptions'
   assert.equal(modified.status, 1, modified.stdout + modified.stderr)
   assert.ok(modified.stderr.includes('antigravity/tests/reload.spec.ts'), modified.stderr)
 })
+
+test('negative assertions require the target to exist and allow explicit absence checks', t => {
+  const f = fixture(t)
+  f.write(
+    'tests/rows.test.ts',
+    `import { expect } from 'claude-code/testing'
+expect(
+  (await pane.find({ key: 'feedback' }))?.props.color,
+  'success',
+).not.toBe(red)
+expect(await pane.find({ key: 'hidden' })).toBeUndefined()
+const row = await pane.find({ key: 'feedback' })
+expect(row).toBeDefined()
+expect(row?.props.color).not.toBe(red)
+expect(row?.id).not.toBeUndefined()
+expect(row?.status).not.toBeNull()
+const muted = (await pane.find({key: 'muted'}))?.props.color
+await pane.press({key: 'open'})
+expect(color).not.toBe(muted)
+expect(document.querySelector('.message')).not.toBeUndefined()
+expect(row?.text ?? '').not.toBeUndefined()
+`,
+  )
+  f.write(
+    'codex/tests/page.spec.ts',
+    `import check, { notStrictEqual as different } from 'node:assert/strict'
+check.doesNotMatch(row?.text ?? '', /failed/)
+different(fade?.anim, first?.anim)
+check.ok(!row?.selected)
+check.ok(document.querySelector('.title') !== null)
+check.ok(!document.querySelector('.gone'))
+check.notEqual(row?.state, undefined)
+`,
+  )
+  f.write(
+    'herdr/tests/rows.spec.ts',
+    `import { expect } from 'bun:test'
+const badge = tabs.find(t => t.id === key)?.badge
+expect(badge).not.toBeNull()
+expect(rows[0]).not.toHaveProperty('error')
+expect(rows[0]).toContain('Sent')
+expect(rows[0]).not.toContain('Failed')
+`,
+  )
+  f.write(
+    'omp/tests/commands.spec.ts',
+    `import { expect } from 'bun:test'
+expect(notices.at(-1)).not.toBe(first)
+`,
+  )
+  f.write(
+    'antigravity/tests/host.spec.ts',
+    `import { expect } from 'bun:test'
+expect(response?.result).not.toHaveProperty('isError')
+const id = messages[0]?.id ?? ''
+expect(id).not.toBe('')
+`,
+  )
+  f.write(
+    'exact/tests/nested/cache.spec.ts',
+    `import { expect as verify } from 'bun:test'
+verify(cache.get(key)).not.toBe('stale')
+verify(entries.map(e => e?.title)).not.toContain('Old')
+`,
+  )
+  const result = f.check()
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const failures = result.stdout
+    .trim()
+    .split('\n')
+    .map(line => line.trim().split(' negative assertion on ')[0])
+  assert.deepEqual(
+    failures.sort(),
+    [
+      'x antigravity/tests/host.spec.ts:2',
+      'x codex/tests/page.spec.ts:2',
+      'x codex/tests/page.spec.ts:3',
+      'x codex/tests/page.spec.ts:4',
+      'x exact/tests/nested/cache.spec.ts:2',
+      'x herdr/tests/rows.spec.ts:3',
+      'x herdr/tests/rows.spec.ts:4',
+      'x omp/tests/commands.spec.ts:2',
+      'x tests/rows.test.ts:11',
+      'x tests/rows.test.ts:14',
+      'x tests/rows.test.ts:15',
+      'x tests/rows.test.ts:16',
+      'x tests/rows.test.ts:2',
+    ],
+    result.stdout,
+  )
+})

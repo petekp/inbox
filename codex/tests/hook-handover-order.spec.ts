@@ -174,6 +174,15 @@ test('Cancel takes back an answer that waits after a stop, and its question open
   assert.doesNotMatch(await t.start('Go on'), /Re "Ship it/)
 })
 
+test('a message typed while Codex’s queue still holds an answer names that answer, since the agent reads it later', async () => {
+  const t = await chat()
+  await t.press('i1', 'Yes')
+  await t.settle()
+  assert.equal(t.codex.texts().length, 1)
+
+  assert.match(await t.start('Do not ship it'), /you may still get the user's earlier answer to \\?"Ship it\?\\?": Yes/)
+})
+
 test('an answer changed after a stop goes beside the next message with the change last', async () => {
   const t = await chat()
   await t.start('Build it')

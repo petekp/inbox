@@ -196,8 +196,8 @@ test('Resume all is offered under a new key once a session it would resume stops
 
   const secondKey = second.actions[0]?.key ?? ''
 
-  expect(firstKey).not.toBe('')
-  expect(secondKey).not.toBe('')
+  expect(firstKey).toBeTruthy()
+  expect(secondKey).toBeTruthy()
   expect(secondKey).not.toBe(firstKey)
   expect(resolveResumeAll(firstKey, SCOPE_ALL_ID)).toBeUndefined()
   expect(resolveResumeAll(secondKey, SCOPE_ALL_ID)).toBeDefined()

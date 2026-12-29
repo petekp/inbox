@@ -3399,6 +3399,10 @@ function pressedFirstNote(host, messages2) {
     "The prompt is newer. Where the two differ, follow the prompt."
   ].join(NL3);
 }
+function stillQueuedNote(earlier) {
+  const [them, two] = earlier.length === 1 ? ["it", "the two"] : ["them", "they"];
+  return `inbox: you may still get the user's earlier ${earlier.join(", and their earlier ")}. They typed this prompt after ${them}. Where ${two} differ, follow the prompt.`;
+}
 function pressedEarlierLine(count) {
   const [pressed2, answers2] = count === 1 ? ["this", "this answer"] : ["these answers", "these answers"];
   return `The user pressed ${pressed2} before the last message they typed. If that message is above, follow it where the two differ. If you see none, go by ${answers2}.`;
@@ -5274,11 +5278,11 @@ function drawnChecks(checks) {
 function drawnComment(body) {
   if (body.length <= PR_QUOTE_CHARS) return body;
   const text3 = readableComment(body);
-  const [firstLine = ""] = text3.split("\n");
+  const [firstLine2 = ""] = text3.split("\n");
   const { rest } = commentParts(text3);
   const quote = clipLabel(rest, PR_QUOTE_CHARS);
   const isFirstLineInQuote = rest === text3;
-  return isFirstLineInQuote ? quote : `${firstLine}
+  return isFirstLineInQuote ? quote : `${firstLine2}
 ${quote}`;
 }
 var drawnThread = (t) => ({
@@ -11115,6 +11119,20 @@ async function givePressedBefore(names, host, text3, typed, roomBytes = Infinity
   await releaseRows(beside, ids, true, true).done;
   return given[0] ?? null;
 }
+function queuedBefore(s, text3, typed) {
+  const isFromPress = s.sent.some((x) => x.text.trim() === text3.trim());
+  if (!typed || isFromPress) return null;
+  const isEarlier = (at2) => at2 !== null && isPressedBefore(typed, at2);
+  const earlier = s.sent.filter((send) => isEarlier(send.pressedAt) && send.phase !== "uncertain").flatMap((send) => {
+    const answers2 = s.ledger.closed.filter(
+      (c) => c.how === "answered" && c.answerMessage?.id === send.deliveryId && isEarlier(c.at)
+    );
+    if (answers2.length > 0) return answers2.map((c) => `answer to "${c.ask}": ${firstLine(c.outcome)}`);
+    return [`message, which starts "${firstLine(send.text)}"`];
+  });
+  return earlier.length > 0 ? stillQueuedNote(earlier) : null;
+}
+var firstLine = (text3) => clip(text3.trim().split("\n", 1)[0] ?? "", 200).replace(/[.\s]+$/, "");
 async function pressedBeforeRead(host, deliveryId) {
   await host.update((s) => {
     const text3 = s.sent.find((send) => send.deliveryId === deliveryId)?.text;
@@ -11414,8 +11432,8 @@ async function headOf2(path) {
   if (file === null) return null;
   try {
     const { buffer, bytesRead } = await file.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0);
-    const [firstLine] = buffer.toString("latin1", 0, bytesRead).split("\n");
-    return firstLine || null;
+    const [firstLine2] = buffer.toString("latin1", 0, bytesRead).split("\n");
+    return firstLine2 || null;
   } catch {
     return null;
   } finally {
@@ -11823,10 +11841,10 @@ function subagentIdOf(result) {
   return match?.[1]?.trim() || null;
 }
 function stopOfError(raw, at2) {
-  const firstLine = raw.trim().split("\n")[0]?.trim() ?? "";
-  const isRateLimit = /\b429\b|rate[_ -]?limit/i.test(firstLine);
-  const isOverloaded = /\b(?:503|529)\b|overloaded/i.test(firstLine);
-  const detail = isRateLimit ? "rate_limit" : isOverloaded ? "overloaded" : clip(firstLine, 120);
+  const firstLine2 = raw.trim().split("\n")[0]?.trim() ?? "";
+  const isRateLimit = /\b429\b|rate[_ -]?limit/i.test(firstLine2);
+  const isOverloaded = /\b(?:503|529)\b|overloaded/i.test(firstLine2);
+  const detail = isRateLimit ? "rate_limit" : isOverloaded ? "overloaded" : clip(firstLine2, 120);
   return withApiError({ kind: "api-error", detail, resets: null, at: at2 });
 }
 function stopOfTurnEnd(terminationReason, error, at2) {
@@ -12194,6 +12212,8 @@ async function handleHook(stdin, deps) {
         await pressedBeforeRead(held, pressedFirst.deliveryId);
         applied2.notes.push(pressedFirst.note);
       }
+      const queued = queuedBefore(await store.read(), typed.text, message2);
+      if (queued) applied2.notes.push(queued);
     }
     let next = tracker;
     await agyStore.sessionStore(dir, root, now, async () => void 0).update((s) => {

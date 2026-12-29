@@ -53,6 +53,25 @@ test('an answer pressed before a message typed during a run goes as its own mess
   expect(w.sent[0]?.text).toStartWith(`${ANSWER}\nThe user pressed this before the last message they typed.`)
 })
 
+test('a message typed during a run names the queued answer pressed before it, and one typed before the answer does not', async () => {
+  const { answer, endCancelWait } = await askedInbox()
+  await prompt('Write the README too')
+  await call('agent_start', {})
+  await call('input', { source: 'interactive', text: 'keep it short' })
+  w.clock += 100
+  await answer()
+  await endCancelWait()
+  w.clock += 100
+  await call('input', { source: 'interactive', text: 'stop, use neither' })
+
+  const first = await prompt('keep it short')
+  const second = await prompt('stop, use neither')
+
+  expect(w.sent.map(send => send.text)).toEqual([ANSWER])
+  expect(JSON.stringify(first ?? null)).not.toContain('you may still get')
+  expect(second?.message?.content).toContain('earlier answer to "Use Node or Python?": Node.')
+})
+
 test.each(['/model', '/compact keep the plan', '/inbox', '!ls', '$ 1 + 1', '.'])(
   '%s during a run says nothing about order',
   async command => {

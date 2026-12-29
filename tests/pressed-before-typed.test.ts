@@ -5,7 +5,12 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { typedAt, typedSinceTurn } from '../core/domain/presence'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
-import { givePressedBefore, pressedBeforeRead, pressedBeforeRefused } from '../core/runtime/pressed-before-typed'
+import {
+  givePressedBefore,
+  pressedBeforeRead,
+  pressedBeforeRefused,
+  queuedBefore,
+} from '../core/runtime/pressed-before-typed'
 import { recorded } from '../core/runtime/session-presses'
 import { withTypedTime } from '../core/runtime/session-turns'
 import { NO_HOLDS } from '../core/view/timing'
@@ -102,6 +107,40 @@ test('answers sent after a message typed while they waited say under the ones pr
   await settle()
 
   expect(world.sent).toEqual([[DEPLOYED, NEWER, 'Re "Run the tests first?": No'].join('\n')])
+})
+
+test('a typed message names the answers sent before it that the agent has not read, and none sent after it', async () => {
+  const { world, host, answer, settle } = await askedSession([DEPLOY, TESTS])
+  await answer(0, 'Yes')
+  await settle()
+  const typed = typedAt('stop', world.clock + 1)
+  world.clock += 100
+  await answer(1, 'No')
+  await settle()
+  const s = await host.read()
+  const deploySend = s.sent[0]?.deliveryId
+  if (!deploySend) throw new Error('nothing sent')
+
+  expect(queuedBefore(s, 'stop', typed)).toBe(
+    'inbox: you may still get the user\'s earlier answer to "Deploy to production?": Yes. They typed this prompt after it. Where the two differ, follow the prompt.',
+  )
+  expect(queuedBefore(s, 'stop', typedAt('stop', world.clock + 1))).toBe(
+    'inbox: you may still get the user\'s earlier answer to "Deploy to production?": Yes, and their earlier answer to "Run the tests first?": No. They typed this prompt after them. Where they differ, follow the prompt.',
+  )
+  expect(queuedBefore(s, DEPLOYED, typed)).toBeNull()
+  expect(queuedBefore(s, 'stop', null)).toBeNull()
+  await pressedBeforeRead(host, deploySend)
+  expect(queuedBefore(await host.read(), 'stop', typed)).toBeNull()
+})
+
+test('a typed message names an unread press that answers no question by how its message starts', async () => {
+  const { host } = await askedSession([DEPLOY])
+  const s = await host.read()
+  const fix = { text: 'Fix the failing check.\nIts log is below.', press: null, at: 10, row: 'r1', queuedId: null }
+
+  expect(queuedBefore({ ...s, sent: [{ ...fix, pressedAt: 10, deliveryId: 'd1' }] }, 'stop', typedAt('stop', 20))).toBe(
+    'inbox: you may still get the user\'s earlier message, which starts "Fix the failing check". They typed this prompt after it. Where the two differ, follow the prompt.',
+  )
 })
 
 test('an answer too long to go beside the typed message goes as its own message and says that a newer one may exist', async () => {

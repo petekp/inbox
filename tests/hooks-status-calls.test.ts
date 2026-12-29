@@ -125,6 +125,7 @@ test('a ledger update shows before its Status call returns', async ($, on) => {
 
   expect(session!.ledger.items).toEqual([])
   expect(session!.ledger.overview).toBeNull()
+  expect(w.statusPrompts.at(-1)).toContain('use node')
   expect(w.statusPrompts.at(-1)).not.toContain('Use Node or Python?')
   release()
   await clock.settle()
