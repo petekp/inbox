@@ -73,6 +73,7 @@ test('saved views survive restart as read-only and never cross host or session b
   const directory = await (await read('/api/sessions')).json()
   await loadCachedDirectory(storage(), origin, async () => directory)
   const sessions = await loadCachedDirectory(storage(), origin, unavailable)
+  expect(sessions.entries.map(entry => entry.id)).toContain(session)
   expect(sessions.entries.map(entry => entry.id)).toEqual(directory.entries.map((entry: { id: string }) => entry.id))
   expect(sessions.entries.every(entry => !entry.fresh && entry.readOnly && entry.state === 'disconnected')).toBe(true)
   const reopened = { ...live, name: 'Reconnected session', rowVersion: 'new-view' }
@@ -95,23 +96,16 @@ test('saved views survive restart as read-only and never cross host or session b
     }),
   ).rejects.toMatchObject({ reason: 'helper-version' })
   const shared = storage()
-  let release!: (value: unknown) => void
-  const older = loadCachedInbox(
-    shared,
-    origin,
-    session,
-    () =>
-      new Promise(resolve => {
-        release = resolve
-      }),
-  )
-  await loadCachedInbox(shared, origin, session, async () => reopened)
-  release(live)
+  const slowView = Promise.withResolvers<unknown>()
+  const older = loadCachedInbox(shared, origin, session, () => slowView.promise)
+  const latest = { ...live, name: 'After the second update', rowVersion: 'latest-view' }
+  await loadCachedInbox(shared, origin, session, async () => latest)
+  slowView.resolve(live)
   await older
-  expect((await loadCachedInbox(storage(), origin, session, unavailable)).name).toBe('Reconnected session')
+  expect((await loadCachedInbox(storage(), origin, session, unavailable)).name).toBe(latest.name)
   const oversized = { ...directory, error: 'x'.repeat(4 * 1024 * 1024) }
   await loadCachedDirectory(shared, origin, async () => oversized)
-  expect((await loadCachedInbox(shared, origin, session, unavailable)).name).toBe('Reconnected session')
+  expect((await loadCachedInbox(shared, origin, session, unavailable)).name).toBe(latest.name)
   expect((await loadCachedDirectory(shared, origin, unavailable)).error.length).toBeLessThan(1000)
   const other = origin + '/other'
   const slow = Promise.withResolvers<unknown>()

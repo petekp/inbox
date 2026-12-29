@@ -215,6 +215,7 @@ var TERMINAL_CONTROL = new RegExp(
   ].join("|"),
   "g"
 );
+var CUT = "\u2026[cut]";
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
 var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
@@ -493,6 +494,15 @@ var TOOL_FIELDS = {
 // ../core/domain/record-input.ts
 var MAX_STEPS = 3;
 var READ_STEPS = MAX_STEPS + 3;
+
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
 
 // ../core/domain/presence.ts
 var AWAY_MS = 4 * 60 * 6e4;

@@ -70,6 +70,8 @@ export type HostContext = {
   askFor(ctx: OmpContext, id: string): SessionHost<OmpState>['ask']
   /** The server and the name there of a tool a connected server gives, or null for any other tool. */
   serverToolOf(tool: string): ServerTool | null
+  /** The names of the commands extensions, prompts and skills add to omp. */
+  commandNames(): string[]
   dropTools(): Promise<void>
   showBand(ctx: OmpContext): void
   inboxModelOf(ctx: OmpContext): InboxModel

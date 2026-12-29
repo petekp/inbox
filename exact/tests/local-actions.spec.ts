@@ -175,13 +175,29 @@ test('row selection preserves an open reply and follows new work after explicit 
   expect(advanceSelection(['removed', removed, open, first]).asks).toBe(removed.asks[first.askIndex]!.id)
 })
 
-test('visual rows retain outgoing panels until they leave', () => {
+test('a row that opens as another closes waits for its space, and a row that is gone holds the rest in place', () => {
   const row = view.askGroups[0]!.rows.find(row => row.state === 'open')!
-  const blank = { session: '', signature: '', asks: [], finds: [], prs: [], deadline: 0 }
+  const blank = {
+    session: '',
+    signature: '',
+    asks: [],
+    finds: [],
+    prs: [],
+    holds: false,
+    heldUntil: 0,
+    asksEmptied: false,
+    findsEmptied: false,
+    deadline: 0,
+  }
   const opened = advanceMotion(['open', view, row.id, '', '', '', '', blank, 0, false, []])
   const closing = advanceMotion(['close', view, '', '', '', '', '', opened, 10, false, []])
   expect(closing.asks[0]?.rows.find(r => r.id === row.id)?.phase).toBe('closing')
-  expect(closing.asks[0]?.rows.find(r => r.id === row.id)?.panel.title).toBe(row.title)
+  expect(closing.holds).toBe(true)
+  const other = view.asks.find(r => r.state === 'open' && r.id !== row.id)
+  if (!other) throw new Error('the fixture has no second open row')
+  const swapped = advanceMotion(['swap', view, other.id, '', '', '', '', opened, 10, false, []])
+  const swappedRow = swapped.asks.flatMap(g => g.rows).find(r => r.id === other.id)
+  expect(swappedRow).toMatchObject({ phase: 'opening', waits: true })
   const reversed = advanceMotion(['reverse', view, row.id, '', '', '', '', closing, 30, false, []])
   expect(reversed.asks[0]?.rows.find(r => r.id === row.id)?.phase).toBe('opening')
   const removed = {
@@ -190,23 +206,25 @@ test('visual rows retain outgoing panels until they leave', () => {
     askGroups: view.askGroups.map(g => ({ ...g, rows: g.rows.filter(r => r.id !== row.id) })),
   }
   const leaving = advanceMotion(['gone', removed, '', '', '', '', '', reversed, 40, false, []])
-  expect(leaving.asks[0]?.rows.some(r => r.id === row.id && r.phase === 'leaving')).toBe(true)
+  expect(leaving.asks[0]?.rows.some(r => r.id === row.id)).toBe(false)
+  expect(leaving.holds).toBe(true)
   const finished = advanceMotion(['gone', removed, '', '', '', '', '', leaving, 10000, false, []])
-  expect(finished.asks[0]?.rows.some(r => r.id === row.id)).toBe(false)
+  expect(finished.holds).toBe(false)
   const reduced = advanceMotion(['reduced', removed, '', '', '', '', '', reversed, 40, true, []])
   expect(reduced.asks[0]!.rows.some(r => r.id === row.id)).toBe(false)
-  expect(reduced.deadline).toBe(0)
+  expect(reduced).toMatchObject({ holds: false, deadline: 0 })
   const pr = view.prLines.find(line => line.kind === 'thread')!
   const prOpen = advanceMotion(['pr-open', view, '', '', pr.id, '', '', blank, 0, false, []])
   const prClosed = advanceMotion(['pr-close', view, '', '', '', '', '', prOpen, 10, false, []])
-  expect(prClosed.prs.find(line => line.id === pr.id)).toMatchObject({ phase: 'closing', panel: pr })
+  expect(prClosed.prs.find(line => line.id === pr.id)).toMatchObject({ phase: 'closing', hasPanel: true })
   const prReversed = advanceMotion(['pr-reverse', view, '', '', pr.id, '', '', prClosed, 30, false, []])
   expect(prReversed.prs.find(line => line.id === pr.id)?.phase).toBe('opening')
   const withoutPr = { ...view, prLines: view.prLines.filter(line => line.id !== pr.id) }
   const prLeaving = advanceMotion(['pr-gone', withoutPr, '', '', '', '', '', prReversed, 40, false, []])
-  expect(prLeaving.prs.find(line => line.id === pr.id)?.phase).toBe('leaving')
+  expect(prLeaving.prs.some(line => line.id === pr.id)).toBe(false)
+  expect(prLeaving.holds).toBe(true)
   const prGone = advanceMotion(['pr-gone', withoutPr, '', '', '', '', '', prLeaving, 10000, false, []])
-  expect(prGone.prs.some(line => line.id === pr.id)).toBe(false)
+  expect(prGone.holds).toBe(false)
 })
 
 test('opening a file shows it as it was then, and refuses a missing file, a link and a file past the limit', async () => {

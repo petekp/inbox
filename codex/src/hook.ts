@@ -27,6 +27,7 @@ import {
   cutOffTurn,
   turnEnded,
   turnStarted,
+  withTypedTime,
 } from '../../core/runtime/session-turns'
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
@@ -49,6 +50,8 @@ import { turnSeen } from '../../core/runtime/session-presence'
 import type { ActiveTurn } from '../../types'
 import { sessionStore } from './state'
 import { lockedCommandStore } from '../../node-host/session-state'
+import { typedSinceTurn } from '../../core/domain/presence'
+import { giveBesidePrompt, heldHost, settleBesidePrompt } from './beside-prompt'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -138,7 +141,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   const meta = await rolloutMeta(input.transcript_path)
   // INBOX_IN_EXEC lets a test drive a whole session through `codex exec`.
   if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null
-  const { update: write, read } = sessionStore(dir, id, now, deps.onWrite)
+  const store = sessionStore(dir, id, now, deps.onWrite)
+  const { update: write, read } = store
   const named = namedCli(env)
   const cliPath = named ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null)
   const withCli = (s: SessionState): SessionState => (cliPath && s.cliPath !== cliPath ? { ...s, cliPath } : s)
@@ -147,6 +151,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   const withRollout = (s: SessionState): SessionState =>
     rolloutPath !== null && s.transcriptPath !== rolloutPath ? { ...s, transcriptPath: rolloutPath } : s
   const withHost = (s: SessionState): SessionState => withRollout(withCli(s))
+  const held = heldHost(store, dir, id, now)
+  await settleBesidePrompt(held, input)
   let isMarkedBehind = false
   /**
    * Makes the reads of the rollout that the history check needs before the state lock, by checking the state
@@ -262,10 +268,17 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return hasLostEnd ? cutOffTurn(s, now()) : s
       }
-      await write(async s => {
+      const promptNoted = async (s: SessionState) => {
         const current = withHost(await withHistory(withLostEndCutOff(s)))
-        const r = notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
-        notes = r.notes
+
+        return notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
+      }
+      const before = withLostEndCutOff(await read())
+      const pressedFirst = await giveBesidePrompt(held, input, before, (await promptNoted(before)).notes)
+      await write(async s => {
+        const typed = typedSinceTurn(withLostEndCutOff(s), input.prompt ?? '', now())
+        const r = await promptNoted(s)
+        notes = pressedFirst ? [pressedFirst, ...r.notes] : r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state
         const started = noteHook(
@@ -281,7 +294,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         const isUntagged = !isAgentMessage(input.prompt ?? '')
         const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
 
-        return messageTyped(noted, now(), input.prompt ?? '')
+        return withTypedTime(messageTyped(noted, now(), input.prompt ?? ''), typed)
       })
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),

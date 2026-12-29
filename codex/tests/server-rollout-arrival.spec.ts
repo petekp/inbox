@@ -169,15 +169,23 @@ test('a queued Explain the rollout saved mid-turn stops reading Queued in the ne
   const feedbackAt = async (at: number) => {
     setNow(at)
     const r = (await call('inbox_view', {})) as unknown as {
-      result: { structuredContent: { needsYou: { questions: { feedback: { is: string } | null }[] } } }
+      result: {
+        structuredContent: {
+          needsYou: { questions: { id: string; feedback: { is: string; label?: string } | null }[] }
+        }
+      }
     }
 
-    return r.result.structuredContent.needsYou.questions[0]?.feedback?.is
+    const row = r.result.structuredContent.needsYou.questions.find(q => q.id === 'i1')
+    assert.ok(row?.feedback)
+    return row.feedback
   }
-  assert.equal(await feedbackAt(PRESSED_AT + 5_000), 'queued')
+  assert.equal((await feedbackAt(PRESSED_AT + 5_000)).is, 'queued')
 
   appendFileSync(transcript, JSON.stringify(userMessageRow(message + '\n', PRESSED_AT + 5_000)) + '\n')
 
-  assert.notEqual(await feedbackAt(PRESSED_AT + 5_000 + ROLLOUT_ARRIVAL_AFTER_MS), 'queued')
+  const feedback = await feedbackAt(PRESSED_AT + 5_000 + ROLLOUT_ARRIVAL_AFTER_MS)
+  assert.equal(feedback.is, 'working')
+  assert.equal(feedback.label, 'Explaining…')
   assert.equal((await readState(dir, 's1')).lastActions.i1?.delivery?.state, 'arrived')
 })

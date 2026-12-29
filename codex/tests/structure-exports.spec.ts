@@ -62,7 +62,7 @@ test('the exports gate fails on an export nothing imports, even in a file anothe
     'hooks/lib.ts':
       'export const used = 1\nexport function leftover() {}\nexport const { a, b: [c] } = { a: 1, b: [2] }\n',
     'omp/src/host.ts': 'export default function () {}\nexport const extra = 1\n',
-    'videos/src/videos.ts': 'export const TIMELINES = {}\nexport type Video = string\n',
+    'tools/videos/src/videos.ts': 'export const TIMELINES = {}\nexport type Video = string\n',
   })
 
   assert.deepEqual(result.unused, [
@@ -71,7 +71,7 @@ test('the exports gate fails on an export nothing imports, even in a file anothe
     'hooks/lib.ts a',
     'hooks/lib.ts c',
     'omp/src/host.ts extra',
-    'videos/src/videos.ts Video',
+    'tools/videos/src/videos.ts Video',
   ])
   assert.equal(result.status, 1, result.output)
 })

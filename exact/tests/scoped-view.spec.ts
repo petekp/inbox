@@ -14,6 +14,7 @@ import {
   localCatalogId,
   reconcileLocalPressReceipt,
 } from '../bridge/local-sessions'
+import type { Storage } from '../app.contract'
 import { clientSnapshot } from '../bridge/client-schema'
 import { prepareLocal } from '../bridge/local-actions'
 import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-actions'
@@ -497,19 +498,24 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
   })
   registerScopedActions(actions)
 
-  // Key matches scopeId so client cache accepts it, and name unwraps Summary.name.
   expect(view.key).toBe(fleetId)
   expect(view.name).toBe('Coordinator')
-  const cachedStorage = {
-    fs: {
-      readFile: async () => new TextEncoder().encode(JSON.stringify({ origin: 'http://127.0.0.1:8877', views: [] })),
-      atomicWriteFile: async () => undefined,
-      readdir: async () => [],
-      unlink: async () => undefined,
-    },
-  }
-  const cached = await loadCachedInbox(cachedStorage as never, 'http://127.0.0.1:8877', fleetId, async () => view)
-  expect(cached.key).toBe(fleetId)
+  const origin = 'http://127.0.0.1:8877'
+  let bytes = new Uint8Array()
+  const storage = () =>
+    ({
+      fs: {
+        readFile: async () => bytes.buffer,
+        atomicWriteFile: async (_uri: string, data: Uint8Array | ArrayBuffer) => {
+          bytes = new Uint8Array(data).slice()
+        },
+      },
+    }) as unknown as Storage
+  await loadCachedInbox(storage(), origin, fleetId, async () => view)
+  const cached = await loadCachedInbox(storage(), origin, fleetId, async () => {
+    throw new Error('offline')
+  })
+  expect(cached).toMatchObject({ key: fleetId, connected: false, readOnly: true, asks: view.asks })
 
   // Prefix options preserve distinct buttons and digests use row-sha256-v2:.
   const prefixAsk = view.asks.find(a => a.title === 'Proceed?')!
@@ -520,12 +526,14 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
   ])
   expect(prefixAsk.options[0]!.button.key).not.toBe(prefixAsk.options[1]!.button.key)
 
-  // Permission ask excludes Reply & Dismiss.
-  const permAsk = view.asks.find(a => a.title === 'Allow shell command?')!
+  const permAsk = view.asks.find(a => a.title === 'Allow shell command?')
+  if (!permAsk) throw new Error('Missing permission question')
+  expect(permAsk.actions.map(a => a.label)).toContain('Allow (recommended)')
   expect(permAsk.actions.some(a => a.command === 'reply' || a.label === 'Dismiss')).toBe(false)
 
-  // Read-only session disables non-local press actions.
-  const roAsk = view.asks.find(a => a.title === 'Read only ask?')!
+  const roAsk = view.asks.find(a => a.title === 'Read only ask?')
+  if (!roAsk) throw new Error('Missing read-only question')
+  expect(roAsk.actions.map(a => a.label)).toContain('Approve')
   expect(roAsk.actions.every(a => a.disabled)).toBe(true)
 
   // Inline Status rows emit branch + distinct press action keys.

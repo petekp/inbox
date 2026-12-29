@@ -742,6 +742,13 @@ export type ActiveTurn = {
   isLost?: true
 }
 
+/**
+ * When the person sent a message they typed: at `at`, after every press they made from `since` on. A host that hears a
+ * message only as the agent reads it does not know when the person typed one that waited for a turn's end, so there
+ * `since` is when the last turn ended.
+ */
+export type TypedTime = { at: number; since: number }
+
 /** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
 export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
 
@@ -1040,9 +1047,9 @@ export type Session = {
      * Set when the turn ended with no end event, as at a quit or a crash, with the session's `turnsStarted` then.
      * `isRead` says a catch-up that began after the cut-off applied. The turn keeps its words and activity for a run
      * that starts again with no prompt, as omp's `/restart` does, until a new prompt drops them, or a new turn starts
-     * once a catch-up read them.
+     * once a catch-up read them. An earlier build saved no `at`.
      */
-    cutOff?: { turnsStarted: number; isRead: boolean }
+    cutOff?: { turnsStarted: number; isRead: boolean; at?: number }
   }
   /** The inbox text the agent last read beside a prompt, and the closed items it was told about. */
   told: Told
@@ -1073,6 +1080,8 @@ export type Session = {
      * it folds, once its Undo ends.
      */
     lastTypedMessageAt: number | null
+    /** The last typed message whose order among the presses is known. A slash command does not count. */
+    typedTime?: TypedTime | null
     /**
      * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
      * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.

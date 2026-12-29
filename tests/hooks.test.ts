@@ -226,14 +226,16 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
         url: null,
       })),
     ])
-    let checked = 0
+    expect(prRows.length).toBeGreaterThan(1)
     for (const row of prRows) {
       await clock.advance(PRESS_GUARD_MS)
       const selectKey = look === 'terminal' ? `title-${row.id}` : `select-${row.id}`
-      if (!(await pane.find({ key: selectKey }))) continue
-      if (look === 'terminal') await pane.press({ key: selectKey })
-      else await click(pane, { x: 0, y: 0, in: selectKey })
-      await clock.settle()
+      if (await pane.find({ key: selectKey })) {
+        if (look === 'terminal') await pane.press({ key: selectKey })
+        else await click(pane, { x: 0, y: 0, in: selectKey })
+        await clock.settle()
+      }
+      expect(await pane.find({ key: `collapse-${row.id}` }), `${look} opens ${row.id}`).toBeDefined()
       const { controls } = await drawn()
       const labels = [...row.labels.filter(a => !a.isFollowUp), ...row.labels.filter(a => a.isFollowUp)].map(
         a => a.label,
@@ -241,9 +243,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       expect(inOrder(controls, labels), `${look} ${row.id}: ${controls.join(', ')}`).toBe(true)
       const links = (await pane.findAll({ type: 'Link' })).map(l => l.props.href)
       expect(links, `${look} ${row.id} links`).toEqual(look === 'desktop' && row.url ? [row.url] : [])
-      checked++
     }
-    expect(checked, `${look} PR rows checked`).toBeGreaterThan(1)
 
     if (look === 'terminal') await pane.press({ key: 'tab-overview' })
     else {

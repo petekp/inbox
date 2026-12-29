@@ -76,12 +76,14 @@ for (const look of ['terminal', 'desktop'] as const) {
     await show('prs')
     await clock.settle()
     expect(linked()).toEqual(['acme/greet#15'])
-    expect(await pane.find({ key: 'settled-pr:acme/greet#12' })).toBeDefined()
-    expect(await pane.find({ key: 'settled-pr:acme/greet#14' })).toBeDefined()
-    expect(await pane.find({ text: /Merged/ })).toBeDefined()
-    if (look === 'desktop') return
+    for (const ref of ['acme/greet#12', 'acme/greet#14']) {
+      expect((await pane.find({ key: `settled-pr:${ref}` }))?.text).toContain('Merged')
+      expect(await pane.find({ key: `undo-pr:${ref}` })).toBeDefined()
+    }
     await clock.advance(PRESS_GUARD_MS)
-    await pane.press({ key: 'undo-pr:acme/greet#12' })
+    const undo = 'undo-pr:acme/greet#12'
+    if (look === 'desktop') await click(pane, { x: 1, y: 0, in: undo })
+    else await pane.press({ key: undo })
     await clock.settle()
     expect(linked()).toEqual(['acme/greet#15', 'acme/greet#12'])
     expect(await pane.find({ key: 'settled-pr:acme/greet#12' })).toBeUndefined()

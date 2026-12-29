@@ -9,7 +9,7 @@ import { conversationSwitched, switchOf } from './mod/mod-load'
 import { paneClosed, paneMessaged, panePressed, paneScrolled } from './mod/mod-pane-events'
 import { paneTree } from './mod/mod-pane-render'
 import { type Mod, PANE } from './mod/mod-ports'
-import { commandRowStored, ownMessageStored, promptSubmitted, replyStored } from './mod/mod-prompts'
+import { commandRowStored, ownMessageStored, promptEntered, promptSubmitted, replyStored } from './mod/mod-prompts'
 import { callInput, noteRanCall } from './mod/mod-records'
 import { NO_SESSION, PRESENT } from './mod/mod-sessions'
 import { inboxCommand } from './mod/mod-command'
@@ -231,9 +231,13 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const notes = await promptSubmitted(modOf($), e)
+    const m = modOf($)
+    const beside = await promptSubmitted(m, e)
+    const { notes } = beside
+    const r = await next(notes.length === 0 ? e : { ...e, context: [...(e.context ?? []), ...notes] })
+    await promptEntered(m, beside, r)
 
-    return notes.length === 0 ? next(e) : next({ ...e, context: [...(e.context ?? []), ...notes] })
+    return r
   })
 
   on('turn.start', async ($, e, next) => {

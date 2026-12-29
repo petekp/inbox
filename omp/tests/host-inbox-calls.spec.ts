@@ -126,6 +126,7 @@ test('a next build keeps a record of each Status call beside the saved sessions,
   await prompt('Add a greeting CLI')
   await endAgent('Plan written. Which runtime?')
   await settle()
+  expect(state().ledger.overview?.head?.title).toBe('Adding a greeting CLI')
   expect(existsSync(join(w.dir, 'overview-calls'))).toBe(false)
 
   createInbox(pi(), { ...deps(), isNextBuild: true })
@@ -137,7 +138,10 @@ test('a next build keeps a record of each Status call beside the saved sessions,
   const hasRecord = () => existsSync(folder) && readdirSync(folder).some(n => n.endsWith('.jsonl'))
   while (isPending(hasRecord)) await Bun.sleep(5)
   const names = readdirSync(folder)
-  const record = JSON.parse(readFileSync(join(folder, names[0]!), 'utf8'))
+  expect(readdirSync(join(w.dir, 'overview-calls'))).toEqual(['s2'])
+  const name = names[0]
+  if (!name) throw new Error('No Status call saved')
+  const record = JSON.parse(readFileSync(join(folder, name), 'utf8'))
 
   expect(names).toEqual([expect.stringMatching(/^\d{13}-reply\.jsonl$/)])
   expect(record).toMatchObject({
@@ -146,7 +150,7 @@ test('a next build keeps a record of each Status call beside the saved sessions,
     exchange: { kind: 'reply', exchange: { reply: 'Plan written. Which runtime?' } },
     isParsed: true,
   })
-  expect(record.prompt).toBe(w.statusCompletions.at(-1)!.prompt)
+  expect(record.prompt).toBe(w.statusCompletions.at(-1)?.prompt)
   expect(record.attempts.map((a: { model: string }) => a.model)).toEqual([`${sonnet.provider}/${sonnet.id}`])
   expect(record.after.head?.title).toBe('Adding a greeting CLI')
 })
@@ -328,6 +332,8 @@ test('a failing inbox model marks the update failed, and the next turn retries t
   await prompt('again')
   await endAgent('Done again.')
   await settle()
+  const replies = w.completions.map(c => c.prompt.split('<reply>\n')[1]?.split('\n</reply>')[0])
+  expect(replies).toEqual(['Done.', 'Done.', 'Done again.'])
   expect(state().presence.ledgerState).toBe('current')
   expect(state().pending).toEqual([])
 })

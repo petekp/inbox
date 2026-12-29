@@ -25,6 +25,13 @@ herdr/mods/inbox/jsconfig.json
 # The tab page `npm --prefix codex run dev` keeps built
 codex/.dev/
 
+# Inbox UI Studio builds a local page and saves edits to a design file.
+**/inbox-ui-studio/dist/
+/inbox-ui-studio.json
+**/inbox-ui-studio/inbox-ui-studio.json
+/inbox-design.json
+**/inbox-ui-studio/inbox-design.json
+
 # Eval results, written on every run
 evals/results/
 
@@ -32,13 +39,13 @@ evals/results/
 fuzz/out/
 
 # The video project's renders, takes and cut clips, which its scripts make again
-videos/out/
-videos/takes
-videos/public/*/takes
-videos/public/*/stills
+**/videos/out/
+**/videos/takes
+**/videos/public/*/takes
+**/videos/public/*/stills
 # Music licensed for the post, not for sharing in this repo
-videos/public/music
+**/videos/public/music
 # App icons copied from the installed apps, which are their makers' trademarks
-videos/public/icons
+**/videos/public/icons
 
 .derived-data/
