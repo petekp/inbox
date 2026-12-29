@@ -3109,6 +3109,11 @@ function goalRefusal(o, start, kind, now) {
   if (why === null || start === o || !isSameGoal || isTakenUp2) return why;
   return refusalOf(start, kind, now) === null ? null : why;
 }
+function advancesMetGoal(metGoal, metMilestones, text3, milestones) {
+  if (hasSameWords(text3, metGoal.text)) return false;
+  const oldNames = new Set(metMilestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
+  return milestones.some((m) => isOpen(m) && !oldNames.has(nameKey(m.name)));
+}
 
 // ../core/domain/status-steps.ts
 var AGENT = /^(?:the\s+)?agent$/i;
@@ -3384,7 +3389,9 @@ function namesGoal(o, op, held = o) {
 function goalLineRefusal(o, op, revisedFrom) {
   const text3 = clipWords(op.text, DESCRIPTION_KEPT);
   const g = o.goal;
-  const isCurrent = namesGoal(o, op, revisedFrom ?? o);
+  const kept2 = op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status }));
+  const isAdvanced = isGoalMet(o) && g !== null && advancesMetGoal(g, o.milestones, text3, kept2);
+  const isCurrent = namesGoal(o, op, revisedFrom ?? o) && !isAdvanced;
   const isPrevious = g?.was != null && restatesGoal(text3, g.was);
   const isRemoved = o.removedGoals.some((key) => restatesGoal(text3, key));
   if (op.milestones.length < MILESTONES_MIN) return "few-milestones";
