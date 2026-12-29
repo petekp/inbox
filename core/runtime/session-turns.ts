@@ -423,7 +423,7 @@ export function applied<S extends Session>(
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
   const ledger = update
     ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s))
-    : withOfferOlder(s.ledger, ex.press)
+    : withOfferOlder(s.ledger, ex)
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed
   const isCurrent = !hasDroppedReply
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1

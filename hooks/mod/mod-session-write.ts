@@ -13,7 +13,7 @@ import {
   type Owner,
 } from './mod-sessions'
 import { emptySession, upgradeSession } from '../../core/view/session-files'
-import { withMilestoneOfferSettled } from '../../core/runtime/milestone-offer-settled'
+import { withMilestoneOfferSettled } from '../../core/view/milestone-offer-settled'
 import { pruned } from '../../core/runtime/session-presses'
 import { movedLegacyCommands } from '../../core/runtime/command-store'
 import { heldReplies } from '../../core/view/timing'

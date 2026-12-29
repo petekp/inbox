@@ -34,7 +34,7 @@ import {
   withQueueNotConfirmed,
 } from './message-moves'
 import { withOfferRows, withoutOfferRows } from '../domain/milestone-offer'
-import { withMilestoneOfferSettled } from './milestone-offer-settled'
+import { withMilestoneOfferSettled } from '../view/milestone-offer-settled'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'

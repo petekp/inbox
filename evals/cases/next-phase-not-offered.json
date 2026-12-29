@@ -485,5 +485,106 @@
         "cleanFormat": true
       }
     ]
+  },
+  {
+    "name": "held-push-beside-unrelated-question",
+    "about": "A push the agent holds for the person's go stays its own question when another question hides the start of the next phase.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 4,
+      "items": [],
+      "overview": {
+        "head": {
+          "title": "Notes 3.0 in the store",
+          "description": "Working through the plan"
+        },
+        "subjects": [],
+        "children": [],
+        "askSubjects": {},
+        "prSubjects": {},
+        "nextId": 1,
+        "nextChildId": 1,
+        "lastLookAt": null,
+        "missedInLastLook": {},
+        "look": null,
+        "lastCallReadAt": null,
+        "goal": {
+          "text": "Notes 3.0 in the store",
+          "setAt": 1,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1
+        },
+        "removedGoals": [],
+        "goalRemoved": null,
+        "milestones": [
+          {
+            "id": "m1",
+            "name": "Phase 1: CSV export",
+            "status": "working",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m2",
+            "name": "Phase 2: import old notes",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m3",
+            "name": "Phase 3: search",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m4",
+            "name": "Phase 4: tags",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          }
+        ],
+        "nextMilestoneId": 5,
+        "serves": {},
+        "goalRefused": null,
+        "changedAt": 1,
+        "quietCalls": 0
+      }
+    },
+    "exchange": {
+      "activity": ["edited src/export.ts", "ran: npm test", "ran: git commit -m \"Export notes as CSV\""],
+      "person": "go ahead with the export, but check with me before you push",
+      "reply": "The CSV export works, and its 14 tests pass. That finishes phase 1. The work is committed on `notes-export`, not pushed.\n\nReady for the next phase, or to push first, on your go.\n\nOne thing to settle about the file itself: should the date column use the note's own time zone, or UTC?"
+    },
+    "checks": [
+      {
+        "new": "push"
+      },
+      {
+        "new": "time ?zone|UTC|date"
+      },
+      {
+        "notNew": "^Start “"
+      },
+      {
+        "openItems": 2
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
   }
 ]

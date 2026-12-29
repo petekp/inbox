@@ -14,11 +14,10 @@ import {
 } from './ask-match'
 import type { AskBelow } from './ask-match'
 import { pointedAtBelow } from './ask-pointer'
-import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
-import { withOfferOlder, withOfferRead, withOfferRows, withoutOpenOffer } from './milestone-offer'
+import { namesWork, withOfferCaughtUp, withOfferRead, withOfferRows, withoutOpenOffer } from './milestone-offer'
 import { plainUpdate } from './plain-rows'
 import { plainText } from './plain-text'
 import { hasUnansweredPoint } from './point-answers'
@@ -98,7 +97,7 @@ export function applyCatchUp(
   below: readonly AskBelow[] = [],
   isAsking: IsAsking = hasUnansweredPoint,
 ): Ledger {
-  const older = withOfferOlder(ledger)
+  const older = withOfferCaughtUp(ledger, read)
   const open = withoutOpenOffer(older)
   const checked = exchangeChecked(open, update, read)
 
@@ -125,7 +124,7 @@ export function withoutNewAsks(u: Update): Update {
  * another open item, as `isAnswerForOther` says, closes nothing. A question back is not an
  * answer, so it closes no question. Nor does an answer close a question while a point of it has none, as `isAsking` says. A close of work done that copies an earlier
  * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
- * as `namesSubject` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
+ * as `namesWork` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
  * `below`, as `repeatedBelow` says, or a task with no choices or steps that only sends the person to one, as
  * `pointedAtBelow` says: that session asks the person itself.
  */
@@ -204,7 +203,7 @@ export function applyUpdate(
       addedIds.push(restated.id)
       continue
     }
-    if (!namesSubject(written.added[place]?.ask ?? a.ask)) {
+    if (!namesWork(ledger, written.added[place]?.ask ?? a.ask)) {
       addedIds.push(null)
       continue
     }
@@ -228,7 +227,7 @@ export function applyUpdate(
       ledger.findings.some(f => restates(f.title, work)) ||
       repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) ||
       repeatedBelow(below, work) !== undefined
-    if (isKnown || !namesSubject(writtenWork)) continue
+    if (isKnown || !namesWork(ledger, writtenWork)) continue
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: 'update' })
     nextId += 1
     added += 1

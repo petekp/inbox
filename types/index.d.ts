@@ -323,11 +323,16 @@ export type Item = {
   points?: Point[]
   /** The milestone this question offers to start. Only the item of the ledger's `milestoneOffer` has it. */
   startsMilestone?: string
+  /** The open questions whose go a step of `options` gives. Only the item of the ledger's `milestoneOffer` has them. */
+  stepAsks?: StepAsk[]
 }
+
+/** The step `step` of an offer, as "Push first", and the answer `option` to question `id` that a press on it gives. */
+export type StepAsk = { step: string; id: string; option: string }
 
 /**
  * The offer to start the milestone `item.startsMilestone`, which the agent left to the person. `item` is in the ledger's
- * `items` only while the person can act on it, as `core/runtime/milestone-offer-settled.ts` decides.
+ * `items` only while the person can act on it, as `core/view/milestone-offer-settled.ts` decides.
  */
 export type MilestoneOffer = {
   item: Item

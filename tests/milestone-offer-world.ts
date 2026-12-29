@@ -1,3 +1,4 @@
+import { asksOnOfferRow } from '../core/domain/milestone-offer'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import type { RowPress } from '../core/domain/presses'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -5,7 +6,10 @@ import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { runUpdates } from '../core/runtime/session-host'
 import { pruned, recorded } from '../core/runtime/session-presses'
 import { endTurn, notePrompt, turnEnded, turnStarted, withWorkLeft } from '../core/runtime/session-turns'
+import { drawnPreconditions } from '../core/view/press-preconditions'
+import { allRows } from '../core/view/rows'
 import { emptySession } from '../core/view/session-files'
+import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
 import type { Item, Session, TurnEnd } from '../types'
 import { fakeHostWith } from './session-script'
@@ -27,11 +31,16 @@ type Turn = Answers & {
   during?: (s: Session) => Session
 }
 
+const shownIn = (s: Session) => {
+  const onButtons = asksOnOfferRow(s.ledger)
+  return s.ledger.items.filter(i => !onButtons.includes(i))
+}
 const rowOf = (i: Item) => `${i.id} ${i.ask} [${i.options.join(' / ')}]${i.rec ? ` rec ${i.rec}` : ''}`
 
 export async function offerWorld({ plan = PLAN, isDelegate = false }: { plan?: object[]; isDelegate?: boolean } = {}) {
   let state = emptySession()
   let isHeld = false
+  let refusal: string | null = null
   let answers: Answers = {}
   const prompts: string[] = []
   const drawn: string[] = []
@@ -39,7 +48,7 @@ export async function offerWorld({ plan = PLAN, isDelegate = false }: { plan?: o
     read: async () => state,
     update: async change => {
       state = pruned(await change(state), 1_000_000)
-      drawn.push(state.ledger.items.map(rowOf).join('; '))
+      drawn.push(shownIn(state).map(rowOf).join('; '))
       return state
     },
     exclusive: async fn => {
@@ -58,7 +67,15 @@ export async function offerWorld({ plan = PLAN, isDelegate = false }: { plan?: o
 
     return isStatus ? status : ledger
   })
-  const host = { ...made, delegate: async () => (isDelegate ? { parent: null } : null) }
+  const host = {
+    ...made,
+    delegate: async () => (isDelegate ? { parent: null } : null),
+    deliver: async (...sent: Parameters<typeof made.deliver>) => {
+      if (refusal !== null) return { state: 'rejected' as const, reason: refusal }
+      return made.deliver(...sent)
+    },
+  }
+  const view = async () => sessionView(state, await host.now(), host.settleWindowMs, { ...NO_HOLDS, shownSince: 1 })
   const call = (tool: 'record' | 'set_milestones', args: Record<string, unknown>) =>
     host.update(async s => recorded(CLAUDE_CODE, s, tool, args, await host.now(), TOOL_FIELDS, null).state)
   const start = (prompt: string) =>
@@ -89,8 +106,20 @@ export async function offerWorld({ plan = PLAN, isDelegate = false }: { plan?: o
     delivered,
     read: () => state,
     set: (change: (s: Session) => Session) => host.update(change),
-    rows: () => state.ledger.items.map(rowOf),
+    rows: () => shownIn(state).map(rowOf),
+    view,
+    refuse: (reason: string | null) => {
+      refusal = reason
+    },
     press: (p: RowPress) => press(host, p, false, NO_HOLDS),
+    tap: async (label: string) => {
+      const shown = await view()
+      const button = allRows(shown)
+        .flatMap(row => row.actions)
+        .find(a => a.label === label)
+      if (!button) throw new Error(`no row draws ${label}`)
+      return press(host, button.press, false, NO_HOLDS, undefined, drawnPreconditions(shown, button.press))
+    },
     send: async () => {
       await wakeAfterSettle({ ...host, now: async () => (await host.now()) + host.settleWindowMs })
       return delivered.at(-1) ?? ''

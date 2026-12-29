@@ -10,6 +10,7 @@ import type { PrRefreshView } from './pr-refresh'
 import { prClearActions } from './pr-tab'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
+import { asksOnOfferRow } from '../domain/milestone-offer'
 import { sendingIds } from '../domain/point-sends'
 import { isPrRowId, isReplyAction } from '../domain/presses'
 import { feedbackOf, prTabHoldSince } from './feedback'
@@ -20,7 +21,7 @@ import { NO_SYNC_INPUTS, viewSync } from './sync-state'
 import type { GhSync, SyncInputs, ViewSync } from './sync-state'
 import { isRowTab } from './tabs'
 import { drawnVersions, type DrawnVersions } from './press-preconditions'
-import { allRows } from './rows'
+import { allRows, type RowView } from './rows'
 import { GOAL_KEYS_ID } from './status-keys'
 import { collapsedRows } from './collapse'
 import { statusPage } from './status-page'
@@ -29,7 +30,7 @@ import type { StepsPage } from './steps-left'
 import { hasRunningStep } from './steps-rows'
 import type { StepsTeam } from './steps-team'
 import { linkTargetsOf } from './link-targets'
-import type { InboxView } from './view'
+import type { InboxView, ViewInput } from './view'
 import type { StatusPage } from './status-page'
 import type { Holds } from './timing'
 import type { OtherMachine } from '../domain/other-machine'
@@ -62,6 +63,11 @@ export type SessionView = InboxView & {
   /** Each row's last press, by row id, which a look reads for its PR rows and blocks. */
   lastActions: Record<string, LastAction>
   sendingReplies?: string[]
+  /**
+   * The open questions that a button of the row that offers the next milestone stands for. No look draws them as rows
+   * beside it. A page of several sessions lists them on their own.
+   */
+  stepAskRows?: RowView[]
   /** The delivery ids of the messages under way that carry answers to a question's points. */
   sendingAnswers?: string[]
   /** The turn counts each row's feedback reads, as "Explaining…" until the reply to its press. */
@@ -123,19 +129,29 @@ export function drawableView({ undrawable }: UndrawableView): SessionView {
 /** The Status of coordinator `s`, whose `view` every look draws, with what the sessions in `team` hold. `heldRows` is as `stepsPage` takes it. */
 export function coordinatorSteps(
   view: SessionView,
-  s: Session,
+  given: Session,
   now: number,
   team: StepsTeam,
   heldRows: readonly string[],
 ): StepsPage {
+  const s = withoutAsksOnButtons(given)
   const page = stepsPage(s, now, linkTargetsOf(s, view, now), view.sync, team, heldRows)
 
   return withDrawableText(page, key => STORED_KEYS.has(key))
 }
 
+/** `s` as a look draws it: without the questions a button of the offer's row stands for. */
+function withoutAsksOnButtons(s: Session): Session {
+  const ids = asksOnOfferRow(s.ledger).map(i => i.id)
+
+  return ids.length === 0
+    ? s
+    : { ...s, ledger: { ...s.ledger, items: s.ledger.items.filter(i => !ids.includes(i.id)) } }
+}
+
 /** The first part of `sessionView`, for a host that has too little time in one call to do it all. */
 export function undrawableView(
-  s: Session,
+  given: Session,
   now: number,
   settleWindowMs: number,
   holds: Holds = NO_HOLDS,
@@ -143,15 +159,16 @@ export function undrawableView(
   canScrollConversation = false,
   inputs: SyncInputs = NO_SYNC_INPUTS,
   otherMachine: OtherMachine | null = null,
-  versionsOf: Session = s,
+  versionsOf: Session = given,
 ): UndrawableView {
+  const s = withoutAsksOnButtons(given)
   const l = s.ledger
   const lastActions = withoutStalePending(s.lastActions, now)
   const sync = viewSync(s, now, inputs)
   const collapsed = collapsedRows(s)
 
   const linked = sessionPrs(s)
-  const inbox = inboxView({
+  const drawing: ViewInput = {
     ledger: l,
     lastActions,
     sent: s.sent,
@@ -166,7 +183,13 @@ export function undrawableView(
     collapsed,
     canScrollConversation,
     otherMachine,
-  })
+  }
+  const inbox = inboxView(drawing)
+  const stepAsks = s === given ? [] : asksOnOfferRow(given.ledger).map(i => i.id)
+  const stepAskRows =
+    stepAsks.length > 0
+      ? allRows(inboxView({ ...drawing, ledger: given.ledger })).filter(row => stepAsks.includes(row.id))
+      : []
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
   const sendingReplies = s.sent.flatMap(send => {
@@ -184,11 +207,12 @@ export function undrawableView(
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now)
   const steps = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies))
   const choiceIds = steps.note?.decided.map(d => d.id) ?? []
-  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, ...choiceIds, 'session']
+  const rowIds = [...allRows(inbox).map(r => r.id), ...stepAsks, GOAL_KEYS_ID, ...choiceIds, 'session']
   const undrawable: SessionView = {
     ...(sendingReplies.length > 0 && { sendingReplies }),
     ...(sendingAnswers.length > 0 && { sendingAnswers }),
     ...inbox,
+    ...(stepAskRows.length > 0 && { stepAskRows }),
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,

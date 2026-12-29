@@ -88,6 +88,13 @@ function prUndos(prs: readonly DrawnPr[]): ShownUndo[] {
   )
 }
 
+/** What a press on `option` answers: the question that asks for the go on that step, or else `item` itself. */
+function answerOf(item: Item, option: string): { id: string; option: string } {
+  const ask = item.stepAsks?.find(a => a.step === option)
+
+  return ask ? { id: ask.id, option: ask.option } : { id: item.id, option }
+}
+
 export function actionsOf(
   row: { id: string; item: Item | null; finding: Finding | null; steps: HelpStep[]; otherMachine: OtherMachine | null },
   last: LastAction | undefined,
@@ -184,7 +191,7 @@ export function actionsOf(
 
   return [
     ...options.map((option, n) =>
-      action({ action: 'answer', id, option }, option, 'mark', {
+      action({ action: 'answer', ...answerOf(item, option) }, option, 'mark', {
         isPrimary: option === item.rec,
         isFolded: isOptionFolded(n, item.options.length),
       }),

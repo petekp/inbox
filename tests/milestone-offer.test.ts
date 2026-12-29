@@ -32,7 +32,7 @@ const changesOf = (draws: string[]) => draws.filter((d, at) => d !== draws[at - 
 test('a reply that finished a phase and left the next one to the person adds one row, after the Status call and without a flash', async () => {
   const w = await offerWorld()
   const before = w.drawn.length
-  await w.turn({ ...FINISHED, ledger: `NEW: decide | - | Push the branch now? | Push / Not yet | -\n${READY}` })
+  await w.turn(FINISHED)
 
   expect(w.rows()).toEqual([ROW])
   expect(changesOf(w.drawn.slice(before))).toEqual(['', ROW])
@@ -130,7 +130,7 @@ test('a dismissed offer is not made again for its phase, Undo brings it back, an
   expect(w.rows()).toEqual(['i2 Start “Phase 3: search”? [Start] rec Start'])
 })
 
-test('only a line that asks for nothing but the go is left out beside the row', async () => {
+test('only a line that asks for nothing but the go on the phase is left out', async () => {
   const w = await offerWorld()
   await w.turn({
     ...FINISHED,
@@ -147,6 +147,7 @@ test('only a line that asks for nothing but the go is left out beside the row', 
   })
 
   expect(w.read().ledger.items.map(i => i.ask)).toEqual([
+    'Push the branch now?',
     'Which remote should I push to?',
     "Force-push over the reviewer's commits?",
     'Import which notes first?',

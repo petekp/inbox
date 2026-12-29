@@ -1,8 +1,9 @@
 // The one row that offers to start the next milestone of the agent's plan, once a reply finished the work before it and
-// left the start to the person. The inbox model names the milestone and `core/runtime/milestone-offer-settled.ts` decides
+// left the start to the person. The inbox model names the milestone and `core/view/milestone-offer-settled.ts` decides
 // when the row shows.
 
-import type { Exchange, Item, Ledger, Milestone, MilestoneOffer, SessionStatus } from '../../types'
+import type { Exchange, Item, Ledger, Milestone, MilestoneOffer, SessionStatus, StepAsk } from '../../types'
+import { namesSubject } from './ask-subject'
 import { meaningOf, words } from './ask-words'
 import { closedAt, inIdOrder } from './ledger-close'
 import { plainText } from './plain-text'
@@ -30,7 +31,7 @@ export function planBlocks(ledger: Ledger): string[] {
     `<plan>${NL}${plan.map(m => `${m.id} | ${m.name}`).join(NL)}${NL}</plan>`,
     `The agent works through this plan. One more key applies here, and it can stand alone in place of NONE:
 OFFER: <id> | <other steps>
-  At most one line, when <reply> says the work before a phase in <plan> is finished and leaves starting that phase to the person, as in "Ready for the next phase when you are". id: that phase. other steps: up to 2 other steps the reply offers to take now instead, at most 5 words each, separated by " / ", as in "Push first", or "-". Write no NEW line for the phase or for those steps. Write no OFFER line when the agent goes on by itself, waits for something that still runs or for another agent, or asks the person something else first.`,
+  At most one line, when <reply> says the work before a phase in <plan> is finished and leaves starting that phase to the person, as in "Ready for the next phase when you are". id: that phase. other steps: up to 2 other steps the reply offers to take now instead, at most 5 words each, separated by " / ", as in "Push first", or "-". Write no NEW line for the phase. A step that needs the person's yes, such as a push, keeps its own NEW line. Write no OFFER line when the agent goes on by itself, waits for something that still runs or for another agent, or asks the person something else first.`,
   ]
 }
 
@@ -52,6 +53,12 @@ export function withoutOpenOffer(ledger: Ledger): Ledger {
   const items = ledger.items.filter(i => i.startsMilestone === undefined)
 
   return items.length === ledger.items.length ? ledger : { ...ledger, items }
+}
+
+function withoutOffer(ledger: Ledger): Ledger {
+  const { milestoneOffer: _ended, ...rest } = withoutOpenOffer(ledger)
+
+  return rest
 }
 
 /** `ledger` as a model or an agent reads it: without the offer's row, open or closed, which the inbox alone made and keeps. */
@@ -84,7 +91,9 @@ const GO_WORDS = [
   ...'first now then next the a it this these'.split(' '),
 ].map(meaningOf)
 /** What a step such as "Push first" acts on without naming it. */
-const CODE_WORDS = 'branch commit commits change changes'.split(' ').map(meaningOf)
+const CODE_WORDS = 'branch commit commits change changes origin'.split(' ').map(meaningOf)
+/** A name such as "notes-export" or "feat/import", or a number. "Force-push" is one too, so it is no "Push". */
+const BRANCH_OR_COUNT = /\w+(?:[-/_.]\w+)+|\d+/g
 const LEAVES_IT = /^(?:not (?:yet|now)|no|hold|later|wait|skip|cancel)\b/i
 
 /** Whether a question only asks for the go: it has at most one answer that goes on with the work. */
@@ -101,23 +110,62 @@ function namesStart(ask: string, name: string): boolean {
 }
 
 /**
- * Whether `ask` says nothing but the go on `step`, as "Push the branch now?" does for "Push first". One word more, as in
- * "Which remote should I push to?", makes it a question of its own.
+ * Whether `ask` says nothing but the go on `step`, as "Push notes-export now?" does for "Push first". One word more, as
+ * in "Which remote should I push to?", makes it a question of its own.
  */
 function namesStep(ask: string, step: string): boolean {
-  const asked = stemsOf(ask)
+  const asked = stemsOf(ask.replace(BRANCH_OR_COUNT, ' '))
   const own = stemsOf(step).filter(w => !GO_WORDS.includes(w))
   const known = new Set([...GO_WORDS, ...CODE_WORDS, ...own])
 
   return own.length > 0 && own.every(w => asked.includes(w)) && asked.every(w => known.has(w))
 }
 
+/** Whether `ask` says what it is about: a thing it names, or a step the offer of `ledger` holds. */
+export const namesWork = ({ milestoneOffer }: Ledger, ask: string): boolean =>
+  namesSubject(ask) || (milestoneOffer?.item.options ?? []).some(step => namesStep(ask, step))
+
+/** Whether `ask` is about `step`, whatever else it says, as "Which remote should I push to?" is about "Push first". */
+export function isAboutStep(ask: string, step: string): boolean {
+  const asked = stemsOf(ask)
+  const own = stemsOf(step).filter(w => !GO_WORDS.includes(w))
+
+  return own.length > 0 && own.every(w => asked.includes(w))
+}
+
+/** The one open question of `items` that only asks for the go on `step`, with its answer that gives it. */
+export function askOfStep(items: readonly Item[], step: string): StepAsk | null {
+  const asks = items.flatMap((i): StepAsk[] => {
+    const [go, other] = i.options.filter(option => !LEAVES_IT.test(option))
+    const isAnsweredByOnePress = i.kind === 'question' && !i.startsMilestone && !i.points && !i.dialog
+
+    return go !== undefined && other === undefined && isAnsweredByOnePress && namesStep(i.ask, step)
+      ? [{ step, id: i.id, option: go }]
+      : []
+  })
+
+  return asks.length === 1 ? (asks[0] ?? null) : null
+}
+
+const saysMoreThanItsAsk = (i: Item): boolean =>
+  i.helps.length > 0 ||
+  [i.context, i.instructions, i.optionDescriptions, i.optionPreviews, i.previewPage, i.isDesignChoice].some(Boolean)
+
+/** The open questions that a button of the offer's open row stands for, so they need no row of their own. */
+export function asksOnOfferRow(ledger: Ledger): Item[] {
+  const stepAsks = ledger.items.find(i => i.startsMilestone !== undefined)?.stepAsks ?? []
+
+  return stepAsks.length === 0
+    ? []
+    : ledger.items.filter(i => stepAsks.some(ask => ask.id === i.id) && !saysMoreThanItsAsk(i))
+}
+
 /**
- * `u` without the NEW and TODO lines that only ask for the go on milestone `name` or on one of `steps`, with each ASKED line
- * pointing at the line it named.
+ * `u` without the NEW and TODO lines that only ask for the go on milestone `name`, with each ASKED line pointing at the
+ * line it named.
  */
-function withoutRepeats(u: Update, name: string, steps: string[] = []): Update {
-  const isRepeat = (ask: string) => namesStart(ask, name) || steps.some(step => namesStep(ask, step))
+function withoutRepeats(u: Update, name: string): Update {
+  const isRepeat = (ask: string) => namesStart(ask, name)
   const todos = u.todos.filter(work => !isRepeat(work))
   const places = u.added.flatMap((a, place) => (asksForTheGo(a) && isRepeat(a.ask) ? [] : [place]))
   const asked = u.asked.flatMap(a => {
@@ -134,18 +182,46 @@ function withoutRepeats(u: Update, name: string, steps: string[] = []): Update {
 const answerTo = (ledger: Ledger, id: string): string | undefined =>
   ledger.closed.findLast(c => c.id === id && c.how === 'answered')?.outcome
 
+/** The other step of the offer that `press` took, on the offer's row or on the question that asked for its go. */
+function stepTaken(ledger: Ledger, item: Item, press: Exchange['press']): string | undefined {
+  return item.stepAsks?.find(ask => ask.id === press?.id)?.step ?? answerTo(ledger, item.id)
+}
+
+/** The lines `toolActivity` and `dialogActivity` give a call of the inbox and a question to the person. */
+const NO_WORK = /^(?:called inbox__|asked the user in a dialog)/
+
+/** Whether the person's typed words started the turn of `x` and the agent did work in it, which may be the milestone's. */
+const isWorkOnTypedWords = ({ person, press, activity }: ReadTurn): boolean =>
+  person !== null && press === null && activity.some(line => !NO_WORK.test(line))
+
+/** What the offer needs of a turn the inbox model read. */
+type ReadTurn = Pick<Exchange, 'person' | 'press' | 'activity'>
+
 /**
- * The offer once the inbox model read a later reply that made none. The other steps were that earlier reply's, so they
- * go, unless the turn answered a press on the row, which says which one of them was taken.
+ * The offer once the inbox model read a later reply that made none. It ends when that turn worked on what the person
+ * typed, unless their Start is still on its way. The other steps were the earlier reply's, so they go, unless the turn
+ * answered a press on one of them or on the row.
  */
-export function withOfferOlder(ledger: Ledger, press: Exchange['press'] = null): Ledger {
+export function withOfferOlder(ledger: Ledger, x: ReadTurn): Ledger {
   const offer = ledger.milestoneOffer
   if (!offer) return ledger
   const { item } = offer
-  const taken = answerTo(ledger, item.id)
-  const options = press?.id === item.id ? item.options.filter(option => option === START || option !== taken) : [START]
+  if (isWorkOnTypedWords(x) && answerTo(ledger, item.id) !== START) return withoutOffer(ledger)
+  const isAboutOffer = x.press !== null && [item.id, ...(item.stepAsks ?? []).map(ask => ask.id)].includes(x.press.id)
+  const taken = stepTaken(ledger, item, x.press)
+  const options = isAboutOffer ? item.options.filter(option => option === START || option !== taken) : [START]
 
   return { ...ledger, milestoneOffer: { ...offer, item: { ...item, options }, isFromLastReply: false } }
+}
+
+/** The offer once a catch-up read `read`. A turn whose work is not known counts as one that did some. */
+export function withOfferCaughtUp(
+  ledger: Ledger,
+  read: readonly (Pick<Exchange, 'person'> & Partial<ReadTurn>)[],
+): Ledger {
+  const turns = read.map(({ person, press = null, activity = ['unknown'] }): ReadTurn => ({ person, press, activity }))
+
+  return withOfferOlder(ledger, turns.find(isWorkOnTypedWords) ?? { person: null, press: null, activity: [] })
 }
 
 /** The row an offer of milestone `id` takes over: the one that offers it now, unless the person answered it with Start. */
@@ -162,17 +238,18 @@ function rowKept(ledger: Ledger, id: string): Item | null {
 export function withOfferRead(
   ledger: Ledger,
   u: Update,
-  { turn, press }: Pick<Exchange, 'turn' | 'press'>,
+  x: ReadTurn & Pick<Exchange, 'turn'>,
   now: number,
 ): { ledger: Ledger; update: Update } {
-  const older = withOfferOlder(ledger, press)
+  const older = withOfferOlder(ledger, x)
+  const { turn, press } = x
   const { offer } = u
   const m = offer && agentPlan(ledger.overview).find(x => x.id === offer.id && x.status === 'queued')
   if (!offer || !m) return { ledger: older, update: u }
   const isDismissed = ledger.closed.some(c => c.how === 'dismissed' && c.item?.startsMilestone === m.id)
   if (isDismissed) return { ledger: older, update: withoutRepeats(u, m.name) }
   const kept = rowKept(ledger, m.id)
-  const taken = kept ? answerTo(ledger, kept.id) : undefined
+  const taken = kept ? stepTaken(ledger, kept, press) : undefined
   const options = [START, ...offer.steps.filter(step => step !== taken)]
   const row = kept ?? { id: `i${ledger.nextId}`, turn, at: now }
   const item: Item = {
@@ -193,6 +270,6 @@ export function withOfferRead(
 
   return {
     ledger: { ...ledger, milestoneOffer, nextId },
-    update: withoutRepeats(u, m.name, offer.steps),
+    update: withoutRepeats(u, m.name),
   }
 }

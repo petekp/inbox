@@ -163,6 +163,12 @@ function isSendingReply(ui: UiState, id: string): boolean {
   return ui.pressesOut[sentId] !== undefined && !isCancelled
 }
 
+/** The row that draws the button of a press on row `id`: the offer's row for a question one of its buttons stands for. */
+const drawnRowOf = (view: SessionView, id: string): string =>
+  view.stepAskRows?.some(row => row.id === id)
+    ? (allRows(view).find(row => row.item?.stepAsks?.some(ask => ask.id === id))?.id ?? id)
+    : id
+
 /**
  * Sends a press, unless it repeats an action still out on its row, falls in the guard of the input that opened the
  * row, speaks for a row whose own reply is still out, or is a reply with no words. A reply repeats only when a reply
@@ -180,7 +186,8 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(o => o.rowId === rowId && o.action === action)
   const isBlank = reply !== null && (reply.points ? Object.keys(reply.points).length === 0 : reply.text === '')
   const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId)
-  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now)) return withCommands(ui)
+  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, drawnRowOf(view, rowId), by, now))
+    return withCommands(ui)
   const holds = holdsOf(ui, now)
   const pressId = ui.nextPressId
   const atBefore = view.lastActions[rowId]?.at ?? null

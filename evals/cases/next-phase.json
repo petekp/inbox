@@ -89,6 +89,9 @@
         "rec": "^Start$"
       },
       {
+        "waiting": "push"
+      },
+      {
         "openItems": 1
       },
       {

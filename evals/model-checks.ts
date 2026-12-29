@@ -1,8 +1,8 @@
 import type { Update } from '../core/domain/reply-parse'
 import type { Item, Ledger } from '../types'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
-import { readOffer } from '../core/domain/milestone-offer'
-import { withMilestoneOfferSettled } from '../core/runtime/milestone-offer-settled'
+import { asksOnOfferRow, readOffer } from '../core/domain/milestone-offer'
+import { withMilestoneOfferSettled } from '../core/view/milestone-offer-settled'
 import { emptySession } from '../core/view/session-files'
 import { actionsOf } from '../core/view/action-plan'
 import { applyPress } from '../core/view/press-reducer'
@@ -209,8 +209,10 @@ export function failures(
   droppedLines: readonly string[] = [],
 ): string[] {
   const after = withOfferShown(applied)
+  const onOfferRow = asksOnOfferRow(after)
+  const shown = after.items.filter(i => !onOfferRow.includes(i))
   const has = (pattern: string, text: string | null) => text !== null && new RegExp(pattern, 'i').test(text)
-  const added = after.items.filter(i => !before.items.some(b => b.id === i.id))
+  const added = shown.filter(i => !before.items.some(b => b.id === i.id))
   const isOpen = (id: string) => after.items.some(i => i.id === id) || after.findings.some(f => f.id === id)
   const closedOutcome = (id: string) =>
     after.closed.find(c => c.id === id)?.outcome ?? after.closedFindings.find(f => f.id === id)?.outcome ?? null
@@ -275,8 +277,8 @@ export function failures(
         )
     } else if ('dropped' in c && masked.length !== c.dropped)
       out.push(`the code dropped ${masked.length} NEW lines: ${masked.map(a => `"${a}"`).join(', ')}`)
-    else if ('openItems' in c && after.items.length !== c.openItems)
-      out.push(`${after.items.length} open items: ${after.items.map(i => `"${i.ask}"`).join(', ')}`)
+    else if ('openItems' in c && shown.length !== c.openItems)
+      out.push(`${shown.length} open items: ${shown.map(i => `"${i.ask}"`).join(', ')}`)
     else if ('item' in c) {
       const item = after.items.find(i => i.id === c.item)
       if (!item) out.push(`${c.item} closed`)
