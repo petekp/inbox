@@ -1,5 +1,4 @@
-import type { Session, TypedMessage } from '../../types'
-import { isAgentMessage } from '../domain/conversation'
+import type { Session, TypedTime } from '../../types'
 import { pressedFirstNote } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import { reopenRefusedAnswers } from '../domain/ledger-reopen'
@@ -28,12 +27,12 @@ export async function givePressedBefore<S extends Session>(
   names: Host,
   host: GiveHost<S>,
   text: string,
-  typed: TypedMessage | null,
+  typed: TypedTime | null,
   roomBytes = Infinity,
 ): Promise<PressedBefore | null> {
   const s = await host.read()
-  const isTypedByPerson = !isAgentMessage(text) && !s.sent.some(x => x.text.trim() === text.trim())
-  if (!typed || !isTypedByPerson) return null
+  const isFromPress = s.sent.some(x => x.text.trim() === text.trim())
+  if (!typed || isFromPress) return null
   const applied = await appliedIn(host, s)
   const held = Object.entries(s.lastActions)
     .flatMap(([id, last]) => {

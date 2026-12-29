@@ -39,7 +39,7 @@ test('an answer still waiting for Cancel goes beside the message typed after it'
   expect(state().lastActions[id]?.delivery?.state).toBe('arrived')
 })
 
-test('an answer pressed before a message typed during a run goes as its own message and says it is older', async () => {
+test('an answer pressed before a message typed during a run goes as its own message and says that a newer one may exist', async () => {
   const { answer, endCancelWait } = await askedInbox()
   await prompt('Write the README too')
   await call('agent_start', {})
@@ -49,9 +49,21 @@ test('an answer pressed before a message typed during a run goes as its own mess
   await call('input', { source: 'interactive', text: 'stop, use neither' })
   await endCancelWait()
 
-  expect(w.sent.map(send => send.text)).toEqual([
-    `${ANSWER}\nThe user pressed this before they typed "stop, use neither". If you got that message, it is newer: where the two differ, follow it.`,
-  ])
+  expect(w.sent).toHaveLength(1)
+  expect(w.sent[0]?.text).toStartWith(`${ANSWER}\nAfter the user pressed this, they sent you something newer.`)
+})
+
+test.each(['/model', '!ls', '$ 1 + 1', '.'])('%s during a run says nothing about order', async command => {
+  const { answer, endCancelWait } = await askedInbox()
+  await prompt('Write the README too')
+  await call('agent_start', {})
+  await answer()
+
+  w.clock += 100
+  await call('input', { source: 'interactive', text: command })
+  await endCancelWait()
+
+  expect(w.sent.map(send => send.text)).toEqual([ANSWER])
 })
 
 test('an answer pressed after a message typed during a run is never called older when omp reads that message', async () => {

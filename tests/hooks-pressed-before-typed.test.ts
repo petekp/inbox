@@ -49,9 +49,34 @@ test('an answer pressed before a message typed while a turn runs stays out of th
   await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
   await clock.advance(SETTLED_MS * 2)
 
-  expect(w.sent).toEqual([
-    `${ANSWER}\nThe user pressed this before they typed "${TYPED.text}". If you got that message, it is newer: where the two differ, follow it.`,
-  ])
+  expect(w.sent).toHaveLength(1)
+  expect(w.sent[0]).toMatch(
+    /^Re "Use Node or Python\?": Node\nAfter the user pressed this, they sent you something newer\./,
+  )
+})
+
+test('nothing of a prompt that another hook blocked during a turn reaches the agent', async ($, on) => {
+  const { clock } = await answered($, on)
+  await $.turn.start({ text: 'write the README too', turnId: 't2' })
+  w.typedDrop = 'blocked by a hook'
+
+  await $.prompt.submit({ ...TYPED, turnId: 't2' })
+  w.typedDrop = null
+  await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.advance(SETTLED_MS * 2)
+
+  expect(w.sent).toEqual([ANSWER])
+})
+
+test('a slash command sent with no turn running leaves an answer pressed before it to go as its own message', async ($, on) => {
+  const { clock } = await answered($, on)
+
+  const command = await $.prompt.submit({ ...TYPED, text: '/compact', command: { name: 'compact', args: '' } })
+  await $.turn.complete({ answer: 'Compacted.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.advance(SETTLED_MS * 2)
+
+  expect((command.context ?? []).join('\n')).not.toContain(ANSWER)
+  expect(w.sent).toEqual([ANSWER])
 })
 
 test('an answer beside a typed message that another hook blocked opens its question again and says it was not sent', async ($, on) => {

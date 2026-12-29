@@ -1,4 +1,4 @@
-import type { Closed, Finding, Item, Ledger, Told, TypedMessage } from '../../types'
+import type { Closed, Finding, Item, Ledger, Told } from '../../types'
 import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
 import type { Host } from './model-text'
@@ -83,14 +83,13 @@ export function pressedFirstNote(host: Host, messages: string): string {
 }
 
 /**
- * The line under `count` messages the agent reads after `typed`, which the person typed after they pressed them. The
- * person can take back a message that waits, so the agent may never have got it.
+ * The line under `count` messages the person pressed before a message they typed. The agent can read the typed message
+ * before these or after them, or never, since the person can take back a message that waits.
  */
-export function pressedEarlierLine(count: number, typed: TypedMessage): string {
+export function pressedEarlierLine(count: number): string {
   const what = count === 1 ? 'this' : 'these answers'
-  const start = typed.text.replaceAll('"', "'")
 
-  return `The user pressed ${what} before they typed "${start}". If you got that message, it is newer: where the two differ, follow it.`
+  return `After the user pressed ${what}, they sent you something newer. It may be above this message, still on its way, or taken back. If you have it, follow it where the two differ.`
 }
 
 export function answerNote(ledger: Ledger, text: string): string | null {

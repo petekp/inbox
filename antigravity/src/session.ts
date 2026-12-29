@@ -20,6 +20,7 @@ import {
   startTurn,
   turnEnded,
   turnStarted,
+  withTypedTime,
 } from '../../core/runtime/session-turns'
 import type { SentBy } from '../../core/runtime/session-turns'
 import type { Stop } from '../../types'
@@ -268,8 +269,9 @@ export function applyTurnEvent(
       const base = withStepCount(withMeta(withoutHookDialog(told), e), e.initialNumSteps)
       const r = notePrompt(host, base, e.text, isOpen, delegate, true, now)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
+      const typed = typedSinceTurn(s, e.text, now)
       const next = {
-        ...(r.sentBy === null ? messageTyped(r.state, now, e.text, typedSinceTurn(s, e.text, now)) : r.state),
+        ...(r.sentBy === null ? withTypedTime(messageTyped(r.state, now, e.text), typed) : r.state),
         turnStartStep,
         isCommandTurn: false,
       }

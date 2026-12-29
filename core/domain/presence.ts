@@ -1,5 +1,5 @@
-import type { Absence, ActiveTurn, LastHere, Session, TurnEnd, TypedMessage } from '../../types'
-import { clipLabel } from './text'
+import type { Absence, ActiveTurn, LastHere, Session, TurnEnd, TypedTime } from '../../types'
+import { isAgentMessage } from './conversation'
 
 /** How long the person sends no message and presses nothing before they count as away. */
 export const AWAY_MS = 4 * 60 * 60_000
@@ -55,28 +55,29 @@ export function newestTurnEnd(p: Presence): TurnEnd | null {
   return e.turn === p.turnsStarted && e.at === p.lastReplyAt ? e : null
 }
 
-const TYPED_START_CHARS = 80
-
-/** `text`, which the person sent at `at`, for a host that hears a message as the person sends it. */
-export const typedAt = (text: string, at: number, since = 0): TypedMessage => ({
-  text: clipLabel(text.replace(/\s+/g, ' ').trim(), TYPED_START_CHARS),
-  at,
-  since,
-})
+const SLASH_COMMAND = /^\s*\/[\w:-]+(\s|$)/
 
 /**
- * `text`, which the agent reads at `at`, for a host that hears a message only then. Null while a turn runs, and after
- * one cut off at an unknown time, since the person may have typed it before a press they made during that turn.
+ * When the person sent `text`, for a host that hears a message as the person sends it. Null when no presses go by it: a
+ * message another agent typed is not the person's, and a slash command may never reach the agent.
  */
-export function typedSinceTurn(s: Session, text: string, at: number): TypedMessage | null {
+export const typedAt = (text: string, at: number, since = 0): TypedTime | null =>
+  isAgentMessage(text) || SLASH_COMMAND.test(text) ? null : { at, since }
+
+/**
+ * When the person sent `text`, for a host that hears a message only as the agent reads it, at `at`. Null while a turn
+ * runs, and after one cut off at an unknown time, since the person may have typed it before a press they made during
+ * that turn.
+ */
+export function typedSinceTurn(s: Session, text: string, at: number): TypedTime | null {
   const cutOffAt = s.turn.cutOff ? s.turn.cutOff.at : 0
   if (s.presence.isTurnRunning || cutOffAt === undefined) return null
 
   return typedAt(text, at, Math.max(s.presence.lastReplyAt ?? 0, cutOffAt))
 }
 
-/** Whether the person made a press at `pressedAt` before they typed `typed`. */
-export const isPressedBefore = (typed: TypedMessage, pressedAt: number): boolean =>
+/** Whether the person made a press at `pressedAt` before the message they sent at `typed`. */
+export const isPressedBefore = (typed: TypedTime, pressedAt: number): boolean =>
   typed.since <= pressedAt && pressedAt < typed.at
 
 /** Where the goal's steps stand at `at`. */

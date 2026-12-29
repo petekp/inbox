@@ -7,7 +7,7 @@ import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { givePressedBefore, pressedBeforeRead, pressedBeforeRefused } from '../core/runtime/pressed-before-typed'
 import { recorded } from '../core/runtime/session-presses'
-import { messageTyped } from '../core/runtime/session-turns'
+import { withTypedTime } from '../core/runtime/session-turns'
 import { NO_HOLDS } from '../core/view/timing'
 import { memoryCommandStore } from './memory-command-store'
 import { fakeHost } from './session-fake-host'
@@ -38,7 +38,7 @@ async function askedSession(records: Record<string, unknown>[]) {
   const type = async (text: string, since = 0) => {
     world.clock += 100
     const typed = typedAt(text, world.clock, since)
-    await host.update(s => messageTyped(s, typed.at, text, typed))
+    await host.update(s => withTypedTime(s, typed))
 
     return typed
   }
@@ -56,6 +56,8 @@ const DEPLOY = { kind: 'question', ask: 'Deploy to production?', options: ['Yes'
 const TESTS = { kind: 'question', ask: 'Run the tests first?', options: ['Yes', 'No'] }
 
 const DEPLOYED = 'Re "Deploy to production?": Yes'
+const NEWER =
+  'After the user pressed this, they sent you something newer. It may be above this message, still on its way, or taken back. If you have it, follow it where the two differ.'
 
 test('answers waiting for Cancel go beside the message typed after them, in the order pressed, and are never sent again', async () => {
   const { world, host, answer, give, type, settle } = await askedSession([DEPLOY, TESTS])
@@ -91,24 +93,29 @@ test('an answer pressed after the typed message, or beside a message another age
   expect(world.sent).toEqual([DEPLOYED])
 })
 
-test('answers sent after a message typed while they waited name that message under the ones pressed before it', async () => {
+test('answers sent after a message typed while they waited say under the ones pressed before it that a newer message may exist', async () => {
   const { world, answer, type, settle } = await askedSession([DEPLOY, TESTS])
   await answer(0, 'Yes')
-  await type('stop,\n  "do not" deploy')
+  await type('stop')
   await answer(1, 'No')
 
   await settle()
 
-  expect(world.sent).toEqual([
-    [
-      DEPLOYED,
-      `The user pressed this before they typed "stop, 'do not' deploy". If you got that message, it is newer: where the two differ, follow it.`,
-      'Re "Run the tests first?": No',
-    ].join('\n'),
-  ])
+  expect(world.sent).toEqual([[DEPLOYED, NEWER, 'Re "Run the tests first?": No'].join('\n')])
 })
 
-test('an answer too long to go beside the typed message goes as its own message and names the typed one', async () => {
+test('a slash command leaves an answer pressed before it to go as its own message, with nothing about order', async () => {
+  const { world, answer, give, type, settle } = await askedSession([DEPLOY])
+  await answer(0, 'Yes')
+  await type('/compact keep the plan')
+
+  expect(await give('/compact keep the plan')).toBeNull()
+  await settle()
+
+  expect(world.sent).toEqual([DEPLOYED])
+})
+
+test('an answer too long to go beside the typed message goes as its own message and says that a newer one may exist', async () => {
   const { world, answer, give, type, settle } = await askedSession([DEPLOY])
   await answer(0, 'Yes')
   await type('stop')
@@ -116,8 +123,7 @@ test('an answer too long to go beside the typed message goes as its own message 
   expect(await give('stop', 100)).toBeNull()
   await settle()
 
-  expect(world.sent).toHaveLength(1)
-  expect(world.sent[0]).toContain(`${DEPLOYED}\nThe user pressed this before they typed "stop".`)
+  expect(world.sent).toEqual([`${DEPLOYED}\n${NEWER}`])
 })
 
 test('an answer pressed before the time the host can order presses from goes as its own message and says nothing about order', async () => {
@@ -138,7 +144,6 @@ test('a host that hears a message only as the agent reads it orders it after the
 
   expect(typedSinceTurn(withPresence({ isTurnRunning: true }), 'stop', 500)).toBeNull()
   expect(typedSinceTurn(withPresence({ isTurnRunning: false, lastReplyAt: 400 }), 'stop', 500)).toEqual({
-    text: 'stop',
     at: 500,
     since: 400,
   })

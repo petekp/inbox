@@ -27,6 +27,7 @@ import {
   cutOffTurn,
   turnEnded,
   turnStarted,
+  withTypedTime,
 } from '../../core/runtime/session-turns'
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
@@ -282,7 +283,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         const isUntagged = !isAgentMessage(input.prompt ?? '')
         const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
 
-        return messageTyped(noted, now(), input.prompt ?? '', typed)
+        return withTypedTime(messageTyped(noted, now(), input.prompt ?? ''), typed)
       })
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),

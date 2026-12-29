@@ -63,11 +63,11 @@ type HeldRow = { id: string; last: LastAction; held: { message: string } }
 
 /** The messages of `rows` as one, with a line under those the person pressed before the last message they typed. */
 function orderedMessage(s: Session, rows: HeldRow[]): string {
-  const typed = s.presence.lastTyped
+  const typed = s.presence.typedTime
   const isEarlier = ({ id, last }: HeldRow) => !!typed && isPressedBefore(typed, last.at) && canGoBeside(s, id, last)
   const earlier = rows.filter(isEarlier)
   const later = rows.filter(row => !isEarlier(row))
-  const line = typed && earlier.length > 0 ? [pressedEarlierLine(earlier.length, typed)] : []
+  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : []
 
   return [...earlier.map(row => row.held.message), ...line, ...later.map(row => row.held.message)].join('\n')
 }

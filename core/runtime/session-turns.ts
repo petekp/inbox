@@ -19,7 +19,7 @@ import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
 import { replyPrRefs } from '../domain/pr-refs'
-import type { Exchange, Press, Session, TurnEnd, TypedMessage } from '../../types'
+import type { Exchange, Press, Session, TurnEnd, TypedTime } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { repliedAtTurnEnd } from '../domain/last-actions'
@@ -76,7 +76,7 @@ export function cleared<S extends Session>(s: S): S {
       lastTurnEnd: null,
       lastHere: null,
       back: null,
-      lastTyped: null,
+      typedTime: null,
     },
     lastActions: {},
     typed: null,
@@ -252,19 +252,20 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
  * Notes that the person sent `text`, a message they typed, at `at`. A host never calls it for one a press sent. One that
  * another agent typed into the session through Herdr is not the person's, so it changes nothing. A choice the agent made
  * since the person was last here stays unseen, since an open Status does not show that they read it. The rows that settled
- * before it fold, as `core/view/timing.ts:isSettledInPlace` says. `typed` is null when the host cannot tell which
- * presses came before it.
+ * before it fold, as `core/view/timing.ts:isSettledInPlace` says.
  */
-export function messageTyped<S extends Session>(s: S, at: number, text: string, typed: TypedMessage | null): S {
+export function messageTyped<S extends Session>(s: S, at: number, text: string): S {
   if (isAgentMessage(text)) return s
   const look = s.ledger.overview?.look ?? null
   const hereBefore = lastHereOf(s)?.at ?? -Infinity
   const here = personHere(look === null ? s : noteShown(s, look.startedAt, at, hereBefore), at)
 
-  const lastTyped = typed ?? here.presence.lastTyped
-
-  return { ...here, presence: { ...here.presence, lastTypedMessageAt: at, ...(lastTyped ? { lastTyped } : {}) } }
+  return { ...here, presence: { ...here.presence, lastTypedMessageAt: at } }
 }
+
+/** Notes that the presses made before `typedTime` came before a message the person typed. Null changes nothing. */
+export const withTypedTime = <S extends Session>(s: S, typedTime: TypedTime | null): S =>
+  typedTime ? { ...s, presence: { ...s.presence, typedTime } } : s
 
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at

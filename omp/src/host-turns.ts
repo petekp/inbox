@@ -11,6 +11,7 @@ import {
   notePrompt,
   startTurn,
   turnStarted,
+  withTypedTime,
   placed,
   cutOffTurn,
 } from '../../core/runtime/session-turns'
@@ -270,8 +271,9 @@ export function turnHandlers(
   const onInput = async (event: { source: string; text: string }, ctx: OmpContext) => {
     if (isUnattended(ctx) || event.source !== 'interactive') return
     const id = sessionIdOf(ctx)
-    const message = typed.submitted(id, event.text, deps.now(), running === id)
-    await change(id, s => messageTyped(s, message.at, event.text, message)).catch(() => undefined)
+    const at = deps.now()
+    const time = typed.submitted(id, event.text, at, running === id)
+    await change(id, s => withTypedTime(messageTyped(s, at, event.text), time)).catch(() => undefined)
   }
 
   // Not before_agent_start, which can run twice for one prompt and does not run for a queued message.
