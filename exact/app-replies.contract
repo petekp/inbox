@@ -1,4 +1,4 @@
-use hasText, isUndoAction, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf from "./model.contract"
+use hasText, isUndoAction, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf, containsAction from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
@@ -24,6 +24,11 @@ members App
     after(1, forgetBarHid)
   action forgetBarHid
     barHidIn = ""
+  derive hostHasNotApplied = submittedKey != "" and containsAction(inbox, submittedRow, submittedKey)
+  derive isSendOut = submittedSession == selectedSession and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or receiptWaiting or (wasSubmitted and hostHasNotApplied))
+  // A press from an earlier visit, or one that Undo has called off, shows as sending only once the helper says that it is.
+  derive isTakenUpAgain = receiptId != "" and recoveredId == receiptId
+  derive isSendingRow = isSendOut and not disconnected and (not isTakenUpAgain or (receipt.id == receiptId and receipt.state == "submitted"))
   // A pressed button stays out until the list no longer offers it, or for a second when it still does.
   derive isPressSettled = settlingKey != "" and (hasSettleWaited or not hostHasNotApplied)
   task pressWaited when settlingKey != "" key=recoveredId

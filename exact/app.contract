@@ -98,9 +98,6 @@ component App
   derive sentId = match sent { case some(r) => r.id, case none => "" }
   derive wasSubmitted = match sent { case some(r) => r.ok, case none => false }
   derive mutationError = submittedSession != selectedSession ? "" : failed(sent) ? "Couldn’t confirm delivery. Refresh before trying again." : pressError
-  derive hostHasNotApplied = submittedKey != "" and containsAction(inbox, submittedRow, submittedKey)
-  derive isSendOut = submittedSession == selectedSession and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or receiptWaiting or (wasSubmitted and hostHasNotApplied))
-  derive isSendingRow = isSendOut and not disconnected
 
   members "./app-connection.contract"
   members "./app-pairing.contract"
@@ -143,9 +140,9 @@ component App
     after(500, sampleStatus, wait=scrollend)
   task statusMoved when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown and interaction > 0 key=`${interaction}:${viewport.width}`
     after(500, sampleStatus, wait=scrollend)
-  derive otherReady = recovery.ready and recovery.id != receiptId and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
+  derive otherReady = recovery.ready and not (receiptWaiting and hostHasNotApplied) and recovery.id != receiptId and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
   derive canRecover = current(recovery) and not pending(recovery) and not pending(sent) and not pending(forgotten) and recovery.session == selectedSession and recovery.id != ""
-  derive needsRecovery = canRecover and (submittedSession != selectedSession or (receiptId == "" and recoveredId != recovery.id) or (receiptId != "" and otherReady))
+  derive needsRecovery = canRecover and (submittedSession != selectedSession or (receiptId == "" and settlingKey == "" and recoveredId != recovery.id) or (receiptId != "" and otherReady))
   task recover when needsRecovery key=`${selectedSession}:${recovery.id}`
     after(1, restorePending)
   task otherReceipts when canRecover and recovery.hasOthers and isVisible and isOnline and not disconnected and not needsRecovery key=selectedSession
