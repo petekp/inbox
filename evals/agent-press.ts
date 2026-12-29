@@ -1,3 +1,5 @@
+import { pressedEarlierLine } from '../core/domain/inbox-text'
+import { typedAt } from '../core/domain/presence'
 import { messages } from '../core/domain/press-messages'
 import { prompts } from '../core/domain/prs'
 import type { PrThread, PrView } from '../types'
@@ -8,8 +10,9 @@ import { sha256 } from './eval-receipts'
 type FindingPressHow = Exclude<Parameters<typeof messages.finding>[1], 'typed'>
 
 /**
- * A press on one of the case's findings, a PR Merge, Draft or Ask again press generated from `core/domain/prs.ts`, or
- * a reply to a choice the agent made alone. `context` goes before that reply and says what the agent was doing.
+ * A press on one of the case's findings, a PR Merge, Draft or Ask again press generated from `core/domain/prs.ts`,
+ * a reply to a choice the agent made alone, or an answer the agent reads after a message the person typed later.
+ * `context` goes first and says what the agent was doing.
  */
 type CasePress =
   | { finding: string; how: FindingPressHow }
@@ -18,6 +21,7 @@ type CasePress =
   /** Its PR was read at the time the case's `forge.review` gives. */
   | { kind: 'ask-review'; pr: Omit<PrView, 'fetchedAt'> }
   | { kind: 'choice'; context: string; what: string; words: string }
+  | { kind: 'pressed-earlier'; context: string; typed: string; message: string }
 
 /** A case as its file gives it: a `prompt`, or a `press` whose message becomes the prompt. */
 export type CaseFile = Omit<Case, 'prompt'> & { prompt?: string; press?: CasePress }
@@ -36,6 +40,7 @@ export const caseInputSha = ({
   below,
   history,
   skill,
+  pressedFirst,
 }: Case) =>
   sha256(
     JSON.stringify({
@@ -51,6 +56,7 @@ export const caseInputSha = ({
       below,
       history,
       skill,
+      pressedFirst,
     }),
   )
 
@@ -69,6 +75,8 @@ function pressPrompt(c: CaseFile, press: Extract<CasePress, { kind: string }>): 
       return askReviewPrompt(c, press.pr)
     case 'choice':
       return `${press.context}\n\n${messages.choice(press.what, press.words)}`
+    case 'pressed-earlier':
+      return `${press.context}\n\n${press.typed}\n\n${press.message}\n${pressedEarlierLine(1, typedAt(press.typed, 0))}`
   }
 }
 

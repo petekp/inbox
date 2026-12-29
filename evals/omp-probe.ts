@@ -10,7 +10,7 @@ import type { LastAction, Ledger, Session } from '../types'
 import type { CasePrViews } from './agent-checks'
 import { applyAgentToolCall, startAgentSession } from './agent-session'
 import type { CaseAnswer } from './case-history'
-import { promptNotesFor, probeTools, type CaseTools } from './probe-tools'
+import { pressedNotes, promptNotesFor, probeTools, type CaseTools } from './probe-tools'
 
 /**
  * The stand-in for omp/src/host.ts in the agent eval, as probe.ts is for the MCP hosts. Initializes from durable
@@ -29,6 +29,7 @@ type State = {
   delegate: DelegateSession | null
   below?: AskBelow[]
   history: CaseAnswer[]
+  pressedFirst?: string[]
 }
 
 function required(name: string): string {
@@ -87,7 +88,10 @@ export default function (pi: Pi): void {
     const text = guidanceText(OMP)
     const systemPrompt =
       !isGuided || event.systemPrompt.includes(text) ? event.systemPrompt : [...event.systemPrompt, text]
-    const notes = promptNotesFor(OMP, shown, event.prompt, state.delegate)
+    const notes = [
+      ...pressedNotes(OMP, state.pressedFirst),
+      ...promptNotesFor(OMP, shown, event.prompt, state.delegate),
+    ]
     if (notes.length === 0) return { systemPrompt }
 
     return {

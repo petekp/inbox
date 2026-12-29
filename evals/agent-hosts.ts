@@ -112,6 +112,7 @@ export function sandbox(
       delegate: c.delegate ?? null,
       below: c.below ?? [],
       history: c.history ?? [],
+      pressedFirst: c.pressedFirst,
     }),
   )
   writeFileSync(log, '')
