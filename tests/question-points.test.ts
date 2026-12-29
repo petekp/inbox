@@ -2,6 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { EMPTY } from '../core/domain/ledger'
+import { carryText } from '../core/domain/inbox-text'
 import { applyUpdate } from '../core/domain/ledger-update'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { messages } from '../core/domain/press-messages'
@@ -96,6 +97,18 @@ describe('a question with points', () => {
       expect(wrong.result).toContain(part)
     expect(record(START, { ...rules, options: ['Yes', 'No'] }).result).toContain('takes no options')
     expect(record(START, { ...rules, points: ['Only one'] }).result).toContain('points has 1')
+  })
+
+  test('gives the agent each point with the answer it got, for after its context is compacted', () => {
+    const { ledger } = record(START, rules)
+    const item = firstItem(ledger)
+    const answers = {
+      'Page keeps its place': answerTo(item, 'Page keeps its place', null),
+      'Header stays': answerTo(item, 'Header stays', 'Only on\na phone'),
+    }
+    expect(carryText(withSent(ledger, answers), 'T')).toContain(
+      'points: 1 Page keeps its place (OK) / 2 Header stays (comment: Only on a phone) / 3 Tabs remember (not answered)',
+    )
   })
 
   test('is not recorded for an agent whose record tool has no points', () => {

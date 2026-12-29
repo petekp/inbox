@@ -2,6 +2,8 @@ import type { Closed, Finding, Item, Ledger, Told } from '../../types'
 import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
 import type { Host } from './model-text'
+import { pointStates } from './point-answers'
+import type { PointState } from './point-answers'
 import { isOpen } from './status-limits'
 
 export const START_TITLE =
@@ -26,9 +28,17 @@ export function latestBatch(ledger: Ledger): Item[] {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter(i => i.turn === ledger.batchTurn)
 }
 
+function pointText({ number, point, answer, isAnswered }: PointState): string {
+  const comment = answer?.comment?.replace(/\s+/g, ' ')
+  const said = isAnswered ? (comment ? `comment: ${comment}` : 'OK') : 'not answered'
+
+  return `${number} ${point.name} (${said})`
+}
+
 function describe(item: Item): string {
   const parts = [`"${item.ask}"`]
   if (item.options.length > 0) parts.push(`options: ${item.options.join(' / ')}`)
+  if (item.points) parts.push(`points: ${pointStates(item.points, {}).map(pointText).join(' / ')}`)
   if (item.rec) parts.push(`recommended: ${item.rec}${item.recReason ? `, because ${item.recReason}` : ''}`)
   if (item.kind === 'task') parts.push('an action for the user')
 

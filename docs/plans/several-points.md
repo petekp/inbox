@@ -166,14 +166,13 @@ The agent gets the field last. Until then the shared demo session, from pull req
 
 ## Text a model reads, and its test
 
-Pull request 8 changes the descriptions of `points`, `previews` and `options`, the `record` answer and the text with each prompt. It needs `./scripts/eval.sh --suite agent` with four new cases:
+Pull request 8 changes the descriptions of `points`, `previews` and `options`, the `record` answer and the text with each prompt. It needs `./scripts/eval.sh --suite agent` with three new cases:
 
 - A request to approve several rules gives `points` with a picture for each.
-- One decision with options does not use `points`.
 - Two unrelated decisions stay two questions.
 - After a comment on point 3, the agent records by id with only the points still to settle.
 
-These run with the nine existing cases on `record` and `previews` that the new text could change. At 5 runs each that is 65 runs on Claude, about $3.50 at the $0.05 a run the last saved agent run cost. The same 65 on Codex report no cost. The model that updates the inbox gets one new case, a partial answer that must not close the question, on Sonnet and Codex. That adds about $0.50 at 8 runs, an estimate. All of it needs a yes first.
+These run with the nine existing cases on `record` and `previews` that the new text could change. The existing design choice case fails when the agent gives points in place of options. At 5 runs each that is 60 runs on Claude, about $3 at $0.05 a run. The same 60 on Codex report no cost. The model that updates the inbox gets one new case, a partial answer that must not close the question, on Sonnet and Codex. That adds about $0.50 at 8 runs, an estimate. All of it needs a yes first.
 
 ## Not in this plan
 

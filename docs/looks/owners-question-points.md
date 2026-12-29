@@ -2,7 +2,7 @@
 
 Part of [the look map](../looks.md#who-owns-each-rule). A point is one part of a question that asks for one decision on several things, such as one of seven design rules. The person answers each with OK or a comment. The plan is in [Answering a question with several points](../plans/several-points.md).
 
-No look draws points yet, and the `record` tool does not offer them, so no agent can record any. The controller and the page's plan below wait for the first look.
+The `record` tool offers points to every agent. No look draws them yet: a question with points shows as one without options, with Reply. The controller and the page's plan below wait for the first look.
 
 | Rule | Owner | Read by |
 | --- | --- | --- |

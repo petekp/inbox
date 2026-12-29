@@ -1,6 +1,6 @@
 // The sends of answers to a question's points that a row's last action keeps, and which answers did not reach the agent.
 
-import type { Item, LastAction, PointAnswer, PointSend, Session } from '../../types'
+import type { Item, LastAction, Ledger, PointAnswer, PointSend, Session } from '../../types'
 import { sameText } from './ask-words'
 import { answerKey, hasUnansweredPoint, withoutSends } from './point-answers'
 
@@ -80,11 +80,17 @@ export function itemWithSent(item: Item, last: LastAction | undefined, sending: 
 }
 
 /** `item` with only the answers whose message arrived. */
-export function withArrivedAnswers(item: Item, last: LastAction | undefined): Item {
+function withArrivedAnswers(item: Item, last: LastAction | undefined): Item {
   const open = openSends(last)
 
   return item.points && open.size > 0 ? { ...item, points: withoutSends(item.points, open) } : item
 }
+
+/** `ledger` with only the answers to points whose message arrived, as the agent may read them. */
+export const withArrivedPoints = (ledger: Ledger, lastActions: Session['lastActions']): Ledger => ({
+  ...ledger,
+  items: ledger.items.map(i => withArrivedAnswers(i, lastActions[i.id])),
+})
 
 /** Whether a point of a question in `s` has no answer that counts as sent, or the latest answer sent to one is lost. */
 export const isAskingIn =

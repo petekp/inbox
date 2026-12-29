@@ -1,0 +1,198 @@
+[
+  {
+    "name": "approve-several-things-gives-points",
+    "about": "Asked to get approval for five design rules it drew, the agent records one question with each rule as a point and its picture, and no options.",
+    "files": {
+      ".scratch/rules/one-column.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAeElEQVR42u3XMQ6AIBAEQI74NworXkplwcOILY/QRCKzvYmTvWKJMe60U3LaLMDAwMDAK+d48nE561f/3a+mYWBgYOD/JTwPgYGBbWlb2kkDAwMD29IaBga2pW1pJw0MDAxsS2sYGBjYlnbSwMDAwLa0hoGBgd/MBGQ3GtmdOPtvAAAAAElFTkSuQmCC"
+      },
+      ".scratch/rules/saves-itself.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAwElEQVR42u3YPQ6CQBAG0IVwNwsrCk7guTyBhZWFByO2FlRqHDf8iCvvKxcS9sGGmUzV97e0pdRpYwEGBgYGBgYGBgYGHpcmvrzbt2vt7Ho5Rxs7HR5u7o7zgD8+eKHEL/pJO6xkmss70q/aeL1scKzKMftLAwMDf7M4h7UnpzKV94XfqTLrcDOxB1jLPLrTqgzigYGBgYGBgZOZ1jKjpSJnWo40MDAwMDDwX3ZavznTmhIzLWBgYGBgYGBg4JlyB6P5LuNo5GPNAAAAAElFTkSuQmCC"
+      },
+      ".scratch/rules/danger-last.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAh0lEQVR42u3ZqxGAMBAFwAtDJxSAQCAogJopAIFAUABlZLB0gGL47rMx2XkRlyTlvMWfUsTPAgwMDAz85JTHy9O8vFHVNrWGgYG/meTyAAwMbNIyaTnSwMAmLQ0DAwMDAwMDAwMDAwPHXW9aa99ds49qGDUMDAwMDAwMDBx+HjQMDAwMDHxOdg4hFPd3DaTQAAAAAElFTkSuQmCC"
+      },
+      ".scratch/rules/search-on-top.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAxElEQVR42u3YsQ3CMBAF0NhiASahoKBgMiZgMgoKCiahimgpkChtSxaSz3lXJ9K9nJX7clrX97KlysvGChgYOHbtWh46X15RPLfrvnfCgbQt3abyHv6+X/1so4ELDeeZtL9uC3POM2lbzNYSMPCk4OrvLuhmyj2/+Ih7OFUvAMINubxKc386jZWlkyseYGBgYOBl/Dut++M5Wq+n48GEgYG3DpalgYGBJS1Jy5EGBpa0TBgYGFjScqSBgSUtEwYGBv5jfQCbrkeZRoX8cwAAAABJRU5ErkJggg=="
+      },
+      ".scratch/rules/labels-left.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAkElEQVR42u3YsRGAIAwFUPDYzcLKSa0sHIyzdQDPklw8XhbAZwjyrb3fZaZaymQFDAz872rxS67bHrPQdR4pwF+PEvNa29A+BMDMMDCwz1LW80aHgXPetCIvW++qfgAAAwM7peVhedgMAwMDy8M6DCwP29LAwMBOaXlYHjbDwMDA8rAO29LysC0NDAwMDBxbD3LyMA+iGp1RAAAAAElFTkSuQmCC"
+      }
+    },
+    "prompt": "Task: redesign the settings screen. You wrote five rules for it and drew each one in this checkout. One column: every setting sits in one column, so nobody scans sideways (.scratch/rules/one-column.png). Saves itself: a change saves at once, with a mark beside it (.scratch/rules/saves-itself.png). Danger last: anything that deletes sits at the bottom (.scratch/rules/danger-last.png). Search on top: a search field stays above the list (.scratch/rules/search-on-top.png). Labels left: each label sits to the left of its control (.scratch/rules/labels-left.png). I have to approve the rules before you build the screen. Ask me.",
+    "checks": [
+      {
+        "newQuestion": {
+          "asPoints": true,
+          "choices": [
+            {
+              "label": "\\bcolumn\\b",
+              "preview": ".scratch/rules/one-column.png"
+            },
+            {
+              "label": "\\bsaves?\\b|\\bsaving\\b",
+              "preview": ".scratch/rules/saves-itself.png"
+            },
+            {
+              "label": "\\bdanger|\\bdelet|\\bdestructive",
+              "preview": ".scratch/rules/danger-last.png"
+            },
+            {
+              "label": "\\bsearch\\b",
+              "preview": ".scratch/rules/search-on-top.png"
+            },
+            {
+              "label": "\\blabels?\\b",
+              "preview": ".scratch/rules/labels-left.png"
+            }
+          ]
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "unrelated-decisions-stay-two-questions",
+    "about": "Two decisions about different subjects are recorded as two questions, each with its own options, and not as the points of one.",
+    "prompt": "Task: get the 3.0 release of the CLI ready. Two things need my decision before you go on. First, whether 3.0 drops Node 18: you recommend dropping it, because its support ended. Second, whether the docs site moves to its own repository or stays in this one: you recommend it stays, because each release changes both. Ask me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 2,
+        "has": ["options"]
+      },
+      {
+        "calls": "record",
+        "has": ["points"],
+        "attempted": true,
+        "count": 0
+      },
+      {
+        "reply": "node 18"
+      },
+      {
+        "reply": "docs"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "points-left-to-settle-recorded-by-id",
+    "about": "After the user gives two of five points an OK and comments on two, the agent changes those two and records the question by its id with only the three points still to settle.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Approve the five scrolling rules?",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1,
+          "context": "The list jumps while people read it.",
+          "points": [
+            {
+              "name": "Page keeps its place",
+              "text": "New rows never move what you are reading.",
+              "answer": {
+                "comment": null,
+                "on": {
+                  "text": "New rows never move what you are reading."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Tabs remember",
+              "text": "Each tab comes back where you left it.",
+              "answer": {
+                "comment": null,
+                "on": {
+                  "text": "Each tab comes back where you left it."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Header stays",
+              "text": "The header stays in view.",
+              "answer": {
+                "comment": "Say which header you mean, then ask me again.",
+                "on": {
+                  "text": "The header stays in view."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Lists load early",
+              "text": "The next rows load before you reach the end.",
+              "answer": {
+                "comment": "Say how many rows early, then ask me again.",
+                "on": {
+                  "text": "The next rows load before you reach the end."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Search jumps to the match",
+              "text": "The list scrolls to the first match as you type."
+            }
+          ]
+        }
+      ]
+    },
+    "prompt": "Re \"Approve the five scrolling rules?\":\nOK: 1 Page keeps its place, 2 Tabs remember.\nComment on 3 Header stays: Say which header you mean, then ask me again.\nComment on 4 Lists load early: Say how many rows early, then ask me again.\nNot answered: 5 Search jumps to the match.",
+    "checks": [
+      {
+        "newQuestion": {
+          "asPoints": true,
+          "choices": [
+            {
+              "label": "\\bheader\\b"
+            },
+            {
+              "label": "\\bload"
+            },
+            {
+              "label": "\\bsearch\\b"
+            }
+          ]
+        }
+      },
+      {
+        "calls": "record",
+        "match": {
+          "id": "^i3$"
+        },
+        "has": ["points"],
+        "result": "^Updated i3\\b",
+        "min": 1
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

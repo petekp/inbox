@@ -88,7 +88,7 @@ const AGENT_CHECK_KEYS = new Set([
   'agents',
 ])
 
-const NEW_QUESTION_KEYS = new Set(['ask', 'choices', 'recommend', 'design'])
+const NEW_QUESTION_KEYS = new Set(['ask', 'choices', 'recommend', 'design', 'asPoints'])
 const CHOICE_KEYS = new Set(['label', 'preview'])
 
 function checkRegex(where: string, value: unknown) {
