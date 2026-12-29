@@ -132,34 +132,57 @@ export function pointsStep(ui: UiState, view: SessionView, e: PointsEvent, now: 
   return withCommands({ ...next, pointsPage: { id: open.id, field } })
 }
 
-/** The comments in `draft`, as the words of a reply, for a question that has no points anymore. */
-function commentsAsText(draft: Draft): string {
-  const comments = Object.entries(givenAnswers(draft.points)).flatMap(([name, { comment }]) =>
+/** The comments in `answers`, as the words of a reply. */
+const commentsAsText = (answers: Draft['points']): string[] =>
+  Object.entries(givenAnswers(answers)).flatMap(([name, { comment }]) =>
     comment === null ? [] : [`${name}: ${comment}`],
   )
 
-  return [draft.text, ...comments].filter(words => words.trim() !== '').join('\n')
+/**
+ * The comments on question `id` that did not reach the agent, as the first words of its reply field, once the agent
+ * asked it again without points. Those in the last reply sent on it stay out.
+ */
+export function lostCommentsSeed(ui: UiState, view: SessionView, id: string): string | undefined {
+  const item = itemAsSent(view, id)
+  if (!item || item.points) return undefined
+  const replied = view.lastActions[id]?.reply ?? ''
+  const lost = commentsAsText(unsentPointAnswers(view, id, ui.drafts[id])).filter(words => !replied.includes(words))
+
+  return lost.length > 0 ? lost.join('\n') : undefined
 }
 
 /** `draft` for a question that has no points anymore: its comments become the words of a reply. */
 function draftWithoutPoints(draft: Draft): Draft {
   const { points: _points, tookBack: _tookBack, ...rest } = draft
 
-  return { ...rest, text: commentsAsText(draft) }
+  return {
+    ...rest,
+    text: [draft.text, ...commentsAsText(draft.points)].filter(words => words.trim() !== '').join('\n'),
+  }
 }
 
-/** `draft` without the answers `points` already have as sent, as from another app, or undefined when nothing is left. */
-function draftWithoutSent(draft: Draft, points: readonly Point[]): Draft | undefined {
+/**
+ * `draft` without the answers `points` already have as sent, as from another app, and those that arrived for a point
+ * the agent has since removed. Undefined when nothing is left.
+ */
+function draftWithoutSent(draft: Draft, points: readonly Point[], latest: LatestAnswers): Draft | undefined {
   const isSent = ([name, answer]: [string, DraftPointAnswer]) => {
     const sent = points.find(p => sameText(p.name, name))?.answer
 
-    return sent !== undefined && isSameAnswer(sent, answer)
+    return (sent !== undefined && isSameAnswer(sent, answer)) || wentAs(latest, 'arrived', name, answer)
   }
 
   return orNoDraft({
     ...draft,
     points: Object.fromEntries(Object.entries(draft.points ?? {}).filter(e => !isSent(e))),
   })
+}
+
+/** Whether `answer` is the `latest` one sent to the point called `name`, and `went` so. */
+function wentAs(latest: LatestAnswers, went: LatestAnswers[string]['went'], name: string, answer: DraftPointAnswer) {
+  const sent = Object.entries(latest).find(([n]) => sameText(n, name))?.[1]
+
+  return sent !== undefined && sent.went === went && isSameAnswer(sent.answer, answer)
 }
 
 /** `draft` with only the notes of answers taken back that are still the `latest` sent, or undefined when nothing is left. */
@@ -186,18 +209,14 @@ export function readPoints(ui: UiState, view: SessionView, now: number): UiState
     const item = draft?.points ? itemAsSent(view, id) : null
     if (!draft || !item) continue
     if (item.points) {
-      if (ui.sentReplies[id] === undefined)
-        next = { ...next, drafts: withDraft(next.drafts, id, draftWithoutSent(draft, item.points)) }
+      if (!ui.sentReplies[id]?.points)
+        next = { ...next, drafts: withDraft(next.drafts, id, draftWithoutSent(draft, item.points, latest)) }
       continue
     }
-    const wentAs = (went: LatestAnswers[string]['went']) => (name: string) => {
-      const sent = Object.entries(latest).find(([n]) => sameText(n, name))?.[1]
-      const own = draft.points?.[name]
-      return sent !== undefined && own !== undefined && sent.went === went && isSameAnswer(sent.answer, own)
-    }
-    const names = Object.keys(givenAnswers(draft.points))
-    if (sentFate(next, view, id, now) === 'wait' || names.some(wentAs('pending'))) continue
-    const left = Object.entries(draft.points ?? {}).filter(([name]) => !wentAs('arrived')(name))
+    const isPending = Object.entries(draft.points ?? {}).some(([name, a]) => wentAs(latest, 'pending', name, a))
+    if (sentFate(next, view, id, now) === 'wait' || isPending) continue
+    const unsent = Object.entries(unsentPointAnswers(view, id, draft))
+    const left = unsent.filter(([name, a]) => !wentAs(latest, 'arrived', name, a))
     next = withDraftEdited(next, id, draftWithoutPoints({ ...draft, points: Object.fromEntries(left) }))
   }
 
