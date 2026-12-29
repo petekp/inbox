@@ -16,7 +16,18 @@ function isSpan(value: unknown): boolean {
 function isButton(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['key', 'label', 'emphasis', 'reason', 'command', 'icon', 'hotkey', 'pendingText']) &&
+    strings(value, [
+      'key',
+      'label',
+      'emphasis',
+      'viewerFile',
+      'viewerName',
+      'reason',
+      'command',
+      'icon',
+      'hotkey',
+      'pendingText',
+    ]) &&
     ['primary', 'out', 'disabled', 'input'].every(key => typeof value[key] === 'boolean')
   )
 }

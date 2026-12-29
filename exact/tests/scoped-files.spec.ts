@@ -64,6 +64,11 @@ test("a file, a question's previews, a finding's file and a link open from All s
   expect(link.effects.map(effect => effect.value)).toEqual(['https://example.com/inbox-check'])
 })
 
+test('the iPhone’s viewer is told why it cannot show a file that is not a picture or a PDF', async () => {
+  const answer = await post('/api/file', request('Open sample-note.txt'))
+  expect([answer.status, await answer.json()]).toEqual([400, { error: 'This file isn’t a picture or a PDF.' }])
+})
+
 test('All sessions gives the client no file path', () => {
   expect(JSON.stringify(all)).not.toContain(fixture.root)
 })
@@ -78,7 +83,7 @@ test('a file button in All sessions is refused for another row, another version,
     { ...valid, session: `scope:fleet:${fixture.session}` },
     { ...valid, path: join(fixture.root, 'state.json') },
   ])
-    expect((await post('/api/local', invalid)).status).toBe(400)
+    for (const path of ['/api/local', '/api/file']) expect((await post(path, invalid)).status).toBe(400)
   const press = { session: SCOPE_ALL_ID, key: valid.key, operation: 'b'.repeat(32), text: '', shownSince: 0 }
   expect(await (await post('/api/press', press)).json()).toMatchObject({ state: 'refused' })
 })
