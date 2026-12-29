@@ -6,9 +6,9 @@ Status: built.
 
 ## The draft
 
-The draft is 82.8 seconds. Renders made before the project moved to `videos/` are in `launch-video/out/` of the checkout that made them: the draft as `draft.mp4`, and the first draft, which told the earlier story, as `draft-1.mp4`. To render the draft again, to `videos/out/launch.mp4`, run:
+The draft is 82.8 seconds. Renders from the original `launch-video/` project are in `launch-video/out/` of the checkout that made them: the draft as `draft.mp4`, and the first draft, which told the earlier story, as `draft-1.mp4`. To render the draft again, to `tools/videos/out/launch.mp4`, run:
 
-    node videos/scripts/check.mjs --render launch
+    node tools/videos/scripts/check.mjs --render launch
 
 - **Beats 1 to 6** are the drawn thread.
 - **Beats 7 to 11** replay five takes of one real Claude Code session in Herdr, clicked with `act.py`.
@@ -19,7 +19,7 @@ The draft is 82.8 seconds. Renders made before the project moved to `videos/` ar
 
 ### How it is made
 
-The tools are in `videos/record/`. The takes are in `videos/takes/launch/` and the cut clips in `videos/public/launch/takes/`. Git ignores both.
+The tools are in `tools/videos/record/`. The takes are in `tools/videos/takes/launch/` and the cut clips in `tools/videos/public/launch/takes/`. Git ignores both.
 
 **Every capture uses the newest build of `next`**, including changes not yet released. Before each recording session, build from its HEAD and install it in the VM for Claude Code, the Claude app, Codex and Antigravity. Check that each app runs that commit, and note the commit beside the take. Takes recorded on an older build showed fixed bugs and had to be recorded again. An installed copy updates only when the version goes up, so load the build from its own folder with `CLAUDE_CODE_PLUGIN_DIRS` and turn the installed copy off.
 
@@ -38,11 +38,11 @@ The tools are in `videos/record/`. The takes are in `videos/takes/launch/` and t
    - **Click the prompt before typing.** The inbox pane keeps focus after a click in it, and a typed letter there presses the answer with that key.
    - **Mouse input in Herdr** goes over the VM's VNC server, which `act.py` uses when `VM_VNC` is set. A first click on a Herdr pane only gives it focus, so click a blank part of the pane before the take.
    - **Beat 11's Status** needs a goal, a finished step, a step in progress and one ahead. Give the agent a goal with several steps, do two of them, then ask for a third whose reply leaves a question open.
-6. **The cut.** `cut.py` crops a take to its app window, resamples it to 60 fps, covers the rectangles `--mask` names, each for the whole clip or part of it. Mask the account name, the app's tips and the model's name, which the Claude app shows under its prompt and Codex and Antigravity show inside their own. A take logged by `act.py` needs the window's bounds: Herdr's were `0 25 1024 688`. It writes the clip's size and window to `videos/src/launch/takes.json`.
+6. **The cut.** `cut.py` crops a take to its app window, resamples it to 60 fps, covers the rectangles `--mask` names, each for the whole clip or part of it. Mask the account name, the app's tips and the model's name, which the Claude app shows under its prompt and Codex and Antigravity show inside their own. A take logged by `act.py` needs the window's bounds: Herdr's were `0 25 1024 688`. It writes the clip's size and window to `tools/videos/src/launch/takes.json`.
 
 ### After a new take
 
-- After any new beat 12 take, measure the rows' lines of text in the frame at 75.7 s and update `ROW_LINES` in `videos/src/launch/timeline.ts`, so each stream still starts on a line. Measure `PANES` there too: each pane's left edge, its width and the top of its tabs.
+- After any new beat 12 take, measure the rows' lines of text in the frame at 75.7 s and update `ROW_LINES` in `tools/videos/src/launch/timeline.ts`, so each stream still starts on a line. Measure `PANES` there too: each pane's left edge, its width and the top of its tabs.
 
 ## Review of the second draft, 2026-10-15
 
@@ -75,6 +75,6 @@ The music is "Focus Flow", minimal 4/4 IDM at about 123 BPM, made by Pete in Sun
 - **Beat 12, at 63.5 s:** the four apps push in, three bars later.
 - **The end card:** it fades out over the last 4 s.
 
-`MUSIC` in `videos/src/launch/timeline.ts` holds the file, both offsets and the fade. A beat before beat 7 that gets longer or shorter moves the picture against the track, so `trimBefore` has to move by the same amount the other way. The file is `videos/public/music/focus-flow.mp3`, and Git ignores that folder, because the track is for the post and not for sharing in this repo.
+`MUSIC` in `tools/videos/src/launch/timeline.ts` holds the file, both offsets and the fade. A beat before beat 7 that gets longer or shorter moves the picture against the track, so `trimBefore` has to move by the same amount the other way. The file is `tools/videos/public/music/focus-flow.mp3`, and Git ignores that folder, because the track is for the post and not for sharing in this repo.
 
 Suno's terms grant commercial use only on a paid plan. Pete confirmed the track was made on one.
