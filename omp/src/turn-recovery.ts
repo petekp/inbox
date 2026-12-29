@@ -3,6 +3,7 @@ import { openTurn, RUNNER_START_SLACK_MS } from '../../core/domain/presence'
 import { withQueueLost } from '../../core/runtime/session-presses'
 import { statusChanged } from '../../core/runtime/session-status'
 import { cutOffTurn } from '../../core/runtime/session-turns'
+import { sendsOf } from '../../core/view/press-reducer'
 import { isProcessRunning } from '../../node-host/pid'
 import { keptUi } from './host-panel'
 import { OWN_PROCESS } from './own-process'
@@ -19,9 +20,7 @@ export function queueRecovery(saved: OmpState): Change | null {
     saved.shownSince !== null ||
     saved.ledger.overview?.look ||
     saved.sent.some(x => x.phase === 'attempting') ||
-    Object.values(saved.lastActions).some(a =>
-      [a, ...(a.earlierSends ?? [])].some(sent => sent.delivery?.state === 'queued'),
-    )
+    Object.values(saved.lastActions).some(a => sendsOf(a).some(sent => sent.delivery?.state === 'queued'))
   if (!needsRecovery) return null
 
   return s => {

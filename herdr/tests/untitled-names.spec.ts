@@ -2,7 +2,20 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { AT_SHELL, LEAD, WORKER, found, goTo, keyOf, later, openedOn, startedAfresh, terminalOf, toAll } from './agents'
+import {
+  AT_SHELL,
+  LEAD,
+  WORKER,
+  found,
+  goTo,
+  keyOf,
+  later,
+  openedOn,
+  paintPage,
+  startedAfresh,
+  terminalOf,
+  toAll,
+} from './agents'
 import type { Panel } from './agents'
 import { allOf, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -10,8 +23,8 @@ import type { Painted } from './gpui-stand-in'
 beforeEach(startedAfresh)
 
 const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
-const titleOf = (panel: Panel) => textOf(found(panel.paint(), 'page-title'))
-const wordsOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => n.text ?? [])
+const titleOf = (panel: Panel) => textOf(found(paintPage(panel), 'page-title'))
+const wordsOn = (panel: Panel) => allOf(paintPage(panel)).flatMap(n => n.text ?? [])
 
 const labels = { [SESSION_LABEL]: WORKER.id, [HOME_LABEL]: WORKER.home, 'herdr.tab': 'tab1', where: 'visor / 3' }
 const untitled = { ...terminalOf(WORKER), labels, report: { app: 'antigravity' } }

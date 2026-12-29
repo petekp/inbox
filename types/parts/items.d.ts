@@ -135,5 +135,9 @@ export type Closed = {
   /** A Done notification that may have reached the agent, so Undo cannot retract it. */
   isSentToAgent?: true
   doneNotification?: { id: string }
+  /** The message that took the person's answer to the agent. A refusal of it opens the row again. */
+  answerMessage?: { id: string }
   commandId?: string
+  /** When the person pressed the reply that was still on its way as the row closed. That reply is newer than `outcome`. */
+  replyOnItsWayAt?: number
 }

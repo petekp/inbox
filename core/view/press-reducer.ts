@@ -1,7 +1,5 @@
-import type { Closed, Delivery, LastAction, Ledger, PointSend, Press, RowNote } from '../../types'
-import { reopenFinding, reopenItem } from '../domain/ledger-close'
-import { isPersonsAnswer } from '../domain/ledger-update-checks'
-import { withAnswersTakenBack } from '../domain/point-answers'
+import type { Delivery, LastAction, Ledger, PointSend, Press, RowNote } from '../../types'
+import { reopenItem } from '../domain/ledger-close'
 import { messages } from '../domain/press-messages'
 import { pressed } from './pressed'
 import type { PressContext } from './pressed'
@@ -113,10 +111,16 @@ export function withDeliveryId(
 
 type SentAt = Pick<PointSend, 'at' | 'delivery'>
 
-/** `action` with what `change` makes of its delivery and of that of each earlier send it keeps, or `action` itself. */
+/**
+ * `action` with what `change` makes of its delivery, of that of each earlier send it keeps and of that of the press
+ * Cancel would put back, or `action` itself.
+ */
 export function withDeliveries(action: LastAction, change: (send: SentAt) => Delivery): LastAction {
   const { at, delivery, earlierSends } = action
-  const own = delivery && change({ at, delivery })
+  const changed = delivery && change({ at, delivery })
+  const previous = changed?.state === 'held' ? changed.previous : undefined
+  const putBack = previous && withDeliveries(previous, change)
+  const own = changed?.state === 'held' && putBack !== previous ? { ...changed, previous: putBack } : changed
   const earlier = earlierSends?.map(s => ({ ...s, delivery: change(s) }))
   const isSame = own === delivery && !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery)
   if (isSame) return action
@@ -124,10 +128,25 @@ export function withDeliveries(action: LastAction, change: (send: SentAt) => Del
   return { ...action, ...(own ? { delivery: own } : {}), ...(earlier ? { earlierSends: earlier } : {}) }
 }
 
+const putBackOf = ({ delivery }: LastAction): LastAction[] =>
+  delivery?.state === 'held' && delivery.previous ? [delivery.previous] : []
+
+/** Each send row action `action` holds: its own, that of the press Cancel would put back, and the earlier ones it keeps. */
+export const sendsOf = (action: LastAction): Pick<LastAction, 'at' | 'delivery'>[] => [
+  action,
+  ...putBackOf(action),
+  ...(action.earlierSends ?? []),
+]
+
+/** Whether message `id` was refused, and it was the press of `action` or the one Cancel would put back. */
+export const isRefusedIn = (action: LastAction | undefined, id: string): boolean =>
+  action !== undefined &&
+  [action, ...putBackOf(action)].some(({ delivery }) => delivery?.state === 'failed' && delivery.id === id)
+
 /** Each message with delivery id `id` in `lastActions`, with its row and when it was pressed. */
 export const sendsWithId = (lastActions: Record<string, LastAction>, id: string): { row: string; at: number }[] =>
   Object.entries(lastActions).flatMap(([row, action]) =>
-    [action, ...(action.earlierSends ?? [])].flatMap(({ at, delivery }) =>
+    sendsOf(action).flatMap(({ at, delivery }) =>
       delivery && 'id' in delivery && delivery.id === id ? [{ row, at }] : [],
     ),
   )
@@ -144,8 +163,8 @@ export function withArrival(
   let at = pressedAt
   if (!deliveryId && at === undefined) {
     for (const action of Object.values(lastActions)) {
-      for (const send of [action, ...(action.earlierSends ?? [])])
-        if (isWaiting(send.delivery) && send.delivery.id === undefined) at = Math.min(at ?? Infinity, send.at)
+      for (const { at: sentAt, delivery } of sendsOf(action))
+        if (isWaiting(delivery) && delivery.id === undefined) at = Math.min(at ?? Infinity, sentAt)
     }
   }
   let next = lastActions
@@ -288,31 +307,4 @@ export function withRewrite(
         : action,
     ]),
   )
-}
-
-/** How the person closes a row. An `update` close of a question can record their answer too, as its outcome says. */
-const PERSONS_CLOSES: ReadonlySet<Closed['how']> = new Set(['answered', 'done', 'dismissed'])
-
-/** Whether question, task or finding `id` is open in `ledger`. */
-export const isRowOpen = (ledger: Ledger, id: string): boolean =>
-  ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
-
-/**
- * `ledger` with row `id` open again after the message of its press at `at` was not sent, when that press closed the
- * row, or anything but the person closed it since. A row the person answered, finished or dismissed since stays closed.
- * The answers that message gave to a question's points are taken back.
- */
-export function reopenOnFailure(ledger: Ledger, id: string, at: number): Ledger {
-  if (isRowOpen(ledger, id)) return withAnswersTakenBack(ledger, id, at)
-  const closed = ledger.closed.findLast(c => c.id === id)
-  if (closed) {
-    const isClosedByPress = closed.how === 'answered' && closed.at === at
-    const isAnsweredInChat = closed.how === 'update' && isPersonsAnswer(closed.outcome)
-    const reopens = isClosedByPress || (closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat)
-
-    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at)
-  }
-  const finding = ledger.closedFindings.findLast(f => f.id === id)
-
-  return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger
 }

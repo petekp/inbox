@@ -1,6 +1,7 @@
 import type { Ledger } from '../../types'
 import { heardCall, isSignInAnswered } from '../../core/runtime/call-record'
 import { catchUpPrompt, transcriptCatchUpPrompt } from '../../core/domain/catch-up-text'
+import { ledgerRead } from '../../core/domain/closed-answers'
 import { transcriptText } from './claude'
 import { callReport } from './inbox-model'
 import { systemText } from '../../core/domain/ledger-prompt'
@@ -100,11 +101,12 @@ function catchUpStatus(m: UpdateCalls, owner: Owner, transcript: string): Status
  */
 async function catchUpReply(m: UpdateCalls, owner: Owner, canAsk: () => Promise<boolean>): Promise<CatchUpReply> {
   if (!isCurrent(owner)) return { kind: 'failed', heard: null }
-  const [{ ledger }, shown, transcript] = await Promise.all([
+  const [session, shown, transcript] = await Promise.all([
     m.atoms.session.read(),
     screen(m),
     m.conversation.messages().then(transcriptText),
   ])
+  const ledger = ledgerRead(session)
   // The Status call reads the transcript.
   const statusCall = transcript ? catchUpStatus(m, owner, transcript) : null
   const forkedAt = await m.clock.now()
