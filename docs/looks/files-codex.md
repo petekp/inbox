@@ -33,6 +33,7 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/update-main.ts` | Codex host. Entry point for the update process. |
 | `codex/src/hook.ts` | Codex host. The hook logic that changes session state. |
 | `codex/src/hook-input.ts` | Codex host. The input Codex gives a hook. |
+| `codex/src/hook-deps.ts` | Codex host. What a hook run gets from the process that runs it, such as the clock and the Herdr terminal. |
 | `codex/src/shell-lines.ts` | Codex host. Takes a refused or unrun shell call's line out of the turn's activity. |
 | `codex/src/beside-prompt.ts` | Codex host. Gives the presses still waiting for Cancel, and the messages Inbox keeps, beside a typed prompt when they fit. |
 | `codex/src/inbox-command.ts` | Codex host. The skill mentions that open the inbox from UserPromptSubmit, the lines for a CLI outside Herdr or in the shared daemon, and the block that answers them. |

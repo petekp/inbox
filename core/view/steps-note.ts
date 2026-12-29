@@ -7,7 +7,7 @@ import {
   isAwayCallRunning,
   isReturnCallLeft,
 } from '../domain/away-note'
-import { currentSentences, sentenceStatus } from '../domain/away-sentences'
+import { currentSentences, isWorkLeftOut, sentenceStatus } from '../domain/away-sentences'
 import { choiceId, keptChoices } from '../domain/choices'
 import { choiceReply } from './choice-reply'
 import type { ChoiceReply } from './choice-reply'
@@ -32,7 +32,7 @@ export function readFoldOfReply(foldId: string): string | null {
   return at < 0 ? null : `${foldId.slice(0, at)} read`
 }
 
-/** Said under sentences that leave out work which changed after they were written. */
+/** Said under sentences that leave out work which changed after they were written, or whose own sentence was dropped. */
 const LATER_TEXT = "Later changes aren't covered yet."
 
 /** What the person can use now, what comes next for them or what went wrong. The mark is the one its work has. */
@@ -146,12 +146,14 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
   const when = momentText(absence.at, now)
   const titled = (title: string): Told => ({ title, sentences: [], later: null, isArrived: false })
   const hasMore = (answer: AwayAnswer | null | undefined) => hasUncoveredChange(o, absence, answer?.coversTo, now)
+  const laterOf = (answer: AwayAnswer | null | undefined, sentences: AwaySentence[]) =>
+    hasMore(answer) || isWorkLeftOut(answer, sentences) ? LATER_TEXT : null
   const said = currentSentences(note?.answer, o)
   if (said.length > 0)
     return {
       title: `Since ${when}`,
       sentences: said,
-      later: hasMore(note?.answer) ? LATER_TEXT : null,
+      later: laterOf(note?.answer, said),
       isArrived: false,
     }
   if (isAwayCallRunning(note, now)) return titled(`Summing up what changed since ${when}…`)
@@ -160,7 +162,7 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
     return {
       title: `Since ${when}`,
       sentences: arrived,
-      later: hasMore(note?.held) ? LATER_TEXT : null,
+      later: laterOf(note?.held, arrived),
       isArrived: true,
     }
   if (absence.read !== null) return null

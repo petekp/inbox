@@ -47,8 +47,10 @@ function isCall(v: unknown): boolean {
 
 function isAnswer(v: unknown): boolean {
   const answer = fieldsOf(v)
+  if (answer === null) return false
+  const isLeftOutKnown = answer.leftOut === undefined || isListOf(answer.leftOut, id => typeof id === 'string')
 
-  return answer !== null && isTime(answer.coversTo) && isListOf(answer.sentences, isSentence)
+  return isTime(answer.coversTo) && isListOf(answer.sentences, isSentence) && isLeftOutKnown
 }
 
 /** Whether `v` is a whole `AwayNote`, as a session saves it. */

@@ -48,8 +48,11 @@ export type AwayCall = {
   outcome: 'running' | 'answered' | 'failed'
 }
 
-/** What one call wrote. `coversTo` is when it read the saved work. */
-export type AwayAnswer = { sentences: AwaySentence[]; coversTo: number }
+/**
+ * What one call wrote. `coversTo` is when it read the saved work. `leftOut` are the ids of work that needs something and
+ * whose sentence was dropped, because the saved work did not bear it out. Absent when there is none.
+ */
+export type AwayAnswer = { sentences: AwaySentence[]; coversTo: number; leftOut?: string[] }
 
 /** What tells the person what changed since `since`, when they were last here. */
 export type AwayNote = {

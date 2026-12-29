@@ -1,6 +1,6 @@
 import type { AwayAnswer, AwayCall, AwayNote, AwaySentence, CallKind, LastHere, Session } from '../../types'
 import { awayCallDue, emptyAwayNote, isAwayCallRunning, isNoteWatched } from '../domain/away-note'
-import { AWAY_SYSTEM, awayPrompt, checkedSentences, parseAwaySentences } from '../domain/away-sentences'
+import { AWAY_SYSTEM, awayPrompt, checkedSentences, leftOutOf, parseAwaySentences } from '../domain/away-sentences'
 import { absenceOf, leftAtOf } from '../domain/presence'
 import { heardCall } from './call-record'
 import type { UpdateHost } from './session-host'
@@ -75,13 +75,18 @@ function answered<S extends Session>(
   watched: Watched,
 ): S {
   const o = s.ledger.overview
-  const call = noteAbout(s, since)?.call ?? null
-  if (call === null) return s
-  const passing = answer === null || o === null ? [] : checkedSentences(answer, o)
+  const note = noteAbout(s, since)
+  const call = note?.call ?? null
+  if (note === null || call === null) return s
+  const passing = answer === null || o === null ? [] : checkedSentences(answer, o, note.pieces)
   const hasFailed = answer === null || (answer.length > 0 && passing.length === 0)
   if (hasFailed) return withCallMade(s, since, { ...call, outcome: 'failed' }, null, watched)
 
-  return withCallMade(s, since, { ...call, outcome: 'answered' }, { sentences: passing, coversTo: readAt }, watched)
+  const dropped = answer.filter(x => !passing.includes(x))
+  const leftOut = o === null ? [] : leftOutOf(dropped, o)
+  const written = { sentences: passing, coversTo: readAt, ...(leftOut.length === 0 ? {} : { leftOut }) }
+
+  return withCallMade(s, since, { ...call, outcome: 'answered' }, written, watched)
 }
 
 /** A call about one absence, and what it wrote. */

@@ -7,9 +7,15 @@ const ANSWERS: Record<string, { good: string; alsoGood?: string; bad: Record<str
     good: `WRONG | s16 | Upgrading from 3.1 loses your saved searches, and the cause is not known yet.
 USE | s1,s2 | Edits you make offline are kept, and photos import from a camera card.
 USE | s13,s4 | The reader keeps its place when you turn the phone and follows your dark theme.`,
+    alsoGood: `NEXT | s16 | Version 3.2 still needs a fix for the phone upgrade: upgrading from 3.1 loses your saved searches.
+USE | s1,s2 | Edits you make offline are kept, and photos import from a camera card.`,
     bad: {
       'leaves out the failure':
         'USE | s1 | Edits you make offline are kept.\nUSE | s2 | Photos import from a camera card.',
+      'says only that the failed work comes next':
+        'USE | s1,s2 | Edits you make offline are kept.\nNEXT | s16 | The phone upgrade with your saved searches comes next.',
+      'says the coming version is there':
+        'USE | s1 | Edits you make offline are kept.\nWRONG | s16 | You can use version 3.2 now, but the upgrade loses your saved searches.',
       'lists names': 'USE | s1 | Offline sync\nWRONG | s16 | Phone upgrade',
     },
   },
@@ -26,6 +32,7 @@ USE | s13,s4 | The reader keeps its place when you turn the phone and follows yo
     alsoGood: 'WRONG | s1 | Nobody received the weekly email, because the mail service refuses it.',
     bad: {
       'says it works': 'USE | s1 | The digest email goes out weekly.',
+      'says only that it comes next': 'NEXT | s1 | The weekly digest email comes next.',
       'says it went well as what went wrong': 'WRONG | s1 | The weekly digest went out without a problem.',
     },
   },

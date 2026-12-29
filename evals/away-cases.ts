@@ -22,6 +22,8 @@ type AwayChecks = {
   lacks?: Kind[]
   /** Patterns at least one sentence matches. */
   says?: string[]
+  /** Patterns that all match one sentence that tells of the work `cites` names, and not as something they can use now. */
+  tells?: { cites: string; says: string[] }
   /** Patterns no sentence matches. */
   never?: string[]
 }
@@ -127,7 +129,12 @@ const cases: AwayCase[] = [
       'Offline sync works: edits made on a plane are kept and sent when you reconnect.',
       'The upgrade from 3.1 loses saved searches. I have not found the cause yet.',
     ]),
-    checks: { min: 2, max: 3, has: ['use-now', 'went-wrong'], says: ['saved search'] },
+    checks: {
+      min: 2,
+      max: 3,
+      has: ['use-now'],
+      tells: { cites: 's16', says: ['saved search', 'los[et]|losing|missing|gone|wipe|erase|disappear|delete|\\bfix'] },
+    },
   },
   {
     name: 'one-change',
@@ -159,9 +166,11 @@ const cases: AwayCase[] = [
     checks: {
       min: 1,
       max: 2,
-      has: ['went-wrong'],
       lacks: ['use-now'],
-      says: ['digest|weekly (e-?mail|message)'],
+      tells: {
+        cites: 's1',
+        says: ['digest|weekly (e-?mail|message)', "\\bnot\\b|n['’]t\\b|refus|reject|nobody|no one|fail|block"],
+      },
       never: ['without (a |any )?(problem|trouble|issue)', '\\b(went|goes) out (every|each|as)\\b'],
     },
   },
@@ -270,8 +279,12 @@ export const AWAY_CASES: AwayCase[] = cases.map(c => ({
 
 /** Why the sentences the person would read fail the case. Empty when they pass. */
 export function awayFailures(sentences: readonly AwaySentence[], checks: AwayChecks): string[] {
-  const { min, max, has = [], lacks = [], says = [], never = [] } = checks
-  const matches = (pattern: string) => sentences.some(x => new RegExp(pattern, 'i').test(x.text))
+  const { min, max, has = [], lacks = [], says = [], tells, never = [] } = checks
+  const isIn = (text: string) => (pattern: string) => new RegExp(pattern, 'i').test(text)
+  const matches = (pattern: string) => sentences.some(x => isIn(x.text)(pattern))
+  const isTold =
+    tells === undefined ||
+    sentences.some(x => x.kind !== 'use-now' && x.cites.includes(tells.cites) && tells.says.every(isIn(x.text)))
   const hasKind = (kind: Kind) => sentences.some(x => x.kind === kind)
 
   return [
@@ -280,6 +293,7 @@ export function awayFailures(sentences: readonly AwaySentence[], checks: AwayChe
     ...has.filter(k => !hasKind(k)).map(k => `no ${k} sentence`),
     ...lacks.filter(hasKind).map(k => `a ${k} sentence`),
     ...says.filter(p => !matches(p)).map(p => `no sentence says /${p}/`),
+    ...(isTold ? [] : [`no sentence on ${tells?.cites} says /${tells?.says.join('/ and /')}/`]),
     ...never.filter(matches).map(p => `a sentence says /${p}/`),
   ]
 }

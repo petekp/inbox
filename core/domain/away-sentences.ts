@@ -1,4 +1,4 @@
-import type { Absence, AwayAnswer, AwaySentence, SessionStatus, SubjectStatus } from '../../types'
+import type { Absence, AwayAnswer, AwayPiece, AwaySentence, SessionStatus, SubjectStatus } from '../../types'
 import { awayWorkOf, movedAt, workCited } from './away-note'
 import type { AwayWork } from './away-note'
 import { hasSameWords, isFiledForLater, isOpen, NL, stem, stems, VERSION, words } from './status-limits'
@@ -151,11 +151,41 @@ export function sentenceStatus(sentence: AwaySentence, o: SessionStatus): Subjec
 /** Words that say work reached people, which a sentence takes from what the saved work says and never adds. */
 const REACHED_WORDS = new Set(['released', 'published', 'installed', 'shipped', 'deployed', 'live'])
 
+/** Those words where they say it is still to happen, as in "isn't released yet" or "before 3.2 is released". */
+const NOT_REACHED = new RegExp(
+  [
+    "\\b(?:not|never|cannot|will|to|\\w+n['’]t)(?: (?:yet|be|been|go|get))*",
+    '\\b(?:before|until|once|after)(?: [^\\s,;]+){1,5}? (?:is|are|goes)',
+    "\\b(?:before|until|once|after) it['’]s",
+  ]
+    .map(said => `${said} (?:${[...REACHED_WORDS].join('|')})\\b`)
+    .join('|'),
+  'gi',
+)
+
+/** Says that something is there for the person now. */
+const IS_THERE =
+  /\byou can\b(?!['’]t)|\b(is|are|now) (now |already )?(out|ready|available|here|done|finished|complete)\b/i
+
+/** What the call read beside the text of the `cited` work: the goal, that work's names and the replies that name it. */
+function readBeside(cited: AwayWork[], o: SessionStatus, pieces: readonly AwayPiece[]): string {
+  const names = cited.map(x => x.name)
+  const nameStems = stems(names.join(' '))
+  const replies = pieces.map(p => p.text).filter(text => [...stems(text)].some(s => nameStems.has(s)))
+
+  return [o.goal?.text ?? '', ...names, ...replies].join(' ')
+}
+
+const versionsIn = (text: string): Set<string> =>
+  new Set([...words(text)].filter(w => VERSION.test(w)).map(w => w.replace(/^v/, '')))
+
 /**
  * Whether the saved work `sentence` cites names what it says, with each version in it. A word that says the work reached
  * people must be in what is saved of the work, not in its name alone, and in that form when they can use it now.
+ * What comes next or went wrong may also take a version from what `readBeside` gives, unless the sentence says that
+ * something is there now, and may say that what is named there is still to be released.
  */
-function isSentenceGrounded(sentence: AwaySentence, o: SessionStatus): boolean {
+function isSentenceGrounded(sentence: AwaySentence, o: SessionStatus, pieces: readonly AwayPiece[]): boolean {
   const cited = citedOf(o, sentence)
   if (cited === null) return false
   const told = cited.map(x => `${x.text} ${needsOf(x)}`).join(' ')
@@ -163,22 +193,50 @@ function isSentenceGrounded(sentence: AwaySentence, o: SessionStatus): boolean {
   const savedStems = stems(saved)
   const [toldWords, toldStems] = [new Set(words(told)), stems(told)]
   const said = [...words(sentence.text)]
-  const plain = (version: string) => version.replace(/^v/, '')
-  const savedVersions = new Set([...words(saved)].map(plain))
+  const isUseNow = sentence.kind === 'use-now'
+  const beside = isUseNow ? '' : readBeside(cited, o, pieces)
+  const besideStems = stems(beside)
+  const saidAsReached = words(sentence.text.replace(NOT_REACHED, ' '))
+  const versions = versionsIn(IS_THERE.test(sentence.text) ? saved : `${saved} ${beside}`)
   const isNamed = said.some(w => savedStems.has(stem(w)))
-  const isClaimSaved = said.every(w => {
-    if (VERSION.test(w)) return savedVersions.has(plain(w))
-    if (!REACHED_WORDS.has(w)) return true
-    return sentence.kind === 'use-now' ? toldWords.has(w) : toldStems.has(stem(w))
-  })
+  const areVersionsSaved = [...versionsIn(sentence.text)].every(v => versions.has(v))
+  const isReachSaved = said
+    .filter(w => REACHED_WORDS.has(w))
+    .every(w => {
+      if (isUseNow) return toldWords.has(w)
+      return toldStems.has(stem(w)) || (besideStems.has(stem(w)) && !saidAsReached.has(w))
+    })
   const isLabelAlone = cited.some(x => hasSameWords(x.name, sentence.text))
+  const isShort = sentence.text.split(' ').length <= SENTENCE_WORDS
 
-  return isNamed && isClaimSaved && !isLabelAlone && sentence.text.split(' ').length <= SENTENCE_WORDS
+  return isNamed && areVersionsSaved && isReachSaved && !isLabelAlone && isShort
 }
 
-/** The sentences of an answer that the saved work bears out. */
-export const checkedSentences = (sentences: readonly AwaySentence[], o: SessionStatus): AwaySentence[] =>
-  sentences.filter(x => isSentenceCurrent(x, o) && isSentenceGrounded(x, o))
+/** The sentences of an answer that the saved work bears out. `pieces` are the replies the call read. */
+export const checkedSentences = (
+  sentences: readonly AwaySentence[],
+  o: SessionStatus,
+  pieces: readonly AwayPiece[] = [],
+): AwaySentence[] => sentences.filter(x => isSentenceCurrent(x, o) && isSentenceGrounded(x, o, pieces))
+
+/** The work `dropped` sentences told of that still needs something, and all of it for one that says what went wrong. */
+export function leftOutOf(dropped: readonly AwaySentence[], o: SessionStatus): string[] {
+  const ids = dropped.flatMap(({ kind, cites }) => {
+    const known = cites.filter(id => workCited(o, id) !== undefined)
+    const unfinished = known.filter(id => {
+      const x = workCited(o, id)
+      return x !== undefined && isStillToCome(x)
+    })
+
+    return unfinished.length === 0 && kind === 'went-wrong' ? known : unfinished
+  })
+
+  return [...new Set(ids)]
+}
+
+/** Whether `answer` left out work that needs something, and none of the sentences `said` of it tells of that work. */
+export const isWorkLeftOut = (answer: AwayAnswer | null | undefined, said: readonly AwaySentence[]): boolean =>
+  (answer?.leftOut ?? []).some(id => !said.some(x => x.kind !== 'use-now' && x.cites.includes(id)))
 
 /** The sentences of `answer` that are still true. */
 export const currentSentences = (answer: AwayAnswer | null | undefined, o: SessionStatus): AwaySentence[] =>

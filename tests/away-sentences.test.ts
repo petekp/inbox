@@ -23,6 +23,11 @@ const work = (more: Partial<Milestone>): SessionStatus => {
 
   return { ...o, milestones: o.milestones.map(m => ({ ...m, text: 'edits made offline are kept', ...more })) }
 }
+const goalOf = (text: string): SessionStatus['goal'] => {
+  const { goal } = setTypedGoal(statusOf([]), text, LEFT)
+
+  return goal && { ...goal, isAwaitingMilestones: false }
+}
 const kept = (text: string, o: SessionStatus, kind: 'use-now' | 'next' | 'went-wrong' = 'use-now') =>
   checkedSentences([said(kind, ['m1'], text)], o).length === 1
 
@@ -67,6 +72,43 @@ describe('a sentence is kept only when the saved work bears it out', () => {
     expect(kept('Offline sync is released in 2.4.1.', work({ text: 'released in v2.4.1' }))).toBe(true)
     const release = work({ name: 'Release checks', text: 'all pass' })
     expect(kept('The release passed its checks and is released.', release)).toBe(false)
+  })
+
+  test('what comes next or went wrong may name the version the goal or a reply about that work names, and what they can use may not', () => {
+    const goal = goalOf('Release version 3.2')
+    const o = { ...work({ status: 'working', closedAt: null }), goal }
+    const reply = (text: string) => [{ at: LEFT, text }]
+    const isKept = (kind: 'next' | 'went-wrong', text: string, pieces = reply('')) =>
+      checkedSentences([said(kind, ['m1'], text)], o, pieces).length === 1
+    for (const kind of ['next', 'went-wrong'] as const) {
+      expect(isKept(kind, 'Version 3.2 still loses offline edits.')).toBe(true)
+      expect(isKept(kind, 'Version 3.3 still loses offline edits.')).toBe(false)
+      expect(isKept(kind, 'You can now use 3.2, but it loses offline edits.')).toBe(false)
+      expect(isKept(kind, 'Version 3.2 is ready, but it loses offline edits.')).toBe(false)
+      expect(isKept(kind, 'Coming from 3.1 loses offline edits.', reply('Sync from 3.1 loses edits.'))).toBe(true)
+      expect(isKept(kind, 'Coming from 3.1 loses offline edits.', reply('Billing 3.1 is slow.'))).toBe(false)
+    }
+    expect(kept('Version 3.2 keeps your offline edits.', { ...work({}), goal })).toBe(false)
+    const inReply = [said('use-now', ['m1'], 'Version 3.2 keeps your offline edits.')]
+    expect(checkedSentences(inReply, work({}), reply('Offline sync is in 3.2.'))).toEqual([])
+  })
+
+  test('what comes next may say that what the goal names is still to be released, and never that it is', () => {
+    const goal = goalOf('Release version 3.2')
+    const o = { ...work({ status: 'working', closedAt: null }), goal }
+    for (const text of [
+      "Version 3.2 isn't released yet: offline edits still get lost.",
+      "3.2 can't be released until your offline edits are kept.",
+      'Offline edits need a fix before version 3.2 is released.',
+    ])
+      expect(kept(text, o, 'next')).toBe(true)
+    for (const text of [
+      'Version 3.2 is released, and offline edits come next.',
+      'Offline edits did not work when 3.2 was released.',
+      "3.2 isn't released to everyone, but it is released for offline edits.",
+    ])
+      expect(kept(text, o, 'next')).toBe(false)
+    expect(kept("Offline edits aren't installed yet.", o, 'next')).toBe(false)
   })
 
   test('what went wrong leaves once any of its work is fixed', () => {

@@ -263,6 +263,30 @@ test('a failed call keeps the sentences it has and is tried again after the next
   }
 })
 
+test('an answer keeps which work needs something when the sentence on it was dropped', async () => {
+  const dropped = [
+    ['WRONG | m2 | Version 9.9 loses your photos.', ['m2']],
+    ['NEXT | m2,m9 | Your photos come next.', ['m2']],
+    ['USE | m1,m2 | You can import photos and edit offline.', ['m2']],
+    ['WRONG | m1 | Offline edits get lost.', ['m1']],
+    ['USE | m1 | Version 9.9 keeps offline edits.', undefined],
+  ] as const
+  for (const [line, leftOut] of dropped) {
+    const x = session([`${ANSWER}\n${line}`])
+    x.change(T0 + MIN)
+    const importing = statusOf([['Photo import', 'working']], T0 + MIN).milestones.map(m => ({ ...m, id: 'm2' }))
+    x.set(s => {
+      const o = overview(T0 + MIN)
+      return { ...s, ledger: { ...s.ledger, overview: { ...o, milestones: [...o.milestones, ...importing] } } }
+    })
+    await x.check(T0 + AWAY_MS)
+    const answer = absenceOf(x.now(), x.clock.now)?.note?.answer
+    expect(answer?.sentences).toHaveLength(1)
+    expect(answer?.leftOut).toEqual(leftOut && [...leftOut])
+    expect(await x.check(T0 + 2 * AWAY_MS)).toBe(1)
+  }
+})
+
 test('a call whose process ended stops counting as running', () => {
   const x = session()
   x.change(T0 + MIN)
