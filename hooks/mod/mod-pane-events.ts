@@ -1,6 +1,6 @@
 import type { Hook } from 'claude-code'
 
-import { pressTitle, setFold, toggleHelp } from './mod-pane-input'
+import { pressFold, pressTitle, toggleHelp } from './mod-pane-input'
 import { redraw } from './mod-drawn'
 import { showTab } from './mod-pane-open'
 import { forgetPaneBuilds } from './mod-pane-reuse'
@@ -96,7 +96,7 @@ export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
     })
   } else if (/^(select|collapse)-/.test(e.element)) await pressTitle(m, e.element.replace(/^\w+-/, ''), data?.isAll)
   else if (e.element.startsWith('fold-'))
-    await setFold(m, e.element.slice('fold-'.length), data?.isUnfolded, data?.isAll)
+    await pressFold(m, e.element.slice('fold-'.length), data?.isUnfolded, data?.isAll)
 }
 
 /** The pane closed: it has no keys and no terminal frame, the controller hears it, and the Status look ends. */

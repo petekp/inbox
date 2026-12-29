@@ -107,6 +107,7 @@ export function SinceNote({ note, isOpen, text }: { note: StepsNote; isOpen: boo
           type="button"
           class="since-title"
           aria-expanded={isOpen}
+          data-turns={note.foldId}
           onClick={e => clickFold(e, isOpen, () => toggleStatusFold(note.foldId))}
         >
           {note.title}

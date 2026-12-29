@@ -129,7 +129,7 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
   }
 })
 
-test('a click anywhere on an open row folds it, except on or just beside a button or its reply field, and a second click of a double-click does nothing', async () => {
+test('a click anywhere on an open row folds it, except on or just beside a button or its reply field, and a second click of a double-click turns the row but presses no button', async () => {
   const [first] = task().ledger.items
   assert.ok(first !== undefined, 'the fixture has a task')
   const question = {
@@ -186,11 +186,7 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     assert.ok(!isOpen(), 'a click on the blank space beside an answer folds the row')
     reopen()
     click('.row button.line', { detail: 2 })
-    assert.ok(isOpen(), 'the second click of a double-click does not fold an open row')
-    click('.row.selected button.line')
-    assert.ok(!isOpen(), 'a single click folds it')
-    click('.row button.line', { detail: 2 })
-    assert.ok(!isOpen(), 'the second click of a double-click does not open a row')
+    assert.ok(!isOpen(), 'the second click of a double-click folds the row the first opened')
     reopen()
     click(answer, { detail: 2 })
     assert.ok(isOpen() && !isAnswered(), 'the second click of a double-click presses no button')

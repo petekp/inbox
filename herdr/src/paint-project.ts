@@ -3,6 +3,7 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { MIN_TEXT_COLUMN_PT, NAME_TO_TEXT_PT, SPACE_UNIT } from '../../core/view/layout'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
+import { foldOf } from './fold-all'
 import { PAGE_ARROW_W, foldChevronEl, pageArrowEl } from './paint-chevron'
 import { padOf } from './paint-gaps'
 import { smallGoalBarEl } from './paint-goal-bar'
@@ -76,6 +77,7 @@ export function projectEl(b: ProjectBlock, p: Paint, isInert: boolean): Element 
       b,
       label: `Open: ${b.name}`,
       press: cx => p.open(opens, cx, b.id),
+      turns: null,
       isSelected: false,
       isCameFrom: p.leftKey === opens,
     },
@@ -121,6 +123,7 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
       b,
       label: [b.text, b.bar?.label].filter(Boolean).join(', '),
       press: (cx, isAll) => p.press(toggle, cx, isAll),
+      turns: foldOf(toggle.does),
       isSelected: false,
       isCameFrom: false,
     },
@@ -202,7 +205,8 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   if (!isPressable) return line
   const label = [b.name, b.aside, b.text, b.isWorking ? 'working' : 'not working'].filter(Boolean).join(', ')
   const isCameFrom = opens !== null && p.leftKey === opens
-  const layers = pressLayers({ b, label, press, isSelected: b.isSelected, isCameFrom }, [], p, isInert)
+  const turns = foldOf(toggle?.does)
+  const layers = pressLayers({ b, label, press, turns, isSelected: b.isSelected, isCameFrom }, [], p, isInert)
 
   return div().relative().child(layers.under).child(line)
 }

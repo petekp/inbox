@@ -3,6 +3,7 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
+import { foldOf } from './fold-all'
 import {
   BUTTON_H,
   CONTROL_GAP,
@@ -207,7 +208,9 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     .when(!isInert, e =>
       e
         .active(s => s.bg(pressedFillOf(t)))
-        .on_click((e, cx) => (e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))),
+        .on_click((e, cx) => {
+          if (p.takesClick(e, foldOf(press.does))) p.press(press, cx, e.modifiers.alt)
+        }),
     )
     .child(text)
 

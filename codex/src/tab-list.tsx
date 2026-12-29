@@ -274,6 +274,7 @@ export function ListRow({
   return (
     <div
       class={`row ${isSelected ? 'selected' : 'collapsed'}${isClosing ? ' closing' : ''}`}
+      data-turns={row.id}
       onPointerDown={e => {
         isPressKept = isOnControl(e) || isByControl(e, e.currentTarget)
         e.currentTarget.toggleAttribute('data-kept', isPressKept)
@@ -281,8 +282,6 @@ export function ListRow({
       onClick={e => {
         const by = inputOf(e)
         const isClick = by === 'click'
-        // The second click of a double-click would press what the first one moved under the pointer.
-        if (isClick && e.detail > 1) return
         const isKept = isOnControl(e) || (isClick && (isPressKept || isByControl(e, e.currentTarget)))
         if (!isSelected || !isKept) onSelect(e.altKey, by)
       }}

@@ -30,6 +30,8 @@ import { pressCollapseKey, tabRows } from './tab-rows'
 import { Banner } from './tab-parts'
 import { pressHerdrAskKey } from './tab-herdr-ask'
 import { rowActions, stepLists } from './tab-list'
+import { turnedBy } from './tab-row-click'
+import { ClickRun } from '../../core/view/click-run'
 import { NeedsYou, Findings } from './tab-groups'
 import { prClearKeys, prOrderKeys, Prs } from './tab-prs'
 import { StatusTab } from './tab-status'
@@ -177,13 +179,13 @@ watchListEdges()
 window.addEventListener('scroll', noteStatusInView, { passive: true, signal: instanceAbort.signal })
 window.addEventListener('resize', noteStatusInView, { passive: true, signal: instanceAbort.signal })
 
-// The second or later click of a multiple click presses no button or link, since the first may have moved another
-// one under the pointer. A key's click counts 0.
+const clicks = new ClickRun()
 document.addEventListener(
   'click',
   e => {
-    const isSecondClick = e.detail > 1
-    if (!isSecondClick || !(e.target instanceof Element) || !e.target.closest('button, a, [role="button"]')) return
+    if (!(e.target instanceof Element)) return
+    const isActing = clicks.takes(e.detail, turnedBy(e.target))
+    if (isActing || !e.target.closest('button, a, [role="button"], [data-turns]')) return
     e.preventDefault()
     e.stopPropagation()
   },

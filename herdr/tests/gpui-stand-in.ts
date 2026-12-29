@@ -449,7 +449,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   }
   const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}, clickCount = 1) => {
     const event = { click_count: clickCount, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
-    const reached = mouseDown(target)
+    const reached = mouseDown(target, clickCount)
     cx.isStopped = false
     for (let at: Painted | null = target; at !== null && !cx.isStopped; at = at.parent) {
       at.field?.focus()
@@ -459,13 +459,14 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
     drawAsked()
   }
   /** The last node a mouse down on `target` reaches, above which no node tints or clicks. */
-  const mouseDown = (target: Painted): Painted => {
+  const mouseDown = (target: Painted, clickCount = 1): Painted => {
+    const event = { ...PLAIN_CLICK, click_count: clickCount }
     cx.isStopped = false
     let at = target
-    at.mouseDown?.(PLAIN_CLICK, cx)
+    at.mouseDown?.(event, cx)
     while (!cx.isStopped && at.parent !== null) {
       at = at.parent
-      at.mouseDown?.(PLAIN_CLICK, cx)
+      at.mouseDown?.(event, cx)
     }
 
     return at
