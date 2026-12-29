@@ -19,7 +19,9 @@ export function queueRecovery(saved: OmpState): Change | null {
     saved.shownSince !== null ||
     saved.ledger.overview?.look ||
     saved.sent.some(x => x.phase === 'attempting') ||
-    Object.values(saved.lastActions).some(a => a.delivery?.state === 'queued')
+    Object.values(saved.lastActions).some(a =>
+      [a, ...(a.earlierSends ?? [])].some(sent => sent.delivery?.state === 'queued'),
+    )
   if (!needsRecovery) return null
 
   return s => {

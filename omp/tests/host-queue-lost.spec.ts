@@ -83,7 +83,10 @@ test.each(['', 'Also: '])('Escape matches the complete longer reply before its p
   expect(w.editorText).toBe(prefix ? prefix + second.text : '')
 })
 
-test('Escape takes back the answers of a withdrawn send that a later one replaced', async () => {
+const isAnswered = () => state().ledger.items[0].points.map((p: Point) => p.answer !== undefined)
+const save = (s: unknown) => writeFileSync(join(w.dir, 'sessions', 's1.json'), JSON.stringify(s))
+
+async function withTwoAnswersQueued(): Promise<string> {
   const inbox = createInbox(pi(), deps())
   await prompt('Add a greeting CLI')
   await endAgent('Plan written. Which runtime?')
@@ -92,7 +95,7 @@ test('Escape takes back the answers of a withdrawn send that a later one replace
   const { id } = saved.ledger.items[0]
   const points = ['Rule 1', 'Rule 2', 'Rule 3'].map((name): Point => ({ name, text: '' }))
   saved.ledger.items[0] = { ...saved.ledger.items[0], options: [], points }
-  writeFileSync(join(w.dir, 'sessions', 's1.json'), JSON.stringify(saved))
+  save(saved)
   const answer = async (name: string) => {
     const answers = { [name]: { comment: null, on: { text: '' } } }
     await inbox.press(makeCtx(), { action: 'answer-points', id, answers }, NO_HOLDS)
@@ -102,11 +105,29 @@ test('Escape takes back the answers of a withdrawn send that a later one replace
   }
   await answer('Rule 1')
   await answer('Rule 2')
-  const isAnswered = () => state().ledger.items[0].points.map((p: Point) => p.answer !== undefined)
   expect(isAnswered()).toEqual([true, true, false])
+
+  return id
+}
+
+test('Escape takes back the answers of a withdrawn send that a later one replaced', async () => {
+  await withTwoAnswersQueued()
   w.editorText = w.sent.map(x => x.text).join('\n\n')
   await prompt('Go on')
   await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
   await settle()
   expect(isAnswered()).toEqual([false, false, false])
+})
+
+test('answers queued before a later press read unconfirmed once a new omp starts the session', async () => {
+  const id = await withTwoAnswersQueued()
+  const saved = state()
+  saved.lastActions[id].delivery = { state: 'arrived' }
+  save({ ...saved, shownSince: null })
+
+  w.handlers = new Map()
+  createInbox(pi(), deps())
+  await call('session_start', { type: 'session_start' })
+  await settle()
+  expect(state().lastActions[id].earlierSends[0].delivery.state).toBe('unconfirmed')
 })

@@ -69,7 +69,9 @@ export function tabsEl(tabs: DrawnTab[], p: Paint): Element {
               .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
           )
           .when(naming === 'symbols', e => e.tooltip(tab.label))
-          .on_click((_e, cx) => p.pick(tab.id, cx))
+          .on_click((e, cx) => {
+            if (p.takesClick(e, null)) p.pick(tab.id, cx)
+          })
           .child(tabName(tab, naming))
           .when(tab.badge !== null, e => e.child(countEl(tab, tabToneOf(tab.id), p)))
       }),

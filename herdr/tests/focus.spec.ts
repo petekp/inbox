@@ -165,7 +165,7 @@ test('a click on an open row’s title collapses it and closes its reply field, 
   expect(panel.panel.input?.state.value()).toBe('Ran it and it passed')
 })
 
-test('a click anywhere on an open row folds it, except on or just beside its buttons, answers and field, and a second click of a double-click does nothing', async () => {
+test('a click anywhere on an open row folds it, except on or just beside its buttons, answers and field, and a second click of a double-click turns the row but presses no button', async () => {
   const panel = await openPanel()
   const rowId = openRowWithReply(panel, false)
   const isOpen = () => {
@@ -191,10 +191,10 @@ test('a click anywhere on an open row folds it, except on or just beside its but
     expect(isOpen()).toBe(false)
   }
   panel.click(row(), {}, 2)
+  expect(isOpen()).toBe(true)
+  panel.click(title(), {}, 3)
   expect(isOpen()).toBe(false)
   open()
-  panel.click(title(), {}, 2)
-  expect(isOpen()).toBe(true)
 
   const kept = (target: () => Painted) => {
     const node = target()
@@ -247,7 +247,7 @@ test('a click anywhere on an open row folds it, except on or just beside its but
     panel.paint()
     return panel.panel.drawn.blocks.map(b => b.id)
   }
-  const foldsOnceByDoubleClick = (idStart: string) => {
+  const turnsOnlyInARunOfItsOwn = (idStart: string) => {
     const fold = () => {
       const node = allOf(panel.paint()).find(n => n.id?.startsWith(idStart) && n.click)
       if (node === undefined) throw new Error(`no ${idStart}`)
@@ -258,9 +258,11 @@ test('a click anywhere on an open row folds it, except on or just beside its but
     expect(drawnIds()).toEqual(before)
     panel.click(fold())
     expect(drawnIds()).not.toEqual(before)
+    panel.click(fold(), {}, 2)
+    expect(drawnIds()).toEqual(before)
   }
   const statusTab = byId(panel.paint(), 'tab overview')
   if (statusTab === undefined) throw new Error('no Status tab')
   panel.click(statusTab)
-  foldsOnceByDoubleClick('fold press ')
+  turnsOnlyInARunOfItsOwn('fold press ')
 })

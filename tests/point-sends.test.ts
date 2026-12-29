@@ -1,13 +1,16 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { emptySession } from '../core/view/session-files'
 import { reopenedOnRefusal } from '../core/runtime/remote-command-state'
+import { appliedCatchUp, forkedFrom } from '../core/runtime/session-status'
 import { withArrival, withFailure, withUnconfirmed } from '../core/view/press-reducer'
 import type { UiState } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
 import {
   after,
   applied,
+  changed,
   comment,
   deliveredAs,
   marks,
@@ -262,4 +265,54 @@ test('an answer the person takes back stays out after they send the rest', () =>
   const { held, ui: out } = sent(without, 'send', lost, T0 + 200)
   const done = arrivedIn(deliveredAs(held, 'queued', 'd2'), 'd2')
   expect(marksIn(done, out)).toEqual(['-', 'ok sent', '-', '-'])
+})
+
+const plainOf = (s: Session) => withItems(s, [question('i1'), question('i2')])
+
+test('a comment that arrived while a typed reply waits is not offered again once the agent removed its point', () => {
+  const { ui, queued } = shorterSent()
+  const reply = replied(read(ui, queued, T0 + 90).ui, queued, T0 + 100)
+  const told = changed(arrivedIn(deliveredAs(reply.s, 'queued', 'd2')), points => points.slice(1))
+  for (const s of [told, arrivedIn(told, 'd2')])
+    expect(shown(pageIn(s, read(reply.ui, s, T0 + 200).ui), s).send.press).toBe(null)
+})
+
+test('a comment lost before a later Send opens the reply field of every app once the question has no points', () => {
+  const { ui, queued } = shorterSent()
+  const over = after(pageIn(queued, ui, T0 + 100), queued, [{ type: 'point-ok', name: 'Rule 2' }], T0 + 110)
+  const later = sent(over, 'send', queued, T0 + 200)
+  const bothSent = deliveredAs(later.held, 'queued', 'd2')
+  const firstLost = endedUnconfirmed(bothSent)
+  const bothLost = endedUnconfirmed(firstLost, 'd2')
+  const fieldIn = (s: Session, look: UiState) =>
+    after(read(look, s, T0 + 400).ui, s, [{ type: 'open-field', id: 'i1' }], T0 + 410)
+  for (const lost of [bothLost, arrivedIn(firstLost, 'd2')])
+    for (const look of [read(later.ui, lost, T0 + 300).ui, openOn(lost).ui])
+      expect(fieldIn(plainOf(lost), look).drafts.i1?.text).toBe('Rule 1: Shorter')
+
+  const plain = plainOf(bothLost)
+  const press = { action: 'type', id: 'i1', text: 'Rule 1: Shorter' } as const
+  const again = applied(plain, press, T0 + 500)
+  expect(fieldIn(again, openOn(again).ui).drafts.i1?.text).toBe('')
+})
+
+test('a question stays open while an answer to one of its points is lost, whatever the inbox model says', () => {
+  const closed = [{ id: 'i1', outcome: 'Shorter' }]
+  const update = { closed, added: [], helped: [], updated: [], asked: [], todos: [] }
+  const openAfter = (s: Session) => {
+    const answer = { update, conversation: null, askedAt: T0 + 500 }
+    return appliedCatchUp(s, s, answer, T0 + 600, false).ledger.items.some(i => i.id === 'i1')
+  }
+  const all = after(opened(), S, [...comment('Rule 1', 'Shorter'), { type: 'ok-rest' }])
+  const queued = deliveredAs(sent(all, 'send').held, 'queued')
+  expect(openAfter(endedUnconfirmed(queued))).toBe(true)
+  expect(openAfter(arrivedIn(queued))).toBe(false)
+})
+
+test('a forked session has only the answers that reached the agent', () => {
+  const { queued } = shorterSent()
+  const inFork = (s: Session) => answersIn(forkedFrom(emptySession(), s))?.[0]
+  expect(inFork(queued)).toBe(undefined)
+  expect(inFork(endedUnconfirmed(queued))).toBe(undefined)
+  expect(inFork(arrivedIn(queued))).toBe('Shorter')
 })
