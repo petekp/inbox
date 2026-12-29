@@ -105,7 +105,7 @@ export function parseAwaySentences(answer: string): AwaySentence[] | null {
       ? []
       : [{ kind, text: /[.!?]$/.test(text) ? text : `${text}.`, cites: ids.split(/[\s,]+/).filter(Boolean) }]
   })
-  if (sentences.length > 0) return sentences.slice(0, AWAY_SENTENCES)
+  if (sentences.length > 0) return sentences
 
   return /^\W*NOTHING\W*$/.test(answer) ? [] : null
 }
@@ -155,7 +155,7 @@ const REACHED_WORDS = new Set(['released', 'published', 'installed', 'shipped', 
 const NOT_REACHED = new RegExp(
   [
     "\\b(?:not|never|cannot|will|to|\\w+n['’]t)(?: (?:yet|be|been|go|get))*",
-    '\\b(?:before|until|once|after)(?: [^\\s,;]+){1,5}? (?:is|are|goes)',
+    '\\b(?:before|until|once|after)(?: [^\\s,;]+){1,5}? (?:is|are|goes|can be)',
     "\\b(?:before|until|once|after) it['’]s",
   ]
     .map(said => `${said} (?:${[...REACHED_WORDS].join('|')})\\b`)
@@ -163,9 +163,35 @@ const NOT_REACHED = new RegExp(
   'gi',
 )
 
-/** Says that something is there for the person now. */
-const IS_THERE =
-  /\byou can\b(?!['’]t)|\b(is|are|now) (now |already )?(out|ready|available|here|done|finished|complete)\b/i
+/** Where one part of a sentence ends and the next starts. */
+const PART_END = /[,;:]|\s[–—-]\s|\b(?:but|and|though|although|while|except)\b/i
+/** Says that something is held up or fails. */
+const HELD_UP =
+  /\b(?:needs?|waits?|waiting|blocked|los(?:e|es|t|ing)|fails?|failed|breaks?|broken|crash(?:es)?|before|until|cannot|not|never)\b|n['’]t\b/i
+/** Says that something is there or in order now, or takes back what `HELD_UP` reads. */
+const IN_ORDER = new RegExp(
+  [
+    "\\byou can\\b(?!['’]t)",
+    '\\b(?:now|already|works|out|ready|available|here|arrived|launched|fixed|done|finished|complete|without|no longer|on your)\\b',
+    '\\bneeds? (?:no|nothing)\\b',
+    "(?:\\b(?:not|never|cannot)|n['’]t) (?:\\w+ )?(?:need|wait|los|fail|break|crash|block)",
+  ].join('|'),
+  'i',
+)
+/** Those words where they say it is not there yet, as in "isn't out yet" or "before you can". */
+const NOT_THERE =
+  /(?:\bnot|\bnever|n['’]t)(?: (?:yet|be|been))* (?:out|ready|available|here|done|finished|complete|fixed)\b/gi
+
+/** Whether each part of `text` that names a version outside `saved` says that it is still to come, or what fails in it. */
+const isVersionStillToCome = (text: string, saved: ReadonlySet<string>): boolean =>
+  text
+    .split(PART_END)
+    .filter(part => [...versionsIn(part)].some(v => !saved.has(v)))
+    .every(
+      part =>
+        /^\s*(?:before|until)\b/i.test(part) ||
+        (HELD_UP.test(part) && !IN_ORDER.test(part.replace(NOT_THERE, ' not '))),
+    )
 
 /** What the call read beside the text of the `cited` work: the goal, that work's names and the replies that name it. */
 function readBeside(cited: AwayWork[], o: SessionStatus, pieces: readonly AwayPiece[]): string {
@@ -182,8 +208,8 @@ const versionsIn = (text: string): Set<string> =>
 /**
  * Whether the saved work `sentence` cites names what it says, with each version in it. A word that says the work reached
  * people must be in what is saved of the work, not in its name alone, and in that form when they can use it now.
- * What comes next or went wrong may also take a version from what `readBeside` gives, unless the sentence says that
- * something is there now, and may say that what is named there is still to be released.
+ * What comes next or went wrong may also take a version from what `readBeside` gives, but only to say that it is held
+ * up or fails, and may say that what is named there is still to be released.
  */
 function isSentenceGrounded(sentence: AwaySentence, o: SessionStatus, pieces: readonly AwayPiece[]): boolean {
   const cited = citedOf(o, sentence)
@@ -197,9 +223,11 @@ function isSentenceGrounded(sentence: AwaySentence, o: SessionStatus, pieces: re
   const beside = isUseNow ? '' : readBeside(cited, o, pieces)
   const besideStems = stems(beside)
   const saidAsReached = words(sentence.text.replace(NOT_REACHED, ' '))
-  const versions = versionsIn(IS_THERE.test(sentence.text) ? saved : `${saved} ${beside}`)
+  const savedVersions = versionsIn(saved)
+  const versions = versionsIn(`${saved} ${beside}`)
   const isNamed = said.some(w => savedStems.has(stem(w)))
-  const areVersionsSaved = [...versionsIn(sentence.text)].every(v => versions.has(v))
+  const areVersionsSaved =
+    [...versionsIn(sentence.text)].every(v => versions.has(v)) && isVersionStillToCome(sentence.text, savedVersions)
   const isReachSaved = said
     .filter(w => REACHED_WORDS.has(w))
     .every(w => {
@@ -212,31 +240,37 @@ function isSentenceGrounded(sentence: AwaySentence, o: SessionStatus, pieces: re
   return isNamed && areVersionsSaved && isReachSaved && !isLabelAlone && isShort
 }
 
-/** The sentences of an answer that the saved work bears out. `pieces` are the replies the call read. */
+/** The first sentences of an answer that the saved work bears out. `pieces` are the replies the call read. */
 export const checkedSentences = (
   sentences: readonly AwaySentence[],
   o: SessionStatus,
   pieces: readonly AwayPiece[] = [],
-): AwaySentence[] => sentences.filter(x => isSentenceCurrent(x, o) && isSentenceGrounded(x, o, pieces))
+): AwaySentence[] =>
+  sentences.filter(x => isSentenceCurrent(x, o) && isSentenceGrounded(x, o, pieces)).slice(0, AWAY_SENTENCES)
 
-/** The work `dropped` sentences told of that still needs something, and all of it for one that says what went wrong. */
-export function leftOutOf(dropped: readonly AwaySentence[], o: SessionStatus): string[] {
-  const ids = dropped.flatMap(({ kind, cites }) => {
-    const known = cites.filter(id => workCited(o, id) !== undefined)
-    const unfinished = known.filter(id => {
-      const x = workCited(o, id)
-      return x !== undefined && isStillToCome(x)
-    })
+/** Whether one of the `kept` sentences tells of work `x`, in a word of its own, and not as something they can use now. */
+function isToldOf(x: AwayWork, id: string, kept: readonly AwaySentence[]): boolean {
+  const own = stems(`${x.name} ${x.text} ${needsOf(x)}`)
 
-    return unfinished.length === 0 && kind === 'went-wrong' ? known : unfinished
-  })
-
-  return [...new Set(ids)]
+  return kept.some(k => k.kind !== 'use-now' && k.cites.includes(id) && [...stems(k.text)].some(s => own.has(s)))
 }
 
-/** Whether `answer` left out work that needs something, and none of the sentences `said` of it tells of that work. */
-export const isWorkLeftOut = (answer: AwayAnswer | null | undefined, said: readonly AwaySentence[]): boolean =>
-  (answer?.leftOut ?? []).some(id => !said.some(x => x.kind !== 'use-now' && x.cites.includes(id)))
+/**
+ * Whether the `kept` sentences of an answer leave out something the person should hear of: a dropped sentence told what
+ * went wrong, or of work that still needs something, and no kept one tells of that work.
+ */
+export const hasLeftOut = (answer: readonly AwaySentence[], kept: readonly AwaySentence[], o: SessionStatus): boolean =>
+  answer
+    .filter(x => !kept.includes(x))
+    .some(({ kind, cites }) => {
+      const unfinished = cites.flatMap(id => {
+        const x = workCited(o, id)
+        return x !== undefined && isStillToCome(x) ? [{ id, x }] : []
+      })
+      if (unfinished.length === 0) return kind === 'went-wrong'
+
+      return unfinished.some(({ id, x }) => !isToldOf(x, id, kept))
+    })
 
 /** The sentences of `answer` that are still true. */
 export const currentSentences = (answer: AwayAnswer | null | undefined, o: SessionStatus): AwaySentence[] =>

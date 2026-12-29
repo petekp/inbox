@@ -263,26 +263,37 @@ test('a failed call keeps the sentences it has and is tried again after the next
   }
 })
 
-test('an answer keeps which work needs something when the sentence on it was dropped', async () => {
-  const dropped = [
-    ['WRONG | m2 | Version 9.9 loses your photos.', ['m2']],
-    ['NEXT | m2,m9 | Your photos come next.', ['m2']],
-    ['USE | m1,m2 | You can import photos and edit offline.', ['m2']],
-    ['WRONG | m1 | Offline edits get lost.', ['m1']],
-    ['USE | m1 | Version 9.9 keeps offline edits.', undefined],
+test('an answer is partial when it dropped what went wrong or what still needs something, and no other sentence tells of it', async () => {
+  const answers = [
+    [['WRONG | m2 | Version 9.9 loses your photos.'], true],
+    [['WRONG | m9 | Your photos get lost.'], true],
+    [['WRONG | m1 | Offline edits get lost.'], true],
+    [['NEXT | m2,m9 | Your photos come next.'], true],
+    [['USE | m1,m2 | You can import photos and edit offline.'], true],
+    [['WRONG | m2 | Version 9.9 loses your photos.', 'NEXT | m2 | The photo import comes next.'], undefined],
+    [['WRONG | m2 | Version 9.9 loses your photos.', 'NEXT | m3,m2 | Dark theme comes next.'], true],
+    [
+      ['NEXT | m3 | Dark theme comes next.', 'NEXT | m3 | Dark theme is still to do.', 'WRONG | m2 | Photos get lost.'],
+      true,
+    ],
+    [['USE | m1 | Version 9.9 keeps offline edits.'], undefined],
   ] as const
-  for (const [line, leftOut] of dropped) {
-    const x = session([`${ANSWER}\n${line}`])
+  for (const [lines, isPartial] of answers) {
+    const x = session([[ANSWER, ...lines].join('\n')])
     x.change(T0 + MIN)
-    const importing = statusOf([['Photo import', 'working']], T0 + MIN).milestones.map(m => ({ ...m, id: 'm2' }))
+    const open = statusOf(
+      [
+        ['Photo import', 'working'],
+        ['Dark theme', 'working'],
+      ],
+      T0 + MIN,
+    ).milestones.map((m, i) => ({ ...m, id: `m${i + 2}` }))
     x.set(s => {
       const o = overview(T0 + MIN)
-      return { ...s, ledger: { ...s.ledger, overview: { ...o, milestones: [...o.milestones, ...importing] } } }
+      return { ...s, ledger: { ...s.ledger, overview: { ...o, milestones: [...o.milestones, ...open] } } }
     })
     await x.check(T0 + AWAY_MS)
-    const answer = absenceOf(x.now(), x.clock.now)?.note?.answer
-    expect(answer?.sentences).toHaveLength(1)
-    expect(answer?.leftOut).toEqual(leftOut && [...leftOut])
+    expect(absenceOf(x.now(), x.clock.now)?.note?.answer?.isPartial).toBe(isPartial)
     expect(await x.check(T0 + 2 * AWAY_MS)).toBe(1)
   }
 })

@@ -32,10 +32,12 @@ const kept = (text: string, o: SessionStatus, kind: 'use-now' | 'next' | 'went-w
   checkedSentences([said(kind, ['m1'], text)], o).length === 1
 
 describe('the answer that says what changed', () => {
-  test('gives at most three sentences, each with its kind and its work', () => {
+  test('gives each sentence with its kind and its work, and at most three are kept', () => {
     const line = (n: number) => `USE | m${n}, s${n} | You can do thing ${n}`
     const answer = parseAwaySentences(['Here you go:', ...[1, 2, 3, 4].map(line)].join('\n'))
-    expect(answer).toHaveLength(AWAY_SENTENCES)
+    expect(answer).toHaveLength(4)
+    const four = [1, 2, 3, 4].map(n => said('use-now', ['m1'], `Offline edits are kept, part ${n}.`))
+    expect(checkedSentences(four, work({}))).toEqual(four.slice(0, AWAY_SENTENCES))
     expect(answer?.[0]).toEqual({ kind: 'use-now', cites: ['m1', 's1'], text: 'You can do thing 1.' })
     expect(parseAwaySentences('- WRONG | m1 | Sync fails.')).toEqual([said('went-wrong', ['m1'], 'Sync fails.')])
   })
@@ -83,8 +85,16 @@ describe('a sentence is kept only when the saved work bears it out', () => {
     for (const kind of ['next', 'went-wrong'] as const) {
       expect(isKept(kind, 'Version 3.2 still loses offline edits.')).toBe(true)
       expect(isKept(kind, 'Version 3.3 still loses offline edits.')).toBe(false)
-      expect(isKept(kind, 'You can now use 3.2, but it loses offline edits.')).toBe(false)
-      expect(isKept(kind, 'Version 3.2 is ready, but it loses offline edits.')).toBe(false)
+      for (const there of [
+        'You can now use 3.2',
+        'You now have version 3.2',
+        'Version 3.2 is ready',
+        'Version 3.2 works now',
+        'Version 3.2 came out',
+        'Version 3.2 needs nothing more',
+        "Version 3.2 doesn't lose photos",
+      ])
+        expect(isKept(kind, `${there}, but offline edits get lost.`)).toBe(false)
       expect(isKept(kind, 'Coming from 3.1 loses offline edits.', reply('Sync from 3.1 loses edits.'))).toBe(true)
       expect(isKept(kind, 'Coming from 3.1 loses offline edits.', reply('Billing 3.1 is slow.'))).toBe(false)
     }

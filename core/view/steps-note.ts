@@ -7,7 +7,7 @@ import {
   isAwayCallRunning,
   isReturnCallLeft,
 } from '../domain/away-note'
-import { currentSentences, isWorkLeftOut, sentenceStatus } from '../domain/away-sentences'
+import { currentSentences, sentenceStatus } from '../domain/away-sentences'
 import { choiceId, keptChoices } from '../domain/choices'
 import { choiceReply } from './choice-reply'
 import type { ChoiceReply } from './choice-reply'
@@ -146,14 +146,13 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
   const when = momentText(absence.at, now)
   const titled = (title: string): Told => ({ title, sentences: [], later: null, isArrived: false })
   const hasMore = (answer: AwayAnswer | null | undefined) => hasUncoveredChange(o, absence, answer?.coversTo, now)
-  const laterOf = (answer: AwayAnswer | null | undefined, sentences: AwaySentence[]) =>
-    hasMore(answer) || isWorkLeftOut(answer, sentences) ? LATER_TEXT : null
+  const laterOf = (answer: AwayAnswer | null | undefined) => (hasMore(answer) || answer?.isPartial ? LATER_TEXT : null)
   const said = currentSentences(note?.answer, o)
   if (said.length > 0)
     return {
       title: `Since ${when}`,
       sentences: said,
-      later: laterOf(note?.answer, said),
+      later: laterOf(note?.answer),
       isArrived: false,
     }
   if (isAwayCallRunning(note, now)) return titled(`Summing up what changed since ${when}…`)
@@ -162,7 +161,7 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
     return {
       title: `Since ${when}`,
       sentences: arrived,
-      later: laterOf(note?.held, arrived),
+      later: laterOf(note?.held),
       isArrived: true,
     }
   if (absence.read !== null) return null

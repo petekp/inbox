@@ -1,6 +1,6 @@
 import type { AwayAnswer, AwayCall, AwayNote, AwaySentence, CallKind, LastHere, Session } from '../../types'
 import { awayCallDue, emptyAwayNote, isAwayCallRunning, isNoteWatched } from '../domain/away-note'
-import { AWAY_SYSTEM, awayPrompt, checkedSentences, leftOutOf, parseAwaySentences } from '../domain/away-sentences'
+import { AWAY_SYSTEM, awayPrompt, checkedSentences, hasLeftOut, parseAwaySentences } from '../domain/away-sentences'
 import { absenceOf, leftAtOf } from '../domain/presence'
 import { heardCall } from './call-record'
 import type { UpdateHost } from './session-host'
@@ -82,9 +82,8 @@ function answered<S extends Session>(
   const hasFailed = answer === null || (answer.length > 0 && passing.length === 0)
   if (hasFailed) return withCallMade(s, since, { ...call, outcome: 'failed' }, null, watched)
 
-  const dropped = answer.filter(x => !passing.includes(x))
-  const leftOut = o === null ? [] : leftOutOf(dropped, o)
-  const written = { sentences: passing, coversTo: readAt, ...(leftOut.length === 0 ? {} : { leftOut }) }
+  const isPartial = o !== null && hasLeftOut(answer, passing, o)
+  const written = { sentences: passing, coversTo: readAt, ...(isPartial ? { isPartial } : {}) }
 
   return withCallMade(s, since, { ...call, outcome: 'answered' }, written, watched)
 }

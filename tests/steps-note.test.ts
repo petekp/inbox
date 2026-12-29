@@ -42,13 +42,12 @@ describe('the note of what changed while the person was away', () => {
     expect(note?.later).toBe("Later changes aren't covered yet.")
   })
 
-  test('does not look complete when the sentence on work that needs something was dropped, unless another tells of it', () => {
-    const later = (sentences: AwayNote['answer'], slot: 'answer' | 'held') =>
-      noteAt(told({ [slot]: sentences }, lookedAt(finished(), NOW - 500)))?.later
+  test('does not look complete when a sentence on work that needs something was dropped', () => {
     for (const slot of ['answer', 'held'] as const) {
-      expect(later({ sentences: [SYNC], coversTo: NOW, leftOut: ['m3'] }, slot)).toMatch(/aren't covered yet\.$/)
-      expect(later({ sentences: [SYNC], coversTo: NOW, leftOut: ['m2'] }, slot)).toMatch(/aren't covered yet\.$/)
-      expect(later({ sentences: [SYNC, PHOTOS], coversTo: NOW, leftOut: ['m3'] }, slot)).toBeNull()
+      const later = (answer: AwayNote['answer']) =>
+        noteAt(told({ [slot]: answer }, lookedAt(finished(), NOW - 500)))?.later
+      expect(later({ sentences: [SYNC], coversTo: NOW, isPartial: true })).toMatch(/aren't covered yet\.$/)
+      expect(later({ sentences: [SYNC], coversTo: NOW })).toBeNull()
     }
   })
 
