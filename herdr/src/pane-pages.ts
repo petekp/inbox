@@ -9,6 +9,7 @@ import type { Block } from './blocks'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
+import type { ListScroll } from './paint-list'
 import { keptPages } from './kept-pages'
 import { appHomeOf } from './machine'
 import { HOME, followTerminal, goBack, goUpTo, isShowable, moved, openSession, pathOf, toggleHelp } from './nav-stack'
@@ -31,7 +32,7 @@ type PagesPane = PagePane & {
   readonly drawn: { slide: Slide<unknown> }
   /** Scrolls every tab of a session's page to its top. */
   startSessionOver(homeKey: HomeKey): void
-  startHelpOver(): void
+  readonly scroll: Pick<ListScroll, 'startOver'> | null
   /** Whether anyone can see the pane. */
   isOnScreen(): boolean
 }
@@ -157,9 +158,9 @@ export class PanePages {
     return this.fieldList ?? this.page
   }
 
-  /** Whether the person has a reply open on the page. */
+  /** Whether the person has a reply open on the page, or the window of a question's points. */
   private get isReplyOpen(): boolean {
-    return this.typing !== null
+    return this.typing !== null || Boolean(this.page.ui.pointsPage)
   }
 
   /** The row of `page` whose text field shows, or null, as while the page says its session ended or can't be read. */
@@ -219,6 +220,12 @@ export class PanePages {
     this.turn = this.path.length < depth ? 'back' : 'in'
   }
 
+  /** Opens the window of question `id`'s points from another session's row, on the page of its session `key`. */
+  openPoints(key: SessionKey, id: string, cx: LookContext, line: string): void {
+    this.open(key, cx, line)
+    if (this.page.key === key) this.page.openPoints(id)
+  }
+
   /** Opens the followed terminal's session `key` from the bar's button on All, which All comes back from where it was. */
   openHere(key: SessionKey, cx: LookContext): void {
     this.open(key, cx, HERE_BUTTON)
@@ -234,7 +241,7 @@ export class PanePages {
 
   toggleHelp(cx: LookContext): void {
     this.stack = toggleHelp(this.stack)
-    if (this.isHelpShown && !this.isTurnedBack) this.pane.startHelpOver()
+    if (this.isHelpShown && !this.isTurnedBack) this.pane.scroll?.startOver('help')
     this.settle('back', cx)
     this.turn = this.isHelpShown ? 'in' : 'back'
   }

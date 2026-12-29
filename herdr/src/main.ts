@@ -42,12 +42,14 @@ import type { LookContext } from './look-presses'
 import type { PaneContext } from './paint-context'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
-import { hasOwnRow, listOf, pressOwnButton, typingListOf, type DrawnOn } from './page-rows'
+import { hasOwnRow, pressDrawnButton, typingListOf, type DrawnOn } from './page-rows'
 import { paintEnvOf } from './paint-env'
 import { workOutPage, type DrawnKeys } from './paint-scope'
 import type { TypedKey } from './paint-screen'
 import { PaneSteps } from './paint-steps'
 import { ScopeController } from './scope-controller'
+import { PointsOpener } from './points-opener'
+import { pointsWindowOf, type PointsWindow } from './paint-points-window'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
 import { LastSession } from './last-session'
@@ -64,7 +66,7 @@ import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
 const calls = { exec, hc, readTextFile, writeTextFile, home, appHome }
-const { queueIo, typedIo, hereIo, run: herdrRun, placeOn } = herdrIo(calls)
+const { queueIo, typedIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls)
 
 const isChecking = checkingOf(herdr)
 
@@ -114,6 +116,9 @@ export default class Inbox extends View implements PagePane {
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
+  readonly points = new PointsOpener(herdr, pictures, this)
+  /** The window of a question's points, in a copy of the look that is one. */
+  private window: PointsWindow | null = null
   reducedMotion = new ReducedMotion(herdrRun, herdr)
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
@@ -169,6 +174,8 @@ export default class Inbox extends View implements PagePane {
   }
 
   override init(_props: unknown, initCx: Context): void {
+    this.window = pointsWindowOf(herdr, initCx)
+    if (this.window) return
     const cx = this.steps.contextOf(initCx)
     this.focus = cx.focus_handle()
     this.scroll = new ListScroll(
@@ -257,6 +264,7 @@ export default class Inbox extends View implements PagePane {
     if (pages.isInboxShown && !left.isInboxShown) hearInSight(this, pages.page, cx)
     this.turnedTo = pages
     this.keyMoves.turned(cx)
+    this.points.turned(cx)
     if (!isLatest) return
     this.isMoved = false
     this.isPageChosen = false
@@ -273,7 +281,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** Keeps the page and tab on screen, as when a field opens there after Herdr stopped the draw of another. */
-  private stay(): void {
+  stay(): void {
     const { pages } = this
     pages.stay(this.shownNext, this.drawn.lastDraw.tab)
     this.coming = copied(pages)
@@ -292,6 +300,7 @@ export default class Inbox extends View implements PagePane {
   tookRead(page: SessionPage, now: number): void {
     if (this.isDrawn(page) && this.movedAt > this.drawn.tracks.drawnAt)
       this.drawn.fetched.note(this, page.readSession, page.ui, now)
+    this.points.read()
   }
 
   /** A field that a read opens or closes waits for the next draw, since a read can land while the look draws. */
@@ -300,6 +309,7 @@ export default class Inbox extends View implements PagePane {
     this.moved(now, isPress)
     if (page === this.page && hasOwnRow(page)) this.pages.under?.list.yieldCursor()
     this.syncInput(true)
+    this.points.follow()
   }
 
   startOver({ homeKey }: SessionPage, tab: ShownTab): void {
@@ -308,10 +318,6 @@ export default class Inbox extends View implements PagePane {
 
   startSessionOver(homeKey: HomeKey): void {
     this.scroll?.startSessionOver(homeKey)
-  }
-
-  startHelpOver(): void {
-    this.scroll?.startOver('help')
   }
 
   read(key: SessionKey, cx: LookContext, isCheck: boolean): void {
@@ -399,6 +405,8 @@ export default class Inbox extends View implements PagePane {
   }
 
   override async close(): Promise<void> {
+    if (this.window) return this.window.close()
+    this.points.close()
     this.width.close()
     this.steps.close()
     await Promise.all([this.scopes.typed?.close(), this.checkLook(true)])
@@ -415,7 +423,7 @@ export default class Inbox extends View implements PagePane {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
       return this.nextPages().sync(this.lastSession.key, false, Date.now(), cx)
     }
-    const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
+    const where = { focused: this.points.isOpen ? null : focused(), panes: paneList, terminals: terminalRecords }
     this.atTerminal = follow(where, tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.atTerminal.is !== 'no-terminal') {
       const isOther = this.atTerminal.terminal !== this.last
@@ -439,22 +447,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: LookContext): void {
-    const { page } = on
-    const from = listOf(on, button.id)
-    const { does } = button
-    if (does.is === 'type') this.stay()
-    if (from) {
-      const { list, rows } = from
-      list.handleButton(button, rows, cx, {
-        focusTerminal: terminal => this.focusTerminal(terminal),
-        hereIo,
-        isAll: by.isAll,
-      })
-      return this.pages.leaveUnshown(list)
-    }
-    if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
-    if (does.is === 'copy') return page.queue.copies.copy(does, cx)
-    pressOwnButton(on, button, by, this, cx)
+    pressDrawnButton(this, on, button, by, cx)
   }
 
   /**
@@ -498,6 +491,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   render(cx: Context): Element {
+    if (this.window) return this.window.render(cx)
     this.ownTab.drew()
     return this.steps.render(cx)
   }

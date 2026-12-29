@@ -29,7 +29,11 @@ test('a press is refused, with the reason on its row, when its own button has a 
       outcome: { error: 'the last press of this button has not finished.', note: null, isUnconfirmed: false },
     },
   ])
-  const reply = queue.send(target, { action: 'type', id: rowId, text: 'hi' }, { ...opts('Send', null, 3), reply: 'hi' })
+  const reply = queue.send(
+    target,
+    { action: 'type', id: rowId, text: 'hi' },
+    { ...opts('Send', null, 3), reply: { text: 'hi' } },
+  )
   expect(reply.is).toBe('sent')
   expect(queue.outs[1]?.behind).toBe(queue.outs[0]?.pressId)
   expect(new PressQueue(fakeIo().io).send(NO_TARGET, { action: 'done', id: rowId }, opts('Done', 'mark', 1)).is).toBe(
@@ -324,7 +328,7 @@ const REPLY = 'Call it hello'
 const typed = { action: 'type' as const, id: rowId, text: REPLY }
 
 async function sendReply(queue: PressQueue, uiPressId = 1) {
-  const sent = queue.send(target, typed, { ...opts('Send', null, uiPressId), reply: REPLY })
+  const sent = queue.send(target, typed, { ...opts('Send', null, uiPressId), reply: { text: REPLY } })
   if (sent.is !== 'sent') throw new Error('refused')
   const pressId = queue.outs.at(-1)!.pressId
   await sent.finish(

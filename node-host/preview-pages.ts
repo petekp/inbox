@@ -58,11 +58,11 @@ export function nodePreviewPages(
 ): PreviewPages {
   return {
     placeOf: sessionId => previewPlace(env, host, sessionId),
-    write: async (place, ledger) => {
-      await writePreviewPages(files, place, ledger, template, Date.now()).catch((error: unknown) =>
+    write: async (place, s) => {
+      await writePreviewPages(files, place, s.ledger, template, Date.now()).catch((error: unknown) =>
         log(previewFailure(error)),
       )
-      await syncPointPictures(files, place, ledger, Date.now()).catch((error: unknown) => log(pictureFailure(error)))
+      await syncPointPictures(files, place, s, Date.now()).catch((error: unknown) => log(pictureFailure(error)))
     },
     copyPictures: (place, raw) => copyPointPictures(files, place, raw, TOOL_FIELDS.record, Date.now(), log),
   }

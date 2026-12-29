@@ -193,7 +193,7 @@ export function pressedFillOf(t: Theme): Color {
 }
 
 /** The held fill of a control that rests on `fill`, such as a selected row: one step past that fill. */
-export function pressedOverOf(t: Theme, fill: Color): Color {
+export function pressedOverOf(t: Pick<Theme, 'background' | 'foreground'>, fill: Color): Color {
   const under = flatten(fill, t.background)
 
   return searchedOnce(`held over ${under} ${t.foreground}`, () =>

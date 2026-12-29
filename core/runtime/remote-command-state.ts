@@ -1,3 +1,4 @@
+import { withPointsSettled } from '../view/pressed-points'
 import { isDoneNoticeDue, isRefusedIn, reopenRefusedDone, withFailure } from '../view/press-reducer'
 import { reopenItem } from '../domain/ledger-close'
 import { isRowOpen, reopenOnFailure } from '../domain/ledger-reopen'
@@ -347,8 +348,7 @@ export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: st
     c.id,
     { kind: 'mark', action: 'done', text: 'Done', at: c.at, commandId: id, delivery: failed },
   ])
-
-  return {
+  const blocked = {
     ...reopened,
     lastActions: {
       ...s.lastActions,
@@ -357,6 +357,8 @@ export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: st
     },
     ledger: unsentDone.reduce((l, c) => reopenItem(l, c.id), ledger),
   }
+
+  return withPointsSettled(blocked, isRowBlocked ? [row] : [])
 }
 
 /** Each command a row of `s` names, with the row. */

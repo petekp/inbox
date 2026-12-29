@@ -13,7 +13,7 @@ import type { PictureFiles } from '../core/runtime/point-pictures'
 import { PREVIEW_PAGE_KEEP_MS, previewPlace } from '../core/runtime/preview-pages'
 import type { PreviewPlace } from '../core/runtime/preview-pages'
 import { recordItem } from '../core/runtime/record-tool'
-import type { Ledger } from '../types'
+import type { LastAction, Ledger, Session } from '../types'
 
 const MINUTE = 60 * 1000
 const DAY = 24 * 60 * MINUTE
@@ -91,7 +91,8 @@ function world() {
     const pictures: PointPictures = await copy(raw, session)
     return recordItem(CLAUDE_CODE, ledger, raw, clock.now, FIELDS, [], undefined, { paths: NO_FOUND_PATHS, pictures })
   }
-  const sync = (session: string, ledger: Ledger) => syncPointPictures(memory.files, placeOf(session), ledger, clock.now)
+  const sync = (session: string, ledger: Ledger, lastActions: Session['lastActions'] = {}) =>
+    syncPointPictures(memory.files, placeOf(session), { ledger, lastActions }, clock.now)
 
   return { ...memory, clock, copy, record, sync }
 }
@@ -222,6 +223,28 @@ describe('the pictures folder', () => {
     return { ledger, closed, picture: previewsIn(ledger)?.[0] ?? '' }
   }
 
+  test('keeps the picture that a comment was sent on, after the agent changes it and the comment is lost', async () => {
+    const w = world()
+    const { ledger, picture } = await recorded(w)
+    w.put('/work/b.png', png(10, 10, 1))
+    const changed = (await w.record(['/work/b.png', ''], ledger)).ledger
+    const id = changed.items[0]?.id ?? ''
+    const points = { Colors: { comment: 'Too dark', on: { text: 'Blue', preview: picture } } }
+    const lost = { at: w.clock.now, points, delivery: { state: 'failed' as const, reason: 'cancelled' as const } }
+    const last: LastAction = { kind: 'talk', action: 'type', text: 'Reply', at: w.clock.now, earlierSends: [lost] }
+    const later = async (lastActions: Session['lastActions']) => {
+      w.clock.now += 2 * MINUTE
+      await w.sync('a', changed, lastActions)
+      w.clock.now += PREVIEW_PAGE_KEEP_MS + DAY
+      await w.sync('other', EMPTY)
+    }
+
+    await later({ [id]: last })
+    expect(w.copies()).toContain(picture)
+    await later({})
+    expect(w.copies()).not.toContain(picture)
+  })
+
   test('keeps a picture while the session or its fork has the question open, whichever closes it first', async () => {
     const w = world()
     const { ledger, closed, picture } = await recorded(w)
@@ -238,6 +261,21 @@ describe('the pictures folder', () => {
     await fill(w, 'last', range(170, 63), true)
     await fill(w, 'final', range(1, 10), true)
     expect(w.copies()).not.toContain(picture)
+  })
+
+  test('keeps the picture each of several sent answers to an open point was given to', async () => {
+    const w = world()
+    const { ledger, picture } = await recorded(w)
+    const [item] = ledger.items
+    const [point, ...others] = item?.points ?? []
+    if (!item || !point) throw new Error('no point')
+    const on = (preview: string) => ({ comment: 'Bluer', on: { text: point.text, preview } })
+    const first = { ...on(picture), at: 1 }
+    const answer = { ...on('/b.png'), at: 3, before: { ...on('/c.png'), at: 2, before: first } }
+    const shown = { ...point, preview: '/d.png', answer }
+    await w.sync('a', { ...ledger, items: [{ ...item, points: [shown, ...others] }] })
+    await fill(w, 'full', range(1, 63), true)
+    expect(w.copies()).toContain(picture)
   })
 
   test('keeps a picture for an hour after its question closes, while a fork or a refused message can still show it', async () => {

@@ -3,12 +3,15 @@ import { test } from './test-with-timeout'
 
 import { openPointEffects, openPointLabel } from '../core/domain/point-opens'
 import type { RowPress } from '../core/domain/presses'
+import { sessionSummaryOf } from '../core/remote/summary'
 import { pointsButton } from '../core/view/points-page'
 import { allRows } from '../core/view/rows'
+import { ownRowOf, scopedAskButtons } from '../core/view/scoped-plan'
+import { buildScopedView } from '../core/view/scoped-view'
 import { settledTyped, typedPressOf, typedWords, withTypedWords } from '../core/view/typed-words'
 import { restoredUi } from '../core/view/ui-controller'
 import { freshUi } from '../core/view/ui-controller-types'
-import type { Point, Session } from '../types'
+import type { Point, Session, UiState } from '../types'
 import {
   after,
   applied,
@@ -43,17 +46,45 @@ test('a point takes an OK or a comment, each taking the other’s place, and a s
   expect(marks(after(back, S, comment('Rule 3', ' ')))).toEqual(['-', '-', '-', '-'])
 })
 
+test('a comment typed over an OK and erased leaves the OK, and one that was finished does not', () => {
+  const ui = after(opened(), S, [{ type: 'point-ok', name: 'Rule 1' }])
+  const erased = after(ui, S, comment('Rule 1', ''))
+  expect(marks(erased)).toEqual(['ok', '-', '-', '-'])
+  expect(marks(after(erased, S, [{ type: 'point-ok', name: 'Rule 1' }]))).toEqual(['-', '-', '-', '-'])
+  const finished = after(ui, S, comment('Rule 1', 'Shorter'))
+  expect(marks(finished)).toEqual(['comment', '-', '-', '-'])
+  expect(marks(after(finished, S, comment('Rule 1', '')))).toEqual(['-', '-', '-', '-'])
+})
+
 test('Send names how many answers go, and All good names the points it leaves out', () => {
   const ui = twoAnswered()
   expect(shown(opened())).toMatchObject({ send: { label: 'Send', press: null }, allGood: { label: 'All good' } })
-  expect(shown(ui)).toMatchObject({
-    send: { label: 'Send 2 of 4' },
-    allGood: { label: 'All good but 3' },
-    startsAt: 'Rule 2',
-  })
-  const rest = after(ui, S, [{ type: 'ok-rest' }])
-  expect(marks(rest)).toEqual(['ok', 'ok', 'comment', 'ok'])
-  expect(shown(rest)).toMatchObject({ send: { label: 'Send' }, allGood: null, okRest: null, startsAt: null })
+  expect(shown(ui)).toMatchObject({ send: { label: 'Send 2 of 4' }, allGood: { label: 'All good but 3' } })
+  const all = after(ui, S, [
+    { type: 'point-ok', name: 'Rule 2' },
+    { type: 'point-ok', name: 'Rule 4' },
+  ])
+  expect(marks(all)).toEqual(['ok', 'ok', 'comment', 'ok'])
+  expect(shown(all)).toMatchObject({ send: { label: 'Send' }, allGood: null })
+})
+
+test('an OK and a finished comment move to the next point without an answer, and stay on the last', () => {
+  const at = (ui: UiState) => shown(ui).at
+  const ok = (n: number) => ({ type: 'point-ok', name: `Rule ${n}` }) as const
+  const onTwo = after(opened(), S, [ok(1)])
+  expect(at(onTwo)).toBe(1)
+  const back = after(onTwo, S, [{ type: 'point-show', name: 'Rule 1' }, ok(1)])
+  expect([at(back), marks(back)[0]]).toEqual([0, '-'])
+  const typing = after(onTwo, S, [
+    { type: 'point-field', name: 'Rule 4' },
+    { type: 'point-comment', text: 'Shorter' },
+  ])
+  expect(at(typing)).toBe(3)
+  const done = after(typing, S, [{ type: 'point-comment-done' }])
+  expect([at(done), shown(done).points[3]?.field]).toEqual([1, null])
+  expect(at(after(done, S, [ok(2), ok(3)]))).toBe(2)
+  expect(at(after(onTwo, S, [{ type: 'point-field', name: 'Rule 2' }, { type: 'point-comment-done' }]))).toBe(1)
+  expect(at(after(twoAnswered(), S, [{ type: 'leave-points' }, { type: 'open-points', id: 'i1' }]))).toBe(1)
 })
 
 test('Send leaves the question open with its answers saved, and the row counts them', () => {
@@ -85,14 +116,16 @@ test('All good closes the question, and its Cancel opens the page again with eve
   const taken = applied(held, cancel, T0 + 900)
   expect(taken.ledger.items.find(i => i.id === 'i1')?.points?.some(p => p.answer)).toBe(false)
   const back = read(pressed, taken, T0 + 910).ui
-  expect(back.pointsPage).toEqual({ id: 'i1', field: null })
+  expect(back.pointsPage?.id).toBe('i1')
   expect(marks(back, taken)).toEqual(['ok', 'ok', 'ok', 'ok'])
 })
 
-test('a refused Send opens the page again with why, and keeps the answers', () => {
+test('a refused Send selects its row, and the page then opens with why and the answers', () => {
   const ui = twoAnswered()
   const out = send(ui, S, { type: 'press', press: sending(ui, 'send'), by: 'click' }, T0 + 30).ui
-  const back = send(out, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 40).ui
+  const refused = send(out, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 40).ui
+  expect([refused.pointsPage, refused.selection.needsYou.id]).toEqual([null, 'i1'])
+  const back = after(refused, S, [{ type: 'open-points', id: 'i1' }], T0 + 50)
   expect(shown(back).note).toBe('The session is busy.')
   expect(marks(back)).toEqual(['ok', '-', 'comment', '-'])
 })
@@ -102,18 +135,27 @@ test('a point the agent changed loses its OK and keeps its comment, and a remove
   const revised = changed(S, points => points.map(p => ({ ...p, text: `${p.text}, revised` })))
   const now = read(ui, revised, T0 + 30).ui
   expect(shown(now, revised).points).toMatchObject([
-    { mark: null, change: { label: 'Changed after your OK', before: { text: 'Text 1' } } },
-    { mark: null, change: null },
-    { mark: 'comment', change: { label: 'Changed after your comment', before: { text: 'Text 3' } } },
+    { mark: 'changed', change: 'Changed after your OK', before: { text: 'Text 1' } },
+    { mark: null, change: null, before: null },
+    { mark: 'comment', change: 'Changed after your comment', before: { text: 'Text 3' } },
     { mark: null },
   ])
-  expect(shown(now, revised).allGood?.label).toBe('All good but 1 and 3')
+  expect(shown(now, revised).allGood).toBe(null)
+  const flipped = after(now, revised, [
+    { type: 'point-show', name: 'Rule 1' },
+    { type: 'point-flip', isBefore: true },
+  ])
+  expect(shown(flipped, revised).isBefore).toBe(true)
+  expect(shown(after(flipped, revised, [{ type: 'point-show', name: 'Rule 2' }]), revised).isBefore).toBe(false)
+  const again = after(now, revised, [{ type: 'point-ok', name: 'Rule 1' }])
+  expect(shown(again, revised).allGood?.label).toBe('All good but 3')
   const fewer = changed(S, points => points.slice(0, 2))
   const left = shown(read(ui, fewer, T0 + 30).ui, fewer)
   expect(left.points.at(-1)).toMatchObject({
     number: null,
+    text: 'Text 3',
     comment: 'Only when long',
-    change: { label: 'Removed by the agent' },
+    change: 'Removed by the agent',
   })
   expect(left.send.press).toMatchObject({ answers: { 'Rule 3': { comment: 'Only when long' } } })
 })
@@ -132,7 +174,7 @@ test('a comment is about the point as it was when its field opened', () => {
   )
   expect(shown(typed, revised).points[1]).toMatchObject({
     field: 'Drop this',
-    change: { label: 'Changed after your comment' },
+    change: 'Changed after your comment',
   })
 })
 
@@ -142,7 +184,7 @@ test('taking an OK back brings the comment back as one on the point as it was', 
   const back = after(okd, revised, [{ type: 'point-ok', name: 'Rule 3' }], T0 + 50)
   expect(shown(back, revised).points[2]).toMatchObject({
     comment: 'Only when long',
-    change: { label: 'Changed after your comment' },
+    change: 'Changed after your comment',
   })
 })
 
@@ -194,29 +236,30 @@ test('the page closes with its question, and a question asked again without poin
   expect(after(ui, S, [{ type: 'show-tab', tab: 'findings' }]).pointsPage).toBe(null)
 })
 
-test('a point opens its picture or link from a button, which shows what the press did, and says why a picture is missing', () => {
+test('a point opens the page behind it from a button, which shows what the press did, and says why a picture is missing', () => {
   const [one, two, three, four] = [1, 2, 3, 4].map(point) as [Point, Point, Point, Point]
   const s = sessionWith({
     items: [
       asked([
-        { ...one, preview: '/state/inbox/pictures/a-1.png' },
+        { ...one, preview: '/state/inbox/pictures/a-1.png', beforePreview: '/state/a-0.png', opens: '/repo/one.html' },
         { ...two, preview: 'https://example.com/two.png' },
         { ...three, noPicture: 'the file is missing' },
-        four,
+        { ...four, preview: '/state/inbox/pictures/d-1.gif' },
       ]),
     ],
   })
   const press: RowPress = { action: 'open-point', id: 'i1', name: 'Rule 1' }
   const open = { press, isOut: false, note: null }
   expect(shown(opened(s), s).points).toMatchObject([
-    { picture: '/state/inbox/pictures/a-1.png', open: { ...open, label: 'Open picture' }, noPicture: null },
+    { picture: '/state/inbox/pictures/a-1.png', open: { ...open, label: 'Open page' }, noPicture: null },
     { picture: null, open: { label: 'Open link' } },
     { picture: null, open: null, noPicture: 'No picture: the file is missing' },
-    { picture: null, open: null, noPicture: null },
+    { picture: '/state/inbox/pictures/d-1.gif', open: null, noPicture: null },
   ])
+  expect(shown(opened(s), s).points[0]?.before).toEqual({ text: 'Text 1', picture: '/state/a-0.png' })
   const pressed = applied(s, press, T0 + 15)
   const [first, second] = shown(opened(s), pressed).points
-  expect(first?.open).toMatchObject({ isOut: true, note: 'Opening Rule 1…' })
+  expect(first?.open).toMatchObject({ isOut: true, note: { text: 'Opening…', tone: 'muted' } })
   expect(second?.open).toMatchObject({ isOut: false, note: null })
 })
 
@@ -231,6 +274,8 @@ test('a look on another computer copies the path of a point’s picture, and ope
   expect(openPointLabel('/state/a.png', there)).toBe('Copy path to picture')
   expect(openPointEffects(item, 'Rule 1', there)).toMatchObject([{ kind: 'copy', text: '/state/a.png' }])
   expect(openPointEffects(item, 'Rule 2', there)).toMatchObject([{ kind: 'open', target: 'https://example.com' }])
+  const page = { points: [{ ...point(1), preview: '/state/a.png', opens: '/repo/a.html' }] }
+  expect(openPointEffects(page, 'Rule 1')).toMatchObject([{ kind: 'open', target: '/repo/a.html' }])
   expect(openPointEffects(item, 'Rule 1')).toMatchObject([{ kind: 'open', target: '/state/a.png', name: 'Rule 1' }])
 })
 
@@ -244,4 +289,21 @@ test('a comment that nothing says arrived becomes a reply too, and one on its wa
   }
   expect(replyTo(deliveredAs(held, 'unconfirmed'))).toBe('Rule 3: Only when long')
   expect(replyTo(deliveredAs(held, 'queued'))).toBe('')
+})
+
+test('Answer each point is on a row of several sessions only where the look draws the page of points', () => {
+  const view = viewOf(S, freshUi(LOOK), T0)
+  const summary = sessionSummaryOf({
+    ...{ sessionKey: 'herdr:local:s1', sessionId: 's1', provider: 'herdr', client: 'claude-code' },
+    ...{ host: 'local', name: 'Builds', project: '/repo/app', agent: 'Claude', writtenAt: T0, session: S, view },
+  })
+  const row = buildScopedView({ summaries: [summary], scope: { kind: 'all' } }).asks.find(r => r.ask.id === 'i1')
+  if (!row) throw new Error('no row for the question')
+  const main = (hasPointsPage: boolean) =>
+    scopedAskButtons(row, false, true, ownRowOf(view, 'i1'), hasPointsPage)
+      .filter(b => b.emphasis === 'primary')
+      .map(b => b.label)
+
+  expect(main(false)).toEqual(['Reply'])
+  expect(main(true)).toEqual(['Answer each point'])
 })

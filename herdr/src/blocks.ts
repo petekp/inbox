@@ -16,6 +16,7 @@ import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/domain/inline'
 import { withWholeFlags } from '../../core/domain/text'
 import type { NoteBlock } from './note-block'
+import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
@@ -53,7 +54,8 @@ export type ViewChange = { showOptions: string } | { toggleFold: string } | { sh
  * kind of the plan action the button draws, or null for a press that no plan action makes. `type` opens the
  * row's field with `text` in it and `hint` as its placeholder, `send` sends the field's words, and `leave` closes the field, dropping its draft
  * when `isDiscard`. `focusTerminal` gives focus to the terminal of the session the look shows. `copy` puts `text` on the
- * clipboard, and the banner of session `id` shows how that went.
+ * clipboard, and the banner of session `id` shows how that went. `points` changes the page of a question's points, or opens it on
+ * the page of `session`, for a row drawn on another page.
  */
 export type Does =
   | { is: 'view'; change: ViewChange }
@@ -61,6 +63,7 @@ export type Does =
   | { is: 'type'; rowId: string; text: string; hint: string }
   | { is: 'send'; rowId: string }
   | { is: 'leave'; rowId: string; isDiscard: boolean }
+  | { is: 'points'; event: PointsEvent; session?: SessionKey }
   | { is: 'focusTerminal' }
   | { is: 'copy'; id: string; text: string; name: string }
   | { is: 'nothing' }

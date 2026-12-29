@@ -32,6 +32,8 @@ import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
+import { pointsButton } from '../../core/view/points-page'
+import type { UiState } from '../../core/view/ui-controller-types'
 import type { PressKind, Session } from '../../types'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
 import { button, commandLine, emptyBlock, sessionButtons, spansOf } from './blocks'
@@ -54,7 +56,8 @@ const LOOK = 'herdr'
 
 /**
  * What the drawing reads of the look's state: the tab, the row its cursor is on, what the person unfolded, and the row
- * whose field is open, or `GOAL_KEYS_ID` for the goal's. `heldRows` are the rows with an open field or a draft.
+ * whose field is open, or `GOAL_KEYS_ID` for the goal's. `heldRows` are the rows with an open field or a draft. A
+ * question's draft holds the answers to its points not sent.
  */
 export type LookUi = {
   tab: ShownTab
@@ -63,6 +66,7 @@ export type LookUi = {
   statusUnfolded: string[]
   typing: string | null
   heldRows: string[]
+  drafts: UiState['drafts']
 }
 
 /** What one draw of a session shows, from its published file. */
@@ -114,7 +118,7 @@ function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string):
  * The row's buttons in the plan's order: its options or its results, which the connector leads to, then its keys, then
  * its follow-ups.
  */
-function rowButtons(row: RowView, plan: RowKeyPlan, agent: string): Button[] {
+function rowButtons(row: RowView, plan: RowKeyPlan, agent: string, points: Button | null = null): Button[] {
   const { options, results, keys, more, sessionKey } = plan
   const answers = options.map((o, n): Button => ({
     ...button(
@@ -144,12 +148,28 @@ function rowButtons(row: RowView, plan: RowKeyPlan, agent: string): Button[] {
     }
   }
 
+  const isReply = (k: PlannedKey) => 'action' in k && k.action.press.action === 'type'
+  const lineOf = (k: PlannedKey, n: number) => {
+    const drawn = keyButton(k, results.length + n)
+    return points && isReply(k) ? [points, drawn] : [drawn]
+  }
+
   return [
     ...answers,
     ...results.map((k, n): Button => ({ ...keyButton(k, n), isOption: true })),
     ...sessionButtons(row.id, sessionKey),
-    ...[...keys, ...more].map((k, n) => keyButton(k, results.length + n)),
+    ...[...keys, ...more].flatMap(lineOf),
   ]
+}
+
+/** The way to the page of the row's points, with how many are answered, or null on a row that has none. */
+function pointsButtonOf(row: RowView, ui: LookUi, view: SessionView): Button | null {
+  const points = pointsButton(ui, view, row)
+  if (!points) return null
+  const { label, count, hotkey, event } = points
+  const emphasis = row.item?.options.length ? 'normal' : 'primary'
+
+  return button(`${row.id} points`, count ? `${label}: ${count}` : label, emphasis, { is: 'points', event }, hotkey)
 }
 
 /** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */
@@ -201,7 +221,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   const isOpen = isSelected && !isCollapsed
   const isTyping = ui.typing === row.id
   const plan = isOpen ? rowKeyPlan(row, isAllShown, outsideOf(screen)) : null
-  const buttons = plan ? rowButtons(row, plan, screen.agent) : []
+  const buttons = plan ? rowButtons(row, plan, screen.agent, pointsButtonOf(row, ui, screen.view)) : []
   const answers = plan?.options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note })) ?? []
   const warning = plan ? rowPlanWarning(plan, screen.isSendHeld, text) : null
 

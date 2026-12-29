@@ -7,9 +7,10 @@ import { closed, opened, recordTabs } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { CollapseSaves } from './collapse'
-import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
+import { HERDR_LOOK, TYPING_EVENTS, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
 import { checkOuts, sendPress, timePress, type LookContext, type PressPane, type PressedButton } from './look-presses'
+import { openPointsEvents } from './points-field'
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
@@ -23,6 +24,8 @@ type Read = Extract<ReadSession, { is: 'read' }>
 /** What a page uses of the pane, which draws one page at a time. */
 export interface PagePane extends PressPane {
   collapses: CollapseSaves
+  /** `typed` brings a page the words and answers its session has unsent. */
+  readonly scopes: PressPane['scopes'] & { typed: { sync(cx: LookContext): void } | null }
   /** The queue of a page with no session, which sends nothing. */
   readonly idleQueue: PressQueue
   /** Whether `page` is on top in the last finished draw, or in the draw to come. */
@@ -145,6 +148,11 @@ export class SessionPage {
 
   isCurrent(): boolean {
     return this.pane.isCurrent(this)
+  }
+
+  /** Selects question `id` on Asks and opens the window of its points, once the page has its view. */
+  openPoints(id: string): void {
+    this.waitingSteps = openPointsEvents(id)
   }
 
   /**
@@ -285,9 +293,10 @@ export class SessionPage {
   }
 
   private runWaitingSteps(cx: LookContext): boolean {
-    if (this.waitingSteps.length === 0 || this.isShownNew) return false
+    if (this.waitingSteps.length === 0 || this.isShownNew || this.view === null) return false
     const steps = this.waitingSteps
     this.waitingSteps = []
+    this.pane.scopes.typed?.sync(cx)
     this.advance(steps, cx)
 
     return true
@@ -348,10 +357,7 @@ export class SessionPage {
     }
     if (events.some(isPick)) this.waitingSteps = []
     const isEndHeard = this.hearEnds(cx)
-    const repeated = events.some(
-      e => e.type === 'press' && e.press.action === 'type' && this.queue.pendingReply(e.press.id, e.press.text),
-    )
-    if (repeated) return cx.notify()
+    if (events.some(e => e.type === 'press' && this.queue.isRepeated(e.press))) return cx.notify()
     const sendChanged = events.some(
       e => e.type === 'edit-draft' && this.queue.sendStateChanged(e.id, this.ui.drafts[e.id]?.text, e.text),
     )
@@ -387,7 +393,7 @@ export class SessionPage {
     for (const send of sends) send()
     if (this.isCurrent()) scheduleWake(this, applied.nextWakeAt, view, cx)
     else this.ui = closed(this.ui)
-    const isDrawn = !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')
+    const isDrawn = !events.every(e => e.type === 'list-input' || TYPING_EVENTS.has(e.type))
 
     return this.hearEnds(cx) || this.isShownNew || isDrawn
   }

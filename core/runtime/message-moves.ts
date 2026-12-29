@@ -3,7 +3,9 @@
 
 import type { Closed, HeldSend, LastAction, Ledger, Press, Session } from '../../types'
 import { closeItem } from '../domain/ledger-close'
-import { isRowOpen, reopenAnswersSentIn, reopenOnFailure } from '../domain/ledger-reopen'
+import { isRowOpen, reopenAnswersLostIn, reopenAnswersSentIn, reopenOnLoss } from '../domain/ledger-reopen'
+import { allOkArrivedAt, sendingIds } from '../domain/point-sends'
+import { withPointsSettled } from '../view/pressed-points'
 import {
   reopenRefusedDone,
   sendsWithId,
@@ -24,16 +26,34 @@ type Sent = Session['sent'][number]
  */
 export type SentBy = { press: Press | null; deliveryId?: string | null }
 
-const isLostAnswer = ({ action, delivery }: LastAction) => action === 'answer' && delivery?.state === 'unconfirmed'
+type Answering = Pick<Moving, 'ledger' | 'lastActions' | 'sent'>
+
+/**
+ * Whether `last` is a lost answer that settles open question `row` once it arrives. One that made each of its points OK
+ * settles it only while each still is.
+ */
+function isLostAnswer(s: Answering, row: string, last: LastAction): boolean {
+  if (last.delivery?.state !== 'unconfirmed') return false
+  if (last.action === 'answer') return true
+  const item = s.ledger.items.find(i => i.id === row)
+  const arrived: LastAction = { ...last, delivery: { state: 'arrived' } }
+
+  return item !== undefined && allOkArrivedAt(item, arrived, sendingIds(s.sent)) !== null
+}
 
 /** The ledger of `s` with each question that a lost answer had opened closed with it, for the answers `isPicked` picks. */
-function answeredAgain(s: Pick<Moving, 'ledger' | 'lastActions'>, isPicked: (a: LastAction) => boolean): Ledger {
+function answeredAgain(s: Answering, isPicked: (a: LastAction) => boolean): Ledger {
   return Object.entries(s.lastActions).reduce(
     (l, [row, a]) =>
-      isLostAnswer(a) && isPicked(a) ? closeItem(l, row, { how: 'answered', outcome: a.text }, a.at) : l,
+      isPicked(a) && isLostAnswer(s, row, a)
+        ? closeItem(l, row, { how: 'answered', outcome: a.reply ?? a.text }, a.at)
+        : l,
     s.ledger,
   )
 }
+
+/** The rows whose presses sent message `id`. */
+const rowsOf = (s: Answering, id: string): string[] => sendsWithId(s.lastActions, id).map(({ row }) => row)
 
 const isMessage =
   (id: string) =>
@@ -52,7 +72,10 @@ export function withMessageQueued<S extends Moving>(s: S, id: string, text: stri
 
 /** The agent got message `id`. */
 export function withMessageArrived<S extends Moving>(s: S, id: string): S {
-  return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions: withArrival(s.lastActions, '', undefined, id) }
+  const lastActions = withArrival(s.lastActions, '', undefined, id)
+  const arrived = { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions }
+
+  return withPointsSettled(arrived, rowsOf(s, id))
 }
 
 /**
@@ -73,9 +96,13 @@ type Lost = { row: string; at: number }
 function questionsReopened<S extends Moving>(s: S, lost: readonly Lost[], ids: readonly string[]): S {
   const isAnswered = (row: string) => s.ledger.closed.some(c => c.id === row && c.how === 'answered')
   const rows = lost.filter(({ row }) => isAnswered(row))
-  const ledger = ids.reduce(
-    reopenAnswersSentIn,
-    rows.reduce((l, { row, at }) => reopenOnFailure(l, row, at), s.ledger),
+  const reopened = ids.reduce(
+    reopenAnswersLostIn,
+    rows.reduce((l, { row, at }) => reopenOnLoss(l, row, at), s.ledger),
+  )
+  const { ledger } = withPointsSettled(
+    { ...s, ledger: reopened },
+    lost.map(({ row }) => row),
   )
 
   return { ...s, ledger, told: { ...s.told, closed: s.told.closed.filter(id => !isRowOpen(ledger, id)) } }
@@ -136,12 +163,10 @@ export function withMessageNotSent<S extends Moving>(s: S, id: string, reason: s
     .filter(c => c.doneNotification?.id === id)
     .reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, id), refused.lastActions)
 
-  return {
-    ...refused,
-    lastActions,
-    ledger: reopenAnswersSentIn(reopenRefusedDone(refused.ledger, id), id),
-    sent: s.sent.filter(x => x.deliveryId !== id),
-  }
+  const ledger = reopenAnswersSentIn(reopenRefusedDone(refused.ledger, id), id)
+  const next = { ...refused, lastActions, ledger, sent: s.sent.filter(x => x.deliveryId !== id) }
+
+  return withPointsSettled(next, rowsOf(s, id))
 }
 
 /** `last` as Cancel can put it back now: null once its own message left `s`, since nothing then says how that went. */
@@ -195,10 +220,8 @@ export function withMessageWaiting<S extends Moving>(s: S, id: string, reason: s
  * The next message the person typed names each answer nothing says arrived, so its question closes with that answer. The
  * host lists the rows `lost` beside that message as closed since the agent last read the inbox.
  */
-export function withLostAnswersTold<S extends Pick<Session, 'ledger' | 'lastActions'>>(
-  s: S,
-): { state: S; lost: string[] } {
-  const told = Object.entries(s.lastActions).filter(([row, a]) => isLostAnswer(a) && isRowOpen(s.ledger, row))
+export function withLostAnswersTold<S extends Answering>(s: S): { state: S; lost: string[] } {
+  const told = Object.entries(s.lastActions).filter(([row, a]) => isLostAnswer(s, row, a) && isRowOpen(s.ledger, row))
   if (told.length === 0) return { state: s, lost: [] }
   const rows = new Set(told.map(([, a]) => a))
   const arrived = told.map(([row, a]) => [row, { ...a, delivery: { state: 'arrived' as const } }])

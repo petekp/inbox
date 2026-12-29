@@ -274,7 +274,7 @@ export function makeServer(given: ServerDeps): Server {
         })
         return withPreviewPages(changed.state, place)
       })
-      if (place) await deps.previewPages?.write(place, saved.ledger)
+      if (place) await deps.previewPages?.write(place, saved)
       if (isPrAdded) {
         r.sessions.prsAsked(id, saved)
         r.sessions.fetchPrsNow(id)

@@ -1,4 +1,4 @@
-import type { Draft, DraftPointAnswer, Item, Point } from '../../types'
+import type { Draft, DraftPointAnswer, Item, Point, PointAnswer, PointsPageUi } from '../../types'
 import { sameText } from '../domain/ask-words'
 import {
   answerKey,
@@ -6,12 +6,12 @@ import {
   isAnswerCurrent,
   isSameAnswer,
   pointAsSeen,
+  pointStates,
   withoutBlanks,
-  withRestOk,
 } from '../domain/point-answers'
-import { hasReplacedSends } from '../domain/point-sends'
 import type { LatestAnswers } from '../domain/point-sends'
 import { orNoDraft, withDraft } from './draft-parts'
+import { pointsPageAt } from './points-open'
 import type { SessionView } from './session-view'
 import { withDraftEdited } from './ui-controller-reply'
 import { withCursorKeptOn } from './ui-controller-selection'
@@ -56,7 +56,8 @@ function openPoints(ui: UiState, view: SessionView, id: string, now: number): Ui
   if (!itemAsSent(view, id)?.points) return withCommands(ui)
   const { draft, sentReplies } = withWaitingReplyOut(ui, view, id, 'points')
   const drafts = { ...ui.drafts, [id]: { text: '', since: now, ...draft } }
-  const next: UiState = { ...ui, typing: null, pointsPage: { id, field: null }, drafts, sentReplies, repliedOn: null }
+  const pointsPage = pointsPageAt({ drafts }, view, id)
+  const next: UiState = { ...ui, typing: null, pointsPage, drafts, sentReplies, repliedOn: null }
 
   return withCommands(withCursorKeptOn(next, ui, view, id))
 }
@@ -66,7 +67,8 @@ function okPressed(answers: DraftAnswers, point: Point): DraftAnswers {
   const key = answerKey(answers, point.name) ?? point.name
   const given = givenAnswers(answers)[key]
   const isOkNow = given?.comment === null && isAnswerCurrent(point, given)
-  const replaced = answers[key]?.replaced
+  const before = answers[key]?.replaced
+  const replaced = before && before.comment !== null ? before : undefined
   if (isOkNow && replaced) return { ...answers, [key]: replaced }
   const isSentOk = point.answer?.comment === null && isAnswerCurrent(point, point.answer)
   if (isOkNow || (isSentOk && !given)) return without(answers, key)
@@ -75,40 +77,70 @@ function okPressed(answers: DraftAnswers, point: Point): DraftAnswers {
   return { ...answers, [key]: { comment: null, on: pointAsSeen(point), ...(comment ? { replaced: comment } : {}) } }
 }
 
-/** What each event on the open page of `item`'s points does to its field and to the answers not sent. */
+/** The comment `text` typed in the place of `was`. It keeps an OK, which comes back if the field closes blank. */
+function typedOver(was: DraftPointAnswer | undefined, text: string, on: PointAnswer['on']): DraftPointAnswer {
+  const ok = was?.comment === null ? was : was?.replaced
+
+  return { comment: text, on, ...(ok ? { replaced: { comment: ok.comment, on: ok.on } } : {}) }
+}
+
+type Shown = Omit<PointsPageUi, 'id'>
+type Answering = Shown & { answers: DraftAnswers }
+
+/** `page` on the point called `name`, as it is now. An open field closes, and keeps its words. */
+const showing = ({ answers }: Answering, name: string | null): Answering => ({
+  at: name,
+  isBefore: false,
+  field: null,
+  answers: withoutBlanks(answers),
+})
+
+/** `page` once the person answered the point called `name`: on the next one without an answer, or where it is. */
+function answered(page: Answering, points: readonly Point[], name: string): Answering {
+  const states = pointStates(points, givenAnswers(page.answers))
+  const here = states.findIndex(s => sameText(s.point.name, name))
+  const isAnswered = states[here]?.isAnswered === true
+  const next = isAnswered ? [...states.slice(here + 1), ...states.slice(0, here)].find(s => !s.isAnswered) : undefined
+
+  return showing(page, next?.point.name ?? name)
+}
+
+/** What each event on the open page of `item`'s points does to what it shows and to the answers not sent. */
 function pointsAfter(
-  page: { field: NonNullable<UiState['pointsPage']>['field']; answers: DraftAnswers },
+  page: Answering,
   item: Item,
   e: Exclude<PointsEvent, { type: 'open-points' | 'leave-points' }>,
-): typeof page {
+): Answering {
   const points = item.points ?? []
   const pointCalled = (name: string) => points.find(p => sameText(p.name, name))
   switch (e.type) {
+    case 'point-show':
+      return showing(page, e.name)
+    case 'point-flip':
+      return { ...page, isBefore: e.isBefore }
     case 'point-ok': {
       const point = pointCalled(e.name)
-      if (!point) return page
-      const field = page.field && sameText(page.field.name, e.name) ? null : page.field
 
-      return { field, answers: okPressed(page.answers, point) }
+      return point ? answered({ ...page, answers: okPressed(page.answers, point) }, points, point.name) : page
     }
     case 'point-field': {
-      const answers = withoutBlanks(page.answers)
-      if (e.name === null) return { field: null, answers }
+      if (e.name === null) return { ...page, field: null, answers: withoutBlanks(page.answers) }
+      const shown = showing(page, e.name)
       const point = pointCalled(e.name)
-      const key = answerKey(answers, e.name)
-      const on = point ? pointAsSeen(point) : key === undefined ? undefined : answers[key]?.on
+      const key = answerKey(shown.answers, e.name)
+      const on = point ? pointAsSeen(point) : key === undefined ? undefined : shown.answers[key]?.on
 
-      return { field: on ? { name: point?.name ?? e.name, on } : null, answers }
+      return { ...shown, isBefore: page.isBefore, field: on ? { name: point?.name ?? e.name, on } : null }
     }
     case 'point-comment': {
       const { field } = page
       if (!field) return page
       const key = answerKey(page.answers, field.name) ?? field.name
 
-      return { field, answers: { ...page.answers, [key]: { comment: e.text, on: field.on } } }
+      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field.on) } }
     }
-    case 'ok-rest':
-      return { field: null, answers: withRestOk(points, withoutBlanks(page.answers)) }
+    case 'point-comment-done':
+      return page.field ? answered(page, points, page.field.name) : page
   }
 }
 
@@ -127,10 +159,10 @@ export function pointsStep(ui: UiState, view: SessionView, e: PointsEvent, now: 
   const item = itemAsSent(view, open.id)
   if (!item) return withCommands(ui)
   const unsent = unsentPointAnswers(view, open.id, draft)
-  const { field, answers } = pointsAfter({ field: open.field, answers: unsent }, item, e)
+  const { answers, ...shown } = pointsAfter({ ...open, answers: unsent }, item, e)
   const next = withDraftEdited(ui, open.id, withAnswers(draft, unsent, answers, latestIn(view, open.id)))
 
-  return withCommands({ ...next, pointsPage: { id: open.id, field } })
+  return withCommands({ ...next, pointsPage: { ...shown, id: open.id } })
 }
 
 /** The comments in `answers`, as the words of a reply. */
@@ -141,11 +173,11 @@ const commentsAsText = (answers: Draft['points']): string[] =>
 
 /**
  * The comments on question `id` that did not reach the agent, as the first words of its reply field, once the agent
- * asked it again without points. A reply the person has sent since takes their place.
+ * asked it again without points. A reply that carries one since takes its place.
  */
 export function lostCommentsSeed(ui: UiState, view: SessionView, id: string): string | undefined {
   const item = itemAsSent(view, id)
-  if (!item || item.points || hasReplacedSends(view.lastActions[id])) return undefined
+  if (!item || item.points) return undefined
   const lost = commentsAsText(unsentPointAnswers(view, id, ui.drafts[id]))
 
   return lost.length > 0 ? lost.join('\n') : undefined
@@ -179,9 +211,13 @@ function draftWithoutSent(draft: Draft, points: readonly Point[], latest: Latest
   })
 }
 
+/** The `latest` answer sent to the point called `name`. */
+const latestTo = (latest: LatestAnswers, name: string): LatestAnswers[string] | undefined =>
+  Object.entries(latest).find(([n]) => sameText(n, name))?.[1]
+
 /** Whether `answer` is the `latest` one sent to the point called `name`, and `went` so. */
 function wentAs(latest: LatestAnswers, went: LatestAnswers[string]['went'], name: string, answer: DraftPointAnswer) {
-  const sent = Object.entries(latest).find(([n]) => sameText(n, name))?.[1]
+  const sent = latestTo(latest, name)
 
   return sent !== undefined && sent.went === went && isSameAnswer(sent.answer, answer)
 }
@@ -189,7 +225,7 @@ function wentAs(latest: LatestAnswers, went: LatestAnswers[string]['went'], name
 /** `draft` with only the notes of answers taken back that are still the `latest` sent, or undefined when nothing is left. */
 function withCurrentNotes(draft: Draft, latest: LatestAnswers): Draft | undefined {
   const { tookBack = {}, ...rest } = draft
-  const kept = Object.entries(tookBack).filter(([name, at]) => latest[name]?.at === at)
+  const kept = Object.entries(tookBack).filter(([name, at]) => latestTo(latest, name)?.at === at)
 
   return orNoDraft(kept.length > 0 ? { ...rest, tookBack: Object.fromEntries(kept) } : rest)
 }

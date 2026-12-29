@@ -3,6 +3,7 @@ import { joinPath } from '../../core/domain/local-paths'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_WRITE, addressOn } from './machine'
 import { placesOn } from './place'
+import { PointPictures } from './point-pictures'
 import { claimedPath } from './queue-io'
 import type { QueueIo } from './queue-io'
 import type { HereIo } from './run-here'
@@ -146,6 +147,12 @@ export function herdrIo(calls: HerdrCalls) {
   return {
     queueIo,
     typedIo: typedIoOn(calls),
+    pictures: new PointPictures({
+      home: () => calls.appHome(),
+      run: herdrRun,
+      runOn: machine => runOn(calls, machine),
+      write: (path, text) => calls.writeTextFile(path, text, null),
+    }),
     hereIo,
     run: herdrRun,
     placeOn: placesOn(calls, queueIo, m => queueIoOn(calls, m)),

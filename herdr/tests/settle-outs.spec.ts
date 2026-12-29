@@ -39,7 +39,7 @@ test('the host’s last press ends the press it names, and a taken press older t
   const stale = settleOuts([out], view, { id: out.pressId, outcome: 'stale' }, NOW + 100)
   expect(stale.ended.map(e => e.outcome.note)).toEqual(['stale'])
   expect(settleOuts([out], view, { id: 'p6', outcome: 'applied' }, NOW + 100).outs).toEqual([out])
-  const taken = outOn(rowId, { isTaken: true, reply: 'Call it hello' })
+  const taken = outOn(rowId, { isTaken: true, reply: { text: 'Call it hello' } })
   expect(settleOuts([taken], view, { id: 'p4', outcome: 'applied' }, NOW + 100).outs).toEqual([taken])
   const passed = settleOuts([taken], view, { id: 'p6', outcome: 'applied' }, NOW + 100)
   expect(passed.outs).toEqual([])

@@ -116,15 +116,17 @@ export function recordedPoints(
 
   return given.map(({ name, text }) => {
     const old = before?.find(p => sameText(p.name, name))
-    const shown: Pick<Point, 'preview' | 'noPicture'> =
+    const shown: Omit<Point, 'name' | 'text' | 'answer'> =
       previews === null ? (old ?? {}) : copiedPreview(previews[name], pictures)
-    const { preview, noPicture } = shown
+    const { preview, noPicture, beforePreview, opens } = shown
 
     return {
       name,
       text,
       ...(preview ? { preview } : {}),
       ...(noPicture ? { noPicture } : {}),
+      ...(beforePreview ? { beforePreview } : {}),
+      ...(opens ? { opens } : {}),
       ...(old?.answer ? { answer: old.answer } : {}),
     }
   })

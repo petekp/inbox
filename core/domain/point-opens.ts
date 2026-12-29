@@ -38,10 +38,9 @@ export function openPointEffects(
   there: OtherMachine | null = null,
 ): Effect[] {
   const point = item.points?.find(p => sameText(p.name, name))
-  if (!point?.preview) return []
-  const copy = copyInstead(point.preview, point.name, there)
+  const target = point?.opens ?? point?.preview
+  if (!point || !target) return []
+  const copy = copyInstead(target, point.name, there)
 
-  return copy === null
-    ? [{ kind: 'open', target: point.preview, name: point.name }]
-    : [{ kind: 'copy', ...copy, isCommand: false }]
+  return copy === null ? [{ kind: 'open', target, name: point.name }] : [{ kind: 'copy', ...copy, isCommand: false }]
 }
