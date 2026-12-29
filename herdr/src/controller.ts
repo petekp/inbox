@@ -92,7 +92,7 @@ export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false)
 
 /**
  * A click on a row's title or on a shut row, or on every fold of the tab with `isAll`. The shared title
- * press decides: it expands a collapsed row, opens another, and collapses the open one outside the press guard.
+ * press decides: it expands a collapsed row, opens another, and collapses the open one.
  */
 export const titleClickEvents = (id: string, isOpen: boolean, isAll: boolean): UiEvent[] =>
   isAll ? [{ type: 'fold-all', isOpening: !isOpen }] : [{ type: 'title-press', id, by: 'click' }]

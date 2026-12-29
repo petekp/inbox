@@ -202,7 +202,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     rootScreenEl(t, (size, sizeCx) => {
       host.width.measured(size.width, paneCx(sizeCx))
       takeWidth(size, paneCx(sizeCx))
-    })
+    }).on_mouse_down('left', e => void steps.clicks.takes(e.click_count, null))
   const topPaint = (): Paint => ({ ...paint, ...eventsBy((on, run) => run(inputCx(on))) })
 
   const { bar, otherTerminal } = pages

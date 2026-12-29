@@ -19,7 +19,7 @@ The events are the person's input, the look opening, closing or showing again, a
 
 ## The rules
 
-The press guard keeps a second press by the same input from landing on a row that input just opened. The owner tables name each rule and its function:
+The press guard keeps a second press by the same input from landing on a row that input just opened, except a click on the title that opened it. The owner tables name each rule and its function:
 
 - Tabs and following: [Owners: tabs and lists](../looks/owners-tabs-and-lists.md).
 - The cursor and the press guard: [Owners: row folds and keys](../looks/owners-rows-folds-and-keys.md).

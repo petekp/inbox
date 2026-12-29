@@ -106,7 +106,7 @@ export function isGuardedPress(ui: UiState, tab: ShownTab, id: string, by: Input
   return isKeyHeld || (isGuardedRow(ui, tab, id, now) && guard?.by === by)
 }
 
-/** `isGuardedPress` for row `id`'s title, which takes a click when the last one was on that title too. */
+/** `isGuardedPress` for row `id`'s title, which takes a click when the last was on it too. */
 export function isGuardedTitle(ui: UiState, tab: ShownTab, id: string, by: InputKind, now: number): boolean {
   if (!isRowTab(tab)) return false
   const isClickAgain = by === 'click' && turnsAgain(ui.selection[tab].guard?.startedOn ?? null, id)

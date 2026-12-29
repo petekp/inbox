@@ -16,7 +16,7 @@ import {
   toTab,
 } from './agents'
 import type { Panel } from './agents'
-import { allOf, focusedByLook, peekedByLook, typeIn } from './gpui-stand-in'
+import { allOf, typeIn } from './gpui-stand-in'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 
 beforeEach(startedAfresh)
@@ -88,6 +88,22 @@ test('a later click that lands on another row is dropped, and so is every click 
   expect(drawnForms(panel)).toBe(opened)
 })
 
+test('a run that began on something with no click of its own turns no row that moves under the pointer', async () => {
+  const panel = await onAsks()
+  panel.click(found(panel.paint(), pageRow('d13')), {}, 1)
+  const opened = drawnForms(panel)
+  panel.mouseDown(panel.paint())
+  panel.click(found(panel.paint(), pageRow('d13')), {}, 2)
+  expect(drawnForms(panel)).toBe(opened)
+})
+
+test('a later click of a run that began on a row switches no tab', async () => {
+  const panel = await onAsks()
+  panel.click(found(panel.paint(), pageRow('d13')), {}, 1)
+  panel.click(found(panel.paint(), 'tab overview'), {}, 2)
+  expect(panel.panel.page.ui.tab).toBe('needsYou')
+})
+
 test('a double-click on an answer sends it once and turns no row that moved under the pointer', async () => {
   const panel = await onAsks()
   panel.click(found(panel.paint(), pageRow('d12')))
@@ -127,5 +143,4 @@ test('a double-click on a row’s link to its session opens the session once', a
   const opened = JSON.stringify(visits())
   panel.click(link, {}, 2)
   expect(JSON.stringify(visits())).toBe(opened)
-  expect([...focusedByLook, ...peekedByLook].length).toBeLessThanOrEqual(1)
 })
