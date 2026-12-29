@@ -170,9 +170,11 @@ test('one row is open at a time on a coordinator’s page, its own or another se
   for (const row of [OWN, OTHER]) {
     if (row === OTHER) panel.click(found(panel.paint(), row))
     expect(isOpenOn(panel, row)).toBe(true)
+    panel.click(found(panel.paint(), row))
+    expect(isOpenOn(panel, row)).toBe(false)
     panel.click(found(panel.paint(), row), {}, 2)
     expect(isOpenOn(panel, row)).toBe(true)
-    panel.click(found(panel.paint(), row))
+    panel.click(found(panel.paint(), row), {}, 3)
     expect(isOpenOn(panel, row)).toBe(false)
   }
 })

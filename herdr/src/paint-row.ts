@@ -99,10 +99,8 @@ export function rowEl(r: RowBlock, p: Paint): Element {
         .when(!r.isSelected, h => h.hover(s => s.bg(p.t.hover)))
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => {
-          // The second click of a double-click would press what the first one moved under the pointer.
-          if (e.click_count > 1) return
-          if (isOpen || r.isCollapsed) p.collapse(r.id, isOpen, cx, e.modifiers.alt)
-          else p.select(r.id, cx)
+          const isFold = isOpen || r.isCollapsed === true
+          if (p.takesClick(e, r.id)) p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx)
         }),
     )
     .child(titleEl(r, p, line))
@@ -194,8 +192,7 @@ function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Pai
         .active(s => s.text_color(p.t.foreground))
         .on_click((e, cx) => {
           cx.stop_propagation()
-          const isSecondClick = e.click_count > 1
-          if (!isSecondClick && opens !== undefined) p.open(opens, cx)
+          if (p.takesClick(e, null) && opens !== undefined) p.open(opens, cx)
         }),
     )
     .child(source)

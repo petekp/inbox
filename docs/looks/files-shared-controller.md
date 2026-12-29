@@ -11,6 +11,7 @@ The UI controller decides how a look's tabs, cursor, fields and presses change. 
 | `core/view/ui-controller-tabs.ts` | Shared module. The tab a look shows: the move an open makes, following rows that arrive while the shown tab is empty, holding them while the list is in use, and the records of new and closed rows for the title tint. |
 | `core/view/choice-field.ts` | Shared module. Closes the field on a choice once the page draws the choice no more, and keeps its draft. |
 | `core/view/ui-controller-selection.ts` | Shared module. Each row tab's cursor: the row it is on, how it moves when its row closes or rows arrive, the press guard, title presses, collapses and folds. |
+| `core/view/click-run.ts` | Shared module. Whether a later click of a quick run acts: only when it lands on the row or fold the run began on. |
 | `core/view/ui-controller-restored.ts` | Shared module. The row or choice an Undo or Cancel brings back, with a cancelled reply's words or answers. |
 | `core/view/ui-controller-sent-reply.ts` | Shared module. Whether a host has saved a sent reply, and whether it has taken one whose press the look still draws as out |
 | `core/view/ui-controller-sent-drafts.ts` | Shared module. A draft's life around a send: what leaves it when its field opens again, how the reply went, and when its words come back or go. |

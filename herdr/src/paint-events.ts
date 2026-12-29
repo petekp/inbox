@@ -14,7 +14,7 @@ type EventsHost = {
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: PaneContext): void
 }
 
-type PageEvents = Pick<Paint, 'takeKeys' | 'press' | 'collapse' | 'select' | 'pick' | 'open' | 'redraw'>
+type PageEvents = Pick<Paint, 'takeKeys' | 'press' | 'turnRow' | 'pick' | 'open' | 'redraw'>
 
 /** What the elements of the page `place`, drawn on `drawnOn`, do when the person uses them. Each event runs through `by`. */
 export const pageEvents = (
@@ -26,17 +26,11 @@ export const pageEvents = (
 ): PageEvents => ({
   takeKeys: on => by(on, takeKeys),
   press: (b, on, isAll) => by(on, c => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, c)),
-  collapse: (id, isCollapsed, on, isAll) =>
+  turnRow: (id, { isOpen, isAll }, on) =>
     by(on, c => {
       const from = listOf(drawnOn, id)
       if (from) from.list.toggleCollapse(id, c)
-      else clickOwnTitle(drawnOn, { id, isCollapsed, isAll: isAll === true }, c)
-    }),
-  select: (id, on) =>
-    by(on, c => {
-      const from = listOf(drawnOn, id)
-      if (from) from.list.selectRow(id, c)
-      else clickOwnTitle(drawnOn, { id, isCollapsed: false, isAll: false }, c)
+      else clickOwnTitle(drawnOn, { id, isOpen, isAll }, c)
     }),
   pick: (tab, on) => by(on, c => host.movePage(place, to => to.pick(tab, c), c)),
   open: (key, on, line) => by(on, c => host.movePage(place, to => to.open(key, c, line), c)),

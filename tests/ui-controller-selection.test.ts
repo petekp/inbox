@@ -158,13 +158,23 @@ test('a title press selects another row, collapses the open one, and expands a c
   expect(openRowOf(expanded.ui, viewOf(THREE, expanded.ui, T0 + 30), 'needsYou')).toBe('i2')
 })
 
-test('a second title click inside the guard does not collapse the row the first click opened', () => {
+test('each quick click on a row’s title turns the row', () => {
+  let { ui } = openOn(THREE)
+  const forms = Array.from({ length: 10 }, (_, n) => {
+    const now = T0 + 10 * (n + 1)
+    ui = send(ui, THREE, { type: 'title-press', id: 'i2', by: 'click' }, now).ui
+    return openRowOf(ui, viewOf(THREE, ui, now), 'needsYou')
+  })
+  expect(forms).toEqual(Array.from({ length: 10 }, (_, n) => (n % 2 === 0 ? 'i2' : null)))
+})
+
+test('a title click inside the guard is dropped when the click that opened the row was somewhere else', () => {
   const { ui } = openOn(THREE)
-  const opened = send(ui, THREE, { type: 'title-press', id: 'i2', by: 'click' }, T0 + 10)
-  const again = send(opened.ui, THREE, { type: 'title-press', id: 'i2', by: 'click' }, T0 + 20)
-  expect(again.commands).toEqual([])
-  const after = send(opened.ui, THREE, { type: 'title-press', id: 'i2', by: 'click' }, T0 + 10 + PRESS_GUARD_MS)
-  expect(kinds(after.commands)).toEqual(['save-collapse'])
+  const shown = send(ui, THREE, { type: 'show-row', tab: 'needsYou', id: 'i2', by: 'click' }, T0 + 10)
+  const early = send(shown.ui, THREE, { type: 'title-press', id: 'i2', by: 'click' }, T0 + 20)
+  expect(early.commands).toEqual([])
+  const late = send(shown.ui, THREE, { type: 'title-press', id: 'i2', by: 'click' }, T0 + 10 + PRESS_GUARD_MS)
+  expect(kinds(late.commands)).toEqual(['save-collapse'])
 })
 
 test('collapsing the row that opened by default pins the cursor there, so the next row does not open', () => {
