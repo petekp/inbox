@@ -15,6 +15,7 @@ import { historyFileName, questionHistory } from '../core/domain/question-histor
 import { NO_HOLDS } from '../core/view/timing'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { fakeHost } from './session-fake-host'
+import type { SendOutcome } from '../core/runtime/session-presses'
 import type { Session } from '../types'
 
 const DEPLOY = { kind: 'question', ask: 'Deploy the billing service?', options: ['Yes', 'No'] }
@@ -24,6 +25,7 @@ async function answeredDeploy(isDeliveryHeldUntilRun = true, option = 'Yes') {
   let clock = 1_000_000
   const sent: string[] = []
   const whileSending: Session[] = []
+  const outcomes: Promise<SendOutcome>[] = []
   const fake = fakeHost(async () => null).host
   const host = {
     ...fake,
@@ -32,7 +34,7 @@ async function answeredDeploy(isDeliveryHeldUntilRun = true, option = 'Yes') {
     deliver: async (_s: unknown, text: string) => {
       sent.push(text)
       whileSending.push(await fake.read())
-      return { state: 'accepted' as const, queuedId: null }
+      return outcomes.shift() ?? { state: 'accepted' as const, queuedId: null }
     },
   }
   for (const question of [DEPLOY, CACHE])
@@ -62,7 +64,12 @@ async function answeredDeploy(isDeliveryHeldUntilRun = true, option = 'Yes') {
     await host.update(s => notePrompt(CLAUDE_CODE, s, message, false, null).state)
   }
 
-  return { host, id, call, settle, arrive, reply, cancel, whileSending }
+  const close = async (input: { answer: string } | { reason: string }) => {
+    clock += 1
+    await host.update(s => recorded(CLAUDE_CODE, s, 'close', { id, ...input }, clock, TOOL_FIELDS, null).state)
+  }
+
+  return { host, id, call, close, settle, arrive, reply, cancel, whileSending, outcomes }
 }
 
 describe('an answer the agent has not received yet', () => {
@@ -201,6 +208,7 @@ describe('a reply that changes an answer', () => {
         return { ...s, lastActions: { ...s.lastActions, [deploy.id]: { ...last, delivery } } }
       })
       expect(await namedAnswers(deploy)).toEqual([])
+      expect(await deploy.call('record', DEPLOY)).not.toContain('reaches you')
     }
   })
 
@@ -219,6 +227,49 @@ describe('a reply that changes an answer', () => {
     await deploy.arrive(1)
     expect(await namedAnswers(deploy)).toEqual(everywhere('No'))
   })
+})
+
+describe('an answer the person gave in chat after an earlier reply', () => {
+  test('is the one named once the agent closes the question with it, after that reply arrived on a closed row', async () => {
+    const deploy = await answeredDeploy()
+    await deploy.cancel()
+    await deploy.reply('Yes')
+    await deploy.settle()
+    await deploy.close({ reason: 'overtaken by the freeze' })
+    await deploy.arrive()
+    expect([...new Set(await namedAnswers(deploy))]).toEqual(['Yes'])
+    await deploy.close({ answer: 'No' })
+    expect(await namedAnswers(deploy)).toEqual(everywhere('No'))
+  })
+
+  test('is the one named after the person cancels a reply that was held as the agent closed the question', async () => {
+    const deploy = await answeredDeploy()
+    await deploy.cancel()
+    await deploy.reply('Yes')
+    await deploy.settle()
+    await deploy.arrive()
+    await deploy.reply('Hmm, wait')
+    await deploy.close({ answer: 'No' })
+    expect(await namedAnswers(deploy)).toEqual([])
+    await deploy.cancel()
+    expect(await namedAnswers(deploy)).toEqual(everywhere('No'))
+  })
+})
+
+test('Cancel opens the question again when its answer was refused while the later reply was held', async () => {
+  const deploy = await answeredDeploy()
+  let refuse = () => {}
+  deploy.outcomes.push(new Promise(resolve => (refuse = () => resolve({ state: 'rejected', reason: 'gone' }))))
+  const sending = deploy.settle()
+  while (deploy.whileSending.length === 0) await Promise.resolve()
+  await deploy.reply('No')
+  refuse()
+  await sending
+  await deploy.cancel()
+  const s = await deploy.host.read()
+
+  expect(s.ledger.items.map(i => i.id)).toContain(deploy.id)
+  expect(s.lastActions[deploy.id]).toMatchObject({ text: 'Yes', delivery: { state: 'failed', reason: 'gone' } })
 })
 
 function memoryPlace(): HistoryPlace & { files: Record<string, string> } {

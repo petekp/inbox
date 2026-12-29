@@ -1,5 +1,6 @@
-import { isDoneNoticeDue, isRowOpen, reopenOnFailure, reopenRefusedDone } from '../view/press-reducer'
+import { isDoneNoticeDue, reopenRefusedDone } from '../view/press-reducer'
 import { reopenItem } from '../domain/ledger-close'
+import { isRowOpen, reopenOnFailure } from '../domain/ledger-reopen'
 import { sliceHead } from '../domain/text'
 import type { Delivery, LastAction, RemoteCommandRecord, Session } from '../../types'
 

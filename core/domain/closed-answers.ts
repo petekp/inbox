@@ -9,17 +9,22 @@ type LastActions = Readonly<Record<string, LastAction>>
 type Sends = Pick<Session, 'lastActions' | 'sent'>
 
 /**
- * `unsent` holds the ids of the closes whose newest answer has not reached the agent. `replies` holds, by row id, the
- * reply that reached the agent after the row closed.
+ * `unsent` holds the ids of the closes whose newest answer has not reached the agent, and `coming` those of them whose
+ * answer is held for Cancel or queued. `replies` holds, by row id, the reply that reached the agent after the row closed.
  */
-export type ClosedAnswers = { unsent: ReadonlySet<string>; replies: ReadonlyMap<string, string> }
+export type ClosedAnswers = {
+  unsent: ReadonlySet<string>
+  coming: ReadonlySet<string>
+  replies: ReadonlyMap<string, string>
+}
 
-export const NO_CLOSED_ANSWERS: ClosedAnswers = { unsent: new Set(), replies: new Map() }
+export const NO_CLOSED_ANSWERS: ClosedAnswers = { unsent: new Set(), coming: new Set(), replies: new Map() }
 
 /** The row's last press, when it is a reply newer than the outcome of `c`. */
 function laterReply(c: Closed, lastActions: LastActions): LastAction | null {
   const last = lastActions[c.id]
-  const isLater = isReplyAction(last?.action) && last !== undefined && (last.at > c.at || c.isBeforeReply === true)
+  if (!last || !isReplyAction(last.action)) return null
+  const isLater = last.at > c.at || (c.replyOnItsWayAt !== undefined && last.at >= c.replyOnItsWayAt)
 
   return isLater ? last : null
 }
@@ -62,7 +67,13 @@ export function closedAnswers(closed: readonly Closed[], lastActions: LastAction
     return reply === null ? [] : [[c.id, reply]]
   })
 
-  return { unsent: unsentAnswers(closed, lastActions), replies: new Map(replies) }
+  const unsent = unsentAnswers(closed, lastActions)
+  const isComing = (id: string) => {
+    const state = lastActions[id]?.delivery?.state
+    return state === 'held' || state === 'queued'
+  }
+
+  return { unsent, coming: new Set([...unsent].filter(isComing)), replies: new Map(replies) }
 }
 
 /**
@@ -85,7 +96,7 @@ export function withArrivedReplies(ledger: Ledger, lastActions: LastActions): Le
   const closed = ledger.closed.map((c): Closed => {
     const reply = arrivedReply(c, lastActions)
     if (reply === null) return c
-    const { isBeforeReply: _isBeforeReply, closedBy: _closedBy, ...rest } = c
+    const { replyOnItsWayAt: _replyOnItsWayAt, closedBy: _closedBy, ...rest } = c
 
     return { ...rest, how: 'answered', outcome: reply, at: lastActions[c.id]?.at ?? c.at }
   })
@@ -102,19 +113,31 @@ export function ledgerRead({ ledger, lastActions }: Pick<Session, 'ledger' | 'la
 }
 
 /**
- * `ledger` with a mark on each row that closed since `before` while a reply to it was still on its way, since that
- * reply is newer than the outcome.
+ * When the person pressed the first reply of row action `last` that is still on its way, or null when none is. The
+ * press Cancel would put back counts too.
+ */
+function replyOnItsWayAt(last: LastAction | undefined, sent: Session['sent']): number | null {
+  if (!last) return null
+  const putBack = last.delivery?.state === 'held' ? last.delivery.previous : undefined
+  const isOnItsWay = ({ action, delivery }: LastAction, isRunning: boolean) =>
+    isReplyAction(action) && (delivery?.state === 'held' || delivery?.state === 'queued' || isRunning)
+  const times = [last, ...(putBack ? [putBack] : [])]
+    .filter(a => isOnItsWay(a, isUnconfirmedSendRunning(a, sent)))
+    .map(a => a.at)
+
+  return times.length > 0 ? Math.min(...times) : null
+}
+
+/**
+ * `ledger` with the time of the reply still on its way on each row that closed since `before`, since that reply is
+ * newer than the outcome.
  */
 export function withRepliesOnTheirWay(before: Pick<Session, 'ledger'> & Sends, ledger: Ledger): Ledger {
-  const isOnItsWay = (last: LastAction | undefined) =>
-    last !== undefined &&
-    isReplyAction(last.action) &&
-    (last.delivery?.state === 'held' ||
-      last.delivery?.state === 'queued' ||
-      isUnconfirmedSendRunning(last, before.sent))
   const known = new Set(before.ledger.closed)
-  const isOvertaken = (c: Closed) => !known.has(c) && isOnItsWay(before.lastActions[c.id])
-  if (!ledger.closed.some(isOvertaken)) return ledger
+  const closed = ledger.closed.map((c): Closed => {
+    const at = known.has(c) ? null : replyOnItsWayAt(before.lastActions[c.id], before.sent)
+    return at === null ? c : { ...c, replyOnItsWayAt: at }
+  })
 
-  return { ...ledger, closed: ledger.closed.map(c => (isOvertaken(c) ? { ...c, isBeforeReply: true } : c)) }
+  return closed.every((c, i) => c === ledger.closed[i]) ? ledger : { ...ledger, closed }
 }

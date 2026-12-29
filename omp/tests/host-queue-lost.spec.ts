@@ -7,7 +7,20 @@ import { messages } from '../../core/domain/press-messages'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Point } from '../../types'
 import { createInbox } from '../src/host'
-import { call, deps, endAgent, endWorld, makeCtx, pi, prompt, settle, startWorld, state, w } from './host-harness'
+import {
+  call,
+  deps,
+  endAgent,
+  endWorld,
+  makeCtx,
+  pi,
+  prompt,
+  record,
+  settle,
+  startWorld,
+  state,
+  w,
+} from './host-harness'
 
 beforeEach(startWorld)
 afterEach(endWorld)
@@ -130,4 +143,51 @@ test('answers queued before a later press read unconfirmed once a new omp starts
   await call('session_start', { type: 'session_start' })
   await settle()
   expect(state().lastActions[id].earlierSends[0].delivery.state).toBe('unconfirmed')
+})
+
+const release = async () => {
+  w.clock += 5000
+  w.timers.at(-1)?.fn()
+  await settle()
+}
+
+async function withAnswerReplacedByHeldReply() {
+  const inbox = createInbox(pi(), deps())
+  await prompt('Add a greeting CLI')
+  await endAgent('Plan written. Which runtime?')
+  await settle()
+  await record({ kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'In-memory'] })
+  const [runtime, cache] = state().ledger.items.map((i: { id: string }) => i.id)
+  await inbox.press(makeCtx(), { action: 'answer', id: runtime, option: 'Node' }, NO_HOLDS)
+  await inbox.press(makeCtx(), { action: 'answer', id: cache, option: 'Redis' }, NO_HOLDS)
+  await release()
+  expect(w.sent).toHaveLength(1)
+  await inbox.press(makeCtx(), { action: 'type', id: cache, text: 'In-memory' }, NO_HOLDS)
+  expect(state().lastActions[cache].delivery.previous.delivery.state).toBe('queued')
+
+  return { inbox, cache }
+}
+
+test('Cancel opens a question again when Escape withdrew its answer while a later reply was held', async () => {
+  const { inbox, cache } = await withAnswerReplacedByHeldReply()
+  w.editorText = w.sent[0]?.text ?? ''
+  await prompt('Go on')
+  await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
+  await settle()
+  await inbox.press(makeCtx(), { action: 'undo', id: cache }, NO_HOLDS)
+  expect(state().lastActions[cache]).toMatchObject({ text: 'Redis', delivery: { state: 'failed' } })
+  expect(state().ledger.items.map((i: { id: string }) => i.id)).toContain(cache)
+})
+
+test('an answer queued behind a held reply reads unconfirmed once a new omp starts the session', async () => {
+  const { cache } = await withAnswerReplacedByHeldReply()
+  const saved = state()
+  const lastActions = { [cache]: saved.lastActions[cache] }
+  save({ ...saved, lastActions, sent: [], shownSince: null })
+
+  w.handlers = new Map()
+  createInbox(pi(), deps())
+  await call('session_start', { type: 'session_start' })
+  await settle()
+  expect(state().lastActions[cache].delivery.previous?.delivery.state ?? 'gone').toBe('unconfirmed')
 })
