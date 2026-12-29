@@ -1548,11 +1548,12 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
 var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
+var isBlank = ({ comment }) => comment?.trim() === "";
 function givenAnswers(answers2) {
   return Object.fromEntries(
-    Object.entries(answers2 ?? {}).flatMap(([name, { comment, on }]) => {
-      const words3 = comment === null ? null : comment.trim();
-      return words3 === "" ? [] : [[name, { comment: words3, on }]];
+    Object.entries(answers2 ?? {}).flatMap(([name, answer]) => {
+      const given = isBlank(answer) ? answer.replaced : answer;
+      return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }]] : [];
     })
   );
 }
@@ -1589,6 +1590,7 @@ function removedComments(points, answers2) {
   );
 }
 var isAllOk = (points, answers2) => pointStates(points, answers2).every(isOk) && removedComments(points, answers2).length === 0;
+var ALL_GOOD_LABEL = "All good";
 function withoutSendsIn(answer, ats) {
   if (answer === void 0 || ats.has(answer.at)) return answer && withoutSendsIn(answer.before, ats);
   const { before, ...rest } = answer;
@@ -3140,9 +3142,10 @@ function copyInstead(preview, name, there) {
 }
 function openPointEffects(item, name, there = null) {
   const point = item.points?.find((p) => sameText(p.name, name));
-  if (!point?.preview) return [];
-  const copy = copyInstead(point.preview, point.name, there);
-  return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
+  const target = point?.opens ?? point?.preview;
+  if (!point || !target) return [];
+  const copy = copyInstead(target, point.name, there);
+  return copy === null ? [{ kind: "open", target, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
 }
 
 // ../core/domain/shown-paths.ts
@@ -3324,24 +3327,71 @@ var sendsOf = (last) => [
 ];
 var hasArrived2 = (s) => s.delivery.state === "arrived";
 var answers = (s, name) => answerKey2(s.points, name) !== void 0;
-function hasReplacedSends(last) {
-  const state = last?.delivery?.state;
-  return last?.replacesSends === true && state !== "failed" && state !== "unconfirmed";
+function isLost(delivery, sending) {
+  if (delivery.state === "failed") return true;
+  return delivery.state === "unconfirmed" && !(delivery.id !== void 0 && sending.includes(delivery.id));
 }
-function sendsToKeep(last) {
-  if (hasReplacedSends(last) && last?.delivery?.state !== "held") return [];
-  const sends = sendsOf(last).filter((s) => s.delivery.state !== "held");
+var isReplacedBy = (last, name, sending) => (last?.replaces ?? []).some((n) => sameText(n, name)) && !(last?.delivery && isLost(last.delivery, sending));
+function sendWithout(s, isOut) {
+  const left = Object.entries(s.points).filter(([name]) => !isOut(name));
+  if (left.length === Object.keys(s.points).length) return [s];
+  return left.length > 0 ? [{ ...s, points: Object.fromEntries(left) }] : [];
+}
+function sendsToKeep(last, sending = []) {
+  const isReplaced = (name) => last?.delivery?.state !== "held" && isReplacedBy(last, name, sending);
+  const sends = sendsOf(last).filter((s) => s.delivery.state !== "held").flatMap((s) => sendWithout(s, isReplaced));
   const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived2(later) && answers(later, name)));
   const isMissing = (s, i) => !hasArrived2(s) && !isAnsweredOver(s, i);
   const answersOver = (s, i) => sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some((name) => answers(s, name)));
   return sends.filter((s, i) => isMissing(s, i) || hasArrived2(s) && answersOver(s, i));
 }
 var sendingIds = (sent) => sent.flatMap((x) => x.phase === "attempting" && x.deliveryId !== null ? [x.deliveryId] : []);
+function wentOf(send, name, last, sending) {
+  if (hasArrived2(send)) return "arrived";
+  if (isReplacedBy(last, name, sending))
+    return (last?.delivery?.state ?? "arrived") === "arrived" ? "arrived" : "pending";
+  return isLost(send.delivery, sending) ? "lost" : "pending";
+}
+function latestAnswers(last, sending) {
+  const latest2 = {};
+  for (const send of sendsOf(last).reverse())
+    for (const [name, answer] of Object.entries(send.points)) {
+      if (Object.keys(latest2).some((known) => sameText(known, name))) continue;
+      latest2[name] = { at: send.at, answer, went: wentOf(send, name, last, sending) };
+    }
+  return latest2;
+}
 function withArrivedAnswers(item, last) {
   const open3 = openSends(last);
   return item.points && open3.size > 0 ? { ...item, points: withoutSends(item.points, open3) } : item;
 }
+function answersNotArrived(item, last, sending) {
+  const points = withArrivedAnswers(item, last).points ?? [];
+  return Object.entries(latestAnswers(last, sending)).flatMap(([name, { answer, went }]) => {
+    const point = points.find((p) => sameText(p.name, name));
+    const isWithAgent = went === "arrived" || point?.answer !== void 0 && isSameAnswer(point.answer, answer);
+    return point && !isWithAgent ? [{ name: point.name, went }] : [];
+  });
+}
+function allOkArrivedAt(item, last, sending) {
+  if (last?.action !== "answer-points" || last.kind !== "mark") return null;
+  const { points } = withArrivedAnswers(item, last);
+  const isSettled = points !== void 0 && isAllOk(points, {}) && answersNotArrived(item, last, sending).length === 0;
+  return isSettled ? Math.max(...points.map((p) => p.answer?.at ?? 0)) : null;
+}
 var openSends = (last) => new Set(sendsOf(last).flatMap((s) => hasArrived2(s) ? [] : [s.at]));
+
+// ../core/view/pressed-points.ts
+function withPointsSettled(s, rows) {
+  const sending = sendingIds(s.sent);
+  const ledger = rows.reduce((l, id) => closedOnceAllOk(l, id, s.lastActions[id], sending), s.ledger);
+  return ledger === s.ledger ? s : { ...s, ledger };
+}
+function closedOnceAllOk(ledger, id, last, sending) {
+  const item = ledger.items.find((i) => i.id === id);
+  const at2 = item ? allOkArrivedAt(item, last, sending) : null;
+  return at2 === null ? ledger : closeItem(ledger, id, { how: "answered", outcome: ALL_GOOD_LABEL }, at2);
+}
 
 // ../core/domain/status-freshness.ts
 var STALE_AFTER_CALLS = 5;
@@ -6012,26 +6062,30 @@ function isPersonsAnswer(outcome) {
 // ../core/domain/ledger-reopen.ts
 var PERSONS_CLOSES = /* @__PURE__ */ new Set(["answered", "done", "dismissed"]);
 var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
-function reopenOnFailure(ledger, id, at2) {
-  if (isRowOpen(ledger, id)) return withAnswersTakenBack(ledger, id, at2);
+function reopenOnLoss(ledger, id, at2) {
+  if (isRowOpen(ledger, id)) return ledger;
   const closed = ledger.closed.findLast((c) => c.id === id);
   if (closed) {
     const isAnsweredByPress = closed.how === "answered" && closed.at <= at2;
     const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
     const reopens = isAnsweredByPress || closed.at >= at2 && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
-    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at2);
+    return closed.item && reopens ? reopenItem(ledger, id) : ledger;
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);
   return finding && finding.closedAt >= at2 && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
 }
+var reopenOnFailure = (ledger, id, at2) => withAnswersTakenBack(reopenOnLoss(ledger, id, at2), id, at2);
 function withAnswerMessage(ledger, rows, deliveryId) {
   const isCarried = (c) => c.how === "answered" && rows.some((r) => r.id === c.id && r.at === c.at);
   if (!ledger.closed.some(isCarried)) return ledger;
   return { ...ledger, closed: ledger.closed.map((c) => isCarried(c) ? { ...c, answerMessage: { id: deliveryId } } : c) };
 }
-function reopenAnswersSentIn(ledger, deliveryId) {
-  return ledger.closed.filter((c) => c.answerMessage?.id === deliveryId).reduce((l, c) => withAnswersTakenBack(reopenItem(l, c.id), c.id, c.at), ledger);
-}
+var answeredIn = (ledger, deliveryId) => ledger.closed.filter((c) => c.answerMessage?.id === deliveryId);
+var reopenAnswersLostIn = (ledger, deliveryId) => answeredIn(ledger, deliveryId).reduce((l, c) => reopenItem(l, c.id), ledger);
+var reopenAnswersSentIn = (ledger, deliveryId) => answeredIn(ledger, deliveryId).reduce(
+  (l, c) => withAnswersTakenBack(l, c.id, c.at),
+  reopenAnswersLostIn(ledger, deliveryId)
+);
 
 // ../core/view/status-links.ts
 var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
@@ -7864,13 +7918,20 @@ function withReplyLinks(s, links) {
 }
 
 // ../core/runtime/message-moves.ts
-var isLostAnswer = ({ action, delivery }) => action === "answer" && delivery?.state === "unconfirmed";
+function isLostAnswer(s, row, last) {
+  if (last.delivery?.state !== "unconfirmed") return false;
+  if (last.action === "answer") return true;
+  const item = s.ledger.items.find((i) => i.id === row);
+  const arrived = { ...last, delivery: { state: "arrived" } };
+  return item !== void 0 && allOkArrivedAt(item, arrived, sendingIds(s.sent)) !== null;
+}
 function answeredAgain(s, isPicked) {
   return Object.entries(s.lastActions).reduce(
-    (l, [row, a]) => isLostAnswer(a) && isPicked(a) ? closeItem(l, row, { how: "answered", outcome: a.text }, a.at) : l,
+    (l, [row, a]) => isPicked(a) && isLostAnswer(s, row, a) ? closeItem(l, row, { how: "answered", outcome: a.reply ?? a.text }, a.at) : l,
     s.ledger
   );
 }
+var rowsOf = (s, id) => sendsWithId(s.lastActions, id).map(({ row }) => row);
 var isMessage = (id) => ({ delivery }) => delivery !== void 0 && "id" in delivery && delivery.id === id;
 function withMessageQueued(s, id, text3) {
   const lastActions = sendsWithId(s.lastActions, id).reduce(
@@ -7880,7 +7941,9 @@ function withMessageQueued(s, id, text3) {
   return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions };
 }
 function withMessageArrived(s, id) {
-  return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions: withArrival(s.lastActions, "", void 0, id) };
+  const lastActions = withArrival(s.lastActions, "", void 0, id);
+  const arrived = { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions };
+  return withPointsSettled(arrived, rowsOf(s, id));
 }
 function withMessageReadBeside(s, id) {
   const arrived = withMessageArrived(s, id);
@@ -7891,19 +7954,23 @@ function withMessageReadBeside(s, id) {
 function questionsReopened(s, lost, ids) {
   const isAnswered = (row) => s.ledger.closed.some((c) => c.id === row && c.how === "answered");
   const rows = lost.filter(({ row }) => isAnswered(row));
-  const ledger = ids.reduce(
-    reopenAnswersSentIn,
-    rows.reduce((l, { row, at: at2 }) => reopenOnFailure(l, row, at2), s.ledger)
+  const reopened = ids.reduce(
+    reopenAnswersLostIn,
+    rows.reduce((l, { row, at: at2 }) => reopenOnLoss(l, row, at2), s.ledger)
+  );
+  const { ledger } = withPointsSettled(
+    { ...s, ledger: reopened },
+    lost.map(({ row }) => row)
   );
   return { ...s, ledger, told: { ...s.told, closed: s.told.closed.filter((id) => !isRowOpen(ledger, id)) } };
 }
-function withRowsNotConfirmed(s, isLost) {
+function withRowsNotConfirmed(s, isLost2) {
   const lost = [];
   const lastActions = Object.fromEntries(
     Object.entries(s.lastActions).map(([row, a]) => [
       row,
       withDeliveries(a, ({ at: at2, delivery }) => {
-        if (delivery.state !== "queued" || !isLost(row, { ...a, at: at2, delivery })) return delivery;
+        if (delivery.state !== "queued" || !isLost2(row, { ...a, at: at2, delivery })) return delivery;
         lost.push({ row, at: at2, id: delivery.id });
         return { ...delivery, state: "unconfirmed" };
       })
@@ -7925,12 +7992,9 @@ function withMessageNotSent(s, id, reason) {
     s
   );
   const lastActions = refused.ledger.closed.filter((c) => c.doneNotification?.id === id).reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, id), refused.lastActions);
-  return {
-    ...refused,
-    lastActions,
-    ledger: reopenAnswersSentIn(reopenRefusedDone(refused.ledger, id), id),
-    sent: s.sent.filter((x) => x.deliveryId !== id)
-  };
+  const ledger = reopenAnswersSentIn(reopenRefusedDone(refused.ledger, id), id);
+  const next = { ...refused, lastActions, ledger, sent: s.sent.filter((x) => x.deliveryId !== id) };
+  return withPointsSettled(next, rowsOf(s, id));
 }
 function asItStands(s, last) {
   const { delivery } = last;
@@ -7965,7 +8029,7 @@ function withMessageWaiting(s, id, reason, held) {
   return withMessageNotSent(moved, id, reason);
 }
 function withLostAnswersTold(s) {
-  const told = Object.entries(s.lastActions).filter(([row, a]) => isLostAnswer(a) && isRowOpen(s.ledger, row));
+  const told = Object.entries(s.lastActions).filter(([row, a]) => isLostAnswer(s, row, a) && isRowOpen(s.ledger, row));
   if (told.length === 0) return { state: s, lost: [] };
   const rows = new Set(told.map(([, a]) => a));
   const arrived = told.map(([row, a]) => [row, { ...a, delivery: { state: "arrived" } }]);
@@ -8156,7 +8220,7 @@ function earlierFate(sent, last) {
   const send = earlierSendOf(sent, last);
   if (!send) return sent.isConfirmed && last.at > (sent.atBefore ?? -Infinity) ? "release" : null;
   const { state } = send.delivery;
-  if (state === "arrived" || !sendsToKeep(last).includes(send)) return "release";
+  if (state === "arrived" || !sendsToKeep(last).some((s) => s.at === send.at)) return "release";
   if (state === "unconfirmed") return state;
   return state === "failed" ? "keep" : "wait";
 }
@@ -9558,7 +9622,7 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
     isTurnRunning,
     now
   };
-  const rowsOf = (subjects) => partRows(subjects, ctx, 0).map(
+  const rowsOf2 = (subjects) => partRows(subjects, ctx, 0).map(
     (r) => r.kind === "subject" ? { ...r, isRunning: r.isRunning || live.some((c) => c.subjectId === r.id && isChildWorking(c)) } : r
   );
   const holderOf = (c) => o.subjects.find((x) => x.id === c.subjectId);
@@ -9569,13 +9633,13 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
   const running = open3.filter(isRunning2);
   const isShownByAsk = (x) => listedAsks.some((i) => (o.askSubjects[i.id] ?? []).includes(x.id));
   const rest = open3.filter((x) => !isRunning2(x) && !isShownByAsk(x));
-  const restFold = (more) => more.length === 0 ? [] : [{ id: STEP_FOLD_IDS.open, text: `${more.length} more open`, rows: rowsOf(more) }];
+  const restFold = (more) => more.length === 0 ? [] : [{ id: STEP_FOLD_IDS.open, text: `${more.length} more open`, rows: rowsOf2(more) }];
   const looseRows = [...loose.map((c) => childRow(c, null, 0)), ...sessions.map(sessionRow)];
   const runningCount = running.length + looseRows.length;
   if (runningCount + rest.length === 0) return null;
   if (!isGoalOpen) {
     const shown = running.slice(0, OPEN_SUBJECTS);
-    const rows = [...rowsOf(shown), ...looseRows];
+    const rows = [...rowsOf2(shown), ...looseRows];
     return {
       text: rows.length > 0 ? "Under way" : null,
       rows,
@@ -9586,7 +9650,7 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
     {
       id: STEP_FOLD_IDS.running,
       text: `Also under way: ${runningCount}`,
-      rows: [...rowsOf(running), ...looseRows]
+      rows: [...rowsOf2(running), ...looseRows]
     }
   ];
   return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] };
@@ -11409,10 +11473,8 @@ var waitsUntilDelivered = (host) => host.isDeliveryHeldUntilRun === true;
 function refusedHeld(s, id, reason) {
   const last = s.lastActions[id];
   if (last?.delivery?.state !== "held") return s;
-  return {
-    ...reopenedOnRefusal(s, id, last.at),
-    lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: "failed", reason } } }
-  };
+  const lastActions = { ...s.lastActions, [id]: { ...last, delivery: { state: "failed", reason } } };
+  return withPointsSettled({ ...reopenedOnRefusal(s, id, last.at), lastActions }, [id]);
 }
 function releaseRows(host, ids, isEarly, typedBefore = null) {
   return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, typedBefore }, track, delivering));
@@ -13059,11 +13121,11 @@ async function lastTurnEnd(saved, rolloutPath) {
   const event = rolloutPath === null ? null : await newestTurnEvent(rolloutPath);
   const newest2 = event === "unread" ? null : event;
   const lostId = await lostTurnId(saved, newest2);
-  const isLost = (s) => lostId !== null && s.presence.activeTurn?.id === lostId;
+  const isLost2 = (s) => lostId !== null && s.presence.activeTurn?.id === lostId;
   return {
-    isLost,
+    isLost: isLost2,
     /** A turn that was running, with no end the log can show, may have been stopped, so it counts as stopped. */
-    isStopped: (s) => newest2?.kind === "aborted" || s.presence.isTurnRunning && newest2?.kind !== "completed" && !isLost(s)
+    isStopped: (s) => newest2?.kind === "aborted" || s.presence.isTurnRunning && newest2?.kind !== "completed" && !isLost2(s)
   };
 }
 

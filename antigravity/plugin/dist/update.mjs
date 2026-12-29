@@ -2757,11 +2757,12 @@ function clipboardStep(help) {
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
 var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
+var isBlank = ({ comment }) => comment?.trim() === "";
 function givenAnswers(answers2) {
   return Object.fromEntries(
-    Object.entries(answers2 ?? {}).flatMap(([name, { comment, on }]) => {
-      const words3 = comment === null ? null : comment.trim();
-      return words3 === "" ? [] : [[name, { comment: words3, on }]];
+    Object.entries(answers2 ?? {}).flatMap(([name, answer]) => {
+      const given = isBlank(answer) ? answer.replaced : answer;
+      return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }]] : [];
     })
   );
 }
@@ -4257,9 +4258,10 @@ function copyInstead(preview, name, there) {
 }
 function openPointEffects(item, name, there = null) {
   const point = item.points?.find((p) => sameText(p.name, name));
-  if (!point?.preview) return [];
-  const copy = copyInstead(point.preview, point.name, there);
-  return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
+  const target2 = point?.opens ?? point?.preview;
+  if (!point || !target2) return [];
+  const copy = copyInstead(target2, point.name, there);
+  return copy === null ? [{ kind: "open", target: target2, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
 }
 
 // ../core/domain/shown-paths.ts
@@ -4441,47 +4443,63 @@ var sendsOf = (last) => [
 ];
 var hasArrived = (s) => s.delivery.state === "arrived";
 var answers = (s, name) => answerKey(s.points, name) !== void 0;
-function hasReplacedSends(last) {
-  const state = last?.delivery?.state;
-  return last?.replacesSends === true && state !== "failed" && state !== "unconfirmed";
+function isLost(delivery, sending) {
+  if (delivery.state === "failed") return true;
+  return delivery.state === "unconfirmed" && !(delivery.id !== void 0 && sending.includes(delivery.id));
 }
-function sendsToKeep(last) {
-  if (hasReplacedSends(last) && last?.delivery?.state !== "held") return [];
-  const sends = sendsOf(last).filter((s) => s.delivery.state !== "held");
+var isReplacedBy = (last, name, sending) => (last?.replaces ?? []).some((n) => sameText(n, name)) && !(last?.delivery && isLost(last.delivery, sending));
+function sendWithout(s, isOut) {
+  const left = Object.entries(s.points).filter(([name]) => !isOut(name));
+  if (left.length === Object.keys(s.points).length) return [s];
+  return left.length > 0 ? [{ ...s, points: Object.fromEntries(left) }] : [];
+}
+function sendsToKeep(last, sending = []) {
+  const isReplaced = (name) => last?.delivery?.state !== "held" && isReplacedBy(last, name, sending);
+  const sends = sendsOf(last).filter((s) => s.delivery.state !== "held").flatMap((s) => sendWithout(s, isReplaced));
   const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived(later) && answers(later, name)));
   const isMissing = (s, i) => !hasArrived(s) && !isAnsweredOver(s, i);
   const answersOver = (s, i) => sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some((name) => answers(s, name)));
   return sends.filter((s, i) => isMissing(s, i) || hasArrived(s) && answersOver(s, i));
 }
 var sendingIds = (sent) => sent.flatMap((x) => x.phase === "attempting" && x.deliveryId !== null ? [x.deliveryId] : []);
-function isLost({ delivery }, sending) {
-  if (delivery.state === "failed") return true;
-  return delivery.state === "unconfirmed" && !(delivery.id !== void 0 && sending.includes(delivery.id));
+function wentOf(send, name, last, sending) {
+  if (hasArrived(send)) return "arrived";
+  if (isReplacedBy(last, name, sending))
+    return (last?.delivery?.state ?? "arrived") === "arrived" ? "arrived" : "pending";
+  return isLost(send.delivery, sending) ? "lost" : "pending";
 }
 function latestAnswers(last, sending) {
   const latest2 = {};
   for (const send of sendsOf(last).reverse())
     for (const [name, answer] of Object.entries(send.points)) {
       if (Object.keys(latest2).some((known) => sameText(known, name))) continue;
-      latest2[name] = {
-        at: send.at,
-        answer,
-        went: hasArrived(send) ? "arrived" : isLost(send, sending) ? "lost" : "pending"
-      };
+      latest2[name] = { at: send.at, answer, went: wentOf(send, name, last, sending) };
     }
   return latest2;
 }
 function itemWithSent(item, last, sending) {
-  const lost = new Set(sendsOf(last).flatMap((s) => isLost(s, sending) ? [s.at] : []));
+  const lost = new Set(sendsOf(last).flatMap((s) => isLost(s.delivery, sending) ? [s.at] : []));
   return item.points && lost.size > 0 ? { ...item, points: withoutSends(item.points, lost) } : item;
+}
+function withArrivedAnswers(item, last) {
+  const open3 = openSends(last);
+  return item.points && open3.size > 0 ? { ...item, points: withoutSends(item.points, open3) } : item;
+}
+function answersNotArrived(item, last, sending) {
+  const points = withArrivedAnswers(item, last).points ?? [];
+  return Object.entries(latestAnswers(last, sending)).flatMap(([name, { answer, went }]) => {
+    const point = points.find((p) => sameText(p.name, name));
+    const isWithAgent = went === "arrived" || point?.answer !== void 0 && isSameAnswer(point.answer, answer);
+    return point && !isWithAgent ? [{ name: point.name, went }] : [];
+  });
 }
 var isAskingIn = (s) => (item) => {
   const last = s.lastActions[item.id];
   const sending = sendingIds(s.sent);
-  const latest2 = Object.entries(latestAnswers(last, sending));
-  const isLatestLost = (name) => latest2.some(([n, { went }]) => went === "lost" && sameText(n, name));
-  return hasUnansweredPoint(itemWithSent(item, last, sending)) || (item.points ?? []).some((p) => isLatestLost(p.name));
+  const isAnyLost = answersNotArrived(item, last, sending).some(({ went }) => went === "lost");
+  return hasUnansweredPoint(itemWithSent(item, last, sending)) || isAnyLost;
 };
+var openSends = (last) => new Set(sendsOf(last).flatMap((s) => hasArrived(s) ? [] : [s.at]));
 
 // ../core/domain/status-freshness.ts
 var STALE_AFTER_CALLS = 5;
@@ -6554,7 +6572,7 @@ var PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1e3;
 var PREVIEW_PAGE_NEW_MS = 60 * 1e3;
 function sessionPreviews(pages, sessionId) {
   const place = pages.placeOf(sessionId);
-  return place ? { place, write: (ledger) => pages.write(place, ledger) } : void 0;
+  return place ? { place, write: (s) => pages.write(place, s) } : void 0;
 }
 function previewFailure(error) {
   return `inbox: a previews page could not be written: ${error instanceof Error ? error.message : error}`;
@@ -6713,8 +6731,12 @@ async function copyPointPictures(files2, place, raw, fields2, now, log) {
 function pictureFailure(error) {
   return `inbox: the pictures of a question's points: ${error instanceof Error ? error.message : error}`;
 }
-function copiesIn(folder, points = []) {
-  const shown = points.flatMap((p) => [p.preview, p.answer?.on.preview, p.answer?.before?.on.preview]);
+var answeredOn = (answer) => answer ? [answer.on.preview, ...answeredOn(answer.before)] : [];
+var sentOn = (last) => [last?.points, ...(last?.earlierSends ?? []).map((s) => s.points)].flatMap(
+  (points) => Object.values(points ?? {}).map((a) => a.on.preview)
+);
+function copiesIn(folder, points = [], last) {
+  const shown = [...points.flatMap((p) => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)];
   return shown.flatMap((path) => path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []);
 }
 var sweptAt = /* @__PURE__ */ new Map();
@@ -6731,9 +6753,9 @@ async function sweep(files2, folder, now) {
   };
   await Promise.all(listed.filter(isLeftOver).map((f) => files2.remove(`${folder}/${f.name}`)));
 }
-async function syncPointPictures(files2, place, ledger, now) {
+async function syncPointPictures(files2, place, { ledger, lastActions }, now) {
   const folder = place.pictures;
-  const open3 = new Set(ledger.items.flatMap((i) => copiesIn(folder, i.points)));
+  const open3 = new Set(ledger.items.flatMap((i) => copiesIn(folder, i.points, lastActions[i.id])));
   const hasClosed = ledger.closed.some((c) => copiesIn(folder, c.item?.points).length > 0);
   await inOrder3(folder, async () => {
     const isSweepDue = now - (sweptAt.get(folder) ?? 0) >= SWEEP_MS;
@@ -6795,11 +6817,11 @@ var files = {
 function nodePreviewPages(env, host, template, log) {
   return {
     placeOf: (sessionId) => previewPlace(env, host, sessionId),
-    write: async (place, ledger) => {
-      await writePreviewPages(files, place, ledger, template, Date.now()).catch(
+    write: async (place, s) => {
+      await writePreviewPages(files, place, s.ledger, template, Date.now()).catch(
         (error) => log(previewFailure(error))
       );
-      await syncPointPictures(files, place, ledger, Date.now()).catch((error) => log(pictureFailure(error)));
+      await syncPointPictures(files, place, s, Date.now()).catch((error) => log(pictureFailure(error)));
     },
     copyPictures: (place, raw) => copyPointPictures(files, place, raw, TOOL_FIELDS.record, Date.now(), log)
   };
@@ -7243,18 +7265,19 @@ function groundedUpdates(ledger, updated, isSaid) {
 // ../core/domain/ledger-reopen.ts
 var PERSONS_CLOSES = /* @__PURE__ */ new Set(["answered", "done", "dismissed"]);
 var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
-function reopenOnFailure(ledger, id, at2) {
-  if (isRowOpen(ledger, id)) return withAnswersTakenBack(ledger, id, at2);
+function reopenOnLoss(ledger, id, at2) {
+  if (isRowOpen(ledger, id)) return ledger;
   const closed = ledger.closed.findLast((c) => c.id === id);
   if (closed) {
     const isAnsweredByPress = closed.how === "answered" && closed.at <= at2;
     const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
     const reopens = isAnsweredByPress || closed.at >= at2 && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
-    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at2);
+    return closed.item && reopens ? reopenItem(ledger, id) : ledger;
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);
   return finding && finding.closedAt >= at2 && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
 }
+var reopenOnFailure = (ledger, id, at2) => withAnswersTakenBack(reopenOnLoss(ledger, id, at2), id, at2);
 
 // ../core/view/status-links.ts
 var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
@@ -9197,7 +9220,7 @@ function earlierFate(sent, last) {
   const send = earlierSendOf(sent, last);
   if (!send) return sent.isConfirmed && last.at > (sent.atBefore ?? -Infinity) ? "release" : null;
   const { state } = send.delivery;
-  if (state === "arrived" || !sendsToKeep(last).includes(send)) return "release";
+  if (state === "arrived" || !sendsToKeep(last).some((s) => s.at === send.at)) return "release";
   if (state === "unconfirmed") return state;
   return state === "failed" ? "keep" : "wait";
 }
@@ -12730,7 +12753,7 @@ async function runUpdates(host) {
                 return paged(withPrsBelow(caughtUp, x.pending, below2));
               });
               if (!isApplied2 || !parsed3) return "stop";
-              await host.previews?.write(after2.ledger);
+              await host.previews?.write(after2);
               if (reply.kind === "reply" && reply.statusCall)
                 followUp(writeStatus(after2, reply.statusCall, s.hostTasks));
               continue;
@@ -12763,7 +12786,7 @@ async function runUpdates(host) {
               return paged(withPrsBelow(applied(x, parsed2, at2, promptAt, isDelegate, below.asks), [next], below));
             });
             if (isApplied) {
-              await host.previews?.write(after.ledger);
+              await host.previews?.write(after);
               followUp(
                 writeStatus(after, { exchange: { kind: "reply", exchange: next.ex }, ask: host.ask }, next.ex.tasks)
               );

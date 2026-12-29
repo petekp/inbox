@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T18:21:30.452Z. 1191752 characters follow.
+// Built at 2026-12-29T19:34:01.535Z. 1255027 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -330,6 +330,8 @@ function previewEffects(item, there = null) {
 
 // ../core/domain/point-pictures.ts
 var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
+var isPicture = (preview) => PICTURE_PATH.test(preview);
 var NO_POINT_PICTURES = new Map;
 
 // ../core/domain/ask-match.ts
@@ -879,16 +881,20 @@ var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
 var pointAsSeen = ({ text, preview }) => ({ text, ...preview ? { preview } : {} });
 var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
+var isBlank = ({ comment }) => comment?.trim() === "";
 function givenAnswers(answers) {
-  return Object.fromEntries(Object.entries(answers ?? {}).flatMap(([name, { comment, on }]) => {
-    const words = comment === null ? null : comment.trim();
-    return words === "" ? [] : [[name, { comment: words, on }]];
+  return Object.fromEntries(Object.entries(answers ?? {}).flatMap(([name, answer]) => {
+    const given = isBlank(answer) ? answer.replaced : answer;
+    return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }]] : [];
   }));
 }
-var withoutBlanks = (answers) => {
-  const given = givenAnswers(answers);
-  return Object.fromEntries(Object.entries(answers).filter(([name]) => given[name] !== undefined));
-};
+var withoutBlanks = (answers) => Object.fromEntries(Object.entries(answers).flatMap(([name, answer]) => {
+  const { replaced, ...own } = answer;
+  if (isBlank(answer))
+    return replaced ? [[name, replaced]] : [];
+  const isOverOk = answer.comment !== null && replaced !== undefined;
+  return [[name, isOverOk ? own : answer]];
+}));
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string");
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === undefined || isPointAnswer(a.replaced));
@@ -2186,17 +2192,31 @@ ${asks.map((a) => `- ${a}`).join(`
 
 // ../core/domain/point-opens.ts
 var isLink = (preview) => /^https:/i.test(preview);
+function kindOf(preview) {
+  if (isLink(preview))
+    return "link";
+  if (isPicture(preview))
+    return "picture";
+  return /\.html?$/i.test(preview) ? "page" : "file";
+}
 function copyInstead(preview, name, there) {
   if (isLink(preview))
     return there === null ? null : linkCopy(preview, name);
   return there === null || canOpenPreviews(there) ? null : pathCopy(preview, name, there);
 }
+function openPointLabel(preview, there) {
+  const kind = kindOf(preview);
+  if (copyInstead(preview, "", there) === null)
+    return `Open ${kind}`;
+  return kind === "link" ? "Copy link" : `Copy path to ${kind}`;
+}
 function openPointEffects(item, name, there = null) {
   const point = item.points?.find((p) => sameText(p.name, name));
-  if (!point?.preview)
+  const target = point?.opens ?? point?.preview;
+  if (!point || !target)
     return [];
-  const copy = copyInstead(point.preview, point.name, there);
-  return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
+  const copy = copyInstead(target, point.name, there);
+  return copy === null ? [{ kind: "open", target, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
 }
 
 // ../core/domain/shown-paths.ts
@@ -2472,24 +2492,33 @@ var sendsOf = (last) => [
 ];
 var hasArrived = (s) => s.delivery.state === "arrived";
 var answers = (s, name) => answerKey(s.points, name) !== undefined;
-function hasReplacedSends(last) {
-  const state = last?.delivery?.state;
-  return last?.replacesSends === true && state !== "failed" && state !== "unconfirmed";
+function isLost(delivery, sending) {
+  if (delivery.state === "failed")
+    return true;
+  return delivery.state === "unconfirmed" && !(delivery.id !== undefined && sending.includes(delivery.id));
 }
-function sendsToKeep(last) {
-  if (hasReplacedSends(last) && last?.delivery?.state !== "held")
-    return [];
-  const sends = sendsOf(last).filter((s) => s.delivery.state !== "held");
+var isReplacedBy = (last, name, sending) => (last?.replaces ?? []).some((n) => sameText(n, name)) && !(last?.delivery && isLost(last.delivery, sending));
+function sendWithout(s, isOut) {
+  const left = Object.entries(s.points).filter(([name]) => !isOut(name));
+  if (left.length === Object.keys(s.points).length)
+    return [s];
+  return left.length > 0 ? [{ ...s, points: Object.fromEntries(left) }] : [];
+}
+function sendsToKeep(last, sending = []) {
+  const isReplaced = (name) => last?.delivery?.state !== "held" && isReplacedBy(last, name, sending);
+  const sends = sendsOf(last).filter((s) => s.delivery.state !== "held").flatMap((s) => sendWithout(s, isReplaced));
   const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived(later) && answers(later, name)));
   const isMissing = (s, i) => !hasArrived(s) && !isAnsweredOver(s, i);
   const answersOver = (s, i) => sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some((name) => answers(s, name)));
   return sends.filter((s, i) => isMissing(s, i) || hasArrived(s) && answersOver(s, i));
 }
 var sendingIds = (sent) => sent.flatMap((x) => x.phase === "attempting" && x.deliveryId !== null ? [x.deliveryId] : []);
-function isLost({ delivery }, sending) {
-  if (delivery.state === "failed")
-    return true;
-  return delivery.state === "unconfirmed" && !(delivery.id !== undefined && sending.includes(delivery.id));
+function wentOf(send, name, last, sending) {
+  if (hasArrived(send))
+    return "arrived";
+  if (isReplacedBy(last, name, sending))
+    return (last?.delivery?.state ?? "arrived") === "arrived" ? "arrived" : "pending";
+  return isLost(send.delivery, sending) ? "lost" : "pending";
 }
 function latestAnswers(last, sending) {
   const latest = {};
@@ -2497,21 +2526,63 @@ function latestAnswers(last, sending) {
     for (const [name, answer] of Object.entries(send.points)) {
       if (Object.keys(latest).some((known) => sameText(known, name)))
         continue;
-      latest[name] = {
-        at: send.at,
-        answer,
-        went: hasArrived(send) ? "arrived" : isLost(send, sending) ? "lost" : "pending"
-      };
+      latest[name] = { at: send.at, answer, went: wentOf(send, name, last, sending) };
     }
   return latest;
 }
+function hasOwnLines(words, text) {
+  const lines = (s) => `
+${s.split(`
+`).map((line) => line.trim()).join(`
+`)}
+`;
+  return lines(words).includes(lines(text));
+}
+var commentsCarried = (words, last, sending) => Object.entries(latestAnswers(last, sending)).flatMap(([
+  name,
+  {
+    went,
+    answer: { comment }
+  }
+]) => went === "lost" && comment !== null && (words.includes(`${name}:`) || hasOwnLines(words, comment)) ? [name] : []);
 function itemWithSent(item, last, sending) {
-  const lost = new Set(sendsOf(last).flatMap((s) => isLost(s, sending) ? [s.at] : []));
+  const lost = new Set(sendsOf(last).flatMap((s) => isLost(s.delivery, sending) ? [s.at] : []));
   return item.points && lost.size > 0 ? { ...item, points: withoutSends(item.points, lost) } : item;
+}
+function withArrivedAnswers(item, last) {
+  const open = openSends(last);
+  return item.points && open.size > 0 ? { ...item, points: withoutSends(item.points, open) } : item;
+}
+function answersNotArrived(item, last, sending) {
+  const points = withArrivedAnswers(item, last).points ?? [];
+  return Object.entries(latestAnswers(last, sending)).flatMap(([name, { answer, went }]) => {
+    const point = points.find((p) => sameText(p.name, name));
+    const isWithAgent = went === "arrived" || point?.answer !== undefined && isSameAnswer(point.answer, answer);
+    return point && !isWithAgent ? [{ name: point.name, went }] : [];
+  });
+}
+function allOkArrivedAt(item, last, sending) {
+  if (last?.action !== "answer-points" || last.kind !== "mark")
+    return null;
+  const { points } = withArrivedAnswers(item, last);
+  const isSettled = points !== undefined && isAllOk(points, {}) && answersNotArrived(item, last, sending).length === 0;
+  return isSettled ? Math.max(...points.map((p) => p.answer?.at ?? 0)) : null;
 }
 var openSends = (last) => new Set(sendsOf(last).flatMap((s) => hasArrived(s) ? [] : [s.at]));
 
 // ../core/view/pressed-points.ts
+function withEveryOk(points, given) {
+  const others = pointStates(points, given).filter((s) => !isOk(s));
+  return {
+    ...given,
+    ...Object.fromEntries(others.map((s) => [s.point.name, { comment: null, on: pointAsSeen(s.point) }]))
+  };
+}
+function closedOnceAllOk(ledger, id, last, sending) {
+  const item = ledger.items.find((i) => i.id === id);
+  const at = item ? allOkArrivedAt(item, last, sending) : null;
+  return at === null ? ledger : closeItem(ledger, id, { how: "answered", outcome: ALL_GOOD_LABEL }, at);
+}
 function pointsSent(ledger, item, answers, now, last, sending) {
   const asked = itemWithSent(item, last, sending);
   const before = asked.points ?? [];
@@ -2520,7 +2591,10 @@ function pointsSent(ledger, item, answers, now, last, sending) {
     return null;
   const label = answersLabel(before, given);
   const isSettled = ledger.items.includes(item) && isAllOk(before, given);
-  const points = withAnswersSent(item.points ?? [], before, given, now, openSends(last));
+  const open = openSends(last);
+  const arrived = withoutSends(item.points ?? [], open);
+  const carried = isSettled ? withEveryOk(arrived, given) : given;
+  const points = withAnswersSent(item.points ?? [], isSettled ? arrived : before, carried, now, open);
   const answered = { ...ledger, items: ledger.items.map((i) => i.id === item.id ? { ...i, points } : i) };
   return {
     ledger: isSettled ? closeItem(answered, item.id, { how: "answered", outcome: label }, now) : answered,
@@ -3012,10 +3086,10 @@ function localLast(last, pressed, pending) {
   const result = { ...pending, action: pressed.action };
   return last && last.kind !== "local" ? { ...last, result } : { kind: "local", ...pressed, at: result.at, result, ...keptFrom(last) };
 }
-function keptFrom(previous) {
+function keptFrom(previous, sending = []) {
   const replyId = previous?.explanation?.replyId;
   const askedAt = reviewAskedAt(previous);
-  const earlierSends = sendsToKeep(previous);
+  const earlierSends = sendsToKeep(previous, sending);
   return {
     ...replyId ? { explanation: { replyId } } : {},
     ...askedAt === null ? {} : { reviewAskedAt: askedAt },
@@ -3072,7 +3146,7 @@ function recordPress(kind, action, text, ctx, previous) {
     ...!isReplyAction(action) && priorReply && { priorReply },
     turnsStarted: ctx.turnsStarted,
     ...isRepeatOf(previous, action) ? { isRepeat: true } : {},
-    ...keptFrom(previous)
+    ...keptFrom(previous, ctx.sending)
   };
 }
 var setsAge = (last) => last.kind !== "local" && last.delivery?.state !== "failed";
@@ -3119,12 +3193,12 @@ function pressed(ledger, last, p, ctx) {
   const hasPoints = (ledger.items.find((i) => i.id === p.id) ?? closedItemOf(ledger, p.id))?.points !== undefined;
   const record = (kind) => {
     const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last);
-    const replacesSends = p.action === "type" && !hasPoints && recorded.earlierSends !== undefined;
+    const replaces = p.action === "type" && !hasPoints ? commentsCarried(p.text, last, ctx.sending ?? []) : [];
     return {
       ...recorded,
       ...last && setsAge(last) ? { priorAgeAt: last.at } : {},
       ...p.action === "type" ? { reply: p.text.trim() } : {},
-      ...replacesSends ? { replacesSends } : {}
+      ...replaces.length > 0 ? { replaces } : {}
     };
   };
   const unchanged = { ledger, last: null, effects: [] };
@@ -3136,11 +3210,16 @@ function pressed(ledger, last, p, ctx) {
       const isClosedByPress = (c) => c.at === last.at && (c.id === p.id ? c.how === "answered" : c.outcome === fixSentOutcome(p.id));
       const closedByPress = ledger.closed.findLast(isClosedByPress);
       const reopened = closedByPress ? reopenItem(ledger, closedByPress.id) : ledger;
+      const before = lastBeforeHeld(last);
+      const takenBack = withAnswersTakenBack(reopened, p.id, last.at);
+      const lastLeft = "last" in before ? before.last : undefined;
+      const left = closedOnceAllOk(takenBack, p.id, lastLeft, ctx.sending ?? []);
+      const isReopened = closedByPress !== undefined && left === takenBack;
       return {
         ...unchanged,
-        ...lastBeforeHeld(last),
-        ledger: withAnswersTakenBack(reopened, p.id, last.at),
-        ...closedByPress ? { reopenedId: closedByPress.id } : {}
+        ...before,
+        ledger: left,
+        ...isReopened ? { reopenedId: closedByPress.id } : {}
       };
     }
     if (isChoiceId(p.id) && isUnsentReply(last))
@@ -5279,6 +5358,7 @@ var ACTION_KEYS = {
   dismiss: "x",
   discard: "x"
 };
+var ANSWER_POINTS = { label: "Answer each point", hotkey: "a" };
 function latestUndo(undos) {
   return undos.reduce((latest, u) => latest === null || u.at >= latest.at ? u : latest, null);
 }
@@ -8491,7 +8571,7 @@ function stepButtons(own, lettersUsed) {
     ];
   });
 }
-function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null) {
+function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, hasPointsPage = false) {
   const { ask } = row;
   const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
   if (ask.kind === "stop") {
@@ -8526,13 +8606,20 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null) {
       hotkey: ACTION_KEYS.done ?? null
     });
   const hasDirectAnswer = answers.length > 0;
+  const answerPoints = hasPointsPage && own?.item?.points ? [{ is: "answer-points", ...ANSWER_POINTS, emphasis: hasDirectAnswer ? "normal" : "primary" }] : [];
   const allOptions = shown.length < options.length ? [{ is: "all-options", label: ROW_COPY.allOptions(options.length), emphasis: "quiet", hotkey: null }] : [];
   const isResults = scopedConnector(row, isAllShown) === "results";
   const choices = [...isTask ? steps : [], ...answers, ...allOptions];
   return [
     ...isResults ? choices.map((b) => ({ ...b, isResult: true })) : choices,
     ...isTask ? [] : steps,
-    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
+    ...answerPoints,
+    {
+      is: "reply",
+      label: "Reply",
+      emphasis: hasDirectAnswer || answerPoints.length > 0 ? "quiet" : "primary",
+      hotkey: ACTION_KEYS.type ?? null
+    },
     ...explainButtons(ask.id, row.remoteActions, ask.feedback),
     ...goToSession,
     {
@@ -9752,6 +9839,79 @@ function withDraft(drafts, row, draft) {
   return draft === undefined ? others : { ...others, [row]: draft };
 }
 
+// ../core/view/ui-controller-sent-reply.ts
+function editsSentReply(sent, before, after) {
+  return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent);
+}
+function itemAsSent(view, id) {
+  const item = allRows(view).find((r) => r.id === id)?.item;
+  return item ? itemWithSent(item, view.lastActions[id], view.sendingAnswers ?? []) : null;
+}
+var latestIn = (view, id) => latestAnswers(view.lastActions[id], view.sendingAnswers ?? []);
+function unsentPointAnswers(view, id, draft) {
+  const answers = { ...draft?.points };
+  for (const [name, { at, answer, went }] of Object.entries(latestIn(view, id))) {
+    const key = answerKey(answers, name);
+    const isAnswered = key !== undefined && answers[key]?.comment?.trim() !== "";
+    if (went !== "lost" || draft?.tookBack?.[name] === at || isAnswered)
+      continue;
+    if (key !== undefined)
+      delete answers[key];
+    answers[name] = answer;
+  }
+  return answers;
+}
+var earlierSendOf = (sent, last) => sent.points && last?.earlierSends?.findLast((s) => s.at > (sent.atBefore ?? -Infinity) && isSamePart({ text: "", points: s.points }, sent));
+function earlierFate(sent, last) {
+  if (!sent.points || isReplySaved(sent, last))
+    return null;
+  const send = earlierSendOf(sent, last);
+  if (!send)
+    return sent.isConfirmed && last.at > (sent.atBefore ?? -Infinity) ? "release" : null;
+  const { state } = send.delivery;
+  if (state === "arrived" || !sendsToKeep(last).some((s) => s.at === send.at))
+    return "release";
+  if (state === "unconfirmed")
+    return state;
+  return state === "failed" ? "keep" : "wait";
+}
+var isReplySaved = (sent, last) => last?.reply !== undefined && last.at !== sent.atBefore && isSamePart({ text: last.reply.trim(), ...last.points ? { points: last.points } : {} }, sent);
+function isReplyWaiting(sent, last) {
+  const state = last?.delivery?.state;
+  return isReplySaved(sent, last) && (state === "held" || state === "queued");
+}
+var mayStillBeTaken = (sent, now) => sent.waitsUntil !== undefined && now < sent.waitsUntil;
+function replyDeliveryId(sent, last) {
+  if (sent.deliveryId || !isReplySaved(sent, last))
+    return sent.deliveryId;
+  return last?.delivery?.state === "unconfirmed" ? last.delivery.id : undefined;
+}
+function opensWithoutSentText(sent, view, row, isOut) {
+  if (sent.isDraftCleared)
+    return false;
+  const last = view?.lastActions[row];
+  if (!isReplySaved(sent, last))
+    return isOut;
+  const sending = sent.isDraftCleared === undefined && last?.delivery?.state === "unconfirmed" && (isOut || view?.sendingReplies?.includes(row) === true);
+  return isReplyWaiting(sent, last) || sending;
+}
+var isReplyUnsent = (sent, last) => isReplySaved(sent, last) || !sent.isConfirmed || sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived || earlierSendOf(sent, last) !== undefined;
+function isReplyTaken(ui, view, r) {
+  const sent = ui.sentReplies[r.id];
+  const last = view.lastActions[r.id];
+  const isRead = r.feedback?.is === "queued" || r.feedback?.is === "done";
+  const out = Object.values(ui.pressesOut).findLast((p) => p.isReply && p.rowId === r.id);
+  const isSaved = sent === undefined ? last?.at !== out?.atBefore : isReplySaved(sent, last);
+  return isRead && isSaved;
+}
+
+// ../core/view/points-open.ts
+function pointsPageAt(ui, view, id) {
+  const answers = givenAnswers(unsentPointAnswers(view, id, ui.drafts[id]));
+  const states = pointStates(itemAsSent(view, id)?.points ?? [], answers);
+  return { id, at: states.find((s) => !s.isAnswered)?.point.name ?? null, isBefore: false, field: null };
+}
+
 // ../core/view/click-run.ts
 var turnsAgain = (startedOn, turns) => startedOn !== null && startedOn === turns;
 
@@ -9866,72 +10026,6 @@ function chain(start, ...steps) {
     const next = step(acc.ui);
     return { ui: next.ui, commands: [...acc.commands, ...next.commands] };
   }, start);
-}
-
-// ../core/view/ui-controller-sent-reply.ts
-function editsSentReply(sent, before, after) {
-  return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent);
-}
-function itemAsSent(view, id) {
-  const item = allRows(view).find((r) => r.id === id)?.item;
-  return item ? itemWithSent(item, view.lastActions[id], view.sendingAnswers ?? []) : null;
-}
-var latestIn = (view, id) => latestAnswers(view.lastActions[id], view.sendingAnswers ?? []);
-function unsentPointAnswers(view, id, draft) {
-  const answers = { ...draft?.points };
-  for (const [name, { at, answer, went }] of Object.entries(latestIn(view, id))) {
-    const key = answerKey(answers, name);
-    const isAnswered = key !== undefined && answers[key]?.comment?.trim() !== "";
-    if (went !== "lost" || draft?.tookBack?.[name] === at || isAnswered)
-      continue;
-    if (key !== undefined)
-      delete answers[key];
-    answers[name] = answer;
-  }
-  return answers;
-}
-var earlierSendOf = (sent, last) => sent.points && last?.earlierSends?.findLast((s) => s.at > (sent.atBefore ?? -Infinity) && isSamePart({ text: "", points: s.points }, sent));
-function earlierFate(sent, last) {
-  if (!sent.points || isReplySaved(sent, last))
-    return null;
-  const send = earlierSendOf(sent, last);
-  if (!send)
-    return sent.isConfirmed && last.at > (sent.atBefore ?? -Infinity) ? "release" : null;
-  const { state } = send.delivery;
-  if (state === "arrived" || !sendsToKeep(last).includes(send))
-    return "release";
-  if (state === "unconfirmed")
-    return state;
-  return state === "failed" ? "keep" : "wait";
-}
-var isReplySaved = (sent, last) => last?.reply !== undefined && last.at !== sent.atBefore && isSamePart({ text: last.reply.trim(), ...last.points ? { points: last.points } : {} }, sent);
-function isReplyWaiting(sent, last) {
-  const state = last?.delivery?.state;
-  return isReplySaved(sent, last) && (state === "held" || state === "queued");
-}
-var mayStillBeTaken = (sent, now) => sent.waitsUntil !== undefined && now < sent.waitsUntil;
-function replyDeliveryId(sent, last) {
-  if (sent.deliveryId || !isReplySaved(sent, last))
-    return sent.deliveryId;
-  return last?.delivery?.state === "unconfirmed" ? last.delivery.id : undefined;
-}
-function opensWithoutSentText(sent, view, row, isOut) {
-  if (sent.isDraftCleared)
-    return false;
-  const last = view?.lastActions[row];
-  if (!isReplySaved(sent, last))
-    return isOut;
-  const sending = sent.isDraftCleared === undefined && last?.delivery?.state === "unconfirmed" && (isOut || view?.sendingReplies?.includes(row) === true);
-  return isReplyWaiting(sent, last) || sending;
-}
-var isReplyUnsent = (sent, last) => isReplySaved(sent, last) || !sent.isConfirmed || sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived || earlierSendOf(sent, last) !== undefined;
-function isReplyTaken(ui, view, r) {
-  const sent = ui.sentReplies[r.id];
-  const last = view.lastActions[r.id];
-  const isRead = r.feedback?.is === "queued" || r.feedback?.is === "done";
-  const out = Object.values(ui.pressesOut).findLast((p) => p.isReply && p.rowId === r.id);
-  const isSaved = sent === undefined ? last?.at !== out?.atBefore : isReplySaved(sent, last);
-  return isRead && isSaved;
 }
 
 // ../core/view/ui-controller-selection.ts
@@ -10198,11 +10292,13 @@ function foldAll2(ui, view, isOpening, now) {
 }
 
 // ../core/view/ui-controller-restored.ts
+var isWithAgentAgain = (view, id, heldAt) => allRows(view).some((r) => r.id === id && r.state.is === "handedOff") && view.lastActions[id]?.at !== heldAt;
 function selectRestored(ui, view, now) {
   const restoring = ui.restoring;
   if (restoring === null)
     return withCommands(ui);
-  const tab = ROW_TAB_IDS.find((t) => tabWaits(ui, view, t).some((r) => r.id === restoring.id && r.isWaiting));
+  const isBack = ({ id, isWaiting }) => id === restoring.id && (isWaiting || restoring.points !== undefined && isWithAgentAgain(view, id, restoring.heldAt));
+  const tab = ROW_TAB_IDS.find((t) => tabWaits(ui, view, t).some(isBack));
   const isChoiceBack = view.steps?.note?.decided.some((c) => c.id === restoring.id && c.reply.key?.press.action === "type-choice");
   if (tab === undefined && !isChoiceBack)
     return withCommands(ui);
@@ -10210,7 +10306,12 @@ function selectRestored(ui, view, now) {
   const back = points ? { text: "", points } : reply === undefined ? null : { text: reply };
   const isKept = back === null || !back.points && holdsPart(ui.drafts[id], back);
   const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: withPart(ui.drafts[id], back, now) };
-  const cleared = { ...ui, drafts, restoring: null, ...points ? { pointsPage: { id, field: null } } : {} };
+  const cleared = {
+    ...ui,
+    drafts,
+    restoring: null,
+    ...points ? { pointsPage: pointsPageAt({ drafts }, view, id) } : {}
+  };
   const writing = writingOn(ui);
   if (writing !== null && writing !== id)
     return withCommands({ ...cleared, pointsPage: ui.pointsPage });
@@ -10376,7 +10477,7 @@ function closeField(ui, view, id, isDiscard, now) {
 function heldReplyOf(view, id) {
   const last = view.lastActions[id];
   if (last?.points && isHeldSend(last))
-    return { points: last.points };
+    return { points: last.points, heldAt: last.at };
   return last?.reply !== undefined && isHeldHandoff(last) ? { reply: last.reply } : {};
 }
 function undoEnded(ui, id, isConfirmed, now) {
@@ -10525,13 +10626,12 @@ function pressSettled(ui, view, pressId, outcome, now) {
     next = { ...next, demoReplies: [...next.demoReplies, { pressId, dueAt: now + DEMO_REPLY_MS }] };
   const isReplyRefused = out.isReply && (outcome.error !== null || outcome.note === "stale");
   const isReplyBack = isReplyRefused && !outcome.isMadeAgain;
+  const isFieldBack = isReplyBack && !sent?.points;
   if (!(isReplyBack || outcome.isRowFailed) || !hasNotMoved(next, out))
     return withCommands(next, ...restored.commands);
   const index = isRowTab(out.tab) ? tabWaits(next, view, out.tab).findIndex((r) => r.id === row) : -1;
   const back = isRowTab(out.tab) ? withCursor(next, out.tab, { id: row, index, guard: null }) : next;
-  if (isReplyBack && sent?.points)
-    return withCommands({ ...back, pointsPage: { id: row, field: null } }, ...restored.commands);
-  return isReplyBack ? withCommands({ ...back, typing: row }, ...restored.commands, { kind: "focus-field", id: row }) : withCommands(back, ...restored.commands);
+  return isFieldBack ? withCommands({ ...back, typing: row }, ...restored.commands, { kind: "focus-field", id: row }) : withCommands(back, ...restored.commands);
 }
 function isWaitingOnDelivery(view, out) {
   const state = view.lastActions[out.rowId]?.delivery?.state;
@@ -10849,14 +10949,16 @@ function openPoints(ui, view, id, now) {
     return withCommands(ui);
   const { draft, sentReplies } = withWaitingReplyOut(ui, view, id, "points");
   const drafts = { ...ui.drafts, [id]: { text: "", since: now, ...draft } };
-  const next = { ...ui, typing: null, pointsPage: { id, field: null }, drafts, sentReplies, repliedOn: null };
+  const pointsPage = pointsPageAt({ drafts }, view, id);
+  const next = { ...ui, typing: null, pointsPage, drafts, sentReplies, repliedOn: null };
   return withCommands(withCursorKeptOn(next, ui, view, id));
 }
 function okPressed(answers, point) {
   const key = answerKey(answers, point.name) ?? point.name;
   const given = givenAnswers(answers)[key];
   const isOkNow = given?.comment === null && isAnswerCurrent(point, given);
-  const replaced = answers[key]?.replaced;
+  const before = answers[key]?.replaced;
+  const replaced = before && before.comment !== null ? before : undefined;
   if (isOkNow && replaced)
     return { ...answers, [key]: replaced };
   const isSentOk = point.answer?.comment === null && isAnswerCurrent(point, point.answer);
@@ -10865,35 +10967,53 @@ function okPressed(answers, point) {
   const comment = given && given.comment !== null ? given : replaced;
   return { ...answers, [key]: { comment: null, on: pointAsSeen(point), ...comment ? { replaced: comment } : {} } };
 }
+function typedOver(was, text, on) {
+  const ok = was?.comment === null ? was : was?.replaced;
+  return { comment: text, on, ...ok ? { replaced: { comment: ok.comment, on: ok.on } } : {} };
+}
+var showing = ({ answers }, name) => ({
+  at: name,
+  isBefore: false,
+  field: null,
+  answers: withoutBlanks(answers)
+});
+function answered(page, points, name) {
+  const states = pointStates(points, givenAnswers(page.answers));
+  const here = states.findIndex((s) => sameText(s.point.name, name));
+  const isAnswered = states[here]?.isAnswered === true;
+  const next = isAnswered ? [...states.slice(here + 1), ...states.slice(0, here)].find((s) => !s.isAnswered) : undefined;
+  return showing(page, next?.point.name ?? name);
+}
 function pointsAfter(page, item, e) {
   const points = item.points ?? [];
   const pointCalled = (name) => points.find((p) => sameText(p.name, name));
   switch (e.type) {
+    case "point-show":
+      return showing(page, e.name);
+    case "point-flip":
+      return { ...page, isBefore: e.isBefore };
     case "point-ok": {
       const point = pointCalled(e.name);
-      if (!point)
-        return page;
-      const field = page.field && sameText(page.field.name, e.name) ? null : page.field;
-      return { field, answers: okPressed(page.answers, point) };
+      return point ? answered({ ...page, answers: okPressed(page.answers, point) }, points, point.name) : page;
     }
     case "point-field": {
-      const answers = withoutBlanks(page.answers);
       if (e.name === null)
-        return { field: null, answers };
+        return { ...page, field: null, answers: withoutBlanks(page.answers) };
+      const shown = showing(page, e.name);
       const point = pointCalled(e.name);
-      const key = answerKey(answers, e.name);
-      const on = point ? pointAsSeen(point) : key === undefined ? undefined : answers[key]?.on;
-      return { field: on ? { name: point?.name ?? e.name, on } : null, answers };
+      const key = answerKey(shown.answers, e.name);
+      const on = point ? pointAsSeen(point) : key === undefined ? undefined : shown.answers[key]?.on;
+      return { ...shown, isBefore: page.isBefore, field: on ? { name: point?.name ?? e.name, on } : null };
     }
     case "point-comment": {
       const { field } = page;
       if (!field)
         return page;
       const key = answerKey(page.answers, field.name) ?? field.name;
-      return { field, answers: { ...page.answers, [key]: { comment: e.text, on: field.on } } };
+      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field.on) } };
     }
-    case "ok-rest":
-      return { field: null, answers: withRestOk(points, withoutBlanks(page.answers)) };
+    case "point-comment-done":
+      return page.field ? answered(page, points, page.field.name) : page;
   }
 }
 function pointsStep(ui, view, e, now) {
@@ -10912,14 +11032,14 @@ function pointsStep(ui, view, e, now) {
   if (!item)
     return withCommands(ui);
   const unsent = unsentPointAnswers(view, open.id, draft);
-  const { field, answers } = pointsAfter({ field: open.field, answers: unsent }, item, e);
+  const { answers, ...shown } = pointsAfter({ ...open, answers: unsent }, item, e);
   const next = withDraftEdited(ui, open.id, withAnswers(draft, unsent, answers, latestIn(view, open.id)));
-  return withCommands({ ...next, pointsPage: { id: open.id, field } });
+  return withCommands({ ...next, pointsPage: { ...shown, id: open.id } });
 }
 var commentsAsText = (answers) => Object.entries(givenAnswers(answers)).flatMap(([name, { comment }]) => comment === null ? [] : [`${name}: ${comment}`]);
 function lostCommentsSeed(ui, view, id) {
   const item = itemAsSent(view, id);
-  if (!item || item.points || hasReplacedSends(view.lastActions[id]))
+  if (!item || item.points)
     return;
   const lost = commentsAsText(unsentPointAnswers(view, id, ui.drafts[id]));
   return lost.length > 0 ? lost.join(`
@@ -10945,13 +11065,14 @@ function draftWithoutSent(draft, points, latest) {
     points: Object.fromEntries(Object.entries(draft.points ?? {}).filter((e) => !isSent(e)))
   });
 }
+var latestTo = (latest, name) => Object.entries(latest).find(([n]) => sameText(n, name))?.[1];
 function wentAs(latest, went, name, answer) {
-  const sent = Object.entries(latest).find(([n]) => sameText(n, name))?.[1];
+  const sent = latestTo(latest, name);
   return sent !== undefined && sent.went === went && isSameAnswer(sent.answer, answer);
 }
 function withCurrentNotes(draft, latest) {
   const { tookBack = {}, ...rest } = draft;
-  const kept = Object.entries(tookBack).filter(([name, at]) => latest[name]?.at === at);
+  const kept = Object.entries(tookBack).filter(([name, at]) => latestTo(latest, name)?.at === at);
   return orNoDraft(kept.length > 0 ? { ...rest, tookBack: Object.fromEntries(kept) } : rest);
 }
 function readPoints(ui, view, now) {
@@ -11027,10 +11148,12 @@ var PERSON_EVENTS = new Set([
   "close-field",
   "open-points",
   "leave-points",
+  "point-show",
+  "point-flip",
   "point-ok",
   "point-field",
   "point-comment",
-  "ok-rest",
+  "point-comment-done",
   "press",
   "undo-key",
   "list-input"
@@ -11144,10 +11267,12 @@ function handle(ui, view, e, now) {
       return withEmptiedReplyTakenBack(closeField(ui, view, e.id, e.isDiscard, now), view, e.id, now);
     case "open-points":
     case "leave-points":
+    case "point-show":
+    case "point-flip":
     case "point-ok":
     case "point-field":
     case "point-comment":
-    case "ok-rest":
+    case "point-comment-done":
       return pointsStep(ui, view, e, now);
     case "press":
       return press(ui, view, e.press, e.by, now);
@@ -11254,13 +11379,32 @@ function emptyBlock(tab, empty, parts = null, isAtTop = false) {
   };
 }
 
+// src/sent-words.ts
+function partOf(press) {
+  if (press.action === "type")
+    return { text: press.text.trim() };
+  return press.action === "answer-points" ? { text: "", points: givenAnswers(press.answers) } : null;
+}
+function namedPart(view, id, sent) {
+  if (!sent.points)
+    return sent;
+  const points = view && allRows(view).find((r) => r.id === id)?.item?.points;
+  return points ? { ...sent, text: answersLabel(points, sent.points) } : sent;
+}
+
 // src/out.ts
 var REREAD_AFTER_MS = 5000;
 var GIVE_UP_MS = 15000;
 var START_BY_MS = 5000;
 var outAction2 = (p) => ("id" in p) ? actionId(p) : p.action;
-var needsSamePress = (p) => p.action === "type" || p.action === "pr-merge";
-var againKeyOf = (p) => needsSamePress(p) ? `${pressRowId(p)} ${p.action}` : pressRowId(p);
+function ownWork(p) {
+  if (p.action === "type")
+    return "Reply";
+  if (p.action === "answer-points")
+    return "Answers";
+  return p.action === "pr-merge" ? "Merge" : null;
+}
+var againKeyOf = (p) => ownWork(p) ? `${pressRowId(p)} ${p.action}` : pressRowId(p);
 function rowSignature(view, rowId) {
   const rows = [...view.needsYou.questions, ...view.needsYou.tasks, ...view.findings.rows];
   const state = rows.find((r) => r.id === rowId)?.state.is ?? null;
@@ -11275,7 +11419,7 @@ var resultLine = (result, there) => ({
 function unconfirmedLine(out, now) {
   if (out.result)
     return resultLine(out.result, out.machine);
-  const label = pressLabel("unconfirmed", { action: out.action, text: out.label, reply: out.reply });
+  const label = pressLabel("unconfirmed", { action: out.action, text: out.label, reply: out.reply?.text });
   return { text: label, tone: "muted", source: { is: "unconfirmed", label, at: now } };
 }
 function notSentLine(reason) {
@@ -11286,9 +11430,10 @@ var notAppliedLine = (out, agent) => out.result ? resultLine(out.result, out.mac
 var NEVER_STARTED = "Herdr was too busy to send this.";
 function neverStartedLine(p) {
   const line = notSentLine(NEVER_STARTED);
-  if (!needsSamePress(p))
+  const work = ownWork(p);
+  if (work === null)
     return line;
-  const text = `${p.action === "type" ? "Reply" : "Merge"} not sent: ${NEVER_STARTED}`;
+  const text = `${work} not sent: ${NEVER_STARTED}`;
   return { ...line, text, unsent: text };
 }
 function besideUnsent(line, unsent) {
@@ -11497,7 +11642,8 @@ var lookUiOf = (ui, view) => ({
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
-  heldRows: Object.keys(heldReplies(ui))
+  heldRows: Object.keys(heldReplies(ui)),
+  drafts: ui.drafts
 });
 function changeEvents(c, by) {
   if ("showOptions" in c)
@@ -11523,6 +11669,8 @@ function buttonEvents(d, ui, by, isAll = false) {
   }
   if (d.is === "leave")
     return [{ type: "close-field", id: d.rowId, isDiscard: d.isDiscard }];
+  if (d.is === "points")
+    return [d.event];
   return [];
 }
 var titleClickEvents = (id, isOpen, isAll) => isAll ? [{ type: "fold-all", isOpening: !isOpen }] : [{ type: "title-press", id, by: "click" }];
@@ -11544,8 +11692,8 @@ function pressSending(c, b, view) {
   const p = c.press;
   const d = b?.does.is === "press" ? b.does : null;
   const isGoal = p.action === "type" && p.id === GOAL_KEYS_ID;
-  const label = p.action !== "type" ? b?.label ?? "" : isGoal && view ? goalSubmitLabel(view.statusPage) : ROW_COPY.send;
-  const reply = p.action === "type" && !isGoal ? p.text.trim() : undefined;
+  const label = partOf(p) === null ? b?.label ?? "" : isGoal && view ? goalSubmitLabel(view.statusPage) : ROW_COPY.send;
+  const part = isGoal ? null : partOf(p);
   const sending = {
     effects: d?.effects ?? [],
     label,
@@ -11553,9 +11701,10 @@ function pressSending(c, b, view) {
     sender: "session",
     uiPressId: c.pressId
   };
-  return reply === undefined ? sending : { ...sending, reply };
+  return part === null || !("id" in p) ? sending : { ...sending, reply: namedPart(view, p.id, part) };
 }
-var isLookMove = (e) => PERSON_EVENTS.has(e.type) && e.type !== "list-input" && e.type !== "edit-draft";
+var TYPING_EVENTS = new Set(["edit-draft", "point-comment"]);
+var isLookMove = (e) => PERSON_EVENTS.has(e.type) && !TYPING_EVENTS.has(e.type) && e.type !== "list-input";
 var isPressOnly = (e) => e.type === "press" || e.type === "undo-key";
 var PICKS = new Set(["show-tab", "show-row", "select", "title-press", "open-field"]);
 var isPick = (e) => PICKS.has(e.type);
@@ -12074,6 +12223,190 @@ function emptyTab(view, look) {
 // ../core/view/shown-groups.ts
 var shownGroups = (groups, drawnIn) => groups.filter((g) => drawnIn(g) > 0);
 
+// ../core/view/mcp-tab.ts
+var MAX_MCP_REPLY_CHARS = 8000;
+function replyTooLongError(p) {
+  return p.action === "type" && p.text.length > MAX_MCP_REPLY_CHARS ? `Reply is too long (at most ${MAX_MCP_REPLY_CHARS.toLocaleString("en-US")} characters).` : null;
+}
+var ROW_PLAIN_ACTIONS = new Set([
+  "explain",
+  "show-explanation",
+  "compare",
+  "done",
+  "dismiss",
+  "address",
+  "issue",
+  "discuss",
+  "undo",
+  "discard",
+  "previews",
+  "remove-goal",
+  "restore-goal",
+  "resume"
+]);
+var PR_TAB_ACTIONS = new Set(["pr-rank-again", "pr-refresh", "pr-clear-finished"]);
+var PR_THREAD_ACTIONS = new Set(["thread-address", "thread-draft", "thread-discuss", "thread-open"]);
+var PR_PLAIN_ACTIONS = new Set([
+  "pr-conflicts",
+  "pr-ask-review",
+  "pr-address-all",
+  "pr-merge",
+  "pr-open",
+  "pr-dismiss",
+  "pr-undo"
+]);
+var PR_CHECK_ACTIONS = new Set(["check-fix", "check-rerun", "log"]);
+
+// ../core/view/points-page.ts
+var pictureIn = (preview) => preview && isPicture(preview) ? preview : null;
+var asWas = (on) => ({ text: on.text, picture: pictureIn(on.preview) });
+var wordsIn = (field, name) => field && sameText(field.name, name) ? field.words : null;
+function pointOpenedLine(f, name, look, there) {
+  const text = feedbackText(f, look, there);
+  const isFailed = f.is !== "local" || f.result.state === "failed";
+  return { text: isFailed ? text : text.replace(` ${name}`, () => ""), tone: feedbackTone(f) };
+}
+function openButton(row, { name, preview, opens }, look) {
+  const target = opens ?? (pictureIn(preview) === null ? preview : undefined);
+  if (!target)
+    return null;
+  const press = { action: "open-point", id: row.id, name };
+  const f = row.feedback?.is === "local" && row.feedback.result.action === actionId(press) ? row.feedback : null;
+  return {
+    label: openPointLabel(target, row.otherMachine),
+    press,
+    isOut: f?.result.state === "pending",
+    note: f && pointOpenedLine(f, name, look, row.otherMachine?.name ?? null)
+  };
+}
+function markOf(s, isOutdated) {
+  if (!s.isAnswered)
+    return isOutdated ? "changed" : null;
+  return isOk(s) ? "ok" : "comment";
+}
+function pointView(s, field, row, look) {
+  const { name, text, preview, noPicture, beforePreview } = s.point;
+  const { answer } = s;
+  const comment = answer?.comment ?? null;
+  const isOutdated = answer !== null && !s.isCurrent;
+  const open = wordsIn(field, name);
+  const earlier = pictureIn(beforePreview);
+  const agentsBefore = earlier === null ? null : { text, picture: earlier };
+  return {
+    name,
+    number: s.number,
+    text,
+    picture: pictureIn(preview),
+    before: isOutdated ? asWas(answer.on) : agentsBefore,
+    open: openButton(row, s.point, look),
+    noPicture: noPicture ? `No picture: ${noPicture}` : null,
+    mark: markOf(s, isOutdated),
+    isSent: answer !== null && !s.isNew,
+    comment,
+    field: open,
+    hint: `Comment on point ${s.number}`,
+    change: isOutdated ? comment === null ? "Changed after your OK" : "Changed after your comment" : null,
+    buttons: [
+      { label: "OK", isOn: isOk(s), event: { type: "point-ok", name } },
+      { label: "Comment", isOn: open !== null, event: { type: "point-field", name: open === null ? name : null } }
+    ]
+  };
+}
+function removedView(r, field) {
+  const open = wordsIn(field, r.name);
+  return {
+    name: r.name,
+    number: null,
+    ...asWas(r.on),
+    before: null,
+    open: null,
+    noPicture: null,
+    mark: "comment",
+    isSent: false,
+    comment: r.comment,
+    field: open,
+    hint: "Comment",
+    change: "Removed by the agent",
+    buttons: [
+      {
+        label: "Comment",
+        isOn: open !== null,
+        event: { type: "point-field", name: open === null ? r.name : null }
+      }
+    ]
+  };
+}
+var tooLongText = (item, answers) => replyTooLongError({ action: "type", id: item.id, text: messages.points(item, answers) });
+function sendOf(item, label, answers) {
+  const canSend = newAnswerCount(item.points ?? [], answers) > 0 && tooLongText(item, answers) === null;
+  return { label, press: canSend ? { action: "answer-points", id: item.id, answers: { ...answers } } : null };
+}
+function sendLabel(states) {
+  const sending = states.filter((s) => s.isNew && s.isAnswered).length;
+  const isRestOpen = states.some((s) => !s.isAnswered);
+  return isRestOpen && sending > 0 ? `Send ${sending} of ${states.length}` : "Send";
+}
+function allGoodLabel(states) {
+  const commented = states.filter((s) => s.answer !== null && !isOk(s)).map((s) => s.number);
+  if (commented.length === 0)
+    return ALL_GOOD_LABEL;
+  return `${ALL_GOOD_LABEL} but ${commented.length <= 2 ? commented.join(" and ") : `${commented.length} points`}`;
+}
+function failedSendText(ui, row, look) {
+  if (ui.errors[row.id])
+    return ui.errors[row.id]?.text ?? null;
+  if (ui.notes[row.id])
+    return noteText();
+  return row.feedback?.is === "notSent" ? feedbackText(row.feedback, look) : null;
+}
+function openField2(ui, views, unsent) {
+  const name = ui.pointsPage?.field?.name;
+  if (name === undefined)
+    return null;
+  const typed = Object.entries(unsent).find(([n]) => sameText(n, name))?.[1].comment;
+  return { name, words: typed ?? views.find((v) => sameText(v.name, name))?.comment ?? "" };
+}
+function pointsPage(ui, view, look) {
+  const row = allRows(view).find((r) => r.id === ui.pointsPage?.id);
+  const item = row ? itemAsSent(view, row.id) : null;
+  if (!row || !item?.points)
+    return null;
+  const { points } = item;
+  const unsent = unsentPointAnswers(view, item.id, ui.drafts[item.id]);
+  const answers = givenAnswers(unsent);
+  const states = pointStates(points, answers);
+  const field = openField2(ui, states.map((s) => ({ name: s.point.name, comment: s.answer?.comment ?? null })), unsent);
+  const removed = removedComments(points, unsent).filter((r) => r.comment.trim() !== "" || wordsIn(field, r.name) !== null);
+  const hasRest = states.some((s) => s.answer === null);
+  const isAllAnsweredByRest = hasRest && states.every((s) => s.answer === null || s.isAnswered);
+  const views = [...states.map((s) => pointView(s, field, row, look)), ...removed.map((r) => removedView(r, field))];
+  const shownName = ui.pointsPage?.at ?? states.find((s) => !s.isAnswered)?.point.name ?? "";
+  const at = Math.max(0, views.findIndex((v) => sameText(v.name, shownName)));
+  return {
+    id: item.id,
+    title: row.title,
+    points: views,
+    at,
+    isBefore: ui.pointsPage?.isBefore === true && views[at]?.before !== null,
+    send: sendOf(item, sendLabel(states), answers),
+    allGood: isAllAnsweredByRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
+    note: tooLongText(item, answers) ?? failedSendText(ui, row, look)
+  };
+}
+function pointsButton(ui, view, row) {
+  const points = itemAsSent(view, row.id)?.points;
+  if (!points || row.state.is === "settled")
+    return null;
+  const answers = givenAnswers(unsentPointAnswers(view, row.id, ui.drafts[row.id]));
+  const hasAnswer = pointStates(points, answers).some((s) => s.isAnswered);
+  return {
+    label: ANSWER_POINTS.label,
+    count: hasAnswer ? answeredText(points, answers) : null,
+    hotkey: ANSWER_POINTS.hotkey,
+    event: { type: "open-points", id: row.id }
+  };
+}
+
 // src/answer-lines.ts
 var answerLines = (answers) => answers.flatMap(({ buttonId, note }) => [
   { part: "answer", optionIds: [buttonId], text: "", tone: "muted" },
@@ -12309,6 +12642,10 @@ function plannedButtons(planned, o) {
       return {
         ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: replyHintTo(o.sessionName) }, hotkey)
       };
+    if (step.is === "answer-points") {
+      const event = { type: "open-points", id: o.rowId };
+      return button(`${rowKey} points`, step.label, step.emphasis, { is: "points", event, session: o.sessionKey }, hotkey);
+    }
     if (step.is === "all-options")
       return {
         ...button(`${rowKey} all-options`, step.label, step.emphasis, {
@@ -12463,7 +12800,7 @@ function askRowBlock(row, o) {
   const source = isNamedByFromLine ? null : card?.source ?? null;
   const contextLine = (text) => text ? [{ part: "context", text, tone: "muted" }] : [];
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
-  const buttons = isOpen ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown, own), {
+  const buttons = isOpen ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown, own, true), {
     rowKey: row.key,
     blockId,
     rowId: row.ask.id,
@@ -12510,7 +12847,7 @@ function askRowBlock(row, o) {
 }
 
 // src/draw-settled.ts
-var markOf = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
+var markOf2 = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
 function undoButtons(row, state, undoId) {
   const runsOutAt = state.delivery === "waiting" ? Infinity : state.at + SETTLED_MS;
   const undo = row.actions.find((a) => a.press.action === "undo");
@@ -12532,7 +12869,7 @@ function settledRowBlock(row, state, place) {
     kind: "row",
     id: place.id,
     depth: 0,
-    mark: markOf(rowMark(row)),
+    mark: markOf2(rowMark(row)),
     title: rowTitle(row, "herdr"),
     age: place.age,
     isAgeHidden: true,
@@ -13086,7 +13423,7 @@ function statusGaps(rows) {
 // src/draw-status.ts
 var MERGED_CELLS = 150;
 var toneOf = (t) => t ?? "muted";
-var markOf2 = (mark, tone, isRunning) => ({
+var markOf3 = (mark, tone, isRunning) => ({
   text: mark,
   tone: toneOf(tone),
   isRunning
@@ -13123,7 +13460,7 @@ function rowBlocks(row, isUnfolded) {
         kind: "status",
         id: row.id,
         depth: row.depth,
-        mark: markOf2(row.mark, row.tone, row.isRunning),
+        mark: markOf3(row.mark, row.tone, row.isRunning),
         name: row.name,
         isBold: false,
         nameLevel: nameLevelOf(row, "plain"),
@@ -13157,7 +13494,7 @@ function rowBlocks(row, isUnfolded) {
         kind: "status",
         id: row.id,
         depth: row.depth,
-        mark: markOf2(row.mark, row.tone, row.isRunning),
+        mark: markOf3(row.mark, row.tone, row.isRunning),
         name: row.name,
         isBold: false,
         nameLevel: nameLevelOf(row, "muted"),
@@ -13197,7 +13534,7 @@ function rowBlocks(row, isUnfolded) {
       kind: "status",
       id: row.id,
       depth: row.depth,
-      mark: markOf2(row.mark, row.tone, false),
+      mark: markOf3(row.mark, row.tone, false),
       name: row.text,
       isBold: false,
       nameLevel: nameLevelOf(row, "muted"),
@@ -13299,7 +13636,7 @@ function summaryBlocks(page, isGoalMet, ui) {
       title: note.title,
       isOpen,
       toggle: note.isEmpty ? null : button(`${note.id} toggle`, note.title, "quiet", { is: "view", change: { toggleFold: note.foldId } }),
-      sentences: isOpen ? note.sentences.map(({ id, mark, tone, text }) => ({ id, mark: markOf2(mark, tone, false), text })) : [],
+      sentences: isOpen ? note.sentences.map(({ id, mark, tone, text }) => ({ id, mark: markOf3(mark, tone, false), text })) : [],
       later: isOpen ? note.later : null,
       decidedTitle: note.decidedTitle,
       decided: isOpen ? note.decided.map(({ id, text, why, reply }) => ({
@@ -13320,7 +13657,7 @@ function stepBlocks(s, ui) {
       kind: "status",
       id: s.id,
       depth: 0,
-      mark: markOf2(s.mark, s.tone, s.isRunning),
+      mark: markOf3(s.mark, s.tone, s.isRunning),
       name: s.name,
       isBold: false,
       nameLevel: "plain",
@@ -13346,7 +13683,7 @@ var looseAskBlock = (a) => ({
   kind: "status",
   id: a.id,
   depth: 0,
-  mark: markOf2(a.mark, a.tone, false),
+  mark: markOf3(a.mark, a.tone, false),
   name: a.name,
   isBold: false,
   nameLevel: "plain",
@@ -13611,7 +13948,7 @@ function prFeedback(screen, id) {
   const aged = { lead: markedFeedbackText(f, false, LOOK), at: f.at };
   return { text: agedText(aged, now), tone, source: f, aged };
 }
-var markOf3 = (m) => ({
+var markOf4 = (m) => ({
   text: m.text,
   tone: m.tone,
   isRunning: m.isRunning
@@ -13629,7 +13966,7 @@ function threadRow(screen, pr, t, presses) {
     kind: "row",
     id,
     depth: 0,
-    mark: markOf3(text.mark),
+    mark: markOf4(text.mark),
     title: text.title,
     age: t.at === null ? null : shortAgo(screen.now - t.at),
     feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
@@ -13658,7 +13995,7 @@ function checkRow(screen, pr, c, presses) {
     kind: "row",
     id,
     depth: 0,
-    mark: markOf3(text.mark),
+    mark: markOf4(text.mark),
     title: text.lead ? `${text.lead} / ${text.title}` : text.title,
     age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
     feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
@@ -13896,7 +14233,7 @@ function rowDoes(row, press, kind, agent) {
   const effects = kind === "local" ? localEffects(row, press) : [];
   return { is: "press", press, effects, kind };
 }
-function rowButtons(row, plan, agent) {
+function rowButtons(row, plan, agent, points = null) {
   const { options, results, keys, more, sessionKey } = plan;
   const answers = options.map((o, n) => ({
     ...button(`${row.id} ${n}`, actionLabel(o.action), o.action.emphasis, rowDoes(row, o.action.press, o.action.kind, agent), o.hotkey ?? null),
@@ -13919,12 +14256,25 @@ function rowButtons(row, plan, agent) {
       ...action.icon === "open" ? { isOpening: true } : {}
     };
   };
+  const isReply = (k) => ("action" in k) && k.action.press.action === "type";
+  const lineOf = (k, n) => {
+    const drawn = keyButton(k, results.length + n);
+    return points && isReply(k) ? [points, drawn] : [drawn];
+  };
   return [
     ...answers,
     ...results.map((k, n) => ({ ...keyButton(k, n), isOption: true })),
     ...sessionButtons(row.id, sessionKey),
-    ...[...keys, ...more].map((k, n) => keyButton(k, results.length + n))
+    ...[...keys, ...more].flatMap(lineOf)
   ];
+}
+function pointsButtonOf(row, ui, view) {
+  const points = pointsButton(ui, view, row);
+  if (!points)
+    return null;
+  const { label, count, hotkey, event } = points;
+  const emphasis = row.item?.options.length ? "normal" : "primary";
+  return button(`${row.id} points`, count ? `${label}: ${count}` : label, emphasis, { is: "points", event }, hotkey);
 }
 function fieldOf(rowId, isDiscard, send = ROW_COPY.send) {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
@@ -13967,14 +14317,14 @@ function rowBlock(row, ui, selected, screen) {
   const isOpen = isSelected && !isCollapsed;
   const isTyping = ui.typing === row.id;
   const plan = isOpen ? rowKeyPlan(row, isAllShown, outsideOf(screen)) : null;
-  const buttons = plan ? rowButtons(row, plan, screen.agent) : [];
+  const buttons = plan ? rowButtons(row, plan, screen.agent, pointsButtonOf(row, ui, screen.view)) : [];
   const answers = plan?.options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note })) ?? [];
   const warning = plan ? rowPlanWarning(plan, screen.isSendHeld, text) : null;
   return {
     kind: "row",
     id: row.id,
     depth: 0,
-    mark: markOf(rowMark(row)),
+    mark: markOf2(rowMark(row)),
     title: rowTitle(row, LOOK2),
     age: rowAge(row, screen.now),
     feedback: text && f ? { text, tone: feedbackTone(f), source: f } : null,
@@ -14305,6 +14655,7 @@ function contrastRatio(a, b) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 var SELECTED_FILL_CONTRAST = { min: 1.09, max: 1.3 };
+var SELECTED_FILL_SHARE = { light: 0.06, dark: 0.08 };
 var FAINT_TEXT_CONTRAST = 3;
 function faintAtContrast(muted, under, minContrast) {
   if (contrastRatio(muted, under) <= minContrast)
@@ -14335,6 +14686,11 @@ var STATE_FILL_CONTRAST = {
   step: STATE_FILL_STEP,
   hoverMax: SELECTED_FILL_CONTRAST.max / STATE_FILL_STEP,
   heldMax: SELECTED_FILL_CONTRAST.max
+};
+var STATE_FILL_SHARE = {
+  hover: { light: 0.04, dark: 0.06 },
+  held: SELECTED_FILL_SHARE,
+  heldOver: { light: 0.03, dark: 0.02 }
 };
 var FILLED_STATE_SHARE = { hover: 0.05, held: 0.08 };
 function fillWithin(color, under, max) {
@@ -16038,13 +16394,13 @@ var FILL = PathBuilder2.fill().add_polygon([
   ["100%", "100%"],
   [0, "100%"]
 ], true).build();
+var edgeFade = (paper, isTop) => window.paint_path(FILL, Background.linear_gradient(isTop ? 180 : 0, tint(paper, 1), tint(paper, 0)));
 var SCROLL_FADES = { top: "scroll fade top", bottom: "scroll fade bottom" };
 function scrollFadeEl(p, edge, isShown) {
   const isTop = edge === "top";
-  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0));
   const name = SCROLL_FADES[edge];
   const glide = { duration: isShown ? SCROLL_FADE_MS.enter : SCROLL_FADE_MS.leave };
-  const path = window.paint_path(FILL, fade).id(name);
+  const path = edgeFade(p.t.background, isTop).id(name);
   return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(SCROLL_FADE_PT.top)).when(!isTop, (e) => e.bottom(0).h(SCROLL_FADE_PT.bottom));
 }
 
@@ -19062,6 +19418,31 @@ function pressOwnButton({ page, view }, button, by, { blocks, pages }, cx) {
   const events = buttonEvents(does, page.ui, by.isKey ? "key" : "click", by.isAll);
   page.apply([...reopened, ...events], cx, { button, view });
 }
+function pressDrawnButton(pane, on, button, by, cx) {
+  const { page } = on;
+  const { does } = button;
+  if (does.is === "points" && does.session !== undefined && does.event.type === "open-points") {
+    const { session, event } = does;
+    return pane.movePage(pane.nextPages().place, (pages) => pages.openPoints(session, event.id, cx, button.id), cx);
+  }
+  const from = listOf(on, button.id);
+  if (does.is === "type")
+    pane.stay();
+  if (from) {
+    const { list, rows } = from;
+    list.handleButton(button, rows, cx, {
+      focusTerminal: (terminal) => pane.focusTerminal(terminal),
+      hereIo: pane.hereIo,
+      isAll: by.isAll
+    });
+    return pane.pages.leaveUnshown(list);
+  }
+  if (does.is === "focusTerminal")
+    return pane.focusTerminal(page.entry?.terminal);
+  if (does.is === "copy")
+    return page.queue.copies.copy(does, cx);
+  pressOwnButton(on, button, by, pane, cx);
+}
 var typingListOf = ({ all, runs }) => all ?? (runs !== null && runs.list.typing !== null ? runs : null);
 function applyKeyEvent(on, event, cx) {
   if (event.type === "step")
@@ -19396,7 +19777,7 @@ function typeAhead(of, { keystroke, key_char }, cx) {
     editDraft2(of, draft + key_char, cx);
   return isBackspace || isLetter;
 }
-function openField2({ hint, onEdit, onSubmit, steps, ...of }, hasKeys, focusedTerminal) {
+function openField3({ hint, onEdit, onSubmit, steps, ...of }, hasKeys, focusedTerminal) {
   const { rowId, page, list } = of;
   const draft = draftOf(of);
   const state = TextareaState.new({ placeholder: (list ? list.typingHint : hint) ?? "", value: draft });
@@ -19663,6 +20044,12 @@ function checkOuts(page, queue, cx) {
   page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
 }
 
+// src/points-field.ts
+var openPointsEvents = (id) => [
+  { type: "show-row", tab: "needsYou", id, by: "click" },
+  { type: "open-points", id }
+];
+
 // ../core/domain/ask-subject.ts
 var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
 but by can could did do does doing done each either else every everything first for from get go going had has have
@@ -19689,19 +20076,20 @@ function isPersonsAnswer(outcome) {
 // ../core/domain/ledger-reopen.ts
 var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
 var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
-function reopenOnFailure(ledger, id, at) {
+function reopenOnLoss(ledger, id, at) {
   if (isRowOpen(ledger, id))
-    return withAnswersTakenBack(ledger, id, at);
+    return ledger;
   const closed = ledger.closed.findLast((c) => c.id === id);
   if (closed) {
     const isAnsweredByPress = closed.how === "answered" && closed.at <= at;
     const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
     const reopens = isAnsweredByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
-    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at);
+    return closed.item && reopens ? reopenItem(ledger, id) : ledger;
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);
   return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
 }
+var reopenOnFailure = (ledger, id, at) => withAnswersTakenBack(reopenOnLoss(ledger, id, at), id, at);
 
 // ../core/remote/summary-steps.ts
 var MAX_STEP_NAME = 80;
@@ -20408,6 +20796,9 @@ class SessionPage {
   isCurrent() {
     return this.pane.isCurrent(this);
   }
+  openPoints(id) {
+    this.waitingSteps = openPointsEvents(id);
+  }
   enter(cx, keepsTab = false) {
     this.keepsTab = keepsTab;
     if (this.entry === null)
@@ -20526,10 +20917,11 @@ class SessionPage {
     return true;
   }
   runWaitingSteps(cx) {
-    if (this.waitingSteps.length === 0 || this.isShownNew)
+    if (this.waitingSteps.length === 0 || this.isShownNew || this.view === null)
       return false;
     const steps = this.waitingSteps;
     this.waitingSteps = [];
+    this.pane.scopes.typed?.sync(cx);
     this.advance(steps, cx);
     return true;
   }
@@ -20575,8 +20967,7 @@ class SessionPage {
     if (events.some(isPick))
       this.waitingSteps = [];
     const isEndHeard = this.hearEnds(cx);
-    const repeated = events.some((e) => e.type === "press" && e.press.action === "type" && this.queue.pendingReply(e.press.id, e.press.text));
-    if (repeated)
+    if (events.some((e) => e.type === "press" && this.queue.isRepeated(e.press)))
       return cx.notify();
     const sendChanged = events.some((e) => e.type === "edit-draft" && this.queue.sendStateChanged(e.id, this.ui.drafts[e.id]?.text, e.text));
     const isDrawn = this.advance(events, cx, from) || isEndHeard || sendChanged;
@@ -20612,7 +21003,7 @@ class SessionPage {
       scheduleWake(this, applied.nextWakeAt, view, cx);
     else
       this.ui = closed(this.ui);
-    const isDrawn = !events.every((e) => e.type === "list-input" || e.type === "edit-draft");
+    const isDrawn = !events.every((e) => e.type === "list-input" || TYPING_EVENTS.has(e.type));
     return this.hearEnds(cx) || this.isShownNew || isDrawn;
   }
   get isShownNew() {
@@ -20724,7 +21115,7 @@ class PanePages {
     return this.fieldList ?? this.page;
   }
   get isReplyOpen() {
-    return this.typing !== null;
+    return this.typing !== null || Boolean(this.page.ui.pointsPage);
   }
   typingOn(page) {
     const isMessage = page === this.page && (this.followed.is !== "session" || page.readSession === null);
@@ -20771,6 +21162,11 @@ class PanePages {
     this.settle("open", cx);
     this.turn = this.path.length < depth ? "back" : "in";
   }
+  openPoints(key, id, cx, line) {
+    this.open(key, cx, line);
+    if (this.page.key === key)
+      this.page.openPoints(id);
+  }
   openHere(key, cx) {
     this.open(key, cx, HERE_BUTTON);
   }
@@ -20783,7 +21179,7 @@ class PanePages {
   toggleHelp(cx) {
     this.stack = toggleHelp(this.stack);
     if (this.isHelpShown && !this.isTurnedBack)
-      this.pane.startHelpOver();
+      this.pane.scroll?.startOver("help");
     this.settle("back", cx);
     this.turn = this.isHelpShown ? "in" : "back";
   }
@@ -20980,6 +21376,7 @@ class PaneSight {
   drawnAt = 0;
   isAway = false;
   isInUse = false;
+  isCovered = false;
   get isOut() {
     return this.state === "out";
   }
@@ -21100,7 +21497,7 @@ class PaneSight {
     if (isNextAtRest)
       this.returns.made += 1;
     return {
-      isAtRest: this.state !== "in",
+      isAtRest: this.state !== "in" || this.isCovered,
       isSortedAfresh: this.isSortedAfresh,
       isArrangedAgain: this.isArrangedAgain(now),
       isNextAtRest,
@@ -21535,13 +21932,14 @@ function parsed2(text) {
       const { sent, draft } = row;
       if (!sent || sent.isConfirmed)
         continue;
-      const text = sent.text ?? draft?.text.trim();
-      if (!text)
+      const part = sentPartOf({ drafts: draft ? { [id]: draft } : {}, sent: { [id]: sent } }, id);
+      if (!part?.text && !part?.points)
         continue;
       const requestId = "requestId" in row && typeof row.requestId === "string" ? row.requestId : undefined;
       const waitsUntil = sent.waitsUntil ?? seenAt + PRESS_LIFETIME_MS;
-      recovered.set(id, { requestId, text, waitsUntil, atBefore: sent.atBefore });
-      row.sent = draft && sent.text !== undefined ? null : { ...sent, waitsUntil };
+      recovered.set(id, { requestId, ...part, waitsUntil, atBefore: sent.atBefore });
+      const isTypedOver = !part.points && sent.text !== undefined && holdsPart(draft ?? undefined, part);
+      row.sent = isTypedOver ? null : { ...sent, waitsUntil };
     }
     return { typed: withTypedChanges(null, rows), seenAt, recovered };
   } catch {
@@ -21564,8 +21962,8 @@ function savedRows(typed, file, queue) {
     const row = rows[out.rowId];
     if (!row?.sent || row.sent.isConfirmed || out.reply === undefined)
       continue;
-    const text = row.sent.text ?? row.draft?.text.trim();
-    if (text !== out.reply)
+    const part = typed && sentPartOf(typed, out.rowId);
+    if (!part || !isSamePart(part, out.reply))
       continue;
     row.requestId = out.pressId;
     row.sent = { ...row.sent, waitsUntil: out.expiresAt };
@@ -25456,7 +25854,7 @@ class RowLines {
   all = {};
   fadesAtOf = new Map;
   restored = new Map;
-  syncRestored(waiting, last, now) {
+  syncRestored(view, waiting, last, now) {
     for (const [id, prior] of this.restored) {
       if (waiting.get(id) === prior.reply)
         continue;
@@ -25471,11 +25869,11 @@ class RowLines {
     for (const [id, reply] of waiting) {
       if (this.restored.has(id))
         continue;
-      const label = responseLabel("unconfirmed", reply.text);
+      const label = responseLabel("unconfirmed", namedPart(view, id, reply).text);
       const line = {
         text: label,
         tone: "muted",
-        pendingReply: reply.text,
+        ...reply.points ? {} : { pendingReply: reply.text },
         source: { is: "unconfirmed", label, at: now }
       };
       this.restored.set(id, { reply, line });
@@ -25483,9 +25881,10 @@ class RowLines {
         this.set(id, line);
     }
   }
-  pendingReply(rowId, text, now) {
-    const prior = this.restored.get(rowId)?.reply;
-    return prior !== undefined && mayStillBeTaken(prior, now) && prior.text === text.trim();
+  isRepeated(press, now) {
+    const prior = this.restored.get(pressRowId(press))?.reply;
+    const part = partOf(press);
+    return prior !== undefined && part !== null && mayStillBeTaken(prior, now) && isSamePart(prior, part);
   }
   clear(rowId) {
     if (this.all[rowId] === undefined)
@@ -25580,11 +25979,11 @@ class PressQueue {
     if (!isSame)
       this.shown = shown;
   }
-  restoreReplies(waiting, last, now) {
-    this.rowLines.syncRestored(waiting, last, now);
+  restoreReplies(view, waiting, last, now) {
+    this.rowLines.syncRestored(view, waiting, last, now);
   }
-  pendingReply(rowId, text) {
-    return this.rowLines.pendingReply(rowId, text, this.io.now());
+  isRepeated(press) {
+    return this.rowLines.isRepeated(press, this.io.now());
   }
   sendStateChanged(id, before, after) {
     const pending = this.lines[id]?.pendingReply;
@@ -26237,7 +26636,7 @@ class HerdrProvider {
       effects: [],
       label: o.label,
       kind: isMark ? "mark" : "handoff",
-      reply: press.action === "type" ? press.text : undefined,
+      reply: partOf(press) ?? undefined,
       sender: "scoped",
       uiPressId,
       onTaken: o.onTaken
@@ -27601,12 +28000,12 @@ class ScopedList {
       return;
     }
     const entry = this.host.provider.entryOf(target.sessionKey);
-    if (entry?.queue.pendingReply(target.rowId, trimmed))
+    const press = { action: "type", id: target.rowId, text: trimmed };
+    if (entry?.queue.isRepeated(press))
       return cx.notify();
     const uiPressId = this.host.presses.nextId++;
     const hint = this.typingHint;
     const { sessionKey, rowId, preconditions, label } = target;
-    const press = { action: "type", id: rowId, text: trimmed };
     const terms = { homeKey, preconditions, label, keepsOutcome: true };
     const settle = async (outcome, runCx) => {
       this.sentReplies.sendEnded(uiPressId, outcome.is === "not-taken" ? outcome.reason : null);
@@ -27883,6 +28282,23 @@ class ScopedList {
 // src/typed-saves.ts
 var SENDER_LEASE_MS = 1e4;
 var SAVE_BEFORE_SEND_MS = 150;
+var otherPart = (part) => part === "reply" ? "answers" : "reply";
+var partOf2 = (sent) => sent.points ? "answers" : "reply";
+function joined2(reply, answers, first) {
+  const { points: _points, tookBack: _tookBack, ...words } = reply.draft ?? { text: "", since: 0 };
+  const { points, tookBack } = answers.draft ?? {};
+  const isOfPoints = points !== undefined || tookBack !== undefined;
+  const since = words.since || (answers.draft?.since ?? 0);
+  const isEmpty = words.text.trim() === "" && !isOfPoints;
+  const sentReply = reply.sent && partOf2(reply.sent) === "reply" ? reply.sent : null;
+  const sentAnswers = answers.sent && partOf2(answers.sent) === "answers" ? answers.sent : null;
+  return {
+    draft: isEmpty ? null : { ...words, since, ...isOfPoints ? { points, tookBack } : {} },
+    sent: first === "reply" ? sentReply ?? sentAnswers : sentAnswers ?? sentReply
+  };
+}
+var NO_WORDS2 = { draft: null, sent: null };
+var only = (words, part) => part === "reply" ? joined2(words, NO_WORDS2, part) : joined2(NO_WORDS2, words, part);
 var at2 = (typed, row) => ({
   draft: typed?.drafts[row] ?? null,
   sent: typed?.sent[row] ?? null
@@ -27893,16 +28309,34 @@ var sentKey = ({ sent }) => sent && JSON.stringify([
   sent.deliveryId,
   sent.isDraftCleared === true,
   sent.text,
+  sent.points,
   sent.waitsUntil
 ]);
-var isSameRow = (a, b) => a.draft?.text === b.draft?.text && sentKey(a) === sentKey(b);
+var draftKey = ({ draft }) => draft && JSON.stringify([draft.text, draft.points, draft.tookBack]);
+var isSameRow = (a, b) => draftKey(a) === draftKey(b) && sentKey(a) === sentKey(b);
+function withChanges(seen, words, held) {
+  const isChanged = (part) => {
+    const [before, now, shared] = [only(seen, part), only(words, part), only(held, part)];
+    const isGone = isSameRow(now, NO_WORDS2);
+    return !isSameRow(before, now) && !(isGone && !isSameRow(before, shared));
+  };
+  const from = (part) => isChanged(part) ? words : held;
+  return joined2(from("reply"), from("answers"), isChanged("answers") ? "answers" : "reply");
+}
+function withoutReplaced(words, held) {
+  const isReplaced = held.sent !== null && partOf2(held.sent) === "reply" && words.sent?.points !== undefined;
+  const isInDraft = held.sent?.text === undefined && words.draft?.text === held.draft?.text;
+  return isReplaced && isInDraft ? { ...words, draft: only(words, "answers").draft } : words;
+}
 function changedRows(from, to) {
   return Object.entries(typedChanges(from, to) ?? {}).filter(([row, now]) => !isSameRow(at2(from, row), now));
 }
+var keptBy = (look, typed) => withTypedChanges(null, Object.fromEntries(Object.entries(typedChanges(null, typed) ?? {}).map(([row, words]) => [row, look.kept(words)])));
 function pageLook(page, view, cx) {
   return {
     owner: page,
-    typing: page.ui.typing,
+    typing: page.ui.typing ?? (page.ui.pointsPage?.field ? page.ui.pointsPage.id : null),
+    kept: (words) => words,
     words: typedWords(page.ui, view.lastActions),
     take(changes) {
       const isTaken = (row) => (row in changes);
@@ -27921,6 +28355,7 @@ function listLook(list, entry, view, nextPressId) {
   return {
     owner: list,
     typing: typing?.startsWith(prefix) ? typing.slice(prefix.length) : null,
+    kept: (words) => only(words, "reply"),
     words: typedWords(sentReplies.heldUnder(prefix, drafts), view.lastActions),
     take(changes) {
       for (const [rowId, { draft, sent }] of Object.entries(changes)) {
@@ -27957,16 +28392,16 @@ class TypedSaves {
   }
   give(look, seen, file, now) {
     for (const [row, words] of changedRows(seen, look.words)) {
-      const isOver = words.draft === null && words.sent === null;
       if (words.sent === null && file.senders.get(row)?.look === look.owner)
         file.senders.delete(row);
-      if (isOver && !isSameRow(at2(seen, row), at2(file.typed, row)))
-        continue;
       const draft = words.draft && { ...words.draft, since: words.draft.since || now };
-      file.typed = withTypedChanges(file.typed, { [row]: { ...words, draft } });
-      if (words.sent)
+      const held = at2(file.typed, row);
+      const given = withoutReplaced(withChanges(at2(seen, row), { ...words, draft }, held), held);
+      file.typed = withTypedChanges(file.typed, { [row]: given });
+      const isItsSend = words.sent !== null && given.sent !== null && partOf2(words.sent) === partOf2(given.sent);
+      if (isItsSend)
         file.senders.set(row, { look: look.owner, at: now });
-      else
+      else if (given.sent === null)
         file.senders.delete(row);
     }
   }
@@ -27984,8 +28419,8 @@ class TypedSaves {
   }
   take(look, file) {
     const isElsewhere = (row) => file.senders.has(row) && file.senders.get(row)?.look !== look.owner;
-    const hidden = Object.keys(file.typed?.sent ?? {}).filter(isElsewhere);
-    const shown = withTypedChanges(file.typed, Object.fromEntries(hidden.map((row) => [row, { draft: null, sent: null }])));
+    const inSight = withTypedChanges(file.typed, Object.fromEntries(Object.entries(file.typed?.sent ?? {}).filter(([row]) => isElsewhere(row)).map(([row, sent]) => [row, only(at2(file.typed, row), otherPart(partOf2(sent)))])));
+    const shown = keptBy(look, inSight);
     const isBusy = (row) => row === look.typing || file.senders.get(row)?.look === look.owner;
     const changes = changedRows(look.words, shown).filter(([row]) => !isBusy(row));
     if (changes.length === 0)
@@ -28005,8 +28440,9 @@ class TypedSaves {
       waiting.delete(id);
       const sent = file.typed?.sent[id];
       if (refused && sent?.waitsUntil === reply.waitsUntil) {
-        const draft = file.typed?.drafts[id] ?? { text: reply.text, since: now };
-        file.typed = withTypedChanges(file.typed, { [id]: { draft, sent: null } });
+        const typed = file.typed?.drafts[id];
+        const draft = !reply.points && holdsPart(typed, reply) ? typed : withPart(typed, reply, now);
+        file.typed = withTypedChanges(file.typed, { [id]: { draft: draft ?? null, sent: null } });
       }
     }
     if (waiting)
@@ -28026,7 +28462,7 @@ class TypedSaves {
         file.typed = settledTyped(file.typed, view.lastActions);
         const lines = entry.queue.lines;
         this.settleRecovered(entry, file, view, now);
-        entry.queue.restoreReplies(file.recovered, entry.readable?.lastPress ?? null, now);
+        entry.queue.restoreReplies(view, file.recovered, entry.readable?.lastPress ?? null, now);
         if (lines !== entry.queue.lines)
           isTaken = true;
         this.freeEnded(looks, entry, view, file, now);
@@ -28194,6 +28630,986 @@ class ScopeController {
   }
 }
 
+// src/points-link.ts
+var pointsLinks = new Map;
+
+// src/points-opener.ts
+var opened2 = 0;
+
+class PointsOpener {
+  herdr;
+  pictures;
+  pane;
+  open = null;
+  constructor(herdr, pictures, pane) {
+    this.herdr = herdr;
+    this.pictures = pictures;
+    this.pane = pane;
+  }
+  get isOpen() {
+    return this.open !== null;
+  }
+  follow(isShown = false) {
+    const { page, followed } = this.pane.shownNext;
+    const isOver = followed.is === "ended" || followed.is === "gone";
+    if (isOver && page.ui.pointsPage)
+      page.ui = { ...page.ui, pointsPage: null };
+    const id = page.ui.pointsPage?.id ?? null;
+    const { open } = this;
+    const isSame = open !== null && open.id === id && open.link.page === page;
+    if (isSame)
+      return open.link.changed();
+    const isPaneBehind = open !== null && id === null && !isShown;
+    if (isPaneBehind)
+      return open.link.changed();
+    this.close();
+    if (id !== null)
+      this.show(page, id);
+  }
+  turned(cx) {
+    const isDue = this.isOpen || Boolean(this.pane.shownNext.page.ui.pointsPage);
+    const isShown = this.pane.movedAt <= this.pane.drawn.tracks.drawnAt;
+    if (isDue)
+      cx.timer.after(0, () => this.follow(isShown));
+  }
+  read() {
+    this.open?.link.changed();
+  }
+  close() {
+    const { open } = this;
+    this.open = null;
+    this.pane.sight.isCovered = false;
+    const isStillOpen = open !== null && pointsLinks.delete(open.name);
+    if (isStillOpen)
+      this.herdr.closeOverlay(open.overlay);
+  }
+  show(page, id) {
+    const { steps, reducedMotion } = this.pane;
+    opened2 += 1;
+    const name = `points ${opened2}`;
+    const link = {
+      page,
+      pictures: this.pictures,
+      isMotionReduced: () => reducedMotion.isOn,
+      run: (cx, act) => steps.inRow(cx, act),
+      changed: () => {
+        return;
+      },
+      left: () => this.follow(true),
+      closed: () => steps.hand((cx) => page.apply([{ type: "leave-points" }], cx))
+    };
+    pointsLinks.set(name, link);
+    const props = { points: name };
+    const overlay = this.herdr.openOverlay({ mod: "inbox", kind: "dialog", width: 1, height: 1, frame: "none", props });
+    this.open = { name, overlay, id, link };
+    this.pane.sight.isCovered = true;
+  }
+}
+
+// src/paint-points-window.ts
+import { div as div45 } from "gpui-kit";
+
+// src/paint-points-art.ts
+import { div as div40, image } from "gpui-kit";
+import { v_flex as v_flex19 } from "gpui-base";
+
+// src/point-layers.ts
+var LAYER_FADE_MS = 180;
+
+class PointLayers {
+  stack = [];
+  going = [];
+  drawn = new Set;
+  swaps = new Map;
+  show(key, now, isAtOnce) {
+    this.settle(now);
+    if (this.stack.at(-1)?.key === key)
+      return;
+    const isFirst = this.stack.length === 0;
+    if (isFirst || isAtOnce) {
+      for (const { key: swapped } of [...this.stack, ...this.going, { key }])
+        this.swaps.set(swapped, (this.swaps.get(swapped) ?? 0) + 1);
+      this.stack = [{ key, since: now - LAYER_FADE_MS }];
+      this.going = [];
+      return;
+    }
+    const at = this.stack.findIndex((l) => l.key === key);
+    const others = this.going.filter((l) => l.key !== key);
+    if (at < 0) {
+      this.stack = [...this.stack, { key, since: now }];
+      this.going = others;
+      return;
+    }
+    const above = this.stack.slice(at + 1).map((l) => ({ ...l, since: now }));
+    this.stack = this.stack.slice(0, at + 1);
+    this.going = [...others, ...above];
+  }
+  settle(now) {
+    const isOver = (l) => now - l.since >= LAYER_FADE_MS;
+    const top = this.stack.at(-1);
+    if (top && isOver(top))
+      this.stack = [top];
+    this.going = this.going.filter((l) => !isOver(l));
+  }
+  draw(ahead, now) {
+    this.settle(now);
+    const top = this.stack.at(-1);
+    const isNewOnTop = this.stack.length > 1 && top !== undefined && !this.drawn.has(top.key);
+    if (isNewOnTop)
+      top.since = now;
+    const seen = new Set([...this.stack, ...this.going].map((l) => l.key));
+    const layerOf = (key, opacity) => ({
+      key,
+      id: `${key} ${this.swaps.get(key) ?? 0}`,
+      opacity
+    });
+    const layers = [
+      ...[...new Set(ahead)].filter((key) => !seen.has(key)).map((key) => layerOf(key, 0)),
+      ...this.stack.map((l) => layerOf(l.key, isNewOnTop && l === top ? 0 : 1)),
+      ...this.going.map((l) => layerOf(l.key, 0))
+    ];
+    this.drawn = new Set(layers.map((l) => l.key));
+    return { layers, isDrawnAgain: isNewOnTop };
+  }
+  endsAt(now) {
+    const ends = [...this.stack.slice(-1), ...this.going].map((l) => l.since + LAYER_FADE_MS).filter((at) => at > now);
+    return ends.length > 0 ? Math.max(...ends) : null;
+  }
+}
+
+// src/points-art.ts
+var sideOf = (point, isBefore) => isBefore && point.before ? point.before : point;
+function artOf(point, isBefore, pictureOf) {
+  const { number, name } = point;
+  const { text, picture } = sideOf(point, isBefore);
+  const shown = picture === null ? null : pictureOf(picture);
+  if (picture !== null && shown === null)
+    return { key: `loading ${picture}`, is: "loading" };
+  if (shown !== null && "path" in shown)
+    return { key: `picture ${shown.path}`, is: "picture", picture: shown };
+  const why = shown === null ? isBefore ? null : point.noPicture : `No picture: ${shown.problem}`;
+  return { key: `words ${JSON.stringify([name, text, why])}`, is: "words", number, name, text, why };
+}
+function pointsNear({ points, at }) {
+  const later = [...points.slice(at + 1), ...points.slice(0, at)];
+  const near = [later.find((p) => p.mark === null || p.mark === "changed"), points[at + 1], points[at - 1]];
+  return near.filter((p) => p !== undefined);
+}
+function artAhead(page, pictureOf) {
+  const shown = page.points[page.at];
+  const other = shown?.before ? [artOf(shown, !page.isBefore, pictureOf)] : [];
+  return [...other, ...pointsNear(page).map((p) => artOf(p, false, pictureOf))];
+}
+function picturesOf(page) {
+  const shown = page.points[page.at];
+  const all = [...shown ? [shown] : [], ...pointsNear(page), ...page.points];
+  const paths = all.flatMap((p) => [p.picture, p.before?.picture ?? null]);
+  return [...new Set(paths.filter((path) => path !== null))];
+}
+var MOST_GROWN = 2;
+var TALL_SHARE = 3;
+var TALL_MIN_WIDTH = 480;
+var isTall = (size) => size.height > TALL_SHARE * size.width;
+function fitIn(size, room) {
+  const isScrolled = isTall(size) && size.height > room.height;
+  const width = Math.min(room.width, Math.max(TALL_MIN_WIDTH, size.width / 2));
+  const whole = Math.min(room.width / size.width, room.height / size.height, MOST_GROWN);
+  const scale = isScrolled ? width / size.width : whole;
+  return { width: Math.round(size.width * scale), height: Math.round(size.height * scale), isScrolled };
+}
+function coverOf(size, box) {
+  const scale = Math.max(box.width / size.width, box.height / size.height);
+  const width = size.width * scale;
+  const height = size.height * scale;
+  return { width, height, left: (box.width - width) / 2, top: Math.max((box.height - height) / 2, -height / 8) };
+}
+var LETTER_SHARE = 0.5;
+var linesOf3 = (text, size, width) => text.split(`
+`).reduce((n, line) => n + Math.max(1, Math.ceil(line.length * LETTER_SHARE * size / width)), 0);
+var THUMB_WORDS = { share: 0.13, least: 8, most: 11, line: 1.1, pad: 2 };
+function firstLines(words, letters, lines) {
+  const filled = [];
+  for (const word of words) {
+    const last = filled.at(-1);
+    const isOnLast = last !== undefined && last.length + 1 + word.length <= letters;
+    if (!isOnLast && filled.length === lines)
+      break;
+    if (isOnLast)
+      filled[filled.length - 1] = `${last} ${word}`;
+    else
+      filled.push(word.length > letters ? `${word.slice(0, letters - 1)}…` : word);
+  }
+  return filled;
+}
+function thumbWords(name, box) {
+  const { share, least, most, line, pad } = THUMB_WORDS;
+  const size = Math.round(Math.max(least, Math.min(most, box.width * share)));
+  const letters = Math.max(1, Math.floor((box.width - 2 * pad) / (size * LETTER_SHARE)));
+  const room = Math.max(1, Math.floor((box.height - 2 * pad) / (size * line)));
+  return { lines: firstLines(name.trim().split(/\s+/), letters, room), size, line: Math.round(size * line), pad };
+}
+var WORDS_LINE = { name: 1.12, text: 1.45 };
+var NAME_SIZE = { most: 84, least: 28, share: 0.066 };
+var TEXT_SIZE = { most: 32, least: 16, share: 0.025 };
+var WORDS_SHARE = 0.8;
+var SMALLER = 0.92;
+function wordSizes({ name, text }, room) {
+  const heightAt = (s) => linesOf3(name, s.name, room.width) * s.name * WORDS_LINE.name + linesOf3(text, s.text, room.width) * s.text * WORDS_LINE.text;
+  const startOf = (of) => Math.max(of.least, Math.min(of.most, room.width * of.share));
+  let sizes = { name: startOf(NAME_SIZE), text: startOf(TEXT_SIZE) };
+  const isLeast = (s) => s.name === NAME_SIZE.least && s.text === TEXT_SIZE.least;
+  while (heightAt(sizes) > room.height * WORDS_SHARE && !isLeast(sizes))
+    sizes = {
+      name: Math.max(NAME_SIZE.least, sizes.name * SMALLER),
+      text: Math.max(TEXT_SIZE.least, sizes.text * SMALLER)
+    };
+  return { name: Math.round(sizes.name), text: Math.round(sizes.text) };
+}
+
+// src/points-layout.ts
+var BAR_H = 11 * SPACE_UNIT;
+var BAND_H = 24 * SPACE_UNIT;
+var WORDS_H = 18 * SPACE_UNIT;
+var BAND_EDGE = 5 * SPACE_UNIT;
+var PILL_H = 7.5 * SPACE_UNIT;
+var THUMB_GAP = SPACE_UNIT;
+var RING = { gap: 2, width: 2 };
+var FIELD_H = 10 * SPACE_UNIT;
+var FIELD_MAX_W = 140 * SPACE_UNIT;
+var PART_GAP = 6 * SPACE_UNIT;
+var THUMB = { least: 44, most: 84, share: 0.05, shape: 9 / 16 };
+var OWN_LINE_THUMB = 56;
+var CAPTION = { least: 220, most: 440, share: 0.27 };
+var FIELD_MIN_W = 240;
+var CONTROL_W = { ok: 72, comment: 92, sides: 140 };
+var OPEN_MAX_W = 176;
+var LETTER_W2 = 7;
+function layoutOf({ width, height }, { points }) {
+  const inside = Math.max(0, width - 2 * BAND_EDGE);
+  const openW = (label) => Math.min(OPEN_MAX_W, 28 + label.length * LETTER_W2) + 8;
+  const extras = points.map((p) => (p.before ? CONTROL_W.sides : 0) + (p.open ? openW(p.open.label) : 0));
+  const controls = CONTROL_W.ok + CONTROL_W.comment + Math.max(0, ...extras);
+  const beside = Math.min(CAPTION.most, Math.max(CAPTION.least, width * CAPTION.share));
+  const middle = inside - beside - controls - 2 * PART_GAP;
+  const count = points.length;
+  const ring = 2 * (RING.gap + RING.width);
+  const thumbIn = (room) => Math.floor(Math.min(THUMB.most, Math.max(THUMB.least, width * THUMB.share), room / count - THUMB_GAP - ring));
+  const hasStrip = count > 1;
+  const isOneLine = middle >= FIELD_MIN_W && (!hasStrip || thumbIn(middle) >= THUMB.least);
+  const thumbW = isOneLine ? thumbIn(middle) : Math.floor(Math.min(OWN_LINE_THUMB, inside / count - THUMB_GAP - ring));
+  const thumb = hasStrip ? { width: thumbW, height: Math.round(thumbW * THUMB.shape) } : null;
+  if (isOneLine) {
+    const place = { left: BAND_EDGE + beside + PART_GAP, width: middle };
+    const fieldW = Math.min(FIELD_MAX_W, middle);
+    return {
+      width,
+      height,
+      art: { width, height: Math.max(0, height - BAR_H - BAND_H) },
+      bandHeight: BAND_H,
+      middle: { ...place, bottom: 0, height: BAND_H },
+      field: { left: place.left + (middle - fieldW) / 2, width: fieldW, bottom: (BAND_H - FIELD_H) / 2 },
+      caption: { width: beside, bottom: 0, height: BAND_H },
+      controls: { width: controls, bottom: 0, height: BAND_H },
+      thumb
+    };
+  }
+  const isUnder = inside - controls - PART_GAP < CAPTION.least;
+  const controlsH = isUnder ? PILL_H + 2 * SPACE_UNIT : WORDS_H;
+  const under = isUnder ? controlsH : 0;
+  const middleH = Math.max(FIELD_H, (thumb?.height ?? 0) + ring) + 2 * SPACE_UNIT;
+  const middleBottom = under + WORDS_H;
+  const bandHeight = middleBottom + middleH;
+  return {
+    width,
+    height,
+    art: { width, height: Math.max(0, height - BAR_H - bandHeight) },
+    bandHeight,
+    middle: { left: BAND_EDGE, width: inside, bottom: middleBottom, height: middleH },
+    field: { left: BAND_EDGE, width: inside, bottom: middleBottom + SPACE_UNIT },
+    caption: { width: isUnder ? inside : inside - controls - PART_GAP, bottom: under, height: WORDS_H },
+    controls: { width: isUnder ? inside : controls, bottom: 0, height: controlsH },
+    thumb
+  };
+}
+
+// src/paint-points-art.ts
+var LIGHT_INK = "#ffffff";
+var DARK_INK = "#16181d";
+var WORDS_WIDTH = 0.78;
+var SMALL_INSET = 1;
+var isColor = (c) => c !== null && c.startsWith("#");
+var paperOf = (art, t) => {
+  const isWords = art?.is === "words";
+  if (isWords)
+    return flatten(t.raised, t.background);
+  const edge = art?.is === "picture" ? art.picture.edge : null;
+  return isColor(edge) ? edge : flatten(t.background, t.background);
+};
+function inkOver(art, t) {
+  const paper = paperOf(art, t);
+  return { paper, ink: contrastRatio(LIGHT_INK, paper) >= contrastRatio(DARK_INK, paper) ? LIGHT_INK : DARK_INK };
+}
+function pictureEl(key, { path, small, size, edge }, { art }) {
+  const room = div40().absolute().left(0).top(BAR_H).w(art.width).h(art.height);
+  if (size === null)
+    return room.child(image(path).absolute().inset_0().size_full());
+  const { width, height, isScrolled } = fitIn(size, art);
+  const box = div40().relative().flex_none().w(width).h(height).when(edge !== null, (e) => e.child(image(small).absolute().left(SMALL_INSET).top(SMALL_INSET).w(width - 2 * SMALL_INSET).h(height - 2 * SMALL_INSET))).child(image(path).absolute().left(0).top(0).w(width).h(height));
+  if (isScrolled)
+    return room.child(v_flex19().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
+  return room.child(v_flex19().size_full().items_center().justify_center().child(box));
+}
+function wordsEl(art, { art: room }, t) {
+  const width = room.width * WORDS_WIDTH;
+  const sizes = wordSizes(art, { width, height: room.height });
+  const { ink } = inkOver(art, t);
+  const lineEl = (text, size, line) => div40().w_full().text_size(size).line_height(`${Math.round(size * line)}px`).whitespace_normal().child(text);
+  return div40().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex19().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex19().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
+}
+function innerEl(art, layout, t, isWaitTold) {
+  if (art.is === "picture")
+    return pictureEl(art.key, art.picture, layout);
+  if (art.is === "words")
+    return wordsEl(art, layout, t);
+  return v_flex19().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
+}
+function pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold, open }) {
+  const height = layout.height - layout.bandHeight;
+  return div40().id("points art").absolute().left(0).top(0).w(layout.width).h(height).overflow_hidden().children(layers.map(({ art, id, opacity }) => div40().id(`art ${id}`).absolute().left(0).top(0).w(layout.width).h(height).bg(paperOf(art, t)).opacity(opacity).when(!isAtOnce, (e) => e.transition("opacity", LAYER_FADE_MS)).child(innerEl(art, layout, t, isWaitTold)))).when(open !== null, (e) => e.on_click((event, cx) => open?.(event, cx)));
+}
+
+// src/paint-points-band.ts
+import { div as div42, image as image2 } from "gpui-kit";
+import { Textarea as Textarea3, h_flex as h_flex24, v_flex as v_flex20 } from "gpui-base";
+
+// src/paint-points-parts.ts
+import { div as div41 } from "gpui-kit";
+import { h_flex as h_flex23 } from "gpui-base";
+var OUT_OPACITY2 = 0.35;
+var EDGE_SHARE = 0.3;
+function pillFills({ ink, paper }, isFilled, isOn) {
+  if (isFilled) {
+    const { hover, held } = FILLED_STATE_SHARE;
+    return { rest: ink, hover: mixInto(ink, paper, 1 - hover), held: mixInto(ink, paper, 1 - held) };
+  }
+  const mode = contrastRatio(paper, "#ffffff") > contrastRatio(paper, "#000000") ? "dark" : "light";
+  const { hover, held } = STATE_FILL_SHARE;
+  const on = mixInto(ink, paper, held[mode]);
+  if (isOn)
+    return { rest: on, hover: on, held: pressedOverOf({ foreground: ink, background: paper }, on) };
+  return { rest: paper, hover: mixInto(ink, paper, hover[mode]), held: on };
+}
+function pillEl({ id, label, tip, isFilled = false, isPlain = false, isOn = false, maxW, press }, { ink, paper }) {
+  const fills = pillFills({ ink, paper }, isFilled, isOn);
+  const el = h_flex23().id(id).flex_none().h(PILL_H).px(isPlain ? 12 : 15).items_center().justify_center().rounded_full().border_1().border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, EDGE_SHARE)).when(isFilled || isOn, (e) => e.bg(fills.rest)).text_color(isFilled ? paper : ink).text_size(TEXT).font_weight(500).whitespace_nowrap().accessibility_label(label).when(tip !== undefined, (e) => e.tooltip(tip ?? "")).when(maxW === undefined, (e) => e.child(label)).when(maxW !== undefined, (e) => e.flex_shrink_1().min_w(0).max_w(maxW ?? 0).child(div41().min_w(0).truncate().child(label)));
+  if (press === null)
+    return el.opacity(OUT_OPACITY2).disabled(true);
+  return el.hover((s) => s.bg(fills.hover)).active((s) => s.bg(fills.held)).on_click(press);
+}
+function badgeEl(sign, fill, ink) {
+  return div41().absolute().right(-3).bottom(-4).p(2).rounded_full().bg(ink).child(div41().w(17).h(17).rounded_full().bg(fill).text_color(ink).text_size(11).font_weight(700).line_height("17px").text_center().child(sign));
+}
+
+// src/paint-points-band.ts
+var OTHER_OPACITY = 0.8;
+var THUMB_EDGE = 0.14;
+var MARKS = {
+  ok: { sign: "✓", tone: "success", says: "OK" },
+  comment: { sign: "↳", tone: "notice", says: "commented" },
+  changed: { sign: "•", tone: "needsYou", says: "changed since" }
+};
+function thumbInnerEl(art, name, box, t) {
+  if (art.is === "picture" && !(art.picture.size && isTall(art.picture.size))) {
+    const { small, size, edge } = art.picture;
+    const place = size === null ? { left: 0, top: 0, ...box } : coverOf(size, box);
+    return div42().size_full().bg(edge ?? t.background).child(image2(small).absolute().left(place.left - 1).top(place.top - 1).w(place.width).h(place.height));
+  }
+  const words = thumbWords(art.is === "loading" ? "" : name, box);
+  return div42().size_full().bg(flatten(t.raised, t.background)).p(words.pad).overflow_hidden().text_size(words.size).line_height(`${words.line}px`).text_color(t.foreground).whitespace_nowrap().children(words.lines.map((line) => div42().child(line)));
+}
+function thumbEl(point, i, band, box) {
+  const { page, t, acts, thumbOf } = band;
+  const isShown = i === page.at;
+  const mark = point.mark === null ? null : MARKS[point.mark];
+  const says = [point.number === null ? null : `Point ${point.number}`, point.name, mark?.says ?? null];
+  const label = says.filter((s) => s !== null).join(", ");
+  const ringed = div42().p(RING.gap).border_2().border_color(isShown ? t.foreground : t.background).rounded(9).child(div42().id(`thumb picture ${point.name}`).relative().w(box.width).h(box.height).rounded(5).overflow_hidden().border_1().border_color(mixInto(t.foreground, t.background, THUMB_EDGE)).opacity(isShown ? 1 : OTHER_OPACITY).hover((s) => s.opacity(1)).child(thumbInnerEl(thumbOf(point), point.name, box, t)));
+  return div42().id(`thumb ${point.name}`).relative().flex_none().accessibility_label(label).tooltip(point.name).child(ringed).when(mark !== null, (e) => mark ? e.child(badgeEl(mark.sign, colorOf(t, mark.tone), t.background)) : e).on_click(acts.on([{ type: "point-show", name: point.name }]));
+}
+var stripEl = (band, box) => h_flex24().absolute().left(band.layout.middle.left).bottom(band.layout.middle.bottom).w(band.layout.middle.width).h(band.layout.middle.height).items_center().justify_center().gap(THUMB_GAP).children(band.page.points.map((p, i) => thumbEl(p, i, band, box)));
+var fieldEl2 = (state, { layout, t, acts }) => h_flex24().id("points comment").absolute().left(layout.field.left).bottom(layout.field.bottom).w(layout.field.width).min_h(FIELD_H).items_end().rounded(10).border_1().border_color(t.input).bg(flatten(t.raised, t.background)).text_size(14).line_height("20px").child(div42().flex_1().min_w(0).pl(14).pr(8).py(9).child(Textarea3.new(state).w_full())).child(div42().flex_none().p(4).child(pillEl({
+  id: "points done",
+  label: "Done",
+  tip: "Done (Enter)",
+  isFilled: true,
+  press: acts.on([{ type: "point-comment-done" }])
+}, { ink: t.foreground, paper: flatten(t.raised, t.background) })));
+function sidesEl({ page, t, acts }) {
+  const sideEl = (label, isBefore) => {
+    const isShown = page.isBefore === isBefore;
+    return h_flex24().id(`points ${label}`).h(PILL_H - 6).px(11).items_center().rounded_full().text_size(13).font_weight(500).text_color(isShown ? t.background : t.foreground).when(isShown, (e) => e.bg(t.foreground)).when(!isShown, (e) => e.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t)))).accessibility_label(label).tooltip(`${label} (B)`).child(label).on_click(acts.on([{ type: "point-flip", isBefore }], "sides"));
+  };
+  return h_flex24().flex_none().h(PILL_H).px(2).items_center().rounded(PILL_H / 2).border_1().border_color(t.input).child(sideEl("Before", true)).child(sideEl("After", false));
+}
+function answersEl({ page, t, acts }, inks) {
+  const point = page.points[page.at];
+  if (!point)
+    return [];
+  return point.buttons.map(({ label, isOn, event }) => {
+    const isOk = label === "OK";
+    if (isOk) {
+      const green = { ink: colorOf(t, "success"), paper: inks.paper };
+      const pill = { id: "points ok", label: isOn ? "✓ OK" : "OK", tip: "OK (O)", press: acts.on([event]) };
+      return div42().flex_none().child(pillEl(pill, isOn ? green : inks).min_w(64));
+    }
+    return pillEl({ id: "points say", label, tip: "Comment (C)", isPlain: true, isOn, press: acts.on([event]) }, inks);
+  });
+}
+function pointsBandEl(band) {
+  const { page, layout, t, acts, opening, field } = band;
+  const { controls, thumb } = layout;
+  const inks = { ink: t.foreground, paper: flatten(t.background, t.background) };
+  const hasSides = Boolean(page.points[page.at]?.before);
+  return v_flex20().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex24().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
+    id: "points open",
+    label: opening.button.label,
+    maxW: OPEN_MAX_W,
+    press: opening.button.isOut ? null : acts.press(opening.button)
+  }, inks)) : e).children(answersEl(band, inks)));
+}
+var pointsFieldEl = (band) => band.field ? [fieldEl2(band.field, band)] : [];
+
+// src/paint-points-bar.ts
+import { div as div43 } from "gpui-kit";
+import { h_flex as h_flex25 } from "gpui-base";
+function pointsBarEl(page, left, inks, acts) {
+  const { title, note, allGood, send } = page;
+  const sendEl = (id, s, isFilled) => {
+    const press = s.press && acts.press(button(id, s.label, "primary", { is: "press", press: s.press, effects: [], kind: null }));
+    return pillEl({ id, label: s.label, isFilled, press }, inks);
+  };
+  return h_flex25().absolute().left(0).top(0).w_full().h(BAR_H).pl(left).pr(14).gap(8).items_center().text_color(inks.ink).child(pillEl({
+    id: "points back",
+    label: "‹ Back",
+    tip: "Back (Esc)",
+    isPlain: true,
+    press: acts.on([{ type: "leave-points" }])
+  }, inks)).child(div43().flex_1().min_w(0).truncate().text_size(HEAD_TEXT).font_weight(600).child(title)).when(note !== null, (e) => e.child(div43().flex_shrink_1().min_w(0).truncate().text_size(TEXT).child(note ?? ""))).when(allGood !== null, (e) => allGood ? e.child(sendEl("points all good", allGood, false)) : e).child(sendEl("points send", send, true));
+}
+
+// src/paint-points-caption.ts
+import { div as div44 } from "gpui-kit";
+import { h_flex as h_flex26, v_flex as v_flex21 } from "gpui-base";
+var PAD_Y = 4;
+var ZOOM_SLACK = 0.5;
+var FADE_H = 18;
+function lineEl3(line, t) {
+  const color = line.tone === "changed" ? colorOf(t, "needsYou") : line.tone === "error" ? colorOf(t, "error") : supportingOf(t);
+  const words = div44().text_color(color).whitespace_normal().child(line.text);
+  return line.isComment ? h_flex26().items_start().child(responseArrowEl(color)).child(words.flex_1().min_w(0)) : words;
+}
+function pointsCaptionEl({ key, number, name, lines, height, layout, t, measured }) {
+  const { width, bottom, height: room } = layout.caption;
+  const isLonger = height !== null && height > room + ZOOM_SLACK;
+  const paper = flatten(t.background, t.background);
+  const words = v_flex21().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex26().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div44().flex_none().text_color(t.muted).child(String(number)))).child(div44().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
+  return div44().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex21().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
+}
+
+// src/points-caption.ts
+function captionOf(point, text, opened) {
+  const isTyping = point.field !== null;
+  return [
+    ...opened ? [{ text: opened.text, tone: opened.tone === "error" ? "error" : "muted" }] : [],
+    ...point.change === null ? [] : [{ text: point.change, tone: "changed" }],
+    ...point.comment === null || isTyping ? [] : [{ text: point.comment, tone: "muted", isComment: true }],
+    ...text === null || text.trim() === "" ? [] : [{ text, tone: "muted" }]
+  ];
+}
+
+// src/paint-points-comment.ts
+import { TextareaState as TextareaState2 } from "gpui-base";
+class PointComment {
+  focus;
+  act;
+  open = null;
+  leaving = [];
+  constructor(focus, act) {
+    this.focus = focus;
+    this.act = act;
+  }
+  get isOpen() {
+    return this.open !== null;
+  }
+  get state() {
+    return this.open?.state ?? null;
+  }
+  follow(point, cx) {
+    const name = point !== null && point.field !== null ? point.name : null;
+    if (name === (this.open?.name ?? null))
+      return;
+    const hadField = this.open !== null;
+    this.leave();
+    if (point === null || point.field === null) {
+      if (hadField)
+        this.focus.focus();
+      return;
+    }
+    this.open = this.opened(point.name, point.field, point.hint);
+    this.open.state.focus();
+    cx.notify();
+  }
+  leave() {
+    if (this.open === null)
+      return;
+    this.open.close();
+    this.leaving.push(this.open.state);
+    this.open = null;
+  }
+  opened(name, words, hint) {
+    const state = TextareaState2.new({ placeholder: hint, value: words });
+    state.set_selected_range({ start: words.length, end: words.length });
+    state.set_auto_grow(1, REPLY_FIELD_LINES);
+    let isClosed = false;
+    let text = state.value();
+    let before = text;
+    const typed = (cx) => this.act([{ type: "point-comment", text }], cx);
+    state.on("change", (_e, cx) => {
+      if (isClosed)
+        return;
+      before = text;
+      text = state.value();
+      typed(cx);
+    });
+    state.on("submit", (e, cx) => {
+      if (e.shift || isClosed)
+        return;
+      if (isEnterEdit(before, text)) {
+        text = before;
+        state.set_value(before);
+        typed(cx);
+      }
+      this.act([{ type: "point-comment-done" }], cx);
+    });
+    return { name, state, close: () => void (isClosed = true) };
+  }
+  drawn(cx) {
+    const left = this.leaving.splice(0);
+    if (left.length > 0)
+      cx.timer.after(0, () => left.forEach((state) => state.release()));
+  }
+}
+
+// src/points-out.ts
+function openedLine({ press, note }, point, id, { outs, lines }) {
+  const action = outAction2(press);
+  const out = outs.find((o) => o.rowId === id && o.action === action);
+  const lineOf = (f) => pointOpenedLine(f, point, "herdr", out?.machine ?? null);
+  if (out?.result)
+    return lineOf({ is: "local", result: out.result });
+  if (out?.pending)
+    return lineOf(out.pending);
+  const source = lines[id]?.source;
+  const isOwn = source?.is === "local" && source.result.action === action;
+  return isOwn ? lineOf(source) : note;
+}
+function openingOf({ id, points, at }, view, queue) {
+  const point = points[at];
+  const open = point?.open;
+  const row = allRows(view).find((r) => r.id === id);
+  if (!open || !row)
+    return null;
+  const { label, press } = open;
+  const does = { is: "press", press, effects: localEffects(row, press), kind: "local" };
+  const isOut = open.isOut || isButtonOut(queue.outs, press);
+  return {
+    button: { ...button("point open", label, "normal", does), isOut },
+    line: openedLine(open, point.name, id, queue)
+  };
+}
+function withSends(page, queue) {
+  const last = queue.lines[page.id];
+  const isTold = last !== undefined && (isUndelivered(last) || last.source.is === "unconfirmed");
+  const unlessRepeated = (s) => s.press !== null && queue.isRepeated(s.press) ? { ...s, press: null } : s;
+  return {
+    ...page,
+    send: unlessRepeated(page.send),
+    allGood: page.allGood && unlessRepeated(page.allGood),
+    note: isTold ? last.text : page.note
+  };
+}
+
+// src/paint-points-window.ts
+var MOST_COPYING = 4;
+var WAIT_TOLD_MS = 600;
+var BAR_LEFT = { withButtons: 78, bare: 10 };
+var CONTEXT = "InboxPoints";
+var BACK = "inbox-points-back";
+var LEFT_MS = 500;
+
+class PointsWindow {
+  herdr;
+  own;
+  link;
+  layers = new PointLayers;
+  arts = new Map;
+  clicks = new ClickRun;
+  copying = new Set;
+  focus;
+  comment;
+  page = null;
+  opening = null;
+  words = null;
+  shownAs = null;
+  leftSoon = null;
+  waiting = null;
+  constructor(herdr, own, cx) {
+    this.herdr = herdr;
+    this.own = own;
+    this.link = pointsLinks.get(own.name) ?? null;
+    this.focus = cx.focus_handle();
+    this.comment = new PointComment(this.focus, (events, eventCx) => this.act(events, eventCx));
+    const { link } = this;
+    if (link === null) {
+      cx.timer.after(0, () => herdr.closeOverlay(own.overlay));
+      return;
+    }
+    cx.bind_keys([{ keystroke: "escape", action: BACK, context: CONTEXT }]);
+    this.readPage();
+    cx.timer.after(0, () => this.focus.focus());
+    cx.spawn(async (later) => {
+      for (;; ) {
+        await new Promise((resolve) => {
+          link.changed = resolve;
+        });
+        this.changed(later);
+      }
+    });
+  }
+  get point() {
+    return this.page?.points[this.page.at] ?? null;
+  }
+  close() {
+    const isByHerdr = pointsLinks.delete(this.own.name);
+    if (isByHerdr)
+      this.link?.closed();
+  }
+  readPage() {
+    const { ui, view, queue } = this.link?.page ?? {};
+    const page = ui && view ? pointsPage(ui, view, "herdr") : null;
+    if (!page || !view || !queue)
+      return;
+    this.page = withSends(page, queue);
+    this.opening = openingOf(page, view, queue);
+  }
+  get isLeaving() {
+    return !this.link?.page.ui.pointsPage;
+  }
+  act(events, cx) {
+    if (this.isLeaving)
+      return;
+    this.link?.run(cx, (own) => this.link?.page.apply(events, own));
+    this.changed(cx);
+  }
+  press(button, cx) {
+    const { link } = this;
+    if (link === null || this.isLeaving)
+      return;
+    const { page } = link;
+    const from = { button, view: page.view };
+    link.run(cx, (own) => page.apply(buttonEvents(button.does, page.ui, "click"), own, from));
+    this.changed(cx);
+  }
+  changed(cx) {
+    if (!pointsLinks.has(this.own.name))
+      return;
+    if (this.isLeaving) {
+      this.leftSoon ??= cx.timer.after(LEFT_MS, () => {
+        this.leftSoon = null;
+        this.link?.left();
+      });
+      return;
+    }
+    this.readPage();
+    this.comment.follow(this.point, cx);
+    cx.notify();
+  }
+  acts = {
+    on: (events, turns = null) => (e, cx) => {
+      cx.stop_propagation();
+      if (this.clicks.takes(e.click_count, turns))
+        this.act(events, cx);
+    },
+    press: (button) => (e, cx) => {
+      cx.stop_propagation();
+      if (this.clicks.takes(e.click_count, null))
+        this.press(button, cx);
+    }
+  };
+  onKey({ key, modifiers }, cx) {
+    const { page, point } = this;
+    const isChord = modifiers.platform || modifiers.control || modifiers.alt;
+    if (page === null || point === null || isChord || this.comment.isOpen)
+      return;
+    const events = this.keyEvents(key, page, point);
+    if (events.length === 0)
+      return;
+    cx.stop_propagation();
+    this.act(events, cx);
+  }
+  keyEvents(key, page, point) {
+    const step = key === "right" ? 1 : key === "left" ? -1 : 0;
+    const next = page.points[page.at + step];
+    if (step !== 0)
+      return next ? [{ type: "point-show", name: next.name }] : [];
+    if (key === "b")
+      return point.before ? [{ type: "point-flip", isBefore: !page.isBefore }] : [];
+    const label = { o: "OK", c: "Comment" }[key];
+    return point.buttons.filter((b) => b.label === label).map((b) => b.event);
+  }
+  back(cx) {
+    cx.stop_propagation();
+    this.act([this.comment.isOpen ? { type: "point-field", name: null } : { type: "leave-points" }], cx);
+  }
+  pictureOf = (path) => this.link?.pictures.shownOf(path, this.link.page.entry?.machine ?? null) ?? null;
+  copyPictures(page, cx) {
+    const { link, copying } = this;
+    if (link === null)
+      return;
+    const machine = link.page.entry?.machine ?? null;
+    const now = Date.now();
+    for (const path of picturesOf(page)) {
+      if (copying.size >= MOST_COPYING)
+        return;
+      if (copying.has(path) || !link.pictures.isDue(path, machine, now))
+        continue;
+      copying.add(path);
+      cx.spawn(async (own) => {
+        await link.pictures.copy(path, machine);
+        copying.delete(path);
+        own.notify();
+      });
+    }
+  }
+  artLayers(page, point, isAtOnce, cx) {
+    const now = Date.now();
+    const shown = artOf(point, page.isBefore, this.pictureOf);
+    const ahead = artAhead(page, this.pictureOf).filter((a) => a.is !== "loading");
+    for (const art of [shown, ...ahead])
+      this.arts.set(art.key, art);
+    const isSamePoint = this.shownAs?.name === point.name && !this.shownAs.isLoading;
+    this.shownAs = { name: point.name, isLoading: shown.is === "loading" };
+    this.layers.show(shown.key, now, isAtOnce || isSamePoint);
+    const { layers, isDrawnAgain } = this.layers.draw(ahead.map((a) => a.key), now);
+    const isDrawn = new Set(layers.map((l) => l.key));
+    for (const key of this.arts.keys())
+      if (!isDrawn.has(key))
+        this.arts.delete(key);
+    const endsAt = this.layers.endsAt(now);
+    if (isDrawnAgain)
+      cx.timer.after(0, (own) => own.notify());
+    else if (endsAt !== null)
+      cx.timer.after(endsAt - now, (own) => own.notify());
+    return { shown, layers: layers.flatMap(({ key, ...layer }) => this.withArt(key, layer)) };
+  }
+  withArt(key, layer) {
+    const art = this.arts.get(key);
+    return art ? [{ art, ...layer }] : [];
+  }
+  isWaitTold(shown, cx) {
+    const now = Date.now();
+    if (shown.is !== "loading")
+      this.waiting = null;
+    else if (this.waiting?.key !== shown.key) {
+      this.waiting = { key: shown.key, since: now };
+      cx.timer.after(WAIT_TOLD_MS, (own) => own.notify());
+    }
+    return this.waiting !== null && now - this.waiting.since >= WAIT_TOLD_MS;
+  }
+  render(cx) {
+    const { t, zoom } = paintEnvOf(this.herdr.theme(), this.herdr.settings());
+    const { page, point, acts, opening } = this;
+    const paper = flatten(t.background, t.background);
+    const root = div45().id("points window").relative().size_full().overflow_hidden().bg(paper).key_context(CONTEXT).track_focus(this.focus).on_action(BACK, (_e, own) => this.back(own)).on_key_down((e, own) => this.onKey(e, own)).on_size_change((_size, own) => own.notify());
+    if (page === null || point === null)
+      return root;
+    this.copyPictures(page, cx);
+    this.comment.drawn(cx);
+    const isAtOnce = this.link?.isMotionReduced() ?? false;
+    const viewport = window.viewport_size();
+    const layout = layoutOf({ width: viewport.width / zoom, height: viewport.height / zoom }, page);
+    const { shown, layers } = this.artLayers(page, point, isAtOnce, cx);
+    const isWords = shown.is === "words";
+    const side = page.isBefore && point.before ? point.before : point;
+    const words = `${point.name} ${page.isBefore}`;
+    const fullscreen = this.herdr.window()?.fullscreen === true;
+    const press = opening && !opening.button.isOut ? acts.press(opening.button) : null;
+    const band = { page, layout, t, acts, opening, field: this.comment.state, thumbOf: this.thumbOf };
+    return root.child(pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold: this.isWaitTold(shown, cx), open: press })).child(pointsBandEl(band)).child(pointsCaptionEl({
+      key: words,
+      number: point.number,
+      name: isWords ? null : point.name,
+      lines: captionOf(point, isWords ? null : side.text, opening?.line ?? null),
+      height: this.words?.key === words ? this.words.height : null,
+      layout,
+      t,
+      measured: (size, own) => this.measured(words, size.height / zoom, own)
+    })).children(pointsFieldEl(band)).child(pointsBarEl(page, fullscreen ? BAR_LEFT.bare : BAR_LEFT.withButtons, inkOver(shown, t), acts));
+  }
+  thumbOf = (point) => artOf(point, false, this.pictureOf);
+  measured(key, height, cx) {
+    if (this.words?.key === key && this.words.height === height)
+      return;
+    this.words = { key, height };
+    cx.notify();
+  }
+}
+function pointsWindowOf(herdr, cx) {
+  const { points, overlay } = herdr.props() ?? {};
+  const isWindow = typeof points === "string" && typeof overlay === "string";
+  return isWindow ? new PointsWindow(herdr, { name: points, overlay }, cx) : null;
+}
+
+// src/picture-edge.ts
+var EDGE_SIDE = 64;
+var MAIN_SHARE = 0.3;
+var LEVELS = 16;
+var CLEAR_ALPHA = 128;
+var byteAt = (hex, at) => parseInt(hex.slice(at * 2, at * 2 + 2), 16);
+var intAt = (hex, at) => byteAt(hex, at) | byteAt(hex, at + 1) << 8 | byteAt(hex, at + 2) << 16 | byteAt(hex, at + 3) << 24;
+function borderOf(hex) {
+  const isBmp = hex.startsWith("424d");
+  const [start, width, height] = [intAt(hex, 10), intAt(hex, 18), Math.abs(intAt(hex, 22))];
+  const bytes = byteAt(hex, 28) / 8;
+  const row = Math.ceil(width * bytes / 4) * 4;
+  const isWhole = isBmp && (bytes === 3 || bytes === 4) && hex.length >= (start + row * height) * 2;
+  if (!isWhole)
+    return [];
+  const pixels = [];
+  for (let y = 0;y < height; y += 1)
+    for (let x = 0;x < width; x += 1) {
+      const isBorder = y === 0 || x === 0 || y === height - 1 || x === width - 1;
+      const at = start + y * row + x * bytes;
+      if (isBorder)
+        pixels.push({
+          b: byteAt(hex, at),
+          g: byteAt(hex, at + 1),
+          r: byteAt(hex, at + 2),
+          a: bytes === 4 ? byteAt(hex, at + 3) : 255
+        });
+    }
+  return pixels;
+}
+function meanOf(pixels) {
+  const channel = (of) => Math.round(pixels.reduce((sum, p) => sum + of(p), 0) / pixels.length).toString(16).padStart(2, "0");
+  return `#${channel((p) => p.r)}${channel((p) => p.g)}${channel((p) => p.b)}`;
+}
+function edgeColor(text) {
+  const border = borderOf(text.replace(/\s/g, "").toLowerCase());
+  const solid = border.filter((p) => p.a >= CLEAR_ALPHA);
+  if (solid.length === 0 || solid.length < border.length / 2)
+    return null;
+  const byColor = new Map;
+  for (const p of solid) {
+    const key = [p.r, p.g, p.b].map((c) => Math.floor(c / LEVELS)).join();
+    byColor.set(key, [...byColor.get(key) ?? [], p]);
+  }
+  const main = [...byColor.values()].reduce((most, of) => of.length > most.length ? of : most);
+  return meanOf(main.length >= solid.length * MAIN_SHARE ? main : solid);
+}
+
+// src/point-pictures.ts
+var FOLDER = "inbox/pictures";
+var MISSING_CODE = 3;
+var COPY_MS = 1e4;
+var FETCH_MS = 60000;
+var RETRY_MS = 30000;
+var TIDY = 'umask 077; mkdir -p "$1" && chmod 700 "$1" && find "$1" -type f -mtime +1 -delete';
+var COPY = `umask 077; if [ -s "$2" ]; then touch "$2"; else [ -f "$1" ] || exit ${MISSING_CODE}; cp "$1" "$2.$$" && mv "$2.$$" "$2"; fi`;
+var DECODE = 'umask 077; base64 -d < "$1" > "$2.$$" && mv "$2.$$" "$2"; code=$?; rm -f "$1"; exit $code';
+var DESCRIBE = `file -b "$1"; case "$1" in *.svg) head -c 2048 "$1" ;; *.webp) sips -g pixelWidth -g pixelHeight "$1" | awk '/pixel/ { print $2 }' | paste -s -d x - ;; esac`;
+var SMALL_SIDE = 360;
+var SHRINK = `umask 077; sips -Z ${SMALL_SIDE} -s format png "$1" --out "$2" >/dev/null 2>&1; sips -z ${EDGE_SIDE} ${EDGE_SIDE} -s format bmp "$1" --out "$2.bmp" >/dev/null 2>&1 && xxd -p "$2.bmp"; rm -f "$2.bmp"; [ -s "$2" ]`;
+var script = (text, ...args) => ["sh", "-c", text, "sh", ...args];
+function describedSize(text) {
+  const pixels = /(?:^|, )(\d+)(\+1)? ?x ?(\d+)(\+1)?(?:,|\s|$)/m.exec(text);
+  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text);
+  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text);
+  const size = pixels ? { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) } : { width: Number((sides ?? box)?.[1]), height: Number((sides ?? box)?.[2]) };
+  return size.width > 0 && size.height > 0 ? size : null;
+}
+function hashOf(text) {
+  let hash = 5381;
+  for (const char of text)
+    hash = Math.imul(hash, 33) + (char.codePointAt(0) ?? 0) >>> 0;
+  return hash.toString(36);
+}
+var nameOf = (path) => path.split("/").at(-1) ?? "";
+var keyOf2 = (path, machine) => `${machine ?? ""} ${path}`;
+var notCopied = (machine) => ({
+  problem: machine === null ? "it could not be copied" : `it could not be fetched from ${machine}`
+});
+
+class PointPictures {
+  io;
+  kept = new Map;
+  isTidy = false;
+  fetches = 0;
+  constructor(io) {
+    this.io = io;
+  }
+  shownOf(path, machine) {
+    return this.kept.get(keyOf2(path, machine))?.shown ?? null;
+  }
+  isDue(path, machine, now) {
+    const kept = this.kept.get(keyOf2(path, machine));
+    return kept === undefined || "problem" in kept.shown && now - kept.at >= RETRY_MS;
+  }
+  async copy(path, machine) {
+    const key = keyOf2(path, machine);
+    const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`;
+    const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine));
+    this.kept.set(key, { shown, at: Date.now() });
+  }
+  async copied(path, machine, drawn) {
+    const { io } = this;
+    const copy = joinPath(io.home(), drawn);
+    const opts = { cwd: "/", timeoutMs: COPY_MS };
+    if (!this.isTidy)
+      await io.run(script(TIDY, joinPath(io.home(), FOLDER)), opts);
+    this.isTidy = true;
+    const code = machine === null ? (await io.run(script(COPY, path, copy), opts)).code : await this.fetched(path, machine, copy);
+    if (code === MISSING_CODE)
+      return { problem: "the file is missing" };
+    if (code !== 0)
+      return notCopied(machine);
+    const small = `${drawn}.small.png`;
+    const [described, shrunk] = await Promise.all([
+      io.run(script(DESCRIBE, copy), opts),
+      io.run(script(SHRINK, copy, joinPath(io.home(), small)), opts)
+    ]);
+    const size = describedSize(described.stdout);
+    const isShrunk = shrunk.code === 0;
+    if (size === null && !isShrunk)
+      return { problem: "the file is not a picture" };
+    return { path: drawn, small: isShrunk ? small : drawn, size, edge: edgeColor(shrunk.stdout) };
+  }
+  async fetched(path, machine, copy) {
+    const { io } = this;
+    const opts = { cwd: "/", timeoutMs: COPY_MS };
+    if ((await io.run(script(COPY, "", copy), opts)).code === 0)
+      return 0;
+    const read = `[ -f "$1" ] || exit ${MISSING_CODE}; base64 < "$1"`;
+    const { code, stdout } = await io.runOn(machine)(script(read, path), { ...opts, timeoutMs: FETCH_MS });
+    if (code !== 0)
+      return code;
+    this.fetches += 1;
+    const text = `${copy}.${Date.now()}-${this.fetches}.txt`;
+    await io.write(text, stdout);
+    return (await io.run(script(DECODE, text, copy), opts)).code;
+  }
+}
+
 // src/queue-io.ts
 var claimedPath = (path) => `${path}.withdrawn`;
 
@@ -28278,6 +29694,12 @@ function herdrIo(calls) {
   return {
     queueIo,
     typedIo: typedIoOn(calls),
+    pictures: new PointPictures({
+      home: () => calls.appHome(),
+      run: herdrRun,
+      runOn: (machine) => runOn(calls, machine),
+      write: (path, text) => calls.writeTextFile(path, text, null)
+    }),
     hereIo,
     run: herdrRun,
     placeOn: placesOn(calls, queueIo, (m) => queueIoOn(calls, m))
@@ -28557,7 +29979,7 @@ var APP_ID_KEY = "inbox.app-id";
 var CLAIM_LABEL = "inbox.panel-claim";
 var REQUEST_TICK_MS = 2000;
 var CLAIM_HOLD_MS = 4000;
-var RETRY_MS = 30000;
+var RETRY_MS2 = 30000;
 var MAX_TRIES = 3;
 var SPLIT_WAIT_MS = 60000;
 var FORGET_MS = 24 * 60 * 60 * 1000;
@@ -28578,7 +30000,7 @@ function panelRequestSteps(seen, acted, app, now) {
   const splitTabs = new Set(Object.values(acted).flatMap((a) => a.step === "split" && now - a.at < SPLIT_WAIT_MS ? [a.tab] : []));
   const kept = {};
   const steps = [];
-  const due = (a) => now - a.at >= RETRY_MS && a.tries < MAX_TRIES;
+  const due = (a) => now - a.at >= RETRY_MS2 && a.tries < MAX_TRIES;
   for (const t of seen.terminals) {
     const id = requestOf(t);
     if (id === null)
@@ -28628,7 +30050,7 @@ function panelRequestSteps(seen, acted, app, now) {
         kept[key] = due(last) ? { step: "claim", at: now, tries: last.tries + 1 } : last;
         if (due(last))
           label(`${CLAIM_LABEL}=${id}:${app}`);
-        else if (last.tries >= MAX_TRIES && now - last.at >= RETRY_MS)
+        else if (last.tries >= MAX_TRIES && now - last.at >= RETRY_MS2)
           kept[key] = { step: "unanswered", at: now };
       } else if (panelOpen())
         answer(null);
@@ -28767,7 +30189,7 @@ class OwnTab {
 
 // src/main.ts
 var calls = { exec, hc, readTextFile, writeTextFile, home, appHome };
-var { queueIo, typedIo, hereIo, run: herdrRun, placeOn } = herdrIo(calls);
+var { queueIo, typedIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls);
 var isChecking = checkingOf(herdr);
 var focusedTerminal = () => focused()?.terminal ?? null;
 
@@ -28807,6 +30229,8 @@ class Inbox extends View2 {
   codexDaemon = new CodexDaemonAnswers(herdrRun);
   collapses = new CollapseSaves;
   scroll = null;
+  points = new PointsOpener(herdr, pictures, this);
+  window = null;
   reducedMotion = new ReducedMotion(herdrRun, herdr);
   scopes = new ScopeController(placeOn, {
     onField: (isMove) => this.syncInput(isMove, true),
@@ -28849,6 +30273,9 @@ class Inbox extends View2 {
     return this.pages.followed;
   }
   init(_props, initCx) {
+    this.window = pointsWindowOf(herdr, initCx);
+    if (this.window)
+      return;
     const cx = this.steps.contextOf(initCx);
     this.focus = cx.focus_handle();
     this.scroll = new ListScroll(() => this.drawn, () => this.steps.acted());
@@ -28927,6 +30354,7 @@ class Inbox extends View2 {
       hearInSight(this, pages.page, cx);
     this.turnedTo = pages;
     this.keyMoves.turned(cx);
+    this.points.turned(cx);
     if (!isLatest)
       return;
     this.isMoved = false;
@@ -28957,6 +30385,7 @@ class Inbox extends View2 {
   tookRead(page, now) {
     if (this.isDrawn(page) && this.movedAt > this.drawn.tracks.drawnAt)
       this.drawn.fetched.note(this, page.readSession, page.ui, now);
+    this.points.read();
   }
   applied(page, isPress, now) {
     if (!this.isCurrent(page))
@@ -28965,6 +30394,7 @@ class Inbox extends View2 {
     if (page === this.page && hasOwnRow(page))
       this.pages.under?.list.yieldCursor();
     this.syncInput(true);
+    this.points.follow();
   }
   startOver({ homeKey }, tab) {
     if (homeKey !== null)
@@ -28972,9 +30402,6 @@ class Inbox extends View2 {
   }
   startSessionOver(homeKey) {
     this.scroll?.startSessionOver(homeKey);
-  }
-  startHelpOver() {
-    this.scroll?.startOver("help");
   }
   read(key, cx, isCheck) {
     this.scopes.provider.read(key, isCheck, cx, (runCx) => this.readHooks(runCx));
@@ -29016,7 +30443,7 @@ class Inbox extends View2 {
     const onSubmit = () => this.keyMoves.pressedOn(typing);
     const hint = this.drawn.hints[typing];
     const { steps } = this;
-    this.input = openField2({ rowId: typing, page, list, hint, onEdit, onSubmit, steps }, hasKeys, focusedTerminal);
+    this.input = openField3({ rowId: typing, page, list, hint, onEdit, onSubmit, steps }, hasKeys, focusedTerminal);
     this.replyDue = null;
     if (hasKeys)
       this.input.state.focus();
@@ -29050,6 +30477,9 @@ class Inbox extends View2 {
     await this.look.check(isShown, page, Date.now(), this.scroll?.statusY(page.homeKey));
   }
   async close() {
+    if (this.window)
+      return this.window.close();
+    this.points.close();
     this.width.close();
     this.steps.close();
     await Promise.all([this.scopes.typed?.close(), this.checkLook(true)]);
@@ -29065,7 +30495,7 @@ class Inbox extends View2 {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx);
       return this.nextPages().sync(this.lastSession.key, false, Date.now(), cx);
     }
-    const where = { focused: focused(), panes: paneList, terminals: terminalRecords };
+    const where = { focused: this.points.isOpen ? null : focused(), panes: paneList, terminals: terminalRecords };
     this.atTerminal = follow2(where, tab, this.last, (cli) => this.codexDaemon.isOn(cli, Date.now(), cx));
     if (this.atTerminal.is !== "no-terminal") {
       const isOther = this.atTerminal.terminal !== this.last;
@@ -29088,25 +30518,7 @@ class Inbox extends View2 {
     this.focus?.focus();
   }
   pressButton(on, button, by, cx) {
-    const { page } = on;
-    const from = listOf(on, button.id);
-    const { does } = button;
-    if (does.is === "type")
-      this.stay();
-    if (from) {
-      const { list, rows } = from;
-      list.handleButton(button, rows, cx, {
-        focusTerminal: (terminal) => this.focusTerminal(terminal),
-        hereIo,
-        isAll: by.isAll
-      });
-      return this.pages.leaveUnshown(list);
-    }
-    if (does.is === "focusTerminal")
-      return this.focusTerminal(page.entry?.terminal);
-    if (does.is === "copy")
-      return page.queue.copies.copy(does, cx);
-    pressOwnButton(on, button, by, this, cx);
+    pressDrawnButton(this, on, button, by, cx);
   }
   onKey(drawn, pressed, cx) {
     const { page } = drawn;
@@ -29143,6 +30555,8 @@ class Inbox extends View2 {
     return yield* workOutPage(this, paintEnvOf(theme(), settings()), cx, isShort);
   }
   render(cx) {
+    if (this.window)
+      return this.window.render(cx);
     this.ownTab.drew();
     return this.steps.render(cx);
   }
