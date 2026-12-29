@@ -27,6 +27,7 @@ import { readState } from './state'
 import type { OmpState } from './state'
 import { ompCommandStore } from './command-log'
 import { markArrived } from '../../core/runtime/remote-command-state'
+import { givePressedBefore } from '../../core/runtime/pressed-before-typed'
 import { OMP } from './texts'
 import { isDismissedAsk } from './tool-calls'
 import { isRunContinuing, isUnattended, sessionIdOf, sessionOwner } from './host-context'
@@ -123,6 +124,7 @@ export function turnHandlers(
     let arrival: string | null | undefined
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
     const isTyped = typedIds.has(id)
+    const pressedFirst = isTyped ? await givePressedBefore(OMP, hostFor(ctx), text, { isRead: true }) : null
     const written = await change(id, s => {
       const before =
         finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: 'finished' }), at)
@@ -133,6 +135,7 @@ export function turnHandlers(
 
       return r.state
     })
+    if (pressedFirst) notes = [pressedFirst.note, ...notes]
     await markArrived(
       ompCommandStore(dir, id, deps.now, () => reportCounts(id)),
       arrival,

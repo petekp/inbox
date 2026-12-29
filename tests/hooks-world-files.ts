@@ -1,5 +1,7 @@
 import type { ApiMessage } from 'claude-code'
 import { MACHINE_LOOKUP } from '../core/domain/machine-lookup'
+import { parseStatus } from '../core/domain/status'
+import { answersNextGoal } from '../core/domain/status-next-goal'
 
 const answer = (exitCode: number, stderr = '', stdout = '') => ({
   exitCode,
@@ -73,4 +75,11 @@ export async function messagesOf(world: Messages, { as }: { as?: unknown }) {
   await world.messagesHold
 
   return { value: rows }
+}
+
+export const withNextGoal = (text: string, prompt: string) => {
+  const answer = parseStatus(text)
+  const isNextGoalMissing = prompt.includes('<next-goal>') && answer !== null && !answersNextGoal(answer)
+
+  return isNextGoalMissing ? `${text}\nGOAL: -` : text
 }
