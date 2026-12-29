@@ -405,7 +405,11 @@ export type Closed = {
   /** A Done notification that may have reached the agent, so Undo cannot retract it. */
   isSentToAgent?: true
   doneNotification?: { id: string }
+  /** The message that took the person's answer to the agent. A refusal of it opens the row again. */
+  answerMessage?: { id: string }
   commandId?: string
+  /** When the person pressed the reply that was still on its way as the row closed. That reply is newer than `outcome`. */
+  replyOnItsWayAt?: number
 }
 
 /**
@@ -489,7 +493,7 @@ export type PointSend = { at: number; points: Record<string, PointAnswer>; deliv
  * queued after sending, unconfirmed when an identical arrival cannot identify its press, arrived when identified,
  * or failed when it will not enter. `sentAt` is when the host sent a message that waited for Cancel; missing, the press
  * sent it, so the press's time is the send's. `previous` is the row's press before this one, which Cancel puts back;
- * missing when there was none, or when its message had not arrived.
+ * its delivery stays current while it waits. Missing when there was none.
  */
 export type Delivery =
   | { state: 'held'; message: string; until: number; by: Press | null; previous?: LastAction }

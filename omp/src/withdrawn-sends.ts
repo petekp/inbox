@@ -1,7 +1,7 @@
 import type { Session } from '../../types'
-import { reopenedOnRefusal, saveDeliveryOutcome, type CommandStore } from '../../core/runtime/remote-command-state'
-import { withAnswersTakenBack } from '../../core/domain/point-answers'
-import { reopenRefusedDone, withFailure } from '../../core/view/press-reducer'
+import { reopenRefusedAnswers } from '../../core/domain/ledger-reopen'
+import { saveDeliveryOutcome, withRefusedSend, type CommandStore } from '../../core/runtime/remote-command-state'
+import { reopenRefusedDone, sendsWithId, withFailure } from '../../core/view/press-reducer'
 
 /** Why a press reads Not sent when Escape stopped the run before omp gave the agent its message. */
 const STOPPED_BEFORE_READ = 'the run stopped before the agent read it'
@@ -74,12 +74,14 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
       const delivery = lastActions[id]?.delivery
       return delivery?.state === 'queued' && delivery.id === x.deliveryId
     })
-    for (const id of rows) {
-      const last = lastActions[id]
-      if (!last) continue
-      lastActions = withFailure(lastActions, [id], last.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined)
-      ;({ ledger, told } = reopenedOnRefusal({ ledger, told }, id, last.at))
-    }
+    if (x.deliveryId !== null)
+      for (const { row: id, at } of sendsWithId(lastActions, x.deliveryId))
+        ({ lastActions, ledger, told } = withRefusedSend(
+          { lastActions, ledger, told },
+          { id, at },
+          STOPPED_BEFORE_READ,
+          x.deliveryId,
+        ))
     const notified = ledger.closed.filter(c => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id))
     if (rows.length || notified.length) {
       if (span.whole) remove.push(span)
@@ -88,12 +90,7 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
       (actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined),
       lastActions,
     )
-    if (x.deliveryId !== null) ledger = reopenRefusedDone(ledger, x.deliveryId)
-    if (x.row !== null && x.pressedAt !== null) {
-      const id = x.deliveryId ?? undefined
-      lastActions = withFailure(lastActions, [x.row], x.pressedAt, STOPPED_BEFORE_READ, id)
-      ledger = withAnswersTakenBack(ledger, x.row, x.pressedAt)
-    }
+    if (x.deliveryId !== null) ledger = reopenRefusedAnswers(reopenRefusedDone(ledger, x.deliveryId), x.deliveryId)
   }
 
   for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {

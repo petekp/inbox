@@ -1,7 +1,7 @@
 import { linkDialogs } from '../domain/dialogs'
 import { isBlankLedger } from '../domain/ledger'
 import { reopenItem } from '../domain/ledger-close'
-import { answersInFlight } from '../domain/last-actions'
+import { answersInFlight, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
 import { conversationRead } from '../domain/conversation'
 import { isAskingIn, withArrivedAnswers } from '../domain/point-sends'
@@ -215,6 +215,18 @@ export function hasLedger(s: Session): boolean {
 }
 
 /**
+ * The ledger of `s` for a session that does not take over its presses. An answer or a later reply whose message is not
+ * known to have reached the agent has its question open again.
+ */
+export function ledgerWithoutPresses(s: Session): Ledger {
+  const inFlight = answersInFlight(s.ledger.closed, s)
+  const reopened = [...inFlight].reduce(reopenItem, withArrivedReplies(s.ledger, s.lastActions))
+  const items = reopened.items.map(i => withArrivedAnswers(i, s.lastActions[i.id]))
+
+  return { ...reopened, items }
+}
+
+/**
  * A forked conversation continues its parent's ledger: items, findings, Status and closed records, and the agent's task list. It takes
  * nothing else, since presses, queued messages, the stop and the running turn belong to the parent. An answer whose
  * message is unsent or still sending in the parent is open again in the fork: Undo or a failed send in the parent can
@@ -222,12 +234,8 @@ export function hasLedger(s: Session): boolean {
  */
 export function forkedFrom<S extends Session>(child: S, parent: Session): S {
   if (!isBlankLedger(child.ledger)) return child
-  const inFlight = answersInFlight(parent.ledger.closed, parent)
-  const reopened = [...inFlight].reduce(reopenItem, parent.ledger)
-  const items = reopened.items.map(i => withArrivedAnswers(i, parent.lastActions[i.id]))
-  const ledger = { ...reopened, items }
 
-  return { ...child, ledger, hostTasks: parent.hostTasks }
+  return { ...child, ledger: ledgerWithoutPresses(parent), hostTasks: parent.hostTasks }
 }
 
 /** Whether the inbox has recorded nothing of the session: no turn counted, no exchange waiting, an empty ledger. */
@@ -278,7 +286,10 @@ export function appliedCatchUp<S extends Session>(
   return linkDialogs({
     ...s,
     ledger: answer
-      ? applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below, isAskingIn(s))
+      ? withRepliesOnTheirWay(
+          s,
+          applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below, isAskingIn(s)),
+        )
       : s.ledger,
     pending: s.pending.filter(p => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,

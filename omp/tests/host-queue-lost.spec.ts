@@ -7,7 +7,20 @@ import { messages } from '../../core/domain/press-messages'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Point } from '../../types'
 import { createInbox } from '../src/host'
-import { call, deps, endAgent, endWorld, makeCtx, pi, prompt, settle, startWorld, state, w } from './host-harness'
+import {
+  call,
+  deps,
+  endAgent,
+  endWorld,
+  makeCtx,
+  pi,
+  prompt,
+  record,
+  settle,
+  startWorld,
+  state,
+  w,
+} from './host-harness'
 
 beforeEach(startWorld)
 afterEach(endWorld)
@@ -130,4 +143,77 @@ test('answers queued before a later press read unconfirmed once a new omp starts
   await call('session_start', { type: 'session_start' })
   await settle()
   expect(state().lastActions[id].earlierSends[0].delivery.state).toBe('unconfirmed')
+})
+
+const release = async () => {
+  w.clock += 5000
+  w.timers.at(-1)?.fn()
+  await settle()
+}
+
+async function withAnswerReplacedByHeldReply() {
+  const inbox = createInbox(pi(), deps())
+  await prompt('Add a greeting CLI')
+  await endAgent('Plan written. Which runtime?')
+  await settle()
+  await record({ kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'In-memory'] })
+  const [runtime, cache] = state().ledger.items.map((i: { id: string }) => i.id)
+  await inbox.press(makeCtx(), { action: 'answer', id: runtime, option: 'Node' }, NO_HOLDS)
+  await inbox.press(makeCtx(), { action: 'answer', id: cache, option: 'Redis' }, NO_HOLDS)
+  await release()
+  expect(w.sent).toHaveLength(1)
+  await inbox.press(makeCtx(), { action: 'type', id: cache, text: 'In-memory' }, NO_HOLDS)
+  expect(state().lastActions[cache].delivery.previous.delivery.state).toBe('queued')
+
+  return { inbox, cache }
+}
+
+const withdrawn = async (texts: string[]) => {
+  w.editorText = texts.join('\n\n')
+  await prompt('Go on')
+  await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
+  await settle()
+}
+const openIds = () => state().ledger.items.map((i: { id: string }) => i.id)
+
+test('a question opens again when Escape withdraws its answer while a later reply is held, and Cancel keeps it open', async () => {
+  const { inbox, cache } = await withAnswerReplacedByHeldReply()
+  await withdrawn([w.sent[0]?.text ?? ''])
+  expect(openIds()).toContain(cache)
+  await inbox.press(makeCtx(), { action: 'undo', id: cache }, NO_HOLDS)
+  expect(state().lastActions[cache]).toMatchObject({ text: 'Redis', delivery: { state: 'failed' } })
+  expect(openIds()).toContain(cache)
+})
+
+test('Cancel on a later reply leaves a question closed that the agent closed after Escape withdrew its answer', async () => {
+  const { inbox, cache } = await withAnswerReplacedByHeldReply()
+  await withdrawn([w.sent[0]?.text ?? ''])
+  await inbox.press(makeCtx(), { action: 'undo', id: cache }, NO_HOLDS)
+  await w.tools.get('close').execute('call', { id: cache, reason: 'overtaken' }, undefined, undefined, makeCtx())
+  await inbox.press(makeCtx(), { action: 'type', id: cache, text: 'Hmm, wait' }, NO_HOLDS)
+  expect(state().lastActions[cache].delivery.state).toBe('held')
+  await inbox.press(makeCtx(), { action: 'undo', id: cache }, NO_HOLDS)
+  expect(openIds()).not.toContain(cache)
+})
+
+test('a question opens again when Escape withdraws both its answer and the later reply', async () => {
+  const { cache } = await withAnswerReplacedByHeldReply()
+  await release()
+  expect(w.sent).toHaveLength(2)
+  await withdrawn(w.sent.map((x: { text: string }) => x.text))
+  expect(state().lastActions[cache]).toMatchObject({ reply: 'In-memory', delivery: { state: 'failed' } })
+  expect(openIds()).toContain(cache)
+})
+
+test('an answer queued behind a held reply reads unconfirmed once a new omp starts the session', async () => {
+  const { cache } = await withAnswerReplacedByHeldReply()
+  const saved = state()
+  const lastActions = { [cache]: saved.lastActions[cache] }
+  save({ ...saved, lastActions, sent: [], shownSince: null })
+
+  w.handlers = new Map()
+  createInbox(pi(), deps())
+  await call('session_start', { type: 'session_start' })
+  await settle()
+  expect(state().lastActions[cache].delivery.previous?.delivery.state ?? 'gone').toBe('unconfirmed')
 })
