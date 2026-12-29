@@ -1,5 +1,6 @@
 import { agentExec } from './core'
 import type { HostBinding } from './binding'
+import type { FILE_REFUSALS } from '../../core/domain/file-text'
 
 const MB = 1024 * 1024
 /** The largest file a preview shows from this Mac, and from another machine, whose files arrive through Herdr. */
@@ -91,9 +92,11 @@ export function kindOf(name: string, bytes: Buffer): PreviewKind {
  * the opened file's folder instead, and follows no link on the way. With a last one, that folder must still be the same
  * folder, which its `folder` answer names. `ownFolder` says whether the folder is the page's
  * own: not a home, a Desktop, Documents or Downloads folder, a synced folder, a temporary folder's top or a repo's top.
- * It compares folders by their number on disk, since a Mac's disk takes a path in any letter case.
+ * It compares folders by their number on disk, since a Mac's disk takes a path in any letter case. A file it cannot give
+ * for a reason it knows prints a `refused` of `FILE_REFUSALS`.
  */
 const READ_FILE = `import os,sys,stat,json,base64,tempfile
+def refuse(why): print(json.dumps({'refused':why}));sys.exit()
 path,beside,project,limit,known=sys.argv[1],sys.argv[2],sys.argv[3],int(sys.argv[4]),sys.argv[5]
 if path.startswith('~/'): path=os.path.expanduser(path)
 if not os.path.isabs(path):
@@ -118,16 +121,18 @@ def own(d):
   d=up
  return True
 flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
-at=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
-opened='%d:%d'%(os.fstat(at).st_dev,os.fstat(at).st_ino)
-if known and opened!=known: raise ValueError('The folder changed since the file was opened.')
-*folders,name=(beside or os.path.basename(path)).split('/')
-for part in folders:
- inner=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=at)
- os.close(at);at=inner
-fd=os.open(name,flags,dir_fd=at)
+try:
+ at=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
+ opened='%d:%d'%(os.fstat(at).st_dev,os.fstat(at).st_ino)
+ if known and opened!=known: raise ValueError('The folder changed since the file was opened.')
+ *folders,name=(beside or os.path.basename(path)).split('/')
+ for part in folders:
+  inner=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=at)
+  os.close(at);at=inner
+ fd=os.open(name,flags,dir_fd=at)
+except (FileNotFoundError,NotADirectoryError): refuse('gone')
 before=os.fstat(fd)
-if not stat.S_ISREG(before.st_mode): raise ValueError('Not a regular file.')
+if not stat.S_ISREG(before.st_mode): refuse('not-a-file')
 if before.st_size>limit:
  print(json.dumps({'size':before.st_size}));sys.exit()
 data=bytearray()
@@ -137,13 +142,25 @@ while len(data)<=limit:
  data+=part
 after=os.fstat(fd)
 fields=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
-if fields(before)!=fields(after) or len(data)!=before.st_size: raise ValueError('The file changed while being read.')
+if fields(before)!=fields(after) or len(data)!=before.st_size: refuse('changed')
 print(json.dumps({'ownFolder':own(folder),'folder':opened,'data':base64.b64encode(data).decode('ascii')}))`
 
 type ReadFile = { bytes: Buffer; isOwnFolder: boolean; folder: string }
 
 /** A file larger than a preview shows. Its message is for the person. */
 export class TooLargeError extends Error {}
+
+type Refusal = keyof typeof FILE_REFUSALS
+
+/** A file the agent's computer did not give, and why, when it said so. */
+export class UnreadFileError extends Error {
+  constructor(readonly why: Refusal) {
+    super('Couldn’t read this file on the agent’s computer.')
+  }
+}
+
+const refusalOf = (value: unknown): Refusal | null =>
+  value === 'gone' || value === 'not-a-file' || value === 'changed' ? value : null
 
 let reading = 0
 const waiting: (() => void)[] = []
@@ -189,13 +206,15 @@ export async function readAgentFile(
       Math.ceil((limit * 4) / 3) + 16384,
     ),
   ).catch(() => {
-    throw new Error('Couldn’t read this file on the agent’s computer.')
+    throw new UnreadFileError('unread')
   })
   const value = (reply && typeof reply === 'object' ? reply : {}) as Record<string, unknown>
   if (typeof value.size === 'number')
     throw new TooLargeError(
       `This file is ${inMegabytes(value.size)} MB. Inbox shows files up to ${inMegabytes(limit)} MB${endpoint?.machineId ? ' from another machine' : ''}.`,
     )
+  const refused = refusalOf(value.refused)
+  if (refused) throw new UnreadFileError(refused)
   const { data, ownFolder, folder } = value
   if (typeof data !== 'string' || typeof ownFolder !== 'boolean' || typeof folder !== 'string')
     throw new Error('The file could not be read.')

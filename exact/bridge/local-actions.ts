@@ -2,8 +2,8 @@ import { pressRowId } from '../../core/view/pr-press'
 import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { keepDownload } from './artifacts'
 import { openPreview, type Opener, type PreviewSource } from './previews'
-import { copyProblem, COPIED_FILE_LIMIT } from '../../core/domain/file-text'
-import { readAgentFile, TooLargeError, utf8Text, viewerType } from './preview-files'
+import { copyProblem, COPIED_FILE_LIMIT, FILE_REFUSALS } from '../../core/domain/file-text'
+import { readAgentFile, TooLargeError, UnreadFileError, utf8Text, viewerType } from './preview-files'
 import { isFilePath } from './row-view'
 import { currentView } from './view'
 import { selectedBinding } from './catalog'
@@ -118,11 +118,15 @@ async function fileEffect(
     : { ...shown, kind: 'preview', value: `/api/previews/${token}/frame` }
 }
 
+/** Why a file's text was not copied. Its message is the row's whole result, in the words every look uses. */
+export class CopyRefusedError extends Error {}
+
 /** The text of the file a Copy step names, as it is now on the agent's computer. */
 async function copiedFile({ binding, path, projectFolder }: PreviewSource, name: string): Promise<string> {
-  const failure = (why: string) => new Error(`Could not copy ${name}: ${why}.`)
+  const failure = (why: string) => new CopyRefusedError(`Could not copy ${name}: ${why}`)
   const { bytes } = await readAgentFile(binding, path, projectFolder, { maxBytes: COPIED_FILE_LIMIT }).catch(error => {
-    throw error instanceof TooLargeError ? failure('it is over 1 MB') : error
+    if (error instanceof TooLargeError) throw failure(FILE_REFUSALS['too-large'])
+    throw failure(FILE_REFUSALS[error instanceof UnreadFileError ? error.why : 'unread'])
   })
   const text = utf8Text(bytes)
   if (text === null) throw failure('it is not a text file')

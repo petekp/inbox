@@ -1,11 +1,10 @@
 // The commands that only put a file or a text on the clipboard. Their button copies that text, not the command.
 
 import type { Help } from '../../types'
-import { baseName } from './open-targets'
 import { clipLabel } from './text'
 
 /** A step that copies the text of the file at `path`, which is read at the press. */
-export type FileCopy = { kind: 'copy-file'; path: string; name: string }
+export type FileCopy = { kind: 'copy-file'; path: string }
 
 const CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source
 
@@ -41,9 +40,7 @@ function fileCopy(word: string): FileCopy | null {
   const isQuotedTilde = path.startsWith('~') && !word.startsWith('~/')
   const isExact = isReadAsWritten(word.replace(/^~\//, ''))
 
-  return isOption || isQuotedTilde || !isExact
-    ? null
-    : { kind: 'copy-file', path, name: `the text in ${baseName(path)}` }
+  return isOption || isQuotedTilde || !isExact ? null : { kind: 'copy-file', path }
 }
 
 /**

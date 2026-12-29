@@ -10,6 +10,7 @@ import { openPointEffects } from './point-opens'
 import type { Effect } from '../view/press-reducer'
 import { namedPrs, parseRef } from './pr-refs'
 import { prName, prNumberText, prPageOf } from './forge'
+import { shownPath } from './shown-paths'
 import { isPromptCommand, linkName } from './step-forms'
 import { clipLabel } from './text'
 
@@ -29,7 +30,7 @@ function copiedCommandLabel(help: Extract<Help, { kind: 'terminal' }>): string {
 }
 
 /** What one press of a step's button does: a step as it is saved, or the copy its command makes. */
-type StepPart = Help | FileCopy
+type StepPart = Help | (FileCopy & { name: string })
 
 function helpLabel(help: StepPart): string {
   return help.kind === 'open'
@@ -51,10 +52,13 @@ export type HelpStep = { label: string; step: StepPart[]; hostLabel?: string }
 
 type TrackedPr = { ref: string; url: string | null }
 
-/** The PRs the session tracks, each with its address once a fetch read it, and the session's repository. */
-export type SessionPrs = { tracked: TrackedPr[]; repo: string | null }
+/**
+ * What a row's steps are named from: the PRs the session tracks, each with its address once a fetch read it, and the
+ * session's repository and folder.
+ */
+export type SessionPrs = { tracked: TrackedPr[]; repo: string | null; folder: string | null }
 
-export const NO_SESSION_PRS: SessionPrs = { tracked: [], repo: null }
+export const NO_SESSION_PRS: SessionPrs = { tracked: [], repo: null, folder: null }
 
 /**
  * A row's steps, each its own button, except that a snippet to copy and a file to open share one, as when a line goes
@@ -201,7 +205,11 @@ function stepThere(s: HelpStep, there: OtherMachine): HelpStep {
 
 /** A row's steps. `there` is the session's machine when the look runs on another computer, else null. */
 export function stepsOf(item: Item, prs: SessionPrs, there: OtherMachine | null = null): HelpStep[] {
-  const parts = item.helps.map(h => clipboardStep(h) ?? withLinkName(h, prs))
+  const helps = item.helps.map(h => clipboardStep(h) ?? withLinkName(h, prs))
+  const files = helps.flatMap(h => (h.kind === 'copy-file' || h.kind === 'open' ? [h.path] : []))
+  const parts = helps.map(h =>
+    h.kind === 'copy-file' ? { ...h, name: `the text in ${shownPath(h.path, files, prs.folder)}` } : h,
+  )
   const all = [...steps(parts), ...prSteps(item, prs)]
 
   return there === null ? all : all.map(s => stepThere(s, there))

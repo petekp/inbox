@@ -28,11 +28,20 @@ printf end
 
 const READ_TIMEOUT_MS = 10_000
 
-const REFUSALS: ReadonlyMap<number, string> = new Map([
-  [GONE_CODE, 'it no longer exists'],
-  [NO_FILE_CODE, 'it is not a file'],
-  [TOO_LARGE_CODE, 'it is over 1 MB'],
-  [CHANGED_CODE, 'it changed while the inbox read it'],
+/** Why a file's text is not copied, as the row says it after "Could not copy" and the file. */
+export const FILE_REFUSALS = {
+  gone: 'it no longer exists',
+  'not-a-file': 'it is not a file',
+  'too-large': 'it is over 1 MB',
+  changed: 'it changed while the inbox read it',
+  unread: 'the inbox could not read it',
+} as const
+
+const REFUSAL_OF_CODE: ReadonlyMap<number, keyof typeof FILE_REFUSALS> = new Map([
+  [GONE_CODE, 'gone'],
+  [NO_FILE_CODE, 'not-a-file'],
+  [TOO_LARGE_CODE, 'too-large'],
+  [CHANGED_CODE, 'changed'],
 ])
 
 /** A NUL, or the mark a decoder puts in place of bytes that are no UTF-8 text. */
@@ -58,7 +67,7 @@ export async function copyFileText(
   const argv = ['sh', '-c', READ, 'sh', target, String(COPIED_FILE_LIMIT)]
   const read = await run(argv, { cwd: '/', timeoutMs: READ_TIMEOUT_MS })
   const isWhole = read.code === 0 && read.stdout.endsWith('end')
-  if (!isWhole) return REFUSALS.get(read.code) ?? 'the inbox could not read it'
+  if (!isWhole) return FILE_REFUSALS[REFUSAL_OF_CODE.get(read.code) ?? 'unread']
   const text = read.stdout.slice(0, -'end'.length)
 
   return copyProblem(text) ?? copy(text)

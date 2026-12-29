@@ -8,7 +8,7 @@ import { EMPTY } from '../core/domain/ledger'
 import { foundPathSteps } from '../core/domain/record-input'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { toolAnswer } from '../core/runtime/tools'
-import type { Ledger } from '../types'
+import type { Item, Ledger } from '../types'
 
 const NO_PR_VIEWS = { views: {}, branchRef: null }
 const NO_PRESSES = { lastActions: {}, turnStartedAt: null }
@@ -248,8 +248,8 @@ describe("a record's steps", () => {
       return { label: step?.label, effect }
     }
     expect(effectOf('pbcopy < /Users/me/notes/reply.md')).toEqual({
-      label: 'Copy the text in reply.md',
-      effect: { kind: 'copy-file', path: '/Users/me/notes/reply.md', name: 'the text in reply.md' },
+      label: 'Copy the text in /Users/me/notes/reply.md',
+      effect: { kind: 'copy-file', path: '/Users/me/notes/reply.md', name: 'the text in /Users/me/notes/reply.md' },
     })
     const paths = [
       ["pbcopy < '/tmp/my reply.md'", '/tmp/my reply.md'],
@@ -284,6 +284,30 @@ describe("a record's steps", () => {
     ]
     for (const command of commands) expect(effectOf(command).effect).toMatchObject({ kind: 'copy', text: command })
     expect(effectOf('On the test Mac: pbcopy < reply.md').effect).toMatchObject({ text: 'pbcopy < reply.md' })
+  })
+
+  test('a step that copies a file names it alone inside the session folder, and by enough of its path to tell it elsewhere', () => {
+    const folder = '/Users/me/Code/app'
+    const scratch = '/private/tmp/claude-501/-Users-me-Code-app/5f0c/scratchpad'
+    const labels = (...paths: string[]) => {
+      const helps = paths.map(path => ({ kind: 'terminal', command: `pbcopy < ${path}`, name: null }))
+      const item = { ask: 'Send the reply', context: null, helps } as unknown as Item
+      return stepsOf(item, { ...NO_SESSION_PRS, folder }).map(s => s.label.replace('Copy the text in ', ''))
+    }
+    expect(labels('drafts/reply.md')).toEqual(['reply.md'])
+    expect(labels(`${folder}/drafts/reply.md`)).toEqual(['reply.md'])
+    expect(labels('~/Code/app/reply.md')).toEqual(['reply.md'])
+    expect(labels(`${scratch}/reply.md`)).toEqual(['reply.md'])
+    expect(labels('a/reply.md', 'b/reply.md')).toEqual(['a/reply.md', 'b/reply.md'])
+    expect(labels('x/a/reply.md', 'y/a/reply.md')).toEqual(['x/a/reply.md', 'y/a/reply.md'])
+    expect(labels('reply.md', 'a/reply.md')).toEqual(['~/Code/app/reply.md', 'a/reply.md'])
+    expect(labels('a/reply.md', `${folder}/a/reply.md`)).toEqual(['reply.md', 'reply.md'])
+    expect(labels('~/.ssh/id_rsa', '/Users/me/.ssh/config')).toEqual(['~/.ssh/id_rsa', '~/.ssh/config'])
+    expect(labels('../other/reply.md')).toEqual(['../other/reply.md'])
+    expect(labels('/Users/me/Code/app-two/reply.md', '/etc/hosts')).toEqual(['~/Code/app-two/reply.md', '/etc/hosts'])
+    expect(labels('/private/tmp/claude-501/-Users-me-Code-other/5f0c/scratchpad/reply.md')).toEqual([
+      '/private/…/5f0c/scratchpad/reply.md',
+    ])
   })
 
   test('a task recorded again keeps a step for each computer the same command is for', () => {
