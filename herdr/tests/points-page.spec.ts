@@ -121,7 +121,7 @@ test('the row opens a page of every point over the list, and Backspace goes back
       THIRD,
       CHANGED,
       'Send',
-      'All good but 4',
+      'OK the rest',
     ]),
   )
   expect(has(panel, pageRow(ROW))).toBe(false)
@@ -249,6 +249,12 @@ test('answers not sent outlast a reply to the same question sent from All', asyn
   await savedDrafts(panel)
   const saved = [...files.values()].join()
   for (const words of ['Wait for me', 'Only on roads', THIRD]) expect(saved).toContain(words)
+  pressSend(panel)
+  await panel.settle()
+  await savedDrafts(panel)
+  const afterSend = [...files.values()].join()
+  expect(afterSend).toContain('Only on roads')
+  expect(afterSend).not.toContain('Wait for me')
 })
 
 test('a comment field stays open when the agent changes only the capitals of its point', async () => {

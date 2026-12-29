@@ -114,7 +114,9 @@ test('a point the agent changed loses its OK and keeps its comment, and a remove
     { mark: 'comment', change: { label: 'Changed after your comment', before: { text: 'Text 3' } } },
     { mark: null },
   ])
-  expect(shown(now, revised).allGood?.label).toBe('All good but 1 and 3')
+  expect(shown(now, revised)).toMatchObject({ allGood: null, okRest: { label: 'OK the rest' } })
+  const again = after(now, revised, [{ type: 'point-ok', name: 'Rule 1' }])
+  expect(shown(again, revised).allGood?.label).toBe('All good but 3')
   const fewer = changed(S, points => points.slice(0, 2))
   const left = shown(read(ui, fewer, T0 + 30).ui, fewer)
   expect(left.points.at(-1)).toMatchObject({

@@ -111,6 +111,14 @@ function withChanges(seen: RowWords, words: RowWords, held: RowWords): RowWords 
   return joined(from('reply'), from('answers'), isChanged('answers') ? 'answers' : 'reply')
 }
 
+/** `words` without a reply that `held` still has in its draft, once a send of answers takes that reply's place. */
+function withoutReplaced(words: RowWords, held: RowWords): RowWords {
+  const isReplaced = held.sent !== null && partOf(held.sent) === 'reply' && words.sent?.points !== undefined
+  const isInDraft = held.sent?.text === undefined && words.draft?.text === held.draft?.text
+
+  return isReplaced && isInDraft ? { ...words, draft: only(words, 'answers').draft } : words
+}
+
 function changedRows(from: TypedWords | null, to: TypedWords | null): [string, RowWords][] {
   return Object.entries(typedChanges(from, to) ?? {}).filter(([row, now]) => !isSameRow(at(from, row), now))
 }
@@ -194,7 +202,8 @@ export class TypedSaves {
     for (const [row, words] of changedRows(seen, look.words)) {
       if (words.sent === null && file.senders.get(row)?.look === look.owner) file.senders.delete(row)
       const draft = words.draft && { ...words.draft, since: words.draft.since || now }
-      const given = withChanges(at(seen, row), { ...words, draft }, at(file.typed, row))
+      const held = at(file.typed, row)
+      const given = withoutReplaced(withChanges(at(seen, row), { ...words, draft }, held), held)
       file.typed = withTypedChanges(file.typed, { [row]: given })
       const isItsSend = words.sent !== null && given.sent !== null && partOf(words.sent) === partOf(given.sent)
       if (isItsSend) file.senders.set(row, { look: look.owner, at: now })

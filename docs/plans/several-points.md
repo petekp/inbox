@@ -65,7 +65,7 @@ Exact refuses a reply over 8,000 characters. Every app uses that limit for one m
 
 - OK and Comment act on one point. A point has one answer, so a comment takes the place of an OK. Emptying the comment clears it. Enter saves the comment and closes its field in every app. It never sends the page, because a person writing several comments would send too early.
 - "Send 3 of 7" sends the answers given so far, and lists the others as not answered.
-- All good gives an OK to every point without an answer, then sends. It never covers a point with a comment, sent or not, or one that changed after the person answered it. Its label says so, as "All good but 3". Comments not sent yet go with it.
+- All good gives an OK to every point without an answer, then sends. It never covers a point with a comment, and its label says so, as "All good but 3". It is not there while a point that changed waits for a new answer. Comments not sent yet go with it.
 - "OK the rest" does the same without sending, for a person who wants to read on.
 - All good is on the page only. On the row it would approve points nobody has opened.
 

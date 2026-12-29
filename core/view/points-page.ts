@@ -166,12 +166,12 @@ function sendLabel(states: PointState[]): string {
   return isRestOpen && sending > 0 ? `Send ${sending} of ${states.length}` : 'Send'
 }
 
-/** `ALL_GOOD_LABEL`, which names the points it leaves out, as in "All good but 3 and 5". */
+/** `ALL_GOOD_LABEL`, which names the points with a comment, as in "All good but 3 and 5". */
 function allGoodLabel(states: PointState[]): string {
-  const leftOut = states.filter(s => s.answer !== null && !isOk(s)).map(s => s.number)
-  if (leftOut.length === 0) return ALL_GOOD_LABEL
+  const commented = states.filter(s => s.answer !== null && !isOk(s)).map(s => s.number)
+  if (commented.length === 0) return ALL_GOOD_LABEL
 
-  return `${ALL_GOOD_LABEL} but ${leftOut.length <= 2 ? leftOut.join(' and ') : `${leftOut.length} points`}`
+  return `${ALL_GOOD_LABEL} but ${commented.length <= 2 ? commented.join(' and ') : `${commented.length} points`}`
 }
 
 /** Why the last Send on row `row` did not go, or null when none failed. */
@@ -209,6 +209,7 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
     r => r.comment.trim() !== '' || wordsIn(field, r.name) !== null,
   )
   const hasRest = states.some(s => s.answer === null)
+  const isAllAnsweredByRest = hasRest && states.every(s => s.answer === null || s.isAnswered)
   const firstOpen = states.find(s => !s.isAnswered)
 
   return {
@@ -217,7 +218,7 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
     points: [...states.map(s => pointView(s, field, row, look)), ...removed.map(r => removedView(r, field))],
     startsAt: firstOpen && firstOpen !== states[0] ? firstOpen.point.name : null,
     send: sendOf(item, sendLabel(states), answers),
-    allGood: hasRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
+    allGood: isAllAnsweredByRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
     okRest: hasRest ? { label: 'OK the rest', event: { type: 'ok-rest' } } : null,
     note: tooLongText(item, answers) ?? failedSendText(ui, row, look),
   }
