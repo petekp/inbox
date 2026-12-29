@@ -291,19 +291,27 @@ test('a comment that nothing says arrived becomes a reply too, and one on its wa
   expect(replyTo(deliveredAs(held, 'queued'))).toBe('')
 })
 
-test('Answer each point is on a row of several sessions only where the look draws the page of points', () => {
-  const view = viewOf(S, freshUi(LOOK), T0)
+test('Answer each point is on a row of several sessions only where the look draws the page of points, in place of Open previews', () => {
+  const s = withItems(
+    S,
+    S.ledger.items.map(i => (i.id === 'i1' ? { ...i, previewPage: '/state/previews.html' } : i)),
+  )
+  const view = viewOf(s, freshUi(LOOK), T0)
   const summary = sessionSummaryOf({
     ...{ sessionKey: 'herdr:local:s1', sessionId: 's1', provider: 'herdr', client: 'claude-code' },
-    ...{ host: 'local', name: 'Builds', project: '/repo/app', agent: 'Claude', writtenAt: T0, session: S, view },
+    ...{ host: 'local', name: 'Builds', project: '/repo/app', agent: 'Claude', writtenAt: T0, session: s, view },
   })
   const row = buildScopedView({ summaries: [summary], scope: { kind: 'all' } }).asks.find(r => r.ask.id === 'i1')
   if (!row) throw new Error('no row for the question')
-  const main = (hasPointsPage: boolean) =>
-    scopedAskButtons(row, false, true, ownRowOf(view, 'i1'), hasPointsPage)
-      .filter(b => b.emphasis === 'primary')
-      .map(b => b.label)
+  const drawn = (hasPointsPage: boolean) => {
+    const buttons = scopedAskButtons(row, false, true, ownRowOf(view, 'i1'), hasPointsPage)
 
-  expect(main(false)).toEqual(['Reply'])
-  expect(main(true)).toEqual(['Answer each point'])
+    return {
+      main: buttons.filter(b => b.emphasis === 'primary').map(b => b.label),
+      hasPreviews: buttons.some(b => b.label === 'Open previews'),
+    }
+  }
+
+  expect(drawn(false)).toEqual({ main: ['Reply'], hasPreviews: true })
+  expect(drawn(true)).toEqual({ main: ['Answer each point'], hasPreviews: false })
 })

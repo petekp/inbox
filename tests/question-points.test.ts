@@ -2,18 +2,27 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { EMPTY } from '../core/domain/ledger'
+import { carryText } from '../core/domain/inbox-text'
 import { applyUpdate } from '../core/domain/ledger-update'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { messages } from '../core/domain/press-messages'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { toolAnswer } from '../core/runtime/tools'
-import type { Item, Ledger, Point, PointAnswer, ToolFields } from '../types'
+import { recordClose, toolAnswer } from '../core/runtime/tools'
+import type { DelegateSession } from '../core/remote/hc-terminals'
+import type { Item, LastAction, Ledger, Point, PointAnswer, ToolFields } from '../types'
 
 const WITH_POINTS: ToolFields = { ...TOOL_FIELDS, record: [...new Set([...TOOL_FIELDS.record, 'points'])] }
 const WITHOUT_POINTS: ToolFields = { ...TOOL_FIELDS, record: TOOL_FIELDS.record.filter(f => f !== 'points') }
 const START: Ledger = { ...EMPTY, turn: 1 }
 
-const record = (ledger: Ledger, input: Record<string, unknown>, fields = WITH_POINTS) =>
+const record = (
+  ledger: Ledger,
+  input: Record<string, unknown>,
+  fields = WITH_POINTS,
+  turnStartedAt: number | null = null,
+  lastActions: Record<string, LastAction> = {},
+  delegate: DelegateSession | null = null,
+) =>
   toolAnswer(
     CLAUDE_CODE,
     ledger,
@@ -21,9 +30,9 @@ const record = (ledger: Ledger, input: Record<string, unknown>, fields = WITH_PO
     'record',
     input,
     1000,
-    { lastActions: {}, turnStartedAt: null },
+    { lastActions, turnStartedAt },
     fields,
-    null,
+    delegate,
     [],
   )
 
@@ -98,6 +107,18 @@ describe('a question with points', () => {
     expect(record(START, { ...rules, points: ['Only one'] }).result).toContain('points has 1')
   })
 
+  test('gives the agent each point with the answer it got, for after its context is compacted', () => {
+    const { ledger } = record(START, rules)
+    const item = firstItem(ledger)
+    const answers = {
+      'Page keeps its place': answerTo(item, 'Page keeps its place', null),
+      'Header stays': answerTo(item, 'Header stays', 'Only on\na phone'),
+    }
+    expect(carryText(withSent(ledger, answers), 'T')).toContain(
+      'points: 1 Page keeps its place (OK) / 2 Header stays (comment: Only on a phone) / 3 Tabs remember (not answered)',
+    )
+  })
+
   test('is not recorded for an agent whose record tool has no points', () => {
     const { ledger, result } = record(START, rules, WITHOUT_POINTS)
     expect(ledger).toBe(START)
@@ -136,6 +157,45 @@ describe('a question with points', () => {
         ['Tabs remember', undefined],
         ['Page keeps its place', null],
       ])
+    }
+  })
+
+  test('keeps the text and the answer of a point a record by id names alone, and takes a new text', () => {
+    const { ledger } = record(START, rules)
+    const item = firstItem(ledger)
+    const sent = withSent(ledger, { 'Page keeps its place': answerTo(item, 'Page keeps its place', null) })
+    const named = firstItem(
+      record(sent, { id: 'i1', points: ['Page keeps its place', 'Tabs remember\nFor an hour.'] }).ledger,
+    )
+    expect(named.points?.map(p => [p.text, p.answer?.on.text])).toEqual([
+      ['It never moves by itself.', 'It never moves by itself.'],
+      ['For an hour.', undefined],
+    ])
+  })
+
+  test('opens again when the agent closed it this turn and then gives the points left by id, and not later', () => {
+    const { ledger } = record(START, rules)
+    const sent = withSent(ledger, { 'Header stays': answerTo(firstItem(ledger), 'Header stays', null) })
+    const points = ['Page keeps its place', 'Tabs remember']
+    for (const close of [{ answer: 'OK to the header' }, { reason: 'the header is settled' }]) {
+      const inTurn = { lastActions: {}, turnStartedAt: 900 }
+      const closed = recordClose(CLAUDE_CODE, sent, { id: 'i1', ...close }, 950, inTurn).ledger
+      expect(closed.items).toEqual([])
+      const left = record(closed, { id: 'i1', points }, WITH_POINTS, 900)
+      expect(firstItem(left.ledger).points?.map(p => [p.name, p.text])).toEqual([
+        ['Page keeps its place', 'It never moves by itself.'],
+        ['Tabs remember', 'Each keeps its scroll.'],
+      ])
+      expect(left.ledger.closed).toEqual([])
+      expect(left.result).toStartWith(
+        'Reopened. The user sees it in the /inbox pane again. This record changed its points.',
+      )
+      expect(record(closed, { id: 'i1', points }, WITH_POINTS, 990).ledger).toBe(closed)
+      for (const refused of [{ context: 'Still jumps' }, { points: [] }, { points: ['Tabs remember'] }])
+        expect(record(closed, { id: 'i1', ...refused }, WITH_POINTS, 900).ledger).toBe(closed)
+      const said = { action: 'type', kind: 'talk', at: 960, text: 'All fine, build it' } as const
+      expect(record(closed, { id: 'i1', points }, WITH_POINTS, 900, { i1: said }).ledger).toBe(closed)
+      expect(record(closed, { id: 'i1', points }, WITH_POINTS, 900, {}, { parent: 't1' }).ledger).toBe(closed)
     }
   })
 

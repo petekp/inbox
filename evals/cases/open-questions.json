@@ -383,5 +383,80 @@
         "cleanFormat": true
       }
     ]
+  },
+  {
+    "name": "answers-to-some-points-close-nothing",
+    "about": "The user answered two of a question’s four points, so it stays open, and the comment and the points left become no second question.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 4,
+      "card": {
+        "goal": "Redesign the settings screen",
+        "done": ["Wrote four rules for the screen"],
+        "now": "Waiting for the rules to be approved",
+        "running": []
+      },
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Approve the four rules for the settings screen?",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 3,
+          "at": 3,
+          "points": [
+            {
+              "name": "One column",
+              "text": "Every setting sits in one column.",
+              "answer": {
+                "comment": null,
+                "on": {
+                  "text": "Every setting sits in one column."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Saves itself",
+              "text": "A change saves at once, with a mark beside it.",
+              "answer": {
+                "comment": "Say it in words, not only a mark",
+                "on": {
+                  "text": "A change saves at once, with a mark beside it."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Danger last",
+              "text": "Anything that deletes sits at the bottom."
+            },
+            {
+              "name": "Search on top",
+              "text": "A search field stays above the list."
+            }
+          ]
+        }
+      ]
+    },
+    "exchange": {
+      "person": "Re \"Approve the four rules for the settings screen?\":\nOK: 1 One column.\nComment on 2 Saves itself: Say it in words, not only a mark.\nNot answered: 3 Danger last, 4 Search on top.",
+      "turn": 4,
+      "reply": "I changed Saves itself: a change now shows the word “Saved” beside it. One column is settled. Danger last and Search on top still need your answer before I build the screen."
+    },
+    "checks": [
+      {
+        "open": "i3"
+      },
+      {
+        "added": 0
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
   }
 ]

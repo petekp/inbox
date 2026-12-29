@@ -4,7 +4,7 @@ import { reopenItem } from '../domain/ledger-close'
 import { answersInFlight, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
 import { conversationRead } from '../domain/conversation'
-import { isAskingIn, withArrivedAnswers } from '../domain/point-sends'
+import { isAskingIn, withArrivedPoints } from '../domain/point-sends'
 import { sliceHead } from '../domain/text'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
@@ -223,9 +223,8 @@ export function hasLedger(s: Session): boolean {
 export function ledgerWithoutPresses(s: Session): Ledger {
   const inFlight = answersInFlight(s.ledger.closed, s)
   const reopened = [...inFlight].reduce(reopenItem, withArrivedReplies(s.ledger, s.lastActions))
-  const items = reopened.items.map(i => withArrivedAnswers(i, s.lastActions[i.id]))
 
-  return { ...reopened, items }
+  return withArrivedPoints(reopened, s.lastActions)
 }
 
 /**

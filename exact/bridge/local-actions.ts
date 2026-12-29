@@ -1,3 +1,4 @@
+import { previewTargets } from '../../core/domain/option-previews'
 import { pressRowId } from '../../core/view/pr-press'
 import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { keepDownload } from './artifacts'
@@ -68,7 +69,7 @@ async function sessionAction(id: string, key: string, row: string, version: stri
       binding,
       projectFolder: current.projectFolder,
       session: current.snapshot.name || 'an agent session',
-      optionPreviews: question ? Object.values(question.optionPreviews ?? {}) : null,
+      optionPreviews: question ? previewTargets(question) : null,
     },
   }
 }

@@ -1,17 +1,21 @@
 import { answersFitLine } from '../../core/view/action-plan'
 import type { RowPart } from '../../core/view/row-parts'
 import type { Button, Line } from './panel-lines'
-import { visibleLength, wrapText } from './panel-text'
+import { visibleLength, withLongWordsBroken, wrapText } from './panel-text'
 import type { PartAt } from './panel-row-parts'
 import type { Style } from './panel'
 
-/** An open ask's Holds up line and context, in that order, each from `partAt`. */
+/** An open ask's Holds up line, context and points, in that order, each from `partAt`. */
 export function askTextLines({ row }: Line, partAt: PartAt, width: number, s: Style): string[] {
   if (!row || row.state.is === 'settled') return []
-  const text = (part: RowPart, t: string | null): string[] =>
-    t === null ? [] : wrapText(t, Math.max(10, width - partAt(part) - 1)).map(l => ' '.repeat(partAt(part)) + s.dim(l))
+  const text = (part: RowPart, t: string | null): string[] => {
+    if (t === null) return []
+    const room = Math.max(10, width - partAt(part) - 1)
 
-  return [...text('holdsUp', row.holdsUpLine), ...text('context', row.contextLine)]
+    return wrapText(withLongWordsBroken(t, room), room).map(l => ' '.repeat(partAt(part)) + s.dim(l))
+  }
+
+  return [...text('holdsUp', row.holdsUpLine), ...text('context', row.contextLine), ...text('detail', row.pointLines)]
 }
 
 /** The lines one branch of a row's connector leads to, as they draw from the end of its arm. */

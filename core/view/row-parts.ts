@@ -8,7 +8,7 @@ import type { RowView } from './rows'
  *   a failed send there, and any other status in the title's line, where the Codex tab and omp draw every one.
  * - `command`: the command the agent's own dialog asks about.
  * - `holdsUp`, `context`: the Holds up line, and why the agent asked or where its dialog is answered.
- * - `detail`, `file`: a finding's detail and its relevant file.
+ * - `detail`, `file`: a finding's detail, or a question's points in a look with no page for them, and a finding's file.
  * - `answer`, `note`: one answer's button, stacked, and the note under it.
  * - `answers`, `reason`: the answers side by side on one line, and the recommendation's reason under them. A task's steps
  *   and results are `answers` too, which wrap.
@@ -173,7 +173,7 @@ type ShownParts = {
 
 /** The parts an open row draws, in order. Every look draws a row's parts in this order, each `partGap` apart. */
 export function rowParts(
-  view: Pick<RowView, 'commandLine' | 'holdsUpLine' | 'contextLine' | 'detail' | 'fileName'>,
+  view: Pick<RowView, 'commandLine' | 'holdsUpLine' | 'contextLine' | 'pointLines' | 'detail' | 'fileName'>,
   shown: ShownParts,
 ): RowPart[] {
   const { answers } = shown
@@ -191,7 +191,7 @@ export function rowParts(
     ...has('command', view.commandLine),
     ...has('holdsUp', view.holdsUpLine),
     ...has('context', view.contextLine),
-    ...has('detail', view.detail),
+    ...has('detail', view.detail ?? view.pointLines),
     ...has('file', view.fileName),
     ...answerParts,
     ...has('status', shown.hasStatus),

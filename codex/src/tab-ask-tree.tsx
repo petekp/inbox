@@ -10,7 +10,7 @@ import type { Key, Row } from './tab-state'
 
 /** A line of text over the answers, the part `part`. */
 type Entry = {
-  part: 'command' | 'holdsUp' | 'context'
+  part: 'command' | 'holdsUp' | 'context' | 'detail'
   draw: (above: RowPart) => ComponentChildren
 }
 
@@ -150,7 +150,7 @@ export function askTree(
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
   const drawn = options.length > 0 ? connector : null
   const command = r.commandLine ? withWholeFlags(r.commandLine) : null
-  const hasText = Boolean(command || holdsUp || r.contextLine)
+  const hasText = Boolean(command || holdsUp || r.contextLine || r.pointLines)
   if (drawn === null && !hasText) return {}
 
   const entries: Entry[] = [
@@ -185,6 +185,18 @@ export function askTree(
             draw: (above: RowPart) => (
               <p class="context-line supporting" {...partAttrs(above, 'context')}>
                 {r.contextLine}
+              </p>
+            ),
+          },
+        ]
+      : []),
+    ...(r.pointLines
+      ? [
+          {
+            part: 'detail' as const,
+            draw: (above: RowPart) => (
+              <p class="pre-line supporting" {...partAttrs(above, 'detail')}>
+                {r.pointLines}
               </p>
             ),
           },

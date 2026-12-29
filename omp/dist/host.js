@@ -1977,27 +1977,28 @@ function isPreviewStep(help, previews) {
   const target = help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
   return target !== null && targets.includes(target);
 }
-function hasPreviews(item) {
-  return item.options.some((o) => item.optionPreviews?.[o] !== undefined);
-}
+var pointChoices = (points) => points.flatMap((p, i) => p.preview ? [{ name: `${i + 1}. ${p.name}`, summary: p.text, preview: p.preview }] : []);
+var previewChoices = (item) => item.points ? pointChoices(item.points) : item.options.map((name) => ({
+  name,
+  summary: item.optionDescriptions?.[name] ?? "",
+  preview: item.optionPreviews?.[name] ?? ""
+}));
+var previewTargets = (item) => previewChoices(item).flatMap((c) => c.preview ? [c.preview] : []);
+var hasPreviews = (item) => previewTargets(item).length > 0;
 function previewEffects(item, there = null) {
   if (!item.previewPage)
     return [];
   return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
 function previewPageData(item) {
-  const isRec = (o) => o === item.rec;
-  const options = [...item.options.filter(isRec), ...item.options.filter((o) => !isRec(o))];
+  const isRec = (c) => c.name === item.rec;
+  const choices = previewChoices(item);
   return {
     question: item.ask,
     context: item.context ?? "",
     pick: item.rec ?? "",
     reason: item.recReason ?? "",
-    choices: options.map((name) => ({
-      name,
-      summary: item.optionDescriptions?.[name] ?? "",
-      preview: item.optionPreviews?.[name] ?? ""
-    }))
+    choices: [...choices.filter(isRec), ...choices.filter((c) => !isRec(c))]
   };
 }
 function previewPageText(template, item) {
@@ -3011,9 +3012,10 @@ function recordedPoints(input, before, pictures) {
     const old = before?.find((p) => sameText(p.name, name));
     const shown = previews === null ? old ?? {} : copiedPreview(previews[name], pictures);
     const { preview, noPicture, beforePreview, opens } = shown;
+    const isNameOnly = text === "" && old !== undefined;
     return {
       name,
-      text,
+      text: isNameOnly ? old.text : text,
       ...preview ? { preview } : {},
       ...noPicture ? { noPicture } : {},
       ...beforePreview ? { beforePreview } : {},
@@ -3372,8 +3374,8 @@ var ANTIGRAVITY = {
       reason: "The side pane draws one conversation and points to no other session. The Herdr look draws the next row for the sessions of the agy CLI."
     },
     "question-points": {
-      kind: "unsupported",
-      reason: "Draws no page for the points yet, and no agent can record any."
+      kind: "different",
+      reason: "Lists the points under the question, with Reply. It has no page to answer them on yet."
     },
     "agent-milestones": { kind: "full" },
     "milestone-offer": { kind: "full" }
@@ -3533,8 +3535,8 @@ var CLAUDE_CODE = {
       reason: "A pane draws one conversation and knows of no other session, so an empty tab points to none."
     },
     "question-points": {
-      kind: "unsupported",
-      reason: "Draws no page for the points yet, and no agent can record any."
+      kind: "different",
+      reason: "Lists the points under the question, with Reply. It has no page to answer them on yet."
     },
     "agent-milestones": { kind: "full" },
     "milestone-offer": { kind: "full" }
@@ -3739,8 +3741,8 @@ var CODEX = {
       reason: "The tab draws one chat and knows of no other session, so an empty tab points to none."
     },
     "question-points": {
-      kind: "unsupported",
-      reason: "Draws no page for the points yet, and no agent can record any."
+      kind: "different",
+      reason: "Lists the points under the question, with Reply. It has no page to answer them on yet."
     },
     "agent-milestones": { kind: "full" },
     "milestone-offer": {
@@ -3912,8 +3914,8 @@ var OMP = {
       reason: "The panel draws one omp session and knows of no other, so an empty tab points to none."
     },
     "question-points": {
-      kind: "unsupported",
-      reason: "Draws no page for the points yet, and no agent can record any."
+      kind: "different",
+      reason: "Lists the points under the question, with Reply. It has no page to answer them on yet."
     },
     "agent-milestones": { kind: "full" },
     "milestone-offer": { kind: "full" }
@@ -6558,7 +6560,7 @@ var RECORD_SCHEMA = {
   properties: withLimits({
     id: {
       type: "string",
-      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options or points only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
     },
     kind: {
       type: "string",
@@ -6576,7 +6578,12 @@ var RECORD_SCHEMA = {
     options: {
       type: "array",
       items: { type: "string" },
-      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8, unless you give points. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+    },
+    points: {
+      type: "array",
+      items: { type: "string" },
+      description: `For a question: ${MIN_POINTS} to ${MAX_POINTS} things the user judges one by one, one text for each, in place of options, option_notes and rec. The first line is its name, at most ${POINT_LIMITS.name} characters. The lines after it say what the user would agree to, in at most ${POINT_LIMITS.text} characters of plain text. The user answers each with OK or a comment, or leaves it for later. A comment you can act on settles its point. While any is unsettled, do not close the question: record it by its id with only those points and their text. When one is left, give options for it instead.`
     },
     option_notes: {
       type: "array",
@@ -6586,7 +6593,7 @@ var RECORD_SCHEMA = {
     previews: {
       type: "array",
       items: { type: "string" },
-      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
+      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side. With points, give one for each point, in their order.'
     },
     rec: {
       type: "string",
@@ -7026,6 +7033,13 @@ function isCompareInBackground(client) {
 
 // ../core/domain/point-opens.ts
 var isLink = (preview) => /^https:/i.test(preview);
+function kindOf(preview) {
+  if (isLink(preview))
+    return "link";
+  if (isPicture(preview))
+    return "picture";
+  return /\.html?$/i.test(preview) ? "page" : "file";
+}
 function copyInstead(preview, name, there) {
   if (isLink(preview))
     return there === null ? null : linkCopy(preview, name);
@@ -7381,6 +7395,10 @@ function withArrivedAnswers(item, last) {
   const open = openSends(last);
   return item.points && open.size > 0 ? { ...item, points: withoutSends(item.points, open) } : item;
 }
+var withArrivedPoints = (ledger, lastActions) => ({
+  ...ledger,
+  items: ledger.items.map((i) => withArrivedAnswers(i, lastActions[i.id]))
+});
 function answersNotArrived(item, last, sending) {
   const points = withArrivedAnswers(item, last).points ?? [];
   return Object.entries(latestAnswers(last, sending)).flatMap(([name, { answer, went }]) => {
@@ -7389,6 +7407,17 @@ function answersNotArrived(item, last, sending) {
     return point && !isWithAgent ? [{ name: point.name, went }] : [];
   });
 }
+function itemTold(item, last, sending) {
+  const read = withArrivedAnswers(item, last);
+  const coming = answersNotArrived(item, last, sending).flatMap(({ name, went }) => went === "pending" ? [name] : []);
+  if (!read.points || coming.length === 0)
+    return read;
+  return { ...read, points: read.points.map((p) => coming.includes(p.name) ? { ...p, isAnswerComing: true } : p) };
+}
+var withPointsTold = (ledger, s) => ({
+  ...ledger,
+  items: ledger.items.map((i) => itemTold(i, s.lastActions[i.id], sendingIds(s.sent)))
+});
 function allOkArrivedAt(item, last, sending) {
   if (last?.action !== "answer-points" || last.kind !== "mark")
     return null;
@@ -7647,6 +7676,7 @@ function helpKeys(look) {
       return [
         { keys: `tab ${tabKeys}`, does: "Switch tabs" },
         { keys: "\u2191 \u2193 j k", does: "Move between rows, or scroll a page" },
+        { keys: "\u2191 \u2193", does: "Scroll a row taller than the panel, before moving on" },
         { keys: "\u2190 \u2192", does: "Pick a button" },
         { keys: "\u21B5", does: "Press the picked button" },
         { keys: "t", does: "Reply to the selected row" },
@@ -8806,10 +8836,19 @@ function screenText(host, isOpen, tab) {
 function latestBatch(ledger) {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn && !i.startsMilestone);
 }
+function pointText({ number, point, answer, isAnswered }) {
+  const comment = answer?.comment?.replace(/\s+/g, " ");
+  const given = isAnswered ? comment ? `comment: ${comment}` : "OK" : "not answered";
+  const said = point.isAnswerComing ? "their answer is on its way to you" : given;
+  return `${number} ${point.name} (${said})`;
+}
+var pointsText = (points) => `points: ${pointStates(points, {}).map(pointText).join(" / ")}`;
 function describe(item) {
   const parts = [`"${item.ask}"`];
   if (item.options.length > 0)
     parts.push(`options: ${item.options.join(" / ")}`);
+  if (item.points)
+    parts.push(pointsText(item.points));
   if (item.rec)
     parts.push(`recommended: ${item.rec}${item.recReason ? `, because ${item.recReason}` : ""}`);
   if (item.kind === "task")
@@ -10165,7 +10204,8 @@ function dialogRow(dialog, agent) {
     optionDescriptions: [],
     commandLine: dialog.command ? drawableText(dialog.command) : null,
     holdsUpLine: null,
-    contextLine: `Answer in ${agent}'s dialog.`
+    contextLine: `Answer in ${agent}'s dialog.`,
+    pointLines: null
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -13483,11 +13523,19 @@ function recText(item, canSend) {
   return item.recReason || !canSend("why") ? "" : " It has no why: record it again with why, so the user sees your reason.";
 }
 function previewsText(item, canSend) {
+  if (item.points)
+    return pointPicturesText(item, item.points, canSend);
   const isUnpreviewedDesignChoice = item.isDesignChoice === true && item.options.length >= 2 && !hasPreviews(item);
   return isUnpreviewedDesignChoice && canSend("previews") ? " It has no previews: when you made an image, page or file that shows each option, record it again with previews." : "";
 }
+function pointPicturesText({ helps }, points, canSend) {
+  const isAnyShown = helps.length > 0 || points.some((p) => p.preview !== undefined || p.noPicture !== undefined);
+  return !isAnyShown && canSend("previews") ? " Its points have no pictures: when you made an image, page or file that shows one, record it again with previews." : "";
+}
 function approvalText(item, canSend) {
-  const isAnyPreviewed = Object.keys(item.optionPreviews ?? {}).length > 0 || item.points?.some((p) => p.preview !== undefined) === true;
+  if (item.points)
+    return "";
+  const isAnyPreviewed = Object.keys(item.optionPreviews ?? {}).length > 0;
   return isApproval(item) && item.helps.length === 0 && !isAnyPreviewed && canSend("steps") ? " The user can't approve what they can't see: when there is something to look at, record it again with a screenshot, page or file in steps." : "";
 }
 
@@ -14423,13 +14471,13 @@ function recordItemById(ledger, item, call) {
     personLine: `Updated: ${value.ask}`
   };
 }
-function reopenDismissedItem(ledger, dismissed, call) {
-  const { id, kind, ask, at } = dismissed;
-  const { dialog: _dialog, ...kept } = dismissed.item ?? {
+function reopenClosedItem(ledger, closedItem, call) {
+  const { id, kind, ask, at } = closedItem;
+  const { dialog: _dialog, ...kept } = closedItem.item ?? {
     id,
     kind,
     ask,
-    label: dismissed.label ?? null,
+    label: closedItem.label ?? null,
     options: [],
     rec: null,
     helps: [],
@@ -14437,7 +14485,7 @@ function reopenDismissedItem(ledger, dismissed, call) {
     at
   };
   const item = { ...kept, from: "record" };
-  const closed = ledger.closed.map((c) => c === dismissed ? { ...c, item } : c);
+  const closed = ledger.closed.map((c) => c === closedItem ? { ...c, item } : c);
   const reopened = reopenItem({ ...ledger, closed }, id);
   const r = itemRecord(reopened, item, call);
   const refusal = "refusal" in r ? r.refusal : askedElsewhereRefusal(reopened, item, r.value, call.below);
@@ -14477,7 +14525,7 @@ function recordById(host, ledger, raw, now, fields, files = NO_RECORD_FILES, bel
     const isOtherSort = raw.kind !== undefined && raw.kind === "finding" !== "title" in closed;
     if (isOtherSort)
       return recordInPlaceOf(ledger, closed, call);
-    return "title" in closed ? reopenDismissedFinding(host, ledger, closed, raw) : reopenDismissedItem(ledger, closed, call);
+    return "title" in closed ? reopenDismissedFinding(host, ledger, closed, raw) : reopenClosedItem(ledger, closed, call);
   }
   return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed, answers)}. ${isSettled2(ledger, closed) ? ASK_SETTLED_IN_REPLY : "Leave out id to record a new one."}` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
 }
@@ -14486,7 +14534,7 @@ function recordById(host, ledger, raw, now, fields, files = NO_RECORD_FILES, bel
 var NAME_BY_CONTENT = "Name it by what it says, never by its id.";
 function recordDescription(host) {
   return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing. When the "inbox:" text says this is a delegate session, record only findings, and send questions and tasks where it says.
-- question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". A question you can offer no answers to, such as what they saw, goes in your reply only.
+- question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". When they must judge several things of one kind one by one, such as design rules, give each as one of its points instead of options. An act you hold, such as a merge, is never a point, nor is a choice between answers or another subject: ask each as its own question. Ask about a whole plan once, with options. A question you can offer no answers to, such as what they saw, goes in your reply only.
 - task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
 - finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it in your reply. In detail, say why it matters, then what you would do and where, in at most 25 words. The user reads it under the title. When they ask for the fix, you may have only the title, these words and path to go on. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
 Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work that need no answer.`;
@@ -14511,8 +14559,11 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       const isAsk = isAskRecord(input, ledger);
       if (delegate && isAsk)
         return unchanged(ledger, delegateRefusal(delegate));
-      if (trimmed(input.id) !== "")
-        return recordById(host, ledger, input, now, fields, files, below, answers);
+      if (trimmed(input.id) !== "") {
+        const call = { host, raw: input, now, fields, files, below, answers };
+        const left = delegate ? null : recordPointsLeft(ledger, call, presses);
+        return left ?? recordById(host, ledger, input, now, fields, files, below, answers);
+      }
       const repeated = isAsk ? repeatedBelow(below, plainAsk(trimmed(input.ask))) : undefined;
       if (repeated)
         return unchanged(ledger, repeatedBelowRefusal(repeated));
@@ -14526,8 +14577,9 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       return setMilestones(host, ledger, input, now, prViews);
   }
 }
+var idOf = (input) => trimmed(input.id).replace(/^\[|\]$/g, "");
 function isAskRecord(input, ledger) {
-  const id = trimmed(input.id).replace(/^\[|\]$/g, "");
+  const id = idOf(input);
   const isAskKind = input.kind === "question" || input.kind === "task";
   if (id === "")
     return isAskKind;
@@ -14569,8 +14621,21 @@ function recordAfterOwnClose(host, ledger, input, now, presses, fields, files, a
   }
   return null;
 }
+function recordPointsLeft(ledger, call, { turnStartedAt }) {
+  const { raw, answers } = call;
+  const id = idOf(raw);
+  const closed = ledger.closed.findLast((c) => c.id === id);
+  const hasSome = (field) => Array.isArray(field) && field.length > 0;
+  const givesWhatIsLeft = raw.kind !== "finding" && (hasSome(raw.points) || hasSome(raw.options));
+  const isAnsweredSince = answers.replies.has(id) || answers.unsent.has(id);
+  if (!closed?.item?.points || !givesWhatIsLeft || isAnsweredSince)
+    return null;
+  const isClosedByAgent = closed.how === "claude" || closed.how === "answered" && closed.closedBy === "agent";
+  const isClosedThisTurn = turnStartedAt !== null && closed.at >= turnStartedAt;
+  return isClosedByAgent && isClosedThisTurn ? reopenClosedItem(ledger, closed, call) : null;
+}
 function recordClose(host, ledger, input, now, presses) {
-  const id = trimmed(input.id).replace(/^\[|\]$/g, "");
+  const id = idOf(input);
   const answer = trimmed(input.answer);
   const reason = trimmed(input.reason);
   if (id === "" || answer === "" && reason === "")
@@ -14618,7 +14683,10 @@ function recordClose(host, ledger, input, now, presses) {
   const earlier = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
   if (earlier)
     return unchanged(ledger, `Already closed: ${closedHow(earlier, closedAnswers(ledger.closed, presses.lastActions))}.`);
-  return unchanged(ledger, [`Not closed: no open item or finding has the id ${id}.`, ...openLines(ledger)].join(`
+  return unchanged(ledger, [
+    `Not closed: no open item or finding has the id ${id}.`,
+    ...openLines(withPointsTold(ledger, { lastActions: presses.lastActions, sent: presses.sent ?? [] }))
+  ].join(`
 `));
 }
 var STAYS_OPEN = /^\W*(?:(?:it|this|that|i|we|the (?:question|task|finding|row))(?:['\u2019](?:s|ll|m|ve)|\s+(?:is|was|has|will|am))?\s+)?(?:kept|keep(?:ing)?|leav(?:e|ing)|left|stays?|still|remains?|been\s+(?:kept|left))(?:\s+(?:it|this|that))?\s+open(?:\s+(?:for now|until\b[^;.]*))?\W*$/i;
@@ -15562,6 +15630,28 @@ function actionLines(keys, more, { width, gap, separator }) {
   return { lines, isFollowUpLineNew };
 }
 
+// ../core/view/point-lines.ts
+var oneLine5 = (text) => text.replace(/\s+/g, " ").trim();
+function answerWord(s) {
+  if (s.answer === null)
+    return null;
+  if (!s.isCurrent)
+    return "changed";
+  return isOk(s) ? "OK" : "commented";
+}
+function pointLine(s) {
+  const { preview } = s.point;
+  const words = [preview ? kindOf(preview) : null, answerWord(s)].filter((word) => word !== null);
+  const name = `${s.number}. ${oneLine5(s.point.name)}${words.length > 0 ? ` (${words.join(", ")})` : ""}`;
+  const text = oneLine5(s.point.text);
+  return text ? `${name}: ${text}` : name;
+}
+function pointLinesOf(item, last, sending) {
+  const points = item ? itemWithSent(item, last, sending).points : undefined;
+  return points?.length ? pointStates(points, {}).map(pointLine).join(`
+`) : null;
+}
+
 // ../core/view/view.ts
 function needsYouOrder(ledger) {
   const questions = [];
@@ -15742,6 +15832,7 @@ function inboxView({
       return withSentAt(handOffState(last, fixLabel(finding)), last);
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
+  const sendingAnswers = sendingIds(sent);
   const rowOf = (row) => {
     const state = stateOf(row.id);
     const last = lastThere(lastActions[row.id], row);
@@ -15760,7 +15851,8 @@ function inboxView({
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
-      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
+      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
+      pointLines: state.is === "settled" ? null : pointLinesOf(row.item, lastActions[row.id], sendingAnswers)
     };
   };
   const itemRow = (item) => {
@@ -16898,7 +16990,7 @@ function withTeam(o, { names, needs }) {
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
 var NOT_IN_TEXT = "Built, not in use yet";
-var oneLine5 = (text) => text.replace(/\s+/g, " ").trim();
+var oneLine6 = (text) => text.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -16926,7 +17018,7 @@ var needRowOf = (stepId, { mark, tone, text, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine5(text),
+  text: oneLine6(text),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -17089,7 +17181,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine5(item.ask),
+      name: oneLine6(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -17099,7 +17191,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text, ask
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine5(text), text: notes.join(" \xB7 ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine6(text), text: notes.join(" \xB7 ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
@@ -17526,7 +17618,7 @@ function completedAttempt(state, deliveryId, outcome) {
   return { session, carried: { ids, arrived } };
 }
 function recorded(host, s, tool, args, now, fields, delegate, earlier = [], below = [], files = NO_RECORD_FILES) {
-  const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt };
+  const presses = { lastActions: s.lastActions, sent: s.sent, turnStartedAt: s.presence.turnStartedAt };
   const read = withoutOfferRows(s.ledger);
   const r = toolAnswer(host, read, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files);
   const changed = withOfferRows(r.ledger, s.ledger);
@@ -19594,6 +19686,18 @@ function wrapText(text, width) {
   }
   return out;
 }
+function withLongWordsBroken(text, width) {
+  return text.replace(/(?:\S|\xa0)+/g, (word) => {
+    const pieces = [];
+    let rest = word;
+    while (cellWidth(rest) > width) {
+      const piece = cutToCells(rest, width);
+      pieces.push(piece);
+      rest = rest.slice(piece.length);
+    }
+    return [...pieces, rest].join(" ");
+  });
+}
 function wrapResult(text, width) {
   const lead = responseLeadCells(text);
   if (lead === 0)
@@ -19664,8 +19768,13 @@ function inlineIndented(text, indent, width, maxLines, paint, s) {
 function askTextLines({ row }, partAt, width, s) {
   if (!row || row.state.is === "settled")
     return [];
-  const text = (part, t) => t === null ? [] : wrapText(t, Math.max(10, width - partAt(part) - 1)).map((l) => " ".repeat(partAt(part)) + s.dim(l));
-  return [...text("holdsUp", row.holdsUpLine), ...text("context", row.contextLine)];
+  const text = (part, t) => {
+    if (t === null)
+      return [];
+    const room = Math.max(10, width - partAt(part) - 1);
+    return wrapText(withLongWordsBroken(t, room), room).map((l) => " ".repeat(partAt(part)) + s.dim(l));
+  };
+  return [...text("holdsUp", row.holdsUpLine), ...text("context", row.contextLine), ...text("detail", row.pointLines)];
 }
 function answerBranches(line, room, s, cell, labelCells) {
   const answers = line.buttons.flatMap((b, index) => b.option ? [{ b, index, note: b.option.note }] : []);
@@ -20911,7 +21020,8 @@ function withShared(before, shared) {
     opened: before.opened === cursor && !isTabChanged ? before.opened : null,
     lostField: shared.typing === null ? before.lostField : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
-    pageReveal: isTabChanged ? isRowTab(shared.tab) ? null : true : before.pageReveal
+    pageReveal: isTabChanged ? isRowTab(shared.tab) ? null : true : before.pageReveal,
+    rowScroll: before.rowScroll
   };
 }
 function applyEvents(screen, ui, events, now) {
@@ -21007,6 +21117,16 @@ function lostFieldKey(key, plan) {
 }
 var isUpKey = (key) => key === "up" || key === "k";
 var isStepKey = (key) => isUpKey(key) || key === "down" || key === "j";
+function rowScrollKey({ rowScroll }, selected, key, isOnlyRow) {
+  const { rowId, up, above } = rowScroll;
+  const isArrow = key === "up" || key === "down";
+  if (!isArrow || above === 0 || rowId !== selected?.id)
+    return null;
+  const to = Math.min(above, Math.max(0, key === "up" ? up + 1 : up - 1));
+  if (to === up && !isOnlyRow)
+    return null;
+  return { patch: { rowScroll: { ...rowScroll, up: to } } };
+}
 function rowTabKey(screen, ui, lines, selected, key, now) {
   const tabLine = lines.find((l) => l.isTabButtons && l.buttons.some((b) => b.key === key));
   const tabButton = tabLine?.buttons.find((b) => b.key === key);
@@ -21014,6 +21134,9 @@ function rowTabKey(screen, ui, lines, selected, key, now) {
     return activate(screen, ui, tabLine, tabButton);
   if (isStepKey(key)) {
     const ids = lines.filter((l) => isSelectable(l) || l.id === selected?.id).map((l) => l.id);
+    const scroll = rowScrollKey(ui, selected, key, ids.length === 1);
+    if (scroll)
+      return scroll;
     return ids.length > 0 ? { events: [{ type: "step", by: isUpKey(key) ? -1 : 1, ids }] } : {};
   }
   if (key === UNDO_KEY)
@@ -21096,7 +21219,7 @@ function handleKey(screen, ui, key, now, text) {
   const local = plan.patch ?? {};
   return {
     ...result,
-    ui: { ...result.ui, ...local },
+    ui: { ...result.ui, rowScroll: { ...ui.rowScroll, up: 0 }, ...local },
     ...plan.press ? { press: plan.press } : {},
     ...plan.close ? { close: true } : {}
   };
@@ -21200,15 +21323,19 @@ function inboxModelText({ modelName, isSignedIn }) {
     return `inbox model ${modelName}`;
   return isSignedIn ? "no inbox model: set @inbox" : "no inbox model: sign in with /login";
 }
-function footer(d, isPageScrolling) {
+var SCROLL_HINT = "\u2191\u2193 scroll";
+function footer(d, isScrolling) {
   const { screen, ui, width, style: s } = d;
   const out = [s.dim("\u2500".repeat(width))];
   const askHints = screen.herdrAsk?.is === "asking" && ui.typing === null && !ui.isHelpShown ? HERDR_ASK_BUTTONS.map((a) => `${a.hotkey} ${a.label.toLowerCase()}`) : [];
-  const keyHints = ui.typing !== null ? [`\u21E7\u21B5/^J ${ROW_COPY.newLine}`] : ui.isHelpShown ? [...isPageScrolling ? ["\u2191\u2193 scroll"] : [], "esc close help"] : isRowTab(ui.tab) ? ["\u2190\u2192 pick", "\u21B5 press", "\u2191\u2193 move", "tab switch", "? help"] : [...statusHints(screen.view, ui), ...isPageScrolling ? ["\u2191\u2193 scroll"] : [], "tab switch", "? help"];
-  const hints = [...askHints, ...keyHints];
+  const keyHints = ui.typing !== null ? [`\u21E7\u21B5/^J ${ROW_COPY.newLine}`] : ui.isHelpShown ? [...isScrolling ? [SCROLL_HINT] : [], "esc close help"] : isRowTab(ui.tab) ? ["\u2190\u2192 pick", "\u21B5 press", ...isScrolling ? [SCROLL_HINT, "j k move"] : ["\u2191\u2193 move"], "tab switch", "? help"] : [...statusHints(screen.view, ui), ...isScrolling ? [SCROLL_HINT] : [], "tab switch", "? help"];
+  const lineOf = (hints) => ` ${hints.map((h) => s.dim(h)).join(` ${s.tone("sep", "\xB7")} `)}`;
+  const allHints = [...askHints, ...keyHints];
+  const isTooWide = visibleLength(lineOf(allHints)) > width;
+  const hints = isTooWide ? allHints.filter((h) => h !== SCROLL_HINT) : allHints;
   const model = `${inboxModelText(screen)} `;
   const isFieldLost = ui.lostField !== null;
-  const hintLine = isFieldLost ? ` ${ROW_COPY.fieldLost}` : ` ${hints.map((h) => s.dim(h)).join(` ${s.tone("sep", "\xB7")} `)}`;
+  const hintLine = isFieldLost ? ` ${ROW_COPY.fieldLost}` : lineOf(hints);
   const fitsBesideHints = width - visibleLength(hintLine) - visibleLength(model) >= 2;
   if (fitsBesideHints)
     out.push(spread(hintLine, s.dim(model), width));
@@ -21237,11 +21364,15 @@ function pageWindow(body, top, room, width, s) {
     ...below > 0 ? [moreLines("\u2193", below, width, s)] : []
   ];
 }
-function scrolled(body, selectedAt, room, width, s) {
+function rowRest(lines, selectedAt, room) {
+  if (lines <= room)
+    return { start: 0, above: 0 };
   const [first = 0, last = 0] = selectedAt;
-  let start = Math.min(Math.max(0, first - 1), body.length - room);
-  if (last > start + room - 2)
-    start = Math.min(Math.max(first, last - room + 2), body.length - room);
+  const top = Math.min(Math.max(0, first - 1), lines - room);
+  const start = last > top + room - 2 ? Math.min(Math.max(first, last - room + 2), lines - room) : top;
+  return { start, above: start - top };
+}
+function scrolled(body, start, room, width, s) {
   const end = start + room;
   const clip = body.slice(start, end);
   if (start > 0)
@@ -21273,7 +21404,8 @@ var NO_LOCAL = {
   opened: null,
   lostField: null,
   pageTop: 0,
-  pageReveal: null
+  pageReveal: null,
+  rowScroll: { rowId: null, up: 0, above: 0 }
 };
 var INITIAL_UI = { ...freshUi(OMP_LOOK), shownSince: 0, ...NO_LOCAL };
 function sharedOf(ui) {
@@ -21285,6 +21417,7 @@ function sharedOf(ui) {
     lostField: _l,
     pageTop: _t,
     pageReveal: _p,
+    rowScroll: _s,
     ...rest
   } = ui;
   return rest;
@@ -21357,22 +21490,28 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   }
   const roomBeside = (foot) => height === undefined ? Infinity : Math.max(6, height - head.length - foot.length);
   const isPage = ui.isHelpShown || !isRowTab(ui.tab);
-  const isPageTaller = isPage && body.length > roomBeside(footer(d, false));
-  const foot = footer(d, isPageTaller);
+  const plainRoom = roomBeside(footer(d, false));
+  const isScrolling = isPage ? body.length > plainRoom : rowRest(body.length, selectedAt, plainRoom).above > 0;
+  const foot = footer(d, isScrolling);
   const room = roomBeside(foot);
+  const rest = rowRest(body.length, selectedAt, room);
+  const selectedId = selected?.id ?? null;
+  const scrolledUp = ui.rowScroll.rowId === selectedId ? ui.rowScroll.up : 0;
+  const rowScroll = isPage ? ui.rowScroll : { rowId: selectedId, up: Math.min(scrolledUp, rest.above), above: rest.above };
   const blanks = (shown) => Array(Math.max(0, minHeight - head.length - shown.length - foot.length)).fill("");
   const isOverflowing = body.length > room;
   const [first = 0, last = 0] = pageSelectedAt ?? [];
   const isRevealed = pageSelectedAt !== null && (ui.pageReveal === true || ui.pageReveal === pageSelected?.id);
   const top = isRevealed ? Math.min(Math.max(ui.pageTop, last - room + 2), Math.max(0, first - 1)) : ui.pageTop;
   const pageTop = isPage ? Math.min(Math.max(0, top), isOverflowing ? body.length - room + 1 : 0) : ui.pageTop;
-  const shown = !isOverflowing ? body : isPage ? pageWindow(body, pageTop, room, width, style) : scrolled(body, selectedAt, room, width, style);
+  const shown = !isOverflowing ? body : isPage ? pageWindow(body, pageTop, room, width, style) : scrolled(body, rest.start - rowScroll.up, room, width, style);
   const isStatusShown = ui.tab === "overview" && !ui.isHelpShown;
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length };
   const shownSubjects = isStatusShown ? subjectAt.filter(([, at]) => at >= shownLines.start && at < shownLines.end).map(([id]) => id) : [];
   return {
     lines: [...head, ...shown, ...blanks(shown), ...foot].map((l) => fit(l, width)),
     pageTop,
+    rowScroll,
     isRevealed,
     shownSubjects
   };
@@ -21559,7 +21698,8 @@ function createPanel(deps) {
       heldHeight = Math.max(heldHeight, drawn.lines.length);
       if (drawn.shownSubjects.length > 0)
         source.showedRows(drawn.shownSubjects);
-      ui = { ...ui, pageTop: drawn.pageTop, pageReveal: drawn.isRevealed ? null : ui.pageReveal };
+      const { pageTop, rowScroll } = drawn;
+      ui = { ...ui, pageTop, rowScroll, pageReveal: drawn.isRevealed ? null : ui.pageReveal };
       return drawn.lines;
     },
     handleInput(key, text) {
@@ -23272,8 +23412,7 @@ function hasLedger(s) {
 function ledgerWithoutPresses(s) {
   const inFlight = answersInFlight(s.ledger.closed, s);
   const reopened = [...inFlight].reduce(reopenItem, withArrivedReplies(s.ledger, s.lastActions));
-  const items = reopened.items.map((i) => withArrivedAnswers(i, s.lastActions[i.id]));
-  return { ...reopened, items };
+  return withArrivedPoints(reopened, s.lastActions);
 }
 function forkedFrom(child, parent) {
   if (!isBlankLedger(child.ledger))
@@ -23507,7 +23646,7 @@ function recordPrompt(host, current, text, isOpen, sentBy, personSource, delegat
   const isPersonTurn = sentBy !== null || isFromPerson && isOwnWords;
   const counted = { ...s.ledger, turn: s.ledger.turn + 1 };
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
-  const r = promptNotes(host, ledgerTold(ledger, s.lastActions), { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions), delegate, new Set(told.lost));
+  const r = promptNotes(host, withPointsTold(ledgerTold(ledger, s.lastActions), s), { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions), delegate, new Set(told.lost));
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}
 
 ${text}`;
@@ -25828,6 +25967,7 @@ function toSummaryAsk(s, row, view, openDialog, links) {
     title: cutSummaryText(row.title, RECORD_LIMITS.ask),
     ...row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {},
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
+    ...row.pointLines ? { pointLines: row.pointLines } : {},
     options,
     ...optionDescriptions ? { optionDescriptions } : {},
     rec: item?.rec ?? null,
@@ -26545,7 +26685,7 @@ function normalized(text) {
   return text.replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, `
 `).trim();
 }
-function oneLine6(text) {
+function oneLine7(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 var isControl = (el) => CONTROLS.has(el.tag);
@@ -26751,7 +26891,7 @@ class FormReader {
     const label = wrapping ? wrapping : this.detachedLabel(control);
     const name = control.attrs.get("name") ?? "";
     if (control.tag === "select") {
-      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine6(textOf3(el)), checked: el.attrs.has("selected") }));
+      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine7(textOf3(el)), checked: el.attrs.has("selected") }));
       this.addField({ name, kind: "choice", select: true, label, options });
       return;
     }
@@ -26790,7 +26930,7 @@ class FormReader {
         if (block.kind === "field") {
           const { field } = block;
           const lone = field.kind === "choice" && field.options.length === 1 ? field.options[0].label : "";
-          questions.set(field, oneLine6(field.label || caption || section.title || lone || field.name));
+          questions.set(field, oneLine7(field.label || caption || section.title || lone || field.name));
           caption = "";
         } else {
           caption = block.kind === "text" ? block.text : "";
@@ -26822,7 +26962,7 @@ function readQuestions(html) {
     return [
       {
         question: questions.get(field) ?? field.name,
-        options: field.options.map((o) => ({ label: oneLine6(o.label) })),
+        options: field.options.map((o) => ({ label: oneLine7(o.label) })),
         ...recommended >= 0 ? { recommended } : {}
       }
     ];

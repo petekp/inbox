@@ -53,9 +53,9 @@ Not answered: 5 Search, 6 Dialogs, 7 Side panel. You changed 7 after my OK.
 - Every point is named, since the message can wait for the agent's turn to end, and the agent may reorder its points meanwhile.
 - A new press is needed because a typed reply carries only text. The host could not tell which points are settled, so it could not mark them as sent. No older host gets this press, since only a host that saved points offers the page.
 - When every point is OK, now or from an earlier Send, the message is "OK: all 7." It closes the question at once, as picking an option does, because nothing is left to decide.
-- After any other message the question waits on the agent, as after a typed reply. The agent closes it, or records it again by its id with only the points still to settle.
+- After any other message the question waits on the agent, as after a typed reply. The agent closes it, or records it again by its id with only the points still to settle. A comment the agent can act on settles its point, since asking again would cost the person a second answer. If the agent closed the question earlier in that turn, the record opens it again.
 - The model that updates the inbox after each reply cannot close the question while a point has no answer. `applyUpdate` ignores such a line, whatever the model writes. The agent still can close it, since the person may settle the rest in the chat.
-- The text Inbox gives the agent with each prompt lists the points and their sent answers. The agent then still knows them after its context is compacted.
+- The text Inbox gives the agent with each prompt lists the points and the answers that reached it, so it still knows them after its context is compacted. An answer under way reads "their answer is on its way to you".
 
 On Send the page closes and the row reads "Sending: 4 of 7 answered" with Cancel, for the same few seconds as any reply. Cancel opens the page again with every answer. A send that is refused or fails leaves it closed. The row says why, the page does too beside Send, and the answers stay.
 
@@ -96,7 +96,7 @@ No line repeats what a mark or a button's label shows. The count is only in Send
 | omp | Takes the tab's place, by keys. | Open picture ↗. |
 | iPhone and web (Exact) | A screen of its own on the app's navigation stack, so the list keeps its place under it, and Back and the edge swipe return to it. The comment field and Send stay above the keyboard and the tab bar. | From the Mac, through the bridge that serves previews today. |
 
-A look built before this change shows the question with Reply, and the points stay in the agent's chat reply.
+A look with no page yet lists the points as lines under the question, with Reply. See `point-lines.ts`.
 
 ## Checks in the real apps
 
@@ -142,31 +142,31 @@ The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with 
 
 ## Pull requests
 
-The agent gets the field last. Until then the shared demo session, from pull request 3 on, and the tests hold a question with points, so each page can be seen and tested. No real question then depends on an app that cannot show it.
+The agent gets the field last. Until then the shared demo session, from pull request 3 on, and the tests hold a question with points. No real question then depends on an app that cannot show it.
 
-1. Built. The points, their limits, the message, and how a record replaces them, in `core/domain`. Nothing a person sees changes, since an agent's points are read only once its `record` tool has the field. It touches the same record files as [#2113](https://github.com/petekp/inbox/pull/2113).
+1. Built. The points, their limits, the message, and how a record replaces them, in `core/domain`. Nothing a person sees changes, since an agent's points are read only once its `record` tool has the field.
 2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
 
    Two parts are built in a pull request of their own, before 3: the picture copies, and the press that opens a point's picture, page or link.
-3. Built. Herdr's page. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through the words the look saves, which held text alone, and the new press through its press queue. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
+3. Built. Herdr's page. It adds a question with points to the shared demo session, which until then no look could draw. It also carries points through the words the look saves, which held text alone, and the new press through its press queue. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
 4. The Claude Code terminal and desktop page. Waits for 2.
 5. The Codex tab's page, which Antigravity's app also shows. Waits for 2.
 6. omp's page. Waits for 2.
 7. The iPhone and web page, with a higher `VIEW_SCHEMA` and the new press in the bridge's list of keys. Waits for 2.
 8. The field in the `record` schema and in the agent's text, and the paid test. Waits for 3 to 7.
 
-4 to 7 can go in any order or at the same time. Each turns its client on and removes that client's row. [#2173](https://github.com/petekp/inbox/pull/2173), [#2191](https://github.com/petekp/inbox/pull/2191) and [#2244](https://github.com/petekp/inbox/pull/2244) are merged, so nothing waits for them. A question with points counts as one open question on the Status page and on All sessions.
+4 to 7 can go in any order or at the same time. Each turns its client on and removes that client's row. A question with points counts as one open question on the Status page and on All sessions.
 
 ## Text a model reads, and its test
 
 Pull request 8 changes the descriptions of `points`, `previews` and `options`, the `record` answer and the text with each prompt. It needs `./scripts/eval.sh --suite agent` with four new cases:
 
 - A request to approve several rules gives `points` with a picture for each.
-- One decision with options does not use `points`.
 - Two unrelated decisions stay two questions.
-- After a comment on point 3, the agent records by id with only the points still to settle.
+- Two merges the agent holds stay two questions, with no points.
+- After an OK and two comments, the agent records by id with only the two points left.
 
-These run with the nine existing cases on `record` and `previews` that the new text could change. At 5 runs each that is 65 runs on Claude, about $3.50 at the $0.05 a run the last saved agent run cost. The same 65 on Codex report no cost. The model that updates the inbox gets one new case, a partial answer that must not close the question, on Sonnet and Codex. That adds about $0.50 at 8 runs, an estimate. All of it needs a yes first.
+These run with ten existing cases that the new text could change: `record-question`, `record-design-choice`, `record-question-gives-why`, `approval-gives-something-to-look-at`, `record-update-by-id`, `record-by-id-new-rec-with-why`, `design-choice-gives-previews`, `design-choice-without-pictures-records-once`, `unknown-fact-gets-real-options` and `merge-asked-before-taken`. At 5 runs each that is 70 runs on Claude, about $3.50 and 70 on Codex, which reports no cost. The model that updates the inbox gets one new case, a partial answer that must not close the question. At 8 runs on Sonnet and 8 on Codex it adds about $0.50. Both are estimates. All of it needs a yes first. `evals/check-points-cases.ts` tries fair and wrong answers on each new case, with no model.
 
 ## Not in this plan
 

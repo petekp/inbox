@@ -150,8 +150,8 @@ export const EXACT_IOS: LookTable = {
       reason: 'An empty tab points to no session. The session picker opens another one.',
     },
     'question-points': {
-      kind: 'unsupported',
-      reason: 'Draws no page for the points yet, and no agent can record any.',
+      kind: 'different',
+      reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',
     },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },

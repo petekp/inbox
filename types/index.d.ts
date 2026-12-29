@@ -358,6 +358,8 @@ export type Point = {
   opens?: string
   /** The last answer the person sent on it. */
   answer?: SentPointAnswer
+  /** Set only for the text the agent reads, and never saved: the person's latest answer is on its way. */
+  isAnswerComing?: true
 }
 
 /**
@@ -1490,6 +1492,7 @@ declare module 'claude-code' {
       ask?: string
       context?: string
       options?: string[]
+      points?: string[]
       option_notes?: string[]
       previews?: string[]
       rec?: string

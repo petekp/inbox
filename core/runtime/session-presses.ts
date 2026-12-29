@@ -303,7 +303,7 @@ export function recorded<S extends Session>(
   below: readonly AskBelow[] = [],
   files: RecordFiles = NO_RECORD_FILES,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
-  const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
+  const presses = { lastActions: s.lastActions, sent: s.sent, turnStartedAt: s.presence.turnStartedAt }
   const read = withoutOfferRows(s.ledger)
   const r = toolAnswer(host, read, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
   const changed = withOfferRows(r.ledger, s.ledger)

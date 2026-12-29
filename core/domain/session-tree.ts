@@ -25,6 +25,8 @@ export type SummaryAsk = {
   /** The command a permission is for, when the title does not quote it. Absent on other asks and from an older summary. */
   command?: string
   context: string | null
+  /** A question's points, a line to each. Absent when it has none, and from an older summary. */
+  pointLines?: string
   options: readonly string[]
   /** What each option does, by option, for those with a note. Absent when none has one, and from an older summary. */
   optionDescriptions?: Readonly<Record<string, string>>

@@ -61,6 +61,7 @@ const ROW_FIELDS: Rules<RowView> & { pressAge: FieldRule<RowView> } = {
   commandLine: text(r => [r.commandLine]),
   holdsUpLine: text(r => [r.holdsUpLine]),
   contextLine: text(r => [r.contextLine]),
+  pointLines: text((r, d) => (d.look === 'herdr' ? [] : [r.pointLines])),
 }
 
 type Kind<K extends StatusRow['kind']> = Extract<StatusRow, { kind: K }>

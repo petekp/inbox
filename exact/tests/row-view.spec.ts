@@ -1,3 +1,5 @@
+import { MAX_POINTS } from '../../core/domain/field-limits'
+import { comparisonIn } from '../bridge/comparison-page'
 import { projectBanners } from '../bridge/banner-view'
 import { renderVersion } from '../bridge/render-version'
 import { projectFolds } from '../bridge/fold-view'
@@ -65,6 +67,28 @@ test('row transport preserves both shared action plans and their authorized pres
   expect(
     row.allOptions.find(option => option.label === 'Voice')?.body.some(span => span.bold && span.text === 'dismiss'),
   ).toBe(true)
+})
+
+test('a question lists its points under its context', async () => {
+  const s = fixtureSession(Date.now())
+  const question = s.ledger.items.find(item => item.kind === 'question')
+  if (!question) throw new Error('The fixture has no question')
+  question.options = []
+  question.points = [
+    { name: 'One pinch', text: 'It clears one glance.' },
+    { name: 'Undo', text: 'The other hand brings it back.' },
+  ]
+  const groups = projectRowGroups(binding, sessionView(s, Date.now(), 1000), new Map(), new Map())
+  const row = groups.askGroups.flatMap(group => group.rows).find(row => row.id === question.id)
+
+  expect(row?.context).toBe(question.context)
+  expect(row?.detail).toBe('1. One pinch: It clears one glance.\n2. Undo: The other hand brings it back.')
+})
+
+test('a previews page has room for every point of a question with the most points', () => {
+  const choices = Array.from({ length: MAX_POINTS }, (_, n) => ({ name: `Rule ${n + 1}`, preview: '' }))
+  const page = Buffer.from('<plaintext id="compare-data" hidden>' + JSON.stringify({ pick: '', choices }))
+  expect(comparisonIn(page)?.choices).toHaveLength(MAX_POINTS)
 })
 
 test('a finding opens its file without the line number, and its link as it was written', async () => {

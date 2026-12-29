@@ -10,7 +10,7 @@ import { isPicture } from './point-pictures'
 
 const isLink = (preview: string) => /^https:/i.test(preview)
 
-function kindOf(preview: string): 'picture' | 'page' | 'link' | 'file' {
+export function kindOf(preview: string): 'picture' | 'page' | 'link' | 'file' {
   if (isLink(preview)) return 'link'
   if (isPicture(preview)) return 'picture'
 
