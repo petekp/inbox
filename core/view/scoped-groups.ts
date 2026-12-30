@@ -44,7 +44,7 @@ function scopedGroupKey(
   return { id: rootKey ? `root:${rootKey}` : `root:${label.toLowerCase()}`, label, direct: false, sessionKey }
 }
 
-const askKindRank = (kind: ScopedAskRow['ask']['kind']): number => (kind === 'task' ? 1 : 0)
+export const askKindRank = (kind: ScopedAskRow['ask']['kind']): number => (kind === 'task' ? 1 : 0)
 
 function compareAskRecency(a: ScopedAskRow, b: ScopedAskRow): number {
   const aUnknown = a.ask.at <= 0
@@ -87,9 +87,11 @@ function compareUrgentAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   return compareAskRecency(a, b)
 }
 
+export const findingKindRank = (kind: ScopedFindingRow['finding']['kind']): number => (kind === 'issue' ? 0 : 1)
+
 /** Issues before opportunities, then the newer. */
 export function compareGroupedFindings(a: ScopedFindingRow, b: ScopedFindingRow): number {
-  const kindDiff = (a.finding.kind === 'issue' ? 0 : 1) - (b.finding.kind === 'issue' ? 0 : 1)
+  const kindDiff = findingKindRank(a.finding.kind) - findingKindRank(b.finding.kind)
   if (kindDiff !== 0) return kindDiff
   if (a.finding.at !== b.finding.at) return b.finding.at - a.finding.at
   return a.sessionKey.localeCompare(b.sessionKey) || a.finding.id.localeCompare(b.finding.id)

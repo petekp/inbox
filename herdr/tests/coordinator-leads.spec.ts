@@ -123,6 +123,26 @@ test('a click on a row of the coordinator’s own opens it in place of the one t
   }
 })
 
+test('the first question of a session moves no row and opens none, though its agent stopped for it', async () => {
+  const own = [question('o1'), question('o2')]
+  const panel = await visit(own, [])
+  const clicked = await visit(own, [])
+  clicked.click(found(clicked.paint(), `row ${SECOND}`))
+  save(WORKER, [question('w2', true)])
+
+  for (const [page, open] of [
+    [panel, FIRST],
+    [clicked, SECOND],
+  ] as const) {
+    await reread(page)
+    expect(orderOn(page)).toEqual([...OWN, STOPS])
+    expect(openOn(page)).toEqual([open])
+  }
+
+  await comeBack(panel)
+  expect(orderOn(panel)).toEqual([STOPS, ...OWN])
+})
+
 test('once a question that stopped a session closes, the next that stops one opens, then the coordinator’s own', async () => {
   const own = [question('o1'), question('o2')]
   const panel = await visit(own, [question('w1'), question('w2', true), question('w3', true)])

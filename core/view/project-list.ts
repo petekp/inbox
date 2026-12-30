@@ -1,7 +1,7 @@
 import type { SessionKey, SummaryStep } from '../domain/session-tree'
 import { PROJECTS_COPY, projectsPage, type Project } from './projects-page'
 import { isPutAway, sessionOf, type PutAway } from './put-away'
-import { everyUnder, isCoordinator, isOpenRow, type CardRow } from './scoped-cards'
+import { everyUnder, holdsUp, isCoordinator, isOpenRow, type CardRow } from './scoped-cards'
 import { isStopping } from './scoped-groups'
 import type { ScopedStatusNode, ScopedView } from './scoped-view'
 
@@ -58,15 +58,15 @@ const SPOKEN: Record<ProjectState, string> = {
 
 const isStop = (r: CardRow): boolean => r.is === 'ask' && r.row.ask.kind === 'stop'
 
-/**
- * A project shows one row, so what the person can answer here comes before an agent that waits in its own terminal, and
- * a question that stopped its agent before them all.
- */
-function waitRank(r: CardRow): number {
-  if (r.is === 'agent') return 2
-  if (isStop(r)) return 3
+/** A project shows one row, so what the person can answer here comes before an agent that waits in its own terminal. */
+const waitRank = (r: CardRow): number => (isStop(r) ? 2 : r.is === 'agent' ? 1 : 0)
 
-  return isStopping(r.row) ? 0 : 1
+/** Once a question in `rows` stopped its agent, the first open dialog, or that question when no dialog is open. */
+function firstOnceStopped(rows: readonly CardRow[]): CardRow | null {
+  const asks = rows.flatMap(r => (r.is === 'ask' && !isStop(r) ? [r] : []))
+  const stopping = asks.find(r => isStopping(r.row))
+
+  return stopping === undefined ? null : (asks.find(r => holdsUp(r.row)) ?? stopping)
 }
 
 /**
@@ -150,7 +150,9 @@ export function projectList(
       .sort((a, b) => waitRank(a) - waitRank(b))
     const staying = (r: CardRow) => inUse.has(r.id) || (rowsBefore.has(r.id) && (!isSorting || !isOpenRow(r)))
 
-    return offered.find(staying) ?? offered.find(isOpenRow) ?? null
+    const open = offered.filter(isOpenRow)
+
+    return offered.find(staying) ?? firstOnceStopped(open) ?? open[0] ?? null
   }
   const listed = all.flatMap((project): ListedProject[] => {
     const { id, name, owner, goals, quiet, now } = project

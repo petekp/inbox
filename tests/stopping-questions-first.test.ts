@@ -82,6 +82,15 @@ describe('questions that stop an agent come first', () => {
     expect(PAGES['All sessions']?.(summaries)).toEqual(['halted', 'stops'])
   })
 
+  test('after an open dialog in the row the list of projects shows of a project', () => {
+    const inOneRepo = (...asks: SummaryAsk[]) =>
+      asks.map(a => session(a.id, null, { repo: 'tidehouse/anchors', asks: [a] }))
+    const dialog = ask('dialog', 1, 'permission')
+
+    expect(PAGES['the list of projects']?.(inOneRepo(stopping('stops', 90), dialog))).toEqual(['dialog'])
+    expect(PAGES['the list of projects']?.(inOneRepo(stopping('stops', 1), ask('goes on', 90)))).toEqual(['stops'])
+  })
+
   test('on a session’s own page, and the others keep their order', () => {
     const items = [
       { ...question('old'), turn: 1 },
@@ -142,6 +151,22 @@ describe('a coordinator’s page', () => {
 
     expect(namesWith(stopping('own2', 5))).toEqual(['Own, stops', ...others])
     expect(namesWith(ask('own2', 5))).toEqual([newerStops.title, 'Own, stops', 'Own, goes on', olderGoesOn.title])
+  })
+
+  test('puts a stopped turn and an open dialog before such a question on Status, also once it is answered', () => {
+    const own = holding({ ...question('own'), ask: 'Own, goes on' })
+    const held = [ask('halted', 1, 'stop'), ask('dialog', 2, 'permission')]
+    const namesOn = (page: ReturnType<typeof pageOf>) => {
+      const view = sessionView(own, NOW, SETTLED_MS, NO_HOLDS)
+      const team = teamOf(page, [], 'host-a', [], false)
+
+      return coordinatorSteps(view, own, NOW, team, NO_HOLDS).needsYou?.asks.map(a => a.name)
+    }
+    const opened = pageOf([...held, newerStops])
+
+    expect(namesOn(opened)).toEqual(['halted', 'dialog', newerStops.title, 'Own, goes on'])
+    expect(namesOn(pageOf(held, opened.order))).toEqual(['halted', 'dialog', 'Own, goes on'])
+    expect(namesOn(pageOf(held))).toEqual(['Own, goes on', 'halted', 'dialog'])
   })
 })
 

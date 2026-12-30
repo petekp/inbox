@@ -152,7 +152,7 @@ const joined = (rows: HangingRow[]): StatusRow[] =>
   rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? 'last' : 'mid' }))
 
 /** What waits on the person under a step: this session's asks, and what the sessions it runs hold. */
-type StepWaits = { asks: { item: Item; stops: boolean }[]; needs: TeamNeed[] }
+type StepWaits = { asks: { item: Item; stops: boolean }[]; needs: TeamNeed[]; hasStopping?: boolean }
 
 /** Whether step `row` has begun, or no unfinished step comes before it in the goal. */
 function canStart(row: MilestoneRow, { milestones }: SessionStatus): boolean {
@@ -202,10 +202,13 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
     prs,
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
-      ...stoppingFirst([
-        ...asks.map(({ item, stops }) => ({ stops, rows: askRowsOf(m.id, item) })),
-        ...needs.map(n => ({ stops: n.leads, rows: [needRowOf(m.id, n)] })),
-      ]),
+      ...stoppingFirst(
+        [
+          ...asks.map(({ item, stops }) => ({ holds: false, stops, rows: askRowsOf(m.id, item) })),
+          ...needs.map(n => ({ holds: n.isHolding, stops: n.leads, rows: [needRowOf(m.id, n)] })),
+        ],
+        waits.hasStopping,
+      ),
       ...linkRows(m.id, findingLinks(links), 1, null),
       ...waitingWork.filter(x => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map(c => childRow(c, null, 1)),
@@ -351,6 +354,7 @@ export function stepsPage(
       {
         asks: ownAsks.filter(i => stepOfAsk.get(i.id) === m.id).map(waitOf),
         needs: needs.filter(n => stepOfNeed(n) === m.id),
+        hasStopping: team?.hasStopping,
       },
       work,
       note?.awaySince ?? null,
@@ -360,10 +364,13 @@ export function stepsPage(
   const barRows = all.map(row => ({ ...row, tone: toneOf.get(row.id) ?? row.tone }))
   const outsideAsks = ownAsks.filter(i => !stepOfAsk.has(i.id))
   const outsideNeeds = needs.filter(n => stepOfNeed(n) === null)
-  const asks = stoppingFirst([
-    ...outsideAsks.map(item => ({ stops: comesFirst(item), rows: [looseAsk(item, o, isGoalOpen)] })),
-    ...outsideNeeds.map(n => ({ stops: n.leads, rows: [looseNeed(n, o, isGoalOpen)] })),
-  ])
+  const asks = stoppingFirst(
+    [
+      ...outsideAsks.map(item => ({ holds: false, stops: comesFirst(item), rows: [looseAsk(item, o, isGoalOpen)] })),
+      ...outsideNeeds.map(n => ({ holds: n.isHolding, stops: n.leads, rows: [looseNeed(n, o, isGoalOpen)] })),
+    ],
+    team?.hasStopping,
+  )
   const openStepIds = new Set(openSteps.map(({ m }) => m.id))
   const waitingDelegates = o.children.filter(c => isBlockedAlone(c, needs) && isChildRunning(c, now))
   const blocked = waitingDelegates

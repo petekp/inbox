@@ -18,9 +18,23 @@ export const saysItStops = ({ kind, stopsWork }: Pick<Item, 'kind' | 'stopsWork'
 /** The questions of one session that stop its agent first. The others compare as equal. */
 export const compareSaysItStops = (a: Item, b: Item): number => Number(saysItStops(b)) - Number(saysItStops(a))
 
-/** The drawn `rows` of each thing that waits on the person, those that stop an agent first and the others as they come. */
-export const stoppingFirst = <T>(waits: readonly { stops: boolean; rows: readonly T[] }[]): T[] =>
-  [...waits].sort((a, b) => Number(b.stops) - Number(a.stops)).flatMap(w => w.rows)
+/**
+ * The drawn `rows` of something that waits on the person. It `holds` a session up until they act, as an open dialog
+ * does, `stops` an agent as a question can, or does neither.
+ */
+type Wait<T> = { holds: boolean; stops: boolean; rows: readonly T[] }
+
+const waitRank = ({ holds, stops }: Wait<unknown>): number => (holds ? 0 : stops ? 1 : 2)
+
+/**
+ * The rows of `waits`: what holds a session up, then what stops an agent, then the others. They stay as they come
+ * unless `hasStopping`, which a page that keeps its order gives as it was when the person came.
+ */
+export function stoppingFirst<T>(waits: readonly Wait<T>[], hasStopping = waits.some(w => w.stops)): T[] {
+  const inOrder = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits
+
+  return inOrder.flatMap(w => w.rows)
+}
 
 /**
  * Whether the agent of `s` does nothing now: no turn runs, its last turn left no work running, and no helper inside

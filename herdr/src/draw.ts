@@ -277,13 +277,17 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
 
   return [
     groupHeading(g, waitingCount(g.rows) + openCount(runRows)),
-    ...stoppingFirst([
-      ...g.rows.map(r => ({
-        stops: r.type === 'dialog' || (r.item !== null && screen.under?.page.ownLeads.has(r.item.id) === true),
-        rows: [rowBlock(r, ui, selected, screen)],
-      })),
-      ...runRows.map(b => ({ stops: screen.under?.page.leads.has(b.id) === true, rows: [b] })),
-    ]),
+    ...stoppingFirst(
+      [
+        ...g.rows.map(r => ({
+          holds: r.type === 'dialog',
+          stops: r.item !== null && screen.under?.page.ownLeads.has(r.item.id) === true,
+          rows: [rowBlock(r, ui, selected, screen)],
+        })),
+        ...runRows.map(b => ({ holds: false, stops: screen.under?.page.leads.has(b.id) === true, rows: [b] })),
+      ],
+      screen.under?.page.hasStopping,
+    ),
   ]
 }
 

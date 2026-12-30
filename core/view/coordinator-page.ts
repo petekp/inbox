@@ -72,6 +72,8 @@ export type CoordinatorPage = {
   leads: ReadonlySet<string>
   /** The coordinator's own questions, by the item's id, that it had stopped for as the person came to the page. */
   ownLeads: ReadonlySet<string>
+  /** Whether `leads` or `ownLeads` had any as the person came to the page, also once each is answered. */
+  hasStopping: boolean
   tasks: ScopedAskRow[]
   issues: ScopedFindingRow[]
   opportunities: ScopedFindingRow[]
@@ -98,6 +100,9 @@ const askPlace = (row: ScopedAskRow): string => `${row.ask.kind} ${scopedAskId(r
 const leadPlace = (rowId: string): string => `leads ${rowId}`
 
 const OWN_LEAD_PLACE = 'leads own '
+
+/** Always in the kept order, so the order of a page with nothing under the coordinator yet is not taken for no order. */
+const VISIT_PLACE = 'visit'
 
 /** Whether question `rowId` was among the page's `leads` when `order` was shown. It then leads while the person stays. */
 export const isLeadIn = (order: ShownOrder, rowId: string): boolean => order.some(p => p.id === leadPlace(rowId))
@@ -146,6 +151,8 @@ export function coordinatorPage(
       ? ownAsks.filter(isStopping).map(row => row.ask.id)
       : order.flatMap(p => (p.id.startsWith(OWN_LEAD_PLACE) ? [p.id.slice(OWN_LEAD_PLACE.length)] : [])),
   )
+  const hadStopping = order.some(p => p.id.startsWith(leadPlace('')))
+  const hasStopping = isSortedAfresh ? leads.size + ownLeads.size > 0 : hadStopping
   const listedFindings = inShownOrder([...findings, ...settledFindings].sort(compareGroupedFindings), scopedFindingId)
   const blockedAgents = inShownOrder(blocked, a => a.id).map(a => ({
     ...a,
@@ -178,6 +185,7 @@ export function coordinatorPage(
     questions: listedAsks.filter(row => row.ask.kind === 'question'),
     leads,
     ownLeads,
+    hasStopping,
     tasks: listedAsks.filter(row => row.ask.kind === 'task'),
     issues: listedFindings.filter(row => row.finding.kind === 'issue'),
     opportunities: listedFindings.filter(row => row.finding.kind !== 'issue'),
@@ -186,6 +194,7 @@ export function coordinatorPage(
     counts: { needsYou: waitingAsks.length, findings: findings.length },
     unreadSessions: view.unreadSessions - Number(isRootUnread),
     order: orderWith([
+      VISIT_PLACE,
       ...blockedAgents.map(a => a.id),
       ...listedAsks.map(askPlace),
       ...[...leads].map(leadPlace),

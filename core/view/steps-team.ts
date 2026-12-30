@@ -28,6 +28,8 @@ export type StepsTeam = {
   needs: readonly TeamNeed[]
   /** The coordinator's own questions that come first, as `ownLeads` of its page says. */
   ownLeads: ReadonlySet<string>
+  /** As `hasStopping` of its page. */
+  hasStopping: boolean
   /** The sessions that work now and are no helper in the Status. */
   running: readonly { id: string; name: string }[]
   /** Whether the coordinator runs a session, or its look could not read them all, so work may go on that no row shows. */
@@ -155,6 +157,7 @@ export function teamOf(
       ...[...page.questions, ...page.tasks].filter(isOpen).map(askNeed),
     ],
     ownLeads: page.ownLeads,
+    hasStopping: page.hasStopping,
     running: sessions
       .filter(s => !s.isEnded && !helperKeys.has(s.sessionKey) && isWorking(s))
       .map(s => ({ id: `run ${s.sessionKey}`, name: s.name })),
