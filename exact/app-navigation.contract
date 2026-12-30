@@ -125,7 +125,11 @@ members App
   action toggleFold(id: string)
     foldError = ""
     interaction = interaction + 1
-    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=toggled(withOnePicked(activePlace.folds, id), id))])
+    // As `foldStatus` in `core/view/ui-controller.ts`: another suggested goal closes the goal's field unless the person changed its words.
+    let closesGoalField = id.startsWith("suggested-goal:") and activeDraft.row == "goal" and activeDraft.text == activeDraft.start
+    let nextReply = closesGoalField ? "" : replyId
+    replyId = nextReply
+    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=nextReply, folds=toggled(withOnePicked(activePlace.folds, id), id))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
     openSession(id, sessionTab(placeFor(places, id).tab), "")
