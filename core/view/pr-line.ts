@@ -7,9 +7,9 @@ import type { IsThreadSent } from '../domain/prs'
 import { plural } from '../domain/text'
 import { feedbackOf, feedbackText, feedbackTone, isFailure, pressFeedbackIn } from './feedback'
 import type { PressState } from './feedback'
-import { again, lastPressOf, openPrLabel, PR_READ_FIRST_LABELS, pressOutLabel, pressRowId } from './pr-press'
+import { again, lastPressOf, openPrLabel, PR_READ_FIRST_LABELS, pressOutLabel, pressRowId, prRetryOf } from './pr-press'
 import type { PrAction, PrPress } from './pr-press'
-import { prCheckId, prMarkId, shownReadiness } from './pr-rows'
+import { prMarkId, shownReadiness } from './pr-rows'
 import { checkActions, prBlockActions, threadActions } from './pr-tab'
 import { REVIEWER_TEXT, reviewWaitOf } from './review-wait'
 import type { StatusKey } from './status-keys'
@@ -53,6 +53,10 @@ const HOTKEYS: Record<PrLinePress['action'], string> = {
   'thread-address': 'a',
 }
 
+/** The hand-offs that record on the PR's own row. */
+const PR_ROW_MOVES = ['pr-merge', 'pr-address-all', 'pr-conflicts'] as const
+type PrRowMove = (typeof PR_ROW_MOVES)[number]
+
 const isLinePress = (p: PrPress): p is PrLinePress => p.action in HOTKEYS
 
 /** `reason` in the page's words: "2 checks failed" where the PRs tab says "2 failing checks". */
@@ -79,40 +83,71 @@ function standsText(pr: PrView, { sync, isSent }: LineContext): string | null {
   return isReviewerNext ? REVIEWER_TEXT : capitalized(reason)
 }
 
-/**
- * The PRs tab's action for what `standsText` names. Checks have one Fix each there, so this is the one still out, then
- * the first not handed off yet, then the first.
- */
-function moveOf(pr: PrView, { sync, isSent, presses }: LineContext): PrAction | undefined {
-  const onPr = prBlockActions(pr, isSent, null, presses, sync).actions.filter(a => a.isRetry !== true)
-  const moveNamed = (action: PrPress['action']) => onPr.find(a => a.press.action === action)
-  if (pr.mergeable === 'CONFLICTING') return moveNamed('pr-conflicts')
+/** The PRs tab's button for the PR's own hand-off `action`, whose press is out or was not sent. */
+function pressedMove(pr: PrView, action: PrRowMove, presses: PressState): PrAction | undefined {
+  const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
+  const isOut = row.out === action
+  if (!isOut && prRetryOf(row.last, pr.ref, null)?.press.action !== action) return undefined
+
+  return {
+    press: { action, ref: pr.ref },
+    label: again(row, action, PR_READ_FIRST_LABELS[action]),
+    kind: 'handoff',
+    emphasis: 'normal',
+    isOut,
+  }
+}
+
+/** The PRs tab's actions for what `standsText` names. Each check has its own there. */
+function movesOf(pr: PrView, { sync, isSent, presses }: LineContext): PrAction[] {
+  const onPr = prBlockActions(pr, isSent, null, presses, sync).actions
+  const named = (actions: PrAction[], ...names: PrPress['action'][]) =>
+    actions.filter(a => a.isRetry !== true && names.includes(a.press.action))
+  if (pr.mergeable === 'CONFLICTING') return named(onPr, 'pr-conflicts')
 
   const checks = blockingChecks(pr)
   const [first] = checks
-  if (first !== undefined) {
-    const moves = checks
+  if (first !== undefined)
+    return checks
       .filter(c => c.bucket === first.bucket)
-      .flatMap(c => {
-        const isHandedOff = presses.lastActions[prCheckId(pr, c)]?.action === 'check-fix'
-        return checkActions(pr, c, presses)
-          .actions.filter(a => a.isRetry !== true && a.press.action !== 'log')
-          .map(action => ({ action, isHandedOff }))
-      })
-    const next = moves.find(m => m.action.isOut) ?? moves.find(m => !m.isHandedOff) ?? moves[0]
-
-    return next?.action
-  }
+      .flatMap(c => named(checkActions(pr, c, presses).actions, 'check-fix', 'check-rerun'))
+  if (pr.mergeBlocker?.isOnPerson === true) return []
 
   const threads = threadsOnYou(pr, isSent)
   const [thread] = threads
-  if (thread === undefined) return moveNamed('pr-merge')
-  if (threads.length === 1)
-    return threadActions(pr, thread, presses).actions.find(a => a.press.action === 'thread-address' && !a.isRetry)
-  const all = moveNamed('pr-address-all')
+  if (thread !== undefined && threads.length === 1)
+    return named(threadActions(pr, thread, presses).actions, 'thread-address')
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
+  if (thread !== undefined)
+    return named(onPr, 'pr-address-all').map(a => ({
+      ...a,
+      label: again(row, 'pr-address-all', PR_READ_FIRST_LABELS['pr-address-all']),
+    }))
+  const merge = named(onPr, 'pr-merge')
+  const isReadOld = shownReadiness(pr, sync, isSent, 'the agent') === null
+  const pressedMerge = isReadOld ? pressedMove(pr, 'pr-merge', presses) : undefined
 
-  return all && { ...all, label: again(row, 'pr-address-all', PR_READ_FIRST_LABELS['pr-address-all']) }
+  return pressedMerge === undefined ? merge : [pressedMerge]
+}
+
+/** A hand-off still out whose problem the line no longer names, such as Address once its thread counts as sent. */
+function moveStillOut(pr: PrView, presses: PressState): PrAction | undefined {
+  const own = PR_ROW_MOVES.map(action => pressedMove(pr, action, presses))
+  const threads = pr.threads.map(t =>
+    threadActions(pr, t, presses).actions.find(a => a.press.action === 'thread-address' && a.isRetry !== true),
+  )
+
+  return [...own, ...threads].find(a => a?.isOut === true)
+}
+
+/** The one button: a press still out, then one that failed, then the first not handed off yet, then the first. */
+function moveOf(pr: PrView, on: LineContext): PrAction | undefined {
+  const { presses } = on
+  const moves = movesOf(pr, on)
+  const isFailed = ({ press }: PrAction) => isLinePress(press) && pressNote(pr, press, presses) !== null
+  const isNew = ({ press }: PrAction) => presses.lastActions[pressRowId(press)]?.action !== press.action
+
+  return moves.find(a => a.isOut) ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0] ?? moveStillOut(pr, presses)
 }
 
 function keyOf(move: PrAction | undefined, { lastActions, turns, now }: PressState): StatusKey | null {
@@ -169,6 +204,15 @@ const openKey = (ref: string, opening: PrLine['opening']): StatusKey => ({
   ...(opening === 'opening' ? { isOut: true as const } : {}),
 })
 
+/** `presses` without the open of PR `ref`. Its number shows that, so the button goes on showing its own press. */
+function pressesBesideOpen(presses: PressState, ref: string): PressState {
+  const id = prMarkId(ref)
+  const last = presses.lastActions[id]
+  if (last?.result?.action !== 'pr-open') return presses
+
+  return { ...presses, lastActions: { ...presses.lastActions, [id]: { ...last, result: undefined } } }
+}
+
 export type LinkedPrLine = Omit<PrLine, 'id'>
 
 /** What the Status page shows for open PR `pr`, and whether that says it waits for a reviewer. */
@@ -176,11 +220,13 @@ export function prLineOf(pr: PrView, on: LineContext): { line: LinkedPrLine; isR
   const { lastActions, turns, now } = on.presses
   const last = lastActions[prMarkId(pr.ref)]
   const review = reviewWaitOf(pr, { last, turns, isSent: on.isSent, now })
-  const move = keyOf(moveOf(pr, on), on.presses)
+  const presses = pressesBesideOpen(on.presses, pr.ref)
+  const next = moveOf(pr, { ...on, presses })
   const stands = standsText(pr, on)
+  const pressShown = next?.press ?? (stands === null ? ({ action: 'pr-merge', ref: pr.ref } as const) : null)
   const note =
     pressNote(pr, openPress(pr.ref), on.presses) ??
-    (move !== null && 'ref' in move.press ? pressNote(pr, move.press, on.presses) : null)
+    (pressShown !== null && isLinePress(pressShown) ? pressNote(pr, pressShown, presses) : null)
   const opening = openingOf(last, now)
 
   return {
@@ -191,7 +237,7 @@ export function prLineOf(pr: PrView, on: LineContext): { line: LinkedPrLine; isR
       state: note ?? review?.state ?? (stands === null ? null : { text: stands, tone: 'muted' }),
       open: openKey(pr.ref, opening),
       opening,
-      key: move ?? review?.askAgain ?? null,
+      key: keyOf(next, presses) ?? review?.askAgain ?? null,
     },
     isReviewSaid: review !== null || waitsForApproval(pr, on.isSent) || stands === REVIEWER_TEXT,
   }

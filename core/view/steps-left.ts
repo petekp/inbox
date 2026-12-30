@@ -28,6 +28,7 @@ import {
 } from './steps-holds'
 import type { Work } from './steps-holds'
 import { stepOwner } from './steps-owner'
+import { withStatesOnce } from './steps-rows'
 import type { StepOwner } from './steps-owner'
 import { otherPrs, otherWork, STEP_FOLD_IDS } from './steps-other'
 import type { OtherPrs, StepsFold, StepsPart } from './steps-other'
@@ -196,10 +197,7 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
     isRunning: isAgentOnIt,
     name,
     owner,
-    text: textBesidePrs(
-      text,
-      prs.map(pr => pr.number),
-    ),
+    text: textBesidePrs(text, prs),
     prs,
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
@@ -387,7 +385,7 @@ export function stepsPage(
     ...otherRows.flatMap(r => (r.kind === 'subject' ? (r.prs ?? []) : [])),
   ]
 
-  return {
+  return withStatesOnce({
     goal: goal && { text: goal.text, isMet: goal.isMet, was: goal.was, bar: goalBar(barRows, goal.isMet) },
     summary: stepsSummary({
       s,
@@ -419,7 +417,7 @@ export function stepsPage(
     notIn: notInPart(o),
     other,
     otherPrs: otherPrs(targets, shownPrs),
-  }
+  })
 }
 
 const NO_TURN: StepsSync = { turn: { is: 'fresh' }, openDialog: null }

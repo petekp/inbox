@@ -46,6 +46,17 @@ export function prLinesOn({ steps, other, otherPrs }: StepsPage): PrLine[] {
   ]
 }
 
+/** `page` with each PR's state and button where the page first draws it. A later place shows only its number. */
+export function withStatesOnce(page: StepsPage): StepsPage {
+  const firstIds = new Map(
+    prLinesOn(page)
+      .toReversed()
+      .map(pr => [pr.ref, pr.id]),
+  )
+
+  return withPrLines(page, pr => (firstIds.get(pr.ref) === pr.id ? pr : { ...pr, state: null, key: null }))
+}
+
 /** `page` with only the PR buttons whose press the session's host takes. Each look opens a PR itself, so its number stays. */
 export const withPrButtons = (page: StepsPage, isTaken: (action: PrLinePress['action']) => boolean): StepsPage =>
   withPrLines(page, pr => {

@@ -10,6 +10,7 @@ import type { LinkTargets } from './status-links'
 import type { StatusRow } from './status-page'
 import { childRow, childrenOf, isChildWorking, partRows } from './status-page-parts'
 import type { ListContext } from './status-page-parts'
+import { textBesidePrs } from './step-text'
 import { linksOfWork } from './steps-holds'
 import type { Work } from './steps-holds'
 import type { StepsTeam } from './steps-team'
@@ -91,15 +92,17 @@ export function otherWork(
   }
   const prsOf = (id: string) => open.filter(x => x.id === id).flatMap(x => prLinesOf(id, linksOfWork(x, work)))
   const rowsOf = (subjects: Subject[]) =>
-    partRows(subjects, ctx, 0).map(r =>
-      r.kind === 'subject'
-        ? {
-            ...r,
-            isRunning: r.isRunning || live.some(c => c.subjectId === r.id && isChildWorking(c)),
-            prs: prsOf(r.id),
-          }
-        : r,
-    )
+    partRows(subjects, ctx, 0).map(r => {
+      if (r.kind !== 'subject') return r
+      const prs = prsOf(r.id)
+
+      return {
+        ...r,
+        isRunning: r.isRunning || live.some(c => c.subjectId === r.id && isChildWorking(c)),
+        text: textBesidePrs(r.text, prs),
+        prs,
+      }
+    })
   const holderOf = (c: Child) => o.subjects.find(x => x.id === c.subjectId)
   const loose = live.filter(c => {
     const holder = holderOf(c)

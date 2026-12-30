@@ -86,6 +86,42 @@ describe('what holds up a step no agent works on', () => {
     }
   })
 
+  test('each PR of a step shows on it, and a PR of two steps shows where it stands on the first only', () => {
+    const s = held({}, 'queued')
+    const { overview } = s.ledger
+    const first = s.prViews.views[REF]
+    if (!overview || !first) throw new Error('the session has no Status or PR')
+    const refs = [31, 32, 33].map(n => `acme/visor#${n}`)
+    const views = Object.fromEntries(refs.map((ref, n) => [ref, { ...first, ref, number: 31 + n, isDraft: true }]))
+    const steps = statusOf([
+      ['Merge the fix', 'queued'],
+      ['Tell the testers', 'queued'],
+    ])
+    const page = stepsOf({
+      ...s,
+      ledger: {
+        ...s.ledger,
+        prs: refs,
+        overview: {
+          ...overview,
+          ...steps,
+          prSubjects: { ...Object.fromEntries(refs.map(r => [r, ['m1']])), [REF]: ['m1', 'm2'] },
+        },
+      },
+      prViews: { ...s.prViews, views },
+    })
+
+    expect(page.steps.map(x => x.prs.map(pr => [pr.number, pr.state?.text ?? null]))).toEqual([
+      [
+        ['#31', 'Draft'],
+        ['#32', 'Draft'],
+        ['#33', 'Draft'],
+      ],
+      [['#31', null]],
+    ])
+    expect(page.otherPrs).toBeNull()
+  })
+
   const asked = (over: Partial<PrView> = {}, status?: Milestone['status']) =>
     held({ reviewDecision: 'REVIEW_REQUIRED', reviewRequestedAt: NOW - REVIEW_WAIT_MS, ...over, isYours: true }, status)
   const reviewStep = (s: Session) => {

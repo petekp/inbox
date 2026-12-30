@@ -61,8 +61,8 @@ export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'state' 
   pr: Pick<LinkedPr, 'line' | 'isReviewSaid'> | null
 }
 
-/** The most links drawn under one subject or milestone. */
-const LINK_ROWS = 2
+/** The most links the page's text lists under one subject or milestone. A row on the Status tab shows each of its PRs. */
+export const LINK_ROWS = 2
 
 /** The fewest key words that match a name to a finding's title, since one shared word is too weak a match. */
 const MIN_SHARED_WORDS = 2
@@ -121,7 +121,7 @@ export function linksOf(
       }
     })
 
-  return [...prs, ...findings].slice(0, LINK_ROWS)
+  return [...prs, ...findings.slice(0, Math.max(0, LINK_ROWS - prs.length))]
 }
 
 /**

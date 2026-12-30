@@ -1,19 +1,34 @@
 import { expect, test } from 'claude-code/testing'
 import { textBesidePrs } from '../core/view/step-text'
 
-const cases: [text: string, numbers: string[], shown: string | null][] = [
-  ['Draft #52 is open, saved recipes keep their size', ['#52'], 'Saved recipes keep their size'],
-  ['PR #52 waits for review', ['#52'], null],
-  ['#51 has 2 failing checks and the import is being rewritten', ['#51'], 'The import is being rewritten'],
-  ['Remains draft until the price is set', ['#52'], 'Until the price is set'],
-  ['Rework the menus and drafts', ['#52'], 'Rework the menus and drafts'],
-  ['Fixing PR #51', ['#51'], 'Fixing the PR'],
-  ['Waits for #60 to merge', ['#52'], 'Waits for #60 to merge'],
-  ['Trying option #2', ['#52'], 'Trying option #2'],
-  ['Draft #52 is open', [], 'Draft #52 is open'],
+const cases: [text: string, lines: Record<string, string>, shown: string | null][] = [
+  ['Draft #52 is open, saved recipes keep their size', { '#52': 'Draft' }, 'Saved recipes keep their size'],
+  ['PR #52 waits for review', { '#52': 'Waiting on a reviewer · 2d' }, null],
+  ['PR #52 waits for review', { '#52': 'Ready to merge' }, 'Waits for review'],
+  [
+    '#51 has 2 failing checks and the import is being rewritten',
+    { '#51': '2 checks failed' },
+    'The import is being rewritten',
+  ],
+  ['The build failed', { '#51': 'Ready to merge' }, 'The build failed'],
+  ['Remains draft until the price is set', { '#52': 'Draft' }, 'Until the price is set'],
+  ['Rework the menus and drafts', { '#52': 'Draft' }, 'Rework the menus and drafts'],
+  ['PR #52 waits on review and copy', { '#52': 'Waiting on a reviewer' }, 'Waits on review and copy'],
+  ['PR #52 is not a draft', { '#52': 'Draft' }, 'The PR is not a draft'],
+  ['PR #52, the undo key, is a draft', { '#52': 'Draft' }, 'The PR, the undo key, is a draft'],
+  ['Depends on PR #52', { '#52': 'Draft' }, 'Depends on the PR'],
+  ['Fixing PR #51', { '#51': '2 checks failed' }, 'Fixing the PR'],
+  ['Waits for #60 to merge', { '#52': 'Draft' }, 'Waits for #60 to merge'],
+  ['Trying option #2', { '#52': 'Draft' }, 'Trying option #2'],
+  ['#47 and #48 are up', { '#47': 'Waiting on a reviewer', '#48': 'Draft' }, null],
+  ['PR #47 adds undo, #48 adds redo', { '#47': 'Draft', '#48': 'Draft' }, 'PR #47 adds undo, #48 adds redo'],
+  ['Draft #52 is open', {}, 'Draft #52 is open'],
 ]
 
-for (const [text, numbers, shown] of cases)
-  test(`a step with ${numbers.join(' and ') || 'no PR'} shows "${text}" as ${shown === null ? 'nothing' : `"${shown}"`}`, () => {
-    expect(textBesidePrs(text, numbers)).toBe(shown)
+for (const [text, lines, shown] of cases) {
+  const prs = Object.entries(lines).map(([number, line]) => ({ number, state: { text: line, tone: 'muted' as const } }))
+  const beside = prs.map(pr => `${pr.number} "${pr.state.text}"`).join(' and ') || 'no PR'
+  test(`a step with ${beside} shows "${text}" as ${shown === null ? 'nothing' : `"${shown}"`}`, () => {
+    expect(textBesidePrs(text, prs)).toBe(shown)
   })
+}

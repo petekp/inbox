@@ -4,13 +4,16 @@ import { test } from './test-with-timeout'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { press } from '../core/runtime/host-press'
 import { checkKey } from '../core/domain/prs'
+import { prLineOf } from '../core/view/pr-line'
+import { pressRowId } from '../core/view/pr-press'
 import type { PrPress } from '../core/view/pr-press'
 import { checkActions, prBlockActions, threadActions } from '../core/view/pr-tab'
-import { prMarkId } from '../core/view/pr-rows'
+import { prMarkId, threadSentIn } from '../core/view/pr-rows'
+import type { PrSync } from '../core/view/sync-state'
 import { withFetchedPrs } from '../core/runtime/session-presses'
 import { notePrompt, turnEnded } from '../core/runtime/session-turns'
 import { NO_HOLDS, PR_READ_WAIT_MS, timedChangeAt } from '../core/view/timing'
-import type { PrThread, PrView, Session } from '../types'
+import type { LastAction, PrThread, PrView, Session } from '../types'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
 import { blockedPrHost, repliedTo } from './session-pr-helpers'
 
@@ -141,6 +144,50 @@ for (const kind of KINDS) {
     expect(await plan()).toBeNull()
   })
 }
+
+const FAILED: PrView['checks'] = ['build', 'test'].map(name => ({ name, bucket: 'fail', url: null }))
+const statusLine = (s: Session, now: number, is: 'fresh' | 'old' = 'fresh') => {
+  const pr = s.prViews.views[FIX_REF]
+  if (pr === undefined) throw new Error('The session has no view of the PR')
+  const sync: PrSync = is === 'fresh' ? { is } : { is: 'stale', since: null, why: 'old' }
+
+  return prLineOf(pr, { sync, isSent: threadSentIn(s.lastActions), presses: presses(s, now) }).line
+}
+
+for (const kind of KINDS) {
+  test(`${kind.name} pressed on the Status page reads ${kind.working} there until the reply, also once the read is old`, async () => {
+    const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...kind.start, fetchedAt: 1 })
+    await press(t.host, kind.press, false, NO_HOLDS)
+    await press(t.host, { action: 'pr-open', ref: FIX_REF }, false, NO_HOLDS)
+
+    const [s, now] = [await t.host.read(), await t.host.now()]
+    for (const is of ['fresh', 'old'] as const)
+      expect(statusLine(s, now, is).key).toMatchObject({ press: kind.press, label: kind.working, isOut: true })
+  })
+}
+
+test('the Status page says a Fix or a Merge was not sent, and offers that press again', async () => {
+  const fix: PrPress = { action: 'check-fix', ref: FIX_REF, check: checkKey({ name: 'build' }) }
+  const merge: PrPress = { action: 'pr-merge', ref: FIX_REF }
+  const cases = [
+    { pressed: fix, start: { ...READY, checks: FAILED } },
+    { pressed: merge, start: READY },
+  ]
+  for (const { pressed, start } of cases) {
+    const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...start, fetchedAt: 1 })
+    await press(t.host, pressed, false, NO_HOLDS)
+    const s = await t.host.read()
+    const rowId = pressRowId(pressed)
+    const last = s.lastActions[rowId]
+    if (last === undefined) throw new Error('The press saved nothing')
+    const failed: LastAction = { ...last, delivery: { state: 'failed', reason: 'the chat is closed' } }
+    const line = statusLine({ ...s, lastActions: { [rowId]: failed } }, await t.host.now(), 'old')
+
+    expect(line.state).toMatchObject({ tone: 'error', text: expect.stringContaining('the chat is closed') })
+    expect(line.key).toMatchObject({ press: pressed })
+    expect(line.key?.isOut).toBeUndefined()
+  }
+})
 
 test('a hand-off whose turn ended with no answer stops reading as working, and its button waits for a fetch', async () => {
   const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...BLOCKED_PR, fetchedAt: 1 })
