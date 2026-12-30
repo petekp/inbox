@@ -35,6 +35,7 @@ component StatusPane
     submittedKey: string
     isSendingRow: bool
     isGoalSending: bool
+    isGoalSettling: bool
     isBarShown: bool
     isBarArriving: bool
     isContinueOut: bool
@@ -53,8 +54,8 @@ component StatusPane
     onFieldLeft: action
     onSend: action
   derive readOnly = inbox.readOnly or not inbox.connected or isGoalSending
-  // The goal's open field says itself that its text is being sent.
-  derive showsSaving = isGoalSending and replyRow != "goal"
+  // The goal's field says itself that its text is being sent, until it closes.
+  derive showsSaving = isGoalSending and not isGoalSettling and replyRow != "goal"
   view
     if isEmptyStatus(inbox)
       column padding="36px 24px" gap=8 align-items="center"
