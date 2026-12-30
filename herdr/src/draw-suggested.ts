@@ -56,9 +56,7 @@ export function suggestedBlocks(page: StatusPage, ui: Pick<StatusUi, 'isUnfolded
     })),
     keysLine('suggested keys', keyButtons('suggested', keys)),
     { kind: 'gap', id: 'gap suggested others' },
-    ...(others.length === 0
-      ? []
-      : [{ kind: 'rule', id: 'suggested others', text: OTHER_GOALS_HEADING, isTitle: true } as const]),
+    ...(others.length === 0 ? [] : [{ kind: 'rule', id: 'suggested others', text: OTHER_GOALS_HEADING } as const]),
     ...others.map(({ id, text }): Block => ({
       kind: 'fold',
       id,
