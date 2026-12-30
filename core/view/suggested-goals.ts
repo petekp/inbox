@@ -95,9 +95,9 @@ export function suggestedPart(
   const lead = suggested.find(s => isUnfolded(s.id)) ?? suggested[0]
   if (lead === undefined) return null
   const seed = goalDraft?.seed ?? ''
-  const isSeedOffered = [goal?.text, ...suggested.map(s => s.text)].includes(seed)
-  const isSuggestionGone = seed !== '' && !isSeedOffered && !isUnfolded(lead.id)
-  const openAt = seed === lead.text || isSuggestionGone ? 'lead' : 'something-else'
+  const editedId = seed === '' || seed === goal?.text ? null : suggestionId(seed)
+  const isSuggestionGone = editedId !== null && !isUnfolded(lead.id) && suggested.every(s => s.id !== editedId)
+  const openAt = editedId === lead.id || isSuggestionGone ? 'lead' : 'something-else'
   const fieldAt = goalDraft === null ? null : openAt
 
   return {

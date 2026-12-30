@@ -79,33 +79,50 @@ test('a reply taken back by a confirmed Undo is not sent again, and the same wor
   }
 })
 
-test('another goal can start while an Undo on the goal waits for a busy agent, and each Undo takes back only the starts before it', async () => {
+async function onGoal(run: (goal: ReturnType<typeof goalPresses>) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'inbox-goal-undo-'))
   try {
-    const storage = diskStorage(root)
-    const press = (key: string, undo = false) => ({
-      ...{ session: 'a'.repeat(64), key: key.repeat(64), row: 'goal', draft: '', text: '' },
-      ...(undo ? { undo } : {}),
-    })
-    const sent = async (key: string, undo = false) => {
-      const prepared = await prepareSubmission(storage, press(key, undo))
-      if (prepared.kind !== 'send') throw new Error('Missing intent')
-      return prepared.action.id
-    }
-    const firstStart = await sent('b')
-    const firstUndo = await sent('c', true)
-    const secondStart = await sent('d')
-    expect(await sent('d')).toBe(secondStart)
-    const secondUndo = await sent('e', true)
-    expect(await sent('e', true)).toBe(secondUndo)
-    expect(new Set([firstStart, firstUndo, secondStart, secondUndo]).size).toBe(4)
-
-    const waiting = async () => (await readPending(storage)).map(p => p.id).sort()
-    await settlePending(storage, firstUndo, true)
-    expect(await waiting()).toEqual([secondStart, secondUndo].sort())
-    await settlePending(storage, secondUndo, true)
-    expect(await waiting()).toEqual([])
+    await run(goalPresses(diskStorage(root)))
   } finally {
     await rm(root, { recursive: true, force: true })
   }
-})
+}
+
+function goalPresses(storage: ReturnType<typeof diskStorage>) {
+  const press = async (key: string, undo?: true) => {
+    const input = { session: 'a'.repeat(64), key: key.repeat(64), row: 'goal', draft: '', text: '', undo }
+    const prepared = await prepareSubmission(storage, input)
+    if (prepared.kind !== 'send') throw new Error('Missing intent')
+    return prepared.action.id
+  }
+  return {
+    press,
+    undo: (key: string) => press(key, true),
+    confirm: (id: string) => settlePending(storage, id, true),
+    waiting: async () => (await readPending(storage)).map(p => p.id).sort(),
+  }
+}
+
+test('while an Undo of a started goal waits, each new press on the goal is sent once and takes back only the press before it', () =>
+  onGoal(async goal => {
+    const start = await goal.press('b')
+    const undo = await goal.undo('c')
+    const secondStart = await goal.press('b')
+    expect(await goal.press('b')).toBe(secondStart)
+    const secondUndo = await goal.undo('c')
+    expect(await goal.undo('c')).toBe(secondUndo)
+    expect(new Set([start, undo, secondStart, secondUndo]).size).toBe(4)
+
+    await goal.confirm(undo)
+    expect(await goal.waiting()).toEqual([secondStart, secondUndo].sort())
+    await goal.confirm(secondUndo)
+    expect(await goal.waiting()).toEqual([])
+  }))
+
+test('an Undo of a later start is sent while an earlier Undo still waits, also once that start is confirmed', () =>
+  onGoal(async goal => {
+    await goal.press('b')
+    const undo = await goal.undo('c')
+    await goal.confirm(await goal.press('b'))
+    expect(await goal.undo('c')).not.toBe(undo)
+  }))

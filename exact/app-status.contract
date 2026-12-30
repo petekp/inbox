@@ -147,7 +147,7 @@ members App
     if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
       bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
-  derive isGoalFieldUnedited = replyVisible and replyIsGoal and draft == activeDraft.start
+  derive isGoalFieldUnedited = replyVisible and replyIsGoal and not replyWaiting and draft == activeDraft.start
   // A goal press closes a goal field that nobody has edited.
   action pressOverGoalField(key: string)
     let nextDrafts = drafts.filter(d => d.id != replyId)

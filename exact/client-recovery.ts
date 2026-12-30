@@ -15,8 +15,8 @@ type Pending = {
   settled?: 'confirmed' | 'failed'
   /** Whether a confirmed Undo came after this action, so nothing takes it up again and the same press is a new one. */
   isUndone?: boolean
-  /** The Undos still unconfirmed on the goal when this action was pressed after them, so they never take it back. */
-  afterUndos?: string[]
+  /** The id of the next action pressed on the goal while this one was open. */
+  followedBy?: string
   viewer?: string
   journal: string
   session: string
@@ -168,13 +168,14 @@ export async function nextRecovery(
 const isOpenOnRow = (action: Pending, on: Pick<Pending, 'session' | 'row'>) =>
   !action.settled && action.session === on.session && action.row === on.row
 
-const isAfter = (action: Pending, undo: Pending) => action.afterUndos?.includes(undo.id) === true
+/** Whether `undo` takes `action` back: on the goal, the one action pressed just before it. */
+const isTakenBackBy = (action: Pending, undo: Pending) =>
+  !action.undo && isOpenOnRow(action, undo) && (action.row !== 'goal' || action.followedBy === undo.id)
 
 export async function settlePending(storage: Storage, id: string, confirmed: boolean) {
   const all = await readAll(storage)
   for (const action of all.filter(p => p.id === id)) {
-    const undone =
-      confirmed && action.undo ? all.filter(p => !p.undo && isOpenOnRow(p, action) && !isAfter(p, action)) : []
+    const undone = confirmed && action.undo ? all.filter(p => isTakenBackBy(p, action)) : []
     for (const earlier of undone) await keepPending(storage, { ...earlier, isUndone: true })
     if (!action.draft) {
       await removeJournal(storage, action.journal)
@@ -270,8 +271,8 @@ const preparing = new WeakMap<Storage, Promise<void>>()
  * The action to send for a press, from the pending journal. A press repeating an unsettled action reuses its operation,
  * so the helper and host apply it once, unless an Undo came between them. A new press on a row replaces the row's
  * actions that were undone or that `stateOf` reports as unconfirmed, and any other unsettled action there refuses it.
- * The goal takes a new press at once: the page offers one only after it shows the last, whose message may wait for a
- * busy agent.
+ * The goal takes a new press at once, since the page offers one only after it shows the last, whose message may wait
+ * for a busy agent. So a press repeats the goal's last action only.
  */
 export function prepareSubmission(
   storage: Storage,
@@ -316,26 +317,26 @@ async function prepare(
       if ((await stateOf(undo.id)) === 'confirmed') await settlePending(storage, undo.id, true)
     all = await readAll(storage)
   }
-  const undosOut = all.filter(action => action.undo && isOpenOnRow(action, input))
-  const isTakenBack = (action: Pending) => !input.undo && undosOut.some(undo => !isAfter(action, undo))
-  const isOfEarlierPress = (undo: Pending) => all.some(action => isOpenOnRow(action, input) && isAfter(action, undo))
+  const isGoal = input.row === 'goal'
+  const isUndoOut = !input.undo && !isGoal && all.some(action => action.undo && isOpenOnRow(action, input))
+  const isRepeatedUndo = (action: Pending) => input.undo === true && !isGoal && action.undo === true
   const existing = all.find(
     action =>
       !action.settled &&
       !action.isUndone &&
-      !isTakenBack(action) &&
+      !isUndoOut &&
+      action.followedBy === undefined &&
       action.session === input.session &&
       action.text === input.text &&
       (action.key === input.key ||
         (input.draft !== '' && action.draft === input.draft && action.row === input.row) ||
-        (input.undo === true && action.undo === true && action.row === input.row && !isOfEarlierPress(action))),
+        (isRepeatedUndo(action) && action.row === input.row)),
   )
   if (existing) return { kind: 'send', action: existing, repeatNotice: await repeatNoticeOf(existing) }
   const onRow = all.filter(action => isOpenOnRow(action, input))
   const replaced: Pending[] = []
   const awaited: Pending[] = []
   for (const action of onRow) (action.isUndone || (await isUnconfirmed(action.id)) ? replaced : awaited).push(action)
-  const isGoal = input.row === 'goal'
   if (awaited.length > 0 && !input.undo && !isGoal)
     throw new SubmissionRefusedError('An earlier action on this row is awaiting confirmation. Refresh to check it.')
   for (const action of replaced) {
@@ -343,8 +344,9 @@ async function prepare(
     await settlePending(storage, action.id, false)
   }
   const { previousId: _previousId, ...fields } = input
-  const afterUndos = !input.undo && undosOut.length > 0 ? { afterUndos: undosOut.map(undo => undo.id) } : {}
-  const action = await keepPending(storage, { ...fields, ...afterUndos, protocol: 2, id: '' })
+  const action = await keepPending(storage, { ...fields, protocol: 2, id: '' })
+  const followed = isGoal ? awaited.filter(earlier => earlier.followedBy === undefined) : []
+  for (const earlier of followed) await keepPending(storage, { ...earlier, followedBy: action.id })
 
   return { kind: 'send', action, repeatNotice: '' }
 }

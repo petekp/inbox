@@ -173,6 +173,13 @@ test('the goal field opens in the leadâ€™s place for Edit and in Something elseâ
   const reworded = page(afterRemoval([CSV.replace('name the bad row', 'say which row'), DOCS].join('\n')), 50)
   expect(placeOf(edited, reworded)).toEqual(['Import errors say which row', 'lead', 0])
   expect(placeOf(swapped, reworded)).toEqual([guide.text, 'something-else', 2])
+  const pickedThenEdited = sent(
+    freshUi(LOOK, 'overview'),
+    { type: 'status-fold', id: guide.id, isOpen: null },
+    open(guide.text),
+  )
+  const guideReworded = page(afterRemoval([CSV, DOCS.replace(guide.text, `The ${guide.text}`)].join('\n')), 50)
+  expect(placeOf(pickedThenEdited, guideReworded)).toEqual([`The ${guide.text}`, 'lead', 0])
   expect(emptied.drafts.goal?.text).toBe('Every import names its bad row')
 })
 
