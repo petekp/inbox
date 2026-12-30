@@ -4,7 +4,6 @@ import { v_flex } from 'gpui-base'
 import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { RowBlock } from './blocks'
-import { WAIT_OPACITY } from './form-swap'
 import type { RowMotion } from './motion'
 import { panelFadeOf } from './paint-panel-fade'
 import { fadeEl } from './paint-parts'
@@ -17,7 +16,8 @@ import type { TitleMotion } from './title-motion'
  * A row's title text: wrapped whole while the row is open, else in its short form (`shortTitleOf`), with the hidden
  * copies that measure it. While its title moves, the title draws in two parts, so no draw shows two forms of the same
  * words. The tall form's lines under the short form fade, in flow, so the title measures its tall height. The lines the
- * short form covers take their other form in one draw: the tall form's while the lower lines show, else the short form's.
+ * short form covers take their other form in one draw: the tall form's as the lower lines come and until they show under
+ * `FAINT_OPACITY` as they go, else the short form's.
  * A move between the open and the closed row has the whole title as its tall form. One between a settled row's one line
  * and a collapsed row's cut has the cut.
  */
@@ -41,7 +41,7 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
     v_flex().overflow_hidden().child(div().mt(-g.low).child(tall())),
   )
   const isLowerShown = fade.opacity > 0 && p.fades.handedOf(lowerId) === fade.opacity
-  const isLowerSeen = isLowerShown || (p.fades.shownOf(lowerId, p.now) ?? 0) > WAIT_OPACITY
+  const isLowerSeen = isLowerShown || p.fades.isSeen(lowerId, p.now)
   const upper = isLowerSeen
     ? div().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(tall())
     : div().id(`short ${r.id}`).child(short())

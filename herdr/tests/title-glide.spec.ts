@@ -1,6 +1,6 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
-import { LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { FAINT_OPACITY, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { FRAME_MS } from '../../core/view/springs'
 
 const { framesOf, jumpsOf } = await import('./frames')
@@ -33,7 +33,7 @@ test('when the selection moves between rows whose titles wrap open, the rows clo
 type Title = ReturnType<typeof framesOf>['titles'][number]
 
 const showsOneForm = (t: Title) => Math.max(t.tall, t.short) === 1 && t.tall + t.short === 1
-const isLowerUnderShort = (t: Title) => t.short === 1 && t.lower >= 0.02
+const isLowerUnderShort = (t: Title) => t.short === 1 && t.lower > FAINT_OPACITY
 const MOST_FADED_IN_A_FRAME = 0.3
 const popsIn = (titles: Title[]) =>
   titles.filter((t, i) => i > 0 && Math.abs(t.lower - (titles[i - 1]?.lower ?? 0)) > MOST_FADED_IN_A_FRAME)

@@ -1,5 +1,5 @@
 import { LINE_PT } from '../../core/view/layout'
-import { LEAVE_FADE_MS, enterDelayMs, titleSwapMs } from '../../core/view/row-motion'
+import { enterDelayMs, titleSwapMs } from '../../core/view/row-motion'
 import { FRAME_MS, HEIGHT_SETTLE_MS, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import { NEXT_FRAME_MS } from './block-glide'
@@ -170,7 +170,6 @@ export function titleMotion(g: TitleGlide | null, now: number): TitleMotion | nu
 /** The times a title glide changes how it draws, so the look draws again then. */
 export function titleTimes(g: TitleGlide | null): number[] {
   if (g === null) return []
-  const nextAt = g.since + NEXT_FRAME_MS
 
-  return [nextAt, g.fadesAt ?? 0, ...(g.isTaller ? [] : [nextAt + LEAVE_FADE_MS]), g.endsAt]
+  return [g.since + NEXT_FRAME_MS, g.fadesAt ?? 0, g.endsAt]
 }
