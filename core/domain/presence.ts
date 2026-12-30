@@ -1,5 +1,6 @@
 import type { Absence, ActiveTurn, AwayNote, LastHere, Move, Presence, Session, TurnEnd, TypedTime } from '../../types'
 import type { DelegateRead } from '../remote/hc-terminals'
+import type { ListInput } from '../view/timing'
 import { isAgentMessage } from './conversation'
 
 /** How long the person sends no message and presses nothing before they count as away. */
@@ -13,6 +14,17 @@ export const UNREAD_NOTE_MS = 60 * 60_000
  * correction moves the start `ps` gives, and a wrong answer would say that a running agent stopped.
  */
 export const RUNNER_START_SLACK_MS = 60_000
+
+/** The list use in `raw`, or null when `raw` is absent or is not one. */
+export function listInputOf(raw: unknown): ListInput | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const { since, last, isOnNote } = raw as Record<string, unknown>
+  const isTime = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+
+  if (!isTime(since) || !isTime(last)) return null
+
+  return isOnNote === true ? { since, last, isOnNote } : { since, last }
+}
 
 /** The turn that ran when `p` was saved, or null when none did or its host saved nothing about it. */
 export function openTurn(p: Presence): ActiveTurn | null {

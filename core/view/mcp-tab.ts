@@ -7,7 +7,7 @@ import type { SessionView } from './session-view'
 import type { SyncInputs } from './sync-state'
 import { isShownTab } from './tabs'
 import type { ShownTab } from './tabs'
-import { listInputOf } from './timing'
+import { listInputOf } from '../domain/presence'
 import type { Holds, TimeAway } from './timing'
 
 /** JSON Schema properties for the holds arguments every MCP App tab sends on view, press, and delivery calls. */

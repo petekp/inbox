@@ -78,17 +78,6 @@ export function withPointerOnNote(input: ListInput | null, isOnNote: boolean, at
   return isOnNote ? { since, last, isOnNote } : { since, last }
 }
 
-/** The list use in `raw`, or null when `raw` is absent or is not one. */
-export function listInputOf(raw: unknown): ListInput | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const { since, last, isOnNote } = raw as Record<string, unknown>
-  const isTime = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
-
-  if (!isTime(since) || !isTime(last)) return null
-
-  return isOnNote === true ? { since, last, isOnNote } : { since, last }
-}
-
 /** Whether the person has been using the list without a break since `at`, so a row due then waits to fold. */
 export function isListInUseSince(input: ListInput | null, at: number, now: number): boolean {
   return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at

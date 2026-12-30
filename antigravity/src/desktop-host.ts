@@ -319,7 +319,7 @@ export function createDesktopHandlers({
     }
     const s = await storeOf(id).update(x => {
       const shownTab = sentTab ?? x.shownTab
-      const looked = lookOnView(x, shownTab, at, shownRows)
+      const looked = lookOnView(x, shownTab, at, shownRows, holds.listInput)
       return { ...withHolds(looked, holds), tabSeenAt: at, shownTab }
     })
     delivery.noteSeen(at)

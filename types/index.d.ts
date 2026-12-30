@@ -256,8 +256,11 @@ export type SessionStatus = {
    * changed by `lastLookAt` counts as seen.
    */
   missedInLastLook: Record<string, number | null>
-  /** The look in progress, while the Status tab is shown. Null otherwise. */
-  look: { startedAt: number } | null
+  /**
+   * The look in progress, while the Status tab is shown. Null otherwise. `listInput` is the person's use of the page, as
+   * the tab last sent it to a host whose messages reach another process.
+   */
+  look: { startedAt: number; listInput?: { since: number; last: number; isOnNote?: true } | null } | null
   /**
    * When the last Status call whose answer applied read this Status. Each delegate that finished after it is listed to
    * the next call, so every finish reaches the call once. Null before the first.

@@ -1,6 +1,7 @@
 import type { TestContext } from 'node:test'
 import { Window } from 'happy-dom'
-import { listInputOf, NO_HOLDS } from '../../core/view/timing'
+import { listInputOf } from '../../core/domain/presence'
+import { NO_HOLDS } from '../../core/view/timing'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { Item } from '../../types'
 import { emptyState } from '../src/state'

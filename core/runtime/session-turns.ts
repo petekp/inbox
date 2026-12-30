@@ -31,7 +31,7 @@ import { repliedAtTurnEnd } from '../domain/last-actions'
 import { withGoalEditedNote, withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
 import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
 import { isAskingIn, withPointsTold } from '../domain/point-sends'
-import { noteShown, personHere } from './session-presence'
+import { lookInput, noteShown, personHere } from './session-presence'
 
 /**
  * A resumed conversation still holds the guidance from
@@ -180,14 +180,20 @@ export function withWorkLeft<S extends Session>(s: S, isLeft: boolean): S {
  * another agent typed into the session through Herdr is not the person's, so it changes nothing, and the prompt that
  * launched a delegate session, as `delegate` says, only saves when it came. A choice the agent made
  * since the person was last here stays unseen, since an open Status does not show that they read it. The rows that settled
- * before it fold, as `core/view/timing.ts:isSettledInPlace` says.
+ * before it fold, as `core/view/timing.ts:isSettledInPlace` says. `listInput` is the person's use of an open Status then.
  */
-export function messageTyped<S extends Session>(s: S, at: number, text: string, delegate: DelegateRead): S {
+export function messageTyped<S extends Session>(
+  s: S,
+  at: number,
+  text: string,
+  delegate: DelegateRead,
+  listInput = lookInput(s),
+): S {
   if (isLaunchPrompt(s, delegate)) return { ...s, presence: { ...s.presence, launchedAt: at } }
   if (isAgentMessage(text)) return s
   const look = s.ledger.overview?.look ?? null
   const hereBefore = lastHereOf(s)?.at ?? -Infinity
-  const here = personHere(look === null ? s : noteShown(s, look.startedAt, at, hereBefore), at)
+  const here = personHere(look === null ? s : noteShown(s, look.startedAt, at, hereBefore, listInput), at)
 
   return { ...here, presence: { ...here.presence, lastTypedMessageAt: at } }
 }

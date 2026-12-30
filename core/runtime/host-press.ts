@@ -269,7 +269,7 @@ export async function startPress<S extends Session>(
     }
     const at =
       typeof pressedAt === 'number' && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now
-    const here = personPressed(s, at, !isPrPress(p) && isChoiceId(rowId))
+    const here = personPressed(s, at, !isPrPress(p) && isChoiceId(rowId), holds.listInput ?? undefined)
     const r = pressOn(here, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
     const isDoneByLook = 'stale' in r || isRunByLook(r, here)
     if (ran && !isDoneByLook) {

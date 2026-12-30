@@ -242,9 +242,16 @@ export function lookEnded(
 
 /**
  * A look that another program drew and reported once it ended: when it ran, when each row was last on screen, and
- * when this host wrote the last Status the look drew. No change after that write counts as seen.
+ * when this host wrote the last Status the look drew. No change after that write counts as seen. `listInput` is the
+ * person's use of the page as the look ended. A program before it wrote none.
  */
-export type ReportedLook = { startedAt: number; endedAt: number; shown: Record<string, number>; drawnWrittenAt: number }
+export type ReportedLook = {
+  startedAt: number
+  endedAt: number
+  shown: Record<string, number>
+  drawnWrittenAt: number
+  listInput?: { since: number; last: number; isOnNote?: true } | null
+}
 
 /**
  * Counts a reported look as `lookEnded` counts a look, and keeps the look this host has in progress. The look saw the

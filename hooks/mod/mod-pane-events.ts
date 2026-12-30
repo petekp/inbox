@@ -104,13 +104,16 @@ export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
     await pressFold(m, e.element.slice('fold-'.length), data?.isUnfolded, data?.isAll)
 }
 
-/** The pane closed: it has no keys and no terminal frame, the controller hears it, and the Status look ends. */
+/**
+ * The pane closed: it has no keys and no terminal frame, the Status look ends, and the controller hears it. The look
+ * reads `paneState.listInput`, which the controller then clears.
+ */
 export async function paneClosed(m: PaneEventCalls) {
   forgetPaneBuilds()
   paneHasKeys.clear()
   paneState.runningClients.clear()
   paneState.drawsTerminal = false
   paneState.isOpenWaiting = false
-  await m.sendUi([{ type: 'closed' }])
   void m.syncLook(false)
+  await m.sendUi([{ type: 'closed' }])
 }

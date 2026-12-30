@@ -216,6 +216,15 @@ test('following another session ends the look at the first session’s Status', 
   expect(ended?.look.endedAt).toBe(NOW + 6_000)
 })
 
+test('an ended look says how the person was using the page at the last check that found it shown', () => {
+  const look = new StatusLook()
+  look.drew(drawnOf('s1', fitting), NOW)
+  const over = { since: NOW, last: NOW + 1_000, isOnNote: true as const }
+  checksEverySecond(look, NOW, NOW + 5_000)
+  look.check(true, NOW + 6_000, 0, over)
+  expect(look.check(false, NOW + 7_000, 0, null)?.look.listInput).toEqual(over)
+})
+
 test('an ended look goes to its session’s press folder as a look file the hosts read, then wakes its terminal', async () => {
   const written: { path: string; text: string }[] = []
   const woken: string[] = []
@@ -224,7 +233,8 @@ test('an ended look goes to its session’s press folder as a look file the host
     write: async (path: string, text: string) => (written.push({ path, text }), null),
     wake: async (terminal: string) => void woken.push(terminal),
   }
-  const look = { startedAt: NOW, endedAt: NOW + 6_000, shown: { a: NOW + 6_000 }, drawnWrittenAt: NOW }
+  const listInput = { since: NOW, last: NOW + 5_000, isOnNote: true as const }
+  const look = { startedAt: NOW, endedAt: NOW + 6_000, shown: { a: NOW + 6_000 }, drawnWrittenAt: NOW, listInput }
   const host = { sessionId: 's1', terminal: 't1', place: { appHome: () => '/app', io } }
   await writeLook({ host, look })
   expect(written).toHaveLength(1)

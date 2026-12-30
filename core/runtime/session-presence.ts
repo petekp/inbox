@@ -5,7 +5,9 @@ import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
 import { isChoiceId } from '../domain/choices'
 import { isReplySent } from '../view/choice-reply'
+import { noteSubject } from '../view/note-choices'
 import { SETTLED_MS } from '../view/timing'
+import type { ListInput } from '../view/timing'
 import type {
   Absence,
   ActiveTurn,
@@ -162,26 +164,41 @@ function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: n
   return { ...after, presence: { ...after.presence, back: { ...back, moves: movesOf(before, absence), read } } }
 }
 
-/** What a look from `startedAt` to `endedAt` showed, counted as seen in `after`. `before` is the session the look drew. */
-function lookCounted<S extends Watched>(
-  before: Watched,
-  after: S,
-  { startedAt, endedAt, choicesMadeBy }: { startedAt: number; endedAt: number; choicesMadeBy: number },
-): S {
+/** A look at the Status, or the part of one up to a message or press at `endedAt`. `listInput` is the person's use of the page then. */
+type CountedLook = { startedAt: number; endedAt: number; choicesMadeBy: number; listInput: ListInput | null }
+
+/**
+ * What `look` showed, counted as seen in `after`. `before` is the session the look drew. A choice that a note kept in
+ * place left out `LOOK_MIN_MS` before the end was not shown long enough to count.
+ */
+function lookCounted<S extends Watched>(before: Watched, after: S, look: CountedLook): S {
+  const { startedAt, endedAt, choicesMadeBy, listInput } = look
   if (endedAt - startedAt < LOOK_MIN_MS) return after
-  const seen = repliesShown(choicesShown(after, endedAt, choicesMadeBy), endedAt, choicesMadeBy)
+  const { keptSince } = noteSubject(before, endedAt - LOOK_MIN_MS, { shownSince: startedAt, listInput })
+  const drawnMadeBy = Math.min(choicesMadeBy, keptSince ?? Infinity)
+  const seen = repliesShown(choicesShown(after, endedAt, drawnMadeBy), endedAt, choicesMadeBy)
 
   return withNoteRead(before, seen, startedAt, endedAt)
 }
 
+/** The person's use of the page in the look under way, as its tab last sent it. */
+export const lookInput = (s: Pick<Session, 'ledger'>): ListInput | null => s.ledger.overview?.look?.listInput ?? null
+
 /**
  * The person pressed something at `at`. With the Status open, they have read its note by then, and seen the choices made
  * before they were last here. Sentences that arrived under the look stay folded, so nothing moves under the press.
+ * `listInput` is as in `CountedLook`.
  */
-export function personPressed<S extends Watched>(s: S, at: number, isInNote: boolean): S {
+export function personPressed<S extends Watched>(
+  s: S,
+  at: number,
+  isInNote: boolean,
+  listInput: ListInput | null = lookInput(s),
+): S {
   const startedAt = s.ledger.overview?.look?.startedAt ?? null
   const choicesMadeBy = lastHereOf(s)?.at ?? -Infinity
-  const read = startedAt === null || isInNote ? s : lookCounted(s, s, { startedAt, endedAt: at, choicesMadeBy })
+  const look = startedAt === null || isInNote ? null : { startedAt, endedAt: at, choicesMadeBy, listInput }
+  const read = look === null ? s : lookCounted(s, s, look)
 
   return personHere(read, at, isInNote)
 }
@@ -190,8 +207,14 @@ export function personPressed<S extends Watched>(s: S, at: number, isInNote: boo
  * The Status showed from `startedAt` to `endedAt`, long enough to be a look or not. A look counts the note as read, as
  * `withNoteRead` says, and each choice made by `choicesMadeBy` as seen, with the replies sent by then.
  */
-export function noteShown<S extends Watched>(s: S, startedAt: number, endedAt: number, choicesMadeBy = endedAt): S {
-  return lookCounted(s, heldAnswerReleased(s), { startedAt, endedAt, choicesMadeBy })
+export function noteShown<S extends Watched>(
+  s: S,
+  startedAt: number,
+  endedAt: number,
+  choicesMadeBy = endedAt,
+  listInput: ListInput | null = null,
+): S {
+  return lookCounted(s, heldAnswerReleased(s), { startedAt, endedAt, choicesMadeBy, listInput })
 }
 
 /**

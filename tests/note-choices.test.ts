@@ -1,10 +1,11 @@
 import { describe, expect } from 'claude-code/testing'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { heldAnswerReleased, noteShown, personHere, personPressed } from '../core/runtime/session-presence'
-import { lookReportedOn, withLook } from '../core/runtime/session-status'
+import { lookReportedOn, withLook, withLookInput } from '../core/runtime/session-status'
 import { messageTyped } from '../core/runtime/session-turns'
 import { choiceId } from '../core/domain/choices'
 import { readWakeAt } from '../core/view/ui-controller-clock'
+import { upgradeSession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS, withPointerOnNote, type ListInput } from '../core/view/timing'
 import type { AwayNote, LastAction, Session } from '../types'
@@ -33,10 +34,11 @@ const here = (): Session => {
   return { ...s, presence: { ...s.presence, lastHere: { at: NOW } } }
 }
 
-const typed = (s: Session, at: number) => messageTyped(s, at, 'Carry on', null)
-const pressed = (s: Session, at: number) => personPressed(s, at, false)
-const reported = (s: Session, startedAt: number, endedAt: number) =>
-  lookReportedOn(s, { startedAt, endedAt, shown: {}, drawnWrittenAt: endedAt })
+const typed = (s: Session, at: number, listInput: ListInput | null = null) =>
+  messageTyped(s, at, 'Carry on', null, listInput)
+const pressed = (s: Session, at: number, listInput: ListInput | null = null) => personPressed(s, at, false, listInput)
+const reported = (s: Session, startedAt: number, endedAt: number, listInput: ListInput | null = null) =>
+  lookReportedOn(s, { startedAt, endedAt, shown: {}, drawnWrittenAt: endedAt, listInput })
 
 const HOSTS = [
   ['a host that sees the look', (s: Session, at: number) => withLook(s, true, at, {})],
@@ -117,6 +119,70 @@ for (const [host, opened] of HOSTS)
       expect(drawn(after, act + MINUTE + FOLD_QUIET_MS, left)).toMatchObject({ decided: ['Sync runs hourly.'] })
     })
   })
+
+const ENDS = [
+  [HOSTS[0], (s: Session, at: number, input: ListInput) => withLook(s, false, at, {}, input)],
+  [HOSTS[1], (s: Session, at: number, input: ListInput) => reported(s, NOW + MINUTE, at, input)],
+] as const
+
+const NOTES = [
+  ['While you were away', () => deciding(returned({ answer: ANSWER }), 'Photos stay out', LEFT + 500)],
+  ['Decided without you', () => deciding(here(), 'Photos stay out', NOW + 1)],
+] as const
+
+for (const [[host, opened], ended] of ENDS)
+  for (const [title, noted] of NOTES)
+    describe(`a choice made while the pointer holds "${title}", in ${host}`, () => {
+      const act = NOW + 2 * MINUTE
+      const madeAt = act + 1000
+      const over = withPointerOnNote(null, true, NOW + MINUTE)
+      const look = { shownSince: NOW + MINUTE, listInput: over }
+      const shows = (s: Session, now: number, at: Look) =>
+        drawn(s, now, at)?.decided.includes('Sync runs hourly.') === true
+      const held = () => {
+        const open = typed(opened(noted(), NOW + MINUTE), NOW + MINUTE + 1, over)
+        return deciding(typed(open, act, over), 'Sync runs hourly', madeAt)
+      }
+      const nextLook = (s: Session) => ({ shownSince: act + 10 * MINUTE, s: opened(s, act + 10 * MINUTE) })
+      const wasShown = shows(held(), madeAt + MINUTE, look)
+
+      test('shows at the next look when this one kept it out, and only then', () => {
+        const next = nextLook(ended(held(), act + 2 * MINUTE, over))
+        const at = next.shownSince + MINUTE
+        expect(shows(next.s, at, next)).toBe(!wasShown)
+        const last = nextLook(ended(next.s, at, { since: at, last: at }))
+        expect(shows(last.s, at + MINUTE, { shownSince: at + MINUTE })).toBe(false)
+      })
+
+      test('does not count as seen for the moment between the pointer leaving and the look ending', () => {
+        const left = withPointerOnNote(over, false, act + 2 * MINUTE)
+        const next = nextLook(ended(held(), act + 2 * MINUTE + LOOK_MIN_MS - 1, left))
+        expect(shows(next.s, next.shownSince + 1, next)).toBe(!wasShown)
+      })
+
+      test('shows at the next look when the session was saved and loaded in between', () => {
+        const saved = withLookInput(held(), over)
+        const loaded = upgradeSession(JSON.parse(JSON.stringify(saved)))
+        expect(drawn(loaded, madeAt + MINUTE, look)).toEqual(drawn(saved, madeAt + MINUTE, look))
+        const isSeenHere = host === HOSTS[0][0]
+        const end = act + 2 * MINUTE
+        const next = nextLook(isSeenHere ? withLook(loaded, false, end, {}) : ended(loaded, end, over))
+        expect(shows(next.s, next.shownSince + 1, next)).toBe(!wasShown)
+      })
+
+      test('counts as seen once the note without the pointer has shown it', () => {
+        const left = withPointerOnNote(over, false, act + 2 * MINUTE)
+        const next = nextLook(ended(held(), act + 3 * MINUTE, left))
+        expect(shows(next.s, next.shownSince + 1, next)).toBe(false)
+      })
+
+      test('still shows once the pointer leaves, after more messages and presses', () => {
+        const moved = pressed(typed(held(), act + MINUTE, over), act + 2 * MINUTE, over)
+        const left = withPointerOnNote(over, false, act + 3 * MINUTE)
+        const now = act + 3 * MINUTE + FOLD_QUIET_MS
+        expect(shows(moved, now, { ...look, listInput: left }) || wasShown).toBe(true)
+      })
+    })
 
 test('a look that never reports itself hides the note only until it ends', () => {
   const s = deciding(returned({ answer: ANSWER }), 'Photos stay out', LEFT + 500)

@@ -35,6 +35,7 @@ export async function applyViewerUpdate<S extends Session>(
         startedAt: now - duration,
         endedAt: now,
         drawnWrittenAt: Math.min(now, file.seenAt ?? 0),
+        listInput: endedLook.listInput ?? null,
         shown: viewer.released ? endedLook.shownRows : viewer.shownRows,
       }),
     )
