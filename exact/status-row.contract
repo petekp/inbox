@@ -123,7 +123,7 @@ component StatusRowView
   derive armY = s.padTop + 10
   derive nameColor = s.kind == "ask" ? s.color : s.level == "faint" ? "ink.faint" : s.isMutedName ? "ink.muted" : "ink.primary"
   view
-    column id=`${prefix}-status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) overflow=(s.ask != "" ? "hidden" : "visible")
+    column id=`${prefix}-status-${s.id}` testId=`status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) overflow=(s.ask != "" ? "hidden" : "visible")
       :hover
         box-shadow="none"
       :active

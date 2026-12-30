@@ -6,6 +6,8 @@ use isPointAnswered, pointsStripStep from "./points-page.contract"
 members App
   // The point the pictures came to rest on. The page is turning until it is the point on screen.
   state pointsRestAt = -1
+  // The point that has been on screen long enough for every other picture to be off it.
+  state pointsStillAt = -1
   state isPointsByHand = false
   state pointsWide = 0
   state pointsDowns = 0
@@ -38,6 +40,7 @@ members App
 
   action startPointsPage
     pointsRestAt = -1
+    pointsStillAt = -1
     isPointsByHand = false
     pointsDowns = 0
     pointsPressed = ""
@@ -112,6 +115,10 @@ members App
     after(900, endPointsTurn)
   action endPointsTurn
     pointsRestAt = pointsAt
+  task pointsStill when isPointsOpen and pointsStillAt != pointsAt key=pointsAt
+    after(700, notePointsStill)
+  action notePointsStill
+    pointsStillAt = pointsAt
   action pointsRested
     isPointsByHand = false
   action pointsCaught

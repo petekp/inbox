@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { pressFile } from '../../core/remote/herdr-press-file'
 import { emptySession } from '../../core/view/session-files'
 import type { Item, Point, Session } from '../../types'
 import type { Args, Result } from '../app.contract'
@@ -106,4 +107,24 @@ test('a question the agent asks again without points hands its comments to the r
   expect(read.page.id).toBe('')
   expect(read.replies.map(r => [r.id, r.title, r.text])).toEqual([['q1', 'Approve the rules?', expect.stringContaining('Use blue')]])
   expect(move('reply-kept').replies).toEqual([])
+})
+
+test('another device may send only readable answers to the points of one question', () => {
+  const on = { text: 'Words', preview: '' }
+  const isTaken = (press: Record<string, unknown>) =>
+    pressFile(
+      JSON.stringify({
+        ...{ format: 2, kind: 'command', id: 'abc-0123456789abcdef', session: 's1', issuedAt: NOW, expected: '' },
+        press: { action: 'answer-points', id: 'i12', answers: { Rule: { comment: null, on } }, ...press },
+      }),
+    ).ok
+  const tooMany = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`Rule ${i}`, { comment: null, on }]))
+
+  expect(isTaken({})).toBe(true)
+  expect(isTaken({ id: 'goal' })).toBe(false)
+  expect(isTaken({ text: 'More' })).toBe(false)
+  expect(isTaken({ answers: {} })).toBe(false)
+  expect(isTaken({ answers: tooMany })).toBe(false)
+  expect(isTaken({ answers: { Rule: { comment: null } } })).toBe(false)
+  expect(isTaken({ answers: { Rule: { comment: null, on, path: '/etc/hosts' } } })).toBe(false)
 })

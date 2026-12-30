@@ -1,8 +1,9 @@
 use pictureNamed from "./point-parts.contract"
-use fadeIn from "./motion.contract"
+use fadeIn, scrollFadeBottom from "./motion.contract"
 use PictureHere, PointLine, PointsPage from "./points-model.contract"
 
 fn markWords(p: PointLine): string = p.mark == "ok" ? ", OK" : p.mark == "comment" ? ", commented" : p.mark == "changed" ? ", changed since you answered" : ""
+fn pointWords(p: PointLine, i: number): string = `Point ${i + 1}, ${p.name}${markWords(p)}`
 
 keyframes pagesAcross
   from translate="0% 0px"
@@ -33,6 +34,8 @@ component PointsDock
     bottom: number
     keyboard: number
     typing: bool
+    // Whether the raised field cuts through the words of the point.
+    isOverWords: bool
     downs: number
     still: bool
     onTurn: action
@@ -47,6 +50,7 @@ component PointsDock
   derive wide = isSideways ? width - left - right : min(width, 560)
   view
     column testId="dock" hatch="dock" data-typing=(typing ? "true" : "false") position="absolute" left=0 right=0 bottom=0 box-sizing="border-box" min-height=tall padding-bottom=bottom justify-content="flex-end" align-items="center" pointer-events="auto" background-color="surface.bg" translate=`0px ${0 - keyboard}px`
+      view testId="dock-fade" position="absolute" left=0 right=0 bottom="100%" height=scrollFadeBottom() pointer-events="none" background-image="linear-gradient(to top, surface.bg 45%, transparent)" opacity=(isOverWords ? 1 : 0) transition=(still ? "none" : "opacity 180ms ease-out")
       column width=wide flex-direction=(isSideways ? "row" : "column") align-items="center"
         match shown.points.at(shown.at)
           case some(p)
@@ -88,7 +92,7 @@ component PointsStrip
   view
     row testId="strip" position="relative" flex-shrink=0 height=(thumb + 30) touch-action="none" animation=(still ? "none" : "fadeIn 140ms 150ms ease-out both") pointerdown=onScrub pointermove=onScrub
       for p, i in points key=p.name
-        button press=onTurn(i) testId=`thumb-${i + 1}` aria-label=`Point ${i + 1}, ${p.name}${markWords(p)}` aria-pressed=(i == shown.at) width=step height=(thumb + 12) padding=0 border-width=0 background-color="transparent" display="flex" align-items="center" justify-content="center"
+        button press=onTurn(i) testId=`thumb-${i + 1}` aria-label=pointWords(p, i) aria-pressed=(i == shown.at) width=step height=(thumb + 12) padding=0 border-width=0 background-color="transparent" display="flex" align-items="center" justify-content="center"
           column testId=`seat-${i + 1}` width=(step - 8) height=thumb border-radius=5 overflow="hidden" background-color="surface.raised" align-items="center" justify-content="center"
             if pictureNamed(pictures, p.picture).src != ""
               image pictureNamed(pictures, p.picture).src aria-hidden=true width="100%" height="100%" object-fit="cover"

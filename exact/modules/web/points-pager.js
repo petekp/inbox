@@ -29,7 +29,7 @@ function start(e) {
   })
   made.watch.observe(node)
   made.zoomed = new MutationObserver(changes => {
-    for (const { target } of changes) if (target.hasAttribute('data-exact-zoom-layer')) sidesFollow(target)
+    for (const { target } of changes) if (target.hasAttribute('data-exact-zoom-layer')) wordsFollow(target)
   })
   made.zoomed.observe(node, { subtree: true, attributes: true, attributeFilter: ['style'] })
   colorEdges(node)
@@ -94,16 +94,21 @@ function start(e) {
   return made
 }
 
-/** Before and After stand over the picture, so they leave while it is zoomed. */
-function sidesFollow(layer) {
-  const page = layer.closest('[data-testid^="zoom-"]')?.dataset.testid.slice(5)
-  const sides = page && document.querySelector(`[data-testid="sides-${page}"]`)
-  if (!sides) return
+/** A zoomed picture covers the words below it, so they leave until it has its size back. */
+function wordsFollow(layer) {
+  const picture = layer.closest('[data-testid^="zoom-"]')
+  if (!picture) return
   const isZoomed = new DOMMatrix(getComputedStyle(layer).transform).a > 1.02
-  // On the way out they wait until the picture has its size back.
-  sides.style.transition = isZoomed ? 'opacity 70ms ease-out' : 'opacity 150ms ease-out 250ms'
-  sides.style.opacity = isZoomed ? '0' : ''
-  sides.style.pointerEvents = isZoomed ? 'none' : ''
+  const end = picture.getBoundingClientRect().right
+  for (const name of ['sides', 'words']) {
+    const words = document.querySelector(`[data-testid="${name}-${picture.dataset.testid.slice(5)}"]`)
+    if (!words) continue
+    const isCovered = isZoomed && words.getBoundingClientRect().left < end
+    // On the way out they wait until the picture has its size back.
+    words.style.transition = isCovered ? 'opacity 70ms ease-out' : 'opacity 150ms ease-out 250ms'
+    words.style.opacity = isCovered ? '0' : ''
+    words.style.pointerEvents = isCovered ? 'none' : ''
+  }
 }
 
 const part = (n, name) => document.querySelector(`[data-testid="${name}-${n + 1}"]`)

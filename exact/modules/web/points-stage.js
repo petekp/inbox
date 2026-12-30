@@ -214,8 +214,8 @@ export function closed(node) {
   if (made?.node !== node) return
   stage = null
   show(made, true)
-  queueMicrotask(() => giveFocusBack(made))
   if (skipsNext) {
+    queueMicrotask(() => giveFocusBack(made))
     skipsNext = false
     document.documentElement.removeAttribute('data-page-moves')
     return
@@ -242,16 +242,19 @@ export function closed(node) {
       layer.remove()
       show(made, true)
       if (leaving === made) leaving = null
-      if (!stage) document.documentElement.removeAttribute('data-page-moves')
+      if (stage) return
+      document.documentElement.removeAttribute('data-page-moves')
+      // A row that the page still flies into is hidden, and cannot take the focus.
+      giveFocusBack(made)
     }
     made.from?.ghost.remove()
-    made.from = sourceOf(made.card, false)
+    made.from = isReduced() ? null : sourceOf(made.card, false)
     const fade = () => {
       made.isFading = true
       layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: 'ease-in', fill: 'forwards' }).finished.then(made.end)
     }
     leaving = made
-    if (isReduced() || !made.from) return fade()
+    if (!made.from) return fade()
     const n = Number(byTest(made.middle, 'pager').dataset.at) + 1
     made.isCentred = !byTest(made.middle, `sheet-${n}`)
     findCaptions(made, n)

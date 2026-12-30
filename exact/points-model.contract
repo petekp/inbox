@@ -92,12 +92,13 @@ shape PointsReply
 shape SavedPoints
   book: string
 
-// A picture on this device. `src` is "" until it is here, `tall` is its height for each point of its width, and
-// `error` says why it cannot show.
+// A picture on this device. `src` is "" until it is here, `tall` is its height for each point of its width, `edge` is
+// the color of its own edge, or "" when it has none, and `error` says why it cannot show.
 shape PictureHere
   key: string
   src: string
   tall: number
+  edge: string
   error: string
 
 shape PointsMoved

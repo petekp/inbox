@@ -2,7 +2,7 @@ use Viewport from "./model.contract"
 use fadeIn from "./motion.contract"
 use PictureHere, PointLine, PointsPage from "./points-model.contract"
 use PointArt, PointCaption, PointSides from "./point-parts.contract"
-use PointsDock from "./points-dock.contract"
+use PointsDock, pointWords from "./points-dock.contract"
 
 fn hasPicture(p: PointLine): bool = p.picture != "" or p.beforePicture != ""
 fn hasSides(p: PointLine): bool = p.hasBefore or p.openLabel != ""
@@ -49,6 +49,7 @@ component PointsScreen
     from: string
     leaving: bool
     turning: bool
+    stillAt: number
     typing: bool
     downs: number
     height: number
@@ -93,8 +94,13 @@ component PointsScreen
   derive edge = max(20, (view.width - 560) / 2 + 16)
   derive wordsLeft = 10 + (isSideways ? left + pane + 20 : edge)
   derive wordsRight = 10 + (isSideways ? right + 20 : edge)
+  // A screen reader says the point that a press or a swipe brings on screen.
+  derive said = match points.at(at) { case some(p) => pointWords(p, at), case none => "" }
   derive isDone = points.filter(p => not isPointAnswered(p)).length == 0
   derive hasAllGood = shown.allGoodLabel != ""
+  derive keyboard = max(0, view.keyboardHeight - bottom)
+  derive pictureHere = match points.at(at) { case some(p) => hasPicture(p) and not isSideways ? sheetTall(space, pictures, p) : 0, case none => 0 }
+  derive isOverWords = typing and height - keyboard - foot - bottom > top + 56 + pictureHere
   derive space = PointSpace(room=room, wide=pane, words=captionRoom, isSideways=isSideways)
   view
     column hatch="stage" testId="points" data-from=from data-leaving=(leaving ? "true" : "false") data-label=shown.title position="absolute" top=0 left=0 right=0 z-index=39 height=`${height}px` font="-exact-body" line-height="normal" color="ink.primary"
@@ -106,31 +112,31 @@ component PointsScreen
               column testId=`page-${i + 1}` aria-hidden=(i != at) position="relative" width="100%" height="100%" flex-shrink=0 scroll-snap-align="start" scroll-snap-stop="always"
                 PointCaption(point=p, n=(i + 1), isBefore=(shown.isBefore and i == at), isLead=(not hasPicture(p)), opened=(i == at ? opened : ""), isOpenFailed=isOpenFailed, still=still, left=wordsLeft, right=wordsRight, top=wordsTop(space, pictures, p))
                 if hasPicture(p)
-                  PointArt(point=p, n=(i + 1), pictures=pictures, isBefore=(shown.isBefore and i == at), left=(10 + (isSideways ? left : 0)), wide=pane, tall=sheetTall(space, pictures, p))
+                  PointArt(point=p, n=(i + 1), pictures=pictures, isBefore=(shown.isBefore and i == at), left=(10 + (isSideways ? left : 0)), wide=pane, tall=sheetTall(space, pictures, p), below=(room - sheetTall(space, pictures, p)), isAway=(i != at and stillAt == at))
                 if hasSides(p)
                   PointSides(point=p, n=(i + 1), isBefore=(shown.isBefore and i == at), left=wordsLeft, top=(isSideways or not hasPicture(p) ? 4 : sheetTall(space, pictures, p) + 12), onFlip=onFlip, onOpen=onOpen)
         button press=onCaught testId="let-go" aria-hidden=true tabindex=-1 position="absolute" left=0 top=0 width=0 height=0 padding=0 border-width=0 opacity=0 pointer-events="none"
         button press=onGone testId="gone" hatch="gone" aria-hidden=true tabindex=-1 position="absolute" left=0 top=0 width=0 height=0 padding=0 border-width=0 opacity=0 pointer-events="none"
+        text said role="status" testId="point-said" position="absolute" left=0 top=0 width=1 height=1 overflow="hidden" opacity=0.011 pointer-events="none"
         if shown.note != ""
           text shown.note role="alert" testId="points-note" position="absolute" left=0 right=0 top=(top + 52) z-index=1 padding="8px 20px" font-size="min(-exact-subheadline, 24px)" color="tone.error" background-color="surface.bg" animation=(still ? "none" : "fadeIn 180ms ease-out both")
-        row hatch="top" testId="top" position="absolute" left=left right=right top=top height=52 padding="0 12px" align-items="center" gap=8
-          button press=onBack id="points-back" testId="points-back" hatch="back" aria-label="Back" class=Pill width=36 padding=0 display="flex" align-items="center" justify-content="center" background-color="surface.raised" color="ink.primary"
+        row hatch="top" testId="top" position="absolute" left=left right=right top=top height=52 padding=(view.width < 360 ? "0 8px" : "0 12px") align-items="center" gap=8
+          button press=onBack id="points-back" testId="points-back" hatch="back" aria-label="Back" class=Pill width=36 flex-shrink=0 margin-right="auto" padding=0 display="flex" align-items="center" justify-content="center" background-color="surface.raised" color="ink.primary"
             :hover
               background-color="surface.raised-hover"
             :active
               background-color="surface.raised-pressed"
             image "symbol:back"
-          view flex=1
-          button testId="all-good" press=onAllGood disabled=(not shown.canSendAllGood) aria-hidden=(not hasAllGood) class=Pill opacity=(hasAllGood ? 1 : 0) scale=(hasAllGood ? 1 : 0.9) transition=(still ? "none" : "opacity 180ms ease-out, scale 180ms ease-out") background-color="surface.raised" color="ink.primary" font-size="min(-exact-subheadline, 20px)" font-weight=600
+          button testId="all-good" press=onAllGood disabled=(not shown.canSendAllGood) aria-hidden=(not hasAllGood) class=Pill min-width=0 opacity=(hasAllGood ? 1 : 0) scale=(hasAllGood ? 1 : 0.9) transition=(still ? "none" : "opacity 180ms ease-out, scale 180ms ease-out") background-color="surface.raised" color="ink.primary" font-size="min(-exact-subheadline, 20px)" font-weight=600
             :hover
               background-color="surface.raised-hover"
             :active
               background-color="surface.raised-pressed"
-            text (hasAllGood ? shown.allGoodLabel : keptAllGood)
-          button testId="points-send" press=onSend disabled=(not shown.canSend) class=Pill min-width=120 display="flex" align-items="center" justify-content="center" font-size="min(-exact-subheadline, 20px)" font-weight=600 font-variant-numeric="tabular-nums" transition=(still ? "none" : isDone ? "background-color 260ms ease-out" : "background-color 100ms linear, color 100ms linear") animation=(isDone and shown.canSend and not still ? "pointsReady 460ms ease-out both" : "none") background-color=(not shown.canSend ? "surface.raised" : isDone ? "tone.success" : "ink.primary") color=(shown.canSend ? "ink.on-primary" : "ink.faint")
+            text (hasAllGood ? shown.allGoodLabel : keptAllGood) line-clamp=1 text-overflow="ellipsis"
+          button testId="points-send" press=onSend disabled=(not shown.canSend) class=Pill min-width=120 flex-shrink=0 display="flex" align-items="center" justify-content="center" font-size="min(-exact-subheadline, 20px)" font-weight=600 font-variant-numeric="tabular-nums" transition=(still ? "none" : isDone ? "background-color 260ms ease-out" : "background-color 100ms linear, color 100ms linear") animation=(isDone and shown.canSend and not still ? "pointsReady 460ms ease-out both" : "none") background-color=(not shown.canSend ? "surface.raised" : isDone ? "tone.success" : "ink.primary") color=(shown.canSend ? "ink.on-primary" : "ink.faint")
             :active
               opacity=0.85
             text shown.sendLabel
         column hatch="foot" testId="foot" position="absolute" left=0 right=0 bottom=0 height=(foot + bottom) pointer-events="none"
-          PointsDock(shown=shown, pictures=pictures, width=view.width, isSideways=isSideways, left=left, right=right, step=step, thumb=thumb, tall=(foot + bottom), bottom=bottom, keyboard=max(0, view.keyboardHeight - bottom), typing=typing, downs=downs, still=still, onTurn=onTurn, onDown=onDown, onOk=onOk, onComment=onComment, onCommentDown=onCommentDown, onField=onField, onFieldKey=onFieldKey, onFieldLeft=onFieldLeft, onScrub=onScrub)
+          PointsDock(shown=shown, pictures=pictures, width=view.width, isSideways=isSideways, left=left, right=right, step=step, thumb=thumb, tall=(foot + bottom), bottom=bottom, keyboard=keyboard, typing=typing, isOverWords=isOverWords, downs=downs, still=still, onTurn=onTurn, onDown=onDown, onOk=onOk, onComment=onComment, onCommentDown=onCommentDown, onField=onField, onFieldKey=onFieldKey, onFieldLeft=onFieldLeft, onScrub=onScrub)
         view hatch="flights" testId="flights" position="absolute" inset=0 pointer-events="none" overflow="hidden"

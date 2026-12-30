@@ -2,7 +2,7 @@
 
 Part of [the look map](../looks.md#files). How the helper reads several sessions is in [its own list](files-exact-sessions.md).
 
-Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `exact/`, built with `.contract` views and a local TypeScript bridge (`exact/bridge/`). They are an early alpha. Opening a row's file has [its own files](files-exact-previews.md). `exact/tools/` holds client-bundled rules (`client-shared.js` via `exact/tools/prepare-client.ts`) and developer build/fixture helpers.
+Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `exact/`, built with `.contract` views and a local TypeScript bridge (`exact/bridge/`). They are an early alpha. Opening a row's file has [its own files](files-exact-previews.md), and so has [the page of a question's points](files-exact-points.md). `exact/tools/` holds client-bundled rules (`client-shared.js` via `exact/tools/prepare-client.ts`) and developer build/fixture helpers.
 
 | File | Role |
 | --- | --- |
