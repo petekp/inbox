@@ -14,6 +14,7 @@ import type { StatusKey } from '../../core/view/status-keys'
 import type { EmptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import { WAS_PREFIX } from '../../core/view/status-page'
+import { suggestionKeys } from '../../core/view/suggested-goals'
 
 type StatusOptions = {
   folds?: readonly string[]
@@ -72,6 +73,8 @@ export function projectStatus(
   const goalKeys = empty?.under?.is === 'set-goal' ? empty.under.keys : goalKeyPlan(page)
   const statusHeadingActions = goalKeys.map(mapGoalKey)
   const statusSuggested = projectSuggested(page, id => folds.includes(id), mapGoalKey)
+  // A press request does not say which suggestion the person picked, so each one's keys are allowed.
+  page.suggested.flatMap(s => suggestionKeys(s.text)).forEach(mapGoalKey)
   const isGoalShown = !empty && (goal !== null || page.suggested.length === 0)
   const statusActions = [...statusHeadingActions, ...statusSuggested.actions, ...statusSuggested.others]
   const emptyFieldActions = [...statusHeadingActions, ...statusSuggested.others]

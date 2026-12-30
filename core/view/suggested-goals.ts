@@ -69,7 +69,8 @@ export type SuggestedPart = {
 /** Whether the goal's field opens among the suggestions. It opens in the place of the goal's text otherwise. */
 export const isFieldInSuggestions = (page: Pick<StatusPage, 'suggested'>): boolean => page.suggested.length > 0
 
-const leadKeys = (text: string): StatusKey[] => [
+/** The buttons that start or edit the suggested goal `text`. */
+export const suggestionKeys = (text: string): StatusKey[] => [
   {
     press: { action: 'start-goal', text },
     label: START_GOAL_LABEL,
@@ -118,7 +119,7 @@ export function suggestedPart(
   return {
     lead,
     fieldAt,
-    keys: fieldAt === 'lead' ? [] : leadKeys(lead.text),
+    keys: fieldAt === 'lead' ? [] : suggestionKeys(lead.text),
     others: suggested.flatMap(s =>
       s.id === lead.id ? [] : [{ id: s.id, text: s.text, key: toggleFold(s.id, s.text) }],
     ),

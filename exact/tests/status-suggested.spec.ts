@@ -76,6 +76,16 @@ test('a picked suggestion leads, and one alone has no Or', async () => {
   expect(alone.snapshot.statusSuggested.others.map(a => a.label)).toEqual(['Something else…'])
 })
 
+test('a picked suggestion can be started and edited by a press that does not name the pick', async () => {
+  const picked = await project(withNoGoal(2), [suggestionId(DIM_ROOM)])
+  const { allowed } = await project(withNoGoal(2))
+
+  expect(picked.snapshot.statusSuggested.actions.map(a => allowed.get(a.key))).toEqual([
+    { press: { action: 'start-goal', id: 'goal', text: DIM_ROOM }, disabled: false },
+    { press: { action: 'type', id: 'goal', text: '', from: DIM_ROOM }, disabled: false },
+  ])
+})
+
 test('with no suggestion the goal section stays as it is', async () => {
   const { snapshot } = await project(withNoGoal(0))
   expect(snapshot.statusSuggested).toEqual(NO_SUGGESTED)
