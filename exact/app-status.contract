@@ -160,7 +160,7 @@ members App
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id
-      isReplyJustOpened = row != "goal"
+      isReplyJustOpened = true
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id)])
       navigationRevision = navigationRevision + 1
       focus(replyFieldId(row == "goal", nav.tab))

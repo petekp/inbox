@@ -169,7 +169,7 @@ members App
     bringIntoView(replyPane, not drawsAtRest)
   action placeCaretAtEnd
     isReplyJustOpened = false
-    isReplyUnseen = true
+    isReplyUnseen = not replyIsGoal
     setSelectionRange(replyField, draft.length, draft.length)
   state hasRepliesFailed = false
   state isReplyAsked = false
