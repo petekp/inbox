@@ -334,6 +334,8 @@ export class PanePages {
     page.settleTab(runsOthers, sessions.unread.length === 0)
 
     this.shown = top.is === 'all' ? { list: pane.scopes.all, scope: EVERY_SESSION } : null
+    const comingList = this.shown?.list ?? (runsOthers ? this.under?.list : undefined)
+    if (comingList?.isOpening) pane.scopes.typed?.sync()
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
     if (this.entering === null) return

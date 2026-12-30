@@ -9,7 +9,7 @@ import {
   withTypedChanges,
   withTypedWords,
 } from '../../core/view/typed-words'
-import type { SavedReply, TypedChanges, TypedWords } from '../../types'
+import type { Draft, SavedReply, TypedChanges, TypedWords } from '../../types'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
 import { endsWithin } from './reads'
@@ -31,7 +31,7 @@ type Look = {
   owner: object
   /** The row whose field is open there. */
   typing: string | null
-  /** What of a row's words it can hold. A list opens no points page, so it holds the words of a reply alone. */
+  /** What of a row's words it can hold. A list opens no points page, so it holds the words of a reply alone. Its rows count the answers from `pointDrafts`. */
   kept(words: RowWords): RowWords
   words: TypedWords | null
   take(changes: TypedChanges): void
@@ -129,6 +129,16 @@ const keptBy = (look: Look, typed: TypedWords | null): TypedWords | null =>
     null,
     Object.fromEntries(Object.entries(typedChanges(null, typed) ?? {}).map(([row, words]) => [row, look.kept(words)])),
   )
+
+/** The answers to points in `typed`, without the reply typed beside them. */
+function pointDraftsOf(typed: TypedWords | null): Record<string, Draft> {
+  return Object.fromEntries(
+    Object.keys(typed?.drafts ?? {}).flatMap(row => {
+      const { draft } = only(at(typed, row), 'answers')
+      return draft ? [[row, draft]] : []
+    }),
+  )
+}
 
 function pageLook(page: SessionPage, view: SessionView, cx: ScopeContext | undefined): Look {
   return {
@@ -283,6 +293,11 @@ export class TypedSaves {
       }
       for (const look of looks) isTaken = this.take(look, file) || isTaken
       for (const { owner, words } of this.looksAt(entry)) this.seenBy(owner).set(file.path, words)
+      const pointDrafts = pointDraftsOf(file.typed)
+      if (JSON.stringify(pointDrafts) !== JSON.stringify(entry.pointDrafts)) {
+        entry.pointDrafts = pointDrafts
+        isTaken = true
+      }
     }
     if (isTaken) cx?.notify()
   }

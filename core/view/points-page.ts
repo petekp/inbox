@@ -244,6 +244,9 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
   }
 }
 
+export const pointsLabel = ({ label, count }: { label: string; count: string | null }): string =>
+  count === null ? label : `${label}: ${count}`
+
 /** The button that opens the page of row `row`'s points, and how many are answered. Null on a row that has none. */
 export function pointsButton(
   ui: Pick<UiState, 'drafts'>,

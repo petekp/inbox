@@ -233,6 +233,20 @@ test('a question on All opens its points over the page of its own session', asyn
   expect(has(panel, pageRow(ROW))).toBe(true)
 })
 
+test('a question on All counts the answers not sent, as the page of its own session does', async () => {
+  const { startedApp } = savedWords()
+  const { panel, page } = await openedPage(startedApp)
+  answerTwo(page)
+  page.press('escape')
+  toAll(panel)
+  await panel.settle()
+  const counted = 'Answer each point: 2 of 4 answered'
+  panel.click(buttonOf(panel, scopedRow(HERE, ROW), counted))
+  panel.drawAsked()
+  openWindow(panel).press('escape')
+  buttonOf(panel, pageRow(ROW), counted)
+})
+
 test('answers not sent are in the window after Herdr restarts, though All was open when it quit', async () => {
   const { startedApp } = savedWords()
   const first = await openedPage(startedApp)
@@ -257,7 +271,7 @@ test('a question opened from All after Herdr restarts starts on the first point 
 
   const panel = await openedOn(HERE, startedApp)
   toAll(panel)
-  panel.click(buttonOf(panel, scopedRow(HERE, ROW), 'Answer each point'))
+  panel.click(buttonOf(panel, scopedRow(HERE, ROW), 'Answer each point: 2 of 4 answered'))
   panel.drawAsked()
   expect(shownPoint(panel)).toBe(THIRD)
   expect(openWindow(panel).texts()).toContain('Send 2 of 4')
