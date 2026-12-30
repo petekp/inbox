@@ -30,7 +30,7 @@ function pressKindOf(press: RowPress | PrPress): PressKind {
   return HANDOFF_PRESSES.has(press.action) ? 'handoff' : 'mark'
 }
 
-/** What an empty reply field on a row of session `name` reads. */
+/** What an empty reply field on a row of session `sessionName` reads. */
 export const replyHintTo = (sessionName: string): string => `Reply to ${sessionName}…`
 
 /** The id of the button of a scoped row's answer `n`, in the plan's order. */

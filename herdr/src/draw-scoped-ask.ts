@@ -143,16 +143,18 @@ export function askRowBlock(
         connector,
       }).filter(b => !isTyping || b.isOption)
     : []
+  const reasonLines: BodyLine[] =
+    row.ask.recReason && !answerTree
+      ? [{ part: 'note', text: `Recommended: ${row.ask.recReason}`, tone: 'muted' }]
+      : []
   const body: BodyLine[] = isOpen
     ? [
         ...(row.ask.command ? [commandLine(row.ask.command)] : []),
         ...contextLine(o.context),
         ...contextLine(row.ask.context),
+        ...(connector === 'results' ? [] : reasonLines),
         ...(card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group }))),
-        ...(connector === 'results' ? [resultsLine(buttons)] : answerLines(answers)),
-        ...(row.ask.recReason && !answerTree
-          ? [{ part: 'note' as const, text: `Recommended: ${row.ask.recReason}`, tone: 'muted' as const }]
-          : []),
+        ...(connector === 'results' ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)),
       ]
     : []
 
