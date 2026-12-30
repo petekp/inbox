@@ -279,6 +279,64 @@ export function stopFadeOut(el: HTMLElement) {
   if (f?.to === 0) f.anim.cancel()
 }
 
+/** The fades of titles' lower lines, by the element whose lines they fade, with where those start and what they go to. */
+const lowerFades = new WeakMap<HTMLElement, { cut: number; to: number; anim: Animation }>()
+
+/** Lines of an element that start `cut` px below its top, and how much of them shows. */
+export type LowerLines = { cut: number; lower: number }
+
+/**
+ * Fades the lines of `el` that start `cut` px below its top, its lower lines, from `from` to `to`, after `delay` ms.
+ * The lines above them show whole. A fade that `hold`s keeps its last frame. `dimmed` lines further down, which another
+ * fade had partly faded, show at that share of the fade.
+ */
+export function fadeLower(
+  el: HTMLElement,
+  cut: number,
+  from: number,
+  to: number,
+  ms: number,
+  hold = false,
+  delay = 0,
+  dimmed: LowerLines = { cut, lower: 1 },
+) {
+  lowerFades.get(el)?.anim.cancel()
+  const dimmedAt = Math.max(cut, dimmed.cut)
+  const lines = `rgb(0 0 0 / var(--lower)) ${cut}px ${dimmedAt}px`
+  el.style.maskImage = `linear-gradient(#000 ${cut}px, ${lines}, rgb(0 0 0 / calc(var(--lower) * ${dimmed.lower})) ${dimmedAt}px)`
+  const frames = [from, to].map(lower => ({ '--lower': lower }))
+  const anim = play(el, frames, { duration: ms, delay, easing: FADE_EASING, fill: fillOf(hold, delay) })
+  lowerFades.set(el, { cut, to, anim })
+  const isLast = () => lowerFades.get(el)?.anim === anim
+  if (!hold)
+    anim.finished.then(
+      () => isLast() && stopLower(el),
+      () => {},
+    )
+}
+
+/** The lower lines a fade of `el` draws now, or null when none has drawn them since its last cancel. */
+export function lowerLines(el: HTMLElement): LowerLines | null {
+  const f = lowerFades.get(el)
+  const lower = parseFloat(getComputedStyle(el).getPropertyValue('--lower'))
+
+  return f && f.anim.playState !== 'idle' && !Number.isNaN(lower) ? { cut: f.cut, lower } : null
+}
+
+/** The opacity a fade draws `el`'s lower lines at now, or null when none has drawn them since its last cancel. */
+export const lowerShown = (el: HTMLElement): number | null => lowerLines(el)?.lower ?? null
+
+/** Ends any fade of `el`'s lower lines, so they show whole. */
+export function stopLower(el: HTMLElement) {
+  lowerFades.get(el)?.anim.cancel()
+  el.style.maskImage = ''
+}
+
+/** Ends a fade that takes `el`'s lower lines out, or holds them out, so they show whole. A fade in goes on. */
+export function stopLowerOut(el: HTMLElement) {
+  if (lowerFades.get(el)?.to === 0) stopLower(el)
+}
+
 /**
  * Fades `el`'s `pseudo` in on `row`'s fade in, from the opacity that fade starts at and at the point it has reached,
  * so a connector drawn as a pseudo-element shows as the row it joins does. With no row fading in, it fades in over

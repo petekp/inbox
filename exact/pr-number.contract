@@ -1,5 +1,6 @@
 use ActionIcon from "./action-icon.contract"
-use Button, StatusNumber, VisualPr from "./model.contract"
+use Button, StatusNumber from "./model.contract"
+use VisualPr from "./visual.contract"
 use textPillInset from "./motion.contract"
 
 fn openText(opens: VisualPr[], row: string): string = match first(opens.filter(v => v.id == row and not v.localFailed)) { case some(v) => v.localText, case none => "" }

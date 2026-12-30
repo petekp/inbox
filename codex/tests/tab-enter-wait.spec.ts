@@ -6,7 +6,7 @@ import TAB_HTML from '../src/tab.html'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
 import { inTab, item, opacityNow } from './tab-harness'
 
-test('a row that enters while another leaves keeps the rest of its wait and its edge scaling when a redraw lands 40 or 80 ms into the wait or 60 ms into the growth, so the list never grows before it shrinks; a row the person opens grows once the panel of the row it closes has faded out, and fades its own panel in once its space is nearly open, a close they turn back fades its panel from where it is at once, to full as its row’s space comes to rest, eased in while it shows faint, even while its row regrows from a shrink, a moving row’s title keeps the closed row’s weight in both its forms and fades with its full title only while its line rests, and a dismissed open row draws only its settled line', async context => {
+test('a row that enters while another leaves keeps the rest of its wait and its edge scaling when a redraw lands 40 or 80 ms into the wait or 60 ms into the growth, so the list never grows before it shrinks; a row the person opens grows once the panel of the row it closes has faded out, and fades its own panel in once its space is nearly open, a close they turn back fades its panel from where it is at once, to full as its row’s space comes to rest, eased in while it shows faint, even while its row regrows from a shrink, a moving row’s title keeps the closed row’s weight in both its forms, never shows both at once and changes form only while its line rests, and a dismissed open row draws only its settled line', async context => {
   await inTab(async ({ state, moves, lineRests, fades, settle, after }) => {
     await import('../src/tab')
     const { read } = await import('../src/tab-ui')
@@ -86,29 +86,19 @@ test('a row that enters while another leaves keeps the rest of its wait and its 
         const [short, full] = titleForms(id, pressedAt + t)
         return short! >= 0.02 && full! >= 0.02
       })
-    const closingBoth = bothFormsAt('i1')
-    assert.ok(
-      closingBoth.every(t => t <= LEAVE_FADE_MS),
-      `i1 shows both title forms after its line holds: ${closingBoth}`,
-    )
-    const openingBoth = bothFormsAt(pressed.id)
+    for (const id of ['i1', pressed.id]) assert.deepEqual(bothFormsAt(id), [], `${id} shows both title forms at once`)
     const lineRestsAt = [...lineRests].find(([key]) => key.includes(pressed.id))?.[1]
     assert.ok(lineRestsAt !== undefined, `${pressed.id}'s line does not grow`)
+    const isFullAt = (id: string, at: number) => titleForms(id, at)[1] === 1
     assert.ok(
-      openingBoth.length > 0 &&
-        openingBoth.every(t => pressedAt + t >= lineRestsAt - FRAME_MS) &&
-        (openingBoth.at(-1) ?? 0) - (openingBoth[0] ?? 0) <= ENTER_FADE_MS,
-      `${pressed.id} shows both title forms outside one fade after its line rests at ${lineRestsAt - pressedAt}: ${openingBoth}`,
+      !isFullAt(pressed.id, lineRestsAt - 2 * FRAME_MS) && isFullAt(pressed.id, lineRestsAt + FRAME_MS),
+      `${pressed.id} does not take its full title as its line rests at ${lineRestsAt - pressedAt}`,
     )
-    const closingShort = titleForms('i1', pressedAt + LEAVE_FADE_MS / 2)[0]!
-    assert.ok(closingShort > 0.02 && closingShort < 0.98, `the closing title swaps in one frame: ${closingShort}`)
-    assert.deepEqual(titleForms('i1', pressedAt), [0, 1], 'the closing title does not start from its full form')
-    assert.deepEqual(
-      titleForms('i1', pressedAt + LEAVE_FADE_MS),
-      [1, 0],
-      'the closing title has not faded to its closed form',
+    assert.ok(
+      isFullAt('i1', pressedAt) && isFullAt('i1', pressedAt + LEAVE_FADE_MS - FRAME_MS),
+      'the closing title loses its full form before its lower lines have faded',
     )
-    assert.deepEqual(titleForms(pressed.id, pressedAt + ROW_STATE_MS.opening + ENTER_FADE_MS), [0, 1])
+    assert.ok(!isFullAt('i1', pressedAt + LEAVE_FADE_MS + FRAME_MS), 'the closing title keeps its full form')
     const shrinks = moves.filter(m => m.key.includes('i1'))
     assert.ok(shrinks.length > 0, 'closing i1 started no glide')
     for (const m of shrinks)

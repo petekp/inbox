@@ -151,22 +151,37 @@ export function faintCloseFades(opacity: number): FadeStep[] {
 
 /**
  * How long an opening row's title keeps its closed form, in ms: until its space, opening to `height` px from `from`,
- * comes to rest. The title then fades to its open form (`titleFades`) in a space that no longer moves, so no edge
- * cuts a line of it.
+ * comes to rest. The title then takes its open form (`titleChange`) in a space that no longer moves, so no edge cuts a
+ * line of it.
  */
 export const titleSwapMs = spaceRestMs
 
-/** One form's fade while a title changes form: `delayMs` after the change starts, over `ms`. */
-type TitleFade = { delayMs: number; ms: number }
+/** When a title's two parts change as its row opens or closes, in ms from the move's start. */
+type TitleChange = { upperAt: number; lower: { to: 0 | 1; delayMs: number; ms: number } }
 
 /**
- * How a row's title fades from one form to the other, its closed form and its open form, which wrap at different
- * places. The form it takes fades in over the whole fade, and the form it leaves fades out over the second half, so
- * the words the two forms share in the same place never dim, and only where they wrap differently do both show, faint.
- * An opening title fades over `ENTER_FADE_MS`, as its panel fades in, and a closing one over `LEAVE_FADE_MS`, as its
- * panel fades out while its space holds. So the title's extra lines come and go with the panel under them.
+ * How a title changes between its closed form and its open form in the web, iPhone and Codex looks. The lines both forms
+ * have, its upper lines, change form in one draw, at `upperAt`, with the "…" and the weight, so no draw shows two forms
+ * of the same words. Only the lines below them, its lower lines, fade. An opening title's lower lines fade in from
+ * `opensAt`, once its space is open, and its upper lines change in the draw that fade starts. A closing title's lower
+ * lines fade out at once, as its row's panel does, and its upper lines change in the draw they have gone, which is when
+ * the space starts to shut.
  */
-export function titleFades(isOpening: boolean): { taken: TitleFade; left: TitleFade } {
+export const titleChange = (isOpening: boolean, opensAt = 0): TitleChange =>
+  isOpening
+    ? { upperAt: opensAt, lower: { to: 1, delayMs: opensAt, ms: ENTER_FADE_MS } }
+    : { upperAt: LEAVE_FADE_MS, lower: { to: 0, delayMs: 0, ms: LEAVE_FADE_MS } }
+
+/** One form's fade while words change form in place: `delayMs` after the change starts, over `ms`. */
+type WordsFade = { delayMs: number; ms: number }
+
+/**
+ * How words that two forms draw in the same place fade from one form to the other, as a settling row's one-line title
+ * takes its settled color, and a Holds up line its other form. The form taken fades in over the whole fade, and the form
+ * left fades out over the second half, so the words never dim. An opening row's fade over `ENTER_FADE_MS`, as its panel
+ * fades in, and a closing one's over `LEAVE_FADE_MS`, as its panel fades out.
+ */
+export function sameWordsFades(isOpening: boolean): { taken: WordsFade; left: WordsFade } {
   const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS
 
   return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } }

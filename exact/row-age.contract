@@ -1,12 +1,12 @@
-use ageRoom, ageSize, rowSettledEntry from "./motion.contract"
+use ageRoom, ageSize, rowExit from "./motion.contract"
 
 // A row's age, at the right end of room for the widest age, so the title beside it wraps at the same words as the age ticks.
 component RowAge
   props
     age: string
     gap: number
-    waits: bool
+    entry: string
     reduced: bool
   view
     if age != ""
-      text age font-size=ageSize() color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" text-align="right" min-width=ageRoom() margin-left=gap animation=rowSettledEntry(reduced, waits)
+      text age font-size=ageSize() color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" text-align="right" min-width=ageRoom() margin-left=gap animation=entry -exact-exit-animation=rowExit(reduced)
