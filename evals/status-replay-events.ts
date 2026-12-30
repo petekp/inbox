@@ -1,5 +1,6 @@
 import { childStarted, childWorked, delegatesSettled } from '../core/domain/children'
 import { goalPressed } from '../core/domain/goal-press'
+import { closeFinding } from '../core/domain/ledger-close'
 import type { RowPress } from '../core/domain/presses'
 import { childEnded, lookEnded, lookStarted } from '../core/domain/status-children'
 import type { HerdrAgent } from '../core/remote/herdr'
@@ -78,7 +79,7 @@ export function withEvent(s: Session, e: HostEvent, now: number): Session {
     return { ...s, ledger: { ...s.ledger, items: [...s.ledger.items, itemOf(e.askOpens, s.ledger.turn, now)] } }
 
   if ('findingCloses' in e)
-    return { ...s, ledger: { ...s.ledger, findings: s.ledger.findings.filter(f => f.id !== e.findingCloses) } }
+    return { ...s, ledger: closeFinding(s.ledger, e.findingCloses, { how: 'done', outcome: 'Fixed' }, now) }
 
   return { ...s, ledger: { ...s.ledger, items: s.ledger.items.filter(i => i.id !== e.askCloses) } }
 }

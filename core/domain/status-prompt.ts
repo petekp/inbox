@@ -1,4 +1,4 @@
-import type { Exchange, Finding, HostTask, Item, Session, SessionStatus } from '../../types'
+import type { Exchange, ClosedFinding, Finding, HostTask, Item, Session, SessionStatus } from '../../types'
 import type { Host } from './model-text'
 import { tasksText } from './host-tasks'
 import { exchangeBlocks, NL, personText } from './ledger-prompt'
@@ -120,7 +120,7 @@ export function hostStatusSystem(names: Host): string {
 /**
  * What the Status call reads besides the exchange: the Status before it, the open asks, the session's open PRs, the
  * linked PRs that ended, the agent's task list, and the time the running children are read at. A record an earlier build
- * saved has no `prs`, no `endedPrs` or no `findings`. The open findings are read only while no goal runs, as evidence for
+ * saved has no `prs`, no `endedPrs` or no findings. The findings are read only while no goal runs, as evidence for
  * the goals the page suggests.
  */
 export type StatusCallInput = {
@@ -129,6 +129,7 @@ export type StatusCallInput = {
   prs?: readonly StatusPr[]
   endedPrs?: readonly EndedPr[]
   findings?: readonly Finding[]
+  closedFindings?: readonly ClosedFinding[]
   tasks: HostTask[]
   now: number
 }
@@ -164,8 +165,8 @@ function statusBlocks({ last, asks, prs = [], endedPrs = [], tasks, now }: Statu
 }
 
 /** The ask for the goals the page suggests, while no goal runs. A call during a turn has none: the work goes on. */
-const suggestBlock = ({ last, findings = [], now }: StatusCallInput): string[] =>
-  isNextGoalAsked(last) ? [`<suggest>${NL}${suggestAsk(last, findings, now)}${NL}</suggest>`] : []
+const suggestBlock = (input: StatusCallInput): string[] =>
+  isNextGoalAsked(input.last) ? [`<suggest>${NL}${suggestAsk(input.last, input)}${NL}</suggest>`] : []
 
 export function statusPrompt(input: StatusCallInput, ex: Exchange): string {
   return [...statusBlocks(input), ...suggestBlock(input), ...exchangeBlocks(ex), ...pendingChangeRule(input)].join(NL)

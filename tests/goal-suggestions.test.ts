@@ -64,7 +64,7 @@ test('a goal the person removed, the met goal and a repeat of a stronger suggest
   const removed = 'SUGGEST: Import ready to demo | The demo is on Friday | Fix the messages; Run it once'
   const removal = afterRemoval([removed, CSV, CSV].join('\n'))
   expect(names(removal)).toEqual(['Import errors name the bad row'])
-  const ask = suggestAsk(removal, [], 100)
+  const ask = suggestAsk(removal, { now: 100 })
   expect(ask).toContain('Import errors name the bad row')
   expect(ask).not.toContain('Import ready to demo')
 

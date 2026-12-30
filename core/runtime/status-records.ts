@@ -2,6 +2,7 @@ import { askStatus, parseStatus } from '../domain/status'
 import { statusPrompt, statusMidTurnPrompt, statusCatchUpPrompt, hostStatusSystem } from '../domain/status-prompt'
 import type { StatusCallInput } from '../domain/status-prompt'
 import { withoutOfferRows } from '../domain/milestone-offer'
+import { EVIDENCE_READ } from '../domain/status-prompt-suggest'
 import { openStatusPrs } from '../domain/status-prs'
 import { statusRetry } from '../domain/status-retry'
 import { endsRead } from '../domain/status-retry-finished'
@@ -192,6 +193,7 @@ export async function askAndWriteStatus<S extends Session>(
     prs: openStatusPrs(s),
     endedPrs: endedLinkedPrs(s),
     findings: s.ledger.findings,
+    closedFindings: s.ledger.closedFindings.slice(-EVIDENCE_READ),
     tasks,
     now: readAt,
   }

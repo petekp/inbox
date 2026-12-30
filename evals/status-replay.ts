@@ -325,7 +325,12 @@ export function replayFromRecord(
     about: `Starts from a recorded ${exchange.kind} call.`,
     hasLedgerCalls: false,
     start: {
-      ledger: { overview: input.last, items: [...input.asks], findings: [...(input.findings ?? [])] },
+      ledger: {
+        overview: input.last,
+        items: [...input.asks],
+        findings: [...(input.findings ?? [])],
+        closedFindings: [...(input.closedFindings ?? [])],
+      },
       facts: facts.before,
       prs: input.prs ?? [],
     },
