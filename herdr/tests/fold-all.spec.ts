@@ -5,8 +5,10 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { emptySession } from '../../core/view/session-files'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand } from '../../core/view/ui-controller-types'
+import { NOTE_ID, type StepsNote } from '../../core/view/steps-note'
 import { HERDR_LOOK, applyEvents } from '../src/controller'
 import { foldClickOpens } from '../src/fold-all'
+import type { Does } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
 import { keyMove } from '../src/keys'
 import { placesOn } from '../src/place'
@@ -42,9 +44,23 @@ test('a fold-all by key folds every row of the tab while any is open, then opens
 
 test('an Option-click on a fold names the direction by the fold that was clicked', () => {
   const ui = { ...freshUi(HERDR_LOOK), statusUnfolded: ['open'] }
-  expect(foldClickOpens({ is: 'view', change: { toggleFold: 'open' } }, ui)).toBe(false)
-  expect(foldClickOpens({ is: 'view', change: { toggleFold: 'shut' } }, ui)).toBe(true)
-  expect(foldClickOpens({ is: 'nothing' }, ui)).toBeNull()
+  const { view } = demoScreen()
+  expect(foldClickOpens({ is: 'view', change: { toggleFold: 'open' } }, ui, view)).toBe(false)
+  expect(foldClickOpens({ is: 'view', change: { toggleFold: 'shut' } }, ui, view)).toBe(true)
+  expect(foldClickOpens({ is: 'nothing' }, ui, view)).toBeNull()
+})
+
+test('an Option-click on a Status note that starts open folds every fold, and a second one opens them all', () => {
+  const { view } = demoScreen()
+  const note: StepsNote = {
+    ...{ id: NOTE_ID, foldId: 'note fold', title: 'Since you left', isOpenAtFirst: true, isEmpty: false },
+    ...{ sentences: [], later: null, decidedTitle: null, decided: [], awaySince: null, endsAt: null },
+  }
+  const startsOpen = { ...view, steps: { ...view.steps, note } }
+  const toggle: Does = { is: 'view', change: { toggleFold: note.foldId } }
+  const ui = freshUi(HERDR_LOOK)
+  expect(foldClickOpens(toggle, ui, startsOpen)).toBe(false)
+  expect(foldClickOpens(toggle, { ...ui, statusUnfolded: [note.foldId] }, startsOpen)).toBe(true)
 })
 
 test("the w key on an All page where nothing waits opens and folds the list of a project's sessions", async () => {

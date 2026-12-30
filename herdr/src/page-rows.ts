@@ -9,6 +9,7 @@ import { openRowOf, selectedOf } from '../../core/view/ui-controller-selection'
 import type { Block, Button } from './blocks'
 import { buttonEvents, reopenEvents, titleClickEvents } from './controller'
 import { isOwnTabEmpty } from './draw'
+import { foldClickOpens } from './fold-all'
 import { stopScreenOf } from './draw-stop'
 import { showNamed } from './go-to-ask'
 import type { LookContext } from './look-presses'
@@ -92,7 +93,7 @@ function runRowShownBy({ does }: Button): { tab: ShownTab; id: string } | null {
   return shown !== null && isScopedRowId(shown.id) ? shown : null
 }
 
-/** Presses `button` of the page itself. `blocks` are those on screen, whose open row opens again for its field. */
+/** Presses `button` of the page itself. With `isAll`, a fold's button folds or opens every fold of the tab. `blocks` are those on screen, whose open row opens again for its field. */
 function pressOwnButton(
   { page, view }: DrawnOn,
   button: Button,
@@ -104,7 +105,11 @@ function pressOwnButton(
   const runRow = runRowShownBy(button)
   if (runRow !== null) return pages.showRunRow(runRow.tab, runRow.id, cx)
   const reopened = does.is === 'type' ? reopenEvents(blocks, page.ui, page.view, does.rowId) : []
-  const events = buttonEvents(does, page.ui, by.isKey ? 'key' : 'click', by.isAll)
+  const opening = by.isAll && view !== null ? foldClickOpens(does, page.ui, view) : null
+  const events: UiEvent[] =
+    opening === null
+      ? buttonEvents(does, page.ui, by.isKey ? 'key' : 'click')
+      : [{ type: 'fold-all', isOpening: opening }]
   page.apply([...reopened, ...events], cx, { button, view })
 }
 

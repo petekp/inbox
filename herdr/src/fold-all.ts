@@ -1,4 +1,5 @@
-import { isFoldAllOpening } from '../../core/view/fold-all'
+import { isFoldAllOpening, isStatusFoldOpen, tabFolds } from '../../core/view/fold-all'
+import type { SessionView } from '../../core/view/session-view'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { Block, Does } from './blocks'
 
@@ -33,11 +34,11 @@ export function scopedFoldAll(open: Set<string>, drawn: readonly string[], isOpe
 }
 
 /**
- * Whether a click on the fold that button `does` stands for opens every fold of the tab (true) or folds them all
- * (false). Null when the button is no fold.
+ * Whether a click on the fold that button `does` stands for, on the Status of `view`, opens every fold of the tab
+ * (true) or folds them all (false). Null when the button is no fold.
  */
-export function foldClickOpens(does: Does, ui: Pick<UiState, 'statusUnfolded'>): boolean | null {
+export function foldClickOpens(does: Does, ui: Pick<UiState, 'statusUnfolded'>, view: SessionView): boolean | null {
   const id = foldOf(does)
 
-  return id === null ? null : !ui.statusUnfolded.includes(id)
+  return id === null ? null : !isStatusFoldOpen(tabFolds(view, 'overview'), ui, id)
 }
