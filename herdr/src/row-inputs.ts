@@ -129,7 +129,9 @@ const replaced = { isSame: (kept: unknown, now: unknown) => kept === now }
  */
 const heard = { isSame: () => true }
 
-const byText = { isSame: (kept: unknown, now: unknown) => JSON.stringify(kept) === JSON.stringify(now) }
+const byText = {
+  isSame: (kept: unknown, now: unknown) => kept === now || JSON.stringify(kept) === JSON.stringify(now),
+}
 
 const items = {
   isSame: (kept: readonly unknown[], now: readonly unknown[]) =>
@@ -222,8 +224,8 @@ const heldQueue = mapOf<RowSession>({
 })
 
 /**
- * `now` with the sessions `was` had, for a try after one Herdr cut off, so files that keep changing cannot make each try
- * start over. A press or an answer since then changes a queue, and takes the sessions as they are now.
+ * `now` with the sessions `was` had: for a try after one Herdr cut off, so files that keep changing cannot make each try
+ * start over, and for a page nobody sees. A press or an answer since then changes a queue, and takes the sessions as they are now.
  */
 export function withSessionsOf(was: RowInputs, now: RowInputs): RowInputs {
   if (!INPUTS.scope.isSame(was.scope, now.scope) || !heldQueue.isSame(was.sessions, now.sessions)) return now

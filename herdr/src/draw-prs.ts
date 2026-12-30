@@ -392,21 +392,21 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected'>): B
   const ownRefs = prs.drawn.map(d => d.pr.ref)
   const runs = runPrs(under, ownRefs)
   const shownCount = prs.drawn.length + runs.length
-  const listed = screen.projects?.listed ?? null
+  const isOverList = screen.projects?.isWhole === true
   const empty = emptyTab(view, {
     tab: 'prs',
     place: PLACE,
     drawn: shownCount,
     isFetchingPrs: screen.isFetchingPrs,
     unreadSessions: under?.page.unreadSessions ?? 0,
-    listed,
+    isOverList,
   })
   if (empty) {
     const refresh = empty.under?.is === 'pr-refresh' ? refreshParts(screen, empty.under.refresh) : null
 
     const parts = refresh && { id: PR_REFRESH_ID, ...refresh, field: null }
 
-    return [emptyBlock('prs', empty, parts, listed ? 'over list' : 'middle')]
+    return [emptyBlock('prs', empty, parts, isOverList ? 'over list' : 'middle')]
   }
   const presses: PressState = { lastActions: view.lastActions, turns: view.turns, now: screen.now }
   const notice = ghNoticeOf(prs.gh)

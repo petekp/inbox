@@ -5,7 +5,7 @@ import type { ShownOrder } from '../../core/view/scoped-cards'
 import type { PressedRow, PressedRows } from '../../core/view/still-page'
 import type { StillPage } from './still-all'
 
-/** How long All waits for the first read of every session before it draws without the rest. */
+/** How long a list waits for the first read of every session before it goes on without the rest. */
 const FIRST_READS_MS = 3_000
 
 /** The presses after which a row goes on waiting for the person. */
@@ -28,7 +28,7 @@ export type StillInputs = {
   pressedRows: PressedRows
   /** The new row the person asked for, or null. */
   placing: string | null
-  /** Until when All waits for the first reads before it draws, or null once it does not. */
+  /** Until when a list waits for the first reads: All with its first draw, the list of projects with holding its order. Null once it does not. */
   firstReadsUntil: number | null
 }
 
@@ -41,12 +41,18 @@ export class StillList {
   private placing: string | null = null
   private firstReadsUntil: number | null = null
 
-  /** All waits only before its first page, whose order `shownOrder` holds, while it lacks the `unread` sessions. */
+  /** What All draws from. It waits only before its first page, whose order `shownOrder` holds. */
   inputs(shownOrder: ShownOrder, unread: readonly SessionKey[], now: number): StillInputs {
-    const isFirst = shownOrder.length === 0 && unread.length > 0
-    if (isFirst) this.firstReadsUntil ??= now + FIRST_READS_MS
     const { still, pressed: pressedRows, placing } = this
-    return { still, pressedRows, placing, firstReadsUntil: isFirst ? this.firstReadsUntil : null }
+    return { still, pressedRows, placing, firstReadsUntil: this.waitsUntil(shownOrder.length > 0, unread, now) }
+  }
+
+  /** Until when the list waits for the `unread` sessions, or null once it `isHeld` or lacks none. */
+  waitsUntil(isHeld: boolean, unread: readonly SessionKey[], now: number): number | null {
+    if (isHeld || unread.length === 0) return null
+    this.firstReadsUntil ??= now + FIRST_READS_MS
+
+    return this.firstReadsUntil
   }
 
   /** Notes that the person acted on row `id`, so the page shows what becomes of it. */

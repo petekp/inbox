@@ -116,7 +116,9 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const status = copied(host.look.status)
   next.heights.startDraw()
   const runRows =
-    drawsOthers && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort, sight.isSortedAfresh) : null
+    drawsOthers && under
+      ? under.list.draw(pages.sessions, under.scope, at, now, isShort || host.sight.isOut, sight.isSortedAfresh)
+      : null
   const runBlocks = runRows?.under ?? null
   const projects = runRows?.projects ?? null
   const hasOthersRows = runBlocks !== null || (projects !== null && projects.blocks.length > 0)
@@ -330,7 +332,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   next.timeLeft = timeLeftDraws(moved.blocks, last.timeLeft, now)
   paint.timeLeft = next.timeLeft
 
-  const pageList = projects?.listed && ui.tab !== 'overview' ? 'projects' : ui.tab
+  const pageList = projects?.isWhole && ui.tab !== 'overview' ? 'projects' : ui.tab
   const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, pageList) ?? 'all')
   paint.selected = selectedIn(shown)
   const { revealed } = page

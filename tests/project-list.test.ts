@@ -71,7 +71,6 @@ describe('projectList', () => {
       label: 'working, working: Ship it',
     })
     expect(projectIn(list, 'finished')).toMatchObject({ line: { isReached: true }, label: 'finished, finished' })
-    expect(list.own?.name).toBe('page')
   })
 
   test('shows the goal of the coordinator, and without one the goal of the session that worked last', () => {
@@ -96,19 +95,26 @@ describe('projectList', () => {
     const at = (id: string, writtenAt: number, isTurnRunning = true) =>
       session(id, null, { repo, writtenAt, isTurnRunning, state: isTurnRunning ? 'running' : 'idle' })
     const first = listOf([at('one', 6_000), at('two', 5_000)])
-    const opensOf = (...both: SessionSummary[]) => projectIn(listOf(both, { order: first.order }), 'harbor').opens
+    const opensOf = (...both: SessionSummary[]) => projectIn(listOf(both, { last: first.projects }), 'harbor').opens
 
     expect(projectIn(first, 'harbor').opens).toBe(keyOf('one'))
     expect(opensOf(at('one', 6_000), at('two', 9_000))).toBe(keyOf('one'))
     expect(opensOf(at('one', 6_000, false), at('two', 9_000))).toBe(keyOf('two'))
   })
 
-  test('says a coordinator’s step while only the session it runs works', () => {
+  test('says the step of a session that works, on the line of an idle coordinator’s goal', () => {
     const repo = 'tidehouse/harbor'
-    const lead = session('lead', null, { repo, state: 'idle', steps: [step('Paint', 'under-way')] })
-    const run = session('run', 'lead', { repo, state: 'running', isTurnRunning: true })
+    const works = { repo, state: 'running', isTurnRunning: true } as const
+    const steps = [step('Paint', 'under-way'), step('Launch', 'to-come')]
+    const lead = session('lead', null, { repo, state: 'idle', hasCoordinatorLabel: true, steps })
+    const other = session('other', null, works)
+    const run = session('run', 'lead', { ...works, steps: [step('Sand', 'under-way')] })
+    const line = { steps: ['under-way', 'to-come'], isReached: false }
+    const harborWith = (...sessions: SessionSummary[]) => projectIn(listOf(sessions), 'harbor')
 
-    expect(projectIn(listOf([lead, run]), 'harbor')).toMatchObject({ state: 'working', words: 'Paint' })
+    expect(harborWith(lead, other)).toMatchObject({ state: 'working', words: 'Working', line })
+    expect(harborWith(lead, other, run)).toMatchObject({ state: 'working', words: 'Sand', line })
+    expect(harborWith({ ...lead, ...works }, other, run)).toMatchObject({ words: 'Paint', line })
   })
 
   test('says that a project can’t be reached', () => {
@@ -126,11 +132,11 @@ describe('projectList', () => {
   test('keeps each project’s place, form and row while the person stays, and sorts them afresh when they come back', () => {
     const later = (o: Partial<SessionSummary>) => idle('second', o)
     const first = listOf([asking, later({}), working])
-    const { order } = first
+    const last = first.projects
     const more = { asks: [ask('Older question', 1), ask('Which port?', 50)] }
     const others = [idle('asking', more), later({ asks: [ask('Which color?', 5)] }), working]
-    const kept = listOf(others, { order })
-    const afresh = listOf(others, { order, isOpening: true })
+    const kept = listOf(others, { last })
+    const afresh = listOf(others, { last, isSorting: true })
 
     expect(kept.projects.map(p => p.name)).toEqual(first.projects.map(p => p.name))
     expect(rowIn(kept, 'asking').id).toBe(rowIn(first, 'asking').id)
@@ -144,14 +150,36 @@ describe('projectList', () => {
     ).toEqual(['asking', 'second'])
   })
 
+  test('adds a new project after every other while the person stays, also one that asks, and sorts it in later', () => {
+    const { projects: last } = listOf([working, idle('quiet')])
+    const sessions = [working, idle('quiet'), asking]
+    const names = (list: ProjectList) => list.projects.map(p => p.name)
+
+    expect(names(listOf(sessions, { last }))).toEqual([...last.map(p => p.name), 'asking'])
+    expect(names(listOf(sessions, { last, isSorting: true }))[0]).toBe('asking')
+  })
+
+  test('keeps a project whose last session ended in its place and form until the person comes back', () => {
+    const { projects: last } = listOf([asking, working, idle('quiet')])
+    const ended = { ...working, state: 'ended' } as const
+    const kept = listOf([asking, ended, idle('quiet')], { last })
+    const without = listOf([asking, idle('quiet')], { last: kept.projects })
+
+    expect(projectIn(kept, 'working')).toMatchObject({ words: 'Ended', opens: null, row: null, isOneLine: false })
+    for (const list of [kept, without]) expect(list.projects.map(p => p.name)).toEqual(last.map(p => p.name))
+    expect(
+      listOf([asking, idle('quiet')], { last: without.projects, isSorting: true }).projects.map(p => p.name),
+    ).not.toContain('working')
+  })
+
   test('opens a question in place in a project that showed only its name', () => {
-    const { order } = listOf([idle('second'), working])
+    const { projects: last } = listOf([idle('second'), working])
     const others = [idle('second', { asks: [ask('Which color?', 5)] }), working]
-    const { id } = rowIn(listOf(others, { order }), 'second')
-    const opened = listOf(others, { order, inUse: new Set([id]) })
+    const { id } = rowIn(listOf(others, { last }), 'second')
+    const opened = listOf(others, { last, inUse: new Set([id]) })
 
     expect(projectIn(opened, 'second')).toMatchObject({ isOneLine: false, isQuiet: true })
-    expect(projectIn(listOf(others, { order: opened.order }), 'second').isOneLine).toBe(false)
+    expect(projectIn(listOf(others, { last: opened.projects }), 'second').isOneLine).toBe(false)
   })
 
   test('shows a question before an agent that waits in its terminal, and both before a stop', () => {
@@ -173,7 +201,7 @@ describe('projectList', () => {
       ...working,
       steps: [step('Draw it', 'done'), step('Ship it', 'done'), step('Tell people', 'under-way')],
     }
-    const after = listOf([asking, done, idle('quiet')], { order: before.order })
+    const after = listOf([asking, done, idle('quiet')], { last: before.projects })
 
     expect(after.projects.map(p => p.name)).toEqual(before.projects.map(p => p.name))
     const changed = after.projects.filter((p, n) => JSON.stringify(p) !== JSON.stringify(before.projects[n]))

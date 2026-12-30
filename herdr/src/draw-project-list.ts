@@ -1,10 +1,9 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import type { ListedUnder } from '../../core/view/empty-tab'
 import { NOT_NOW_KEY } from '../../core/view/help'
 import { projectList, type ListedProject } from '../../core/view/project-list'
 import { askedBy, canPutAway, PUT_AWAY_COPY, sessionOf, type PutAway } from '../../core/view/put-away'
 import { holdsUpLineOf } from '../../core/view/rows'
-import { isOpenRow, SESSION_CARD_COPY, type CardRow, type ShownOrder } from '../../core/view/scoped-cards'
+import { isOpenRow, SESSION_CARD_COPY, type CardRow } from '../../core/view/scoped-cards'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -27,20 +26,24 @@ export type ListedRow = { id: string; sessionKey: SessionKey }
 export type DrawnProjects = {
   /** The tab that drew it, or null before one did. */
   tab: ShownTab | null
-  /** The order and form of the projects, for the next draw to keep. */
-  order: ShownOrder
+  /** The projects as listed, whose order and form the next draw keeps once `isHeld`. */
+  projects: readonly ListedProject[]
+  /** Whether the first reads of the person's sessions are over, so the list holds still. */
+  isHeld: boolean
   /** The row that waits in each project, also of one that shows only its name. */
   rows: readonly ListedRow[]
   /** The blocks the cursor can be on. */
   stops: readonly string[]
 }
 
-export const NO_PROJECTS: DrawnProjects = { tab: null, order: [], rows: [], stops: [] }
+export const NO_PROJECTS: DrawnProjects = { tab: null, projects: [], isHeld: false, rows: [], stops: [] }
 
 /** The person's projects as the page of one session draws them. */
 export type ProjectRows = {
-  /** What the empty tab's text says over the list, or null when the tab draws no whole list. */
-  listed: ListedUnder | null
+  /** Whether the tab shows the whole list, under its empty text. */
+  isWhole: boolean
+  /** Whether the list waits for the first reads, so it is sorted again as they end. */
+  isReading: boolean
   blocks: Block[]
   /** Every block, button and waiting row here, so a press on one goes to the row's own session. */
   ids: ReadonlySet<string>
@@ -139,7 +142,7 @@ function listedBlock(project: ListedProject, pageKey: SessionKey, tab: ShownTab,
   const { state, row, opens, isOneLine, isQuiet, words, label } = project
   const id = `listed ${project.id}`
   const isRest = state === 'working' || state === 'idle' || state === 'done'
-  const page = { is: 'open', key: opens } as const
+  const page = opens === null ? null : ({ is: 'open', key: opens } as const)
   const own = tab === 'overview' ? null : ({ is: 'status' } as const)
 
   return {
@@ -148,7 +151,7 @@ function listedBlock(project: ListedProject, pageKey: SessionKey, tab: ShownTab,
     ...leadOf(project),
     mark: isRest ? RESTING_MARKS[state] : row && unpressedBlock(row, o).mark,
     words: isOneLine ? null : words,
-    isQuiet,
+    isQuiet: isQuiet || opens === null,
     does: row ? { is: 'row', id: row.id } : opens === pageKey ? own : page,
     label,
     isSelected: id === o.ui.selectedKey,
@@ -157,8 +160,9 @@ function listedBlock(project: ListedProject, pageKey: SessionKey, tab: ShownTab,
 
 /**
  * The person's projects on empty `tab` of session `pageKey`'s page, out of `view`, which holds every session. `last` is
- * the list as it was last drawn, and `inUse` its rows that the person has open or has just pressed. With `isKeptOnly`,
- * the tab has something of its own, so only those rows stay.
+ * the list as it was last drawn, and `inUse` its rows that the person has open or has just pressed. It is sorted afresh as
+ * the person comes to it, which `isOpening` says, and while `isReading`. With `isKeptOnly`, the tab has something of
+ * its own, so only the rows in use stay.
  */
 export function drawProjectList(
   o: {
@@ -167,19 +171,21 @@ export function drawProjectList(
     tab: ShownTab
     last: DrawnProjects
     isOpening: boolean
+    isReading: boolean
     inUse: ReadonlySet<string>
     isKeptOnly: boolean
     putAway: PutAwayDraw
   },
   rows: PageRows,
 ): ProjectRows {
-  const { view, pageKey, tab, last, isOpening, inUse, isKeptOnly, putAway } = o
+  const { view, pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway } = o
   const away: readonly PutAway[] = putAway.rows
-  const list = projectList(view, pageKey, { order: last.order, isOpening, inUse, putAway: away })
+  const isSorting = isOpening || isReading
+  const list = projectList(view, pageKey, { last: last.projects, isSorting, inUse, putAway: away })
   const projects = isKeptOnly ? list.projects.filter(p => p.row && inUse.has(p.row.id)) : list.projects
-  const firstQuiet = projects.find((p, n) => n > 0 && p.isQuiet)
-  const blocks = projects.map((p): Block => {
-    const gap = p === firstQuiet && projects.some(other => !other.isQuiet) ? { gapAbove: SECTION_GAP } : {}
+  const blocks = projects.map((p, n): Block => {
+    const isFirstOfGroup = n > 0 && projects[n - 1]?.isQuiet !== p.isQuiet
+    const gap = isFirstOfGroup ? { gapAbove: SECTION_GAP } : {}
     const block = p.row && !p.isOneLine ? { ...rowOf(p.row, putAway, rows), lead: leadOf(p) } : null
     return { ...(block ?? listedBlock(p, pageKey, tab, rows)), ...gap }
   })
@@ -187,14 +193,16 @@ export function drawProjectList(
   const asks = projects.flatMap(({ row }) => (row?.is === 'ask' && isOpenRow(row) ? [row.row.ask] : []))
 
   return {
-    listed: isKeptOnly || projects.length === 0 ? null : { own: list.own?.name ?? null },
+    isWhole: !isKeptOnly && projects.length > 0,
+    isReading: !isKeptOnly && isReading,
     blocks,
     ids: new Set([...blocks.flatMap(idsIn), ...waiting.map(r => r.id)]),
     times: asks.filter(ask => ask.kind !== 'stop').map(ask => ask.at),
     gone: list.gone,
     drawn: {
       tab,
-      order: isKeptOnly ? last.order : list.order,
+      projects: isKeptOnly ? last.projects : list.projects,
+      isHeld: isKeptOnly ? last.isHeld : !isReading,
       rows: waiting,
       stops: blocks.filter(isKeyStop).map(b => b.id),
     },

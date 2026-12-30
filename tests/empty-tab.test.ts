@@ -63,14 +63,16 @@ describe('emptyTab', () => {
     expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', drawn: 2 })).toBeNull()
   })
 
-  test('a tab over the list of projects names the page’s own project, and explains nothing', () => {
-    const over = { listed: { own: 'Harbor' } }
+  test('a tab over the list of projects speaks of this session only, and explains nothing', () => {
+    const over = { isOverList: true }
     const textOf = (empty: ReturnType<typeof emptyTab>) => [empty?.title, empty?.hint]
 
-    expect(textOf(emptyTab(VIEW, { ...ASKS, ...over }))).toEqual(['Nothing needed in Harbor', null])
-    expect(textOf(emptyTab(VIEW, { ...ASKS, tab: 'findings', ...over }))).toEqual(['Nothing found in Harbor', null])
-    expect(textOf(emptyTab(VIEW, { ...PRS, ...over }))).toEqual(['No PRs in Harbor', null])
-    expect(textOf(emptyTab(VIEW, { ...ASKS, listed: { own: null } }))).toEqual(['Nothing needed in this session', null])
+    expect(textOf(emptyTab(VIEW, { ...ASKS, ...over }))).toEqual(['Nothing needed in this session', null])
+    expect(textOf(emptyTab(VIEW, { ...ASKS, tab: 'findings', ...over }))).toEqual([
+      'Nothing found in this session',
+      null,
+    ])
+    expect(textOf(emptyTab(VIEW, { ...PRS, ...over }))).toEqual(['No PRs in this session', null])
     expect(textOf(emptyTab(VIEW, { ...ASKS, ...over, unreadSessions: 3 }))).toEqual(['Reading 3 sessions…', null])
   })
 

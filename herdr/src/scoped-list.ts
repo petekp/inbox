@@ -372,6 +372,11 @@ export class ScopedList {
     const { pressErrors, localResults, drafts } = this
     const lastProjects = this.drawn.projects
     dropPassed(localResults)
+    const now = Date.now()
+    const still =
+      scope.kind === 'all'
+        ? this.still.inputs(shownOrder, sessions.unread, now)
+        : { ...NO_STILL, firstReadsUntil: this.still.waitsUntil(lastProjects.isHeld, sessions.unread, now) }
     return {
       scope,
       ...at,
@@ -389,13 +394,13 @@ export class ScopedList {
       resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
       lastProjects,
-      putAway: this.host.putAway.drawInput({ lastProjects, typing }, this.settled.ui, Date.now()),
-      ...(scope.kind === 'all' ? this.still.inputs(shownOrder, sessions.unread, Date.now()) : NO_STILL),
+      putAway: this.host.putAway.drawInput({ lastProjects, typing }, this.settled.ui, now),
+      ...still,
     }
   }
 
   /**
-   * Works out the list's rows, with `isAfterCut` from the sessions the last try had, and with `isSortedAfresh` in the
+   * Works out the list's rows, with `isAsBefore` from the sessions the last try had, and with `isSortedAfresh` in the
    * order they have as the person comes to the list. Presses act on them once `drew` says they are in place.
    */
   draw(
@@ -403,14 +408,14 @@ export class ScopedList {
     scope: Scope,
     at: TabRows,
     now: number,
-    isAfterCut: boolean,
+    isAsBefore: boolean,
     isSortedAfresh = false,
   ): RowsDraw {
     this.sentReplies.dropStrayDrafts(this, this.host.provider)
     const inputs = this.inputsFor(sessions, scope, at, isSortedAfresh)
     const last = this.lastRows?.read.inputs
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing }
-    this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now)
+    this.lastRows = rowsFor(this.lastRows, isAsBefore && last ? withSessionsOf(last, inputs) : inputs, now)
 
     return this.lastRows
   }

@@ -27,7 +27,7 @@ import {
   toTab,
 } from './agents'
 import { AGENT } from './fixtures'
-import { allOf, copyPlace, sessionFiles, setExtraTerminals, typeIn } from './gpui-stand-in'
+import { allOf, copyPlace, hostTasks, openPanel, sessionFiles, setExtraTerminals, typeIn } from './gpui-stand-in'
 import {
   HERE_EMPTY,
   MINUTE,
@@ -343,6 +343,52 @@ test('a question that arrives in a quiet project shows its mark there and opens 
   expect(shown(panel)).toEqual([HERE_EMPTY, arrived, ...listedBut('box-2-t1')])
 })
 
+test('the list is sorted again as the first reads end, and holds still after 3 seconds also while one never does', async () => {
+  const panel = await openPanel()
+  const { scopes, steps } = panel.panel
+  copyPlace.isReadHeld = true
+  for (const a of [HERE, LEAD, WORKER]) save(a)
+  setExtraTerminals([LEAD, SAME_ID, WORKER].map(a => terminalOf(a)))
+  await goTo(panel, HERE)
+  toTab(panel, 'needsYou')
+  const saveAndRead = async (a: typeof HERE, id: string) => {
+    save(a, { asks: [id] })
+    scopes.provider.read(keyOf(a), true, steps.contextOf(panel.cx as never), cx => panel.panel.readHooks(cx))
+    await panel.settle()
+    settled(panel)
+    return shown(panel).slice(1)
+  }
+  settled(panel)
+  expect(scopes.provider.list(now()).unread).toEqual([keyOf(SAME_ID)])
+  expect(shown(panel).slice(1)).toEqual(['listed t1', 'listed t7', 'listed t8'])
+  expect(await saveAndRead(LEAD, 'd11')).toEqual([scopedRow(LEAD, 'd11'), 'listed t1', 'listed t7'])
+
+  later(3_000)
+  settled(panel)
+  expect(await saveAndRead(WORKER, 'd12')).toEqual([scopedRow(LEAD, 'd11'), 'listed t1', 'listed t7'])
+  expect(listedOn(panel, 't7').mark?.text).toBe('?')
+})
+
+test('a pane out of sight keeps its list as it was, and shows what changed as it comes back', async () => {
+  const panel = await onEmptyPage([])
+  const { steps } = panel.panel
+  const ids = panel.panel.blocks.map(b => b.id)
+  await changedWhileHidden(panel, async () => {
+    const page = steps.page
+    save(WORKER, { asks: ['d11'] })
+    await reread(panel)
+    for (let second = 0; second < 10; second += 1) {
+      later(1_000)
+      hostTasks().runWaiting(1_000)
+      hostTasks().runNext()
+    }
+    expect(steps.page === page).toBe(false)
+    expect(steps.page?.memory.blocks.map(b => b.id)).toEqual(ids)
+  })
+  settled(panel)
+  expect(shown(panel)[1]).toEqual(scopedRow(WORKER, 'd11'))
+})
+
 test('a step that finishes elsewhere changes its own project only', async () => {
   const panel = await onEmptyPage([
     [WORKER, { hasStatus: true }],
@@ -461,7 +507,7 @@ test('a coordinator’s empty tab lists the projects while a session it runs wai
   await reread(panel)
   toTab(panel, 'findings')
   settled(panel)
-  expect(shown(panel)[0]).toEqual(['Nothing found in t8', null])
+  expect(shown(panel)[0]).toEqual(['Nothing found in this session', null])
   expect(shown(panel).slice(2)).toEqual(listedBut('t7'))
 })
 

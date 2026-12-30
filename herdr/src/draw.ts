@@ -329,7 +329,7 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
   const groups = groupsOf(screen.view, tab, screen.shownSince)
   const { under, projects } = screen
-  const listed = projects?.listed ?? null
+  const isOverList = projects?.isWhole === true
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
   const unreadSessions = under?.page.unreadSessions ?? 0
@@ -339,9 +339,9 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
     drawn: shown.length,
     hasBlocker: top.length > 0 || under?.isMissingSome === true,
     unreadSessions,
-    listed,
+    isOverList,
   })
-  if (empty) return [emptyBlock(tab, empty, null, listed ? 'over list' : 'top')]
+  if (empty) return [emptyBlock(tab, empty, null, isOverList ? 'over list' : 'top')]
   const mayGetGroup = unreadSessions > 0 && shown.length < groups.length
 
   return [
@@ -421,7 +421,7 @@ function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
       choiceField,
       canContinue: screen.canContinue,
       canChangeChoices: screen.canChangeChoices,
-      isOverList: screen.projects?.listed != null,
+      isOverList: screen.projects?.isWhole === true,
     })
 
     return unread > 0 ? [...page, readingNote(unread)] : page
