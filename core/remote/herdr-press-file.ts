@@ -5,7 +5,7 @@ import { HERDR_FORMAT } from './herdr'
 import type { PrPress } from '../view/pr-press'
 import type { RowPress } from '../domain/presses'
 import type { ReportedLook } from '../domain/status-children'
-import { listInputOf } from '../view/timing'
+import { listInputOf } from '../domain/presence'
 import type { Holds } from '../view/timing'
 import { preconditionsOf, type Precondition } from '../domain/preconditions'
 import { arePointAnswers } from '../domain/point-answers'
@@ -219,7 +219,11 @@ export function pressFile(text: string): { ok: true; file: HerdrFile } | { ok: f
   if (typeof file.id !== 'string' || file.id === '') return { ok: false, reason: 'no id' }
   if ('look' in file) {
     const reason = lookProblem(file.look)
-    return reason ? { ok: false, reason } : { ok: true, file: file as LookFile }
+    if (reason) return { ok: false, reason }
+    const read = file as LookFile
+    const { listInput: rawInput, ...look } = read.look
+    const listInput = listInputOf(rawInput)
+    return { ok: true, file: { ...read, look: { ...look, ...(listInput && { listInput }) } } }
   }
   if ('prsShown' in file) {
     return isRecord(file.prsShown) && isTime(file.prsShown.at)

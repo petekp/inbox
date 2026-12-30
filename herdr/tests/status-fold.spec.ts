@@ -28,11 +28,11 @@ test('a fold’s lines enter shut and open at the next draw, and a shut fold fad
 })
 
 test('a press that shuts the note about an absence fades its text out before the note loses its height', () => {
-  const toggle = button('note toggle', 'Since 9:40 pm', 'quiet', { is: 'view', change: { toggleFold: 'n' } })
+  const toggle = button('note toggle', 'While you were away', 'quiet', { is: 'view', change: { toggleFold: 'n' } })
   const open: SinceBlock = {
     kind: 'since',
     id: 'note',
-    title: 'Since 9:40 pm',
+    title: 'While you were away',
     isOpen: true,
     toggle,
     sentences: [

@@ -26,7 +26,7 @@ import { GOAL_KEYS_ID } from './status-keys'
 import { collapsedRows } from './collapse'
 import { statusPage } from './status-page'
 import { stepsPage } from './steps-left'
-import type { StepsPage } from './steps-left'
+import type { StepsHolds, StepsPage } from './steps-left'
 import { hasRunningStep } from './steps-rows'
 import type { StepsTeam } from './steps-team'
 import { linkTargetsOf } from './link-targets'
@@ -121,15 +121,15 @@ export function drawableView({ undrawable }: UndrawableView): SessionView {
   return withDrawableText(undrawable, key => STORED_KEYS.has(key))
 }
 
-/** The Status of coordinator `s`, whose `view` every look draws, with what the sessions in `team` hold. `heldRows` is as `stepsPage` takes it. */
+/** The Status of coordinator `s`, whose `view` every look draws, with what the sessions in `team` hold. `holds` is as `stepsPage` takes it. */
 export function coordinatorSteps(
   view: SessionView,
   s: Session,
   now: number,
   team: StepsTeam,
-  heldRows: readonly string[],
+  holds: StepsHolds,
 ): StepsPage {
-  const page = stepsPage(s, now, linkTargetsOf(s, view, now), view.sync, team, heldRows)
+  const page = stepsPage(s, now, linkTargetsOf(s, view, now), view.sync, team, holds)
 
   return withDrawableText(page, key => STORED_KEYS.has(key))
 }
@@ -183,7 +183,7 @@ export function undrawableView(
   const underWay = sendingIds(s.sent)
   const sendingAnswers = Object.values(lastActions).some(last => last.points || last.earlierSends) ? underWay : []
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now)
-  const steps = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies))
+  const steps = stepsPage(s, now, linkTargets, sync, null, holds)
   const choiceIds = steps.note?.decided.map(d => d.id) ?? []
   const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, ...choiceIds, 'session']
   const undrawable: SessionView = {

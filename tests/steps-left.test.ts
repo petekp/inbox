@@ -15,6 +15,7 @@ import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/step
 import { SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
 import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, TurnEnd } from '../types'
+import { noteOf, said, withNote } from './away-helpers'
 import { askItem } from './status-helpers'
 import { LOOK, openOn, read, send } from './ui-controller-helpers'
 import { LEFT, NOW, sessionOf, START, statusOf, stepsOf, with_, withWork } from './steps-helpers'
@@ -279,7 +280,9 @@ test('the keys go to Tell the agent to continue first, then to the ask, and neve
 })
 
 test('a step that changed while the person was away is tinted once, from when they first see it on the Status', () => {
-  const s = sessionOf(statusOf(with_({ 'Test the upgrade': 'waits-on-other' }), LEFT + 1000), statusOf(START))
+  const worked = sessionOf(statusOf(with_({ 'Test the upgrade': 'waits-on-other' }), LEFT + 1000), statusOf(START))
+  const sentences = [said('next', ['m2'], 'Your upgrade waits for its test.')]
+  const s = withNote(worked, noteOf(LEFT, { answer: { sentences, coversTo: NOW } }))
   const elsewhere = openOn(s, NOW, 'findings', { ...LOOK, titleTint: 'steps' })
   const shown = send(elsewhere.ui, s, { type: 'show-tab', tab: 'overview' }, NOW + 5000)
   const later = read(shown.ui, s, NOW + 5000 + TINT_MS)

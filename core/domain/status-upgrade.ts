@@ -1,6 +1,6 @@
 import type { Child, ChildKind, DelegateState, SessionStatus, StatusHead, Subject, SubjectStatus } from '../../types'
 import { droppedMilestoneIds, goalFields } from './status-upgrade-goal'
-import { decisionsOf, stillNeedsOf } from './status-upgrade-steps'
+import { decisionsOf, lookOf, stillNeedsOf } from './status-upgrade-steps'
 import {
   clipWords,
   DESCRIPTION_KEPT,
@@ -192,8 +192,6 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c): c is Child => c !== null) : []
   const goal = goalFields(o, subjects)
   const dropped = droppedMilestoneIds(goal.milestones)
-  const look = o.look as { startedAt?: unknown } | null | undefined
-  const lookAt = time(look?.startedAt)
 
   return {
     head: 'head' in o ? headOf(o.head) : headOfGoal(o.goal),
@@ -208,7 +206,7 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
       o.missedInLastLook,
       new Set([...subjects, ...children, ...goal.milestones].map(w => w.id)),
     ),
-    look: lookAt === null ? null : { startedAt: lookAt },
+    look: lookOf(o.look),
     lastCallReadAt: 'lastCallReadAt' in o ? time(o.lastCallReadAt) : newestEnd(children),
     changedAt: time(o.changedAt),
     quietCalls: time(o.quietCalls) ?? 0,

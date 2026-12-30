@@ -128,8 +128,8 @@ export type UiState = {
   errors: Record<string, { text: string; at: number }>
   notice: { text: string; at: number; isError: boolean } | null
 
-  /** When the person's use of the list began and when it last went on. */
-  listInput: { since: number; last: number } | null
+  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note. */
+  listInput: { since: number; last: number; isOnNote?: true } | null
   undoSeen: Record<string, number>
 
   demoReplies: { pressId: number; dueAt: number }[]

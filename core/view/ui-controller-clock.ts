@@ -63,6 +63,15 @@ function frameWakeAt(ui: UiState, view: SessionView, now: number): number | null
   return isRunning ? nextBoundary(now, RUNNING_FRAME_MS) : null
 }
 
+/** When the Status page's note ends, or when the person's use of the page that keeps it there stops. */
+function noteGoesAt(ui: UiState, view: SessionView, now: number): number | null {
+  const endsAt = view.steps?.note?.endsAt ?? null
+  if (endsAt === null || endsAt > now) return endsAt
+  const { listInput } = ui
+
+  return listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS
+}
+
 /**
  * When the view changes on the clock alone, or the controller has work due, after `now`: every wake but a running-mark
  * frame or a title tint step, which a look draws from the clock with the view it has. A host that reads the view from
@@ -91,6 +100,7 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
       settleWindowMs: SETTLED_MS,
     }),
     timedChangeAt(view.lastActions, now),
+    noteGoesAt(ui, view, now),
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,

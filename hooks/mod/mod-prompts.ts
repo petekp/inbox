@@ -17,7 +17,7 @@ import { delegateWaits, retireChild } from './mod-records'
 import { commitLedger } from './mod-session-write'
 import { conversation, currentOwner, isCurrent, type Owner } from './mod-sessions'
 import { liftSendHold } from './mod-consent'
-import { mod, sessionState } from './mod-state'
+import { mod, paneState, sessionState } from './mod-state'
 import { noteChild } from './mod-tool-calls'
 import { recheckAgentTools } from './mod-tools'
 import { setStop } from './mod-turns'
@@ -86,7 +86,7 @@ async function notePrompt(
     const before = { ...matched.state, lastActions }
     const r = recordPrompt(CLAUDE_CODE, before, text, isShown, matched.sentBy, personSource, delegate, isTyped, now)
     notes = r.notes
-    return isTyped ? messageTyped(r.state, now, text, delegate) : r.state
+    return isTyped ? messageTyped(r.state, now, text, delegate, paneState.listInput) : r.state
   })
   await markArrived(
     m.saves.commands?.(owner.id, () => void m.publishStatus()),

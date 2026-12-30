@@ -71,6 +71,7 @@ export type UiEvent =
   | { type: 'undo-key' }
   | { type: 'press-settled'; pressId: number; outcome: SettledOutcome }
   | { type: 'list-input' }
+  | { type: 'note-pointer'; isOnNote: boolean }
   | { type: 'tick' }
 
 export type UiCommand =

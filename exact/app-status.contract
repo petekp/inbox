@@ -1,8 +1,10 @@
-use idsKey, choiceTitle, StatusAction, StatusLine, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
+use idsKey, choiceTitle, StatusAction, StatusLine, StatusSince, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
 use isSecondPress from "./app-collapse.contract"
 use rowLayoutLasts, scrollFadeBottom, scrollFadeTop, tintLasts from "./motion.contract"
 
 fn changeKey(session: string, line: StatusLine): string = `${session} ${line.id}:${line.changedAt}`
+
+fn noteKey(note: StatusSince): string = `${note.fold}:${note.isOpen}:${note.title}:${note.later}:${note.sentences.map(s => s.text).join(" ")}:${note.decided.map(c => `${c.id}:${c.command}:${c.note}:${c.key}`).join(" ")}`
 
 members App
   state statusAsk = ""
@@ -46,6 +48,25 @@ members App
         navigationRevision = navigationRevision + 1
     else
       selectStatusAsk(id)
+  // The note as last shown under the pointer, so one that ends stays until the pointer leaves.
+  state heldNotes: StatusSince[] = []
+  state heldNoteFor = ""
+  state isNoteHovered = false
+  derive heldNote = isNoteHovered and heldNoteFor == inbox.key ? heldNotes : []
+  derive drawnNote = inbox.statusSince.title != "" ? inbox.statusSince : match first(heldNote) { case some(n) => n, case none => inbox.statusSince }
+  action hoverNote(isOver: bool)
+    isNoteHovered = isOver
+    holdNote()
+  action holdNote
+    if inbox.statusSince.title != ""
+      heldNotes = [inbox.statusSince]
+      heldNoteFor = inbox.key
+  task noteChanged when isNoteHovered and inbox.statusSince.title != "" key=noteKey(inbox.statusSince)
+    after(1, holdNote)
+  task noteLeft when isNoteHovered and not isStatusDrawn
+    after(1, dropNote)
+  action dropNote
+    isNoteHovered = false
   state startedTints: string[] = []
   state tintingChanges: string[] = []
   state tintEndsAt = 0

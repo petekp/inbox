@@ -111,8 +111,8 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     if (!wasOpen && !ui) return
     const now = deps.now()
     await change(id, s => ({
-      ...lookEndedOn(s, now, shown),
-      ...keptUi(ui ?? s.ui),
+      ...lookEndedOn(s, now, shown, ui?.listInput),
+      ...keptUi(ui ? { ...ui, listInput: null } : s.ui),
       shownSince: null,
     }))
     if (!openPanels.has(id) && uiStates.get(id) === ui) uiStates.delete(id)
@@ -178,7 +178,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       const now = deps.now()
       if (isChanged) {
         const shown = takeShownRows(id)
-        deps.background(change(id, s => withHolds(withLook(s, tab === 'overview', now, shown), holds)))
+        deps.background(change(id, s => withHolds(withLook(s, tab === 'overview', now, shown, holds.listInput), holds)))
       }
       if (isChanged && tab === 'overview') checkDelegatesWhenDue(ctx)
       if (isChanged && tab === 'prs') fetchPrsWhenDue(ctx, true)

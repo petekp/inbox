@@ -29,6 +29,7 @@ import { coordinatorSteps } from '../../core/view/session-view'
 import { takesPrPress } from '../../core/remote/remote-actions'
 import { withPrButtons, withPrLines } from '../../core/view/steps-rows'
 import type { SessionView } from '../../core/view/session-view'
+import type { StepsHolds } from '../../core/view/steps-left'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
@@ -62,7 +63,7 @@ const LOOK = 'herdr'
 
 /**
  * What the drawing reads of the look's state: the tab, the row its cursor is on, what the person unfolded, and the row
- * whose field is open, or `GOAL_KEYS_ID` for the goal's. `heldRows` are the rows with an open field or a draft. A
+ * whose field is open, or `GOAL_KEYS_ID` for the goal's. `holds` is as `stepsPage` takes it. A
  * question's draft holds the answers to its points not sent.
  */
 export type LookUi = {
@@ -71,7 +72,7 @@ export type LookUi = {
   optionsShown: string[]
   statusUnfolded: string[]
   typing: string | null
-  heldRows: string[]
+  holds: StepsHolds
   drafts: UiState['drafts']
 }
 
@@ -378,16 +379,16 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
 }
 
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
-function withTeamSteps({ view, session, now, under }: LookScreen, heldRows: readonly string[]): SessionView {
+function withTeamSteps({ view, session, now, under }: LookScreen, holds: StepsHolds): SessionView {
   if (under === null) return view
   const team = teamUnder(under, session.ledger.overview?.children ?? [])
 
-  return { ...view, steps: coordinatorSteps(view, session, now, team, heldRows) }
+  return { ...view, steps: coordinatorSteps(view, session, now, team, holds) }
 }
 
 /** The view the Status tab draws, with only the presses its host takes on a PR line, and the look's own presses on it. */
-function statusViewOf(screen: LookScreen, heldRows: readonly string[]): SessionView {
-  const view = withTeamSteps(screen, heldRows)
+function statusViewOf(screen: LookScreen, holds: StepsHolds): SessionView {
+  const view = withTeamSteps(screen, holds)
 
   const taken = withPrButtons(view.steps, action => takesPrPress(screen.remoteActions, action))
 
@@ -396,7 +397,7 @@ function statusViewOf(screen: LookScreen, heldRows: readonly string[]): SessionV
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
-    const shown = statusViewOf(screen, ui.heldRows)
+    const shown = statusViewOf(screen, ui.holds)
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
     const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf(ui.typing, false) : null

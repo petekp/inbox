@@ -128,6 +128,8 @@ export type Decision = {
   what: string
   /** The reason the agent gave. Empty when it gave none. */
   why: string
+  /** When the session counted it as seen. Absent until then, and for one an earlier build counted. */
+  seenAt?: number
 }
 
 /** An outcome the goal needs. The Status call writes and moves it by id, as it does a subject. */
@@ -254,8 +256,11 @@ export type SessionStatus = {
    * changed by `lastLookAt` counts as seen.
    */
   missedInLastLook: Record<string, number | null>
-  /** The look in progress, while the Status tab is shown. Null otherwise. */
-  look: { startedAt: number } | null
+  /**
+   * The look in progress, while the Status tab is shown. Null otherwise. `listInput` is the person's use of the page, as
+   * the tab last sent it to a host whose messages reach another process.
+   */
+  look: { startedAt: number; listInput?: { since: number; last: number; isOnNote?: true } | null } | null
   /**
    * When the last Status call whose answer applied read this Status. Each delegate that finished after it is listed to
    * the next call, so every finish reaches the call once. Null before the first.
@@ -492,6 +497,8 @@ export type LastAction = {
   delivery?: Delivery
   /** A reply to a choice the agent made alone: the person looked at the Status after it went out, so the choice can leave the page. */
   isResultSeen?: true
+  /** When `isResultSeen` was set. Absent in a session an earlier build saved. */
+  resultSeenAt?: number
   /** Undo on a finding Fix handed off, which lists the row again while the agent works on it. */
   isKept?: true
   /** It repeated the latest action, so its button keeps reading "… again" while the press is out. */
@@ -818,13 +825,14 @@ export type AwayPiece = { at: number; text: string }
 
 /**
  * The newest model call that wrote sentences. `turn` is the session's `turnsStarted` as it was sent. `isOnReturn` says
- * the person was back by then.
+ * the person was back by then. `endedAt` is when it answered or failed.
  */
 export type AwayCall = {
   askedAt: number
   turn: number
   isOnReturn: boolean
   outcome: 'running' | 'answered' | 'failed'
+  endedAt?: number
 }
 
 /**
@@ -846,13 +854,25 @@ export type AwayNote = {
    */
   held: AwayAnswer | null
   call: AwayCall | null
+  /** How far into the absence the person has read, from a look at the Status before they came back. Absent without one. */
+  seenTo?: number
 }
+
+/** A message the person sent or a press they made, and when they were last here before it. */
+export type Move = LastHere & { hereBefore: number }
 
 /**
  * When the person left, and in `read` when they had read what changed. `read` is null until then.
  * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
+ * `moves` are their messages and presses outside the note, oldest first, from the one that brought them back up to the
+ * one that ended the note. Absent in a session an earlier build saved.
  */
-export type Absence = LastHere & { read: LastHere | null; endedAt?: number; note?: AwayNote }
+export type Absence = LastHere & {
+  read: LastHere | null
+  endedAt?: number
+  moves?: Move[]
+  note?: AwayNote
+}
 
 /** When the person and the agent were last active in a session, and how far its turns got. */
 export type Presence = {
@@ -1146,7 +1166,7 @@ export type RemoteViewerRecord = {
   tab: string
   shownRows: Record<string, number>
   listActiveAt: number | null
-  listInput?: { since: number; last: number } | null
+  listInput?: { since: number; last: number; isOnNote?: true } | null
 }
 
 /** The viewer leases a session's viewer store keeps, by viewer id. The saved session never holds them. */
@@ -1426,8 +1446,8 @@ export type UiState = {
   errors: Record<string, { text: string; at: number }>
   notice: { text: string; at: number; isError: boolean } | null
 
-  /** When the person's use of the list began and when it last went on. */
-  listInput: { since: number; last: number } | null
+  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note. */
+  listInput: { since: number; last: number; isOnNote?: true } | null
   undoSeen: Record<string, number>
 
   demoReplies: { pressId: number; dueAt: number }[]

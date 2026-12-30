@@ -186,7 +186,11 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     isUnfolded: boolean,
     toggle: () => void,
     pad: { padY: number; padBelow: number },
-    { textAt = DESKTOP_MARK_CELLS + 1, isMuted = true }: { textAt?: number; isMuted?: boolean } = {},
+    {
+      textAt = DESKTOP_MARK_CELLS + 1,
+      isMuted = true,
+      tellsPointer = false,
+    }: { textAt?: number; isMuted?: boolean; tellsPointer?: boolean } = {},
   ) =>
     hasClient ? (
       <Box key={`fold-row-${key}`} position="relative" width="100%">
@@ -197,6 +201,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
           chevron: foldGlyph(isUnfolded),
           padY: pad.padY / PANE_PAD_PER_CLIENT_PAD,
           padBelow: pad.padBelow / PANE_PAD_PER_CLIENT_PAD,
+          tellsPointer,
           colors: {
             rest: isInline ? null : (pal.card ?? null),
             text: isMuted ? pal.age : null,

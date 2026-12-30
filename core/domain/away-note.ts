@@ -54,13 +54,20 @@ export const emptyAwayNote = (since: number): AwayNote => ({
 export const isAwayCallRunning = (note: AwayNote | undefined, now: number): boolean =>
   note?.call?.outcome === 'running' && now - note.call.askedAt < AWAY_CALL_LIMIT_MS
 
-/** Whether work changed while the person was away, after `coversTo`, which is when the sentences read it. */
+/**
+ * From when on a change is new to the person: when they left, or for one who has come back, how far they had read in a
+ * look before that.
+ */
+export const newSince = ({ at, endedAt, note }: Absence): number =>
+  endedAt === undefined ? at : Math.max(at, note?.seenTo ?? -Infinity)
+
+/** Whether work changed that is new to the person, after `coversTo`, which is when the sentences read it. */
 export const hasUncoveredChange = (
   o: SessionStatus,
   absence: Absence,
   coversTo: number | null | undefined,
   now: number,
-): boolean => hasChangeAfter(o, absence, Math.max(absence.at, coversTo ?? -Infinity), now)
+): boolean => hasChangeAfter(o, absence, Math.max(newSince(absence), coversTo ?? -Infinity), now)
 
 function hasChangeAfter(o: SessionStatus, absence: Absence, after: number, now: number): boolean {
   const until = absence.endedAt ?? absence.read?.at ?? now

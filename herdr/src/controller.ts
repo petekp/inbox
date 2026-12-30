@@ -60,7 +60,12 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
-  heldRows: Object.keys(heldReplies(ui)),
+  holds: {
+    replies: heldReplies(ui),
+    shownSince: ui.shownSince,
+    timesAway: ui.timesAway,
+    listInput: ui.listInput,
+  },
   drafts: ui.drafts,
 })
 
@@ -147,14 +152,16 @@ export function pressSending(
 }
 
 /** The events of typing in a field, which move nothing. */
-export const TYPING_EVENTS: ReadonlySet<UiEvent['type']> = new Set(['edit-draft', 'point-comment'])
+const TYPING_EVENTS: ReadonlySet<UiEvent['type']> = new Set(['edit-draft', 'point-comment'])
+
+/** The events that change nothing the look draws at once. */
+export const UNDRAWN_EVENTS: ReadonlySet<UiEvent['type']> = new Set([...TYPING_EVENTS, 'list-input', 'note-pointer'])
 
 /**
  * Whether `e` is the person's own key or click in the look, which may give the keys to a field it opens. A pointer
  * moving over the list and typing are the person's too, but move nothing.
  */
-export const isLookMove = (e: UiEvent): boolean =>
-  PERSON_EVENTS.has(e.type) && !TYPING_EVENTS.has(e.type) && e.type !== 'list-input'
+export const isLookMove = (e: UiEvent): boolean => PERSON_EVENTS.has(e.type) && !UNDRAWN_EVENTS.has(e.type)
 
 /** Whether `e` only presses a button, which leaves the selection, the folds and the page as they are. */
 export const isPressOnly = (e: UiEvent): boolean => e.type === 'press' || e.type === 'undo-key'

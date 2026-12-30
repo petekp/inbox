@@ -1,5 +1,4 @@
 import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '../../types'
-import { absenceOf } from '../domain/presence'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen } from '../domain/status-limits'
 import { notInYet, stepOf } from '../domain/status-steps'
@@ -35,11 +34,15 @@ import type { OtherPrs, StepsFold, StepsPart } from './steps-other'
 import { textBesidePrs } from './step-text'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
+import { noteSubject } from './note-choices'
+import type { NoteHolds } from './shown-absence'
 import { stepsSummary, stoppedOf } from './steps-summary'
 import type { StepsStop } from './steps-summary'
 import { withTeam } from './steps-team'
 import type { StepsTeam, TeamNeed } from './steps-team'
 import type { ViewSync } from './sync-state'
+import { NO_HOLDS } from './timing'
+import type { Holds } from './timing'
 
 /**
  * One step the goal still needs. `prParts` places its `text` and `prs`. Its `rows` hang under them: the ask that holds it
@@ -287,12 +290,14 @@ const looseNeeds = (needs: readonly TeamNeed[], work: Work, isGoalOpen: boolean)
 const isRunningWork = (row: StatusRow): row is Extract<StatusRow, { kind: 'subject' }> =>
   row.kind === 'subject' && row.isRunning
 
+export type StepsHolds = NoteHolds & Pick<Holds, 'replies'>
+
 /** What the page reads of how current the session's sources are. */
 type StepsSync = Pick<ViewSync, 'turn' | 'openDialog'>
 
 /**
- * The page of session `s`. `team` is what the sessions it runs hold, on a coordinator's own page. `heldRows` are the
- * rows with an open field or a draft in the look.
+ * The page of session `s`. `team` is what the sessions it runs hold, on a coordinator's own page. `holds` names the rows
+ * with an open field or a draft in the look, and what keeps the note in place there.
  */
 export function stepsPage(
   s: Session,
@@ -300,7 +305,7 @@ export function stepsPage(
   targets: LinkTargets,
   sync: StepsSync,
   team: StepsTeam | null = null,
-  heldRows: readonly string[] = [],
+  holds: StepsHolds = NO_HOLDS,
 ): StepsPage {
   const needs = team?.needs ?? []
   const own = s.ledger.overview
@@ -313,10 +318,9 @@ export function stepsPage(
   const { goal } = goalPage(saved, items, isTurnRunning)
   const isGoalOpen = goal !== null && !goal.isMet
   const work: Work = { o, items, now, targets, isTurnRunning }
-  const absence = absenceOf(s, now)
   const { lastActions, sent } = s
-  const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, heldRows) }
-  const isReturning = absence !== null && absence.read === null
+  const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) }
+  const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies)
   const milestoneOf = (row: MilestoneRow) => o.milestones.find(m => m.id === row.id)
   const all = goal?.milestones ?? []
   const openSteps = isGoalOpen
@@ -346,7 +350,7 @@ export function stepsPage(
       m,
       { asks: items.filter(i => stepOfAsk.get(i.id) === m.id), needs: needs.filter(n => stepOfNeed(n) === m.id) },
       work,
-      isReturning ? absence.at : null,
+      note?.awaySince ?? null,
     ),
   )
   const toneOf = new Map(steps.map(x => [x.id, x.tone]))
@@ -405,7 +409,7 @@ export function stepsPage(
       openDialog: sync.openDialog,
     }),
     stop,
-    note: saved ? stepsNote(saved, absence, now, replies) : null,
+    note,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou:

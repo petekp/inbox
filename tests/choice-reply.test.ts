@@ -132,6 +132,26 @@ test('a choice keeps the selection after the reply to it went out', async () => 
   expect(stepsSelected(targets, id)).toEqual({ id, keys: [] })
 })
 
+test('a press on another row under a look that showed the choices and a sent reply leaves no note of them', async () => {
+  const { host, clock, id, view, settle } = await away()
+  const startedAt = clock.now
+  await host.update(async s => {
+    const { overview } = s.ledger
+    if (!overview) throw new Error('the session has no Status')
+    const open = { ...overview, look: { startedAt, shown: {} } }
+    return { ...s, ledger: { ...s.ledger, overview: open }, presence: { ...s.presence, lastHere: { at: startedAt } } }
+  })
+  const row = (await host.read()).ledger.items[0]
+  if (!row) throw new Error('the session has no row to press')
+  expect(textsOf(await view())).toHaveLength(2)
+
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await settle()
+  clock.now += SETTLED_MS + LOOK_MIN_MS
+  await press(host, { action: 'done', id: row.id }, false, NO_HOLDS)
+  expect((await view()).steps.note).toBeNull()
+})
+
 test('Cancel takes back a reply to a choice, and the choice offers Change this again', async () => {
   const { host, delivered, id, reply, settle } = await away()
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)

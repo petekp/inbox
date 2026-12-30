@@ -217,7 +217,8 @@ _Avoid_: headline
 
 **Absence**:
 Four hours or more with no message or press from the person. An open pane does not count as the person being there.
-When they come back, the Status shows a note, "Since 6:12 pm", with up to three sentences on what changed. It is open for that visit, then folded.
+When they come back, the Status shows a note, "While you were away", with up to three sentences on what changed.
+It leaves once they read it and go on.
 A choice the agent made alone does not wait for an absence: it shows until the person has seen it.
 _Avoid_: away mode
 

@@ -42,6 +42,8 @@ const NOTE: Rules<StepsNote> = {
   later: NESTED,
   decidedTitle: NESTED,
   decided: NESTED,
+  awaySince: notText('The steps draw their own marks for what changed.'),
+  endsAt: notText('The note leaves then.'),
 }
 
 type OpenedLines = Pick<StepsNote, 'decidedTitle' | 'later'>

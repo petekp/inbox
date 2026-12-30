@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-30T08:19:46.603Z. 1273875 characters follow.
+// Built at 2026-12-30T08:53:34.034Z. 1282922 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1721,6 +1721,16 @@ var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`,
 
 // ../core/domain/presence.ts
 var AWAY_MS = 4 * 60 * 60000;
+var UNREAD_NOTE_MS = 60 * 60000;
+function listInputOf(raw) {
+  if (typeof raw !== "object" || raw === null)
+    return null;
+  const { since, last, isOnNote } = raw;
+  const isTime = (x) => typeof x === "number" && Number.isFinite(x);
+  if (!isTime(since) || !isTime(last))
+    return null;
+  return isOnNote === true ? { since, last, isOnNote } : { since, last };
+}
 function cutTurn(p) {
   const t = p.activeTurn;
   if (!t || p.isTurnRunning)
@@ -1756,10 +1766,32 @@ function noteSince({ presence }, here) {
   const note = presence.awayNote ?? undefined;
   return note?.since === here.at ? note : undefined;
 }
+function movesOf(s, back) {
+  if (back.moves !== undefined)
+    return back.moves;
+  const here = lastHereOf(s);
+  return here === null ? [] : [{ at: here.at, hereBefore: here.at }];
+}
+function noteEndsAt(s, back) {
+  const { read, endedAt } = back;
+  if (endedAt === undefined)
+    return null;
+  const moves = movesOf(s, back);
+  if (read !== null)
+    return moves.find((m) => m.at >= read.at)?.at ?? null;
+  const last = moves.at(-1);
+  return last && last.at > endedAt ? Math.max(endedAt + UNREAD_NOTE_MS, last.at) : null;
+}
+function isNoteOver(s, back, at) {
+  const endsAt = noteEndsAt(s, back);
+  return endsAt !== null && endsAt <= at;
+}
 function absenceOf(s, now) {
   const here = leftAtOf(s);
-  if (here === null || now - here.at < AWAY_MS)
-    return s.presence.back ?? null;
+  if (here === null || now - here.at < AWAY_MS) {
+    const back = s.presence.back ?? null;
+    return back === null || isNoteOver(s, back, now) ? null : back;
+  }
   const note = noteSince(s, here);
   return { ...here, read: null, ...note ? { note } : {} };
 }
@@ -1784,7 +1816,8 @@ function workCited(o, id) {
 }
 var movedAt = (x) => Math.max(x.changedAt, x.closedAt ?? -Infinity);
 var isAwayCallRunning = (note, now) => note?.call?.outcome === "running" && now - note.call.askedAt < AWAY_CALL_LIMIT_MS;
-var hasUncoveredChange = (o, absence, coversTo, now) => hasChangeAfter(o, absence, Math.max(absence.at, coversTo ?? -Infinity), now);
+var newSince = ({ at, endedAt, note }) => endedAt === undefined ? at : Math.max(at, note?.seenTo ?? -Infinity);
+var hasUncoveredChange = (o, absence, coversTo, now) => hasChangeAfter(o, absence, Math.max(newSince(absence), coversTo ?? -Infinity), now);
 function hasChangeAfter(o, absence, after, now) {
   const until = absence.endedAt ?? absence.read?.at ?? now;
   return awayWorkOf(o).some((x) => movedAt(x) > after && movedAt(x) <= until);
@@ -2638,7 +2671,8 @@ function pageWords(o) {
     const step = stepOf(m);
     return [m.id, m.name, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds];
   });
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.decided]);
+  const choices = o.decided?.map((d) => [d.at, d.what, d.why]);
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, choices]);
 }
 function withChangeNoted(before, after, isActive, now) {
   if (after === null)
@@ -3449,8 +3483,12 @@ function pendingDeliveryAt(last, now) {
 }
 var FOLD_QUIET_MS = 1000;
 function withListInput(input, at) {
-  const isSameRun = input !== null && at - input.last < FOLD_QUIET_MS;
-  return isSameRun ? { since: input.since, last: Math.max(at, input.last) } : { since: at, last: at };
+  const isSameRun = input !== null && (input.isOnNote || at - input.last < FOLD_QUIET_MS);
+  return isSameRun ? { ...input, last: Math.max(at, input.last) } : { since: at, last: at };
+}
+function withPointerOnNote(input, isOnNote, at) {
+  const { since, last } = withListInput(input, at);
+  return isOnNote ? { since, last, isOnNote } : { since, last };
 }
 function isListInUseSince(input, at, now) {
   return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at;
@@ -3464,6 +3502,12 @@ function isShownSince(at, shownSince) {
 }
 function isSeenAt(at, { shownSince, timesAway }) {
   return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway);
+}
+function seenFrom(at, sight) {
+  if (sight.shownSince === null || !isSeenAt(at, sight))
+    return null;
+  const returns = (sight.timesAway ?? []).flatMap(({ to }) => to !== null && to <= at ? [to] : []);
+  return Math.max(sight.shownSince, ...returns);
 }
 function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
   const windowEndsAt = state.at + settleWindowMs;
@@ -6562,10 +6606,21 @@ function stepLineOf(saved) {
     return {};
   return { step: { who: s.who.filter(isText), work: s.work, next: isText(s.next) ? s.next : "", at: s.at } };
 }
+function lookOf(saved) {
+  const look = saved;
+  if (!isTime(look?.startedAt))
+    return null;
+  const listInput = listInputOf(look.listInput);
+  return { startedAt: look.startedAt, ...listInput && { listInput } };
+}
 function decisionsOf(saved, seenAt) {
   const decided = (Array.isArray(saved) ? saved : []).flatMap((raw) => {
     const d = raw;
-    return isText(d?.what) && isTime(d.at) ? [{ at: d.at, what: d.what, why: isText(d.why) ? d.why : "" }] : [];
+    if (!isText(d?.what) || !isTime(d.at))
+      return [];
+    return [
+      { at: d.at, what: d.what, why: isText(d.why) ? d.why : "", ...isTime(d.seenAt) ? { seenAt: d.seenAt } : {} }
+    ];
   });
   return decided.length === 0 ? {} : { decided, ...isTime(seenAt) ? { decidedSeenAt: seenAt } : {} };
 }
@@ -6840,8 +6895,6 @@ function upgradeStatus(saved) {
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
   const goal = goalFields(o, subjects);
   const dropped = droppedMilestoneIds(goal.milestones);
-  const look = o.look;
-  const lookAt = time2(look?.startedAt);
   return {
     head: "head" in o ? headOf(o.head) : headOfGoal(o.goal),
     subjects,
@@ -6852,7 +6905,7 @@ function upgradeStatus(saved) {
     nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time2(o.lastLookAt),
     missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children, ...goal.milestones].map((w) => w.id))),
-    look: lookAt === null ? null : { startedAt: lookAt },
+    look: lookOf(o.look),
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
     changedAt: time2(o.changedAt),
     quietCalls: time2(o.quietCalls) ?? 0,
@@ -7027,7 +7080,7 @@ function isSentence(v) {
 }
 function isCall(v) {
   const call = fieldsOf2(v);
-  return call !== null && isTime2(call.askedAt) && typeof call.turn === "number" && typeof call.isOnReturn === "boolean" && isKeyOf(call.outcome, OUTCOMES);
+  return call !== null && isTime2(call.askedAt) && typeof call.turn === "number" && typeof call.isOnReturn === "boolean" && isKeyOf(call.outcome, OUTCOMES) && (call.endedAt === undefined || isTime2(call.endedAt));
 }
 function isAnswer(v) {
   const answer = fieldsOf2(v);
@@ -7042,7 +7095,8 @@ function isAwayNote(v) {
     return false;
   const areAnswersWhole = [note.answer, note.held].every((x) => x === null || isAnswer(x));
   const isCallKnown = note.call === null || isCall(note.call);
-  return isTime2(note.since) && isListOf(note.pieces, isPiece) && areAnswersWhole && isCallKnown;
+  const isSeenKnown = note.seenTo === undefined || isTime2(note.seenTo);
+  return isTime2(note.since) && isListOf(note.pieces, isPiece) && areAnswersWhole && isCallKnown && isSeenKnown;
 }
 
 // ../core/view/saved-presence.ts
@@ -7074,11 +7128,13 @@ function isTurnEnd(v) {
   return e !== null && isNumber(e.turn) && isTime3(e.at) && typeof e.how === "string" && Object.hasOwn(HOW_ENDED, e.how);
 }
 var isLastHere = (v) => isTime3(fieldsOf3(v)?.at);
+var isMove = (v) => isLastHere(v) && isTime3(fieldsOf3(v)?.hereBefore);
 function isAbsence(v) {
-  const { read, endedAt, note } = fieldsOf3(v) ?? {};
+  const { read, endedAt, moves, note } = fieldsOf3(v) ?? {};
   const isReadKnown = read === null || isLastHere(read);
+  const areMovesWhole = moves === undefined || Array.isArray(moves) && moves.every(isMove);
   const isNoteWhole = note === undefined || isAwayNote(note);
-  return isLastHere(v) && isReadKnown && isTime3(endedAt) && isNoteWhole;
+  return isLastHere(v) && isReadKnown && isTime3(endedAt) && areMovesWhole && isNoteWhole;
 }
 function kept(saved, key, isWhole) {
   const v = saved[key];
@@ -7316,27 +7372,9 @@ function leastNameRoom(name, widthOf) {
   return Math.min(...linesAt.map((lines) => Math.max(...lines.map(widthOf))));
 }
 
-// ../core/view/moment-text.ts
-var DAYS_NAMED = 6;
-var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var startOfDay = (at) => new Date(at).setHours(0, 0, 0, 0);
-var daysBetween = (at, now) => Math.round((startOfDay(now) - startOfDay(at)) / (24 * 60 * 60000));
-function momentText(at, now) {
-  const time = clockTime(at).replace(/:00(?=\s?[AP]M$)/, "").replace(/[AP]M$/, (half) => half.toLowerCase());
-  const days = daysBetween(at, now);
-  if (days <= 0)
-    return time;
-  if (days === 1)
-    return `${time} yesterday`;
-  const date = new Date(at);
-  if (days <= DAYS_NAMED)
-    return `${time} ${WEEKDAYS[date.getDay()]}`;
-  return `${time} on ${MONTHS[date.getMonth()]} ${date.getDate()}`;
-}
-
 // ../core/view/steps-note.ts
 var NOTE_ID = "since-you-left";
+var AWAY_TEXT = "While you were away";
 var DECIDED_TEXT = "Decided without you";
 var REPLY_FORM = " reply ";
 function readFoldOfReply(foldId) {
@@ -7355,16 +7393,15 @@ var choicesOf2 = (decided, now, replies) => [...decided].sort((x, y) => y.at - x
     reply: choiceReply(id, replies, now)
   };
 });
-function noteChoices(o, { choices }) {
+function noteChoices(o, { isUnseen, isReplyKept }, { choices }) {
   const shown = keptChoices(o.decided ?? [], choices);
-  const seenAt = o.decidedSeenAt ?? -Infinity;
   return {
     shown,
-    unseen: shown.filter((d) => d.at > seenAt),
-    replied: shown.filter((d) => choices.has(choiceId(d)))
+    unseen: shown.filter(isUnseen),
+    replied: shown.filter((d) => choices.has(choiceId(d)) || isReplyKept(d))
   };
 }
-function choicesNote(open, now, replies) {
+function choicesNote(open, keptSince, now, replies) {
   if (open.length === 0)
     return null;
   return {
@@ -7376,63 +7413,67 @@ function choicesNote(open, now, replies) {
     sentences: [],
     later: null,
     decidedTitle: null,
-    decided: choicesOf2(open, now, replies)
+    decided: choicesOf2(open, now, replies),
+    awaySince: null,
+    endsAt: keptSince
   };
 }
-function stepsNote(o, absence, now, replies) {
-  const { shown, unseen, replied } = noteChoices(o, replies);
+function stepsNote(o, subject, now, replies) {
+  const { absence, keptSince } = subject;
+  const choices = noteChoices(o, subject, replies);
+  const { shown, unseen, replied } = choices;
   const isAbsenceUnread = absence !== null && absence.read === null;
   const isChoiceFirst = !isAbsenceUnread && unseen.length > 0;
-  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, now, replies);
-  return absent ?? choicesNote(shown.filter((d) => unseen.includes(d) || replied.includes(d)), now, replies);
+  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, choices, keptSince, now, replies);
+  return absent ?? choicesNote(shown.filter((d) => unseen.includes(d) || replied.includes(d)), keptSince, now, replies);
 }
+var SUMMING_UP_TEXT = "Summing up what you missed…";
+var FAILED_TEXT = "Couldn't sum up what you missed.";
 function toldOf(o, absence, now) {
   const { note } = absence;
-  const when = momentText(absence.at, now);
+  const since = newSince(absence);
+  const isNewWork = (id) => {
+    const work = workCited(o, id);
+    return work !== undefined && movedAt(work) > since;
+  };
+  const newOf = (answer) => currentSentences(answer, o).filter((x) => since === absence.at || x.cites.some(isNewWork));
   const titled = (title) => ({ title, sentences: [], later: null, isArrived: false });
   const hasMore = (answer) => hasUncoveredChange(o, absence, answer?.coversTo, now);
   const laterOf = (answer) => hasMore(answer) || answer?.isPartial ? LATER_TEXT : null;
-  const said = currentSentences(note?.answer, o);
+  const readOf = (answer) => {
+    const sentences = hasMore(answer) ? currentSentences(answer, o) : [];
+    return sentences.length === 0 ? null : { title: AWAY_TEXT, sentences, later: LATER_TEXT, isArrived: false };
+  };
+  const said = newOf(note?.answer);
   if (said.length > 0)
-    return {
-      title: `Since ${when}`,
-      sentences: said,
-      later: laterOf(note?.answer),
-      isArrived: false
-    };
+    return { title: AWAY_TEXT, sentences: said, later: laterOf(note?.answer), isArrived: false };
   if (isAwayCallRunning(note, now))
-    return titled(`Summing up what changed since ${when}…`);
-  const arrived = currentSentences(note?.held, o);
+    return titled(SUMMING_UP_TEXT);
+  const arrived = newOf(note?.held);
   if (arrived.length > 0)
-    return {
-      title: `Since ${when}`,
-      sentences: arrived,
-      later: laterOf(note?.held),
-      isArrived: true
-    };
-  if (absence.read !== null)
+    return { title: AWAY_TEXT, sentences: arrived, later: laterOf(note?.held), isArrived: true };
+  const newest = note?.held ?? note?.answer;
+  if (!hasMore(newest))
     return null;
-  if (!hasMore(note?.held ?? note?.answer))
-    return note?.held ? titled(`Nothing you need to know since ${when}.`) : null;
+  const hasFailed = hasAwayCallFailed(note, now);
+  if (absence.read !== null)
+    return hasFailed ? titled(FAILED_TEXT) : readOf(newest);
   const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []);
   const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now);
   const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS;
   if (isCallComing)
-    return titled(`Summing up what changed since ${when}…`);
-  if (isCallLeft || hasAwayCallFailed(note, now))
-    return titled(`Couldn't sum up what changed since ${when}.`);
-  return titled(`What changed since ${when} isn't covered yet.`);
+    return titled(SUMMING_UP_TEXT);
+  return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest);
 }
-function absenceNote(o, absence, now, replies) {
-  const until = absence.read?.at ?? now;
-  const isInAbsence = (at) => at > absence.at && at <= until;
-  const { shown, unseen, replied } = noteChoices(o, replies);
+function absenceNote(o, absence, { shown, unseen, replied }, keptSince, now, replies) {
+  const since = newSince(absence);
+  const isInAbsence = (at) => at > since && at <= (absence.endedAt ?? now);
   const decided = choicesOf2(shown.filter((d) => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)), now, replies);
   const told = toldOf(o, absence, now);
   if (told === null && decided.length === 0)
     return null;
   const { title, sentences, later, isArrived } = told ?? {
-    title: `Since ${momentText(absence.at, now)}`,
+    title: AWAY_TEXT,
     sentences: [],
     later: null,
     isArrived: false
@@ -7452,8 +7493,116 @@ function absenceNote(o, absence, now, replies) {
     }),
     later,
     decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
-    decided
+    decided,
+    awaySince: since,
+    endsAt: keptSince ?? absence.endsAt
   };
+}
+
+// ../core/domain/note-read.ts
+function noteShownFrom({ at, endedAt }, startedAt) {
+  const isOnReturn = startedAt - at >= AWAY_MS;
+  return isOnReturn ? startedAt : Math.max(startedAt, endedAt ?? startedAt);
+}
+function isToldBy(note, absence, { ledger }, at) {
+  const cameAt = note?.call?.endedAt ?? -Infinity;
+  const isStillWriting = Boolean(note?.held) || isAwayCallRunning(note, at) || at - cameAt < LOOK_MIN_MS;
+  const hasChange = ledger.overview !== null && hasUncoveredChange(ledger.overview, absence, null, at);
+  return !isStillWriting && (!hasChange || Boolean(note?.answer) || hasAwayCallFailed(note, at));
+}
+function moveThatRead(s, back, shownFrom) {
+  const o = s.ledger.overview;
+  const isReadBy = ({ at }) => {
+    const startedAt = shownFrom(at);
+    if (startedAt === null || at - noteShownFrom(back, startedAt) < LOOK_MIN_MS)
+      return false;
+    const isReturn = at === back.endedAt;
+    const hasNews = o !== null && hasUncoveredChange(o, back, back.note?.answer?.coversTo ?? at, at);
+    return isToldBy(back.note, back, s, at) && !(isReturn && hasNews);
+  };
+  return movesOf(s, back).find(isReadBy) ?? null;
+}
+
+// ../core/view/shown-absence.ts
+function readUnderLook(s, holds) {
+  const back = s.presence.back ?? null;
+  if (back === null || back.read !== null)
+    return null;
+  return moveThatRead(s, back, (at) => seenFrom(at, holds));
+}
+function withReadUnderLook(s, holds) {
+  const move = readUnderLook(s, holds);
+  const { back } = s.presence;
+  if (move === null || !back)
+    return s;
+  return { ...s, presence: { ...s.presence, back: { ...back, read: { at: move.at } } } };
+}
+function isHeldUnderHand(endedAt, now, holds) {
+  const { listInput } = holds;
+  const isPointerOnNote = listInput?.isOnNote === true && listInput.since <= endedAt;
+  return isSeenAt(endedAt, holds) && (isPointerOnNote || isListInUseSince(listInput, endedAt, now));
+}
+function shownAbsence(saved, now, holds) {
+  const { shownSince } = holds;
+  const s = withReadUnderLook(saved, holds);
+  const back = s.presence.back ?? null;
+  const endsAt = back && noteEndsAt(s, back);
+  const absence = absenceOf(s, now);
+  if (absence !== null)
+    return { ...absence, endsAt: absence.endedAt === undefined ? null : endsAt };
+  if (back === null || endsAt === null || !isSeenAt(endsAt, holds))
+    return null;
+  const isBeingRead = back.read === null && shownSince !== null && shownSince > (lastHereOf(s)?.at ?? -Infinity);
+  if (!isBeingRead && !isHeldUnderHand(endsAt, now, holds))
+    return null;
+  const wasUnreadUntilEnd = back.read?.at === endsAt;
+  return { ...back, read: wasUnreadUntilEnd ? null : back.read, endsAt };
+}
+
+// ../core/view/note-choices.ts
+var countedAt = (d, decidedSeenAt) => d.at <= decidedSeenAt ? d.seenAt ?? -Infinity : null;
+function noteSubject(s, now, holds) {
+  const absence = shownAbsence(s, now, holds);
+  const { decided = [], decidedSeenAt = -Infinity } = s.ledger.overview ?? {};
+  const heldCounts = decided.flatMap((d) => {
+    const at = countedAt(d, decidedSeenAt);
+    return at !== null && isHeldUnderHand(at, now, holds) ? [at] : [];
+  });
+  const keptReplies = Object.entries(s.lastActions).flatMap(([id, { resultSeenAt }]) => isChoiceId(id) && resultSeenAt !== undefined && isHeldUnderHand(resultSeenAt, now, holds) ? [{ id, at: resultSeenAt }] : []);
+  const absenceEnd = absence?.endsAt ?? null;
+  const isAbsenceKept = absenceEnd !== null && absenceEnd <= now;
+  const kept = [...heldCounts, ...keptReplies.map((r) => r.at), ...isAbsenceKept ? [absenceEnd] : []];
+  const keptSince = kept.length === 0 ? null : Math.min(...kept);
+  const movedOn = absence === null ? readUnderLook(s, holds) : null;
+  const seenUpTo = movedOn === null ? -Infinity : Math.min(movedOn.at - LOOK_MIN_MS, movedOn.hereBefore);
+  const isUnseen = (d) => {
+    const counted = countedAt(d, decidedSeenAt);
+    if (d.at <= seenUpTo)
+      return false;
+    if (keptSince === null)
+      return counted === null;
+    return d.at <= keptSince && (counted === null || counted >= keptSince);
+  };
+  return { absence, isUnseen, isReplyKept: (d) => keptReplies.some((r) => r.id === choiceId(d)), keptSince };
+}
+
+// ../core/view/moment-text.ts
+var DAYS_NAMED = 6;
+var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var startOfDay = (at) => new Date(at).setHours(0, 0, 0, 0);
+var daysBetween = (at, now) => Math.round((startOfDay(now) - startOfDay(at)) / (24 * 60 * 60000));
+function momentText(at, now) {
+  const time = clockTime(at).replace(/:00(?=\s?[AP]M$)/, "").replace(/[AP]M$/, (half) => half.toLowerCase());
+  const days = daysBetween(at, now);
+  if (days <= 0)
+    return time;
+  if (days === 1)
+    return `${time} yesterday`;
+  const date = new Date(at);
+  if (days <= DAYS_NAMED)
+    return `${time} ${WEEKDAYS[date.getDay()]}`;
+  return `${time} on ${MONTHS[date.getMonth()]} ${date.getDate()}`;
 }
 
 // ../core/view/steps-summary.ts
@@ -9587,7 +9736,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text, ask
   return { id: `loose-${ask.id}`, mark, tone, name: oneLine4(text), text: notes.join(" · ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
-function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
+function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   const needs = team?.needs ?? [];
   const own = s.ledger.overview;
   const linked = own && withMergedWork(own);
@@ -9599,10 +9748,9 @@ function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
   const { goal } = goalPage(saved, items, isTurnRunning);
   const isGoalOpen = goal !== null && !goal.isMet;
   const work = { o, items, now, targets, isTurnRunning };
-  const absence = absenceOf(s, now);
   const { lastActions, sent } = s;
-  const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, heldRows) };
-  const isReturning = absence !== null && absence.read === null;
+  const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) };
+  const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies);
   const milestoneOf = (row) => o.milestones.find((m) => m.id === row.id);
   const all = goal?.milestones ?? [];
   const openSteps = isGoalOpen ? all.filter((row) => !isFinishedMilestone(row)).flatMap((row) => {
@@ -9618,7 +9766,7 @@ function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
     const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null;
   };
-  const steps = openSteps.map(({ row, m }) => stepRow(row, m, { asks: items.filter((i) => stepOfAsk.get(i.id) === m.id), needs: needs.filter((n) => stepOfNeed(n) === m.id) }, work, isReturning ? absence.at : null));
+  const steps = openSteps.map(({ row, m }) => stepRow(row, m, { asks: items.filter((i) => stepOfAsk.get(i.id) === m.id), needs: needs.filter((n) => stepOfNeed(n) === m.id) }, work, note?.awaySince ?? null));
   const toneOf = new Map(steps.map((x) => [x.id, x.tone]));
   const barRows = all.map((row) => ({ ...row, tone: toneOf.get(row.id) ?? row.tone }));
   const outsideAsks = items.filter((i) => !stepOfAsk.has(i.id));
@@ -9658,7 +9806,7 @@ function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
       openDialog: sync.openDialog
     }),
     stop,
-    note: saved ? stepsNote(saved, absence, now, replies) : null,
+    note,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou: asks.length + blocked.length === 0 ? null : { text: isGoalOpen ? "Also needs you" : "Needs you", asks, rows: blocked },
@@ -9784,8 +9932,8 @@ function sessionView(...session) {
 function drawableView({ undrawable }) {
   return withDrawableText(undrawable, (key) => STORED_KEYS.has(key));
 }
-function coordinatorSteps(view, s, now, team, heldRows) {
-  const page = stepsPage(s, now, linkTargetsOf(s, view, now), view.sync, team, heldRows);
+function coordinatorSteps(view, s, now, team, holds) {
+  const page = stepsPage(s, now, linkTargetsOf(s, view, now), view.sync, team, holds);
   return withDrawableText(page, (key) => STORED_KEYS.has(key));
 }
 function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null, versionsOf = s) {
@@ -9819,7 +9967,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const underWay = sendingIds(s.sent);
   const sendingAnswers = Object.values(lastActions).some((last) => last.points || last.earlierSends) ? underWay : [];
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
-  const steps = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies));
+  const steps = stepsPage(s, now, linkTargets, sync, null, holds);
   const choiceIds = steps.note?.decided.map((d) => d.id) ?? [];
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];
   const undrawable = {
@@ -10778,6 +10926,7 @@ function closed(ui) {
     isOpening: false,
     opensOnAsks: false,
     isFirstOpen: false,
+    listInput: null,
     heldArrivals: {},
     heldClose: {}
   };
@@ -10925,6 +11074,13 @@ function frameWakeAt(ui, view, now) {
   const isRunning = showsRunningMark(view, ui.tab, ui.isHelpShown, now);
   return isRunning ? nextBoundary(now, RUNNING_FRAME_MS) : null;
 }
+function noteGoesAt(ui, view, now) {
+  const endsAt = view.steps?.note?.endsAt ?? null;
+  if (endsAt === null || endsAt > now)
+    return endsAt;
+  const { listInput } = ui;
+  return listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS;
+}
 function readWakeAt(ui, view, now) {
   const lasts = Object.values(view.lastActions);
   const settled = settledStates(view);
@@ -10944,6 +11100,7 @@ function readWakeAt(ui, view, now) {
       settleWindowMs: SETTLED_MS
     }),
     timedChangeAt(view.lastActions, now),
+    noteGoesAt(ui, view, now),
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,
@@ -11342,12 +11499,18 @@ function handle(ui, view, e, now) {
       return pressSettled(ui, view, e.pressId, e.outcome, now);
     case "list-input":
       return withCommands(ui);
+    case "note-pointer":
+      return withCommands({ ...ui, listInput: withPointerOnNote(ui.listInput, e.isOnNote, now) });
     case "tick":
       return withCommands(ui);
   }
 }
 function reduceUi(ui, view, event, now) {
-  const noted = PERSON_EVENTS.has(event.type) ? { ...ui, listInput: withListInput(ui.listInput, now) } : ui;
+  const used = PERSON_EVENTS.has(event.type) ? { ...ui, listInput: withListInput(ui.listInput, now) } : ui;
+  const isPageLeft = event.type === "show-tab" || event.type === "show-help";
+  const isNoteGone = isPageLeft || event.type === "read" && !view.steps?.note;
+  const isPointerLost = isNoteGone && used.listInput?.isOnNote === true;
+  const noted = isPointerLost ? { ...used, listInput: withPointerOnNote(used.listInput, false, now) } : used;
   const step = withHoldsRead(ui, due(handle(noted, view, event, now), view, now), now);
   const next = withLeftChoiceUnselected(ui, step.ui, view);
   return { ui: next, commands: step.commands, nextWakeAt: nextWakeAt(next, view, now) };
@@ -11704,7 +11867,12 @@ var lookUiOf = (ui, view) => ({
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
-  heldRows: Object.keys(heldReplies(ui)),
+  holds: {
+    replies: heldReplies(ui),
+    shownSince: ui.shownSince,
+    timesAway: ui.timesAway,
+    listInput: ui.listInput
+  },
   drafts: ui.drafts
 });
 function changeEvents(c, by) {
@@ -11766,7 +11934,8 @@ function pressSending(c, b, view) {
   return part === null || !("id" in p) ? sending : { ...sending, reply: namedPart(view, p.id, part) };
 }
 var TYPING_EVENTS = new Set(["edit-draft", "point-comment"]);
-var isLookMove = (e) => PERSON_EVENTS.has(e.type) && !TYPING_EVENTS.has(e.type) && e.type !== "list-input";
+var UNDRAWN_EVENTS = new Set([...TYPING_EVENTS, "list-input", "note-pointer"]);
+var isLookMove = (e) => PERSON_EVENTS.has(e.type) && !UNDRAWN_EVENTS.has(e.type);
 var isPressOnly = (e) => e.type === "press" || e.type === "undo-key";
 var PICKS = new Set(["show-tab", "show-row", "select", "title-press", "open-field"]);
 var isPick = (e) => PICKS.has(e.type);
@@ -14643,19 +14812,19 @@ function chrome(screen, tab) {
 function tabBlocks(screen, ui) {
   return [...pressReadingBlocks(screen.pressReading), ...screen.under?.notices ?? [], ...tabListBlocks(screen, ui)];
 }
-function withTeamSteps({ view, session, now, under }, heldRows) {
+function withTeamSteps({ view, session, now, under }, holds) {
   if (under === null)
     return view;
   const team = teamUnder(under, session.ledger.overview?.children ?? []);
-  return { ...view, steps: coordinatorSteps(view, session, now, team, heldRows) };
+  return { ...view, steps: coordinatorSteps(view, session, now, team, holds) };
 }
-function statusViewOf(screen, heldRows) {
-  const view = withTeamSteps(screen, heldRows);
+function statusViewOf(screen, holds) {
+  const view = withTeamSteps(screen, holds);
   return screen.canAskReview ? view : { ...view, steps: withoutReviewAsks(view.steps) };
 }
 function tabListBlocks(screen, ui) {
   if (ui.tab === "overview") {
-    const shown = statusViewOf(screen, ui.heldRows);
+    const shown = statusViewOf(screen, ui.holds);
     const goalField = ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null;
     const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf(ui.typing, false) : null;
     const unread = screen.under?.page.unreadSessions ?? 0;
@@ -20935,8 +21104,22 @@ var placingTimes = ({ ledger, lastActions }) => [
   ...[...ledger.closed, ...ledger.closedFindings].map((c) => ({ at: closedAt(c), isHeld: false })),
   ...Object.values(lastActions).map((last) => ({ at: last.at, isHeld: isHeldSend(last) }))
 ];
-function viewInputsKey({ holds, notes }, times) {
+function noteEndTimes(s, now) {
+  const { back } = s.presence;
+  const endedAt = back ? noteEndsAt(s, back) : null;
+  const here = lastHereOf(s);
+  const ends = endedAt === null || endedAt > now || here === null ? [] : [endedAt, here.at];
+  const moves = back ? movesOf(s, back).map((m) => m.at) : [];
+  const seen = [
+    ...(s.ledger.overview?.decided ?? []).map((d) => d.seenAt),
+    ...Object.values(s.lastActions).map((last) => last.resultSeenAt)
+  ];
+  const counts = seen.filter((at) => at !== undefined);
+  return [...new Set([...ends, ...moves, ...counts])].map((at) => ({ at, isHeld: false }));
+}
+function viewInputsKey({ holds, notes: rowNotes }, times, s) {
   const { shownSince, timesAway, listInput, ...whole } = holds;
+  const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null];
   if (shownSince === null)
     return JSON.stringify([whole, notes, false]);
   let isCancelShown = false;
@@ -20958,10 +21141,10 @@ function viewInputsKey({ holds, notes }, times) {
 }
 
 // src/view-cache.ts
-var timesOf = (read, readShown) => [
-  ...placingTimes(read.session),
-  ...readShown === read ? [] : placingTimes(readShown.session)
-];
+var timesOf = (read, readShown, now) => (readShown === read ? [read] : [read, readShown]).flatMap(({ session }) => [
+  ...placingTimes(session),
+  ...noteEndTimes(session, now)
+]);
 
 class ViewCache {
   shown;
@@ -21020,11 +21203,13 @@ class ViewCache {
     return true;
   }
   adopt(s, view, now) {
-    const times = timesOf(s.read, withReadShown(s.read, s.shown));
-    const inputsKey = viewInputsKey(viewInputsOf(s.ui, now), times);
-    if (inputsKey !== viewInputsKey(viewInputsOf(freshUi(HERDR_LOOK), now), times))
+    const readShown = withReadShown(s.read, s.shown);
+    const times = timesOf(s.read, readShown, now);
+    const keyFor = (ui) => viewInputsKey(viewInputsOf(ui, now), times, readShown.session);
+    const inputsKey = keyFor(s.ui);
+    if (inputsKey !== keyFor(freshUi(HERDR_LOOK)))
       return false;
-    this.keep({ ...s, times, inputsKey }, view, now);
+    this.keep({ ...s, times, readShown, inputsKey }, view, now);
     return true;
   }
   rest() {
@@ -21067,22 +21252,32 @@ class ViewCache {
     return this.kept;
   }
   keep(builtFor, view, now) {
-    const { read, ui, shown, machine, times, inputsKey } = builtFor;
-    this.kept = { read, ui, shown, machine, times, inputsKey, view, until: readWakeAt(ui, view, now) ?? Infinity };
+    const { read, ui, shown, machine, times, readShown, inputsKey } = builtFor;
+    this.kept = {
+      read,
+      ui,
+      shown,
+      machine,
+      times,
+      readShown,
+      inputsKey,
+      view,
+      until: readWakeAt(ui, view, now) ?? Infinity
+    };
     this.started = null;
     this.isAged = false;
     this.isUnused = true;
     return this.kept;
   }
 }
-var isFor = (b, s, now) => b.read === s.read && b.shown === s.shown && b.machine === s.machine && (b.ui === s.ui || b.inputsKey === viewInputsKey(viewInputsOf(s.ui, now), b.times));
+var isFor = (b, s, now) => b.read === s.read && b.shown === s.shown && b.machine === s.machine && (b.ui === s.ui || b.inputsKey === viewInputsKey(viewInputsOf(s.ui, now), b.times, b.readShown.session));
 function start(s, now) {
   const { read, ui, shown, machine } = s;
   const inputs = viewInputsOf(ui, now);
   const readShown = withReadShown(read, shown);
   const undrawable = undrawableReadView(readShown, now, inputs.holds, inputs.notes, machine);
-  const times = timesOf(read, readShown);
-  return { ...s, now, undrawable, times, inputsKey: viewInputsKey(inputs, times) };
+  const times = timesOf(read, readShown, now);
+  return { ...s, now, undrawable, times, readShown, inputsKey: viewInputsKey(inputs, times, readShown.session) };
 }
 
 // src/wake.ts
@@ -21389,7 +21584,7 @@ class SessionPage {
       scheduleWake(this, applied.nextWakeAt, view, cx);
     else
       this.ui = closed(this.ui);
-    const isDrawn = !events.every((e) => e.type === "list-input" || TYPING_EVENTS.has(e.type));
+    const isDrawn = !events.every((e) => UNDRAWN_EVENTS.has(e.type));
     return this.hearEnds(cx) || this.isShownNew || isDrawn;
   }
   get isShownNew() {
@@ -23554,7 +23749,8 @@ var pageEvents = (host, drawnOn, place, takeKeys, by) => ({
   }),
   pick: (tab, on) => by(on, (c) => host.movePage(place, (to) => to.pick(tab, c), c)),
   open: (key, on, line) => by(on, (c) => host.movePage(place, (to) => to.open(key, c, line), c)),
-  redraw: (on) => by(on, (c) => c.notify())
+  redraw: (on) => by(on, (c) => c.notify()),
+  overNote: (isOnNote, on) => by(on, (c) => drawnOn.page.apply([{ type: "note-pointer", isOnNote }], c))
 });
 
 // src/page-tabs.ts
@@ -24804,7 +25000,7 @@ function sinceEl(b, p, isInert) {
   const sentences = v_flex17().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div37().text_color(t.muted).child(b.later)]);
   const decided = v_flex17().gap(SMALL_GAP).children(b.decidedTitle === null ? [] : [div37().text_color(t.muted).child(b.decidedTitle)]).child(v_flex17().gap(ITEM_GAP).children(b.decided.map((c) => choiceEl(c, p, isInert))));
   const texts = [...b.sentences.length > 0 ? [sentences] : [], ...b.decided.length > 0 ? [decided] : []];
-  return v_flex17().child(title).child(partEl("under", v_flex17().when(texts.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).gap(CONTROL_GAP).children(texts))));
+  return v_flex17().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(isOver, cx))).child(title).child(partEl("under", v_flex17().when(texts.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).gap(CONTROL_GAP).children(texts))));
 }
 
 // src/paint-blocks.ts
@@ -25015,22 +25211,24 @@ class StatusLook {
       this.restsFrom = now;
     this.drawn = drawn;
   }
-  check(isPaneShown, now, scrollY = 0) {
+  check(isPaneShown, now, scrollY = 0, listInput = null) {
     const d = isPaneShown ? this.drawn : null;
     const run = this.run;
     const goesOn = d !== null && run !== null && isSameHost(run.host, d) && now - run.lastShownAt <= LOOK_GAP_MS;
-    const ended = run && !goesOn ? lookOf(run) : null;
+    const ended = run && !goesOn ? lookOf2(run) : null;
     if (!goesOn)
       this.run = d && {
         host: { sessionId: d.sessionId, place: d.place, terminal: d.terminal },
         startedAt: now,
         lastShownAt: now,
         drawnWrittenAt: d.writtenAt,
-        shown: {}
+        shown: {},
+        listInput
       };
     if (this.run && d) {
       this.run.lastShownAt = now;
       this.run.drawnWrittenAt = d.writtenAt;
+      this.run.listInput = listInput;
       const isAtRest = d.placed !== null && now - this.restsFrom >= HEIGHT_SETTLE_MS;
       const shownAt = Math.min(now, d.writtenAt);
       for (const id of isAtRest && d.placed ? inViewAt(d.placed, scrollY) : [])
@@ -25039,10 +25237,10 @@ class StatusLook {
     return ended;
   }
 }
-function lookOf({ host, startedAt, lastShownAt, drawnWrittenAt, shown }) {
+function lookOf2({ host, startedAt, lastShownAt, drawnWrittenAt, shown, listInput }) {
   if (lastShownAt - startedAt < LOOK_MIN_MS)
     return null;
-  return { host, look: { startedAt, endedAt: lastShownAt, shown, drawnWrittenAt } };
+  return { host, look: { startedAt, endedAt: lastShownAt, shown, drawnWrittenAt, ...listInput && { listInput } } };
 }
 function writeLook({ host, look }) {
   return writeReport(host, { format: HERDR_FORMAT, id: newPressId(look.endedAt, host.place.io.random()), look });
@@ -30171,7 +30369,7 @@ class LookReports {
   status = new StatusLook;
   shown = new ShownReport;
   async check(isPaneShown, page, now, scrollY = 0) {
-    const ended = this.status.check(isPaneShown, now, scrollY);
+    const ended = this.status.check(isPaneShown, now, scrollY, page.ui.listInput);
     const target = this.shown.check(shownTarget(isPaneShown, page), now);
     if (ended)
       await writeLook(ended);

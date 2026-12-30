@@ -6,18 +6,24 @@ import {
   hasUncoveredChange,
   isAwayCallRunning,
   isReturnCallLeft,
+  movedAt,
+  newSince,
+  workCited,
 } from '../domain/away-note'
 import { currentSentences, sentenceStatus } from '../domain/away-sentences'
 import { choiceId, keptChoices } from '../domain/choices'
+import type { NoteSubject } from './note-choices'
+import type { ShownAbsence } from './shown-absence'
 import { choiceReply } from './choice-reply'
 import type { ChoiceReply } from './choice-reply'
 import { SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
-import { momentText } from './moment-text'
 
 export const NOTE_ID = 'since-you-left'
 
-/** The heading over the choices the agent made alone, and the title of a note that holds nothing else. */
+const AWAY_TEXT = 'While you were away'
+
+/** The heading over the choices the agent made alone, and the title of a note that tells of no absence. */
 const DECIDED_TEXT = 'Decided without you'
 
 /** The person's replies to the choices. `choices` are the ids of those the page keeps for one, as `repliedChoices` gives them. */
@@ -43,9 +49,9 @@ export type NoteChoice = { id: string; text: string; why: string | null; reply: 
 
 /**
  * At most three sentences on what changed while the person was away, and every choice the agent made alone. It opens by
- * itself until they have read it, and then folds to its title. While they reply to a choice in it, it opens by itself
- * too. Sentences that arrive under a look wait folded until the next one. While the title says it all, `isEmpty` holds
- * and there is nothing to open.
+ * itself until they have read it, and then folds to its title until `core/domain/presence.ts:noteEndsAt`. While they
+ * reply to a choice in it, it opens by itself too. Sentences that arrive under a look wait folded until the next one.
+ * While the title says it all, `isEmpty` holds and there is nothing to open.
  * `foldId` names one absence and one of those forms, so a press on one never folds or opens the next.
  * `decidedTitle` is the heading over the choices, or null when there are none or the note's own title says it.
  */
@@ -60,6 +66,10 @@ export type StepsNote = {
   later: string | null
   decidedTitle: string | null
   decided: NoteChoice[]
+  /** From when on the steps mark what changed, as this note tells of it. Null when the note tells of no absence. */
+  awaySince: number | null
+  /** When the note ends, or null while nothing has set that. A look can hold it past then, as `noteSubject` says. */
+  endsAt: number | null
 }
 
 const asSentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`)
@@ -83,19 +93,25 @@ const choicesOf = (decided: readonly Decision[], now: number, replies: NoteRepli
     })
 
 /** The choices the note can show, which of them the person has not seen, and which it keeps for their reply. */
-function noteChoices(o: SessionStatus, { choices }: NoteReplies) {
+type NoteChoices = { shown: Decision[]; unseen: Decision[]; replied: Decision[] }
+
+function noteChoices(o: SessionStatus, { isUnseen, isReplyKept }: NoteSubject, { choices }: NoteReplies): NoteChoices {
   const shown = keptChoices(o.decided ?? [], choices)
-  const seenAt = o.decidedSeenAt ?? -Infinity
 
   return {
     shown,
-    unseen: shown.filter(d => d.at > seenAt),
-    replied: shown.filter(d => choices.has(choiceId(d))),
+    unseen: shown.filter(isUnseen),
+    replied: shown.filter(d => choices.has(choiceId(d)) || isReplyKept(d)),
   }
 }
 
 /** The note for the `open` choices, while no absence has a note to hold them. */
-function choicesNote(open: readonly Decision[], now: number, replies: NoteReplies): StepsNote | null {
+function choicesNote(
+  open: readonly Decision[],
+  keptSince: number | null,
+  now: number,
+  replies: NoteReplies,
+): StepsNote | null {
   if (open.length === 0) return null
 
   return {
@@ -108,6 +124,8 @@ function choicesNote(open: readonly Decision[], now: number, replies: NoteReplie
     later: null,
     decidedTitle: null,
     decided: choicesOf(open, now, replies),
+    awaySince: null,
+    endsAt: keptSince,
   }
 }
 
@@ -116,21 +134,19 @@ function choicesNote(open: readonly Decision[], now: number, replies: NoteReplie
  * it, however short their absence. The rest waits for an absence. A choice kept for their reply shows beside whatever
  * the note holds, and changes nothing else in it.
  */
-export function stepsNote(
-  o: SessionStatus,
-  absence: Absence | null,
-  now: number,
-  replies: NoteReplies,
-): StepsNote | null {
-  const { shown, unseen, replied } = noteChoices(o, replies)
+export function stepsNote(o: SessionStatus, subject: NoteSubject, now: number, replies: NoteReplies): StepsNote | null {
+  const { absence, keptSince } = subject
+  const choices = noteChoices(o, subject, replies)
+  const { shown, unseen, replied } = choices
   const isAbsenceUnread = absence !== null && absence.read === null
   const isChoiceFirst = !isAbsenceUnread && unseen.length > 0
-  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, now, replies)
+  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, choices, keptSince, now, replies)
 
   return (
     absent ??
     choicesNote(
       shown.filter(d => unseen.includes(d) || replied.includes(d)),
+      keptSince,
       now,
       replies,
     )
@@ -140,46 +156,56 @@ export function stepsNote(
 /** What the note says of the changes in `absence`. `isArrived` holds for sentences that came under the look. */
 type Told = { title: string; sentences: AwaySentence[]; later: string | null; isArrived: boolean }
 
+const SUMMING_UP_TEXT = 'Summing up what you missed…'
+const FAILED_TEXT = "Couldn't sum up what you missed."
+
 /** What there is to say of the changes in `absence`, or null when nothing changed that matters to the person. */
 function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
   const { note } = absence
-  const when = momentText(absence.at, now)
+  const since = newSince(absence)
+  const isNewWork = (id: string) => {
+    const work = workCited(o, id)
+    return work !== undefined && movedAt(work) > since
+  }
+  /** The sentences that are still true, without those that tell only of work the person has read about. */
+  const newOf = (answer: AwayAnswer | null | undefined) =>
+    currentSentences(answer, o).filter(x => since === absence.at || x.cites.some(isNewWork))
   const titled = (title: string): Told => ({ title, sentences: [], later: null, isArrived: false })
   const hasMore = (answer: AwayAnswer | null | undefined) => hasUncoveredChange(o, absence, answer?.coversTo, now)
   const laterOf = (answer: AwayAnswer | null | undefined) => (hasMore(answer) || answer?.isPartial ? LATER_TEXT : null)
-  const said = currentSentences(note?.answer, o)
-  if (said.length > 0)
-    return {
-      title: `Since ${when}`,
-      sentences: said,
-      later: laterOf(note?.answer),
-      isArrived: false,
-    }
-  if (isAwayCallRunning(note, now)) return titled(`Summing up what changed since ${when}…`)
-  const arrived = currentSentences(note?.held, o)
-  if (arrived.length > 0)
-    return {
-      title: `Since ${when}`,
-      sentences: arrived,
-      later: laterOf(note?.held),
-      isArrived: true,
-    }
-  if (absence.read !== null) return null
-  if (!hasMore(note?.held ?? note?.answer)) return note?.held ? titled(`Nothing you need to know since ${when}.`) : null
+  /** What the person has read already, while no sentence covers what changed since. */
+  const readOf = (answer: AwayAnswer | null | undefined): Told | null => {
+    const sentences = hasMore(answer) ? currentSentences(answer, o) : []
+    return sentences.length === 0 ? null : { title: AWAY_TEXT, sentences, later: LATER_TEXT, isArrived: false }
+  }
+  const said = newOf(note?.answer)
+  if (said.length > 0) return { title: AWAY_TEXT, sentences: said, later: laterOf(note?.answer), isArrived: false }
+  if (isAwayCallRunning(note, now)) return titled(SUMMING_UP_TEXT)
+  const arrived = newOf(note?.held)
+  if (arrived.length > 0) return { title: AWAY_TEXT, sentences: arrived, later: laterOf(note?.held), isArrived: true }
+  const newest = note?.held ?? note?.answer
+  if (!hasMore(newest)) return null
+  const hasFailed = hasAwayCallFailed(note, now)
+  if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest)
   const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : [])
   const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now)
   const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS
-  if (isCallComing) return titled(`Summing up what changed since ${when}…`)
-  if (isCallLeft || hasAwayCallFailed(note, now)) return titled(`Couldn't sum up what changed since ${when}.`)
+  if (isCallComing) return titled(SUMMING_UP_TEXT)
 
-  return titled(`What changed since ${when} isn't covered yet.`)
+  return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest)
 }
 
 /** The note for `absence`, or null when there is nothing to say of it and the agent decided nothing in it. */
-function absenceNote(o: SessionStatus, absence: Absence, now: number, replies: NoteReplies): StepsNote | null {
-  const until = absence.read?.at ?? now
-  const isInAbsence = (at: number) => at > absence.at && at <= until
-  const { shown, unseen, replied } = noteChoices(o, replies)
+function absenceNote(
+  o: SessionStatus,
+  absence: ShownAbsence,
+  { shown, unseen, replied }: NoteChoices,
+  keptSince: number | null,
+  now: number,
+  replies: NoteReplies,
+): StepsNote | null {
+  const since = newSince(absence)
+  const isInAbsence = (at: number) => at > since && at <= (absence.endedAt ?? now)
   const decided = choicesOf(
     shown.filter(d => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)),
     now,
@@ -188,7 +214,7 @@ function absenceNote(o: SessionStatus, absence: Absence, now: number, replies: N
   const told = toldOf(o, absence, now)
   if (told === null && decided.length === 0) return null
   const { title, sentences, later, isArrived } = told ?? {
-    title: `Since ${momentText(absence.at, now)}`,
+    title: AWAY_TEXT,
     sentences: [],
     later: null,
     isArrived: false,
@@ -210,5 +236,7 @@ function absenceNote(o: SessionStatus, absence: Absence, now: number, replies: N
     later,
     decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
     decided,
+    awaySince: since,
+    endsAt: keptSince ?? absence.endsAt,
   }
 }

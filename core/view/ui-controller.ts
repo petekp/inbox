@@ -1,6 +1,6 @@
 import type { SessionView } from './session-view'
 import { isRowTab } from './tabs'
-import { hasWords, SETTLED_MS, withListInput } from './timing'
+import { hasWords, SETTLED_MS, withListInput, withPointerOnNote } from './timing'
 import { dueDemoReplies, expired, nextWakeAt, seenSettled } from './ui-controller-clock'
 import {
   closeField,
@@ -259,6 +259,8 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return pressSettled(ui, view, e.pressId, e.outcome, now)
     case 'list-input':
       return withCommands(ui)
+    case 'note-pointer':
+      return withCommands({ ...ui, listInput: withPointerOnNote(ui.listInput, e.isOnNote, now) })
     case 'tick':
       return withCommands(ui)
   }
@@ -275,7 +277,12 @@ export function reduceUi(
   event: UiEvent,
   now: number,
 ): UiStep & { nextWakeAt: number | null } {
-  const noted = PERSON_EVENTS.has(event.type) ? { ...ui, listInput: withListInput(ui.listInput, now) } : ui
+  const used = PERSON_EVENTS.has(event.type) ? { ...ui, listInput: withListInput(ui.listInput, now) } : ui
+  // A look that takes the note off the page can send no event for the pointer leaving it.
+  const isPageLeft = event.type === 'show-tab' || event.type === 'show-help'
+  const isNoteGone = isPageLeft || (event.type === 'read' && !view.steps?.note)
+  const isPointerLost = isNoteGone && used.listInput?.isOnNote === true
+  const noted = isPointerLost ? { ...used, listInput: withPointerOnNote(used.listInput, false, now) } : used
   const step = withHoldsRead(ui, due(handle(noted, view, event, now), view, now), now)
   const next = withLeftChoiceUnselected(ui, step.ui, view)
 

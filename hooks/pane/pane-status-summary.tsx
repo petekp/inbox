@@ -113,7 +113,11 @@ export function paneStatusSummary(
     const pad = { padY: STATUS_PAD_Y, padBelow: STATUS_PAD_Y }
 
     return {
-      el: foldRow(key, note.title, isOpen, toggle, pad, { textAt: isInset ? markInset : 0, isMuted: false }),
+      el: foldRow(key, note.title, isOpen, toggle, pad, {
+        textAt: isInset ? markInset : 0,
+        isMuted: false,
+        tellsPointer: true,
+      }),
       lines: plus(desktopTextLines(line, width), desktopFrameLines(STATUS_PAD_Y)),
     }
   }
