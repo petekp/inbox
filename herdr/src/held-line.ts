@@ -86,9 +86,16 @@ const HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS
 /** Undo takes the place of a settled row's buttons, so a settled row holds nothing from its open form. */
 export const heldKey = (r: RowBlock): string => (r.settled ? `settled ${r.id}` : r.id)
 
-/** Whether a row's status goes under its buttons: where `isStatusUnderActions` places it, or held there. */
-export const isStatusUnder = (r: RowBlock): boolean =>
-  r.feedback !== null && (r.isStatusHeldUnder === true || isStatusUnderActions(r.feedback.source, hasActions(r)))
+/**
+ * Whether a row's status goes under its buttons: where `isStatusUnderActions` places it, held there, or beside a
+ * message above them that was not sent.
+ */
+export const isStatusUnder = (r: RowBlock): boolean => {
+  if (r.feedback === null) return false
+  const isBesideMessage = r.feedback.above !== undefined && hasActions(r)
+
+  return r.isStatusHeldUnder === true || isBesideMessage || isStatusUnderActions(r.feedback.source, hasActions(r))
+}
 
 const lineOf = (f: Status, cameAt: number | undefined, isAgain: boolean, isSwapped = false): LineAbove => ({
   text: f.text,
@@ -223,8 +230,10 @@ export function holdLinesAbove(
     comes.set(key, come)
     return comingRow(b, { cameAt: come.at, isAgain: come.isAgain, isSwapped: come.isSwapped })
   }
-  const shown = blocks.map((b): Block => {
-    if (b.kind !== 'row') return b
+  const shown = blocks.map((drawn): Block => {
+    if (drawn.kind !== 'row') return drawn
+    const above = drawn.feedback?.above
+    const b = above && !hasActions(drawn) ? { ...drawn, feedback: { ...above, source: above.source ?? null } } : drawn
     const key = heldKey(b)
     const f = b.feedback
     const source = f?.source ?? null
@@ -235,10 +244,11 @@ export function holdLinesAbove(
       return bareRow(b, key)
     }
     const isUnder = isStatusUnder(b)
-    const ownStatus = f !== null && !isUnder ? f : null
+    const ownStatus = above ? { ...above, source: above.source ?? null } : f !== null && !isUnder ? f : null
     const wasAfter = last.afterTitle.get(key)
     const goingAfter = last.goes.get(key)
-    const held = last.held.get(key)
+    const lastHeld = last.held.get(key)
+    const held = above && lastHeld === null ? undefined : lastHeld
     const kept =
       held !== undefined
         ? held
@@ -247,7 +257,7 @@ export function holdLinesAbove(
           : isLetGo(goingAfter, now)
             ? goingAfter
             : undefined
-    const isStarting = kept === undefined && f !== null && isUnder && (isUnderWay || source?.is === 'queued')
+    const isStarting = kept === undefined && !above && f !== null && isUnder && (isUnderWay || source?.is === 'queued')
     if (kept === null || isStarting) {
       next.set(key, null)
       lineless.add(key)
@@ -274,7 +284,7 @@ export function holdLinesAbove(
     const isAgain = isComeAgain || (isKeptComing && kept.line.isAgain === true)
     const isSwapped = isAfterLeave || (isKeptComing && kept.line.isSwapped === true)
     const own = ownStatus !== null ? lineOf(ownStatus, cameAt, isAgain, isSwapped) : null
-    const isOwnFailure = f !== null && isFailure(f.source)
+    const isOwnFailure = above !== undefined || (f !== null && isFailure(f.source))
     const step = stepHeldLine(
       kept,
       { own, isOwnFailure, isUnder: f !== null && isUnder, isPressUnderWay: isUnderWay },
@@ -282,7 +292,7 @@ export function holdLinesAbove(
       HELD_LEAVE_MS,
     )
     if (step.kept) next.set(key, step.kept)
-    const d = step.drawn
+    const d = step.drawn ?? (above && own ? { line: own, isHidden: false, leftAt: null } : null)
     if (!d && !own) lineless.add(key)
     if (!d) return own && isComing(own, now) ? comingRow(b, own) : b
     const withHeld = { ...b, heldLine: heldLineOf(d, now) }

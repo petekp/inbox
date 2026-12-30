@@ -7334,6 +7334,10 @@ function isUnconfirmedSendRunning(last, sent) {
   const { delivery } = last;
   return delivery?.state === "unconfirmed" && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
 }
+function isSendLost(last, sent) {
+  const state = last.delivery?.state;
+  return state === "failed" || state === "unconfirmed" && !isUnconfirmedSendRunning(last, sent);
+}
 function isMessageOnItsWay(last, { sent, presence }) {
   const state = last.delivery?.state;
   if (state === "queued")
@@ -8067,15 +8071,20 @@ function localLast(last, pressed, pending) {
   return { ...message, result, ...keptOn(others) };
 }
 function keptFrom(previous, press, sending = []) {
-  const replyId = previous?.explanation?.replyId;
+  const explanation = explanationKept(previous?.explanation, press);
   const askedAt = reviewAskedAt(previous);
   const earlierSends = sendsToKeep(previous, sending);
   return {
-    ...replyId ? { explanation: { replyId } } : {},
+    ...explanation ? { explanation } : {},
     ...askedAt === null ? {} : { reviewAskedAt: askedAt },
     ...earlierSends.length > 0 ? { earlierSends, ...askedIn(previous) } : {},
     ...keptOn(pressesToKeep(previous, press))
   };
+}
+function explanationKept(explanation, press) {
+  if (press.action !== "explain")
+    return explanation;
+  return explanation?.replyId ? { replyId: explanation.replyId } : undefined;
 }
 var askedIn = (last) => last?.asked === undefined ? {} : { asked: last.asked };
 function retryOf(id, last) {
@@ -10975,7 +10984,11 @@ function laterReply(c, lastActions) {
   const isLater = last.at > c.at || c.replyOnItsWayAt !== undefined && last.at >= c.replyOnItsWayAt;
   return isLater ? last : null;
 }
-var isRepliedSince = (c, lastActions) => laterReply(c, lastActions) !== null;
+function isReplyLostSince(c, { lastActions, sent }) {
+  const reply = laterReply(c, lastActions);
+  return reply !== null && isSendLost(reply, sent);
+}
+var isRepliedSince = (c, sends) => laterReply(c, sends.lastActions) !== null && !isReplyLostSince(c, sends);
 var hasArrived2 = (last) => last.delivery === undefined || last.delivery.state === "arrived";
 function arrivedReply(c, lastActions) {
   const reply = laterReply(c, lastActions);
@@ -11576,9 +11589,9 @@ function nodePreviewPages(env, host, template, log) {
 }
 
 // ../core/view/press-reducer.ts
-function isDoneNoticeDue(c, { ledger, lastActions }) {
+function isDoneNoticeDue(c, s) {
   const isUntold = c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification;
-  return isUntold && c.item?.turn === ledger.turn && !isRepliedSince(c, lastActions);
+  return isUntold && c.item?.turn === s.ledger.turn && !isRepliedSince(c, s);
 }
 function doneWake(s, ctx) {
   if (ctx.isTurnRunning)
@@ -11704,17 +11717,17 @@ function withRewrite(lastActions, rows, at, message, entered, deliveryId) {
 }
 
 // ../core/view/feedback.ts
+var notSentOf = (f) => f?.is === "notSent" ? f : f?.is === "local" ? f.unsent ?? null : null;
 function markedFeedbackText(f, isMarkDone, look) {
   return f.is === "done" && isMarkDone ? f.label : feedbackText(f, look);
 }
-function rowFeedbackText(row, look) {
-  const f = row.feedback;
+function rowFeedbackText(row, look, f = row.feedback) {
   if (!f)
     return null;
   const there = row.otherMachine?.name ?? null;
   if (!isHandedOffDone(row))
     return feedbackText(f, look, there);
-  return f.is === "done" ? f.label : f.is === "local" ? localText(f.result, look, there) : feedbackText(f, look, there);
+  return f.is === "done" ? f.label : f.is === "local" && !f.unsent ? localText(f.result, look, there) : feedbackText(f, look, there);
 }
 function pressUnderWaySince(f) {
   if (f?.is === "sending")
@@ -11752,7 +11765,8 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
     return shown;
   const talk = statuses.flatMap(({ press, f }) => press.kind === "talk" && isWaiting(f) ? [f] : [])[0];
   const talkOutSince = talk?.is === "sending" ? talk.sentAt : talk?.at;
-  return { ...shown, ...talkOutSince === undefined ? {} : { talkOutSince } };
+  const unsent = statuses.map(({ f }) => f).find((f) => f.is === "notSent");
+  return { ...shown, ...talkOutSince === undefined ? {} : { talkOutSince }, ...unsent ? { unsent } : {} };
 }
 function pressStatus(id, last, turns, now, reportedAt) {
   if (last.kind === "local") {
@@ -11811,7 +11825,7 @@ function feedbackIn(id, state, last, note, turns, now, reportedAt) {
   if (state.is !== "held")
     return f;
   const isReplySince = last !== undefined && isReplyAction(last.action) && last.at >= state.at;
-  const isFailedReply = f?.is === "notSent" && isReplySince && isFailedPress(last);
+  const isFailedReply = notSentOf(f) !== null && isReplySince && isFailedPress(last);
   return f?.is === "note" || isFailedReply ? f : { is: "closed", label: state.label, at: state.at };
 }
 var fixLabel = (f) => f.kind === "opportunity" ? "Do it" : "Fix";
@@ -11858,11 +11872,11 @@ function pressLabel(step, last) {
 }
 var STILL_WAITING_AFTER = new Set(["check-fix"]);
 function isFailure(f) {
-  return f?.is === "notSent" || f?.is === "local" && f.result.state === "failed";
+  return notSentOf(f) !== null || f?.is === "local" && f.result.state === "failed";
 }
 var feedbackTone = (f) => isFailure(f) ? "error" : "muted";
 function isDoneResult(f) {
-  return f?.is === "done" || f?.is === "local" && f.result.state === "done";
+  return f?.is === "done" || f?.is === "local" && f.result.state === "done" && f.unsent === undefined;
 }
 function hasAge(f) {
   return f.is === "done" || f.is === "working" || f.is === "stillOpen" || f.is === "noComparison" || f.is === "sending" || f.is === "queued" || f.is === "unconfirmed" || f.is === "closed";
@@ -11876,6 +11890,13 @@ function isPressOut(f) {
 function isStatusUnderActions(f, isOpen) {
   const isDoneStillWaiting = f?.is === "done" && f.isStillWaiting === true;
   return isOpen && (isPressOut(f) || f?.is === "local" || isDoneStillWaiting);
+}
+function statusPlaces(f, isOpen) {
+  if (f?.is === "local" && f.unsent) {
+    const { unsent, ...result } = f;
+    return { atTitle: unsent, underActions: isOpen ? result : null };
+  }
+  return isStatusUnderActions(f, isOpen) ? { atTitle: null, underActions: f } : { atTitle: f, underActions: null };
 }
 var holdsStatusWhileOut = (kind) => kind === "mark";
 var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
@@ -11904,8 +11925,10 @@ function feedbackText(f, look, there = null) {
   switch (f.is) {
     case "note":
       return noteText();
-    case "local":
-      return f.result.state === "done" ? `\u2713 ${localText(f.result, look, there)}` : localText(f.result, look, there);
+    case "local": {
+      const text = `${f.result.state === "done" ? "\u2713 " : ""}${localText(f.result, look, there)}`;
+      return f.unsent ? `${feedbackText(f.unsent, look)}${DOT}${text}` : text;
+    }
     case "sending":
       return f.label;
     case "queued":
@@ -13468,7 +13491,8 @@ function withTextArrived(s, text, readIn = "counted-turn") {
   const [oldest, ...later] = same;
   if (!oldest)
     return { state: s, sentBy: null };
-  const isTriedAgain = (x) => oldest.phase === "uncertain" && oldest.row !== null && x.row === oldest.row;
+  const isOnPr = (x) => x.row !== null && isPrRowId(x.row);
+  const isTriedAgain = (x) => oldest.phase === "uncertain" && oldest.row !== null && (x.row === oldest.row || isOnPr(oldest) && isOnPr(x));
   const settled = [oldest, ...later.filter(isTriedAgain)];
   const newest = settled.at(-1) ?? oldest;
   const ids = settled.flatMap((x) => x.deliveryId ?? []);
@@ -15944,8 +15968,9 @@ function rowKeyPlan(r, isAllShown, outside = null) {
   const keys = [];
   const choices = connector === "results" ? results : keys;
   const more = [];
-  const unsent = r.feedback?.is === "notSent" || r.feedback?.is === "unconfirmed" ? r.feedback : null;
-  const refusal = unsent?.is === "notSent" ? unsent.reason : null;
+  const refused = notSentOf(r.feedback);
+  const unsent = r.feedback?.is === "unconfirmed" ? r.feedback : refused;
+  const refusal = refused?.reason ?? null;
   const retry = isRetryRefused(refusal, outside) ? null : unsent?.retry;
   if (retry) {
     const retryId = actionId(retry);
@@ -16159,7 +16184,9 @@ function inboxView({
   const isAnswerHeld = (c) => isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs);
   const isHeld = (c) => {
     const since = replies[c.id];
-    return since !== undefined && since <= closedAt(c) && !isOwnClose(c);
+    const last = lastActions[c.id];
+    const isReplyLost = last !== undefined && isReplyAfter(c, last) && isSendLost(last, sent);
+    return since !== undefined && (isReplyLost || since <= closedAt(c) && !isOwnClose(c));
   };
   const isDiscarded = (c) => (discarded[c.id] ?? -Infinity) >= closedAt(c);
   const isHeldPressPlaced = (id) => {
@@ -19263,7 +19290,7 @@ function hasNotMoved(ui, out) {
   const isLastPress = ui.nextPressId === out.pressId + 1;
   return ui.tab === out.tab && writingOn(ui) === null && isQuiet && isLastPress;
 }
-var isNotSentShown = (view, id) => allRows(view).find((r) => r.id === id)?.feedback?.is === "notSent";
+var isNotSentShown = (view, id) => notSentOf(allRows(view).find((r) => r.id === id)?.feedback ?? null) !== null;
 function pressSettled(ui, view, pressId, outcome, now) {
   const out = ui.pressesOut[pressId];
   if (out === undefined)
@@ -19443,7 +19470,9 @@ var withSeenClosed = (ui, view, now) => ({
 function resultsIn(view, now) {
   const rows = allRows(view).map((r) => ({ id: r.id, f: r.feedback }));
   const prs = Object.entries(view.lastActions).filter(([id]) => isPrRowId(id)).map(([id, last]) => ({ id, f: feedbackOf(id, last, undefined, view.turns, now) }));
-  return [...rows, ...prs].flatMap(({ id, f }) => {
+  return [...rows, ...prs].flatMap(({ id, f: shown }) => {
+    const { atTitle, underActions } = statusPlaces(shown, true);
+    const f = underActions ?? atTitle;
     if (!f)
       return [];
     const isCovering = f.is === "local" || f.is === "note";
@@ -20979,11 +21008,26 @@ function settledResultLines(settled, { mark, indent, room, s }) {
   const buttonAt = Math.max(0, Math.min(at, room - SETTLED_BUTTON_CELLS));
   return [result, ...rest.map((l) => " ".repeat(at) + s.dim(l)), `${" ".repeat(buttonAt)}${button}`];
 }
+function placedStatus(line, isOpen) {
+  const own = line.feedback;
+  const source = own?.source ?? null;
+  const isFinishedLocal = source?.is === "local" && source.result.state !== "pending";
+  const isLineItsOwnButton = line.buttons.length === 0;
+  if (!own || line.settled || isLineItsOwnButton && isFinishedLocal)
+    return { atTitle: own, underActions: null };
+  const places = statusPlaces(source, isOpen);
+  if (source?.is !== "local" || notSentOf(source) === null)
+    return places.underActions ? { atTitle: null, underActions: own } : { atTitle: own, underActions: null };
+  const partOf = (f) => f && { text: feedbackText(f, AGENT2), tone: feedbackTone(f) === "error" ? "error" : null, source: f };
+  return { atTitle: partOf(places.atTitle), underActions: partOf(places.underActions) };
+}
 function drawLine(line, isSelected, d) {
   const { ui, width, now, style: s } = d;
   const seen = new Map(Object.entries(ui.closedSeen));
-  const resultTint = tintOf("done", resultClock(seen, line.id, line.feedback?.source ?? null, now), now);
-  const paintFeedback = resultPaint(line.feedback?.tone ?? null, s, resultTint);
+  const tintOfResult = (f) => tintOf("done", resultClock(seen, line.id, f, now), now);
+  const resultTint = tintOfResult(line.feedback?.source ?? null);
+  const paintOf = (status) => resultPaint(status?.tone ?? null, s, tintOfResult(status?.source ?? null));
+  const paintFeedback = paintOf(line.feedback);
   if (line.isTabButtons) {
     const cursor = isSelected ? s.tone("accent", "\u276F") : " ";
     const cells = line.buttons.map((b, i) => buttonCell(b, isSelected && i === focusOf2(line, ui), s));
@@ -21000,10 +21044,7 @@ function drawLine(line, isSelected, d) {
   const isOnTree = line.tree === "mid" || line.tree === "last";
   const pad = isOnTree ? 0 : line.depth * 2;
   const status = line.status ? `  ${line.status.tone ? s.tone(line.status.tone, line.status.text) : s.dim(line.status.text)}${s.dim(line.status.rest)}` : "";
-  const source = line.feedback?.source ?? null;
-  const isFinishedLocal = source?.is === "local" && source.result.state !== "pending";
-  const isLineItsOwnButton = line.buttons.length === 0;
-  const statusUnder = line.feedback && line.settled === null && !isShut(line, ui) && isStatusUnderActions(source, isOpen) && !(isLineItsOwnButton && isFinishedLocal) ? line.feedback : null;
+  const { atTitle, underActions } = placedStatus(line, isOpen && !isShut(line, ui));
   const newRowTint = tintOf("key", line.isPrHead ? undefined : newRowIn(newRowsOf(ui), line.id, ui.tab), now);
   const settledMarkTint = line.settled ? tintOf(line.settled.markTint, closedMarkClock(seen, line.id, line.settled.at, now), now) : undefined;
   const mark = markText(line.mark, now, s, line.settled ? settledMarkTint : resultTint);
@@ -21013,7 +21054,7 @@ function drawLine(line, isSelected, d) {
   const age = line.isSending ? s.dim(SENDING) : line.age !== null && line.settled === null ? s.dim(ago(now - line.age)) : "";
   const ageCells = Math.max(AGE_CELLS, visibleLength(age)) + 3;
   const besideAge = age ? width - ageCells : width;
-  const after = line.feedback && !line.settled && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : "";
+  const after = atTitle && !line.settled ? `  ${mark}${paintOf(atTitle)(atTitle.text)}` : "";
   const paintTitle = (text) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text;
     return newRowTint ? s.tint(newRowTint.tone, newRowTint.share, own) : own;
@@ -21052,7 +21093,7 @@ function drawLine(line, isSelected, d) {
   const first = wrapped ? spread(`${head}${paintTitle(wrapped[0])}`, `${age} `, width) : spread(fit(`${head}${paintTitle(shownTitle)}${status}${after}`, besideAge), `${age} `, width);
   const underTitle = wrapped ? [
     ...wrapped.slice(1).map((t) => " ".repeat(indent) + paintTitle(t)),
-    ...statusUnder || !line.feedback ? [] : wholeStatus(line.feedback.text, mark, indent, room, paintFeedback)
+    ...atTitle ? wholeStatus(atTitle.text, mark, indent, room, paintOf(atTitle)) : []
   ] : [];
   const lines = (rest) => [first, ...[...underTitle, ...rest].map((l) => gutter + l)];
   if (isShut(line, ui))
@@ -21094,10 +21135,10 @@ function drawLine(line, isSelected, d) {
   const underAnswers = ui.typing === line.id ? [fieldLines()] : buttonGroups(line, focused, [branched, line.buttons.length], buttonRoom, s);
   const branches = [...answers, ...underAnswers];
   out.push(...connector === null ? branches.flat().map((l) => " ".repeat(partAt("buttons")) + l) : connectorLines(branches, partAt, s));
-  if (statusUnder) {
+  if (underActions) {
     const resultAt = partAt("result");
     const markCells = mark ? 2 : 0;
-    const [top, ...under] = indented(statusUnder.text, resultAt + markCells, room, 4, paintFeedback);
+    const [top, ...under] = indented(underActions.text, resultAt + markCells, room, 4, paintOf(underActions));
     if (top !== undefined)
       out.push(" ".repeat(resultAt) + mark + top.slice(resultAt + markCells), ...under);
   }
@@ -26995,8 +27036,12 @@ function stepLinksOf(s) {
 }
 
 // ../core/remote/summary.ts
+var oneLine7 = (text) => text.replace(/\s+/g, " ").trim();
 function cutSummaryText(text, max = 140) {
-  return clipLabel(text.replace(/\s+/g, " ").trim(), max);
+  return clipLabel(oneLine7(text), max);
+}
+function cutStatusText(text) {
+  return clipLabel(text.split(DOT).map(oneLine7).join(DOT), 100);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
@@ -27010,7 +27055,7 @@ function toSummaryRowFeedback(row, view, s, now) {
     return explained ? { text: "", explained: true } : null;
   const isExplaining = out.includes("explain");
   return {
-    text: cutSummaryText(feedbackText(f, "herdr", row.otherMachine?.name ?? null), 100),
+    text: cutStatusText(feedbackText(f, "herdr", row.otherMachine?.name ?? null)),
     tone: feedbackTone(f),
     ...isExplaining ? { isExplaining: true } : {},
     ...explained ? { explained: true } : {}
@@ -27763,7 +27808,7 @@ function normalized(text) {
   return text.replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, `
 `).trim();
 }
-function oneLine7(text) {
+function oneLine8(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 var isControl = (el) => CONTROLS.has(el.tag);
@@ -27969,7 +28014,7 @@ class FormReader {
     const label = wrapping ? wrapping : this.detachedLabel(control);
     const name = control.attrs.get("name") ?? "";
     if (control.tag === "select") {
-      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine7(textOf3(el)), checked: el.attrs.has("selected") }));
+      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine8(textOf3(el)), checked: el.attrs.has("selected") }));
       this.addField({ name, kind: "choice", select: true, label, options });
       return;
     }
@@ -28008,7 +28053,7 @@ class FormReader {
         if (block.kind === "field") {
           const { field } = block;
           const lone = field.kind === "choice" && field.options.length === 1 ? field.options[0].label : "";
-          questions.set(field, oneLine7(field.label || caption || section.title || lone || field.name));
+          questions.set(field, oneLine8(field.label || caption || section.title || lone || field.name));
           caption = "";
         } else {
           caption = block.kind === "text" ? block.text : "";
@@ -28040,7 +28085,7 @@ function readQuestions(html) {
     return [
       {
         question: questions.get(field) ?? field.name,
-        options: field.options.map((o) => ({ label: oneLine7(o.label) })),
+        options: field.options.map((o) => ({ label: oneLine8(o.label) })),
         ...recommended >= 0 ? { recommended } : {}
       }
     ];
@@ -29091,7 +29136,7 @@ async function wakeTracked(host, track, delivering, current) {
     const sentAt = await host.now();
     const woken = new Set(wake.ids);
     for (const closed of s.ledger.closed) {
-      if (!woken.has(closed.id))
+      if (!woken.has(closed.id) || isReplyLostSince(closed, s))
         continue;
       const previous = lastActions[closed.id];
       const last = previous?.kind === "mark" && previous.action === "done" && previous.at === closed.at ? previous : recordPress("mark", "done", "Done", { now: closed.at, turnsStarted: s.presence.turnsStarted }, previous);
@@ -29121,9 +29166,10 @@ async function wakeTracked(host, track, delivering, current) {
           pressedAt: null,
           deliveryId,
           phase: "attempting",
-          commandIds: wake.ids.flatMap((id) => {
-            const commandId = lastActions[id]?.commandId;
-            return commandId ? [commandId] : [];
+          commandIds: s.ledger.closed.flatMap((closed) => {
+            const own = isReplyLostSince(closed, s) ? undefined : lastActions[closed.id]?.commandId;
+            const commandId = closed.commandId ?? own;
+            return woken.has(closed.id) && commandId ? [commandId] : [];
           }),
           ...attemptRunner(host.commands)
         }
@@ -30634,8 +30680,8 @@ var SEVERAL_ASKS = /\b(?:questions|tasks|asks|requests|decisions)\b|\b(?:questio
 var WITH_ANY_NAME = WORDINGS.map(({ source, flags }) => new RegExp(source.replaceAll(NAME, ".{1,120}?"), flags));
 var LEAD2 = /^(?:needs you|waiting on you|waits on you)\s*:\s*/i;
 var escaped2 = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
-var oneLine8 = (text) => text.normalize("NFKC").replace(/[`*"\u201C\u201D]/g, "").replace(/[\s\0]+/g, " ").trim();
-var withoutLead = (ask) => oneLine8(ask).replace(LEAD2, "");
+var oneLine9 = (text) => text.normalize("NFKC").replace(/[`*"\u201C\u201D]/g, "").replace(/[\s\0]+/g, " ").trim();
+var withoutLead = (ask) => oneLine9(ask).replace(LEAD2, "");
 var sendsElsewhere = (ask) => WITH_ANY_NAME.some((wording) => wording.test(withoutLead(ask)));
 var spotsOf = (text, name) => [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escaped2(name)}(?![\\p{L}\\p{N}])`, "giu"))].map((m) => m.index);
 function namingOf(text, name) {
@@ -30681,7 +30727,7 @@ function destinationOf(ask, sessions) {
   const text = withoutLead(ask);
   const known = sessions.map((session) => ({
     session,
-    names: session.names.flatMap((name) => name && oneLine8(name) ? [oneLine8(name)] : [])
+    names: session.names.flatMap((name) => name && oneLine9(name) ? [oneLine9(name)] : [])
   }));
   const [found, ...rest] = known.flatMap(({ session, names }) => {
     const [naming] = names.flatMap((name) => namingOf(text, name) ?? []);

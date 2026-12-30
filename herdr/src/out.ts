@@ -1,4 +1,11 @@
-import { feedbackText, feedbackTone, isDoneResult, pressLabel, type FeedbackTone } from '../../core/view/feedback'
+import {
+  feedbackText,
+  feedbackTone,
+  isDoneResult,
+  isFailure,
+  pressLabel,
+  type FeedbackTone,
+} from '../../core/view/feedback'
 import type { Feedback } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
@@ -13,6 +20,8 @@ import type { LocalResult, PressKind } from '../../types'
 import type { Block, Button } from './blocks'
 import type { LastPress } from '../../core/remote/herdr-read'
 import type { ShownPress } from '../../core/view/shown-press'
+import { shownResultOf, type PressLine } from './press-line'
+import { joinedLine, overPublished } from './row-status'
 
 /** A press with no reread of the session file yet reads the file again then, in case a file watch was missed. */
 const REREAD_AFTER_MS = 5_000
@@ -75,7 +84,8 @@ export type RowOut = Pick<Out, 'rowId' | 'action' | 'kind' | 'pending' | 'shown'
 /**
  * A line the look draws on a row in place of the one the publish gave, and the press result it reads. `unsent` is the
  * part of its text that says a reply or a Merge was not sent, which stays as other presses on the row end.
- * `isEarlierReply` is set when it tells of a reply an earlier run of the look sent.
+ * `isEarlierReply` is set when it tells of a reply an earlier run of the look sent. `above` is as `PressLine` says.
+ * `isOpen` marks why an open did not go out, and `isKept` a message that was not sent before the row's last open.
  */
 export type RowLine = {
   text: string
@@ -85,6 +95,9 @@ export type RowLine = {
   unsent?: string
   pendingReply?: string
   isEarlierReply?: true
+  above?: RowLine
+  isOpen?: true
+  isKept?: true
 }
 
 /** The id the look tells a button's press by: a row press's `actionId`, a PR press's action. */
@@ -227,7 +240,7 @@ export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: L
     settled.ended.push({ sender: out.sender, uiPressId: out.uiPressId, outcome })
   for (const out of outs) {
     if (lastPress?.id === out.pressId && lastPress.outcome === 'refused') {
-      settled.lines[out.rowId] = refusedLine(lastPress.why)
+      settled.lines[out.rowId] = lineOfKind(refusedLine(lastPress.why), out.kind)
       end(out, { error: lastPress.why, note: null, isUnconfirmed: false })
       continue
     }
@@ -301,7 +314,26 @@ const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
 
 /** Whether `line` says a press on its row did not reach its host, or may not have. */
 export const isUndelivered = (line: RowLine): boolean =>
-  line.source.is === 'notSent' || line.source.is === 'unconfirmed'
+  line.above !== undefined || line.source.is === 'notSent' || line.source.is === 'unconfirmed'
+
+/** `line` of a press of kind `kind`, marked when it says why an open did not go out. */
+export const lineOfKind = (line: RowLine, kind: PressKind | null): RowLine =>
+  kind === 'local' && line.source.is === 'notSent' ? { ...line, isOpen: true } : line
+
+/** How a press that no host applied ended, for its sender. */
+export const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
+  error,
+  note: null,
+  isUnconfirmed: false,
+  ...(isMadeAgain ? { isMadeAgain } : {}),
+})
+
+/** Whether `line` is an open's or copy's: how it went, or why it did not go out. */
+export const isOpenLine = (line: RowLine): boolean => line.source.is === 'local' || line.isOpen === true
+
+/** Whether `line` says that an open or copy failed or did not go out. */
+export const isFailedOpen = (line: RowLine): boolean =>
+  isOpenLine(line) && (line.isOpen === true || isFailure(shownResultOf(line)))
 
 const outByRow = (outs: readonly Out[]) => new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
 
@@ -313,10 +345,12 @@ export function rowLineOf(outs: readonly Out[], lines: Record<string, RowLine>):
     const out = byRow.get(id)
     const refused = lines[id]
     const source = out?.pending
-    if (!source || refused) return refused ?? null
-    if (out.result) return { ...resultLine(out.result, out.machine), source, ran: out.result }
+    const isRefusedAlone = refused !== undefined && !(refused.isKept && source?.is === 'local')
+    if (!source || isRefusedAlone) return refused ?? null
+    const above = refused && { above: refused }
+    if (out.result) return { ...resultLine(out.result, out.machine), source, ran: out.result, ...above }
 
-    return { text: feedbackText(source, 'herdr'), tone: 'muted', source }
+    return { text: feedbackText(source, 'herdr'), tone: 'muted', source, ...above }
   }
 }
 
@@ -333,21 +367,26 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
   if (outs.length === 0 && Object.keys(lines).length === 0) return blocks
   const byRow = outByRow(outs)
   const lineOf = rowLineOf(outs, lines)
+  const joinedOver = (id: string, published: PressLine | null) => {
+    const line = lineOf(id)
+    return line
+      ? joinedLine(overPublished(line, published && { ...published, source: published.source ?? null }))
+      : published
+  }
   const isSavingGoal = byRow.get(GOAL_KEYS_ID)?.action === 'type'
   const isBarShown = isGoalBarShown(isSavingGoal ? 'saving' : null)
   const shown = isBarShown ? blocks : blocks.filter(b => !(b.kind === 'note' && b.bar))
 
   return shown.map((b): Block => {
-    if (b.kind === 'row' || b.kind === 'pr' || b.kind === 'line' || b.kind === 'banner') {
-      const line = lineOf(b.id)
-      return { ...b, buttons: withOutButtons(b.buttons, outs), ...(line ? { feedback: line } : {}) }
-    }
+    if (b.kind === 'row')
+      return { ...b, buttons: withOutButtons(b.buttons, outs), feedback: overPublished(lineOf(b.id), b.feedback) }
+    if (b.kind === 'pr' || b.kind === 'line' || b.kind === 'banner')
+      return { ...b, buttons: withOutButtons(b.buttons, outs), feedback: joinedOver(b.id, b.feedback) }
     if (b.kind === 'empty' && b.under) {
-      const line = lineOf(b.under.id)
       const under = {
         ...b.under,
         buttons: withOutButtons(b.under.buttons, outs),
-        ...(line ? { feedback: line } : {}),
+        feedback: joinedOver(b.under.id, b.under.feedback),
       }
       return { ...b, under }
     }
@@ -362,7 +401,7 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
         decided: b.decided.map(c => ({
           ...c,
           buttons: byRow.get(c.id)?.action === 'type' ? [] : withOutButtons(c.buttons, outs),
-          feedback: lineOf(c.id) ?? c.feedback,
+          feedback: joinedOver(c.id, c.feedback),
         })),
       }
 

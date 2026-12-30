@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test'
 import { demoSession } from '../../core/view/demo'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { finishedResult } from '../../core/runtime/press-effects'
+import { localLast, pendingResult } from '../../core/view/pressed'
 import type { LastAction } from '../../types'
 import { agedText } from '../src/press-line'
 import type { Block, RowBlock } from '../src/blocks'
@@ -175,4 +177,30 @@ test('a held line that ends with its age keeps counting it', () => {
   const later = holdLinesAbove([sending], first.held, NOW + 60_000)
   expect(rowsOf(later.blocks)[0]?.heldLine?.text).toBe(agedText(aged, NOW + 60_000))
   expect(agedText(aged, NOW + 60_000)).not.toBe(agedText(aged, NOW))
+})
+
+test('a message that was not sent stays above the buttons while an open on the row runs, fails and works, and alone on the closed row', () => {
+  const unsent: LastAction = { ...discuss, delivery: { state: 'failed', reason: 'the session ended' } }
+  const effect = { kind: 'open' as const, target: 'plan.md', name: 'plan.md' }
+  const pending = pendingResult([effect], NOW)
+  const after = (result: typeof pending) => localLast(unsent, { action: 'step-0', text: 'Open plan.md' }, result)
+  const failed = after(finishedResult(pending, ['no such file'], NOW))
+  const why = 'Not sent: the session ended'
+  expect(
+    heldAcross([
+      [unsent, 14, 'd23'],
+      [after(pending), 14, 'd23'],
+      [failed, 14, 'd23'],
+      [failed, 14, 'd22'],
+      [failed, 14, 'd23'],
+      [after(finishedResult(pending, [null], NOW)), 14, 'd23'],
+    ]),
+  ).toEqual([
+    [why, null],
+    ['Opening plan.md…', why],
+    ['Could not open plan.md: no such file', why],
+    [why, null],
+    ['Could not open plan.md: no such file', why],
+    ['✓ Opened plan.md', why],
+  ])
 })

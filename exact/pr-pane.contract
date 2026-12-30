@@ -9,12 +9,13 @@ use ActionPill from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use ResultText from "./result-text.contract"
 use ErrorBanner from "./inbox-header.contract"
+use besideNotSent, isNotSent from "./not-sent.contract"
 
 fn isPrOpen(v: VisualPr): bool = isPrRow(v.row) and v.target == "open"
 
 fn isSendingPr(v: VisualPr, sending: bool, key: string): bool = sending and v.row.controls.map(c => c.key).includes(key)
 
-fn resultLine(v: VisualPr, sending: bool, key: string): string = v.localText != "" ? v.localText : isSendingPr(v, sending, key) ? "Sending…" : v.row.feedback
+fn resultLine(v: VisualPr, sending: bool, key: string): string = v.localText != "" ? besideNotSent(v.row.feedback, v.localText) : isSendingPr(v, sending, key) ? "Sending…" : v.row.feedback
 
 component PrPane
   props
@@ -133,4 +134,4 @@ component PrPane
                           ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected or (sending and submittedKey == control.key)), held=(busy or (control.scope == "row" and (guarded or v.guarded)) or (control.command == "local" and localActive)), dimmed=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
           if resultLine(v, sending, submittedKey) != ""
             row margin-left=(isPrRow(v.row) ? 24 : 0) animation=rowPanelEntry(reduced, v.localText == "" and (isSendingPr(v, sending, submittedKey) or arrivingResults.includes(v.row.id)), waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=(v.row.kind == "block" ? "none" : rowLayout(reduced, holds))
-              ResultText(line=resultLine(v, sending, submittedKey), color=(v.localText != "" and v.localFailed or v.localText == "" and v.row.failed and not isSendingPr(v, sending, submittedKey) ? "tone.error" : "ink.muted"), testId="")
+              ResultText(line=resultLine(v, sending, submittedKey), color=(v.localText != "" and (v.localFailed or isNotSent(v.row.feedback)) or v.localText == "" and v.row.failed and not isSendingPr(v, sending, submittedKey) ? "tone.error" : "ink.muted"), testId="")

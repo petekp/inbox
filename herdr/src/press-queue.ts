@@ -10,16 +10,15 @@ import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import {
   againKeyOf,
-  besideUnsent,
   GIVE_UP_MS,
   isButtonOut,
   NEVER_STARTED,
-  neverStartedLine,
   nextOutCheckAt,
   notAppliedLine,
   notAppliedText,
   notSentLine,
   outAction,
+  refusedOutcome,
   resultLine,
   rowSignature,
   settleOuts,
@@ -65,13 +64,6 @@ export type SendOptions = {
   onTaken?: () => void
 }
 
-const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
-  error,
-  note: null,
-  isUnconfirmed: false,
-  ...(isMadeAgain ? { isMadeAgain } : {}),
-})
-
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /**
@@ -82,7 +74,7 @@ const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressI
 export class PressQueue {
   outs: readonly Out[] = []
   shown: readonly ShownPress[] = []
-  private readonly rowLines = new RowLines()
+  readonly rowLines = new RowLines()
   /** How the Copy command on the session's not-taking-presses banner ended, which the look runs itself. */
   readonly copies = new CommandCopies()
   private ended: Ended[] = []
@@ -94,6 +86,8 @@ export class PressQueue {
   private readonly unread = new Set<string>()
   /** The last press taken under each `againKeyOf`, as `endKey` names it. */
   private readonly newest = new Map<string, string>()
+  /** Each row's last open, here or on a list. */
+  readonly opens = new Map<string, string>()
   private settling: Promise<void> = Promise.resolve()
   /** The settle that runs now and since when, or null when none runs. */
   private settlingNow: { since: number } | null = null
@@ -137,7 +131,7 @@ export class PressQueue {
     const { effects, label, kind, reply, sender, uiPressId } = o
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
-      this.endUntaken(sender, uiPressId, rowId, reason)
+      this.endUntaken(sender, uiPressId, rowId, reason, false, kind)
       o.onTaken?.()
       return { is: 'refused' }
     }
@@ -178,9 +172,11 @@ export class PressQueue {
         : {}),
     }
     this.keep([...this.outs, out])
-    for (const key of [rowId, againKeyOf(press)]) this.newest.set(key, endKey(sender, uiPressId))
+    const key = endKey(sender, uiPressId)
+    if (kind === 'local') this.opens.set(rowId, key)
+    else for (const k of [rowId, againKeyOf(press)]) this.newest.set(k, key)
     o.onTaken?.()
-    this.rowLines.clear(rowId)
+    this.rowLines.pressed(rowId, kind)
 
     return {
       is: 'sent',
@@ -215,7 +211,7 @@ export class PressQueue {
           : notSentLine(notTakingPressesReason(target.agent))
         const isEnded = this.end(out, line)
         if (isEnded && out.result && firstError(out.result) === null)
-          this.rowLines.fadeAt(line, this.io.now() + SETTLED_MS)
+          this.rowLines.fadeAt(out.rowId, line, this.io.now() + SETTLED_MS)
         return
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
@@ -247,22 +243,26 @@ export class PressQueue {
    * Ends a press when nothing of it ran, and gives how. A task that starts later does nothing. One the person made again
    * leaves the row to the later one.
    */
-  endUnstarted({ sender, uiPressId, press, isTaken, newestBefore }: LatePress): UnstartedEnd {
+  endUnstarted({ sender, uiPressId, press, kind, isTaken, newestBefore }: LatePress): UnstartedEnd {
     const out = this.outOf(sender, uiPressId)
     if (out ? out.isStarted : isTaken) return 'went-out'
     const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestLike(press))
     const { lines } = this
-    const rowId = pressRowId(press)
     if (out) this.end(out, notSentLine(NEVER_STARTED), isMadeAgain)
-    else this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED, isMadeAgain)
-    const line = neverStartedLine(press)
-    if (isMadeAgain) this.rowLines.all = lines
-    else if (line.unsent) this.rowLines.all = { ...lines, [rowId]: besideUnsent(lines[rowId] ?? null, line) }
+    else this.endUntaken(sender, uiPressId, pressRowId(press), NEVER_STARTED, isMadeAgain, kind)
+    this.rowLines.unstarted(press, lines, isMadeAgain)
     return isMadeAgain ? 'made-again' : 'not-sent'
   }
 
-  private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string, isMadeAgain = false): void {
-    this.rowLines.set(rowId, notSentLine(error))
+  private endUntaken(
+    sender: PressSender,
+    uiPressId: number,
+    rowId: string,
+    error: string,
+    isMadeAgain: boolean,
+    kind: PressKind | null,
+  ): void {
+    this.rowLines.set(rowId, notSentLine(error), kind)
     this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
   }
 
@@ -283,7 +283,7 @@ export class PressQueue {
     const older = new Set(this.outs.slice(0, this.outs.indexOf(out)))
     this.keep(this.outs.filter(o => o !== out))
     const isRowBusy = this.outs.some(o => o.rowId === out.rowId && (o.isStarted || !older.has(o)))
-    if (!isRowBusy) this.rowLines.set(out.rowId, line)
+    if (!isRowBusy) this.rowLines.set(out.rowId, line, out.kind)
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text

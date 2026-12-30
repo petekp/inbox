@@ -6,6 +6,7 @@ import { withEachPress } from '../domain/kept-presses'
 import { closeItem } from '../domain/ledger-close'
 import { isRowOpen, reopenAnswersLostIn, reopenAnswersSentIn, reopenOnLoss } from '../domain/ledger-reopen'
 import { allOkArrivedAt, sendingIds } from '../domain/point-sends'
+import { isPrRowId } from '../domain/presses'
 import { withPointsSettled } from '../view/pressed-points'
 import {
   reopenRefusedDone,
@@ -269,7 +270,8 @@ function withOldArrived<S extends Moving>(s: S, x: Sent): S {
 
 /**
  * The agent got a message that reads `text`, and the host shows no id. It settles the oldest message with that text.
- * When that one read not confirmed, a later one on its row is the same press tried again, so this settles both.
+ * When that one read not confirmed, this settles both it and a later one that asks for the same: one on its row, or one
+ * on another row of its PR, as Address all sends the text of Address when one comment is left.
  * `sentBy` names the newest message settled, or is null when none has the text.
  */
 export function withTextArrived<S extends Arriving>(
@@ -280,7 +282,9 @@ export function withTextArrived<S extends Arriving>(
   const same = s.sent.filter(x => x.text.trim() === text.trim()).toSorted((a, b) => a.at - b.at)
   const [oldest, ...later] = same
   if (!oldest) return { state: s, sentBy: null }
-  const isTriedAgain = (x: Sent) => oldest.phase === 'uncertain' && oldest.row !== null && x.row === oldest.row
+  const isOnPr = (x: Sent) => x.row !== null && isPrRowId(x.row)
+  const isTriedAgain = (x: Sent) =>
+    oldest.phase === 'uncertain' && oldest.row !== null && (x.row === oldest.row || (isOnPr(oldest) && isOnPr(x)))
   const settled = [oldest, ...later.filter(isTriedAgain)]
   const newest = settled.at(-1) ?? oldest
   const ids = settled.flatMap(x => x.deliveryId ?? [])

@@ -2,8 +2,9 @@ import type { PrLine } from '../../core/view/pr-line'
 import { pressRowId } from '../../core/view/pr-press'
 import { isPrLinePress } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
-import { isButtonOut, isUndelivered, rowLineOf } from './out'
+import { isButtonOut, isFailedOpen, rowLineOf } from './out'
 import type { Out, RowLine } from './out'
+import { joinedLine } from './row-status'
 
 /** The presses a look sent that a PR's line on the Status page can show, and the lines they left. */
 export type PrPresses = { outs: readonly Out[]; lines: Record<string, RowLine> }
@@ -24,7 +25,10 @@ export function prLineOut(pr: PrLine, { outs, lines }: PrPresses): PrLine {
   const opened = pressed(open)
   const moved = pressed(key)
   const result = opened.line?.source.is === 'local' ? opened.line.source.result : null
-  const failure = [opened.line, moved.line].find(l => l !== null && (isUndelivered(l) || l.tone === 'error')) ?? null
+  const failure =
+    [opened.line, moved.line]
+      .map(l => (l?.above && !isFailedOpen(l) ? l.above : joinedLine(l)))
+      .find(l => l?.tone === 'error' || l?.source?.is === 'unconfirmed') ?? null
 
   return {
     ...pr,

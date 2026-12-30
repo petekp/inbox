@@ -1,5 +1,6 @@
 import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
+import { isReplyLostSince } from '../domain/closed-answers'
 import { pressedEarlierLine } from '../domain/inbox-text'
 import { withAnswerMessage } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
@@ -376,7 +377,8 @@ async function wakeTracked<S extends Session>(
     const sentAt = await host.now()
     const woken = new Set(wake.ids)
     for (const closed of s.ledger.closed) {
-      if (!woken.has(closed.id)) continue
+      // A reply that was lost keeps the row's status, since the person has yet to send it again.
+      if (!woken.has(closed.id) || isReplyLostSince(closed, s)) continue
       const previous = lastActions[closed.id]
       const last =
         previous?.kind === 'mark' && previous.action === 'done' && previous.at === closed.at
@@ -408,9 +410,10 @@ async function wakeTracked<S extends Session>(
           pressedAt: null,
           deliveryId,
           phase: 'attempting' as const,
-          commandIds: wake.ids.flatMap(id => {
-            const commandId = lastActions[id]?.commandId
-            return commandId ? [commandId] : []
+          commandIds: s.ledger.closed.flatMap(closed => {
+            const own = isReplyLostSince(closed, s) ? undefined : lastActions[closed.id]?.commandId
+            const commandId = closed.commandId ?? own
+            return woken.has(closed.id) && commandId ? [commandId] : []
           }),
           ...attemptRunner(host.commands),
         },

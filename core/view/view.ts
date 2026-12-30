@@ -9,7 +9,7 @@ import { stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import { lastThere } from './other-machine-last'
-import { isFixSent, isHandedOff, isUnconfirmedSendRunning } from '../domain/last-actions'
+import { isFixSent, isHandedOff, isSendLost, isUnconfirmedSendRunning } from '../domain/last-actions'
 import { hasResponded } from '../domain/responses'
 import { isHeldHandoff, isHeldSend } from './pressed'
 import { rowPresses } from './row-presses'
@@ -219,10 +219,13 @@ export function inboxView({
   const isOwnClose = (c: Closed | ClosedFinding) => c.how === 'done' || c.how === 'dismissed' || isPressedAnswer(c)
   const isAnswerHeld = (c: Closed | ClosedFinding) =>
     isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs)
+  /** Whether a row stays for the words typed on it: ones typed before it closed for another reason, or a reply since that was lost. */
   const isHeld = (c: Closed | ClosedFinding) => {
     const since = replies[c.id]
+    const last = lastActions[c.id]
+    const isReplyLost = last !== undefined && isReplyAfter(c, last) && isSendLost(last, sent)
 
-    return since !== undefined && since <= closedAt(c) && !isOwnClose(c)
+    return since !== undefined && (isReplyLost || (since <= closedAt(c) && !isOwnClose(c)))
   }
   const isDiscarded = (c: Closed | ClosedFinding) => (discarded[c.id] ?? -Infinity) >= closedAt(c)
   /** Whether a row the agent closed while its press was held stays in place, so Cancel can still take the press back. */

@@ -25,7 +25,7 @@ import type { PressReadingScreen } from './draw-press-reading'
 import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
-import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
+import { rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { coordinatorSteps } from '../../core/view/session-view'
 import { takesPrPress } from '../../core/remote/remote-actions'
 import { withPrButtons, withPrLines, withStatesOnce } from '../../core/view/steps-rows'
@@ -51,6 +51,7 @@ import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { markOf, settledRowBlock } from './draw-settled'
+import { rowStatus } from './row-status'
 import { prEffectsOf } from './draw-status-pr'
 import { prLineOut } from './pr-line-out'
 import type { PrPresses } from './pr-line-out'
@@ -252,7 +253,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     mark: markOf(rowMark(row)),
     title: rowTitle(row, LOOK),
     age: rowAge(row, screen.now),
-    feedback: text && f ? { text, tone: feedbackTone(f), source: f } : null,
+    feedback: f && rowStatus(f, part => rowFeedbackText(row, LOOK, part)),
     settled: null,
     isDim: false,
     isSelectable: true,

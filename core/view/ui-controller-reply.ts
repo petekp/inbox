@@ -1,4 +1,5 @@
 import { drawnLists, latestUndo, tabUndos } from './action-plan'
+import { notSentOf } from './feedback'
 import { prRowIds } from './arrivals'
 import { pressRowId, type PrPress } from './pr-press'
 import { prMarkId } from './pr-rows'
@@ -277,7 +278,7 @@ function hasNotMoved(ui: UiState, out: PressOut): boolean {
 }
 
 const isNotSentShown = (view: SessionView, id: string) =>
-  allRows(view).find(r => r.id === id)?.feedback?.is === 'notSent'
+  notSentOf(allRows(view).find(r => r.id === id)?.feedback ?? null) !== null
 
 /**
  * What a press's answer does: notes, errors, a reopened field, Undo's restored row, the demo's reply. A Resume press's

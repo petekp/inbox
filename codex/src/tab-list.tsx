@@ -5,7 +5,7 @@ import { partAttrs } from './tab-part-gap'
 import { closedMarkTone, DOT, settledMark, fieldExit, shortAgo } from '../../core/view/rows'
 import { entryId } from '../../core/view/action-plan'
 import { isRowTab } from '../../core/view/tabs'
-import { isFailure, isStatusUnderActions, rowAgeAt } from '../../core/view/feedback'
+import { isFailure, rowAgeAt } from '../../core/view/feedback'
 import { dropHeldAfter, heldAfterIds, holdAfter, type DrawnAfter } from './tab-held-after'
 import { isPressUnderWay } from '../../core/view/held-line'
 import type { RowView } from '../../core/view/rows'
@@ -204,20 +204,20 @@ export function ListRow({
   )
 
   const press = isLeft ? (drawnPresses.get(row.id) ?? pressOf(row)) : pressOf(row)
-  const { pending, isSending, isStatusSending, f, label, tone, result } = press
+  const { pending, isSending, isStatusSending, f, places } = press
   const ageAt = rowAgeAt(row.feedback, null)
   const lineForm = (isOpen: boolean): LineForm => {
-    const statusUnder = !isStatusSending && isStatusUnderActions(pending ?? f, isOpen) ? label : null
-    const text = statusUnder ? null : label
+    const { atTitle, underActions } = isOpen ? places.open : places.closed
     const side = isSending ? SENDING : ageAt !== null ? shortAgo(now - ageAt) : row.age
 
     return {
-      last: text ? { text, tone, isHidden: false, isLeaving: false } : null,
+      last: atTitle ? { ...atTitle, isHidden: false, isLeaving: false } : null,
       side,
-      isStatusUnder: isStatusSending || statusUnder !== null,
+      isStatusUnder: isStatusSending || (atTitle === null && underActions !== null),
     }
   }
   const isOpenForm = isSelected || isClosing
+  const { atTitle } = isOpenForm ? places.open : places.closed
   const shown = lineForm(isOpenForm)
   const heldLast = isLeft
     ? press.after !== undefined
@@ -249,7 +249,7 @@ export function ListRow({
       <span class={isHidden ? `${place} held-hidden` : place} aria-hidden={isHidden ? 'true' : undefined}>
         <Sep />
         <span class={lastTone === 'muted' ? 'after' : `after tone-${lastTone}`}>
-          <ResultTint id={row.id} f={result}>
+          <ResultTint id={row.id} f={atTitle?.result ?? null}>
             <ResultText text={text} />
           </ResultTint>
         </span>

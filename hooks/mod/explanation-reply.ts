@@ -1,3 +1,4 @@
+import { messagePressOf } from '../../core/domain/kept-presses'
 import type { LastAction } from '../../types'
 
 type Explanation = NonNullable<LastAction['explanation']>
@@ -18,8 +19,8 @@ export function withExplanationAwaited(
   after: Record<string, LastAction>,
   isOwnTurn: boolean,
 ): Record<string, LastAction> {
-  const hasArrived = (id: string, a: LastAction) =>
-    a.action === 'explain' && a.delivery?.state === 'arrived' && before[id]?.delivery?.state !== 'arrived'
+  const hasExplainArrived = (a: LastAction | undefined) => messagePressOf(a, 'explain')?.delivery?.state === 'arrived'
+  const hasArrived = (id: string, a: LastAction) => hasExplainArrived(a) && !hasExplainArrived(before[id])
 
   return Object.fromEntries(
     Object.entries(after).map(([id, a]) => {
