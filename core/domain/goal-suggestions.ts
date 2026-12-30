@@ -54,6 +54,9 @@ export function withStartSettled(o: SessionStatus, readSetAt: number | null): Se
   const { goalStarted, suggestions, ...rest } = o
   const isUndoKept = canUndoStart(o) && goalStarted?.startedAt !== readSetAt
   const areSuggestionsKept = suggestions !== undefined && suggestions.length > 0 && (isUndoKept || !hasRunningGoal(o))
+  const isStartGone = goalStarted !== undefined && !isUndoKept
+  const areSuggestionsGone = suggestions !== undefined && !areSuggestionsKept
+  if (!isStartGone && !areSuggestionsGone) return o
 
   return {
     ...rest,
