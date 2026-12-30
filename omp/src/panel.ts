@@ -16,7 +16,7 @@ import { shownTab } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { LookConfig, UiState } from '../../core/view/ui-controller-types'
 import { bannerLines, boxed, herdrAskKeyLines } from './panel-banner'
-import { drawLine, paintMark } from './panel-draw'
+import { drawLine, MIN_BODY_LINES, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { entriesOf } from './panel-entries'
 import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
@@ -220,7 +220,7 @@ export function drawPanel(
   ]
   const body: string[] = []
   let selectedAt = [0, 0]
-  let pendingUndo: { first: number; last: number } | null = null
+  let undoFeedback: { first: number; last: number } | null = null
   const pageSelected = isRowTab(ui.tab)
     ? null
     : ui.typing !== null
@@ -283,12 +283,13 @@ export function drawPanel(
         body.push(...drawLine(e.line, isSelected, { ...d, width: width - e.at }).map(l => ' '.repeat(e.at ?? 0) + l))
       else body.push(...drawLine(e.line, isSelected, d))
       if (isSelected) selectedAt = [start, body.length - 1]
-      const isPendingUndo = e.line.id === ui.rowScroll.undoId && e.line.settled && e.line.isSending
-      if (isPendingUndo) pendingUndo = { first: start, last: body.length - 1 }
+      const showsUndo = e.line.isSending || e.line.feedback?.tone === 'error'
+      if (e.line.id === ui.rowScroll.undoId && e.line.settled && showsUndo)
+        undoFeedback = { first: start, last: body.length - 1 }
     }
   }
   const roomBeside = (foot: string[]) =>
-    height === undefined ? Infinity : Math.max(6, height - head.length - foot.length)
+    height === undefined ? Infinity : Math.max(MIN_BODY_LINES, height - head.length - foot.length)
   const isPage = ui.isHelpShown || !isRowTab(ui.tab)
   const plainRoom = roomBeside(footer(d, false))
   const isScrolling = isPage ? body.length > plainRoom : rowRest(body.length, selectedAt, plainRoom).above > 0
@@ -303,7 +304,7 @@ export function drawPanel(
         rowId: selectedId,
         up: Math.min(scrolledUp, rest.above),
         above: rest.above,
-        undoId: pendingUndo ? ui.rowScroll.undoId : null,
+        undoId: undoFeedback ? ui.rowScroll.undoId : null,
         undoHidesSelection: false,
       }
   const blanks = (shown: string[]) =>
@@ -315,21 +316,25 @@ export function drawPanel(
   const top = isRevealed ? Math.min(Math.max(ui.pageTop, last - room + 2), Math.max(0, first - 1)) : ui.pageTop
   const pageTop = isPage ? Math.min(Math.max(0, top), isOverflowing ? body.length - room + 1 : 0) : ui.pageTop
   let rowTop = rest.start - rowScroll.up
-  if (pendingUndo && isOverflowing) {
-    const earliest = Math.min(body.length - room, pendingUndo.last - room + 2)
-    const latest = Math.max(0, pendingUndo.first - 1)
+  let fullRow: string[] | null = null
+  if (undoFeedback && isOverflowing) {
+    const earliest = Math.min(body.length - room, undoFeedback.last - room + 2)
+    const latest = Math.max(0, undoFeedback.first - 1)
     const start = Math.min(latest, Math.max(earliest, rowTop))
     const cursor = selectedAt[0] ?? 0
     const above = start > 0 && cursor <= start
     const below = start + room < body.length && cursor >= start + room - 1
-    rowScroll.undoHidesSelection = start !== rowTop && (above || below)
+    const fitsBetweenArrows = undoFeedback.last - undoFeedback.first + 1 <= room - 2
+    if (!fitsBetweenArrows)
+      fullRow = body.slice(undoFeedback.first, Math.min(undoFeedback.last + 1, undoFeedback.first + room))
+    rowScroll.undoHidesSelection = !fitsBetweenArrows || (start !== rowTop && (above || below))
     rowTop = start
   }
   const shown = !isOverflowing
     ? body
     : isPage
       ? pageWindow(body, pageTop, room, width, style)
-      : scrolled(body, rowTop, room, width, style)
+      : (fullRow ?? scrolled(body, rowTop, room, width, style))
 
   const isStatusShown = ui.tab === 'overview' && !ui.isHelpShown
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length }

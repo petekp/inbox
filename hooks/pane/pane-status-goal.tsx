@@ -70,11 +70,11 @@ export function paneStatusGoal(
     </Box>
   )
   /** A rule between the heading's title and its buttons, filling the room left. The selection color hides the divider's, so a selected heading's rule is muted. */
-  const headingRule = (key: string, cells: number) =>
+  const headingRule = (key: string, cells: number, isSelected: boolean) =>
     look === 'desktop' ? (
       <Box key={key} flexGrow={1} marginX={1} height={DESKTOP_HAIR_LINES} backgroundColor={pal.divider} />
     ) : (
-      <Text key={key} color={isBlockSelected(GOAL_KEYS_ID) ? pal.muted : pal.divider}>
+      <Text key={key} color={isSelected ? pal.muted : pal.divider}>
         {` ${'─'.repeat(Math.max(4, cells))}`}
       </Text>
     )
@@ -99,7 +99,7 @@ export function paneStatusGoal(
           </Box>
         )}
         <Text color={mark?.tone ? pal.mark[mark.tone] : pal.muted}>{label}</Text>
-        {headingRule('goal-heading-rule', cells)}
+        {headingRule('goal-heading-rule', cells, keys.length > 0 && isBlockSelected(GOAL_KEYS_ID))}
         {withKeys ? (
           <Box flexShrink={0} marginLeft={look === 'terminal' ? 1 : 0}>
             {headingKeys(keys)}
