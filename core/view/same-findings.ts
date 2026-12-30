@@ -40,18 +40,25 @@ const inFolder = (path: string, folder: string | null): string => {
   return isInside ? path.slice((root?.length ?? 0) + 1) : path
 }
 
+const withoutLine = (path: string): string => path.trim().replace(/(?:#L\d+(?:-L?\d+)?|(?::\d+){1,2}(?:-\d+)?)$/, '')
+const withSlashes = (path: string): string => path.replaceAll('\\', '/').replace(/^\.\//, '')
+
 /** `path` as a finding gives it, without its line and without the project folder it is in. */
-function fileOf(path: string, folders: readonly (string | null)[]): string {
-  const file = path.trim().replace(/(?:#L\d+(?:-L?\d+)?|(?::\d+){1,2}(?:-\d+)?)$/, '')
-  const short = folders.reduce(inFolder, file)
-  return short.replaceAll('\\', '/').replace(/^\.\//, '')
+const fileOf = (path: string, folders: readonly (string | null)[]): string =>
+  withSlashes(folders.reduce(inFolder, withoutLine(path)))
+
+type InProject = { path: string | null; project: string | null }
+
+/** The full path of the file a finding names, or null when it names none or its folder is not known. */
+function fullPathOf({ path, project }: InProject): string | null {
+  if (!path?.trim()) return null
+  const file = withSlashes(withoutLine(path))
+  if (/^(?:\/|~|[a-z]:)/i.test(file)) return file
+  return project && `${withSlashes(project).replace(/\/+$/, '')}/${file}`
 }
 
 /** Whether two findings name different files. One that names none differs from no other. */
-export function hasOtherFile(
-  a: { path: string | null; project: string | null },
-  b: { path: string | null; project: string | null },
-): boolean {
+export function hasOtherFile(a: InProject, b: InProject): boolean {
   if (!a.path?.trim() || !b.path?.trim()) return false
   const folders = [a.project, b.project]
   const [x, y] = [fileOf(a.path, folders), fileOf(b.path, folders)]
@@ -76,22 +83,39 @@ type SameIds = { readonly upper: string; readonly lower: string }
 /** What each two summaries hold in common, since most stay as they were from one read to the next. */
 const inCommon = new WeakMap<SessionSummary, WeakMap<SessionSummary, SameIds[]>>()
 
+const areOtherRepos = (a: SessionSummary, b: SessionSummary): boolean =>
+  Boolean(a.repo && b.repo) && a.repo?.toLowerCase() !== b.repo?.toLowerCase()
+
+/** One finding in the session that holds it. */
+type Held = Titled & { readonly summary: SessionSummary }
+
+/** Whether two findings name the same fault. The same short path in two repositories names two files. */
+function isSameFault(a: Held, b: Held): boolean {
+  if (!isSameSubject(a.subject, b.subject)) return false
+  const [inA, inB] = [a, b].map(({ finding, summary }) => ({ path: finding.path, project: summary.project }))
+  if (inA === undefined || inB === undefined) return false
+  if (!areOtherRepos(a.summary, b.summary)) return !hasOtherFile(inA, inB)
+  const file = fullPathOf(inA)
+
+  return file !== null && file === fullPathOf(inB)
+}
+
+const heldBy = (summary: SessionSummary): Held[] => titledOf(summary).map(t => ({ ...t, summary }))
+
+/**
+ * The findings `upper` and `lower` have in common. One that matches two different faults of the other session pairs
+ * with neither, since it can't be told which one it names.
+ */
 function sameIn(upper: SessionSummary, lower: SessionSummary): SameIds[] {
   const ofLower = inCommon.get(lower) ?? new WeakMap<SessionSummary, SameIds[]>()
   inCommon.set(lower, ofLower)
   const known = ofLower.get(upper)
   if (known) return known
-  const found = titledOf(lower).flatMap(b =>
-    titledOf(upper).flatMap(a => {
-      const isSame =
-        isSameSubject(a.subject, b.subject) &&
-        !hasOtherFile(
-          { path: a.finding.path, project: upper.project },
-          { path: b.finding.path, project: lower.project },
-        )
-      return isSame ? [{ upper: a.finding.id, lower: b.finding.id }] : []
-    }),
-  )
+  const uppers = heldBy(upper)
+  const matches = heldBy(lower).flatMap(b => uppers.filter(a => isSameFault(a, b)).map(a => ({ a, b })))
+  const isClear = ({ a, b }: { a: Held; b: Held }) =>
+    matches.every(m => (m.a !== a || isSameFault(m.b, b)) && (m.b !== b || isSameFault(m.a, a)))
+  const found = matches.filter(isClear).map(({ a, b }) => ({ upper: a.finding.id, lower: b.finding.id }))
   ofLower.set(upper, found)
   return found
 }
@@ -99,9 +123,12 @@ function sameIn(upper: SessionSummary, lower: SessionSummary): SameIds[] {
 const isListed = (summary: SessionSummary | undefined): summary is SessionSummary =>
   summary !== undefined && summary.state !== 'ended'
 
+/** Whether `summary` lists every finding it counts. One made from a session's registry entry has only the count. */
+const listsItsFindings = (summary: SessionSummary): boolean => summary.findings.length === summary.counts.findings
+
 /** Whether `summary` says what its session holds now, so a finding it lacks was pressed or closed. */
 const isCurrent = (summary: SessionSummary | undefined, notRead: ReadonlySet<SessionKey>): summary is SessionSummary =>
-  isListed(summary) && summary.state !== 'unreachable' && !notRead.has(summary.sessionKey)
+  isListed(summary) && summary.state !== 'unreachable' && !notRead.has(summary.sessionKey) && listsItsFindings(summary)
 
 const hasOpen = (summary: SessionSummary, id: string): boolean => summary.findings.some(f => f.id === id)
 

@@ -164,15 +164,16 @@ function drawPageRows(
  * project or session on one line. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
-  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds } = inputs
+  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds, readFailed } = inputs
   const isTypedOn = ({ lower }: SameFinding) => inputs.typing === `scoped:${scopedRowKey(lower.sessionKey, lower.id)}`
   const same = inputs.same.filter(pair => !isTypedOn(pair))
-  const view = scopedViewOf({ ...listed, tree, followedKey, same }, scope, settled)
+  const held = { ...listed, tree, followedKey, same, readFailed }
+  const view = scopedViewOf(held, scope, settled)
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
   let everySession: ScopedView | null = null
-  const every = () => (everySession ??= scopedViewOf({ ...listed, tree, followedKey, same }, { kind: 'all' }, settled))
+  const every = () => (everySession ??= scopedViewOf(held, { kind: 'all' }, settled))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
     const { broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs

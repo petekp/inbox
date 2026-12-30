@@ -33,10 +33,14 @@ const LEAD = finding('f1', 'The import page retry button sends a file twice when
 const COPY = finding('f7', 'The retry button on the import page sends the file twice')
 const OTHER = finding('f8', 'The import page keeps its spinner after a failed upload')
 
+const listing = (findings: SummaryFinding[]) => ({
+  findings,
+  counts: { needsYou: 0, findings: findings.length, prs: 0 },
+})
 const lead = (findings: SummaryFinding[], changes: Partial<SessionSummary> = {}) =>
-  session('lead', null, { findings, ...changes })
+  session('lead', null, { ...listing(findings), ...changes })
 const worker = (findings: SummaryFinding[], changes: Partial<SessionSummary> = {}) =>
-  session('worker', 'lead', { findings, ...changes })
+  session('worker', 'lead', { ...listing(findings), ...changes })
 
 type Unsure = { unread?: string[]; uncertain?: string[] }
 
@@ -118,6 +122,39 @@ describe('the same fault in two sessions', () => {
     expect(unusable.findings.map(row => row.finding.id)).toEqual(['f7'])
   })
 
+  test('shows the copy while the session above lists fewer findings than it counts, or could not read its inbox', () => {
+    const emptied = [lead([]), worker([COPY])]
+    const counted = [lead([], { counts: { needsYou: 0, findings: 1, prs: 0 } }), worker([COPY])]
+    const readFailed = buildScopedView({
+      summaries: emptied,
+      scope: FLEET,
+      sameFindings: after(FOUND, emptied, NOW, { uncertain: ['lead'] }),
+      readFailedKeys: [keyOf('lead')],
+    })
+
+    expect(after(FOUND, counted)).toBe(FOUND)
+    expect(page(counted, FOUND).ids).toEqual(['f7'])
+    expect(readFailed.findings.map(row => row.finding.id)).toEqual(['f7'])
+  })
+
+  test('shows once through three sessions, as the row of the highest that has it open', () => {
+    const third = (findings: SummaryFinding[]) => session('third', 'worker', listing(findings))
+    const deep = { ...COPY, id: 'f9' }
+    const all = [lead([LEAD]), worker([COPY]), third([deep])]
+    const same = after([], all)
+    const closed = [lead([]), worker([COPY]), third([deep])]
+
+    expect(page(all, same)).toEqual({ ids: ['f1'], count: 1 })
+    expect(page(all, same, { kind: 'fleet', rootKey: keyOf('worker') })).toEqual({ ids: ['f7'], count: 1 })
+    expect(page(closed, after(same, closed)).ids).toEqual([])
+  })
+
+  test('stays on the page of its own session once the row above was handled', () => {
+    const closed = [lead([]), worker([COPY])]
+
+    expect(page(closed, after(FOUND, closed), { kind: 'fleet', rootKey: keyOf('worker') }).ids).toEqual(['f7'])
+  })
+
   test('holds the copy back while the session above is not read yet', () => {
     const summaries = [lead([], { writtenAt: 0 }), worker([COPY])]
     const same = after(FOUND, summaries, NOW, { unread: ['lead'] })
@@ -144,8 +181,40 @@ describe('two different faults', () => {
     expect(page(inTwoFiles, after([], inTwoFiles)).count).toBe(2)
   })
 
+  test('both show when one finding of the other session matches each', () => {
+    const page1 = finding(
+      'f8',
+      'The retry button on the import page sends the file twice after a timeout',
+      'src/a/retry.ts',
+    )
+    const page2 = finding(
+      'f9',
+      'The retry button on the import page sends the file twice after a timeout',
+      'src/b/retry.ts',
+    )
+    const broad = finding('f1', 'The retry button on the import page sends the file twice after a timeout', null)
+    const below = [lead([broad]), worker([page1, page2])]
+    const above = [lead([page1, page2]), worker([broad])]
+
+    expect(page(below, after([], below)).count).toBe(3)
+    expect(page(above, after([], above)).count).toBe(3)
+  })
+
+  test('both show in two repositories, unless they name one file by its full path', () => {
+    const at = (project: string, repo: string) => ({ project, repo })
+    const [shop, site] = [at('/work/shop', 'acme/shop'), at('/work/site', 'acme/site')]
+    const full = { ...LEAD, path: `/work/site/${PATH}:12` }
+    const short = [lead([LEAD], shop), worker([COPY], site)]
+    const named = [lead([full], shop), worker([COPY], site)]
+    const oneRepo = [lead([LEAD], shop), worker([COPY], { ...shop, project: '/trees/shop-2' })]
+
+    expect(page(short, after([], short)).count).toBe(2)
+    expect(page(named, after([], named)).ids).toEqual(['f1'])
+    expect(page(oneRepo, after([], oneRepo)).ids).toEqual(['f1'])
+  })
+
   test('two sessions with none above the other keep both rows', () => {
-    const siblings = [lead([]), worker([COPY]), session('second', 'lead', { findings: [LEAD] })]
+    const siblings = [lead([]), worker([COPY]), session('second', 'lead', listing([LEAD]))]
 
     expect(page(siblings, after([], siblings)).count).toBe(2)
   })

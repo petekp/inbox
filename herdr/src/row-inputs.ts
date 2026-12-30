@@ -56,6 +56,7 @@ export type RowInputs = TabRows &
     tree: SessionTree
     /** The findings of two sessions that name the same fault. */
     same: SameFindings
+    readFailed: readonly SessionKey[]
     sessions: ReadonlyMap<SessionKey, RowSession>
     /** The rows a press settled that keep their place. */
     settled: SettledBySession
@@ -86,7 +87,7 @@ export type RowInputs = TabRows &
   }
 
 export function sessionInputs(
-  { summaries, degraded, unread, terminals, tree, followedKey, same }: Sessions,
+  { summaries, degraded, unread, terminals, tree, followedKey, same, readFailed }: Sessions,
   provider: HerdrProvider,
   settled: SettledViews,
 ) {
@@ -100,6 +101,7 @@ export function sessionInputs(
     sessions,
     tree,
     same,
+    readFailed,
     followedKey,
     settled: settled.rowsBySession(sessions.values()),
     broughtBack: settled.broughtBack,
@@ -180,6 +182,7 @@ const INPUTS: Rules<RowInputs> = {
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
   same: replaced,
+  readFailed: items,
   sessions: mapOf(fieldsOf(SESSION)),
   settled: mapOf<readonly SettledRow[]>(replaced),
   broughtBack: replaced,

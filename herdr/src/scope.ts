@@ -10,6 +10,7 @@ import { buildScopedView, type ScopedView } from '../../core/view/scoped-view'
 import type { SameFindings } from '../../core/view/same-findings'
 import type { HerdrProvider } from './herdr-provider'
 import type { LiveSessions } from './nav-stack'
+import { readFailedIn } from './same-finds'
 import type { SettledBySession } from './settled-views'
 
 /** Every session the look lists, with the tree that says which runs which. */
@@ -17,6 +18,7 @@ export type Sessions = LiveSessions &
   ReturnType<HerdrProvider['list']> & {
     /** The findings of two of them that name the same fault. */
     same: SameFindings
+    readFailed: readonly SessionKey[]
   }
 
 /** The sessions `provider` holds, with `followedKey` the one on the terminal the look follows. It changes nothing. */
@@ -35,6 +37,7 @@ export function sessionsAt(provider: HerdrProvider, followedKey: SessionKey | nu
     followedKey,
     isUnreadable,
     same: provider.store.same.pairs,
+    readFailed: readFailedIn(provider),
   }
 }
 
@@ -55,6 +58,7 @@ export const scopedViewOf = (
       focusedSessionKey: sessions.followedKey,
       settled,
       sameFindings: sessions.same,
+      readFailedKeys: sessions.readFailed,
     },
     sessions.tree,
   )

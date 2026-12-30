@@ -1,4 +1,4 @@
-import { buildSessionTree, type SessionSummary } from '../../core/domain/session-tree'
+import { buildSessionTree, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
 import {
   mergedSameFindings,
   sameFindingsAfter,
@@ -9,6 +9,10 @@ import {
 import type { HerdrProvider } from './herdr-provider'
 import { ReadGate, type ReadContext } from './reads'
 import type { TypedIo } from './typed-files'
+
+/** The sessions whose host could not read their saved inbox, so they list no rows. */
+export const readFailedIn = (provider: HerdrProvider): SessionKey[] =>
+  provider.every.filter(entry => entry.readable?.isReadFailed).map(entry => entry.sessionKey)
 
 /** The one file of the pairs, on this computer, which only this person can read. */
 export type SameIo = Pick<TypedIo, 'read' | 'write' | 'make'> & { path(): string }
@@ -32,6 +36,11 @@ export class SameFinds {
   private readonly saves = new ReadGate(SAVE_LEASE_MS)
 
   constructor(private readonly io: SameIo | null) {}
+
+  /** Whether the file is still to be read. */
+  get isWaiting(): boolean {
+    return this.io !== null && !this.isRead
+  }
 
   /** Reads the file once, before the first rows show. One that can't be read is tried at the next read. */
   async read(): Promise<void> {
@@ -59,7 +68,7 @@ export class SameFinds {
     const isUnchanged = last?.length === summaries.length && last.every((summary, i) => summary === summaries[i])
     if (isUnchanged) return false
     const pressed = provider.every.filter(entry => entry.queue.shown.length > 0).map(entry => entry.sessionKey)
-    const uncertain = [...degraded.flatMap(d => d.affectedSessionKeys), ...pressed]
+    const uncertain = [...degraded.flatMap(d => d.affectedSessionKeys), ...readFailedIn(provider), ...pressed]
     const pairs = sameFindingsAfter(this.pairs, { tree: buildSessionTree(summaries), unread, uncertain }, now)
     this.compared.set(provider, summaries)
     const isChanged = pairs !== this.pairs

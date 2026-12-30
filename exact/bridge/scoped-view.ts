@@ -242,6 +242,7 @@ export function projectScopedSnapshot(input: {
   degraded?: readonly DegradedSource[]
   unreadSessionKeys?: readonly SessionKey[]
   sameFindings?: SameFindings
+  readFailedKeys?: readonly SessionKey[]
   rootKey?: SessionKey | null
   folds?: readonly string[]
   localHost?: string | null
@@ -288,6 +289,7 @@ export function projectScopedSnapshot(input: {
     degradedSources: input.degraded ?? [],
     unreadSessionKeys: input.unreadSessionKeys ?? [],
     sameFindings: input.sameFindings,
+    readFailedKeys: input.readFailedKeys,
     mode: input.mode ?? 'desktop',
   })
 

@@ -25,7 +25,6 @@ import {
   pageRow,
   paintPage,
   pathOf,
-  placeOf,
   scopedRow,
   startedAfresh,
   toTab,
@@ -34,6 +33,7 @@ import { AGENT } from './fixtures'
 import { allOf, openPanel, sessionFiles } from './gpui-stand-in'
 
 const PATH = '/app/inbox/finds/same.json'
+const SHARED = { folder: '/work/shop', branch: null, repo: 'demo/shop' }
 const COPY = scopedRow(WORKER, 'f7')
 const OWN = pageRow('f1')
 const files = new Map<string, string>()
@@ -68,7 +68,7 @@ const finding = (id: string, title: string, path = 'src/import/retry.ts'): Findi
 const LEADS = () => finding('f1', 'The import page retry button sends a file twice when pressed')
 const COPIED = () => finding('f7', 'The retry button on the import page sends the file twice')
 
-function save(a: Agent, findings: Finding[]) {
+function save(a: Agent, findings: Finding[], state: { isReadFailed?: true } = {}) {
   const session = emptySession()
   const from = {
     host: 'claude-code' as const,
@@ -77,8 +77,9 @@ function save(a: Agent, findings: Finding[]) {
     terminal: a.address.replace(/^.*\//, ''),
     writtenAt: now(),
     remoteActions: REMOTE_ACTIONS,
+    ...state,
   }
-  const saved = { ...session, place: placeOf(a), ledger: { ...session.ledger, findings } }
+  const saved = { ...session, place: SHARED, ledger: { ...session.ledger, findings } }
   sessionFiles.set(pathOf(a), JSON.stringify(herdrEnvelope(from, saved)))
 }
 
@@ -147,6 +148,37 @@ for (const label of ['Fix', 'Dismiss'])
     expect(rowsOn(panel)).not.toContain(COPY)
     expect(countOn(panel)).not.toContain('1')
   })
+
+test('the copy shows while the coordinator could not read its saved inbox, and goes once it could', async () => {
+  const panel = await opened([LEADS()], [COPIED()])
+  save(LEAD, [], { isReadFailed: true })
+  await read(panel)
+  expect(rowsOn(panel)).toContain(COPY)
+
+  save(LEAD, [LEADS()])
+  await read(panel)
+  expect(rowsOn(panel)).toEqual([OWN])
+})
+
+test('the copy shows while the coordinator has a file this build cannot read', async () => {
+  const panel = await opened([LEADS()], [COPIED()])
+  const { store } = panel.panel.scopes.provider
+  sessionFiles.set(pathOf(LEAD), JSON.stringify({ format: 99 }))
+  await read(panel)
+
+  expect(store.same.pairs.map(pair => pair.isHandled)).toEqual([false])
+})
+
+test('a file of pairs another version wrote stays as it is', async () => {
+  const text = JSON.stringify({ format: 99, pairs: [] })
+  files.set(PATH, text)
+  const store = new SessionStore(null, io)
+  const panel = await opened([LEADS()], [COPIED()], store)
+  await saved(panel, store)
+
+  expect(rowsOn(panel)).toEqual([OWN])
+  expect(files.get(PATH)).toBe(text)
+})
 
 test('a copy stays away after a restart, once the coordinator changed the words and file of its row and closed it', async () => {
   const store = new SessionStore(null, io)

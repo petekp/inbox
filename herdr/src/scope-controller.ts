@@ -166,7 +166,7 @@ export class ScopeController implements ListHost {
       round.changed()
     }
     try {
-      await same.read()
+      if (same.isWaiting) await same.read()
       await this.provider.refresh(cx, true, Date.now(), { ...hooks, changed })
       const hasNewRows = same.compare(this.provider, Date.now())
       if (this.settleReplies() || hasNewRows || isAfterPress) round.changed()

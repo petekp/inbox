@@ -5,6 +5,7 @@ import { parentClaims, type ParentClaims } from '../../core/remote/session-paren
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { DegradedSource, ScopedUnavailableCause } from '../../core/view/degraded'
+import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
 import type { HostBinding, SessionBinding } from './binding'
 import type { Terminal } from './core'
@@ -129,6 +130,10 @@ type HerdrCatalogEntry = {
   hasInbox?: boolean
 }
 
+/** Whether the session's host could not read its saved inbox, so the view lists no rows. */
+const isReadFailed = ({ sync: { ledger } }: SessionView): boolean =>
+  ledger.is === 'unavailable' && ledger.why === 'read-failed'
+
 const herdrKeyOf = (binding: SessionBinding): SessionKey =>
   sessionKeyOf('herdr', binding.machine ?? 'local', binding.session || binding.terminal)
 
@@ -165,6 +170,7 @@ export async function federatedScopedView(opts: {
   )
   const summaries: SessionSummary[] = []
   const unreadSessionKeys: SessionKey[] = []
+  const readFailedKeys: SessionKey[] = []
   const idByKey = new Map<SessionKey, string>()
   const knownSessionIds = new Set<string>()
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
@@ -294,6 +300,7 @@ export async function federatedScopedView(opts: {
         if (!current) throw new Error('The Inbox is unavailable.')
         expectedDigests.set(sessionKey, current.versions)
         ownRows.set(sessionKey, ownRowsOf(current))
+        if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
         const isReadOnly =
           process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
             ? !current.canPublish || current.envelope.remoteProtocol !== 2
@@ -389,6 +396,7 @@ export async function federatedScopedView(opts: {
               if (!current) throw new Error('The desktop Inbox is unavailable.')
               expectedDigests.set(sessionKey, current.versions)
               ownRows.set(sessionKey, ownRowsOf(current))
+              if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
               if (!current.canPublish) readOnlyKeys.add(sessionKey)
               summaries.push(
                 sessionSummaryOf({
@@ -459,8 +467,9 @@ export async function federatedScopedView(opts: {
   const placed = withParents(summaries, key => herdrMembers.get(key), opts.terminals)
 
   const degraded = [...degradedBySource.values()]
+  const uncertain = [...degraded.flatMap(d => d.affectedSessionKeys), ...readFailedKeys]
   const sameFindings = await bridgeSameFinds.after(
-    { summaries: placed, unread: unreadSessionKeys, uncertain: degraded.flatMap(d => d.affectedSessionKeys) },
+    { summaries: placed, unread: unreadSessionKeys, uncertain },
     herdrEntries.map(([, { binding }]) => binding.localAppHome ?? binding.appHome),
     now,
   )
@@ -471,6 +480,7 @@ export async function federatedScopedView(opts: {
     degraded,
     unreadSessionKeys,
     sameFindings,
+    readFailedKeys,
     mode: opts.mode,
     folds: opts.folds,
     localHost: hostname(),

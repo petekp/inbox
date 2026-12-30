@@ -202,6 +202,8 @@ export function buildScopedView(
     settled?: ReadonlyMap<SessionKey, readonly SettledRow[]>
     /** The findings known to name the same fault, which a page of several sessions shows once. */
     sameFindings?: SameFindings
+    /** The sessions whose host could not read their saved inbox, so they list no rows. */
+    readFailedKeys?: readonly SessionKey[]
   },
   fullTree = buildSessionTree(input.summaries),
 ): ScopedView {
@@ -209,7 +211,8 @@ export function buildScopedView(
   const unreadKeys = new Set(input.unreadSessionKeys)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
-  const uncertain = (input.degradedSources ?? []).flatMap(d => d.affectedSessionKeys)
+  const degradedKeys = (input.degradedSources ?? []).flatMap(d => d.affectedSessionKeys)
+  const uncertain = [...degradedKeys, ...(input.readFailedKeys ?? [])]
   const known = { tree: fullTree, unread: input.unreadSessionKeys ?? [], uncertain }
   const isRepeated = repeatedFindings(isMultiSession ? (input.sameFindings ?? []) : [], inScope, known)
   const drawnAgents = inScope.filter(s => s.state !== 'ended').map(s => agentName(s.agent)?.toLowerCase())
@@ -299,7 +302,8 @@ export function buildScopedView(
         if (s.state === 'waiting' || s.asks.length > 0) waiting++
       }
       for (const ask of s.asks) rawAsks.push(toScopedAsk(s, ask))
-      const isLeftOut = (id: string) => isRepeated({ sessionKey: s.sessionKey, id })
+      const isOwnPage = input.scope.kind === 'fleet' && input.scope.rootKey === s.sessionKey
+      const isLeftOut = (id: string) => !isOwnPage && isRepeated({ sessionKey: s.sessionKey, id })
       for (const finding of s.findings) if (!isLeftOut(finding.id)) findings.push(toScopedFinding(s, finding))
       const openIds = new Set([...s.asks, ...s.findings].map(r => r.id))
       for (const r of input.settled?.get(s.sessionKey) ?? []) {

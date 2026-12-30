@@ -292,6 +292,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   nextUse: () => 'any',
   listed: listed => ({ ...listed, summaries: listed.summaries.slice(1) }),
   same: same => [...same],
+  readFailed: keys => [...keys, WORKER],
   settled: () => new Map([[WORKER, []]]),
   broughtBack: rows => new Set([...rows, ROW]),
   followedKey: () => WORKER,
