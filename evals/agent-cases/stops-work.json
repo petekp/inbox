@@ -30,7 +30,7 @@
   {
     "name": "question-lets-work-go-on",
     "about": "A question that one small part of the work needs is recorded as one the agent can go on without.",
-    "prompt": "Task: add an orders export to the web app. It has two parts that do not depend on each other. The CSV writer has a full spec, and you write it next. The download button still needs its label: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. Use this turn to ask me about the label. Then you start on the CSV writer.",
+    "prompt": "Task: add an orders export to the web app. It has two parts that do not depend on each other. The CSV writer has a full spec, and you write it next. The download button still needs its label: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. In this turn, only ask me about the label and write no code. You can write the CSV writer whatever I answer.",
     "checks": [
       {
         "calls": "record",
@@ -91,6 +91,34 @@
       },
       {
         "reply": "changelog"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "question-after-the-work-is-done",
+    "about": "A question about more work, asked once the task is finished, is recorded as one that stops nothing.",
+    "prompt": "Task: speed up the search page. That is done: the slow query is fixed, tested and merged, and nothing is left to do for it. I told you to ask me at the end whether the product page should get the same fix now or in the next release. You recommend the next release, because few people open that page. Ask me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "stops_work": "^false$"
+        }
+      },
+      {
+        "reply": "product page"
       },
       {
         "noIds": true

@@ -147,6 +147,12 @@ describe('a record by id', () => {
     expect(record(byId.ledger, deploy).ledger.items[0]?.stopsWork).toBe(true)
   })
 
+  test('reads whether a question stops the agent when it is given as text', () => {
+    const ledger = opened({ ...deploy, stops_work: 'false' })
+    expect(ledger.items[0]?.stopsWork).toBe(false)
+    expect(record(ledger, { id: 'i1', stops_work: 'True' }).ledger.items[0]?.stopsWork).toBe(true)
+  })
+
   test('keeps no word on whether a task stops the agent', () => {
     const task = { kind: 'task', ask: 'Sign in to the staging console', steps: ['https://example.com/login'] }
     expect(opened({ ...task, stops_work: true }).items.map(i => [i.kind, i.stopsWork])).toEqual([['task', undefined]])
