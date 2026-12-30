@@ -3412,9 +3412,9 @@ var ANTIGRAVITY = {
     "resume-all": { kind: "full" },
     "not-taking-presses": { kind: "full" },
     "fault-report": { kind: "full" },
-    "next-session": {
+    "project-list": {
       kind: "different",
-      reason: "The side pane draws one conversation and points to no other session. The Herdr look draws the next row for the sessions of the agy CLI."
+      reason: "The side pane draws one conversation and lists no projects. The Herdr look lists them for the sessions of the agy CLI."
     },
     "named-session": {
       kind: "different",
@@ -3577,9 +3577,9 @@ var CLAUDE_CODE = {
     },
     "not-taking-presses": { kind: "full" },
     "fault-report": { kind: "full" },
-    "next-session": {
+    "project-list": {
       kind: "unsupported",
-      reason: "A pane draws one conversation and knows of no other session, so an empty tab points to none."
+      reason: "A pane draws one conversation and knows of no other session, so an empty tab lists no projects."
     },
     "named-session": {
       kind: "different",
@@ -3787,9 +3787,9 @@ var CODEX = {
     },
     "not-taking-presses": { kind: "full" },
     "fault-report": { kind: "full" },
-    "next-session": {
+    "project-list": {
       kind: "unsupported",
-      reason: "The tab draws one chat and knows of no other session, so an empty tab points to none."
+      reason: "The tab draws one chat and knows of no other session, so an empty tab lists no projects."
     },
     "named-session": {
       kind: "different",
@@ -3964,9 +3964,9 @@ var OMP = {
     },
     "not-taking-presses": { kind: "full" },
     "fault-report": { kind: "full" },
-    "next-session": {
+    "project-list": {
       kind: "unsupported",
-      reason: "The panel draws one omp session and knows of no other, so an empty tab points to none."
+      reason: "The panel draws one omp session and knows of no other, so an empty tab lists no projects."
     },
     "named-session": {
       kind: "different",
@@ -7904,7 +7904,7 @@ function helpKeys(look) {
         collapseKey,
         foldAllKey,
         undoKey,
-        { keys: NOT_NOW_KEY, does: "Put away the next session's row on an empty tab" },
+        { keys: NOT_NOW_KEY, does: "Put away another project's open question on an empty tab" },
         ...PR_TAB_HELP_KEYS,
         { keys: "?", does: "Open or close help" },
         { keys: "esc", does: "Close help, or move focus back to the agent's terminal" }
@@ -15636,6 +15636,8 @@ var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, 
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var STEP_LINE_PT = 18 * SPACE_UNIT;
+var NARROW_STEP_LINE_PT = 9 * SPACE_UNIT;
 var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
@@ -21029,29 +21031,16 @@ function drawLine(line, isSelected, d) {
 var EMPTY_TITLES = {
   needsYou: NOTHING_NEEDED_TEXT,
   findings: "No findings yet",
-  needsYouFirst: "Nothing needed yet",
-  needsYouHere: "Nothing needed in this session",
-  findingsHere: "No findings in this session",
-  needsYouAnywhere: "Nothing needed in any session",
-  findingsAnywhere: "No findings in any session",
   prs: "No PRs",
   prsFetching: "Checking for PRs\u2026"
 };
+var TITLES_OVER_LIST = {
+  needsYou: "Nothing needed in this session",
+  findings: "Nothing found in this session",
+  prs: "No PRs in this session"
+};
 function readingSessionsText(unread) {
   return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}\u2026`;
-}
-var workingText = (working) => working === 0 ? "No sessions are working." : working === 1 ? "1 session is working." : `${working} sessions are working.`;
-function textWithElsewhere(tab, elsewhere, explains) {
-  const { isNextDrawn, isNothingAnywhere, working, unread, isFirstTime } = elsewhere;
-  const isAsks = tab === "needsYou";
-  const here = isAsks ? EMPTY_TITLES.needsYouHere : EMPTY_TITLES.findingsHere;
-  if (isNextDrawn)
-    return { title: here, hint: null };
-  if (!isNothingAnywhere)
-    return { title: here, hint: unread > 0 ? readingSessionsText(unread) : null };
-  if (isFirstTime)
-    return { title: isAsks ? EMPTY_TITLES.needsYouFirst : EMPTY_TITLES.findings, hint: explains };
-  return { title: isAsks ? EMPTY_TITLES.needsYouAnywhere : EMPTY_TITLES.findingsAnywhere, hint: workingText(working) };
 }
 var EMPTY_STATUS_TEXT = {
   title: screenTabOf("overview").label,
@@ -21079,10 +21068,11 @@ function emptyTab(view, look) {
     if (look.drawn > 0)
       return null;
     const { refresh } = view.prs;
-    const unread = look.unreadSessions ?? 0;
+    const { isOverList = false, unreadSessions: unread = 0 } = look;
+    const none = isOverList ? TITLES_OVER_LIST.prs : EMPTY_TITLES.prs;
     return {
-      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
-      hint: ghNoticeOf(view.prs.gh)?.text ?? prsEmptyHint(look.place),
+      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : none,
+      hint: ghNoticeOf(view.prs.gh)?.text ?? (isOverList ? null : prsEmptyHint(look.place)),
       under: refresh ? { is: "pr-refresh", refresh } : null,
       titleMark: null
     };
@@ -21094,8 +21084,13 @@ function emptyTab(view, look) {
   const hint = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
   const unread = look.unreadSessions ?? 0;
   if (unread > 0)
-    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } };
-  const shown = look.elsewhere ? textWithElsewhere(look.tab, look.elsewhere, hint) : { title: EMPTY_TITLES[look.tab], hint };
+    return {
+      title: readingSessionsText(unread),
+      hint: look.isOverList ? null : hint,
+      under: null,
+      titleMark: { isRunning: true }
+    };
+  const shown = look.isOverList ? { title: TITLES_OVER_LIST[look.tab], hint: null } : { title: EMPTY_TITLES[look.tab], hint };
   const { text, isChecking } = nothingText(view.sync.ledger, shown.title);
   return { title: text, hint: shown.hint, under: null, titleMark: { isRunning: isChecking } };
 }
