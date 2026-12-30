@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-30T16:54:40.900Z. 1349235 characters follow.
+// Built at 2026-12-30T18:32:31.300Z. 1355900 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2550,6 +2550,10 @@ function isUnconfirmedSendRunning(last, sent) {
   const { delivery } = last;
   return delivery?.state === "unconfirmed" && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
 }
+function isSendLost(last, sent) {
+  const state = last.delivery?.state;
+  return state === "failed" || state === "unconfirmed" && !isUnconfirmedSendRunning(last, sent);
+}
 function isMessageOnItsWay(last, { sent, presence }) {
   const state = last.delivery?.state;
   if (state === "queued")
@@ -3333,15 +3337,20 @@ function localLast(last, pressed, pending) {
   return { ...message, result, ...keptOn(others) };
 }
 function keptFrom(previous, press, sending = []) {
-  const replyId = previous?.explanation?.replyId;
+  const explanation = explanationKept(previous?.explanation, press);
   const askedAt = reviewAskedAt(previous);
   const earlierSends = sendsToKeep(previous, sending);
   return {
-    ...replyId ? { explanation: { replyId } } : {},
+    ...explanation ? { explanation } : {},
     ...askedAt === null ? {} : { reviewAskedAt: askedAt },
     ...earlierSends.length > 0 ? { earlierSends, ...askedIn(previous) } : {},
     ...keptOn(pressesToKeep(previous, press))
   };
+}
+function explanationKept(explanation, press) {
+  if (press.action !== "explain")
+    return explanation;
+  return explanation?.replyId ? { replyId: explanation.replyId } : undefined;
 }
 var askedIn = (last) => last?.asked === undefined ? {} : { asked: last.asked };
 function retryOf(id, last) {
@@ -4142,12 +4151,16 @@ function laterReply(c, lastActions) {
   const isLater = last.at > c.at || c.replyOnItsWayAt !== undefined && last.at >= c.replyOnItsWayAt;
   return isLater ? last : null;
 }
-var isRepliedSince = (c, lastActions) => laterReply(c, lastActions) !== null;
+function isReplyLostSince(c, { lastActions, sent }) {
+  const reply = laterReply(c, lastActions);
+  return reply !== null && isSendLost(reply, sent);
+}
+var isRepliedSince = (c, sends) => laterReply(c, sends.lastActions) !== null && !isReplyLostSince(c, sends);
 
 // ../core/view/press-reducer.ts
-function isDoneNoticeDue(c, { ledger, lastActions }) {
+function isDoneNoticeDue(c, s) {
   const isUntold = c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification;
-  return isUntold && c.item?.turn === ledger.turn && !isRepliedSince(c, lastActions);
+  return isUntold && c.item?.turn === s.ledger.turn && !isRepliedSince(c, s);
 }
 var STALE_TEXT = "This changed before your press. Nothing was sent.";
 function noteText() {
@@ -4166,17 +4179,21 @@ function withQueued(last, effects) {
 }
 
 // ../core/view/feedback.ts
+var notSentOf = (f) => f?.is === "notSent" ? f : f?.is === "local" ? f.unsent ?? null : null;
+function besideNotSent(f, saved) {
+  const unsent = notSentOf(saved);
+  return f.is === "local" && unsent ? { ...f, unsent } : f;
+}
 function markedFeedbackText(f, isMarkDone, look) {
   return f.is === "done" && isMarkDone ? f.label : feedbackText(f, look);
 }
-function rowFeedbackText(row, look) {
-  const f = row.feedback;
+function rowFeedbackText(row, look, f = row.feedback) {
   if (!f)
     return null;
   const there = row.otherMachine?.name ?? null;
   if (!isHandedOffDone(row))
     return feedbackText(f, look, there);
-  return f.is === "done" ? f.label : f.is === "local" ? localText(f.result, look, there) : feedbackText(f, look, there);
+  return f.is === "done" ? f.label : f.is === "local" && !f.unsent ? localText(f.result, look, there) : feedbackText(f, look, there);
 }
 function pressUnderWaySince(f) {
   if (f?.is === "sending")
@@ -4214,7 +4231,8 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
     return shown;
   const talk = statuses.flatMap(({ press, f }) => press.kind === "talk" && isWaiting(f) ? [f] : [])[0];
   const talkOutSince = talk?.is === "sending" ? talk.sentAt : talk?.at;
-  return { ...shown, ...talkOutSince === undefined ? {} : { talkOutSince } };
+  const unsent = statuses.map(({ f }) => f).find((f) => f.is === "notSent");
+  return { ...shown, ...talkOutSince === undefined ? {} : { talkOutSince }, ...unsent ? { unsent } : {} };
 }
 function pressStatus(id, last, turns, now, reportedAt) {
   if (last.kind === "local") {
@@ -4273,7 +4291,7 @@ function feedbackIn(id, state, last, note, turns, now, reportedAt) {
   if (state.is !== "held")
     return f;
   const isReplySince = last !== undefined && isReplyAction(last.action) && last.at >= state.at;
-  const isFailedReply = f?.is === "notSent" && isReplySince && isFailedPress(last);
+  const isFailedReply = notSentOf(f) !== null && isReplySince && isFailedPress(last);
   return f?.is === "note" || isFailedReply ? f : { is: "closed", label: state.label, at: state.at };
 }
 var fixLabel = (f) => f.kind === "opportunity" ? "Do it" : "Fix";
@@ -4320,11 +4338,11 @@ function pressLabel(step, last) {
 }
 var STILL_WAITING_AFTER = new Set(["check-fix"]);
 function isFailure(f) {
-  return f?.is === "notSent" || f?.is === "local" && f.result.state === "failed";
+  return notSentOf(f) !== null || f?.is === "local" && f.result.state === "failed";
 }
 var feedbackTone = (f) => isFailure(f) ? "error" : "muted";
 function isDoneResult(f) {
-  return f?.is === "done" || f?.is === "local" && f.result.state === "done";
+  return f?.is === "done" || f?.is === "local" && f.result.state === "done" && f.unsent === undefined;
 }
 function hasAge(f) {
   return f.is === "done" || f.is === "working" || f.is === "stillOpen" || f.is === "noComparison" || f.is === "sending" || f.is === "queued" || f.is === "unconfirmed" || f.is === "closed";
@@ -4338,6 +4356,13 @@ function isPressOut(f) {
 function isStatusUnderActions(f, isOpen) {
   const isDoneStillWaiting = f?.is === "done" && f.isStillWaiting === true;
   return isOpen && (isPressOut(f) || f?.is === "local" || isDoneStillWaiting);
+}
+function statusPlaces(f, isOpen) {
+  if (f?.is === "local" && f.unsent) {
+    const { unsent, ...result } = f;
+    return { atTitle: unsent, underActions: isOpen ? result : null };
+  }
+  return isStatusUnderActions(f, isOpen) ? { atTitle: null, underActions: f } : { atTitle: f, underActions: null };
 }
 var holdsStatusWhileOut = (kind) => kind === "mark";
 var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
@@ -4362,19 +4387,14 @@ function localText(r, look, there) {
   const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
   return `${text}${isCommand ? `. ${runIt(look, there)}` : ""}`;
 }
-var STOPPED_WARNING = "Not sent until you write to Claude: you stopped this session.";
-var warningOf = (isSendHeld, sends, shown) => {
-  const isRefusalShown = shown?.includes(STOPPED_REASON) ?? false;
-  return isSendHeld && sends && !isRefusalShown ? STOPPED_WARNING : null;
-};
-var stoppedWarningOf = (isSendHeld, buttons, shown) => warningOf(isSendHeld, buttons.some((b) => b.kind === "talk" || b.kind === "handoff" || b.kind === "mark"), shown);
-var prStoppedWarningOf = (isSendHeld, buttons, shown) => warningOf(isSendHeld, buttons.some((b) => b.kind === "talk" || b.kind === "handoff"), shown);
 function feedbackText(f, look, there = null) {
   switch (f.is) {
     case "note":
       return noteText();
-    case "local":
-      return f.result.state === "done" ? `✓ ${localText(f.result, look, there)}` : localText(f.result, look, there);
+    case "local": {
+      const text = `${f.result.state === "done" ? "✓ " : ""}${localText(f.result, look, there)}`;
+      return f.unsent ? `${feedbackText(f.unsent, look)}${DOT}${text}` : text;
+    }
     case "sending":
       return f.label;
     case "queued":
@@ -5663,6 +5683,15 @@ function partPt(above, below) {
 }
 var COLLAPSED_TITLE_LINES = 2;
 
+// ../core/view/stopped-warning.ts
+var STOPPED_WARNING = "Not sent until you write to Claude: you stopped this session.";
+var warningOf = (isSendHeld, sends, shown) => {
+  const isRefusalShown = shown?.includes(STOPPED_REASON) ?? false;
+  return isSendHeld && sends && !isRefusalShown ? STOPPED_WARNING : null;
+};
+var stoppedWarningOf = (isSendHeld, buttons, shown) => warningOf(isSendHeld, buttons.some((b) => b.kind === "talk" || b.kind === "handoff" || b.kind === "mark"), shown);
+var prStoppedWarningOf = (isSendHeld, buttons, shown) => warningOf(isSendHeld, buttons.some((b) => b.kind === "talk" || b.kind === "handoff"), shown);
+
 // ../core/view/action-plan.ts
 var CHOICE_KEYS = [..."abcfghilm"];
 function showsCompare(item) {
@@ -5838,8 +5867,9 @@ function rowKeyPlan(r, isAllShown, outside = null) {
   const keys = [];
   const choices = connector === "results" ? results : keys;
   const more = [];
-  const unsent = r.feedback?.is === "notSent" || r.feedback?.is === "unconfirmed" ? r.feedback : null;
-  const refusal = unsent?.is === "notSent" ? unsent.reason : null;
+  const refused = notSentOf(r.feedback);
+  const unsent = r.feedback?.is === "unconfirmed" ? r.feedback : refused;
+  const refusal = refused?.reason ?? null;
   const retry = isRetryRefused(refusal, outside) ? null : unsent?.retry;
   if (retry) {
     const retryId = actionId(retry);
@@ -6067,7 +6097,9 @@ function inboxView({
   const isAnswerHeld = (c) => isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs);
   const isHeld = (c) => {
     const since = replies[c.id];
-    return since !== undefined && since <= closedAt(c) && !isOwnClose(c);
+    const last = lastActions[c.id];
+    const isReplyLost = last !== undefined && isReplyAfter(c, last) && isSendLost(last, sent);
+    return since !== undefined && (isReplyLost || since <= closedAt(c) && !isOwnClose(c));
   };
   const isDiscarded = (c) => (discarded[c.id] ?? -Infinity) >= closedAt(c);
   const isHeldPressPlaced = (id) => {
@@ -11604,7 +11636,7 @@ function hasNotMoved(ui, out) {
   const isLastPress = ui.nextPressId === out.pressId + 1;
   return ui.tab === out.tab && writingOn(ui) === null && isQuiet && isLastPress;
 }
-var isNotSentShown = (view, id) => allRows(view).find((r) => r.id === id)?.feedback?.is === "notSent";
+var isNotSentShown = (view, id) => notSentOf(allRows(view).find((r) => r.id === id)?.feedback ?? null) !== null;
 function pressSettled(ui, view, pressId, outcome, now) {
   const out = ui.pressesOut[pressId];
   if (out === undefined)
@@ -11784,7 +11816,9 @@ var withSeenClosed = (ui, view, now) => ({
 function resultsIn(view, now) {
   const rows = allRows(view).map((r) => ({ id: r.id, f: r.feedback }));
   const prs = Object.entries(view.lastActions).filter(([id]) => isPrRowId(id)).map(([id, last]) => ({ id, f: feedbackOf(id, last, undefined, view.turns, now) }));
-  return [...rows, ...prs].flatMap(({ id, f }) => {
+  return [...rows, ...prs].flatMap(({ id, f: shown }) => {
+    const { atTitle, underActions } = statusPlaces(shown, true);
+    const f = underActions ?? atTitle;
     if (!f)
       return [];
     const isCovering = f.is === "local" || f.is === "note";
@@ -12402,6 +12436,45 @@ function namedPart(view, id, sent) {
   return points ? { ...sent, text: answersLabel(points, sent.points) } : sent;
 }
 
+// src/press-line.ts
+var shownResultOf = (f) => f?.ran ? { is: "local", result: f.ran } : f?.source ?? null;
+var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
+
+// src/row-status.ts
+function rowStatus(f, words) {
+  const lineOf = (part) => {
+    const text = words(part);
+    return text ? { text, tone: feedbackTone(part), source: part } : null;
+  };
+  const { atTitle, underActions } = statusPlaces(f, true);
+  if (!atTitle || !underActions)
+    return lineOf(f);
+  const [above, open] = [lineOf(atTitle), lineOf(underActions)];
+  return open && above ? { ...open, above } : open ?? above;
+}
+var isOpenResult = (l) => l?.source?.is === "local";
+function overPublished(line, published) {
+  if (line === null)
+    return published;
+  if (line.isKept && isOpenResult(published))
+    return { ...published, above: line };
+  const notSent = published?.above ?? (published?.source?.is === "notSent" ? published : undefined);
+  const isOpenAlone = (line.isOpen === true || isOpenResult(line)) && line.above === undefined;
+  return isOpenAlone && notSent ? { ...line, above: notSent } : line;
+}
+function joinedLine(line) {
+  if (!line?.above)
+    return line;
+  const { above, ran: _ran, ...open } = line;
+  const result = shownResultOf(line);
+  return {
+    ...open,
+    text: `${above.text}${DOT}${line.text}`,
+    tone: "error",
+    source: result && besideNotSent(result, above.source ?? null)
+  };
+}
+
 // src/out.ts
 var REREAD_AFTER_MS = 5000;
 var GIVE_UP_MS = 15000;
@@ -12482,7 +12555,7 @@ function settleOuts(outs, view, lastPress, now) {
   const end = (out, outcome) => settled.ended.push({ sender: out.sender, uiPressId: out.uiPressId, outcome });
   for (const out of outs) {
     if (lastPress?.id === out.pressId && lastPress.outcome === "refused") {
-      settled.lines[out.rowId] = refusedLine(lastPress.why);
+      settled.lines[out.rowId] = lineOfKind(refusedLine(lastPress.why), out.kind);
       end(out, { error: lastPress.why, note: null, isUnconfirmed: false });
       continue;
     }
@@ -12536,7 +12609,16 @@ function isButtonOut(outs, press) {
   return outs.some((o) => !o.shown && o.rowId === rowId && (rowId === GOAL_KEYS_ID || o.action === action));
 }
 var withOutButtons = (buttons, outs) => buttons.map((b) => b.does.is === "press" && isButtonOut(outs, b.does.press) ? { ...b, label: b.outLabel ?? b.label, isOut: true } : b);
-var isUndelivered = (line) => line.source.is === "notSent" || line.source.is === "unconfirmed";
+var isUndelivered = (line) => line.above !== undefined || line.source.is === "notSent" || line.source.is === "unconfirmed";
+var lineOfKind = (line, kind) => kind === "local" && line.source.is === "notSent" ? { ...line, isOpen: true } : line;
+var refusedOutcome = (error, isMadeAgain) => ({
+  error,
+  note: null,
+  isUnconfirmed: false,
+  ...isMadeAgain ? { isMadeAgain } : {}
+});
+var isOpenLine = (line) => line.source.is === "local" || line.isOpen === true;
+var isFailedOpen = (line) => isOpenLine(line) && (line.isOpen === true || isFailure(shownResultOf(line)));
 var outByRow = (outs) => new Map(outs.flatMap((o) => o.shown ? [] : [[o.rowId, o]]));
 function rowLineOf(outs, lines) {
   const byRow = outByRow(outs);
@@ -12544,11 +12626,13 @@ function rowLineOf(outs, lines) {
     const out = byRow.get(id);
     const refused = lines[id];
     const source = out?.pending;
-    if (!source || refused)
+    const isRefusedAlone = refused !== undefined && !(refused.isKept && source?.is === "local");
+    if (!source || isRefusedAlone)
       return refused ?? null;
+    const above = refused && { above: refused };
     if (out.result)
-      return { ...resultLine(out.result, out.machine), source, ran: out.result };
-    return { text: feedbackText(source, "herdr"), tone: "muted", source };
+      return { ...resultLine(out.result, out.machine), source, ran: out.result, ...above };
+    return { text: feedbackText(source, "herdr"), tone: "muted", source, ...above };
   };
 }
 function drawOuts(blocks, outs, lines) {
@@ -12556,20 +12640,23 @@ function drawOuts(blocks, outs, lines) {
     return blocks;
   const byRow = outByRow(outs);
   const lineOf = rowLineOf(outs, lines);
+  const joinedOver = (id, published) => {
+    const line = lineOf(id);
+    return line ? joinedLine(overPublished(line, published && { ...published, source: published.source ?? null })) : published;
+  };
   const isSavingGoal = byRow.get(GOAL_KEYS_ID)?.action === "type";
   const isBarShown = isGoalBarShown(isSavingGoal ? "saving" : null);
   const shown = isBarShown ? blocks : blocks.filter((b) => !(b.kind === "note" && b.bar));
   return shown.map((b) => {
-    if (b.kind === "row" || b.kind === "pr" || b.kind === "line" || b.kind === "banner") {
-      const line = lineOf(b.id);
-      return { ...b, buttons: withOutButtons(b.buttons, outs), ...line ? { feedback: line } : {} };
-    }
+    if (b.kind === "row")
+      return { ...b, buttons: withOutButtons(b.buttons, outs), feedback: overPublished(lineOf(b.id), b.feedback) };
+    if (b.kind === "pr" || b.kind === "line" || b.kind === "banner")
+      return { ...b, buttons: withOutButtons(b.buttons, outs), feedback: joinedOver(b.id, b.feedback) };
     if (b.kind === "empty" && b.under) {
-      const line = lineOf(b.under.id);
       const under = {
         ...b.under,
         buttons: withOutButtons(b.under.buttons, outs),
-        ...line ? { feedback: line } : {}
+        feedback: joinedOver(b.under.id, b.under.feedback)
       };
       return { ...b, under };
     }
@@ -12585,7 +12672,7 @@ function drawOuts(blocks, outs, lines) {
         decided: b.decided.map((c) => ({
           ...c,
           buttons: byRow.get(c.id)?.action === "type" ? [] : withOutButtons(c.buttons, outs),
-          feedback: lineOf(c.id) ?? c.feedback
+          feedback: joinedOver(c.id, c.feedback)
         }))
       };
     return b;
@@ -13395,7 +13482,8 @@ function openButton(row, { name, preview, opens }, look) {
   if (!target)
     return null;
   const press = { action: "open-point", id: row.id, name };
-  const f = row.feedback?.is === "local" && row.feedback.result.action === actionId(press) ? row.feedback : null;
+  const { underActions } = statusPlaces(row.feedback, true);
+  const f = underActions?.is === "local" && underActions.result.action === actionId(press) ? underActions : null;
   return {
     label: openPointLabel(target, row.otherMachine),
     press,
@@ -13481,7 +13569,8 @@ function failedSendText(ui, row, look) {
     return ui.errors[row.id]?.text ?? null;
   if (ui.notes[row.id])
     return noteText();
-  return row.feedback?.is === "notSent" ? feedbackText(row.feedback, look) : null;
+  const unsent = notSentOf(row.feedback);
+  return unsent && feedbackText(unsent, look);
 }
 function openField2(ui, views, unsent) {
   const name = ui.pointsPage?.field?.name;
@@ -13673,6 +13762,7 @@ function newsOf(entry, press) {
   const last = entry?.view?.lastActions[rowId];
   return {
     newest: entry?.queue.newestLike(press),
+    opened: entry?.queue.opens.get(rowId),
     line: entry?.queue.lines[rowId],
     lastAt: Math.max(last?.at ?? 0, last?.result?.at ?? 0),
     isFailed: last?.delivery?.state === "failed"
@@ -13681,8 +13771,8 @@ function newsOf(entry, press) {
 function endedNow(result, entry, press) {
   const was = newsOf(entry, press);
   const isPassed = () => {
-    const { newest, line, lastAt, isFailed } = newsOf(entry, press);
-    const hasLaterPress = newest !== was.newest || lastAt > Math.max(was.lastAt, result.at);
+    const { newest, opened, line, lastAt, isFailed } = newsOf(entry, press);
+    const hasLaterPress = newest !== was.newest || opened !== was.opened || lastAt > Math.max(was.lastAt, result.at);
     const hasNewLine = line !== undefined && line !== was.line;
     return hasLaterPress || hasNewLine || isFailed && !was.isFailed;
   };
@@ -13698,10 +13788,16 @@ function openHere(results, key, press, opens, on) {
   if (isRunningHere(results.get(key), action))
     return false;
   const pending = { ...pendingResult(opens, Date.now()), action };
+  let shown = pending;
   const end = (result, cx) => {
-    if (results.get(key) !== pending)
+    if (results.get(key) !== shown)
       return false;
-    results.set(key, endedNow(result, on.entry, press));
+    if (result.state === "done") {
+      on.entry?.queue.opens.set(pressRowId(press), `list ${pending.at}`);
+      on.entry?.queue.rowLines.openWorked(pressRowId(press));
+    }
+    shown = endedNow(result, on.entry, press);
+    results.set(key, shown);
     cx.notify();
     return true;
   };
@@ -13728,9 +13824,16 @@ function openHere(results, key, press, opens, on) {
     }
     runCx.notify();
   });
-  if (isStarted)
-    results.set(key, pending);
-  return isStarted;
+  if (!isStarted)
+    return false;
+  results.set(key, pending);
+  try {
+    on.cx.timer.after(GIVE_UP_MS, (later) => {
+      if (shown === pending)
+        end(failed(`it did not finish within ${GIVE_UP_MS / 1000} seconds`), later);
+    });
+  } catch {}
+  return true;
 }
 
 // src/draw-scoped-buttons.ts
@@ -13884,15 +13987,21 @@ function scopedFieldOf(rowId, isDiscard) {
     })
   };
 }
+function notSentOn(rowId, entry, line) {
+  const last = line?.above ?? line;
+  if (last?.source.is === "notSent" && !last.isOpen)
+    return last;
+  const view = entry?.view;
+  const press = view?.lastActions[rowId];
+  const saved = view && press ? notSentOf(feedbackOf(rowId, press, undefined, view.turns, press.at)) : null;
+  return saved && rowStatus(saved, (f) => feedbackText(f, "herdr"));
+}
 function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
   const reason = pressErrors.get(blockId);
   const failed = reason ? { text: reason, tone: "error", source: { is: "notSent", reason, retry: null } } : null;
   const line = entry?.queue.lines[rowId];
-  if (local && failed === null) {
-    const ran = resultLine(local, entry?.machine ?? null);
-    const isDone = isDoneResult(ran.source);
-    return line?.unsent && !isDone ? besideUnsent(ran, { ...line, text: line.unsent }) : ran;
-  }
+  if (local && failed === null)
+    return overPublished(resultLine(local, entry?.machine ?? null), notSentOn(rowId, entry, line));
   if (failed && line?.unsent)
     return besideUnsent(failed, { ...line, text: line.unsent });
   if (failed)
@@ -14112,7 +14221,7 @@ class ResumeAll {
           errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text);
         later.notify();
       };
-      const sent = { queue, sender: "scoped", uiPressId, press: RESUME };
+      const sent = { queue, sender: "scoped", uiPressId, press: RESUME, kind: null };
       return { key, uiPressId, start: new PressStart(sent, cx, checked) };
     });
     for (const key of keys) {
@@ -14330,7 +14439,7 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
   };
 }
-var prFeedbackOf = (row, lookup, pressErrors, local) => rowFeedbackOf(`scoped:${row.key}`, `pr:${row.pr.ref}`, lookup(row.owningSessionKey), pressErrors, local);
+var prFeedbackOf = (row, lookup, pressErrors, local) => joinedLine(rowFeedbackOf(`scoped:${row.key}`, `pr:${row.pr.ref}`, lookup(row.owningSessionKey), pressErrors, local));
 function prRowBlock(row, { ui, actions, lookup }, unlisted) {
   const blockId = `scoped:${row.key}`;
   const rowId = `pr:${row.pr.ref}`;
@@ -15606,10 +15715,6 @@ function messagePageBlocks(message, under, tab) {
   return [...said, ...tab === "needsYou" ? under.top : [], ...groups];
 }
 
-// src/press-line.ts
-var shownResultOf = (f) => f?.ran ? { is: "local", result: f.ran } : f?.source ?? null;
-var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
-
 // src/draw-prs.ts
 var LOOK = "herdr";
 var PLACE = "session";
@@ -15637,6 +15742,7 @@ function prFeedback(screen, id) {
   const aged = { lead: markedFeedbackText(f, false, LOOK), at: f.at };
   return { text: agedText(aged, now), tone, source: f, aged };
 }
+var placed = (line) => line?.source?.is === "local" ? rowStatus(line.source, (part) => feedbackText(part, LOOK)) : line;
 var markOf4 = (m) => ({
   text: m.text,
   tone: m.tone,
@@ -15658,7 +15764,7 @@ function threadRow(screen, pr, t, presses) {
     mark: markOf4(text.mark),
     title: text.title,
     age: t.at === null ? null : shortAgo(screen.now - t.at),
-    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
+    feedback: placed(feedback) ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
     settled: null,
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
@@ -15687,7 +15793,7 @@ function checkRow(screen, pr, c, presses) {
     mark: markOf4(text.mark),
     title: text.lead ? `${text.lead} / ${text.title}` : text.title,
     age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
-    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
+    feedback: placed(feedback) ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
@@ -16591,7 +16697,7 @@ function prLineOut(pr, { outs, lines }) {
   const opened = pressed(open);
   const moved = pressed(key);
   const result = opened.line?.source.is === "local" ? opened.line.source.result : null;
-  const failure = [opened.line, moved.line].find((l) => l !== null && (isUndelivered(l) || l.tone === "error")) ?? null;
+  const failure = [opened.line, moved.line].map((l) => l?.above && !isFailedOpen(l) ? l.above : joinedLine(l)).find((l) => l?.tone === "error" || l?.source?.is === "unconfirmed") ?? null;
   return {
     ...pr,
     ...opened.isOut && open ? { open: { ...open, isOut: true }, opening: "opening" } : {},
@@ -16709,7 +16815,7 @@ function rowBlock(row, ui, selected, screen) {
     mark: markOf2(rowMark(row)),
     title: rowTitle(row, LOOK2),
     age: rowAge(row, screen.now),
-    feedback: text && f ? { text, tone: feedbackTone(f), source: f } : null,
+    feedback: f && rowStatus(f, (part) => rowFeedbackText(row, LOOK2, part)),
     settled: null,
     isDim: false,
     isSelectable: true,
@@ -17818,7 +17924,12 @@ var NO_LINES_ABOVE = {
 };
 var HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS;
 var heldKey = (r) => r.settled ? `settled ${r.id}` : r.id;
-var isStatusUnder = (r) => r.feedback !== null && (r.isStatusHeldUnder === true || isStatusUnderActions(r.feedback.source, hasActions(r)));
+var isStatusUnder = (r) => {
+  if (r.feedback === null)
+    return false;
+  const isBesideMessage = r.feedback.above !== undefined && hasActions(r);
+  return r.isStatusHeldUnder === true || isBesideMessage || isStatusUnderActions(r.feedback.source, hasActions(r));
+};
 var lineOf3 = (f, cameAt, isAgain, isSwapped = false) => ({
   text: f.text,
   tone: f.tone,
@@ -17891,9 +18002,11 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fa
     comes.set(key, come);
     return comingRow(b, { cameAt: come.at, isAgain: come.isAgain, isSwapped: come.isSwapped });
   };
-  const shown = blocks.map((b) => {
-    if (b.kind !== "row")
-      return b;
+  const shown = blocks.map((drawn) => {
+    if (drawn.kind !== "row")
+      return drawn;
+    const above = drawn.feedback?.above;
+    const b = above && !hasActions(drawn) ? { ...drawn, feedback: { ...above, source: above.source ?? null } } : drawn;
     const key = heldKey(b);
     const f = b.feedback;
     const source = f?.source ?? null;
@@ -17905,12 +18018,13 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fa
       return bareRow(b, key);
     }
     const isUnder = isStatusUnder(b);
-    const ownStatus = f !== null && !isUnder ? f : null;
+    const ownStatus = above ? { ...above, source: above.source ?? null } : f !== null && !isUnder ? f : null;
     const wasAfter = last.afterTitle.get(key);
     const goingAfter = last.goes.get(key);
-    const held = last.held.get(key);
+    const lastHeld = last.held.get(key);
+    const held = above && lastHeld === null ? undefined : lastHeld;
     const kept = held !== undefined ? held : !isAtOnce && wasAfter !== undefined && ownStatus === null ? lettingGo(wasAfter, now) : isLetGo(goingAfter, now) ? goingAfter : undefined;
-    const isStarting = kept === undefined && f !== null && isUnder && (isUnderWay || source?.is === "queued");
+    const isStarting = kept === undefined && !above && f !== null && isUnder && (isUnderWay || source?.is === "queued");
     if (kept === null || isStarting) {
       next.set(key, null);
       lineless.add(key);
@@ -17938,11 +18052,11 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fa
     const isAgain = isComeAgain || isKeptComing && kept.line.isAgain === true;
     const isSwapped = isAfterLeave || isKeptComing && kept.line.isSwapped === true;
     const own = ownStatus !== null ? lineOf3(ownStatus, cameAt, isAgain, isSwapped) : null;
-    const isOwnFailure = f !== null && isFailure(f.source);
+    const isOwnFailure = above !== undefined || f !== null && isFailure(f.source);
     const step = stepHeldLine(kept, { own, isOwnFailure, isUnder: f !== null && isUnder, isPressUnderWay: isUnderWay }, now, HELD_LEAVE_MS);
     if (step.kept)
       next.set(key, step.kept);
-    const d = step.drawn;
+    const d = step.drawn ?? (above && own ? { line: own, isHidden: false, leftAt: null } : null);
     if (!d && !own)
       lineless.add(key);
     if (!d)
@@ -21963,7 +22077,8 @@ function timePress(page, pane, c, cx) {
   const rowId = pressRowId(c.press);
   const does = buttonOf(pane.blocks, c.press)?.does;
   const drawn = pane.viewDrawn(page) ?? page.entry.view;
-  page.entry.keepAsked(c.press, does?.is === "press" ? does.kind : null, drawn?.drawnVersions.rows[rowId]);
+  const kind = does?.is === "press" ? does.kind : null;
+  page.entry.keepAsked(c.press, kind, drawn?.drawnVersions.rows[rowId]);
   let isMadeAgain = false;
   const tellIfAway = () => {
     const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
@@ -21977,7 +22092,7 @@ function timePress(page, pane, c, cx) {
     else
       later.notify();
   };
-  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press };
+  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press, kind };
   const start = new PressStart(press, cx, (later, end) => {
     isMadeAgain = end === "made-again";
     if (end !== "went-out")
@@ -22095,8 +22210,12 @@ function stepLinksOf(s) {
 }
 
 // ../core/remote/summary.ts
+var oneLine6 = (text) => text.replace(/\s+/g, " ").trim();
 function cutSummaryText(text, max = 140) {
-  return clipLabel(text.replace(/\s+/g, " ").trim(), max);
+  return clipLabel(oneLine6(text), max);
+}
+function cutStatusText(text) {
+  return clipLabel(text.split(DOT).map(oneLine6).join(DOT), 100);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
@@ -22110,7 +22229,7 @@ function toSummaryRowFeedback(row, view, s, now) {
     return explained ? { text: "", explained: true } : null;
   const isExplaining = out.includes("explain");
   return {
-    text: cutSummaryText(feedbackText(f, "herdr", row.otherMachine?.name ?? null), 100),
+    text: cutStatusText(feedbackText(f, "herdr", row.otherMachine?.name ?? null)),
     tone: feedbackTone(f),
     ...isExplaining ? { isExplaining: true } : {},
     ...explained ? { explained: true } : {}
@@ -28268,6 +28387,8 @@ var readTarget = (read) => ({
 });
 
 // src/row-lines.ts
+var isMessageUnsent = (line) => line.source.is === "notSent" && !line.isOpen;
+
 class RowLines {
   all = {};
   fadesAtOf = new Map;
@@ -28312,16 +28433,48 @@ class RowLines {
     const { [rowId]: _removed, ...others } = this.all;
     this.all = others;
   }
-  set(rowId, line) {
+  pressed(rowId, kind) {
     const was = this.all[rowId];
-    const now = was?.unsent === undefined ? line : besideUnsent(line, { ...was, text: was.unsent });
-    if (now === null)
-      this.clear(rowId);
+    const last = was?.above ?? was;
+    if (kind === "local" && last && isMessageUnsent(last))
+      this.all = { ...this.all, [rowId]: { ...last, isKept: true } };
     else
-      this.all = { ...this.all, [rowId]: now };
+      this.clear(rowId);
   }
-  fadeAt(line, at) {
-    this.fadesAtOf.set(line, at);
+  set(rowId, line, kind = null) {
+    const was = this.all[rowId];
+    const isKept = was?.isKept || kind === "local" && was !== undefined && isMessageUnsent(was);
+    const kept = was?.above ?? (isKept ? was : undefined);
+    const now = line && lineOfKind(line, kind);
+    if (kept && now === null)
+      this.all = { ...this.all, [rowId]: kept };
+    else if (kept && now && isOpenLine(now))
+      this.all = { ...this.all, [rowId]: { ...now, above: kept } };
+    else {
+      const next = was?.unsent === undefined ? now : besideUnsent(now, { ...was, text: was.unsent });
+      if (next === null)
+        this.clear(rowId);
+      else
+        this.all = { ...this.all, [rowId]: next };
+    }
+  }
+  openWorked(rowId) {
+    const line = this.all[rowId];
+    if (line && isFailedOpen(line))
+      this.set(rowId, null);
+  }
+  unstarted(press, before, isMadeAgain) {
+    const rowId = pressRowId(press);
+    const line = neverStartedLine(press);
+    if (isMadeAgain)
+      this.all = before;
+    else if (line.unsent)
+      this.all = { ...before, [rowId]: besideUnsent(before[rowId] ?? null, line) };
+  }
+  fadeAt(rowId, line, at) {
+    const shown = this.all[rowId];
+    if (shown?.source === line.source)
+      this.fadesAtOf.set(shown, at);
   }
   nextFadeAt() {
     if (this.fadesAtOf.size === 0)
@@ -28368,12 +28521,6 @@ function pressFileText(id, pressedAt, press, holds, result = null, when = []) {
 }
 
 // src/press-queue.ts
-var refusedOutcome = (error, isMadeAgain) => ({
-  error,
-  note: null,
-  isUnconfirmed: false,
-  ...isMadeAgain ? { isMadeAgain } : {}
-});
 var endKey = (sender, uiPressId) => `${sender} ${uiPressId}`;
 
 class PressQueue {
@@ -28387,6 +28534,7 @@ class PressQueue {
   lastExpiresAt = 0;
   unread = new Set;
   newest = new Map;
+  opens = new Map;
   settling = Promise.resolve();
   settlingNow = null;
   constructor(io) {
@@ -28416,7 +28564,7 @@ class PressQueue {
     const { effects, label, kind, reply, sender, uiPressId } = o;
     const rowId = pressRowId(press);
     const refuse = (reason) => {
-      this.endUntaken(sender, uiPressId, rowId, reason);
+      this.endUntaken(sender, uiPressId, rowId, reason, false, kind);
       o.onTaken?.();
       return { is: "refused" };
     };
@@ -28458,10 +28606,14 @@ class PressQueue {
       ...!isPrPress(press) && savesLastAction(press) ? { lastAtPress: target.view.lastActions[rowId]?.at ?? null } : {}
     };
     this.keep([...this.outs, out]);
-    for (const key of [rowId, againKeyOf(press)])
-      this.newest.set(key, endKey(sender, uiPressId));
+    const key = endKey(sender, uiPressId);
+    if (kind === "local")
+      this.opens.set(rowId, key);
+    else
+      for (const k of [rowId, againKeyOf(press)])
+        this.newest.set(k, key);
     o.onTaken?.();
-    this.rowLines.clear(rowId);
+    this.rowLines.pressed(rowId, kind);
     return {
       is: "sent",
       finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran),
@@ -28486,7 +28638,7 @@ class PressQueue {
         const line = out.result ? resultLine(out.result, out.machine) : notSentLine(notTakingPressesReason(target.agent));
         const isEnded = this.end(out, line);
         if (isEnded && out.result && firstError(out.result) === null)
-          this.rowLines.fadeAt(line, this.io.now() + SETTLED_MS);
+          this.rowLines.fadeAt(out.rowId, line, this.io.now() + SETTLED_MS);
         return;
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null;
@@ -28512,26 +28664,21 @@ class PressQueue {
   newestLike(press) {
     return this.newest.get(againKeyOf(press));
   }
-  endUnstarted({ sender, uiPressId, press, isTaken, newestBefore }) {
+  endUnstarted({ sender, uiPressId, press, kind, isTaken, newestBefore }) {
     const out = this.outOf(sender, uiPressId);
     if (out ? out.isStarted : isTaken)
       return "went-out";
     const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestLike(press));
     const { lines } = this;
-    const rowId = pressRowId(press);
     if (out)
       this.end(out, notSentLine(NEVER_STARTED), isMadeAgain);
     else
-      this.endUntaken(sender, uiPressId, rowId, NEVER_STARTED, isMadeAgain);
-    const line = neverStartedLine(press);
-    if (isMadeAgain)
-      this.rowLines.all = lines;
-    else if (line.unsent)
-      this.rowLines.all = { ...lines, [rowId]: besideUnsent(lines[rowId] ?? null, line) };
+      this.endUntaken(sender, uiPressId, pressRowId(press), NEVER_STARTED, isMadeAgain, kind);
+    this.rowLines.unstarted(press, lines, isMadeAgain);
     return isMadeAgain ? "made-again" : "not-sent";
   }
-  endUntaken(sender, uiPressId, rowId, error, isMadeAgain = false) {
-    this.rowLines.set(rowId, notSentLine(error));
+  endUntaken(sender, uiPressId, rowId, error, isMadeAgain, kind) {
+    this.rowLines.set(rowId, notSentLine(error), kind);
     this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }]);
   }
   drop(out, why) {
@@ -28544,7 +28691,7 @@ class PressQueue {
     this.keep(this.outs.filter((o) => o !== out));
     const isRowBusy = this.outs.some((o) => o.rowId === out.rowId && (o.isStarted || !older.has(o)));
     if (!isRowBusy)
-      this.rowLines.set(out.rowId, line);
+      this.rowLines.set(out.rowId, line, out.kind);
     const { source } = line;
     const error = source.is === "notSent" ? source.reason : source.is === "local" ? firstError(source.result) : line.text;
     const { sender, uiPressId } = out;
@@ -29168,7 +29315,7 @@ class ListSends {
       }
       later.notify();
     };
-    const start = new PressStart({ queue, sender: "scoped", uiPressId, press }, cx, checked);
+    const start = new PressStart({ queue, sender: "scoped", uiPressId, press, kind }, cx, checked);
     const send = async (runCx) => {
       if (start.isOver)
         return;
@@ -29586,7 +29733,7 @@ function resumeLineOf(view, live, draw, clock) {
 function alwaysShownRows(view, { typing, pressErrors = new Map, broughtBack, lookup }) {
   const mayBeLost = (row) => {
     const line = rowFeedbackOf(scopedAskId(row), row.ask.id, lookup(row.sessionKey), pressErrors, undefined, row.ask.feedback);
-    return line?.tone === "error" || line?.source?.is === "unconfirmed";
+    return line?.tone === "error" || line?.above !== undefined || line?.source?.is === "unconfirmed";
   };
   const hasFailedPress = (row) => prFeedbackOf(row, lookup, pressErrors)?.tone === "error";
   return new Set([
@@ -31295,7 +31442,7 @@ function withSends(page, queue) {
     ...page,
     send: unlessRepeated(page.send),
     allGood: page.allGood && unlessRepeated(page.allGood),
-    note: isTold ? last.text : page.note
+    note: isTold ? (last.above ?? last).text : page.note
   };
 }
 
