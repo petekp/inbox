@@ -3,6 +3,7 @@ import {
   buildSessionTree,
   compareSummaryAsks,
   hasLiveSession,
+  isGenericName,
   resolveScope,
   sessionDisplayName,
   type AskUrgencyTier,
@@ -494,9 +495,13 @@ function agentName(agent: string): string | null {
 /** What the web and iPhone list a session as when nothing names it. */
 export const UNNAMED_SESSION = 'Agent session'
 
-/** What an open row calls the session it came from: its name, else the title at the head of its Status. */
-export const sessionShortName = (name: string, head: SessionSummary['head']): string =>
-  sessionDisplayName(name === UNNAMED_SESSION ? head?.title : name, name)
+/** What an open row calls the session it came from: its name, or the title of its Status when the name says nothing. */
+export function sessionShortName(name: string, head: SessionSummary['head']): string {
+  const shown = sessionDisplayName(name)
+  const isUnnamed = shown === UNNAMED_SESSION || isGenericName(shown)
+
+  return isUnnamed ? sessionDisplayName(head?.title, shown) : shown
+}
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
 export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {

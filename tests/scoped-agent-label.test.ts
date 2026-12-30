@@ -81,9 +81,12 @@ describe('the agent label on pages of several sessions', () => {
       session('Agent session', 'Claude', { sessionId: id, sessionKey: sessionKeyOf('herdr', 'local', id), head })
     const titledOnWeb = onWeb('s-web-titled', head)
     const namelessOnWeb = onWeb('s-web-nameless', null)
+    const namesNothing = ['✳ Claude Code', 'Session', '2', '✳ Agent session'].map((name, i) =>
+      session(name, 'Claude', { sessionId: `n${i}`, sessionKey: sessionKeyOf('herdr', 'local', `n${i}`), head }),
+    )
     const untitled = session('✳ Worker session', 'Codex', { host: 'box' })
     const view = buildScopedView({
-      summaries: [named, titled, titledOnWeb, namelessOnWeb, untitled],
+      summaries: [named, titled, titledOnWeb, namelessOnWeb, ...namesNothing, untitled],
       scope: { kind: 'all' },
     })
     const textOf = (s: SessionSummary, localHost?: string) => {
@@ -94,6 +97,7 @@ describe('the agent label on pages of several sessions', () => {
     expect(textOf(named)).toBe(`From Design planner${DOT}Claude`)
     expect(textOf(titled)).toBe(`From Design tool${DOT}Claude`)
     expect(textOf(titledOnWeb)).toBe(`From Design tool${DOT}Claude`)
+    for (const s of namesNothing) expect(textOf(s)).toBe(`From Design tool${DOT}Claude`)
     expect(textOf(namelessOnWeb)).toBe(`From Agent session${DOT}Claude`)
     expect(textOf(untitled)).toBe(`From Worker session${DOT}Codex · box`)
     expect(textOf(untitled, 'box')).toBe(`From Worker session${DOT}Codex`)
