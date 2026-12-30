@@ -102,3 +102,17 @@ test('a file button drawn before its row changed opens nothing', async () => {
   }
   expect((await post('/api/local', drawn)).status).toBe(400)
 })
+
+test('Run pressed from All sessions goes to the row’s own session', async () => {
+  const { key, row } = request('Run calibration')
+  const press = { session: SCOPE_ALL_ID, key, operation: 'd'.repeat(32), text: '', shownSince: 0 }
+  expect(await (await post('/api/press', press)).json()).toMatchObject({ ok: true, state: 'submitted' })
+  const pressed = async () =>
+    (await viewOf(fixture.session)).asks.find(({ id }) => row.endsWith(`/${id}`))?.feedback ?? ''
+  const giveUpAt = Date.now() + 4_000
+  while ((await pressed()) === '') {
+    if (Date.now() > giveUpAt) throw new Error('The session never took the press.')
+    await Bun.sleep(25)
+  }
+  expect(await pressed()).toBe('Sending: Run calibration')
+})

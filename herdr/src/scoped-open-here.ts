@@ -4,7 +4,7 @@ import { pendingResult } from '../../core/view/pressed'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
-import { outAction } from './out'
+import { GIVE_UP_MS, outAction } from './out'
 import { PressStart } from './press-start'
 import { runHere, type HereEffect, type HereIo } from './run-here'
 import type { ScopeContext } from './scope-context'
@@ -24,6 +24,7 @@ function newsOf(entry: RowSession | undefined, press: RowPress | PrPress) {
   const last = entry?.view?.lastActions[rowId]
   return {
     newest: entry?.queue.newestLike(press),
+    opened: entry?.queue.opens.get(rowId),
     line: entry?.queue.lines[rowId],
     lastAt: Math.max(last?.at ?? 0, last?.result?.at ?? 0),
     isFailed: last?.delivery?.state === 'failed',
@@ -34,8 +35,8 @@ function newsOf(entry: RowSession | undefined, press: RowPress | PrPress) {
 function endedNow(result: LocalResult, entry: RowSession | undefined, press: RowPress | PrPress): HereResult {
   const was = newsOf(entry, press)
   const isPassed = () => {
-    const { newest, line, lastAt, isFailed } = newsOf(entry, press)
-    const hasLaterPress = newest !== was.newest || lastAt > Math.max(was.lastAt, result.at)
+    const { newest, opened, line, lastAt, isFailed } = newsOf(entry, press)
+    const hasLaterPress = newest !== was.newest || opened !== was.opened || lastAt > Math.max(was.lastAt, result.at)
     const hasNewLine = line !== undefined && line !== was.line
     return hasLaterPress || hasNewLine || (isFailed && !was.isFailed)
   }
@@ -53,6 +54,8 @@ export function dropPassed(results: Map<string, HereResult>): void {
  * went under `key`, from "Opening x…" to "✓ Opened x" or why one could not run, and the row draws it until
  * `SETTLED_MS` after. A press of a button starts nothing while its last one runs. `start` starts the task that runs
  * them, and gives false when Herdr refused to start it. Opens whose task has not begun by `START_BY_MS` end as failed.
+ * So do those with no result by `GIVE_UP_MS`, since Herdr can stop their task midway with no error. A result that comes
+ * after that takes the failure's place.
  */
 export function openHere(
   results: Map<string, HereResult>,
@@ -69,9 +72,12 @@ export function openHere(
   const action = outAction(press)
   if (isRunningHere(results.get(key), action)) return false
   const pending = { ...pendingResult(opens, Date.now()), action }
+  let shown: HereResult = pending
   const end = (result: LocalResult, cx: ScopeContext): boolean => {
-    if (results.get(key) !== pending) return false
-    results.set(key, endedNow(result, on.entry, press))
+    if (results.get(key) !== shown) return false
+    if (result.state === 'done') on.entry?.queue.opens.set(pressRowId(press), `list ${pending.at}`)
+    shown = endedNow(result, on.entry, press)
+    results.set(key, shown)
     cx.notify()
     return true
   }
@@ -95,6 +101,14 @@ export function openHere(
     }
     runCx.notify()
   })
-  if (isStarted) results.set(key, pending)
-  return isStarted
+  if (!isStarted) return false
+  results.set(key, pending)
+  try {
+    on.cx.timer.after(GIVE_UP_MS, later => {
+      if (shown === pending) end(failed(`it did not finish within ${GIVE_UP_MS / 1000} seconds`), later)
+    })
+  } catch {
+    // Herdr refuses a timer once too many calls wait. The opens then end only with their task.
+  }
+  return true
 }

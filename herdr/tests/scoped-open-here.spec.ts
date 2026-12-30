@@ -1,0 +1,136 @@
+import { expect, test } from 'bun:test'
+
+import type { LocalResult } from '../../types'
+import { GIVE_UP_MS, START_BY_MS } from '../src/out'
+import { PressQueue } from '../src/press-queue'
+import type { HereEffect } from '../src/run-here'
+import { dropPassed, isRunningHere, openHere } from '../src/scoped-open-here'
+import type { ScopeContext } from '../src/scope-context'
+import { fakeIo, opts, rowId, target, view } from './queue-fixtures'
+
+const KEY = `scoped:s1/${rowId}`
+const press = { action: 'step', id: rowId, step: 0, label: 'Open plan' } as const
+const opens: HereEffect[] = [{ kind: 'open', target: 'https://example.com/plan', name: 'the plan' }]
+
+type Opening = (error: string | null) => void
+
+function listOn(queue: PressQueue, machine: string | null = null) {
+  const results = new Map<string, LocalResult>()
+  const timers: { ms: number; run: (cx: ScopeContext) => void }[] = []
+  const running: Opening[] = []
+  const calls = { here: 0, there: 0 }
+  const cx = {
+    notify: () => {},
+    sleep: async () => {},
+    timer: {
+      after: (ms: number, run: (cx: ScopeContext) => void) => {
+        timers.push({ ms, run })
+        return { cancel: () => {} }
+      },
+    },
+  } as unknown as ScopeContext
+  const opening = (where: keyof typeof calls) => () => {
+    calls[where] += 1
+    return new Promise<{ code: number; stdout: string; stderr: string }>(done =>
+      running.push(error => done({ code: error === null ? 0 : 1, stdout: '', stderr: error ?? '' })),
+    )
+  }
+  const io = {
+    machine,
+    run: opening('here'),
+    runThere: opening('there'),
+    home: '/home',
+    projectFolder: null,
+    copy: () => {},
+  }
+  const open = () =>
+    openHere(results, KEY, press, opens, {
+      entry: { queue, view },
+      cx,
+      ioOf: () => io,
+      start: body => {
+        void body(cx)
+        return true
+      },
+    })
+  const pass = (ms: number) => timers.filter(t => t.ms === ms).forEach(t => t.run(cx))
+  const end = async (error: string | null) => {
+    running.shift()?.(error)
+    await new Promise(done => setTimeout(done, 0))
+  }
+  const shown = () => {
+    dropPassed(results)
+    return results.get(KEY)
+  }
+
+  return { open, pass, end, shown, calls }
+}
+
+test('an open whose task Herdr stopped midway gives its button back at the give-up time, and its late result still shows', async () => {
+  const list = listOn(new PressQueue(fakeIo().io))
+  expect(list.open()).toBe(true)
+  expect(isRunningHere(list.shown(), 'step-0')).toBe(true)
+  list.pass(START_BY_MS)
+  expect(list.open()).toBe(false)
+
+  list.pass(GIVE_UP_MS)
+  expect(list.shown()).toMatchObject({ state: 'failed', parts: [{ error: 'it did not finish within 15 seconds' }] })
+  expect(isRunningHere(list.shown(), 'step-0')).toBe(false)
+  await list.end(null)
+  expect(list.shown()?.state).toBe('done')
+})
+
+test('a failed open on one list goes once the same open works from another, and stays when that one fails too', async () => {
+  const queue = new PressQueue(fakeIo().io)
+  const [all, coordinator] = [listOn(queue), listOn(queue)]
+  all.open()
+  await all.end('no browser')
+  expect(all.shown()?.state).toBe('failed')
+
+  coordinator.open()
+  await coordinator.end('no browser')
+  expect(all.shown()?.state).toBe('failed')
+
+  coordinator.open()
+  await coordinator.end(null)
+  expect(all.shown()).toBeUndefined()
+  expect(coordinator.shown()?.state).toBe('done')
+})
+
+test('a link of a session on another computer opens on this one', async () => {
+  const list = listOn(new PressQueue(fakeIo().io), 'box-2')
+  list.open()
+  await list.end(null)
+  expect(list.calls).toEqual({ here: 1, there: 0 })
+  expect(list.shown()?.state).toBe('done')
+})
+
+test('a message Herdr never started says so though an open was pressed on its row after it', () => {
+  const queue = new PressQueue(fakeIo().io)
+  const discuss = { action: 'discuss', id: rowId } as const
+  const newestBefore = queue.newestLike(discuss)
+  queue.send(target, discuss, opts('Discuss', 'talk', 1))
+  queue.send(target, press, { ...opts('Open plan', 'local', 2), effects: opens })
+  const end = queue.endUnstarted({ sender: 'session', uiPressId: 1, press: discuss, isTaken: true, newestBefore })
+  expect(end).toBe('not-sent')
+})
+
+test('a message that was not sent keeps its words above an open on its row, until the next message', async () => {
+  const queue = new PressQueue(fakeIo().io)
+  const discuss = { action: 'discuss', id: rowId } as const
+  const notTaking = { ...target, isNotTakingPresses: true }
+  queue.send(notTaking, discuss, opts('Discuss', 'talk', 1))
+  const unsent = queue.lines[rowId]?.text
+  if (!unsent) throw new Error('The refused press left no line.')
+  expect(unsent).toStartWith('Not sent: ')
+
+  const opened = queue.send(notTaking, press, { ...opts('Open plan', 'local', 2), effects: opens })
+  if (opened.is !== 'sent') throw new Error('The open was refused.')
+  await opened.finish(
+    async (_effects, pending): Promise<LocalResult> => ({ ...pending, state: 'done' }),
+    () => undefined,
+  )
+  expect(queue.lines[rowId]).toMatchObject({ source: { is: 'local' }, above: { text: unsent } })
+  queue.send(target, discuss, opts('Discuss', 'talk', 3))
+  expect(queue.lines[rowId]).toBeUndefined()
+})
