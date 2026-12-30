@@ -12,6 +12,8 @@ const FRESH_MS = 5_000
 /** For this long after a press its session can still change, so the next reads follow closely. */
 const PRESS_SETTLES_MS = 15_000
 const FRESH_AFTER_PRESS_MS = 1_000
+/** A read this old shows no page, since its list would change under the person a moment later. */
+const TOO_OLD_MS = 60_000
 
 let last: { startedAt: number; read: SessionsRead } | null = null
 let runningSince: number | null = null
@@ -41,7 +43,7 @@ function startRead(listed: () => Promise<ListedSessions>): void {
 }
 
 /**
- * The latest read of every session, or null before the first one has ended. It starts the next read when one is due and
+ * The latest read of every session, or null when the last one is missing or too old. It starts the next read when one is due and
  * never waits for it, so a computer that can't be reached holds up no page.
  */
 export function latestSessions(listed: () => Promise<ListedSessions>): SessionsRead | null {
@@ -51,7 +53,7 @@ export function latestSessions(listed: () => Promise<ListedSessions>): SessionsR
   const isOnItsWay = runningSince !== null && runningSince >= pressedAt
   if (!isFresh && !isOnItsWay) startRead(listed)
 
-  return last?.read ?? null
+  return last !== null && now - last.startedAt < TOO_OLD_MS ? last.read : null
 }
 
 /** The session a client opens by `ownId`, or null when it is not in `read`. */

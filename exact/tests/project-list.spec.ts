@@ -274,3 +274,21 @@ test('a client gets each project once, and then only those that changed', async 
   await publish('kiosk', { asks: [question('Which door?')], writtenAt: start + 1 })
   expect(await read()).toEqual(['same', 'kiosk'])
 })
+
+test('a page opened a minute after the last read lists the projects only from a new one', async () => {
+  const start = Date.now() + 200_000
+  setSystemTime(start)
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await publish('kiosk')
+  await all('reader')
+  await publish('ferry')
+  const slow = Promise.withResolvers<typeof listed>()
+  const page = { id: idOf('kiosk'), viewer: 'returning-to-kiosk', openRow: '' }
+  const source = await projectsForSession(page, () => slow.promise)
+  setSystemTime(start + 60_000)
+  expect(source.list()).toBeNull()
+  slow.resolve(listed)
+  await Bun.sleep(50)
+
+  expect(lineOf(source.list()?.projects ?? [], 'ferry').rows).toEqual([])
+})

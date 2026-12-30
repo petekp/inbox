@@ -1,4 +1,5 @@
 use firstId, KeyMap, listedRows, Place, rowsIn from "./model.contract"
+use panelOf from "./project-list.contract"
 
 members App
   resource keyMap = loadKeys() as shape KeyMap else empty()
@@ -103,7 +104,7 @@ members App
       let rows = openListed != "" ? listedRows(inbox) : rowsIn(inbox)
       match first(rows.filter(r => r.id == inlineAsk))
         case some(row)
-          match first(row.shownActions.filter(a => a.hotkey == k and not a.disabled))
+          match first(panelOf(row, replyVisible ? activeDraft.row : "").shownActions.filter(a => a.hotkey == k and not a.disabled))
             case some(item)
               if isOnListed and item.command == "local"
                 startLocal(item, selectedSession, row.id, row.version)
