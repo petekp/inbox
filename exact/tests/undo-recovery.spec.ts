@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { prepareSubmission, readPending, settlePending } from '../client-recovery'
-import { confirmed, diskStorage } from './pending-storage'
+import { confirmed, diskStorage, unconfirmed } from './pending-storage'
 
 test('Undo can cancel an unresolved action without allowing another ordinary action', async () => {
   const root = await mkdtemp(join(tmpdir(), 'inbox-undo-recovery-'))
@@ -126,3 +126,23 @@ test('an Undo of a later start is sent while an earlier Undo still waits, also o
     await goal.confirm(await goal.press('b'))
     expect(await goal.undo('c')).not.toBe(undo)
   }))
+
+test('a goal typed before a later press is sent again as a new action', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-goal-typed-again-'))
+  try {
+    const storage = diskStorage(root)
+    const session = 'a'.repeat(64)
+    const typed = { session, key: 'b'.repeat(64), row: 'goal', draft: session + ':goal', text: 'Ship it', revision: 1 }
+    const first = await prepareSubmission(storage, typed)
+    if (first.kind !== 'send') throw new Error('Missing typed goal')
+    const again = { ...typed, previousId: first.action.id }
+    expect(await prepareSubmission(storage, again)).toEqual(first)
+    await prepareSubmission(storage, { session, key: 'c'.repeat(64), row: 'goal', draft: '', text: '' })
+    const second = await prepareSubmission(storage, again, unconfirmed(first.action.id))
+    if (second.kind !== 'send') throw new Error('Missing second typed goal')
+    expect(second.action.id).not.toBe(first.action.id)
+    expect(second.repeatNotice).toBe('')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

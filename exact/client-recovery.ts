@@ -301,7 +301,8 @@ async function prepare(
   const isUnconfirmed = async (id: string) => (await stateOf(id)) === 'unconfirmed'
   const repeatNoticeOf = async (action: Pending) => ((await isUnconfirmed(action.id)) ? REPEAT_NOTICE : '')
   const previous = all.find(action => action.id === input.previousId)
-  if (input.previousId && !previous?.isUndone) {
+  const isPreviousOver = previous !== undefined && (previous.isUndone === true || previous.followedBy !== undefined)
+  if (input.previousId && !isPreviousOver) {
     if (!previous) return { kind: 'receipt', id: input.previousId }
     const sameIntent =
       previous.session === input.session &&
