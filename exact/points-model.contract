@@ -1,14 +1,8 @@
-// A picture that a point or an answer to one shows. `path` is where the agent's computer has it, and `key` asks for it.
-shape PointPicture
-  path: string
-  key: string
-
 // A session with a question whose points the person answers one by one. `source` is a `PointsSource` as JSON.
 shape PointsSession
   session: string
   version: string
   source: string
-  pictures: PointPicture[]
 
 // What the button beside a point opens or copies on this device.
 shape PointOpen
@@ -76,9 +70,7 @@ shape PointsPage
 shape PointsRowNow
   session: string
   id: string
-  label: string
   count: string
-  aria: string
   sending: string
   isDrafted: bool
   pictures: string[]
@@ -120,7 +112,6 @@ shape PointsMoved
 shape RowPoints
   row: string
   count: string
-  aria: string
   sending: string
 
 fn pointsSendingOn(points: RowPoints[], row: string): string = match first(points.filter(p => p.row == row and p.sending != "")) { case some(p) => p.sending, case none => "" }

@@ -77,7 +77,6 @@ function isRow(value: unknown): boolean {
   )
 }
 function isPoints(value: unknown): boolean {
-  const isPicture = (picture: unknown) => record(picture) && strings(picture, ['path', 'key'])
   const isOpen = (open: unknown) =>
     record(open) &&
     strings(open, ['name', 'key', 'viewerFile', 'viewerName', 'pendingText']) &&
@@ -85,10 +84,7 @@ function isPoints(value: unknown): boolean {
 
   return (
     record(value) &&
-    list(
-      value.sessions,
-      s => record(s) && strings(s, ['session', 'version', 'source']) && list(s.pictures, isPicture),
-    ) &&
+    list(value.sessions, s => record(s) && strings(s, ['session', 'version', 'source'])) &&
     list(
       value.rows,
       row => record(row) && strings(row, ['row', 'session', 'id', 'version', 'key']) && list(row.opens, isOpen),

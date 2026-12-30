@@ -3,7 +3,7 @@ use isMeasured, isReadable, statusSampleVersion, ViewerAck from "./model.contrac
 members App
   state visibleStatus: string[] = []
   state statusSample = ""
-  derive statusSampleKey = statusSampleVersion(inbox, selectedSession, top(nav).id)
+  derive statusSampleKey = statusSampleVersion(inbox, selectedSession, listRoute)
   state interaction = 0
   state recentInput = false
   mutation viewerAck as shape ViewerAck queue
@@ -43,10 +43,10 @@ members App
       send viewerAck = heartbeat(selectedSession, isVisible and isOnline and not inSessions and not helpShown, nav.tab, heldReplies, draftedReplies, (nav.tab == "status" and matchingInbox and statusSample == statusSampleKey ? visibleStatus : []), inbox.updatedAt, time.epochAtZero + performanceNow(), listActive)
   action sampleStatus
     statusSample = statusSampleKey
-    let list = frame(`content-${top(nav).id}`)
-    let clear = frame(`clear-${top(nav).id}`)
-    let rows = frame(`content-${top(nav).id}-page`)
+    let list = frame(`content-${listRoute}`)
+    let clear = frame(`clear-${listRoute}`)
+    let rows = frame(`content-${listRoute}-page`)
     let first = max(list.y, clear.y)
     let last = min(list.y + list.height, clear.y + clear.height)
     let canRead = isMeasured(list) and isMeasured(clear) and isMeasured(rows)
-    visibleStatus = canRead ? inbox.statusRows.filter(s => isReadable(frame(`content-${top(nav).id}-status-${s.id}`), rows, first, last)).map(s => s.seen).flat() : []
+    visibleStatus = canRead ? inbox.statusRows.filter(s => isReadable(frame(`content-${listRoute}-status-${s.id}`), rows, first, last)).map(s => s.seen).flat() : []

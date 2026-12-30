@@ -10,13 +10,6 @@ const KEPT_MS = 24 * 60 * 60 * 1000
 
 type Picture = Result<'loadPointPicture'>
 
-export const pointsGrants = [
-  `fs.read ${BOOK}`,
-  `fs.write ${BOOK}`,
-  `fs.read ${PICTURES}`,
-  `fs.write ${PICTURES}`,
-].join('\n')
-
 /** Each picture on this device by its key, with the tag that asks the helper whether its file has changed. */
 const here = new Map<string, { tag: string; picture: Picture }>()
 let loads = 0

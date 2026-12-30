@@ -1,8 +1,11 @@
 import { arePointAnswers } from '../../core/domain/point-answers'
 import type { RowPress } from '../../core/domain/presses'
+import type { PointAnswer } from '../../types'
 import type { PrPress } from '../../core/view/pr-press'
 import { MAX_REPLY_LENGTH } from '../submission-id'
 import { isScopeId } from '../view-limits'
+import { kindOf } from '../../core/domain/point-opens'
+import { pointFilePath } from './point-pictures'
 
 export type PressRequest = {
   operation?: string
@@ -47,8 +50,11 @@ export function readPressRequest(value: unknown): PressRequest {
   }
 }
 
-
-function answersIn(text: string) {
+/**
+ * The answers in `text`, by point name. A device names the file it answered on, and the host saves its path. Null when
+ * it names a file that no view has shown it.
+ */
+function answersIn(text: string): Record<string, PointAnswer> | null {
   let answers: unknown = null
   try {
     answers = JSON.parse(text)
@@ -57,7 +63,15 @@ function answersIn(text: string) {
   }
   if (!arePointAnswers(answers)) throw new Error('The answers could not be read.')
 
-  return answers
+  const given: Record<string, PointAnswer> = {}
+  for (const [name, { comment, on }] of Object.entries(answers)) {
+    const { text: words, preview } = on
+    const path = !preview || kindOf(preview) === 'link' ? preview : pointFilePath(preview)
+    if (path === null) return null
+    given[name] = { comment, on: { text: words, ...(path ? { preview: path } : {}) } }
+  }
+
+  return given
 }
 
 /** `press` with the words or answers of a request in it, or why it cannot be sent. */
@@ -72,6 +86,7 @@ export function applyPressText(
   }
   if (press.action === 'answer-points') {
     const answers = answersIn(text)
+    if (answers === null) return { refused: 'This changed before your press. Refresh and try again.' }
     if (Object.keys(answers).length === 0) return { refused: 'Answer a point first.' }
     return { press: { ...press, answers } }
   }

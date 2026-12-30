@@ -262,6 +262,7 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
 
     const sessionId = 'b'.repeat(64)
     const snapshot = {
+      points: { sessions: [], rows: [] },
       banners: [],
       prVersion: 'p1',
       foldVersion: 'f1',

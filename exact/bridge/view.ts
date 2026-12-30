@@ -12,7 +12,7 @@ import { ROW_COPY } from '../../core/view/rows'
 import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import type { AllowedAction } from './row-view'
 import { NO_STEPS } from './steps-view'
-import { keepPictures } from './point-pictures'
+import { keepPointFiles } from './point-pictures'
 import { NO_POINTS } from './points-view'
 import { NO_SUGGESTED } from './suggested-view'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -39,14 +39,14 @@ export type CurrentView = {
   envelope: Omit<ReadEnvelope, 'terminal' | 'format' | 'session'> & { terminal?: string }
   versions: Map<string, string>
   allowed: Map<string, AllowedPress>
-  /** The paths of the pictures its points show, by key. */
-  pictures: Map<string, string>
+  /** The paths of the files its points show and open, by key. */
+  pointFiles: Map<string, string>
 }
 
-/** One session's inbox as it is now, whose pictures a device can then ask for. */
+/** One session's inbox as it is now. A device can then name the files of its points. */
 export async function currentView(...input: Parameters<typeof readView>): Promise<CurrentView | null> {
   const current = await readView(...input)
-  if (current) keepPictures(current.pictures, current)
+  if (current) keepPointFiles(current.pointFiles, current)
 
   return current
 }

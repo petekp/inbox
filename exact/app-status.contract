@@ -111,9 +111,9 @@ members App
   derive revealedRow = revealTab == "status" and not isRevealListed ? match first(inbox.statusRows.filter(s => s.id == revealId)) { case some(line) => line.ask, case none => "" } : revealId
   derive isRevealedReplyFocused = isReplyFocused and isReplyRowOpen and activeDraft.row == revealedRow
   action bringIntoView(target: string, glides: bool)
-    let list = frame(`content-${top(nav).id}`)
-    let clear = frame(`clear-${top(nav).id}`)
-    let rows = frame(`content-${top(nav).id}-page`)
+    let list = frame(`content-${listRoute}`)
+    let clear = frame(`clear-${listRoute}`)
+    let rows = frame(`content-${listRoute}-page`)
     let part = frame(target)
     let start = max(list.y, clear.y)
     let end = min(list.y + list.height, clear.y + clear.height) - keyboardSpace
@@ -143,8 +143,8 @@ members App
     revealSession = selectedSession
     revealAt = drawsAtRest ? 0 : performanceNow() + rowLayoutLasts()
   action revealStatusRow
-    let target = `content-${top(nav).id}-${isRevealListed ? "listed" : revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
-    if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
+    let target = `content-${listRoute}-${isRevealListed ? "listed" : revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
+    if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${listRoute}` and not frame(target).unavailable and not frame(target).provisional
       bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
   derive isGoalFieldUnedited = replyVisible and replyIsGoal and not replyWaiting and draft == activeDraft.start

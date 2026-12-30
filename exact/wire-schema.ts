@@ -18,7 +18,7 @@ export const COPY_REFUSED = 'copy-refused'
 export const WIRE_ROOT_SHAPES = ['Inbox', 'Directory', 'Receipt', 'ViewerAck', 'LocalWork', 'HelpInfo'] as const
 
 /** SHA-256 hex digest of `canonicalWireSchema(wireContracts)` for `VIEW_SCHEMA`. */
-export const WIRE_SHAPE_FINGERPRINT = 'ee3bae1b1360d8ac66a135724ddb453ee9f4aa9cd9662033406f28c256424832'
+export const WIRE_SHAPE_FINGERPRINT = '637164ada5b06370ce0d668dacc3039e0de28c33f89d8b8d9dbabd4d14930d45'
 
 type ContractShapes = Record<string, Record<string, string>>
 

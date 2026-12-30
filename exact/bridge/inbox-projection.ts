@@ -134,7 +134,7 @@ export async function projectInbox(
     source.isSendHeld === true,
     namesAnother ? (source.others?.readNamed() ?? null) : null,
   )
-  const { points, pictures } = projectPoints({
+  const { points, pointFiles } = projectPoints({
     state,
     view,
     binding,
@@ -178,7 +178,7 @@ export async function projectInbox(
     view,
     versions,
     allowed,
-    pictures,
+    pointFiles,
     snapshot: {
       banners: await projectBanners(
         state,

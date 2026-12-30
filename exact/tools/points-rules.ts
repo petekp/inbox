@@ -1,4 +1,5 @@
-import { pointsButton, pointsLabel, pointsPage } from '../../core/view/points-page'
+import { isPicture } from '../../core/domain/point-pictures'
+import { pointsButton, pointsPage } from '../../core/view/points-page'
 import type { PointsPage as Page, PointView } from '../../core/view/points-page'
 import { itemAsSent } from '../../core/view/ui-controller-sent-reply'
 import { isUiWorthKeeping, notesOf, reduceUi, restoredUi } from '../../core/view/ui-controller'
@@ -32,7 +33,7 @@ const MOST_READS = 3
 type Book = Record<string, UiState>
 type Session = { ui: UiState; known: Known }
 
-type Known = { sent: Sent; source: PointsSource; pictures: Map<string, string> }
+type Known = { sent: Sent; source: PointsSource }
 
 /** The last book and sources read, so a finger on the page parses neither again. */
 let lastBook: { text: string; book: Book } = { text: '', book: {} }
@@ -56,15 +57,13 @@ function bookOf(text: string): Book {
   return lastBook.book
 }
 
-/** The name a picture is loaded by: its key, with the extension that says how to draw it. */
-const pictureName = ({ path, key }: Sent['pictures'][number]) => `${key}${/\.[a-z0-9]+$/.exec(path.toLowerCase())?.[0] ?? ''}`
+/** The name a picture is loaded by. The helper gives each file its key and extension as its path. */
+const pictureName = (path: string | null | undefined) => (path ? path.slice(1) : '')
 
-/** What is known of session `sent`. A picture from an earlier version stays, since an answer can still show it. */
 function knownOf(sent: Sent): Known {
   const known = lastSources.get(sent.session)
   if (known?.sent.version === sent.version) return known
-  const pictures = new Map([...(known?.pictures ?? []), ...sent.pictures.map(p => [p.path, pictureName(p)] as const)])
-  const read = { sent, source: JSON.parse(sent.source) as PointsSource, pictures }
+  const read = { sent, source: JSON.parse(sent.source) as PointsSource }
   lastSources.set(sent.session, read)
 
   return read
@@ -149,17 +148,15 @@ function stepped(at: Session, move: Move, now: number): { at: Session; press: Pr
   return { at: { ...at, ui }, press }
 }
 
-function lineOf(p: PointView, { pictures }: Known): Moved['page']['points'][number] {
-  const keyOf = (path: string | null | undefined) => (path ? (pictures.get(path) ?? '') : '')
-
+function lineOf(p: PointView): Moved['page']['points'][number] {
   return {
     name: p.name,
     number: p.number === null ? '' : String(p.number),
     text: p.text,
-    picture: keyOf(p.picture),
+    picture: pictureName(p.picture),
     hasBefore: p.before !== null,
     beforeText: p.before?.text ?? '',
-    beforePicture: keyOf(p.before?.picture),
+    beforePicture: pictureName(p.before?.picture),
     openLabel: p.open?.label ?? '',
     noPicture: p.noPicture ?? '',
     mark: p.mark ?? '',
@@ -191,7 +188,7 @@ const pageOf = (page: Page, known: Known): Moved['page'] => ({
   session: known.sent.session,
   id: page.id,
   title: page.title,
-  points: page.points.map(p => lineOf(p, known)),
+  points: page.points.map(lineOf),
   at: page.at,
   isBefore: page.isBefore,
   sendLabel: page.send.label,
@@ -202,15 +199,15 @@ const pageOf = (page: Page, known: Known): Moved['page'] => ({
 })
 
 /** The names of the pictures that the points of `item` show, in their order, then those that only `page` shows. */
-function picturesOf(item: Item | null, page: Page | null, { pictures }: Known): string[] {
+function picturesOf(item: Item | null, page: Page | null): string[] {
   const own = (item?.points ?? []).flatMap(({ preview, beforePreview }) => [preview, beforePreview])
   const drawn = (page?.points ?? []).flatMap(({ picture, before }) => [picture, before?.picture])
-  const names = [...own, ...drawn].flatMap(path => (path ? (pictures.get(path) ?? []) : []))
+  const names = [...own, ...drawn].flatMap(path => (path && isPicture(path) ? pictureName(path) : []))
 
   return [...new Set(names)]
 }
 
-const NO_ROW = { label: '', count: '', aria: '', sending: '', isDrafted: true, pictures: [] }
+const NO_ROW = { count: '', sending: '', isDrafted: true, pictures: [] }
 
 /** The questions of a session that is not on the page whose answers the person has not sent. */
 const draftedElsewhere = ([session, ui]: [string, UiState]): Moved['rows'] =>
@@ -232,12 +229,10 @@ function rowsOf(at: Session, page: Page | null, now: number): Moved['rows'] {
       {
         session: at.known.sent.session,
         id: row.id,
-        label: button?.label ?? '',
         count: button?.count ?? '',
-        aria: button ? pointsLabel(button) : '',
         sending: sending === '' ? '' : `Sending: ${sending}`,
         isDrafted,
-        pictures: picturesOf(row.item, page?.id === row.id ? page : null, at.known),
+        pictures: picturesOf(row.item, page?.id === row.id ? page : null),
       },
     ]
   })
@@ -253,7 +248,7 @@ function repliesOf({ ui, known }: Session, now: number): Moved['replies'] {
   return Object.entries(ui.drafts).flatMap(([id, { text }]) => {
     const item = itemAsSent(view, id)
     const isReply = item !== null && item.points === undefined && text.trim() !== ''
-    return isReply ? [{ session: known.sent.session, id, title: item.title, text }] : []
+    return isReply ? [{ session: known.sent.session, id, title: item.ask, text }] : []
   })
 }
 

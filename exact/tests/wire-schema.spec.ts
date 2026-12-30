@@ -20,7 +20,9 @@ import {
   WIRE_SHAPE_FINGERPRINT,
 } from '../wire-schema'
 
-const modelSource = readFileSync(resolve(import.meta.dir, '../model.contract'), 'utf8')
+const modelSource = ['../points-model.contract', '../model.contract']
+  .map(path => readFileSync(resolve(import.meta.dir, path), 'utf8'))
+  .join('\n')
 
 function assertMatchesShape(
   shapes: ReturnType<typeof parseContractShapes>,

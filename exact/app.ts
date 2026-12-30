@@ -32,7 +32,7 @@ import {
   planConnection,
 } from './client-shared.js'
 import { expectPdf, localEffects, previewPathOf, showFile } from './client-local-work'
-import { loadPointPicture, loadPoints, pointsGrants, savePoints } from './client-points'
+import { loadPointPicture, loadPoints, savePoints } from './client-points'
 import { knownProjects, knownVersions, withKnownProjects } from './client-projects'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { heartbeat, ownViewerId, shownSince, viewerFor, visitTo } from './client-viewer'
@@ -77,7 +77,7 @@ function resolveApi(forceReset = false): Promise<string> {
   resolvingApi = lookup
   return lookup
 }
-export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep inbox-device-key\n${pointsGrants}`
+export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep inbox-device-key\nfs.read app:/data/points.json\nfs.write app:/data/points.json\nfs.read app:/cache/point-pictures\nfs.write app:/cache/point-pictures`
 let deviceStore: Store | null = null
 /** The time on the helper's clock when it last answered. */
 let helperNow = 0

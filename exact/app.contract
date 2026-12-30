@@ -5,6 +5,7 @@ use InboxBody from "./inbox-body.contract"
 use ClearArea, ScrollFade from "./scroll-fade.contract"
 use TabBar from "./tab-bar.contract"
 use PairScreen from "./pair-screen.contract"
+use PointsScreen from "./points-page.contract"
 use SessionList from "./session-list.contract"
 use ScopePill, ScopeSheet from "./scope-sheet.contract"
 use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, Clock, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, SavedReplies, draftFor, replyKey, rowsIn, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
@@ -15,6 +16,7 @@ routes nav
   tab status "/status"
   tab findings "/findings"
   tab prs "/prs"
+  points "/points"
 
 
 component App
@@ -102,7 +104,7 @@ component App
     after(1, selectDefault)
   task saveNavigation when navigationLoaded and navigationRevision > 0 key=navigationRevision
     after(250, saveNavigation)
-  task restoreListLayout when navigationLoaded and current(directory) key=`${wideWeb}:${top(nav).id}`
+  task restoreListLayout when navigationLoaded and current(directory) key=`${wideWeb}:${listRoute}`
     after(1, restoreListLayout)
   task alignRouteTab when top(nav).name != nav.tab and (top(nav).name == "asks" or top(nav).name == "status" or top(nav).name == "findings" or top(nav).name == "prs") key=top(nav).id
     after(1, alignRouteTab)
@@ -112,7 +114,7 @@ component App
     after(1, restoreRoute)
   task showRailSelection when wideWeb and navigationLoaded and selectedSession != "" and (top(nav).name == "sessions" or pickingSession) key=selectedSession
     after(1, showRailSelection)
-  task restoreScroll when matchingInbox and not inSessions key=`${selectedSession}:${nav.tab}:${restoreRevision}:${top(nav).id}`
+  task restoreScroll when matchingInbox and not inSessions key=`${selectedSession}:${nav.tab}:${restoreRevision}:${listRoute}`
     after(1, restoreScroll)
   task restore when current(savedReplies) and not pending(savedReplies) and not failed(savedReplies) and not draftsLoaded
     after(1, restoreDrafts)
@@ -171,42 +173,49 @@ component App
   members "./app-replies.contract"
   members "./app-reply-keyboard.contract"
   members "./app-points.contract"
+  members "./app-points-page.contract"
 
   view
     main key=keyPressed navigationKey=`${top(nav).id}` navigate=follow testId="app" data-helper=apiOrigin.origin width="100%" height="100%" font="-exact-body" font-size=(compact ? "13px" : page.navigationType != "" ? "14px" : "inherit") line-height=(compact ? "20px" : page.navigationType != "" ? "20px" : "normal") background-color="surface.bg" color="ink.primary"
       display="flex" flex-direction="column"
       if wideWeb
-        column position="absolute" left=0 top=0 bottom=0 width=260 box-sizing="border-box" display="flex" padding="12px 10px" gap=8 background-color="surface.rail" border-right="1px solid surface.soft" testId="session-rail"
+        column inert=isListCovered position="absolute" left=0 top=0 bottom=0 width=260 box-sizing="border-box" display="flex" padding="12px 10px" gap=8 background-color="surface.rail" border-right="1px solid surface.soft" testId="session-rail"
           text "Sessions" role="heading" aria-level=2 font-size=15 line-height="24px" font-weight=600 padding="0 6px"
           SessionList(entries=matches, search=search, selected=selectedSession, error=(pageReportsOutage ? "" : dirError), unread=connView.isSessionListUnread, canRetry=false, onRetry=reconnectNow, loading=(not current(directory) and dirError == ""), rail=true, restoreTop=listRestore, onScrollEnd=keepListPlace, onSearch=searchSessions, onSelect=selectSession)
-        TabBar(hidden=false, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=nav.tab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=true, onPick=pick)
+        TabBar(hidden=false, isCovered=isListCovered, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=nav.tab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=true, onPick=pick)
       if needsPairing
         PairScreen(code=pairCode, busy=pending(paired), problem=pairProblem, onEdit=editPairCode, onPair=pairThisDevice)
       else
-        column flex=1 min-height=0 position="relative" margin-left=(wideWeb ? 260 : 0)
+        column flex=1 min-height=0 inert=isListCovered position="relative" margin-left=(wideWeb ? 260 : 0)
           for t in nav.tabs key=t.name
             column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
               for e in t.stack key=e.id
-                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationSplit="none" position="absolute" inset=0 timeline-scope="--rows"
+                column testId=`screen-${e.id}` navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationSplit="none" position="absolute" inset=0 timeline-scope="--rows"
                   display="flex" flex-direction="column"
-                  header display=(wideWeb ? "none" : "flex") align-items="center" gap=8 padding="8px 12px" background-color="surface.bg" border-width=0
-                    ScopePill(name=(matchingInbox and inbox.name != "" ? inbox.name : shownName), asks=(matchingInbox ? inbox.asksBadge : ""), open=inSessions, onOpen=toggleSessions)
-                    row flex=1
-                    button press=toggleHelp aria-label=(helpShown ? "Close help" : "Help") testId=`help-${t.name}`
-                      text (helpShown ? "Done" : "?")
-                    button press=manualRefresh aria-label="Refresh Inbox" testId=`refresh-${t.name}`
-                      text "Refresh"
-                  if failed(savedNavigation) or failed(navigationSaved)
-                    text (failed(savedNavigation) ? "Can’t read your saved navigation. Refresh to try again." : "Couldn’t save your place. Keep Inbox open.") color="-exact-system-red"
-                  if e.name == "sessions" and wideWeb
-                    text "Choose a session from the list." padding=24 color="-exact-secondary-label"
+                  // The points page is drawn over the panels, so its route draws nothing here.
+                  if e.name == "points"
+                    view height=0
                   else
-                    ClearArea(areaId=`clear-${e.id}`)
-                    ScrollFade(edge="top", isUnderBar=(page.navigationType == ""))
-                    InboxBody(note=drawnNote, onNoteHover=hoverNote, isGoalSending=isGoalPressWaiting, isGoalSettling=goalSettles, isContinueOut=isContinueOut, tintedRows=tintedRows, isGoalBarShown=isGoalBarShown, isGoalBarArriving=isGoalBarArriving, wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=(prGuarded or isListGliding), onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=(drawsAtRest or t.name != nav.tab), inbox=inbox, canRetry=connView.canRetry, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, onStatusItem=statusAction, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, keyboardHeight=keyboardSpace, matching=matchingInbox and visualFrame.session == selectedSession, isReadingReplies=(not draftsLoaded and not hasRepliesFailed), connection=connectionLabel, readError=readError, actionError=shownActionError, receiptError=shownReceiptError, selected=selected, openAsk=statusOpenAsk, openListed=listedRowOn(inbox, t.name, stillOpenListed, listedTab), statusOpening=(isStatusAskOpening or isListedOpening), holds=holds, slidesAsOne=slidesAsOne, leadGroupChanges=leadGroupChanges, keptPageHeight=keptPageHeight, endRoom=endRoom, partsWait=partsWait, arrivingBanners=arrivingBanners, arrivingResults=arrivingResults, savedArriving=isSavedOpening, replyArriving=isReplyOpening, statusGuarded=statusGuarded, optionsShown=activePlace.options, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, drawnKey=drawnKey, isDrawnKeyOut=isDrawnKeyOut, disconnected=disconnected, busy=isPressOut, saved=replyPlan.lines, isReplyDetached=replyIsDetached, replyOpen=replyVisible, replyTitle=activeDraft.title, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=(canSendReply and not isReplyQueued), replyMessage=replyNotice, onScroll=scrolled(e.id), onScrollEnd=scrollEnded, onPersonScroll=dropReveal, isListGliding=isListGliding, onToggle=clickRow, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply, onFocusMoved=noteFocus)
-                    ScrollFade(edge="bottom", isUnderBar=(page.navigationType == ""))
+                    header display=(wideWeb ? "none" : "flex") align-items="center" gap=8 padding="8px 12px" background-color="surface.bg" border-width=0
+                      ScopePill(name=(matchingInbox and inbox.name != "" ? inbox.name : shownName), asks=(matchingInbox ? inbox.asksBadge : ""), open=inSessions, onOpen=toggleSessions)
+                      row flex=1
+                      button press=toggleHelp aria-label=(helpShown ? "Close help" : "Help") testId=`help-${t.name}`
+                        text (helpShown ? "Done" : "?")
+                      button press=manualRefresh aria-label="Refresh Inbox" testId=`refresh-${t.name}`
+                        text "Refresh"
+                    if failed(savedNavigation) or failed(navigationSaved)
+                      text (failed(savedNavigation) ? "Can’t read your saved navigation. Refresh to try again." : "Couldn’t save your place. Keep Inbox open.") color="-exact-system-red"
+                    if e.name == "sessions" and wideWeb
+                      text "Choose a session from the list." padding=24 color="-exact-secondary-label"
+                    else
+                      ClearArea(areaId=`clear-${e.id}`)
+                      ScrollFade(edge="top", isUnderBar=(page.navigationType == ""))
+                      InboxBody(note=drawnNote, onNoteHover=hoverNote, isGoalSending=isGoalPressWaiting, isGoalSettling=goalSettles, isContinueOut=isContinueOut, tintedRows=tintedRows, isGoalBarShown=isGoalBarShown, isGoalBarArriving=isGoalBarArriving, wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=(prGuarded or isListGliding), onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=(drawsAtRest or t.name != nav.tab), inbox=inbox, canRetry=connView.canRetry, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, onStatusItem=statusAction, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, keyboardHeight=keyboardSpace, matching=matchingInbox and visualFrame.session == selectedSession, isReadingReplies=(not draftsLoaded and not hasRepliesFailed), connection=connectionLabel, readError=readError, actionError=shownActionError, receiptError=shownReceiptError, selected=selected, openAsk=statusOpenAsk, openListed=listedRowOn(inbox, t.name, stillOpenListed, listedTab), statusOpening=(isStatusAskOpening or isListedOpening), holds=holds, slidesAsOne=slidesAsOne, leadGroupChanges=leadGroupChanges, keptPageHeight=keptPageHeight, endRoom=endRoom, partsWait=partsWait, arrivingBanners=arrivingBanners, arrivingResults=arrivingResults, savedArriving=isSavedOpening, replyArriving=isReplyOpening, statusGuarded=statusGuarded, optionsShown=activePlace.options, submittedRow=submittedRow, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, drawnKey=drawnKey, isDrawnKeyOut=isDrawnKeyOut, disconnected=disconnected, busy=isPressOut, saved=replyPlan.lines, isReplyDetached=replyIsDetached, replyOpen=replyVisible, replyTitle=activeDraft.title, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=(canSendReply and not isReplyQueued), replyMessage=replyNotice, onScroll=scrolled(e.id), onScrollEnd=scrollEnded, onPersonScroll=dropReveal, isListGliding=isListGliding, onToggle=clickRow, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply, onFocusMoved=noteFocus)
+                      ScrollFade(edge="bottom", isUnderBar=(page.navigationType == ""))
       LocalOpenTarget(sequence=localSequence, index=localIndex, onOpened=localOpened)
       if not wideWeb
         ScopeSheet(open=(inSessions and not needsPairing), entries=matches, search=search, selected=selectedSession, error=(pageReportsOutage and selectedSession != "" ? "" : dirError), unread=connView.isSessionListUnread, canRetry=connView.canRetry, onRetry=reconnectNow, loading=(not current(directory) and dirError == ""), restoreTop=listRestore, onScrollEnd=keepListPlace, onSearch=searchSessions, onSelect=selectSession, onClose=closeSessions)
-        TabBar(hidden=needsPairing, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=nav.tab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=false, onPick=pick)
+        TabBar(hidden=needsPairing, isCovered=isListCovered, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=nav.tab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=false, onPick=pick)
+      if isPointsDrawn
+        PointsScreen(shown=drawnPoints, pictures=pointPictures.filter(p => p.key != ""), from=pointsFrom, leaving=isPointsLeaving, turning=isPointsTurning, typing=isPointTyping, downs=pointsDowns, height=pointsHeight, keptAllGood=keptAllGood, opened=pointsOpened, isOpenFailed=isPointsOpenFailed, still=viewport.prefersReducedMotion, onTurn=turnPointsTo, onScroll=pointsScrolled, onCaught=pointsCaught, onDrag=pointsDragged, onRest=pointsRested, onDown=pointsDown, onOk=okPoint, onFlip=flipPoint, onComment=commentPoint, onCommentDown=pointsCommentDown, onField=typePoint, onFieldKey=pointsFieldKeyed, onFieldLeft=pointsFieldLeft, onScrub=scrubPoints, onAllGood=sendAllGood, onOpen=openPointFile, onBack=leavePoints, onGone=pointsGone, onSend=sendPoints)
       PreviewPane(address=previewAddress, title=previewTitle, from=previewFrom, onClose=closePreview)

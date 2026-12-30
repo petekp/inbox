@@ -1,10 +1,18 @@
 use firstId, KeyMap, listedRows, Place, rowsIn from "./model.contract"
 use panelOf from "./project-list.contract"
 
+shape UndoTarget
+  key: string
+  row: string
+  title: string
+
 members App
   resource keyMap = loadKeys() as shape KeyMap else empty()
   action keyPressed(k: string, event: KeyboardEvent)
-    if not event.isComposing and not event.metaKey and not event.ctrlKey and not event.altKey
+    let isPlain = not event.isComposing and not event.metaKey and not event.ctrlKey and not event.altKey
+    if isPlain and isPointsDrawn
+      pointsKeyed(k)
+    else if isPlain
       if k == "?" or (k == "Escape" and helpShown)
         helpShown = k == "?" and not helpShown
         preventDefault()
@@ -25,12 +33,16 @@ members App
               else if k == keyMap.undo
                 undoLatest()
                 preventDefault()
-              else if isListing or nav.tab == "status" or (openListed != "" and not isMove)
-                inlineKey(k)
-              else if nav.tab == "prs"
-                prKey(k)
-              else if nav.tab == "asks" or nav.tab == "findings"
-                rowKey(k)
+              else
+                let isInline = isListing or nav.tab == "status" or (openListed != "" and not isMove)
+                if nav.tab == "prs" and not isInline
+                  prKey(k)
+                else if not isMove and k != keyMap.collapse
+                  pressHotkey(k, isInline)
+                else if isInline
+                  inlineKey(k)
+                else
+                  rowKey(k)
   action rowKey(k: string)
     let rows = nav.tab == "findings" ? inbox.findings : inbox.asks
     let ids = rows.map(r => r.id)
@@ -42,7 +54,7 @@ members App
         case some(id)
           places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, collapsed=effectiveCollapsed.filter(x => x != id), asksExpanded=nav.tab == "asks" ? id : activePlace.asksExpanded, findsExpanded=nav.tab == "findings" ? id : activePlace.findsExpanded)])
           navigationRevision = navigationRevision + 1
-          scrollIntoView(`content-${top(nav).id}-row-${id}`, block="nearest")
+          scrollIntoView(`content-${listRoute}-row-${id}`, block="nearest")
           revealOpened(nav.tab, id)
         case none
           interaction = interaction
@@ -50,27 +62,32 @@ members App
     else
       match first(rows.filter(r => r.id == expanded))
         case some(row)
-          if k == keyMap.collapse
-            toggle(row.id, row.collapse)
-            preventDefault()
-          else if selected == row.id and not disconnected and not isPressOut
-            let motionRows = (nav.tab == "findings" ? visualFrame.finds : visualFrame.asks).map(g => g.rows).flat()
-            let frameMatches = visualFrame.session == selectedSession and visualFrame.signature == motionKey
-            let rowReady = motionRows.filter(r => r.id == row.id and ((r.target == "open" and r.hasPanel) or r.target == "settled" or r.target == "undoing") and not r.guarded).length > 0
-            if frameMatches and rowReady
-              let actions = activePlace.options.includes(row.id) ? row.allActions : row.shownActions
-              match first(actions.filter(a => a.hotkey == k and not a.disabled))
-                case some(item)
-                  if item.command == "local"
-                    startLocal(item, selectedSession, row.id, row.version)
-                  else if not (isSendingRow and item.key == submittedKey)
-                    choose(item.key, item.input, row.id, row.title)
-                  preventDefault()
-                case none
-                  interaction = interaction
+          toggle(row.id, row.collapse)
+          preventDefault()
         case none
           interaction = interaction
-  // The keys of a question open in the lines of Status, or in an empty tab's list of projects.
+  // Presses the button that the key belongs to, on the open row of the tab or, inline, of Status or the list of projects.
+  action pressHotkey(k: string, isInline: bool)
+    let isListed = isListing or openListed != ""
+    // On All, the tab's own row of the same question has the same id.
+    let inlineRows = (openListed != "" ? listedRows(inbox) : rowsIn(inbox)).filter(r => r.id == inlineAsk and inlineAsk != "" and not statusGuarded).map(r => panelOf(r, replyVisible ? activeDraft.row : ""))
+    let ownRows = (nav.tab == "findings" ? inbox.findings : inbox.asks).filter(r => r.id == expanded and r.id == selected and isFrameCurrent and drawnRows.filter(d => d.id == r.id and ((d.target == "open" and d.hasPanel) or d.target == "settled" or d.target == "undoing") and not d.guarded).length > 0)
+    match first(isInline ? inlineRows : ownRows)
+      case some(row)
+        let actions = not isInline and activePlace.options.includes(row.id) ? row.allActions : row.shownActions
+        let canSend = not disconnected and not isPressOut
+        match first(actions.filter(a => a.hotkey == k and not a.disabled and (canSend or a.command == "points")))
+          case some(item)
+            if item.command == "local" and (isListed or not isInline)
+              startLocal(item, selectedSession, row.id, row.version)
+            else if not (isSendingRow and item.key == submittedKey)
+              choose(item.key, item.input, row.id, row.title)
+            preventDefault()
+          case none
+            interaction = interaction
+      case none
+        interaction = interaction
+  // The keys that move between the questions in the lines of Status, or in an empty tab's list of projects.
   action inlineKey(k: string)
     let direction = k == "j" or k == "ArrowDown" ? 1 : k == "k" or k == "ArrowUp" ? -1 : 0
     let isOnListed = isListing or (openListed != "" and direction == 0)
@@ -87,7 +104,7 @@ members App
             match first(statusAskRows.filter(s => s.ask == id))
               case some(line)
                 selectStatusAsk(id)
-                scrollIntoView(`content-${top(nav).id}-status-${line.id}`, block="nearest")
+                scrollIntoView(`content-${listRoute}-status-${line.id}`, block="nearest")
               case none
                 interaction = interaction
         case none
@@ -99,46 +116,14 @@ members App
       else
         toggleStatusAsk(chosen)
       preventDefault()
-    else if inlineAsk != "" and not statusGuarded and not disconnected and not isPressOut
-      // On All, the tab's own row of the same question has the same id.
-      let rows = openListed != "" ? listedRows(inbox) : rowsIn(inbox)
-      match first(rows.filter(r => r.id == inlineAsk))
-        case some(row)
-          match first(panelOf(row, replyVisible ? activeDraft.row : "").shownActions.filter(a => a.hotkey == k and not a.disabled))
-            case some(item)
-              if isOnListed and item.command == "local"
-                startLocal(item, selectedSession, row.id, row.version)
-              else if not (isSendingRow and item.key == submittedKey)
-                choose(item.key, item.input, row.id, row.title)
-              preventDefault()
-            case none
-              interaction = interaction
+  derive drawnRows = (nav.tab == "findings" ? visualFrame.finds : visualFrame.asks).map(g => g.rows).flat()
+  derive isFrameCurrent = visualFrame.session == selectedSession and visualFrame.signature == motionKey
+  // The newest press that Undo can take back on the tab, once its row is drawn closed.
+  derive latestUndo = nav.tab == "prs" ? inbox.prLines.filter(r => r.latestUndo).slice(0, 1).map(r => r.controls.filter(c => c.command == "undo" and not c.disabled).slice(0, 1).map(c => UndoTarget(key=c.key, row=c.row, title=r.title))).flat() : (nav.tab == "findings" ? inbox.findings : inbox.asks).filter(r => r.latestUndo).slice(0, 1).filter(r => isFrameCurrent and drawnRows.filter(d => d.id == r.id and d.row.version == r.version and d.target == "settled" and not d.guarded).length > 0).map(r => r.shownActions.filter(a => a.command == "undo" and not a.disabled).slice(0, 1).map(a => UndoTarget(key=a.key, row=r.id, title=r.title))).flat()
+  action undoLatest
+    if not disconnected and not inbox.readOnly and not isPressOut and nav.tab != "status"
+      match first(latestUndo)
+        case some(undo)
+          choose(undo.key, false, undo.row, undo.title)
         case none
           interaction = interaction
-  action undoLatest
-    if not disconnected and not inbox.readOnly and not isPressOut
-      if nav.tab == "prs"
-        match first(inbox.prLines.filter(r => r.latestUndo))
-          case some(row)
-            match first(row.controls.filter(c => c.command == "undo" and not c.disabled))
-              case some(control)
-                choose(control.key, false, control.row, row.title)
-              case none
-                interaction = interaction
-          case none
-            interaction = interaction
-      else if nav.tab == "asks" or nav.tab == "findings"
-        let rows = nav.tab == "findings" ? inbox.findings : inbox.asks
-        let drawn = (nav.tab == "findings" ? visualFrame.finds : visualFrame.asks).map(g => g.rows).flat()
-        if visualFrame.session == selectedSession and visualFrame.signature == motionKey
-          match first(rows.filter(r => r.latestUndo))
-            case some(row)
-              let ready = drawn.filter(r => r.id == row.id and r.row.version == row.version and r.target == "settled" and not r.guarded).length > 0
-              if ready
-                match first(row.shownActions.filter(a => a.command == "undo" and not a.disabled))
-                  case some(item)
-                    choose(item.key, false, row.id, row.title)
-                  case none
-                    interaction = interaction
-            case none
-              interaction = interaction

@@ -8,6 +8,8 @@ members App
   mutation pointsStored as shape Receipt queue
   // The helper's time less this device's, since the times that the shared controller reads come from the helper.
   state pointsSkew = 0
+  // The helper's time that `pointsSkew` was last set from.
+  state pointsServerNow = 0
   state isPointsRestored = false
   state pointsAsked = ""
   state savedPointsBook = ""
@@ -20,8 +22,10 @@ members App
   // A page that closes still draws what it showed last.
   state leavingPoints: PointsPage[] = []
   state isPointsGone = true
+  // "All good" fades out with its last words, once each point has an answer.
+  state keptAllGood = ""
   derive drawnPoints = isPointsOpen ? openPoints : match leavingPoints.at(0) { case some(p) => p, case none => openPoints }
-  derive rowPoints = inbox.points.rows.map(r => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => RowPoints(row=r.row, count=n.count, aria=n.aria, sending=n.sending))).flat()
+  derive rowPoints = inbox.points.rows.map(r => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => RowPoints(row=r.row, count=n.count, sending=n.sending))).flat()
   derive pointsHeld = pointsRows.filter(n => n.session == selectedSession and (n.isDrafted or (isPointsOpen and n.id == openPoints.id))).map(n => n.id)
   derive pointsDrafted = pointsRows.filter(n => n.session == selectedSession and n.isDrafted).map(n => n.id)
 
@@ -34,18 +38,27 @@ members App
     if isPointsOpen
       leavingPoints = [openPoints]
       isPointsGone = false
+      if openPoints.allGoodLabel != ""
+        keptAllGood = openPoints.allGoodLabel
     send pointsMoved = movePoints(pointsBook, inbox.points.sessions, move, time.epochAtZero + performanceNow() + pointsSkew)
   action movePage(type: string, name: string, text: string, isOn: bool)
     movePointsBy(PointsMove(type=type, session=openPoints.session, id=openPoints.id, name=name, text=text, isOn=isOn, pressId=0))
 
-  derive isPointsRestoreDue = not isPointsRestored and matchingInbox and (current(savedPoints) or failed(savedPoints)) and not pending(savedPoints)
+  // Set apart from the moves that read it, since a move reads the clock as it was before its own changes.
+  derive isPointsClockDue = matchingInbox and inbox.serverNow != pointsServerNow and (inbox.connected or pointsServerNow == 0)
+  task pointsClock when isPointsClockDue key=`${inbox.serverNow}`
+    after(1, setPointsClock)
+  action setPointsClock
+    if isPointsClockDue
+      pointsServerNow = inbox.serverNow
+      pointsSkew = inbox.serverNow - time.epochAtZero - performanceNow()
+  derive isPointsRestoreDue = not isPointsRestored and pointsServerNow > 0 and matchingInbox and (current(savedPoints) or failed(savedPoints)) and not pending(savedPoints)
   task pointsRestored when isPointsRestoreDue
     after(1, restorePoints)
   action restorePoints
     if isPointsRestoreDue
       isPointsRestored = true
       savedPointsBook = savedPoints.book
-      pointsSkew = inbox.serverNow - time.epochAtZero - performanceNow()
       movePointsBy(PointsMove(type="restore", session="", id="", name="", text="", isOn=false, pressId=0))
   derive pointsVersion = inbox.points.sessions.map(s => `${s.session}:${s.version}`).join(" ")
   task pointsRead when isPointsRestored and matchingInbox key=`${selectedSession} ${pointsVersion}`
@@ -54,8 +67,6 @@ members App
     every(1000, readPoints)
   action readPoints
     if isPointsRestored and matchingInbox
-      if inbox.connected
-        pointsSkew = inbox.serverNow - time.epochAtZero - performanceNow()
       movePointsBy(PointsMove(type="read", session="", id="", name="", text="", isOn=false, pressId=0))
       if failed(pointPictures)
         refresh pointPictures

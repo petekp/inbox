@@ -1,5 +1,5 @@
 import { emptySession } from '../core/view/session-files'
-import type { Closed, Delivery, Item, LastAction, Session } from '../types'
+import type { Closed, Delivery, Item, LastAction, Point, PointAnswer, SentPointAnswer, Session } from '../types'
 import type { OtherMachine } from '../core/domain/other-machine'
 
 /** What the points page reads of one session, as the helper sends it to a client. */
@@ -8,6 +8,9 @@ export type PointsSource = Pick<Session, 'presence' | 'sent' | 'lastActions'> & 
   closed: Closed[]
   otherMachine: OtherMachine | null
 }
+
+/** The name a device has for the file, page or link `target` of the agent. */
+type NameOf = (target: string) => string
 
 const withoutMessage = (delivery: Delivery): Delivery =>
   'message' in delivery
@@ -18,9 +21,9 @@ const withoutMessage = (delivery: Delivery): Delivery =>
       }
     : delivery
 
-/** `last` without the text of its messages, which the page never shows. */
+/** `last` without the text of its messages and what it opened, which the page never shows. */
 function withoutMessages(last: LastAction): LastAction {
-  const { earlierPresses: _earlier, explanation: _explanation, ...kept } = last
+  const { earlierPresses: _earlier, explanation: _explanation, result: _result, ...kept } = last
 
   return {
     ...kept,
@@ -30,6 +33,53 @@ function withoutMessages(last: LastAction): LastAction {
       : {}),
   }
 }
+
+function namedAnswer<A extends PointAnswer>(answer: A, nameOf: NameOf): A {
+  const { on } = answer
+
+  return { ...answer, on: { ...on, ...(on.preview ? { preview: nameOf(on.preview) } : {}) } }
+}
+
+function namedSent(answer: SentPointAnswer, nameOf: NameOf): SentPointAnswer {
+  const named = namedAnswer(answer, nameOf)
+
+  return answer.before ? { ...named, before: namedSent(answer.before, nameOf) } : named
+}
+
+const namedPoint = ({ preview, beforePreview, opens, answer, ...point }: Point, nameOf: NameOf): Point => ({
+  ...point,
+  ...(preview ? { preview: nameOf(preview) } : {}),
+  ...(beforePreview ? { beforePreview: nameOf(beforePreview) } : {}),
+  ...(opens ? { opens: nameOf(opens) } : {}),
+  ...(answer ? { answer: namedSent(answer, nameOf) } : {}),
+})
+
+/** `item` with no path of the agent's computer in it. The page shows none of the parts left out. */
+function namedItem(item: Item, nameOf: NameOf): Item {
+  const { points, optionPreviews: _previews, previewPage: _page, optionDescriptions: _notes, ...kept } = item
+
+  return { ...kept, helps: [], ...(points ? { points: points.map(point => namedPoint(point, nameOf)) } : {}) }
+}
+
+type Answers = LastAction['points']
+const namedAnswers = (answers: Answers, nameOf: NameOf): Pick<LastAction, 'points'> =>
+  answers === undefined
+    ? {}
+    : { points: Object.fromEntries(Object.entries(answers).map(([name, a]) => [name, namedAnswer(a, nameOf)])) }
+
+/** `source` as a device gets it: each file, page and link has the name that `nameOf` gives it. */
+export const withNames = (source: PointsSource, nameOf: NameOf): PointsSource => ({
+  ...source,
+  items: source.items.map(item => namedItem(item, nameOf)),
+  closed: source.closed.map(({ item, ...closed }) => ({ ...closed, ...(item ? { item: namedItem(item, nameOf) } : {}) })),
+  lastActions: Object.fromEntries(
+    Object.entries(source.lastActions).map(([id, last]) => {
+      const sends = last.earlierSends?.map(send => ({ ...send, ...namedAnswers(send.points, nameOf) }))
+
+      return [id, { ...last, ...namedAnswers(last.points, nameOf), ...(sends ? { earlierSends: sends } : {}) }]
+    }),
+  ),
+})
 
 const hasSentPoints = (last: LastAction | undefined) => last?.points !== undefined || last?.earlierSends !== undefined
 

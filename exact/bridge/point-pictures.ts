@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { PICTURE_MAX_BYTES, pictureHead, svgSize } from '../../core/domain/point-pictures'
+import { isPicture, PICTURE_MAX_BYTES, pictureHead, svgSize } from '../../core/domain/point-pictures'
 import { PICTURE_SIZE_HEADER } from '../wire-schema'
 import { json } from './access-routes'
 import type { HostBinding } from './binding'
@@ -13,14 +13,14 @@ const MAX_KEPT = 2_000
 /** An SVG gives its size in its first element. */
 const SVG_START_BYTES = 4_096
 
-/** Each picture that a view has named, by its key. A device can ask for no other file. */
+/** Each file of a point that a view has named, by its key. A device can ask for no other file. */
 const kept = new Map<string, Kept>()
 
-export function keepPictures(
-  pictures: ReadonlyMap<string, string>,
-  { binding, projectFolder }: Omit<Kept, 'path'>,
-): void {
-  for (const [key, path] of pictures) {
+/** What a device calls the file `path`: its key, with the extension that says what it is. No device learns its path. */
+export const pointFileName = (key: string, path: string): string => `/${key}${/\.[a-z0-9]+$/.exec(path.toLowerCase())?.[0] ?? ''}`
+
+export function keepPointFiles(files: ReadonlyMap<string, string>, { binding, projectFolder }: Omit<Kept, 'path'>): void {
+  for (const [key, path] of files) {
     kept.delete(key)
     kept.set(key, { binding, projectFolder, path })
     if (kept.size <= MAX_KEPT) continue
@@ -28,6 +28,9 @@ export function keepPictures(
     if (oldest !== undefined) kept.delete(oldest)
   }
 }
+
+/** The path of the file a device calls `name`, or null when no view has named it. A device cannot name a path itself. */
+export const pointFilePath = (name: string): string | null => kept.get(name.slice(1, 65))?.path ?? null
 
 function sizeOf(bytes: Uint8Array): string | null {
   const head = pictureHead(bytes)
@@ -55,7 +58,7 @@ export async function pointPictureRoute(request: Request): Promise<Response | nu
   if (key === '') return null
   if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
   const picture = kept.get(key)
-  if (!picture) return json({ error: 'This picture is not on a page.' }, 404)
+  if (!picture || !isPicture(picture.path)) return json({ error: 'This picture is not on a page.' }, 404)
   try {
     const { bytes } = await readAgentFile(picture.binding, picture.path, picture.projectFolder, {
       isWanted: async () => !request.signal.aborted,

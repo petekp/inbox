@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto'
 import type { OtherMachine } from '../../core/domain/other-machine'
 import { localEffects } from '../../core/domain/help-steps'
-import { isPicture } from '../../core/domain/point-pictures'
+import { kindOf } from '../../core/domain/point-opens'
 import { ANSWER_POINTS } from '../../core/view/action-plan'
 import type { RowView } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
-import type { PointAnswer, Session } from '../../types'
+import type { Session } from '../../types'
 import type { Result } from '../app.contract'
-import { pointsSourceOf } from '../points-source'
-import type { PointsSource } from '../points-source'
+import { pointsSourceOf, withNames } from '../points-source'
 import { deviceButton, deviceEffectsOf, NO_VIEWER_FILE } from './device-effects'
+import { pointFileName } from './point-pictures'
 import type { AllowedAction, ViewIdentity } from './row-view'
 
 type Points = Result<'loadInbox'>['points']
@@ -59,19 +59,15 @@ type PointsInput = {
 
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
-/** Each picture that the points of `source` show, or that an answer to one was given to. */
-function pictureKeys({ items, closed, lastActions }: PointsSource, binding: ViewIdentity): Map<string, string> {
-  const points = [...items, ...closed.flatMap(({ item }) => item ?? [])].flatMap(item => item.points ?? [])
-  const answers = Object.values(lastActions).flatMap((last): PointAnswer[] =>
-    [last.points, ...(last.earlierSends ?? []).map(send => send.points)].flatMap(sent => Object.values(sent ?? {})),
-  )
-  const previews = [
-    ...points.flatMap(({ preview, beforePreview, answer }) => [preview, beforePreview, answer?.on.preview]),
-    ...answers.map(({ on }) => on.preview),
-  ]
-  const paths = new Set(previews.flatMap(preview => (preview && isPicture(preview) ? [preview] : [])))
+/** Gives each file and page of the agent a name to ask for it by, and keeps its path in `files` by the name's key. */
+function fileNames(binding: ViewIdentity, files: Map<string, string>): (target: string) => string {
+  return target => {
+    if (kindOf(target) === 'link') return target
+    const key = sha256(['point-file', binding, target])
+    files.set(key, target)
 
-  return new Map([...paths].map(path => [sha256([binding, 'point-picture', path]), path]))
+    return pointFileName(key, target)
+  }
 }
 
 /** The question `row` of the page's lists, with the keys of its Send and of the buttons beside its points. */
@@ -95,23 +91,18 @@ function pointsRow(row: RowView, { binding, versions, allowed }: PointsInput): P
 }
 
 /**
- * The questions with points of one session, for a client that draws their page, and the paths of their pictures by key.
+ * The questions with points of one session, for a client that draws their page, and the paths of their files by key.
  * `finalizeSessionSnapshot` names the session.
  */
-export function projectPoints(input: PointsInput): { points: Points; pictures: Map<string, string> } {
+export function projectPoints(input: PointsInput): { points: Points; pointFiles: Map<string, string> } {
   const source = hasPointsPage(input.actions) ? pointsSourceOf(input.state, input.otherMachine, input.drafted) : null
-  if (source === null) return { points: NO_POINTS, pictures: new Map() }
-  const pictures = pictureKeys(source, input.binding)
-  const text = JSON.stringify(source)
-  const session: PointsSession = {
-    session: '',
-    version: sha256(text),
-    source: text,
-    pictures: [...pictures].map(([key, path]) => ({ key, path })),
-  }
+  const pointFiles = new Map<string, string>()
+  if (source === null) return { points: NO_POINTS, pointFiles }
+  const text = JSON.stringify(withNames(source, fileNames(input.binding, pointFiles)))
+  const session: PointsSession = { session: '', version: sha256(text), source: text }
   const rows = input.view.needsYou.questions.filter(row => row.item?.points !== undefined)
 
-  return { points: { sessions: [session], rows: rows.map(row => pointsRow(row, input)) }, pictures }
+  return { points: { sessions: [session], rows: rows.map(row => pointsRow(row, input)) }, pointFiles }
 }
 
 /** `points` with each session and row that has no session yet in `session`, and with no Send in one that is read only. */

@@ -1,0 +1,109 @@
+import { expect, test } from 'bun:test'
+import { emptySession } from '../../core/view/session-files'
+import type { Item, Point, Session } from '../../types'
+import type { Args, Result } from '../app.contract'
+import { keepPointFiles, pointFileName } from '../bridge/point-pictures'
+import { applyPressText } from '../bridge/press-request'
+import { pointsSourceOf, withNames } from '../points-source'
+import { movePoints } from '../tools/points-rules'
+
+type Move = Args<'movePoints'>[2]
+type Moved = Result<'movePoints'>
+
+const NOW = 1_800_000_000_000
+const KEY = 'a'.repeat(64)
+let sessions = 0
+const nameOf = (path: string) => pointFileName(KEY, path)
+const pointsOf = (count: number): Point[] =>
+  Array.from({ length: count }, (_, i) => ({ name: `Rule ${i + 1}`, text: `Words ${i + 1}`, preview: `/work/${i}.png` }))
+
+function sessionWith(points: Point[], change: Partial<Item> = {}): Session {
+  const base = emptySession()
+  const item: Item = {
+    ...{ id: 'q1', kind: 'question', label: null, ask: 'Approve the rules?', options: [], rec: null, helps: [] },
+    ...{ turn: 1, at: NOW - 60_000, from: 'record', points },
+    ...change,
+  }
+
+  return { ...base, ledger: { ...base.ledger, items: [item] } }
+}
+
+function pageOf(session: Session) {
+  let book = ''
+  let now = NOW
+  let current = session
+  let version = 0
+  sessions += 1
+  const own = `s${sessions}`
+  const move = (type: string, change: Partial<Move> = {}): Moved => {
+    const source = pointsSourceOf(current, null, ['q1'])
+    if (source === null) throw new Error('The session has no points.')
+    now += 50
+    const sent = { session: own, version: String(version), source: JSON.stringify(withNames(source, nameOf)) }
+    const all = { type, session: own, id: 'q1', name: '', text: '', isOn: false, pressId: 0, ...change }
+    const moved = movePoints([book, [sent], all, now])
+    book = moved.book
+
+    return moved
+  }
+  const publish = (next: Session) => {
+    current = next
+    version += 1
+  }
+
+  return { move, publish }
+}
+
+const okEach = (move: ReturnType<typeof pageOf>['move'], first: Moved) =>
+  first.page.points.reduce((at, _) => {
+    const name = at.page.points[at.page.at]?.name ?? ''
+
+    return move('point-ok', { name })
+  }, first)
+
+test('seven quick OKs each mark the point on screen, and Send carries all seven to their files', () => {
+  const { move } = pageOf(sessionWith(pointsOf(7)))
+  const done = okEach(move, move('open-points'))
+  expect(done.page.points.map(p => p.mark)).toEqual(Array(7).fill('ok'))
+
+  const sent = move('send')
+  expect(sent.page.id).toBe('')
+  expect(sent.rows[0]?.sending).toBe('Sending: All good')
+  const [press] = sent.presses
+  if (!press) throw new Error('Send made no press.')
+  keepPointFiles(new Map([[KEY, '/work/0.png']]), {
+    binding: { source: 'herdr', socket: '', appHome: '', session: 's1', terminal: 't1' },
+    projectFolder: null,
+  })
+  const applied = applyPressText({ action: 'answer-points', id: 'q1', answers: {} }, press.text)
+  if ('refused' in applied || applied.press.action !== 'answer-points') throw new Error('The helper refused it.')
+  expect(Object.values(applied.press.answers).map(a => a.comment)).toEqual(Array(7).fill(null))
+  expect(applied.press.answers['Rule 1']?.on.preview).toBe('/work/0.png')
+})
+
+test('a comment moves on to the next unanswered point, and a refused Send opens nothing and keeps it', () => {
+  const { move } = pageOf(sessionWith(pointsOf(3)))
+  move('open-points')
+  move('point-field', { name: 'Rule 1' })
+  move('point-comment', { text: 'Too long' })
+  const commented = move('point-comment-done')
+  expect([commented.page.at, commented.page.points[0]?.comment]).toEqual([1, 'Too long'])
+
+  const sent = move('send')
+  const pressId = sent.presses[0]?.id ?? -1
+  const refused = move('press-settled', { pressId, text: 'This changed before your press.' })
+  expect(refused.presses).toEqual([])
+  expect(refused.rows[0]).toMatchObject({ sending: '', count: '1 of 3 answered', isDrafted: true })
+})
+
+test('a question the agent asks again without points hands its comments to the reply field', () => {
+  const { move, publish } = pageOf(sessionWith(pointsOf(2)))
+  move('open-points')
+  move('point-field', { name: 'Rule 2' })
+  move('point-comment', { text: 'Use blue' })
+  publish(sessionWith([], { points: undefined, options: ['Yes', 'No'] }))
+  const read = move('read')
+  expect(read.page.id).toBe('')
+  expect(read.replies.map(r => [r.id, r.title, r.text])).toEqual([['q1', 'Approve the rules?', expect.stringContaining('Use blue')]])
+  expect(move('reply-kept').replies).toEqual([])
+})
