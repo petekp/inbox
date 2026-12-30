@@ -1,39 +1,58 @@
 import { emptyTab } from '../../core/view/empty-tab'
 import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
-import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, goalKeyPlan } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage } from '../../core/view/status-page'
+import { isFieldInSuggestions, SUGGESTED_HEADING } from '../../core/view/suggested-goals'
 import type { TabView as View } from './core'
 import { ProgressBar } from './tab-goal-bar'
-import { connectorMotion } from './tab-line-steps'
+import { connectorMotion, lineMotion } from './tab-line-steps'
 import { EmptyState, markClassOf, MarkGlyph } from './tab-parts'
 import { tabState } from './tab-state'
-import { StatusField } from './tab-status-field'
+import { GoalField } from './tab-status-field'
 import { Keys, StatusRows } from './tab-status-line'
 import { lastPadBelow, listPads } from './tab-status-pads'
-import { goalLineMotion, statusRowMotion } from './tab-status-steps'
-import type { DrawnStatus } from './tab-status-steps'
+import { goalLineMotion, statusRowMotion, suggestedMotion } from './tab-status-steps'
+import type { DrawnStatus, SuggestedLine } from './tab-status-steps'
+import { SuggestedGoals } from './tab-status-suggested'
 import { HeadLineView, SinceNote } from './tab-status-summary'
 import { errorOf } from './tab-ui'
 import { DrawnRows } from './tab-work-fold-steps'
 
-const GoalField = ({ page }: { page: StatusPage }) => (
-  <StatusField id={GOAL_KEYS_ID} hint={GOAL_FIELD.placeholder} submit={goalSubmitLabel(page)} />
+/** The goals the page suggests while a met goal is on it, above the goal's section. */
+const SuggestedSection = ({ page, line }: { page: StatusPage; line: SuggestedLine }) => (
+  <section class="unruled" {...lineMotion(suggestedMotion(line.id))}>
+    <div class="goal-heading suggested-heading">
+      <span class="goal-title">{SUGGESTED_HEADING}</span>
+      <span class="goal-rule" />
+    </div>
+    <div class="status-head">
+      <SuggestedGoals page={page} suggested={line.suggested} />
+    </div>
+  </section>
 )
 
 /**
- * The goal's section, first on every page that is not empty: its heading row, the title, a rule and the goal's buttons at
+ * The goal's section, on every page that is not empty: its heading row, the title, a rule and the goal's buttons at
  * the right edge, then the goal's text with its progress bar, or the line that says no goal is set. The summary and what
  * changed since the person left follow, then the steps left, each with its rows on the lines under it, and the fold of
  * finished ones. A met goal's heading hangs its ✓ in the mark column, and its lines start at the text column. While the
  * person types a goal, the field takes the text's place and the buttons leave the heading.
- * The buttons wrap under the rule, still at the right, when they do not fit beside the title.
+ * The buttons wrap under the rule, still at the right, when they do not fit beside the title. With no goal, the goals the
+ * page suggests take the place of the goal's text, and the field opens among them.
  */
 function GoalSection({ page, drawn }: { page: StatusPage; drawn: DrawnStatus }) {
   const g = page.goal
-  const isTyping = tabState.ui.typing === GOAL_KEYS_ID
+  const isSuggesting = isFieldInSuggestions(page)
+  const isTyping = tabState.ui.typing === GOAL_KEYS_ID && !isSuggesting
   const keys = goalKeyPlan(page)
-  const text = g ? <h1>{g.text}</h1> : <p class="muted">{NO_GOAL_TEXT}</p>
+  const noGoal = isSuggesting ? (
+    <SuggestedGoals page={page} suggested={page.suggested} />
+  ) : (
+    <p class="muted">{NO_GOAL_TEXT}</p>
+  )
+  const text = g ? <h1>{g.text}</h1> : noGoal
+  const heading = isSuggesting ? SUGGESTED_HEADING : GOAL_HEADING
   const mark = g?.mark ?? null
   const { steps } = drawn
   const pads = listPads(steps, goalLineMotion)
@@ -47,7 +66,7 @@ function GoalSection({ page, drawn }: { page: StatusPage; drawn: DrawnStatus }) 
             <MarkGlyph text={mark.mark} />
           </span>
         ) : null}
-        <span class={mark?.tone ? `goal-title tone-${mark.tone}` : 'goal-title'}>{g?.label ?? GOAL_HEADING}</span>
+        <span class={mark?.tone ? `goal-title tone-${mark.tone}` : 'goal-title'}>{g?.label ?? heading}</span>
         <span class="goal-rule" />
         {isTyping || keys.length === 0 ? null : (
           <span class="goal-actions">
@@ -117,6 +136,9 @@ export function StatusTab({ v, drawn }: { v: View; drawn: DrawnStatus }) {
   return (
     <DrawnRows.Provider value={drawn}>
       <main class="status-page">
+        {drawn.suggested.map(line => (
+          <SuggestedSection key={line.id} page={page} line={line} />
+        ))}
         <GoalSection page={page} drawn={drawn} />
         {drawn.parts.length > 0 ? (
           <section class="unruled">

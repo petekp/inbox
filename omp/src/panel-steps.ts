@@ -33,6 +33,7 @@ import {
   withTree,
 } from './panel-page'
 import { statusFieldLines } from './panel-status-field'
+import { suggestedEntries } from './panel-suggested'
 import { numberCell, numberCells, otherPrsLines, prPartLines, withEnd } from './panel-pr-line'
 import { indented, indentedWithReason, pageText, visibleLength } from './panel-text'
 import type { PanelScreen, PanelUi } from './panel'
@@ -76,12 +77,17 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
     prEntry(null, step.prs, (d, selectedId) => stepLines(step, d, selectedId), seen.get(step.id)),
     ...rowEntries(step.rows),
   ])
+  const suggested = suggestedEntries(statusPage, ui)
+  const isSuggesting = suggested.length > 0
+  const goalBlock = goalEntries(statusPage, page.goal?.bar ?? null, isSuggesting ? null : goalEditOf(ui))
+  const goal = isSuggesting ? (statusPage.goal === null ? [] : [BLANK, ...goalBlock]) : goalBlock
   const { otherPrs } = page
   const lastStep = page.steps.at(-1)
   const done = page.done === null ? [] : [lastStep ? gapUnder(lastStep) : BLANK, ...foldEntries(page.done)]
 
   return [
-    ...goalEntries(statusPage, page.goal?.bar ?? null, goalEditOf(ui)),
+    ...suggested,
+    ...goal,
     ...summaryEntries(screen, ui),
     ...(page.note === null ? [] : [BLANK, ...noteEntries(page.note, isNoteOpen(page.note, isUnfolded))]),
     ...steps,

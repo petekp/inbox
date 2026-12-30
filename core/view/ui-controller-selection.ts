@@ -7,6 +7,7 @@ import { openPrViews } from './pr-views'
 import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
 import { readFoldOfReply } from './steps-note'
+import { withOnePicked } from './suggested-goals'
 import { isRowTab, type ShownTab } from './tabs'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS, writingOn } from './timing'
 import {
@@ -352,7 +353,7 @@ const withOnly = <T>(list: readonly T[], x: T, isIn: boolean): T[] =>
  */
 export function setStatusFold(ui: UiState, id: string, isOpen: boolean | null): UiState {
   const isListed = isOpen ?? !ui.statusUnfolded.includes(id)
-  const pressed = withOnly(ui.statusUnfolded, id, isListed)
+  const pressed = withOnePicked(withOnly(ui.statusUnfolded, id, isListed), id)
   const readForm = readFoldOfReply(id)
 
   return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isListed) }

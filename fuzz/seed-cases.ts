@@ -19,6 +19,14 @@ export const herdr = (session: Case['session'], events: Ev[]): Case => ({
 export const omp = (events: Ev[]): Case => ({ ...herdr(emptySession(), events), look: 'omp' })
 
 export const demo = demoSession(START, 'Claude')
+/** The demo session with no goal suggested, so the Status page offers Set a goal once its goal goes. */
+export const demoWithoutSuggestions: Case['session'] = {
+  ...demo,
+  ledger: {
+    ...demo.ledger,
+    overview: demo.ledger.overview && { ...demo.ledger.overview, suggestions: [] },
+  },
+}
 /** The demo session with a fourth child under "Dismiss gesture", so its children end in a "+ 1 more" line. */
 export const demoWithMore = ((): Case['session'] => {
   const overview = demo.ledger.overview

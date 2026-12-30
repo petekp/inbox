@@ -14,6 +14,7 @@ import { paneGoalBar } from './pane-goal-bar'
 import { uncounted } from './pane-status-field'
 import type { paneStatusField } from './pane-status-field'
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
+import { isFieldInSuggestions } from '../../core/view/suggested-goals'
 import type { StatusPage } from '../../core/view/status-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import { STALL_GAP, WAS_LEVEL } from '../../core/view/status-page-parts'
@@ -69,11 +70,18 @@ export function paneStatusGoal(
     </Box>
   )
   /** A rule between the heading's title and its buttons, filling the room left. The selection color hides the divider's, so a selected heading's rule is muted. */
-  const headingRule = (key: string, cells: number) =>
+  const headingRule = (key: string, cells: number, isSelected: boolean, isAtEdge: boolean) =>
     look === 'desktop' ? (
-      <Box key={key} flexGrow={1} marginX={1} height={DESKTOP_HAIR_LINES} backgroundColor={pal.divider} />
+      <Box
+        key={key}
+        flexGrow={1}
+        marginLeft={1}
+        marginRight={isAtEdge ? 0 : 1}
+        height={DESKTOP_HAIR_LINES}
+        backgroundColor={pal.divider}
+      />
     ) : (
-      <Text key={key} color={isBlockSelected(GOAL_KEYS_ID) ? pal.muted : pal.divider}>
+      <Text key={key} color={isSelected ? pal.muted : pal.divider}>
         {` ${'─'.repeat(Math.max(4, cells))}`}
       </Text>
     )
@@ -81,7 +89,7 @@ export function paneStatusGoal(
    * The goal's heading row: its title, a rule, then the goal's buttons at the right edge. When the buttons do not fit
    * beside the title with a short rule, the rule runs to the edge and the buttons wrap under it, still at the right.
    */
-  const goalHeading = (label: string, keys: KeyAction[], mark: GoalBlock['mark']): Drawn[] => {
+  const goalHeading = (label: string, keys: KeyAction[], mark: GoalBlock['mark'] = null): Drawn[] => {
     const markCells = mark === null ? 0 : markInset
     const titleWidth = (look === 'desktop' ? desktopTextPt(label) : cellWidth(label)) + markCells * markCellWidth
     const minRule = look === 'desktop' ? 4 * DESKTOP_CELL_PT : 6
@@ -98,7 +106,7 @@ export function paneStatusGoal(
           </Box>
         )}
         <Text color={mark?.tone ? pal.mark[mark.tone] : pal.muted}>{label}</Text>
-        {headingRule('goal-heading-rule', cells)}
+        {headingRule('goal-heading-rule', cells, keys.length > 0 && isBlockSelected(GOAL_KEYS_ID), !withKeys)}
         {withKeys ? (
           <Box flexShrink={0} marginLeft={look === 'terminal' ? 1 : 0}>
             {headingKeys(keys)}
@@ -154,11 +162,13 @@ export function paneStatusGoal(
           width,
         )
       : paragraph('goal-none', NO_GOAL_TEXT)
-    const keys = isTypingGoal ? [] : statusKeys({ id: GOAL_KEYS_ID, keys: goalKeyPlan(page) })
+    const isFieldHere = isTypingGoal && !isFieldInSuggestions(page)
+    const isBarShown = isFieldInSuggestions(page) || isGoalBarShown(goalEdit)
+    const keys = isFieldHere ? [] : statusKeys({ id: GOAL_KEYS_ID, keys: goalKeyPlan(page) })
     const wasColor = isBlockSelected(GOAL_KEYS_ID) ? (pal.selectionFaint ?? pal.faint) : pal[WAS_LEVEL]
     const under = [
-      ...(isTypingGoal ? field(mark === null ? 0 : markInset, page) : [goalText]),
-      ...(bar && isGoalBarShown(goalEdit) ? [goalBarLine(bar, width)] : []),
+      ...(isFieldHere ? field(mark === null ? 0 : markInset, page) : [goalText]),
+      ...(bar && isBarShown ? [goalBarLine(bar, width)] : []),
       ...goalNotes(g)
         .filter(n => n.kind === 'was')
         .map(n => paragraph('goal-was', `${WAS_PREFIX}${n.text}`, width, wasColor)),
@@ -184,5 +194,5 @@ export function paneStatusGoal(
         ]
       : keysRow(GOAL_KEYS_ID, statusKeys({ id: GOAL_KEYS_ID, keys: setGoal.keys }), blockWidth)
 
-  return { goalBlock, setGoalBare }
+  return { goalBlock, goalHeading, goalField: field, setGoalBare }
 }

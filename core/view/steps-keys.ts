@@ -2,7 +2,7 @@ import { isChoiceId } from '../domain/choices'
 import type { SessionView } from './session-view'
 import { GOAL_KEYS_ID, goalKeyPlan, statusKeyPlan, toggleFold } from './status-keys'
 import type { StatusKey, StatusKeyTarget } from './status-keys'
-import type { StatusRow } from './status-page'
+import type { StatusPage, StatusRow } from './status-page'
 import type { PrLine } from './pr-line'
 import { prLineKeys } from './pr-line-parts'
 import type { LooseAskRow } from './steps-left'
@@ -10,6 +10,7 @@ import type { StepsFold } from './steps-other'
 import { isNoteOpen, NOTE_ID } from './steps-note'
 import type { StepsNote } from './steps-note'
 import { CONTINUE_LABEL } from './steps-summary'
+import { SOMETHING_ELSE_ID, suggestedPart } from './suggested-goals'
 
 /** Tell the agent to continue, drawn under the summary. Each look sends it as its `resume` press on the session. */
 type ContinueKey = Omit<StatusKey, 'press'> & { press: { action: 'resume' } }
@@ -44,6 +45,18 @@ function noteTargets(note: StepsNote, isUnfolded: (id: string) => boolean): Step
   ]
 }
 
+/** The suggested goals' presses: the lead's buttons, each other suggestion, then the line that sets another goal. */
+function suggestedTargets(page: StatusPage, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
+  const part = suggestedPart(page, isUnfolded, null)
+  if (part === null) return []
+
+  return [
+    { id: part.lead.id, keys: part.keys },
+    ...part.others.map(({ id, key }) => ({ id, keys: [key] })),
+    { id: SOMETHING_ELSE_ID, keys: [part.somethingElse] },
+  ]
+}
+
 /**
  * Everything on the page with a press, in the order the looks draw it: the targets j and k move between. `isUnfolded`
  * says whether the person pressed a fold. `canContinue` says whether the look can send Tell the agent to continue.
@@ -62,8 +75,10 @@ export function stepsKeyRows(
     { id: f.id, keys: [toggleFold(f.id, f.text)] },
     ...(isUnfolded(f.id) ? rowsOf(f.rows) : []),
   ]
+  const goalKeys = { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) }
+  const suggested = suggestedTargets(statusPage, isUnfolded)
   const targets: StepsKeyTarget[] = [
-    { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) },
+    ...(statusPage.goal === null ? [goalKeys, ...suggested] : [...suggested, goalKeys]),
     ...(isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : []),
     ...(note ? noteTargets(note, isUnfolded) : []),
     ...page.steps.flatMap(s => [...prsOf(s.prs), ...rowsOf(s.rows)]),
@@ -88,10 +103,12 @@ function besideLeftChoice(targets: readonly StepsKeyTarget[], id: string | null)
 
 /**
  * The target whose keys work: the selected one while the page still has it, else the one beside a choice that left, else
- * Tell the agent to continue, else the first that opens an ask, else the first that is not a fold, else the first.
+ * Tell the agent to continue, else the first that opens an ask, else the suggested goal the page leads with, else the
+ * first that is not a fold, else the first.
  */
 export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: string | null): StepsKeyTarget | null {
   const opensAsk = (t: StepsKeyTarget) => t.keys.some(k => k.press.action === 'show-row' && k.press.tab === 'needsYou')
+  const startsGoal = (t: StepsKeyTarget) => t.keys.some(k => k.press.action === 'start-goal')
   const isFold = (t: StepsKeyTarget) => t.keys.every(k => k.press.action === 'toggle-fold')
 
   return (
@@ -99,6 +116,7 @@ export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: st
     besideLeftChoice(targets, selectedId) ??
     targets.find(t => t.id === CONTINUE_KEYS_ID) ??
     targets.find(opensAsk) ??
+    targets.find(startsGoal) ??
     targets.find(t => !isFold(t)) ??
     targets[0] ??
     null

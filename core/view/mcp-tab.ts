@@ -82,7 +82,7 @@ export function isMcpPress(value: unknown): value is RowPress | PrPress {
     return hasExactKeys(p, ['action', 'ref', 'check']) && isNonEmptyText(p.ref) && isNonEmptyText(p.check)
   if (action === 'answer')
     return hasExactKeys(p, ['action', 'id', 'option']) && isNonEmptyText(p.id) && isNonEmptyText(p.option)
-  if (action === 'type')
+  if (action === 'type' || action === 'start-goal')
     return hasExactKeys(p, ['action', 'id', 'text']) && isNonEmptyText(p.id) && isNonEmptyText(p.text)
   if (action === 'open-point')
     return hasExactKeys(p, ['action', 'id', 'name']) && isNonEmptyText(p.id) && isNonEmptyText(p.name)

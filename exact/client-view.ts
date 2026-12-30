@@ -134,6 +134,15 @@ function isStatusAction(value: unknown): boolean {
     typeof value.disabled === 'boolean'
   )
 }
+function isSuggestedGoals(value: unknown): boolean {
+  return (
+    record(value) &&
+    strings(value, ['label', 'text', 'evidence', 'stepMark', 'othersLabel']) &&
+    list(value.steps, step => typeof step === 'string') &&
+    list(value.actions, isStatusAction) &&
+    list(value.others, isStatusAction)
+  )
+}
 export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
   if (
     !record(value) ||
@@ -256,6 +265,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     ) &&
     list(value.statusHeadingActions, isStatusAction) &&
     list(value.statusActions, isStatusAction) &&
+    isSuggestedGoals(value.statusSuggested) &&
     list(value.statusSegments, s => record(s) && strings(s, ['id', 'state', 'color'])) &&
     isStatusStop(value.statusStop) &&
     isStatusSince(value.statusSince) &&

@@ -92,12 +92,14 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
       h_flex()
         .gap(CONTROL_GAP)
         .items_center()
-        .child(
-          div()
-            .flex_1()
-            .min_w(0)
-            .whitespace_normal()
-            .child(b.text ?? ''),
+        .when(b.areButtonsFirst !== true, e =>
+          e.child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .whitespace_normal()
+              .child(b.text ?? ''),
+          ),
         )
         .when(b.buttons.length > 0, e =>
           e.child(
@@ -172,15 +174,15 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
  * A fold's name as the words of a wrapping row, its last word and the chevron one item (`lastWordEl`), so the chevron
  * follows the last word on that word's line, or drops below a word that fills its line.
  */
-function namedFoldEl(text: string, chevron: Element, t: Theme): Element {
+function namedFoldEl(text: string, chevron: Element, color: Theme[keyof Theme]): Element {
   const words = text.split(' ').filter(word => word)
 
   return h_flex()
     .flex_wrap()
     .min_w(0)
     .children([
-      ...wordEls(words.slice(0, -1).join(' '), t.muted),
-      lastWordEl(statusPartEl(words.at(-1) ?? '').text_color(t.muted), [chevron]),
+      ...wordEls(words.slice(0, -1).join(' '), color),
+      lastWordEl(statusPartEl(words.at(-1) ?? '').text_color(color), [chevron]),
     ])
 }
 
@@ -195,7 +197,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     does: { is: 'view', change: b.change },
   }
   const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })
-  const text = namedFoldEl(b.text, chevron, t)
+  const text = namedFoldEl(b.text, chevron, b.isAtEdge ? t.foreground : t.muted)
 
   const line = h_flex()
     .id(`fold press ${b.id}`)
@@ -216,7 +218,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     .child(text)
 
   return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)
-    .pl(p.edge + MARK_W)
+    .pl(p.edge + (b.isAtEdge ? 0 : MARK_W))
     .py(padOf(b))
     .items_start()
     .child(line)

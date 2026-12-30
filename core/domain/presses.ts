@@ -35,6 +35,8 @@ export type RowPress =
   | { action: 'remove-goal'; id: string }
   /** Undo of Remove goal: brings back the goal the person removed. `id` is `GOAL_KEYS_ID`. */
   | { action: 'restore-goal'; id: string }
+  /** Starts the suggested goal `text`. `id` is `GOAL_KEYS_ID`, and an `undo` press on that id takes the goal off again. */
+  | { action: 'start-goal'; id: string; text: string }
   /** Resumes a stopped turn from a remote Inbox client. */
   | { action: 'resume'; id: 'session' }
 

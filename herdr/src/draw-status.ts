@@ -14,6 +14,7 @@ import { cellWidth } from '../../core/domain/text'
 import { button, emptyBlock } from './blocks'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
+import type { Draft } from '../../types'
 import type { Block, Button, Does, Field, Mark, StatusLine, Tone } from './blocks'
 import { withPrs } from './draw-status-pr'
 import type { PrEffectsOf } from './draw-status-pr'
@@ -37,6 +38,7 @@ function doesOf(k: StatusKey): Does {
   if (p.action === 'type-choice') return { is: 'type', rowId: p.id, text: '', hint: CHOICE_FIELD.placeholder }
   if (p.action === 'undo') return { is: 'press', press: { action: 'undo', id: p.id }, effects: [], kind: k.kind }
   if (isPrLinePress(p)) return { is: 'nothing' }
+  if (p.action === 'start-goal') return { is: 'press', press: { ...p, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
 
   return { is: 'press', press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
 }
@@ -185,7 +187,7 @@ export const headNote = (id: string, text: string, tone: Tone): Extract<Block, {
 })
 
 /** The head's title: the goal, or what the session is for. */
-const headTitle = (id: string, text: string): Extract<Block, { kind: 'note' }> => ({
+export const headTitle = (id: string, text: string): Extract<Block, { kind: 'note' }> => ({
   ...note(id, text, null),
   isHead: true,
   isAtEdge: true,
@@ -197,6 +199,8 @@ export type StatusUi = {
   isUnfolded: (id: string) => boolean
   effectsOf: PrEffectsOf
   goalField: Field | null
+  /** The first words of the open goal field, or null while it is shut. */
+  goalDraft: Pick<Draft, 'seed'> | null
   /** The field open on a choice of the note, or null. */
   choiceField: Field | null
 }

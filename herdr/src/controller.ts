@@ -76,14 +76,17 @@ function changeEvents(c: ViewChange, by: InputKind): UiEvent[] {
 }
 
 /**
- * The events a button's press sends. A field opens with its draft, or with the button's text when it has none, as the
- * goal's Edit gives the goal.
+ * The events a button's press sends. A field opens with the words the person typed there, or with the button's text when
+ * there are none, as the goal's Edit gives the goal. The goal's field opens empty for a button with no text, so Something
+ * else… drops the words an Edit put there.
  */
 export function buttonEvents(d: Does, ui: UiState, by: InputKind): UiEvent[] {
   if (d.is === 'view') return changeEvents(d.change, by)
   if (d.is === 'press') return [{ type: 'press', press: d.press, by }]
   if (d.is === 'type') {
-    return [{ type: 'open-field', id: d.rowId, ...(d.text === '' ? {} : { seed: d.text }) }]
+    const isSeeded = d.text !== '' || d.rowId === GOAL_KEYS_ID
+
+    return [{ type: 'open-field', id: d.rowId, ...(isSeeded ? { seed: d.text } : {}) }]
   }
   if (d.is === 'send') {
     const text = ui.drafts[d.rowId]?.text ?? ''

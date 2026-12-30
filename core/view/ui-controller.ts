@@ -1,6 +1,8 @@
 import type { SessionView } from './session-view'
+import { GOAL_KEYS_ID } from './status-keys'
+import { isSuggestionId } from './suggested-goals'
 import { isRowTab } from './tabs'
-import { hasWords, SETTLED_MS, withListInput, withPointerOnNote } from './timing'
+import { hasTypedWords, hasWords, SETTLED_MS, withListInput, withPointerOnNote } from './timing'
 import { dueDemoReplies, expired, nextWakeAt, seenSettled } from './ui-controller-clock'
 import {
   closeField,
@@ -202,6 +204,19 @@ function step(ui: UiState, view: SessionView, by: 1 | -1, ids: string[], now: nu
     : withCommands(next)
 }
 
+/**
+ * Turns a Status fold. A press on another suggested goal also closes the goal's field while it holds only the words Edit
+ * put there, which name the goal the page led with before.
+ */
+function foldStatus(ui: UiState, view: SessionView, id: string, isOpen: boolean | null, now: number): UiStep {
+  const folded = setStatusFold(ui, id, isOpen)
+  const draft = ui.drafts[GOAL_KEYS_ID]
+  const isGoalTyped = draft !== undefined && hasTypedWords(draft)
+  const isFieldOutdated = isSuggestionId(id) && ui.typing === GOAL_KEYS_ID && !isGoalTyped
+
+  return isFieldOutdated ? closeField(folded, view, GOAL_KEYS_ID, false, now) : withCommands(folded)
+}
+
 function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep {
   switch (e.type) {
     case 'opened':
@@ -231,7 +246,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'collapse':
       return foldRow(ui, view, e.id, e.isCollapsed, now)
     case 'status-fold':
-      return withCommands(setStatusFold(ui, e.id, e.isOpen))
+      return foldStatus(ui, view, e.id, e.isOpen, now)
     case 'show-options':
       return withCommands({ ...ui, optionsShown: addOnce(ui.optionsShown, e.id) })
     case 'fold-all':

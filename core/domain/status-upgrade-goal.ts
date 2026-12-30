@@ -1,5 +1,15 @@
-import type { GoalRefusal, GoalRemoved, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
-import { nameKey, namesOtherVersion, PAST_STEPS_KEPT, REMOVED_KEPT, STATUSES } from './status-limits'
+import type {
+  GoalRefusal,
+  GoalRemoved,
+  GoalStarted,
+  GoalSuggestion,
+  Milestone,
+  SessionStatus,
+  StatusGoal,
+  Subject,
+} from '../../types'
+import { SUGGESTIONS_MAX } from './goal-suggestions'
+import { MILESTONES_MIN, nameKey, namesOtherVersion, PAST_STEPS_KEPT, REMOVED_KEPT, STATUSES } from './status-limits'
 import { openWork } from './status-next-goal'
 import { stepLineOf, stillNeedsOf } from './status-upgrade-steps'
 import { savedWorkLinks } from './status-work-links'
@@ -16,6 +26,9 @@ type GoalFields = Pick<
   | 'goalRefused'
   | 'noGoalFor'
   | 'goalRemovedFor'
+  | 'suggestions'
+  | 'goalStarted'
+  | 'undoneGoals'
 >
 
 const REFUSAL_LINES: readonly GoalRefusal['line'][] = ['goal', 'retire']
@@ -116,15 +129,61 @@ const isStringRecord = (value: unknown): value is Record<string, unknown> =>
 function goalRemovedOf(saved: unknown): GoalRemoved | null {
   const r = saved as Partial<Record<keyof GoalRemoved, unknown>> | null
   const goal = goalOf(r?.goal)
-  if (goal === null || !isStringRecord(r?.serves) || !isStringRecord(r?.askSubjects)) return null
+  const work = goalWorkOf(r)
+  if (goal === null || work === null) return null
+
+  return { goal, removedAt: typeof r?.removedAt === 'number' ? r.removedAt : goal.setAt, ...work }
+}
+
+/** The page a started suggestion replaced, or undefined when it is missing or wrongly shaped. */
+function goalStartedOf(saved: unknown): GoalStarted | undefined {
+  const r = saved as Partial<Record<keyof GoalStarted, unknown>> | null | undefined
+  const startedAt = time(r?.startedAt)
+  const work = goalWorkOf(r)
+  if (startedAt === null || work === null) return undefined
+
+  return { startedAt, goal: goalOf(r?.goal), goalRemoved: goalRemovedOf(r?.goalRemoved), ...work }
+}
+
+/** The started suggestions Undo took off, without any that is wrongly shaped. */
+function undoneGoalsOf(saved: unknown): { text: string; setAt: number }[] {
+  if (!Array.isArray(saved)) return []
+
+  return saved.flatMap((x: unknown) => {
+    const r = x as { text?: unknown; setAt?: unknown } | null
+    const text = nonEmpty(r?.text)
+    const setAt = time(r?.setAt)
+
+    return text === null || setAt === null ? [] : [{ text, setAt }]
+  })
+}
+
+const strings = (saved: unknown): string[] =>
+  Array.isArray(saved) ? saved.flatMap((x: unknown) => nonEmpty(x) ?? []) : []
+
+function suggestionsOf(saved: unknown): GoalSuggestion[] {
+  if (!Array.isArray(saved)) return []
+
+  return saved.flatMap((x: unknown) => {
+    const s = x as Partial<Record<keyof GoalSuggestion, unknown>> | null
+    const text = nonEmpty(s?.text)
+    const evidence = nonEmpty(s?.evidence)
+    const steps = strings(s?.steps)
+
+    return text === null || evidence === null || steps.length < MILESTONES_MIN ? [] : [{ text, evidence, steps }]
+  })
+}
+
+/** The milestones a saved record of a replaced goal holds, and the links to them. Null when it is wrongly shaped. */
+function goalWorkOf(saved: unknown): Pick<GoalRemoved, 'milestones' | 'serves' | 'askSubjects' | 'prSubjects'> | null {
+  const r = saved as Partial<Record<keyof GoalRemoved, unknown>> | null | undefined
+  if (!isStringRecord(r?.serves) || !isStringRecord(r?.askSubjects)) return null
   const serves = Object.entries(r.serves).filter((e): e is [string, string] => typeof e[1] === 'string')
   const asks = Object.entries(r.askSubjects).filter(
     (e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every(x => typeof x === 'string'),
   )
 
   return {
-    goal,
-    removedAt: typeof r.removedAt === 'number' ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks),
@@ -173,6 +232,9 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
   const removed = [...new Set(keys)].filter(key => key !== '')
   const goal = goalOf(o.goal)
   const pastSteps = milestonesOf(o.pastSteps).slice(-PAST_STEPS_KEPT)
+  const suggestions = suggestionsOf(o.suggestions).slice(0, SUGGESTIONS_MAX)
+  const goalStarted = goalStartedOf(o.goalStarted)
+  const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT)
   const goalRemoved = goalRemovedOf(o.goalRemoved)
   const isRemovedUnnoted = goal === null && goalRemoved !== null
   const removedFor =
@@ -189,5 +251,8 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
     goalRefused: goalRefusedOf(o.goalRefused),
     ...(typeof o.noGoalFor === 'string' ? { noGoalFor: o.noGoalFor } : {}),
     ...(removedFor === null ? {} : { goalRemovedFor: removedFor }),
+    ...(suggestions.length === 0 ? {} : { suggestions }),
+    ...(goalStarted === undefined ? {} : { goalStarted }),
+    ...(undoneGoals.length === 0 ? {} : { undoneGoals }),
   }
 }

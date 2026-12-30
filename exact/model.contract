@@ -254,6 +254,16 @@ shape ProjectLine
   opens: string
   rows: Row[]
 
+shape SuggestedGoals
+  label: string
+  text: string
+  evidence: string
+  stepMark: string
+  steps: string[]
+  actions: StatusAction[]
+  othersLabel: string
+  others: StatusAction[]
+
 shape Inbox
   points: InboxPoints
   projects: ProjectLine[]
@@ -312,6 +322,7 @@ shape Inbox
   statusSince: StatusSince
   statusHeadingActions: StatusAction[]
   statusActions: StatusAction[]
+  statusSuggested: SuggestedGoals
   statusTitle: string
   statusDetail: string
   statusRows: StatusLine[]
@@ -712,9 +723,6 @@ shape KeyMap
   tabs: TabKey[]
   collapse: string
   pressGuardMs: number
-
-fn isUndoAction(inbox: Inbox, key: string): bool = rowsIn(inbox).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => (c.command == "undo" and c.key == key) or c.takeBackKey == key).length > 0
-
 
 shape FoldPlan
   tab: string

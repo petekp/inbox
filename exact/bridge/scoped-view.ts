@@ -24,6 +24,7 @@ import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut
 import type { ProjectSource } from './project-list'
 import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
 import { NO_STEPS } from './steps-view'
+import { NO_SUGGESTED } from './suggested-view'
 import { namedIn } from '../../core/view/go-there'
 import {
   ancestorRailsOf,
@@ -47,7 +48,13 @@ const SCOPE_FLEET_RE = /^scope:fleet:([a-f0-9]{64})$/
 function emptyScopedSession(scoped: ScopedView): EmptyTabView {
   return {
     sync: { ledger: scoped.canSayNothingNeeded ? { is: 'fresh' } : { is: 'unavailable', why: 'read-failed' } },
-    statusPage: { isEmpty: scoped.status.nodes.length === 0, goal: null, canRestoreGoal: false },
+    statusPage: {
+      isEmpty: scoped.status.nodes.length === 0,
+      goal: null,
+      canRestoreGoal: false,
+      suggested: [],
+      canUndoStart: false,
+    },
     steps: { summary: null, note: null, needsYou: null, notIn: null, other: null },
     prs: { gh: { is: 'fresh' }, refresh: null },
     lastActions: {},
@@ -480,6 +487,7 @@ export function projectScopedSnapshot(input: {
     statusBarLabel: '',
     statusNotes: [],
     ...NO_STEPS,
+    statusSuggested: NO_SUGGESTED,
     statusHeadingActions: [],
     statusActions: [],
     statusRows,

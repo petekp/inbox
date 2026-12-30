@@ -1,9 +1,17 @@
 import type { PaneStatusGoalCtx } from './pane-context'
-import { DESKTOP_MARK_CELLS } from './pane-sizes'
-import { desktopFrameLines, desktopTextLines, inkLines, stackedIn } from './pane-status-tops'
+import { DESKTOP_MARK_CELLS, desktopPad } from './pane-sizes'
+import {
+  desktopFrameLines,
+  desktopSpaceLines,
+  desktopTextLines,
+  exactly,
+  inkLines,
+  stackedIn,
+} from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { SELECTION_BAR } from './terminal-text'
-import { GOAL_KEYS_ID, isStatusField } from '../../core/view/status-keys'
+import { isStatusField } from '../../core/view/status-keys'
+import { openGoalDraft } from '../../core/view/suggested-goals'
 
 /** The blocks at the Status page's head, which have no mark column: the goal, the summary and the note. */
 export function paneStatusBlocks({
@@ -13,6 +21,7 @@ export function paneStatusBlocks({
   pal,
   Input,
   typing,
+  drafts,
   listColumns,
   statusKeyRow,
   statusMarkAt,
@@ -21,7 +30,8 @@ export function paneStatusBlocks({
   desktopFrame,
   markWidth,
 }: PaneStatusGoalCtx) {
-  const isTypingGoal = Input !== null && typing === GOAL_KEYS_ID
+  const goalDraft = Input === null ? null : openGoalDraft({ typing, drafts })
+  const isTypingGoal = goalDraft !== null
   const isTypingHere = Input !== null && typing !== null && isStatusField(typing)
   /** Whether the keys work on the block of target `id`. Desktop takes no keys, so it marks no block. */
   const isBlockSelected = (id: string) => look === 'terminal' && !isTypingHere && statusKeyRow?.id === id
@@ -85,8 +95,29 @@ export function paneStatusBlocks({
       text,
       width,
     )
+  /** A space inside a block, of `pt` in the Claude app and one line in the terminal. */
+  const space = (key: string, pt: number): Drawn => {
+    const pad = look === 'desktop' ? desktopPad(pt) : 1
 
-  return { isTypingGoal, isBlockSelected, block, blockWidth, markInset, insetWidth, inset, wrapped, paragraph }
+    return {
+      el: <Box key={key} flexShrink={0} paddingTop={pad} />,
+      lines: exactly(look === 'desktop' ? desktopSpaceLines(pad) : 1),
+    }
+  }
+
+  return {
+    goalDraft,
+    isTypingGoal,
+    isBlockSelected,
+    block,
+    blockWidth,
+    markInset,
+    insetWidth,
+    inset,
+    wrapped,
+    paragraph,
+    space,
+  }
 }
 
 export type PaneStatusBlocks = ReturnType<typeof paneStatusBlocks>

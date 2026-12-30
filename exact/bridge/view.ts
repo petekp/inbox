@@ -14,6 +14,7 @@ import type { AllowedAction } from './row-view'
 import { NO_STEPS } from './steps-view'
 import { keepPictures } from './point-pictures'
 import { NO_POINTS } from './points-view'
+import { NO_SUGGESTED } from './suggested-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { publishedTerminal } from './remote'
 import { readInbox, UnreadableInbox } from './read-inbox'
@@ -190,6 +191,7 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     statusBarLabel: '',
     statusNotes: [],
     ...NO_STEPS,
+    statusSuggested: NO_SUGGESTED,
     statusHeadingActions: [],
     statusActions: [],
     statusTitle: '',
