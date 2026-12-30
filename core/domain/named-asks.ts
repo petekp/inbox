@@ -1,4 +1,4 @@
-import type { Item, Ledger } from '../../types'
+import type { Item, Ledger, WaitsFor } from '../../types'
 import { closeItem } from './ledger-close'
 import { destinationOf, fitsTopic, namedSession, sendsElsewhere, type NameableSession } from './named-session'
 
@@ -15,16 +15,16 @@ const tiedTo = (item: Item, session: RunningSession, id: string): Item => ({
 })
 
 /**
- * `item` once the one it was tied to is settled in `session`: `'settled'`, unless another open there can be what its
- * text means, or can be the settled one, called `title`, in new words.
+ * `item` once `last`, the one it was tied to, is no longer open in `session`: tied to the one open there that can be
+ * what its text means, or can be `last` in new words. With none, it is `'settled'` if `session` lists `last` so.
  */
-function afterSettled(item: Item, title: string, session: RunningSession): Item | 'settled' {
+function afterGone(item: Item, last: WaitsFor, session: RunningSession): Item | 'settled' {
   const fitting = destinationOf(item.ask, [session])?.askIds ?? []
   const [next, ...others] = session.asks.filter(ask => {
     const isAsked = ask.kind === 'question' || ask.kind === 'task'
-    return isAsked && (fitting.includes(ask.id) || fitsTopic(title, ask))
+    return isAsked && (fitting.includes(ask.id) || fitsTopic(last.title ?? '', ask))
   })
-  if (next === undefined) return 'settled'
+  if (next === undefined) return session.settled.includes(last.id) ? 'settled' : item
 
   return others.length === 0 ? tiedTo(item, session, next.id) : item
 }
@@ -34,7 +34,8 @@ function lookedAt(item: Item, ownId: string, sessions: readonly RunningSession[]
   const { waitsFor } = item
   if (waitsFor?.ask === item.ask) {
     const session = sessions.find(({ key }) => key === waitsFor.session)
-    return session?.settled.includes(waitsFor.id) ? afterSettled(item, waitsFor.title, session) : item
+    const isStillOpen = session?.asks.some(({ id }) => id === waitsFor.id)
+    return session === undefined || isStillOpen ? item : afterGone(item, waitsFor, session)
   }
   const named = namedSession(item.ask, sessions)
   const session = sessions.find(({ key }) => key === named?.key)
@@ -45,9 +46,9 @@ function lookedAt(item: Item, ownId: string, sessions: readonly RunningSession[]
 
 /**
  * `ledger` with each question and task closed that sent the person to another session for one question or task, once
- * that session lists it as settled. The first look that finds it open there ties the two. When another open there fits
- * by then, that one takes its place. One that means several, or whose session says nothing about it, stays. A closed one
- * loses the tie, so Undo keeps it open.
+ * that session lists it as settled. The first look that finds it open there ties the two. When it is no longer open and
+ * another there fits, that one takes its place. One that means several, or whose session says nothing about it, stays. A
+ * closed one loses the tie, so Undo keeps it open.
  */
 export function settleNamedAsks(
   ledger: Ledger,

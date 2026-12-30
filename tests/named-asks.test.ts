@@ -90,6 +90,33 @@ describe('a task that sends the person to another session', () => {
     expect(s.open()).toEqual([])
   })
 
+  const CHOICES = { id: 'q4', kind: 'question', title: 'How often should a failed charge retry: hourly or daily?' }
+
+  test('moves on when the question it meant is replaced by another', async () => {
+    const s = onSession()
+    await s.check([billing([RETRY])])
+    await s.check([billing([HOURLY])])
+    await s.check([billing([], ['q3'])])
+    expect(s.open()).toEqual([])
+  })
+
+  test('moves on when the question it meant comes back with its choices', async () => {
+    const s = onSession()
+    await s.check([billing([RETRY])])
+    await s.check([billing([])])
+    await s.check([billing([CHOICES])])
+    expect(s.open()).toEqual(['d1'])
+    await s.check([billing([], ['q4'])])
+    expect(s.open()).toEqual([])
+  })
+
+  test('moves on from a question saved without its title', async () => {
+    const s = onSession({ waitsFor: { session: 'billing', id: 'q1', ask: NAMING.ask } })
+    await s.check([billing([CHOICES])])
+    await s.check([billing([], ['q4'])])
+    expect(s.open()).toEqual([])
+  })
+
   test('waits until every question it can mean is settled', async () => {
     const s = onSession()
     const DAILY = { id: 'q5', kind: 'question', title: 'Should a failed charge retry daily?' }
