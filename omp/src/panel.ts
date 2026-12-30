@@ -369,7 +369,7 @@ export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
 /** The band above the prompt: the counts, and under them why the last turn stopped, or that alone with nothing counted. */
 export function bandLines(screen: PanelScreen, width: number, now: number, style: Style): string[] {
   const counts = bandCounts(screen.view).map(c => `${c.label} ${style.tone(c.id, String(c.count))}`)
-  const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null })
+  const nothing = bandIdleText(screen.view, { agent: AGENT, kind: screen.openDialog ?? null })
   const { stop } = screen
   const said = stop && bandStopLine(stop, 'omp', now, false)
   const stopDrawn = said

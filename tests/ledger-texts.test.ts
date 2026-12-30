@@ -275,6 +275,18 @@ describe('the Herdr status line', () => {
     expect(statusOf(EMPTY, null, [])).toBe('')
   })
 
+  test('leads with an answer that waits for the next message while nothing else waits on the person', () => {
+    const session = sessionView(emptySession(), 3, 0)
+    const delivery = { state: 'held', message: 'Yes', until: 1, by: null, waitsForMessage: true } as const
+    const answer = { at: 1, action: 'answer', kind: 'handoff', text: 'Yes', delivery } as const
+    const head = { title: 'PDF export', description: 'Lay out the PDF export' }
+    const described = { ...EMPTY, overview: { ...EMPTY_SESSION_STATUS, head } }
+
+    expect(herdrTokens(described, null, { ...session, lastActions: { i1: answer } }, []).inbox).toBe(
+      'Not sent until you write: Yes · Lay out the PDF export',
+    )
+  })
+
   test('puts a stop and its fix first, then an open dialog', () => {
     const waiting = applyUpdate(EMPTY, parseReply(REPLY)!, 1, 1)
     const dialog = { kind: 'permission' as const, text: 'Claude to push main to origin', key: 'Bash command=git push' }

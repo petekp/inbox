@@ -64,6 +64,10 @@ test('the band shows the counts with their labels at full brightness, and how to
   )
   const withPr = { ...empty, view: { ...empty.view, prs: { ...empty.view.prs, count: 1 } } }
   expect(strip(bandLines(withPr, 80, NOW, style)[0]!)).toContain('PRs 1')
+  const delivery = { state: 'held', message: 'Yes', until: NOW, by: null, waitsForMessage: true } as const
+  const answer = { at: NOW, action: 'answer', kind: 'handoff', text: 'Yes', delivery } as const
+  const unsent = { ...empty, view: { ...empty.view, lastActions: { i1: answer } } }
+  expect(strip(bandLines(unsent, 80, NOW, style)[0]!)).toContain('Not sent until you write: Yes')
   const failedLedger = { is: 'stale', since: null, why: 'failed' } as const
   const failed = { ...empty, view: { ...empty.view, sync: { ...empty.view.sync, ledger: failedLedger } } }
   expect(strip(bandLines(failed, 80, NOW, style)[0]!)).toContain('May be out of date')
