@@ -98,6 +98,7 @@ export type FeatureId =
   | 'not-taking-presses'
   | 'fault-report'
   | 'next-session'
+  | 'named-session'
   | 'question-points'
   | 'agent-milestones'
   | 'milestone-offer'

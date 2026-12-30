@@ -222,6 +222,11 @@ export const ANTIGRAVITY: Client = {
       reason:
         'The side pane draws one conversation and points to no other session. The Herdr look draws the next row for the sessions of the agy CLI.',
     },
+    'named-session': {
+      kind: 'different',
+      reason:
+        'A question or task that names another session closes once that session has its answer. The side pane has no button to go there, since it cannot open another conversation. The Herdr look draws the button for the sessions of the agy CLI.',
+    },
     'question-points': {
       kind: 'different',
       reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',

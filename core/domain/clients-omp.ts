@@ -170,6 +170,11 @@ export const OMP: Client = {
       kind: 'unsupported',
       reason: 'The panel draws one omp session and knows of no other, so an empty tab points to none.',
     },
+    'named-session': {
+      kind: 'different',
+      reason:
+        'A question or task that names another session closes once that session has its answer. The row has no button to go there, since omp cannot bring another terminal forward.',
+    },
     'question-points': {
       kind: 'different',
       reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',

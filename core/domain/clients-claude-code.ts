@@ -165,6 +165,11 @@ export const CLAUDE_CODE: Client = {
       kind: 'unsupported',
       reason: 'A pane draws one conversation and knows of no other session, so an empty tab points to none.',
     },
+    'named-session': {
+      kind: 'different',
+      reason:
+        'A question or task that names another session closes once that session has its answer. The row has no button to go there: a mod cannot bring another terminal forward, and no link opens a running session in the Claude app.',
+    },
     'question-points': {
       kind: 'different',
       reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',

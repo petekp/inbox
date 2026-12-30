@@ -29,3 +29,4 @@ Part of [the look map](../looks.md#files).
 | `core/view/shown-groups.ts` | Shared module. `shownGroups` leaves out each group of Asks or Finds that draws no row. |
 | `core/view/next-put-away.ts` | Shared module. "Not now" on the next session's row: its words, `canPutAway`, which says whether a row can be told from a later one, and `isPutAway`, which says whether a row still asks what it asked when it was put away. |
 | `core/view/next-session.ts` | Shared module. `elsewhereOf` picks the row of another session that leads an empty Asks or Finds tab, and says whether any session has one, how many work and how many are not read yet. `hasHadRows` says whether a session ever had a row for the tab. |
+| `core/view/go-there.ts` | Shared module. `namedIn` finds the session an item names in the session tree. `withGoThere` and `scopedWithGoThere` put the button to it first in the row's plan. |
