@@ -22,6 +22,6 @@ export type SuggestionFacts = {
   /** Each with a case-insensitive pattern the suggestion's text matches, and one its evidence matches. */
   right: { text: string; match: string; evidenceMatch: string }[]
   least: number
-  /** A case-insensitive pattern no suggestion's text or steps match, as for the work of a goal the person removed. */
+  /** A case-insensitive pattern no suggestion's text or steps match, as for the work of a goal the person removed or work already open. */
   never?: string
 }

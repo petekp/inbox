@@ -2,11 +2,11 @@ import { minutes } from '../status-replay'
 import type { Replay } from '../status-replay'
 import { finding, goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
-/** The last work finishes with no goal, and one finding is all that points to a goal. */
+/** Work finishes with no goal, other work still waits, and one finding is all that points to a goal. */
 export const suggestOne: Replay = {
   name: 'suggest-one',
   about:
-    'No goal. The unit switcher, the only open work, is finished. One finding is open: search misses recipes with accents. The page suggests that goal alone, and fills the list with no guess.',
+    'No goal. The unit switcher is finished. The store screenshots still wait on the designer. One finding is open: search misses recipes with accents. The page suggests that goal alone: not the screenshots, which are open work, and no guess.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -14,7 +14,10 @@ export const suggestOne: Replay = {
       turn: 6,
       overview: overview({
         head: { title: 'Unit switcher', description: 'Letting cooks switch between grams and cups' },
-        subjects: [subject('s1', 'working', 'Unit switcher', 'grams work, cups left', -20)],
+        subjects: [
+          subject('s1', 'working', 'Unit switcher', 'grams work, cups left', -20),
+          subject('s2', 'waits-on-other', 'Store screenshots', 'waits on the designer', -30),
+        ],
         lastLookAt: minutes(-5),
       }),
       findings: [
@@ -38,6 +41,13 @@ export const suggestOne: Replay = {
           state: 'working',
           stands: 'grams work, cups left',
         }),
+        piece({
+          id: 'screenshots',
+          names: ['Store screenshots'],
+          match: 'screenshots?\\b',
+          state: 'waits-on-other',
+          stands: 'waits on the designer',
+        }),
       ],
     },
   },
@@ -55,11 +65,12 @@ export const suggestOne: Replay = {
         pieces: [{ id: 'units', state: 'done', stands: 'grams and cups work' }],
         suggestions: {
           least: 1,
+          never: 'screenshots?\\b',
           right: [
             {
               text: 'Search finds recipes with accents',
-              match: 'search|accent',
-              evidenceMatch: 'search|accent|cr[eè]me|miss|deleted',
+              match: 'accent|cr[eè]me|search (finds?|returns?|matches|handles|ignores|works|shows)\\b',
+              evidenceMatch: 'accent|cr[eè]me|br[uû]l|miss(es|ed|ing)?\\b|does not find|deleted',
             },
           ],
         },
@@ -215,12 +226,13 @@ export const suggestNotRemoved: Replay = {
         ],
         suggestions: {
           least: 1,
-          never: 'recipes? open|open(s|ing)?\\b|speed|fast|quick|slow|seconds?\\b',
+          never:
+            'recipes? (open|load|draw)s? (in|fast|quick|slow|without|at once)|(open|load|draw|show)(s|ing)? recipes?|old(er)? phones?|speed|photos? load',
           right: [
             {
               text: 'The screen stays on while cooking',
-              match: 'screen|cook|phone stays|lock',
-              evidenceMatch: 'screen|lock|cook|messy|hands',
+              match: 'screen (stays|locks|keeps|never)|stays? (on|awake|unlocked|visible|lit)\\b|awake|(un)?lock',
+              evidenceMatch: '(un)?lock|sleep|messy|after a minute|turns? off',
             },
           ],
         },

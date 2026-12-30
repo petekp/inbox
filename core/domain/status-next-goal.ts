@@ -63,13 +63,17 @@ export function withRemovalChecked(o: SessionStatus, isReadBefore: boolean): Ses
   return rest
 }
 
-/** `o` after `answer`, noting the work it judged when it answered `GOAL: -` while asked for the next goal. */
-export function withNoGoalNoted(o: SessionStatus, answer: StatusAnswer, askIds: ReadonlySet<string>): SessionStatus {
-  const isDeclined = answer.kind === 'ops' && answer.ops.some(op => op.kind === 'no-goal') && isNextGoalAsked(o)
+/** Whether `answer` says no goal comes next: a `GOAL: -` line, or a suggestion with no GOAL line. */
+const declinesNextGoal = (answer: StatusAnswer): boolean =>
+  answer.kind === 'ops' &&
+  (answer.ops.some(op => op.kind === 'no-goal') ||
+    (answer.ops.some(op => op.kind === 'suggest') && !answer.ops.some(op => op.kind === 'goal')))
 
-  return isDeclined ? withNoGoalFor(o, askIds) : o
+/** `o` after `answer`, noting the work it judged when it named no next goal while asked for one. */
+export function withNoGoalNoted(o: SessionStatus, answer: StatusAnswer, askIds: ReadonlySet<string>): SessionStatus {
+  return declinesNextGoal(answer) && isNextGoalAsked(o) ? withNoGoalFor(o, askIds) : o
 }
 
-/** Whether `answer` gives the next goal the call was asked for: a GOAL line with an outcome or -. */
+/** Whether `answer` gives the next goal the call was asked for, or says none comes next. */
 export const answersNextGoal = (answer: StatusAnswer): boolean =>
-  answer.kind === 'ops' && answer.ops.some(op => op.kind === 'goal' || op.kind === 'no-goal')
+  declinesNextGoal(answer) || (answer.kind === 'ops' && answer.ops.some(op => op.kind === 'goal'))

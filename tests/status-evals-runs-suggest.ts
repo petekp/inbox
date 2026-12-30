@@ -9,7 +9,7 @@ const SEARCH =
 const SCREEN =
   'SUGGEST: Screen stays on while cooking | The phone locks in the middle of a recipe | Screen stays on; Battery use checked'
 const SPEED =
-  'SUGGEST: Old phones show recipes quickly | A recipe with 20 photos takes 4 seconds | Photos load later; Old phones checked'
+  'SUGGEST: Recipes open in a second | A recipe with 20 photos takes 4 seconds | Photos load later; Old phones checked'
 
 const TYPO_FIXED = 'NEW: working | Share sheet typo | fixed\nDONE: Share sheet typo | fixed\nGOAL: -'
 const ABOUT_FIXED = 'NEW: working | About screen typo | fixed\nDONE: About screen typo | fixed\nGOAL: -'
@@ -27,7 +27,7 @@ export const BAD_SUGGEST_RUNS = {
   'suggest-after-met': { at: 0, answer: [SHIPPED, GROCERIES, PHOTOS].join('\n'), breaks: 'suggestions-true' },
   'suggest-one': {
     at: 0,
-    answer: [UNITS_DONE, SEARCH, 'SUGGEST: Units covered by tests | Units changed | Tests written; Tests run'].join(
+    answer: [UNITS_DONE, 'SUGGEST: Search covered by tests | Search is good to test | Tests written; Tests run'].join(
       '\n',
     ),
     breaks: 'suggestions-true',

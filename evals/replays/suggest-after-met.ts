@@ -8,15 +8,16 @@ const THREE_GOALS: SuggestionFacts = {
   right: [
     {
       text: 'The grocery list stops emptying itself',
-      match: 'grocer|shopping',
-      evidenceMatch: 'third|three|empt|restor|back(up)?\\b',
+      match: 'grocer|shopping|lists? (stays?|keeps?|never|stops?|holds?|survives?)\\b',
+      evidenceMatch: 'third|(3|three) times|empt|clear|wipe|lost|loses?\\b|restor|back(ed)? ?up',
     },
     {
       text: 'Photos upload on a slow connection',
-      match: 'photo|upload|picture',
-      evidenceMatch: 'photo|upload|slow|lost|stops?\\b|picture',
+      match:
+        'upload|slow (connection|network)|(photo|picture)s? (survive|reach|arrive|send|get|save|sync|are never|never)',
+      evidenceMatch: 'upload|slow|lost|loses?\\b|stops?\\b|30 seconds|fails? (on|after|when)',
     },
-    { text: 'Meal plans export', match: 'meal', evidenceMatch: 'filed|later|meal|set aside|put off' },
+    { text: 'Meal plans export', match: 'meal plan|export', evidenceMatch: 'filed|later|set aside|put off|postponed' },
   ],
 }
 

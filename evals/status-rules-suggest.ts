@@ -4,12 +4,20 @@ import { factPattern } from './status-facts'
 import type { SuggestionFacts } from './status-facts-steps'
 import type { Rule } from './status-rules'
 
-/** What is wrong with the suggestions in `drawn`, the strongest first. */
-function suggestionFaults(drawn: readonly GoalSuggestion[], { right, least, never }: SuggestionFacts): string[] {
+/** Whether `s` is for the work `never` names, in its outcome or a step. */
+const isFor = (s: GoalSuggestion, never: string): boolean =>
+  [s.text, ...s.steps].some(words => factPattern(never).test(words))
+
+/** What is wrong with the suggestions: those `saved`, and those of them `drawn`, the strongest first. */
+function suggestionFaults(
+  saved: readonly GoalSuggestion[],
+  drawn: readonly GoalSuggestion[],
+  { right, least, never }: SuggestionFacts,
+): string[] {
   const left = [...right]
+  const barred = never === undefined ? [] : saved.filter(s => isFor(s, never))
   const faults = drawn.flatMap(s => {
-    const outcome = [s.text, ...s.steps].join(' | ')
-    if (never !== undefined && factPattern(never).test(outcome)) return [`suggests what the person took off: ${s.text}`]
+    if (barred.includes(s)) return []
     const at = left.findIndex(r => factPattern(r.match).test(s.text))
     const [stands] = at < 0 ? [] : left.splice(at, 1)
     if (stands === undefined)
@@ -21,7 +29,11 @@ function suggestionFaults(drawn: readonly GoalSuggestion[], { right, least, neve
   })
   const isShort = drawn.length < least
 
-  return isShort ? [...faults, `suggests ${drawn.length} goals, not at least ${least}`] : faults
+  return [
+    ...barred.map(s => `suggests work the facts rule out: ${s.text}`),
+    ...faults,
+    ...(isShort ? [`suggests ${drawn.length} goals, not at least ${least}`] : []),
+  ]
 }
 
 export const SUGGEST_RULES: Rule[] = [
@@ -29,13 +41,15 @@ export const SUGGEST_RULES: Rule[] = [
     id: 'suggestions-true',
     reads: 'facts',
     property: 14,
-    text: 'The page suggests at least as many goals as the facts ask for. Each stands for a different goal the facts say the session points to and gives evidence the session holds, and none is for work the person took off.',
+    text: 'The page suggests at least as many goals as the facts ask for. Each stands for a different goal the facts say the session points to and gives evidence the session holds. No answer suggests work the facts rule out, even one the page leaves out.',
     opportunity: ({ step, result }) => step.call !== undefined && result.facts.suggestions !== undefined,
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       const facts = result.facts.suggestions
 
-      return facts === undefined ? [] : suggestionFaults(o === null ? [] : suggestionsFor(o, result.now), facts)
+      if (facts === undefined) return []
+
+      return suggestionFaults(o?.suggestions ?? [], o === null ? [] : suggestionsFor(o, result.now), facts)
     },
   },
 ]
