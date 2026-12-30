@@ -2,13 +2,14 @@ import type { PrLine } from './pr-line'
 import { DOT } from './rows'
 import type { StatusKey } from './status-keys'
 
-/** A gray line under a name on the Status page. `number` is the PR whose number ends this line, and `key` the button under it. */
+/** A gray line under a name on the Status page. `number` is the PR whose number ends this line, and `button` the one under it. */
 export type PrPart = {
   id: string
   text: string | null
   tone: 'muted' | 'error'
   number: PrLine | null
-  key: StatusKey | null
+  /** `prId` is the `id` of the PR line whose key this is. */
+  button: { prId: string; key: StatusKey } | null
 }
 
 /** Whether `text` can follow where the PR stands on one line. A failure keeps its own line, since it draws in the error color. */
@@ -19,7 +20,7 @@ const joins = (pr: PrLine): boolean => pr.state !== null && pr.state.tone !== 'e
  * stands leads the text. Each of several has its own line, which its number ends, under the text.
  */
 export function prParts(text: string | null, prs: readonly PrLine[]): { number: PrLine | null; lines: PrPart[] } {
-  const own: PrPart[] = text === null ? [] : [{ id: 'text', text, tone: 'muted', number: null, key: null }]
+  const own: PrPart[] = text === null ? [] : [{ id: 'text', text, tone: 'muted', number: null, button: null }]
   const [only] = prs
   if (only === undefined) return { number: null, lines: own }
   const lineOf = (pr: PrLine, number: PrLine | null): PrPart => ({
@@ -27,12 +28,12 @@ export function prParts(text: string | null, prs: readonly PrLine[]): { number: 
     text: pr.state?.text ?? null,
     tone: pr.state?.tone ?? 'muted',
     number,
-    key: pr.key,
+    button: pr.key && { prId: pr.id, key: pr.key },
   })
   if (prs.length > 1) return { number: null, lines: [...own, ...prs.map(pr => lineOf(pr, pr))] }
 
   const stands = lineOf(only, null)
-  if (text === null) return { number: only, lines: stands.text === null && stands.key === null ? [] : [stands] }
+  if (text === null) return { number: only, lines: stands.text === null && stands.button === null ? [] : [stands] }
   const joined = joins(only) ? `${stands.text}${DOT}${text}` : text
 
   return joins(only) || stands.text === null
@@ -40,7 +41,7 @@ export function prParts(text: string | null, prs: readonly PrLine[]): { number: 
     : {
         number: only,
         lines: [
-          { ...stands, key: null },
+          { ...stands, button: null },
           { ...stands, id: 'text', text, tone: 'muted' },
         ],
       }

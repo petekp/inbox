@@ -4,6 +4,7 @@ import { choiceId } from '../../core/domain/choices'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
+import { FIXES, NOT_SENT, withFailedFixes } from '../../tests/failed-fix-session'
 import { REVIEW_LINE, withLateReview } from '../../tests/review-ask-session'
 import { FIX_REF } from '../../tests/session-helpers'
 import { contractSessions } from '../../tests/view-contract-sessions'
@@ -51,4 +52,17 @@ test('a on a PR whose review is a day late asks for the review again', () => {
   expect(text(screen, on)).toContain('Waiting on a reviewer · 1d')
   expect(text(screen, on)).toContain('Ask again')
   expect(keyed(screen, on, 'a').press).toEqual({ action: 'pr-ask-review', ref: FIX_REF })
+})
+
+test('a Fix that was not sent is drawn under its own step’s text, and f presses it', () => {
+  const session = withFailedFixes(emptySession(), NOW)
+  const screen = screenOf({ view: sessionView(session, NOW, SETTLED_MS, NO_HOLDS) })
+  for (const { line, press } of FIXES) {
+    const on = withCursorOn(onPage, line)
+    const shown = text(screen, on)
+
+    expect(shown).toContain(NOT_SENT)
+    expect(shown.match(/\bFix\b/g)).toHaveLength(FIXES.length)
+    expect(keyed(screen, on, 'f').press).toEqual(press)
+  }
 })

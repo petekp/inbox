@@ -134,7 +134,7 @@ function numberOf({ number, title, open, opening }: PrLine, keys: PrKeys): Line[
   return { text: number, title, row: press ? pressRowId(press) : '', key, version, pendingText, opening: opening ?? '' }
 }
 
-const partActions = (part: PrPart, keys: PrKeys) => (part.key ? [prAction(part.key, keys)] : [])
+const partActions = (part: PrPart, keys: PrKeys) => (part.button ? [prAction(part.button.key, keys)] : [])
 
 /**
  * A step's or other work's line with its PRs. One PR's number ends the name's line, and where it stands leads the text

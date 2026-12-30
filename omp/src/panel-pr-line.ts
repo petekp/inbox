@@ -53,7 +53,7 @@ export function prPartLines(
   const { width, style: s } = d
   const at = ' '.repeat(textAt)
 
-  return parts.flatMap(({ id, text, tone, number, key }) => {
+  return parts.flatMap(({ text, tone, number, button }) => {
     const paint = tone === 'error' ? (t: string) => s.tone('error', t) : s.dim
     const endCells = number === null ? EDGE_CELLS : numberCells(number)
     const wrapped =
@@ -65,9 +65,10 @@ export function prPartLines(
 
       return withEnd({ text: line, cells: textAt + cellWidth(t) }, end, width)
     })
-    const pr = prs.find(p => p.id === id)
+    const pr = prs.find(p => p.id === button?.prId)
     const buttons = () => {
-      if (key === null || pr === undefined) return []
+      if (button === null || pr === undefined) return []
+      const { key } = button
       const isFocused = prLineKeys(pr)[focusIn(pr, d, selectedId)] === key
 
       return faceLines([keyFace(key, pr.id === selectedId)], isFocused ? 0 : -1, textAt - 1, width, s)

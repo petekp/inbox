@@ -1,7 +1,10 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import type { Mounted } from 'claude-code/testing'
+import { SESSION_VERSION } from '../core/domain/session-version'
+import { emptySession } from '../core/view/session-files'
 import { STATUS_TEXT_LINES } from '../core/view/status-page'
+import { FIXES, withFailedFixes } from './failed-fix-session'
 import { w, world } from './hooks-world'
 import { click, PANE } from './hooks-helpers'
 
@@ -159,3 +162,27 @@ test('on the Status in the terminal, a name and text of wide characters wrap at 
   expect(await wordsPerLine('status-s2-text')).toEqual(await wordsPerLine('status-s1-text'))
   expect((await wordsPerLine('status-s1-name')).length).toBeGreaterThan(1)
 })
+
+for (const look of ['terminal', 'desktop'] as const)
+  test(`in the ${look} look, two steps whose Fix was not sent each keep a Fix of their own under their text`, async ($, on) => {
+    const now = 1_000_000_000
+    const clock = mock.clock(on, { now })
+    world($, on, [])
+    w.paneState = { isShown: true, isFocused: true }
+    w.surfaces = [look]
+    const saved = { version: SESSION_VERSION, savedAt: now, ...withFailedFixes(emptySession(), now) }
+    w.stored.set('s:session-1', JSON.stringify(saved))
+    await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+    const pane = await $.ui.mount({ ...PANE, surface: look })
+    if (look === 'terminal') await pane.press({ key: 'tab-key-overview' })
+    else await pane.post({ tab: 'overview' }, { in: 'tabs' })
+    await clock.settle()
+    const drawn = (await pane.findAll({})).flatMap(n => (n.key?.startsWith('check-fix-') ? [n.key] : []))
+    expect(drawn).toEqual(FIXES.map(f => `check-fix-${f.line}`))
+
+    const [, second] = FIXES
+    if (second === undefined) throw new Error('the session has one Fix')
+    await pane.press({ key: `check-fix-${second.line}` })
+    await clock.settle()
+    expect(w.sent.join()).toContain(`PR ${second.ref.replace('acme/app', '')} `)
+  })

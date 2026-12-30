@@ -116,14 +116,14 @@ export function paneStatusPr(
   }
   /** The gray lines under a name, each with its PR's button on the line below. */
   const prPartLines = (key: string, parts: PrPart[], depth: number, level: NameLevel = 'muted'): Drawn[] =>
-    parts.flatMap(({ id, text, tone, number, key: button }) => {
+    parts.flatMap(({ id, text, tone, number, button }) => {
       const width = statusTextWidth(depth)
       const span: TerminalSpan = tone === 'error' ? { text: text ?? '', isError: true } : levelSpan(text ?? '', level)
       const line = numbered(`${key}-${id}-line`, number, width, w => statusTextIn(`${key}-${id}`, [span], w))
 
       return [
         ...(text === null && number === null ? [] : [line]),
-        ...(button === null ? [] : keysRow(id, statusKeys({ id, keys: [button] }), width)),
+        ...(button === null ? [] : keysRow(button.prId, statusKeys({ id: button.prId, keys: [button.key] }), width)),
       ]
     })
   /** The open PRs that no step or work on the page has, their numbers at the right edge. */

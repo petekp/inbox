@@ -39,8 +39,8 @@ const numberOf = ({ id, number, title, opening, open }: PrLine, effectsOf: PrEff
   open: open && prButton(`${id} open`, open, effectsOf),
 })
 
-const keyOf = ({ id, key }: PrPart, effectsOf: PrEffectsOf): Button[] =>
-  key ? [prButton(`${id} key`, key, effectsOf)] : []
+const keyOf = ({ button: b }: PrPart, effectsOf: PrEffectsOf): Button[] =>
+  b ? [prButton(`${b.prId} key`, b.key, effectsOf)] : []
 
 /**
  * A step's or other work's line, `b`, with its PRs. One PR's number ends the name's line, and where it stands leads
@@ -89,7 +89,7 @@ export function withPrs(
       buttons: keyOf(l, effectsOf),
       numbers: [numberOf(l.number, effectsOf)],
       isUnderName: true,
-      gapAbove: ofPrs[n - 1]?.key ? CHILD_GAP : INSIDE_GAP,
+      gapAbove: ofPrs[n - 1]?.button ? CHILD_GAP : INSIDE_GAP,
       ...(trunk.length > 0 ? { tree: trunk } : {}),
     })),
   ]

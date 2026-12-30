@@ -63,7 +63,7 @@ const LINE_CLASS = { error: 'tone-error clamp', muted: 'muted clamp', faint: 'fa
 /** The gray lines under a name: its own text and where its PRs stand, each with the PR's button under it. */
 export const PrPartLines = ({ lines, level = 'muted' }: { lines: PrPart[]; level?: 'muted' | 'faint' }) => (
   <>
-    {lines.map(({ id, text, tone, number, key }) => (
+    {lines.map(({ id, text, tone, number, button }) => (
       <div key={id} class="pr-part">
         <NumberedLine number={number}>
           {text === null ? null : (
@@ -72,15 +72,15 @@ export const PrPartLines = ({ lines, level = 'muted' }: { lines: PrPart[]; level
             </div>
           )}
         </NumberedLine>
-        {key === null ? null : (
+        {button === null ? null : (
           <div class="actions pr-key">
             <div class="keys">
               <ActionButton
                 action={{
-                  label: key.label,
-                  emphasis: key.emphasis,
-                  ...(key.isOut ? { isOut: true } : {}),
-                  run: by => pressPr(key, by),
+                  label: button.key.label,
+                  emphasis: button.key.emphasis,
+                  ...(button.key.isOut ? { isOut: true } : {}),
+                  run: by => pressPr(button.key, by),
                 }}
               />
             </div>
