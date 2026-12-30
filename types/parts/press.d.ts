@@ -45,6 +45,8 @@ export type LastAction = {
   delivery?: Delivery
   /** A reply to a choice the agent made alone: the person looked at the Status after it went out, so the choice can leave the page. */
   isResultSeen?: true
+  /** When `isResultSeen` was set. Absent in a session an earlier build saved. */
+  resultSeenAt?: number
   /** Undo on a finding Fix handed off, which lists the row again while the agent works on it. */
   isKept?: true
   /** It repeated the latest action, so its button keeps reading "… again" while the press is out. */

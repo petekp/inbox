@@ -23,6 +23,7 @@ import {
   wakeForDone,
   type WakeHost,
 } from './held-sends'
+import { isChoiceId } from '../domain/choices'
 import type { RowPress } from '../domain/presses'
 import {
   attemptRunner,
@@ -41,7 +42,7 @@ import type { HeldWaits } from './held-waits'
 import type { SessionHost } from './session-host'
 import type { PressFile } from '../remote/herdr-press-file'
 import { checkPrFirst, isPlanRunByLook, withoutCheck } from './host-press-checks'
-import { personHere } from './session-presence'
+import { personPressed } from './session-presence'
 
 /**
  * Runs what waited for the settle window to pass: the messages held for Cancel, then the Done message.
@@ -268,8 +269,9 @@ export async function startPress<S extends Session>(
     }
     const at =
       typeof pressedAt === 'number' && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now
-    const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
-    const isDoneByLook = 'stale' in r || isRunByLook(r, s)
+    const here = personPressed(s, at, !isPrPress(p) && isChoiceId(rowId), holds.listInput ?? undefined)
+    const r = pressOn(here, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
+    const isDoneByLook = 'stale' in r || isRunByLook(r, here)
     if (ran && !isDoneByLook) {
       error = NOT_RUN_BY_LOOK
       return s
@@ -291,7 +293,7 @@ export async function startPress<S extends Session>(
       firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts
     const undoneId = !isPrPress(p) && p.action === 'undo' ? undoneCommand(s, rowId) : undefined
     const next: S = {
-      ...personHere(s, at),
+      ...here,
       ledger:
         commandId && p.action === 'done'
           ? {
@@ -300,7 +302,7 @@ export async function startPress<S extends Session>(
             }
           : r.ledger,
       lastActions: withLasts(
-        s.lastActions,
+        here.lastActions,
         commandId
           ? Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, { ...last, commandId }]))
           : pressLasts,

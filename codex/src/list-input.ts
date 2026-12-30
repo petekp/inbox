@@ -13,6 +13,15 @@ function note() {
 const isOnList = (target: EventTarget | null) =>
   target instanceof Element && root.contains(target) && target.closest('.list, .fold') !== null
 
+const isOnNote = (target: EventTarget | null) =>
+  target instanceof Element && root.contains(target) && target.closest('.since-box') !== null
+
+/** Tells the controller when the pointer moves onto the Status page's note, or off it, so the note stays under it. */
+function notePointer(isOver: boolean) {
+  const wasOver = tabState.ui.listInput?.isOnNote === true
+  if (isOver !== wasOver) dispatch([{ type: 'note-pointer', isOnNote: isOver }], { isDrawn: false })
+}
+
 const options = { passive: true, signal: instanceAbort.signal }
 
 for (const type of ['pointerdown', 'keydown', 'wheel'] as const) document.addEventListener(type, note, options)
@@ -20,8 +29,11 @@ for (const type of ['pointerdown', 'keydown', 'wheel'] as const) document.addEve
 document.addEventListener(
   'pointermove',
   e => {
+    notePointer(isOnNote(e.target))
     const isNew = Date.now() - (tabState.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
     if (isNew && isOnList(e.target)) note()
   },
   options,
 )
+
+document.documentElement.addEventListener('pointerleave', () => notePointer(false), options)

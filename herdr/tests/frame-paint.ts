@@ -32,6 +32,7 @@ export function paintOf(
     pick: noop,
     takeKeys: noop,
     redraw: noop,
+    overNote: noop,
     next: null,
     motion,
     heights,

@@ -342,6 +342,8 @@ export type Paint = {
   open: (key: SessionKey, cx: Context, line?: string) => void
   /** Has the pane work out its page again. */
   redraw: (cx: Context) => void
+  /** The pointer moved onto the Status note, or off it. */
+  overNote: (isOnNote: boolean, cx: Context) => void
   /** The session the person came back from, whose line is lit until their next move. */
   leftKey: SessionKey | null
   motion: ReadonlyMap<string, RowMotion>

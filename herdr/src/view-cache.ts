@@ -9,7 +9,7 @@ import { CutTries } from './own-step'
 import { drawableReadView, undrawableReadView } from './screen'
 import { withReadShown } from './shown-press'
 import type { ShownPress } from '../../core/view/shown-press'
-import { placingTimes, viewInputsKey, viewInputsOf } from './view-inputs'
+import { noteEndTimes, placingTimes, viewInputsKey, viewInputsOf } from './view-inputs'
 import type { PlacingTime } from './view-inputs'
 
 type Read = Extract<ReadSession, { is: 'read' }>
@@ -17,17 +17,21 @@ type Read = Extract<ReadSession, { is: 'read' }>
 /** The read, controller state and presses drawn applied that the look shows, or null before a read. */
 export type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[]; machine: string | null } | null
 
-/** `times` are the ones `viewInputsKey` compares, and `inputsKey` its key for the state the view was built for. */
-type BuiltFor = NonNullable<Shown> & { times: PlacingTime[]; inputsKey: string }
+/**
+ * `times` and `readShown`, the read with the presses drawn applied, are what `viewInputsKey` compares, and `inputsKey`
+ * is its key for the state the view was built for.
+ */
+type BuiltFor = NonNullable<Shown> & { times: PlacingTime[]; readShown: Read; inputsKey: string }
 type Kept = BuiltFor & { view: SessionView; until: number }
 
 /** A build whose first part has ended. */
 type Started = BuiltFor & { now: number; undrawable: UndrawableView }
 
-const timesOf = (read: Read, readShown: Read): PlacingTime[] => [
-  ...placingTimes(read.session),
-  ...(readShown === read ? [] : placingTimes(readShown.session)),
-]
+const timesOf = (read: Read, readShown: Read, now: number): PlacingTime[] =>
+  (readShown === read ? [read] : [read, readShown]).flatMap(({ session }) => [
+    ...placingTimes(session),
+    ...noteEndTimes(session, now),
+  ])
 
 /** What `prepare` uses of the look's context: a timer and a request to draw again. */
 type LookContext = { timer: { after(ms: number, fn: (cx: LookContext) => void): { cancel(): void } }; notify(): void }
@@ -112,10 +116,12 @@ export class ViewCache {
    * draw of a page builds none. Gives whether it could: a page that holds a row, such as one with a draft, reads its own.
    */
   adopt(s: NonNullable<Shown>, view: SessionView, now: number): boolean {
-    const times = timesOf(s.read, withReadShown(s.read, s.shown))
-    const inputsKey = viewInputsKey(viewInputsOf(s.ui, now), times)
-    if (inputsKey !== viewInputsKey(viewInputsOf(freshUi(HERDR_LOOK), now), times)) return false
-    this.keep({ ...s, times, inputsKey }, view, now)
+    const readShown = withReadShown(s.read, s.shown)
+    const times = timesOf(s.read, readShown, now)
+    const keyFor = (ui: UiState) => viewInputsKey(viewInputsOf(ui, now), times, readShown.session)
+    const inputsKey = keyFor(s.ui)
+    if (inputsKey !== keyFor(freshUi(HERDR_LOOK))) return false
+    this.keep({ ...s, times, readShown, inputsKey }, view, now)
     return true
   }
 
@@ -170,8 +176,18 @@ export class ViewCache {
   }
 
   private keep(builtFor: BuiltFor, view: SessionView, now: number): Kept {
-    const { read, ui, shown, machine, times, inputsKey } = builtFor
-    this.kept = { read, ui, shown, machine, times, inputsKey, view, until: readWakeAt(ui, view, now) ?? Infinity }
+    const { read, ui, shown, machine, times, readShown, inputsKey } = builtFor
+    this.kept = {
+      read,
+      ui,
+      shown,
+      machine,
+      times,
+      readShown,
+      inputsKey,
+      view,
+      until: readWakeAt(ui, view, now) ?? Infinity,
+    }
     this.started = null
     this.isAged = false
     this.isUnused = true
@@ -184,7 +200,7 @@ const isFor = (b: BuiltFor, s: NonNullable<Shown>, now: number): boolean =>
   b.read === s.read &&
   b.shown === s.shown &&
   b.machine === s.machine &&
-  (b.ui === s.ui || b.inputsKey === viewInputsKey(viewInputsOf(s.ui, now), b.times))
+  (b.ui === s.ui || b.inputsKey === viewInputsKey(viewInputsOf(s.ui, now), b.times, b.readShown.session))
 
 /** The first part of a build. */
 function start(s: NonNullable<Shown>, now: number): Started {
@@ -192,7 +208,7 @@ function start(s: NonNullable<Shown>, now: number): Started {
   const inputs = viewInputsOf(ui, now)
   const readShown = withReadShown(read, shown)
   const undrawable = undrawableReadView(readShown, now, inputs.holds, inputs.notes, machine)
-  const times = timesOf(read, readShown)
+  const times = timesOf(read, readShown, now)
 
-  return { ...s, now, undrawable, times, inputsKey: viewInputsKey(inputs, times) }
+  return { ...s, now, undrawable, times, readShown, inputsKey: viewInputsKey(inputs, times, readShown.session) }
 }

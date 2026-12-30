@@ -1,4 +1,4 @@
-use Inbox, StatusAction from "./model.contract"
+use Inbox, StatusAction, StatusSince from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"
@@ -9,6 +9,8 @@ use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset fro
 component StatusPane
   props
     inbox: Inbox
+    note: StatusSince
+    onNoteHover: action
     pending: bool
     compact: bool
     prefix: string
@@ -97,7 +99,7 @@ component StatusPane
               text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced, holds)
             if inbox.statusDetail != ""
               text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced, holds)
-            StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, since=inbox.statusSince, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, note=note, isNoteHeld=(inbox.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
         column gap=0 -exact-layout-transition=rowLayout(reduced, holds)
           for s in inbox.statusRows key=s.id
             StatusRowView(s=s, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)

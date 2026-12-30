@@ -19,7 +19,9 @@ function pageWords(o: SessionStatus | null): string {
     return [m.id, m.name, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds]
   })
 
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.decided])
+  const choices = o.decided?.map(d => [d.at, d.what, d.why])
+
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, choices])
 }
 
 /**

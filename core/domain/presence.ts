@@ -1,15 +1,30 @@
-import type { Absence, ActiveTurn, AwayNote, LastHere, Presence, Session, TurnEnd, TypedTime } from '../../types'
+import type { Absence, ActiveTurn, AwayNote, LastHere, Move, Presence, Session, TurnEnd, TypedTime } from '../../types'
 import type { DelegateRead } from '../remote/hc-terminals'
+import type { ListInput } from '../view/timing'
 import { isAgentMessage } from './conversation'
 
 /** How long the person sends no message and presses nothing before they count as away. */
 export const AWAY_MS = 4 * 60 * 60_000
+
+/** How long a note nobody read stays after the person came back. */
+export const UNREAD_NOTE_MS = 60 * 60_000
 
 /**
  * How much later than saved the start of a turn's process may read before another process has taken its pid. A clock
  * correction moves the start `ps` gives, and a wrong answer would say that a running agent stopped.
  */
 export const RUNNER_START_SLACK_MS = 60_000
+
+/** The list use in `raw`, or null when `raw` is absent or is not one. */
+export function listInputOf(raw: unknown): ListInput | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const { since, last, isOnNote } = raw as Record<string, unknown>
+  const isTime = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+
+  if (!isTime(since) || !isTime(last)) return null
+
+  return isOnNote === true ? { since, last, isOnNote } : { since, last }
+}
 
 /** The turn that ran when `p` was saved, or null when none did or its host saved nothing about it. */
 export function openTurn(p: Presence): ActiveTurn | null {
@@ -118,10 +133,41 @@ export function noteSince({ presence }: Pick<Session, 'presence'>, here: LastHer
   return note?.since === here.at ? note : undefined
 }
 
-/** The absence the Status tells the person about: the one still going on, else the last one they came back from. */
+/** What the person did outside the note on `back`, oldest first, up to what ended it. */
+export function movesOf(s: Seen, back: Absence): Move[] {
+  if (back.moves !== undefined) return back.moves
+  const here = lastHereOf(s)
+
+  return here === null ? [] : [{ at: here.at, hereBefore: here.at }]
+}
+
+/**
+ * When the note on `back` ends, or null while nothing has set that. A note they read ends when they next do something
+ * outside it. One they did not read ends `UNREAD_NOTE_MS` after they came back, once they have done something since.
+ */
+export function noteEndsAt(s: Seen, back: Absence): number | null {
+  const { read, endedAt } = back
+  if (endedAt === undefined) return null
+  const moves = movesOf(s, back)
+  if (read !== null) return moves.find(m => m.at >= read.at)?.at ?? null
+  const last = moves.at(-1)
+
+  return last && last.at > endedAt ? Math.max(endedAt + UNREAD_NOTE_MS, last.at) : null
+}
+
+export function isNoteOver(s: Seen, back: Absence, at: number): boolean {
+  const endsAt = noteEndsAt(s, back)
+
+  return endsAt !== null && endsAt <= at
+}
+
+/** The absence the Status tells the person about: the one still going on, else the last one until its note ends. */
 export function absenceOf(s: Seen, now: number): Absence | null {
   const here = leftAtOf(s)
-  if (here === null || now - here.at < AWAY_MS) return s.presence.back ?? null
+  if (here === null || now - here.at < AWAY_MS) {
+    const back = s.presence.back ?? null
+    return back === null || isNoteOver(s, back, now) ? null : back
+  }
   const note = noteSince(s, here)
 
   return { ...here, read: null, ...(note ? { note } : {}) }

@@ -12,6 +12,7 @@ import {
   FILL_INSET_PT,
   FILL_PAD_X_PT,
   FILL_RADIUS_PT,
+  ITEM_GAP_PT,
   LINE_PT,
   MARK_PT,
   OPEN_ARM_GAP_PT,
@@ -20,6 +21,7 @@ import {
   PATH_MARK_CLEAR_PT,
   RESPONSE_GAP_PT,
   RESPONSE_ICON_PT,
+  SECTION_GAP_PT,
   TEXT_PILL_PAD_X_PT,
 } from '../../core/view/layout'
 import { RESPONSE_ARROW, RESPONSE_ARROW_D, RESPONSE_NAME, responseLine } from '../../core/view/response'
@@ -195,6 +197,7 @@ export async function prepareClient(): Promise<void> {
     `fn fillInset(times: number): number = times * ${FILL_INSET_PT}`,
     `fn fillPad(): number = ${FILL_PAD_X_PT}`,
     `fn fillRadius(): number = ${FILL_RADIUS_PT}`,
+    `fn heldNoteMargin(held: bool): number = held ? ${ITEM_GAP_PT - SECTION_GAP_PT} : 0`,
     `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
