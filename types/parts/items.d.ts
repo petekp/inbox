@@ -50,6 +50,8 @@ export type Item = {
   points?: Point[]
   /** The milestone this question offers to start. Only the item of the ledger's `milestoneOffer` has it. */
   startsMilestone?: string
+  /** The id of the session its text names, once an ask it can mean was seen open there. It closes when none is left. */
+  seenOpenIn?: string
 }
 
 /**

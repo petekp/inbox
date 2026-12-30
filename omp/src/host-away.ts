@@ -1,11 +1,15 @@
+import { runningSessionReads } from '../../core/remote/running-sessions'
+import { closeNamedAsks } from '../../core/runtime/close-named-asks'
 import { AWAY_CHECK_MS } from '../../node-host/away-watch'
+import { summaryFiles } from '../../node-host/summary-files'
 import { sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
+import type { OmpState } from './state'
 
 /**
  * Tells the person who is away from the session omp shows, or just came back to it, what changed. It checks after each
- * change of the session and once a minute, until omp shows another session or shuts down.
+ * change of the session and once a minute, when it also closes the asks another session was given the answers to, until omp shows another session or shuts down.
  */
 export function followAway(ctx: OmpContext, context: HostContext, sessions: SessionCalls): void {
   const { deps, listeners, memory } = context
@@ -16,9 +20,16 @@ export function followAway(ctx: OmpContext, context: HostContext, sessions: Sess
   const check = () => {
     if (isCurrent()) deps.background(sessions.tellAwayWhenDue(ctx))
   }
+  const runningSessions = runningSessionReads(
+    deps.herdrTarget,
+    context.run,
+    summaryFiles(context.logHerdr),
+    deps.stateFolder ?? null,
+  )
   const checkEachMinute = () => {
     timer = ctx.setTimeout(() => {
       check()
+      if (isCurrent()) deps.background(closeNamedAsks<OmpState>(sessions.hostFor(ctx), id, runningSessions))
       if (!signal.aborted) checkEachMinute()
     }, AWAY_CHECK_MS)
   }

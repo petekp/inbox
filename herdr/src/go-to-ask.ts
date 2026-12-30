@@ -35,8 +35,6 @@ export const showNamed = (to: NamedSession): UiEvent[] => showAsk(onlyAsk(to))
  * presses in leaves word in a shared value for the one in the session's tab.
  */
 export class GoToAsk {
-  private shownAt = 0
-
   constructor(private readonly app: App) {}
 
   /**
@@ -57,16 +55,11 @@ export class GoToAsk {
     return true
   }
 
-  /** What shows the ask the person just came to session `key` for, or null when they did not or it was shown. */
-  waitingFor(key: SessionKey | null, now: number): UiEvent[] | null {
+  /** The press after `since` that brought the person to session `key`, with what shows its ask, or null. */
+  arrival(key: SessionKey | null, since: number, now: number): { at: number; steps: UiEvent[] } | null {
     const gone = this.app.shared?.(GO_TO_KEY)
-    const isDue = isGoneTo(gone) && gone.key === key && gone.at > this.shownAt && now - gone.at < GO_TO_MS
+    const isDue = isGoneTo(gone) && gone.key === key && gone.at > since && now - gone.at < GO_TO_MS
 
-    return isDue ? showAsk(gone.askId) : null
-  }
-
-  /** Runs once the page of that session has it to show. */
-  shown(now: number): void {
-    this.shownAt = now
+    return isDue ? { at: gone.at, steps: showAsk(gone.askId) } : null
   }
 }

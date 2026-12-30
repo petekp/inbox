@@ -149,9 +149,10 @@ export class SessionPage {
     return this.pane.isCurrent(this)
   }
 
-  /** Runs `steps` once the page has its view, as those that show one of its rows. */
+  /** Runs `steps` once the page has its view, as those that show one of its rows. They pick the tab. */
   startWith(steps: UiEvent[]): void {
     this.waitingSteps = steps
+    this.isTabSettled = true
   }
 
   /**

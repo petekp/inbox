@@ -29,6 +29,8 @@ const WORDINGS = [
   `(.+?)[.?!:;,–—]\\s*(?:answer|reply|respond|decide)(?: it| this| that| them)? (?:in|on|at) ${PLACE}[.!]?`,
 ].map(wording => new RegExp(`^(?:please )?${wording}$`, 'iu'))
 
+const WITH_ANY_NAME = WORDINGS.map(({ source, flags }) => new RegExp(source.replaceAll(NAME, '.{1,120}?'), flags))
+
 const LEAD = /^(?:needs you|waiting on you|waits on you)\s*:\s*/i
 
 const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
@@ -37,6 +39,11 @@ const oneLine = (text: string) =>
     .normalize('NFKC')
     .replace(/[\s\0]+/g, ' ')
     .trim()
+
+const withoutLead = (ask: string) => oneLine(ask).replace(LEAD, '')
+
+/** Whether `ask` reads as one that sends the person to some session, before anything reads which ones run. */
+export const sendsElsewhere = (ask: string): boolean => WITH_ANY_NAME.some(wording => wording.test(withoutLead(ask)))
 
 /** The topic `ask` gives for the session called `name`, '' when it gives none, or null when it does not send the person there. */
 function topicFor(ask: string, name: string): string | null {
@@ -71,7 +78,7 @@ export function namedSession<K extends string>(
   ask: string,
   sessions: readonly NameableSession<K>[],
 ): NamedSession<K> | null {
-  const text = oneLine(ask).replace(LEAD, '')
+  const text = withoutLead(ask)
   const named = sessions.flatMap(session => {
     const names = session.names.flatMap(name => (name && oneLine(name) ? [oneLine(name)] : []))
     const topic = names.map(name => topicFor(text, name)).find(found => found !== null)

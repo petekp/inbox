@@ -10,6 +10,7 @@ import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { cachedHtmlReader } from '../../node-host/mcp-tab'
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
 import { asksBelowReader } from '../../core/remote/asks-below'
+import { runningSessionReads } from '../../core/remote/running-sessions'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
@@ -119,6 +120,7 @@ export function createHandler({ startedAt, loaderBuild, handover, loadError, isB
       localFiles: summaryFiles(log),
     }),
     asksBelow: asksBelowReader(target, run, summaryFiles(log), localStateFolder(env)),
+    runningSessions: runningSessionReads(target, run, summaryFiles(log), localStateFolder(env)),
     startUpdate: detachedUpdate(dir, env, join(dist, 'update.mjs')),
     after: (ms, fn) => {
       const timer = setTimeout(fn, ms).unref()
