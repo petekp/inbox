@@ -62,7 +62,7 @@ test('the name fades only when its words change, and not when another suggestion
   const names = [suggested('Ship it'), suggested('Fix the bar'), goal('Fix the bar'), goal('Fix the bar today')].map(
     next => {
       drawn = drawGoals(drawn, next)
-      return drawn.page.statusNameId
+      return drawn.page.statusHasGoal ? drawn.page.statusNameId : drawn.page.statusSuggested.nameId
     },
   )
   expect(new Set(names.slice(0, 3)).size).toBe(1)
@@ -88,4 +88,24 @@ test('a step that is reworded or added keeps the others in place', () => {
 test('two steps with one name keep ids of their own', () => {
   const [, set] = drawnIds(suggested('Ship it', ['Check']), goal('Ship it', ['Check', 'Check']))
   expect(new Set(set?.steps).size).toBe(2)
+})
+
+test('a met goal keeps its name and its block while suggestions come and go beside it', () => {
+  const met = goal('Ship it')
+  const beside = { ...met, statusSuggested: suggested('Fix the bar').statusSuggested }
+  let drawn: ReturnType<typeof drawGoals> | undefined
+  const goals = [met, beside, met].map(next => {
+    drawn = drawGoals(drawn, next)
+    return [drawn.page.statusGoalId, drawn.page.statusNameId]
+  })
+  expect(goals[1]).toEqual(goals[0] ?? [])
+  expect(goals[2]).toEqual(goals[0] ?? [])
+})
+
+test('a suggestion keeps its block when a met goal that shares a step with it leaves', () => {
+  const lead = suggested('Fix the bar')
+  const both = drawGoals(undefined, { ...goal('Ship it'), statusSuggested: lead.statusSuggested })
+  const alone = drawGoals(both, lead)
+  expect(alone.page.statusSuggested.id).toBe(both.page.statusSuggested.id)
+  expect(alone.page.statusSuggested.nameId).toBe(both.page.statusSuggested.nameId)
 })

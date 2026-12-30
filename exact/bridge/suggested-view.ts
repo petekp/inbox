@@ -16,6 +16,7 @@ type StatusAction = Inbox['statusActions'][number]
 /** What Status holds while it suggests no goal. */
 export const NO_SUGGESTED: Inbox['statusSuggested'] = {
   id: 'suggested',
+  nameId: 'name',
   label: '',
   text: '',
   evidence: '',

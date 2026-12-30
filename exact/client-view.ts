@@ -149,7 +149,7 @@ function isStatusLine(row: unknown): boolean {
 function isSuggestedGoals(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['id', 'label', 'text', 'evidence', 'othersLabel']) &&
+    strings(value, ['id', 'nameId', 'label', 'text', 'evidence', 'othersLabel']) &&
     list(value.steps, isStatusLine) &&
     list(value.actions, isStatusAction) &&
     list(value.others, isStatusAction)

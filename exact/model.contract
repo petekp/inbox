@@ -256,6 +256,7 @@ shape ProjectLine
 // `id` names the block that draws the suggestion. `drawGoals` in `exact/client-goal-blocks.ts` hands it on to the goal it becomes.
 shape SuggestedGoals
   id: string
+  nameId: string
   label: string
   text: string
   evidence: string

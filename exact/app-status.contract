@@ -157,7 +157,9 @@ members App
       let id = `${inbox.key}:${row}`
       let kept = draftFor(drafts, id)
       let isEdited = kept.text != kept.start
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=(row == "goal" ? "Goal" : choiceTitle(inbox, row)), key=(row == "goal" ? inbox.statusGoalKey : item.key), version="", start=item.text, text=isEdited ? kept.text : item.text)])
+      // Words that are on their way are done with once they arrive, unless the field that holds them is a newer one.
+      let isSentGoal = submittedDraft == id or recovery.typedGoals.filter(q => q.draft == id).length > 0
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=(isSentGoal ? kept.revision + 1 : kept.revision), id=id, row=row, session=inbox.key, title=(row == "goal" ? "Goal" : choiceTitle(inbox, row)), key=(row == "goal" ? inbox.statusGoalKey : item.key), version="", start=item.text, text=isEdited ? kept.text : item.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id

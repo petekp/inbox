@@ -9,14 +9,30 @@ members App
   derive isGoalSending = submittedRow == "goal" and isSendOut and not isSaveUnconfirmed
   // The host shows a goal it has set before it has sent the message, and Undo works from then on.
   derive isGoalPressWaiting = isGoalSending and hostHasNotApplied and not isTypedGoalShown
-  derive savingGoal = submittedSession == selectedSession and submittedRow == "goal" and ((savesGoal and isGoalSending and not isTypedGoalShown) or goalSettles)
+  derive savingGoal = submittedSession == selectedSession and submittedRow == "goal" and ((savesGoal and isGoalSending and not isTypedGoalShown and not isGoalFieldClosed) or goalSettles)
   derive isTypedGoalShown = savesGoal and submittedSession == selectedSession and matchingInbox and submittedText != "" and (inbox.statusTitle == submittedText.trim() or (hasConfirmedReceipt and not hostHasNotApplied))
-  // The field closes in the draw that shows its goal, so the page moves once. Its draft stays until the press is over, and a failed send opens it again.
+  // The field whose goal the page already shows. It closes once, its draft stays until the press is over, and a failed send opens it again.
+  state closedGoalDraft = ""
+  derive isGoalFieldClosed = closedGoalDraft != "" and closedGoalDraft == submittedDraft
   derive isGoalFieldDone = replyIsGoal and submittedDraft == replyId and submittedRevision == activeDraft.revision and submittedText == draft and (isTypedGoalShown or (savesGoal and hasConfirmedReceipt and not isGoalUnshown))
   // The page can show the goal before the field closes, and its button would then read Save.
-  derive goalSubmitLabel = savesGoal and submittedDraft == replyId and sentGoalLabel != "" ? sentGoalLabel : inbox.statusSubmitLabel
+  derive goalSubmitLabel = savesGoal and submittedDraft == replyId and submittedRevision == activeDraft.revision and sentGoalLabel != "" ? sentGoalLabel : inbox.statusSubmitLabel
   derive waitingGoals = recovery.session == selectedSession ? recovery.typedGoals.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive isGoalBarShown = showsGoalBar(replyVisible and replyIsGoal, savingGoal)
+  task goalFieldDone when isGoalFieldDone
+    after(1, closeGoalField)
+  action closeGoalField
+    if isGoalFieldDone
+      closedGoalDraft = replyId
+      replyId = ""
+      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
+      navigationRevision = navigationRevision + 1
+  action reopenGoalField
+    if isGoalFieldClosed and submittedSession == selectedSession and replyId == ""
+      replyId = submittedDraft
+      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=submittedDraft)])
+      navigationRevision = navigationRevision + 1
+    closedGoalDraft = ""
   derive isStatusDrawn = nav.tab == "status" and not helpShown and not inSessions
   derive isGoalFieldUnedited = replyVisible and replyIsGoal and not replyWaiting and draft == activeDraft.start
   // The host confirms a typed goal before this page shows it. The field stays until it does, or for a second at most.

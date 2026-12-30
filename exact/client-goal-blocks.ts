@@ -3,8 +3,16 @@ import type { Result } from './app.contract.d.ts'
 type Inbox = Result<'loadInbox'>
 type Line = Inbox['statusRows'][number]
 
-/** The Status page as last read, with the ids its blocks, name and steps were drawn under, and the helper's id of each such step. */
-type DrawnGoals = { page: Inbox; stepIds: ReadonlyMap<string, string>; suggestedCount: number; nameCount: number }
+type DrawnName = { id: string; text: string; isSuggested: boolean }
+
+/** The Status page as last read, with the ids its blocks and steps were drawn under, the helper's id of each such step, and the name in each block. */
+type DrawnGoals = {
+  page: Inbox
+  stepIds: ReadonlyMap<string, string>
+  suggestedCount: number
+  names: ReadonlyMap<string, DrawnName>
+  nameCount: number
+}
 
 const goalSteps = (page: Inbox): Line[] => {
   const firstPart = page.statusRows.findIndex(r => r.kind === 'part')
@@ -40,8 +48,10 @@ function idsByTitle(steps: readonly Line[]): (title: string) => string | undefin
 export function drawGoals(drawn: DrawnGoals | undefined, next: Inbox): DrawnGoals {
   const last = drawn?.page
   const isSameGoal = last?.statusHasGoal === next.statusHasGoal && last.statusTitle === next.statusTitle
-  const isStarted = last !== undefined && !isSameGoal && isSuggestedGoal(next, last)
-  const isUndone = last !== undefined && !isSameGoal && isSuggestedGoal(last, next)
+  // A suggestion that the page leads with before and after is neither started nor undone, whatever steps the goal shares with it.
+  const isSameLead = last?.statusSuggested.text === next.statusSuggested.text
+  const isStarted = last !== undefined && !isSameGoal && !isSameLead && isSuggestedGoal(next, last)
+  const isUndone = last !== undefined && !isSameGoal && !isSameLead && isSuggestedGoal(last, next)
   const goalId = last?.statusGoalId ?? next.statusGoalId
   const suggestedId = last?.statusSuggested.id ?? next.statusSuggested.id
   const hasCrossed = isStarted || isUndone
@@ -60,22 +70,32 @@ export function drawGoals(drawn: DrawnGoals | undefined, next: Inbox): DrawnGoal
     id: lastSteps[n]?.id ?? undoneId(s.title) ?? `${s.id} ${suggestedCount}`,
   }))
   // A picked suggestion takes the place of the one before it whole. Any other new name fades in once the last has faded out.
-  const isPicked = last !== undefined && last.statusSuggested.text !== '' && next.statusSuggested.text !== ''
-  const isRenamed = last !== undefined && !isPicked && leadName(last) !== leadName(next)
-  const nameCount = (drawn?.nameCount ?? 0) + (isRenamed ? 1 : 0)
+  let nameCount = drawn?.nameCount ?? 0
+  const drawName = (block: string, text: string, isSuggested: boolean): [string, DrawnName] => {
+    const had = drawn?.names.get(block)
+    const isKept = had !== undefined && (had.text === text || (had.isSuggested && isSuggested))
+
+    return [block, { id: isKept ? had.id : `name ${nameCount++}`, text, isSuggested }]
+  }
+  const { text } = next.statusSuggested
+  const names = new Map([
+    ...(text === '' ? [] : [drawName(blocks.suggested, text, true)]),
+    drawName(blocks.goal, next.statusTitle, false),
+  ])
+  const nameIn = (block: string, own: string) => names.get(block)?.id ?? own
   const page = {
     ...next,
-    statusNameId: `${next.statusNameId} ${nameCount}`,
+    statusNameId: nameIn(blocks.goal, next.statusNameId),
     statusGoalId: blocks.goal,
-    statusSuggested: { ...next.statusSuggested, id: blocks.suggested, steps },
+    statusSuggested: {
+      ...next.statusSuggested,
+      ...{ id: blocks.suggested, nameId: nameIn(blocks.suggested, next.statusSuggested.nameId), steps },
+    },
     statusRows: next.statusRows.map(r => ({ ...r, id: stepIds.get(r.id) ?? r.id })),
   }
 
-  return { page, stepIds, suggestedCount, nameCount }
+  return { page, stepIds, suggestedCount, names, nameCount }
 }
-
-/** The name at the top of the page: the suggestion it leads with, or the goal's. */
-const leadName = ({ statusSuggested, statusTitle }: Inbox) => statusSuggested.text || statusTitle
 
 const drawnBySession = new Map<string, DrawnGoals>()
 
