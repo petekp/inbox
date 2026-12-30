@@ -2,6 +2,7 @@ import type { Dialog, Session } from '../../types'
 import { lostTurn, newestTurnEnd } from '../domain/presence'
 import { resumableStop, resumeOf, stopText } from './banners'
 import { momentText } from './moment-text'
+import { goalUnsentText } from './suggested-goals'
 
 export const CONTINUE_LABEL = 'Tell the agent to continue'
 export const CONTINUED_LABEL = 'Told the agent to continue'
@@ -112,7 +113,7 @@ function goingText(x: SummaryInput): string | null {
  * The lines under the goal's bar, which say only what the page does not show at a glance. The bar and the steps show how
  * many are left, a step shows whom it waits on, and an ask has its own row. Each rests on something a host or the inbox model
  * saved, never on nothing being saved. Null when nothing is left to say. With no goal, they show only while the agent has
- * stopped or its own dialog waits on the person.
+ * stopped, its own dialog waits on the person, or it has not heard that the person took the goal off.
  */
 export function stepsSummary(x: SummaryInput): string | null {
   const isGoalOpen = x.goal !== null && !x.goal.isMet
@@ -120,6 +121,7 @@ export function stepsSummary(x: SummaryInput): string | null {
   const isAnswerNews =
     !x.isPersonNeeded && x.goal !== null && x.stop === null && waitingDialog === null && hasUnreadAnswer(x.s)
   const sentences = [
+    goalUnsentText(x.s, x.now),
     ...(isGoalOpen && x.goal?.hasSteps === false ? ['No steps yet.'] : []),
     ...(waitingDialog === null ? [] : [DIALOG_SENTENCE[waitingDialog]]),
     ...(isAnswerNews ? ['The agent has your answer.'] : []),

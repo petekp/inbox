@@ -9,6 +9,7 @@ import { firstWaiting } from '../../core/view/open-row'
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
 import { GOAL_KEYS_ID, isPrLinePress } from '../../core/view/status-keys'
 import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
+import { SOMETHING_ELSE_ID } from '../../core/view/suggested-goals'
 import { reduceUi } from '../../core/view/ui-controller'
 import { collapsedOf, isGuardedPress } from '../../core/view/ui-controller-selection'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
@@ -365,11 +366,14 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
   }
   if (press.action === 'show-row') return { events: [{ type: 'show-row', tab: press.tab, id: press.id, by: 'key' }] }
   if (press.action === 'toggle-fold')
-    return { events: [select(row.id), { type: 'status-fold', id: press.foldId, isOpen: !isUnfolded(press.foldId) }] }
+    return {
+      events: [select(row.id), { type: 'status-fold', id: press.foldId, isOpen: !isUnfolded(press.foldId) }],
+      patch: { pageReveal: row.id },
+    }
   if (press.action === 'type-goal')
     return {
       events: [select(row.id), { type: 'open-field', id: GOAL_KEYS_ID, seed: press.text }],
-      patch: { focus: null },
+      patch: { focus: null, pageReveal: SOMETHING_ELSE_ID },
     }
   if (press.action === 'type-choice')
     return {
@@ -390,11 +394,8 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
     }
 
   // The goal's buttons change with the press, so the goal's place keeps the selection: Undo after Remove.
-  const isGoalPress = press.action === 'remove-goal' || press.action === 'restore-goal'
-  if (!isGoalPress) return null
-
   return {
-    events: [select(GOAL_KEYS_ID), { type: 'press', press: { action: press.action, id: GOAL_KEYS_ID }, by: 'key' }],
+    events: [select(GOAL_KEYS_ID), { type: 'press', press: { ...press, id: GOAL_KEYS_ID }, by: 'key' }],
     patch: { focus: null, pageReveal: GOAL_KEYS_ID },
   }
 }

@@ -176,5 +176,6 @@ export const CLAUDE_CODE: Client = {
     },
     'agent-milestones': { kind: 'full' },
     'milestone-offer': { kind: 'full' },
+    'suggested-goals': { kind: 'full' },
   },
 }

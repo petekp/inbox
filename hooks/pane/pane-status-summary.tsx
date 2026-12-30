@@ -46,7 +46,7 @@ export function paneStatusSummary(
     | 'Input'
     | 'typing'
   >,
-  { isBlockSelected, block, blockWidth, markInset, insetWidth, inset, wrapped, paragraph }: PaneStatusBlocks,
+  { isBlockSelected, block, blockWidth, markInset, insetWidth, inset, wrapped, paragraph, space }: PaneStatusBlocks,
   {
     keysRow,
     statusKeys,
@@ -155,15 +155,6 @@ export function paneStatusSummary(
     const keys = keysRow(id, statusKeys({ id, keys: reply.key ? [reply.key] : [] }), width)
 
     return [line, ...result, ...(isTyping ? statusField(isInset ? markInset : 0, field) : keys)]
-  }
-  /** A space inside the note, of `pt` in the Claude app and one line in the terminal. */
-  const space = (key: string, pt: number): Drawn => {
-    const pad = look === 'desktop' ? desktopPad(pt) : 1
-
-    return {
-      el: <Box key={key} flexShrink={0} paddingTop={pad} />,
-      lines: exactly(look === 'desktop' ? desktopSpaceLines(pad) : 1),
-    }
   }
   /** A note with nothing under its title: the title alone, muted, with no press. */
   const titleOnly = (note: StepsNote): Drawn => {

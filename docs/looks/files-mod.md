@@ -60,22 +60,9 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-undo.tsx` | Mod only. Undo's button, with its countdown in the terminal and its Svg and press Client on desktop, and the place a desktop row keeps for it. |
 | `hooks/pane/pane-pr-rows.tsx` | Mod only. The PRs tab's thread and check rows and their key actions. |
 | `hooks/pane/pane-prs.tsx` | Mod only. The PRs tab: PR blocks and their settled form, the PR order lines, the tab's buttons, the gaps between its sections, and its empty state and gh notice. |
-| `hooks/pane/pane-status-lines.tsx` | Mod only. The lines a Status row is drawn from: a name line with its stall or its owner, the text width, and the tree beside nested rows. |
-| `hooks/pane/status-name-spans.ts` | Mod only. A Status row's name line as spans, from `nameBeforeStall` with the terminal's cells or desktop's points. |
-| `hooks/pane/pane-status-shown.ts` | Mod only. Which Status subject rows a look had on screen: in the terminal, the rows whose first line is in the pane's window. On desktop, every subject. |
-| `hooks/pane/pane-status-tops.ts` | Mod only. `Drawn`: a part of the Status with the terminal lines it takes, which each Status drawing function returns with its element, and how parts stack into each subject row's first line. |
-| `hooks/pane/pane-status.tsx` | Mod only. The Status tab's page: the goal, the summary and note, then the list. |
 | `hooks/mod/inbox-model.ts` | Mod only. The model the mod's ledger and Status calls ask, and the report each call gives its record. |
-| `hooks/pane/pane-status-goal.tsx` | Mod only. The Status tab's goal: its heading, the goal or the line that says none is set, its buttons and its bar. |
 | `hooks/pane/pane-goal-bar.tsx` | Mod only. The bar under the goal. |
-| `hooks/pane/pane-status-field.tsx` | Mod only. The Status page's text field over its Cancel and submit buttons, for the goal and for a reply to a choice. |
-| `hooks/pane/pane-status-block.tsx` | Mod only. A block of lines under the goal: its frame, selection and inset. |
-| `hooks/pane/pane-status-row.tsx` | Mod only. The Status list's rows, marks, connectors and fold lines. |
 | `hooks/pane/pane-text.tsx` | Mod only. The pane's formatted text: inline Markdown, and lines already wrapped into spans. |
-| `hooks/pane/pane-status-part.tsx` | Mod only. A Status part's line: its space above, title and rule. |
-| `hooks/pane/pane-status-pr.tsx` | Mod only. A Status line's PR number, and a name's lines and buttons. |
-| `hooks/pane/pane-status-steps.tsx` | Mod only. The steps, the done fold, Also needs you and other work, with the gaps between them. |
-| `hooks/pane/pane-status-summary.tsx` | Mod only. The summary, Tell the agent to continue, and the note of what changed. |
 | `hooks/pane/pane-help.tsx` | Mod only. The Help page: the key list and the mark legend. |
 | `hooks/pane/pane-sizes.ts` | Mod only. The terminal and desktop looks' sizes in cells, lines and points: row columns, padding, tree lines, tab layouts and the inline tab column. `desktopTabSizes` fits the desktop tab bar to the pane's width. |
 | `hooks/pane/pane-field.tsx` | Mod only. Lays a text field over the row of its buttons in the terminal and desktop looks. On desktop it clips away the submit button the Claude app's Input draws beside the field. |

@@ -32,6 +32,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [Shared parity record](looks/files-shared-clients.md)
 - [The shared UI controller](looks/files-shared-controller.md)
 - [The mod](looks/files-mod.md)
+- [The mod's Status tab](looks/files-mod-status.md)
 - [The mod's saves, logs and sessions](looks/files-mod-storage.md)
 - [Codex](looks/files-codex.md)
 - [The Codex tab page](looks/files-codex-tab.md)

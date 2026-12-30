@@ -422,6 +422,8 @@ export type Block =
       isOpen: boolean
       change: ViewChange
       gapAbove?: number
+      /** Starts at the panel's edge in the foreground color, as another suggested goal does. */
+      isAtEdge?: true
     }
   | NoteBlock
   | SinceBlock

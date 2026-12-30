@@ -153,5 +153,10 @@ export const EXACT_IOS: LookTable = {
     },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
+    'suggested-goals': {
+      kind: 'different',
+      reason:
+        "The suggestions' buttons take taps only, and the goal field opens above the page, where the iPhone app opens it for every goal.",
+    },
   },
 }

@@ -32,6 +32,10 @@ export type Op =
   | { kind: 'decided'; what: string; why: string }
   /** `GOAL: -`: no goal fits the work yet, the answer to the next-goal ask when the session has no open work. */
   | { kind: 'no-goal' }
+  /** A goal the person could start next, with its evidence and the names of its steps. */
+  | { kind: 'suggest'; text: string; evidence: string; steps: string[] }
+  /** `SUGGEST: -`: nothing in the session is worth suggesting. */
+  | { kind: 'no-suggest' }
 
 /** A milestone as a GOAL line writes it: its status, its name, and where it stands, which is empty when the line gives none. */
 type GoalMilestone = { status: SubjectStatus; name: string; text: string }
@@ -40,10 +44,10 @@ type GoalMilestone = { status: SubjectStatus; name: string; text: string }
 export type StatusAnswer = { kind: 'unchanged' } | { kind: 'ops'; ops: Op[] }
 
 const LINE =
-  /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|STEP|DECIDED)\s*(?::\s*(.*))?$/i
+  /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|STEP|DECIDED|SUGGEST)\s*(?::\s*(.*))?$/i
 
 /** Keywords that also start a line of prose, as in "Step: run the tests", so they count only in capitals. */
-const CAPITALS_ONLY: ReadonlySet<string> = new Set(['STEP', 'DECIDED'])
+const CAPITALS_ONLY: ReadonlySet<string> = new Set(['STEP', 'DECIDED', 'SUGGEST'])
 
 const CORRECTION = /^\W*corrections?\b/i
 function fields(value: string): string[] {
@@ -146,6 +150,12 @@ function opOf(key: string, f: string[]): Op | null {
     return f[0] && f[2] && f[3] !== undefined
       ? { kind: 'step', ref: f[0], who: f[1] ?? '', work: f[2], next: f[3] }
       : null
+  if (key === 'SUGGEST') {
+    if (f[0] === '-' || f[0]?.toLowerCase() === 'none') return { kind: 'no-suggest' }
+    const steps = (f[2] ?? '').split(';').flatMap(name => name.trim() || [])
+
+    return f[0] ? { kind: 'suggest', text: f[0], evidence: f[1] ?? '', steps } : null
+  }
   if (key === 'DECIDED') return f[0] ? { kind: 'decided', what: f[0], why: f[1] ?? '' } : null
 
   return null

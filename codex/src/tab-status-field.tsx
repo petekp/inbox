@@ -1,5 +1,7 @@
 import { FIELD_EMPHASIS } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
+import { GOAL_FIELD, GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
+import type { StatusPage } from '../../core/view/status-page'
 import { FieldKeys, keyClass, TextField } from './row-actions'
 import { outOn } from './tab-press'
 import { tabState } from './tab-state'
@@ -48,3 +50,7 @@ export function StatusField({ id, hint, submit }: { id: string; hint: string; su
     </div>
   )
 }
+
+export const GoalField = ({ page }: { page: StatusPage }) => (
+  <StatusField id={GOAL_KEYS_ID} hint={GOAL_FIELD.placeholder} submit={goalSubmitLabel(page)} />
+)

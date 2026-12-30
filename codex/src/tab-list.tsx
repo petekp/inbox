@@ -73,7 +73,7 @@ export function stepLists(v: View): {
   const kept = new Set<string>()
   startPanelLines()
   const prs = t === 'prs' ? stepPrs(v, now, changed, kept) : null
-  const status = t === 'overview' ? stepStatus(v.steps, now, changed, kept) : null
+  const status = t === 'overview' ? stepStatus(v, now, changed, kept) : null
   const banners = stepLines(tabBanners(v), tabState.lastBanners ?? undefined, bannerMotion, now, changed, kept)
   const counts = stepLines(tabCountLines(v), tabState.lastCounts ?? undefined, countMotion, now, changed, kept)
   stepGroups(t, lists, now, changed, kept)

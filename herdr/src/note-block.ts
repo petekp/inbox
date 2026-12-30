@@ -43,5 +43,7 @@ export type LineBlock = {
   text: string | null
   under: string | null
   buttons: Button[]
+  /** With no text, its buttons start at the edge, as those under a suggested goal's steps do. */
+  areButtonsFirst?: true
   feedback: PressLine | null
 }

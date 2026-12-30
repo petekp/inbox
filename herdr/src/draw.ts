@@ -58,6 +58,7 @@ import type { PrPresses } from './pr-line-out'
 import { stepsBlocks } from './draw-steps'
 import { isChoiceId } from '../../core/domain/choices'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
+import { openGoalDraft } from '../../core/view/suggested-goals'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { spansOf } from './styled-words'
 
@@ -420,6 +421,7 @@ function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
       isUnfolded: (id: string) => ui.statusUnfolded.includes(id),
       effectsOf: prEffectsOf(screen.view.prs.drawn),
       goalField,
+      goalDraft: openGoalDraft(ui),
       choiceField,
       canContinue: screen.canContinue,
       canChangeChoices: screen.canChangeChoices,

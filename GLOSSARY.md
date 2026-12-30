@@ -165,12 +165,14 @@ as "↩ Prev: ...", until the person has seen it.
 _Avoid_: target, objective
 
 **Inferred goal**:
-A goal the inbox model set from the person's words or the
-work itself. It is the default: while work is open and no goal
-runs, the model sets its best guess at the outcome that work leads to, and the
-person can edit or remove it. The model replaces it with the next goal once it
-is met, or once none of the work under its open steps is open and the work
-has moved on.
+A goal the inbox model set from the person's words or the work itself, as its
+best guess at the outcome the open work leads to. The person can edit or remove
+it. The model replaces it once it is met, or once its open work is closed and
+the work has moved on.
+
+**Suggested goal**:
+A goal the Status offers while none runs, with its evidence and steps. It
+becomes the goal only when the person presses Start this.
 
 **Typed goal**:
 A goal the person typed in the goal's field, or an inferred goal they edited.
@@ -181,10 +183,9 @@ A goal the agent set with its steps through `set_milestones`, as for an approved
 plan. The inbox model only marks its steps until the work leaves it.
 
 **Removed goal**:
-A goal the person cleared with the goal's Remove button. The inbox model does not set it
-again, in the same words or in other words, and sets no other goal for the work it
-covered. It sets a goal again only once new work starts that the
-removed goal did not cover.
+A goal the person cleared with the goal's Remove button. The Status never sets or
+suggests it again, in any words, and sets another goal only once work starts
+that the removed goal did not cover.
 
 **Goal bar**:
 The line under the goal, with a segment for each step not dropped.
