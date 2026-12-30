@@ -211,28 +211,58 @@ test('the refusal names the options an open question keeps when the dialog gave 
   assert.match(reason, /was already open there .*, with the options "Use Postgres", "Use SQLite"/)
 })
 
-const tabSeen = (dir: string, tabSeenAt: number) =>
+const tabPolled = (dir: string, tabSeenAt: number, tabInViewAt: number) =>
   updateState(
     dir,
     's1',
-    s => ({ ...s, tabSeenAt }),
+    s => ({ ...s, tabSeenAt, tabInViewAt }),
     () => tabSeenAt,
   )
 
-test('outside Herdr the dialog opens, with its question saved, unless the Inbox tab is open', async () => {
+test('outside Herdr the dialog opens, with its question saved, unless the Inbox tab is in view', async () => {
   const dir = tempDir()
   const later = { ...hookDeps(dir), now: () => 10_000_000 }
 
   assert.equal(await askDialog(later, [DATABASE]), null)
   assert.equal((await openRows(dir)).length, 1)
 
-  await tabSeen(dir, 10_000_000 - 10 * 60_000)
+  const closedAt = 10_000_000 - 10_000
+  await tabPolled(dir, closedAt, closedAt)
   assert.equal(await askDialog(later, [{ title: 'Which region?' }]), null)
   assert.equal((await openRows(dir)).length, 2)
 
-  await tabSeen(dir, 10_000_000 - 4_000)
-  reasonOf(await askDialog(later, [{ title: 'Which port should it use?' }]))
+  const lastPollAt = 10_000_000 - 4_000
+  await tabPolled(dir, lastPollAt, 0)
+  assert.equal(await askDialog(later, [{ title: 'What should the service be called?' }]), null)
   assert.equal((await openRows(dir)).length, 3)
+
+  await tabPolled(dir, lastPollAt, lastPollAt)
+  reasonOf(await askDialog(later, [{ title: 'Which port should it use?' }]))
+  assert.equal((await openRows(dir)).length, 4)
+})
+
+test('a tab another app covers keeps the dialog closed while its page still speaks, until its own app is in front', async () => {
+  const dir = tempDir()
+  const pollAt = 10_000_000
+  let at = pollAt + 60_000
+  let front = 'ASN:0x0-0x3a03a'
+  const deps = {
+    ...hookDeps(dir),
+    now: () => at,
+    run: async () => ({ code: 0, stdout: `${front}:\n`, stderr: '' }),
+  }
+  await updateState(dir, 's1', s => ({
+    ...s,
+    tabSeenAt: pollAt,
+    tabCoveredApp: { pid: process.pid, asn: 'ASN:0x0-0x33033' },
+  }))
+
+  reasonOf(await askDialog(deps, [DATABASE]))
+  at = pollAt + 120_000
+  assert.equal(await askDialog(deps, [{ title: 'What should the service be called?' }]), null)
+  at = pollAt + 60_000
+  front = 'ASN:0x0-0x33033'
+  assert.equal(await askDialog(deps, [{ title: 'Which region?' }]), null)
 })
 
 test('an answer in a dialog that opened closes its row, and an answer in the inbox goes in the form that closes the dialog', async () => {

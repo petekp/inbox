@@ -51,6 +51,55 @@ test('the view request saves the tab the page shows, ignores a name that is not 
   )
 })
 
+test('the view request saves when the page was in view, until the page says it is hidden', async () => {
+  const { dir, call } = await setup(0, () => 100)
+  const view = async (args: Record<string, unknown>) => {
+    await call('inbox_view', args, { thread_id: 's1' })
+    return (await readState(dir, 's1')).tabInViewAt
+  }
+
+  assert.equal(await view({}), 0)
+  assert.equal(await view({ isInView: true }), 100)
+  assert.equal(await view({}), 100)
+  assert.equal(await view({ isInView: false }), 0)
+})
+
+test('a page that says it is hidden while its last request is out stays out of view', async () => {
+  const { dir, call } = await setup(0, () => 100)
+  for (let n = 0; n < 20; n++) {
+    await Promise.all([true, false].map(isInView => call('inbox_view', { isInView }, { thread_id: 's1' })))
+    assert.equal((await readState(dir, 's1')).tabInViewAt, 0)
+  }
+})
+
+test('a tab another app covers is saved with the app that holds it, until that app is in front with the page still hidden', async () => {
+  const app = { pid: 635, asn: 'ASN:0x0-0x33033' }
+  let clock = 100
+  let isBehind = true
+  const { dir, call } = await setup(0, () => clock, undefined, false, {
+    covered: async () => (isBehind ? app : null),
+    isBehind: async () => isBehind,
+  })
+  const viewAt = async (at: number, isInView: boolean) => {
+    clock = at
+    await call('inbox_view', { isInView }, { thread_id: 's1' })
+    const { tabInViewAt, tabCoveredApp } = await readState(dir, 's1')
+
+    return { tabInViewAt, tabCoveredApp }
+  }
+  const out = { tabInViewAt: 0, tabCoveredApp: null }
+  const covered = { tabInViewAt: 0, tabCoveredApp: app }
+
+  assert.deepEqual(await viewAt(100, false), out)
+  assert.deepEqual(await viewAt(10_000, true), { tabInViewAt: 10_000, tabCoveredApp: null })
+  assert.deepEqual(await viewAt(20_000, false), covered)
+  assert.deepEqual(await viewAt(900_000, false), covered)
+  isBehind = false
+  assert.deepEqual(await viewAt(910_000, false), out)
+  isBehind = true
+  assert.deepEqual(await viewAt(920_000, false), out)
+})
+
 test('a release build saves a Status the page names and starts a look', async () => {
   const server = await setup(0, () => 100)
   await updateState(server.dir, 's1', s => ({

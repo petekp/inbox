@@ -170,14 +170,16 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
   for (const [key, value] of Object.entries({ setTimeout, clearTimeout }))
     Object.defineProperty(window, key, { value, writable: true, configurable: true })
   const heldPresses: ((error: string | null) => void)[] = []
+  const sightsSent: unknown[] = []
   window.parent.postMessage = message => {
     const request = message as {
       id?: number
       method: string
-      params?: { name?: string; arguments?: { shownSince?: number | null; listInput?: unknown } }
+      params?: { name?: string; arguments?: { shownSince?: number | null; listInput?: unknown; isInView?: unknown } }
     }
     if (request.id === undefined) return
     const sent = request.params?.arguments
+    if (request.params?.name === 'inbox_view') sightsSent.push(sent?.isInView)
     const holds = { ...NO_HOLDS, shownSince: sent?.shownSince ?? null, listInput: listInputOf(sent?.listInput) }
     const viewNow = (): TabView => ({
       ...viewOf(state, Date.now(), holds),
@@ -206,6 +208,7 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
       moves,
       lineRests,
       fades,
+      sightsSent,
       settle,
       answerPresses: error => heldPresses.splice(0).forEach(answer => answer(error)),
       reduceMotion: () => {
@@ -233,6 +236,7 @@ type Harness = {
   moves: Move[]
   lineRests: Map<string, number>
   fades: Fade[]
+  sightsSent: unknown[]
   settle: () => Promise<void>
   answerPresses: (error: string | null) => void
   reduceMotion: () => void

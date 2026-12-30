@@ -121,3 +121,37 @@ without the model calling it. The Inbox tab is a thread entrypoint.
 - The inbox tab declares `appCapabilities: { tools: {} }` and no display modes
   (codex/src/tab.tsx:initialize). `appCapabilities.tools` means "App exposes MCP-style
   tools that the host can call" (APPSPEC:L518); the tab serves none.
+
+## Whether the page is in view
+
+Checked on 2026-12-30 in the ChatGPT app 26.1218.51550 on macOS 15.7.7, with a build of the Inbox tab that logged what
+its page could read. The app keeps a tab's page running after the person closes the side panel, so requests go on.
+
+- **`document.visibilityState` is right in each state tried [live].** It is `visible` while the tab is on screen, also
+  with another app's window in front that covers part of it. It turns `hidden`, with a `visibilitychange` event, when
+  the side panel closes, another panel tab or another chat takes its place, or the app's window is minimised. It turns
+  `visible` again on the way back.
+- **A window covered whole hides the page too [live].** So do another Space in front and hiding the app with ⌘H. The page's
+  size, focus and screen, and what the host sends it, are then the same as with the side panel closed.
+- **The front app tells the two apart [live].** macOS names another app in front 0.7 to 1 second before a covered page
+  hides, and up to 80 ms after ⌘H hides it. When the side panel closes, ChatGPT stays in front. The plugin's server runs
+  under the app's process.
+- **`lsappinfo` names the front app with no permission [live].** `lsappinfo front` prints an app's id, as
+  `ASN:0x0-0x33033:`, in 4 to 7 ms. `lsappinfo find pid=<pid>` prints the same id for a process. `lsappinfo info` prints
+  `"pid"=635` on macOS 15.7.7 and `pid = 635` on 27.2.1, so the inbox compares ids. On a locked screen the front app is
+  macOS's login window (27.2.1).
+- **A covered page goes on sending requests [live].** With another app over the window for 9 minutes and the chat idle, the
+  gap between two requests was 4.0 seconds, and never longer. In 9.7 minutes after ⌘H with a turn running, the longest
+  gap was 4.6 seconds.
+- **A tab closed with its × sends nothing [live].** Calls the page made on `pagehide` and `visibilitychange` did not reach
+  the server, and no `ui/resource-teardown` call did either. The polls just stop.
+- **Its size does not change [live].** `innerWidth` and `innerHeight` keep the open panel's size while the panel is
+  closed.
+- **An `IntersectionObserver` does not tell [live].** It fires nothing when the panel closes, and its last ratio stays
+  at 1. With `trackVisibility`, `isVisible` stayed false after the panel opened again.
+- **`document.hasFocus()` is false throughout [live]**, since the person's focus was in the chat.
+- **A hidden page's timers run about once a second, and `requestAnimationFrame` stops [live].** A request every
+  3 seconds came every 4, with one gap of 4.8 seconds in 158. After 5 minutes hidden, a plain `setInterval` ran once a
+  minute, and the page's requests still came every 4 seconds.
+- **Coming back to the tab sends the page `ui/notifications/tool-result` again [live].** The server gets another call with
+  `{}` as its arguments first.

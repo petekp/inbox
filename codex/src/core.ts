@@ -15,7 +15,7 @@ import { answerMessage } from './dialog-reply'
 import { withDialogAnswers } from './dialogs'
 import { screenTabOf } from '../../core/view/tabs'
 import type { Holds } from '../../core/view/timing'
-import { SETTLE_WINDOW_MS } from './settle'
+import { POLL_MS, SETTLE_WINDOW_MS } from './settle'
 import type { Heard, SessionState } from './state'
 import { CODEX } from './texts'
 import type { DelegateRead } from '../../core/remote/hc-terminals'
@@ -24,10 +24,30 @@ export function isTabOpen(s: SessionState, now: number): boolean {
   return isMcpTabOpen(s.tabSeenAt, now)
 }
 
+const TAB_IN_VIEW_MS = POLL_MS + 1500
+
+/**
+ * Whether the Inbox tab is in view, by what its page last said. A tab closed with its × stops polling without a word,
+ * so what it said holds for one poll and the time that poll may run late.
+ */
+export function isTabInView(s: SessionState, now: number): boolean {
+  return s.tabInViewAt > 0 && now - s.tabInViewAt < TAB_IN_VIEW_MS
+}
+
+const COVERED_TAB_SILENT_MS = 90_000
+
+/**
+ * The desktop app that holds an Inbox tab another app covers, or null. A hidden page may be slowed to one request a
+ * minute, so a covered tab counts as closed only after a longer silence.
+ */
+export function coveredAppOf(s: SessionState, now: number): SessionState['tabCoveredApp'] {
+  return now - s.tabSeenAt < COVERED_TAB_SILENT_MS ? s.tabCoveredApp : null
+}
+
 /**
  * A view request from the Inbox tab, which names the tab it shows, and when it last had each Status subject row on
  * screen since its last request. A look ends when the tab shows another tab, and also when requests stopped for a
- * while, since the pane was closed: it then ended when the last request came. A look starts when the tab shows the
+ * while, since the tab was closed: it then ended when the last request came. A look starts when the tab shows the
  * Status. Each look counts the rows its requests reported. `listInput` is the person's use of the page.
  */
 export function lookOnView(

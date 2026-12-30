@@ -4,6 +4,8 @@ import type { CallFailure, Child, Exchange, RecordedCallKind, Session } from '..
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { emptySession, upgradeSession, NO_CALL_FAILURES } from '../../core/view/session-files'
 import { diagnosticLines } from './diagnostics'
+import { OUT_OF_VIEW } from './tab-views'
+import type { TabInView } from './tab-views'
 import { isPidRunning } from '../../node-host/pid'
 import { sessionFileStore, statePath } from '../../node-host/session-state'
 import { isShownTab } from '../../core/view/tabs'
@@ -75,6 +77,9 @@ export type SessionState = Session & {
   /** The codex binary the desktop app runs, as a hook's environment names it or the server found it. */
   cliPath: string | null
   tabSeenAt: number
+  /** Whether the Inbox tab is in view, as `makeTabViews` takes it from what the page says. Codex only. */
+  tabInViewAt: TabInView['tabInViewAt']
+  tabCoveredApp: TabInView['tabCoveredApp']
   /** When the Inbox tab last had each Status subject row on screen in the look under way, by the row's id. Codex only. */
   lookRows: Record<string, number>
   /** The tab the Inbox tab last showed, from its latest view request. Codex only. */
@@ -212,6 +217,7 @@ export function emptyState(sessionId: string): SessionState {
     cliPath: null,
     ...emptySession(),
     tabSeenAt: 0,
+    ...OUT_OF_VIEW,
     lookRows: {},
     shownTab: 'needsYou',
     heard: NOTHING_HEARD,
