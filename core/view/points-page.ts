@@ -17,7 +17,7 @@ import { isPicture } from '../domain/point-pictures'
 import { actionId } from '../domain/press-labels'
 import type { RowPress } from '../domain/presses'
 import { ANSWER_POINTS } from './action-plan'
-import { feedbackText, feedbackTone } from './feedback'
+import { feedbackText, feedbackTone, notSentOf, statusPlaces } from './feedback'
 import type { Feedback, FeedbackTone } from './feedback'
 import { replyTooLongError } from './mcp-tab'
 import { noteText } from './press-reducer'
@@ -92,7 +92,8 @@ function openButton(row: RowView, { name, preview, opens }: PointState['point'],
   const target = opens ?? (pictureIn(preview) === null ? preview : undefined)
   if (!target) return null
   const press: RowPress = { action: 'open-point', id: row.id, name }
-  const f = row.feedback?.is === 'local' && row.feedback.result.action === actionId(press) ? row.feedback : null
+  const { underActions } = statusPlaces(row.feedback, true)
+  const f = underActions?.is === 'local' && underActions.result.action === actionId(press) ? underActions : null
 
   return {
     label: openPointLabel(target, row.otherMachine),
@@ -194,7 +195,9 @@ function failedSendText(ui: UiState, row: RowView, look: Look): string | null {
   if (ui.errors[row.id]) return ui.errors[row.id]?.text ?? null
   if (ui.notes[row.id]) return noteText()
 
-  return row.feedback?.is === 'notSent' ? feedbackText(row.feedback, look) : null
+  const unsent = notSentOf(row.feedback)
+
+  return unsent && feedbackText(unsent, look)
 }
 
 /** The words in the open field: the comment not sent, else the one sent before. */

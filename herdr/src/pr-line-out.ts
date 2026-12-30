@@ -24,7 +24,10 @@ export function prLineOut(pr: PrLine, { outs, lines }: PrPresses): PrLine {
   const opened = pressed(open)
   const moved = pressed(key)
   const result = opened.line?.source.is === 'local' ? opened.line.source.result : null
-  const failure = [opened.line, moved.line].find(l => l !== null && (isUndelivered(l) || l.tone === 'error')) ?? null
+  const failure =
+    [opened.line, moved.line]
+      .map(l => l?.above ?? l)
+      .find(l => l !== null && (isUndelivered(l) || l.tone === 'error')) ?? null
 
   return {
     ...pr,

@@ -11,7 +11,8 @@ import type { PrPress } from '../../core/view/pr-press'
 import { pressRowId } from '../../core/view/pr-press'
 import type { SessionView } from '../../core/view/session-view'
 import { namedPart, partOf } from './sent-words'
-import { besideUnsent, refusedLine, type RowLine } from './out'
+import { besideUnsent, lineOfKind, neverStartedLine, refusedLine, type RowLine } from './out'
+import type { PressKind } from '../../types'
 
 /** The lines ended presses leave on their rows, by row id. `all` is a new record each time one changes. */
 export class RowLines {
@@ -59,17 +60,44 @@ export class RowLines {
     this.all = others
   }
 
-  /** Draws `line` on row `rowId`, or none, and leaves what the row says of a reply or a Merge that was not sent. */
-  set(rowId: string, line: RowLine | null): void {
+  /** Clears row `rowId` for a new press of kind `kind`. An open leaves the message that was not sent before it. */
+  pressed(rowId: string, kind: PressKind | null): void {
     const was = this.all[rowId]
-    const now = was?.unsent === undefined ? line : besideUnsent(line, { ...was, text: was.unsent })
-    if (now === null) this.clear(rowId)
-    else this.all = { ...this.all, [rowId]: now }
+    const last = was?.above ?? was
+    const isMessageUnsent = last?.source.is === 'notSent' && !last.isOpen
+    if (kind === 'local' && last && isMessageUnsent) this.all = { ...this.all, [rowId]: { ...last, isKept: true } }
+    else this.clear(rowId)
   }
 
-  /** Takes `line` away at `at`, if its row still shows it then. */
-  fadeAt(line: RowLine, at: number): void {
-    this.fadesAtOf.set(line, at)
+  /**
+   * Draws `line`, of a press of kind `kind`, on row `rowId`, or none. It leaves a message that was not sent before an
+   * open, and what the row says of a reply or a Merge that was not sent.
+   */
+  set(rowId: string, line: RowLine | null, kind: PressKind | null = null): void {
+    const was = this.all[rowId]
+    const kept = was?.above ?? (was?.isKept ? was : undefined)
+    const now = line && lineOfKind(line, kind)
+    if (kept && now === null) this.all = { ...this.all, [rowId]: kept }
+    else if (kept && now?.source.is === 'local') this.all = { ...this.all, [rowId]: { ...now, above: kept } }
+    else {
+      const next = was?.unsent === undefined ? now : besideUnsent(now, { ...was, text: was.unsent })
+      if (next === null) this.clear(rowId)
+      else this.all = { ...this.all, [rowId]: next }
+    }
+  }
+
+  /** Draws the line of `press`, which Herdr stopped before any of it ran, over `before`, the lines at its end. */
+  unstarted(press: RowPress | PrPress, before: Readonly<Record<string, RowLine>>, isMadeAgain: boolean): void {
+    const rowId = pressRowId(press)
+    const line = neverStartedLine(press)
+    if (isMadeAgain) this.all = before
+    else if (line.unsent) this.all = { ...before, [rowId]: besideUnsent(before[rowId] ?? null, line) }
+  }
+
+  /** Takes away the opens' line that row `rowId` shows, `line`, at `at`, if it still shows it then. */
+  fadeAt(rowId: string, line: RowLine, at: number): void {
+    const shown = this.all[rowId]
+    if (shown?.source === line.source) this.fadesAtOf.set(shown, at)
   }
 
   /** When the next line that `fadeAt` timed leaves its row, or null when none waits. */

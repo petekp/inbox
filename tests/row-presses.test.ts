@@ -8,9 +8,10 @@ import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { withTextArrived } from '../core/runtime/message-moves'
 import { recorded } from '../core/runtime/session-presses'
-import { feedbackOf } from '../core/view/feedback'
+import { finishedResult } from '../core/runtime/press-effects'
+import { feedbackOf, feedbackText, statusPlaces } from '../core/view/feedback'
 import { localLast, pendingResult } from '../core/view/pressed'
-import { allRows } from '../core/view/rows'
+import { allRows, DOT } from '../core/view/rows'
 import { upgradeSession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
@@ -135,4 +136,31 @@ test('a task the person replied on after Done gets no Done message, and another 
   expect(sent).toHaveLength(2)
   expect(sent.find(text => text.startsWith('Done'))).toBe('Done: Sign in to npm')
   expect((await host.read()).lastActions[failed]?.reply).toBe('It failed')
+})
+
+test('a failed answer and a failed open on one row each keep their own words, and Try again stays', async () => {
+  const { host, clock } = await recordedHost(FINDING)
+  const id = (await host.read()).ledger.findings[0]?.id ?? ''
+  const unsent: LastAction = {
+    kind: 'talk',
+    action: 'discuss',
+    text: 'Discuss',
+    at: clock.now,
+    delivery: { state: 'failed', reason: 'the session ended' },
+  }
+  const effect = { kind: 'open' as const, target: 'plan.md', name: 'plan.md' }
+  const result = finishedResult(pendingResult([effect], clock.now), ['no such file'], clock.now)
+  const last = localLast(unsent, { action: 'step-0', text: 'Open' }, result)
+  const session = { ...(await host.read()), lastActions: { [id]: last } }
+  const row = allRows(sessionView(session, clock.now, host.settleWindowMs)).find(r => r.id === id)
+  const said = (isOpen: boolean) => {
+    const { atTitle, underActions } = statusPlaces(row?.feedback ?? null, isOpen)
+    return [atTitle, underActions].map(f => f && feedbackText(f, 'codex'))
+  }
+  expect(said(true)).toEqual(['Not sent: the session ended', 'Could not open plan.md: no such file'])
+  expect(said(false)).toEqual(['Not sent: the session ended', null])
+  expect(row?.actions.find(a => a.press.action === 'discuss')?.label).toBe('Discuss')
+  expect(row?.feedback && feedbackText(row.feedback, 'codex')).toBe(
+    `Not sent: the session ended${DOT}Could not open plan.md: no such file`,
+  )
 })
