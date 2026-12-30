@@ -58,8 +58,8 @@ export function viewInputsKey(
 ): string {
   const { shownSince, timesAway, listInput, ...whole } = holds
   const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null]
-  if (shownSince === null) return JSON.stringify([whole, notes, false])
   const wordChanges = s.ledger.items.flatMap(i => i.stopsWorkChangedAt ?? []).filter(at => isShownSince(at, shownSince))
+  if (shownSince === null) return JSON.stringify([whole, notes, false, wordChanges])
 
   let isCancelShown = false
   let firstSeen: number | null = null
