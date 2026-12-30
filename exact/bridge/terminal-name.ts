@@ -1,5 +1,6 @@
 import { herdrSessionTitle } from '../../core/domain/session-tree'
 import { agentsPerTab } from '../../core/remote/herdr-labels'
+import { UNNAMED_SESSION } from '../../core/view/scoped-view'
 import { listsAsAgent, type HostBinding } from './binding'
 import type { Terminal } from './core'
 
@@ -23,6 +24,6 @@ export function terminalNamer(
       name: terminal.name,
       programName: terminal.status?.app,
       sharedTab: (agents.get(terminal.labels?.['herdr.tab'] ?? '') ?? 0) > 1,
-      fallback: 'Agent session',
+      fallback: UNNAMED_SESSION,
     })
 }

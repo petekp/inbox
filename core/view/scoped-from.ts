@@ -3,8 +3,8 @@ import { DOT } from './rows'
 import type { ScopedGroup } from './scoped-groups'
 
 /**
- * The line an open row of another session draws above its buttons: "From", then the session's short name, or null where
- * the heading above the row names it, then the session's agent and machine as `scopedRowOrigin` gives them.
+ * The line an open row of another session draws under its title and description: "From", then the session's name, or null
+ * where the heading above the row names it, then the session's agent and machine as `scopedRowOrigin` gives them.
  */
 export type RowFrom = { name: string | null; origin: string | null }
 

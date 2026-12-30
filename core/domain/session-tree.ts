@@ -261,7 +261,8 @@ function cleanDisplayCandidate(raw: string | null | undefined): string {
   return text
 }
 
-const GENERIC_TAB_NAMES = new Set([
+const GENERIC_NAMES = new Set([
+  'session',
   'zsh',
   'bash',
   'sh',
@@ -276,6 +277,9 @@ const GENERIC_TAB_NAMES = new Set([
   'antigravity',
 ])
 
+/** Whether a cleaned `name` says nothing about its session: none, a number, a shell, an agent, or "Session". */
+export const isGenericName = (name: string): boolean => /^\d*$/.test(name) || GENERIC_NAMES.has(name.toLowerCase())
+
 function explicitTabCandidate(
   tabName: string | null | undefined,
   where: string | null | undefined,
@@ -284,10 +288,9 @@ function explicitTabCandidate(
   const direct = tabName === undefined ? undefined : (tabName ?? '')
   const raw = direct !== undefined ? direct : where?.includes(' / ') ? where.split(' / ').slice(1).join(' / ') : ''
   const cleaned = cleanDisplayCandidate(raw)
-  if (!cleaned || /^\d+$/.test(cleaned)) return ''
-  const lower = cleaned.toLowerCase()
-  if (GENERIC_TAB_NAMES.has(lower)) return ''
+  if (isGenericName(cleaned)) return ''
   if (programName) {
+    const lower = cleaned.toLowerCase()
     const rawNorm = drawableText(raw).replace(/\s+/g, ' ').trim().toLowerCase()
     const progNorm = drawableText(programName).replace(/\s+/g, ' ').trim().toLowerCase()
     const progClean = cleanDisplayCandidate(programName).toLowerCase()
