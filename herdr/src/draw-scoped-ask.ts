@@ -144,9 +144,7 @@ export function askRowBlock(
       }).filter(b => !isTyping || b.isOption)
     : []
   const reasonLines: BodyLine[] =
-    row.ask.recReason && !answerTree
-      ? [{ part: 'note', text: `Recommended: ${row.ask.recReason}`, tone: 'muted' }]
-      : []
+    row.ask.recReason && !answerTree ? [{ part: 'note', text: `Recommended: ${row.ask.recReason}`, tone: 'muted' }] : []
   const body: BodyLine[] = isOpen
     ? [
         ...(row.ask.command ? [commandLine(row.ask.command)] : []),
