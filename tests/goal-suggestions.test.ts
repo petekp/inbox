@@ -264,3 +264,58 @@ test('an answer that read the started goal leaves the met goal Undo brought back
     expect(answered?.milestones).toEqual(undone.milestones)
   }
 })
+
+test('a goal edited from a suggestion takes its steps, none under way and with nothing sent, and a later answer can change them', () => {
+  const o = afterRemoval([CSV, DOCS].join('\n'))
+  const typedFrom = (from?: string) => {
+    const typed = goalPressed(
+      { ...EMPTY, overview: o },
+      { action: 'type', id: 'goal', text: 'Every import names its bad row', from },
+      () => MARK,
+      75,
+    )
+    if ('stale' in typed || !typed.ledger.overview) throw new Error('the typed goal was refused')
+
+    return { ...typed, overview: typed.ledger.overview }
+  }
+  const stepsOf = (s: SessionStatus) => s.milestones.map(m => [m.status, m.name])
+
+  const { overview, effects } = typedFrom('Import errors name the bad row')
+  expect([overview.goal?.text, overview.goal?.isAwaitingMilestones]).toEqual(['Every import names its bad row', false])
+  expect(stepsOf(overview)).toEqual([
+    ['queued', 'Add the row number'],
+    ['queued', 'Test a bad file'],
+  ])
+  expect([effects, canUndoStart(overview)]).toEqual([[], false])
+
+  const dropped = overview.milestones[1]
+  const changed = after(overview, `MILESTONE: queued | Tell support | -\nDROP: ${dropped?.id} | not needed`, 80)
+  expect(stepsOf(changed)).toEqual([
+    ['queued', 'Add the row number'],
+    ['dropped', 'Test a bad file'],
+    ['queued', 'Tell support'],
+  ])
+
+  for (const from of [undefined, 'A suggestion the page no longer has'])
+    expect(typedFrom(from).overview.goal?.isAwaitingMilestones).toBe(true)
+})
+
+test('Set names the suggestion whose Edit opened the field, and Something else… names none, also over words begun in Edit', () => {
+  const bare = sessionWith({})
+  const s = { ...bare, ledger: { ...bare.ledger, overview: afterRemoval(CSV) } }
+  const text = 'Every import names its bad row'
+  const open = (seed: string): UiEvent => ({ type: 'open-field', id: 'goal', seed })
+  const edit: UiEvent = { type: 'edit-draft', id: 'goal', text }
+  const pressAfter = (...events: UiEvent[]) => {
+    const ui = events.reduce((from, e) => send(from, s, e, T0).ui, freshUi(LOOK, 'overview'))
+    const { commands } = send(ui, s, { type: 'press', press: { action: 'type', id: 'goal', text }, by: 'key' }, T0)
+
+    return commands.flatMap(c => (c.kind === 'press' ? [c.press] : []))
+  }
+
+  const from = 'Import errors name the bad row'
+  expect(pressAfter(open(from), edit)).toEqual([{ action: 'type', id: 'goal', text, from }])
+  expect(pressAfter(open(from), edit, { type: 'close-field', id: 'goal', isDiscard: false }, open(''))).toEqual([
+    { action: 'type', id: 'goal', text },
+  ])
+})

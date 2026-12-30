@@ -50,11 +50,12 @@ export function projectStatus(
   const hasParts = steps.needsYou !== null || steps.other !== null
   const empty = hasParts ? null : emptyTab
   const goal = page.goal
+  const isSuggestion = (text: string) => page.suggested.some(s => s.text === text)
   const mapGoalKey = (key: StatusKey) => {
     const result = statusAction(key)
     const press: RowPress | null =
       key.press.action === 'type-goal'
-        ? { action: 'type', id: 'goal', text: '' }
+        ? { action: 'type', id: 'goal', text: '', ...(isSuggestion(key.press.text) ? { from: key.press.text } : {}) }
         : key.press.action === 'remove-goal' || key.press.action === 'restore-goal'
           ? { action: key.press.action, id: 'goal' }
           : key.press.action === 'start-goal' || key.press.action === 'undo'
@@ -73,9 +74,10 @@ export function projectStatus(
   const statusSuggested = projectSuggested(page, id => folds.includes(id), mapGoalKey)
   const isGoalShown = !empty && (goal !== null || page.suggested.length === 0)
   const statusActions = [...statusHeadingActions, ...statusSuggested.actions, ...statusSuggested.others]
+  const emptyFieldActions = [...statusHeadingActions, ...statusSuggested.others]
   const projection = {
     statusGoalHint: GOAL_FIELD.placeholder,
-    statusGoalKey: statusActions.find(a => a.action === 'type-goal' && !a.disabled)?.key ?? '',
+    statusGoalKey: emptyFieldActions.find(a => a.action === 'type-goal' && !a.disabled)?.key ?? '',
     statusSubmitLabel: goalSubmitLabel(page),
     statusLabel: isGoalShown ? (goal?.label ?? GOAL_HEADING) : '',
     statusMark: empty ? '' : (goal?.mark?.mark ?? ''),
