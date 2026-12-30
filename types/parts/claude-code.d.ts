@@ -38,13 +38,14 @@ export type InputKind = 'click' | 'key'
  * `guard` is the input that opened the row, which a second press by the same input cannot land on for
  * `PRESS_GUARD_MS`. `startedOn` names the row when that input was on its own title, which can then turn it again.
  * `pressMovedAt` is when the person's own press closed or replied on the row the cursor was on and so moved it here,
- * which holds off keys for as long. A cursor the person moved has none.
+ * which holds off keys for as long. A cursor the person moved has none. `isByItself` says that a read moved it here.
  */
 export type UiCursor = {
   id: string | null
   index: number
   guard: { by: InputKind; at: number; startedOn?: string } | null
   pressMovedAt?: number
+  isByItself?: true
 }
 
 export type PressOut = {

@@ -238,5 +238,6 @@ export const ANTIGRAVITY: Client = {
       reason:
         "In agy CLI (Herdr), the suggestions' buttons take clicks only since Status selects no row. In Antigravity.app, the shared MCP App side pane supports the Codex tab behavior.",
     },
+    'stopping-questions-first': { kind: 'full' },
   },
 }

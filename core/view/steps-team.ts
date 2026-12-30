@@ -17,6 +17,8 @@ export type TeamNeed = Pick<StatusAskRow, 'mark' | 'tone' | 'text' | 'ask'> & {
   childId: string | null
   /** Whether its session can do nothing until the person acts, as at a stopped turn or an open dialog. */
   isHolding: boolean
+  /** Whether it comes before the coordinator's own questions that stop nothing, as `leads` of its page says. */
+  leads: boolean
 }
 
 /** What the sessions a coordinator runs add to its Status. */
@@ -24,6 +26,10 @@ export type StepsTeam = {
   /** The name of each helper's session, by the helper's id in the Status. */
   names: ReadonlyMap<string, string>
   needs: readonly TeamNeed[]
+  /** The coordinator's own questions that come first, as `ownLeads` of its page says. */
+  ownLeads: ReadonlySet<string>
+  /** As `hasStopping` of its page. */
+  hasStopping: boolean
   /** The sessions that work now and are no helper in the Status. */
   running: readonly { id: string; name: string }[]
   /** Whether the coordinator runs a session, or its look could not read them all, so work may go on that no row shows. */
@@ -122,6 +128,7 @@ export function teamOf(
       from: nameOf.get(row.sessionKey) ?? sessionDisplayName(row.sessionName),
       childId: helperFor(row),
       isHolding: holdsUp(row),
+      leads: page.leads.has(scopedAskId(row)),
     }
   }
   const agentNeed = (a: PageBlockedAgent): TeamNeed => {
@@ -134,6 +141,7 @@ export function teamOf(
       from: a.startedBy?.name ?? null,
       childId: helperOfAgent(a, a.startedBy === null, running, helperOf)?.id ?? null,
       isHolding: true,
+      leads: false,
     }
   }
   const isOpen = (row: ScopedAskRow) => !row.settled
@@ -148,6 +156,8 @@ export function teamOf(
       ...page.blockedAgents.map(agentNeed),
       ...[...page.questions, ...page.tasks].filter(isOpen).map(askNeed),
     ],
+    ownLeads: page.ownLeads,
+    hasStopping: page.hasStopping,
     running: sessions
       .filter(s => !s.isEnded && !helperKeys.has(s.sessionKey) && isWorking(s))
       .map(s => ({ id: `run ${s.sessionKey}`, name: s.name })),

@@ -241,5 +241,10 @@ export const CODEX: Client = {
       reason:
         "The suggestions' buttons take clicks only, as the goal's do: the Codex Status has no row selection and is used by clicking.",
     },
+    'stopping-questions-first': {
+      kind: 'different',
+      reason:
+        "Codex's hooks do not say whether a command still runs. A session that left one running counts as stopped once its turn ends.",
+    },
   },
 }

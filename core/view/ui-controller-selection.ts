@@ -161,7 +161,7 @@ function movedOff(ui: UiState, view: SessionView, tab: Tab, closedId: string, in
   const isRepliedByClick = ui.repliedOn?.id === closedId && ui.repliedOn.by === 'click'
   const guard = isClosedByClick || isRepliedByClick ? { by: 'click' as const, at: now } : null
   const isMovedByPress = ui.repliedOn?.id === closedId || isClosedByPerson(ui, view, closedId, now)
-  const cursor: UiCursor = { ...next, guard, ...(isMovedByPress ? { pressMovedAt: now } : {}) }
+  const cursor: UiCursor = { ...next, guard, ...(isMovedByPress ? { pressMovedAt: now } : { isByItself: true }) }
   const moved = withCursor(ui, tab, cursor)
   const isShown = ui.tab === tab && next.id !== null
 
@@ -234,7 +234,8 @@ export function readCursors(
     const isUnsent = (rowId: string) => isRowUnsent(step.ui, view, rowId)
     const kept = isOpenRowUnseen || isPickedFieldOpen ? null : (stillOpen(waits, wasOpen) ?? arrived)
     const id = kept ?? (picked === null ? firstUnsent(waits, next.waitingSeen[tab], isUnsent) : null)
-    if (id !== null) next = withCursor(next, tab, { id, index: waits.findIndex(r => r.id === id), guard: null })
+    if (id !== null)
+      next = withCursor(next, tab, { id, index: waits.findIndex(r => r.id === id), guard: null, isByItself: true })
     const waitingSeen = { ...next.waitingSeen, [tab]: waits.filter(r => r.isWaiting).map(r => r.id) }
     const openedByItself = { ...next.openedByItself, [tab]: isNonePicked ? firstWaiting(waits) : null }
     next = { ...next, waitingSeen, openedByItself }

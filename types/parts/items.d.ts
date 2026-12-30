@@ -32,6 +32,11 @@ export type Item = {
    * Only these show Compare. An item saved before the mark kept this has none.
    */
   isDesignChoice?: boolean
+  /**
+   * Whether the agent said that it can do no more work until the person answers. Only a question has it. Absent when
+   * the agent did not say.
+   */
+  stopsWork?: boolean
   /** When the agent last recorded it again while it was open, as it does to report a comparison. */
   reportedAt?: number
   /**

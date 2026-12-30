@@ -182,5 +182,6 @@ export const OMP: Client = {
     'agent-milestones': { kind: 'full' },
     'milestone-offer': { kind: 'full' },
     'suggested-goals': { kind: 'full' },
+    'stopping-questions-first': { kind: 'full' },
   },
 }

@@ -45,6 +45,18 @@ export type DrawnOn = {
 export const hasOwnRow = ({ ui, view }: Pick<SessionPage, 'ui' | 'view'>): boolean =>
   ui.typing !== null || (view !== null && selectedOf(ui, view, ui.tab) !== null)
 
+/** The row of the page that the cursor of Asks went to by itself, or as a press closed a row. Null on an open dialog. */
+function ownRowByItself({ ui, view }: Pick<SessionPage, 'ui' | 'view'>): string | null {
+  const cursor = ui.selection.needsYou
+  const isMovedForPerson = cursor.pressMovedAt !== undefined || cursor.isByItself === true
+  const isPicked = ui.typing !== null || (cursor.id !== null && !isMovedForPerson)
+  if (ui.tab !== 'needsYou' || view === null || isPicked) return null
+  const id = selectedOf(ui, view, ui.tab)
+  const isDialog = view.needsYou.questions.some(r => r.id === id && r.type === 'dialog')
+
+  return isDialog ? null : id
+}
+
 /** Whether `tab` has nothing of the page's own session, once its inbox was read, so the list of projects can fill it. */
 export function isTabEmpty(
   { ui, readSession }: Pick<SessionPage, 'ui' | 'readSession'>,
@@ -69,7 +81,7 @@ export function tabRowsOf(
 ): TabRows {
   const { ui } = page
   const { tab } = ui
-  const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), hasRuns }
+  const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), ownRow: ownRowByItself({ ui, view }), hasRuns }
   if (isTabEmpty(page, view, tab, now)) return { ...at, projectsUse: 'all' }
 
   return { ...at, projectsUse: last.tab === tab && last.rows.length > 0 ? 'kept' : 'none' }
@@ -92,6 +104,7 @@ export function clickOwnTitle(
   const isHeldOpen = view !== null && openRowOf(page.ui, view, page.ui.tab) === id
   if (isCursorElsewhere && isHeldOpen && !isAll) {
     runs.list.yieldCursor()
+    page.apply([{ type: 'select', tab: page.ui.tab, id, by: 'click' }], cx)
     return cx.notify()
   }
   page.apply(titleClickEvents(id, isOpen, isAll), cx)
