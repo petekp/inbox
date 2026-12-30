@@ -74,7 +74,8 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .items_start()
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
     .child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
-    .when(ageFit !== null, e => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p)))
+    .when(ageFit !== null, e => e.child(widestWordEl(r, p)))
+    .when(shown.age !== null, e => e.child(widestAgeEl(r, p)))
     .children(beside.map(a => unseenWhile(isMeasuring, a)))
   const sourceLine =
     under.length > 0 ? h_flex().id(`source line ${r.id}`).relative().min_w(0).pl(x.text).children(under) : null
@@ -145,8 +146,9 @@ const widestWordEl = (r: RowBlock, p: Paint): Element =>
   widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join('\n'), p)
 
 /**
- * The widest age forms, so the age's place does not change as its digits do. Measuring the age shown would move it
- * between beside and under the title as it grows a digit, and its first draw at a new width would use the old one.
+ * The widest age forms, so the age's place and the title's width do not change as its digits do. Measuring the age
+ * shown would move it between beside and under the title as it grows a digit, and its first draw at a new width would
+ * use the old one.
  */
 const widestAgeEl = (r: RowBlock, p: Paint): Element =>
   widthCopyEl(`widest age ${r.id}`, widestAgeKey(r.id), WIDEST_AGES.join('\n'), p)
@@ -211,7 +213,7 @@ function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Pai
 /**
  * A row's age, muted, beside its title, or on the line under it where the title's widest word would not fit beside the
  * age (`ageFitOf`), after the row's source when it has one. A hidden age keeps its room beside the title, and takes
- * none under it.
+ * none under it. That room is at least the widest age's, so a title wraps at the same words as its age ticks.
  */
 function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint, isUnderTitle: boolean): Element[] {
   const { isAgeHidden } = shown
@@ -220,7 +222,12 @@ function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint,
   const el = div()
     .id(`age ${r.id}`)
     .flex_none()
-    .when(!isUnderTitle, a => a.ml(INSET))
+    .when(!isUnderTitle, a =>
+      a
+        .ml(INSET)
+        .min_w(p.heights.widthOf(widestAgeKey(r.id)) ?? 0)
+        .text_right(),
+    )
     .text_color(p.t.muted)
     .child(followsSource ? `${DOT}${shown.age}` : shown.age)
 
