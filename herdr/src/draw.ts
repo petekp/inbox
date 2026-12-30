@@ -36,12 +36,12 @@ import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
-import { pointsButton } from '../../core/view/points-page'
+import { pointsButton, pointsLabel } from '../../core/view/points-page'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { NamedSession } from '../../core/domain/named-session'
 import type { Item, PressKind, Session } from '../../types'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
-import { button, commandLine, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { button, commandLine, emptyBlock, sessionButtons } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
 import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
@@ -58,6 +58,7 @@ import { stepsBlocks } from './draw-steps'
 import { isChoiceId } from '../../core/domain/choices'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
+import { spansOf } from './styled-words'
 
 /** The look's name for its texts, which follow the desktop look's words, not the terminal's. */
 const LOOK = 'herdr'
@@ -183,10 +184,10 @@ function rowButtons(row: RowView, plan: RowKeyPlan, agent: string, points: Butto
 function pointsButtonOf(row: RowView, ui: LookUi, view: SessionView): Button | null {
   const points = pointsButton(ui, view, row)
   if (!points) return null
-  const { label, count, hotkey, event } = points
+  const { hotkey, event } = points
   const emphasis = row.item?.options.length ? 'normal' : 'primary'
 
-  return button(`${row.id} points`, count ? `${label}: ${count}` : label, emphasis, { is: 'points', event }, hotkey)
+  return button(`${row.id} points`, pointsLabel(points), emphasis, { is: 'points', event }, hotkey)
 }
 
 /** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */

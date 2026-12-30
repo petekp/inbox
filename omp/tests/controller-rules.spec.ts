@@ -299,8 +299,8 @@ test('an action key reveals the row hidden by a pending Undo before it can act o
   panel.handleInput('x')
   await runFor(PRESS_GUARD_MS)
   const lines = () => panel.render(42).join('\n')
-  const task = 'Check the glances outdoors'
-  const selected = /❯.*Check the glances outdoors/
+  const task = 'Check the glances'
+  const selected = /❯.*Check the glances/
   for (let i = 0; i < 8 && !selected.test(lines()); i++) panel.handleInput('j')
   expect(lines()).toMatch(selected)
   const deliver = source.press

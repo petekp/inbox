@@ -18617,8 +18617,11 @@ function tabFolds(view, tab) {
     rows: listWaits(view)[tab].flatMap((r) => live.has(r.id) ? [r.id] : [])
   };
 }
+function isStatusFoldOpen({ openAtFirst = [] }, { statusUnfolded }, id) {
+  return openAtFirst.includes(id) !== statusUnfolded.includes(id);
+}
 function isAnyFoldOpen(folds, state) {
-  return folds.statusFolds.some((id) => state.statusUnfolded.includes(id)) || (folds.openAtFirst ?? []).some((id) => !state.statusUnfolded.includes(id)) || folds.rows.some((id) => !state.collapsed.includes(id));
+  return [...folds.statusFolds, ...folds.openAtFirst ?? []].some((id) => isStatusFoldOpen(folds, state, id)) || folds.rows.some((id) => !state.collapsed.includes(id));
 }
 function isFoldAllOpening(isAnyOpen, isOpening) {
   return isOpening ?? !isAnyOpen;
@@ -20032,82 +20035,6 @@ function stepsSelected(targets, selectedId) {
   return targets.find((t) => t.id === selectedId) ?? besideLeftChoice(targets, selectedId) ?? targets.find((t) => t.id === CONTINUE_KEYS_ID) ?? targets.find(opensAsk) ?? targets.find((t) => !isFold(t)) ?? targets[0] ?? null;
 }
 
-// ../core/view/unshown-press.ts
-var SENDING = "Sending\u2026";
-var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
-function unshownPressOut(pressesOut, view, id, action) {
-  const out = Object.values(pressesOut).filter((p) => p.rowId === id && !p.isReply && (action === undefined || p.action === action)).pop();
-  if (!out || lastActionKey(view, id) !== out.lastBefore)
-    return null;
-  return out;
-}
-function unshownReplyFeedback(pressesOut, view, id) {
-  const out = Object.values(pressesOut).filter((p) => p.rowId === id && (p.isReply || p.action === "undo")).pop();
-  return out?.isReply && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
-}
-function withUnshownChoices(note, view, pressesOut) {
-  const withPressOut = (c) => {
-    if (!("reply" in c))
-      return { ...c, reply: { key: null, result: null } };
-    const cancelOut = { ...cancelReply(c.id), isOut: true };
-    if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
-      return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: "muted" } } };
-    const isCancelOut = Object.values(pressesOut).some((p) => p.rowId === c.id && p.action === "undo");
-    const isTakenBack = c.reply.key?.press.action === "type-choice";
-    return isCancelOut && !isTakenBack ? { ...c, reply: { ...c.reply, key: cancelOut } } : c;
-  };
-  return { ...note, decided: note.decided.map(withPressOut) };
-}
-function withUnshownPrPresses(steps, view, pressesOut) {
-  return withPrLines(steps, (pr) => {
-    const isOut = (key) => {
-      const press = key?.press;
-      if (press === undefined || !isPrLinePress(press))
-        return false;
-      return unshownPressOut(pressesOut, view, pressRowId(press), press.action) !== null;
-    };
-    const { open, key } = pr;
-    return {
-      ...pr,
-      ...isOut(open) ? { open: { ...open, isOut: true }, opening: "opening" } : {},
-      ...isOut(key) ? { key: { ...key, label: key.outLabel ?? key.label, isOut: true } } : {}
-    };
-  });
-}
-var withPrsKnown = (steps) => ({
-  ...steps,
-  steps: steps.steps.map((s) => ({ ...s, prs: s.prs ?? [] })),
-  otherPrs: steps.otherPrs ?? null
-});
-function withUnshownReplies(view, pressesOut) {
-  const sending = (r) => {
-    const feedback = unshownReplyFeedback(pressesOut, view, r.id);
-    if (feedback?.is !== "sending")
-      return r;
-    return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } };
-  };
-  const steps = view.steps && withUnshownPrPresses(withPrsKnown(view.steps), view, pressesOut);
-  return {
-    ...view,
-    needsYou: {
-      ...view.needsYou,
-      questions: view.needsYou.questions.map(sending),
-      tasks: view.needsYou.tasks.map(sending)
-    },
-    findings: { ...view.findings, rows: view.findings.rows.map(sending) },
-    ...steps && {
-      steps: { ...steps, note: steps.note && withUnshownChoices(steps.note, view, pressesOut) }
-    }
-  };
-}
-function unshownPressFeedback(kind, effects, at) {
-  if (holdsStatusWhileOut(kind))
-    return null;
-  if (effects.some((e) => e.kind !== "send"))
-    return { is: "local", result: pendingResult([...effects], at) };
-  return sendingFeedback(at);
-}
-
 // ../core/remote/herdr-install.ts
 var BUILD_BANNER = "// Built by herdr/build.ts ";
 var BUILT_AT = /^\/\/ Built at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\. (\d+) characters follow\.$/;
@@ -20303,6 +20230,82 @@ async function askHerdrAgain(files, appHome, home) {
   if (state.answer === "newer")
     return NEWER_ANSWER_TEXT;
   return ask;
+}
+
+// ../core/view/unshown-press.ts
+var SENDING = "Sending\u2026";
+var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
+function unshownPressOut(pressesOut, view, id, action) {
+  const out = Object.values(pressesOut).filter((p) => p.rowId === id && !p.isReply && (action === undefined || p.action === action)).pop();
+  if (!out || lastActionKey(view, id) !== out.lastBefore)
+    return null;
+  return out;
+}
+function unshownReplyFeedback(pressesOut, view, id) {
+  const out = Object.values(pressesOut).filter((p) => p.rowId === id && (p.isReply || p.action === "undo")).pop();
+  return out?.isReply && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
+}
+function withUnshownChoices(note, view, pressesOut) {
+  const withPressOut = (c) => {
+    if (!("reply" in c))
+      return { ...c, reply: { key: null, result: null } };
+    const cancelOut = { ...cancelReply(c.id), isOut: true };
+    if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
+      return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: "muted" } } };
+    const isCancelOut = Object.values(pressesOut).some((p) => p.rowId === c.id && p.action === "undo");
+    const isTakenBack = c.reply.key?.press.action === "type-choice";
+    return isCancelOut && !isTakenBack ? { ...c, reply: { ...c.reply, key: cancelOut } } : c;
+  };
+  return { ...note, decided: note.decided.map(withPressOut) };
+}
+function withUnshownPrPresses(steps, view, pressesOut) {
+  return withPrLines(steps, (pr) => {
+    const isOut = (key) => {
+      const press = key?.press;
+      if (press === undefined || !isPrLinePress(press))
+        return false;
+      return unshownPressOut(pressesOut, view, pressRowId(press), press.action) !== null;
+    };
+    const { open, key } = pr;
+    return {
+      ...pr,
+      ...isOut(open) ? { open: { ...open, isOut: true }, opening: "opening" } : {},
+      ...isOut(key) ? { key: { ...key, label: key.outLabel ?? key.label, isOut: true } } : {}
+    };
+  });
+}
+var withPrsKnown = (steps) => ({
+  ...steps,
+  steps: steps.steps.map((s) => ({ ...s, prs: s.prs ?? [] })),
+  otherPrs: steps.otherPrs ?? null
+});
+function withUnshownReplies(view, pressesOut) {
+  const sending = (r) => {
+    const feedback = unshownReplyFeedback(pressesOut, view, r.id);
+    if (feedback?.is !== "sending")
+      return r;
+    return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } };
+  };
+  const steps = view.steps && withUnshownPrPresses(withPrsKnown(view.steps), view, pressesOut);
+  return {
+    ...view,
+    needsYou: {
+      ...view.needsYou,
+      questions: view.needsYou.questions.map(sending),
+      tasks: view.needsYou.tasks.map(sending)
+    },
+    findings: { ...view.findings, rows: view.findings.rows.map(sending) },
+    ...steps && {
+      steps: { ...steps, note: steps.note && withUnshownChoices(steps.note, view, pressesOut) }
+    }
+  };
+}
+function unshownPressFeedback(kind, effects, at) {
+  if (holdsStatusWhileOut(kind))
+    return null;
+  if (effects.some((e) => e.kind !== "send"))
+    return { is: "local", result: pendingResult([...effects], at) };
+  return sendingFeedback(at);
 }
 
 // ../core/view/settled-line.ts
@@ -20792,35 +20795,7 @@ function tintOf(tone, clock, now) {
   const share = steppedTitleTint(clock, now);
   return tone && share > 0 ? { tone, share } : undefined;
 }
-function boxed(inner, tone, width, s) {
-  const room = width - 4;
-  const fill = (l) => s.banner(tone, "fill", ` ${l}${" ".repeat(Math.max(0, room - visibleLength(l)))} `);
-  const side = s.banner(tone, "line", "\u2502");
-  return [
-    s.banner(tone, "line", `\u256D${"\u2500".repeat(width - 2)}\u256E`),
-    ...inner.map((l) => `${side}${fill(l)}${side}`),
-    s.banner(tone, "line", `\u2570${"\u2500".repeat(width - 2)}\u256F`)
-  ];
-}
 var BODY_LINES = 8;
-var LEAD_TONES = { error: "error", warning: "needsYou", notice: "key", ask: "key" };
-function bannerLines(b, width, s, under = []) {
-  const text = b.body ? `${b.lead} ${b.body}` : b.lead;
-  const lead = (w) => s.tone(LEAD_TONES[b.tone], s.bold(w));
-  let leadWords = b.lead.split(/\s+/).length;
-  const lines = wrapText(text, width - 4).map((line) => line.split(" ").map((w) => leadWords-- > 0 ? lead(w) : w).join(" "));
-  return boxed([...lines, ...under], b.tone, width, s);
-}
-function herdrAskKeyLines(width, s) {
-  const room = width - 4;
-  const cells = HERDR_ASK_BUTTONS.map((a) => {
-    const face = { label: a.label, key: a.hotkey, isRecommended: a.isYes, isFollowUp: false };
-    const mark = a.isYes ? labelMark(face, room, s) : "";
-    return buttonCell(face, false, s, mark).trimEnd();
-  });
-  const together = cells.join("  ");
-  return visibleLength(together) <= room ? [together] : cells;
-}
 var buttonLabelCells = (b) => b.key ? b.key.length + 2 : 1;
 var KEYED_LABEL_CELLS = buttonLabelCells({ key: "1" });
 function buttonCell(b, isFocused, s, mark = "") {
@@ -20902,6 +20877,7 @@ function wholeStatus(text, mark, indent, room, paint) {
   const markCells = visibleLength(mark);
   return wrapResult(text, Math.max(10, room - indent - markCells - 1)).map((l, n) => " ".repeat(indent) + (n === 0 ? mark : " ".repeat(markCells)) + paint(l));
 }
+var AGE_CELLS = Math.max(...["just now", "10m ago", SENDING].map(cellWidth));
 var SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1;
 var SETTLED_LINE_GAP = 2;
 function settledResultLines(settled, { mark, indent, room, s }) {
@@ -20953,7 +20929,8 @@ function drawLine(line, isSelected, d) {
   const lead = leadText(line.lead, s, newRowTint ?? (line.lead?.isDone ? resultTint : undefined));
   const head = isOnTree ? `${cursor}${s.dim(line.tree === "mid" ? "\u251C\u2500" : "\u2514\u2500")} ${lead}` : ` ${" ".repeat(pad)}${cursor} ${lead}`;
   const age = line.isSending ? s.dim(SENDING) : line.age !== null && line.settled === null ? s.dim(ago(now - line.age)) : "";
-  const besideAge = age ? width - visibleLength(`  ${age} `) : width;
+  const ageCells = Math.max(AGE_CELLS, visibleLength(age)) + 3;
+  const besideAge = age ? width - ageCells : width;
   const after = line.feedback && !line.settled && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : "";
   const paintTitle = (text) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text;
@@ -20967,8 +20944,8 @@ function drawLine(line, isSelected, d) {
   const isRowLine = line.row !== null && status === "";
   if (line.settled) {
     const openAgeAt = line.row?.openAgeAt ?? null;
-    const heldAge = openAgeAt === null ? "" : `  ${ago(now - openAgeAt)} `;
-    const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - cellWidth(heldAge));
+    const heldCells = openAgeAt === null ? 0 : Math.max(AGE_CELLS, cellWidth(ago(now - openAgeAt))) + 3;
+    const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - heldCells);
     const title = cutLine(line.title, (text) => cellWidth(text) <= space);
     const heading = head + paintTitle(title);
     const under = settledResultLines(line.settled, {
@@ -21037,6 +21014,36 @@ function drawLine(line, isSelected, d) {
       out.push(" ".repeat(resultAt) + mark + top.slice(resultAt + markCells), ...under);
   }
   return lines(out);
+}
+
+// src/panel-banner.ts
+function boxed(inner, tone, width, s) {
+  const room = width - 4;
+  const fill = (l) => s.banner(tone, "fill", ` ${l}${" ".repeat(Math.max(0, room - visibleLength(l)))} `);
+  const side = s.banner(tone, "line", "\u2502");
+  return [
+    s.banner(tone, "line", `\u256D${"\u2500".repeat(width - 2)}\u256E`),
+    ...inner.map((l) => `${side}${fill(l)}${side}`),
+    s.banner(tone, "line", `\u2570${"\u2500".repeat(width - 2)}\u256F`)
+  ];
+}
+var LEAD_TONES = { error: "error", warning: "needsYou", notice: "key", ask: "key" };
+function bannerLines(b, width, s, under = []) {
+  const text = b.body ? `${b.lead} ${b.body}` : b.lead;
+  const lead = (w) => s.tone(LEAD_TONES[b.tone], s.bold(w));
+  let leadWords = b.lead.split(/\s+/).length;
+  const lines = wrapText(text, width - 4).map((line) => line.split(" ").map((w) => leadWords-- > 0 ? lead(w) : w).join(" "));
+  return boxed([...lines, ...under], b.tone, width, s);
+}
+function herdrAskKeyLines(width, s) {
+  const room = width - 4;
+  const cells = HERDR_ASK_BUTTONS.map((a) => {
+    const face = { label: a.label, key: a.hotkey, isRecommended: a.isYes, isFollowUp: false };
+    const mark = a.isYes ? labelMark(face, room, s) : "";
+    return buttonCell(face, false, s, mark).trimEnd();
+  });
+  const together = cells.join("  ");
+  return visibleLength(together) <= room ? [together] : cells;
 }
 
 // ../core/view/empty-tab.ts

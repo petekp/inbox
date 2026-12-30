@@ -11,7 +11,7 @@ import { answeringOf, herdrAskOf } from '../../core/remote/herdr-ask'
 import type { RowView } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { demoState } from '../src/demo'
-import { INITIAL_UI } from '../src/panel'
+import { INITIAL_UI, render } from '../src/panel'
 import type { PanelUi } from '../src/panel'
 import {
   buttonLine,
@@ -27,6 +27,7 @@ import {
   plannedLabels,
   screenOf,
   strip,
+  style,
   text,
   withCursorOn,
 } from './panel-harness'
@@ -383,13 +384,20 @@ test('the w key folds every fold of the shown tab, then opens them all, and save
   expect(opened.sent).toEqual(expect.arrayContaining(ids.map(id => ({ action: 'collapse', id, isCollapsed: false }))))
 })
 
+test('a title wraps at the same words as its age gains or loses a digit', () => {
+  const screen = screenOf()
+  const titlesAfter = (minutes: number, width: number) =>
+    render(screen, INITIAL_UI, width, NOW + minutes * 60_000, style).map(l => strip(l).replace(/\s+\d+[mh] ago/, ''))
+  for (let width = 36; width <= 70; width++) expect(titlesAfter(60, width)).toEqual(titlesAfter(0, width))
+})
+
 test('an open row shows its whole title on as many lines as it takes, and a collapsed row cuts it after two lines', () => {
   const screen = screenOf()
   const questions = screen.view.needsYou.questions
   const row = questions.find(r => r.title.includes('pinch'))!
   const other = questions.find(r => r.id !== row.id)!
   const titleOf = (ui: PanelUi) => {
-    const lines = text(screen, ui, 36).split('\n')
+    const lines = text(screen, ui, 37).split('\n')
     const at = lines.findIndex(l => l.includes('Dismiss a glance'))
     return lines.slice(at, at + 3)
   }

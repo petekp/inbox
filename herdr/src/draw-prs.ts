@@ -48,11 +48,12 @@ import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/v
 import type { OutsideSession } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
-import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { button, emptyBlock, sessionButtons } from './blocks'
 import { agedText } from './press-line'
 import type { Block, Button, Does, Mark, RowBlock, Tone } from './blocks'
 import type { LineBlock } from './note-block'
 import type { LookScreen, LookUi } from './draw'
+import { spansOf } from './styled-words'
 
 const LOOK = 'herdr'
 

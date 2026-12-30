@@ -16,15 +16,15 @@ const ARROWS = { above: `${NO_BREAK_SPACE}↑`, in: '', below: `${NO_BREAK_SPACE
 
 /**
  * The button for the rows that wait to come onto All, over the end of the list, where it takes no room from the rows.
- * Its arrow says which way the first of them goes. A press goes there. It fades out with the words it had. Long names
- * wrap inside it.
+ * Its arrow says which way the first of them goes. A press goes there. It fades out with the words it had. A
+ * long name is cut, so the button keeps one line.
  */
 export function newRowsEls(p: Paint, scroll: ListScroll | null, newRows: NewRowsButton | null, isLeaving: boolean) {
   const shown = newRows ?? scroll?.lastNewRows ?? null
   const isGone = newRows === null && (p.fades.shownOf(PILL, p.now) ?? 0) === 0
   if (shown === null || isGone) return []
   const { button, firstId, afterId } = shown
-  const label = button.label + ARROWS[scroll?.sideOf(afterId) ?? 'in']
+  const labelEnd = (button.labelEnd ?? '') + ARROWS[scroll?.sideOf(afterId) ?? 'in']
   const press: Paint['press'] = (...pressed) => {
     scroll?.showBlock(firstId)
     p.press(...pressed)
@@ -36,7 +36,7 @@ export function newRowsEls(p: Paint, scroll: ListScroll | null, newRows: NewRows
     .min_w(0)
     .rounded(BUTTON_H / 2)
     .bg(p.t.background)
-    .child(buttonEl({ ...button, label }, { ...p, press }, isInert, true))
+    .child(buttonEl({ ...button, labelEnd }, { ...p, press }, isInert).accessibility_label(button.label + labelEnd))
   const guarded = isInert ? pill : ownPressEl(pill, p)
   const duration = newRows === null ? SCROLL_FADE_MS.leave : SCROLL_FADE_MS.enter
   const el: Element = h_flex()

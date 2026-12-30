@@ -17,7 +17,6 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import { namedPart, partOf } from './sent-words'
 import { rowSignature } from './out'
 import type { Out } from './out'
-import { foldClickOpens } from './fold-all'
 import type { SendOptions } from './press-queue'
 import type { HeldRead } from './reads'
 
@@ -77,12 +76,10 @@ function changeEvents(c: ViewChange, by: InputKind): UiEvent[] {
 }
 
 /**
- * The events a button's press sends. With `isAll`, a fold's button folds or opens every fold of the tab. A field opens
- * with its draft, or with the button's text when it has none, as the goal's Edit gives the goal.
+ * The events a button's press sends. A field opens with its draft, or with the button's text when it has none, as the
+ * goal's Edit gives the goal.
  */
-export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false): UiEvent[] {
-  const opening = isAll ? foldClickOpens(d, ui) : null
-  if (opening !== null) return [{ type: 'fold-all', isOpening: opening }]
+export function buttonEvents(d: Does, ui: UiState, by: InputKind): UiEvent[] {
   if (d.is === 'view') return changeEvents(d.change, by)
   if (d.is === 'press') return [{ type: 'press', press: d.press, by }]
   if (d.is === 'type') {
