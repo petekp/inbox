@@ -16,6 +16,8 @@ export type LinksProps = {
   fill: FillBox
   /** Cells a line keeps free past its links' estimated widths when it decides where to wrap. */
   slack: number
+  /** The links sit at the right end of their region. Each region holds one line of them. */
+  isAtEnd?: true
   /** The region's width before its first layout, when `surface.columns` is still 0. */
   fallbackColumns: number
   /** While the row ignores clicks, as just after it opens, no label brightens under the pointer. */
@@ -68,8 +70,10 @@ const fillGap = (props: LinksProps) => props.gap - 2 * props.pad
  * keep the whole drawn fill clickable.
  */
 function linkAt(props: LinksProps, columns: number, x: number, y: number): string | null {
-  let left = 0
-  for (const link of linkLines(props, columns)[y] ?? []) {
+  const line = linkLines(props, columns)[y] ?? []
+  const lineWidth = line.reduce((sum, l) => sum + l.width + 2 * props.pad, fillGap(props) * (line.length - 1))
+  let left = props.isAtEnd ? Math.max(0, columns - lineWidth) : 0
+  for (const link of line) {
     const right = left + link.width + 2 * props.pad
     if (x >= left - fillGap(props) / 2 && x < right + fillGap(props) / 2) return link.key
     left = right + fillGap(props)
@@ -92,6 +96,7 @@ export function linksTree(
       Box({
         key: `line-${i}`,
         flexDirection: 'row',
+        ...(props.isAtEnd ? { justifyContent: 'flex-end' as const } : {}),
         gap: fillGap(props),
         children: line.map(link => {
           const isLive = !props.isGuarded && !link.isOut

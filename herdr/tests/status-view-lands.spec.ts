@@ -55,19 +55,6 @@ async function broughtIntoView(panel: Panel) {
 
 const tabOf = (panel: Panel) => panel.panel.page.ui.tab
 
-test('View PR brings the PR below another into view, with its rows, and later draws leave the list where the person scrolls it', async () => {
-  const panel = await onStatusNaming('Land #29')
-  press(panel, 'View PR')
-  expect(await broughtIntoView(panel)).toEqual({ top: 'box pr:acme/visor#29', pastEnd: 'box rule acme/visor#33' })
-  expect(tabOf(panel)).toBe('prs')
-})
-
-test('View PR on a PR with threads and checks brings in its last row, then its top', async () => {
-  const panel = await onStatusNaming('Land #31')
-  press(panel, 'View PR')
-  expect(await broughtIntoView(panel)).toEqual({ top: 'box pr:acme/visor#31', pastEnd: 'box rule acme/visor#29' })
-})
-
 test('View finding brings the finding into view, open', async () => {
   const finding = demoSession(NOW, 'Claude').ledger.findings.at(-1)
   if (!finding) throw new Error('the demo has no finding')

@@ -1,7 +1,8 @@
 use ActionPill from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use ClampedInlineText from "./inline-text.contract"
-use Row, StatusAction, StatusLine from "./model.contract"
+use Row, StatusAction, StatusLine, VisualPr from "./model.contract"
+use PrNumber from "./pr-number.contract"
 use RowPanel from "./row-panel.contract"
 use changedTint, nameBasis, rowBgFade, rowExit, rowLayout, rowLeave, textPillInset, trunkClear from "./motion.contract"
 use MarkGlyph from "./mark-glyph.contract"
@@ -15,8 +16,24 @@ component StatusTitle
     tinted: bool
     compact: bool
     reduced: bool
+    opens: VisualPr[]
+    session: string
+    held: bool
+    onLocal: action
   view
-    if s.kind == "step"
+    if s.numbers.length > 0
+      row column-gap=12 align-items="start"
+        row column-gap=8 flex=1 flex-wrap="wrap" align-items="start" min-width=0
+          text flex-grow=1 flex-shrink=1 flex-basis=nameBasis(s.nameRoom, compact) min-width=0 animation=changedTint(reduced, tinted)
+            text s.title color=(s.kind == "pr" ? s.color : nameColor)
+            if s.stall != ""
+              text ` · ${s.stall}` color="ink.muted"
+          if s.owner != ""
+            text s.owner flex-shrink=0 max-width="100%" color=s.ownerColor
+        row column-gap=12 flex-shrink=(s.numbers.length > 1 ? 1 : 0) flex-wrap=(s.numbers.length > 1 ? "wrap" : "nowrap") justify-content="flex-end"
+          for n in s.numbers key=`${n.row} ${n.text}`
+            PrNumber(n=n, opens=opens, session=session, held=held, onLocal=onLocal)
+    else if s.kind == "step"
       row column-gap=8 flex-wrap="wrap" align-items="start"
         text s.title flex-grow=1 flex-shrink=1 flex-basis=nameBasis(s.nameRoom, compact) min-width=0 color=nameColor animation=changedTint(reduced, tinted)
         if s.owner != ""
@@ -35,6 +52,8 @@ component StatusTitle
 component StatusRowView
   props
     s: StatusLine
+    // The PRs whose open this client ran, with how it went.
+    opens: VisualPr[]
     tinted: bool
     prefix: string
     compact: bool
@@ -96,6 +115,7 @@ component StatusRowView
   derive askToggles = s.actions.filter(a => a.action == "toggle-ask")
   derive keyActions = s.actions.filter(a => a.action != "toggle-fold" and a.action != "toggle-ask")
   derive indent = s.depth * 24
+  derive openFailure = match first(opens.filter(v => v.localFailed and s.numbers.map(n => n.row).includes(v.id))) { case some(v) => v.localText, case none => "" }
   derive parentX = (s.depth - 1) * 24 + 7
   derive armY = s.padTop + 10
   derive nameColor = s.kind == "ask" ? s.color : s.level == "faint" ? "ink.faint" : s.isMutedName ? "ink.muted" : "ink.primary"
@@ -159,9 +179,11 @@ component StatusRowView
                       background-color="transparent"
                     :active
                       background-color=(open ? "transparent" : "surface.pressed")
-                    StatusTitle(s=s, nameColor=nameColor, asks=asks, tinted=false, compact=compact, reduced=reduced)
+                    StatusTitle(s=s, nameColor=nameColor, asks=asks, tinted=false, compact=compact, reduced=reduced, opens=opens, session=session, held=(disconnected or localActive), onLocal=onLocal)
                 case none
-                  StatusTitle(s=s, nameColor=nameColor, asks=asks, tinted=tinted, compact=compact, reduced=reduced)
+                  StatusTitle(s=s, nameColor=nameColor, asks=asks, tinted=tinted, compact=compact, reduced=reduced, opens=opens, session=session, held=(disconnected or localActive), onLocal=onLocal)
+              if openFailure != "" or s.failure != ""
+                text (openFailure != "" ? openFailure : s.failure) color="tone.error"
               if s.detail != ""
                 text s.detail selectionchange=noteSelection("detail") color=(s.level == "faint" ? "ink.faint" : "ink.muted") line-clamp=2 text-overflow="ellipsis"
               if s.merged != ""

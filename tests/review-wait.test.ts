@@ -9,9 +9,10 @@ import { withFetchedPrs } from '../core/runtime/session-presses'
 import { notePrompt, turnEnded } from '../core/runtime/session-turns'
 import type { PrPress } from '../core/view/pr-press'
 import { prMarkId } from '../core/view/pr-rows'
+import { DOT } from '../core/view/rows'
 import { REVIEW_WAIT_MS, reviewWaitChangeAt, reviewWaitOf } from '../core/view/review-wait'
 import { emptySession } from '../core/view/session-files'
-import { statusKeyPlan } from '../core/view/status-keys'
+import { prLinesOn } from '../core/view/steps-rows'
 import { lastActionKey } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
 import { readWakeAt } from '../core/view/ui-controller-clock'
@@ -25,6 +26,8 @@ import { test } from './test-with-timeout'
 import { openOn, viewOf } from './ui-controller-helpers'
 
 const DAY = REVIEW_WAIT_MS
+const HOUR = 60 * 60_000
+const OUT = 'Asking for a review…'
 const NOW = 1_800_000_000_000
 const ASK: PrPress = { action: 'pr-ask-review', ref: FIX_REF }
 const ROW = prMarkId(FIX_REF)
@@ -149,11 +152,12 @@ test('a read PR keeps no request time when nobody else is asked, or no event tel
   )
 })
 
-test('a PR that waits for a review says for how long once a day has passed, and then offers Ask again', () => {
+test('a PR that waits for a review says for how long, in hours and then in days, and offers Ask again after a day', () => {
   const requested = waitingPr({ reviewRequestedAt: NOW })
-  expect(lineOf(requested, NOW + DAY - 1)).toEqual(['Waiting for a reviewer', null, 'muted'])
-  expect(lineOf(requested, NOW + DAY)).toEqual(['No review for 1 day', 'Ask again', 'muted'])
-  expect(lineOf(requested, NOW + 2 * DAY)).toEqual(['No review for 2 days', 'Ask again', 'muted'])
+  expect(lineOf(requested, NOW + HOUR - 1)).toEqual(['Waiting on a reviewer', null, 'muted'])
+  expect(lineOf(requested, NOW + DAY - 1)).toEqual([`Waiting on a reviewer${DOT}23h`, null, 'muted'])
+  expect(lineOf(requested, NOW + DAY)).toEqual([`Waiting on a reviewer${DOT}1d`, 'Ask again', 'muted'])
+  expect(lineOf(requested, NOW + 2 * DAY)).toEqual([`Waiting on a reviewer${DOT}2d`, 'Ask again', 'muted'])
 })
 
 test('a PR with no known request, or one an approval is not first in the way of, reads as before', () => {
@@ -170,10 +174,10 @@ test('a PR with no known request, or one an approval is not first in the way of,
 
 test('only a PR the person is known to have opened offers Ask again', () => {
   for (const isYours of [false, null])
-    expect(lineOf(waitingPr({ isYours }), NOW)).toEqual(['No review for 1 day', null, 'muted'])
+    expect(lineOf(waitingPr({ isYours }), NOW)).toEqual([`Waiting on a reviewer${DOT}1d`, null, 'muted'])
 })
 
-test('Ask again reads the PR, sends one message, and says each step of it with no button', async () => {
+test('Ask again reads the PR, sends one message, and draws its button out until the reply', async () => {
   const t = await waitingHost()
   const during: unknown[] = []
   const refresh = t.host.refreshPrs
@@ -182,9 +186,9 @@ test('Ask again reads the PR, sends one message, and says each step of it with n
     return refresh(...args)
   }
   await t.ask()
-  expect(during).toEqual([['Refreshing PR #12…', null, 'muted']])
+  expect(during).toEqual([[`Waiting on a reviewer${DOT}1d`, OUT, 'muted']])
   expect(t.delivered).toEqual([prompts.askReview((await t.saved()).pr)])
-  expect(await t.line()).toEqual(['Asking for a review…', null, 'muted'])
+  expect(await t.line()).toEqual([`Waiting on a reviewer${DOT}1d`, OUT, 'muted'])
 
   await t.reply()
   expect(await t.line()).toEqual(['✓ Told the agent to ask again', null, 'muted'])
@@ -201,11 +205,15 @@ test('Ask again comes back a day after the press, and a newer request puts the l
 
   const { pr, last, s } = await t.saved()
   const askedAnew = { ...pr, reviewRequestedAt: NOW + DAY / 2 }
-  expect(lineOf(askedAnew, NOW + DAY, last, s.presence)).toEqual(['Waiting for a reviewer', null, 'muted'])
-  expect(lineOf(askedAnew, NOW + 1.5 * DAY, last, s.presence)).toEqual(['No review for 1 day', 'Ask again', 'muted'])
+  expect(lineOf(askedAnew, NOW + DAY, last, s.presence)).toEqual([`Waiting on a reviewer${DOT}12h`, null, 'muted'])
+  expect(lineOf(askedAnew, NOW + 1.5 * DAY, last, s.presence)).toEqual([
+    `Waiting on a reviewer${DOT}1d`,
+    'Ask again',
+    'muted',
+  ])
 
   t.clock.now = NOW + DAY
-  expect(await t.line()).toEqual(['No review for 2 days', 'Ask again', 'muted'])
+  expect(await t.line()).toEqual([`Waiting on a reviewer${DOT}2d`, 'Ask again', 'muted'])
   await t.ask()
   expect(t.delivered.length).toBe(2)
 })
@@ -219,7 +227,7 @@ for (const how of ['cancelled', 'failed'] as const)
     await t.host.update(async s =>
       turnEnded(notePrompt(CLAUDE_CODE, s, sent, false, null).state, NOW + 1, undefined, how),
     )
-    expect(await t.line()).toEqual(['No review for 1 day', 'Ask again', 'muted'])
+    expect(await t.line()).toEqual([`Waiting on a reviewer${DOT}1d`, 'Ask again', 'muted'])
   })
 
 test('two presses of Ask again at once send one message', async () => {
@@ -256,7 +264,7 @@ test('a PR that could not be read sends nothing, and says why beside Ask again u
   const { pr } = await t.saved()
   const at = NOW + 1_000
   await t.host.update(async s => withFetchedPrs(s, { [FIX_REF]: { ...pr, fetchedAt: at } }, null, false, at))
-  expect(await t.line()).toEqual(['No review for 1 day', 'Ask again', 'muted'])
+  expect(await t.line()).toEqual([`Waiting on a reviewer${DOT}1d`, 'Ask again', 'muted'])
 })
 
 test('a send that failed says why with Ask again back, and the next press sends', async () => {
@@ -269,7 +277,7 @@ test('a send that failed says why with Ask again back, and the next press sends'
   t.host.deliver = deliver
   await t.ask()
   expect(t.delivered.length).toBe(1)
-  expect(await t.line()).toEqual(['Asking for a review…', null, 'muted'])
+  expect(await t.line()).toEqual([`Waiting on a reviewer${DOT}1d`, OUT, 'muted'])
 })
 
 test('no other press on the PR lets the person ask twice in a day', async () => {
@@ -284,10 +292,11 @@ test('no other press on the PR lets the person ask twice in a day', async () => 
   expect(await t.line()).toEqual(['✓ Told the agent to ask again', null, 'muted'])
 })
 
-test('the line changes on the clock at each full day of the wait and a day after the press', () => {
+test('the line changes on the clock at each full hour of the first day, each full day after it, and a day after the press', () => {
   const pr = waitingPr({ reviewRequestedAt: NOW })
   const asked: LastAction = { kind: 'handoff', action: 'pr-ask-review', text: 'Ask again', at: NOW + 1.5 * DAY }
-  expect(reviewWaitChangeAt(pr, undefined, NOW)).toBe(NOW + DAY)
+  expect(reviewWaitChangeAt(pr, undefined, NOW)).toBe(NOW + HOUR)
+  expect(reviewWaitChangeAt(pr, undefined, NOW + DAY - 1)).toBe(NOW + DAY)
   expect(reviewWaitChangeAt(pr, undefined, NOW + DAY)).toBe(NOW + 2 * DAY)
   expect(reviewWaitChangeAt(pr, asked, NOW + 2 * DAY)).toBe(NOW + 2.5 * DAY)
   const { reviewRequestedAt: _none, ...noRequest } = pr
@@ -303,14 +312,14 @@ function lateReviewView(now = NOW) {
 
 type StepsView = ReturnType<typeof lateReviewView>['view']['steps']
 
-const linkIn = (steps: StepsView) => {
-  const row = steps.steps.flatMap(s => s.rows).find(r => r.id === REVIEW_LINE)
-  if (row?.kind !== 'link') throw new Error('the page has no line for the PR')
+const lineIn = (steps: StepsView) => {
+  const line = prLinesOn(steps).find(pr => pr.id === REVIEW_LINE)
+  if (!line) throw new Error('the page has no line for the PR')
 
-  return row
+  return line
 }
 
-test('a press on its way reads as reading the PR, with no button, until its host records it', () => {
+test('a press on its way draws its button out, and the line keeps where the PR stands', () => {
   const { view } = lateReviewView()
   const out = {
     pressId: 1,
@@ -322,33 +331,29 @@ test('a press on its way reads as reading the PR, with no button, until its host
     at: NOW,
     lastBefore: lastActionKey(view, ROW),
   } as const
-  expect(linkIn(view.steps).review?.askAgain?.press).toEqual(ASK)
-  const row = linkIn(withUnshownReplies(view, { 1: out }).steps)
-  expect([row.state?.text, row.review?.askAgain]).toEqual(['Refreshing PR #12…', null])
+  expect(lineIn(view.steps).key?.press).toEqual(ASK)
+  const { state, key } = lineIn(withUnshownReplies(view, { 1: out }).steps)
+  expect([state?.text, key?.label, key?.isOut]).toEqual([`Waiting on a reviewer${DOT}1d`, 'Asking for a review…', true])
 })
 
-test('the page of an older server, whose PR lines have no review, draws as it was', () => {
+test('the page of an older server, which sends no PR lines, draws with none', () => {
   const { view } = lateReviewView()
   const older = {
     ...view,
     steps: {
       ...view.steps,
-      steps: view.steps.steps.map(s => ({
-        ...s,
-        rows: s.rows.map(r => {
-          if (r.kind !== 'link') return r
-          const { review: _review, ...rest } = r
-          return rest as typeof r
-        }),
-      })),
+      steps: view.steps.steps.map(({ prs: _prs, ...step }) => step as typeof step & { prs: [] }),
     },
   }
-  expect(withUnshownReplies(older, {}).steps).toEqual(older.steps)
-  expect(statusKeyPlan(linkIn(older.steps)).map(k => k.label)).toEqual(['View PR'])
+  expect(prLinesOn(withUnshownReplies(older, {}).steps)).toEqual([])
 })
 
-test('an open page draws again when the days it reads change', () => {
-  const now = NOW + DAY / 2
-  const { ui, view } = lateReviewView(now)
-  expect(readWakeAt(ui, view, now)).toBe(NOW + DAY)
+test('an open page draws again when the wait it reads changes', () => {
+  const wakeAt = (now: number) => {
+    const { ui, view } = lateReviewView(now)
+
+    return readWakeAt(ui, view, now)
+  }
+  expect(wakeAt(NOW - DAY / 2)).toBe(NOW - DAY / 2 + HOUR)
+  expect(wakeAt(NOW + DAY / 2)).toBe(NOW + DAY)
 })

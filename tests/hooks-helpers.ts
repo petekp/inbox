@@ -41,7 +41,7 @@ export async function selectRow(
   if (!(await pane.find(expanded))) throw new Error(`Row ${id} did not open`)
 }
 
-const CLICK_REGION_COLUMNS = 200
+export const CLICK_REGION_COLUMNS = 200
 
 export async function click(
   pane: Pick<Mounted<'desktop'>, 'pointer' | 'resize'>,

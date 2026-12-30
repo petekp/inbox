@@ -45,7 +45,7 @@ test('on the Status, where a subject stands goes under its name, wraps to three 
   expect(await textOf(desktop, 'status-s1-text')).toBe(text)
 })
 
-test('on the Status in the terminal, the rows under a step hang from its mark, ├─ for each and └─ for the last, and the line runs beside each wrapped line, and in a pane too narrow for the full step they step in two cells and keep their arms', async ($, on) => {
+test('on the Status in the terminal, a row under a step hangs from its mark by └─, the line runs beside each wrapped line, and in a pane too narrow for the full step they step in two cells and keep their arms', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
 
@@ -58,7 +58,6 @@ test('on the Status in the terminal, the rows under a step hang from its mark, �
   const textLines = async (id: string) => (await pane.find({ key: `status-${id}-name` }))?.text.split('\n')
 
   expect(await tree('m2')).toEqual(['│', '│', '│'])
-  expect(await tree('m2-pr:acme/visor#31')).toEqual(['├─', '│', '│'])
   expect(await tree('c3')).toEqual(['└─', ' ', ' '])
   expect(await tree('m3')).toEqual(['│', '│', '│'])
   expect(await tree('m3-d11')).toEqual(['└─', ' ', ' '])
@@ -70,6 +69,24 @@ test('on the Status in the terminal, the rows under a step hang from its mark, �
   await pane.redraw({ ...PANE.props, bodyColumns: 22 })
   expect(await tree('c3')).toEqual(['└─', ' ', ' '])
   expect(await textLines('c3')).toEqual(['Tune how', 'hard a pinch', 'must be'])
+})
+
+test('on the Status in the terminal, each row under a step hangs from its mark by ├─, and the last by └─', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+  w.statusReply = `${ownedSteps}\nLINK: i2 | Runtime`
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Plan ready.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  const pane = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 80 } })
+  await pane.press({ key: 'tab-key-overview' })
+  await clock.settle()
+  const armOf = async (id: string) => (await pane.find({ key: `status-${id}-tree` }))?.text.split('\n')[0]
+
+  expect(await armOf('m1-i1')).toBe('├─')
+  expect(await armOf('m1-i2')).toBe('└─')
 })
 
 const ownedSteps = [

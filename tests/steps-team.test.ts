@@ -6,10 +6,12 @@ import { childEnded, withChild } from '../core/domain/status-children'
 import { coordinatorPage } from '../core/view/coordinator-page'
 import { buildScopedView } from '../core/view/scoped-view'
 import { prMarkId } from '../core/view/pr-rows'
+import { DOT } from '../core/view/rows'
 import { REVIEW_WAIT_MS } from '../core/view/review-wait'
 import { emptySession } from '../core/view/session-files'
 import { coordinatorSteps, sessionView } from '../core/view/session-view'
 import type { StepsPage } from '../core/view/steps-left'
+import { prLinesOn } from '../core/view/steps-rows'
 import { teamOf } from '../core/view/steps-team'
 import { SETTLED_MS } from '../core/view/timing'
 import type { DelegateState, Session } from '../types'
@@ -130,18 +132,18 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
         own: { prViews: { ...emptySession().prViews, branchRef: ref, views: { [ref]: pr } }, lastActions },
       })
     const lineIn = (page: StepsPage) => {
-      const row = page.steps.flatMap(x => x.rows).find(r => r.kind === 'link')
-      return [row?.state?.text, row?.review?.askAgain?.label]
+      const [line] = prLinesOn(page)
+      return [line?.state?.text, line?.key?.label]
     }
-    expect(lineIn(pageOf({}))).toEqual(['No review for 2 days', 'Ask again'])
+    expect(lineIn(pageOf({}))).toEqual([`Waiting on a reviewer${DOT}2d`, 'Ask again'])
     const pressed = { kind: 'handoff', action: 'pr-ask-review', text: 'Ask again', at: NOW - 1 } as const
     expect(lineIn(pageOf({ [prMarkId(ref)]: { ...pressed, repliedAt: NOW } }))).toEqual([
       '✓ Told the agent to ask again',
       undefined,
     ])
     expect(lineIn(pageOf({ [prMarkId(ref)]: { ...pressed, turnsStarted: 0 } }))).toEqual([
+      `Waiting on a reviewer${DOT}2d`,
       'Asking for a review…',
-      undefined,
     ])
   })
 

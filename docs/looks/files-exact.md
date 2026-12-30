@@ -70,7 +70,7 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/bridge/banner-view.ts` | Exact helper host. Projects shared stop and failure banners plus authorized `Resume` actions (`projectBanners`). Resume's version hashes the session as its host published it. |
 | `exact/bridge/row-view.ts` | Exact helper host. Projects Asks and Finds groups, inline spans, trees, option descriptions, settled rows and ordered `RowActions` (`projectRowGroups`). It adds an Open file button to an open finding that names a file, or Open link for an https link. |
 | `exact/bridge/status-view.ts` | Exact helper host. Projects the goal, its bar and its buttons, and adds the rows from `steps-view.ts` (`projectStatus`). |
-| `exact/bridge/review-ask-keys.ts` | Exact helper host. Gives each Ask again on a Status line its action key, or leaves them out when the session's host does not take the press (`reviewAsks`). |
+| `exact/bridge/pr-line-keys.ts` | Exact helper host. Gives each PR number and PR button on the Status page its action key, and leaves out the buttons whose press the session's host does not take. |
 | `exact/bridge/steps-view.ts` | Exact helper host. Projects the summary, Continue button, "Since" note and Status rows, with spacing and seen ids (`projectSteps`). |
 | `exact/bridge/pr-view.ts` | Exact helper host. Projects PR blocks, review threads, checks, order sections, readiness and PR actions (`projectPrs`). |
 | `exact/bridge/help-view.ts` | Exact helper host. Serves the shared key legend, mark legend and host version label (`helpView`). |

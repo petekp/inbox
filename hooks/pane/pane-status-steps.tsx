@@ -3,23 +3,28 @@ import type { KeyAction } from './pane-keys'
 import { desktopPad, desktopPads } from './pane-sizes'
 import type { StatusRowLine } from './pane-status-row'
 import { paneStatusPart } from './pane-status-part'
+import type { PaneStatusPr } from './pane-status-pr'
 import { exactly } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { stepNameTint } from './pane-title-tint'
 import type { TerminalSpan } from './terminal-text'
 import type { StatusRow } from '../../core/view/status-page'
 import { statusRowPads } from '../../core/view/status-gaps'
+import { prParts } from '../../core/view/pr-line-parts'
 import { looseAskKeys } from '../../core/view/steps-keys'
-import type { LooseAskRow, StepRow, StepsFold } from '../../core/view/steps-left'
+import type { LooseAskRow, StepRow } from '../../core/view/steps-left'
+import type { StepsFold } from '../../core/view/steps-other'
 
 type Pad = ReturnType<typeof desktopPads>
 /**
  * One line of the list. `spacing` is the row whose place in the shared gaps desktop gives it. The terminal draws whole
- * lines instead: one above a line that `isUnderStep`, when the step over it draws more than its name.
+ * lines instead: one above a line that `isUnderStep`, when the step over it draws more than its name. A line that
+ * `startsSection` draws the space above it, in both looks.
  */
 type ListLine = {
   spacing: StatusRow
   isUnderStep?: boolean
+  startsSection?: true
   draw: (pad: Pad, isFirst: boolean, rowAbovePad: number) => Drawn
 }
 
@@ -55,6 +60,7 @@ export function paneStatusSteps(
     statusMark,
     foldLine,
     seenTops,
+    prFns,
     keysRow,
     statusKeys,
     isUnfolded,
@@ -64,13 +70,14 @@ export function paneStatusSteps(
     statusMark: (r: Pick<StepRow, 'id' | 'mark' | 'tone' | 'isRunning'>) => JSX.Element | null
     foldLine: (fold: Pick<StepsFold, 'id' | 'text'>, pad: Pad) => Drawn
     seenTops: (id: string, padY: number) => Drawn['tops']
+    prFns: PaneStatusPr
     keysRow: (id: string, keys: KeyAction[], width: number) => Drawn[]
     statusKeys: (t: StatusTarget) => KeyAction[]
     isUnfolded: (id: string) => boolean
   },
 ) {
   const { look, Box, view, statusKeyRow, statusStepName, statusPageText, statusTextWidth, statusTree } = ctx
-  const { statusPartLine } = paneStatusPart(ctx)
+  const { statusPartLine, sectionGap } = paneStatusPart(ctx)
   const tintOf = stepNameTint(ctx)
   const mutedText = (key: string, text: string | null) =>
     text === null ? [] : [statusPageText(key, [{ text, isMuted: true }], 0)]
@@ -83,13 +90,18 @@ export function paneStatusSteps(
   const stepLine = (s: StepRow, pad: Pad): Drawn => {
     const key = `status-${s.id}`
     const tint = tintOf(s)
+    const { number, lines } = prParts(s.text, s.prs)
+    const name = { text: s.name, ...(tint ? { color: tint } : {}) }
     const line = statusRowLine({
       key,
       mark: statusMark(s),
       content: [
-        statusStepName(`${key}-name`, { text: s.name, ...(tint ? { color: tint } : {}) }, ownerSpan(s)),
-        ...mutedText(`${key}-text`, s.text),
+        prFns.numbered(`${key}-head`, number, statusTextWidth(0), width =>
+          statusStepName(`${key}-name`, name, ownerSpan(s), width),
+        ),
+        ...prFns.prPartLines(key, lines, 0),
       ],
+      isSelected: prFns.hasSelectedPr(s.prs),
       tree: s.rows.length > 0 ? statusTree(`${key}-tree`, 'down', 0, pad.padY, pad.padBelow) : null,
       ...pad,
     })
@@ -121,7 +133,7 @@ export function paneStatusSteps(
     draw: (_pad, isFirst, rowAbovePad) => statusPartLine(id, text, isFirst, rowAbovePad),
   })
   const listLines = (): ListLine[] => {
-    const { steps, done, needsYou, notIn, other } = view.steps
+    const { steps, done, needsYou, notIn, other, otherPrs } = view.steps
 
     return [
       ...steps.flatMap((s, n) => [
@@ -140,6 +152,15 @@ export function paneStatusSteps(
       ...(other
         ? [partLine('other-work', other.text), ...rowLines(other.rows), ...other.folds.flatMap(foldLines)]
         : []),
+      ...(otherPrs
+        ? [
+            {
+              spacing: tallSpacing('other-prs'),
+              startsSection: true as const,
+              draw: (pad: Pad) => prFns.otherPrsLine(otherPrs, pad),
+            },
+          ]
+        : []),
     ]
   }
 
@@ -152,9 +173,11 @@ export function paneStatusSteps(
     for (const [n, l] of shown.entries()) {
       const pad = pads[n]
       if (!pad) continue
-      const line = l.draw(desktopPads(pad), n === 0, pads[n - 1]?.below ?? 0)
+      const rowAbovePad = pads[n - 1]?.below ?? 0
+      const line = l.draw(desktopPads(pad), n === 0, rowAbovePad)
       const hasBlankAbove = look === 'terminal' && l.isUnderStep && isAboveTall
       if (hasBlankAbove) lines.push({ el: <Box key={`gap-${n}`} height={1} />, lines: exactly(1) })
+      if (l.startsSection && n > 0) lines.push(sectionGap(`section-${n}`, rowAbovePad, pad.above))
       lines.push(line)
       isAboveTall = l.spacing.depth > 0 || line.lines === null || line.lines.most > 1
     }

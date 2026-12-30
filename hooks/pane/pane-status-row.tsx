@@ -12,11 +12,13 @@ import {
   stacked,
 } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
+import { paneStatusPr } from './pane-status-pr'
 import { foldGlyph } from '../../core/view/fold-chevron'
+import { prParts } from '../../core/view/pr-line-parts'
 import { statusKeyPlan } from '../../core/view/status-keys'
 import { type StatusRow, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
-import type { StepsFold } from '../../core/view/steps-left'
+import type { StepsFold } from '../../core/view/steps-other'
 import { seenByLine } from '../../core/view/steps-rows'
 import { askSpan, levelSpan, SELECTION_BAR } from './terminal-text'
 
@@ -142,6 +144,7 @@ export function paneStatusRow(
 
     return (seen.get(id) ?? []).map(workId => [workId, firstLine])
   }
+  const prFns = paneStatusPr(ctx, { statusRowLine, keysRow, statusKeys })
   /** Plain text that Claude Code or desktop wraps in a row's text column. */
   const plainText = (el: JSX.Element, text: string, depth: number): Drawn => ({
     el,
@@ -151,13 +154,19 @@ export function paneStatusRow(
     const { depth } = r
     const key = `status-${r.id}`
     const mutedLine = (part: string, text: string) => statusPageText(`${key}-${part}`, [{ text, isMuted: true }], depth)
-    if (r.kind === 'subject')
+    if (r.kind === 'subject') {
+      const { number, lines } = prParts(r.text, r.prs ?? [])
+      const name = levelSpan(r.name, nameLevelOf(r, 'plain'))
+
       return [
-        statusNameLine(`${key}-name`, levelSpan(r.name, nameLevelOf(r, 'plain')), r.stall, depth),
-        ...(r.text ? [statusPageText(`${key}-text`, [levelSpan(r.text, textLevelOf(r))], depth)] : []),
+        prFns.numbered(`${key}-head`, number, statusTextWidth(depth), width =>
+          statusNameLine(`${key}-name`, name, r.stall, depth, width),
+        ),
+        ...prFns.prPartLines(key, lines, depth, textLevelOf(r)),
         ...(r.merged ? [mutedLine('merged', mergedLine(r.merged, fitsStatusLine(depth)))] : []),
         ...(r.was ? [statusPageText(`${key}-was`, [levelSpan(`${WAS_PREFIX}${r.was}`, WAS_LEVEL)], depth)] : []),
       ]
+    }
     if (r.kind === 'child')
       return [
         statusNameLine(`${key}-name`, levelSpan(r.name, nameLevelOf(r, 'muted')), null, depth),
@@ -197,7 +206,7 @@ export function paneStatusRow(
       mark: markOf(r),
       content: contentOf(r),
       tree: treeOf(r, pad),
-      isSelected: isRowSelected(r.id),
+      isSelected: isRowSelected(r.id) || (r.kind === 'subject' && prFns.hasSelectedPr(r.prs)),
       ...pad,
     })
 
@@ -224,7 +233,7 @@ export function paneStatusRow(
     })
   }
 
-  return { statusRowLine, statusRow, statusMark, foldLine, seenTops }
+  return { statusRowLine, statusRow, statusMark, foldLine, seenTops, prFns }
 }
 
 export type StatusRowLine = ReturnType<typeof paneStatusRow>['statusRowLine']

@@ -249,8 +249,7 @@ test('the Status page draws each step with whom it waits on, and a connector fro
     { text: 'Needs you', tone: 'needsYou' },
   ])
   expect(steps.map(b => b.tree)).toEqual(steps.map(() => [{ depth: 0, is: 'down' }]))
-  expect(['m2-pr:acme/visor#31', 'c3', 's5', 'm3-d11'].map(id => statusOf(id).tree)).toEqual([
-    [{ depth: 0, is: 'mid' }],
+  expect(['c3', 's5', 'm3-d11'].map(id => statusOf(id).tree)).toEqual([
     [{ depth: 0, is: 'last' }],
     [{ depth: 0, is: 'last' }],
     [{ depth: 0, is: 'last' }],

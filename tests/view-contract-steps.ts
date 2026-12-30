@@ -1,11 +1,12 @@
-import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../core/view/steps-left'
+import type { LooseAskRow, StepRow, StepsPage } from '../core/view/steps-left'
+import type { StepsFold } from '../core/view/steps-other'
 import type { NoteChoice, NoteSentence, StepsNote } from '../core/view/steps-note'
 import { isNoteOpen } from '../core/view/steps-note'
 import { stepsFolds } from '../core/view/steps-rows'
 import { WAS_PREFIX } from '../core/view/status-page'
 import type { StatusRow } from '../core/view/status-page'
 import { unfoldedRows } from '../core/view/status-folds'
-import { BUTTON, KEY, named, NESTED, notText, statusRowTexts, STYLE, text, textsOf } from './view-contract'
+import { BUTTON, KEY, named, NESTED, notText, prTexts, statusRowTexts, STYLE, text, textsOf } from './view-contract'
 import type { Drawn, Expected, FieldName, Rules } from './view-contract'
 
 type Goal = NonNullable<StepsPage['goal']>
@@ -21,6 +22,7 @@ const PAGE: Rules<StepsPage> = {
   needsYou: NESTED,
   notIn: NESTED,
   other: NESTED,
+  otherPrs: text(p => (p.otherPrs ? [p.otherPrs.text, ...prTexts(p.otherPrs.prs)] : [])),
 }
 
 const GOAL: Rules<Goal> = {
@@ -68,6 +70,7 @@ const STEP: Rules<StepRow> = {
   name: text(s => [s.name]),
   owner: notText('It is a few words that repeat down the page, so the test of the steps checks it on each one.'),
   text: text(s => [s.text]),
+  prs: text(s => prTexts(s.prs)),
   changedAwayAt: STYLE,
   rows: NESTED,
 }

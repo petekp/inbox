@@ -1,8 +1,9 @@
+import { isPrLinePress } from './status-keys'
 import { seenWorkIds } from './status-page'
 import type { StatusRow } from './status-page'
-import type { StepsFold, StepsPage } from './steps-left'
-
-type LinkRow = Extract<StatusRow, { kind: 'link' }>
+import type { PrLine, PrLinePress } from './pr-line'
+import type { StepsPage } from './steps-left'
+import type { StepsFold } from './steps-other'
 
 /** Every fold line of the page, in draw order. */
 export const stepsFolds = ({ done, other }: StepsPage): StepsFold[] => [
@@ -18,27 +19,41 @@ export const rowsOutsideFolds = ({ steps, needsYou, notIn, other }: StepsPage): 
   ...(other?.rows ?? []),
 ]
 
-/** `page` with each PR and issue line as `linkOf` gives it. */
-export function withLinkRows(page: StepsPage, linkOf: (row: LinkRow) => LinkRow): StepsPage {
-  const linked = <T extends { rows: StatusRow[] }>(part: T): T => ({
+/** `page` with each PR line as `lineOf` gives it. */
+export function withPrLines(page: StepsPage, lineOf: (pr: PrLine) => PrLine): StepsPage {
+  const drawn = <T extends { rows: StatusRow[] }>(part: T): T => ({
     ...part,
-    rows: part.rows.map(r => (r.kind === 'link' ? linkOf(r) : r)),
+    rows: part.rows.map(r => (r.kind === 'subject' && r.prs ? { ...r, prs: r.prs.map(lineOf) } : r)),
   })
-  const { steps, done, needsYou, notIn, other } = page
+  const { steps, other, otherPrs } = page
 
   return {
     ...page,
-    steps: steps.map(linked),
-    done: done && linked(done),
-    needsYou: needsYou && linked(needsYou),
-    notIn: notIn && linked(notIn),
-    other: other && { ...linked(other), folds: other.folds.map(linked) },
+    steps: steps.map(s => ({ ...s, prs: s.prs.map(lineOf) })),
+    other: other && { ...drawn(other), folds: other.folds.map(drawn) },
+    otherPrs: otherPrs && { ...otherPrs, prs: otherPrs.prs.map(lineOf) },
   }
 }
 
-/** `page` with no Ask again on its PR lines, for a session whose host does not take that press. */
-export const withoutReviewAsks = (page: StepsPage): StepsPage =>
-  withLinkRows(page, row => (row.review ? { ...row, review: { askAgain: null } } : row))
+/** Every PR line of the page, in draw order, those behind a fold too. */
+export function prLinesOn({ steps, other, otherPrs }: StepsPage): PrLine[] {
+  const rows = [...(other?.rows ?? []), ...(other?.folds ?? []).flatMap(f => f.rows)]
+
+  return [
+    ...steps.flatMap(s => s.prs),
+    ...rows.flatMap(r => (r.kind === 'subject' ? (r.prs ?? []) : [])),
+    ...(otherPrs?.prs ?? []),
+  ]
+}
+
+/** `page` with only the PR buttons whose press the session's host takes. Each look opens a PR itself, so its number stays. */
+export const withPrButtons = (page: StepsPage, isTaken: (action: PrLinePress['action']) => boolean): StepsPage =>
+  withPrLines(page, pr => {
+    const press = pr.key?.press
+    const isShown = press !== undefined && isPrLinePress(press) && isTaken(press.action)
+
+    return isShown ? pr : { ...pr, key: null }
+  })
 
 /** The steps, work and delegates a look counts as seen while each line of the page is on screen, by the line's id. */
 export function seenByLine(page: StepsPage): Map<string, string[]> {

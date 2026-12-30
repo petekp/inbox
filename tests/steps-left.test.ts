@@ -5,10 +5,12 @@ import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
 import { LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { noteShown } from '../core/runtime/session-presence'
 import { demoSession } from '../core/view/demo'
+import { prLineKeys } from '../core/view/pr-line-parts'
+import { DOT } from '../core/view/rows'
 import { REVIEW_WAIT_MS } from '../core/view/review-wait'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
-import { GOAL_KEYS_ID, statusKeyPlan } from '../core/view/status-keys'
+import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
@@ -69,7 +71,7 @@ describe('what holds up a step no agent works on', () => {
   }
   const summaryOf = (s: Session) => stepsOf(s).summary
 
-  test('a PR in the way shows on its row, and the summary does not repeat it', () => {
+  test('a PR in the way shows on its step, and the summary does not repeat it', () => {
     const cases: [Session, string][] = [
       [held({ mergeable: 'CONFLICTING' }), 'conflicts with main'],
       [held({ mergeable: 'CONFLICTING' }, 'queued'), 'conflicts with main'],
@@ -78,8 +80,7 @@ describe('what holds up a step no agent works on', () => {
     ]
     for (const [s, state] of cases) {
       const page = stepsOf(s)
-      const row = page.steps[0]?.rows[0]
-      expect(row?.kind === 'link' && row.state?.text.toLowerCase()).toContain(state)
+      expect(page.steps[0]?.prs[0]?.state?.text.toLowerCase()).toContain(state)
       expect(page.summary).toBeNull()
     }
   })
@@ -88,26 +89,26 @@ describe('what holds up a step no agent works on', () => {
     held({ reviewDecision: 'REVIEW_REQUIRED', reviewRequestedAt: NOW - REVIEW_WAIT_MS, ...over, isYours: true }, status)
   const reviewStep = (s: Session) => {
     const [step] = stepsOf(s).steps
-    const row = step?.rows.find(r => r.kind === 'link')
-    if (!step || !row) throw new Error('the page draws no PR line')
+    const [pr] = step?.prs ?? []
+    if (!step || !pr) throw new Error('the page draws no PR line')
 
-    return { owner: step.owner?.text ?? null, state: row.state?.text, keys: statusKeyPlan(row).map(k => k.label) }
+    return { owner: step.owner?.text ?? null, state: pr.state?.text, keys: prLineKeys(pr).map(k => k.label) }
   }
 
-  test('a step whose PR waits for a review is the reviewer’s, and offers Ask again after View PR once a day has passed', () => {
+  test('a step whose PR waits for a review says so on the PR’s line and not as its owner, and offers Ask again once a day has passed', () => {
     const s = asked()
     expect(reviewStep(s)).toEqual({
-      owner: 'Waits on reviewer',
-      state: 'No review for 1 day',
-      keys: ['View PR', 'Ask again'],
+      owner: null,
+      state: `Waiting on a reviewer${DOT}1d`,
+      keys: ['Open PR', 'Ask again'],
     })
     expect(reviewStep(noteShown(s, NOW, NOW + LOOK_MIN_MS + 1))).toEqual(reviewStep(s))
     expect(reviewStep(asked({ reviewRequestedAt: NOW - 1 }))).toEqual({
-      owner: 'Waits on reviewer',
-      state: 'Waiting for a reviewer',
-      keys: ['View PR'],
+      owner: null,
+      state: 'Waiting on a reviewer',
+      keys: ['Open PR'],
     })
-    expect(reviewStep(asked({ reviewRequestedAt: undefined }))).toMatchObject({ owner: null, keys: ['View PR'] })
+    expect(reviewStep(asked({ reviewRequestedAt: undefined }))).toMatchObject({ owner: null, keys: ['Open PR'] })
   })
 
   test('a step whose PR waits for a review stays with whoever else has it', () => {
@@ -152,10 +153,7 @@ describe('what holds up a step no agent works on', () => {
       ledger: { ...worked.ledger, overview: o && { ...o, prSubjects: { [REF]: ['s1'] } } },
     }
     const page = stepsOf(linked)
-    expect(page.steps[0]?.rows[0]).toMatchObject({
-      kind: 'link',
-      to: { tab: 'prs', id: expect.stringContaining('31') },
-    })
+    expect(page.steps[0]?.prs.map(pr => pr.number)).toEqual(['#31'])
     expect(page.summary).toBeNull()
   })
 

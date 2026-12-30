@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { shownTabs } from '../../core/view/tabs'
 import { cellWidth } from '../../core/domain/text'
-import { prMarkId } from '../../core/view/pr-rows'
 import { stepsKeyRows } from '../../core/view/steps-keys'
 import { drawPanel } from '../src/panel'
 import type { PanelUi } from '../src/panel'
@@ -61,8 +60,8 @@ test('j and k move over the page’s targets in the order it draws them, and onl
   expect(cursorOf(keys(screen, start, 'k'))).toBe(ids.at(-1) ?? null)
   const keyedLines = text(screen, withCursorOn(onPage, DEMO_PR_ROW))
     .split('\n')
-    .filter(l => l.includes('↵ View'))
-  expect(keyedLines).toEqual([expect.stringContaining('↵ View PR')])
+    .filter(l => l.includes('↵ #'))
+  expect(keyedLines).toEqual([expect.stringContaining('↵ #31 ↗')])
   expect(text(screen, onPage).split('\n').at(-1)).toContain('j k select')
 })
 
@@ -80,13 +79,16 @@ test('View on a step’s ask shows Asks with that ask selected, by its key or En
   expect(keyed(screen, shown, 'enter', NOW + PRESS_GUARD_MS).press).toMatchObject({ action: 'answer', id: 'd11' })
 })
 
-test('View PR shows the PRs tab with the PR selected and sends nothing', () => {
+test('Enter or o on a step’s PR opens it and stays on the page, and its button’s key sends what the PRs tab sends', () => {
   const screen = screenOf()
-  const result = keyed(screen, withCursorOn(onPage, DEMO_PR_ROW), 'v', NOW)
+  const onPr = withCursorOn(onPage, DEMO_PR_ROW)
+  const ref = 'acme/visor#31'
 
-  expect(result.press).toBeUndefined()
-  expect(result.ui).toMatchObject({ tab: 'prs', shownSince: NOW })
-  expect(cursorOf(result.ui)).toBe(prMarkId('acme/visor#31'))
+  for (const key of ['enter', 'o']) {
+    const { press, ui } = keyed(screen, onPr, key, NOW)
+    expect([press, ui.tab]).toEqual([{ action: 'pr-open', ref }, onPage.tab])
+  }
+  expect(keyed(screen, onPr, 'r', NOW).press).toEqual({ action: 'pr-conflicts', ref })
 })
 
 test('Enter or f on a fold opens it in place and f shuts it again', () => {

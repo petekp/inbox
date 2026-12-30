@@ -1,6 +1,7 @@
 import type { PressKind, Session } from '../../types'
 import { demoSession } from '../../core/view/demo'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
@@ -50,7 +51,8 @@ export function demoScreen(sample = readSample()): LookScreen {
     stop: null,
     canContinue: true,
     canChangeChoices: true,
-    canAskReview: true,
+    remoteActions: REMOTE_ACTIONS,
+    prPresses: { outs: [], lines: {} },
     signIn: null,
     hooksTrust: null,
     pressNote: null,
@@ -142,46 +144,36 @@ export function withQuestion(
   return { ...s, ledger: { ...s.ledger, items: s.ledger.items.map(i => (i.id === id ? { ...i, ...fields } : i)) } }
 }
 
-export function outOn(
-  open: Block[],
+export const sentOut = (
   rowId: string,
   action: string,
   label: string,
   kind: PressKind,
   effects: readonly Effect[] = [],
-): Block[] {
-  const out = {
-    pressId: 'p5',
-    sender: 'session' as const,
-    uiPressId: 5,
-    rowId,
-    path: '/x',
-    action,
-    kind,
-    label,
-    pending: unshownPressFeedback(kind, effects, NOW),
-    result: null,
-    machine: null,
-  }
+) => ({
+  pressId: 'p5',
+  sender: 'session' as const,
+  uiPressId: 5,
+  rowId,
+  path: '/x',
+  action,
+  kind,
+  label,
+  pending: unshownPressFeedback(kind, effects, NOW),
+  result: null,
+  machine: null,
+  before: '',
+  isStarted: true,
+  isWritten: true,
+  expiresAt: Infinity,
+  waitingSince: NOW,
+  isTaken: false,
+  shown: null,
+  behind: null,
+})
 
-  return drawOuts(
-    open,
-    [
-      {
-        ...out,
-        before: '',
-        isStarted: true,
-        isWritten: true,
-        expiresAt: Infinity,
-        waitingSince: NOW,
-        isTaken: false,
-        shown: null,
-        behind: null,
-      },
-    ],
-    {},
-  )
-}
+export const outOn = (open: Block[], ...press: Parameters<typeof sentOut>): Block[] =>
+  drawOuts(open, [sentOut(...press)], {})
 
 export const ALL = ['d11', 'd12', 'd13', 'd15']
 

@@ -48,7 +48,7 @@ test('a on a PR whose review is a day late asks for the review again', () => {
   const screen = screenOf({ view: sessionView(session, NOW, SETTLED_MS, NO_HOLDS) })
   const on = withCursorOn(onPage, REVIEW_LINE)
 
-  expect(text(screen, on)).toContain('No review for 1 day')
+  expect(text(screen, on)).toContain('Waiting on a reviewer · 1d')
   expect(text(screen, on)).toContain('Ask again')
   expect(keyed(screen, on, 'a').press).toEqual({ action: 'pr-ask-review', ref: FIX_REF })
 })

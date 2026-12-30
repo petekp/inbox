@@ -235,9 +235,9 @@ export function drawPanel(
     } else if (e.kind === 'page') {
       const start = body.length
       subjectAt.push(...e.seen.map(id => [id, start] as [string, number]))
-      const isSelected = e.id !== null && e.id === pageSelected?.id
-      body.push(...e.draw(d, isSelected))
-      if (isSelected) pageSelectedAt = [start, body.length - 1]
+      const selectedId = e.ids.find(id => id === pageSelected?.id) ?? null
+      body.push(...e.draw(d, selectedId))
+      if (selectedId !== null) pageSelectedAt = [start, body.length - 1]
     } else if (e.kind === 'banner') body.push(...bannerLines(e.banner, width, style))
     else if (e.kind === 'key')
       body.push(

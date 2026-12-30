@@ -20,6 +20,7 @@ import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
+import type { PrNumber } from './pr-number'
 import { styledWordsOf } from './styled-words'
 import type { StyledWord } from './styled-words'
 
@@ -280,8 +281,8 @@ export type StatusLine = {
    * done (✓), else plain.
    */
   nameLevel: NameLevel
-  /** The name's color where it takes a tone in place of its level: an ask's words, in the tone of the ask's kind. */
-  nameTone?: StatusAskRow['tone']
+  /** The name's color where it takes a tone in place of its level: an ask's words, in the tone of its kind, or a failure's. */
+  nameTone?: StatusAskRow['tone'] | 'error'
   /** A step's `changedAwayAt`, whose name takes the blue of what just changed for a moment. */
   changedAwayAt?: number | null
   /** `isPhrase` lets it wrap at its spaces, as a PR's state does. */
@@ -300,13 +301,17 @@ export type StatusLine = {
   helpColumn?: string[]
   opens?: SessionKey
   /** Lines under the name, each at its text level: where it stands and what it merged. */
-  under: { text: string; level: TextLevel }[]
+  under: { text: string; level: TextLevel; isError?: true }[]
   /** The Prev line under those. */
   was?: string | null
   buttons: Button[]
   tree?: TreeStroke[]
   /** In a Status list, the space from the line above, from `statusGaps`. */
   gapAbove?: number
+  /** The PRs whose numbers end its first line. */
+  numbers?: PrNumber[]
+  /** One of several PRs of the line above, which it belongs to. */
+  isUnderName?: true
 }
 
 /** A PR's title line and the line under it: its number and title, where it stands, and its buttons. */

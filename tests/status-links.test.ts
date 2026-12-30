@@ -29,8 +29,16 @@ const openPr = (ref = REF) => ({
   number: 31,
   title: 'Add pinch-to-dismiss to glances',
   isDraft: false,
-  summary: 'Waiting: needs approval',
-  review: null,
+  line: {
+    ref,
+    number: '#31',
+    title: 'Add pinch-to-dismiss to glances',
+    state: { text: 'Needs approval', tone: 'muted' as const },
+    open: null,
+    opening: null,
+    key: null,
+  },
+  isReviewSaid: false,
   isOnTab: true,
 })
 
@@ -66,7 +74,7 @@ const linksIn = (rows: readonly StatusRow[]) =>
 
 const PR_LINK = {
   text: '#31 Add pinch-to-dismiss to glances',
-  state: 'Waiting: needs approval',
+  state: 'Needs approval',
   keys: [{ label: 'View PR', press: { action: 'show-row', tab: 'prs', id: prMarkId(REF) } }],
 }
 
@@ -306,7 +314,7 @@ test('work that names more than two rows links to the first two, its PR first', 
 test('the Status of a session with an open PR links to the row its PRs tab draws', () => {
   const v = sessionView(demoSession(NOW, 'Claude'), NOW, 0)
   const rows = [...v.statusPage.rows, ...(v.statusPage.goal?.milestones.flatMap(m => m.rows) ?? [])]
-  expect(linksIn(rows)).toEqual([{ ...PR_LINK, state: 'Blocked: conflicts with main' }])
+  expect(linksIn(rows)).toEqual([{ ...PR_LINK, state: 'Conflicts with main' }])
   expect(v.prs.drawn.map(d => d.pr.ref)).toContain(REF)
 })
 

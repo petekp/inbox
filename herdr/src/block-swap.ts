@@ -8,7 +8,7 @@ import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 
 /** The parts of a Status line, of a label heading, of the note about an absence, or of a project, a goal or a line of work on All, that fade on their own as they change. */
-export type StatusPart = 'mark' | 'name' | 'owner' | 'under' | 'was' | 'buttons'
+export type StatusPart = 'mark' | 'name' | 'owner' | 'numbers' | 'under' | 'was' | 'buttons'
 
 type LabelHeading = Extract<Block, { kind: 'heading' }>
 
@@ -26,7 +26,7 @@ const isParted = (b: Block): b is Parted =>
   b.kind === 'work' ||
   (b.kind === 'heading' && b.isLabel)
 
-const STATUS_PARTS: readonly StatusPart[] = ['mark', 'name', 'owner', 'under', 'was', 'buttons']
+const STATUS_PARTS: readonly StatusPart[] = ['mark', 'name', 'owner', 'numbers', 'under', 'was', 'buttons']
 
 const markKeyOf = (mark: StatusLine['mark']) => (mark ? `${mark.text} ${mark.tone}` : '')
 const labelsOf = (buttons: StatusLine['buttons']) => buttons.map(b => b.label).join('\n')
@@ -51,7 +51,8 @@ function partTextsOf(s: Parted): Partial<Record<StatusPart, string>> {
     mark: markKeyOf(s.mark),
     name: `${s.name} ${s.nameTone ?? ''}`,
     owner: s.owner ? `${s.owner.text} ${s.owner.tone}` : '',
-    under: s.under.map(l => l.text).join('\n'),
+    numbers: (s.numbers ?? []).map(n => n.text).join(' '),
+    under: s.under.map(l => `${l.isError ? 'error ' : ''}${l.text}`).join('\n'),
     was: s.was ?? '',
     buttons: labelsOf(s.buttons),
   }
@@ -272,6 +273,7 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
     name: held('name') ? from.name : b.name,
     nameTone: held('name') ? from.nameTone : b.nameTone,
     ...(held('owner') ? { owner: from.owner } : {}),
+    ...(held('numbers') ? { numbers: from.numbers } : {}),
     under: held('under') ? from.under : b.under,
     was: held('was') ? from.was : b.was,
     buttons: held('buttons') ? from.buttons : b.buttons,

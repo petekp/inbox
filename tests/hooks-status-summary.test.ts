@@ -166,7 +166,7 @@ function answerWithLateReview() {
 }
 
 for (const look of ['terminal', 'desktop'] as const)
-  test(`in the ${look} look, Ask again on a PR whose review is a day late asks the agent once, and its line says so in place of the button`, async ($, on) => {
+  test(`in the ${look} look, Ask again on a PR whose review is a day late asks the agent once, and its button says so`, async ($, on) => {
     const { clock, pane } = await statusOf($, on, look, withLateReview(awaySession(), NOW), answerWithLateReview)
     const ask = `pr-ask-review-${REVIEW_LINE}`
     if (look === 'terminal')
@@ -174,11 +174,13 @@ for (const look of ['terminal', 'desktop'] as const)
         await pane.press({ key: 'next' })
         await clock.settle()
       }
-    expect(await pane.find({ text: /No\sreview\sfor\s1\sday/ })).toBeDefined()
+    expect(await pane.find({ text: /Waiting\son\sa\sreviewer\s·\s1d/ })).toBeDefined()
 
     await pane.press({ key: look === 'terminal' ? `${ask}-key` : ask })
     await clock.settle()
     expect(w.sent).toEqual([expect.stringContaining('Ask again for a review of PR #12')])
-    expect(await pane.find({ text: /Asking\sfor\sa\sreview…/ })).toBeDefined()
-    expect(await pane.find({ key: ask })).toBeUndefined()
+    expect((await pane.find({ key: ask }))?.text).toMatch(/Asking\sfor\sa\sreview…$/)
+    await pane.press({ key: ask })
+    await clock.settle()
+    expect(w.sent.length).toBe(1)
   })

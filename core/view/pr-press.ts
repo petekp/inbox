@@ -1,10 +1,10 @@
 import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { Effect } from './press-reducer'
 import type { PrActionId, RowPress } from '../domain/presses'
-import { isAgain, outAction, pressFeedbackIn, pressOutAction } from './feedback'
+import { isAgain, outAction, pressFeedbackIn, pressOutAction, WORKING_LABELS } from './feedback'
 import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
 import type { ActionEmphasis, SessionKey } from './rows'
-import type { PressState } from './feedback'
+import type { Feedback, PressState } from './feedback'
 import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
 import { failedSibling, isSameRun, runOf } from '../domain/pr-checks'
 import { checkKey } from '../domain/prs'
@@ -139,6 +139,16 @@ export const PR_READ_FIRST_LABELS: Record<PrReadFirstPress['action'] | PrStaleRe
   'pr-address-all': 'Address all',
   'pr-merge': 'Merge',
   'thread-address': 'Address',
+}
+
+/**
+ * What a PR's button on the Status page reads while its press is out: "Fixing…", or "Queued: Fix" while the message waits
+ * for the agent. `f` is the press's status, or null before the host has recorded it.
+ */
+export function pressOutLabel(action: PrPress['action'], label: string, f: Feedback | null = null): string {
+  if (f?.is === 'queued') return f.label
+
+  return action === 'check-rerun' ? 'Starting a re-run…' : (WORKING_LABELS[action] ?? label)
 }
 
 export function isPrStaleReadPress(p: PrPress): p is PrStaleReadPress {

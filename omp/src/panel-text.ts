@@ -187,6 +187,18 @@ export function indentedWithReason(
   return lines.map(line => ' '.repeat(indent) + line.map(x => (x.isWhy ? s.dim(x.text) : x.text)).join(''))
 }
 
+/** `text` wrapped to `room` cells, at most `maxLines` lines and cut with an ellipsis past them, each line painted. */
+export function pageText(text: string, room: number, maxLines: number, paint: (t: string) => string): string[] {
+  const wrapped = wrapText(text, room)
+  const lines = wrapped.slice(0, maxLines)
+  if (wrapped.length > lines.length) {
+    const last = lines.pop() ?? ''
+    lines.push(`${cutForEllipsis(last, t => cellWidth(t) <= room)}…`)
+  }
+
+  return lines.map(l => paint(l))
+}
+
 /** `text`, the agent's words with inline Markdown, drawn as `indented` draws plain text: wrapped and cut after `maxLines`. */
 export function inlineIndented(
   text: string,
