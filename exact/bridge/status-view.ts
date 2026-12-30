@@ -73,10 +73,10 @@ export function projectStatus(
   const goalKeys = empty?.under?.is === 'set-goal' ? empty.under.keys : goalKeyPlan(page)
   const statusHeadingActions = goalKeys.map(mapGoalKey)
   const statusSuggested = projectSuggested(page, id => folds.includes(id), mapGoalKey)
-  // A press request does not say which suggestion the person picked, so each one's keys are allowed.
-  page.suggested.flatMap(s => suggestionKeys(s.text)).forEach(mapGoalKey)
+  // A press request does not say which suggestion the person picked, and a goal field stays open while another one leads.
+  const suggestionActions = page.suggested.flatMap(s => suggestionKeys(s.text)).map(mapGoalKey)
   const isGoalShown = !empty && (goal !== null || page.suggested.length === 0)
-  const statusActions = [...statusHeadingActions, ...statusSuggested.actions, ...statusSuggested.others]
+  const statusActions = [...statusHeadingActions, ...suggestionActions, ...statusSuggested.others]
   const emptyFieldActions = [...statusHeadingActions, ...statusSuggested.others]
   const projection = {
     statusGoalHint: GOAL_FIELD.placeholder,

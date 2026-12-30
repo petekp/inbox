@@ -35,11 +35,12 @@ function suggestionOf(op: Extract<Op, { kind: 'suggest' }>): GoalSuggestion | nu
   }
 }
 
-/** `o` with the suggestions an answer wrote in place of the saved ones. An answer with no SUGGEST line leaves them. */
+/** `o` with the suggestions an answer wrote in place of the saved ones. They stay when it wrote none that can be used, unless it says there are none. */
 export function withSuggestionLines(o: SessionStatus, ops: readonly Op[]): SessionStatus {
   const lines = ops.filter(op => op.kind === 'suggest' || op.kind === 'no-suggest')
-  if (lines.length === 0) return o
   const written = lines.flatMap(op => (op.kind === 'suggest' ? (suggestionOf(op) ?? []) : []))
+  const saysNone = lines.some(op => op.kind === 'no-suggest')
+  if (written.length === 0 && !saysNone) return o
 
   return { ...o, suggestions: written.slice(0, SUGGESTIONS_MAX) }
 }

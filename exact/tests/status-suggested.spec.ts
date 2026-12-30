@@ -86,6 +86,20 @@ test('a picked suggestion can be started and edited by a press that does not nam
   ])
 })
 
+test('a field opened from a suggestion still sets the goal with its steps once another one leads', async () => {
+  const editOf = (actions: Awaited<ReturnType<typeof project>>['snapshot']['statusActions'], text: string) =>
+    actions.find(a => a.action === 'type-goal' && a.text === text)
+  const { snapshot, allowed } = await project(withNoGoal(2), [suggestionId(DIM_ROOM)])
+
+  expect(snapshot.statusSuggested.text).toBe(DIM_ROOM)
+  expect(allowed.get(editOf(snapshot.statusActions, RESTART)?.key ?? '')?.press).toEqual({
+    action: 'type',
+    id: 'goal',
+    text: '',
+    from: RESTART,
+  })
+})
+
 test('with no suggestion the goal section stays as it is', async () => {
   const { snapshot } = await project(withNoGoal(0))
   expect(snapshot.statusSuggested).toEqual(NO_SUGGESTED)

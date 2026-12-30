@@ -50,7 +50,7 @@ export function suggestAsk(o: SessionStatus | null, { findings = [], closedFindi
       ? []
       : list(
           'closed-findings',
-          closedFindings.slice(-EVIDENCE_READ).map(f => f.title),
+          closedFindings.slice(-EVIDENCE_READ).map(f => clipWords(f.title, FINDING_READ_WORDS)),
         )),
   ].join(NL)
 }
