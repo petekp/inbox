@@ -38,6 +38,8 @@ export type ListScreen = Partial<StillInputs> & {
   isOpening?: boolean
   /** Whether a coordinator's page has a row of its own on the tab, which the cursor is on until the person moves it. */
   hasOwnRow?: boolean
+  /** Whether that row gives the cursor to a question that stopped a session the coordinator runs. */
+  yieldsToStopping?: boolean
   collapsedRows?: ReadonlySet<string>
   optionsShown?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>

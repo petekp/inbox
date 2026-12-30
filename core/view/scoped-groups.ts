@@ -1,4 +1,5 @@
 import { API_ERROR_STOPS, isApiErrorStop } from './scoped-resume'
+import { askNeedRank } from '../domain/ask-order'
 import { sessionDisplayName, type Scope, type SessionKey } from '../domain/session-tree'
 import type { ScopedAskRow, ScopedFindingRow } from './scoped-view'
 
@@ -53,23 +54,29 @@ function compareAskRecency(a: ScopedAskRow, b: ScopedAskRow): number {
   return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id)
 }
 
+/** Whether the ask is a question that its agent has stopped for. */
+export const isStopping = ({ ask }: ScopedAskRow): boolean => ask.stopsAgent === true
+
+const compareStopping = (a: ScopedAskRow, b: ScopedAskRow): number => Number(isStopping(b)) - Number(isStopping(a))
+
 /** Questions before tasks, then the more urgent, then the newer. */
 export function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind)
   if (kindDiff !== 0) return kindDiff
-  if (a.tier !== b.tier) return a.tier - b.tier
-  return compareAskRecency(a, b)
+  return askNeedRank(a.ask) - askNeedRank(b.ask) || compareAskRecency(a, b)
 }
 
 /**
- * As `compareGroupedAsks`, with the asks of session `own` first among the questions, and among the tasks. Those compare
- * as equal, so a stable sort keeps them as the session's summary lists them, which is the order of its own Asks tab.
+ * As `compareGroupedAsks`, with the questions that stopped an agent first, then the asks of session `own` first among
+ * the questions, and among the tasks. Those compare as equal, so a stable sort keeps them as the session's summary lists
+ * them, which is the order of its own Asks tab.
  */
 export function compareAsksOwnFirst(own: SessionKey): (a: ScopedAskRow, b: ScopedAskRow) => number {
   const otherRank = (row: ScopedAskRow) => (row.sessionKey === own ? 0 : 1)
 
   return (a, b) => {
-    const placeDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind) || otherRank(a) - otherRank(b)
+    const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind)
+    const placeDiff = kindDiff || compareStopping(a, b) || otherRank(a) - otherRank(b)
     const areBothOwn = otherRank(a) === 0 && otherRank(b) === 0
 
     return placeDiff !== 0 || areBothOwn ? placeDiff : compareGroupedAsks(a, b)
@@ -102,6 +109,7 @@ export function groupScopedAsks(
       label: string
       direct: boolean
       sessionKey?: SessionKey
+      hasStopping: boolean
       hasQuestion: boolean
       hasTier2: boolean
       latestQuestionAt: number
@@ -125,6 +133,7 @@ export function groupScopedAsks(
         label,
         direct,
         sessionKey,
+        hasStopping: false,
         hasQuestion: false,
         hasTier2: false,
         latestQuestionAt: 0,
@@ -133,6 +142,7 @@ export function groupScopedAsks(
       }
       byDomain.set(id, entry)
     }
+    if (isStopping(row)) entry.hasStopping = true
     if (row.ask.kind === 'question') {
       entry.hasQuestion = true
       if (row.ask.at > entry.latestQuestionAt) entry.latestQuestionAt = row.ask.at
@@ -148,6 +158,7 @@ export function groupScopedAsks(
     groups.push({ ...NEEDS_YOU_NOW, urgent: true, rows: [...urgent].sort(compareUrgentAsks) })
   }
   const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.hasStopping !== b.hasStopping) return a.hasStopping ? -1 : 1
     if (a.direct !== b.direct) return a.direct ? -1 : 1
     if (a.hasQuestion !== b.hasQuestion) return a.hasQuestion ? -1 : 1
     if (a.hasTier2 !== b.hasTier2) return a.hasTier2 ? -1 : 1

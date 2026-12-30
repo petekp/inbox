@@ -433,6 +433,7 @@ export class ScopedList {
       lastAt !== null &&
       lastAt.tab === at.tab &&
       lastAt.hasOwnRow === at.hasOwnRow &&
+      lastAt.yieldsToStopping === at.yieldsToStopping &&
       lastAt.hasRuns === at.hasRuns &&
       lastAt.projectsUse === at.projectsUse
     const isReading = lastRows?.projects?.isReading === true

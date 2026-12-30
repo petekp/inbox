@@ -10,7 +10,12 @@ import type { HistoryPlace } from '../core/runtime/history-store'
 import { EMPTY } from '../core/domain/ledger'
 import { closeByAgent, closeItem } from '../core/domain/ledger-close'
 import { CLAUDE_CODE } from '../core/domain/model-text'
-import { historyFileName, questionHistory, RECORD_LIST_AFTER_MS } from '../core/domain/question-history'
+import {
+  historyFileName,
+  isHistoryChanged,
+  questionHistory,
+  RECORD_LIST_AFTER_MS,
+} from '../core/domain/question-history'
 import type { HistoryFile } from '../core/domain/question-history'
 import { emptySession } from '../core/view/session-files'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -161,6 +166,56 @@ describe('the question history', () => {
     expect(questionHistory(kept, s, { host: 'codex', session: 's1', repo: null }, NOW + 181 * DAY).questions).toEqual(
       [],
     )
+  })
+
+  describe('of an answer that changed', () => {
+    const place = { host: 'codex', session: 's1', repo: null } as const
+    const recommended = { ...asked, rec: 'Yes' }
+    const open: Session = { ...emptySession(), ledger: { ...EMPTY, items: [recommended] } }
+    const answered = (answer: string, at: number): Session => ({
+      ...open,
+      ledger: closeItem(open.ledger, 'i1', { how: 'answered', outcome: answer }, at),
+    })
+    const first = questionHistory(null, answered('Yes', NOW), place, NOW)
+
+    test('keeps the option the agent recommended beside the answer', () => {
+      expect(first.questions.map(q => [q.answer, q.rec])).toEqual([['Yes', 'Yes']])
+      expect(first).not.toHaveProperty('changed')
+    })
+
+    test('keeps the answer apart once its question opens again, and through the next answer', () => {
+      const reopened = questionHistory(first, open, place, NOW + DAY)
+      const again = questionHistory(reopened, answered('No', NOW + 2 * DAY), place, NOW + 2 * DAY)
+
+      expect(isHistoryChanged(first, reopened)).toBe(true)
+      expect(reopened.questions).toEqual([])
+      for (const { changed } of [reopened, again])
+        expect(changed).toMatchObject([
+          { id: 'i1', answer: 'Yes', rec: 'Yes', answeredAt: NOW, changedAt: NOW + DAY, change: 'reopened' },
+        ])
+      expect(again.questions.map(q => q.answer)).toEqual(['No'])
+    })
+
+    test('keeps the answer a later one replaced', () => {
+      const replaced = questionHistory(first, answered('No', NOW + DAY), place, NOW + DAY)
+
+      expect(replaced.questions.map(q => q.answer)).toEqual(['No'])
+      expect(replaced.changed).toMatchObject([{ answer: 'Yes', changedAt: NOW + DAY, change: 'replaced' }])
+    })
+
+    test('says nothing changed for the same answer read again, or for a file from before', () => {
+      const { rec: _rec, ...older } = first.questions[0] ?? { rec: null }
+      const before = { ...first, questions: [older] } as HistoryFile
+
+      for (const previous of [first, before])
+        expect(questionHistory(previous, answered('Yes', NOW), place, NOW + DAY)).not.toHaveProperty('changed')
+    })
+
+    test('forgets it with the answer’s own keep window', () => {
+      const reopened = questionHistory(first, open, place, NOW + DAY)
+
+      expect(questionHistory(reopened, open, place, NOW + 181 * DAY)).not.toHaveProperty('changed')
+    })
   })
 })
 

@@ -14,7 +14,7 @@ import {
   type BlockedAgent,
   type ShownOrder,
 } from './scoped-cards'
-import { compareGroupedAsks, compareGroupedFindings } from './scoped-groups'
+import { compareGroupedAsks, compareGroupedFindings, isStopping } from './scoped-groups'
 import { scopedAskId } from './scoped-plan'
 import { isApiErrorStop } from './scoped-resume'
 import { sessionMark } from './scoped-status'
@@ -65,6 +65,11 @@ export type CoordinatorPage = {
   blockedAgents: PageBlockedAgent[]
   /** The questions, tasks, issues and opportunities each keep the place of a row a press settled, for now. */
   questions: ScopedAskRow[]
+  /**
+   * The ids of the first of `questions`, which come before the coordinator's own that stop nothing: those that had
+   * stopped their agent as the person came to the page.
+   */
+  leads: ReadonlySet<string>
   tasks: ScopedAskRow[]
   issues: ScopedFindingRow[]
   opportunities: ScopedFindingRow[]
@@ -87,6 +92,11 @@ export const scopedFindingId = (row: ScopedFindingRow): string => `scoped:${row.
 
 /** An ask's place in the kept order, by kind, since questions and tasks are separate lists. */
 const askPlace = (row: ScopedAskRow): string => `${row.ask.kind} ${scopedAskId(row)}`
+
+const leadPlace = (rowId: string): string => `leads ${rowId}`
+
+/** Whether question `rowId` was among the page's `leads` when `order` was shown. It then leads while the person stays. */
+export const isLeadIn = (order: ShownOrder, rowId: string): boolean => order.some(p => p.id === leadPlace(rowId))
 
 /** The sessions `node` runs. The ones an ended session left behind follow it, so the page still lists them. */
 const runBy = (node: ScopedStatusNode): ScopedStatusNode[] =>
@@ -123,6 +133,9 @@ export function coordinatorPage(
   const settledAsks = view.settled.asks.filter(isUnder).map(fromSession)
   const settledFindings = view.settled.findings.filter(isUnder).map(fromSession)
   const listedAsks = inShownOrder([...waitingAsks, ...settledAsks].sort(compareGroupedAsks), askPlace)
+  const isSortedAfresh = isOpening || order.length === 0
+  const isLead = (row: ScopedAskRow) => (isSortedAfresh ? isStopping(row) : isLeadIn(order, scopedAskId(row)))
+  const leads = new Set(listedAsks.filter(isLead).map(scopedAskId))
   const listedFindings = inShownOrder([...findings, ...settledFindings].sort(compareGroupedFindings), scopedFindingId)
   const blockedAgents = inShownOrder(blocked, a => a.id).map(a => ({
     ...a,
@@ -153,6 +166,7 @@ export function coordinatorPage(
     apiErrorStops: view.asks.filter(isApiErrorStop),
     blockedAgents,
     questions: listedAsks.filter(row => row.ask.kind === 'question'),
+    leads,
     tasks: listedAsks.filter(row => row.ask.kind === 'task'),
     issues: listedFindings.filter(row => row.finding.kind === 'issue'),
     opportunities: listedFindings.filter(row => row.finding.kind !== 'issue'),
@@ -163,6 +177,7 @@ export function coordinatorPage(
     order: orderWith([
       ...blockedAgents.map(a => a.id),
       ...listedAsks.map(askPlace),
+      ...[...leads].map(leadPlace),
       ...listedFindings.map(scopedFindingId),
     ]),
   }

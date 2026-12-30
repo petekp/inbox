@@ -1,3 +1,4 @@
+import { saysItStops } from '../../core/domain/ask-order'
 import type { NamedSession } from '../../core/domain/named-session'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { drawnLists, latestUndo, steppedIndex, tabUndos } from '../../core/view/action-plan'
@@ -45,6 +46,17 @@ export type DrawnOn = {
 export const hasOwnRow = ({ ui, view }: Pick<SessionPage, 'ui' | 'view'>): boolean =>
   ui.typing !== null || (view !== null && selectedOf(ui, view, ui.tab) !== null)
 
+/** Whether the cursor of Asks went by itself, or as a press closed a row, to a row of the page that stops no agent. */
+function yieldsToStopping({ ui, view }: Pick<SessionPage, 'ui' | 'view'>): boolean {
+  const cursor = ui.selection.needsYou
+  const isPicked = ui.typing !== null || (cursor.id !== null && cursor.pressMovedAt === undefined)
+  if (ui.tab !== 'needsYou' || view === null || isPicked) return false
+  const id = selectedOf(ui, view, ui.tab)
+  const item = view.needsYou.questions.find(r => r.id === id)?.item
+
+  return id !== null && !(item && saysItStops(item))
+}
+
 /** Whether `tab` has nothing of the page's own session, once its inbox was read, so the list of projects can fill it. */
 export function isTabEmpty(
   { ui, readSession }: Pick<SessionPage, 'ui' | 'readSession'>,
@@ -69,7 +81,7 @@ export function tabRowsOf(
 ): TabRows {
   const { ui } = page
   const { tab } = ui
-  const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), hasRuns }
+  const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), yieldsToStopping: yieldsToStopping({ ui, view }), hasRuns }
   if (isTabEmpty(page, view, tab, now)) return { ...at, projectsUse: 'all' }
 
   return { ...at, projectsUse: last.tab === tab && last.rows.length > 0 ? 'kept' : 'none' }
@@ -92,6 +104,7 @@ export function clickOwnTitle(
   const isHeldOpen = view !== null && openRowOf(page.ui, view, page.ui.tab) === id
   if (isCursorElsewhere && isHeldOpen && !isAll) {
     runs.list.yieldCursor()
+    page.apply([{ type: 'select', tab: page.ui.tab, id, by: 'click' }], cx)
     return cx.notify()
   }
   page.apply(titleClickEvents(id, isOpen, isAll), cx)

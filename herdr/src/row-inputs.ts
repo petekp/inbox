@@ -44,6 +44,11 @@ export type TabRows = {
   tab: ShownTab
   /** Whether the page has a row of its own there, which the cursor is on until the person moves it. */
   hasOwnRow: boolean
+  /**
+   * Whether the cursor went to that row by itself and the row stops no agent. A question that stopped a session the page
+   * runs then opens in its place.
+   */
+  yieldsToStopping: boolean
   /** Whether the page's session runs others, whose rows it draws among its own. */
   hasRuns: boolean
   /**
@@ -188,6 +193,7 @@ const INPUTS: Rules<RowInputs> = {
   scope: byText,
   tab: replaced,
   hasOwnRow: replaced,
+  yieldsToStopping: replaced,
   hasRuns: replaced,
   projectsUse: replaced,
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),

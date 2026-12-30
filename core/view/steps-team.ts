@@ -17,6 +17,8 @@ export type TeamNeed = Pick<StatusAskRow, 'mark' | 'tone' | 'text' | 'ask'> & {
   childId: string | null
   /** Whether its session can do nothing until the person acts, as at a stopped turn or an open dialog. */
   isHolding: boolean
+  /** Whether it comes before the coordinator's own questions that stop nothing, as `leads` of its page says. */
+  leads: boolean
 }
 
 /** What the sessions a coordinator runs add to its Status. */
@@ -122,6 +124,7 @@ export function teamOf(
       from: nameOf.get(row.sessionKey) ?? sessionDisplayName(row.sessionName),
       childId: helperFor(row),
       isHolding: holdsUp(row),
+      leads: page.leads.has(scopedAskId(row)),
     }
   }
   const agentNeed = (a: PageBlockedAgent): TeamNeed => {
@@ -134,6 +137,7 @@ export function teamOf(
       from: a.startedBy?.name ?? null,
       childId: helperOfAgent(a, a.startedBy === null, running, helperOf)?.id ?? null,
       isHolding: true,
+      leads: false,
     }
   }
   const isOpen = (row: ScopedAskRow) => !row.settled

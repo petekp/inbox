@@ -1,5 +1,6 @@
 import type { HomeKey } from './session-homes'
 import type { SessionKey } from '../../core/domain/session-tree'
+import { isLeadIn } from '../../core/view/coordinator-page'
 import { firstUnsent, rowAfterClose } from '../../core/view/open-row'
 import { namedIn } from '../../core/view/go-there'
 import type { ShownOrder } from '../../core/view/scoped-cards'
@@ -113,9 +114,8 @@ function drawPageRows(
   const { selectedKey, clock, lookup } = screen
   const { firstReadsUntil } = inputs
   const isOnProject = selectedKey !== null && last.stops.includes(selectedKey)
-  const runs = hasRuns
-    ? drawCoordinatorRows({ ...screen, hasOwnRow: screen.hasOwnRow || isOnProject }, pageKey, tab)
-    : NO_SCOPED_ROWS()
+  const cursor = isOnProject ? { hasOwnRow: true, yieldsToStopping: false } : {}
+  const runs = hasRuns ? drawCoordinatorRows({ ...screen, ...cursor }, pageKey, tab) : NO_SCOPED_ROWS()
   const { under } = runs
   const rowsOnTab =
     tab === 'prs'
@@ -168,7 +168,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const every = () => (everySession ??= scopedViewOf(held, { kind: 'all' }, settled))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
-    const { broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs
+    const { yieldsToStopping, broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs
     const screen: ListScreen = {
       view,
       followedKey,
@@ -180,6 +180,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       shownOrder,
       isOpening,
       hasOwnRow,
+      yieldsToStopping,
       broughtBack,
       pressErrors,
       localResults,
@@ -236,7 +237,14 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
 
     return firstUnsent(scopedWaits(shownIds, rows), lastRowIds, isScopedUnsent(rows))
   }
-  const nextKey = goneKey === null ? (selectedKey ?? backKey()) : keyAfter(goneKey)
+  /** The row after `gone`, or null when a row of the page's own comes before it. */
+  const drawnAfter = (gone: string) => {
+    const after = keyAfter(gone)
+    const isOwnNext = hasOwnRow && isLeadIn(inputs.shownOrder, gone) && !isLeadIn(inputs.shownOrder, after ?? '')
+
+    return isOwnNext ? null : after
+  }
+  const nextKey = goneKey === null ? (selectedKey ?? backKey()) : drawnAfter(goneKey)
   const result = nextKey === selectedKey && goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)

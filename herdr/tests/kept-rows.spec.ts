@@ -115,6 +115,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   scope: () => groupScope(LEAD),
   tab: () => 'prs',
   hasOwnRow: hasOwnRow => !hasOwnRow,
+  yieldsToStopping: yields => !yields,
   hasRuns: hasRuns => !hasRuns,
   projectsUse: () => 'all',
   listed: listed => ({ ...listed, summaries: listed.summaries.slice(1) }),

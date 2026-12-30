@@ -1,3 +1,4 @@
+import { saysItStops, stoppingFirst } from '../../core/domain/ask-order'
 import type { RowPress } from '../../core/domain/presses'
 import type { RowView } from '../../core/view/rows'
 import {
@@ -270,14 +271,19 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
 
 type Group = { kind: GroupKind; title: string; rows: RowView[] }
 
-/** A group: its heading with the count that waits, its rows, then those of the sessions it runs. */
+/** A group: its heading with the count that waits, its rows, then those of the sessions it runs, as `stoppingFirst` puts them. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {
   const runRows = screen.under?.groups[g.kind] ?? []
 
   return [
     groupHeading(g, waitingCount(g.rows) + openCount(runRows)),
-    ...g.rows.map(r => rowBlock(r, ui, selected, screen)),
-    ...runRows,
+    ...stoppingFirst([
+      ...g.rows.map(r => ({
+        stops: r.item !== null && saysItStops(r.item),
+        rows: [rowBlock(r, ui, selected, screen)],
+      })),
+      ...runRows.map(b => ({ stops: screen.under?.page.leads.has(b.id) === true, rows: [b] })),
+    ]),
   ]
 }
 

@@ -119,6 +119,7 @@ export async function world(isGroup: boolean) {
   const tabRows = () => ({
     tab: at.tab,
     hasOwnRow: false,
+    yieldsToStopping: false,
     hasRuns: isGroup,
     projectsUse: 'none' as const,
   })

@@ -150,5 +150,6 @@ export const HERDR: LookTable = {
       kind: 'different',
       reason: "The suggestions' buttons take clicks only, since the Status page selects no row.",
     },
+    'stopping-questions-first': { kind: 'full' },
   },
 }

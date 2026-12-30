@@ -2,6 +2,7 @@ import type { SessionKey, SummaryStep } from '../domain/session-tree'
 import { PROJECTS_COPY, projectsPage, type Project } from './projects-page'
 import { isPutAway, sessionOf, type PutAway } from './put-away'
 import { everyUnder, isCoordinator, isOpenRow, type CardRow } from './scoped-cards'
+import { isStopping } from './scoped-groups'
 import type { ScopedStatusNode, ScopedView } from './scoped-view'
 
 /** How a project stands. The list shows the projects in this order, with a gap before the `idle` ones. */
@@ -57,8 +58,16 @@ const SPOKEN: Record<ProjectState, string> = {
 
 const isStop = (r: CardRow): boolean => r.is === 'ask' && r.row.ask.kind === 'stop'
 
-/** A project shows one row, so what the person can answer here comes before an agent that waits in its own terminal. */
-const waitRank = (r: CardRow): number => (isStop(r) ? 2 : r.is === 'agent' ? 1 : 0)
+/**
+ * A project shows one row, so what the person can answer here comes before an agent that waits in its own terminal, and
+ * a question that stopped its agent before them all.
+ */
+function waitRank(r: CardRow): number {
+  if (r.is === 'agent') return 2
+  if (isStop(r)) return 3
+
+  return isStopping(r.row) ? 0 : 1
+}
 
 /**
  * The session whose goal a project's line shows: its coordinator that has a goal, else the session that worked last. Of

@@ -31,6 +31,8 @@ export type SummaryAsk = {
   rec: string | null
   recReason: string | null
   isDesignChoice: boolean
+  /** Whether its agent has stopped until the person answers. Absent when not, and from an older summary. */
+  stopsAgent?: true
   desktopOnly: boolean
   at: number
   holdsUp: readonly string[]
