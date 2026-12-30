@@ -132,28 +132,28 @@ test('a save from before suggestions loads with none, and a damaged suggestion i
 })
 
 test('the page leads with the first suggestion or the picked one, and one pick lets go of the last', () => {
-  const { suggested } = page(afterRemoval([CSV, DOCS, SPEED].join('\n')), 50)
-  const [errors, guide, speed] = suggested.map(s => s.id)
+  const shown = page(afterRemoval([CSV, DOCS, SPEED].join('\n')), 50)
+  const [errors, guide, speed] = shown.suggested.map(s => s.id)
   if (errors === undefined || guide === undefined || speed === undefined) throw new Error('fewer than three')
   const picked = withOnePicked([errors, 'some-fold', guide], guide)
 
-  expect(suggestedPart(suggested, () => false, null)?.lead.id).toBe(errors)
+  expect(suggestedPart(shown, () => false, null)?.lead.id).toBe(errors)
   expect(picked).toEqual(['some-fold', guide])
-  const part = suggestedPart(suggested, id => picked.includes(id), null)
+  const part = suggestedPart(shown, id => picked.includes(id), null)
   expect([part?.lead.id, part?.others.map(x => x.id)]).toEqual([guide, [errors, speed]])
   expect(suggestionId('Import guide matches the new flow')).toBe(guide)
-  expect(suggestedPart([], () => false, null)).toBeNull()
+  expect(suggestedPart({ ...shown, suggested: [] }, () => false, null)).toBeNull()
 })
 
-test('the goal field opens in the lead’s place for Edit and in Something else…’s for that press, also over kept words', () => {
+test('the goal field opens in the lead’s place for Edit and in Something else…’s for that press, also over kept words and once an answer rewords the lead', () => {
   const overview = afterRemoval([CSV, DOCS].join('\n'))
-  const { suggested } = page(overview, 50)
-  const [errors, guide] = suggested
+  const shown = page(overview, 50)
+  const [errors, guide] = shown.suggested
   if (errors === undefined || guide === undefined) throw new Error('fewer than two')
   const bare = sessionWith({})
   const s = { ...bare, ledger: { ...bare.ledger, overview } }
-  const placeOf = (ui: UiState) => {
-    const part = suggestedPart(suggested, id => ui.statusUnfolded.includes(id), openGoalDraft(ui))
+  const placeOf = (ui: UiState, on = shown) => {
+    const part = suggestedPart(on, id => ui.statusUnfolded.includes(id), openGoalDraft(ui))
 
     return [part?.lead.text, part?.fieldAt, part?.keys.length]
   }
@@ -170,6 +170,9 @@ test('the goal field opens in the lead’s place for Edit and in Something else�
   expect(placeOf(swapped)).toEqual([guide.text, 'something-else', 2])
   const emptied = sent(edited, { type: 'close-field', id: 'goal', isDiscard: false }, open(''))
   expect(placeOf(emptied)).toEqual([errors.text, 'something-else', 2])
+  const reworded = page(afterRemoval([CSV.replace('name the bad row', 'say which row'), DOCS].join('\n')), 50)
+  expect(placeOf(edited, reworded)).toEqual(['Import errors say which row', 'lead', 0])
+  expect(placeOf(swapped, reworded)).toEqual([guide.text, 'something-else', 2])
   expect(emptied.drafts.goal?.text).toBe('Every import names its bad row')
 })
 
@@ -238,7 +241,7 @@ test('each goal Undo took off stays barred from an answer until the person start
   expect(upgradeStatus(JSON.parse(JSON.stringify(all)))?.undoneGoals).toEqual(all.undoneGoals)
 })
 
-test('an answer that read the started goal leaves the met goal Undo brought back as it was', () => {
+test('an answer that read the started goal leaves the met goal Undo brought back as it was, also after a second start and Undo', () => {
   const met = after(null, RUNNING.replace('working Import', 'done Import').replace('queued Error', 'done Error'), 20)
   const o = after(after(met, 'DONE: s1 | shipped', 30), DOCS, 40)
   const [suggestion] = suggestionsFor(o, 50)
@@ -247,7 +250,10 @@ test('an answer that read the started goal leaves the met goal Undo brought back
   const step = parseStatus('MILESTONE: working | Update the steps')
   if (step?.kind !== 'ops') throw new Error('no milestone line')
 
-  const answered = applyStatus(undone, step, 60, new Set(), 50)
-  expect(answered?.goal?.metAt).toBe(20)
-  expect(answered?.milestones).toEqual(undone.milestones)
+  const twice = undoStart(startSuggestion(undone, suggestion, 55))
+  for (const shown of [undone, twice]) {
+    const answered = applyStatus(shown, step, 60, new Set(), 50)
+    expect(answered?.goal?.metAt).toBe(20)
+    expect(answered?.milestones).toEqual(undone.milestones)
+  }
 })

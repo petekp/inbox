@@ -78,3 +78,34 @@ test('a reply taken back by a confirmed Undo is not sent again, and the same wor
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('another goal can start while an Undo on the goal waits for a busy agent, and each Undo takes back only the starts before it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-goal-undo-'))
+  try {
+    const storage = diskStorage(root)
+    const press = (key: string, undo = false) => ({
+      ...{ session: 'a'.repeat(64), key: key.repeat(64), row: 'goal', draft: '', text: '' },
+      ...(undo ? { undo } : {}),
+    })
+    const sent = async (key: string, undo = false) => {
+      const prepared = await prepareSubmission(storage, press(key, undo))
+      if (prepared.kind !== 'send') throw new Error('Missing intent')
+      return prepared.action.id
+    }
+    const firstStart = await sent('b')
+    const firstUndo = await sent('c', true)
+    const secondStart = await sent('d')
+    expect(await sent('d')).toBe(secondStart)
+    const secondUndo = await sent('e', true)
+    expect(await sent('e', true)).toBe(secondUndo)
+    expect(new Set([firstStart, firstUndo, secondStart, secondUndo]).size).toBe(4)
+
+    const waiting = async () => (await readPending(storage)).map(p => p.id).sort()
+    await settlePending(storage, firstUndo, true)
+    expect(await waiting()).toEqual([secondStart, secondUndo].sort())
+    await settlePending(storage, secondUndo, true)
+    expect(await waiting()).toEqual([])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

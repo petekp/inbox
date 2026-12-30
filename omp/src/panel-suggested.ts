@@ -24,7 +24,7 @@ const GOAL_FIELD_AT: Record<GoalFieldPlace, string> = {
 }
 
 const partOf = (page: StatusPage, ui: PanelUi) =>
-  suggestedPart(page.suggested, id => ui.statusUnfolded.includes(id), openGoalDraft(ui))
+  suggestedPart(page, id => ui.statusUnfolded.includes(id), openGoalDraft(ui))
 
 /**
  * The page's first lines while it suggests goals, or none: the best one with its evidence, steps and buttons, the rest,

@@ -70,7 +70,7 @@ export function projectStatus(
   }
   const goalKeys = empty?.under?.is === 'set-goal' ? empty.under.keys : goalKeyPlan(page)
   const statusHeadingActions = goalKeys.map(mapGoalKey)
-  const statusSuggested = projectSuggested(page.suggested, id => folds.includes(id), mapGoalKey)
+  const statusSuggested = projectSuggested(page, id => folds.includes(id), mapGoalKey)
   const isGoalShown = !empty && (goal !== null || page.suggested.length === 0)
   const statusActions = [...statusHeadingActions, ...statusSuggested.actions, ...statusSuggested.others]
   const projection = {

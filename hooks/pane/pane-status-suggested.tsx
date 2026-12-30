@@ -129,7 +129,7 @@ export function paneStatusSuggested(
 
   /** The page's first lines while it suggests goals, or none. With no goal, the goal's Undo sits on their heading. */
   return (): Drawn[] => {
-    const part = suggestedPart(page.suggested, isUnfolded, goalDraft)
+    const part = suggestedPart(page, isUnfolded, goalDraft)
     if (part === null) return []
     const headingKeys = page.goal === null ? statusKeys({ id: GOAL_KEYS_ID, keys: goalKeyPlan(page) }) : []
     const headingId = page.goal === null ? `status-${GOAL_KEYS_ID}` : 'suggested-heading'

@@ -29,7 +29,7 @@ export function suggestedBlocks(
   page: StatusPage,
   ui: Pick<StatusUi, 'isUnfolded' | 'goalField' | 'goalDraft'>,
 ): Block[] {
-  const part = suggestedPart(page.suggested, ui.isUnfolded, ui.goalDraft)
+  const part = suggestedPart(page, ui.isUnfolded, ui.goalDraft)
   if (part === null) return []
   const { lead, keys, others, somethingElse, fieldAt } = part
   const field: Block | null = ui.goalField && { kind: 'field', id: 'goal field', field: ui.goalField, isAtEdge: true }

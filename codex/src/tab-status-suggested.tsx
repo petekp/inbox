@@ -46,7 +46,11 @@ const OtherGoal = ({ id, text }: Pick<SuggestedPart['others'][number], 'id' | 't
 
 /** The goals the page suggests, under their heading: the best with its buttons, the rest, and the line that sets another. */
 export function SuggestedGoals({ page, suggested }: { page: StatusPage; suggested: readonly SuggestedGoal[] }) {
-  const part = suggestedPart(suggested, id => tabState.ui.statusUnfolded.includes(id), openGoalDraft(tabState.ui))
+  const part = suggestedPart(
+    { ...page, suggested },
+    id => tabState.ui.statusUnfolded.includes(id),
+    openGoalDraft(tabState.ui),
+  )
   if (part === null) return null
 
   return (

@@ -84,16 +84,20 @@ export const openGoalDraft = ({ typing, drafts }: Pick<UiState, 'typing' | 'draf
 
 /**
  * The part the page draws of `suggested`, or null with none. `isUnfolded` names the suggestion the person picked, and
- * `goalDraft` is the draft of the open goal field. A field whose first words are the lead's own takes the lead's place.
+ * `goalDraft` is the draft of the open goal field. A field whose first words are the lead's own takes the lead's place,
+ * and keeps it when a new answer rewords or drops that suggestion.
  */
 export function suggestedPart(
-  suggested: readonly SuggestedGoal[],
+  { suggested, goal }: { suggested: readonly SuggestedGoal[]; goal: StatusPage['goal'] },
   isUnfolded: (id: string) => boolean,
   goalDraft: Pick<Draft, 'seed'> | null,
 ): SuggestedPart | null {
   const lead = suggested.find(s => isUnfolded(s.id)) ?? suggested[0]
   if (lead === undefined) return null
-  const openAt = goalDraft?.seed === lead.text ? 'lead' : 'something-else'
+  const seed = goalDraft?.seed ?? ''
+  const isSeedOffered = [goal?.text, ...suggested.map(s => s.text)].includes(seed)
+  const isSuggestionGone = seed !== '' && !isSeedOffered && !isUnfolded(lead.id)
+  const openAt = seed === lead.text || isSuggestionGone ? 'lead' : 'something-else'
   const fieldAt = goalDraft === null ? null : openAt
 
   return {
