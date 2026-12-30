@@ -33,6 +33,7 @@ export const TOOLS = [
         demo: { type: 'boolean' },
         tab: { type: 'string' },
         shownRows: { type: 'object' },
+        isInView: { type: 'boolean' },
         ...HOLDS_SCHEMA_PROPERTIES,
       },
     },

@@ -36,7 +36,7 @@ import { ancestorCli, namedCli } from './cli'
 import {
   endTurn,
   heardState,
-  isTabOpen,
+  isTabInView,
   noteHook,
   notePrompt,
   patchFiles,
@@ -294,7 +294,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       }
       if (tool === DIALOG_TOOL) {
         const delegate = () => deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? Promise.resolve(null)
-        const isShown = (s: SessionState) => deps.herdrTerminal !== undefined || isTabOpen(s, now())
+        const isShown = (s: SessionState) => deps.herdrTerminal !== undefined || isTabInView(s, now())
         const isSubagent = input.agent_id !== undefined
         const call = { questions: toolInput.questions, callId: input.tool_use_id, isSubagent, isShown, delegate }
         const update = (change: (s: SessionState) => SessionState) =>

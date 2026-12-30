@@ -15,13 +15,23 @@ import { answerMessage } from './dialog-reply'
 import { withDialogAnswers } from './dialogs'
 import { screenTabOf } from '../../core/view/tabs'
 import type { Holds } from '../../core/view/timing'
-import { SETTLE_WINDOW_MS } from './settle'
+import { POLL_MS, SETTLE_WINDOW_MS } from './settle'
 import type { Heard, SessionState } from './state'
 import { CODEX } from './texts'
 import type { DelegateRead } from '../../core/remote/hc-terminals'
 
 export function isTabOpen(s: SessionState, now: number): boolean {
   return isMcpTabOpen(s.tabSeenAt, now)
+}
+
+const TAB_IN_VIEW_MS = POLL_MS + 1500
+
+/**
+ * Whether the Inbox tab is on screen, by what its page last said. A tab closed with its × stops polling without a word,
+ * so what it said holds for one poll and the time that poll may run late.
+ */
+export function isTabInView(s: SessionState, now: number): boolean {
+  return s.tabInViewAt > 0 && now - s.tabInViewAt < TAB_IN_VIEW_MS
 }
 
 /**

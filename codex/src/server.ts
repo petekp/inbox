@@ -221,7 +221,8 @@ export function makeServer(given: ServerDeps): Server {
             const shownTab = sentTab ?? s.shownTab
 
             const looked = lookOnView(s, shownTab, now(), shownRowsOf(args), holds.listInput)
-            return { ...withHolds(looked, holds), tabSeenAt: now(), shownTab }
+            const tabInViewAt = args.isInView === true ? now() : args.isInView === false ? 0 : s.tabInViewAt
+            return { ...withHolds(looked, holds), tabSeenAt: now(), tabInViewAt, shownTab }
           },
           now,
         )

@@ -51,6 +51,19 @@ test('the view request saves the tab the page shows, ignores a name that is not 
   )
 })
 
+test('the view request saves when the page was in view, until the page says it is hidden', async () => {
+  const { dir, call } = await setup(0, () => 100)
+  const view = async (args: Record<string, unknown>) => {
+    await call('inbox_view', args, { thread_id: 's1' })
+    return (await readState(dir, 's1')).tabInViewAt
+  }
+
+  assert.equal(await view({}), 0)
+  assert.equal(await view({ isInView: true }), 100)
+  assert.equal(await view({}), 100)
+  assert.equal(await view({ isInView: false }), 0)
+})
+
 test('a release build saves a Status the page names and starts a look', async () => {
   const server = await setup(0, () => 100)
   await updateState(server.dir, 's1', s => ({

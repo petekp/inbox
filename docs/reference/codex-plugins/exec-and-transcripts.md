@@ -141,6 +141,8 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
     any later turn, trimmed, starts and ends with those tags and its JSON names
     the question's id. It parses the JSON by cutting the tags off by their exact
     lengths, so nothing may stand outside them.
+  - A question whose turn ended within 0.3 s of the call got its text in the chat and no dialog card, with and without
+    Inbox. With the turn still running, the card opened [live 2026-12-30, app 26.1218.51550].
   - The dialog stays on screen until each of its questions is answered so or
     skipped with the close button. It does not close when its turn ends. Only
     its desktop notification ("Your assistant has a question") and the thread's
