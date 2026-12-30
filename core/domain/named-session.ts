@@ -9,6 +9,9 @@ export type NameableSession<K extends string = string> = {
   asks: readonly Ask[]
 }
 
+/** The session an ask sends the person to, and every open question and task there it can mean. */
+type Destination<K extends string> = { key: K; askIds: readonly string[] }
+
 /** The session an ask sends the person to, and the open question or task there it means. Null when that is not one. */
 export type NamedSession<K extends string = string> = { key: K; askId: string | null }
 
@@ -95,7 +98,7 @@ function namingOf(text: string, name: string): Naming | null {
 const spoken = (text: string) => ` ${words(text).join(' ')} `
 
 /** Whether an ask can be what `topic` is about: it shares most of the topic's telling words, and no number differs. */
-function fitsTopic(topic: string, { kind, title }: Ask): boolean {
+export function fitsTopic(topic: string, { kind, title }: Ask): boolean {
   const isOtherKind = topic.endsWith('?') && kind === 'task' && !title.endsWith('?')
   if (isOtherKind) return false
   if (words(topic).length > 1 && spoken(title).includes(spoken(topic))) return true
@@ -108,16 +111,15 @@ function fitsTopic(topic: string, { kind, title }: Ask): boolean {
   return shared > telling.length / 2 && !hasOtherNumber
 }
 
-/** The one of `asks` that an ask so worded means, or null when it means several or can't be told from another. */
-function meantAsk({ topic, around }: Naming, asks: readonly Ask[]): string | null {
-  if (SEVERAL_ASKS.test(around)) return null
+/** Each of `asks` that an ask so worded can mean. None when its words are about several. */
+function fittingAsks({ topic, around }: Naming, asks: readonly Ask[]): string[] {
+  if (SEVERAL_ASKS.test(around)) return []
   const otherKind = /\btask\b/i.test(around) ? 'question' : /\bquestion\b/i.test(around) ? 'task' : null
-  const [only, ...others] = asks.filter(ask => {
-    const isAsked = (ask.kind === 'question' || ask.kind === 'task') && ask.kind !== otherKind
-    return isAsked && (topic === '' || fitsTopic(topic, ask))
-  })
 
-  return others.length === 0 ? (only?.id ?? null) : null
+  return asks.flatMap(ask => {
+    const isAsked = (ask.kind === 'question' || ask.kind === 'task') && ask.kind !== otherKind
+    return isAsked && (topic === '' || fitsTopic(topic, ask)) ? [ask.id] : []
+  })
 }
 
 /**
@@ -125,10 +127,10 @@ function meantAsk({ topic, around }: Naming, asks: readonly Ask[]): string | nul
  * two share that name, and when the text has the name of another one anywhere else, since the wrong session is worse
  * than none.
  */
-export function namedSession<K extends string>(
+export function destinationOf<K extends string>(
   ask: string,
   sessions: readonly NameableSession<K>[],
-): NamedSession<K> | null {
+): Destination<K> | null {
   const text = withoutLead(ask)
   const known = sessions.map(session => ({
     session,
@@ -145,5 +147,17 @@ export function namedSession<K extends string>(
     other => other.session !== session && other.names.some(name => spotsOf(text, name).some(s => isOutside(s, name))),
   )
 
-  return namesAnother ? null : { key: session.key, askId: meantAsk(naming, session.asks) }
+  return namesAnother ? null : { key: session.key, askIds: fittingAsks(naming, session.asks) }
+}
+
+/** The session `destinationOf` finds, with the one question or task there that `ask` means. */
+export function namedSession<K extends string>(
+  ask: string,
+  sessions: readonly NameableSession<K>[],
+): NamedSession<K> | null {
+  const to = destinationOf(ask, sessions)
+  if (to === null) return null
+  const [only = null, ...others] = to.askIds
+
+  return { key: to.key, askId: others.length === 0 ? only : null }
 }

@@ -1,9 +1,12 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { sessionKeyOf } from '../core/domain/session-tree'
 import { writeSessionSummary } from '../core/remote/session-summary'
+import { sessionSummaryOf } from '../core/remote/summary'
+import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
-import { SETTLED_MS } from '../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import { memoryFiles } from './memory-summary-files'
 import { fakeHost } from './session-fake-host'
 import { runSummaryScript } from './session-script'
@@ -31,4 +34,20 @@ test('a written session summary lists each unfinished row once, through every st
     },
     (actual, expected, label) => expect(actual, label).toEqual(expected),
   )
+})
+
+test('a question answered with a request for its choices is not settled, since it comes back with them', () => {
+  const answered = { kind: 'question' as const, ask: 'Which runtime?', how: 'answered' as const, at: 1 }
+  const empty = emptySession()
+  const closed = [
+    { ...answered, id: 'q1', outcome: 'List the choices' },
+    { ...answered, id: 'q2', outcome: 'Node' },
+  ]
+  const session = { ...empty, ledger: { ...empty.ledger, closed } }
+  const summary = sessionSummaryOf({
+    ...{ sessionKey: sessionKeyOf('local', 'local', 's'), sessionId: 's', provider: 'local', client: 'claude-code' },
+    ...{ host: 'local', name: 's', project: null, agent: 'Claude', writtenAt: 2, session },
+    view: sessionView(session, 2, SETTLED_MS, NO_HOLDS),
+  })
+  expect(summary.settled).toEqual(['q2'])
 })

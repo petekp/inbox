@@ -332,8 +332,8 @@ export type Item = {
   waitsFor?: WaitsFor
 }
 
-/** Question or task `id` of session `session`, which was open there when text `ask` was first matched to it. */
-export type WaitsFor = { session: string; id: string; ask: string }
+/** Question or task `id` of session `session`, called `title` there. It was open when text `ask` was matched to it. */
+export type WaitsFor = { session: string; id: string; ask: string; title: string }
 
 /**
  * The offer to start the milestone `item.startsMilestone`, which the agent left to the person. `item` is in the ledger's

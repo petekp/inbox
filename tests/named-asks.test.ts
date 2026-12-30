@@ -79,6 +79,29 @@ describe('a task that sends the person to another session', () => {
     expect(s.open()).toEqual([])
   })
 
+  const HOURLY = { id: 'q3', kind: 'question', title: 'Should a failed charge retry every hour?' }
+
+  test('waits for the question that took the place of the one it meant', async () => {
+    const s = onSession()
+    await s.check([billing([RETRY])])
+    await s.check([billing([HOURLY], ['q1'])])
+    expect(s.open()).toEqual(['d1'])
+    await s.check([billing([], ['q1', 'q3'])])
+    expect(s.open()).toEqual([])
+  })
+
+  test('waits until every question it can mean is settled', async () => {
+    const s = onSession()
+    const DAILY = { id: 'q5', kind: 'question', title: 'Should a failed charge retry daily?' }
+    await s.check([billing([RETRY])])
+    await s.check([billing([RETRY, HOURLY, DAILY])])
+    await s.check([billing([HOURLY, DAILY], ['q1'])])
+    await s.check([billing([DAILY], ['q1', 'q3'])])
+    expect(s.open()).toEqual(['d1'])
+    await s.check([billing([], ['q1', 'q3', 'q5'])])
+    expect(s.open()).toEqual([])
+  })
+
   test('stays when the question was never seen open', async () => {
     const s = onSession()
     await s.check([billing([OTHER], ['q1'])])

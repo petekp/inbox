@@ -13,6 +13,7 @@ import type {
   SummaryPr,
   SummaryRowFeedback,
 } from '../domain/session-tree'
+import { isAskedForChoices } from '../domain/ask-match'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { lostTurn } from '../domain/presence'
 import { clipLabel, drawableText } from '../domain/text'
@@ -168,11 +169,11 @@ function isUnconfirmed(s: Session, c: Closed | ClosedFinding): boolean {
 
 /**
  * The newest questions and tasks the person or the agent settled. It leaves out one that expired or no longer applies,
- * and one whose message can still be refused.
+ * one that comes back with choices, and one whose message can still be refused.
  */
 const toSummarySettled = (s: Session): string[] =>
   s.ledger.closed
-    .filter(c => closedState(c) !== 'lapsed' && !isUnconfirmed(s, c))
+    .filter(c => closedState(c) !== 'lapsed' && !isAskedForChoices(c) && !isUnconfirmed(s, c))
     .slice(-MAX_CLOSED)
     .map(c => c.id)
 
