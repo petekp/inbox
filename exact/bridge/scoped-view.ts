@@ -56,11 +56,12 @@ function makeScopedRowGroup(
   rows: ScopedRow[],
   heading: { actions: ScopedRow['actions']; result: { text: string; color: string }[] } = { actions: [], result: [] },
 ) {
+  const isCountInHeading = heading.actions.length > 0 || heading.result.length > 0
   return {
     id,
     title,
     ...NO_GROUP_MARK,
-    count: rows.length,
+    count: isCountInHeading ? 0 : rows.length,
     empty: '',
     rows,
     ...heading,

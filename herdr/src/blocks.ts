@@ -105,6 +105,8 @@ export type Button = {
    * fit on one line, and its fill alone marks the recommendation.
    */
   unmarkedLabel?: string
+  /** What ends a label of one line. A narrow line cuts `label` before it. */
+  labelEnd?: string
 }
 
 export const button = (

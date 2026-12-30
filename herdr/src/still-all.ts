@@ -152,6 +152,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     }),
   )
   const { newRows, closed } = waitingFor(projects, now, held)
+  const { label, end } = newRowsLabel(newRows?.names ?? [])
   const lookupFor =
     (id: string): Lookup =>
     key => {
@@ -169,7 +170,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
       ? {
           firstId: newRows.firstId,
           afterId: newRows.afterId,
-          button: button(NEW_ROWS_ID, newRowsLabel(newRows.names), 'normal'),
+          button: { ...button(NEW_ROWS_ID, label, 'normal'), labelEnd: end },
           isRow: true,
         }
       : newNoticeOf(still.banners, o.bannersOf(live)),
