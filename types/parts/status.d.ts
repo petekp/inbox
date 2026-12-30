@@ -126,6 +126,8 @@ export type Decision = {
   what: string
   /** The reason the agent gave. Empty when it gave none. */
   why: string
+  /** When the session counted it as seen. Absent until then, and for one an earlier build counted. */
+  seenAt?: number
 }
 
 /** An outcome the goal needs. The Status call writes and moves it by id, as it does a subject. */

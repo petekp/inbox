@@ -1,4 +1,4 @@
-import type { Absence, ActiveTurn, AwayNote, LastHere, Presence, Session, TurnEnd, TypedTime } from '../../types'
+import type { Absence, ActiveTurn, AwayNote, LastHere, Move, Presence, Session, TurnEnd, TypedTime } from '../../types'
 import type { DelegateRead } from '../remote/hc-terminals'
 import { isAgentMessage } from './conversation'
 
@@ -121,20 +121,26 @@ export function noteSince({ presence }: Pick<Session, 'presence'>, here: LastHer
   return note?.since === here.at ? note : undefined
 }
 
-/** When the person last did something outside the note on `back`, up to what ended it, or null when they have not. */
-export const movedOnAt = (s: Seen, back: Absence): number | null =>
-  back.movedOnAt === undefined ? (lastHereOf(s)?.at ?? null) : back.movedOnAt
+/** What the person did outside the note on `back`, oldest first, up to what ended it. */
+export function movesOf(s: Seen, back: Absence): Move[] {
+  if (back.moves !== undefined) return back.moves
+  const here = lastHereOf(s)
+
+  return here === null ? [] : [{ at: here.at, hereBefore: here.at }]
+}
 
 /**
  * When the note on `back` ends, or null while nothing has set that. A note they read ends when they next do something
  * outside it. One they did not read ends `UNREAD_NOTE_MS` after they came back, once they have done something since.
  */
 export function noteEndsAt(s: Seen, back: Absence): number | null {
-  const movedOn = movedOnAt(s, back)
-  if (movedOn === null || back.endedAt === undefined) return null
-  if (back.read !== null) return movedOn >= back.read.at ? movedOn : null
+  const { read, endedAt } = back
+  if (endedAt === undefined) return null
+  const moves = movesOf(s, back)
+  if (read !== null) return moves.find(m => m.at >= read.at)?.at ?? null
+  const last = moves.at(-1)
 
-  return movedOn > back.endedAt ? Math.max(back.endedAt + UNREAD_NOTE_MS, movedOn) : null
+  return last && last.at > endedAt ? Math.max(endedAt + UNREAD_NOTE_MS, last.at) : null
 }
 
 export function isNoteOver(s: Seen, back: Absence, at: number): boolean {

@@ -1,6 +1,6 @@
-import { absenceOf, AWAY_MS, isNoteOver, lastHereOf, leftAtOf, movedOnAt, noteSince } from '../domain/presence'
+import { absenceOf, AWAY_MS, isNoteOver, lastHereOf, leftAtOf, movesOf, noteSince } from '../domain/presence'
 import { awayWorkOf, emptyAwayNote, hasUncoveredChange, movedAt } from '../domain/away-note'
-import { isToldBy, noteShownFrom, readAtMove } from '../domain/note-read'
+import { isToldBy, moveThatRead, noteShownFrom } from '../domain/note-read'
 import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
 import { isChoiceId } from '../domain/choices'
@@ -10,10 +10,12 @@ import type {
   Absence,
   ActiveTurn,
   AwayNote,
+  Decision,
   Exchange,
   LastAction,
   LastHere,
   Ledger,
+  Move,
   Session,
   SessionStatus,
 } from '../../types'
@@ -30,7 +32,7 @@ function cameBack(s: Watched, before: LastHere, at: number, isInNote: boolean): 
     ...before,
     read: null,
     endedAt: at,
-    movedOnAt: isInNote ? null : at,
+    moves: isInNote ? [] : [{ at, hereBefore: before.at }],
     ...(note ? { note } : {}),
   }
   const o = s.ledger.overview
@@ -40,6 +42,9 @@ function cameBack(s: Watched, before: LastHere, at: number, isInNote: boolean): 
 
   return { ...back, read: { at }, note: wholeNote }
 }
+
+/** How many of the person's last moves an absence keeps. A note they never read can see an hour of them. */
+const MOVES_KEPT = 20
 
 /**
  * The person sent a message they typed, or pressed something, at `at`. The first one after `AWAY_MS` or longer starts a
@@ -51,10 +56,11 @@ export function personHere<S extends Watched>(s: S, at: number, isInNote = false
   if (before !== null && at < before.at) return s
   const last = s.presence.back ?? null
   const isBack = before !== null && at - before.at >= AWAY_MS
+  const move: Move = { at, hereBefore: before?.at ?? at }
   const keepsEnd = isInNote || (last !== null && isNoteOver(s, last, at))
   const back = isBack
     ? cameBack(s, before, at, isInNote)
-    : last && { ...last, movedOnAt: keepsEnd ? movedOnAt(s, last) : at }
+    : last && { ...last, moves: keepsEnd ? movesOf(s, last) : [...movesOf(s, last), move].slice(-MOVES_KEPT) }
   const { awayNote: _, ...presence } = s.presence
 
   return { ...s, presence: { ...presence, ...(back ? { back } : {}), lastHere: { at } } }
@@ -69,10 +75,12 @@ function choicesShown<S extends Watched>(s: S, endedAt: number, madeBy: number):
   const decided = o?.decided ?? []
   const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy)
   const seenBefore = o?.decidedSeenAt ?? -Infinity
-  const isAnyNew = decided.some(d => d.at > seenBefore && d.at <= seenUpTo)
-  if (o === null || !isAnyNew) return s
+  const isNewlySeen = (d: Decision) => d.at > seenBefore && d.at <= seenUpTo
+  if (o === null || !decided.some(isNewlySeen)) return s
 
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, decidedSeenAt: seenUpTo } } }
+  const counted = decided.map(d => (isNewlySeen(d) ? { ...d, seenAt: endedAt } : d))
+
+  return { ...s, ledger: { ...s.ledger, overview: { ...o, decided: counted, decidedSeenAt: seenUpTo } } }
 }
 
 /** `s` with each reply to a choice pressed by `pressedBy` counted as seen when it showed as sent for `LOOK_MIN_MS` before `endedAt`. */
@@ -82,7 +90,7 @@ function repliesShown<S extends Watched>(s: S, endedAt: number, pressedBy: numbe
     isChoiceId(id) && last.isResultSeen !== true && last.at <= seenUpTo && isReplySent(last, endedAt)
   const seen = Object.entries(s.lastActions).filter(isNewlySeen)
   if (seen.length === 0) return s
-  const marked = seen.map(([id, last]) => [id, { ...last, isResultSeen: true as const }])
+  const marked = seen.map(([id, last]) => [id, { ...last, isResultSeen: true as const, resultSeenAt: endedAt }])
 
   return { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(marked) } }
 }
@@ -148,9 +156,10 @@ function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: n
     return { ...after, presence: { ...after.presence, awayNote: note } }
   }
   if (!back || isNoteOver(before, absence, endedAt)) return after
-  const read = { at: readAtMove(before, absence, startedAt) ?? endedAt }
+  const readBy = moveThatRead(before, absence, at => (at <= endedAt ? startedAt : null))
+  const read = { at: readBy?.at ?? endedAt }
 
-  return { ...after, presence: { ...after.presence, back: { ...back, movedOnAt: movedOnAt(before, absence), read } } }
+  return { ...after, presence: { ...after.presence, back: { ...back, moves: movesOf(before, absence), read } } }
 }
 
 /** What a look from `startedAt` to `endedAt` showed, counted as seen in `after`. `before` is the session the look drew. */

@@ -1,0 +1,164 @@
+import { describe, expect } from 'claude-code/testing'
+import { LOOK_MIN_MS } from '../core/domain/status-children'
+import { heldAnswerReleased, noteShown, personHere, personPressed } from '../core/runtime/session-presence'
+import { lookReportedOn, withLook } from '../core/runtime/session-status'
+import { messageTyped } from '../core/runtime/session-turns'
+import { choiceId } from '../core/domain/choices'
+import { readWakeAt } from '../core/view/ui-controller-clock'
+import { sessionView } from '../core/view/session-view'
+import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS, withPointerOnNote, type ListInput } from '../core/view/timing'
+import type { AwayNote, LastAction, Session } from '../types'
+import { noteOf, said, withNote } from './away-helpers'
+import { LEFT, NOW, sessionOf, START, statusOf, with_ } from './steps-helpers'
+import { test } from './test-with-timeout'
+import { openOn } from './ui-controller-helpers'
+
+const MINUTE = 60_000
+const SYNC = said('use-now', ['m2'], 'You can upgrade without losing anything.')
+const ANSWER = { sentences: [SYNC], coversTo: NOW }
+
+const finished = () => sessionOf(statusOf(with_({ 'Test the upgrade': 'done' }), LEFT + 1000), statusOf(START))
+
+function deciding(s: Session, what: string, at: number): Session {
+  const { overview } = s.ledger
+  if (!overview) throw new Error('no status')
+  const decided = [...(overview.decided ?? []), { at, what, why: '' }]
+
+  return { ...s, ledger: { ...s.ledger, overview: { ...overview, decided } } }
+}
+
+const returned = (note: Partial<AwayNote>) => personHere(withNote(finished(), noteOf(LEFT, note)), NOW)
+const here = (): Session => {
+  const s = finished()
+  return { ...s, presence: { ...s.presence, lastHere: { at: NOW } } }
+}
+
+const typed = (s: Session, at: number) => messageTyped(s, at, 'Carry on', null)
+const pressed = (s: Session, at: number) => personPressed(s, at, false)
+const reported = (s: Session, startedAt: number, endedAt: number) =>
+  lookReportedOn(s, { startedAt, endedAt, shown: {}, drawnWrittenAt: endedAt })
+
+const HOSTS = [
+  ['a host that sees the look', (s: Session, at: number) => withLook(s, true, at, {})],
+  ['a host the look reports to', (s: Session) => heldAnswerReleased(s)],
+] as const
+
+type Look = { shownSince: number; listInput?: ListInput | null }
+
+const noteIn = (s: Session, now: number, { shownSince, listInput = null }: Look) =>
+  sessionView(s, now, SETTLED_MS, { ...NO_HOLDS, shownSince, listInput }).steps.note
+
+function drawn(s: Session, now: number, look: Look) {
+  const note = noteIn(s, now, look)
+  if (note === null) return null
+  const { title, foldId, isOpenAtFirst, sentences } = note
+
+  return { title, foldId, isOpenAtFirst, sentences, decided: note.decided.map(d => d.text) }
+}
+
+for (const [host, opened] of HOSTS)
+  describe(`the note under a look, in ${host}`, () => {
+    test('keeps a choice made alone in place under the pointer when the person sends a message or presses a row', () => {
+      const s = opened(deciding(here(), 'Photos stay out', NOW + 1), NOW + MINUTE)
+      const act = NOW + 2 * MINUTE
+      const look = { shownSince: NOW + MINUTE, listInput: withPointerOnNote(null, true, NOW + MINUTE) }
+      const before = drawn(typed(s, NOW + MINUTE + 1), act - 1, look)
+      expect(before).toMatchObject({ title: 'Decided without you', decided: ['Photos stay out.'] })
+
+      for (const move of [typed, pressed]) {
+        const once = move(typed(s, NOW + MINUTE + 1), act)
+        const twice = move(once, act + MINUTE)
+        expect(drawn(once, act + 1, look)).toEqual(before)
+        expect(drawn(twice, act + 5 * MINUTE, look)).toEqual(before)
+      }
+    })
+
+    test('turns into no other note as the person moves on from it, and none comes back later in that look', () => {
+      const s = opened(deciding(returned({ answer: ANSWER }), 'Photos stay out', LEFT + 500), NOW + MINUTE)
+      const act = NOW + 2 * MINUTE
+      const look = { shownSince: NOW + MINUTE }
+      expect(drawn(s, act - 1, look)).toMatchObject({ title: 'While you were away', decided: ['Photos stay out.'] })
+
+      const moved = typed(s, act)
+      expect(drawn(moved, act + 1, look)).toBeNull()
+      expect(drawn(typed(moved, act + MINUTE), act + MINUTE + 1, look)).toBeNull()
+      const over = reported(moved, NOW + MINUTE, act + MINUTE)
+      expect(drawn(over, act + 2 * MINUTE, { shownSince: act + 2 * MINUTE })).toBeNull()
+    })
+
+    test('says a choice made after the person moved on, and keeps it at the next thing they do', () => {
+      const s = opened(deciding(returned({ answer: ANSWER }), 'Photos stay out', LEFT + 500), NOW + MINUTE)
+      const act = NOW + 2 * MINUTE
+      const look = { shownSince: NOW + MINUTE }
+      const later = deciding(typed(s, act), 'Sync runs hourly', act + MINUTE)
+      const decided = ['Sync runs hourly.']
+      expect(drawn(later, act + MINUTE + 1, look)).toMatchObject({ title: 'Decided without you', decided })
+      expect(drawn(typed(later, act + 2 * MINUTE), act + 2 * MINUTE + 1, look)).toMatchObject({ decided })
+    })
+
+    test('gains no choice while it is kept, neither one seen in an earlier look nor one made since', () => {
+      const early = deciding(returned({ call: null }), 'Photos stay out', NOW + 1)
+      const seen = noteShown(early, NOW + 2, NOW + 2 + 2 * LOOK_MIN_MS)
+      const { back } = seen.presence
+      if (!back?.note) throw new Error('the return kept no note')
+      const told = {
+        ...seen,
+        presence: { ...seen.presence, back: { ...back, read: null, note: { ...back.note, answer: ANSWER } } },
+      }
+      const s = opened(told, NOW + MINUTE)
+      const act = NOW + 2 * MINUTE
+      const look = { shownSince: NOW + MINUTE, listInput: withPointerOnNote(null, true, NOW + MINUTE) }
+      const before = drawn(s, act - 1, look)
+      expect(before).toMatchObject({ title: 'While you were away', decided: [] })
+      const after = deciding(typed(s, act), 'Sync runs hourly', act + 1)
+      expect(drawn(after, act + MINUTE, look)).toEqual(before)
+
+      const left = { ...look, listInput: withPointerOnNote(look.listInput, false, act + MINUTE) }
+      expect(drawn(after, act + MINUTE + FOLD_QUIET_MS, left)).toMatchObject({ decided: ['Sync runs hourly.'] })
+    })
+  })
+
+test('a look that never reports itself hides the note only until it ends', () => {
+  const s = deciding(returned({ answer: ANSWER }), 'Photos stay out', LEFT + 500)
+  const act = NOW + 2 * MINUTE
+  const moved = typed(s, act)
+  expect(drawn(moved, act + 1, { shownSince: NOW + MINUTE })).toBeNull()
+  expect(drawn(moved, act + MINUTE, { shownSince: act + MINUTE })).toEqual(
+    drawn(s, act - 1, { shownSince: NOW + MINUTE }),
+  )
+})
+
+describe('a choice the host has counted as seen', () => {
+  const s = withLook(deciding(here(), 'Photos stay out', NOW + 1), true, NOW + MINUTE, {})
+  const act = NOW + 2 * MINUTE
+  const after = pressed(typed(s, NOW + MINUTE + 1), act)
+  const over = withPointerOnNote(null, true, NOW + MINUTE)
+  const left = withPointerOnNote(over, false, act + MINUTE)
+
+  test('leaves once the pointer has left the note, and at once with none on it', () => {
+    const at = (now: number, listInput: ListInput | null) => drawn(after, now, { shownSince: NOW + MINUTE, listInput })
+    expect(at(act + 1, null)).toBeNull()
+    expect(at(act + MINUTE + 1, left)).not.toBeNull()
+    expect(at(act + MINUTE + FOLD_QUIET_MS, left)).toBeNull()
+  })
+
+  test('wakes the look when it is due to leave', () => {
+    const now = act + MINUTE + 1
+    const { ui } = openOn(after, NOW + MINUTE, 'overview')
+    const looking = { ...ui, listInput: left }
+    const view = sessionView(after, now, SETTLED_MS, { ...NO_HOLDS, shownSince: NOW + MINUTE, listInput: left })
+    expect(readWakeAt(looking, view, now)).toBe(act + MINUTE + FOLD_QUIET_MS)
+  })
+
+  test('keeps a sent reply in place under the pointer when a press counts it as seen', () => {
+    const [choice] = after.ledger.overview?.decided ?? []
+    if (!choice) throw new Error('no choice')
+    const id = choiceId(choice)
+    const last: LastAction = { kind: 'talk', action: 'type', text: 'Keep them', at: NOW + 2, reply: 'Keep them' }
+    const replied = { ...typed(s, NOW + MINUTE + 1), lastActions: { [id]: last } }
+    const look = { shownSince: NOW + MINUTE, listInput: over }
+    const before = drawn(replied, act - 1, look)
+    expect(before).not.toBeNull()
+    expect(drawn(pressed(replied, act), act + 1, look)).toEqual(before)
+  })
+})

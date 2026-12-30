@@ -1,5 +1,5 @@
 import { closedAt } from '../../core/domain/ledger-close'
-import { lastHereOf, movedOnAt, noteEndsAt } from '../../core/domain/presence'
+import { lastHereOf, movesOf, noteEndsAt } from '../../core/domain/presence'
 import { isHeldSend } from '../../core/view/pressed'
 import { readUnderLook } from '../../core/view/shown-absence'
 import { isSeenAt, isShownSince, type Holds } from '../../core/view/timing'
@@ -25,23 +25,30 @@ export const placingTimes = ({ ledger, lastActions }: Session): PlacingTime[] =>
   ...Object.values(lastActions).map(last => ({ at: last.at, isHeld: isHeldSend(last) })),
 ]
 
-/** The times `shownAbsence` compares `shownSince` and `listInput` with once the Status page's note ended, by `now`. */
+/**
+ * The times `noteSubject` compares `shownSince` and `listInput` with: when the Status page's note ended, by `now`, what
+ * the person did up to then, and when the choices the agent made alone, or the replies to them, were counted as seen.
+ */
 export function noteEndTimes(s: Session, now: number): PlacingTime[] {
   const { back } = s.presence
   const endedAt = back ? noteEndsAt(s, back) : null
   const here = lastHereOf(s)
-  if (!back || here === null) return []
-  const ends = endedAt === null || endedAt > now ? [] : [endedAt, here.at]
-  const movedOn = movedOnAt(s, back)
+  const ends = endedAt === null || endedAt > now || here === null ? [] : [endedAt, here.at]
+  const moves = back ? movesOf(s, back).map(m => m.at) : []
+  const seen = [
+    ...(s.ledger.overview?.decided ?? []).map(d => d.seenAt),
+    ...Object.values(s.lastActions).map(last => last.resultSeenAt),
+  ]
+  const counts = seen.filter(at => at !== undefined)
 
-  return [...ends, ...(movedOn === null ? [] : [movedOn])].map(at => ({ at, isHeld: false }))
+  return [...new Set([...ends, ...moves, ...counts])].map(at => ({ at, isHeld: false }))
 }
 
 /**
  * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but three. Of
  * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass, and whether the first is null
  * while a message is held. `listInput` keeps a row closed at a time they saw in place, or a note that ended then, so with
- * none a view reads none of it. The key also holds whether the person read the note of `s` under the look.
+ * none a view reads none of it. The key also holds when the person moved on from the note of `s` under the look.
  */
 export function viewInputsKey(
   { holds, notes: rowNotes }: ViewInputs,
@@ -49,7 +56,7 @@ export function viewInputsKey(
   s: Session,
 ): string {
   const { shownSince, timesAway, listInput, ...whole } = holds
-  const notes = [rowNotes, readUnderLook(s, holds) !== null]
+  const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null]
   if (shownSince === null) return JSON.stringify([whole, notes, false])
 
   let isCancelShown = false

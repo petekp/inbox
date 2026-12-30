@@ -2,6 +2,7 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { readSession } from '../../core/remote/herdr-read'
+import { choiceId } from '../../core/domain/choices'
 import { UNREAD_NOTE_MS } from '../../core/domain/presence'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
@@ -219,13 +220,42 @@ function withEndedNote(s: Session, cameBackAgo = SECOND + UNREAD_NOTE_MS): Sessi
   const note = noteOf(leftAt, { answer: { sentences, coversTo: NOW } })
   const endedAt = NOW - cameBackAgo
   const lastHere = { at: NOW - 3 * SECOND }
-  const back = { at: leftAt, read: null, endedAt, movedOnAt: lastHere.at, note }
+  const back = {
+    at: leftAt,
+    read: null,
+    endedAt,
+    moves: [
+      { at: endedAt, hereBefore: leftAt },
+      { at: lastHere.at, hereBefore: endedAt },
+    ],
+    note,
+  }
 
   return { ...s, presence: { ...s.presence, lastHere, back } }
 }
 
+function withCountedChoices(s: Session): Session {
+  const o = s.ledger.overview
+  if (!o) throw new Error('the session has no status')
+  const seenAt = NOW - 4 * SECOND
+  const decided = [
+    { at: NOW - 3 * HOUR, what: 'Photos stay out', why: '', seenAt: NOW - 2 * HOUR },
+    { at: NOW - HOUR, what: 'Sync runs hourly', why: '', seenAt },
+    { at: NOW - SECOND, what: 'The colour is blue', why: '' },
+  ]
+  const [replied] = decided
+  if (!replied) throw new Error('no choice')
+  const last = { kind: 'talk' as const, action: 'type', text: 'Keep', reply: 'Keep', at: NOW - HOUR }
+  const lastActions = { [choiceId(replied)]: { ...last, isResultSeen: true as const, resultSeenAt: seenAt + SECOND } }
+  const overview = { ...o, decided, decidedSeenAt: seenAt }
+
+  return { ...s, ledger: { ...s.ledger, overview }, lastActions: { ...s.lastActions, ...lastActions } }
+}
+
 for (const [holding, session] of [
   ['nothing', pressedSession()],
+  ['the choices counted as seen', withCountedChoices(pressedSession())],
+  ['the choices and a note that ended', withCountedChoices(withEndedNote(pressedSession()))],
   ['an answer', withHeldAnswer(pressedSession(), NOW - 2 * SECOND)],
   ['a note that ended', withEndedNote(pressedSession())],
   ['a note its reader left', withEndedNote(pressedSession(), 10 * 60 * SECOND)],

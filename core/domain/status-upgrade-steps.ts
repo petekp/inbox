@@ -20,7 +20,11 @@ export function stepLineOf(saved: unknown): Pick<Milestone, 'step'> {
 export function decisionsOf(saved: unknown, seenAt: unknown): Pick<SessionStatus, 'decided' | 'decidedSeenAt'> {
   const decided = (Array.isArray(saved) ? saved : []).flatMap((raw: unknown): Decision[] => {
     const d = raw as Partial<Record<keyof Decision, unknown>> | null
-    return isText(d?.what) && isTime(d.at) ? [{ at: d.at, what: d.what, why: isText(d.why) ? d.why : '' }] : []
+    if (!isText(d?.what) || !isTime(d.at)) return []
+
+    return [
+      { at: d.at, what: d.what, why: isText(d.why) ? d.why : '', ...(isTime(d.seenAt) ? { seenAt: d.seenAt } : {}) },
+    ]
   })
 
   return decided.length === 0 ? {} : { decided, ...(isTime(seenAt) ? { decidedSeenAt: seenAt } : {}) }

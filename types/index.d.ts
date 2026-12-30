@@ -128,6 +128,8 @@ export type Decision = {
   what: string
   /** The reason the agent gave. Empty when it gave none. */
   why: string
+  /** When the session counted it as seen. Absent until then, and for one an earlier build counted. */
+  seenAt?: number
 }
 
 /** An outcome the goal needs. The Status call writes and moves it by id, as it does a subject. */
@@ -487,6 +489,8 @@ export type LastAction = {
   delivery?: Delivery
   /** A reply to a choice the agent made alone: the person looked at the Status after it went out, so the choice can leave the page. */
   isResultSeen?: true
+  /** When `isResultSeen` was set. Absent in a session an earlier build saved. */
+  resultSeenAt?: number
   /** Undo on a finding Fix handed off, which lists the row again while the agent works on it. */
   isKept?: true
   /** It repeated the latest action, so its button keeps reading "… again" while the press is out. */
@@ -846,16 +850,19 @@ export type AwayNote = {
   seenTo?: number
 }
 
+/** A message the person sent or a press they made, and when they were last here before it. */
+export type Move = LastHere & { hereBefore: number }
+
 /**
  * When the person left, and in `read` when they had read what changed. `read` is null until then.
  * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
- * `movedOnAt` is when they last sent a message or pressed something outside the note, from the one that brought them
- * back up to the one that ended the note. Null before any, and absent in a session an earlier build saved.
+ * `moves` are their messages and presses outside the note, oldest first, from the one that brought them back up to the
+ * one that ended the note. Absent in a session an earlier build saved.
  */
 export type Absence = LastHere & {
   read: LastHere | null
   endedAt?: number
-  movedOnAt?: number | null
+  moves?: Move[]
   note?: AwayNote
 }
 

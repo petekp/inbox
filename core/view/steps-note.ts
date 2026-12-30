@@ -12,6 +12,7 @@ import {
 } from '../domain/away-note'
 import { currentSentences, sentenceStatus } from '../domain/away-sentences'
 import { choiceId, keptChoices } from '../domain/choices'
+import type { NoteSubject } from './note-choices'
 import type { ShownAbsence } from './shown-absence'
 import { choiceReply } from './choice-reply'
 import type { ChoiceReply } from './choice-reply'
@@ -67,7 +68,7 @@ export type StepsNote = {
   decided: NoteChoice[]
   /** From when on the steps mark what changed, as this note tells of it. Null when the note tells of no absence. */
   awaySince: number | null
-  /** When the note ends, or null while nothing has set that. A look can hold it past then, as `shownAbsence` says. */
+  /** When the note ends, or null while nothing has set that. A look can hold it past then, as `noteSubject` says. */
   endsAt: number | null
 }
 
@@ -92,19 +93,25 @@ const choicesOf = (decided: readonly Decision[], now: number, replies: NoteRepli
     })
 
 /** The choices the note can show, which of them the person has not seen, and which it keeps for their reply. */
-function noteChoices(o: SessionStatus, { choices }: NoteReplies) {
+type NoteChoices = { shown: Decision[]; unseen: Decision[]; replied: Decision[] }
+
+function noteChoices(o: SessionStatus, { isUnseen, isReplyKept }: NoteSubject, { choices }: NoteReplies): NoteChoices {
   const shown = keptChoices(o.decided ?? [], choices)
-  const seenAt = o.decidedSeenAt ?? -Infinity
 
   return {
     shown,
-    unseen: shown.filter(d => d.at > seenAt),
-    replied: shown.filter(d => choices.has(choiceId(d))),
+    unseen: shown.filter(isUnseen),
+    replied: shown.filter(d => choices.has(choiceId(d)) || isReplyKept(d)),
   }
 }
 
 /** The note for the `open` choices, while no absence has a note to hold them. */
-function choicesNote(open: readonly Decision[], now: number, replies: NoteReplies): StepsNote | null {
+function choicesNote(
+  open: readonly Decision[],
+  keptSince: number | null,
+  now: number,
+  replies: NoteReplies,
+): StepsNote | null {
   if (open.length === 0) return null
 
   return {
@@ -118,7 +125,7 @@ function choicesNote(open: readonly Decision[], now: number, replies: NoteReplie
     decidedTitle: null,
     decided: choicesOf(open, now, replies),
     awaySince: null,
-    endsAt: null,
+    endsAt: keptSince,
   }
 }
 
@@ -127,21 +134,19 @@ function choicesNote(open: readonly Decision[], now: number, replies: NoteReplie
  * it, however short their absence. The rest waits for an absence. A choice kept for their reply shows beside whatever
  * the note holds, and changes nothing else in it.
  */
-export function stepsNote(
-  o: SessionStatus,
-  absence: ShownAbsence | null,
-  now: number,
-  replies: NoteReplies,
-): StepsNote | null {
-  const { shown, unseen, replied } = noteChoices(o, replies)
+export function stepsNote(o: SessionStatus, subject: NoteSubject, now: number, replies: NoteReplies): StepsNote | null {
+  const { absence, keptSince } = subject
+  const choices = noteChoices(o, subject, replies)
+  const { shown, unseen, replied } = choices
   const isAbsenceUnread = absence !== null && absence.read === null
   const isChoiceFirst = !isAbsenceUnread && unseen.length > 0
-  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, now, replies)
+  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, choices, keptSince, now, replies)
 
   return (
     absent ??
     choicesNote(
       shown.filter(d => unseen.includes(d) || replied.includes(d)),
+      keptSince,
       now,
       replies,
     )
@@ -191,13 +196,16 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
 }
 
 /** The note for `absence`, or null when there is nothing to say of it and the agent decided nothing in it. */
-function absenceNote(o: SessionStatus, absence: ShownAbsence, now: number, replies: NoteReplies): StepsNote | null {
+function absenceNote(
+  o: SessionStatus,
+  absence: ShownAbsence,
+  { shown, unseen, replied }: NoteChoices,
+  keptSince: number | null,
+  now: number,
+  replies: NoteReplies,
+): StepsNote | null {
   const since = newSince(absence)
-  const { endsAt } = absence
-  const isKeptUnread = absence.read === null && endsAt !== null && endsAt <= now
-  const until = isKeptUnread ? endsAt : (absence.endedAt ?? now)
-  const isInAbsence = (at: number) => at > since && at <= until
-  const { shown, unseen, replied } = noteChoices(o, replies)
+  const isInAbsence = (at: number) => at > since && at <= (absence.endedAt ?? now)
   const decided = choicesOf(
     shown.filter(d => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)),
     now,
@@ -229,6 +237,6 @@ function absenceNote(o: SessionStatus, absence: ShownAbsence, now: number, repli
     decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
     decided,
     awaySince: since,
-    endsAt: absence.endsAt,
+    endsAt: keptSince ?? absence.endsAt,
   }
 }

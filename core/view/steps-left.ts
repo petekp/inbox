@@ -31,7 +31,7 @@ import { stepOwner } from './steps-owner'
 import type { StepOwner } from './steps-owner'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
-import { shownAbsence } from './shown-absence'
+import { noteSubject } from './note-choices'
 import type { NoteHolds } from './shown-absence'
 import { stepsSummary, stoppedOf } from './steps-summary'
 import type { StepsStop } from './steps-summary'
@@ -401,7 +401,7 @@ export function stepsPage(
   const work: Work = { o, items, now, targets, isTurnRunning }
   const { lastActions, sent } = s
   const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) }
-  const note = saved && stepsNote(saved, shownAbsence(s, now, holds), now, replies)
+  const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies)
   const milestoneOf = (row: MilestoneRow) => o.milestones.find(m => m.id === row.id)
   const all = goal?.milestones ?? []
   const openSteps = isGoalOpen

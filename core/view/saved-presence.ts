@@ -1,5 +1,5 @@
 import { isAwayNote } from './saved-away-note'
-import type { Absence, ActiveTurn, LastHere, Presence, TurnEnd, TypedTime } from '../../types'
+import type { Absence, ActiveTurn, LastHere, Move, Presence, TurnEnd, TypedTime } from '../../types'
 
 type Fields = Record<string, unknown>
 
@@ -45,13 +45,15 @@ function isTurnEnd(v: unknown): v is TurnEnd {
 
 const isLastHere = (v: unknown): v is LastHere => isTime(fieldsOf(v)?.at)
 
+const isMove = (v: unknown): v is Move => isLastHere(v) && isTime(fieldsOf(v)?.hereBefore)
+
 function isAbsence(v: unknown): v is Absence {
-  const { read, endedAt, movedOnAt, note } = fieldsOf(v) ?? {}
+  const { read, endedAt, moves, note } = fieldsOf(v) ?? {}
   const isReadKnown = read === null || isLastHere(read)
-  const isMovedOnKnown = movedOnAt === undefined || movedOnAt === null || isTime(movedOnAt)
+  const areMovesWhole = moves === undefined || (Array.isArray(moves) && moves.every(isMove))
   const isNoteWhole = note === undefined || isAwayNote(note)
 
-  return isLastHere(v) && isReadKnown && isTime(endedAt) && isMovedOnKnown && isNoteWhole
+  return isLastHere(v) && isReadKnown && isTime(endedAt) && areMovesWhole && isNoteWhole
 }
 
 /** `saved` when it is null or passes `isWhole`, null when it is damaged, and no field when it was never saved. */

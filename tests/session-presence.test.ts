@@ -183,7 +183,7 @@ describe('what changed while the person was away', () => {
     const worked = typed(read, lastTyped)
     expect(stepsAt(worked, at).note).toBeNull()
 
-    const { movedOnAt: _m, ...back } = worked.presence.back ?? { at: T0, read: null }
+    const { moves: _m, ...back } = worked.presence.back ?? { at: T0, read: null }
     const saved = upgradeSession(JSON.parse(JSON.stringify({ ...worked, presence: { ...worked.presence, back } })))
     expect(stepsAt(saved, at).note).toBeNull()
   })
