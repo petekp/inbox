@@ -28,7 +28,17 @@ const said = new WeakMap<ScopedAskRow['ask'], string>()
 export function saidBy({ ask }: ScopedAskRow): string {
   const known = said.get(ask)
   if (known !== undefined) return known
-  const { rowVersion: _, at: _at, feedback: _f, lastResume: _l, holdsUp: _h, steps: _s, actions: _b, ...words } = ask
+  const {
+    rowVersion: _,
+    at: _at,
+    feedback: _f,
+    hasResponse: _r,
+    lastResume: _l,
+    holdsUp: _h,
+    steps: _s,
+    actions: _b,
+    ...words
+  } = ask
   const text = JSON.stringify(words)
   said.set(ask, text)
 
@@ -129,7 +139,10 @@ export function stillView(shown: ScopedView, live: Live): StillView {
     const { feedback, lastResume } = pressed.has(id) ? ask : row.ask
     const base = isTaken ? ask : row.ask
     const isUnchanged =
-      base.rowVersion === row.ask.rowVersion && feedback === row.ask.feedback && lastResume === row.ask.lastResume
+      base.rowVersion === row.ask.rowVersion &&
+      base.hasResponse === row.ask.hasResponse &&
+      feedback === row.ask.feedback &&
+      lastResume === row.ask.lastResume
 
     return isUnchanged ? row : { ...row, ask: { ...base, at, holdsUp, steps, feedback, lastResume } }
   }

@@ -141,7 +141,10 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   const isSent = threadSentIn(lastActions)
   const presses = { lastActions, turns, now }
   const waits = prRowWaits(openPrViews(prs.drawn), lastActions)
-  const isWaiting = (id: string) => waits.some(w => w.id === id && w.isWaiting)
+  const waitOf = (id: string) => {
+    const wait = waits.find(w => w.id === id)
+    return { isWaiting: wait?.isWaiting === true, hasResponse: wait?.hasResponse === true }
+  }
   const markLead = (mark: PrRowMark): Lead => ({
     text: mark.isRunning ? runningMark(now) : mark.text,
     tone: mark.tone ?? (mark.isRunning || !mark.text ? 'sep' : 'dim'),
@@ -244,7 +247,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           age: doneAt(feedback) ?? t.at,
           feedback,
           buttons: prButtons(threadActions(pr, t, presses).actions),
-          isWaiting: isWaiting(id),
+          ...waitOf(id),
           isFolded: text.fold !== null,
         },
       }
@@ -267,7 +270,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           age: doneAt(feedback) ?? c.finishedAt ?? null,
           feedback,
           buttons: prButtons(actions),
-          isWaiting: isWaiting(id),
+          ...waitOf(id),
         },
       }
     }

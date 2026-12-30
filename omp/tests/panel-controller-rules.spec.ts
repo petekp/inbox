@@ -48,6 +48,15 @@ test('after View opens an ask, the guard holds only Enter on that row: the curso
   expect(keyed(screen, onAsk, 'enter', NOW + PRESS_GUARD_MS - 1).press).toBeUndefined()
 })
 
+test('Enter from a fresh panel passes over an ask the person responded to', () => {
+  const screen = screenOf()
+  const { needsYou } = screen.view
+  const questions = needsYou.questions.map(r => (r.id === 'd11' ? { ...r, hasResponse: true } : r))
+  const responded = { ...screen, view: { ...screen.view, needsYou: { ...needsYou, questions } } }
+  expect(keyed(screen, INITIAL_UI, 'enter').press).toMatchObject({ id: 'd11' })
+  expect(keyed(responded, INITIAL_UI, 'enter').press).toMatchObject({ id: 'd12' })
+})
+
 function arrivalSetup() {
   const before = withNoFindings(withoutAsk(screenOf(), 'd11'))
   const after = withNoFindings(screenOf())

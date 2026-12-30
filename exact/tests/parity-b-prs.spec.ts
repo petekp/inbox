@@ -219,6 +219,6 @@ describe('Parity PR B — the PRs tab', () => {
     }
     expect(advanceSelection(['s2', inbox, place, before]).prs).toBe(block.id)
     const withoutPr = { ...inbox, prLines: prLines.filter(line => line.id !== block.id) }
-    expect(advanceSelection(['s2', withoutPr, place, before]).prs).toBe(threads[0]?.id ?? '')
+    expect(advanceSelection(['s2', withoutPr, place, before]).prs).toBe(first.id)
   })
 })

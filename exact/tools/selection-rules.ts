@@ -1,4 +1,4 @@
-import { firstWaiting, openOnArrival } from '../../core/view/action-plan'
+import { firstWaiting, nextToOpen, openOnArrival } from '../../core/view/open-row'
 import { recordRows } from '../../core/view/arrivals'
 import type { advanceSelection as AdvanceSelection } from '../client-shared'
 
@@ -34,7 +34,7 @@ export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, pla
     const arrival = isPickedFieldOpen ? null : openOnArrival(waits, picked || null, recorded.added.rows)
     let next = arrival ?? picked
     const isGone = next !== '' && !recorded.seen.rows?.has(next) && !restIds.includes(next)
-    if (isGone) next = ids[Math.min(previousIndex, ids.length - 1)] ?? ''
+    if (isGone) next = nextToOpen(waits, previousIndex).id ?? ''
     if (!next) next = firstWaiting(waits) ?? ''
     return selection(next)
   }

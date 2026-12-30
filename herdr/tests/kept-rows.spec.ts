@@ -3,11 +3,12 @@ import { expect, test } from 'bun:test'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { askedOf } from '../../core/domain/responses'
 import { demoSession } from '../../core/view/demo'
 import type { ShownTab } from '../../core/view/tabs'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
-import type { Session } from '../../types'
+import type { Item, Session } from '../../types'
 import type { Button } from '../src/blocks'
 import type { HerdrTerminalRecord } from '../src/herdr-provider'
 import type { PaneContext } from '../src/paint-context'
@@ -262,6 +263,26 @@ for (const isGroup of [false, true])
       expect([name, shownBy(after)]).toEqual([name, shownBy(w.fresh())])
       expect([name, Bun.deepEquals(shownBy(after), shownBy(before))]).toEqual([name, false])
     }
+  })
+
+for (const isGroup of [false, true])
+  test(`${isGroup ? 'A coordinator’s page' : 'All'} opens no ask the person responded to until the agent changes it`, async () => {
+    const [second, third] = demoSession(NOW, AGENT).ledger.items.filter(i => i.kind === 'question')
+    if (!second || !third) throw new Error('expected two questions')
+    const last = { kind: 'talk', action: 'discuss', text: 'Discuss', at: NOW, asked: askedOf(second) } as const
+    const openedWith = async (...items: Item[]) => {
+      const w = await world(isGroup)
+      const base = emptySession()
+      for (const id of ['lead', 'halted']) w.publish(id, base)
+      w.publish('worker', { ...base, ledger: { ...base.ledger, items }, lastActions: { [second.id]: last } })
+      await w.read()
+      expect(w.draw().drawn.rowIds.toSorted()).toEqual(items.map(i => `scoped:${WORKER}/${i.id}`).toSorted())
+      return w.list.selectedKey
+    }
+
+    expect(await openedWith(second, third)).toBe(`scoped:${WORKER}/${third.id}`)
+    expect(await openedWith(second)).toBe(null)
+    expect(await openedWith({ ...second, ask: 'Which one ships now?' })).toBe(`scoped:${WORKER}/${second.id}`)
   })
 
 test('a session record changed in place redraws its rows', async () => {

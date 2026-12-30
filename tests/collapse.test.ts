@@ -96,8 +96,8 @@ test('a check its failing sibling cancelled stays collapsed and is listed for se
 
   expect(collapsedRows(collapsed)).toEqual([cancelledId])
   expect(prRowWaits([pr], {}, [cancelledId])).toEqual([
-    { id: prCheckId(pr, failed), isWaiting: true, isCollapsed: false },
-    { id: cancelledId, isWaiting: false, isCollapsed: true },
+    { id: prCheckId(pr, failed), isWaiting: true, isCollapsed: false, hasResponse: false },
+    { id: cancelledId, isWaiting: false, isCollapsed: true, hasResponse: false },
   ])
 })
 

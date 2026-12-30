@@ -218,6 +218,18 @@ describe('Parity PR B', () => {
     } as unknown as Result<'loadInbox'>
     expect(advanceSelection(['s2', openInbox, place, prior]).asks).toBe('i1')
 
+    const asksOf = (...waits: [string, boolean][]) =>
+      ({
+        ...baseInbox,
+        asks: waits.map(([id, waiting]) => ({ id, waiting, state: 'open' })),
+      }) as unknown as Result<'loadInbox'>
+    const three = { ...prior, askIds: ['i1', 'i2', 'i3'] }
+    expect(advanceSelection(['s2', asksOf(['i2', false], ['i3', true]), place, three]).asks).toBe('i3')
+    const none = advanceSelection(['s2', asksOf(['i2', false], ['i3', false]), place, three])
+    expect(none.asks).toBe('')
+    const rewritten = asksOf(['i2', false], ['i3', true])
+    expect(advanceSelection(['s3', rewritten, { ...place, asksExpanded: '' }, none]).asks).toBe('i3')
+
     const viewerUpdate = {
       format: 2,
       kind: 'viewer',

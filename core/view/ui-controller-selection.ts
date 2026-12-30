@@ -1,6 +1,7 @@
-import { listWaits, openOnArrival, steppedIndex, type RowWait } from './action-plan'
+import { listWaits, steppedIndex } from './action-plan'
 import { turnsAgain } from './click-run'
 import { foldAllOn } from './fold-all'
+import { firstWaiting, nextToOpen, openOnArrival, type RowWait } from './open-row'
 import { prMarkId, prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
 import { allRows, type RowView } from './rows'
@@ -17,10 +18,8 @@ import {
   type UiStep,
   withCommands,
 } from './ui-controller-types'
-import { isReplyTaken } from './ui-controller-sent-reply'
+import { isReplyTaken, unsavedResponses } from './ui-controller-sent-reply'
 import type { Tab } from '../../types'
-
-const opensFor = (r: RowWait) => r.isWaiting && !r.isCollapsed
 
 /**
  * The rows handed off to the agent, whose reply waits on it. A row whose reply press is still out is left out until the
@@ -56,12 +55,16 @@ export function collapsedOf(ui: UiState, view: SessionView): string[] {
   return [...collapsed]
 }
 
-/** The rows `tab` lists in drawn order, whether each waits, and whether the person collapsed it. */
+/** The rows `tab` lists in drawn order, with what decides whether each opens by itself. */
 export function tabWaits(ui: UiState, view: SessionView, tab: Tab): RowWait[] {
   const collapsed = collapsedOf(ui, view)
-  if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, collapsed)
+  const responses = unsavedResponses(ui)
+  const waits =
+    tab === 'prs'
+      ? prRowWaits(openPrViews(view.prs.drawn), view.lastActions, collapsed)
+      : listWaits({ ...view, collapsed })[tab]
 
-  return listWaits({ ...view, collapsed })[tab]
+  return waits.map(r => (responses.has(r.id) ? { ...r, hasResponse: true } : r))
 }
 
 /** Whether the person used the list within the last `FOLD_QUIET_MS`. A resting pointer counts only until then. */
@@ -69,12 +72,12 @@ export function isListInUse(ui: UiState, now: number): boolean {
   return ui.listInput !== null && now - ui.listInput.last < FOLD_QUIET_MS
 }
 
-/** The row `tab`'s cursor is on: the picked row, else the first that waits. */
+/** The row `tab`'s cursor is on: the picked row, else the first that opens by itself. */
 export function selectedOf(ui: UiState, view: SessionView, tab: ShownTab): string | null {
   if (!isRowTab(tab)) return ui.statusSelection
   const cursor = ui.selection[tab]
 
-  return cursor.id ?? tabWaits(ui, view, tab).find(opensFor)?.id ?? null
+  return cursor.id ?? firstWaiting(tabWaits(ui, view, tab))
 }
 
 /** The row `tab` draws open: the cursor's row, unless the person collapsed it. */
@@ -139,13 +142,6 @@ export function withCursorKeptOn(next: UiState, ui: UiState, view: SessionView, 
   return index < 0 ? next : withCursor(next, ui.tab, { id, index, guard: null })
 }
 
-/** The first row that opens at or after `index`, else the nearest before it. */
-function waitingFrom(waits: RowWait[], index: number): { id: string | null; index: number } {
-  const opening = waits.flatMap((r, i) => (opensFor(r) ? [{ id: r.id, index: i }] : []))
-
-  return opening.find(r => r.index >= index) ?? opening.filter(r => r.index < index).pop() ?? { id: null, index: -1 }
-}
-
 /** Whether the person's own press closed row `id`: a press on it is out, or one was saved within `SETTLED_MS`. */
 function isClosedByPerson(ui: UiState, view: SessionView, id: string, now: number): boolean {
   const lastAt = view.lastActions[id]?.at
@@ -159,7 +155,7 @@ function isClosedByPerson(ui: UiState, view: SessionView, id: string, now: numbe
  * any press of the person's did, that row also holds off keys, so a second key press does not answer it.
  */
 function movedOff(ui: UiState, view: SessionView, tab: Tab, closedId: string, index: number, now: number): UiStep {
-  const next = waitingFrom(tabWaits(ui, view, tab), index)
+  const next = nextToOpen(tabWaits(ui, view, tab), index)
   const isClosedByClick = Object.values(ui.pressesOut).some(p => p.rowId === closedId && p.by === 'click')
   const isRepliedByClick = ui.repliedOn?.id === closedId && ui.repliedOn.by === 'click'
   const guard = isClosedByClick || isRepliedByClick ? { by: 'click' as const, at: now } : null

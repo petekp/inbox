@@ -12,7 +12,8 @@ import {
   waitingCount,
 } from '../../core/view/rows'
 import { rowKeyPlan, rowPlanWarning } from '../../core/view/action-plan'
-import type { PlannedKey, RowKeyPlan, RowWait } from '../../core/view/action-plan'
+import type { PlannedKey, RowKeyPlan } from '../../core/view/action-plan'
+import type { RowWait } from '../../core/view/open-row'
 import { withGoThere } from '../../core/view/go-there'
 import { localEffects } from '../../core/domain/help-steps'
 import { bannerOf, tabBarBanners } from '../../core/view/banners'
@@ -300,7 +301,12 @@ export const isOwnTabEmpty = (view: SessionView, tab: NextTab, shownSince: numbe
 const waitsOf = (groups: Group[], collapsed: string[]): RowWait[] =>
   groups
     .flatMap(g => g.rows)
-    .map(r => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }))
+    .map(r => ({
+      id: r.id,
+      isWaiting: isWaitingRow(r),
+      isCollapsed: collapsed.includes(r.id),
+      hasResponse: r.hasResponse,
+    }))
 
 /** The rows a tab lists, in order, whether each waits on the person, and whether the person collapsed it. */
 export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {

@@ -6,6 +6,7 @@ import { sessionDisplayName, type SessionKey } from '../../core/domain/session-t
 import type { NamedBy } from '../../core/view/go-there'
 import type { PageBanner } from './draw-scoped-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import { firstWaiting } from '../../core/view/open-row'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
@@ -27,6 +28,7 @@ import type { ResumeAllPress } from '../../core/view/scoped-resume'
 import { isResumeResultDue, type ResumeAllDraw } from './resume-all'
 import { notTakingPressesBanners } from './draw-press-reading'
 import type { PutAwayPress } from './put-away'
+import { scopedWaits } from './scoped-waits'
 
 export type ScopedActionTarget = {
   id: string
@@ -153,7 +155,7 @@ export function drawScopedScreen(o: {
     const groups = groupScopedAsks(view.asks, view.scope, isResultDue)
     const rowIds = groups.flatMap(g => g.rows.map(scopedAskId))
     const effectiveSelected =
-      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : (rowIds[0] ?? null)
+      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : firstWaiting(scopedWaits(rowIds, o))
     const { apiErrorStops } = o
     const asks: PageRows = { ...rows, ui: { ...rowUi, selectedKey: effectiveSelected } }
     const drawn = askGroupBlocks(groups, asks, { resumeAll: o.resumeAll, apiErrorStops })
@@ -168,7 +170,7 @@ export function drawScopedScreen(o: {
     const groups = groupScopedFindings(view.findings, view.scope)
     const rowIds = groups.flatMap(g => g.rows.filter(r => !r.settled).map(r => `scoped:${r.key}`))
     const effectiveSelected =
-      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : (rowIds[0] ?? null)
+      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : firstWaiting(scopedWaits(rowIds, o))
     const blocks: Block[] = []
     for (const group of groups) {
       blocks.push({

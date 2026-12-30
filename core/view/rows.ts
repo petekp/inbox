@@ -192,6 +192,8 @@ export type RowView = {
   /** When the age a settled row showed while it was open counts from, whose room its title keeps. Null on any other row. */
   openAgeAt: number | null
   feedback: Feedback | null
+  /** Whether the person responded to it as it reads now, so it never opens by itself. */
+  hasResponse: boolean
   actions: ActionView[]
   /** The description of each answer button that has one, in button order. A folded button's is folded with it. */
   optionDescriptions: OptionDescription[]

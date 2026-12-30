@@ -4,6 +4,7 @@ import type { SessionView } from './session-view'
 import type { Draft, DraftPointAnswer, Item, LastAction, PointSend, SentReply, UiState } from '../../types'
 import { answerKey } from '../domain/point-answers'
 import { itemWithSent, latestAnswers, sendsToKeep } from '../domain/point-sends'
+import { isResponse } from '../domain/responses'
 import { holdsSent, isSamePart } from './draft-parts'
 import type { DraftParts, SentPart } from './draft-parts'
 
@@ -75,6 +76,13 @@ export const isReplySaved = (
   last?.reply !== undefined &&
   last.at !== sent.atBefore &&
   isSamePart({ text: last.reply.trim(), ...(last.points ? { points: last.points } : {}) }, sent)
+
+/** The rows with a response that no host has saved: its press is still out, or its failure still shows on the row. */
+export const unsavedResponses = (ui: UiState): ReadonlySet<string> =>
+  new Set([
+    ...Object.values(ui.pressesOut).flatMap(o => (isResponse(o.action) ? [o.rowId] : [])),
+    ...Object.keys(ui.errors),
+  ])
 
 /** Whether the host saved `sent` and still holds it, for its Cancel or until the agent can take it. */
 export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): boolean {

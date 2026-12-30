@@ -1,6 +1,6 @@
 import { drawnLists, latestUndo, tabUndos } from './action-plan'
 import { prRowIds } from './arrivals'
-import { pressRowId, isPrPress, type PrPress } from './pr-press'
+import { pressRowId, type PrPress } from './pr-press'
 import { prMarkId } from './pr-rows'
 import { actionId } from '../domain/press-labels'
 import { isPressConfirmed, noteText } from './press-reducer'
@@ -207,8 +207,7 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
     }
   }
   const tab = ui.tab
-  const isPinning = !isUndoPress(p) && !isPrPress(p)
-  if (isPinning) next = withCursorKeptOn(next, ui, view, rowId)
+  if (!isUndoPress(p)) next = withCursorKeptOn(next, ui, view, rowId)
   const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null }
 

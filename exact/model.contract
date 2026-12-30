@@ -624,6 +624,7 @@ shape VisualFrame
   findsEmptied: bool
   deadline: number
 
+// A row is `waiting` while it may open by itself, as `opensByItself` in `core/view/open-row.ts` says.
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))
 fn hasOpenRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings).filter(r => r.id == id and r.state != "settled").length > 0 or isOpenChoice(inbox, id)
 // A choice the agent made alone is open until its host takes the person's reply, and settled from then on.

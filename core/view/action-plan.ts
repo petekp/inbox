@@ -22,6 +22,7 @@ import {
 import type { ActionIcon, AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
 import { pressOutAction, outAction, isAgain, fixLabel, stoppedWarningOf } from './feedback'
 import type { Feedback } from './feedback'
+import type { RowWait } from './open-row'
 import type { InboxView } from './view'
 
 // The digits switch tabs, and the letters left out are the
@@ -244,11 +245,6 @@ export function entryId(x: DrawnEntry<{ id: string }>): string {
   return 'row' in x ? x.row.id : x.settled.id
 }
 
-/** A listed row, whether it waits on the person, and whether they collapsed it, so no rule opens it for them. */
-export type RowWait = { id: string; isWaiting: boolean; isCollapsed?: boolean; isHeld?: boolean }
-
-const opensFor = (r: RowWait) => r.isWaiting && !r.isCollapsed
-
 export function listWaits(v: InboxView): { needsYou: RowWait[]; findings: RowWait[] } {
   const lists = drawnLists(
     v,
@@ -263,31 +259,13 @@ export function listWaits(v: InboxView): { needsYou: RowWait[]; findings: RowWai
             id: x.row.id,
             isWaiting: isWaitingRow(x.row),
             isCollapsed: collapsed.has(x.row.id),
+            hasResponse: x.row.hasResponse,
             isHeld: x.row.state.is === 'held',
           }
         : { id: x.settled.id, isWaiting: false },
     )
 
   return { needsYou: waits([...lists.questions, ...lists.tasks]), findings: waits(lists.findings) }
-}
-
-export function firstWaiting(rows: RowWait[], among?: ReadonlySet<string>): string | null {
-  return rows.find(row => opensFor(row) && (!among || among.has(row.id)))?.id ?? null
-}
-
-/**
- * The row to hold open once `added` arrive, or null to leave the cursor as it is. With no row picked, `picked` null,
- * it is the row open before they came (`keptOpen`). With the picked row collapsed, or held for a reply the agent closed
- * under it, it is the first new row that waits: a new ask goes before a draft on a closed row.
- */
-export function openOnArrival(rows: RowWait[], picked: string | null, added: readonly string[]): string | null {
-  if (added.length === 0) return null
-  if (picked === null) return keptOpen(rows, added)
-
-  const current = rows.find(row => row.id === picked)
-  if (!current?.isCollapsed && !current?.isHeld) return null
-
-  return firstWaiting(rows, new Set(added))
 }
 
 /**
@@ -299,26 +277,6 @@ export function steppedIndex(at: number, step: number, count: number): number {
   const from = at < 0 ? (step > 0 ? -1 : 0) : at
 
   return (((from + step) % count) + count) % count
-}
-
-export function keptOpen(rows: RowWait[], added: readonly string[]): string | null {
-  const arrivals = new Set(added)
-  return rows.find(row => opensFor(row) && !arrivals.has(row.id))?.id ?? null
-}
-
-export function rowAfterClose(rows: RowWait[], closedId: string): string | null {
-  const at = rows.findIndex(r => r.id === closedId)
-  if (at < 0) return null
-
-  for (let i = at + 1; i < rows.length; i++) {
-    const row = rows[i]
-    if (row && opensFor(row)) return row.id
-  }
-  for (let i = at - 1; i >= 0; i--) {
-    const row = rows[i]
-    if (row && opensFor(row)) return row.id
-  }
-  return null
 }
 
 export function rowsIn<R>(entries: DrawnEntry<R>[]): R[] {

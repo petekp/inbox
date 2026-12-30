@@ -2,6 +2,7 @@ import type { Closed, LastAction, Ledger, LocalResult, Press } from '../../types
 import { stepEffects, stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
 import { reviewAskedAt } from '../domain/last-actions'
+import { askedOf } from '../domain/responses'
 import { closeFinding, closeItem, reopenFinding, reopenItem } from '../domain/ledger-close'
 import { actionId, pressText } from '../domain/press-labels'
 import { messages } from '../domain/press-messages'
@@ -61,12 +62,12 @@ export function localLast(
 /**
  * What a later press keeps of the row's last one: its explanation, so Show explanation stays while that press is out,
  * when the person last asked again for a review, so no other press on the PR lets them ask twice in a day, and the
- * sends of answers to points that `sendsToKeep` gives.
+ * sends of answers to points that `sendsToKeep` gives, with what the question asked then.
  */
 function keptFrom(
   previous: LastAction | undefined,
   sending: readonly string[] = [],
-): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'earlierSends'> {
+): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'earlierSends' | 'asked'> {
   const replyId = previous?.explanation?.replyId
   const askedAt = reviewAskedAt(previous)
   const earlierSends = sendsToKeep(previous, sending)
@@ -74,9 +75,12 @@ function keptFrom(
   return {
     ...(replyId ? { explanation: { replyId } } : {}),
     ...(askedAt === null ? {} : { reviewAskedAt: askedAt }),
-    ...(earlierSends.length > 0 ? { earlierSends } : {}),
+    ...(earlierSends.length > 0 ? { earlierSends, ...askedIn(previous) } : {}),
   }
 }
+
+const askedIn = (last: LastAction | undefined): Pick<LastAction, 'asked'> =>
+  last?.asked === undefined ? {} : { asked: last.asked }
 
 export function retryOf(id: string, last: LastAction): RowPress | null {
   if (!/^[if]\d+$/.test(id)) return null
@@ -196,7 +200,9 @@ function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: tr
   const earlierSends = sendsToKeep(last).filter(s => s.at !== previous?.at)
   const latest = earlierSends.at(-1)
   if (!previous)
-    return latest ? { last: { kind: 'local', action, text, at: latest.at, earlierSends } } : { dropLast: true }
+    return latest
+      ? { last: { kind: 'local', action, text, at: latest.at, earlierSends, ...askedIn(last) } }
+      : { dropLast: true }
   const { earlierSends: _then, ...rest } = previous
 
   return { last: { ...rest, ...(latest ? { earlierSends } : {}) } }
@@ -236,13 +242,16 @@ const closedItemOf = (ledger: Ledger, id: string) => ledger.closed.findLast(c =>
 export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPress, ctx: PressContext): PressResult {
   const stale = { stale: true as const }
   const answerMessage = ctx.answerMessage ?? messages.answer
-  const hasPoints = (ledger.items.find(i => i.id === p.id) ?? closedItemOf(ledger, p.id))?.points !== undefined
+  const pressedItem = ledger.items.find(i => i.id === p.id) ?? closedItemOf(ledger, p.id)
+  const hasPoints = pressedItem?.points !== undefined
+  const entry = pressedItem ?? [...ledger.closedFindings, ...ledger.findings].findLast(f => f.id === p.id)
   const record = (kind: LastAction['kind']): LastAction => {
     const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last)
     const replaces = p.action === 'type' && !hasPoints ? commentsCarried(p.text, last, ctx.sending ?? []) : []
 
     return {
       ...recorded,
+      ...(entry ? { asked: askedOf(entry) } : {}),
       ...(last && setsAge(last) ? { priorAgeAt: last.at } : {}),
       ...(p.action === 'type' ? { reply: p.text.trim() } : {}),
       ...(replaces.length > 0 ? { replaces } : {}),
