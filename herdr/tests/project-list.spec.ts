@@ -373,14 +373,18 @@ test('a pane out of sight keeps its list as it was, and shows what changed as it
   const panel = await onEmptyPage([])
   const { steps } = panel.panel
   const ids = panel.panel.blocks.map(b => b.id)
+  const listOn = () => steps.page?.memory.on.runs?.rows.projects
+  const list = listOn()
+  expect(list).toBeDefined()
   await changedWhileHidden(panel, async () => {
     const page = steps.page
     save(WORKER, { asks: ['d11'] })
     await reread(panel)
     for (let second = 0; second < 10; second += 1) {
       later(1_000)
-      hostTasks().runWaiting(1_000)
+      hostTasks().runWaiting(3_000)
       hostTasks().runNext()
+      expect(listOn() === list).toBe(true)
     }
     expect(steps.page === page).toBe(false)
     expect(steps.page?.memory.blocks.map(b => b.id)).toEqual(ids)

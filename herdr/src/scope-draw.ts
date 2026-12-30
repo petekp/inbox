@@ -58,19 +58,22 @@ export const NO_ROWS: DrawnRows = {
 
 /**
  * The rows of a list, with what the list keeps of them once the draw has finished, and when to draw again. `read` is
- * what they were built from, which a later draw compares. `next` is the same with the cursor, field and order these
- * rows leave, which show the same rows again.
+ * what they were built from, which a later draw compares, or null once the list let go of it. `next` is the same with
+ * the cursor, field and order these rows leave, which show the same rows again.
  */
 export type RowsDraw = ScopedDrawResult & {
   view: ScopedView
   drawn: DrawnRows
   wakeAt: number | null
-  read: { inputs: RowInputs; next: RowInputs; isCursorOnRow: boolean; clock: RowClock }
+  read: RowsRead | null
 }
+
+type RowsRead = { inputs: RowInputs; next: RowInputs; isCursorOnRow: boolean; clock: RowClock }
 
 /** The rows for `inputs` at `now`: `last` while all it was built from reads the same, whether or not a draw showed it. */
 export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): RowsDraw {
-  return last !== null && isBuiltFrom(last.read, inputs) && last.read.clock.readsSameAt(now)
+  const read = last?.read ?? null
+  return last !== null && read !== null && isBuiltFrom(read, inputs) && read.clock.readsSameAt(now)
     ? last
     : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now))
 }
@@ -79,7 +82,7 @@ export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): 
  * Whether rows built from `read` are those of `inputs`. Rows sorted afresh are the same when sorted afresh again. A
  * cursor on no row went by `lastRowIds`, so those must match too.
  */
-function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsDraw['read'], inputs: RowInputs): boolean {
+function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsRead, inputs: RowInputs): boolean {
   const isSortedAgain = was.isOpening && inputs.isOpening
   if (ROW_INPUTS.isSame({ ...next, isOpening: isSortedAgain }, inputs)) return true
   return ROW_INPUTS.isSame(was, inputs) && (isCursorOnRow || was.lastRowIds === inputs.lastRowIds)

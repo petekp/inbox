@@ -117,7 +117,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   next.heights.startDraw()
   const runRows =
     drawsOthers && under
-      ? under.list.draw(pages.sessions, under.scope, at, now, isShort || host.sight.isOut, sight.isSortedAfresh)
+      ? ((host.sight.isOut ? under.list.hiddenRows(at) : null) ??
+        under.list.draw(pages.sessions, under.scope, at, now, isShort, sight.isSortedAfresh))
       : null
   const runBlocks = runRows?.under ?? null
   const projects = runRows?.projects ?? null
