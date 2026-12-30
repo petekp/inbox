@@ -66,12 +66,12 @@ test('the name fades only when its words change, and not when another suggestion
     },
   )
   expect(new Set(names.slice(0, 3)).size).toBe(1)
-  expect(names[3]).not.toBe(names[0])
+  expect(new Set(names).size).toBe(2)
 })
 
 test('a goal unlike the suggestion gets a block and steps of its own', () => {
   const [before, set] = drawnIds(suggested('Ship it'), goal('Fix the bar', ['Bar measured', 'Bar drawn']))
-  expect(set?.block).not.toBe(before?.block)
+  expect([before?.block, set?.block]).toEqual(['suggested', 'goal'])
   expect(before?.steps.filter(id => set?.steps.includes(id))).toEqual([])
 })
 
