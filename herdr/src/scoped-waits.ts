@@ -4,7 +4,7 @@ import type { RowWait } from '../../core/view/open-row'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
 import type { SessionKey, SummaryAsk, SummaryFinding } from '../../core/domain/session-tree'
-import { askedNow } from './cached-session'
+import { askedNow } from './asked-now'
 import { isUndelivered } from './out'
 import type { RowSession } from './row-inputs'
 

@@ -3,9 +3,9 @@ import { isResponse } from '../../core/domain/responses'
 import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { SessionView } from '../../core/view/session-view'
-import { askedIn } from '../../core/view/ui-controller-sent-reply'
 import type { ShownPress } from '../../core/view/shown-press'
 import type { PressKind } from '../../types'
+import { askedNow } from './asked-now'
 import { outAction } from './out'
 import { CutTries } from './own-step'
 import type { Place } from './place'
@@ -39,16 +39,6 @@ type Listed = {
 }
 
 export interface CachedSession extends Listed {}
-
-/**
- * What row `rowId` of a session asks as last read: when it stopped for its stop's row, else as `askedIn` gives. Null for
- * a row that asks nothing an agent can change, such as a permission.
- */
-export function askedNow({ view, readable }: Pick<CachedSession, 'view' | 'readable'>, rowId: string): string | null {
-  if (rowId === 'session') return readable?.session.stop?.at.toString() ?? null
-
-  return view ? (askedIn(view, rowId) ?? null) : null
-}
 
 /**
  * One pane's entry for a session. `stored` is the session as last read, which every pane shares. The rest is the
