@@ -39,7 +39,7 @@ const SuggestedSection = ({ page, line }: { page: StatusPage; line: SuggestedLin
  * finished ones. A met goal's heading hangs its ✓ in the mark column, and its lines start at the text column. While the
  * person types a goal, the field takes the text's place and the buttons leave the heading.
  * The buttons wrap under the rule, still at the right, when they do not fit beside the title. With no goal, the goals the
- * page suggests take the place of the goal's text, and the field opens under them.
+ * page suggests take the place of the goal's text, and the field opens among them.
  */
 function GoalSection({ page, drawn }: { page: StatusPage; drawn: DrawnStatus }) {
   const g = page.goal
