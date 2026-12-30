@@ -7,6 +7,7 @@ import { projectPrs } from './pr-view'
 import { tabBadge } from '../../core/view/tabs'
 import { remoteRowDigest, remoteRowDigests } from '../../core/remote/remote-commands'
 import { emptyTab } from '../../core/view/empty-tab'
+import { UNNAMED_SESSION } from '../../core/view/scoped-view'
 import { withDialogRow, type OpenDialog } from '../../core/view/dialog-row'
 import type { OtherMachine } from '../../core/domain/other-machine'
 import { sessionDisplayName } from '../../core/domain/session-tree'
@@ -165,7 +166,7 @@ export async function projectInbox(
       collapsed: collapsedView.collapsed,
       collapses: collapsedView.collapses,
       session: source.sessionId,
-      name: sessionDisplayName(source.name, 'Agent session'),
+      name: sessionDisplayName(source.name, UNNAMED_SESSION),
       connected: source.connected,
       updatedAt: source.writtenAt,
       serverNow: now,

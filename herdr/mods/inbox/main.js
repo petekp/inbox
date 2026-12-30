@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T22:13:17.496Z. 1262795 characters follow.
+// Built at 2026-12-30T07:56:37.745Z. 1263058 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -5305,7 +5305,8 @@ var TITLE_LEVEL_PARTS = [
   "context",
   "detail",
   "file",
-  "prText"
+  "prText",
+  "from"
 ];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
@@ -7565,7 +7566,8 @@ function cleanDisplayCandidate(raw) {
     text = withoutCoordSession;
   return text;
 }
-var GENERIC_TAB_NAMES = new Set([
+var GENERIC_NAMES = new Set([
+  "session",
   "zsh",
   "bash",
   "sh",
@@ -7579,16 +7581,15 @@ var GENERIC_TAB_NAMES = new Set([
   "agy",
   "antigravity"
 ]);
+var isGenericName = (name) => /^\d*$/.test(name) || GENERIC_NAMES.has(name.toLowerCase());
 function explicitTabCandidate(tabName, where, programName) {
   const direct = tabName === undefined ? undefined : tabName ?? "";
   const raw = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
   const cleaned = cleanDisplayCandidate(raw);
-  if (!cleaned || /^\d+$/.test(cleaned))
-    return "";
-  const lower = cleaned.toLowerCase();
-  if (GENERIC_TAB_NAMES.has(lower))
+  if (isGenericName(cleaned))
     return "";
   if (programName) {
+    const lower = cleaned.toLowerCase();
     const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
     const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
     const progClean = cleanDisplayCandidate(programName).toLowerCase();
@@ -8529,7 +8530,12 @@ function agentName(agent) {
   const lower = name.toLowerCase();
   return name && lower !== "agent" && lower !== "unknown agent" ? name : null;
 }
-var sessionShortName = (name, head) => head?.title.trim() || sessionDisplayName(name);
+var UNNAMED_SESSION = "Agent session";
+function sessionShortName(name, head) {
+  const shown = sessionDisplayName(name);
+  const isUnnamed = shown === UNNAMED_SESSION || isGenericName(shown);
+  return isUnnamed ? sessionDisplayName(head?.title, shown) : shown;
+}
 function scopedRowOrigin(host, shownAgent, localHost) {
   const parts = [];
   if (shownAgent)
@@ -12665,7 +12671,7 @@ function pressKindOf(press) {
     return "local";
   return HANDOFF_PRESSES.has(press.action) ? "handoff" : "mark";
 }
-var replyHintTo = (name) => `Reply to ${sessionDisplayName(name)}…`;
+var replyHintTo = (sessionName) => `Reply to ${sessionName}…`;
 var answerButtonId = (rowKey, n) => `${rowKey} opt-${n}`;
 function hereEffectsOf(press, { entry, own, openUrl, prNumber }) {
   if (press.action === "pr-open")
@@ -12850,7 +12856,7 @@ function askRowBlock(row, o) {
     blockId,
     rowId: row.ask.id,
     sessionKey: row.sessionKey,
-    sessionName: row.sessionName,
+    sessionName: row.shortName,
     entry,
     preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
     actions: o.actions,
@@ -12858,13 +12864,14 @@ function askRowBlock(row, o) {
     local,
     connector
   }).filter((b) => !isTyping || b.isOption) : [];
+  const reasonLines = row.ask.recReason && !answerTree ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : [];
   const body = isOpen ? [
     ...row.ask.command ? [commandLine(row.ask.command)] : [],
     ...contextLine(o.context),
     ...contextLine(row.ask.context),
-    ...connector === "results" ? [resultsLine(buttons)] : answerLines(answers),
-    ...row.ask.recReason && !answerTree ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : [],
-    ...card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group }))
+    ...connector === "results" ? [] : reasonLines,
+    ...card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group })),
+    ...connector === "results" ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)
   ] : [];
   return {
     kind: "row",
@@ -12947,14 +12954,14 @@ function undoTarget({ row, state, undoWhen }, o) {
     ...held
   };
 }
-function scopedSettledBlock({ key, sessionKey, sessionName }, settled, { ui, actions, lookup, clock }, place = {}) {
+function scopedSettledBlock({ key, sessionKey, shortName }, settled, { ui, actions, lookup, clock }, place = {}) {
   const id = `scoped:${key}`;
   const undoId = `${key} undo`;
   const age = clock.ageOf(settled.row.at ?? 0);
   const block = settledRowBlock(settled.row, settled.state, { id, undoId, age });
   const error = rowFeedbackOf(id, settled.row.id, lookup(sessionKey), ui.pressErrors);
   if (block.buttons.some((b) => !b.isSpent && !b.isOut))
-    actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName }));
+    actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName: shortName }));
   return { ...block, ...place, opens: sessionKey, feedback: error ?? block.feedback };
 }
 
@@ -13161,7 +13168,7 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
     blockId,
     rowId: row.finding.id,
     sessionKey: row.sessionKey,
-    sessionName: row.sessionName,
+    sessionName: row.shortName,
     entry,
     preconditions,
     actions
@@ -16520,7 +16527,7 @@ function tabsEl(tabs, p) {
   const wordsWidth = p.heights.widthOf(TAB_WORDS);
   const isWordsFit = wordsWidth === undefined || wordsWidth <= p.tabRowRoom;
   const { naming } = fitTabs([p.tabRowRoom], (name) => name === "symbols" || isWordsFit);
-  return h_flex5().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(FILL_INSET).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
+  return h_flex5().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(FILL_INSET).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
     const isTabSelected = tab.isSelected;
     const isCountGone = tab.count === "fading" || tab.count === "closing";
     return h_flex5().id(`tab ${tab.id}`).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((e, cx) => {
@@ -24246,9 +24253,9 @@ var bodyLineEl = (l, above, p, x, isSelected) => {
 // src/paint-from-line.ts
 import { div as div33 } from "gpui-kit";
 import { h_flex as h_flex18 } from "gpui-base";
-function fromLineEl({ name, origin }, above, { t }, x, trunk) {
+function fromLineEl({ name, origin }, above, { t }, x) {
   const cutEl = (text) => div33().min_w(0).truncate().child(text);
-  return h_flex18().relative().min_w(0).items_center().pl(partX("from", x)).pt(above).text_color(t.muted).child(div33().flex_none().mr(SMALL_GAP).child(FROM)).children(name === null ? [] : [cutEl(name)]).children(origin === null ? [] : [name === null ? cutEl(origin) : div33().flex_none().child(`${DOT}${origin}`)]).children(trunk ? [trunk] : []);
+  return h_flex18().min_w(0).items_center().pl(partX("from", x)).pt(above).text_color(t.muted).child(div33().flex_none().mr(SMALL_GAP).child(FROM)).children(name === null ? [] : [cutEl(name)]).children(origin === null ? [] : [name === null ? cutEl(origin) : div33().flex_none().child(`${DOT}${origin}`)]);
 }
 
 // src/paint-panel-fade.ts
@@ -24437,9 +24444,11 @@ function bodyEls(from, isSelected, p, x, isInert, titleEnd, warn, hasControls, c
     const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0;
     isWarned ||= isFirstAnswer;
     end = l.part;
+    if (l.from)
+      return [fromLineEl(l.from, above, p, x)];
     if (!optionIds) {
       const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null;
-      return [l.from ? fromLineEl(l.from, above, p, x, trunk) : bodyLineEl({ ...l, trunk }, above, p, x, isSelected)];
+      return [bodyLineEl({ ...l, trunk }, above, p, x, isSelected)];
     }
     const buttons = from.buttons.filter((b) => optionIds.includes(b.id));
     const lines = from.connector === "results" ? branchLines(buttons, p, x) : [buttons];

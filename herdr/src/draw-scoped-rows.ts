@@ -55,7 +55,7 @@ export function findingRowBlock(
           blockId,
           rowId: row.finding.id,
           sessionKey: row.sessionKey,
-          sessionName: row.sessionName,
+          sessionName: row.shortName,
           entry,
           preconditions,
           actions,

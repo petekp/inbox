@@ -1,7 +1,7 @@
 import { prName } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
-import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey } from '../../core/domain/session-tree'
 import { localEffects } from '../../core/domain/help-steps'
 import type { PrPress } from '../../core/view/pr-press'
 import type { Connector } from '../../core/view/row-parts'
@@ -30,8 +30,8 @@ function pressKindOf(press: RowPress | PrPress): PressKind {
   return HANDOFF_PRESSES.has(press.action) ? 'handoff' : 'mark'
 }
 
-/** What an empty reply field on a row of session `name` reads. */
-export const replyHintTo = (name: string): string => `Reply to ${sessionDisplayName(name)}…`
+/** What an empty reply field on a row of session `sessionName` reads. */
+export const replyHintTo = (sessionName: string): string => `Reply to ${sessionName}…`
 
 /** The id of the button of a scoped row's answer `n`, in the plan's order. */
 export const answerButtonId = (rowKey: string, n: number): string => `${rowKey} opt-${n}`
@@ -143,7 +143,7 @@ export function plannedButtons(
   })
 }
 
-/** The "From" line an open row draws above its buttons. It takes no press, since the row is answered where it stands. */
+/** The "From" line an open row draws under its title and description. It takes no press, since the row is answered where it stands. */
 export function fromLines(from: RowFrom): BodyLine[] {
   const text = rowFromText(from)
 
