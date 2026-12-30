@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-six-apps-dark.png">
-  <img src="docs/images/inbox-in-six-apps-light.png" width="880" alt="Inbox in six apps. Codex asks how long to keep a guest’s cart and recommends 30 days.">
+  <img src="docs/images/inbox-in-six-apps-light.png" width="880" alt="Inbox in six apps: Codex, Antigravity, the Claude desktop app, Claude Code, omp and Herdr. In each, the agent asks how long to keep a guest’s cart and recommends 30 days.">
 </picture>
 
 I have ADHD. Working with an agent in a chat thread format is very cognitively taxing. The number of things you're having to hold in your head begins to compound the longer the session goes on. The questions, bugs, ideas, and tasks all begin to pile up and intermix making it difficult to keep everything in line.
@@ -21,6 +21,11 @@ it works. Inbox also checks each reply for questions you might have missed.
 Answer in Inbox and your agent gets the message just as if you’d typed
 it in chat. You can keep answering in chat, too. Once you’ve answered a
 question or finished a task, it comes off the list.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/question-in-claude-dark.png">
+  <img src="docs/images/question-in-claude-light.png" width="880" alt="The Asks tab in the Claude desktop app. The agent asks how long to keep a guest’s cart. It offers 30 days, which it recommends, or 7 days, with a reason under each.">
+</picture>
 
 | Tab | What you’ll find |
 | --- | --- |
