@@ -2,18 +2,21 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
+import { reviewAskedAt } from '../core/domain/last-actions'
 import type { RowPress } from '../core/domain/presses'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
+import { withTextArrived } from '../core/runtime/message-moves'
 import { recorded } from '../core/runtime/session-presses'
+import { feedbackOf } from '../core/view/feedback'
 import { localLast, pendingResult } from '../core/view/pressed'
 import { allRows } from '../core/view/rows'
 import { upgradeSession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
-import type { Session } from '../types'
+import type { LastAction, Session, Turns } from '../types'
 import { fakeHost } from './session-fake-host'
-import { repliedTo } from './session-pr-helpers'
+import { readingIn, repliedTo, turnAnswered } from './session-pr-helpers'
 
 async function recordedHost(...asks: Record<string, unknown>[]) {
   const clock = { now: 1_000_000 }
@@ -69,6 +72,51 @@ test('Explain, Discuss and an open on one finding each stay out until their own 
     ['Explain again', false],
     ['Discuss', true],
   ])
+
+  await host.update(s => readingIn(s, sent[1] ?? '', clock.now))
+  expect(button(await host.read(), id, 'discuss')).toEqual(['Discuss', true])
+  await host.update(s => turnAnswered(s, clock.now))
+  expect(button(await host.read(), id, 'discuss')).toEqual(['Discuss again', false])
+})
+
+test('a message pressed during a turn that enters that turn is answered as it ends', async () => {
+  const { host, clock, sent, button } = await recordedHost(FINDING)
+  const id = (await host.read()).ledger.findings[0]?.id ?? ''
+  await host.update(s => readingIn(s, 'Look at the config', clock.now))
+  await press(host, { action: 'explain', id }, false, NO_HOLDS)
+  await host.update(s => withTextArrived(s, sent[0] ?? '').state)
+  expect(button(await host.read(), id, 'explain')).toEqual(['Explain', true])
+
+  await host.update(s => turnAnswered(s, clock.now))
+  expect(button(await host.read(), id, 'explain')).toEqual(['Explain again', false])
+})
+
+test('a row says its earlier message is not confirmed once its latest press is over', () => {
+  const turns = { turnsStarted: 2, turnsApplied: 2 }
+  const lost = { state: 'unconfirmed' as const, message: 'Explain this', id: 'd1' }
+  const explain: LastAction = {
+    kind: 'talk',
+    action: 'explain',
+    text: 'Explain',
+    at: 1,
+    turnsStarted: 0,
+    delivery: lost,
+  }
+  const discuss: LastAction = { kind: 'talk', action: 'discuss', text: 'Discuss', at: 2, turnsStarted: 1 }
+  const shown = (last: LastAction, now: Turns) => feedbackOf('f1', last, undefined, now, 10_000)?.is
+
+  expect(shown({ ...discuss, earlierPresses: [explain] }, turns)).toBe('unconfirmed')
+  expect(shown({ ...discuss, earlierPresses: [explain] }, { turnsStarted: 2, turnsApplied: 1 })).toBe('working')
+})
+
+test('an Ask again that is refused after a later press on its PR does not count as asked', () => {
+  const ask: LastAction = { kind: 'handoff', action: 'pr-ask-review', text: 'Ask again', at: 5, turnsStarted: 0 }
+  const later: LastAction = { kind: 'talk', action: 'pr-rank-again', text: 'Rank again', at: 9, reviewAskedAt: 5 }
+  const refused = { ...ask, delivery: { state: 'failed' as const, reason: 'the chat is closed' } }
+
+  expect(reviewAskedAt({ ...later, earlierPresses: [ask] })).toBe(5)
+  expect(reviewAskedAt({ ...later, earlierPresses: [refused] })).toBeNull()
+  expect(reviewAskedAt({ ...later, reviewAskedAt: 2, earlierPresses: [refused] })).toBe(2)
 })
 
 test('a task the person replied on after Done gets no Done message, and another Done task still does', async () => {

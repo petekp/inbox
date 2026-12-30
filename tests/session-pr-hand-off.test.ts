@@ -17,7 +17,7 @@ import { notePrompt, turnEnded } from '../core/runtime/session-turns'
 import { NO_HOLDS, PR_READ_WAIT_MS, timedChangeAt } from '../core/view/timing'
 import type { LastAction, PrThread, PrView, Session } from '../types'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
-import { blockedPrHost, repliedTo } from './session-pr-helpers'
+import { blockedPrHost, readingIn, repliedTo, turnAnswered } from './session-pr-helpers'
 
 const waiting = (id: string): PrThread => ({
   id,
@@ -252,7 +252,14 @@ for (const { first, then, labels } of PAIRS)
       [labels[1], true],
     ])
 
-    await t.host.update(async s => repliedTo(s, thenSent, (await t.host.now()) + 200))
+    await t.host.update(async s => readingIn(s, thenSent, (await t.host.now()) + 150))
+    await t.host.update(fetchedAfter({}, (await t.host.now()) + 160))
+    expect(await drawn()).toEqual([
+      [`${labels[0]} again`, false],
+      [labels[1], true],
+    ])
+
+    await t.host.update(async s => turnAnswered(s, (await t.host.now()) + 200))
     await t.host.update(fetchedAfter({}, (await t.host.now()) + 300))
     expect(await drawn()).toEqual([
       [`${labels[0]} again`, false],

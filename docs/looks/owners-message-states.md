@@ -47,13 +47,16 @@ A row keeps the latest press of each of its actions, and each press ends on its 
 | An open, a copy, Re-run, a read of the PR | Its result. A result that never comes counts for `PRESS_TIMEOUT_MS` (60 seconds) |
 | Any message | A refusal, or a delivery that nothing confirms. Its button can then be pressed again |
 
+A press waits for the turn that reads its message, and `core/runtime/message-moves.ts:withMessageArrived` sets which one that is. When two presses go out before the agent reads either, the turn that answers the first does not end the second.
+
 A message the host refused, or an open that failed, stays until the next message on the row. The next open replaces only a failed open. A Done, a Dismiss, an answer and a typed reply are never kept behind a later press. The sends of an answer to one point have their own list, `earlierSends`. A row's presses go when the inbox forgets the row.
 
 The row has one status line. It shows, in this order (`core/view/feedback.ts:feedbackOf`):
 
 1. The newest press, when it is an open, a copy or a re-run that runs, failed or has just finished.
 2. A message that was refused.
-3. The newest press, or an earlier one still at work once the newest is over.
+3. The newest press while its own work goes on.
+4. Once the newest is over, an earlier message that is Not confirmed, then an earlier press still at work, then the newest.
 
 Cancel and Undo bring back the presses the row kept (`core/domain/kept-presses.ts:lastOfKept`).
 

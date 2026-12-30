@@ -1,5 +1,5 @@
 import type { LastAction, Session, TurnEnd, Turns } from '../../types'
-import { withEachPress } from './kept-presses'
+import { messagePressOf, withEachPress } from './kept-presses'
 import { isPrRowId } from './presses'
 
 export function isAwaitingReply(
@@ -69,13 +69,16 @@ export function isMessageOnItsWay(last: LastAction, { sent, presence }: Pick<Ses
 
 /**
  * When the person last asked again for a review on a PR row whose last press is `last`, or null. A press whose send
- * failed, or whose turn was cut off, does not count. The agent looks for an earlier comment before it posts another.
+ * failed, or whose turn was cut off, does not count, also when a later press copied its time before it failed. The agent
+ * looks for an earlier comment before it posts another.
  */
 export function reviewAskedAt(last: LastAction | undefined): number | null {
-  const isAsk = last?.action === 'pr-ask-review' && last.kind !== 'local'
-  const hasReachedAgent = isAsk && last.delivery?.state !== 'failed' && last.isTurnCutOff !== true
+  const ask = messagePressOf(last, 'pr-ask-review')
+  const hasReachedAgent = ask !== undefined && ask.delivery?.state !== 'failed' && ask.isTurnCutOff !== true
+  if (hasReachedAgent) return ask.at
+  const copied = last?.reviewAskedAt ?? null
 
-  return hasReachedAgent ? last.at : (last?.reviewAskedAt ?? null)
+  return copied === ask?.at ? null : copied
 }
 
 export function isFoldingPress(id: string, last: Pick<LastAction, 'kind' | 'action'> | undefined): boolean {

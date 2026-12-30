@@ -84,7 +84,7 @@ export function storedSince(text: string, since: number) {
  * running too, since Claude Code stores the row before `$.prompt.submit` returns.
  */
 export function arrived(s: Session, text: string, count: number): { state: Session; sentBy: SentBy } {
-  const { state, sentBy } = withTextArrived(s, text)
+  const { state, sentBy } = withTextArrived(s, text, s.presence.isTurnRunning ? 'counted-turn' : 'next-turn')
   if (sentBy && stored.get(text)?.count === count) stored.set(text, { count, deliveryId: sentBy.deliveryId ?? null })
 
   return { state, sentBy: sentBy ?? { press: null } }

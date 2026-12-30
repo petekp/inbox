@@ -74,16 +74,18 @@ const isWaiting = (f: Feedback): f is Extract<Feedback, { is: 'working' | 'sendi
 /**
  * The status a row shows of its presses' own, newest first. The latest open, copy or re-run covers a message. Then
  * comes a message that failed after a later press, since the person has not been told. A press that is over gives way to
- * an earlier one still under way.
+ * an earlier one whose message nothing confirmed, then to one still under way.
  */
 function shownOf(statuses: readonly Status[]): Feedback | null {
   const [newest] = statuses
   if (newest === undefined || newest.f.is === 'local') return newest?.f ?? null
   const failed = statuses.find(({ press }) => isMessagePress(press) && isFailedPress(press))
   const isOver = newest.f.is === 'done' || newest.f.is === 'stillOpen' || newest.f.is === 'noComparison'
-  const underWay = isOver ? statuses.find(({ f }) => isWaiting(f) || f.is === 'local') : undefined
+  const unconfirmed = statuses.find(({ f }) => f.is === 'unconfirmed')
+  const underWay = statuses.find(({ f }) => isWaiting(f) || f.is === 'local')
+  const earlier = isOver ? (unconfirmed ?? underWay) : undefined
 
-  return (failed ?? underWay ?? newest).f
+  return (failed ?? earlier ?? newest).f
 }
 
 /** What a row shows of its last action, whose presses each say their own status by `pressStatus`. */
