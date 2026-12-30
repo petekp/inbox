@@ -3,7 +3,8 @@ use InlineSpan, Inbox, isPrRow from "./model.contract"
 use VisualPr from "./visual.contract"
 use SelectableText from "./inline-text.contract"
 use RowAge from "./row-age.contract"
-use RowTitle from "./row-title.contract"
+use leftTitleInset, RowTitle from "./row-title.contract"
+use ClosedLine from "./title-line.contract"
 use RowFill from "./row-fill.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
@@ -94,11 +95,10 @@ component PrPane
                 column width=16 padding-top=6 align-items="center"
                   if v.row.mark != "" or v.row.running
                     MarkGlyph(mark=v.row.mark, color=v.row.color, running=v.row.running, reduced=reduced, size=8)
-                column flex=1 min-width=0 gap=0
+                column flex=1 min-width=0 gap=0 position="relative"
                   column color="ink.primary"
                     RowTitle(parts=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), fromWhole=v.fromWhole, fromAged=v.fromAged, hasAge=(v.row.age != ""), ageGap=8, waits=v.waits, reduced=reduced)
-                  if v.row.detail != "" and not isPrOpen(v)
-                    text v.row.detail color="ink.age" line-clamp=1 text-overflow="ellipsis" animation=closedLineEntry(reduced, v.phase == "closing", v.fromWhole) -exact-exit-animation=rowExit(reduced)
+                  ClosedLine(title=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], line=(v.row.detail == "" ? [] : [InlineSpan(id="detail", text=v.row.detail, bold=false, italic=false, code=false, strike=false, href="")]), color="ink.age", isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), inset=(isPrOpen(v) ? leftTitleInset(v.fromAged, v.row.age != "", 8) : 0), entry=closedLineEntry(reduced, v.phase == "closing", v.fromWhole), reduced=reduced)
                 RowAge(age=v.row.age, gap=8, entry="none", reduced=reduced)
           else if v.row.kind == "block"
             text
