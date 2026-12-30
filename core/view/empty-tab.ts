@@ -1,4 +1,4 @@
-import { nothingText } from './band'
+import { nothingText, unsentText } from './band'
 import { NOTHING_NEEDED_TEXT } from './banners'
 import { ghNoticeOf } from './pr-rows'
 import type { PrRefreshView } from './pr-refresh'
@@ -84,6 +84,7 @@ export function prsEmptyHint(place: string): string {
 /** The subset of `SessionView` that `emptyTab` reads. */
 export type EmptyTabView = {
   sync: Pick<SessionView['sync'], 'ledger'>
+  lastActions: SessionView['lastActions']
   statusPage: Pick<SessionView['statusPage'], 'isEmpty' | 'goal' | 'canRestoreGoal'>
   steps: Pick<SessionView['steps'], 'summary' | 'note' | 'needsYou' | 'notIn' | 'other'>
   prs: Pick<SessionView['prs'], 'gh' | 'refresh'>
@@ -148,7 +149,9 @@ export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | nul
   const shown = look.isOverList
     ? { title: TITLES_OVER_LIST[look.tab], hint: null }
     : { title: EMPTY_TITLES[look.tab], hint }
-  const { text, isChecking } = nothingText(view.sync.ledger, shown.title)
+  const unsent = look.tab === 'needsYou' ? unsentText(view.lastActions) : null
+  const { text, isChecking } =
+    unsent === null ? nothingText(view.sync.ledger, shown.title) : { text: unsent, isChecking: false }
 
   return { title: text, hint: shown.hint, under: null, titleMark: { isRunning: isChecking } }
 }
