@@ -21,6 +21,7 @@ import { takesRemoteResume } from './remote-actions'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'
+import { closedState, MAX_CLOSED } from '../domain/ledger-close'
 import { isRowOpen, reopenOnFailure } from '../domain/ledger-reopen'
 import { isDoneNoticeDue } from '../view/press-reducer'
 import type { RowView } from '../view/rows'
@@ -157,47 +158,48 @@ function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryF
   }
 }
 
+/** Whether closed row `c` would open again if the message on its way were refused. */
+function isUnconfirmed(s: Session, c: Closed | ClosedFinding): boolean {
+  const last = s.lastActions[c.id]
+  if (last === undefined || !isMessageOnItsWay(last, s)) return false
+
+  return c.how === 'done' ? last.action === 'done' : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id)
+}
+
+/**
+ * The newest questions and tasks the person or the agent settled. It leaves out one that expired or no longer applies,
+ * and one whose message can still be refused.
+ */
+const toSummarySettled = (s: Session): string[] =>
+  s.ledger.closed
+    .filter(c => closedState(c) !== 'lapsed' && !isUnconfirmed(s, c))
+    .slice(-MAX_CLOSED)
+    .map(c => c.id)
+
 /**
  * The questions, tasks and findings that are not finished and wait on the agent, so no ask or finding in `listed` names
  * them. A closed row counts while its message is on its way and a refusal would open it again.
  */
 function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHandedOff[] {
   const { items, findings, closed, closedFindings, turn } = s.ledger
-  const askOf = (
-    id: string,
-    kind: 'question' | 'task',
-    ask: string,
-    at: number | null | undefined,
-  ): SummaryHandedOff => ({
-    id,
+  const askOf = (kind: 'question' | 'task', ask: string, at: number | null | undefined): SummaryHandedOff => ({
     kind,
     title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
     at: at ?? s.presence.lastReplyAt ?? 0,
-    isDone: false,
   })
-  const findingOf = (id: string, title: string, at: number): SummaryHandedOff => ({
-    id,
+  const findingOf = (title: string, at: number): SummaryHandedOff => ({
     kind: 'finding',
     title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
     at,
-    isDone: false,
   })
-  const canReopen = (c: Closed | ClosedFinding) => {
-    const last = s.lastActions[c.id]
-    if (last === undefined || !isMessageOnItsWay(last, s)) return false
-
-    return c.how === 'done' ? last.action === 'done' : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id)
-  }
+  const canReopen = (c: Closed | ClosedFinding) => isUnconfirmed(s, c)
   const byId = new Map([
     ...closed
       .filter(c => canReopen(c) || isDoneNoticeDue(c, turn))
-      .map(c => {
-        const row = askOf(c.id, c.kind, c.ask, c.item?.at)
-        return [c.id, { ...row, isDone: c.how === 'done' }] as const
-      }),
-    ...closedFindings.filter(canReopen).map(f => [f.id, findingOf(f.id, f.title, f.at)] as const),
-    ...items.map(i => [i.id, askOf(i.id, i.kind, i.ask, i.at)] as const),
-    ...findings.map(f => [f.id, findingOf(f.id, f.title, f.at)] as const),
+      .map(c => [c.id, askOf(c.kind, c.ask, c.item?.at)] as const),
+    ...closedFindings.filter(canReopen).map(f => [f.id, findingOf(f.title, f.at)] as const),
+    ...items.map(i => [i.id, askOf(i.kind, i.ask, i.at)] as const),
+    ...findings.map(f => [f.id, findingOf(f.title, f.at)] as const),
   ])
 
   return [...byId].flatMap(([id, row]) => (listed.has(id) ? [] : [row]))
@@ -381,6 +383,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     asks,
     findings,
     handedOff,
+    settled: toSummarySettled(s),
     prs,
     delegates,
     ...(input.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),

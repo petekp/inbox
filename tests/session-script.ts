@@ -277,12 +277,14 @@ export async function runSummaryScript<S extends Session>(
       for (const [later, wait] of [
         ['', 0],
         [', ten minutes later', LONG_AFTER_MS],
-      ] as const)
-        equal(
-          placesIn(await summaryAt(s, now + wait)),
-          { ...OPEN, [c.row]: place },
-          `${c.name} on a ${c.row}, ${when}${later}`,
-        )
+      ] as const) {
+        const summary = await summaryAt(s, now + wait)
+        const at = `${c.name} on a ${c.row}, ${when}${later}`
+        equal(placesIn(summary), { ...OPEN, [c.row]: place }, at)
+        const isListed = s.ledger.closed.some(row => row.ask === TITLES[c.row] && summary.settled?.includes(row.id))
+        const isUntoldDone = c.name === 'Done' && place === 'handedOff'
+        if (!isUntoldDone) equal(isListed, place === 'closed' && c.row !== 'finding', `${at}, in the settled list`)
+      }
     }
     const host = {
       ...made,

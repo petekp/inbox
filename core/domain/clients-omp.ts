@@ -173,7 +173,7 @@ export const OMP: Client = {
     'named-session': {
       kind: 'different',
       reason:
-        'A question or task that names another session closes once that session has its answer. The row has no button to go there, since omp cannot bring another terminal forward.',
+        'A question or task that names another session closes once the one question it means is settled there. The row has no button to go there, since omp cannot bring another terminal forward.',
     },
     'question-points': {
       kind: 'different',

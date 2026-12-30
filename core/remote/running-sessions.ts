@@ -1,18 +1,11 @@
 import type { Run } from '../domain/gh'
 import type { RunningSession } from '../domain/named-asks'
-import { herdrSessionTitle, type SessionSummary } from '../domain/session-tree'
+import { herdrSessionTitle } from '../domain/session-tree'
 import { runningOnly, tabOf, type SummaryReads } from './asks-below'
 import { terminalList, terminalsElsewhere } from './hc-terminals'
 import type { HerdrTarget } from './herdr'
 import { SESSION_LABEL } from './herdr-labels'
 import { localSummariesFolder, readLocalSummary } from './local-provider'
-
-/**
- * The questions and tasks of `summary` that are with the agent and the person has not finished, such as one with a
- * typed reply. An entry with no id, from an earlier build, goes by its title.
- */
-const unanswered = ({ handedOff = [] }: SessionSummary): string[] =>
-  handedOff.flatMap(({ kind, isDone, id, title }) => (kind === 'finding' || isDone ? [] : [id ?? title]))
 
 /** The tab of each session `hc` lists, by its id. None outside a Herdr app terminal. */
 async function tabsById(target: HerdrTarget | null, run: Run): Promise<ReadonlyMap<string, string>> {
@@ -39,12 +32,12 @@ async function sessionsElsewhere(target: HerdrTarget | null, run: Run): Promise<
     key: address,
     names: [herdrSessionTitle({ where, name })],
     asks: [],
-    pending: [],
+    settled: [],
   }))
 }
 
 /**
- * The sessions that run on this computer, by their ids, with what waits in each, and the terminals of connected
+ * The sessions that run on this computer, by their ids, with what waits and what was settled in each, and the terminals of connected
  * machines by their names alone. A session here has the name of its Herdr tab, or else the one its host gives it, and
  * the title of its Status. None without a state folder, or when a read fails.
  */
@@ -64,12 +57,11 @@ export function runningSessionReads(
       Promise.all(names.map(async name => readLocalSummary(await files.read(`${folder}/${name}`)))),
     ])
 
-    const here = (await runningOnly(summaries, files)).map(({ summary, ...running }) => ({
+    const here = (await runningOnly(summaries, files)).map(({ summary }) => ({
       key: summary.sessionId,
       names: [tabs.get(summary.sessionId) ?? summary.name, summary.head?.title],
       asks: summary.asks,
-      pending: [...summary.asks.map(({ id }) => id), ...unanswered(summary)],
-      ...running,
+      settled: summary.settled ?? [],
     }))
 
     return [...here, ...elsewhere]

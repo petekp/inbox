@@ -224,7 +224,7 @@ export const CODEX: Client = {
     'named-session': {
       kind: 'different',
       reason:
-        "A question or task that names another session closes once that session has its answer. The row has no button to go there: Codex's link to a chat opens the chat and not its Inbox tab, and nothing brings a terminal forward.",
+        "A question or task that names another session closes once the one question it means is settled there. The row has no button to go there: Codex's link to a chat opens the chat and not its Inbox tab, and nothing brings a terminal forward.",
     },
     'question-points': {
       kind: 'different',

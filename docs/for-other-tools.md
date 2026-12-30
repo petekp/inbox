@@ -38,11 +38,10 @@ running session with Inbox, in `$XDG_STATE_HOME/inbox/summaries`, else
 | `asks[].steps[]` | string | The `id` of each unfinished step that a question or task holds up. |
 | `findings[].title` | string | The finding in one line, cut at 140 characters. |
 | `findings[].at` | number | When it was added, in milliseconds since 1970. |
-| `handedOff[].id` | string | The entry's id, as `asks[].id` has it. An older Inbox leaves it out. |
-| `handedOff[].isDone` | boolean | Whether the person marked the task done, and only the agent may not know it yet. An older Inbox leaves it out. |
 | `handedOff[].kind` | `"question"`, `"task"` or `"finding"` | What the entry is. |
 | `handedOff[].title` | string | The entry in one line, cut as in `asks` and `findings`. |
 | `handedOff[].at` | number | When it was added, as `asks[].at` gives it. |
+| `settled[]` | string | The `id` of a question or task that was answered, done, dismissed or closed by the agent. The list has the 12 settled last. It leaves out one that expired or no longer applies, and one whose message may not have reached the agent. |
 
 `asks` and `findings` hold only what waits on the person. `handedOff` holds the
 questions, tasks and findings that wait on the agent instead:
@@ -59,7 +58,7 @@ Every question, task and finding that has not closed is in exactly one of the
 three lists. One whose message could not be sent is back in `asks` or
 `findings`.
 
-An older Inbox writes no `handedOff`, `repo` or `steps`. Take a summary without
+An older Inbox writes no `handedOff`, `settled`, `repo` or `steps`. Take a summary without
 one of them as not known, never as empty.
 
 ## Labels on Herdr terminals

@@ -50,15 +50,12 @@ export type Item = {
   points?: Point[]
   /** The milestone this question offers to start. Only the item of the ledger's `milestoneOffer` has it. */
   startsMilestone?: string
-  /** What was last seen waiting in the session its text names. It closes once none of what it means is left there. */
-  seenWaiting?: SeenWaiting
+  /** The question or task of another session that its text sends the person to. It closes once that one is settled. */
+  waitsFor?: WaitsFor
 }
 
-/**
- * What waited in session `session` when text `ask` sent the person there: the ids of the questions and tasks it
- * `meant`, and those of the `others`.
- */
-export type SeenWaiting = { session: string; ask: string; meant: string[]; others: string[] }
+/** Question or task `id` of session `session`, which was open there when text `ask` was first matched to it. */
+export type WaitsFor = { session: string; id: string; ask: string }
 
 /**
  * The offer to start the milestone `item.startsMilestone`, which the agent left to the person. `item` is in the ledger's

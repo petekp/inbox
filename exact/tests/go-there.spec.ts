@@ -33,8 +33,8 @@ test('a task that names another session opens it at its question, from its own p
   }
 })
 
-test('a session with several fitting asks opens with none of them named', () => {
-  const to = { key: 'herdr:local:garden' as const, askIds: ['i1', 'i2'] }
+test('a row that means no single ask opens its session with none named', () => {
+  const to = { key: 'herdr:local:garden' as const, askId: null }
   const button = goThereButton({ label: 'Go to session', emphasis: 'primary', to }, () => 'a'.repeat(64))
   expect(button.key).toBe(`session:${'a'.repeat(64)}:`)
 })

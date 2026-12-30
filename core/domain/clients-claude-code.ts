@@ -168,7 +168,7 @@ export const CLAUDE_CODE: Client = {
     'named-session': {
       kind: 'different',
       reason:
-        'A question or task that names another session closes once that session has its answer. The row has no button to go there: a mod cannot bring another terminal forward, and no link opens a running session in the Claude app.',
+        'A question or task that names another session closes once the one question it means is settled there. The row has no button to go there: a mod cannot bring another terminal forward, and no link opens a running session in the Claude app.',
     },
     'question-points': {
       kind: 'different',

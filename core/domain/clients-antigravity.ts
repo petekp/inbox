@@ -225,7 +225,7 @@ export const ANTIGRAVITY: Client = {
     'named-session': {
       kind: 'different',
       reason:
-        'A question or task that names another session closes once that session has its answer. The side pane has no button to go there, since it cannot open another conversation. The Herdr look draws the button for the sessions of the agy CLI.',
+        'A question or task that names another session closes once the one question it means is settled there. The side pane has no button to go there, since it cannot open another conversation. The Herdr look draws the button for the sessions of the agy CLI.',
     },
     'question-points': {
       kind: 'different',

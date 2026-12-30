@@ -21,7 +21,7 @@ import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import type { HerdrFileHost, StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startLocalPress } from '../../core/remote/local-press'
-import { closeNamedAsks } from '../../core/runtime/close-named-asks'
+import { closeNamedAsks, newNamedAsksLook } from '../../core/runtime/close-named-asks'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
 import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
@@ -149,6 +149,10 @@ export function agySessions(
       },
     }
   }
+  const lookHostOf = (id: string) => ({
+    ...storeOf(id, 'existing'),
+    update: (change: (s: AgyState) => AgyState) => changed(id, change),
+  })
   const away =
     deps.startUpdate &&
     awayWatch({
@@ -156,12 +160,13 @@ export function agySessions(
       now,
       storeOf: id => agyStore.sessionStore(dir, id, now, undefined, 'existing'),
       start: deps.startUpdate,
-      alsoCheck: async id =>
-        deps.runningSessions &&
-        closeNamedAsks({ ...storeOf(id, 'existing'), update: change => changed(id, change) }, id, deps.runningSessions),
+      alsoCheck: async id => deps.runningSessions && closeNamedAsks(lookHostOf(id), id, deps.runningSessions),
     })
+  const lookForNew = newNamedAsksLook()
   const checkAway = (id: string) => {
-    if (away && !stopped) work.track(away.check(id))
+    if (!away || stopped) return
+    work.track(away.check(id))
+    if (deps.runningSessions) work.track(lookForNew(lookHostOf(id), id, deps.runningSessions))
   }
   const reported = (id: string) => async () => deps.onWrite?.(await agyStore.readState(dir, id))
   const desktopHost = desktop

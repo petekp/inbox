@@ -21,14 +21,12 @@ const isGoneTo = (x: unknown): x is GoneTo => {
   return typeof key === 'string' && (askId === null || typeof askId === 'string') && typeof at === 'number'
 }
 
-const onlyAsk = ({ askIds }: NamedSession): string | null => (askIds.length === 1 ? (askIds[0] ?? null) : null)
-
 /** Shows Asks, with ask `id` open when there is one. */
 const showAsk = (id: string | null): UiEvent[] =>
   id === null ? [{ type: 'show-tab', tab: 'needsYou' }] : [{ type: 'show-row', tab: 'needsYou', id, by: 'click' }]
 
 /** What opens the page of session `to` in this pane on what the person has to answer there. */
-export const showNamed = (to: NamedSession): UiEvent[] => showAsk(onlyAsk(to))
+export const showNamed = (to: NamedSession): UiEvent[] => showAsk(to.askId)
 
 /**
  * Takes the person from a row to the session it names. Each tab has its own copy of the look, so the one the person
@@ -46,7 +44,7 @@ export class GoToAsk {
     const own = panes.find(p => p.terminal === terminal)
     const canTell = this.app.setShared !== undefined && this.app.run !== undefined
     if (own === undefined || !canTell) return false
-    this.app.setShared?.(GO_TO_KEY, { key: to.key, askId: onlyAsk(to), at: now })
+    this.app.setShared?.(GO_TO_KEY, { key: to.key, askId: to.askId, at: now })
     this.app.run?.('pane.focus', { terminal })
     const hasInbox = panes.some(p => p.tab === own.tab && p.mod === 'inbox')
     if (!hasInbox)

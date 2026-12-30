@@ -276,7 +276,7 @@ test('the summary moves a finding to the handed-off list at its Fix press and ke
   w.written[`/state/inbox/presses/session-1/${pressId}.json`] = pressFileText(pressId, now, press, NO_HOLDS)
   await clock.advance(PRESS_POLL_MS)
   await clock.settle()
-  const handedOff = [{ id: 'f1', kind: 'finding', title: FINDING.title, at: now, isDone: false }]
+  const handedOff = [{ kind: 'finding', title: FINDING.title, at: now }]
   expect(lists()).toEqual({ findings: 0, handedOff })
 
   await clock.advance(60_000)

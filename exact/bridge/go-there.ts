@@ -13,17 +13,15 @@ export type NamedSessions = { namedBy: NamedBy; idOf: (key: SessionKey) => strin
 export const OPENS_SESSION = 'session'
 
 /**
- * The button that opens session `to`. Its key holds the session's id and the ask to open there, or none when several
- * fit, as `goToAsk` in `exact/app-navigation.contract` reads them. An id is 64 characters long.
+ * The button that opens session `to`. Its key holds the session's id and the ask to open there, or none when it
+ * means no single one, as `goToAsk` in `exact/app-navigation.contract` reads them. An id is 64 characters long.
  */
 export function goThereButton(
   { label, emphasis, to }: { label: string; emphasis: ActionEmphasis; to: NamedSession<SessionKey> },
   idOf: NamedSessions['idOf'],
 ): Button {
-  const [askId, ...others] = to.askIds
-
   return {
-    key: `${OPENS_SESSION}:${idOf(to.key)}:${others.length === 0 ? (askId ?? '') : ''}`,
+    key: `${OPENS_SESSION}:${idOf(to.key)}:${to.askId ?? ''}`,
     label,
     emphasis,
     primary: emphasis === 'primary',

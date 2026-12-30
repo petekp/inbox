@@ -70,6 +70,7 @@ type ToolCallCalls = Pick<
   | 'publishStatus'
   | 'syncLook'
   | 'tellAway'
+  | 'lookForNamed'
   | 'hostOf'
   | 'fetchPrs'
 >

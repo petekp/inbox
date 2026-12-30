@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 
 import { reopenItem } from '../core/domain/ledger-close'
 import type { RunningSession } from '../core/domain/named-asks'
-import { closeNamedAsks } from '../core/runtime/close-named-asks'
+import { closeNamedAsks, newNamedAsksLook } from '../core/runtime/close-named-asks'
 import { emptySession } from '../core/view/session-files'
 import type { Item, Session } from '../types'
 
@@ -23,12 +23,11 @@ const NAMING: Item = {
 const RETRY = { id: 'q1', kind: 'question', title: 'How often should a failed charge retry?' }
 const OTHER = { id: 'q2', kind: 'question', title: 'Which logo?' }
 
-const billing = (asks: RunningSession['asks'], more: Partial<RunningSession> = {}): RunningSession => ({
+const billing = (asks: RunningSession['asks'], settled: string[] = []): RunningSession => ({
   key: 'billing',
   names: ['Billing'],
   asks,
-  pending: asks.map(({ id }) => id),
-  ...more,
+  settled,
 })
 
 function onSession(item: Partial<Item> = {}) {
@@ -41,12 +40,15 @@ function onSession(item: Partial<Item> = {}) {
     update: async (change: (s: Session) => Session) => (session = change(session)),
   }
 
+  const reading = (sessions: RunningSession[]) => async () => {
+    reads++
+    return sessions
+  }
+  const lookForNew = newNamedAsksLook()
+
   return {
-    check: (sessions: RunningSession[]) =>
-      closeNamedAsks(own, OWN, async () => {
-        reads++
-        return sessions
-      }),
+    check: (sessions: RunningSession[]) => closeNamedAsks(own, OWN, reading(sessions)),
+    changed: (sessions: RunningSession[]) => lookForNew(own, OWN, reading(sessions)),
     undo: () => (session = { ...session, ledger: reopenItem(session.ledger, NAMING.id) }),
     reword: (ask: string) => {
       const items = session.ledger.items.map(i => ({ ...i, ask }))
@@ -59,28 +61,37 @@ function onSession(item: Partial<Item> = {}) {
 }
 
 describe('a task that sends the person to another session', () => {
-  test('closes once the ask it means was seen open there and is answered', async () => {
+  test('closes once the one question it means is settled there', async () => {
     const s = onSession()
     await s.check([billing([RETRY, OTHER])])
     expect(s.open()).toEqual(['d1'])
-    await s.check([billing([OTHER])])
+    await s.check([billing([OTHER], ['q1'])])
     expect(s.open()).toEqual([])
-    expect(s.closed()).toEqual([{ how: 'done', outcome: 'answered in that session' }])
+    expect(s.closed()).toEqual([{ how: 'done', outcome: 'settled in that session' }])
   })
 
-  test('stays when the ask was never seen open', async () => {
+  test('closes for a question settled within a minute of the task', async () => {
     const s = onSession()
-    await s.check([billing([OTHER])])
+    await s.changed([billing([RETRY])])
+    await s.changed([billing([RETRY])])
+    expect(s.reads()).toBe(1)
+    await s.check([billing([], ['q1'])])
+    expect(s.open()).toEqual([])
+  })
+
+  test('stays when the question was never seen open', async () => {
+    const s = onSession()
+    await s.check([billing([OTHER], ['q1'])])
     expect(s.open()).toEqual(['d1'])
   })
 
   const UNSURE: [string, RunningSession[]][] = [
     ['ended', []],
-    ['may have ended', [billing([], { mayHaveEnded: true })]],
-    ['shares its name with another', [billing([]), { key: 'b2', names: ['Billing'], asks: [], pending: [] }]],
-    ['has its answer on the way', [billing([], { pending: ['q1'] })]],
-    ['asks something new', [billing([{ id: 'q3', kind: 'question', title: 'Who hears about a failed charge?' }])]],
-    ['shows a dialog instead', [billing([{ id: 'dialog', kind: 'dialog', title: 'Claude Code asks' }])]],
+    ['has a blank summary', [billing([])]],
+    ['has the answer on its way', [billing([OTHER])]],
+    ['settled another question', [billing([RETRY], ['q2'])]],
+    ['asks it in other words', [billing([{ id: 'q3', kind: 'question', title: 'Retry a failed charge hourly?' }])]],
+    ['is another one that took its name', [{ ...billing([], ['q1']), key: 'b2' }]],
   ]
   for (const [why, sessions] of UNSURE)
     test(`stays when that session ${why}`, async () => {
@@ -90,29 +101,38 @@ describe('a task that sends the person to another session', () => {
       expect(s.open()).toEqual(['d1'])
     })
 
-  test('stays until everything it names is answered', async () => {
-    const s = onSession({ ask: 'Two questions wait in the Billing tab: the retry and the logo' })
-    await s.check([billing([RETRY, OTHER])])
-    await s.check([billing([OTHER])])
-    expect(s.open()).toEqual(['d1'])
-    await s.check([billing([])])
-    expect(s.open()).toEqual([])
-  })
+  const GARDEN: RunningSession = {
+    ...{ key: 'garden', names: ['Garden'], settled: [] },
+    asks: [{ id: 'q4', kind: 'question', title: 'Which colours for the beds?' }],
+  }
+  const NOT_ONE = [
+    'Two questions wait in the Billing tab: the retry and the logo',
+    'Billing: 5 tasks wait in its tab',
+    "Answer Billing's question about retries and Garden's about colours",
+    'Answer Billing tab: retry how often? Then answer Garden tab: which colours?',
+  ]
+  for (const ask of NOT_ONE)
+    test(`waits for the person when it means more than one: ${ask}`, async () => {
+      const s = onSession({ ask })
+      await s.check([billing([RETRY]), GARDEN])
+      await s.check([billing([], ['q1']), GARDEN])
+      expect(s.open()).toEqual(['d1'])
+    })
 
-  test('forgets what it saw once its words change', async () => {
+  test('forgets what it meant once its words change', async () => {
     const s = onSession()
     await s.check([billing([RETRY, OTHER])])
     s.reword('Answer Billing tab: refund whom?')
-    await s.check([billing([OTHER])])
+    await s.check([billing([OTHER], ['q1'])])
     expect(s.open()).toEqual(['d1'])
   })
 
   test('stays open after an Undo', async () => {
     const s = onSession()
     await s.check([billing([RETRY])])
-    await s.check([billing([])])
+    await s.check([billing([], ['q1'])])
     s.undo()
-    await s.check([billing([])])
+    await s.check([billing([], ['q1'])])
     expect(s.open()).toEqual(['d1'])
   })
 

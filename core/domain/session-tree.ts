@@ -61,12 +61,7 @@ export type SummaryFinding = {
   feedback?: SummaryRowFeedback | null
 }
 
-/** A row that is with the agent. An earlier build's summary gives no `id`. `isDone` marks a task the person has done. */
-export type SummaryHandedOff = Pick<SummaryAsk, 'title' | 'at'> & {
-  kind: 'question' | 'task' | 'finding'
-  id?: string
-  isDone?: boolean
-}
+export type SummaryHandedOff = Pick<SummaryAsk, 'title' | 'at'> & { kind: 'question' | 'task' | 'finding' }
 
 export type SummaryPr = {
   ref: string
@@ -147,6 +142,8 @@ export type SessionSummary = {
   findings: readonly SummaryFinding[]
   /** Absent from an earlier build's summary. */
   handedOff?: readonly SummaryHandedOff[]
+  /** The ids of the questions and tasks settled last. Absent from an earlier build's summary. */
+  settled?: readonly string[]
   prs: readonly SummaryPr[]
   delegates: readonly SummaryDelegate[]
   /** The session carries the coordinator label. `role` also says coordinator for one that only ran a helper. */

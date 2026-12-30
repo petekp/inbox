@@ -15,11 +15,7 @@ const BILLING: SessionSummary = {
   ...{ nativeParentKey: null, state: 'running', writtenAt: 1, pid: 1, goal: null, head: null, isTurnRunning: true },
   ...{ isStopped: false, stopReason: null, counts: { needsYou: 0, findings: 0, prs: 0 }, asks: [], findings: [] },
   ...{ prs: [], delegates: [], unreachableSince: null, unreachableWhy: null },
-  handedOff: [
-    { id: 'q1', kind: 'question', title: 'Which plan?', at: 1, isDone: false },
-    { id: 't1', kind: 'task', title: 'Rotate the key', at: 1, isDone: true },
-    { id: 'f1', kind: 'finding', title: 'Retry never stops', at: 1, isDone: false },
-  ],
+  settled: ['q1'],
   capabilities: { canFocus: false, remoteActions: [] },
 }
 
@@ -45,14 +41,14 @@ const reading = (elsewhere: object[] | null) => {
 }
 
 describe('the running sessions a row can name', () => {
-  test('hold their tab, what the person has not finished there, and the names on connected machines', async () => {
+  test('hold their tab, what was settled there, and the names on connected machines', async () => {
     const read = await reading([
       { address: 't1', where: 'Shop / Billing' },
       { address: 'studio/t4', where: 'Shop / Billing' },
     ])
-    expect(read.map(({ key, names, pending }) => ({ key, name: names[0], pending }))).toEqual([
-      { key: 's1', name: 'Billing', pending: ['q1'] },
-      { key: 'studio/t4', name: 'Billing', pending: [] },
+    expect(read.map(({ key, names, settled }) => ({ key, name: names[0], settled }))).toEqual([
+      { key: 's1', name: 'Billing', settled: ['q1'] },
+      { key: 'studio/t4', name: 'Billing', settled: [] },
     ])
   })
 
