@@ -25,7 +25,7 @@ import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { LiveTerminal } from '../../core/view/scoped-view'
 import { CachedSession } from './cached-session'
-import { hearStored, isUnread, type ReadHooks } from './entry-reads'
+import { hearStored, isUnread, readTyped, type ReadHooks } from './entry-reads'
 import { appHomeOf, hostOf, machineOf } from './machine'
 import { liveTerminalOf } from './terminal-records'
 import type { SendOptions, Sent } from './press-queue'
@@ -345,7 +345,7 @@ export class HerdrProvider {
     const number = stored.startRead()
     const held = () => (isCheck ? stored.held.read : null)
     const got = await place.read(entry.sessionId, clock, held, stored.tries)
-    await this.store.typed?.read(entry)
+    await readTyped(this.store, entry)
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
     if (!isNewest()) return
     await stored.endRead(number, got, clock, held, isNewest)

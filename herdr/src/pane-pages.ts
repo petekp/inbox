@@ -16,7 +16,7 @@ import { keptPages } from './kept-pages'
 import { isTabEmpty } from './page-rows'
 import { appHomeOf } from './machine'
 import { HOME, followTerminal, goBack, goUpTo, isShowable, moved, openSession, pathOf, toggleHelp } from './nav-stack'
-import type { Page, Stack } from './nav-stack'
+import type { Bar, Page, Stack } from './nav-stack'
 import { sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
@@ -42,18 +42,6 @@ type PagesPane = PagePane & {
 
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
 type Move = 'open' | 'back' | 'follow'
-
-/** A page above the one that shows, as the bar names it. */
-export type Level = { page: Page; label: string }
-
-/** The bar at the top of every page. */
-export type Bar = {
-  title: string
-  /** The pages above it, All first. */
-  above: Level[]
-  /** On All, the session on the terminal the look follows, or null when it has none with an inbox. */
-  here: { key: SessionKey; label: string } | null
-}
 
 /** Stands for the bar's button on All where a block's id says which line's press left All. */
 const HERE_BUTTON = 'page-here'
@@ -337,6 +325,8 @@ export class PanePages {
     page.settleTab(runsOthers, sessions.unread.length === 0)
 
     this.shown = top.is === 'all' ? { list: pane.scopes.all, scope: EVERY_SESSION } : null
+    const comingList = this.shown?.list ?? (runsOthers ? this.under?.list : undefined)
+    if (comingList?.isOpening) pane.scopes.typed?.sync()
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
     if (this.entering === null) return

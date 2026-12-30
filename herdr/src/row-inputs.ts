@@ -34,6 +34,7 @@ export type RowSession = Readonly<
     | 'summary'
     | 'summarized'
     | 'askedAtResponse'
+    | 'pointDrafts'
   >
 > & { readonly queue: RowQueue }
 
@@ -179,6 +180,7 @@ const SESSION: Rules<RowSession> = {
   summary: replaced,
   summarized: replaced,
   askedAtResponse: replaced,
+  pointDrafts: replaced,
   queue: fieldsOf<RowQueue>({ lines: replaced, outs: replaced }),
 }
 

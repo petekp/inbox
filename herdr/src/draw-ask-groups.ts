@@ -35,7 +35,8 @@ export function addReplyTarget(
 
 /**
  * The heading of an ask group, with how many of its rows wait. That of the stopped turns has Resume all, and says what
- * it would send now and whether the result of its last press shows. `stops` is what Resume all continues.
+ * it would send now and whether the result of its last press shows. Its button or result says how many instead of the
+ * heading. `stops` is what Resume all continues.
  */
 export function askGroupHeading(
   group: ScopedAskGroup,
@@ -46,6 +47,7 @@ export function askGroupHeading(
   const openCount = group.rows.filter(r => !r.settled).length
   const heading = group.id === API_ERROR_STOPS.id && draw ? resumeHeadingOf(stops, draw, clock) : null
   const resume = heading?.button
+  const isCountInButton = Boolean(resume || heading?.result)
   const offered = resume && !resume.isOut ? resumeAllPress(stops, resume.sessionKeys) : null
 
   return {
@@ -53,7 +55,7 @@ export function askGroupHeading(
       kind: 'heading',
       id: `scoped-group-${group.id}`,
       text: group.title,
-      count: openCount || null,
+      count: isCountInButton ? null : openCount || null,
       mark: null,
       buttons: resume
         ? [{ ...button(RESUME_ALL_ID, resume.label, 'normal'), isOut: resume.isOut, labels: resume.labels }]

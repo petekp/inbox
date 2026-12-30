@@ -269,8 +269,10 @@ export function withLiveMarks(still: readonly Project[], live: readonly Project[
   })
 }
 
-/** The button that brings the new rows of the projects `names` onto the page. */
-export function newRowsLabel([first = '', second, ...others]: readonly string[]): string {
-  if (second === undefined) return `New from ${first}`
-  return others.length === 0 ? `New from ${first} and ${second}` : `New from ${first} and ${others.length + 1} more`
+/**
+ * The button that brings the new rows of the projects `names` onto the page. It keeps one line: `label` names the first
+ * project, which a narrow page cuts, and `end` counts the others.
+ */
+export function newRowsLabel([first = '', ...others]: readonly string[]): { label: string; end: string } {
+  return { label: `New from ${first}`, end: others.length === 0 ? '' : ` and ${others.length} more` }
 }

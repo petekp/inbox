@@ -58,11 +58,19 @@ export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
   }
 }
 
+/** Whether the Status draws fold `id` open. `statusUnfolded` names the folds pressed from the form they start in. */
+export function isStatusFoldOpen(
+  { openAtFirst = [] }: Pick<TabFolds, 'openAtFirst'>,
+  { statusUnfolded }: Pick<FoldState, 'statusUnfolded'>,
+  id: string,
+): boolean {
+  return openAtFirst.includes(id) !== statusUnfolded.includes(id)
+}
+
 /** Whether the person has any fold of the tab open. */
 function isAnyFoldOpen(folds: TabFolds, state: FoldState): boolean {
   return (
-    folds.statusFolds.some(id => state.statusUnfolded.includes(id)) ||
-    (folds.openAtFirst ?? []).some(id => !state.statusUnfolded.includes(id)) ||
+    [...folds.statusFolds, ...(folds.openAtFirst ?? [])].some(id => isStatusFoldOpen(folds, state, id)) ||
     folds.rows.some(id => !state.collapsed.includes(id))
   )
 }

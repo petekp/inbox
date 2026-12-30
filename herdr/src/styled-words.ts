@@ -1,4 +1,4 @@
-import type { DrawnSpan } from '../../core/domain/inline'
+import { drawnSpans, type DrawnSpan } from '../../core/domain/inline'
 
 /** Joins two words so a line never breaks between them. */
 export const NO_BREAK_SPACE = '\u00a0'
@@ -56,4 +56,12 @@ function styledWord({ pieces, isSpaced }: CutWord): StyledWord {
 }
 
 /** The words of `spans`, worked out when the page is, since a long text has too many to work out in its row's own draw. */
-export const styledWordsOf = (spans: DrawnSpan[]): StyledWord[] => cutAtSpaces(spans).map(styledWord)
+const styledWordsOf = (spans: DrawnSpan[]): StyledWord[] => cutAtSpaces(spans).map(styledWord)
+
+/** `text`'s words when its inline Markdown styles some of it. Plain text keeps the line that breaks between its dots. */
+export function spansOf(text: string): { words?: StyledWord[] } {
+  const spans = drawnSpans(text)
+  const isStyled = spans.some(s => s.bold || s.italic || s.strike || s.code || s.link)
+
+  return isStyled ? { words: styledWordsOf(spans) } : {}
+}

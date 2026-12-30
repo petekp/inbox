@@ -174,6 +174,7 @@ export function stepTrackedBlock(
           now,
           heightOf(titleId(block.id)),
           Math.max(0, heldUntil - now),
+          isMoving(track.state),
         )
       : null
   const countLeft = stepCountLeft(last?.countLeft ?? null, last?.block, block, now)

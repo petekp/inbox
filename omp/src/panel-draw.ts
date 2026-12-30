@@ -1,4 +1,3 @@
-import type { BannerTone } from '../../core/view/tones'
 import { ago, cellWidth, cutLine } from '../../core/domain/text'
 import { actionLabel, fieldExit, replyHint, ROW_COPY } from '../../core/view/rows'
 import { actionLines } from '../../core/view/action-plan'
@@ -10,8 +9,6 @@ import { UNDO_KEY } from '../../core/view/help'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
-import type { BannerView } from '../../core/view/banners'
-import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import type { ResultMark } from '../../core/view/rows'
 import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
 import { answerBranches, askTextLines, connectorLines, type Branch } from './panel-ask-tree'
@@ -51,62 +48,15 @@ export type Draw = {
   step: number
 }
 
-/** `inner` in a rounded box in the tone, filled with its tint. Each inner line fits `width - 4` cells. */
-export function boxed(inner: string[], tone: BannerTone, width: number, s: Style): string[] {
-  const room = width - 4
-  const fill = (l: string) => s.banner(tone, 'fill', ` ${l}${' '.repeat(Math.max(0, room - visibleLength(l)))} `)
-  const side = s.banner(tone, 'line', '│')
-
-  return [
-    s.banner(tone, 'line', `╭${'─'.repeat(width - 2)}╮`),
-    ...inner.map(l => `${side}${fill(l)}${side}`),
-    s.banner(tone, 'line', `╰${'─'.repeat(width - 2)}╯`),
-  ]
-}
-
 /** The most lines a selected review thread's comment takes. */
 const BODY_LINES = 8
-
-const LEAD_TONES: Record<BannerTone, Tone> = { error: 'error', warning: 'needsYou', notice: 'key', ask: 'key' }
-
-/** A banner's lines: its lead in bold, in the tone's color, then its body, wrapped inside the box, then `under`. */
-export function bannerLines(b: BannerView, width: number, s: Style, under: string[] = []): string[] {
-  const text = b.body ? `${b.lead} ${b.body}` : b.lead
-  const lead = (w: string) => s.tone(LEAD_TONES[b.tone], s.bold(w))
-  let leadWords = b.lead.split(/\s+/).length
-  const lines = wrapText(text, width - 4).map(line =>
-    line
-      .split(' ')
-      .map(w => (leadWords-- > 0 ? lead(w) : w))
-      .join(' '),
-  )
-
-  return boxed([...lines, ...under], b.tone, width, s)
-}
-
-/**
- * The Herdr install question's answers as one line of keys, or one line each when they do not fit beside each other
- * inside a banner `width` wide. Install is underlined and marked, as omp marks a recommended answer.
- */
-export function herdrAskKeyLines(width: number, s: Style): string[] {
-  const room = width - 4
-  const cells = HERDR_ASK_BUTTONS.map(a => {
-    const face: ButtonFace = { label: a.label, key: a.hotkey, isRecommended: a.isYes, isFollowUp: false }
-    const mark = a.isYes ? labelMark(face, room, s) : ''
-
-    return buttonCell(face, false, s, mark).trimEnd()
-  })
-  const together = cells.join('  ')
-
-  return visibleLength(together) <= room ? [together] : cells
-}
 
 /** Cells an unfocused button's label starts in from its cell's edge: a space, then its key and a space if it has one. */
 const buttonLabelCells = (b: Pick<ButtonFace, 'key'>) => (b.key ? b.key.length + 2 : 1)
 /** `buttonLabelCells` for an answer, whose key is one character. */
 const KEYED_LABEL_CELLS = buttonLabelCells({ key: '1' })
 
-function buttonCell(b: ButtonFace, isFocused: boolean, s: Style, mark = ''): string {
+export function buttonCell(b: ButtonFace, isFocused: boolean, s: Style, mark = ''): string {
   return buttonCellLines(b, isFocused, s, mark, Infinity)[0]!
 }
 
@@ -135,7 +85,7 @@ function buttonCellLines(b: ButtonFace, isFocused: boolean, s: Style, mark: stri
 }
 
 /** What `actionLabel` adds to the label, measured on the focused cell, the widest form, alone on a line. */
-function labelMark(b: ButtonFace, room: number, s: Style): string {
+export function labelMark(b: ButtonFace, room: number, s: Style): string {
   const fits = (label: string) => visibleLength(buttonCell({ ...b, label }, true, s)) <= room
 
   return actionLabel({ label: b.label, isPrimary: b.isRecommended, isOut: b.isOut }, fits).slice(b.label.length)
@@ -233,6 +183,9 @@ function wholeStatus(
   )
 }
 
+/** The room of a line's age: as many cells as the widest age, so a title wraps at the same words as its age ticks. */
+const AGE_CELLS = Math.max(...['just now', '10m ago', SENDING].map(cellWidth))
+
 /** The cells a settled row keeps for its Undo or Cancel, so the one that gives way to the other keeps its place. */
 const SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1
 /** The columns between a settled row's result and its button. */
@@ -319,7 +272,8 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
     : line.age !== null && line.settled === null
       ? s.dim(ago(now - line.age))
       : ''
-  const besideAge = age ? width - visibleLength(`  ${age} `) : width
+  const ageCells = Math.max(AGE_CELLS, visibleLength(age)) + 3
+  const besideAge = age ? width - ageCells : width
   const after = line.feedback && !line.settled && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : ''
   const paintTitle = (text: string) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text
@@ -334,8 +288,8 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const isRowLine = line.row !== null && status === ''
   if (line.settled) {
     const openAgeAt = line.row?.openAgeAt ?? null
-    const heldAge = openAgeAt === null ? '' : `  ${ago(now - openAgeAt)} `
-    const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - cellWidth(heldAge))
+    const heldCells = openAgeAt === null ? 0 : Math.max(AGE_CELLS, cellWidth(ago(now - openAgeAt))) + 3
+    const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - heldCells)
     const title = cutLine(line.title, text => cellWidth(text) <= space)
     const heading = head + paintTitle(title)
     const under = settledResultLines(line.settled, {

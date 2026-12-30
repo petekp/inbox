@@ -7,7 +7,6 @@ import { rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedFindingRow, ScopedPrRow } from '../../core/view/scoped-view'
-import { spansOf } from './blocks'
 import type { BodyLine, PrBlock, RowBlock } from './blocks'
 import type { ScopedActionTarget, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf, scopedFieldOf, type ScopedRowUi } from './draw-scoped-ask'
@@ -15,6 +14,7 @@ import { fromLines, plannedButtons, rowPreconditions } from './draw-scoped-butto
 import { scopedSettledBlock } from './draw-scoped-settled'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
+import { spansOf } from './styled-words'
 
 /** What the rows of several sessions draw with, and the maps that what they do is added to. */
 export type PageRows = {

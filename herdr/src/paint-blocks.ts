@@ -129,6 +129,15 @@ function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null
 function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
   if (b.isLabel) return labelEl(b, p, isInert)
   const { t } = p
+  if (b.aside !== undefined)
+    return h_flex()
+      .flex_wrap()
+      .justify_between()
+      .gap_x(INSET)
+      .pl(p.edge)
+      .pr(p.edge)
+      .child(div().flex_none().font_semibold().child(b.text))
+      .child(div().flex_none().font_family(p.mono).text_color(t.muted).child(b.aside))
   const buttons = h_flex()
     .flex_none()
     .gap(CONTROL_GAP)
@@ -143,16 +152,6 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .child(div().min_w(0).whitespace_normal().font_semibold().child(b.text))
     .children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p))
     .child(div().flex_1())
-    .when(b.aside !== undefined, e =>
-      e.child(
-        div()
-          .flex_none()
-          .ml(INSET)
-          .font_family(p.mono)
-          .text_color(t.muted)
-          .child(b.aside ?? ''),
-      ),
-    )
     .when(b.result !== undefined, e =>
       e.child(
         div()

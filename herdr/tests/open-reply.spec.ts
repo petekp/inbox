@@ -2,6 +2,7 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { emptySession } from '../../core/view/session-files'
+import { PRESS_GUARD_MS } from '../../core/view/timing'
 import {
   AT_SHELL,
   HERE,
@@ -17,6 +18,7 @@ import {
   found,
   goTo,
   keyOf,
+  later,
   nameOn,
   now,
   openByName,
@@ -78,6 +80,18 @@ const fileWithNoAsks = (a: Agent) => {
   const envelope = JSON.parse(fileOf(a, now()))
   return JSON.stringify({ ...envelope, session: emptySession() })
 }
+
+test('the row of a session under a page keeps its reply and the words while it folds, as the rows of the page do', async () => {
+  for (const row of [scopedRow(WORKER, 'd12'), pageRow('d12')]) {
+    const panel = await openedOn(LEAD)
+    openReply(panel, row)
+    await panel.settle()
+    later(PRESS_GUARD_MS + 1)
+    panel.click(found(paintPage(panel), row.replace(/^row /, 'title text ')))
+    const fields = allOf(found(paintPage(panel), row)).flatMap(n => (n.field === null ? [] : [n.field.value()]))
+    expect([fields, panel.panel.input]).toEqual([['Ship'], null])
+  }
+})
 
 test('a page keeps its tab, its reply and the keys while a session starts to show under it', async () => {
   const panel = await openPanel()

@@ -26,7 +26,7 @@ import { nextPageMemory, setOffSlide, sizeReportsOf, slidingPage, takeListHeight
 import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
-import type { OpenField } from './paint-field'
+import { fieldStateOf, type DrawnFields } from './paint-field'
 import { spacedRows } from './paint-space'
 import type { PaintEnv } from './paint-env'
 import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
@@ -50,14 +50,13 @@ import type { ScopeController } from './scope-controller'
 import { nextDrawAt } from './wake'
 
 /** What the pane gives each step that works out its page. */
-type InboxRenderHost = {
+type InboxRenderHost = DrawnFields & {
   /** The pages for this draw to show. */
   nextPages(): PanePages
   /** What runs on the terminal the look follows. */
   atTerminal: Followed
   paneWidth: number
   width: PaneWidth
-  input: Pick<OpenField, 'rowId' | 'owner' | 'state'> | null
   readonly drawn: DrawMemory
   focus: FocusHandle | null
   movedAt: number
@@ -191,7 +190,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     closedSeen: new Map(Object.entries(ui.closedSeen)),
     tab: activeTab,
     timeLeft: new Map(),
-    input: rowId => (host.input?.rowId === rowId ? host.input.state : null),
+    input: (rowId, isInert = false) => fieldStateOf(host, [pages.fieldOwner, pages.under?.list], rowId, isInert),
     ...fit,
     fades: next.fades,
     boxes: next.boxes,

@@ -163,6 +163,7 @@ const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 
   summary: summary => ({ ...summary }),
   summarized: revision => revision + 1,
   askedAtResponse: asked => ({ ...asked }),
+  pointDrafts: drafts => ({ ...drafts }),
 }
 
 const QUEUE_CHANGES: Changes<RowSession['queue']> = {
