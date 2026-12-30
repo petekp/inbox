@@ -86,6 +86,8 @@ export type Project = {
   name: string
   /** The rest of its repository's path, where another project on the page has the same name. */
   owner: string | null
+  /** Every session in it. */
+  sessions: SessionKey[]
   /** Whether it shows its goals. It does while something in it needs the person, and until they come to the page again. */
   isOpen: boolean
   goals: ProjectGoal[]
@@ -377,6 +379,7 @@ export function projectsPage(
       id,
       name,
       owner: repo !== null && isNameShared(name) ? ownerNameOf(repo) : null,
+      sessions: everyHeld.map(n => n.sessionKey),
       isOpen,
       goals: inPlace.filter(g => !isQuiet(g)),
       quiet: inPlace.filter(isQuiet),

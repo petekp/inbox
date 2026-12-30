@@ -1,0 +1,197 @@
+import { describe, expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+import type { SessionSummary, SummaryAsk, SummaryStep } from '../core/domain/session-tree'
+import { projectList, type ListedProject, type ProjectList } from '../core/view/project-list'
+import { askedBy, sessionOf, type PutAway } from '../core/view/put-away'
+import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
+import { ask, helper, keyOf, session, terminal } from './scoped-sessions'
+
+const step = (id: string, state: SummaryStep['state']): SummaryStep => ({ id, name: id, state })
+const idle = (id: string, changes: Partial<SessionSummary> = {}) =>
+  session(id, null, { repo: `tidehouse/${id}`, state: 'idle', ...changes })
+const page = idle('page')
+
+type Options = NonNullable<Parameters<typeof projectList>[2]> & { unread?: string[]; terminals?: LiveTerminal[] }
+const listOf = (others: SessionSummary[], { unread = [], terminals, ...o }: Options = {}): ProjectList =>
+  projectList(
+    buildScopedView({
+      summaries: [page, ...others],
+      scope: { kind: 'all' },
+      unreadSessionKeys: unread.map(keyOf),
+      terminals,
+    }),
+    keyOf('page'),
+    o,
+  )
+
+const statesOf = ({ projects }: ProjectList) => projects.map(p => [p.name, p.state])
+const projectIn = ({ projects }: ProjectList, name: string): ListedProject => {
+  const project = projects.find(p => p.name === name)
+  if (!project) throw new Error('No project named ' + name)
+  return project
+}
+const rowIn = (list: ProjectList, name: string) => {
+  const { row } = projectIn(list, name)
+  if (!row) throw new Error('Nothing waits in ' + name)
+  return row
+}
+const putAwayOf = (list: ProjectList, name: string): PutAway => {
+  const row = rowIn(list, name)
+  return { id: row.id, sessionKey: sessionOf(row), asked: askedBy(row), at: 60 }
+}
+
+const asking = idle('asking', { asks: [ask('Which port?', 50)] })
+const stopped = idle('stopped', { asks: [ask('It ran out of credit', 10, 'stop')] })
+const working = idle('working', {
+  state: 'running',
+  isTurnRunning: true,
+  steps: [step('Draw it', 'done'), step('Ship it', 'under-way'), step('Tell people', 'to-come')],
+})
+const finished = idle('finished', { steps: [step('Draw it', 'done'), step('Ship it', 'done')] })
+
+describe('projectList', () => {
+  test('lists what waits, then the stopped, the working, the quiet and the finished, each with what it says', () => {
+    const list = listOf([finished, idle('quiet'), working, stopped, asking])
+
+    expect(statesOf(list).filter(([name]) => name !== 'page')).toEqual([
+      ['asking', 'asks'],
+      ['stopped', 'stopped'],
+      ['working', 'working'],
+      ['quiet', 'idle'],
+      ['finished', 'done'],
+    ])
+    expect(list.projects.filter(p => p.isOneLine).map(p => p.name)).toEqual(
+      list.projects.filter(p => p.isQuiet).map(p => p.name),
+    )
+    expect(projectIn(list, 'asking')).toMatchObject({ words: 'Which port?', isOneLine: false, line: null })
+    expect(projectIn(list, 'stopped').words).toBe('It ran out of credit')
+    expect(projectIn(list, 'working')).toMatchObject({
+      words: 'Ship it',
+      line: { steps: ['done', 'under-way', 'to-come'], isReached: false },
+      label: 'working, working: Ship it',
+    })
+    expect(projectIn(list, 'finished')).toMatchObject({ line: { isReached: true }, label: 'finished, finished' })
+    expect(list.own?.name).toBe('page')
+  })
+
+  test('shows the goal of the coordinator, and without one the goal of the session that worked last', () => {
+    const repo = 'tidehouse/harbor'
+    const lead = session('lead', null, { repo, steps: [step('Open', 'done'), step('Close', 'to-come')] })
+    const run = session('run', 'lead', { repo, writtenAt: 9_000, steps: [step('Paint', 'done')] })
+    const early = session('early', null, { repo, steps: [step('Sand', 'to-come')] })
+    const late = session('late', null, { repo, writtenAt: 5_000, steps: [step('Paint', 'done')] })
+
+    expect(projectIn(listOf([lead, run]), 'harbor')).toMatchObject({
+      opens: keyOf('lead'),
+      line: { steps: ['done', 'to-come'] },
+    })
+    expect(projectIn(listOf([early, late]), 'harbor')).toMatchObject({
+      opens: keyOf('late'),
+      line: { steps: ['done'] },
+    })
+  })
+
+  test('is empty while the person has no other project', () => {
+    expect(listOf([]).projects).toEqual([])
+  })
+
+  test('keeps each project’s place, form and row while the person stays, and sorts them afresh when they come back', () => {
+    const later = (o: Partial<SessionSummary>) => idle('second', o)
+    const first = listOf([asking, later({}), working])
+    const { order } = first
+    const more = { asks: [ask('Older question', 1), ask('Which port?', 50)] }
+    const others = [idle('asking', more), later({ asks: [ask('Which color?', 5)] }), working]
+    const kept = listOf(others, { order })
+    const afresh = listOf(others, { order, isOpening: true })
+
+    expect(kept.projects.map(p => p.name)).toEqual(first.projects.map(p => p.name))
+    expect(rowIn(kept, 'asking').id).toBe(rowIn(first, 'asking').id)
+    expect(projectIn(kept, 'second')).toMatchObject({ state: 'asks', isQuiet: true, isOneLine: true })
+    expect(projectIn(afresh, 'second')).toMatchObject({ state: 'asks', isQuiet: false, isOneLine: false })
+    expect(
+      afresh.projects
+        .map(p => p.name)
+        .slice(0, 2)
+        .sort(),
+    ).toEqual(['asking', 'second'])
+  })
+
+  test('opens a question in place in a project that showed only its name', () => {
+    const { order } = listOf([idle('second'), working])
+    const others = [idle('second', { asks: [ask('Which color?', 5)] }), working]
+    const { id } = rowIn(listOf(others, { order }), 'second')
+    const opened = listOf(others, { order, inUse: new Set([id]) })
+
+    expect(projectIn(opened, 'second')).toMatchObject({ isOneLine: false, isQuiet: true })
+    expect(projectIn(listOf(others, { order: opened.order }), 'second').isOneLine).toBe(false)
+  })
+
+  test('shows a question before an agent that waits in its terminal, and both before a stop', () => {
+    const delegates = [{ ...helper('Docs', 'working'), ref: 'docs' }]
+    const wordsWith = (...asks: SummaryAsk[]) =>
+      projectIn(
+        listOf([idle('starter', { delegates, asks })], { terminals: [terminal('docs', null, true)] }),
+        'starter',
+      ).words
+    const stop = ask('It ran out of credit', 1, 'stop')
+
+    expect(wordsWith(stop, ask('Which port?', 50))).toBe('Which port?')
+    expect(wordsWith(stop)).toBe('Docs waits in its terminal')
+  })
+
+  test('changes only the project whose step finished', () => {
+    const before = listOf([asking, working, idle('quiet')])
+    const done = {
+      ...working,
+      steps: [step('Draw it', 'done'), step('Ship it', 'done'), step('Tell people', 'under-way')],
+    }
+    const after = listOf([asking, done, idle('quiet')], { order: before.order })
+
+    expect(after.projects.map(p => p.name)).toEqual(before.projects.map(p => p.name))
+    const changed = after.projects.filter((p, n) => JSON.stringify(p) !== JSON.stringify(before.projects[n]))
+    expect(changed.map(p => [p.name, p.words])).toEqual([['working', 'Tell people']])
+  })
+
+  test('offers no question of a session that ended or can’t be reached, unless the person uses it', () => {
+    const waiting = { asks: [ask('Which port?', 20)] }
+    const { id } = rowIn(listOf([idle('away', waiting)]), 'away')
+    const gone = [idle('ended', { ...waiting, state: 'ended' }), idle('away', { ...waiting, state: 'unreachable' })]
+
+    expect(listOf(gone).projects.filter(p => p.row !== null)).toEqual([])
+    expect(rowIn(listOf(gone, { inUse: new Set([id]) }), 'away').id).toBe(id)
+  })
+
+  test('passes over a question put away until it asks something else, and drops it once it is gone', () => {
+    const asked = ask('Which port?', 20)
+    const first = (row: SummaryAsk) => [idle('first', { asks: [row] })]
+    const putAway = [putAwayOf(listOf(first(asked)), 'first')]
+    const after = (row: SummaryAsk) => projectIn(listOf(first(row), { putAway }), 'first').row
+
+    expect(after(asked)).toBe(null)
+    expect(after({ ...asked, at: 10, rowVersion: 'v2' })).toBe(null)
+    expect(after({ ...asked, options: ['3000', '8080'] })).not.toBe(null)
+    expect(listOf(first(asked), { putAway }).gone).toEqual([])
+    expect(listOf([idle('first')], { putAway }).gone).toEqual(putAway.map(p => p.id))
+    expect(listOf([idle('first')], { putAway, unread: ['first'] }).gone).toEqual([])
+  })
+
+  test('shows a new permission prompt with the same words as the one put away', () => {
+    const prompt = (at: number) => [idle('first', { asks: [{ ...ask('Allow npm test?', at, 'permission') }] })]
+    const putAway = [putAwayOf(listOf(prompt(20)), 'first')]
+
+    expect(projectIn(listOf(prompt(20), { putAway }), 'first').row).toBe(null)
+    expect(projectIn(listOf(prompt(40), { putAway }), 'first').row).not.toBe(null)
+  })
+
+  test('shows an agent put away again once it stops again', () => {
+    const waits = (summary: string, stateSince: number, putAway: PutAway[] = []) =>
+      listOf([idle('starter', { delegates: [{ ...helper('Docs', 'working'), summary, ref: 'docs' }] })], {
+        putAway,
+        terminals: [{ ...terminal('docs', null, true), stateSince }],
+      })
+    const putAway = [putAwayOf(waits('Writes the guide', 20), 'starter')]
+
+    expect(projectIn(waits('Writes the last page', 20, putAway), 'starter').row).toBe(null)
+    expect(projectIn(waits('Writes the guide', 40, putAway), 'starter').row).not.toBe(null)
+  })
+})

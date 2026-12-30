@@ -52,13 +52,12 @@ export class ScopedList {
     this.sends = new ListSends(host, this)
   }
 
-  /** Closes the open field, and the next session's row, as the pane goes to another page. The draft stays. */
+  /** Closes the open field, and the open row of the project list, as the pane goes to another page. The draft stays. */
   leave(): void {
-    const { rowIds, nextByTab } = this.drawn
-    const { needsYou, findings } = nextByTab
-    if ([needsYou?.id, findings?.id].includes(this.selectedKey ?? '')) this.selectedKey = null
+    const { rowIds, projects } = this.drawn
+    if (projects.stops.includes(this.selectedKey ?? '')) this.selectedKey = null
     this.lastRows = null
-    this.drawn = { ...NO_ROWS, rowIds, nextByTab }
+    this.drawn = { ...NO_ROWS, rowIds, projects }
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -70,6 +69,12 @@ export class ScopedList {
     this.typing = null
     this.typingHint = null
     this.moves += 1
+  }
+
+  /** Yields the cursor as the page shows another tab, unless both tabs list the projects and it is on one. */
+  changeTab(isListKept: boolean): void {
+    const isOnProject = this.selectedKey !== null && this.drawn.projects.stops.includes(this.selectedKey)
+    if (!isListKept || !isOnProject) this.yieldCursor()
   }
 
   /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
@@ -365,7 +370,7 @@ export class ScopedList {
     const listed = sessionInputs(sessions, this.host.provider, this.settled)
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this
     const { pressErrors, localResults, drafts } = this
-    const lastNextByTab = this.drawn.nextByTab
+    const lastProjects = this.drawn.projects
     dropPassed(localResults)
     return {
       scope,
@@ -383,8 +388,8 @@ export class ScopedList {
       drafts,
       resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
-      lastNextByTab,
-      putAway: this.host.putAway.drawInput({ tab: at.tab, lastNextByTab, typing }, this.settled.ui, Date.now()),
+      lastProjects,
+      putAway: this.host.putAway.drawInput({ lastProjects, typing }, this.settled.ui, Date.now()),
       ...(scope.kind === 'all' ? this.still.inputs(shownOrder, sessions.unread, Date.now()) : NO_STILL),
     }
   }

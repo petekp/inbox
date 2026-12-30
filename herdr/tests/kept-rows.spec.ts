@@ -129,8 +129,7 @@ async function world(isGroup: boolean) {
     tab: at.tab,
     hasOwnRow: false,
     hasRuns: isGroup,
-    nextUse: 'none' as const,
-    wasTabUsed: false,
+    projectsUse: 'none' as const,
   })
   const sessions = () => sessionsAt(controller.provider, at.followedKey, at.now)
   const draw = () => {
@@ -354,7 +353,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   tab: () => 'prs',
   hasOwnRow: hasOwnRow => !hasOwnRow,
   hasRuns: hasRuns => !hasRuns,
-  nextUse: () => 'any',
+  projectsUse: () => 'all',
   listed: listed => ({ ...listed, summaries: listed.summaries.slice(1) }),
   same: same => [...same],
   rowless: keys => [...keys, WORKER],
@@ -372,8 +371,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   localResults: results => new Map([...results, [ROW, { state: 'done', parts: [], at: NOW }]]),
   drafts: drafts => new Map([...drafts, [ROW, 'Ship it']]),
   resumeAll: resumeAll => ({ ...resumeAll, isIdle: false }),
-  wasTabUsed: wasUsed => !wasUsed,
-  lastNextByTab: () => ({ needsYou: { id: ROW, sessionKey: WORKER, isEarly: false } }),
+  lastProjects: () => ({ tab: 'needsYou', order: [], rows: [{ id: ROW, sessionKey: WORKER }], stops: [ROW] }),
   putAway: putAway => ({ ...putAway, canSave: !putAway.canSave }),
   still: () => null,
   pressedRows: rows => new Map([...rows, [ROW, { then: 'closes' }]]),

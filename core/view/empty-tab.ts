@@ -11,14 +11,12 @@ import { screenTabOf } from './tabs'
 const EMPTY_TITLES = {
   needsYou: NOTHING_NEEDED_TEXT,
   findings: 'No findings yet',
-  needsYouFirst: 'Nothing needed yet',
-  needsYouHere: 'Nothing needed in this session',
-  findingsHere: 'No findings in this session',
-  needsYouAnywhere: 'Nothing needed in any session',
-  findingsAnywhere: 'No findings in any session',
   prs: 'No PRs',
   prsFetching: 'Checking for PRs…',
 } as const
+
+/** The title of an empty tab over the list of projects, before the name of the page's own. */
+const EMPTY_IN = { needsYou: 'Nothing needed in', findings: 'Nothing found in', prs: 'No PRs in' } as const
 
 export type EmptyText = { title: string; hint: string | null }
 
@@ -34,27 +32,13 @@ type EmptyUnder =
  */
 export type EmptyTab = EmptyText & { under: EmptyUnder | null; titleMark: { isRunning: boolean } | null }
 
-/** The tabs that can point to another session's row while they are empty. */
-export type NextTab = 'needsYou' | 'findings'
-
-/** What the sessions a page does not list have for its empty tab. */
-export type EmptyElsewhere = {
-  /** Whether the look draws the next session's row under the text. */
-  isNextDrawn: boolean
-  /** Whether every session was read and none has a row for the tab. */
-  isNothingAnywhere: boolean
-  /** How many sessions work now, the page's own included. */
-  working: number
-  /** How many sessions are not read yet. */
-  unread: number
-  /** Whether no session has had a row for the tab before, so the text explains the tab. */
-  isFirstTime: boolean
-}
+/** The list of the person's projects that a look draws under an empty tab's text. `own` names the page's project, or is null while no read has reached it. */
+export type ListedUnder = { own: string | null }
 
 /** What a look knows about a tab that the shared view does not. */
 type EmptyTabLook =
   | {
-      tab: NextTab
+      tab: 'needsYou' | 'findings'
       /** The agent's name in the hints, as in "Claude's questions". Null in a scoped look, which shows many agents. */
       agent: string | null
       /** More than 0 while the look draws a row or a settled row in place on the tab. */
@@ -65,8 +49,8 @@ type EmptyTabLook =
       hostText?: EmptyText | null
       /** Sessions the look shows that it has not read yet. */
       unreadSessions?: number
-      /** For a look that leads an empty tab with the next session's row. Null while it has not looked at the others. */
-      elsewhere?: EmptyElsewhere | null
+      /** For a look that reads other sessions. Null while it draws no list. */
+      listed?: ListedUnder | null
     }
   | {
       tab: 'prs'
@@ -76,6 +60,7 @@ type EmptyTabLook =
       drawn: number
       isFetchingPrs: boolean
       unreadSessions?: number
+      listed?: ListedUnder | null
     }
   | { tab: 'overview'; isGoalFieldOpen: boolean }
 
@@ -84,24 +69,8 @@ export function readingSessionsText(unread: number): string {
   return `Reading ${unread} ${unread === 1 ? 'session' : 'sessions'}…`
 }
 
-const workingText = (working: number): string =>
-  working === 0
-    ? 'No sessions are working.'
-    : working === 1
-      ? '1 session is working.'
-      : `${working} sessions are working.`
-
-/** The text of an empty tab that also tells of the other sessions. `explains` is the sentence that says what the tab is for. */
-function textWithElsewhere(tab: NextTab, elsewhere: EmptyElsewhere, explains: string): EmptyText {
-  const { isNextDrawn, isNothingAnywhere, working, unread, isFirstTime } = elsewhere
-  const isAsks = tab === 'needsYou'
-  const here = isAsks ? EMPTY_TITLES.needsYouHere : EMPTY_TITLES.findingsHere
-  if (isNextDrawn) return { title: here, hint: null }
-  if (!isNothingAnywhere) return { title: here, hint: unread > 0 ? readingSessionsText(unread) : null }
-  if (isFirstTime) return { title: isAsks ? EMPTY_TITLES.needsYouFirst : EMPTY_TITLES.findings, hint: explains }
-
-  return { title: isAsks ? EMPTY_TITLES.needsYouAnywhere : EMPTY_TITLES.findingsAnywhere, hint: workingText(working) }
-}
+const titleOverList = (tab: keyof typeof EMPTY_IN, { own }: ListedUnder): string =>
+  `${EMPTY_IN[tab]} ${own ?? 'this session'}`
 
 /** The empty Status tab's text. Its title is the tab's name. */
 export const EMPTY_STATUS_TEXT: { title: string; hint: string } = {
@@ -152,12 +121,12 @@ export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | nul
   if (look.tab === 'prs') {
     if (look.drawn > 0) return null
     const { refresh } = view.prs
+    const { listed = null, unreadSessions: unread = 0 } = look
+    const none = listed ? titleOverList('prs', listed) : EMPTY_TITLES.prs
 
-    const unread = look.unreadSessions ?? 0
     return {
-      title:
-        unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
-      hint: ghNoticeOf(view.prs.gh)?.text ?? prsEmptyHint(look.place),
+      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : none,
+      hint: ghNoticeOf(view.prs.gh)?.text ?? (listed ? null : prsEmptyHint(look.place)),
       under: refresh ? { is: 'pr-refresh', refresh } : null,
       titleMark: null,
     }
@@ -171,9 +140,15 @@ export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | nul
         ? 'Agents flag issues and opportunities they spot beyond your task.'
         : `${look.agent} flags issues and opportunities it spots beyond your task.`
   const unread = look.unreadSessions ?? 0
-  if (unread > 0) return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } }
-  const shown = look.elsewhere
-    ? textWithElsewhere(look.tab, look.elsewhere, hint)
+  if (unread > 0)
+    return {
+      title: readingSessionsText(unread),
+      hint: look.listed ? null : hint,
+      under: null,
+      titleMark: { isRunning: true },
+    }
+  const shown = look.listed
+    ? { title: titleOverList(look.tab, look.listed), hint: null }
     : { title: EMPTY_TITLES[look.tab], hint }
   const { text, isChecking } = nothingText(view.sync.ledger, shown.title)
 

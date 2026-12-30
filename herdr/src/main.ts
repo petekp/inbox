@@ -60,7 +60,6 @@ import { checkingOf, startBackground } from './background'
 import { startLinkReport } from './link-report'
 import { startPanelRequests } from './panel-requests'
 import type { PageWork } from './paint-page'
-import { UsedTabs } from './used-tabs'
 import { labelOwnPanel } from './own-panel-label'
 import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
@@ -112,7 +111,6 @@ export default class Inbox extends View implements PagePane {
   })
   private readonly keyMoves = new KeyMoves(this)
   look = new LookReports()
-  usedTabs = new UsedTabs(herdr)
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null

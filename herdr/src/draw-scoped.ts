@@ -14,7 +14,7 @@ import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { Block } from './blocks'
 import type { TabCell } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
-import type { NextRows } from './draw-next-row'
+import type { ProjectRows } from './draw-project-list'
 import { addReplyTarget, askGroupBlocks } from './draw-ask-groups'
 import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
 import { degradedBanners, drawScopedStatus, emptyTabBlock, onlyOfItsKind } from './draw-scoped-tree'
@@ -39,7 +39,7 @@ export type ScopedActionTarget = {
   focusTerminal?: string
   /** The opens a Local press runs on this computer, with `press` naming the press. */
   opens?: HereEffect[]
-  /** For Not now on the next session's row and its Undo, which send nothing. */
+  /** For Not now on a question an empty tab lists and its Undo, which send nothing. */
   putAway?: PutAwayPress
   /** For an Undo or Cancel, when its row closed. */
   closedAt?: number
@@ -68,8 +68,8 @@ export type ScopedDrawResult = {
   order?: ShownOrder
   /** On a coordinator's page, what the sessions it runs add to the tab shown. `blocks` has the same blocks in one list. */
   under?: CoordinatorRows
-  /** On a session's page, the row of the next session that needs the person, which `blocks` ends with. */
-  next?: NextRows
+  /** On a session's page, the list of the person's projects, which `blocks` ends with. */
+  projects?: ProjectRows
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
   /** What All holds still from, and the person's presses after this draw. */

@@ -38,6 +38,7 @@ import type { PaneSight } from './pane-sight'
 import type { PaneWidth } from './pane-width'
 import type { ReducedMotion } from './reduced-motion'
 import type { RefusalNotice } from './refusal-notice'
+import { NO_PROJECTS } from './draw-project-list'
 import { helpVersionOf } from './screen'
 import { pagesAt, slideEndsAt } from './slide'
 import { statusDrawn } from './status-look'
@@ -46,7 +47,6 @@ import { LIST_INPUT_STEP_MS } from './view-inputs'
 import type { LookReports } from './look-reports'
 import { timeLeftDraws } from './time-left'
 import type { ScopeController } from './scope-controller'
-import type { UsedTabs } from './used-tabs'
 import { nextDrawAt } from './wake'
 
 /** What the pane gives each step that works out its page. */
@@ -65,7 +65,6 @@ type InboxRenderHost = {
   steps: PaneSteps
   sight: PaneSight
   look: LookReports
-  usedTabs: UsedTabs
   scopes: Pick<ScopeController, 'putAway'>
   reducedMotion: ReducedMotion
   scroll: ListScroll | null
@@ -107,8 +106,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const list = shownList?.list ?? null
   const hasRuns = under?.hasRuns === true
   const view = page.viewCache.drawn(now, cx)
-  const at = tabRowsOf(page, view, hasRuns, under?.list.drawn.nextByTab ?? {}, host.usedTabs, now)
-  const drawsOthers = isInboxShown && (hasRuns || at.nextUse !== 'none')
+  const at = tabRowsOf(page, view, hasRuns, under?.list.drawn.projects ?? NO_PROJECTS, now)
+  const drawsOthers = isInboxShown && (hasRuns || at.projectsUse !== 'none')
   const sight = isInboxShown
     ? host.sight.pageBegins(now, drawsOthers ? 'list' : page.key, page.comingRead !== null || (drawsOthers && isShort))
     : host.sight.pageBegins(now, list ? 'list' : null, isShort)
@@ -119,14 +118,14 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const runRows =
     drawsOthers && under ? under.list.draw(pages.sessions, under.scope, at, now, isShort, sight.isSortedAfresh) : null
   const runBlocks = runRows?.under ?? null
-  const nextRows = runRows?.next ?? null
-  const hasOthersRows = runBlocks !== null || (nextRows !== null && nextRows.blocks.length > 0)
+  const projects = runRows?.projects ?? null
+  const hasOthersRows = runBlocks !== null || (projects !== null && projects.blocks.length > 0)
   yield
   const look = {
     page,
     followed: pages.followed,
     under: runBlocks,
-    next: nextRows,
+    projects,
     isCursorElsewhere: runRows !== null && runRows.selectedKey !== null,
     named: pages.named,
     paneWidth: host.paneWidth,
@@ -148,12 +147,12 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     view: isInboxShown ? view : null,
     all: list && rows ? { list, rows } : null,
     runs:
-      under && runRows && (runBlocks || nextRows)
-        ? { list: under.list, rows: runRows.drawn, ids: new Set([...(runBlocks?.ids ?? []), ...(nextRows?.ids ?? [])]) }
+      under && runRows && (runBlocks || projects)
+        ? { list: under.list, rows: runRows.drawn, ids: new Set([...(runBlocks?.ids ?? []), ...(projects?.ids ?? [])]) }
         : null,
   }
   next.terminal = host.atTerminal.is === 'no-terminal' ? null : host.atTerminal.terminal
-  next.runTimes = [...(runBlocks?.times ?? []), ...(nextRows?.times ?? [])]
+  next.runTimes = [...(runBlocks?.times ?? []), ...(projects?.times ?? [])]
   const activeTab = isInboxShown ? ui.tab : 'overview'
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
@@ -286,7 +285,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
           ...scoped.blocks,
         ]
       : screen?.is === 'message'
-        ? messagePageBlocks(screen.message, runBlocks, nextRows?.blocks ?? [], ui.tab)
+        ? [...messagePageBlocks(screen.message, runBlocks, ui.tab), ...(projects?.blocks ?? [])]
         : (inbox?.blocks ?? [])
   next.blocks = shown
   next.hints = fieldHints(shown)
@@ -441,8 +440,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       )
       if (isPickedAgain) return
       page.drew(isInboxShown ? revealed : null, paneCx(shownCx))
-      if (nextRows?.isTabUsed) host.usedTabs.note(nextRows.tab, paneCx(shownCx))
-      host.scopes.putAway.forget(nextRows?.gone ?? [], paneCx(shownCx))
+      host.scopes.putAway.forget(projects?.gone ?? [], paneCx(shownCx))
       showed(shownCx)
     },
     drawnAgain: againCx => host.scroll?.land(steps.scrollContextOf(againCx), listPlace, { blocks: moved.blocks, rows }),
