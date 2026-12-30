@@ -121,7 +121,7 @@ type PanelLocal = {
    * The selected row as the last draw showed it: how many lines above its resting place it is scrolled, and how many
    * show its first line. `above` is 0 for a row that fits. Another row starts at rest.
    */
-  rowScroll: { rowId: string | null; up: number; above: number }
+  rowScroll: { rowId: string | null; up: number; above: number; undoId: string | null; undoHidesSelection: boolean }
 }
 
 /** The shared controller's state, from `reduceUi`, and what only the panel keeps. */
@@ -135,7 +135,7 @@ export const NO_LOCAL: PanelLocal = {
   lostField: null,
   pageTop: 0,
   pageReveal: null,
-  rowScroll: { rowId: null, up: 0, above: 0 },
+  rowScroll: { rowId: null, up: 0, above: 0, undoId: null, undoHidesSelection: false },
 }
 
 /** A panel open since 0, as tests draw it. A live panel starts from its session's saved state. */
@@ -218,6 +218,7 @@ export function drawPanel(
   ]
   const body: string[] = []
   let selectedAt = [0, 0]
+  let pendingUndo: { first: number; last: number } | null = null
   const pageSelected =
     isRowTab(ui.tab) || ui.typing !== null
       ? null
@@ -279,6 +280,8 @@ export function drawPanel(
         body.push(...drawLine(e.line, isSelected, { ...d, width: width - e.at }).map(l => ' '.repeat(e.at ?? 0) + l))
       else body.push(...drawLine(e.line, isSelected, d))
       if (isSelected) selectedAt = [start, body.length - 1]
+      const isPendingUndo = e.line.id === ui.rowScroll.undoId && e.line.settled && e.line.isSending
+      if (isPendingUndo) pendingUndo = { first: start, last: body.length - 1 }
     }
   }
   const roomBeside = (foot: string[]) =>
@@ -293,7 +296,13 @@ export function drawPanel(
   const scrolledUp = ui.rowScroll.rowId === selectedId ? ui.rowScroll.up : 0
   const rowScroll = isPage
     ? ui.rowScroll
-    : { rowId: selectedId, up: Math.min(scrolledUp, rest.above), above: rest.above }
+    : {
+        rowId: selectedId,
+        up: Math.min(scrolledUp, rest.above),
+        above: rest.above,
+        undoId: pendingUndo ? ui.rowScroll.undoId : null,
+        undoHidesSelection: false,
+      }
   const blanks = (shown: string[]) =>
     Array<string>(Math.max(0, minHeight - head.length - shown.length - foot.length)).fill('')
   const isOverflowing = body.length > room
@@ -302,11 +311,22 @@ export function drawPanel(
   const isRevealed = pageSelectedAt !== null && (ui.pageReveal === true || ui.pageReveal === pageSelected?.id)
   const top = isRevealed ? Math.min(Math.max(ui.pageTop, last - room + 2), Math.max(0, first - 1)) : ui.pageTop
   const pageTop = isPage ? Math.min(Math.max(0, top), isOverflowing ? body.length - room + 1 : 0) : ui.pageTop
+  let rowTop = rest.start - rowScroll.up
+  if (pendingUndo && isOverflowing) {
+    const earliest = Math.min(body.length - room, pendingUndo.last - room + 2)
+    const latest = Math.max(0, pendingUndo.first - 1)
+    const start = Math.min(latest, Math.max(earliest, rowTop))
+    const cursor = selectedAt[0] ?? 0
+    const above = start > 0 && cursor <= start
+    const below = start + room < body.length && cursor >= start + room - 1
+    rowScroll.undoHidesSelection = start !== rowTop && (above || below)
+    rowTop = start
+  }
   const shown = !isOverflowing
     ? body
     : isPage
       ? pageWindow(body, pageTop, room, width, style)
-      : scrolled(body, rest.start - rowScroll.up, room, width, style)
+      : scrolled(body, rowTop, room, width, style)
 
   const isStatusShown = ui.tab === 'overview' && !ui.isHelpShown
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length }

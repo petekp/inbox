@@ -29,7 +29,7 @@ export const demoOf = (now: () => number) =>
     comparePage: '/omp/dist/compare-page.html',
   })
 
-export function open(overrides: Partial<PanelSource> = {}) {
+export function open(overrides: Partial<PanelSource> = {}, height?: number) {
   let now = 1_700_000_000_000
   const timers: Timer[] = []
   const pressed: PanelPress[] = []
@@ -61,7 +61,7 @@ export function open(overrides: Partial<PanelSource> = {}) {
       after: (fn, ms) => timers.push({ fn, ms, dueAt: now + ms, isOnce: true, stopped: false }) - 1,
       stop: handle => void (timers[handle as number]!.stopped = true),
     },
-    height: () => undefined,
+    height: () => height,
   })
   const wakes = () => timers.filter(t => t.isOnce && !t.stopped)
   async function runFor(ms: number): Promise<void> {

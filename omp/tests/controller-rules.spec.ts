@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
 import { ROW_COPY } from '../../core/view/rows'
-import { sessionView } from '../../core/view/session-view'
+import { PRESS_TIMEOUT_MS, sessionView } from '../../core/view/session-view'
 import { FOLD_QUIET_MS, NO_HOLDS, PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import { DEMO_REPLY_MS, freshUi } from '../../core/view/ui-controller-types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
@@ -271,6 +271,92 @@ test.each(['accepted', 'refused'])(
     expect(restored.join('\n')).not.toContain('u Undo')
   },
 )
+
+test('a short panel reveals the pending Undo until the next navigation key', async () => {
+  const { panel, source, runFor } = open({}, 19)
+  await panel.start()
+  panel.handleInput('x')
+  await runFor(PRESS_GUARD_MS)
+  source.press = () => new Promise(() => {})
+  const lines = () => panel.render(42).join('\n')
+  expect(lines()).toContain('Bring a dismissed')
+  panel.handleInput('u')
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  await runFor(PRESS_GUARD_MS)
+  for (const key of ['u', 'unbound']) {
+    panel.handleInput(key)
+    expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  }
+  panel.handleInput('j')
+  expect(lines()).toMatch(/❯.*Show glances/)
+  expect(lines()).not.toContain('Sending…')
+  panel.dispose()
+})
+
+test('an action key reveals the row hidden by a pending Undo before it can act on that row', async () => {
+  const { panel, source, runFor, pressed } = open({}, 19)
+  await panel.start()
+  panel.handleInput('x')
+  await runFor(PRESS_GUARD_MS)
+  const lines = () => panel.render(42).join('\n')
+  const task = 'Check the glances outdoors'
+  const selected = /❯.*Check the glances outdoors/
+  for (let i = 0; i < 8 && !selected.test(lines()); i++) panel.handleInput('j')
+  expect(lines()).toMatch(selected)
+  const deliver = source.press
+  source.press = (...args) => (args[0].action === 'undo' ? new Promise(() => {}) : deliver(...args))
+  panel.handleInput('u')
+  await runFor(PRESS_GUARD_MS)
+  expect(lines()).toContain('Sending…')
+  expect(lines()).not.toContain(task)
+  panel.handleInput('x')
+  expect(lines()).toMatch(selected)
+  expect(pressed).toEqual([{ action: 'dismiss', id: 'd11' }])
+  panel.handleInput('x')
+  await flush()
+  const updated = await source.screen({ ...NO_HOLDS, shownSince: 0 }, {})
+  expect(updated.view.needsYou.tasks.find(t => t.title.includes(task))?.state.is).toBe('settled')
+  expect(pressed.at(-1)).toMatchObject({ action: 'dismiss', id: 'd16' })
+  panel.dispose()
+})
+
+test('a read started before Undo cannot hide it, and a timed-out Undo releases the dismissed row', async () => {
+  let refresh = () => {}
+  const { panel, source, advance, runFor } = open({
+    onChange: listener => {
+      refresh = listener
+      return () => {}
+    },
+  })
+  await panel.start()
+  panel.handleInput('x')
+  await runFor(PRESS_GUARD_MS)
+  const screen = source.screen
+  let release = () => {}
+  const held = new Promise<void>(resolve => (release = resolve))
+  let reading = false
+  source.screen = async (...args) => {
+    reading = true
+    await held
+    return screen(...args)
+  }
+  source.press = () => new Promise(() => {})
+  refresh()
+  expect(reading).toBe(true)
+  panel.handleInput('u')
+  const lines = () => panel.render(100).join('\n')
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  advance(SETTLED_MS)
+  release()
+  await flush()
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  await runFor(PRESS_TIMEOUT_MS - SETTLED_MS - 1)
+  expect(lines()).toContain('Sending…')
+  await runFor(1)
+  expect(lines()).toContain('Bring a dismissed')
+  expect(lines()).not.toMatch(/Dismiss a glance|u Undo|Sending…/)
+  panel.dispose()
+})
 
 test('a panel closed while Help shows opens again on its tab, not on Help', async () => {
   const { overrides } = sharingUi()
