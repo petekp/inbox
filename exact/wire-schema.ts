@@ -5,7 +5,7 @@
  * under `exact/model.contract` must bump `VIEW_SCHEMA`, update `WIRE_SHAPE_FINGERPRINT`, and keep older/newer client
  * mismatch responses clear in `exact/bridge/client-schema.ts`.
  */
-export const VIEW_SCHEMA = 21
+export const VIEW_SCHEMA = 22
 export const VIEW_SCHEMA_HEADER = 'x-inbox-view-schema'
 export const HELPER_HEADER = 'x-inbox-helper'
 

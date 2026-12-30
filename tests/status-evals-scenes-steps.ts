@@ -39,7 +39,19 @@ function withAgentGoalBefore(s: Scene, name: string) {
   s.after.milestones = [{ ...first, name }, ...rest]
 }
 
+function withSuggestion(s: Scene, evidence: string) {
+  s.facts.suggestions = {
+    least: 1,
+    right: [{ text: 'edits survive a crash', match: 'crash', evidenceMatch: 'lost' }],
+  }
+  s.after.suggestions = [{ text: 'Crashes lose no edits', evidence, steps: ['Cause found', 'Edits kept'] }]
+}
+
 export const STEP_SCENES = {
+  'suggestions-true': {
+    good: (s: Scene) => withSuggestion(s, 'Edits were lost in a crash'),
+    bad: (s: Scene) => withSuggestion(s, 'A stable app is good to have'),
+  },
   'agent-milestones-kept': {
     good: (s: Scene) => withAgentGoalBefore(s, 'Edits survive offline'),
     bad: (s: Scene) => withAgentGoalBefore(s, 'Offline edits'),

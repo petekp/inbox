@@ -148,6 +148,17 @@ members App
       bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
   derive isGoalFieldUnedited = replyVisible and replyIsGoal and not replyWaiting and draft == activeDraft.start
+  // The host confirms a typed goal before this page shows it. The field stays until it does, or for a second at most.
+  state hasGoalWaited = false
+  derive isGoalUnshown = savesGoal and hasConfirmedReceipt and hostHasNotApplied and inbox.statusTitle != submittedText and not hasGoalWaited
+  task goalUnshown when isGoalUnshown key=receipt.id
+    after(1, readSavedGoal)
+  task goalWaited when isGoalUnshown key=receipt.id
+    after(1000, stopGoalWait)
+  action readSavedGoal
+    refresh inbox
+  action stopGoalWait
+    hasGoalWaited = true
   // A goal press closes a goal field that nobody has edited.
   action pressOverGoalField(key: string)
     let nextDrafts = drafts.filter(d => d.id != replyId)
@@ -171,7 +182,7 @@ members App
       let id = `${inbox.key}:${row}`
       let kept = draftFor(drafts, id)
       let isEdited = kept.text != kept.start
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=(row == "goal" ? "Goal" : choiceTitle(inbox, row)), key=item.key, version="", start=isEdited ? kept.start : item.text, text=isEdited ? kept.text : item.text)])
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=(row == "goal" ? "Goal" : choiceTitle(inbox, row)), key=(row == "goal" ? inbox.statusGoalKey : item.key), version="", start=item.text, text=isEdited ? kept.text : item.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id

@@ -1,5 +1,6 @@
 import { childStarted, childWorked, delegatesSettled } from '../core/domain/children'
 import { goalPressed } from '../core/domain/goal-press'
+import { closeFinding } from '../core/domain/ledger-close'
 import type { RowPress } from '../core/domain/presses'
 import { childEnded, lookEnded, lookStarted } from '../core/domain/status-children'
 import type { HerdrAgent } from '../core/remote/herdr'
@@ -22,6 +23,8 @@ export type HostEvent =
   /** An ask opens or closes, in a replay that runs no ledger call. */
   | { askOpens: { id: string; ask: string; kind?: Item['kind']; options?: string[] } }
   | { askCloses: string }
+  /** The finding with this id closes, in a replay that runs no ledger call. */
+  | { findingCloses: string }
   /** The person presses Remove goal, or types a goal, through the host's own press. */
   | { press: 'remove-goal' }
   | { press: 'type'; text: string }
@@ -74,6 +77,9 @@ export function withEvent(s: Session, e: HostEvent, now: number): Session {
   }
   if ('askOpens' in e)
     return { ...s, ledger: { ...s.ledger, items: [...s.ledger.items, itemOf(e.askOpens, s.ledger.turn, now)] } }
+
+  if ('findingCloses' in e)
+    return { ...s, ledger: closeFinding(s.ledger, e.findingCloses, { how: 'done', outcome: 'Fixed' }, now) }
 
   return { ...s, ledger: { ...s.ledger, items: s.ledger.items.filter(i => i.id !== e.askCloses) } }
 }

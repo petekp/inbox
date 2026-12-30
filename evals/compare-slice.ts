@@ -101,6 +101,7 @@ function initialStatusPrompts(agent: ModelAgent, replay: Replay, without: readon
     const input = {
       last: session.ledger.overview,
       asks: session.ledger.items,
+      findings: session.ledger.findings,
       tasks: call.kind === 'catch-up' ? [] : (call.tasks ?? []),
       now,
     }

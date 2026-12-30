@@ -1,8 +1,10 @@
 import { CHOSEN_HELD_ANSWER, JOBS_RECORDED_ANSWER } from './status-evals-answers'
 import { GOOD_RUNS } from './status-evals-runs'
 import { STEP_RUNS } from './status-evals-runs-steps'
+import { BAD_SUGGEST_RUNS } from './status-evals-runs-suggest'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
+  ...BAD_SUGGEST_RUNS,
   'coordinator-day': {
     at: 1,
     answer: GOOD_RUNS['coordinator-day']![1]!.replace(

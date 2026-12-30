@@ -9,7 +9,8 @@ export const isReplyAction = (action: string | undefined): boolean => action ===
 
 export type RowPress =
   | { action: 'answer'; id: string; option: string }
-  | { action: 'type'; id: string; text: string }
+  /** The person's own words. `from` is the suggested goal whose Edit opened the field, on a goal's press alone. */
+  | { action: 'type'; id: string; text: string; from?: string }
   /** The answers to a question's points, by point name. */
   | { action: 'answer-points'; id: string; answers: PointAnswers }
   | {
