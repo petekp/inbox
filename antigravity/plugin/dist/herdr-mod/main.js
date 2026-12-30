@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T22:13:17.496Z. 1262795 characters follow.
+// Built at 2026-12-30T06:19:40.403Z. 1262786 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -16520,7 +16520,7 @@ function tabsEl(tabs, p) {
   const wordsWidth = p.heights.widthOf(TAB_WORDS);
   const isWordsFit = wordsWidth === undefined || wordsWidth <= p.tabRowRoom;
   const { naming } = fitTabs([p.tabRowRoom], (name) => name === "symbols" || isWordsFit);
-  return h_flex5().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(FILL_INSET).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
+  return h_flex5().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(FILL_INSET).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
     const isTabSelected = tab.isSelected;
     const isCountGone = tab.count === "fading" || tab.count === "closing";
     return h_flex5().id(`tab ${tab.id}`).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((e, cx) => {
