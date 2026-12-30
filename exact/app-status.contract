@@ -33,6 +33,7 @@ members App
     statusAsk = id
     statusAskOrder = statusAskIds
     statusClosedAsk = ""
+    listedAsk = ""
     match first(statusAskRows.filter(s => s.ask == id))
       case some(line)
         revealOpened("status", line.id)
@@ -93,7 +94,8 @@ members App
   state revealTab = ""
   state revealSession = ""
   state revealAt = 0
-  derive revealableIds = isListing ? openListedIds : revealTab == "status" ? inbox.statusRows.map(s => s.id) : revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
+  derive isRevealListed = isListing or (revealId != "" and revealId == openListed)
+  derive revealableIds = isRevealListed ? openListedIds : revealTab == "status" ? inbox.statusRows.map(s => s.id) : revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
   task revealRow when revealId != "" and selectedSession == revealSession and nav.tab == revealTab and matchingInbox
     every(50, revealStatusRow)
   task abandonReveal when revealId != "" and (selectedSession != revealSession or nav.tab != revealTab or (matchingInbox and not revealableIds.includes(revealId)))
@@ -106,7 +108,7 @@ members App
     after(100, endListGlide, wait=scrollend, max=1000)
   action endListGlide
     isListGliding = false
-  derive revealedRow = revealTab == "status" and not isListing ? match first(inbox.statusRows.filter(s => s.id == revealId)) { case some(line) => line.ask, case none => "" } : revealId
+  derive revealedRow = revealTab == "status" and not isRevealListed ? match first(inbox.statusRows.filter(s => s.id == revealId)) { case some(line) => line.ask, case none => "" } : revealId
   derive isRevealedReplyFocused = isReplyFocused and isReplyRowOpen and activeDraft.row == revealedRow
   action bringIntoView(target: string, glides: bool)
     let list = frame(`content-${top(nav).id}`)
@@ -141,7 +143,7 @@ members App
     revealSession = selectedSession
     revealAt = drawsAtRest ? 0 : performanceNow() + rowLayoutLasts()
   action revealStatusRow
-    let target = `content-${top(nav).id}-${isListing ? "listed" : revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
+    let target = `content-${top(nav).id}-${isRevealListed ? "listed" : revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
     if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
       bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""

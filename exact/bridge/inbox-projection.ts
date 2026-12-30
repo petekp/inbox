@@ -26,7 +26,7 @@ import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { choiceKeys } from './choice-keys'
 import { keyedPrLines } from './pr-line-keys'
-import type { PageProjects } from './project-list'
+import type { ProjectSource } from './project-list'
 import { resumePress } from './resume-press'
 import { projectStatus } from './status-view'
 import { sessionRowsVersion } from './render-version'
@@ -38,7 +38,7 @@ export type OtherSessions = {
   /** For an open ask that reads as naming one. */
   readNamed: () => Promise<NamedFrom | null>
   /** For a tab with nothing of its own, which lists the projects, or a listed row the person has open. */
-  readProjects: () => Promise<PageProjects | null>
+  readProjects: () => Promise<ProjectSource | null>
   hasOpenRow: boolean
 }
 
@@ -141,7 +141,7 @@ export async function projectInbox(
     statusEmpty !== null ||
     view.prs.drawn.length === 0 ||
     [groups.asks, groups.findings].some(rows => rows.length === 0)
-  const others = hasEmptyTab || source.others?.hasOpenRow ? await source.others?.readProjects() : null
+  const others = hasEmptyTab || source.others?.hasOpenRow ? (await source.others?.readProjects())?.list() : null
   const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {

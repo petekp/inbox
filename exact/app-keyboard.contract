@@ -14,13 +14,17 @@ members App
             preventDefault()
           case none
             if not helpShown and matchingInbox
+              let isMove = k == "j" or k == "ArrowDown" or k == "k" or k == "ArrowUp"
+              // A kept row of another project has the keys until one of them moves to the tab's own rows.
+              if isMove and openListed != "" and not isListing
+                listedAsk = ""
               if k == keyMap.foldAll
                 foldAll("toggle")
                 preventDefault()
               else if k == keyMap.undo
                 undoLatest()
                 preventDefault()
-              else if isListing or nav.tab == "status"
+              else if isListing or nav.tab == "status" or (openListed != "" and not isMove)
                 inlineKey(k)
               else if nav.tab == "prs"
                 prKey(k)
@@ -68,14 +72,15 @@ members App
   // The keys of a question open in the lines of Status, or in an empty tab's list of projects.
   action inlineKey(k: string)
     let direction = k == "j" or k == "ArrowDown" ? 1 : k == "k" or k == "ArrowUp" ? -1 : 0
-    let ids = isListing ? openListedIds : statusAskIds
-    let chosen = isListing ? openListed : statusSelected
+    let isOnListed = isListing or (openListed != "" and direction == 0)
+    let ids = isOnListed ? openListedIds : statusAskIds
+    let chosen = isOnListed ? openListed : statusSelected
     if direction != 0 and ids.length > 0
       let at = ids.indexOf(chosen)
       let nextIndex = at < 0 ? (direction > 0 ? 0 : -1) : (at + direction + ids.length) % ids.length
       match ids.at(nextIndex)
         case some(id)
-          if isListing
+          if isOnListed
             openListedAsk(id)
           else
             match first(statusAskRows.filter(s => s.ask == id))
@@ -88,7 +93,7 @@ members App
           interaction = interaction
       preventDefault()
     else if k == keyMap.collapse and chosen != ""
-      if isListing
+      if isOnListed
         closeListed()
       else
         toggleStatusAsk(chosen)
@@ -98,7 +103,7 @@ members App
         case some(row)
           match first(row.shownActions.filter(a => a.hotkey == k and not a.disabled))
             case some(item)
-              if isListing and item.command == "local"
+              if isOnListed and item.command == "local"
                 startLocal(item, selectedSession, row.id, row.version)
               else if not (isSendingRow and item.key == submittedKey)
                 choose(item.key, item.input, row.id, row.title)

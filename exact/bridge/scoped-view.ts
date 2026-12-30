@@ -21,7 +21,7 @@ import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion, scopedRowsVersion } from './render-version'
 import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
-import type { PageProjects } from './project-list'
+import type { ProjectSource } from './project-list'
 import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
 import { NO_STEPS } from './steps-view'
 import { namedIn } from '../../core/view/go-there'
@@ -256,7 +256,7 @@ export function projectScopedSnapshot(input: {
   expectedDigestOf?: (key: SessionKey, rowId: string) => string | undefined
   ownRowOf?: (key: SessionKey, rowId: string) => OwnRow | undefined
   /** The person's projects, which the page's empty tabs list. */
-  others?: PageProjects | null
+  others?: ProjectSource | null
 }): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
   const now = input.now ?? Date.now()
   const idOf = input.idOfSessionKey ?? ((k: SessionKey) => createHash('sha256').update(k).digest('hex'))
@@ -381,7 +381,9 @@ export function projectScopedSnapshot(input: {
 
   const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
-  const { projects = [], isOverList = false } = input.others ?? {}
+  const hasEmptyTab = Object.values(tabCounts).includes(0)
+  const { projects = [], isOverList = false } =
+    (hasEmptyTab || input.others?.hasOpenRow ? input.others?.list() : null) ?? {}
   const isListed = projects.length > 0
   const asksEmpty = emptyTab(emptySource, {
     tab: 'needsYou',
@@ -446,7 +448,7 @@ export function projectScopedSnapshot(input: {
     prNotice: '',
     prNoticeTone: '',
     prEmptyTitle: prsEmpty?.title ?? '',
-    prEmptyHint: prsEmpty?.hint ?? '',
+    prEmptyHint: isListed ? '' : (prsEmpty?.hint ?? ''),
     asksBadge: tabBadge('needsYou', tabCounts) ?? '',
     findsBadge: tabBadge('findings', tabCounts) ?? '',
     prsBadge: tabBadge('prs', tabCounts) ?? '',

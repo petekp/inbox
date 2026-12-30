@@ -133,6 +133,9 @@ type Viewer = {
 }
 let activeViewer: Viewer | null = null
 let viewerId = ''
+/** The id of this client, which the helper keeps its lists by, from the first load on. */
+const ownViewerId = (): string =>
+  (viewerId ||= `viewer-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`)
 let generation = 0
 const viewerFor = (session: string) => (activeViewer?.session === session ? activeViewer : null)
 
@@ -288,13 +291,11 @@ const sources: Sources = {
         released: true,
       }
     }
-    if (!viewerId)
-      viewerId = `viewer-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`
     let viewer = viewerFor(session)
     if (!viewer) {
       viewer = {
         session,
-        id: viewerId,
+        id: ownViewerId(),
         generation: 0,
         sequence: 0,
         active: false,
@@ -434,7 +435,7 @@ const sources: Sources = {
             schema: VIEW_SCHEMA,
             session,
             since: shownSince,
-            viewer: viewerFor(session)?.id ?? '',
+            viewer: ownViewerId(),
             mode,
             folds,
             collapsed,

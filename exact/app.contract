@@ -76,7 +76,7 @@ component App
   mutation sent as shape Receipt queue refreshes inbox, recovery, savedReplies then sentPress
   mutation stored as shape Receipt queue
   mutation forgotten as shape Receipt queue refreshes recovery, savedReplies
-  derive selected = expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed)
+  derive selected = expandedRow((nav.tab == "findings" ? findsToOpen : asksToOpen), expanded, effectiveCollapsed)
   derive activeDraft = draftFor(drafts, replyId)
   derive draft = isSubmittedText and not replyIsGoal ? "" : activeDraft.text
   derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? inbox.statusGoalKey : "") : replyKey(inbox, activeDraft.row)

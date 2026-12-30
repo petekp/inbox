@@ -5,8 +5,8 @@ fn motionStep(left: number): number = left > 320 ? 320 : left > 160 ? 160 : left
 
 members App
   state visualFrame: VisualFrame = VisualFrame(session="", signature="", asks=[], finds=[], prs=[], holds=false, heldUntil=0, asksEmptied=false, findsEmptied=false, deadline=0)
-  derive openAsk = expandedRow(inbox.asks, activePlace.asksExpanded, effectiveCollapsed)
-  derive openFind = expandedRow(inbox.findings, activePlace.findsExpanded, effectiveCollapsed)
+  derive openAsk = expandedRow(asksToOpen, activePlace.asksExpanded, effectiveCollapsed)
+  derive openFind = expandedRow(findsToOpen, activePlace.findsExpanded, effectiveCollapsed)
   derive sessionFeedbacks = localFeedbacks.filter(f => f.session == selectedSession)
   derive feedbackKey = sessionFeedbacks.map(f => `${f.sequence}:${f.row}:${f.version}:${f.pending}:${f.failed}:${f.text}`).join("|")
   derive motionKey = `${selectedSession}:${inbox.rowVersion}:${inbox.prVersion}:${openAsk}:${openFind}:${selectedPr}:${viewport.prefersReducedMotion}:${isSendingRow}:${submittedKey}:${feedbackKey}`

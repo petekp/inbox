@@ -64,7 +64,7 @@ const rowOf = (line: Line) => {
   if (!row) throw new Error('Nothing waits in ' + line.name)
   return row
 }
-const press = async (line: Line, label: string) => {
+const press = async (line: Line, label: string, viewer = VIEWER) => {
   const button = rowOf(line).actions.find(a => a.label === label)
   if (!button) throw new Error('No button named ' + label)
   return submitPress({
@@ -72,10 +72,14 @@ const press = async (line: Line, label: string) => {
     key: button.key,
     text: '',
     session: SCOPE_ALL_ID,
-    viewer: VIEWER,
+    viewer,
     shownSince: 0,
   })
 }
+
+const listOf = async (read: Awaited<ReturnType<typeof readSessions>>, viewer: string, now: number) =>
+  (await projectsOnPage(read, null, { id: SCOPE_ALL_ID, viewer, openRow: '' }, now)).list()
+const namesFrom = async (...of: Parameters<typeof listOf>) => (await listOf(...of)).projects.map(p => p.name)
 
 test('a project with a question comes first with its answers, and every other project opens its session', async () => {
   await publish('kiosk')
@@ -130,8 +134,7 @@ test('while a device looks, a new project comes last and one whose session ended
 test('a list is sorted again for 3 seconds while a session is unread, then holds its order without it', async () => {
   const drawn = async (viewer: string, now: number) => {
     const read = { ...(await readSessions(listed, now)), unreadSessionKeys: [sessionKeyOf('herdr', 'far', 's1')] }
-    const { projects } = await projectsOnPage(read, null, { id: SCOPE_ALL_ID, viewer, openRow: '' }, now)
-    return projects.map(p => p.name)
+    return namesFrom(read, viewer, now)
   }
   const start = Date.now()
   await publish('ferry', { asks: [question('Which pier?')] })
@@ -150,11 +153,64 @@ test('a session’s own page lists the other projects, under a heading about tha
   await publish('ferry', { asks: [question('Which pier?')] })
   await publish('kiosk')
   const page = { id: idOf('kiosk'), viewer: 'reader', openRow: '' }
-  const found = await projectsForSession(page, async () => listed)
+  const found = (await projectsForSession(page, async () => listed))?.list()
 
   expect(found?.isOverList).toBe(true)
   expect(found?.projects.map(p => [p.name, p.opens])).toEqual([
     ['ferry', idOf('ferry')],
     ['kiosk', page.id],
   ])
+})
+
+test('a page opened on an older read sorts again once a read from after the visit began has ended', async () => {
+  const start = Date.now()
+  await publish('ferry')
+  await publish('kiosk', { writtenAt: start - 1 })
+  const older = await readSessions(listed, start - 30_000)
+  const before = await namesFrom(older, 'returning', start)
+  const last = before.at(-1)
+  if (!last) throw new Error('no project is listed')
+  await publish(last, { asks: [question('Which pier?')] })
+  const newer = await readSessions(listed, start + 500)
+
+  expect(await namesFrom(newer, 'returning', start + 1_000)).toEqual([last, ...before.slice(0, -1)])
+})
+
+test('a read from before Not now does not bring the question back', async () => {
+  await publish('ferry')
+  await publish('kiosk')
+  const older = await readSessions(listed, Date.now() - 20_000)
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await press(lineOf((await all(VIEWER)).projects, 'ferry'), 'Not now')
+  await listOf(older, 'on-the-older-read', Date.now())
+  setSystemTime(Date.now() + SETTLED_MS)
+
+  expect(lineOf((await all(VIEWER)).projects, 'ferry').rows).toEqual([])
+})
+
+test('two devices on one page each keep their own open question, and either can put its own away', async () => {
+  const older = question('Which pier?')
+  const newer = { ...question('Which crane?'), id: 'i2', at: 2 }
+  await publish('quay', { asks: [older] })
+  const openRow = rowOf(lineOf((await all('the-first-device')).projects, 'quay')).id
+  await publish('quay', { asks: [newer, older] })
+  const onFirst = lineOf((await all('the-first-device', openRow)).projects, 'quay')
+  const newerRow = openRow.replace('i1', 'i2')
+  const onSecond = lineOf((await all('the-second-device', newerRow)).projects, 'quay')
+  expect([rowOf(onFirst).title, rowOf(onSecond).title]).toEqual(['Which pier?', 'Which crane?'])
+
+  expect(await press(onSecond, 'Not now', 'the-second-device')).toMatchObject({ state: 'confirmed' })
+  expect(rowOf(lineOf((await all('the-first-device', openRow)).projects, 'quay'))).toMatchObject({
+    id: openRow,
+    state: 'open',
+  })
+  await all('the-second-device')
+  expect(await press(onFirst, 'Not now', 'the-first-device')).toMatchObject({ state: 'confirmed' })
+})
+
+test('All lists the projects once a tab is empty, and then no tab says more than its heading', async () => {
+  await publish('ferry', { asks: [question('Which pier?')] })
+  const { projects, findsEmptyHint, prEmptyHint } = await all('reader')
+  expect(projects.length).toBeGreaterThan(0)
+  expect([findsEmptyHint, prEmptyHint]).toEqual(['', ''])
 })

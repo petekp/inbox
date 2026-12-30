@@ -442,6 +442,8 @@ export async function readSessions(opts: ListedSessions, now: number) {
   const degraded = [...degradedBySource.values()]
 
   return {
+    /** When the read began, so nothing later is known to be missing from it. */
+    startedAt: now,
     summaries: placed,
     degraded,
     unreadSessionKeys,

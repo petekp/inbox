@@ -246,7 +246,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       project =>
         record(project) &&
         strings(project, ['id', 'name', 'owner', 'label', 'words', 'mark', 'markColor', 'opens']) &&
-        ['isQuiet', 'isOneLine'].every(key => typeof project[key] === 'boolean') &&
+        ['isQuiet', 'isOneLine', 'startsGroup'].every(key => typeof project[key] === 'boolean') &&
         list(project.line, state => typeof state === 'string') &&
         list(project.rows, isRow),
     ) &&

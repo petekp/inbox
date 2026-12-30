@@ -12,6 +12,9 @@ members App
   derive isListing = matchingInbox and listsProjects(inbox, nav.tab)
   derive openListed = openListedIds.includes(heldListed) and (isListing or listedTab == nav.tab) ? heldListed : ""
   derive inlineAsk = openListed != "" ? openListed : statusOpenAsk
+  // No row of the session's own opens by itself while the person has another project's open on the tab.
+  derive asksToOpen = openListed != "" and nav.tab == "asks" ? [] : inbox.asks
+  derive findsToOpen = openListed != "" and nav.tab == "findings" ? [] : inbox.findings
   task listedTabShown when openListed != "" and isListing and listedTab != nav.tab
     after(1, noteListedTab)
   action noteListedTab

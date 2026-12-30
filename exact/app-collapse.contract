@@ -27,6 +27,7 @@ members App
     let closing = selectedPr == id
     let keep = closing and captured != ""
     if not closing
+      listedAsk = ""
       revealOpened(nav.tab, id)
     let records = activePlace.collapses.filter(entry => entry.id != id)
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, prsExpanded=closing and not keep ? "closed" : id, collapsed=keep ? effectiveCollapsed.filter(x => x != id).concat([id]) : effectiveCollapsed.filter(x => x != id), collapses=keep ? records.concat([CollapseEntry(id=id, value=captured)]) : records)])

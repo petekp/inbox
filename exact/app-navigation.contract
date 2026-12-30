@@ -111,6 +111,7 @@ members App
     let value = isClosing and not canKeep ? "closed" : id
     let collapsed = canKeep ? effectiveCollapsed.filter(x => x != id).concat([id]) : effectiveCollapsed.filter(x => x != id)
     if not isClosing
+      listedAsk = ""
       revealOpened(nav.tab, id)
     let records = activePlace.collapses.filter(entry => entry.id != id)
     let kept = canKeep ? records.concat([CollapseEntry(id=id, value=captured)]) : records
