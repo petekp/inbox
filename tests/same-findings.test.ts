@@ -42,17 +42,22 @@ const lead = (findings: SummaryFinding[], changes: Partial<SessionSummary> = {})
 const worker = (findings: SummaryFinding[], changes: Partial<SessionSummary> = {}) =>
   session('worker', 'lead', { ...listing(findings), ...changes })
 
-type Unsure = { unread?: string[]; uncertain?: string[] }
+type Unsure = { unread?: string[]; uncertain?: string[]; neverSaved?: string[] }
 
 const after = (
   known: SameFindings,
   summaries: SessionSummary[],
   now = NOW,
-  { unread = [], uncertain = [] }: Unsure = {},
+  { unread = [], uncertain = [], neverSaved = [] }: Unsure = {},
 ) =>
   sameFindingsAfter(
     known,
-    { tree: buildSessionTree(summaries), unread: unread.map(keyOf), uncertain: uncertain.map(keyOf) },
+    {
+      tree: buildSessionTree(summaries),
+      unread: unread.map(keyOf),
+      uncertain: uncertain.map(keyOf),
+      neverSaved: neverSaved.map(keyOf),
+    },
     now,
   )
 
@@ -211,6 +216,20 @@ describe('two different faults', () => {
     expect(page(closed, after(same, closed)).ids).toEqual(['f7', 'f7'])
   })
 
+  test('each still shows once the other one closed, after a restart too', () => {
+    const inSecond = { ...COPY, path: 'src/b/retry.ts' }
+    const second = session('second', 'lead', listing([inSecond]))
+    const row = { ...LEAD, path: null }
+    const doubtful = after([], [lead([row]), worker([COPY]), second])
+    const saved = sameFindingsFrom(sameFindingsText(doubtful)) ?? []
+    const oneLeft = [lead([row]), worker([]), second]
+    const closed = [lead([]), worker([]), second]
+    const known = after(saved, oneLeft)
+
+    expect(page(oneLeft, known).ids).toEqual(['f1', 'f7'])
+    expect(page(closed, after(known, closed)).ids).toEqual(['f7'])
+  })
+
   test('the second shows when it is recorded after the first closed, in any session', () => {
     const later = { ...COPY, id: 'f9', path: 'src/b/retry.ts', at: 2 }
     const row = { ...LEAD, path: null }
@@ -236,17 +255,28 @@ describe('two different faults', () => {
     expect(page(summaries, after(waiting, summaries)).ids).toEqual(['f1'])
   })
 
+  test('a session that never saved an inbox keeps no two others from pairing, and settles no known pair', () => {
+    const summaries = [lead([LEAD]), worker([COPY]), session('second', 'lead', listing([]))]
+    const without = { uncertain: ['second'], neverSaved: ['second'] }
+    const leadGone = after(FOUND, [lead([]), worker([COPY])], NOW, { uncertain: ['lead'], neverSaved: ['lead'] })
+
+    expect(page(summaries, after([], summaries, NOW, { uncertain: ['second'] })).ids).toEqual(['f1', 'f7'])
+    expect(page(summaries, after([], summaries, NOW, without)).ids).toEqual(['f1'])
+    expect(leadGone).toBe(FOUND)
+  })
+
   test('the lowest of three sessions shows when only the middle one names both', () => {
     const third = (findings: SummaryFinding[]) => session('third', 'worker', listing(findings))
     const top = { ...LEAD, path: 'src/a/retry.ts' }
     const middle = { ...COPY, path: null }
     const lowest = { ...COPY, id: 'f9', path: 'src/b/retry.ts' }
     const all = [lead([top]), worker([middle]), third([lowest])]
+    const topClosed = [lead([]), worker([middle]), third([lowest])]
     const middleFirst = after(after([], [lead([]), worker([middle]), third([lowest])]), all)
 
     expect(page(all, after([], all)).ids).toEqual(['f1', 'f7', 'f9'])
     expect(page(all, middleFirst).ids).toEqual(['f1', 'f7'])
-    expect(page([lead([top]), worker([middle]), third([lowest])], after(FOUND, all)).ids).toContain('f9')
+    expect(page(topClosed, after(after([], all), topClosed)).ids).toEqual(['f7', 'f9'])
   })
 
   test('both show when only one title says not', () => {
@@ -329,6 +359,8 @@ describe('what is kept of the pairs', () => {
     expect(mergedSameFindings(handled, FOUND)).toBe(handled)
     expect(mergedSameFindings(FOUND, [other])).toEqual([pair, other])
     expect(mergedSameFindings(FOUND, [sameUpper])).toBe(FOUND)
+    expect(mergedSameFindings(FOUND, [{ ...pair, isCertain: false, foundAt: NOW + 1 }])).toBe(FOUND)
+    expect(mergedSameFindings(FOUND, [{ ...pair, isCertain: false, foundAt: NOW - 1 }])[0]?.isCertain).toBe(false)
   })
 
   test('reads a damaged file as none, and leaves one of another format alone', () => {

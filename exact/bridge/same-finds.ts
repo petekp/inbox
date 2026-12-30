@@ -17,6 +17,7 @@ type Sessions = {
   summaries: readonly SessionSummary[]
   unread: readonly SessionKey[]
   uncertain: readonly SessionKey[]
+  neverSaved?: readonly SessionKey[]
 }
 
 /** The file where the Herdr look on this computer keeps its own pairs, under the app home `appHome`. */
@@ -46,8 +47,8 @@ export class SameFinds {
     const texts = await Promise.all([...new Set(herdrHomes)].map(home => textAt(herdrFileOf(home)).catch(() => null)))
     const found = texts.map(text => sameFindingsFrom(text) ?? [])
     const known = found.reduce(mergedSameFindings, this.pairs)
-    const { summaries, unread, uncertain } = sessions
-    this.pairs = sameFindingsAfter(known, { tree: buildSessionTree(summaries), unread, uncertain }, now)
+    const { summaries, ...read } = sessions
+    this.pairs = sameFindingsAfter(known, { tree: buildSessionTree(summaries), ...read }, now)
     await this.save()
 
     return this.pairs

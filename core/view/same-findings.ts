@@ -5,12 +5,15 @@ import type { SessionKey, SessionSummary, SessionTree, SummaryFinding } from '..
 type FindingRef = { readonly sessionKey: SessionKey; readonly id: string; readonly at: number }
 
 /**
- * Two findings of the same fault: one of a session, and one of a session above it. They stay a pair when either one's
- * words or file change, and a finding is in one pair at most.
+ * Two findings whose words and files once allowed one fault: one of a session, and one of a session above it. What
+ * `isCertain` says stays when either one's words or file change, and a finding is in one certain pair at most.
  */
 export type SameFinding = {
   readonly upper: FindingRef
   readonly lower: FindingRef
+  /** Whether neither finding could mean a third one. Only then does the upper one stand for the lower one. */
+  readonly isCertain: boolean
+  readonly foundAt: number
   /** Whether the upper finding was pressed or closed when its session was last read. */
   readonly isHandled: boolean
   /** When `isHandled` last changed, or when the pair was found. */
@@ -31,6 +34,8 @@ type ReadSessions = {
   readonly unread: readonly SessionKey[]
   /** The sessions whose rows may differ from what their agent holds. */
   readonly uncertain: readonly SessionKey[]
+  /** The ones of `uncertain` that never saved an inbox. They hold no finding, so no match waits for them. */
+  readonly neverSaved?: readonly SessionKey[]
 }
 
 const refKey = ({ sessionKey, id, at }: FindingRef): string => `${sessionKey}/${id}@${at}`
@@ -157,10 +162,11 @@ function sessionsAbove(tree: SessionTree, key: SessionKey): SessionSummary[] {
 }
 
 /**
- * The matches that leave no doubt: neither finding matches a third one, of any session above or below, and every
- * session that could hold a third one was read. An ended session's findings count as a third one too.
+ * The matches between a session and those above it. One is certain when neither finding matches a third one, of any
+ * session above or below. An ended session's findings count as a third one too. A match that looks certain is left out
+ * until every session that could hold a third one was read.
  */
-function clearMatches(tree: SessionTree, notRead: ReadonlySet<SessionKey>): Match[] {
+function matchesAcross(tree: SessionTree, notRead: ReadonlySet<SessionKey>): (Match & { isCertain: boolean })[] {
   const placed = [...tree.byKey.values()].map(({ summary }) => ({
     summary,
     above: sessionsAbove(tree, summary.sessionKey),
@@ -186,19 +192,21 @@ function clearMatches(tree: SessionTree, notRead: ReadonlySet<SessionKey>): Matc
       timesMatched.set(key, (timesMatched.get(key) ?? 0) + 1)
   const isOnlyMatch = (ref: FindingRef) => timesMatched.get(refKey(ref)) === 1
 
-  return matches.flatMap(({ match, areBothListed, isAllRead }) =>
-    areBothListed && isAllRead && isOnlyMatch(match.upper) && isOnlyMatch(match.lower) ? [match] : [],
-  )
+  return matches.flatMap(({ match, areBothListed, isAllRead }) => {
+    const isCertain = isOnlyMatch(match.upper) && isOnlyMatch(match.lower)
+    const isTooEarly = isCertain && !(areBothListed && isAllRead)
+    return isTooEarly ? [] : [{ ...match, isCertain }]
+  })
 }
 
-/** The findings that are in a pair of `same`. */
-const pairedIn = (same: SameFindings): Set<string> =>
+/** The findings that `same` holds, in a certain pair or in doubt. */
+const heldIn = (same: SameFindings): Set<string> =>
   new Set(same.flatMap(({ upper, lower }) => [refKey(upper), refKey(lower)]))
 
 /**
- * `known` after a read of the sessions: with the open findings that surely name the same fault as one of a session
- * above, and with whether each upper finding is handled. A finding that was in a pair never joins another, even once the
- * other one closed. It is `known` itself when nothing changed.
+ * `known` after a read of the sessions: with the open findings that can name the same fault as one of a session above,
+ * and with whether each upper finding is handled. A finding that once matched another is never in a new certain pair,
+ * even once the other one closed. It is `known` itself when nothing changed.
  */
 export function sameFindingsAfter(known: SameFindings, sessions: ReadSessions, now: number): SameFindings {
   const { tree } = sessions
@@ -214,10 +222,16 @@ export function sameFindingsAfter(known: SameFindings, sessions: ReadSessions, n
     if (isHandled !== pair.isHandled) return [{ ...pair, isHandled, changedAt: now, seenAt }]
     return [seenAt === pair.seenAt ? pair : { ...pair, seenAt }]
   })
-  const paired = pairedIn(kept)
-  const found = clearMatches(tree, notRead)
-    .filter(({ upper, lower }) => !paired.has(refKey(upper)) && !paired.has(refKey(lower)))
-    .map((match): SameFinding => ({ ...match, isHandled: false, changedAt: now, seenAt: now }))
+  const knownPairs = new Set(kept.map(pairKey))
+  const held = heldIn(kept)
+  const neverSaved = new Set(sessions.neverSaved)
+  const waitedFor = new Set([...notRead].filter(key => !neverSaved.has(key)))
+  const found = matchesAcross(tree, waitedFor)
+    .filter(match => !knownPairs.has(pairKey(match)))
+    .map((match): SameFinding => {
+      const isCertain = match.isCertain && !held.has(refKey(match.upper)) && !held.has(refKey(match.lower))
+      return { ...match, isCertain, foundAt: now, isHandled: false, changedAt: now, seenAt: now }
+    })
   const isUnchanged = found.length === 0 && kept.length === known.length && kept.every((pair, i) => pair === known[i])
 
   return isUnchanged ? known : [...kept, ...found]
@@ -225,21 +239,25 @@ export function sameFindingsAfter(known: SameFindings, sessions: ReadSessions, n
 
 /**
  * The pairs of `mine` and of `others`, which another app found. A pair both hold is handled as the app that saw it
- * change last says. One of `others` is left out when a pair of `mine` holds either of its findings with a third.
+ * change last says, and certain as the app that found it first says. A certain one of `others` is left out when `mine`
+ * holds either of its findings with a third.
  */
 export function mergedSameFindings(mine: SameFindings, others: SameFindings): SameFindings {
   const pairs = new Map(mine.map(pair => [pairKey(pair), pair]))
-  const paired = pairedIn(mine)
+  const held = heldIn(mine)
   let isChanged = false
   for (const other of others) {
     const own = pairs.get(pairKey(other))
     const keys = [refKey(other.upper), refKey(other.lower)]
-    if (own === undefined && keys.some(key => paired.has(key))) continue
-    const latest = own !== undefined && own.changedAt >= other.changedAt ? own : other
+    const isTaken = own === undefined && other.isCertain && keys.some(key => held.has(key))
+    if (isTaken) continue
+    const { isHandled, changedAt } = own !== undefined && own.changedAt >= other.changedAt ? own : other
+    const { isCertain, foundAt } = own !== undefined && own.foundAt <= other.foundAt ? own : other
     const seenAt = Math.max(other.seenAt, own?.seenAt ?? 0)
-    if (latest === own && seenAt === own.seenAt) continue
-    pairs.set(pairKey(other), { ...latest, seenAt })
-    for (const key of keys) paired.add(key)
+    const isSame = own?.changedAt === changedAt && own.foundAt === foundAt && own.seenAt === seenAt
+    if (isSame) continue
+    pairs.set(pairKey(other), { ...other, isCertain, foundAt, isHandled, changedAt, seenAt })
+    for (const key of keys) held.add(key)
     isChanged = true
   }
 
@@ -267,7 +285,7 @@ export function repeatedFindings(
     const isReadSoon = isOnPage && unread.has(upper.sessionKey)
     return isHandled || isReadSoon || isCurrent(summary, notRead)
   }
-  const leftOut = new Set(same.filter(isLeftOut).map(pair => refKey(pair.lower)))
+  const leftOut = new Set(same.filter(pair => pair.isCertain && isLeftOut(pair)).map(pair => refKey(pair.lower)))
 
   return ref => leftOut.has(refKey(ref))
 }
@@ -294,8 +312,10 @@ export function sameFindingsFrom(text: string | null): SameFindings | null {
     const pairs = file.pairs.flatMap((value: Record<string, unknown> | null): SameFinding[] => {
       const [upper, lower] = [refOf(value?.upper), refOf(value?.lower)]
       if (upper === null || lower === null) return []
-      const [changedAt, seenAt] = [Number(value?.changedAt) || 0, Number(value?.seenAt) || 0]
-      return [{ upper, lower, isHandled: value?.isHandled === true, changedAt, seenAt }]
+      const [isCertain, isHandled] = [value?.isCertain === true, value?.isHandled === true]
+      const timeOf = (field: 'foundAt' | 'changedAt' | 'seenAt') => Number(value?.[field]) || 0
+      const [foundAt, changedAt, seenAt] = [timeOf('foundAt'), timeOf('changedAt'), timeOf('seenAt')]
+      return [{ upper, lower, isCertain, foundAt, isHandled, changedAt, seenAt }]
     })
     return mergedSameFindings([], pairs)
   } catch {
