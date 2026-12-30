@@ -2,26 +2,25 @@ use StatusAction, SuggestedGoals from "./model.contract"
 use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
 use StatusHeading from "./status-heading.contract"
-use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
+use buttonWeight, quietLabelInk, rowExit, rowPanelEntry, textPillInset from "./motion.contract"
 
 // What the person can do with the goals the Status page suggests: start or edit the first, pick another, or type their own.
 component SuggestedChoices
   props
     suggested: SuggestedGoals
-    isChanged: bool
+    isNew: bool
     waits: bool
     compact: bool
     pending: bool
     readOnly: bool
     reduced: bool
-    holds: bool
     onAction: action
     onItem: action
   action setAnother(a: StatusAction)
     if not (a.disabled or pending or readOnly)
       onItem(a)
   view
-    column gap=6 padding="4px 16px 0 16px" animation=rowEntry(reduced, isChanged, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+    column gap=6 padding="4px 16px 0 16px" animation=rowPanelEntry(reduced, isNew, waits) -exact-exit-animation=rowExit(reduced)
       row gap=8 padding-top=4
         for a in suggested.actions key=a.action
           ActionPill(label=a.label, icon="", emphasis=a.emphasis, compact=compact, disabled=(a.disabled or readOnly), held=pending, dimmed=false, testId=`suggested-${a.action}`, onPress=onItem(a))

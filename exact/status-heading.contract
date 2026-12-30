@@ -2,10 +2,20 @@ use StatusAction from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use buttonWeight, quietLabelInk, rowExit, rowFillEntry, rowSettledEntry, textPillInset from "./motion.contract"
 
+// What one form of the heading draws. A form that leaves keeps its own while it fades, and leaves whole.
+shape HeadingForm
+  id: string
+  label: string
+  actions: StatusAction[]
+  isPending: bool
+  isReadOnly: bool
+  isSaving: bool
+  isNew: bool
+
 component StatusHeading
   props
     label: string
-    // The words of one form fade out before those of the next fade in.
+    // One form fades out before the next fades in.
     form: string
     isChanged: bool
     mark: string
@@ -21,26 +31,29 @@ component StatusHeading
   action pressHeading(a: StatusAction)
     if not (a.disabled or pending or (a.key != "" and readOnly))
       onItem(a)
+  derive forms = [HeadingForm(id=form, label=label, actions=actions, isPending=pending, isReadOnly=readOnly, isSaving=saving, isNew=isChanged)]
   view
     row gap=8 align-items="center"
       if mark != ""
         column width=16 align-items="center"
           MarkGlyph(mark=mark, color=color, running=false, reduced=reduced, size=10)
-      for f in [form] key=f
-        text label font-size=(compact ? 13 : 14) color=(isMet ? color : "ink.muted") animation=rowSettledEntry(reduced, isChanged) -exact-exit-animation=rowExit(reduced)
-      box flex=1 height=1 background-color="surface.soft"
-      if saving
-        row gap=6 align-items="center" animation=rowFillEntry(reduced) -exact-exit-animation=rowExit(reduced) testId="saving-goal"
-          MarkGlyph(mark="●", color="ink.muted", running=true, reduced=reduced, size=8)
-          text "Saving goal…" font-size=(compact ? 13 : 14) color="ink.muted"
-      for f in (actions.length > 0 ? [form] : []) key=f
-        row gap=6 align-items="center" margin-right=textPillInset(-1) animation=rowSettledEntry(reduced, isChanged) -exact-exit-animation=rowExit(reduced)
-          for a, ai in actions key=a.action
-            if ai > 0
-              text "·" font-size=(compact ? 13 : 14) color="ink.faint"
-            button press=pressHeading(a) aria-disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or (a.key != "" and readOnly) ? 0.4 : 1)
-              :hover
-                background-color="transparent"
-              :active
-                background-color="surface.pressed"
-              text a.label color=quietLabelInk() font-weight=buttonWeight() font-size=(compact ? 13 : 14)
+      column position="relative" flex=1 min-width=0
+        for f in forms key=f.id
+          row gap=8 align-items="center" animation=rowSettledEntry(reduced, f.isNew) -exact-exit-animation=rowExit(reduced)
+            text f.label white-space="nowrap" font-size=(compact ? 13 : 14) color=(isMet ? color : "ink.muted")
+            box flex=1 height=1 background-color="surface.soft"
+            if f.isSaving
+              row gap=6 align-items="center" animation=rowFillEntry(reduced) -exact-exit-animation=rowExit(reduced) testId="saving-goal"
+                MarkGlyph(mark="●", color="ink.muted", running=true, reduced=reduced, size=8)
+                text "Saving goal…" font-size=(compact ? 13 : 14) color="ink.muted"
+            if f.actions.length > 0
+              row gap=6 align-items="center" margin-right=textPillInset(-1)
+                for a, ai in f.actions key=a.action
+                  if ai > 0
+                    text "·" font-size=(compact ? 13 : 14) color="ink.faint"
+                  button press=pressHeading(a) aria-disabled=(a.disabled or f.isPending or (a.key != "" and f.isReadOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or (a.key != "" and f.isReadOnly) ? 0.4 : 1)
+                    :hover
+                      background-color="transparent"
+                    :active
+                      background-color="surface.pressed"
+                    text a.label color=quietLabelInk() font-weight=buttonWeight() font-size=(compact ? 13 : 14)

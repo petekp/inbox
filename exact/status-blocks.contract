@@ -1,8 +1,10 @@
-use Inbox, StatusLine from "./model.contract"
+use Inbox, StatusLine, StatusSince, SuggestedGoals from "./model.contract"
 
 // A part of the Status page that moves as one: the suggestion it leads with, its goal, or the rows under both.
 shape StatusBlock
   id: string
+  // The page the block draws from. It changes with the form, and a block that leaves keeps its last one.
+  page: Inbox
   // `suggested`, `goal` or `rest`. A suggestion that becomes the goal keeps its block, and only the form changes.
   form: string
   rows: StatusLine[]
@@ -10,6 +12,28 @@ shape StatusBlock
   isChanged: bool
   isNameNew: bool
   isBarNew: bool
+  isPending: bool
+  isReadOnly: bool
+  isSaving: bool
+
+// What one form of the block draws beside the name and the steps. A form that leaves keeps its own while it fades.
+shape ShownName
+  id: string
+  text: string
+  isBold: bool
+  isNew: bool
+
+shape ShownSuggestion
+  goals: SuggestedGoals
+  isPending: bool
+  isReadOnly: bool
+  isNew: bool
+
+shape ShownDetails
+  page: Inbox
+  note: StatusSince
+  showsBar: bool
+  isNew: bool
 
 fn firstPartAt(rows: StatusLine[]): number = rows.map(r => r.kind).indexOf("part")
 fn goalRows(rows: StatusLine[]): StatusLine[] = firstPartAt(rows) < 0 ? rows : rows.slice(0, firstPartAt(rows))
@@ -24,8 +48,10 @@ fn barPart(id: string): string = `status bar ${id}`
 fn goalForm(inbox: Inbox): string = inbox.statusLabel != "" ? "goal" : "headless"
 fn suggestedParts(inbox: Inbox): string[] = inbox.statusSuggested.text == "" ? [] : [blockPart(inbox.statusSuggested.id), formPart(inbox.statusSuggested.id, "suggested"), namePart(inbox.statusSuggested.id, inbox.statusNameId)]
 fn goalParts(inbox: Inbox): string[] = not hasGoalBlock(inbox) ? [] : [blockPart(inbox.statusGoalId), formPart(inbox.statusGoalId, goalForm(inbox)), namePart(inbox.statusGoalId, inbox.statusNameId)]
-fn statusBlockParts(inbox: Inbox, isBarShown: bool): string[] = suggestedParts(inbox).concat(goalParts(inbox)).concat(isBarShown and inbox.statusSegments.length > 0 ? [barPart(inbox.statusGoalId)] : [])
+fn statusBlockParts(inbox: Inbox, isBarShown: bool): string[] = [blockPart("rest")].concat(suggestedParts(inbox)).concat(goalParts(inbox)).concat(isBarShown and inbox.statusSegments.length > 0 ? [barPart(inbox.statusGoalId)] : [])
 
 // A page that has just opened has no settled block, and nothing on it fades in.
-fn blockOf(id: string, form: string, part: string, name: string, rows: StatusLine[], settled: string[]): StatusBlock = StatusBlock(id=id, form=form, rows=rows, isNew=settled.filter(p => p.startsWith("status block ")).length > 0 and not settled.includes(blockPart(id)), isChanged=settled.includes(blockPart(id)) and not settled.includes(formPart(id, part)), isNameNew=settled.includes(blockPart(id)) and not settled.includes(namePart(id, name)), isBarNew=settled.includes(formPart(id, part)) and not settled.includes(barPart(id)))
-fn statusBlocks(inbox: Inbox, settled: string[]): StatusBlock[] = (inbox.statusSuggested.text != "" ? [blockOf(inbox.statusSuggested.id, "suggested", "suggested", inbox.statusNameId, inbox.statusSuggested.steps, settled)] : []).concat(hasGoalBlock(inbox) ? [blockOf(inbox.statusGoalId, "goal", goalForm(inbox), inbox.statusNameId, goalRows(inbox.statusRows), settled)] : []).concat([StatusBlock(id="rest", form="rest", rows=restRows(inbox.statusRows), isNew=false, isChanged=false, isNameNew=false, isBarNew=false)])
+fn hasSettled(settled: string[]): bool = settled.filter(p => p.startsWith("status block ")).length > 0
+fn isArriving(part: string, settled: string[]): bool = hasSettled(settled) and not settled.includes(part)
+fn blockOf(page: Inbox, id: string, form: string, part: string, name: string, rows: StatusLine[], settled: string[]): StatusBlock = StatusBlock(id=id, page=page, form=form, rows=rows, isNew=isArriving(blockPart(id), settled), isChanged=isArriving(formPart(id, part), settled), isNameNew=isArriving(namePart(id, name), settled), isBarNew=settled.includes(formPart(id, part)) and not settled.includes(barPart(id)), isPending=false, isReadOnly=false, isSaving=false)
+fn statusBlocks(inbox: Inbox, settled: string[]): StatusBlock[] = (inbox.statusSuggested.text != "" ? [blockOf(inbox, inbox.statusSuggested.id, "suggested", "suggested", inbox.statusNameId, inbox.statusSuggested.steps, settled)] : []).concat(hasGoalBlock(inbox) ? [blockOf(inbox, inbox.statusGoalId, "goal", goalForm(inbox), inbox.statusNameId, goalRows(inbox.statusRows), settled)] : []).concat([StatusBlock(id="rest", page=inbox, form="rest", rows=restRows(inbox.statusRows), isNew=false, isChanged=false, isNameNew=false, isBarNew=false, isPending=false, isReadOnly=false, isSaving=false)])
