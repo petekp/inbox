@@ -2985,8 +2985,32 @@ function notInYet(o) {
   );
 }
 
+// ../core/domain/status-goal-ops.ts
+var RESTATED_SHARE = 0.8;
+function restatesGoal(text3, goal) {
+  const own = [...stems(text3)];
+  const theirs = stems(goal);
+  const shared = own.filter((w) => theirs.has(w)).length;
+  const hasNewNumber = own.some((w) => /\d/.test(w) && !theirs.has(w));
+  return own.length > 0 && !hasNewNumber && shared >= RESTATED_SHARE * own.length;
+}
+
 // ../core/domain/status-next-goal.ts
+var hasRunningGoal = (o) => o.goal !== null && o.goal.metAt === null;
 var openWork = (subjects) => subjects.filter(isOpen).map((s) => `${s.id} ${s.status}`).sort().join(", ");
+
+// ../core/domain/goal-suggestions.ts
+var SUGGESTIONS_MAX = 3;
+var canUndoStart = (o) => hasRunningGoal(o) && o.goalStarted !== void 0 && o.goalStarted.startedAt === o.goal?.setAt;
+function suggestionsFor(o, now) {
+  const hasFreshWork = o.subjects.some((s) => isOpen(s) && now - s.changedAt < IDLE_AFTER_MS);
+  const isNextOpen = o.goal === null || o.goal.metAt !== null && !hasFreshWork;
+  if (!isNextOpen) return [];
+  const settled = [...o.removedGoals, ...o.goal ? [o.goal.text] : []];
+  return (o.suggestions ?? []).filter(
+    (s, n, all) => ![...settled, ...all.slice(0, n).map((x) => x.text)].some((goal) => restatesGoal(s.text, goal))
+  );
+}
 
 // ../core/domain/status-agent-goal.ts
 var AGENT_STATUSES = ["done", "working", "queued"];
@@ -3238,6 +3262,18 @@ ${command}
 "${what}"
 
 ${isQuestionBack(words3) ? "My question about it" : "What to do instead"}: ${words3}`,
+  /** The person started a suggested goal. */
+  startGoal: ({ text: text3, evidence, steps: steps2 }) => [
+    `Let's start on this goal: "${text3}"`,
+    `Why now: ${evidence}`,
+    "Steps:",
+    ...steps2.map((s, n) => `${n + 1}. ${s}`),
+    "Begin with the first step."
+  ].join("\n"),
+  /** The person changed the words of a goal they had just started. */
+  startedGoalChanged: (from, to) => `I changed the goal "${from}" to "${to}". Work toward the new goal from here.`,
+  /** The person took a goal they had started off again. */
+  goalTakenOff: (text3) => `I took the goal "${text3}" off again, so stop work on it. Tell me in one line what you already changed for it.`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join("\n")}`,
   /**
@@ -3722,6 +3758,14 @@ var UNDO_KEY = "u";
 
 // ../core/view/status-keys.ts
 var GOAL_KEYS_ID = "goal";
+var RESTORE_GOAL = {
+  press: { action: "restore-goal" },
+  label: "Undo",
+  hotkey: UNDO_KEY,
+  kind: "mark",
+  emphasis: "normal"
+};
+var UNDO_START = { ...RESTORE_GOAL, press: { action: "undo", id: GOAL_KEYS_ID }, kind: "handoff" };
 
 // ../core/view/pressed.ts
 function offersUndo(c) {
@@ -3958,14 +4002,45 @@ var isStringRecord = (value) => typeof value === "object" && value !== null && !
 function goalRemovedOf(saved) {
   const r = saved;
   const goal = goalOf(r?.goal);
-  if (goal === null || !isStringRecord(r?.serves) || !isStringRecord(r?.askSubjects)) return null;
+  const work = goalWorkOf(r);
+  if (goal === null || work === null) return null;
+  return { goal, removedAt: typeof r?.removedAt === "number" ? r.removedAt : goal.setAt, ...work };
+}
+function goalStartedOf(saved) {
+  const r = saved;
+  const startedAt = time(r?.startedAt);
+  const work = goalWorkOf(r);
+  if (startedAt === null || work === null) return void 0;
+  return { startedAt, goal: goalOf(r?.goal), goalRemoved: goalRemovedOf(r?.goalRemoved), ...work };
+}
+function undoneGoalsOf(saved) {
+  if (!Array.isArray(saved)) return [];
+  return saved.flatMap((x) => {
+    const r = x;
+    const text3 = nonEmpty(r?.text);
+    const setAt = time(r?.setAt);
+    return text3 === null || setAt === null ? [] : [{ text: text3, setAt }];
+  });
+}
+var strings = (saved) => Array.isArray(saved) ? saved.flatMap((x) => nonEmpty(x) ?? []) : [];
+function suggestionsOf(saved) {
+  if (!Array.isArray(saved)) return [];
+  return saved.flatMap((x) => {
+    const s = x;
+    const text3 = nonEmpty(s?.text);
+    const evidence = nonEmpty(s?.evidence);
+    const steps2 = strings(s?.steps);
+    return text3 === null || evidence === null || steps2.length < MILESTONES_MIN ? [] : [{ text: text3, evidence, steps: steps2 }];
+  });
+}
+function goalWorkOf(saved) {
+  const r = saved;
+  if (!isStringRecord(r?.serves) || !isStringRecord(r?.askSubjects)) return null;
   const serves = Object.entries(r.serves).filter((e) => typeof e[1] === "string");
   const asks = Object.entries(r.askSubjects).filter(
     (e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string")
   );
   return {
-    goal,
-    removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks),
@@ -3997,6 +4072,9 @@ function goalFields(o, subjects) {
   const removed = [...new Set(keys)].filter((key) => key !== "");
   const goal = goalOf(o.goal);
   const pastSteps = milestonesOf(o.pastSteps).slice(-PAST_STEPS_KEPT);
+  const suggestions = suggestionsOf(o.suggestions).slice(0, SUGGESTIONS_MAX);
+  const goalStarted = goalStartedOf(o.goalStarted);
+  const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT);
   const goalRemoved = goalRemovedOf(o.goalRemoved);
   const isRemovedUnnoted = goal === null && goalRemoved !== null;
   const removedFor = typeof o.goalRemovedFor === "string" ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null;
@@ -4010,7 +4088,10 @@ function goalFields(o, subjects) {
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
     ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {},
-    ...removedFor === null ? {} : { goalRemovedFor: removedFor }
+    ...removedFor === null ? {} : { goalRemovedFor: removedFor },
+    ...suggestions.length === 0 ? {} : { suggestions },
+    ...goalStarted === void 0 ? {} : { goalStarted },
+    ...undoneGoals.length === 0 ? {} : { undoneGoals }
   };
 }
 
@@ -5919,6 +6000,7 @@ var REMOTE_ACTIONS = [
   "step",
   "remove-goal",
   "restore-goal",
+  "start-goal",
   "resume"
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
@@ -9465,6 +9547,20 @@ function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
   };
 }
 
+// ../core/view/suggested-goals.ts
+var SUGGESTED_STEP_MARK = SUBJECT_MARKS.queued.mark;
+var SUGGESTION_ID = "suggested-goal:";
+var suggestionId = (text3) => `${SUGGESTION_ID}${nameKey(text3)}`;
+var suggestedGoals = (o, now) => o === null ? [] : suggestionsFor(o, now).map((s) => ({ id: suggestionId(s.text), ...s }));
+function goalUnsentText({ lastActions, sent, presence }, now) {
+  const last = lastActions[GOAL_KEYS_ID];
+  if (last === void 0 || last.turnsStarted !== presence.turnsStarted) return null;
+  if (last.delivery?.state === "failed") return `Not sent: ${last.delivery.reason}`;
+  const pending = pendingDeliveryAt(last, now);
+  const isUnconfirmed2 = pending === "unconfirmed" && !isUnconfirmedSendRunning(last, sent);
+  return isUnconfirmed2 || pending === "waiting" ? deliveryLabel(pending, last.text) : null;
+}
+
 // ../core/view/status-page-build.ts
 function openWorkRows(prefix, { open: open3, foldedOpen }, ctx, depth) {
   const rows = partRows(open3, ctx, depth);
@@ -9731,8 +9827,11 @@ function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
     return [...finishedRows, ...headPart(head, goalParts.goal, subjects, list), ...list];
   };
   const rows = isGoalOpen ? goalRows() : headedRows();
+  const suggested = suggestedGoals(o, now);
   const page = {
-    isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
+    isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal && suggested.length === 0,
+    suggested,
+    canUndoStart: o !== null && canUndoStart(o),
     head,
     ...goalParts,
     goal,
@@ -10271,6 +10370,7 @@ function stepsSummary(x) {
   const waitingDialog = x.stop === null ? x.openDialog : null;
   const isAnswerNews = !x.isPersonNeeded && x.goal !== null && x.stop === null && waitingDialog === null && hasUnreadAnswer(x.s);
   const sentences = [
+    goalUnsentText(x.s, x.now),
     ...isGoalOpen && x.goal?.hasSteps === false ? ["No steps yet."] : [],
     ...waitingDialog === null ? [] : [DIALOG_SENTENCE[waitingDialog]],
     ...isAnswerNews ? ["The agent has your answer."] : [],

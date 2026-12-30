@@ -1,0 +1,79 @@
+use ClampedInlineText from "./inline-text.contract"
+use rowExit from "./motion.contract"
+use InlineSpan from "./model.contract"
+use TitleText from "./row-panel.contract"
+
+// The one-line text under a closed row's title. It is drawn over the space it takes, under a copy of the closed title that
+// stays while the row moves, so a line that fades out keeps its place when the title changes height. `OpenLine` does the
+// same under the open title. Their parent holds the title first and sets `position="relative"`.
+component ClosedLine
+  props
+    title: InlineSpan[]
+    line: InlineSpan[]
+    color: string
+    isOpen: bool
+    isMoving: bool
+    inset: number
+    entry: string
+    reduced: bool
+  view
+    if not isOpen and line.length > 0
+      column opacity=0 inert=true aria-hidden=true
+        ClampedInlineText(parts=line, maxLines=1, bold=false)
+    if isMoving or (not isOpen and line.length > 0)
+      column position="absolute" top=0 right=0 left=0
+        column opacity=0 inert=true aria-hidden=true margin-right=inset
+          ClampedInlineText(parts=title, maxLines=2, bold=false)
+        column position="relative"
+          if not isOpen and line.length > 0
+            column color=color animation=entry -exact-exit-animation=rowExit(reduced)
+              ClampedInlineText(parts=line, maxLines=1, bold=false)
+
+component OpenLine
+  props
+    title: InlineSpan[]
+    line: InlineSpan[]
+    isOpen: bool
+    isMoving: bool
+    inset: number
+    entry: string
+    reduced: bool
+    onSelection: action
+  view
+    if isOpen and line.length > 0
+      column opacity=0 inert=true aria-hidden=true
+        ClampedInlineText(parts=line, maxLines=0, bold=false)
+    if isMoving or (isOpen and line.length > 0)
+      column position="absolute" top=0 right=0 left=0
+        column opacity=0 inert=true aria-hidden=true margin-right=inset
+          ClampedInlineText(parts=title, maxLines=0, bold=true)
+        column position="relative"
+          if isOpen and line.length > 0
+            column animation=entry -exact-exit-animation=rowExit(reduced)
+              TitleText(parts=line, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
+
+// The line under a title, kept in its closed color while the row opens or closes, under the two copies that fade. It shows
+// only when both forms of the row draw it in the same place: the title is as tall in both, and the line fits on one line.
+component KeptLine
+  props
+    title: InlineSpan[]
+    line: InlineSpan[]
+  view
+    column position="absolute" top=0 right=0 left=0 inert=true aria-hidden=true
+      column opacity=0
+        ClampedInlineText(parts=title, maxLines=2, bold=false)
+      column position="relative" overflow="hidden"
+        column opacity=0
+          ClampedInlineText(parts=line, maxLines=1, bold=false)
+        column position="absolute" right=0 bottom=0 left=0
+          column opacity=0
+            ClampedInlineText(parts=title, maxLines=2, bold=false)
+            ClampedInlineText(parts=line, maxLines=1, bold=false)
+          column position="absolute" top=0 right=0 left=0
+            column opacity=0
+              ClampedInlineText(parts=title, maxLines=0, bold=true)
+            column position="relative"
+              column opacity=0
+                ClampedInlineText(parts=line, maxLines=0, bold=false)
+              column position="absolute" right=0 bottom=0 left=0 color="ink.muted"
+                ClampedInlineText(parts=line, maxLines=1, bold=false)

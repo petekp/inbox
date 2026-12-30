@@ -608,64 +608,6 @@ shape RowSelection
 
 fn selectionFor(rows: RowSelection[], session: string): RowSelection = match first(rows.filter(r => r.session == session)) { case some(r) => r, case none => RowSelection(session=session, signature="", asks="", finds="", prs="", prIds=[], prIndex=0, askIds=[], findIds=[], askIndex=0, findIndex=0) }
 
-shape VisualRow
-  guarded: bool
-  id: string
-  place: number
-  leavesSettled: bool
-  row: Row
-  phase: string
-  since: number
-  hasPanel: bool
-  target: string
-  arriving: bool
-  waits: bool
-  isSending: bool
-  localText: string
-  localFailed: bool
-
-shape VisualGroup
-  id: string
-  title: string
-  mark: string
-  tone: string
-  color: string
-  count: number
-  rows: VisualRow[]
-  actions: Button[]
-  result: GroupResult[]
-
-fn isGroupWaiting(group: VisualGroup): bool = group.rows.filter(r => r.waits).length > 0
-fn isGroupNew(group: VisualGroup): bool = group.rows.length > 0 and group.rows.filter(r => not r.arriving).length == 0
-
-shape VisualPr
-  guarded: bool
-  id: string
-  place: number
-  row: PrLine
-  phase: string
-  since: number
-  hasPanel: bool
-  target: string
-  arriving: bool
-  waits: bool
-  isSending: bool
-  localText: string
-  localFailed: bool
-
-shape VisualFrame
-  session: string
-  signature: string
-  asks: VisualGroup[]
-  finds: VisualGroup[]
-  prs: VisualPr[]
-  holds: bool
-  heldUntil: number
-  // Whether the tab's last row left a moment ago, so the words of an empty tab wait until it has faded out.
-  asksEmptied: bool
-  findsEmptied: bool
-  deadline: number
-
 // A row is `waiting` while it may open by itself, as `opensByItself` in `core/view/open-row.ts` says.
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))
 fn hasOpenRow(inbox: Inbox, id: string): bool = rowsIn(inbox).filter(r => r.id == id and r.state != "settled").length > 0 or isOpenChoice(inbox, id)

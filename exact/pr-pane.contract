@@ -1,7 +1,10 @@
-use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, rowSettledEntry, rowTitleEntry, rowTitleExit, controlReach from "./motion.contract"
-use Inbox, isPrRow, VisualPr from "./model.contract"
-use ClampedInlineText, SelectableText from "./inline-text.contract"
+use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, closedLineEntry, controlReach from "./motion.contract"
+use InlineSpan, Inbox, isPrRow from "./model.contract"
+use VisualPr from "./visual.contract"
+use SelectableText from "./inline-text.contract"
 use RowAge from "./row-age.contract"
+use leftTitleInset, RowTitle from "./row-title.contract"
+use ClosedLine from "./title-line.contract"
 use RowFill from "./row-fill.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
@@ -92,15 +95,11 @@ component PrPane
                 column width=16 padding-top=6 align-items="center"
                   if v.row.mark != "" or v.row.running
                     MarkGlyph(mark=v.row.mark, color=v.row.color, running=v.row.running, reduced=reduced, size=8)
-                column flex=1 min-width=0 gap=0
-                  if isPrOpen(v)
-                    text v.row.title color="ink.primary" font-weight=600 animation=rowTitleEntry(reduced, v.phase == "opening", false) -exact-exit-animation=rowTitleExit(reduced, false)
-                  else
-                    column animation=rowTitleEntry(reduced, false, v.phase == "closing") -exact-exit-animation=rowTitleExit(reduced, true)
-                      text v.row.title color="ink.primary" font-weight=400 line-clamp=2 text-overflow="ellipsis"
-                      if v.row.detail != ""
-                        text v.row.detail color="ink.age" line-clamp=1 text-overflow="ellipsis" animation=rowSettledEntry(reduced, v.phase == "closing")
-                RowAge(age=v.row.age, gap=8, waits=false, reduced=reduced)
+                column flex=1 min-width=0 gap=0 position="relative"
+                  column color="ink.primary"
+                    RowTitle(parts=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), fromWhole=v.fromWhole, fromAged=v.fromAged, hasAge=(v.row.age != ""), ageGap=8, waits=v.waits, reduced=reduced)
+                  ClosedLine(title=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], line=(v.row.detail == "" ? [] : [InlineSpan(id="detail", text=v.row.detail, bold=false, italic=false, code=false, strike=false, href="")]), color="ink.age", isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), inset=(isPrOpen(v) ? leftTitleInset(v.fromAged, v.row.age != "", 8) : 0), entry=closedLineEntry(reduced, v.phase == "closing", v.fromWhole), reduced=reduced)
+                RowAge(age=v.row.age, gap=8, entry="none", reduced=reduced)
           else if v.row.kind == "block"
             text
               text `${v.row.number} ` font-weight=400 color="ink.muted"

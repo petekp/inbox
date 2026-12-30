@@ -254,6 +254,30 @@ var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`,
 var AWAY_MS = 4 * 60 * 6e4;
 var UNREAD_NOTE_MS = 60 * 6e4;
 
+// ../core/domain/away-note.ts
+var AWAY_CALL_EVERY_MS = 60 * 6e4;
+var AWAY_CALL_LIMIT_MS = 3 * 6e4;
+
+// ../core/domain/away-sentences.ts
+var REACHED_WORDS = /* @__PURE__ */ new Set(["released", "published", "installed", "shipped", "deployed", "live"]);
+var NOT_REACHED = new RegExp(
+  [
+    "\\b(?:not|never|cannot|will|to|\\w+n['\u2019]t)(?: (?:yet|be|been|go|get))*",
+    "\\b(?:before|until|once|after)(?: [^\\s,;]+){1,5}? (?:is|are|goes|can be)",
+    "\\b(?:before|until|once|after) it['\u2019]s"
+  ].map((said) => `${said} (?:${[...REACHED_WORDS].join("|")})\\b`).join("|"),
+  "gi"
+);
+var IN_ORDER = new RegExp(
+  [
+    "\\byou can\\b(?!['\u2019]t)|\\byou have\\b(?! to)|\\byou(?:['\u2019]re| are) (?:using|on)\\b",
+    "\\b(?:now|already|works|out|ready|available|here|arrived|launched|fixed|done|finished|complete|without|no longer|on your)\\b",
+    "\\bneeds? (?:no|nothing)\\b",
+    "(?:\\b(?:not|never|cannot)|n['\u2019]t) (?:\\w+ )?(?:need|wait|los|fail|break|crash|block)"
+  ].join("|"),
+  "i"
+);
+
 // ../core/domain/forge.ts
 function cliName(forge) {
   return forge === "gitlab" ? "glab" : "gh";
@@ -314,30 +338,6 @@ var TEXT_FORMS = [
   new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
 ];
 var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
-
-// ../core/domain/away-note.ts
-var AWAY_CALL_EVERY_MS = 60 * 6e4;
-var AWAY_CALL_LIMIT_MS = 3 * 6e4;
-
-// ../core/domain/away-sentences.ts
-var REACHED_WORDS = /* @__PURE__ */ new Set(["released", "published", "installed", "shipped", "deployed", "live"]);
-var NOT_REACHED = new RegExp(
-  [
-    "\\b(?:not|never|cannot|will|to|\\w+n['\u2019]t)(?: (?:yet|be|been|go|get))*",
-    "\\b(?:before|until|once|after)(?: [^\\s,;]+){1,5}? (?:is|are|goes|can be)",
-    "\\b(?:before|until|once|after) it['\u2019]s"
-  ].map((said) => `${said} (?:${[...REACHED_WORDS].join("|")})\\b`).join("|"),
-  "gi"
-);
-var IN_ORDER = new RegExp(
-  [
-    "\\byou can\\b(?!['\u2019]t)|\\byou have\\b(?! to)|\\byou(?:['\u2019]re| are) (?:using|on)\\b",
-    "\\b(?:now|already|works|out|ready|available|here|arrived|launched|fixed|done|finished|complete|without|no longer|on your)\\b",
-    "\\bneeds? (?:no|nothing)\\b",
-    "(?:\\b(?:not|never|cannot)|n['\u2019]t) (?:\\w+ )?(?:need|wait|los|fail|break|crash|block)"
-  ].join("|"),
-  "i"
-);
 
 // ../core/domain/status-agent-goal.ts
 var AGENT_STATUSES = ["done", "working", "queued"];
@@ -617,6 +617,18 @@ var MARK_LEGEND = [
     words: "Opportunity: something that could be better"
   }
 ];
+var UNDO_KEY = "u";
+
+// ../core/view/status-keys.ts
+var GOAL_KEYS_ID = "goal";
+var RESTORE_GOAL = {
+  press: { action: "restore-goal" },
+  label: "Undo",
+  hotkey: UNDO_KEY,
+  kind: "mark",
+  emphasis: "normal"
+};
+var UNDO_START = { ...RESTORE_GOAL, press: { action: "undo", id: GOAL_KEYS_ID }, kind: "handoff" };
 
 // ../core/view/response.ts
 var RESPONSE_ARROW = {

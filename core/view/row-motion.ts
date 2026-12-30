@@ -14,7 +14,8 @@ import {
   leaveFaintMs,
   lineMoveShare,
   slideOffset,
-  titleFades,
+  titleChange,
+  sameWordsFades,
   titleSwapMs,
   turnBackFades,
 } from './row-fade'
@@ -36,7 +37,8 @@ export {
   leaveFaintMs,
   lineMoveShare,
   slideOffset,
-  titleFades,
+  titleChange,
+  sameWordsFades,
   titleSwapMs,
   turnBackFades,
 }

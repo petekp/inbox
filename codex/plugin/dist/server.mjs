@@ -274,6 +274,9 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 // ../core/domain/reply-parse.ts
 var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
+// ../core/domain/choices.ts
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+
 // ../core/domain/conversation.ts
 var FENCE = "```";
 var CUT_END = `
@@ -293,6 +296,30 @@ function listInputOf(raw) {
   if (!isTime2(since) || !isTime2(last)) return null;
   return isOnNote === true ? { since, last, isOnNote } : { since, last };
 }
+
+// ../core/domain/away-note.ts
+var AWAY_CALL_EVERY_MS = 60 * 6e4;
+var AWAY_CALL_LIMIT_MS = 3 * 6e4;
+
+// ../core/domain/away-sentences.ts
+var REACHED_WORDS = /* @__PURE__ */ new Set(["released", "published", "installed", "shipped", "deployed", "live"]);
+var NOT_REACHED = new RegExp(
+  [
+    "\\b(?:not|never|cannot|will|to|\\w+n['\u2019]t)(?: (?:yet|be|been|go|get))*",
+    "\\b(?:before|until|once|after)(?: [^\\s,;]+){1,5}? (?:is|are|goes|can be)",
+    "\\b(?:before|until|once|after) it['\u2019]s"
+  ].map((said) => `${said} (?:${[...REACHED_WORDS].join("|")})\\b`).join("|"),
+  "gi"
+);
+var IN_ORDER = new RegExp(
+  [
+    "\\byou can\\b(?!['\u2019]t)|\\byou have\\b(?! to)|\\byou(?:['\u2019]re| are) (?:using|on)\\b",
+    "\\b(?:now|already|works|out|ready|available|here|arrived|launched|fixed|done|finished|complete|without|no longer|on your)\\b",
+    "\\bneeds? (?:no|nothing)\\b",
+    "(?:\\b(?:not|never|cannot)|n['\u2019]t) (?:\\w+ )?(?:need|wait|los|fail|break|crash|block)"
+  ].join("|"),
+  "i"
+);
 
 // ../core/domain/point-answers.ts
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -349,9 +376,6 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
-// ../core/domain/choices.ts
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
-
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
@@ -384,30 +408,6 @@ var TEXT_FORMS = [
   new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
 ];
 var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
-
-// ../core/domain/away-note.ts
-var AWAY_CALL_EVERY_MS = 60 * 6e4;
-var AWAY_CALL_LIMIT_MS = 3 * 6e4;
-
-// ../core/domain/away-sentences.ts
-var REACHED_WORDS = /* @__PURE__ */ new Set(["released", "published", "installed", "shipped", "deployed", "live"]);
-var NOT_REACHED = new RegExp(
-  [
-    "\\b(?:not|never|cannot|will|to|\\w+n['\u2019]t)(?: (?:yet|be|been|go|get))*",
-    "\\b(?:before|until|once|after)(?: [^\\s,;]+){1,5}? (?:is|are|goes|can be)",
-    "\\b(?:before|until|once|after) it['\u2019]s"
-  ].map((said) => `${said} (?:${[...REACHED_WORDS].join("|")})\\b`).join("|"),
-  "gi"
-);
-var IN_ORDER = new RegExp(
-  [
-    "\\byou can\\b(?!['\u2019]t)|\\byou have\\b(?! to)|\\byou(?:['\u2019]re| are) (?:using|on)\\b",
-    "\\b(?:now|already|works|out|ready|available|here|arrived|launched|fixed|done|finished|complete|without|no longer|on your)\\b",
-    "\\bneeds? (?:no|nothing)\\b",
-    "(?:\\b(?:not|never|cannot)|n['\u2019]t) (?:\\w+ )?(?:need|wait|los|fail|break|crash|block)"
-  ].join("|"),
-  "i"
-);
 
 // ../core/domain/status-agent-goal.ts
 var AGENT_STATUSES = ["done", "working", "queued"];
@@ -687,6 +687,18 @@ var MARK_LEGEND = [
     words: "Opportunity: something that could be better"
   }
 ];
+var UNDO_KEY = "u";
+
+// ../core/view/status-keys.ts
+var GOAL_KEYS_ID = "goal";
+var RESTORE_GOAL = {
+  press: { action: "restore-goal" },
+  label: "Undo",
+  hotkey: UNDO_KEY,
+  kind: "mark",
+  emphasis: "normal"
+};
+var UNDO_START = { ...RESTORE_GOAL, press: { action: "undo", id: GOAL_KEYS_ID }, kind: "handoff" };
 
 // ../core/view/response.ts
 var RESPONSE_ARROW = {
@@ -768,18 +780,20 @@ function isRemoteCommandPress(value) {
     "discard",
     "remove-goal",
     "restore-goal",
+    "start-goal",
     "resume"
   ];
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string") return false;
-  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal"].includes(p.action);
+  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "start-goal", "undo"].includes(p.action);
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume) return false;
   const choice = isChoiceId(p.id) && (p.action === "type" || p.action === "undo");
   if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id)) return false;
-  const fields = p.action === "type" ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
+  const hasText = p.action === "type" || p.action === "start-goal";
+  const fields = hasText ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key))) return false;
-  if (p.action === "type" || p.action === "answer") {
-    const text = p.action === "type" ? p.text : p.option;
+  if (hasText || p.action === "answer") {
+    const text = hasText ? p.text : p.option;
     return typeof text === "string" && text.trim() !== "" && text.length <= 8e3;
   }
   return p.action !== "step" || typeof p.step === "number" && Number.isInteger(p.step) && p.step >= 0 && p.step < 256 && typeof p.label === "string" && p.label.trim() !== "" && p.label.length <= 256;
@@ -839,6 +853,7 @@ var PRESS_TARGETS = {
   "open-point": "id",
   "remove-goal": "id",
   "restore-goal": "id",
+  "start-goal": "id",
   "thread-address": "ref",
   "thread-draft": "ref",
   "thread-discuss": "ref",

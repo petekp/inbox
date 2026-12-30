@@ -1,0 +1,68 @@
+use Button, GroupResult, PrLine, Row from "./model.contract"
+
+// What the page draws while its rows move: `advanceMotion` in `exact/tools/motion-rules.ts` returns a `VisualFrame`.
+// None of it is in the helper's answer.
+
+shape VisualRow
+  guarded: bool
+  id: string
+  place: number
+  leavesSettled: bool
+  row: Row
+  phase: string
+  since: number
+  hasPanel: bool
+  target: string
+  arriving: bool
+  waits: bool
+  // The form the title drew as this move began: whole or closed, and at the width beside an age or without one.
+  fromWhole: bool
+  fromAged: bool
+  isSending: bool
+  localText: string
+  localFailed: bool
+
+shape VisualGroup
+  id: string
+  title: string
+  mark: string
+  tone: string
+  color: string
+  count: number
+  rows: VisualRow[]
+  actions: Button[]
+  result: GroupResult[]
+
+fn isGroupWaiting(group: VisualGroup): bool = group.rows.filter(r => r.waits).length > 0
+fn isGroupNew(group: VisualGroup): bool = group.rows.length > 0 and group.rows.filter(r => not r.arriving).length == 0
+
+shape VisualPr
+  guarded: bool
+  id: string
+  place: number
+  row: PrLine
+  phase: string
+  since: number
+  hasPanel: bool
+  target: string
+  arriving: bool
+  waits: bool
+  // The form the title drew as this move began: whole or closed, and at the width beside an age or without one.
+  fromWhole: bool
+  fromAged: bool
+  isSending: bool
+  localText: string
+  localFailed: bool
+
+shape VisualFrame
+  session: string
+  signature: string
+  asks: VisualGroup[]
+  finds: VisualGroup[]
+  prs: VisualPr[]
+  holds: bool
+  heldUntil: number
+  // Whether the tab's last row left a moment ago, so the words of an empty tab wait until it has faded out.
+  asksEmptied: bool
+  findsEmptied: bool
+  deadline: number

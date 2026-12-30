@@ -5,7 +5,7 @@ import {
   SLIDE_PX,
   faintCloseFades,
   faintWhileGrowingFades,
-  titleFades,
+  sameWordsFades,
   turnBackFades,
 } from '../../core/view/row-motion'
 import type { FadeStep } from '../../core/view/row-motion'
@@ -137,7 +137,7 @@ export function fadeFaintPanel(part: HTMLElement) {
 
 /**
  * Fades a closing row's Holds up line from its open form, in the panel `part`, to its closed
- * form, cut to one line, as `titleFades` times a title's. The closed form fades in over the whole fade, and the open
+ * form, cut to one line, as `sameWordsFades` times it. The closed form fades in over the whole fade, and the open
  * form fades out over its second half, so the words the two forms share never dim. With
  * `isFaded` false, as for a panel that showed nothing yet, the closed form shows at once.
  */
@@ -145,7 +145,7 @@ export function closeHoldsUp(part: HTMLElement, isFaded: boolean) {
   const row = part.parentElement
   const closed = row?.querySelector<HTMLElement>(CLOSED_HOLDS_UP)
   if (!row || !closed) return
-  const { taken, left } = titleFades(false)
+  const { taken, left } = sameWordsFades(false)
   fade(closed, fadeShown(closed) ?? 0, 1, isFaded ? taken.ms : 0, true)
   for (const el of holdsUpOf(part))
     fade(el, opacityOf(el), 0, isFaded ? left.ms : 0, true, false, isFaded ? left.delayMs : 0)
@@ -153,14 +153,14 @@ export function closeHoldsUp(part: HTMLElement, isFaded: boolean) {
 
 /**
  * Fades an opening row's Holds up line from its closed form, which shows at once in the place the closed row drew it,
- * to its open form, as `titleFades` times a title's, once the panel `part` fades to full after `delay` ms. The open form
+ * to its open form, as `sameWordsFades` times it, once the panel `part` fades to full after `delay` ms. The open form
  * fades in with the panel, or, when a close it turns back had faded it out, holds until then and fades in over the
  * whole fade, while the closed form fades out over its second half. A fade out that has not yet dimmed it stops.
  */
 function openHoldsUp(part: HTMLElement, delay: number) {
   const closed = part.parentElement?.querySelector<HTMLElement>(CLOSED_HOLDS_UP)
   if (!closed) return
-  const { taken, left } = titleFades(true)
+  const { taken, left } = sameWordsFades(true)
   fade(closed, fadeShown(closed) ?? 1, 0, left.ms, true, false, delay + left.delayMs)
   for (const el of holdsUpOf(part)) {
     const opacity = opacityOf(el)

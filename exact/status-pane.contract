@@ -1,4 +1,5 @@
-use Inbox, StatusSince, VisualPr from "./model.contract"
+use Inbox, StatusSince from "./model.contract"
+use VisualPr from "./visual.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"

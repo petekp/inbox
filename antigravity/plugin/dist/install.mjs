@@ -652,6 +652,18 @@ var MARK_LEGEND = [
     words: "Opportunity: something that could be better"
   }
 ];
+var UNDO_KEY = "u";
+
+// ../core/view/status-keys.ts
+var GOAL_KEYS_ID = "goal";
+var RESTORE_GOAL = {
+  press: { action: "restore-goal" },
+  label: "Undo",
+  hotkey: UNDO_KEY,
+  kind: "mark",
+  emphasis: "normal"
+};
+var UNDO_START = { ...RESTORE_GOAL, press: { action: "undo", id: GOAL_KEYS_ID }, kind: "handoff" };
 
 // ../core/view/response.ts
 var RESPONSE_ARROW = {
