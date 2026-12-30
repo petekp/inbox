@@ -32,8 +32,8 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/diagnostics.ts` | Codex host. Keeps only the diagnostic lines of a `codex exec` call's stderr, its errors and warnings. |
 | `codex/src/update-main.ts` | Codex host. Entry point for the update process. |
 | `codex/src/hook.ts` | Codex host. The hook logic that changes session state. |
-| `codex/src/host-app.ts` | Codex host. Whether another app is in front of the ChatGPT app this server runs in, from macOS's `lsappinfo`. |
-| `codex/src/tab-views.ts` | Codex host. When each chat's Inbox tab was last in view, counting a tab another app covers as in view. |
+| `codex/src/host-app.ts` | Codex host. Which desktop app this server runs in, and whether another app covers it, from macOS's `lsappinfo`. |
+| `codex/src/tab-views.ts` | Codex host. Whether each chat's Inbox tab is in view, or covered by another app, from what its page says. |
 | `codex/src/hook-input.ts` | Codex host. The input Codex gives a hook. |
 | `codex/src/hook-deps.ts` | Codex host. What a hook run gets from the process that runs it, such as the clock and the Herdr terminal. |
 | `codex/src/shell-lines.ts` | Codex host. Takes a refused or unrun shell call's line out of the turn's activity. |

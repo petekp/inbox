@@ -72,35 +72,32 @@ test('a page that says it is hidden while its last request is out stays out of v
   }
 })
 
-test('a page in view stays so while another app covers it, and one hidden with its app in front stays out of view', async () => {
+test('a tab another app covers is saved with the app that holds it, until that app is in front with the page still hidden', async () => {
+  const app = { pid: 635, asn: 'ASN:0x0-0x33033' }
   let clock = 100
   let isBehind = true
-  const { dir, call } = await setup(
-    0,
-    () => clock,
-    undefined,
-    false,
-    async () => isBehind,
-  )
+  const { dir, call } = await setup(0, () => clock, undefined, false, {
+    covered: async () => (isBehind ? app : null),
+    isBehind: async () => isBehind,
+  })
   const viewAt = async (at: number, isInView: boolean) => {
     clock = at
     await call('inbox_view', { isInView }, { thread_id: 's1' })
-    return (await readState(dir, 's1')).tabInViewAt
-  }
+    const { tabInViewAt, tabCoveredApp } = await readState(dir, 's1')
 
-  assert.equal(await viewAt(100, false), 0)
-  assert.equal(await viewAt(200, true), 200)
-  assert.equal(await viewAt(300, false), 300)
-  assert.equal(await viewAt(400, false), 400)
-  assert.equal(await viewAt(500, true), 500)
+    return { tabInViewAt, tabCoveredApp }
+  }
+  const out = { tabInViewAt: 0, tabCoveredApp: null }
+  const covered = { tabInViewAt: 0, tabCoveredApp: app }
+
+  assert.deepEqual(await viewAt(100, false), out)
+  assert.deepEqual(await viewAt(10_000, true), { tabInViewAt: 10_000, tabCoveredApp: null })
+  assert.deepEqual(await viewAt(20_000, false), covered)
+  assert.deepEqual(await viewAt(900_000, false), covered)
   isBehind = false
-  assert.equal(await viewAt(600, false), 0)
+  assert.deepEqual(await viewAt(910_000, false), out)
   isBehind = true
-  assert.equal(await viewAt(700, false), 0)
-  assert.equal(await viewAt(800, true), 800)
-  assert.equal(await viewAt(900, false), 900)
-  isBehind = false
-  assert.equal(await viewAt(1000, false), 0)
+  assert.deepEqual(await viewAt(920_000, false), out)
 })
 
 test('a release build saves a Status the page names and starts a look', async () => {

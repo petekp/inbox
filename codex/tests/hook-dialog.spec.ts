@@ -241,6 +241,21 @@ test('outside Herdr the dialog opens, with its question saved, unless the Inbox 
   assert.equal((await openRows(dir)).length, 4)
 })
 
+test('a tab another app covers keeps the dialog closed however long ago its page spoke, until its own app is in front', async () => {
+  const dir = tempDir()
+  let front = 'ASN:0x0-0x3a03a'
+  const deps = {
+    ...hookDeps(dir),
+    now: () => 10_000_000,
+    run: async () => ({ code: 0, stdout: `${front}:\n`, stderr: '' }),
+  }
+  await updateState(dir, 's1', s => ({ ...s, tabCoveredApp: { pid: process.pid, asn: 'ASN:0x0-0x33033' } }))
+
+  reasonOf(await askDialog(deps, [DATABASE]))
+  front = 'ASN:0x0-0x33033'
+  assert.equal(await askDialog(deps, [{ title: 'Which region?' }]), null)
+})
+
 test('an answer in a dialog that opened closes its row, and an answer in the inbox goes in the form that closes the dialog', async () => {
   const dir = tempDir()
   const deps = hookDeps(dir)

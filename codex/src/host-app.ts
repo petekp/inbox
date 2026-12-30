@@ -1,4 +1,8 @@
 import type { Run } from '../../core/domain/gh'
+import { isPidRunning } from '../../node-host/pid'
+
+/** A running macOS app: its process, and the id macOS gives that launch of it, as `ASN:0x0-0x33033`. */
+export type HostApp = { pid: number; asn: string }
 
 const COMMAND_TIMEOUT_MS = 2000
 
@@ -11,57 +15,68 @@ async function outputOf(run: Run, args: string[]): Promise<string> {
   return r.code === 0 ? r.stdout : ''
 }
 
-function ancestorsOf(pid: number, processes: string): number[] {
+const asnsIn = (text: string): string[] => text.match(/ASN:0x[\da-f]+-0x[\da-f]+/gi) ?? []
+
+const frontAsn = async (run: Run) => asnsIn(await outputOf(run, ['lsappinfo', 'front']))[0] ?? null
+
+/** The outermost process `pid` runs under, below launchd. */
+function outermostAncestor(pid: number, processes: string): number | null {
   const parents = new Map(
     processes.split('\n').map(line => {
       const [child, parent] = line.trim().split(/\s+/).map(Number)
       return [child, parent]
     }),
   )
-  const found: number[] = []
-  let current = parents.get(pid)
-  while (current !== undefined && current > 1 && !found.includes(current)) {
-    found.push(current)
-    current = parents.get(current)
+  const seen = new Set<number>()
+  let current = pid
+  for (let parent = parents.get(current); parent !== undefined && parent > 1; parent = parents.get(current)) {
+    if (seen.has(parent)) return null
+    seen.add(parent)
+    current = parent
   }
 
-  return found
+  return current === pid ? null : current
 }
 
-const infoArgs = (app: string) => ['lsappinfo', 'info', '-only', 'pid,ApplicationType', app]
+/** The desktop app that process `pid` runs under, or null when it runs under none, as on a remote machine. */
+async function hostAppOf(run: Run, pid: number): Promise<HostApp | null> {
+  const appPid = outermostAncestor(pid, await outputOf(run, ['ps', '-axo', 'pid=,ppid=']))
+  if (appPid === null) return null
+  const [asn] = asnsIn(await outputOf(run, ['lsappinfo', 'find', `pid=${appPid}`]))
 
-const pidIn = (info: string): number | null => {
-  const pid = /"pid"=(\d+)/.exec(info)?.[1]
-
-  return pid === undefined ? null : Number(pid)
+  return asn === undefined ? null : { pid: appPid, asn }
 }
 
-async function hostAppPid(run: Run, pid: number): Promise<number | null> {
-  for (const ancestor of ancestorsOf(pid, await outputOf(run, ['ps', '-axo', 'pid=,ppid=']))) {
-    const info = await outputOf(run, infoArgs(String(ancestor)))
-    if (info.includes('"ApplicationType"="Foreground"')) return pidIn(info)
-  }
+/** Whether `app` still runs with another app in front of it. False when macOS does not name the front app. */
+export async function isAppBehind(run: Run, app: HostApp): Promise<boolean> {
+  if (!isPidRunning(app.pid)) return false
+  const front = await frontAsn(run)
 
-  return null
+  return front !== null && front !== app.asn
 }
 
 /**
- * Tells whether another app is in front of the desktop app that process `pid` runs under. False when `pid` runs under
- * none, as on a remote machine, and when macOS does not name the front app.
+ * Gives the desktop app that process `pid` runs under when another app came in front of it as its page hid, else null.
+ * macOS names the other app before it hides the page of a covered window, and after it when the person hides the app.
+ * An app that comes in front later, with the desktop app still shown, did not hide the page.
  */
-export function makeIsHostAppBehind(
+export function makeCoveredHostApp(
   run: Run,
   pid: number,
   wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
-): () => Promise<boolean> {
-  let host: number | null = null
+): () => Promise<HostApp | null> {
+  let found: HostApp | null = null
 
   return async () => {
+    const front = await frontAsn(run)
+    found ??= await hostAppOf(run, pid)
+    const app = found
+    if (app === null || front === null) return null
+    if (front !== app.asn) return app
     await wait(FRONT_SETTLE_MS)
-    const frontApp = (await outputOf(run, ['lsappinfo', 'front'])).trim()
-    const front = frontApp ? pidIn(await outputOf(run, infoArgs(frontApp))) : null
-    host ??= await hostAppPid(run, pid)
+    if (!(await isAppBehind(run, app))) return null
+    const shown = asnsIn(await outputOf(run, ['lsappinfo', 'visibleProcessList']))
 
-    return front !== null && host !== null && front !== host
+    return shown.includes(app.asn) ? null : app
   }
 }

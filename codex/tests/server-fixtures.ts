@@ -6,6 +6,7 @@ import type { Feedback } from '../../core/view/feedback'
 import { makeServer } from '../src/server'
 import type { ServerDeps } from '../src/server'
 import { statePath, updateState } from '../src/state'
+import type { ViewHost } from '../src/tab-views'
 import { fakeRunner, ranHere, tempDir } from './helpers'
 import { prNodeOf, prsAnswerOf } from '../../tests/gh-answers'
 import type { ThreadsJson, ViewJson } from '../../tests/gh-answers'
@@ -36,7 +37,7 @@ export async function setup(
   now = () => 100,
   fallbackCli = async () => 'codex',
   isNextBuild = false,
-  isHostAppBehind?: () => Promise<boolean>,
+  viewHost?: ViewHost,
 ) {
   const dir = tempDir()
   await updateState(dir, 's1', s => ({
@@ -76,7 +77,7 @@ export async function setup(
     tabHtml: '<html></html>',
     fallbackCli,
     isNextBuild,
-    isHostAppBehind,
+    viewHost,
   })
   const call = (name: string, args: Record<string, unknown>, meta: Record<string, unknown>) =>
     handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: meta } }) as Promise<{

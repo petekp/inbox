@@ -1,36 +1,48 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { makeIsHostAppBehind } from '../src/host-app'
+import { isAppBehind, makeCoveredHostApp } from '../src/host-app'
 import { fakeRunner } from './helpers'
 
+const APP_PID = process.pid
 const SERVER = 660
+const APP = { pid: APP_PID, asn: 'ASN:0x0-0x33033' }
+const OTHER = 'ASN:0x0-0x3a03a'
+const UNDER_THE_APP = `${APP_PID}     1\n  653 ${APP_PID}\n  660   653\n`
 
-function mac(processes: string, frontPid: number | null) {
-  const apps = new Map([
-    ['635', 'Foreground'],
-    ['653', 'BackgroundOnly'],
-    ['1018', 'Foreground'],
-  ])
-  const answer = (args: string[]) => {
-    const app = args.at(-1) ?? ''
-    if (args[0] === 'ps') return processes
-    if (args[1] === 'front') return frontPid === null ? '' : 'ASN:0x0-0x33033:\n'
-    const pid = app.startsWith('ASN') ? String(frontPid) : app
-    const type = apps.get(pid)
+function mac(fronts: (string | null)[], { processes = UNDER_THE_APP, isAppShown = true } = {}) {
+  const left = [...fronts]
+  const { exec } = fakeRunner(args => {
+    const front = left[0]
+    const answers: Record<string, () => string> = {
+      front: () => {
+        if (left.length > 1) left.shift()
+        return front ? `${front}:\n` : '[ NULL ] \n'
+      },
+      find: () => (args[2] === `pid=${APP_PID}` ? `${APP.asn}-"ChatGPT":\n` : '\n'),
+      visibleProcessList: () => `${OTHER}-"Finder":${isAppShown ? ` ${APP.asn}-"ChatGPT":` : ''}\n`,
+    }
 
-    return type ? `"pid"=${pid}\n"ApplicationType"="${type}"\n` : '"pid"=[ NULL ] \n"ApplicationType"=[ NULL ] \n'
-  }
-  const { exec } = fakeRunner(args => ({ code: 0, stdout: answer(args), stderr: '' }))
+    return { code: 0, stdout: args[0] === 'ps' ? processes : (answers[args[1] ?? '']?.() ?? ''), stderr: '' }
+  })
 
-  return makeIsHostAppBehind(exec, SERVER, async () => undefined)
+  return exec
 }
 
-test('the desktop app is behind only while another app is in front of the one the server runs under', async () => {
-  const underTheApp = '  635     1\n  653   635\n  660   653\n 1018     1\n'
+const covered = (exec: ReturnType<typeof mac>) => makeCoveredHostApp(exec, SERVER, async () => undefined)()
 
-  assert.equal(await mac(underTheApp, 1018)(), true)
-  assert.equal(await mac(underTheApp, 635)(), false)
-  assert.equal(await mac(underTheApp, null)(), false)
-  assert.equal(await mac('  400     1\n  660   400\n 1018     1\n', 1018)(), false)
+test('another app covers the desktop app when it was in front as the page hid, or when the person hid the desktop app', async () => {
+  assert.deepEqual(await covered(mac([OTHER])), APP)
+  assert.deepEqual(await covered(mac([APP.asn, OTHER], { isAppShown: false })), APP)
+  assert.equal(await covered(mac([APP.asn, OTHER])), null)
+  assert.equal(await covered(mac([APP.asn])), null)
+  assert.equal(await covered(mac([null])), null)
+  assert.equal(await covered(mac([OTHER], { processes: '  400     1\n  660   400\n' })), null)
+})
+
+test('an app is behind while it runs with another app in front', async () => {
+  assert.equal(await isAppBehind(mac([OTHER]), APP), true)
+  assert.equal(await isAppBehind(mac([APP.asn]), APP), false)
+  assert.equal(await isAppBehind(mac([null]), APP), false)
+  assert.equal(await isAppBehind(mac([OTHER]), { ...APP, pid: 2_147_483_000 }), false)
 })

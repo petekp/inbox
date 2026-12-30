@@ -43,6 +43,7 @@ import {
   withTypedPrompts,
   withUntaggedPrompt,
 } from './core'
+import { isAppBehind } from './host-app'
 import { DIALOG_TOOL } from './dialog-reply'
 import { dialogAnswer } from './dialog-taken'
 import { dialogLines, noteTurnDialogs } from './dialogs'
@@ -294,7 +295,13 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       }
       if (tool === DIALOG_TOOL) {
         const delegate = () => deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? Promise.resolve(null)
-        const isShown = (s: SessionState) => deps.herdrTerminal !== undefined || isTabInView(s, now())
+        const coveredApp = await read().then(
+          s => s.tabCoveredApp,
+          () => null,
+        )
+        const isTabCovered = coveredApp !== null && (await isAppBehind(deps.run, coveredApp))
+        const isShown = (s: SessionState) =>
+          deps.herdrTerminal !== undefined || isTabInView(s, now()) || (isTabCovered && s.tabCoveredApp !== null)
         const isSubagent = input.agent_id !== undefined
         const call = { questions: toolInput.questions, callId: input.tool_use_id, isSubagent, isShown, delegate }
         const update = (change: (s: SessionState) => SessionState) =>

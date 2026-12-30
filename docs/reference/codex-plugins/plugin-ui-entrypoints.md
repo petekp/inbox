@@ -134,8 +134,12 @@ its page could read. The app keeps a tab's page running after the person closes 
 - **A window covered whole hides the page too [live].** So do another Space in front and hiding the app with ⌘H. The page's
   size, focus and screen, and what the host sends it, are then the same as with the side panel closed.
 - **The front app tells the two apart [live].** macOS names another app in front 0.7 to 1 second before a covered page
-  hides, and up to 80 ms after ⌘H hides it. When the side panel closes, ChatGPT stays in front. `lsappinfo front` and
-  `lsappinfo info` read it in 14 ms with no permission. The plugin's server runs under the app's process.
+  hides, and up to 80 ms after ⌘H hides it. When the side panel closes, ChatGPT stays in front. The plugin's server runs
+  under the app's process.
+- **`lsappinfo` names the front app with no permission [live].** `lsappinfo front` prints an app's id, as
+  `ASN:0x0-0x33033:`, in 4 to 7 ms. `lsappinfo find pid=<pid>` prints the same id for a process. `lsappinfo info` prints
+  `"pid"=635` on macOS 15.7.7 and `pid = 635` on 27.2.1, so the inbox compares ids. On a locked screen the front app is
+  macOS's login window (27.2.1).
 - **A tab closed with its × sends nothing [live].** Calls the page made on `pagehide` and `visibilitychange` did not reach
   the server, and no `ui/resource-teardown` call did either. The polls just stop.
 - **Its size does not change [live].** `innerWidth` and `innerHeight` keep the open panel's size while the panel is
