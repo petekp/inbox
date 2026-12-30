@@ -137,16 +137,15 @@ describe('the same fault in two sessions', () => {
     expect(readFailed.findings.map(row => row.finding.id)).toEqual(['f7'])
   })
 
-  test('shows once through three sessions, as the row of the highest that has it open', () => {
-    const third = (findings: SummaryFinding[]) => session('third', 'worker', listing(findings))
-    const deep = { ...COPY, id: 'f9' }
-    const all = [lead([LEAD]), worker([COPY]), third([deep])]
-    const same = after([], all)
-    const closed = [lead([]), worker([COPY]), third([deep])]
+  test('shows the copy when the press above was undone in one app, and its session ended before the other app read it', () => {
+    const both = [lead([LEAD]), worker([COPY])]
+    const closed = [lead([]), worker([COPY])]
+    const ended = [lead([LEAD], { state: 'ended' }), worker([COPY])]
+    const handled = after(FOUND, closed, NOW + 1)
+    const undone = after(handled, both, NOW + 2)
 
-    expect(page(all, same)).toEqual({ ids: ['f1'], count: 1 })
-    expect(page(all, same, { kind: 'fleet', rootKey: keyOf('worker') })).toEqual({ ids: ['f7'], count: 1 })
-    expect(page(closed, after(same, closed)).ids).toEqual([])
+    expect(page(ended, after(mergedSameFindings(handled, undone), ended), { kind: 'all' }).ids).toEqual(['f7'])
+    expect(page(closed, mergedSameFindings(FOUND, handled)).ids).toEqual([])
   })
 
   test('stays on the page of its own session once the row above was handled', () => {
@@ -200,6 +199,77 @@ describe('two different faults', () => {
     expect(page(above, after([], above)).count).toBe(3)
   })
 
+  test('both show when a row of the session above matches one in each of two sessions below', () => {
+    const inWorker = { ...COPY, path: 'src/a/retry.ts' }
+    const inSecond = { ...COPY, path: 'src/b/retry.ts' }
+    const second = session('second', 'lead', listing([inSecond]))
+    const open = [lead([{ ...LEAD, path: null }]), worker([inWorker]), second]
+    const closed = [lead([]), worker([inWorker]), second]
+    const same = after([], open)
+
+    expect(page(open, same).count).toBe(3)
+    expect(page(closed, after(same, closed)).ids).toEqual(['f7', 'f7'])
+  })
+
+  test('the second shows when it is recorded after the first closed, in any session', () => {
+    const later = { ...COPY, id: 'f9', path: 'src/b/retry.ts', at: 2 }
+    const row = { ...LEAD, path: null }
+    const second = session('second', 'lead', listing([later]))
+    const same = after(after([], [lead([row]), worker([COPY])]), [lead([row]), worker([])])
+
+    for (const below of [[worker([later])], [worker([]), second]]) {
+      const open = [lead([row]), ...below]
+      const closed = [lead([]), ...below]
+      const known = after(same, open, NOW + SAME_KEEP_MS)
+
+      expect(page(open, known).ids).toEqual(['f1', 'f9'])
+      expect(page(closed, after(known, closed)).ids).toEqual(['f9'])
+    }
+  })
+
+  test('none is hidden while a session that could hold the other one is not read', () => {
+    const second = session('second', 'lead', listing([]))
+    const summaries = [lead([LEAD]), worker([COPY]), second]
+    const waiting = after([], summaries, NOW, { unread: ['second'] })
+
+    expect(page(summaries, waiting).ids).toEqual(['f1', 'f7'])
+    expect(page(summaries, after(waiting, summaries)).ids).toEqual(['f1'])
+  })
+
+  test('the lowest of three sessions shows when only the middle one names both', () => {
+    const third = (findings: SummaryFinding[]) => session('third', 'worker', listing(findings))
+    const top = { ...LEAD, path: 'src/a/retry.ts' }
+    const middle = { ...COPY, path: null }
+    const lowest = { ...COPY, id: 'f9', path: 'src/b/retry.ts' }
+    const all = [lead([top]), worker([middle]), third([lowest])]
+    const middleFirst = after(after([], [lead([]), worker([middle]), third([lowest])]), all)
+
+    expect(page(all, after([], all)).ids).toEqual(['f1', 'f7', 'f9'])
+    expect(page(all, middleFirst).ids).toEqual(['f1', 'f7'])
+    expect(page([lead([top]), worker([middle]), third([lowest])], after(FOUND, all)).ids).toContain('f9')
+  })
+
+  test('both show when only one title says not', () => {
+    const titles = [
+      ['Login token is logged', 'Login token is not logged'],
+      ['The export keeps empty rows', "The export doesn't keep empty rows"],
+    ] as const
+
+    for (const [said, denied] of titles) {
+      const open = [lead([finding('f1', said)]), worker([finding('f7', denied)])]
+
+      expect(page(open, after([], open)).ids).toEqual(['f1', 'f7'])
+    }
+  })
+
+  test('a new finding shows when its session counts its ids from 1 again', () => {
+    const closed = [lead([]), worker([COPY])]
+    const handled = after(FOUND, closed)
+    const renewed = [lead([]), worker([{ ...OTHER, id: COPY.id, at: 2 }])]
+
+    expect(page(renewed, after(handled, renewed)).ids).toEqual(['f7'])
+  })
+
   test('both show in two repositories, unless they name one file by its full path', () => {
     const at = (project: string, repo: string) => ({ project, repo })
     const [shop, site] = [at('/work/shop', 'acme/shop'), at('/work/site', 'acme/site')]
@@ -237,7 +307,7 @@ describe('the file a finding names', () => {
 })
 
 describe('what is kept of the pairs', () => {
-  test('is the same list when nothing changed, and drops a pair 30 days after its copy was open', () => {
+  test('is the same list when nothing changed, and drops a pair 30 days after either row was open', () => {
     const both = [lead([LEAD]), worker([COPY])]
     const closed = [lead([]), worker([])]
 
@@ -247,15 +317,18 @@ describe('what is kept of the pairs', () => {
     expect(after(FOUND, both, NOW + SAME_KEEP_MS).map(pair => pair.seenAt)).toEqual([NOW + SAME_KEEP_MS])
   })
 
-  test('joins what two apps found, handled in either', () => {
+  test('joins what two apps found, with one pair for each row', () => {
     const [pair] = FOUND
     if (pair === undefined) throw new Error('no pair was found')
-    const handled = [{ ...pair, isHandled: true }]
-    const elsewhere = [{ ...pair, lower: { ...pair.lower, id: 'f9' } }]
+    const handled = [{ ...pair, isHandled: true, changedAt: NOW + 1 }]
+    const other = { ...pair, upper: { ...pair.upper, id: 'f2' }, lower: { ...pair.lower, id: 'f9' } }
+    const sameUpper = { ...pair, lower: { ...pair.lower, id: 'f9' } }
 
     expect(mergedSameFindings(FOUND, FOUND)).toBe(FOUND)
     expect(mergedSameFindings(FOUND, handled)).toEqual(handled)
-    expect(mergedSameFindings(FOUND, elsewhere)).toEqual([pair, ...elsewhere])
+    expect(mergedSameFindings(handled, FOUND)).toBe(handled)
+    expect(mergedSameFindings(FOUND, [other])).toEqual([pair, other])
+    expect(mergedSameFindings(FOUND, [sameUpper])).toBe(FOUND)
   })
 
   test('reads a damaged file as none, and leaves one of another format alone', () => {

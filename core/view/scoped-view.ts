@@ -303,14 +303,14 @@ export function buildScopedView(
       }
       for (const ask of s.asks) rawAsks.push(toScopedAsk(s, ask))
       const isOwnPage = input.scope.kind === 'fleet' && input.scope.rootKey === s.sessionKey
-      const isLeftOut = (id: string) => !isOwnPage && isRepeated({ sessionKey: s.sessionKey, id })
-      for (const finding of s.findings) if (!isLeftOut(finding.id)) findings.push(toScopedFinding(s, finding))
+      const isLeftOut = ({ id, at }: SummaryFinding) => !isOwnPage && isRepeated({ sessionKey: s.sessionKey, id, at })
+      for (const finding of s.findings) if (!isLeftOut(finding)) findings.push(toScopedFinding(s, finding))
       const openIds = new Set([...s.asks, ...s.findings].map(r => r.id))
       for (const r of input.settled?.get(s.sessionKey) ?? []) {
         if (openIds.has(r.row.id)) continue
         if (r.row.type === 'finding') {
-          if (isLeftOut(r.row.id)) continue
-          settled.findings.push({ ...toScopedFinding(s, settledFinding(r.row)), settled: r })
+          const finding = settledFinding(r.row)
+          if (!isLeftOut(finding)) settled.findings.push({ ...toScopedFinding(s, finding), settled: r })
         } else settled.asks.push({ ...toScopedAsk(s, settledAsk(r.row)), settled: r })
       }
       for (const pr of s.prs) {

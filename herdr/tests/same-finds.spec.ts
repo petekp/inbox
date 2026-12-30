@@ -38,8 +38,11 @@ const COPY = scopedRow(WORKER, 'f7')
 const OWN = pageRow('f1')
 const files = new Map<string, string>()
 
+let recordedAt = 0
+
 beforeEach(() => {
   startedAfresh()
+  recordedAt = now() - 60_000
   files.clear()
 })
 
@@ -62,7 +65,7 @@ const finding = (id: string, title: string, path = 'src/import/retry.ts'): Findi
   title,
   detail: 'The server keeps both.',
   path,
-  at: now() - 60_000,
+  at: recordedAt,
 })
 
 const LEADS = () => finding('f1', 'The import page retry button sends a file twice when pressed')
@@ -195,7 +198,7 @@ test('a copy stays away after a restart, once the coordinator changed the words 
 test('two apps that find different pairs keep both in the file', async () => {
   const [one, two] = [new SessionStore(null, io), new SessionStore(null, io)]
   const first = await opened([LEADS()], [COPIED()], one)
-  const second = await opened([LEADS()], [{ ...COPIED(), id: 'f9' }], two)
+  const second = await opened([{ ...LEADS(), id: 'f2' }], [{ ...COPIED(), id: 'f9' }], two)
   await saved(first, one)
   await saved(second, two)
 
