@@ -6,7 +6,7 @@ use TabBar from "./tab-bar.contract"
 use PairScreen from "./pair-screen.contract"
 use SessionList from "./session-list.contract"
 use ScopePill, ScopeSheet from "./scope-sheet.contract"
-use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, isMeasured, isReadable, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, hasText, SavedReplies, draftFor, replyKey, rowsIn, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
+use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, isMeasured, isReadable, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, SavedReplies, draftFor, replyKey, rowsIn, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
 
 routes nav
   tab asks "/"
@@ -67,8 +67,6 @@ component App
   derive inSessions = not wideWeb and (pickingSession or selectedSession == "" or top(nav).name == "sessions")
   derive activePlace = placeFor(places, selectedSession)
   derive expanded = nav.tab == "findings" ? activePlace.findsExpanded : activePlace.asksExpanded
-  derive heldReplies = drafts.filter(d => d.session == selectedSession and (hasText(d) or d.id == replyId)).map(d => d.row)
-  derive draftedReplies = drafts.filter(d => d.session == selectedSession and hasText(d)).map(d => d.row)
   derive matches = matchingSessions(directory.entries, selectedSession, replyPlan.sessions, search)
   derive matchingInbox = current(inbox) and inbox.key == selectedSession
   derive shownName = matchingInbox ? inbox.name : activePlace.name

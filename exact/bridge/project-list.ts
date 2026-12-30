@@ -103,6 +103,7 @@ const settledRow = (shown: ScopedRow, row: CardRow, pageId: string): ScopedRow =
   return {
     ...shown,
     state: 'settled',
+    hasTree: false,
     feedback: PUT_AWAY_COPY.settled,
     feedbackTone: '',
     waiting: false,

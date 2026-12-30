@@ -2,6 +2,10 @@ use hasText, isUndoAction, listedRows, rowsIn, terminalReceipt, hasOpenRow, isOp
 use showsGoalBar from "./motion.contract"
 
 members App
+  // The session of the page takes only its own rows. A listed row of another session has an id that names that session.
+  derive ownDrafts = drafts.filter(d => d.session == selectedSession and not d.row.startsWith("scoped"))
+  derive heldReplies = ownDrafts.filter(d => hasText(d) or d.id == replyId).map(d => d.row)
+  derive draftedReplies = ownDrafts.filter(d => hasText(d)).map(d => d.row)
   state savesGoal = false
   state goalSettles = false
   state continueSettles = false
