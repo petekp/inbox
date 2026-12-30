@@ -4,7 +4,7 @@ import type { SessionView } from './session-view'
 import type { Draft, DraftPointAnswer, Item, LastAction, PointSend, SentReply, UiState } from '../../types'
 import { answerKey } from '../domain/point-answers'
 import { itemWithSent, latestAnswers, sendsToKeep } from '../domain/point-sends'
-import { isResponse } from '../domain/responses'
+import { askedOf, isResponse } from '../domain/responses'
 import { holdsSent, isSamePart } from './draft-parts'
 import type { DraftParts, SentPart } from './draft-parts'
 
@@ -77,12 +77,32 @@ export const isReplySaved = (
   last.at !== sent.atBefore &&
   isSamePart({ text: last.reply.trim(), ...(last.points ? { points: last.points } : {}) }, sent)
 
-/** The rows with a response that no host has saved: its press is still out, or its failure still shows on the row. */
-export const unsavedResponses = (ui: UiState): ReadonlySet<string> =>
-  new Set([
-    ...Object.values(ui.pressesOut).flatMap(o => (isResponse(o.action) ? [o.rowId] : [])),
-    ...Object.keys(ui.errors),
-  ])
+/** What row `id` asks as `view` draws it, as `askedOf` hashes it, or undefined for a PR's row or one not listed. */
+export function askedIn(view: SessionView, id: string): string | undefined {
+  const row = allRows(view).find(r => r.id === id)
+  const entry = row?.item ?? row?.finding
+
+  return entry ? askedOf(entry) : undefined
+}
+
+/**
+ * The rows with a response that no host has saved, as they ask now: its press is still out, or its failure still
+ * shows on the row.
+ */
+export function unsavedResponses(ui: UiState, view: SessionView): ReadonlySet<string> {
+  const out = Object.values(ui.pressesOut).flatMap(o => (isResponse(o.action) ? [{ id: o.rowId, asked: o.asked }] : []))
+  const failed = Object.entries(ui.errors).map(([id, { asked }]) => ({ id, asked }))
+  const isAsAsked = (r: { id: string; asked?: string }) => r.asked === undefined || r.asked === askedIn(view, r.id)
+
+  return new Set([...out, ...failed].filter(isAsAsked).map(r => r.id))
+}
+
+/** Whether the last message from row `id` was not sent, or may not have been. */
+export function isRowUnsent(ui: UiState, view: SessionView, id: string): boolean {
+  const state = view.lastActions[id]?.delivery?.state
+
+  return ui.errors[id] !== undefined || state === 'failed' || state === 'unconfirmed'
+}
 
 /** Whether the host saved `sent` and still holds it, for its Cancel or until the agent can take it. */
 export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): boolean {

@@ -1,26 +1,30 @@
-import { firstWaiting, nextToOpen, openOnArrival } from '../../core/view/open-row'
+import { firstUnsent, firstWaiting, nextToOpen, openOnArrival } from '../../core/view/open-row'
 import { recordRows } from '../../core/view/arrivals'
 import type { advanceSelection as AdvanceSelection } from '../client-shared'
 
 export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, place, before]) => {
   const collapsed = new Set(place.collapsed)
   const pick = (
-    rows: { id: string; waiting: boolean; state?: string }[],
+    rows: { id: string; waiting: boolean; state?: string; feedbackTone?: string }[],
     chosen: string,
     previousIds: string[],
     previousIndex: number,
     restIds: string[] = [],
   ) => {
     const ids = rows.map(row => row.id)
+    const unsent = new Set(rows.flatMap(row => (row.state === 'open' && row.feedbackTone === 'error' ? [row.id] : [])))
     const waits = rows.map(row => ({
       id: row.id,
-      isWaiting: row.waiting,
+      isWaiting: row.waiting || unsent.has(row.id),
+      hasResponse: !row.waiting,
       isCollapsed: collapsed.has(row.id),
       isHeld: row.state === 'held',
     }))
     const selection = (id: string) => ({ id, ids, index: Math.max(0, ids.indexOf(id)) })
+    const wasListed = before.signature && before.session === inbox.key ? previousIds : undefined
+    const byItself = () => firstWaiting(waits) ?? firstUnsent(waits, wasListed, id => unsent.has(id)) ?? ''
     const noPreviousRows = !before.signature || previousIds.length === 0
-    if (!chosen && noPreviousRows) return selection(firstWaiting(waits) ?? '')
+    if (!chosen && noPreviousRows) return selection(byItself())
 
     const recorded = recordRows(before.signature ? { rows: new Set(previousIds) } : {}, { rows: ids })
     const remembered = chosen === 'closed' ? place.collapsed.findLast(id => recorded.seen.rows?.has(id)) : undefined
@@ -35,7 +39,7 @@ export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, pla
     let next = arrival ?? picked
     const isGone = next !== '' && !recorded.seen.rows?.has(next) && !restIds.includes(next)
     if (isGone) next = nextToOpen(waits, previousIndex).id ?? ''
-    if (!next) next = firstWaiting(waits) ?? ''
+    if (!next) next = byItself()
     return selection(next)
   }
   const asks = pick(inbox.asks, place.asksExpanded, before.askIds, before.askIndex)

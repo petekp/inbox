@@ -31,6 +31,32 @@ export function openOnArrival(rows: RowWait[], picked: string | null, added: rea
   return firstWaiting(rows, new Set(added))
 }
 
+/**
+ * With no row picked, `wasOpen`, the row that opened by itself at the last read, while it waits and another row would now
+ * open in its place, as when the agent rewrites a question above it. Null when nothing would move.
+ */
+export function stillOpen(rows: RowWait[], wasOpen: string | null | undefined): string | null {
+  const row = rows.find(r => r.id === wasOpen)
+  if (!row?.isWaiting || row.isCollapsed) return null
+
+  return firstWaiting(rows) === row.id ? null : row.id
+}
+
+/**
+ * With no row picked and none that opens by itself, the first row to wait on the person again since the last read, which
+ * listed `wasWaiting`, because its message was not sent or may not have been, as `isUnsent` says. Every other rule here
+ * passes over it, as over any row they responded to.
+ */
+export function firstUnsent(
+  rows: RowWait[],
+  wasWaiting: readonly string[] | undefined,
+  isUnsent: (id: string) => boolean,
+): string | null {
+  if (firstWaiting(rows) !== null || wasWaiting === undefined) return null
+
+  return rows.find(r => r.isWaiting && !r.isCollapsed && !wasWaiting.includes(r.id) && isUnsent(r.id))?.id ?? null
+}
+
 export function keptOpen(rows: RowWait[], added: readonly string[]): string | null {
   const arrivals = new Set(added)
   return rows.find(row => opensByItself(row) && !arrivals.has(row.id))?.id ?? null

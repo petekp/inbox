@@ -285,7 +285,7 @@ export function isPrTabRunning(prs: PrView[], lastActions: Record<string, LastAc
  * The rows of the PR blocks `prs` in drawn order, each block's review threads, failing checks, then cancelled checks,
  * and whether each still waits on the person: a thread not sent to the agent, a check whose Fix was not handed off. A
  * check a failing sibling cancelled waits on that sibling's Fix, not on the person. A comment or a check run newer than
- * the person's response makes its row new to them again.
+ * the person's response makes a waiting row new to them again. One GitHub gives no time does not.
  */
 export function prRowWaits(
   prs: PrView[],

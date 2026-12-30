@@ -58,6 +58,7 @@ import {
 } from './panel-lines'
 import type { Button, Entry, Group, Lead, Line } from './panel-lines'
 import { rowErrorOf } from '../../core/view/ui-controller'
+import { unsavedResponses } from '../../core/view/ui-controller-sent-reply'
 import type { PanelScreen, PanelUi } from './panel'
 
 function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
@@ -374,6 +375,7 @@ export function entriesOf(screen: PanelScreen, ui: PanelUi, tab: ShownTab, now: 
   if (!isRowTab(tab)) return pageEntries(screen, ui, now)
 
   const collapsed = new Set(screen.view.collapsed)
+  const responses = unsavedResponses(ui, screen.view)
   const entries = tab === 'prs' ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now)
   // A refused press's text shows on its row in place of the row's status, as long as the controller keeps it.
   const shown = (drawn: Line): Line => {
@@ -381,7 +383,9 @@ export function entriesOf(screen: PanelScreen, ui: PanelUi, tab: ShownTab, now: 
     const line = error === null ? withUnshownPress(drawn, screen, ui) : drawn
     const feedback = error === null ? line.feedback : { text: error, tone: 'error' as const, source: null }
 
-    return { ...line, feedback, ...(collapsed.has(line.id) ? { isCollapsed: true } : {}) }
+    const hasResponse = line.hasResponse || responses.has(line.id)
+
+    return { ...line, feedback, hasResponse, ...(collapsed.has(line.id) ? { isCollapsed: true } : {}) }
   }
 
   return entries.map(e => (e.kind === 'row' ? { ...e, line: shown(e.line) } : e))

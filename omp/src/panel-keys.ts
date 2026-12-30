@@ -12,7 +12,6 @@ import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { reduceUi } from '../../core/view/ui-controller'
 import { collapsedOf, isGuardedPress } from '../../core/view/ui-controller-selection'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
-import { unsavedResponses } from '../../core/view/ui-controller-sent-reply'
 import { withUnshownReplies } from '../../core/view/unshown-press'
 import { entriesOf } from './panel-entries'
 import { focusOf, isSelectable, isShut, linesOf, pageFocus, waitsOf } from './panel-lines'
@@ -110,8 +109,7 @@ export function selectedLine(lines: Line[], ui: PanelUi): Line | null {
   const isPrTabLine = id !== null && PR_TAB_LINE_IDS.includes(id)
   if (current && (isSelectable(current) || isCloseHeld || hasLostField || isPrTabLine)) return current
   if (isPrTabLine) return null
-  const responses = unsavedResponses(ui)
-  const waits = waitsOf(lines).map(w => ({ ...w, hasResponse: w.hasResponse || responses.has(w.id) }))
+  const waits = waitsOf(lines)
   const waiting = firstWaiting(waits)
   const opensResponded = new Set(waits.flatMap(w => (w.hasResponse && !w.isCollapsed ? [w.id] : [])))
   const canRest = (l: Line) =>

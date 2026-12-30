@@ -230,6 +230,14 @@ describe('Parity PR B', () => {
     const rewritten = asksOf(['i2', false], ['i3', true])
     expect(advanceSelection(['s3', rewritten, { ...place, asksExpanded: '' }, none]).asks).toBe('i3')
 
+    const failed = asksOf(['i2', false])
+    const failedRow = failed.asks[0]
+    if (!failedRow) throw new Error('expected a row')
+    failedRow.feedbackTone = 'error'
+    const unopened = { ...place, asksExpanded: '' }
+    expect(advanceSelection(['s3', failed, unopened, { ...none, askIds: [] }]).asks).toBe('i2')
+    expect(advanceSelection(['s3', failed, unopened, none]).asks).toBe('')
+
     const viewerUpdate = {
       format: 2,
       kind: 'viewer',

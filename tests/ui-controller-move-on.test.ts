@@ -34,6 +34,7 @@ const queuedReply: LastAction = {
   delivery: { state: 'queued', message: 'go with B' },
 }
 const SENT = { error: null, note: null, isUnconfirmed: false }
+const settle = { type: 'press-settled', pressId: 1, outcome: SENT } as const
 const openRow = (s: Session, ui: Parameters<typeof openRowOf>[0], now: number) =>
   openRowOf(ui, viewOf(s, ui, now), 'needsYou')
 
@@ -108,12 +109,38 @@ test('answering a question passes over one whose reply waits and opens the next 
   expect(openRow(closed, ui, LATER)).toBe('i3')
 })
 
+test('a question whose answer was not sent opens again when no other row is open', () => {
+  const one = sessionWith({ items: [question('i1')] })
+  const { closed, ui } = closeFirst(one)
+  expect(openRow(closed, ui, LATER)).toBe(null)
+  const failed = withLastAction(one, 'i1', {
+    ...discussed(question('i1')),
+    kind: 'mark',
+    action: 'answer',
+    delivery: { state: 'failed', reason: 'No session' },
+  })
+  expect(openRow(failed, read(ui, failed, LATER).ui, LATER)).toBe('i1')
+  expect(openRow(failed, openOn(failed).ui, T0)).toBe(null)
+  const back = read(ui, one, LATER).ui
+  expect(openRow(one, back, LATER)).toBe(null)
+  const refused = send(back, one, { ...settle, outcome: { ...SENT, error: 'No session' } }, LATER).ui
+  expect(openRow(one, refused, LATER)).toBe('i1')
+})
+
 test('a tab opened fresh passes over a question the person responded to', () => {
   const s = withLastAction(THREE, 'i1', discussed(question('i1')))
   expect(openRow(s, openOn(s).ui, T0)).toBe('i2')
 })
 
-const settle = { type: 'press-settled', pressId: 1, outcome: SENT } as const
+test('the row a tab opened by itself stays open when the agent rewrites one above it, or another look responds to it', () => {
+  const s = withLastAction(THREE, 'i1', discussed(question('i1')))
+  const { ui } = openOn(s)
+  const rewritten = withItems(s, [{ ...question('i1'), ask: 'Ship it now?' }, question('i2'), question('i3')])
+  expect(openRow(rewritten, read(ui, rewritten, LATER).ui, LATER)).toBe('i2')
+  const answeredElsewhere = withLastAction(s, 'i2', discussed(question('i2')))
+  expect(openRow(answeredElsewhere, read(ui, answeredElsewhere, LATER).ui, LATER)).toBe('i2')
+})
+
 const repliedOn = (id: string, by: 'key' | 'click' = 'key', s = THREE) => {
   const picked = send(openOn(s).ui, s, { type: 'select', tab: 'needsYou', id, by: 'key' }, LATER)
 

@@ -1,8 +1,8 @@
-import { listWaits, steppedIndex } from './action-plan'
+import { listWaits } from './action-plan'
 import { turnsAgain } from './click-run'
 import { foldAllOn } from './fold-all'
-import { firstWaiting, nextToOpen, openOnArrival, type RowWait } from './open-row'
-import { prMarkId, prRowWaits } from './pr-rows'
+import { firstUnsent, firstWaiting, nextToOpen, openOnArrival, stillOpen, type RowWait } from './open-row'
+import { prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
 import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
@@ -18,7 +18,7 @@ import {
   type UiStep,
   withCommands,
 } from './ui-controller-types'
-import { isReplyTaken, unsavedResponses } from './ui-controller-sent-reply'
+import { isReplyTaken, isRowUnsent, unsavedResponses } from './ui-controller-sent-reply'
 import type { Tab } from '../../types'
 
 /**
@@ -58,7 +58,7 @@ export function collapsedOf(ui: UiState, view: SessionView): string[] {
 /** The rows `tab` lists in drawn order, with what decides whether each opens by itself. */
 export function tabWaits(ui: UiState, view: SessionView, tab: Tab): RowWait[] {
   const collapsed = collapsedOf(ui, view)
-  const responses = unsavedResponses(ui)
+  const responses = unsavedResponses(ui, view)
   const waits =
     tab === 'prs'
       ? prRowWaits(openPrViews(view.prs.drawn), view.lastActions, collapsed)
@@ -227,10 +227,14 @@ export function readCursors(
     const picked = next.selection[tab].id
     const isOpenRowUnseen = picked === null && next.shownSince === null
     const isPickedFieldOpen = picked !== null && writingOn(next) === picked
-    const arrived = isOpenRowUnseen || isPickedFieldOpen ? null : openOnArrival(waits, picked, added[tab] ?? [])
-    if (arrived !== null)
-      next = withCursor(next, tab, { id: arrived, index: waits.findIndex(r => r.id === arrived), guard: null })
-    next = { ...next, waitingSeen: { ...next.waitingSeen, [tab]: waits.filter(r => r.isWaiting).map(r => r.id) } }
+    const wasOpen = picked === null && tab === next.tab ? next.openedByItself?.[tab] : null
+    const arrived = openOnArrival(waits, picked, added[tab] ?? [])
+    const isUnsent = (rowId: string) => isRowUnsent(step.ui, view, rowId)
+    const kept = isOpenRowUnseen || isPickedFieldOpen ? null : (stillOpen(waits, wasOpen) ?? arrived)
+    const id = kept ?? (picked === null ? firstUnsent(waits, next.waitingSeen[tab], isUnsent) : null)
+    if (id !== null) next = withCursor(next, tab, { id, index: waits.findIndex(r => r.id === id), guard: null })
+    const waitingSeen = { ...next.waitingSeen, [tab]: waits.filter(r => r.isWaiting).map(r => r.id) }
+    next = { ...next, waitingSeen, openedByItself: { ...next.openedByItself, [tab]: firstWaiting(waits) } }
     step = { ui: next, commands }
   }
 
@@ -283,34 +287,6 @@ export function selectRow(
   const heldClose = without(ui.heldClose, tab)
 
   return { ...withCursor(ui, tab, { id, index, guard }), typing, pointsPage, heldClose }
-}
-
-/**
- * Where j or k starts from while the cursor is on a PR's block, which most looks leave out of `ids`: between the rows
- * drawn before the block's own rows and those drawn after its title. Null while the cursor is on no open PR's block.
- */
-function stepStartOnPr(view: SessionView, id: string, by: 1 | -1, ids: string[]): number | null {
-  const prs = openPrViews(view.prs.drawn)
-  const at = prs.findIndex(pr => prMarkId(pr.ref) === id)
-  if (at < 0) return null
-  const rowsOf = (views: typeof prs) => new Set(prRowWaits(views, view.lastActions).map(r => r.id))
-  const [before, after] = [rowsOf(prs.slice(0, at)), rowsOf(prs.slice(at))]
-  const firstAfter = ids.findIndex(x => after.has(x))
-  const gap = firstAfter >= 0 ? firstAfter : ids.findLastIndex(x => before.has(x)) + 1
-
-  return by === 1 ? gap - 1 : gap
-}
-
-/** j or k: the next or previous id in the look's own selectable order. */
-export function stepSelection(ui: UiState, view: SessionView, by: 1 | -1, ids: string[], now: number): UiState {
-  const selected = selectedOf(ui, view, ui.tab) ?? ''
-  const listedAt = ids.indexOf(selected)
-  const at = listedAt < 0 ? (stepStartOnPr(view, selected, by, ids) ?? listedAt) : listedAt
-  const next = steppedIndex(at, by, ids.length)
-
-  const id = ids[next]
-
-  return id === undefined ? ui : selectRow(ui, view, ui.tab, id, 'key', now)
 }
 
 const revealOf = (tab: Tab, id: string): UiCommand => ({ kind: 'reveal', tab, id, closedId: null, isOpening: true })

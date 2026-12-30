@@ -26,11 +26,11 @@ import {
   selectRow,
   setStatusFold,
   settleHeldClose,
-  stepSelection,
   tabWaits,
   titlePress,
   withCursor,
 } from './ui-controller-selection'
+import { stepSelection } from './ui-controller-step'
 import {
   closed,
   follow,

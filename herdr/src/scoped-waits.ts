@@ -2,7 +2,7 @@ import { hasAskResponse, isResponse } from '../../core/domain/responses'
 import { scopedFindingId } from '../../core/view/coordinator-page'
 import type { RowWait } from '../../core/view/open-row'
 import { scopedAskId } from '../../core/view/scoped-plan'
-import type { ScopedView } from '../../core/view/scoped-view'
+import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { isUndelivered } from './out'
 import type { RowSession } from './row-inputs'
@@ -22,6 +22,26 @@ function hasUnsavedResponse(rowId: string, session: RowSession | undefined): boo
   const line = lines[rowId]
 
   return (line !== undefined && isUndelivered(line)) || outs.some(o => o.rowId === rowId && isResponse(o.action))
+}
+
+/**
+ * Whether the last message from a row was not sent, or may not have been: this look's queue says so, or the row's own
+ * session, whose line on it then reads as an error.
+ */
+export function isScopedUnsent({ view, lookup, pressErrors }: ScopedRows): (id: string) => boolean {
+  const isUnsent = (row: ScopedAskRow | ScopedFindingRow) => {
+    const { id, feedback } = 'ask' in row ? row.ask : row.finding
+    const line = lookup(row.sessionKey)?.queue.lines[id]
+
+    return line !== undefined ? isUndelivered(line) : feedback?.tone === 'error'
+  }
+  const unsent = new Set([
+    ...view.asks.filter(isUnsent).map(scopedAskId),
+    ...view.findings.filter(isUnsent).map(scopedFindingId),
+    ...(pressErrors?.keys() ?? []),
+  ])
+
+  return id => unsent.has(id)
 }
 
 /** Rows `ids` of a list of several sessions, which wait on the person, with what keeps each from opening by itself. */
