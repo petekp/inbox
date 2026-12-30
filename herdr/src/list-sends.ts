@@ -70,7 +70,8 @@ export class ListSends {
   ): boolean {
     const { sessionKey, press, uiPressId } = sent
     const entry = this.host.provider.entryOf(sessionKey)
-    entry?.keepAsked(pressRowId(press))
+    const drawn = run.terms.preconditions.find(c => c.kind === 'row-version' && c.row === pressRowId(press))
+    entry?.keepAsked(press, null, drawn?.kind === 'row-version' ? drawn.version : undefined)
     const queue = entry?.queue
     const checked = (later: ScopeContext, end: UnstartedEnd) => {
       if (end !== 'went-out') queue?.forget('scoped', uiPressId)
