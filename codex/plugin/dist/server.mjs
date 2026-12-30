@@ -790,11 +790,12 @@ function isRemoteCommandPress(value) {
   const choice = isChoiceId(p.id) && (p.action === "type" || p.action === "undo");
   if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id)) return false;
   const hasText = p.action === "type" || p.action === "start-goal";
-  const fields = hasText ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
+  const isGoalEdit = p.id === "goal" && p.action === "type" && "from" in p;
+  const fields = isGoalEdit ? ["action", "id", "text", "from"] : hasText ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key))) return false;
   if (hasText || p.action === "answer") {
-    const text = hasText ? p.text : p.option;
-    return typeof text === "string" && text.trim() !== "" && text.length <= 8e3;
+    const texts = [hasText ? p.text : p.option, ...isGoalEdit ? [p.from] : []];
+    return texts.every((text) => typeof text === "string" && text.trim() !== "" && text.length <= 8e3);
   }
   return p.action !== "step" || typeof p.step === "number" && Number.isInteger(p.step) && p.step >= 0 && p.step < 256 && typeof p.label === "string" && p.label.trim() !== "" && p.label.length <= 256;
 }
