@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-30T19:33:18.475Z. 1368537 characters follow.
+// Built at 2026-12-30T21:32:20.193Z. 1370223 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2049,16 +2049,32 @@ function suggestionsFor(o, now) {
   const settled = [...o.removedGoals, ...o.goal ? [o.goal.text] : []];
   return (o.suggestions ?? []).filter((s, n, all) => ![...settled, ...all.slice(0, n).map((x) => x.text)].some((goal) => restatesGoal(s.text, goal)));
 }
+var offeredSuggestion = (o, text, now) => suggestionsFor(o, now).find((s) => s.text === text);
+var milestonesOf = (o, steps, now) => steps.map((name, n) => ({
+  id: `m${o.nextMilestoneId + n}`,
+  name,
+  status: "queued",
+  text: "",
+  was: null,
+  changedAt: now,
+  closedAt: null
+}));
+function withTypedGoal(o, text, now, from) {
+  const typed = setTypedGoal(withoutUndoneGoal(o, text), text, now);
+  const suggestion = from === undefined ? undefined : offeredSuggestion(o, from, now);
+  const isNewGoal = typed.goal?.isAwaitingMilestones === true && typed.goal !== o.goal;
+  if (suggestion === undefined || typed.goal === null || !isNewGoal)
+    return typed;
+  const milestones = milestonesOf(o, suggestion.steps, now);
+  return withoutLinksTo({
+    ...withFinishedKept(typed),
+    goal: { ...typed.goal, isAwaitingMilestones: false },
+    milestones,
+    nextMilestoneId: o.nextMilestoneId + milestones.length
+  }, milestones);
+}
 function startSuggestion(o, { text, steps }, now) {
-  const milestones = steps.map((name, n) => ({
-    id: `m${o.nextMilestoneId + n}`,
-    name,
-    status: n === 0 ? "working" : "queued",
-    text: "",
-    was: null,
-    changedAt: now,
-    closedAt: null
-  }));
+  const milestones = milestonesOf(o, steps, now).map((m, n) => n === 0 ? { ...m, status: "working" } : m);
   const { goal, goalRemoved, serves, askSubjects, prSubjects } = o;
   return withoutLinksTo({
     ...withFinishedKept(withoutUndoneGoal(o, text)),
@@ -2986,7 +3002,7 @@ function goalPressed(ledger, p, record, now, last) {
   }
   if (p.action !== "type")
     return { stale: true };
-  const typed = setTypedGoal(withoutUndoneGoal(o, p.text), p.text, now);
+  const typed = withTypedGoal(o, p.text, now, p.from);
   if (typed === o)
     return unchanged;
   if (o.goal === null || typed.goal === null || !canUndoStart(o))
@@ -2999,11 +3015,10 @@ function goalPressed(ledger, p, record, now, last) {
   return { ...changed(typed), last: record("handoff"), effects: [{ kind: "send", text, by: null }] };
 }
 var isGoalStartPress = (p) => p.action === "start-goal" || p.action === "undo";
-var suggestionToStart = (o, text, now) => suggestionsFor(o, now).find((s) => s.text === text);
 function goalStartPressed(ledger, p, record, now, last, hold, takeBack) {
   const o = statusIn(ledger);
   if (p.action === "start-goal") {
-    const suggestion = suggestionToStart(o, p.text, now);
+    const suggestion = offeredSuggestion(o, p.text, now);
     if (suggestion === undefined)
       return { stale: true };
     return {
@@ -4114,7 +4129,7 @@ var SOMETHING_ELSE = {
   emphasis: "quiet"
 };
 var suggestedGoals = (o, now) => o === null ? [] : suggestionsFor(o, now).map((s) => ({ id: suggestionId(s.text), ...s }));
-var leadKeys = (text) => [
+var suggestionKeys = (text) => [
   {
     press: { action: "start-goal", text },
     label: START_GOAL_LABEL,
@@ -4125,6 +4140,12 @@ var leadKeys = (text) => [
   { press: { action: "type-goal", text }, label: "Edit", hotkey: "e", kind: "view", emphasis: "normal" }
 ];
 var openGoalDraft = ({ typing, drafts }) => typing === GOAL_KEYS_ID ? drafts[GOAL_KEYS_ID] ?? {} : null;
+function withEditedSuggestion(p, { drafts }, { suggested }) {
+  const from = drafts[GOAL_KEYS_ID]?.seed;
+  const isGoalTyped = p.action === "type" && p.id === GOAL_KEYS_ID;
+  const isSuggestion = suggested.some((s) => s.text === from);
+  return isGoalTyped && isSuggestion ? { ...p, from } : p;
+}
 function suggestedPart({ suggested, goal }, isUnfolded, goalDraft) {
   const lead = suggested.find((s) => isUnfolded(s.id)) ?? suggested[0];
   if (lead === undefined)
@@ -4137,7 +4158,7 @@ function suggestedPart({ suggested, goal }, isUnfolded, goalDraft) {
   return {
     lead,
     fieldAt,
-    keys: fieldAt === "lead" ? [] : leadKeys(lead.text),
+    keys: fieldAt === "lead" ? [] : suggestionKeys(lead.text),
     others: suggested.flatMap((s) => s.id === lead.id ? [] : [{ id: s.id, text: s.text, key: toggleFold(s.id, s.text) }]),
     somethingElse: SOMETHING_ELSE
   };
@@ -7078,7 +7099,7 @@ function milestoneOf(saved) {
     ...status === "done" && m.isDoneByAgent === true ? { isDoneByAgent: true } : {}
   };
 }
-function milestonesOf(saved) {
+function milestonesOf2(saved) {
   return (Array.isArray(saved) ? saved : []).map(milestoneOf).filter((m) => m !== null);
 }
 var isStringRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -7127,7 +7148,7 @@ function goalWorkOf(saved) {
   const serves = Object.entries(r.serves).filter((e) => typeof e[1] === "string");
   const asks = Object.entries(r.askSubjects).filter((e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string"));
   return {
-    milestones: milestonesOf(r.milestones),
+    milestones: milestonesOf2(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks),
     prSubjects: savedWorkLinks(r.prSubjects)
@@ -7137,7 +7158,7 @@ function droppedMilestoneIds(milestones) {
   return new Set(milestones.filter((m) => m.status === "dropped").map((m) => m.id));
 }
 function goalFields(o, subjects) {
-  const milestones = milestonesOf(o.milestones);
+  const milestones = milestonesOf2(o.milestones);
   const dropped = droppedMilestoneIds(milestones);
   const live = new Map(milestones.filter((m) => !dropped.has(m.id)).map((m) => [m.id, m]));
   const names = new Map(subjects.map((s) => [s.id, s.name]));
@@ -7153,7 +7174,7 @@ function goalFields(o, subjects) {
   const keys = saved.flatMap((d) => typeof d === "string" ? [nameKey(d)] : []);
   const removed = [...new Set(keys)].filter((key) => key !== "");
   const goal = goalOf(o.goal);
-  const pastSteps = milestonesOf(o.pastSteps).slice(-PAST_STEPS_KEPT);
+  const pastSteps = milestonesOf2(o.pastSteps).slice(-PAST_STEPS_KEPT);
   const suggestions = suggestionsOf(o.suggestions).slice(0, SUGGESTIONS_MAX);
   const goalStarted = goalStartedOf(o.goalStarted);
   const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT);
@@ -11612,10 +11633,14 @@ function draftSending(ui, view, row, sent, now) {
   const draft = isPriorOver ? withoutPart(before, prior) : withPrior;
   return sent.points ? { text: "", ...draft, since, points: { ...sent.points } } : { ...withPart(draft, sent, since), since };
 }
+var takesBackReply = (action, id) => action === "undo" && id !== GOAL_KEYS_ID;
 function sentFate(ui, view, row, now) {
   const sent = ui.sentReplies[row];
   if (sent === undefined)
     return "keep";
+  const isGoalSaved = row === GOAL_KEYS_ID && (sent.isConfirmed || isReplySaved(sent, view.lastActions[row]));
+  if (isGoalSaved)
+    return "release";
   const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now);
   return replyFate(sent, view.lastActions[row], isOut);
 }
@@ -11656,7 +11681,7 @@ function replyKept(ui, view, row, isOver, now) {
 function releasedDrafts(ui, view, now) {
   let next = ui;
   for (const row of Object.keys(ui.sentReplies)) {
-    const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && o.action === "undo");
+    const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && takesBackReply(o.action, row));
     if (isTakingBack || ui.restoring?.id === row)
       continue;
     const prior = next.sentReplies[row];
@@ -11670,7 +11695,8 @@ function releasedDrafts(ui, view, now) {
       next = replyKept(next, view, row, fate === "keep", now);
     const sent = next.sentReplies[row];
     const last = view.lastActions[row];
-    const isQueued = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === "queued";
+    const isWaitingToSend = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === "queued";
+    const isQueued = isWaitingToSend && row !== GOAL_KEYS_ID;
     if (!(fate === "release" || isQueued) || writingOn(next) === row)
       continue;
     const isCleared = !sent?.isDraftCleared && isSentDraft(next, row);
@@ -11752,6 +11778,7 @@ function undoEnded(ui, id, isConfirmed, now) {
   const pointsPage = ui.pointsPage?.id === id && isAsSent ? null : ui.pointsPage;
   return { ...ui, typing, pointsPage, restoring: isRestoring ? null : ui.restoring };
 }
+var followed = (pressesOut) => Object.fromEntries(Object.entries(pressesOut).map(([id, o]) => [id, o.rowId === GOAL_KEYS_ID ? { ...o, isFollowed: true } : o]));
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
 function replyPartOf(p, view) {
   if (p.action === "type")
@@ -11787,7 +11814,8 @@ function press(ui, view, p, by, now) {
   const isReply = reply !== null;
   const lastSent = ui.sentReplies[rowId];
   const isOtherReply = isReply && !(lastSent && isSamePart(lastSent, reply));
-  const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some((o) => o.rowId === rowId && o.action === action);
+  const isSameOut = (o) => o.rowId === rowId && o.action === action && !o.isFollowed;
+  const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(isSameOut);
   const isBlank = reply !== null && (reply.points ? Object.keys(reply.points).length === 0 : reply.text === "");
   const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId);
   if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now))
@@ -11814,10 +11842,10 @@ function press(ui, view, p, by, now) {
   let next = {
     ...ui,
     nextPressId: pressId + 1,
-    pressesOut: { ...ui.pressesOut, [pressId]: out },
+    pressesOut: { ...rowId === GOAL_KEYS_ID ? followed(ui.pressesOut) : ui.pressesOut, [pressId]: out },
     errors,
     notes,
-    ...p.action === "undo" ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}
+    ...takesBackReply(p.action, rowId) ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}
   };
   if (reply !== null) {
     next = {
@@ -11834,7 +11862,13 @@ function press(ui, view, p, by, now) {
     next = withCursorKeptOn(next, ui, view, rowId);
   const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId;
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null };
-  return withCommands(next, { kind: "press", pressId, press: p, holds, when: drawnPreconditions(view, p) });
+  return withCommands(next, {
+    kind: "press",
+    pressId,
+    press: withEditedSuggestion(p, ui, view.statusPage),
+    holds,
+    when: drawnPreconditions(view, p)
+  });
 }
 function settledOf(view, id) {
   const row = allRows(view).find((r) => r.id === id)?.state;
@@ -11893,7 +11927,7 @@ function pressSettled(ui, view, pressId, outcome, now) {
     const isRefused = outcome.error !== null || outcome.note !== null;
     next = isRefused ? replyKept(next, view, row, true, now) : { ...next, sentReplies: { ...next.sentReplies, [row]: { ...sent, isConfirmed } } };
   }
-  if (out.action === "undo")
+  if (takesBackReply(out.action, row))
     next = undoEnded(next, row, isConfirmed, now);
   const restored = selectRestored(next, view, now);
   next = restored.ui;
