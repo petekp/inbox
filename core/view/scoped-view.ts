@@ -20,6 +20,7 @@ import {
 } from '../domain/session-tree'
 import { withToolInWords } from '../domain/claude-tool-words'
 import { consolidateDegraded, type DegradedSource, type ScopedDegradedSource } from './degraded'
+import { repeatedFindings, type SameFindings } from './same-findings'
 import { settledAsk, settledFinding, type SettledRow } from './scoped-settled'
 
 /** Globally unique key (`${sessionKey}/${rowId}`) for cross-session view reconciliation and motion. */
@@ -199,6 +200,8 @@ export function buildScopedView(
     mode?: 'desktop' | 'mobile'
     focusedSessionKey?: SessionKey | null
     settled?: ReadonlyMap<SessionKey, readonly SettledRow[]>
+    /** The findings known to name the same fault, which a page of several sessions shows once. */
+    sameFindings?: SameFindings
   },
   fullTree = buildSessionTree(input.summaries),
 ): ScopedView {
@@ -206,6 +209,9 @@ export function buildScopedView(
   const unreadKeys = new Set(input.unreadSessionKeys)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
+  const uncertain = (input.degradedSources ?? []).flatMap(d => d.affectedSessionKeys)
+  const known = { tree: fullTree, unread: input.unreadSessionKeys ?? [], uncertain }
+  const isRepeated = repeatedFindings(isMultiSession ? (input.sameFindings ?? []) : [], inScope, known)
   const drawnAgents = inScope.filter(s => s.state !== 'ended').map(s => agentName(s.agent)?.toLowerCase())
   const agentsInScope = new Set(drawnAgents.filter(Boolean))
   const shownAgent = (agent: string) => (agentsInScope.size > 1 ? agentName(agent) : null)
@@ -293,13 +299,15 @@ export function buildScopedView(
         if (s.state === 'waiting' || s.asks.length > 0) waiting++
       }
       for (const ask of s.asks) rawAsks.push(toScopedAsk(s, ask))
-      for (const finding of s.findings) findings.push(toScopedFinding(s, finding))
+      const isLeftOut = (id: string) => isRepeated({ sessionKey: s.sessionKey, id })
+      for (const finding of s.findings) if (!isLeftOut(finding.id)) findings.push(toScopedFinding(s, finding))
       const openIds = new Set([...s.asks, ...s.findings].map(r => r.id))
       for (const r of input.settled?.get(s.sessionKey) ?? []) {
         if (openIds.has(r.row.id)) continue
-        if (r.row.type === 'finding')
+        if (r.row.type === 'finding') {
+          if (isLeftOut(r.row.id)) continue
           settled.findings.push({ ...toScopedFinding(s, settledFinding(r.row)), settled: r })
-        else settled.asks.push({ ...toScopedAsk(s, settledAsk(r.row)), settled: r })
+        } else settled.asks.push({ ...toScopedAsk(s, settledAsk(r.row)), settled: r })
       }
       for (const pr of s.prs) {
         const refKey = pr.ref.toLowerCase()
