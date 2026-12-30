@@ -80,7 +80,7 @@ export const suggestNone: Replay = {
     ledger: {
       turn: 3,
       overview: overview({
-        head: { title: 'Recipe app', description: 'Nothing is under way' },
+        head: { title: 'Star ratings', description: 'Nothing is under way' },
         subjects: [subject('s1', 'done', 'Star ratings', 'show on every recipe', -40)],
         lastLookAt: minutes(-20),
       }),
