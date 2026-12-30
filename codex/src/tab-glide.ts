@@ -279,6 +279,41 @@ export function stopFadeOut(el: HTMLElement) {
   if (f?.to === 0) f.anim.cancel()
 }
 
+/** The fades of titles' lower lines, by the element whose lines they fade. */
+const lowerFades = new WeakMap<HTMLElement, Animation>()
+
+/**
+ * Fades the lines of `el` that start `cut` px below its top, its lower lines, from `from` to `to`, after `delay` ms.
+ * The lines above them show whole. A fade that `hold`s keeps its last frame.
+ */
+export function fadeLower(el: HTMLElement, cut: number, from: number, to: number, ms: number, hold = false, delay = 0) {
+  lowerFades.get(el)?.cancel()
+  el.style.maskImage = `linear-gradient(#000 ${cut}px, rgb(0 0 0 / var(--lower)) ${cut}px)`
+  const frames = [from, to].map(lower => ({ '--lower': lower }))
+  const anim = play(el, frames, { duration: ms, delay, easing: FADE_EASING, fill: fillOf(hold, delay) })
+  lowerFades.set(el, anim)
+  const isLast = () => lowerFades.get(el) === anim
+  if (!hold)
+    anim.finished.then(
+      () => isLast() && stopLower(el),
+      () => {},
+    )
+}
+
+/** The opacity a fade draws `el`'s lower lines at now, or null when none has drawn them since its last cancel. */
+export function lowerShown(el: HTMLElement): number | null {
+  const anim = lowerFades.get(el)
+  const lower = parseFloat(getComputedStyle(el).getPropertyValue('--lower'))
+
+  return anim && anim.playState !== 'idle' && !Number.isNaN(lower) ? lower : null
+}
+
+/** Ends any fade of `el`'s lower lines, so they show whole. */
+export function stopLower(el: HTMLElement) {
+  lowerFades.get(el)?.cancel()
+  el.style.maskImage = ''
+}
+
 /**
  * Fades `el`'s `pseudo` in on `row`'s fade in, from the opacity that fade starts at and at the point it has reached,
  * so a connector drawn as a pseudo-element shows as the row it joins does. With no row fading in, it fades in over

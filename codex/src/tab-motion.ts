@@ -14,8 +14,9 @@ import type { SpringState } from '../../core/view/springs'
 import { tabState, entering, closingFolds, drawnRows, root } from './tab-state'
 import { drawsAtRest } from './tab-sight'
 import { later } from './tab-host'
-import { fadeForms, formHoldMs, swapsForm, takenPartsShown, takenTitleShown } from './tab-form-swap'
+import { fadeForms, formHoldMs, swapsForm, takenPartsShown, takenTitleDrawn } from './tab-form-swap'
 import { fadeGoalTextIn } from './tab-goal-text'
+import type { TitleDrawn } from './tab-title-forms'
 import { atEndGlides, drawnLine, glideLine, openTitle, releaseLine, showClosedLine } from './tab-title-motion'
 import type { DrawnLine } from './tab-title-motion'
 import {
@@ -49,7 +50,7 @@ type Drawn = {
   openTop: number | null
   openPart: Element | null
   openShown: number
-  titleShown: number
+  titleDrawn: TitleDrawn
   partsShown: number[]
   opacity: number
   pads: string
@@ -79,7 +80,7 @@ export function measure(): Drawing {
       openTop: part ? topIn(el, part) : null,
       openPart: part,
       openShown: part instanceof HTMLElement ? opacityOf(part) : 1,
-      titleShown: takenTitleShown(el),
+      titleDrawn: takenTitleDrawn(el),
       partsShown: drawnRows.has(key) ? takenPartsShown(el) : [],
       opacity: opacityOf(el),
       pads: padsOf(el),
@@ -241,7 +242,8 @@ function moveOne(el: HTMLElement, was: Drawn | undefined, changed: ReadonlySet<s
   if (changed.has(key) && swapsForm(el)) {
     const holdMs = Math.max(0, formHoldMs(key, drawnAt - sinceMs, was?.partsShown) - sinceMs)
     const isFaint = drawnRows.get(key)?.track?.entersFaint === true
-    fadeForms(el, was?.openShown ?? 1, was?.titleShown ?? 0, was?.partsShown ?? [], sinceMs, holdMs, isFaint)
+    const titleWas = was?.titleDrawn ?? { shown: 0, isShort: false, lower: 1 }
+    fadeForms(el, was?.openShown ?? 1, titleWas, was?.partsShown ?? [], sinceMs, holdMs, isFaint)
   }
 }
 

@@ -3,12 +3,26 @@ import {
   enterDelayMs,
   LEAVE_FADE_MS,
   SLIDE_PX,
-  titleFades,
+  titleChange,
   titleSwapMs,
 } from '../../core/view/row-motion'
 import { FRAME_MS } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
-import { fade, fadeShown, glide, glides, isFadingOut, isRunning, springOf, stopFadeOut, waitLeftMs } from './tab-glide'
+import {
+  fade,
+  fadeLower,
+  fadeShown,
+  glide,
+  glides,
+  isFadingOut,
+  isRunning,
+  lowerShown,
+  springOf,
+  stopFadeOut,
+  stopLower,
+  waitLeftMs,
+} from './tab-glide'
+import { lowerTop, TITLE } from './tab-title-forms'
 
 /**
  * A row's line. While the row opens or closes it draws the title, wrapped as the open row's is, with its after-label,
@@ -26,36 +40,56 @@ const fullOf = (line: HTMLElement) => line.querySelector<HTMLElement>(':scope > 
 
 /**
  * A row's title while its line moves: `full` is the title as the open row draws it, in flow, and `short` the same text
- * cut to the closed row's lines, over the first lines of `full`. Both show only while one fades to the other.
+ * cut to the closed row's lines, over the first lines of `full`. Only one of them shows at a time.
  */
-function titleOf(line: HTMLElement): { full: HTMLElement; short: HTMLElement } | null {
+type MovingTitle = { full: HTMLElement; short: HTMLElement }
+
+function titleOf(line: HTMLElement): MovingTitle | null {
   const full = fullOf(line)
   const short = line.querySelector<HTMLElement>(':scope > .text.short')
 
   return full && short ? { full, short } : null
 }
 
+/** Where the lines of a title that its closed form lacks start, in px from its top, or null when it lacks none. */
+function lowerTopOf({ full, short }: MovingTitle): number | null {
+  const [whole, clamped] = [full, short].map(text => text.querySelector<HTMLElement>(TITLE))
+
+  return whole && clamped ? lowerTop(full, whole, clamped) : null
+}
+
 /**
- * Fades a title from its closed form to its open form, or back, after `delay` ms, as `titleFades` times it, or in one
- * frame when not `isFaded`. Each form fades from the opacity it shows now, so a fade that turns back never blinks.
+ * Changes a title from its closed form to its open form `opensAt` ms from now, or back, as `titleChange` times it, or in
+ * one draw when not `isFaded`. Only the lines its closed form lacks fade, from the opacity they show now, so a fade that
+ * turns back never blinks. A status after a title that has such lines draws in another place in each form. The closed
+ * form's goes before its title does, and comes once its title shows.
  */
-function swapTitle(
-  { full, short }: { full: HTMLElement; short: HTMLElement },
-  isOpen: boolean,
-  delay: number,
-  isFaded = true,
-) {
-  const { taken, left } = titleFades(isOpen)
-  const [toFull, toShort] = isOpen ? [taken, left] : [left, taken]
-  const ms = (f: typeof taken) => (isFaded ? f.ms : 0)
-  const after = (f: typeof taken) => delay + (isFaded ? f.delayMs : 0)
-  fade(full, fadeShown(full) ?? (isOpen ? 0 : 1), isOpen ? 1 : 0, ms(toFull), !isOpen, false, after(toFull))
-  fade(short, fadeShown(short) ?? (isOpen ? 1 : 0), isOpen ? 0 : 1, ms(toShort), true, false, after(toShort))
+function swapTitle(title: MovingTitle, isOpen: boolean, opensAt: number, isFaded = true) {
+  const { full, short } = title
+  const { upperAt, lower } = titleChange(isOpen, opensAt)
+  const swapsAt = isFaded ? upperAt : 0
+  const shortShown = fadeShown(short) ?? (isOpen ? 1 : 0)
+  const cut = lowerTopOf(title)
+  fade(full, fadeShown(full) ?? (isOpen ? 0 : 1), isOpen ? 1 : 0, 0, !isOpen, false, swapsAt)
+  fade(short, shortShown, isOpen ? 0 : 1, 0, true, false, swapsAt)
+  const statuses = statusesOf(short).filter(part => isOpen || !part.matches('.open-only'))
+  if (cut === null) {
+    stopLower(full)
+    statuses.forEach(stopFadeOut)
+    return
+  }
+  const from = lowerShown(full) ?? 1 - lower.to
+  fadeLower(full, cut, from, lower.to, isFaded ? lower.ms : 0, !isOpen, isFaded ? lower.delayMs : 0)
+  for (const part of statuses) {
+    const shown = fadeShown(part) ?? shortShown
+    if (isOpen) fade(part, shown, 0, LEAVE_FADE_MS, true, false, Math.max(0, swapsAt - LEAVE_FADE_MS))
+    else fade(part, shown, 1, ENTER_FADE_MS, false, false, shortShown > 0.5 ? 0 : swapsAt)
+  }
 }
 
 /**
  * Starts an opening row's title move, after `delay` ms. The line moves from the closed title's height to the open
- * title's, with the title in its closed form, and the title fades to its open form once the line comes to rest
+ * title's, with the title in its closed form, and the title takes its open form once the line comes to rest
  * (`titleSwapMs`). A line that was held or gliding, as when the open turns a close back, moves from where it was,
  * `held`, and may shrink to the open title's height. A line already at the open title's height shows the open form at once.
  */
@@ -80,10 +114,12 @@ export function openTitle(el: HTMLElement, delay: number, held: SpringState | nu
 /** The statuses a closing row's line draws only while it draws its open form, in both forms of its title. */
 const openAftersOf = (line: HTMLElement) => [...line.querySelectorAll<HTMLElement>(':scope > .text > .open-only')]
 
+/** The status parts of one form of a row's title. */
+const statusesOf = (text: HTMLElement) => [...text.querySelectorAll<HTMLElement>(':scope > .part:not(.title-part)')]
+
 /** The status parts of a row's line, in both forms of its title. */
-const aftersOf = (line: HTMLElement) => [
-  ...line.querySelectorAll<HTMLElement>(':scope > .text > .part:not(.title-part)'),
-]
+const aftersOf = (line: HTMLElement) =>
+  [...line.querySelectorAll<HTMLElement>(':scope > .text')].flatMap(text => statusesOf(text))
 
 /** Whether a closing row's line draws a status only its open form has, which the closed line `to` px tall lacks room for. */
 function dropsOpenAfter(line: HTMLElement, to: number): boolean {
@@ -101,12 +137,13 @@ export function closedLineHeight(line: HTMLElement, to: number): number {
 }
 
 /**
- * Starts a closing row's title move, from the line's height `from` to the closed title's height `to`. The title fades to
- * its closed form while the line holds its height, as the row's panel fades out, and the line shrinks after `delay` ms,
- * with its row. A line that holds too briefly for the fade takes the closed form at once. A title the closed form shows
- * whole keeps its full form, unless an open it turns back had hidden it. A status only the open form draws, which the
- * closed line has no room for, fades out with the title, or goes at once with it, so the shrinking line never cuts it.
- * Returns the height the line comes to rest at, `end`, and where its spring starts, `start`.
+ * Starts a closing row's title move, from the line's height `from` to the closed title's height `to`. The lines
+ * the closed title lacks fade out while the line holds its height, as the row's panel does, then the title takes its
+ * closed form, and the line shrinks after `delay` ms, with its row. A line that holds too briefly for the fade takes the
+ * closed form at once. A title the closed form shows whole keeps its full form, unless an open it turns back had hidden
+ * it. A status only the open form draws, which the closed line has no room for, fades out with the title's lower lines,
+ * or goes at once with them, so the shrinking line never cuts it. Returns the height the line comes to rest at, `end`,
+ * and where its spring starts, `start`.
  */
 export function closeTitle(
   line: HTMLElement,
@@ -156,7 +193,10 @@ export function showGrownAfters(line: HTMLElement, growths: Growth[]) {
 export function releaseLine(el: HTMLElement, isOpening: boolean): SpringState | null {
   const line = el.querySelector<HTMLElement>(OWN_LINE)
   const full = line && fullOf(line)
-  if (full && !isOpening) for (const el of [full, ...aftersOf(line)]) stopFadeOut(el)
+  if (full && !isOpening) {
+    stopLower(full)
+    for (const el of [full, ...aftersOf(line)]) stopFadeOut(el)
+  }
   const was = line && glides.get(line)
   if (!line || !was || was.anim.playState === 'idle') return null
   const held = springOf(line, line.getBoundingClientRect().height)
