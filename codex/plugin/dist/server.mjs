@@ -7,6 +7,8 @@ import { chmod, lstat, mkdir, readFile, unlink, realpath } from "node:fs/promise
 import { join } from "node:path";
 
 // ../core/domain/status-limits.ts
+var DECIDED_KEPT = 10;
+var DECIDED_SAVED = 2 * DECIDED_KEPT;
 var MILESTONES_MIN = 2;
 var AGENT_MILESTONES_MAX = 12;
 var GOAL_LEFT_MS = 30 * 6e4;
