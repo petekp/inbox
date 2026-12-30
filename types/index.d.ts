@@ -1574,6 +1574,7 @@ declare module 'claude-code' {
       why?: string
       steps?: string[]
       design_choice?: boolean
+      stops_work?: boolean
       finding_kind?: 'issue' | 'opportunity'
       title?: string
       detail?: string

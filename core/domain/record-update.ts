@@ -12,14 +12,23 @@ import { withRecordedHelps } from './reply-parse'
 type Updated<T> = { value: T; changed: string[] }
 
 /**
- * `item` as the `kind` a record by its id gives. A task keeps no recommendation, context, option notes, previews or points, and a
+ * `item` as the `kind` a record by its id gives. A task keeps no recommendation, context, option notes, previews, points or word on whether it stops the agent, and a
  * question keeps no plain steps and no commands.
  */
 function withKind(item: Item, kind: Item['kind']): Item {
   if (kind === item.kind) return item
   if (kind === 'task') {
-    const { recReason, context, optionDescriptions, optionPreviews, previewPage, isDesignChoice, points, ...rest } =
-      item
+    const {
+      recReason,
+      context,
+      optionDescriptions,
+      optionPreviews,
+      previewPage,
+      isDesignChoice,
+      stopsWork,
+      points,
+      ...rest
+    } = item
     return { ...rest, kind, rec: null }
   }
   const { instructions, ...rest } = item
@@ -98,12 +107,14 @@ function withRecord(item: Item, input: Record<string, unknown>): Item {
   const { recReason, ...rest } = item
   const reason = why || (rec === item.rec ? recReason : undefined)
   const isDesignChoice = typeof input.design_choice === 'boolean' ? input.design_choice : item.isDesignChoice
+  const stopsWork = typeof input.stops_work === 'boolean' ? input.stops_work : item.stopsWork
 
   return {
     ...rest,
     rec,
     ...(rec && reason ? { recReason: reason } : {}),
     ...(isDesignChoice !== undefined ? { isDesignChoice } : {}),
+    ...(stopsWork !== undefined ? { stopsWork } : {}),
   }
 }
 
@@ -143,6 +154,7 @@ const BODY_FIELDS: [keyof Item, string][] = [
   ['recReason', 'why'],
   ['helps', 'steps'],
   ['isDesignChoice', 'design_choice'],
+  ['stopsWork', 'stops_work'],
 ]
 
 /**

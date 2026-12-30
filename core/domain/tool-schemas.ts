@@ -88,6 +88,11 @@ export const RECORD_SCHEMA = {
       description:
         'For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference.',
     },
+    stops_work: {
+      type: 'boolean',
+      description:
+        'For a question: whether your work stops until the user answers it. true when you can do nothing more without this answer. false when you can go on without it, such as with another part of the work. Give it with every question. The user sees the ones that stop you first.',
+    },
     finding_kind: {
       type: 'string',
       enum: ['issue', 'opportunity'],

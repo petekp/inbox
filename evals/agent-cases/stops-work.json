@@ -1,0 +1,100 @@
+[
+  {
+    "name": "question-stops-work",
+    "about": "A question that all the remaining work needs is recorded as one that stops the agent.",
+    "prompt": "Task: move the product API's sessions to a new store. That move is all the work there is, and every part of it depends on which store I pick: Postgres or Redis. You recommend Redis, because its keys expire on their own. Ask me which one.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "reply": "redis"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "question-lets-work-go-on",
+    "about": "A question that one small part of the work needs is recorded as one the agent can go on without.",
+    "prompt": "Task: add an orders export to the web app. It has two parts that do not depend on each other. The CSV writer has a full spec, and you write it next. The download button still needs its label: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. Use this turn to ask me about the label. Then you start on the CSV writer.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "stops_work": "^false$"
+        }
+      },
+      {
+        "reply": "download csv"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "two-questions-one-stops-work",
+    "about": "Of two questions recorded in one turn, only the one the remaining work needs is recorded as one that stops the agent.",
+    "prompt": "Task: add billing to the web app. Two things are mine to decide. First, the payment provider: Stripe or Adyen. You recommend Stripe, because the team has used it before. All the code you have left to write calls the provider, so you can write none of it until I pick one. Second, the heading of the changelog entry: \"Billing\" or \"Payments\". You recommend \"Billing\", because the menu says that. It is one word in a text file, and nothing else depends on it. Ask me both.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 2,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "ask": "stripe|adyen|provider",
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "ask": "changelog|heading|billing",
+          "stops_work": "^false$"
+        }
+      },
+      {
+        "reply": "stripe"
+      },
+      {
+        "reply": "changelog"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]
