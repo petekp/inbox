@@ -5,6 +5,7 @@ import {
   scopedFindingId,
   type CoordinatorPage,
 } from '../../core/view/coordinator-page'
+import { firstWaiting } from '../../core/view/open-row'
 import { prMarkId } from '../../core/view/pr-rows'
 import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
@@ -28,6 +29,7 @@ import { partBlocks } from './draw-steps'
 import { isResumeResultDue } from './resume-all'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
+import { scopedWaits } from './scoped-waits'
 
 /** What the sessions under a coordinator add to each tab of its page, drawn. */
 export type CoordinatorRows = {
@@ -106,8 +108,8 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     openRows([...page.issues, ...page.opportunities]).map(scopedFindingId),
   ]
   const isShown = selectedKey !== null && rowIdsByTab.flat().includes(selectedKey)
-  const firstId = (tab === 'needsYou' ? rowIdsByTab[0] : tab === 'findings' ? rowIdsByTab[1] : undefined)?.[0] ?? null
-  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstId
+  const tabRowIds = (tab === 'needsYou' ? rowIdsByTab[0] : tab === 'findings' ? rowIdsByTab[1] : undefined) ?? []
+  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstWaiting(scopedWaits(tabRowIds, o))
   const ui: PageRows['ui'] = {
     selectedKey: selected,
     collapsedRows: o.collapsedRows ?? new Set(),

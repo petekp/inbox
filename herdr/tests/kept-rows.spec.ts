@@ -3,11 +3,12 @@ import { expect, test } from 'bun:test'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { askedOf } from '../../core/domain/responses'
 import { demoSession } from '../../core/view/demo'
 import type { ShownTab } from '../../core/view/tabs'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
-import type { Session } from '../../types'
+import type { Item, Session } from '../../types'
 import type { Button } from '../src/blocks'
 import type { HerdrTerminalRecord } from '../src/herdr-provider'
 import type { PaneContext } from '../src/paint-context'
@@ -264,6 +265,70 @@ for (const isGroup of [false, true])
     }
   })
 
+for (const isGroup of [false, true])
+  test(`${isGroup ? 'A coordinator’s page' : 'All'} opens no ask the person responded to until the agent changes it`, async () => {
+    const [untouched, responded] = demoSession(NOW, AGENT).ledger.items.filter(i => i.kind === 'question')
+    if (!untouched || !responded) throw new Error('expected two questions')
+    const last = { kind: 'talk', action: 'discuss', text: 'Discuss', at: NOW, asked: askedOf(responded) } as const
+    const openedWith = async (...items: Item[]) => {
+      const w = await world(isGroup)
+      const base = emptySession()
+      for (const id of ['lead', 'halted']) w.publish(id, base)
+      w.publish('worker', { ...base, ledger: { ...base.ledger, items }, lastActions: { [responded.id]: last } })
+      await w.read()
+      expect(w.draw().drawn.rowIds.toSorted()).toEqual(items.map(i => `scoped:${WORKER}/${i.id}`).toSorted())
+      return w.list.selectedKey
+    }
+
+    expect(await openedWith(untouched, responded)).toBe(`scoped:${WORKER}/${untouched.id}`)
+    expect(await openedWith(responded)).toBe(null)
+    expect(await openedWith({ ...responded, ask: 'Which one ships now?' })).toBe(`scoped:${WORKER}/${responded.id}`)
+  })
+
+for (const isGroup of [false, true])
+  test(`${isGroup ? 'A coordinator’s page' : 'All'} opens an ask again when its answer was not sent, and by itself once the agent changes it`, async () => {
+    const question = demoSession(NOW, AGENT).ledger.items.find(i => i.kind === 'question')
+    if (!question) throw new Error('expected a question')
+    const w = await world(isGroup)
+    const base = emptySession()
+    const publishItems = async (items: Item[], changes: Partial<Session> = {}) => {
+      w.publish('worker', { ...base, ledger: { ...base.ledger, items }, ...changes })
+      await w.read()
+      w.draw()
+    }
+    for (const id of ['lead', 'halted']) w.publish(id, base)
+    await publishItems([question])
+    const rowId = `scoped:${WORKER}/${question.id}`
+    expect(w.list.selectedKey).toBe(rowId)
+    await w.press(w.buttonOn(rowId, 'Dismiss'))
+    w.draw()
+    expect(w.list.selectedKey).toBe(null)
+    const delivery = { state: 'failed', reason: 'No session' } as const
+    const last = {
+      kind: 'mark',
+      action: 'dismiss',
+      text: 'Dismiss',
+      at: NOW,
+      asked: askedOf(question),
+      delivery,
+    } as const
+    const [out] = w.controller.provider.entryOf(WORKER)?.queue.outs ?? []
+    if (!out) throw new Error('expected the press to be out')
+    await publishItems([question], {
+      lastActions: { [question.id]: last },
+      lastHerdrPress: { id: out.pressId, outcome: 'applied' },
+    })
+    expect(w.list.selectedKey).toBe(rowId)
+
+    w.disk.refusal = 'The disk is full.'
+    await w.press(w.buttonOn(rowId, 'Explain'))
+    w.list.yieldCursor()
+    await publishItems([question])
+    expect(w.list.selectedKey).toBe(null)
+    await publishItems([{ ...question, ask: 'Which one ships now?' }])
+    expect(w.list.selectedKey).toBe(rowId)
+  })
+
 test('a session record changed in place redraws its rows', async () => {
   const w = await world(false)
   w.draw()
@@ -330,6 +395,7 @@ const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 
   ended: ended => !ended,
   summary: summary => ({ ...summary }),
   summarized: revision => revision + 1,
+  askedAtPress: asked => ({ ...asked }),
 }
 
 const QUEUE_CHANGES: Changes<RowSession['queue']> = {

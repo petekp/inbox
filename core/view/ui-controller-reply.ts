@@ -1,6 +1,6 @@
 import { drawnLists, latestUndo, tabUndos } from './action-plan'
 import { prRowIds } from './arrivals'
-import { pressRowId, isPrPress, type PrPress } from './pr-press'
+import { pressRowId, type PrPress } from './pr-press'
 import { prMarkId } from './pr-rows'
 import { actionId } from '../domain/press-labels'
 import { isPressConfirmed, noteText } from './press-reducer'
@@ -20,7 +20,7 @@ import type { Holds } from './timing'
 import { selectRestored } from './ui-controller-restored'
 import { isGuardedPress, selectedOf, tabWaits, withCursor, withCursorKeptOn } from './ui-controller-selection'
 import { draftSending, isSentDraft, releasedDrafts, replyKept, withWaitingReplyOut } from './ui-controller-sent-drafts'
-import { editsSentReply, itemAsSent } from './ui-controller-sent-reply'
+import { askedIn, editsSentReply, itemAsSent } from './ui-controller-sent-reply'
 import {
   DEMO_REPLY_MS,
   type InputKind,
@@ -185,7 +185,19 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   const pressId = ui.nextPressId
   const atBefore = view.lastActions[rowId]?.at ?? null
   const lastBefore = lastActionKey(view, rowId)
-  const out: PressOut = { pressId, rowId, tab: ui.tab, action, isReply, at: now, atBefore, lastBefore, by }
+  const asked = askedIn(view, rowId)
+  const out: PressOut = {
+    pressId,
+    rowId,
+    tab: ui.tab,
+    action,
+    isReply,
+    at: now,
+    atBefore,
+    lastBefore,
+    by,
+    ...(asked ? { asked } : {}),
+  }
   const { [rowId]: _error, ...errors } = ui.errors
   const { [rowId]: _note, ...notes } = ui.notes
   let next: UiState = {
@@ -207,8 +219,7 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
     }
   }
   const tab = ui.tab
-  const isPinning = !isUndoPress(p) && !isPrPress(p)
-  if (isPinning) next = withCursorKeptOn(next, ui, view, rowId)
+  if (!isUndoPress(p)) next = withCursorKeptOn(next, ui, view, rowId)
   const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null }
 
@@ -294,7 +305,10 @@ export function pressSettled(
   const errorShown = outcome.isMadeAgain || isNotSentShown(view, row) ? null : outcome.error
   if (errorShown !== null)
     next = isRowListed
-      ? { ...next, errors: { ...next.errors, [row]: { text: errorShown, at: now } } }
+      ? {
+          ...next,
+          errors: { ...next.errors, [row]: { text: errorShown, at: now, ...(out.asked ? { asked: out.asked } : {}) } },
+        }
       : { ...next, notice: { text: errorShown, at: now, isError: true } }
   const isConfirmed = isPressConfirmed(outcome)
   if (!isConfirmed && next.repliedOn?.pressId === pressId) next = { ...next, repliedOn: null }
@@ -312,9 +326,14 @@ export function pressSettled(
     next = { ...next, demoReplies: [...next.demoReplies, { pressId, dueAt: now + DEMO_REPLY_MS }] }
   const isReplyRefused = out.isReply && (outcome.error !== null || outcome.note === 'stale')
   const isReplyBack = isReplyRefused && !outcome.isMadeAgain
-  const isFieldBack = isReplyBack && !sent?.points
-  if (!(isReplyBack || outcome.isRowFailed) || !hasNotMoved(next, out)) return withCommands(next, ...restored.commands)
-  const index = isRowTab(out.tab) ? tabWaits(next, view, out.tab).findIndex(r => r.id === row) : -1
+  const isUnmoved = hasNotMoved(next, out)
+  const isFieldBack = isReplyBack && !sent?.points && isUnmoved
+  const waits = isRowTab(out.tab) ? tabWaits(next, view, out.tab) : []
+  const index = waits.findIndex(r => r.id === row)
+  const isOnlyRowBack =
+    errorShown !== null && waits[index]?.isWaiting === true && selectedOf(next, view, out.tab) === null
+  const isBack = ((isReplyBack || outcome.isRowFailed) && isUnmoved) || isOnlyRowBack
+  if (!isBack) return withCommands(next, ...restored.commands)
   const back = isRowTab(out.tab) ? withCursor(next, out.tab, { id: row, index, guard: null }) : next
 
   return isFieldBack

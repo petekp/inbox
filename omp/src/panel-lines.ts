@@ -20,6 +20,7 @@ import type { Effect } from '../../core/view/press-reducer'
 import { unshownPressFeedback, unshownPressOut } from '../../core/view/unshown-press'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow, PlannedKey, RowKeyPlan } from '../../core/view/action-plan'
+import type { RowWait } from '../../core/view/open-row'
 import type { Connector } from '../../core/view/row-parts'
 import { opensLabel } from '../../core/view/marks'
 import type { BannerView } from '../../core/view/banners'
@@ -113,6 +114,8 @@ export type Line = {
   isStatic: boolean
   /** Whether the line waits on the person, so a default selection may land on it. */
   isWaiting: boolean
+  /** Whether the person responded to the line's row as it reads now, so a default selection passes over it. */
+  hasResponse?: boolean
   /** Shows the detail when the line is not selected. */
   isDetailShown: boolean
   /** A handed-off row, drawn as its one line until the person opens it. */
@@ -292,6 +295,7 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
     connector: plan.connector,
     row,
     isWaiting: isWaitingRow(row),
+    hasResponse: row.hasResponse,
     isFolded: state.is === 'handedOff',
   }
 }
@@ -326,9 +330,14 @@ export function pressFeedback(screen: PanelScreen, id: string, now: number, isMa
 export const doneAt = (f: Line['feedback']): number | null => (f?.source?.is === 'done' ? f.source.at : null)
 
 export const linesOf = (entries: Entry[]): Line[] => entries.flatMap(e => (e.kind === 'row' ? [e.line] : []))
-export const waitsOf = (lines: Line[]) =>
-  lines.map(l => ({ id: l.id, isWaiting: isSelectable(l) && l.isWaiting, isCollapsed: l.isCollapsed === true }))
-export const isSelectable = (line: Line) => line.settled === null && !line.isStatic
+export const waitsOf = (lines: Line[]): RowWait[] =>
+  lines.map(({ id, isWaiting, isCollapsed, hasResponse, ...line }) => ({
+    id,
+    isWaiting: isSelectable(line) && isWaiting,
+    isCollapsed,
+    hasResponse,
+  }))
+export const isSelectable = (line: Pick<Line, 'settled' | 'isStatic'>) => line.settled === null && !line.isStatic
 /**
  * A folded line the person has not opened: it draws one line and takes only Enter. A row of the ledger stays shut while
  * the shared view collapses it, and a PR row until Enter opens it.

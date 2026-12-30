@@ -311,6 +311,7 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
       ),
     )
   }
+  const untouched = question('q4', 'Send the notes?', ['Now', 'Later'], null)
   const allItems = [
     question('q1', 'Which release plan?', ['Ship', 'Hold', 'Split'], 'Ship'),
     question('q2', 'Keep the flag?', ['Yes', 'No'], null),
@@ -370,8 +371,8 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
   await controller.provider.refresh(NO_WAIT, false, now)
   const { list, draw, pressKey } = listOn(controller, groupScope('herdr:local:s-meta'))
 
-  const [q1, q2, q3] = ['q1', 'q2', 'q3'].map(id => `scoped:herdr:local:s-wrk/${id}`)
-  if (!q1 || !q2 || !q3) throw new Error('missing ask ids')
+  const [q1, q2, q3, q4] = ['q1', 'q2', 'q3', 'q4'].map(id => `scoped:herdr:local:s-wrk/${id}`)
+  if (!q1 || !q2 || !q3 || !q4) throw new Error('missing ask ids')
   const rowOf = (drawn: ReturnType<typeof draw>, id: string) => {
     const row = drawn.blocks.find(b => b.id === id)
     if (row?.kind !== 'row') throw new Error(`no row ${id}`)
@@ -438,16 +439,16 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
   list.selectRow(q2, cx)
   draw(clock)
   clock += 1000
-  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0], task], clock))
+  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0], task, untouched], clock))
   await controller.provider.refresh(NO_WAIT, false, clock)
   const afterGone = draw(clock)
-  expect(afterGone.blocks.filter(b => b.kind === 'row').map(b => b.id)).toEqual([q1, q3])
-  expect(list.selectedKey).toBe(q3)
-  expect(rowOf(afterGone, q3).isSelected).toBe(true)
+  expect(afterGone.blocks.filter(b => b.kind === 'row').map(b => b.id)).toEqual([q1, q4, q3])
+  expect(list.selectedKey).toBe(q4)
+  expect(rowOf(afterGone, q4).isSelected).toBe(true)
 
   clock += 1000
-  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0]], clock))
+  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0], task], clock))
   await controller.provider.refresh(NO_WAIT, false, clock)
   draw(clock)
-  expect(list.selectedKey).toBe(q1)
+  expect(list.selectedKey).toBe(null)
 })

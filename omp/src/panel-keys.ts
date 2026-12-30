@@ -4,7 +4,8 @@ import { drawableText } from '../../core/domain/text'
 import { fieldExit } from '../../core/view/rows'
 import { CLEAR_FINISHED_ID, PR_REFRESH_ID, RANK_AGAIN_ID } from '../../core/view/pr-rows'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
-import { firstWaiting, steppedIndex } from '../../core/view/action-plan'
+import { steppedIndex } from '../../core/view/action-plan'
+import { firstWaiting } from '../../core/view/open-row'
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
 import { GOAL_KEYS_ID, isPrLinePress } from '../../core/view/status-keys'
 import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
@@ -93,11 +94,11 @@ export function applyEvents(screen: PanelScreen, ui: PanelUi, events: UiEvent[],
 
 /**
  * The line the shown row tab's cursor is on. A cursor on no row, or on a line it cannot land on, rests on the first
- * line that waits, which may be the stop, else the first line the cursor can land on. A row the agent closed keeps the
- * cursor while the person's keys hold the close. A row whose open field closed under the person keeps it too, so keys
- * meant for that field reach no other row. One of the PRs tab's own lines keeps the cursor after its press while it
- * draws, though its button is gone. Once it is gone, the cursor rests on no line, so the first waiting PR's Merge never
- * sits one Enter after Refresh PRs.
+ * line that opens by itself, which may be the stop, else the first line the cursor can land on without opening a row
+ * the person responded to. A row the agent closed keeps the cursor while the person's keys hold the close. A row whose
+ * open field closed under the person keeps it too, so keys meant for that field reach no other row. One of the PRs tab's
+ * own lines keeps the cursor after its press while it draws, though its button is gone. Once it is gone, the cursor
+ * rests on no line, so the first waiting PR's Merge never sits one Enter after Refresh PRs.
  */
 export function selectedLine(lines: Line[], ui: PanelUi): Line | null {
   if (!isRowTab(ui.tab)) return null
@@ -108,9 +109,13 @@ export function selectedLine(lines: Line[], ui: PanelUi): Line | null {
   const isPrTabLine = id !== null && PR_TAB_LINE_IDS.includes(id)
   if (current && (isSelectable(current) || isCloseHeld || hasLostField || isPrTabLine)) return current
   if (isPrTabLine) return null
-  const waiting = firstWaiting(waitsOf(lines))
+  const waits = waitsOf(lines)
+  const waiting = firstWaiting(waits)
+  const opensResponded = new Set(waits.flatMap(w => (w.hasResponse && !w.isCollapsed ? [w.id] : [])))
+  const canRest = (l: Line) =>
+    isSelectable(l) && l.id !== CLEAR_FINISHED_ID && (isShut(l, ui) || !opensResponded.has(l.id))
 
-  return lines.find(l => l.id === waiting) ?? lines.filter(isSelectable).find(l => l.id !== CLEAR_FINISHED_ID) ?? null
+  return lines.find(l => l.id === waiting) ?? lines.find(canRest) ?? null
 }
 
 /** Whether the shown tab draws the open field of `typing`: the goal's on the Status page, else the cursor's open row's. */

@@ -1,5 +1,6 @@
 import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
 import type { SessionView } from '../../core/view/session-view'
+import { askedIn } from '../../core/view/ui-controller-sent-reply'
 import type { ShownPress } from '../../core/view/shown-press'
 import { CutTries } from './own-step'
 import type { Place } from './place'
@@ -50,6 +51,9 @@ export class CachedSession {
   /** The view of `read` with the presses the pane's queue draws applied, which `summary` shows, or null when it draws none. */
   pressed: { read: Read; presses: readonly ShownPress[]; view: SessionView } | null = null
 
+  /** What each row asked when it was last pressed, as `askedIn` gives, in a new record after each press. */
+  askedAtPress: Readonly<Record<string, string | undefined>> = {}
+
   /** The entry shows at once what another pane's read of the session gave. */
   constructor(
     listed: Listed,
@@ -60,6 +64,12 @@ export class CachedSession {
     this.summary = emptySummary({ ...listed, unreachable: null })
     this.summarizedPresses = listed.queue.shown
     if (stored.revision > 0) summarize(this, now)
+  }
+
+  /** Keeps what row `rowId` asks now, as the person presses it. */
+  keepAsked(rowId: string): void {
+    const asked = this.view ? askedIn(this.view, rowId) : undefined
+    this.askedAtPress = { ...this.askedAtPress, [rowId]: asked }
   }
 
   /** Whether the presses the pane draws applied changed since `summary` was built. */

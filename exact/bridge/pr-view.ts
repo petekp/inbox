@@ -1,5 +1,6 @@
 import { prNumberText, prPageOf } from '../../core/domain/forge'
 import { pendingResult } from '../../core/view/pressed'
+import { opensByItself } from '../../core/view/open-row'
 import { openPrViews } from '../../core/view/pr-views'
 import { latestUndo, steppedIndex } from '../../core/view/action-plan'
 import { createHash } from 'node:crypto'
@@ -275,7 +276,9 @@ export function projectPrs(
     }
   }
   if (view.prs.olderText) rows.push(line('older-prs', view.prs.olderText))
-  const waiting = new Map(prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map(row => [row.id, row.isWaiting]))
+  const waiting = new Map(
+    prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map(row => [row.id, opensByItself(row)]),
+  )
   const selectable = rows.filter(row => row.kind === 'thread' || row.kind === 'check')
   const steppedId = (at: number, by: 1 | -1) => selectable[steppedIndex(at, by, selectable.length)]?.id ?? ''
   let rowsAbove = 0

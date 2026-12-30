@@ -55,6 +55,7 @@ export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, c
   if (page.entry === null) return null
   const { queue } = page.entry
   const rowId = pressRowId(c.press)
+  page.entry.keepAsked(rowId)
   let isMadeAgain = false
   const tellIfAway = () => {
     const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf('session', c.pressId)

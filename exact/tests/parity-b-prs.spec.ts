@@ -4,6 +4,7 @@ import { prRefreshFailedText } from '../../core/view/pr-rows'
 import { shortAgo } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import type { LastAction } from '../../types'
 import type { Result } from '../app.contract'
 import { NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
 import { finalizeSessionSnapshot, projectInbox } from '../bridge/inbox-projection'
@@ -219,6 +220,16 @@ describe('Parity PR B — the PRs tab', () => {
     }
     expect(advanceSelection(['s2', inbox, place, before]).prs).toBe(block.id)
     const withoutPr = { ...inbox, prLines: prLines.filter(line => line.id !== block.id) }
-    expect(advanceSelection(['s2', withoutPr, place, before]).prs).toBe(threads[0]?.id ?? '')
+    expect(advanceSelection(['s2', withoutPr, place, before]).prs).toBe(first.id)
+
+    const fix = { kind: 'handoff', action: 'thread-fix', text: 'Fix', at: now, turnsStarted: 0 } as const
+    const after = (delivery: LastAction['delivery']) => {
+      const pressed = { ...state, lastActions: { ...state.lastActions, [first.id]: { ...fix, delivery } } }
+      const drawnNow = projectPrs(sessionView(pressed, now, SETTLED_MS, NO_HOLDS), state.prViews, 'Claude', now)
+      const only = { ...inbox, prLines: drawnNow.prLines.filter(line => line.id === first.id) }
+      return advanceSelection(['s2', only, { ...place, prsExpanded: '' }, { ...before, prs: '', prIds: [] }]).prs
+    }
+    expect(after({ state: 'failed', reason: 'No session' })).toBe(first.id)
+    expect(after({ state: 'arrived' })).toBe('')
   })
 })

@@ -4,9 +4,9 @@ import { test } from 'node:test'
 import { applyPress, withUnconfirmed } from '../../core/view/press-reducer'
 import { recordItem } from '../../core/runtime/record-tool'
 import { recordClose } from '../../core/runtime/tools'
-import { firstWaiting, keptOpen, listWaits, openOnArrival, rowAfterClose } from '../../core/view/action-plan'
+import { listWaits } from '../../core/view/action-plan'
 import { QUEUED_AFTER_MS, NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
-import type { RowWait } from '../../core/view/action-plan'
+import { firstWaiting, keptOpen, openOnArrival, rowAfterClose, type RowWait } from '../../core/view/open-row'
 import { viewOf } from '../src/core'
 import { ROW_STATE_MS } from '../../core/view/row-motion'
 import { drawnSettled, SETTLE_WINDOW_MS } from '../src/settle'
@@ -234,6 +234,16 @@ test('after a close the next waiting row opens, else the nearest one before it, 
   assert.equal(rowAfterClose([w('i1')], 'i9'), null)
   assert.equal(keptOpen([w('i3'), w('i1'), w('i2')], ['i3']), 'i1')
   assert.equal(keptOpen([w('i3'), w('i1', false)], ['i3']), null)
+})
+
+test('a row the person responded to does not open by itself, and nothing opens when no other row waits', () => {
+  const w = (id: string): RowWait => ({ id, isWaiting: true })
+  const r = (id: string): RowWait => ({ id, isWaiting: true, hasResponse: true })
+  assert.equal(rowAfterClose([w('i1'), r('i2')], 'i1'), null)
+  assert.equal(rowAfterClose([w('i1'), r('i2'), w('i3')], 'i1'), 'i3')
+  assert.equal(firstWaiting([r('i1'), w('i2')]), 'i2')
+  assert.equal(firstWaiting([r('i1')]), null)
+  assert.equal(keptOpen([r('i1'), w('i2')], ['i2']), null)
 })
 
 test('a finished row never opens a collapsed row, and a row that arrives while every row is collapsed opens', () => {

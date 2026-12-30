@@ -4,6 +4,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import { latestUndo, rowKeyPlan, rowPlanWarning, steppedIndex } from '../../core/view/action-plan'
 import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
+import { opensByItself } from '../../core/view/open-row'
 import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedback'
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
@@ -391,7 +392,7 @@ function projectRow(
     age: ageAt === null ? '' : shortAgo(now - ageAt),
     markTone: tone ?? '',
     markColor: toneColor(tone),
-    waiting: isWaitingRow(row),
+    waiting: opensByItself({ isWaiting: isWaitingRow(row), hasResponse: row.hasResponse }),
     running: mark?.isRunning ?? false,
   }
 }

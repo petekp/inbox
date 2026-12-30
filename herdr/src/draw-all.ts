@@ -2,6 +2,7 @@ import type { ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { NamedBy } from '../../core/view/go-there'
+import { firstWaiting } from '../../core/view/open-row'
 import { PROJECTS_COPY } from '../../core/view/projects-page'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
@@ -19,6 +20,7 @@ import { notTakingPressesBanners } from './draw-press-reading'
 import { isResumeResultDue } from './resume-all'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
+import { scopedWaits } from './scoped-waits'
 import { arrangedPage, closedElsewhere } from './still-all'
 import type { StillInputs } from './still-list'
 
@@ -161,8 +163,8 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
 
   const items = projectsItems(projects, expandedFolds)
   const isShown = items.some(i => i.stop !== null && i.id === selectedKey)
-  const firstRow = items.find(i => i.stop === 'row')
-  const effectiveSelected = isShown ? selectedKey : (firstRow?.id ?? null)
+  const rowIds = items.flatMap(i => (i.stop === 'row' ? [i.id] : []))
+  const effectiveSelected = isShown ? selectedKey : firstWaiting(scopedWaits(rowIds, { ...o, view }))
   const ui = {
     selectedKey: effectiveSelected,
     followedKey: o.followedKey ?? null,

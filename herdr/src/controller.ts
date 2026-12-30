@@ -1,4 +1,4 @@
-import type { RowWait } from '../../core/view/action-plan'
+import type { RowWait } from '../../core/view/open-row'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { ROW_COPY } from '../../core/view/rows'

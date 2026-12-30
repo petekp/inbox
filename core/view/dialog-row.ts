@@ -54,6 +54,7 @@ function dialogRow(dialog: OpenDialog, agent: string): RowView {
     state: { is: 'open' },
     openAgeAt: null,
     feedback: null,
+    hasResponse: false,
     actions: [],
     optionDescriptions: [],
     commandLine: dialog.command ? drawableText(dialog.command) : null,

@@ -1,7 +1,7 @@
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { PressOutcome } from '../../core/remote/session-provider'
-import type { PrPress } from '../../core/view/pr-press'
+import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { LocalResult } from '../../types'
 import type { ListHost, PressTerms } from './list-host'
 import { neverStartedLine, notAppliedText } from './out'
@@ -69,7 +69,9 @@ export class ListSends {
     refusedLater = (reason: string) => this.refused(errorKey, reason),
   ): boolean {
     const { sessionKey, press, uiPressId } = sent
-    const queue = this.host.provider.entryOf(sessionKey)?.queue
+    const entry = this.host.provider.entryOf(sessionKey)
+    entry?.keepAsked(pressRowId(press))
+    const queue = entry?.queue
     const checked = (later: ScopeContext, end: UnstartedEnd) => {
       if (end !== 'went-out') queue?.forget('scoped', uiPressId)
       if (end !== 'not-sent') return this.list.sentReplies.stopWaiting(uiPressId)

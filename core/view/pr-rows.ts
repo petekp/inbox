@@ -3,6 +3,7 @@ import { forgeName, forgeOfRef } from '../domain/forge'
 import { timedOutText } from '../domain/pr-fetch'
 import { baseName } from '../domain/open-targets'
 import { isFoldingPress } from '../domain/last-actions'
+import { respondedAt } from '../domain/responses'
 import { clipLabel, clockTime } from '../domain/text'
 import { blockingChecks, cancelledChecks, failedSibling, failingChecks, listedChecks } from '../domain/pr-checks'
 import {
@@ -21,7 +22,7 @@ import { pendingDeliveryAt } from './timing'
 import { PR_MARKS, RUNNING_MARK } from './help'
 import type { BannerKind } from './banners'
 import type { GhSync, PrSync, ViewSync } from './sync-state'
-import type { RowWait } from './action-plan'
+import type { RowWait } from './open-row'
 import type { PrAction } from './pr-press'
 
 export function prThreadId(pr: PrView, t: PrThread): string {
@@ -279,7 +280,8 @@ export function isPrTabRunning(prs: PrView[], lastActions: Record<string, LastAc
 /**
  * The rows of the PR blocks `prs` in drawn order, each block's review threads, failing checks, then cancelled checks,
  * and whether each still waits on the person: a thread not sent to the agent, a check whose Fix was not handed off. A
- * check a failing sibling cancelled waits on that sibling's Fix, not on the person.
+ * check a failing sibling cancelled waits on that sibling's Fix, not on the person. A comment or a check run newer than
+ * the person's response makes a waiting row new to them again. One GitHub gives no time does not.
  */
 export function prRowWaits(
   prs: PrView[],
@@ -288,11 +290,18 @@ export function prRowWaits(
 ): RowWait[] {
   const isSent = threadSentIn(lastActions)
   const isCollapsed = (id: string) => collapsed.includes(id)
+  const hasResponse = (id: string, newestAt: number | null | undefined) =>
+    (respondedAt(lastActions[id]) ?? -Infinity) > (newestAt ?? 0)
 
   return prs.flatMap(pr => [
     ...waitingThreads(pr).map(t => {
       const id = prThreadId(pr, t)
-      return { id, isWaiting: !isSent(pr, t), isCollapsed: isCollapsed(id) }
+      return {
+        id,
+        isWaiting: !isSent(pr, t),
+        isCollapsed: isCollapsed(id),
+        hasResponse: hasResponse(id, (t.reply ?? t).at),
+      }
     }),
     ...listedChecks(pr).map(c => {
       const id = prCheckId(pr, c)
@@ -303,6 +312,7 @@ export function prRowWaits(
         id,
         isWaiting: failedSibling(pr, c) === null && isFixWaiting,
         isCollapsed: isCollapsed(id),
+        hasResponse: hasResponse(id, c.finishedAt),
       }
     }),
   ])

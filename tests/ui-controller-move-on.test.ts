@@ -5,8 +5,10 @@ import { PRESS_TIMEOUT_MS } from '../core/view/session-view'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, QUEUED_AFTER_MS } from '../core/view/timing'
 import { collapsedOf, isGuardedPress, openRowOf } from '../core/view/ui-controller-selection'
 import type { UiState } from '../core/view/ui-controller-types'
-import type { LastAction, Session } from '../types'
+import { askedOf } from '../core/domain/responses'
+import type { Item, LastAction, Session } from '../types'
 import {
+  closedByAgent,
   kinds,
   openOn,
   question,
@@ -32,6 +34,7 @@ const queuedReply: LastAction = {
   delivery: { state: 'queued', message: 'go with B' },
 }
 const SENT = { error: null, note: null, isUnconfirmed: false }
+const settle = { type: 'press-settled', pressId: 1, outcome: SENT } as const
 const openRow = (s: Session, ui: Parameters<typeof openRowOf>[0], now: number) =>
   openRowOf(ui, viewOf(s, ui, now), 'needsYou')
 
@@ -66,7 +69,100 @@ test('a row whose reply is queued folds again once the cursor leaves it', () => 
   expect(openRow(s, back.ui, LATER)).toBe(null)
 })
 
-const settle = { type: 'press-settled', pressId: 1, outcome: SENT } as const
+const discussed = (item: Item): LastAction => ({
+  kind: 'talk',
+  action: 'discuss',
+  text: 'Discuss',
+  at: T0,
+  turnsStarted: 0,
+  asked: askedOf(item),
+})
+const closeFirst = (s: Session) => {
+  const picked = send(openOn(s).ui, s, { type: 'select', tab: 'needsYou', id: 'i1', by: 'key' }, T0 + 10).ui
+  const pressed = send(
+    picked,
+    s,
+    { type: 'press', press: { action: 'answer', id: 'i1', option: 'Yes' }, by: 'key' },
+    LATER,
+  )
+  const closed = closedByAgent(s, 'i1', LATER)
+
+  return { closed, ui: read(pressed.ui, closed, LATER).ui }
+}
+
+test('answering a question opens none the person discussed, and the agent rewriting one opens it again', () => {
+  const two = withLastAction(sessionWith({ items: [question('i1'), question('i2')] }), 'i2', discussed(question('i2')))
+  const { closed, ui } = closeFirst(two)
+  expect(openRow(closed, ui, LATER)).toBe(null)
+  expect(viewOf(closed, ui, LATER).needsYou.count).toBe(1)
+  const later = LATER + FOLD_QUIET_MS
+  const noted = withItems(closed, [{ ...question('i2'), context: 'Why it came up' }])
+  expect(openRow(noted, read(ui, noted, later).ui, later)).toBe(null)
+  const rewritten = withItems(closed, [{ ...question('i2'), options: ['Now', 'Later'] }])
+  expect(openRow(rewritten, read(ui, rewritten, later).ui, later)).toBe('i2')
+  const pressed = send(ui, closed, { type: 'title-press', id: 'i2', by: 'key' }, later)
+  expect(openRow(closed, pressed.ui, later)).toBe('i2')
+})
+
+test('a question the person explained stays closed when one read brings the explanation and the close of the one they were on', () => {
+  const two = sessionWith({ items: [question('i1'), question('i2')] })
+  const explained: LastAction = { ...discussed(question('i1')), action: 'explain', text: 'Explain' }
+  const after = closedByAgent(withLastAction(two, 'i1', explained), 'i2', LATER)
+  const explain = { type: 'press', press: { action: 'explain', id: 'i1' }, by: 'click' } as const
+  const answer = { type: 'press', press: { action: 'answer', id: 'i2', option: 'Yes' }, by: 'click' } as const
+  const goToSecond = (ui: UiState) => send(ui, two, { type: 'title-press', id: 'i2', by: 'click' }, LATER).ui
+  const pressedHere = send(
+    goToSecond(send(openOn(two).ui, two, explain, T0 + 10).ui),
+    two,
+    answer,
+    LATER + PRESS_GUARD_MS,
+  ).ui
+  const pressedElsewhere = read(goToSecond(openOn(two).ui), two, LATER).ui
+  for (const ui of [pressedHere, pressedElsewhere]) {
+    const at = LATER + FOLD_QUIET_MS
+    const closed = read(ui, after, at).ui
+    expect(openRow(after, closed, at)).toBe(null)
+    expect(openRow(after, read(closed, after, at + 10).ui, at + 10)).toBe(null)
+  }
+})
+
+test('answering a question passes over one whose reply waits and opens the next one', () => {
+  const { closed, ui } = closeFirst(withLastAction(THREE, 'i2', queuedReply))
+  expect(openRow(closed, ui, LATER)).toBe('i3')
+})
+
+test('a question whose answer was not sent opens again when no other row is open', () => {
+  const one = sessionWith({ items: [question('i1')] })
+  const { closed, ui } = closeFirst(one)
+  expect(openRow(closed, ui, LATER)).toBe(null)
+  const failed = withLastAction(one, 'i1', {
+    ...discussed(question('i1')),
+    kind: 'mark',
+    action: 'answer',
+    delivery: { state: 'failed', reason: 'No session' },
+  })
+  expect(openRow(failed, read(ui, failed, LATER).ui, LATER)).toBe('i1')
+  expect(openRow(failed, openOn(failed).ui, T0)).toBe(null)
+  const back = read(ui, one, LATER).ui
+  expect(openRow(one, back, LATER)).toBe(null)
+  const refused = send(back, one, { ...settle, outcome: { ...SENT, error: 'No session' } }, LATER).ui
+  expect(openRow(one, refused, LATER)).toBe('i1')
+})
+
+test('a tab opened fresh passes over a question the person responded to', () => {
+  const s = withLastAction(THREE, 'i1', discussed(question('i1')))
+  expect(openRow(s, openOn(s).ui, T0)).toBe('i2')
+})
+
+test('the row a tab opened by itself stays open when the agent rewrites one above it, or another look responds to it', () => {
+  const s = withLastAction(THREE, 'i1', discussed(question('i1')))
+  const { ui } = openOn(s)
+  const rewritten = withItems(s, [{ ...question('i1'), ask: 'Ship it now?' }, question('i2'), question('i3')])
+  expect(openRow(rewritten, read(ui, rewritten, LATER).ui, LATER)).toBe('i2')
+  const answeredElsewhere = withLastAction(s, 'i2', discussed(question('i2')))
+  expect(openRow(answeredElsewhere, read(ui, answeredElsewhere, LATER).ui, LATER)).toBe('i2')
+})
+
 const repliedOn = (id: string, by: 'key' | 'click' = 'key', s = THREE) => {
   const picked = send(openOn(s).ui, s, { type: 'select', tab: 'needsYou', id, by: 'key' }, LATER)
 

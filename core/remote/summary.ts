@@ -139,6 +139,7 @@ function toSummaryAsk(
     actions: row.actions.map(a => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...(feedback ? { feedback } : {}),
+    ...(row.hasResponse ? { hasResponse: true } : {}),
   }
 }
 
@@ -156,6 +157,7 @@ function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryF
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...(feedback ? { feedback } : {}),
+    ...(row.hasResponse ? { hasResponse: true } : {}),
   }
 }
 

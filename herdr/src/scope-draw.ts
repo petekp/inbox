@@ -1,6 +1,6 @@
 import type { HomeKey } from './session-homes'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { rowAfterClose } from '../../core/view/action-plan'
+import { firstUnsent, rowAfterClose } from '../../core/view/open-row'
 import { namedIn } from '../../core/view/go-there'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import type { SameFinding } from '../../core/view/same-findings'
@@ -17,6 +17,7 @@ import { NO_RESUME, resumeAfter, type DrawnResume } from './resume-all'
 import { RowClock } from './row-clock'
 import { ROW_INPUTS, type RowInputs } from './row-inputs'
 import { scopedViewOf } from './scope'
+import { isScopedUnsent, scopedWaits } from './scoped-waits'
 import type { NewRowsButton, StillPage } from './still-all'
 
 /** What a finished draw of a list showed: its cursor, its open field, and what its presses and keys act on. */
@@ -235,13 +236,26 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const workIds = new Set(first.blocks.filter(b => b.kind === 'work').map(b => b.id))
   const isDrawn = selectedKey !== null && rowIds.includes(selectedKey)
   const goneKey = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey) ? selectedKey : null
-  const keyAfter = (gone: string) =>
-    rowAfterClose(
-      lastRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) && !workIds.has(id) })),
+  const keyAfter = (gone: string) => {
+    const { collapsedRows, pressErrors } = inputs
+    const waits = scopedWaits(lastRowIds, { view: first.still?.view ?? view, lookup, collapsedRows, pressErrors })
+    return rowAfterClose(
+      waits.map(r => ({ ...r, isWaiting: rowIds.includes(r.id) && !workIds.has(r.id) })),
       gone,
     )
-  const nextKey = goneKey === null ? selectedKey : keyAfter(goneKey)
-  const result = goneKey === null ? first : render(nextKey)
+  }
+  /** The row whose message failed since the last draw, which opens again when no row is open. */
+  const backKey = () => {
+    const { tab, isOpening, collapsedRows, pressErrors } = inputs
+    if (selectedKey !== null || first.selectedKey !== null || isOpening || hasOwnRow) return null
+    const tabIndex = tab === 'needsYou' ? 0 : tab === 'findings' ? 1 : -1
+    const shownIds = first.under ? (first.under.rowIdsByTab[tabIndex] ?? []) : rowIds
+    const rows = { view: first.still?.view ?? view, lookup, collapsedRows, pressErrors }
+
+    return firstUnsent(scopedWaits(shownIds, rows), lastRowIds, isScopedUnsent(rows))
+  }
+  const nextKey = goneKey === null ? (selectedKey ?? backKey()) : keyAfter(goneKey)
+  const result = nextKey === selectedKey && goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const putAwayWakeAt = inputs.putAway.settling?.wakeAt ?? null
