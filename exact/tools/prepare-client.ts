@@ -22,6 +22,9 @@ import {
   RESPONSE_GAP_PT,
   RESPONSE_ICON_PT,
   SECTION_GAP_PT,
+  STEP_LINE_GAP_PT,
+  STEP_LINE_PART_PT,
+  STEP_LINE_PT,
   TEXT_PILL_PAD_X_PT,
 } from '../../core/view/layout'
 import { RESPONSE_ARROW, RESPONSE_ARROW_D, RESPONSE_NAME, responseLine } from '../../core/view/response'
@@ -202,6 +205,9 @@ export async function prepareClient(): Promise<void> {
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
     `fn partStep(part: string, connected: bool): number = not connected or ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
+    `fn stepLineWidth(): number = ${STEP_LINE_PT}`,
+    `fn stepLineGap(count: number): number = count * ${2 * STEP_LINE_GAP_PT} <= ${STEP_LINE_PT} ? ${STEP_LINE_GAP_PT} : 1`,
+    `fn stepPartHeight(isToCome: bool): number = isToCome ? ${STEP_LINE_PART_PT.toCome} : ${STEP_LINE_PART_PT.shown}`,
     `fn controlGap(): number = ${CONTROL_GAP_PT}`,
     `fn scrollFadeTop(): number = ${SCROLL_FADE_PT.top}`,
     `fn scrollFadeBottom(): number = ${SCROLL_FADE_PT.bottom}`,

@@ -26,11 +26,18 @@ import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { choiceKeys } from './choice-keys'
 import { keyedPrLines } from './pr-line-keys'
+import type { ProjectSource } from './project-list'
 import { resumePress } from './resume-press'
 import { projectStatus } from './status-view'
 import { sessionRowsVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
 import type { Result } from '../app.contract'
+
+/** What a page reads of the person's other sessions, each only while it draws something from it. */
+export type OtherSessions = ProjectSource & {
+  /** For an open ask that reads as naming one. Null while the sessions are not read. */
+  readNamed: () => NamedFrom | null
+}
 
 type ProjectionSource = {
   sessionId: string
@@ -55,8 +62,7 @@ type ProjectionSource = {
   isTrimmed?: boolean
   hooksTrust?: HooksTrust | null
   otherMachine?: OtherMachine | null
-  /** Reads the other sessions, which happens only while an open ask reads as naming one. */
-  readNamed?: () => Promise<NamedFrom | null>
+  others?: OtherSessions
   /** The session as its host holds it, which a press's row versions are hashed from, as `asSaved` says. */
   published: Session
 }
@@ -125,8 +131,14 @@ export async function projectInbox(
     collapsedView.offer,
     source.agent,
     source.isSendHeld === true,
-    namesAnother ? ((await source.readNamed?.()) ?? null) : null,
+    namesAnother ? (source.others?.readNamed() ?? null) : null,
   )
+  const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
+  const hasEmptyTab =
+    statusEmpty !== null ||
+    view.prs.drawn.length === 0 ||
+    [groups.asks, groups.findings].some(rows => rows.length === 0)
+  const others = hasEmptyTab || source.others?.hasOpenRow ? source.others?.list() : null
   const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
@@ -134,6 +146,7 @@ export async function projectInbox(
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
       hasBlocker: tab === 'needsYou' && (source.waiting || isCutOff),
+      isOverList: others?.isOverList,
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)
@@ -150,7 +163,6 @@ export async function projectInbox(
     versions,
     allowed,
   })
-  const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   return {
     view,
     versions,
@@ -209,7 +221,9 @@ export async function projectInbox(
           actions: sessionActions,
         },
         source.isSendHeld === true,
+        others?.isOverList,
       ),
+      projects: others?.projects ?? [],
       asksBadge:
         tabBadge('needsYou', { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }) ??
         '',

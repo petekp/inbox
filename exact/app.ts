@@ -31,6 +31,7 @@ import {
   planConnection,
 } from './client-shared.js'
 import { expectPdf, localEffects, previewPathOf, showFile } from './client-local-work'
+import { knownProjects, knownVersions, withKnownProjects } from './client-projects'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
@@ -133,6 +134,9 @@ type Viewer = {
 }
 let activeViewer: Viewer | null = null
 let viewerId = ''
+/** The id of this client, which the helper keeps its lists by, from the first load on. */
+const ownViewerId = (): string =>
+  (viewerId ||= `viewer-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`)
 let generation = 0
 const viewerFor = (session: string) => (activeViewer?.session === session ? activeViewer : null)
 
@@ -288,13 +292,11 @@ const sources: Sources = {
         released: true,
       }
     }
-    if (!viewerId)
-      viewerId = `viewer-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`
     let viewer = viewerFor(session)
     if (!viewer) {
       viewer = {
         session,
-        id: viewerId,
+        id: ownViewerId(),
         generation: 0,
         sequence: 0,
         active: false,
@@ -420,13 +422,14 @@ const sources: Sources = {
     await discardSavedDraft(storage, id, drafts)
     return { ok: true, id, state: 'stored', error: '' }
   },
-  loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage, native) => {
+  loadInbox: async ([session, folds, collapsed, collapses, mode, openRow], _store, storage, native) => {
     if (viewing?.session !== session) viewing = { session, since: 0 }
     const visit = viewing
     const shownSince = visit.since
     const origin = await resolveApi()
-    const value = await loadCachedInbox(storage, origin, session, () =>
-      request(
+    const held = knownProjects(session)
+    const value = await loadCachedInbox(storage, origin, session, async () => {
+      const answer = await request(
         '/api/view',
         {
           method: 'POST',
@@ -434,18 +437,21 @@ const sources: Sources = {
             schema: VIEW_SCHEMA,
             session,
             since: shownSince,
-            viewer: viewerFor(session)?.id ?? '',
+            viewer: ownViewerId(),
             mode,
             folds,
             collapsed,
             collapses,
+            openRow,
+            knownProjects: knownVersions(held),
           }),
         },
         { expectViewSchema: VIEW_SCHEMA, origin },
-      ),
-    )
+      )
+      return withKnownProjects(answer, held)
+    })
     if (value.connected && visit.since === 0) visit.since = value.serverNow
-    expectPdf(native, [...value.asks, ...value.findings])
+    expectPdf(native, [...value.asks, ...value.findings, ...value.projects.flatMap(p => p.rows)])
     return value
   },
   press: async ([session, key, text, row, draft, previousId, undo, revision], _store, storage) => {

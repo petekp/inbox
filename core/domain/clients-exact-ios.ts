@@ -145,10 +145,7 @@ export const EXACT_IOS: LookTable = {
         'Draws the banner with the fix as text, with no Copy command or Go to session, since an Exact banner has one button and it sends a press.',
     },
     'fault-report': { kind: 'host' },
-    'project-list': {
-      kind: 'unsupported',
-      reason: 'An empty tab lists no projects yet. The session picker opens another session.',
-    },
+    'project-list': { kind: 'full' },
     'named-session': { kind: 'full' },
     'question-points': {
       kind: 'different',
