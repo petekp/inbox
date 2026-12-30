@@ -42,6 +42,7 @@ var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`,
 
 // ../core/domain/presence.ts
 var AWAY_MS = 4 * 60 * 6e4;
+var UNREAD_NOTE_MS = 60 * 6e4;
 
 // ../core/domain/local-paths.ts
 var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;

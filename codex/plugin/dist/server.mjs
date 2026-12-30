@@ -272,6 +272,26 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 // ../core/domain/reply-parse.ts
 var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+
+// ../core/domain/presence.ts
+var AWAY_MS = 4 * 60 * 6e4;
+var UNREAD_NOTE_MS = 60 * 6e4;
+function listInputOf(raw) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { since, last, isOnNote } = raw;
+  const isTime2 = (x) => typeof x === "number" && Number.isFinite(x);
+  if (!isTime2(since) || !isTime2(last)) return null;
+  return isOnNote === true ? { since, last, isOnNote } : { since, last };
+}
+
 // ../core/domain/point-answers.ts
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === void 0 || typeof a.on.preview === "string");
@@ -339,18 +359,6 @@ var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD
 
 // ../core/domain/choices.ts
 var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
-
-// ../core/domain/conversation.ts
-var FENCE = "```";
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
-
-// ../core/domain/presence.ts
-var AWAY_MS = 4 * 60 * 6e4;
 
 // ../core/domain/away-note.ts
 var AWAY_CALL_EVERY_MS = 60 * 6e4;
@@ -671,12 +679,6 @@ var NO_BREAK_SPACE = String.fromCharCode(160);
 
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;
-function listInputOf(raw) {
-  if (typeof raw !== "object" || raw === null) return null;
-  const { since, last } = raw;
-  const isTime2 = (x) => typeof x === "number" && Number.isFinite(x);
-  return isTime2(since) && isTime2(last) ? { since, last } : null;
-}
 var RUNNING_FRAME_MS = 300;
 var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 
@@ -904,7 +906,11 @@ function pressFile(text) {
   if (typeof file.id !== "string" || file.id === "") return { ok: false, reason: "no id" };
   if ("look" in file) {
     const reason2 = lookProblem(file.look);
-    return reason2 ? { ok: false, reason: reason2 } : { ok: true, file };
+    if (reason2) return { ok: false, reason: reason2 };
+    const read2 = file;
+    const { listInput: rawInput, ...look } = read2.look;
+    const listInput = listInputOf(rawInput);
+    return { ok: true, file: { ...read2, look: { ...look, ...listInput && { listInput } } } };
   }
   if ("prsShown" in file) {
     return isRecord3(file.prsShown) && isTime(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };
