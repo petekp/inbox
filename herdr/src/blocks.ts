@@ -166,8 +166,7 @@ export type RowBlock = {
   kind: 'row'
   id: string
   /**
-   * How many steps in its mark sits, as an ask's place in a scoped Status tree. A PR's
-   * rows stay at 0: their marks hang at the edge under its title.
+   * How many steps in its mark sits. A PR's rows stay at 0: their marks hang at the edge under its title.
    */
   depth: number
   /** The nesting connectors beside the row, as a Status line's `tree`. */

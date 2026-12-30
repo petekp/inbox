@@ -5,10 +5,10 @@ import { buildScopedView } from '../../core/view/scoped-view'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
-import { drawScopedScreen } from '../src/draw-scoped'
+import { drawCoordinatorRows } from '../src/draw-coordinator'
 import { RowClock } from '../src/row-clock'
 
-test('Herdr scoped Asks and Status omit age when a dialog ask has no known timestamp and sort it first in Needs you now', () => {
+test('Herdr scoped Asks omit age when a dialog ask has no known timestamp and sort it first in Needs you now', () => {
   const now = 1_700_000_000_000
   const s = emptySession()
   s.presence.lastReplyAt = now - 106 * 60_000
@@ -45,15 +45,33 @@ test('Herdr scoped Asks and Status omit age when a dialog ask has no known times
     view: stoppedView,
     remoteActions: ['resume'],
   })
-  const scoped = buildScopedView({ summaries: [stopSummary, dlgSummary], scope: { kind: 'all' }, mode: 'desktop' })
-
-  const asks = drawScopedScreen({
-    view: scoped,
-    tab: 'needsYou',
-    selectedKey: null,
-    clock: new RowClock(now),
-    lookup: () => undefined,
+  const lead = sessionSummaryOf({
+    sessionKey: sessionKeyOf('herdr', 'local', 's-lead'),
+    sessionId: 's-lead',
+    provider: 'herdr',
+    client: 'claude-code',
+    host: 'local',
+    name: 'Lead',
+    project: '/repo',
+    agent: 'Claude',
+    role: 'coordinator',
+    writtenAt: now,
+    session: emptySession(),
+    view: sessionView(emptySession(), now, SETTLED_MS, NO_HOLDS, {}, false),
+    remoteActions: ['resume'],
   })
+  const helpers = [stopSummary, dlgSummary].map(helper => ({ ...helper, explicitParentKey: lead.sessionKey }))
+  const scoped = buildScopedView({
+    summaries: [lead, ...helpers],
+    scope: { kind: 'fleet', rootKey: lead.sessionKey },
+    mode: 'desktop',
+  })
+
+  const asks = drawCoordinatorRows(
+    { view: scoped, selectedKey: null, expandedFolds: new Set(), clock: new RowClock(now), lookup: () => undefined },
+    lead.sessionKey,
+    'needsYou',
+  )
   const rows = asks.blocks.filter(b => b.kind === 'row')
   const first = rows[0]
   const second = rows[1]
@@ -63,19 +81,4 @@ test('Herdr scoped Asks and Status omit age when a dialog ask has no known times
   expect(second?.kind === 'row' ? second.mark : null).toEqual({ text: '!', tone: 'error', isRunning: false })
   expect(asks.selectedKey).toBe(first?.id ?? null)
   expect(first?.kind === 'row' && first.body.some(l => l.text === "Answer in Claude's dialog.")).toBe(true)
-
-  const status = drawScopedScreen({
-    view: scoped,
-    tab: 'overview',
-    selectedKey: null,
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
-  const statusAskRow = status.blocks.find(b => b.kind === 'row' && b.title === 'Allow git status?')
-  expect(statusAskRow?.kind === 'row' ? statusAskRow.age : 'missing').toBeNull()
-  expect(statusAskRow?.kind === 'row' ? statusAskRow.mark : null).toEqual({
-    text: '◆',
-    tone: 'needsYou',
-    isRunning: false,
-  })
 })

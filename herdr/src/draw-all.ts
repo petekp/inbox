@@ -15,7 +15,7 @@ import { moreFoldId, projectsItems } from './draw-projects'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf } from './draw-scoped-ask'
 import { prFeedbackOf } from './draw-scoped-rows'
-import { degradedBanners, emptyTabBlock, onlyOfItsKind, type PageBanner } from './draw-scoped-tree'
+import { degradedBanners, emptyAsksBlock, onlyOfItsKind, type PageBanner } from './draw-scoped-tree'
 import { notTakingPressesBanners } from './draw-press-reading'
 import { isResumeResultDue } from './resume-all'
 import type { RowClock } from './row-clock'
@@ -122,7 +122,6 @@ const NO_WORDS = String.fromCharCode(0xa0)
 
 /** All before its first page, while its sessions are read. */
 const readingScreen = (unreadSessions: number): ScopedDrawResult => ({
-  tabs: [],
   banners: [],
   blocks: [mutedLine('all-reading', PROJECTS_COPY.readingFirst(unreadSessions))],
   actions: new Map(),
@@ -160,8 +159,8 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const kept = { still: page.still, pressedRows: page.pressed, newRows }
 
   if (projects.length === 0) {
-    const empty = emptyTabBlock(view, 'needsYou', clock.now())
-    return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [], ...kept }
+    const empty = emptyAsksBlock(view, clock.now())
+    return { banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [], ...kept }
   }
 
   const items = projectsItems(projects, expandedFolds)
@@ -186,7 +185,6 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const readingLine = unreadSessions > 0 ? PROJECTS_COPY.reading(unreadSessions) : NO_WORDS
 
   return {
-    tabs: [],
     banners,
     blocks: [
       ...(resumeLine ? [resumeLine.block] : []),

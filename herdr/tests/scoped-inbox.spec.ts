@@ -7,7 +7,7 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { FOLD_ALL_KEY } from '../../core/view/help'
 import { emptySession } from '../../core/view/session-files'
-import { drawScopedScreen } from '../src/draw-scoped'
+import { drawAllScreen } from '../src/draw-all'
 import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
@@ -281,7 +281,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
   expect(list.degraded).toHaveLength(1)
   expect(list.degraded[0]?.affectedSessionKeys.sort()).toEqual(['herdr:box-2:s1', 'herdr:box-2:s2'])
 
-  const draw = drawScopedScreen({
+  const draw = drawAllScreen({
     view: {
       scope: { kind: 'all' },
       isMultiSession: true,
@@ -299,8 +299,8 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
       prs: [],
       chips: [],
     },
-    tab: 'needsYou',
     selectedKey: null,
+    expandedFolds: new Set(),
     clock: new RowClock(now),
     lookup: () => undefined,
   })
@@ -312,34 +312,8 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
   void controller
 })
 
-test('empty Status tab does not crash, Place caches sums per session, unsure SSH write returns unknown, and a remote terminal’s parent resolves as this core names it', async () => {
+test('Place caches sums per session, unsure SSH write returns unknown, and a remote terminal’s parent resolves as this core names it', async () => {
   const now = 1_700_000_000_000
-  const emptyStatusDraw = drawScopedScreen({
-    view: {
-      scope: { kind: 'all' },
-      isMultiSession: true,
-      marksChildStatusSeen: false,
-      canSayNothingNeeded: true,
-      degradedSources: [],
-      unreadSessions: 0,
-      terminals: [],
-      counts: { asks: 0, findings: 0, prs: 0, sessions: 0, running: 0, waiting: 0 },
-      elsewhereAsks: 0,
-      settled: { asks: [], findings: [] },
-      status: { nodes: [] },
-      asks: [],
-      findings: [],
-      prs: [],
-      chips: [],
-    },
-    tab: 'overview',
-    selectedKey: null,
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
-  expect(emptyStatusDraw.blocks).toHaveLength(1)
-  expect(emptyStatusDraw.blocks[0]?.kind).toBe('empty')
-
   // Per-session lastSum caching on shared remote Place + unsure write outcome + remote parent priority.
   const files = new Map<string, string>()
   const makeRemoteEnv = (sid: string) =>

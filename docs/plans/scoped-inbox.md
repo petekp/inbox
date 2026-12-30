@@ -25,7 +25,7 @@ Status: built. Herdr and Exact draw scopes across sessions. Claude Code, Codex a
 
 ## Session discovery and grouping
 
-The [shared modules](../looks/files-shared-scoped.md) build the session tree and the rows for each tab. Herdr and Exact use the same Status tree order. Each look draws its own controls.
+The [shared modules](../looks/files-shared-scoped.md) build the session tree and the rows for each tab. Each look draws its own controls.
 
 - Herdr reads local and remote publishes through `herdr/src/herdr-provider.ts`.
 - Exact combines Herdr publishes, Codex companion sessions and local summaries in `exact/bridge/federation.ts`. It skips a local summary when another source already lists that session.
