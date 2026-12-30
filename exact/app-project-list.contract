@@ -1,0 +1,47 @@
+use Inbox, listedRows, Place from "./model.contract"
+use listsProjects from "./project-list.contract"
+
+// The open row as tab `tab` shows it: in the list of projects, or kept on the tab that showed it last.
+fn listedRowOn(inbox: Inbox, tab: string, row: string, lastTab: string): string = row != "" and (listsProjects(inbox, tab) or lastTab == tab) ? row : ""
+
+// The question of another project that the person has open in the list of projects.
+members App
+  state listedAsk = ""
+  state listedOn = ""
+  // The empty tab that showed the open row last. It keeps the row once it has something of its own.
+  state listedTab = ""
+  derive heldListed = listedOn == selectedSession ? listedAsk : ""
+  derive openListedIds = matchingInbox ? listedRows(inbox).filter(r => r.state != "settled").map(r => r.id) : []
+  derive isListing = matchingInbox and listsProjects(inbox, nav.tab)
+  derive stillOpenListed = openListedIds.includes(heldListed) ? heldListed : ""
+  derive openListed = listedRowOn(inbox, nav.tab, stillOpenListed, listedTab)
+  derive inlineAsk = openListed != "" ? openListed : statusOpenAsk
+  task listedTabShown when openListed != "" and isListing and listedTab != nav.tab
+    after(1, noteListedTab)
+  action noteListedTab
+    listedTab = nav.tab
+  // The project keeps its next question closed until a press opens it.
+  derive isListedGone = heldListed != "" and matchingInbox and inbox.projects.length > 0 and not openListedIds.includes(heldListed)
+  task listedGone when isListedGone
+    after(1, dropListed)
+  action dropListed
+    if isListedGone
+      listedAsk = ""
+  action openListedAsk(id: string)
+    interaction = interaction + 1
+    listedAsk = id
+    listedOn = selectedSession
+    listedTab = nav.tab
+    revealOpened(nav.tab, id)
+  action closeListed
+    interaction = interaction + 1
+    if activeDraft.row == openListed
+      replyId = ""
+      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
+      navigationRevision = navigationRevision + 1
+    listedAsk = ""
+  action toggleListed(id: string)
+    if openListed == id
+      closeListed()
+    else
+      openListedAsk(id)

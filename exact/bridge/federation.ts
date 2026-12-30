@@ -1,7 +1,5 @@
-import { hostname } from 'node:os'
 import type { SessionKey, SessionRole, SessionState, SessionSummary } from '../../core/domain/session-tree'
-import { buildSessionTree, sessionKeyOf } from '../../core/domain/session-tree'
-import { namedIn } from '../../core/view/go-there'
+import { sessionKeyOf } from '../../core/domain/session-tree'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
@@ -12,11 +10,8 @@ import type { HostBinding, SessionBinding } from './binding'
 import type { Terminal } from './core'
 import { desktopBinding, desktopDirectory } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
-import { bridgeSameFinds } from './same-finds'
 import { onePerSession } from './one-per-session'
-import { ownRowsOf, registerScopedActions, type OwnRow } from './scoped-actions'
-import { projectScopedSnapshot } from './scoped-view'
-import type { NamedFrom } from './row-view'
+import { ownRowsOf, type OwnRow } from './scoped-actions'
 import { withParents, type HerdrMember } from './session-parents'
 import { MissingInbox, UnreadableInbox } from './read-inbox'
 import { HostUnreachableError } from './remote'
@@ -128,14 +123,14 @@ function isNewUnwrittenSession(
 }
 
 /** The sessions to read. `herdrEntries` lists the Herdr ones in the order the helper first found them. */
-type ListedSessions = {
+export type ListedSessions = {
   herdrEntries: ReadonlyMap<string, HerdrCatalogEntry>
   metaById: ReadonlyMap<string, HerdrMeta>
   terminals: readonly Terminal[]
 }
 
 /** Every listed session's summary, with what its own page says of its rows. */
-async function readSessions(opts: ListedSessions, now: number) {
+export async function readSessions(opts: ListedSessions, now: number) {
   const discoveryOrder = new Map([...opts.herdrEntries.keys()].map((id, i) => [id, i]))
   const discoveryOrderOf = (catalogId: string) => discoveryOrder.get(catalogId) ?? 0
   const herdrEntries = onePerSession(
@@ -447,6 +442,8 @@ async function readSessions(opts: ListedSessions, now: number) {
   const degraded = [...degradedBySource.values()]
 
   return {
+    /** When the read began, so nothing later is known to be missing from it. */
+    startedAt: now,
     summaries: placed,
     degraded,
     unreadSessionKeys,
@@ -459,61 +456,4 @@ async function readSessions(opts: ListedSessions, now: number) {
     expectedDigestOf: (key: SessionKey, rowId: string) => expectedDigests.get(key)?.get(rowId),
     ownRowOf: (key: SessionKey, rowId: string) => ownRows.get(key)?.get(rowId),
   }
-}
-
-/** The opened Fleet. */
-export async function federatedScopedView({
-  scopeId,
-  mode,
-  folds,
-  now = Date.now(),
-  ...listed
-}: ListedSessions & {
-  scopeId: string
-  mode: 'mobile' | 'desktop'
-  folds?: readonly string[]
-  now?: number
-}): Promise<Result<'loadInbox'>> {
-  const { withoutInboxKeys, herdrHomes, ...read } = await readSessions(listed, now)
-  const uncertain = [...read.degraded.flatMap(d => d.affectedSessionKeys), ...read.readFailedKeys]
-  const sameFindings = await bridgeSameFinds.after(
-    { summaries: read.summaries, unread: read.unreadSessionKeys, uncertain, withoutInbox: withoutInboxKeys },
-    herdrHomes,
-    now,
-  )
-  const { view, actions } = projectScopedSnapshot({
-    ...read,
-    sameFindings,
-    scopeId,
-    mode,
-    folds,
-    localHost: hostname(),
-    now,
-  })
-  registerScopedActions(actions)
-  return view
-}
-
-/** How long one read of every session serves the pages of single sessions, which clients read every few seconds. */
-const NAMED_READ_MS = 10_000
-let namedRead: { at: number; sessions: ReturnType<typeof readSessions> } | null = null
-
-/** The sessions the asks of the session a client opens by `ownId` can name, or null when it is not listed. */
-export async function namedFromSession(
-  ownId: string,
-  listed: () => Promise<ListedSessions>,
-): Promise<NamedFrom | null> {
-  const now = Date.now()
-  if (namedRead === null || now - namedRead.at >= NAMED_READ_MS)
-    namedRead = { at: now, sessions: listed().then(l => readSessions(l, now)) }
-  const { sessions } = namedRead
-  const { summaries, idOfSessionKey } = await sessions.catch(error => {
-    if (namedRead?.sessions === sessions) namedRead = null
-    throw error
-  })
-  const own = summaries.find(s => idOfSessionKey(s.sessionKey) === ownId)
-  if (!own) return null
-  const namedBy = namedIn(buildSessionTree(summaries))
-
-  return { named: item => namedBy(own.sessionKey, item), idOf: idOfSessionKey }
 }

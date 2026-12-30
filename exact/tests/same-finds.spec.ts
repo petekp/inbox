@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { sessionKeyOf, type SessionSummary, type SummaryFinding } from '../../core/domain/session-tree'
 import { localStateFolder, localSummaryPath, writeLocalSummary } from '../../core/remote/local-provider'
 import { nodePublishFiles } from '../../node-host/atomic-write'
-import { federatedScopedView } from '../bridge/federation'
+import { federatedScopedView } from '../bridge/opened-fleet'
 import { SameFinds } from '../bridge/same-finds'
 import { SCOPE_ALL_ID } from '../view-limits'
 

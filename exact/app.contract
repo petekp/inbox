@@ -1,12 +1,13 @@
 use LocalOpenTarget from "./app-local-actions.contract"
 use PreviewPane from "./app-preview.contract"
+use listedRowOn from "./app-project-list.contract"
 use InboxBody from "./inbox-body.contract"
 use ClearArea, ScrollFade from "./scroll-fade.contract"
 use TabBar from "./tab-bar.contract"
 use PairScreen from "./pair-screen.contract"
 use SessionList from "./session-list.contract"
 use ScopePill, ScopeSheet from "./scope-sheet.contract"
-use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, isMeasured, isReadable, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, hasText, SavedReplies, draftFor, replyKey, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
+use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, isMeasured, isReadable, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, SavedReplies, draftFor, replyKey, rowsIn, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
 
 routes nav
   tab asks "/"
@@ -58,7 +59,7 @@ component App
   resource viewport = exactViewport() as shape Viewport
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Clock
-  resource inbox = loadInbox(selectedSession) with activePlace.folds, activePlace.collapsed, activePlace.collapses, viewMode when selectedSession != "" as shape Inbox else empty()
+  resource inbox = loadInbox(selectedSession) with activePlace.folds, activePlace.collapsed, activePlace.collapses, viewMode, heldListed when selectedSession != "" as shape Inbox else empty()
   mutation navigationSaved as shape Receipt queue
   derive compact = page.navigationType != "" and viewport.width >= 600
   derive wideWeb = page.navigationType != "" and viewport.width >= 960
@@ -67,8 +68,6 @@ component App
   derive inSessions = not wideWeb and (pickingSession or selectedSession == "" or top(nav).name == "sessions")
   derive activePlace = placeFor(places, selectedSession)
   derive expanded = nav.tab == "findings" ? activePlace.findsExpanded : activePlace.asksExpanded
-  derive heldReplies = drafts.filter(d => d.session == selectedSession and (hasText(d) or d.id == replyId)).map(d => d.row)
-  derive draftedReplies = drafts.filter(d => d.session == selectedSession and hasText(d)).map(d => d.row)
   derive matches = matchingSessions(directory.entries, selectedSession, replyPlan.sessions, search)
   derive matchingInbox = current(inbox) and inbox.key == selectedSession
   derive shownName = matchingInbox ? inbox.name : activePlace.name
@@ -78,7 +77,7 @@ component App
   mutation sent as shape Receipt queue refreshes inbox, recovery, savedReplies then sentPress
   mutation stored as shape Receipt queue
   mutation forgotten as shape Receipt queue refreshes recovery, savedReplies
-  derive selected = expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed)
+  derive selected = openListed == "" ? expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed) : ""
   derive activeDraft = draftFor(drafts, replyId)
   derive draft = isSubmittedText and not replyIsGoal ? "" : activeDraft.text
   derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? inbox.statusGoalKey : "") : replyKey(inbox, activeDraft.row)
@@ -86,11 +85,11 @@ component App
   derive replyIsGoal = activeDraft.row == "goal"
   derive receiptWaiting = submittedSession == selectedSession and receiptId != "" and not failed(receipt) and (receipt.id != receiptId or receipt.state == "" or receipt.state == "submitted")
   derive replyAvailable = liveReplyKey != "" and activeDraft.session == inbox.key
-  derive liveReplyVersion = rowVersionOf(inbox.asks.concat(inbox.findings), activeDraft.row)
-  derive liveReplyTitle = rowTitleOf(inbox.asks.concat(inbox.findings), activeDraft.row)
+  derive liveReplyVersion = rowVersionOf(rowsIn(inbox), activeDraft.row)
+  derive liveReplyTitle = rowTitleOf(rowsIn(inbox), activeDraft.row)
   derive replyChanged = not replyIsGoal and replyAvailable and activeDraft.version != liveReplyVersion
   derive isPressOut = pending(sent) or pending(forgotten) or isOlderPressUnread
-  derive canSendReply = draft.trim() != "" and not disconnected and replyAvailable and not replyWaiting and not inbox.readOnly
+  derive canSendReply = draft.trim() != "" and not disconnected and replyAvailable and not replyWaiting and (not inbox.readOnly or openListed != "")
   derive receiptError = failed(receipt) and (connView.helperFailed or mutationError != "") ? "" : failed(receipt) ? "Can’t check delivery. Your reply is kept." : (receipt.state == "unconfirmed" or terminalReceipt(receipt.state)) ? receipt.error : ""
   derive hasConfirmedReceipt = receiptId != "" and receipt.id == receiptId and receipt.state == "confirmed"
   derive draftError = failed(stored) ? "Couldn’t save this reply on the device. Keep Inbox open." : ""
@@ -100,6 +99,7 @@ component App
   derive mutationError = submittedSession != selectedSession ? "" : failed(sent) ? "Couldn’t confirm delivery. Refresh before trying again." : pressError
 
   members "./app-connection.contract"
+  members "./app-project-list.contract"
   members "./app-pairing.contract"
   task restoreNavigation when current(savedNavigation) and not pending(savedNavigation) and current(page) and not navigationLoaded
     after(1, restoreNavigation)
@@ -249,7 +249,7 @@ component App
                   else
                     ClearArea(areaId=`clear-${e.id}`)
                     ScrollFade(edge="top", isUnderBar=(page.navigationType == ""))
-                    InboxBody(note=drawnNote, onNoteHover=hoverNote, isGoalSending=isGoalSending, isContinueOut=isContinueOut, tintedRows=tintedRows, isGoalBarShown=isGoalBarShown, isGoalBarArriving=isGoalBarArriving, wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=(prGuarded or isListGliding), onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=(drawsAtRest or t.name != nav.tab), inbox=inbox, canRetry=connView.canRetry, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, onStatusItem=statusAction, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, keyboardHeight=keyboardSpace, matching=matchingInbox and visualFrame.session == selectedSession, isReadingReplies=(not draftsLoaded and not hasRepliesFailed), connection=connectionLabel, readError=readError, actionError=shownActionError, receiptError=shownReceiptError, selected=selected, openAsk=statusOpenAsk, statusOpening=isStatusAskOpening, holds=holds, slidesAsOne=slidesAsOne, leadGroupChanges=leadGroupChanges, keptPageHeight=keptPageHeight, endRoom=endRoom, partsWait=partsWait, arrivingBanners=arrivingBanners, arrivingResults=arrivingResults, savedArriving=isSavedOpening, replyArriving=isReplyOpening, statusGuarded=statusGuarded, optionsShown=activePlace.options, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, drawnKey=drawnKey, isDrawnKeyOut=isDrawnKeyOut, disconnected=disconnected, busy=isPressOut, saved=replyPlan.lines, isReplyDetached=replyIsDetached, replyOpen=replyVisible, replyTitle=activeDraft.title, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=(canSendReply and not isReplyQueued), replyMessage=replyNotice, onScroll=scrolled(e.id), onScrollEnd=scrollEnded, onPersonScroll=dropReveal, isListGliding=isListGliding, onToggle=clickRow, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply, onFocusMoved=noteFocus)
+                    InboxBody(note=drawnNote, onNoteHover=hoverNote, isGoalSending=isGoalSending, isContinueOut=isContinueOut, tintedRows=tintedRows, isGoalBarShown=isGoalBarShown, isGoalBarArriving=isGoalBarArriving, wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=(prGuarded or isListGliding), onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=(drawsAtRest or t.name != nav.tab), inbox=inbox, canRetry=connView.canRetry, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, onStatusItem=statusAction, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, keyboardHeight=keyboardSpace, matching=matchingInbox and visualFrame.session == selectedSession, isReadingReplies=(not draftsLoaded and not hasRepliesFailed), connection=connectionLabel, readError=readError, actionError=shownActionError, receiptError=shownReceiptError, selected=selected, openAsk=statusOpenAsk, openListed=listedRowOn(inbox, t.name, stillOpenListed, listedTab), statusOpening=(isStatusAskOpening or isListedOpening), holds=holds, slidesAsOne=slidesAsOne, leadGroupChanges=leadGroupChanges, keptPageHeight=keptPageHeight, endRoom=endRoom, partsWait=partsWait, arrivingBanners=arrivingBanners, arrivingResults=arrivingResults, savedArriving=isSavedOpening, replyArriving=isReplyOpening, statusGuarded=statusGuarded, optionsShown=activePlace.options, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, drawnKey=drawnKey, isDrawnKeyOut=isDrawnKeyOut, disconnected=disconnected, busy=isPressOut, saved=replyPlan.lines, isReplyDetached=replyIsDetached, replyOpen=replyVisible, replyTitle=activeDraft.title, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=(canSendReply and not isReplyQueued), replyMessage=replyNotice, onScroll=scrolled(e.id), onScrollEnd=scrollEnded, onPersonScroll=dropReveal, isListGliding=isListGliding, onToggle=clickRow, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply, onFocusMoved=noteFocus)
                     ScrollFade(edge="bottom", isUnderBar=(page.navigationType == ""))
       LocalOpenTarget(sequence=localSequence, index=localIndex, onOpened=localOpened)
       if not wideWeb
