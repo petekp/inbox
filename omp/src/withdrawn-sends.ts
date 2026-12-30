@@ -1,4 +1,5 @@
-import type { Session } from '../../types'
+import type { LastAction, Session } from '../../types'
+import { pressesOf } from '../../core/domain/kept-presses'
 import { withMessageNotSent, withMessageWaiting } from '../../core/runtime/message-moves'
 import { saveDeliveryOutcome, type CommandStore } from '../../core/runtime/remote-command-state'
 
@@ -72,13 +73,10 @@ export function withdrawnSends<S extends Session>(
   if (!withdrawn.size) return { state: s, editorText, report }
   const remove: Span[] = []
   for (const [x, span] of withdrawn) {
-    const isCarried = (id: string) => {
-      const delivery = s.lastActions[id]?.delivery
-
-      return delivery?.state === 'queued' && delivery.id === x.deliveryId
-    }
+    const isCarried = ({ delivery }: LastAction) => delivery?.state === 'queued' && delivery.id === x.deliveryId
     const isWaitedFor =
-      Object.keys(s.lastActions).some(isCarried) || s.ledger.closed.some(c => c.doneNotification?.id === x.deliveryId)
+      Object.values(s.lastActions).flatMap(pressesOf).some(isCarried) ||
+      s.ledger.closed.some(c => c.doneNotification?.id === x.deliveryId)
     if (isWaitedFor && span.whole) remove.push(span)
     if (!isWaitedFor && x.commandIds?.length) replaced.push(x)
   }

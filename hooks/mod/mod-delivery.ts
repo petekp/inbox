@@ -1,5 +1,6 @@
 import type { SessionAppendMessage } from 'claude-code'
 import type { LastAction, Session } from '../../types'
+import { pressesOf } from '../../core/domain/kept-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withMessageArrived, withRowsNotConfirmed, withTextArrived } from '../../core/runtime/message-moves'
 import type { SentBy } from '../../core/runtime/message-moves'
@@ -31,9 +32,10 @@ export function withLostSendsUncertain<S extends Session>(s: S): S {
     /^[if]\d+$/.test(row) &&
     delivery?.state === 'queued' &&
     !s.sent.some(x => (delivery.id ? x.deliveryId === delivery.id : x.text === delivery.message && x.pressedAt === at))
-  const fresh = Object.entries(s.lastActions).flatMap(([row, last]) => {
-    const { delivery, at } = last
-    if (delivery?.state !== 'queued' || !isLost(row, last)) return []
+  const presses = Object.entries(s.lastActions).flatMap(([row, last]) => pressesOf(last).map(press => ({ row, press })))
+  const fresh = presses.flatMap(({ row, press }) => {
+    const { delivery, at } = press
+    if (delivery?.state !== 'queued' || !isLost(row, press)) return []
     const record = uncertainRecord(delivery.message)
 
     return [delivery.id ? { ...record, at, row, pressedAt: at, deliveryId: delivery.id } : record]

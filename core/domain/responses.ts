@@ -1,4 +1,5 @@
 import type { Finding, Item, LastAction } from '../../types'
+import { isMessagePress, pressesOf } from './kept-presses'
 import { canonical } from './preconditions'
 import type { SummaryAsk } from './session-tree'
 import { shortHash } from './short-hash'
@@ -23,10 +24,12 @@ export function askedOf(entry: Item | Finding): string {
  */
 export function respondedAt(last: LastAction | undefined): number | null {
   if (last === undefined) return null
-  const hasSent = last.kind !== 'local' || (last.earlierSends ?? []).length > 0
-  if (last.result?.action === 'check-rerun') return hasSent ? Math.max(last.at, last.result.at) : last.result.at
+  const isResponse = (press: LastAction) => isMessagePress(press) || press.action === 'check-rerun'
+  const times = pressesOf(last).flatMap(press => (isResponse(press) ? [press.at] : []))
+  const hasSentAnswers = (last.earlierSends ?? []).length > 0
+  if (times.length === 0 && !hasSentAnswers) return null
 
-  return hasSent ? last.at : null
+  return Math.max(...times, ...(hasSentAnswers ? [last.at] : []))
 }
 
 const OPENS_OR_UNDOES: ReadonlySet<string> = new Set([

@@ -2,6 +2,7 @@ import type { Closed, LastAction, Ledger, LocalResult, Press } from '../../types
 import { stepEffects, stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
 import { reviewAskedAt } from '../domain/last-actions'
+import { isFailedPress, keptOn, lastOfKept, messagePressOf, pressesToKeep } from '../domain/kept-presses'
 import { askedOf } from '../domain/responses'
 import { closeFinding, closeItem, reopenFinding, reopenItem } from '../domain/ledger-close'
 import { actionId, pressText } from '../domain/press-labels'
@@ -53,21 +54,24 @@ export function localLast(
   pending: LocalResult,
 ): LastAction {
   const result = { ...pending, action: pressed.action }
+  const press = { kind: 'local' as const, ...pressed }
+  if (last === undefined || last.kind === 'local') return { ...press, at: result.at, result, ...keptFrom(last, press) }
+  const { earlierPresses: _earlier, ...message } = last
+  const others = pressesToKeep(last, press).filter(p => p.kind === 'local' || p.action !== last.action)
 
-  return last && last.kind !== 'local'
-    ? { ...last, result }
-    : { kind: 'local', ...pressed, at: result.at, result, ...keptFrom(last) }
+  return { ...message, result, ...keptOn(others) }
 }
 
 /**
  * What a later press keeps of the row's last one: its explanation, so Show explanation stays while that press is out,
- * when the person last asked again for a review, so no other press on the PR lets them ask twice in a day, and the
- * sends of answers to points that `sendsToKeep` gives, with what the question asked then.
+ * when the person last asked again for a review, so no other press on the PR lets them ask twice in a day, the
+ * sends of answers to points that `sendsToKeep` gives, with what the question asked then, and the row's other presses.
  */
 function keptFrom(
   previous: LastAction | undefined,
+  press: Pick<LastAction, 'kind' | 'action'>,
   sending: readonly string[] = [],
-): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'earlierSends' | 'asked'> {
+): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'earlierSends' | 'asked' | 'earlierPresses'> {
   const replyId = previous?.explanation?.replyId
   const askedAt = reviewAskedAt(previous)
   const earlierSends = sendsToKeep(previous, sending)
@@ -76,6 +80,7 @@ function keptFrom(
     ...(replyId ? { explanation: { replyId } } : {}),
     ...(askedAt === null ? {} : { reviewAskedAt: askedAt }),
     ...(earlierSends.length > 0 ? { earlierSends, ...askedIn(previous) } : {}),
+    ...keptOn(pressesToKeep(previous, press)),
   }
 }
 
@@ -122,9 +127,11 @@ export function withLasts(
   return merged
 }
 
-/** Whether `last` pressed this action and did not fail, so a press of it now repeats it. */
-export function isRepeatOf(last: LastAction | undefined, action: string): boolean {
-  return last?.action === action && last.kind !== 'local' && last.delivery?.state !== 'failed'
+/** Whether the row's latest message for `action` did not fail, so a press of it now repeats it. */
+function isRepeatOf(last: LastAction | undefined, action: string): boolean {
+  const press = messagePressOf(last, action)
+
+  return press !== undefined && !isFailedPress(press)
 }
 
 /** `previous` is the row's last press before this one. */
@@ -148,7 +155,7 @@ export function recordPress(
     ...(!isReplyAction(action) && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
-    ...keptFrom(previous, ctx.sending),
+    ...keptFrom(previous, { kind, action }, ctx.sending),
   }
 }
 
@@ -191,18 +198,22 @@ const isUnsentReply = (last: LastAction | undefined): boolean =>
   isReplyAction(last?.action) && (last?.delivery?.state === 'failed' || last?.delivery?.state === 'unconfirmed')
 
 /**
- * What Cancel leaves as the row's last press: the one before the held press, or none. The earlier sends of answers stay
- * on it as the held press has them by now, since their messages can have arrived meanwhile.
+ * What Cancel leaves as the row's last press: the one before the held press, else the newest it kept, or none. The
+ * earlier sends of answers stay on it as the held press has them by now, since their messages can have arrived meanwhile.
  */
 function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: true } {
   const previous = last.delivery?.state === 'held' ? last.delivery.previous : undefined
   const { action, text } = last
   const earlierSends = sendsToKeep(last).filter(s => s.at !== previous?.at)
   const latest = earlierSends.at(-1)
-  if (!previous)
-    return latest
-      ? { last: { kind: 'local', action, text, at: latest.at, earlierSends, ...askedIn(last) } }
-      : { dropLast: true }
+  if (!previous) {
+    const kept = lastOfKept(last.earlierPresses)
+    if (latest) {
+      const sends = { earlierSends, ...askedIn(last) }
+      return { last: { ...(kept ?? { kind: 'local', action, text, at: latest.at }), ...sends } }
+    }
+    return kept ? { last: kept } : { dropLast: true }
+  }
   const { earlierSends: _then, ...rest } = previous
 
   return { last: { ...rest, ...(latest ? { earlierSends } : {}) } }

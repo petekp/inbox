@@ -1,4 +1,5 @@
 import type { LastAction, Session, TurnEnd, Turns } from '../../types'
+import { withEachPress } from './kept-presses'
 import { isPrRowId } from './presses'
 
 export function isAwaitingReply(
@@ -23,18 +24,19 @@ export function repliedAtTurnEnd(
 ): Record<string, LastAction> {
   const cutOff = how === 'cancelled' || how === 'failed' ? { isTurnCutOff: true as const } : {}
 
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => {
-      const isAnswered =
-        last.kind === 'handoff' &&
-        isPrRowId(id) &&
-        last.repliedAt === undefined &&
-        last.turnsStarted !== undefined &&
-        last.turnsStarted < turns.turnsStarted &&
-        isAwaitingReply(last, turns)
+  const answered = (press: LastAction): LastAction => {
+    const isAnswered =
+      press.kind === 'handoff' &&
+      press.repliedAt === undefined &&
+      press.turnsStarted !== undefined &&
+      press.turnsStarted < turns.turnsStarted &&
+      isAwaitingReply(press, turns)
 
-      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt), ...cutOff } : last]
-    }),
+    return isAnswered ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff } : press
+  }
+
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, last]) => [id, isPrRowId(id) ? withEachPress(last, answered) : last]),
   )
 }
 

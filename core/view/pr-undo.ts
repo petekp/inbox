@@ -1,4 +1,5 @@
 import type { LastAction, Ledger, PrViews } from '../../types'
+import { lastOfKept } from '../domain/kept-presses'
 import { PR_READ_FIRST_LABELS } from './pr-press'
 import { prMarkId } from './pr-rows'
 import { dismissal, trackedPrRefs } from './pr-views'
@@ -20,12 +21,17 @@ export function withUndismissed(ledger: Ledger, ref: string, wasLinked: boolean)
   }
 }
 
-/** The row's last press once `dismissed` is undone: the person's last Ask again, which still holds back the next one, or null. */
+/**
+ * The row's last press once `dismissed` is undone: the presses the row kept, and the person's last Ask again, which still
+ * holds back the next one. Null when it has neither.
+ */
 export function pressBeforeDismiss(dismissed: LastAction): LastAction | null {
   const at = dismissed.reviewAskedAt
+  const kept = lastOfKept(dismissed.earlierPresses)
+  if (at === undefined) return kept ?? null
 
-  return at === undefined
-    ? null
+  return kept
+    ? { ...kept, reviewAskedAt: at }
     : { kind: 'handoff', action: 'pr-ask-review', text: PR_READ_FIRST_LABELS['pr-ask-review'], at }
 }
 

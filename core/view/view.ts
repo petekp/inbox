@@ -12,21 +12,13 @@ import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff, isUnconfirmedSendRunning } from '../domain/last-actions'
 import { hasResponded } from '../domain/responses'
 import { isHeldHandoff, isHeldSend } from './pressed'
+import { rowPresses } from './row-presses'
 import { FINDING_GROUPS } from './help'
 import { canCancelHeld, isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput, TimeAway } from './timing'
 import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, holdsUpLineOf, ROW_COPY } from './rows'
 import type { RowView, RowState, SettledState } from './rows'
-import {
-  doneLabel,
-  feedbackOf,
-  fixLabel,
-  feedbackIn,
-  pressLabel,
-  pressUnderWaySince,
-  pressFeedbackIn,
-  rowAgeAt,
-} from './feedback'
+import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressLabel, pressUnderWaySince, rowAgeAt } from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
 import type { LedgerSync } from './sync-state'
@@ -341,9 +333,8 @@ export function inboxView({
     // A button must keep its width while its press is out, or the buttons after it can move to another line.
     const actions = actionsOf(
       row,
-      last,
+      rowPresses(row.id, last, { turns, now }, { reportedAt: row.item?.reportedAt }),
       state,
-      pressFeedbackIn(row.id, state, last, turns, now, row.item?.reportedAt),
       undoOut.includes(row.id),
       canScrollConversation,
     )

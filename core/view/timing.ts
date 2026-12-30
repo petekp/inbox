@@ -1,5 +1,6 @@
 import type { LastAction, Draft, Closed, UiState } from '../../types'
 import { isUndoable } from './pressed'
+import { pressesOf } from '../domain/kept-presses'
 import { givenAnswers } from '../domain/point-answers'
 import { isPrRowId } from '../domain/presses'
 import { RUNNING_FRAMES } from './help'
@@ -24,10 +25,12 @@ export const PR_READ_WAIT_MS = 60_000
  */
 export function timedChangeAt(lastActions: Record<string, LastAction>, now: number): number | null {
   const ends = Object.entries(lastActions)
-    .flatMap(([id, l]) => {
-      if (l.action === 'compare') return [l.at + COMPARE_LIMIT_MS]
+    .flatMap(([id, last]) => pressesOf(last).map(press => ({ id, press })))
+    .flatMap(({ id, press }) => {
+      if (press.action === 'compare') return [press.at + COMPARE_LIMIT_MS]
+      const isHandOff = press.kind === 'handoff' && isPrRowId(id)
 
-      return l.kind === 'handoff' && isPrRowId(id) && l.repliedAt !== undefined ? [l.repliedAt + PR_READ_WAIT_MS] : []
+      return isHandOff && press.repliedAt !== undefined ? [press.repliedAt + PR_READ_WAIT_MS] : []
     })
     .filter(at => at > now)
 
