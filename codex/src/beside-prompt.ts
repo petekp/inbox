@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto'
 
 import { isAgentMessage } from '../../core/domain/conversation'
 import { pressedFirstNote } from '../../core/domain/inbox-text'
+import type { Run } from '../../core/domain/gh'
 import { isPressedBefore, typedAt, typedSinceTurn } from '../../core/domain/presence'
 import { releaseRows } from '../../core/runtime/held-sends'
+import { hookPrRead } from '../../core/runtime/hook-pr-read'
 import { givePressedBefore, queuedBefore } from '../../core/runtime/pressed-before-typed'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { lockedCommandStore } from '../../node-host/session-state'
@@ -38,9 +40,10 @@ export const CONTEXT_BYTES = 9_000
 type Store = ReturnType<typeof sessionStore>
 
 /** What a hook releases held presses with. */
-export const heldHost = (store: Store, dir: string, id: string, now: () => number) => ({
+export const heldHost = (store: Store, dir: string, id: string, now: () => number, run: Run) => ({
   ...store,
   now,
+  refreshPrs: hookPrRead({ ...store, now }, run),
   commands: lockedCommandStore(dir, id, now),
   newId: randomUUID,
   settleWindowMs: SETTLE_WINDOW_MS,

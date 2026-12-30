@@ -33,4 +33,6 @@ Part of [the look map](../looks.md#files).
 | `core/view/pr-order.ts` | Shared module. The agent's PR order: the order's lines above the PR blocks, the "Other PRs" line above the PRs it does not rank and the rule for when that line draws, the statuses it records, and its Rank again button. |
 | `core/domain/kept-presses.ts` | Shared module. The presses a row's last action holds (`pressesOf`), and which of them a new press keeps (`pressesToKeep`). For every kind of row. |
 | `core/view/row-presses.ts` | Shared module. Which of a row's buttons are out or read "again", from each of its presses (`rowPresses`), and what one action's press says (`actionStatus`). For every kind of row. |
+| `core/view/held-pr-press.ts` | Shared module. A PR press whose message is held: `pressesIn` finds every row that holds it, and `heldPrRefusal` says why it must not go once its PR has been read again. |
+| `core/runtime/hook-pr-read.ts` | Shared module. `hookPrRead` reads the session's PRs in a host's hook, which runs in a process of its own. The Codex and Antigravity hooks call it before they give a held PR press. |
 | `core/view/pr-press.ts` | Shared module. The PR press types, the open or refresh each press runs, the row each press records on, and the helpers the PR button plans share, which add "again" to a label, add Try again, and mark each button whose press is out. |

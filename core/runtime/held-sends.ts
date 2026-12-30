@@ -1,12 +1,12 @@
 import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { isReplyLostSince } from '../domain/closed-answers'
-import { pressedEarlierLine } from '../domain/inbox-text'
 import { withAnswerMessage } from '../domain/ledger-reopen'
-import { isPressedBefore } from '../domain/presence'
+import { heldPrRefusal, needsPrRead, pressesIn } from '../view/held-pr-press'
 import { isHeldSend, recordPress } from '../view/pressed'
 import { withPointsSettled } from '../view/pressed-points'
 import { doneWake, isDoneNoticeDue, markSentToAgent } from '../view/press-reducer'
+import { dueSends, orderedMessage } from './held-messages'
 import { withWaitsMarked } from './held-waits'
 import type { HeldWaits } from './held-waits'
 import { attemptRunner, recordDelivery } from './session-presses'
@@ -22,6 +22,7 @@ export type WakeHost<S extends Session> = HeldWaits<S> &
     | 'commands'
     | 'update'
     | 'deliver'
+    | 'refreshPrs'
     | 'prepare'
     | 'settleWindowMs'
     | 'newId'
@@ -34,70 +35,6 @@ export async function appliedIn<S extends Session>(
   s: S,
 ): Promise<ReadonlySet<string>> {
   return hasCommandRows(s) ? appliedCommands(host.commands, s) : new Set()
-}
-
-/** Whether row `id`'s held message is an answer that can share a message with other answers. A Codex dialog reads its reply only as a whole message. */
-function isJoinableAnswer(s: Session, id: string, last: LastAction): boolean {
-  if (last.kind !== 'mark' || last.delivery?.state !== 'held' || last.delivery.by?.action !== 'answer') return false
-  const closed = s.ledger.closed.findLast(c => c.id === id && c.at === last.at)
-
-  return closed?.how === 'answered' && !closed.item?.dialog
-}
-
-/** Whether the agent can read row `id`'s held message beside another. A Codex dialog reads its reply only as a whole message. */
-export function canGoBeside(s: Session, id: string, last: LastAction): boolean {
-  const closed = s.ledger.closed.findLast(c => c.id === id && c.at === last.at)
-
-  return last.delivery?.state === 'held' && !closed?.item?.dialog
-}
-
-type HeldRow = { id: string; last: LastAction; held: { message: string } }
-
-/**
- * The messages of `rows` as one, with a line under those the person pressed before the last message they typed. When
- * they go beside a typed message, `typedBefore` is when the person typed the one before that, which the line is about.
- */
-export function orderedMessage(s: Session, rows: HeldRow[], typedBefore: number | null): string {
-  const typed = s.presence.typedTime
-  const isBeforeLast = (at: number) => (typedBefore === null ? !!typed && isPressedBefore(typed, at) : at < typedBefore)
-  const isEarlier = ({ id, last }: HeldRow) => isBeforeLast(last.at) && canGoBeside(s, id, last)
-  const earlier = rows.filter(isEarlier)
-  const later = rows.filter(row => !isEarlier(row))
-  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : []
-
-  return [...earlier.map(row => row.held.message), ...line, ...later.map(row => row.held.message)].join('\n')
-}
-
-/**
- * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Cancel,
- * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt. When
- * `waitOf` says they wait for the turn, each goes as its own message, in the order they were pressed. One that waits for
- * the person's next message is never due. A host with no `waitsFor` marks those rows itself.
- */
-function dueSends(
-  s: Session,
-  now: number,
-  applied: ReadonlySet<string>,
-  waitOf: (held: Extract<Delivery, { state: 'held' }>) => 'turn' | 'message' | null,
-): string[][] {
-  const waitsFor = (a: LastAction, what: 'turn' | 'message') =>
-    a.delivery?.state === 'held' && waitOf(a.delivery) === what
-  const held = Object.entries(s.lastActions).filter(
-    ([, a]) => isHeldSend(a) && !waitsFor(a, 'message') && (!a.commandId || applied.has(a.commandId)),
-  )
-  const isDue = (a: LastAction) => a.delivery?.state === 'held' && a.delivery.until <= now
-  const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at)
-  const joined = new Set(answers)
-  const others = held.filter(row => !joined.has(row) && isDue(row[1])).map(([id]) => [id])
-  const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a))
-  const due = areAnswersDue ? [...others, answers.map(([id]) => id)] : others
-  if (!held.some(([, a]) => waitsFor(a, 'turn'))) return due
-  const pressedAt = (id: string) => s.lastActions[id]?.at ?? 0
-
-  return due
-    .flat()
-    .sort((a, b) => pressedAt(a) - pressedAt(b))
-    .map(id => [id])
 }
 
 /**
@@ -246,7 +183,8 @@ type DeferredSend = { deliveryId: string; text: string } & (
 )
 
 /**
- * Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. `typedBefore` is
+ * Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. A PR press goes with
+ * every row it holds, and only while a fresh read of the PR shows that it still applies. `typedBefore` is
  * null unless the message goes beside one the person typed after it, as `orderedMessage` says.
  */
 export function releaseRows<S extends Session>(
@@ -267,26 +205,48 @@ async function releaseTracked<S extends Session>(
 ): Promise<void> {
   let attempt: DeferredSend | null = null
   const attemptId = host.newId()
-  const applied = await appliedIn(host, await host.read())
+  const before = await host.read()
+  const applied = await appliedIn(host, before)
+  const isPrRead = ids.some(id => isHeldSend(before.lastActions[id]) && needsPrRead(id, before.lastActions[id]))
+  const readSince = isPrRead ? await host.now() : null
+  if (isPrRead) await host.refreshPrs().catch(() => undefined)
   const started = await host
-    .update(async s => {
+    .update(async saved => {
       // A host may run the change again on a newer session, where Cancel or another release already took a row.
       attempt = null
       track(null)
       const now = await host.now()
-      const rows = ids.flatMap(id => {
-        const last = s.lastActions[id]
-        const held = last?.delivery
-        if (!last || held?.state !== 'held' || (held.until > now && !isEarly)) return []
-        if (last.commandId && !applied.has(last.commandId)) return []
-        return [{ id, last, held }]
+      const presses = pressesIn(saved.lastActions, ids).flatMap(press => {
+        const rows = press.flatMap(id => {
+          const last = saved.lastActions[id]
+          const held = last?.delivery
+          if (!last || held?.state !== 'held' || (held.until > now && !isEarly)) return []
+          if (last.commandId && !applied.has(last.commandId)) return []
+          // Pressed since the read above, so the next release reads its PR.
+          if (readSince === null && needsPrRead(id, last)) return []
+          return [{ id, last, held }]
+        })
+        return rows.length > 0 ? [rows] : []
       })
+      const refusals = presses.map(press =>
+        heldPrRefusal(
+          saved,
+          press.map(row => row.id),
+          readSince ?? now,
+        ),
+      )
+      const s = presses.reduce((x, press, n) => {
+        const why = refusals[n]
+        return typeof why === 'string' ? press.reduce((y, row) => refusedHeld(y, row.id, why), x) : x
+      }, saved)
+      const going = presses.filter((_, n) => refusals[n] === null)
+      const rows = going.flat()
       const first = rows[0]
       if (!first) return s
       await host.prepare?.(s)
       const text = orderedMessage(s, rows, typedBefore)
-      const commandIds = rows.flatMap(row => (row.last.commandId ? [row.last.commandId] : []))
-      const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId
+      const commandIds = [...new Set(rows.flatMap(row => (row.last.commandId ? [row.last.commandId] : [])))]
+      const deliveryId = going.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId
       const pressedRows = rows.map(row => ({ id: row.id, at: row.last.at }))
       attempt = { kind: 'held', rows: pressedRows, deliveryId, text }
       track(deliveryId)
@@ -324,7 +284,11 @@ async function releaseTracked<S extends Session>(
     })
     .catch(async (err: unknown) => {
       const reason = err instanceof Error ? err.message : String(err)
-      await host.update(s => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s))
+      await host.update(s =>
+        pressesIn(s.lastActions, ids)
+          .flat()
+          .reduce((refused, id) => refusedHeld(refused, id, reason), s),
+      )
       return null
     })
   if (started) await sendDeferred(host, started, attempt, delivering)

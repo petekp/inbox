@@ -38,7 +38,7 @@ import type { Pressed, SendOutcome } from './session-presses'
 import type { Holds } from '../view/timing'
 import type { Precondition } from '../domain/preconditions'
 import { lateCancel, pressRefusal } from '../view/press-preconditions'
-import type { RowNote, Session } from '../../types'
+import type { LastAction, RowNote, Session } from '../../types'
 import type { HeldWaits } from './held-waits'
 import type { SessionHost } from './session-host'
 import type { PressFile } from '../remote/herdr-press-file'
@@ -112,6 +112,14 @@ export type StartedPress = {
    * Undo done, and the next wake tries again.
    */
   finish(): Promise<PressOutcome>
+}
+
+/** The rows whose message `applied` takes away: those it drops or gives another one. An open or a copy keeps it. */
+function replacedRows(applied: Pressed | { stale: true }, before: Record<string, LastAction>): string[] {
+  if ('stale' in applied) return []
+  const changed = Object.entries(applied.lasts).filter(([id, last]) => last.delivery !== before[id]?.delivery)
+
+  return [...changed.map(([id]) => id), ...applied.drop]
 }
 
 /** A press refused before anything ran: it saved, sent and released nothing, and `why` is its row's error. */
@@ -251,7 +259,9 @@ export async function startPress<S extends Session>(
       }),
     }
   const releaseFirst = Symbol('release held message')
-  let waitingFor: string | undefined
+  let waitingFor: { id: string; last: LastAction | undefined } | undefined
+  const isWaitingSend = (last: LastAction | undefined) =>
+    isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun)
   const apply = async (saved: S): Promise<S> => {
     // A host may run the change again on a newer session, where the press can be stale.
     note = isStale ? 'stale' : null
@@ -262,10 +272,16 @@ export async function startPress<S extends Session>(
     error = pressRefusal(s, p, when, now)
     if (error) return s
     const last = s.lastActions[rowId]
-    const waitsForSend = isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun)
-    const isStillHeld = waitingFor !== undefined && isHeldSend(last) && last?.commandId === waitingFor
-    if (replacesRow && isStillHeld) {
+    const waited = waitingFor && s.lastActions[waitingFor.id]
+    const isSameCommand = waited?.commandId !== undefined && waited.commandId === waitingFor?.last?.commandId
+    const isStillHeld = isHeldSend(waited) && (isSameCommand || waited?.at === waitingFor?.last?.at)
+    if (isStillHeld) {
       note = 'stale'
+      return s
+    }
+    const isSamePress = waited !== undefined && (isSameCommand || waited.at === waitingFor?.last?.at)
+    if (isPrPress(p) && isSamePress && waited.delivery?.state === 'failed') {
+      error = `Not sent: ${waited.delivery.reason}`
       return s
     }
     const at =
@@ -278,8 +294,13 @@ export async function startPress<S extends Session>(
       return s
     }
     const leavesHeld = isHeldSend(last) && isDoneByLook
-    if (replacesRow && waitsForSend && !leavesHeld) {
-      waitingFor = last?.commandId
+    const replacedId = isPrPress(p)
+      ? replacedRows(r, here.lastActions).find(id => isWaitingSend(here.lastActions[id]))
+      : replacesRow && isWaitingSend(last) && !leavesHeld
+        ? rowId
+        : undefined
+    if (replacedId !== undefined) {
+      waitingFor = { id: replacedId, last: s.lastActions[replacedId] }
       throw releaseFirst
     }
     if ('stale' in r) {
@@ -347,8 +368,8 @@ export async function startPress<S extends Session>(
       await host.update(apply)
       break
     } catch (err) {
-      if (err === releaseFirst) {
-        await releaseHeldSendEarly(host, rowId)
+      if (err === releaseFirst && waitingFor) {
+        await releaseHeldSendEarly(host, waitingFor.id)
         continue
       }
       pressed.r = undefined

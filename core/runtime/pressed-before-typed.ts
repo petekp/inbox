@@ -3,14 +3,15 @@ import { pressedFirstNote, stillQueuedNote } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import { isPressedBefore } from '../domain/presence'
 import { clip } from '../domain/text'
-import { appliedIn, canGoBeside, orderedMessage, releaseRows, type WakeHost } from './held-sends'
+import { canGoBeside, orderedMessage } from './held-messages'
+import { appliedIn, releaseRows, type WakeHost } from './held-sends'
 import { withMessageReadBeside } from './message-moves'
 import { markArrived } from './remote-command-state'
 import { recordDelivery } from './session-presses'
 
 type GiveHost<S extends Session> = Pick<
   WakeHost<S>,
-  'now' | 'read' | 'readDurable' | 'commands' | 'update' | 'newId' | 'settleWindowMs'
+  'now' | 'read' | 'readDurable' | 'commands' | 'update' | 'refreshPrs' | 'newId' | 'settleWindowMs'
 >
 
 /** The messages given beside a typed one: the note for the agent, and the delivery id on their rows. */
