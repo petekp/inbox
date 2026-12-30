@@ -244,7 +244,7 @@ const SAVES_LAST_ACTION: ReadonlySet<RowPress['action']> = new Set([
 
 /**
  * Whether `pressed` applies `p` by saving its row a last action named for `p` at the press's time: a press that sends
- * the agent a message or holds one. Of the presses on the goal, only Start this does.
+ * the agent a message or holds one. Of the presses on the goal, only Start this always does.
  */
 export const savesLastAction = (p: RowPress): boolean =>
   p.action === 'start-goal' || (p.id !== GOAL_KEYS_ID && SAVES_LAST_ACTION.has(p.action))
@@ -275,7 +275,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
 
     return isGoalStartPress(p)
       ? goalStartPressed(ledger, p, record, ctx.now, last, hold)
-      : goalPressed(ledger, p, record, ctx.now)
+      : goalPressed(ledger, p, record, ctx.now, last)
   }
 
   if (p.action === 'undo') {

@@ -14,7 +14,15 @@ const MIN = 60_000
 
 const screenWith = (fields: Partial<SessionStatus>) => {
   const s = demoState(NOW)
-  const overview = { ...s.ledger.overview!, askSubjects: {}, goal: null, milestones: [], serves: {}, ...fields }
+  const overview = {
+    ...s.ledger.overview!,
+    askSubjects: {},
+    goal: null,
+    milestones: [],
+    serves: {},
+    suggestions: [],
+    ...fields,
+  }
 
   return screenOf({ view: sessionView({ ...s, ledger: { ...s.ledger, overview } }, NOW, SETTLED_MS, NO_HOLDS) })
 }

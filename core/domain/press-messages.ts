@@ -125,6 +125,9 @@ export const messages = {
       ...steps.map((s, n) => `${n + 1}. ${s}`),
       'Begin with the first step.',
     ].join('\n'),
+  /** The person changed the words of a goal they had just started. */
+  startedGoalChanged: (from: string, to: string) =>
+    `I changed the goal "${from}" to "${to}". Work toward the new goal from here.`,
   /** The person took a goal they had started off again. */
   goalTakenOff: (text: string) =>
     `I took the goal "${text}" off again, so stop work on it. Tell me in one line what you already changed for it.`,

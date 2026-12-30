@@ -88,11 +88,12 @@ export function startSuggestion(o: SessionStatus, { text, steps }: GoalSuggestio
     changedAt: now,
     closedAt: null,
   }))
+  const { goalUndone: _, ...rest } = o
   const { goal, goalRemoved, serves, askSubjects, prSubjects } = o
 
   return withoutLinksTo(
     {
-      ...withFinishedKept(o),
+      ...withFinishedKept(rest),
       goal: {
         text,
         setAt: now,
@@ -115,10 +116,14 @@ export function startSuggestion(o: SessionStatus, { text, steps }: GoalSuggestio
 /** Undo of Start this: what the page held before comes back, with the suggestions. */
 export function undoStart(o: SessionStatus): SessionStatus {
   const { goalStarted, ...rest } = o
-  if (goalStarted === undefined || !canUndoStart(o)) return o
+  if (goalStarted === undefined || o.goal === null || !canUndoStart(o)) return o
   const { startedAt: _, ...before } = goalStarted
   const subjectIds = new Set(o.subjects.map(s => s.id))
   const serves = Object.fromEntries(Object.entries(before.serves).filter(([id]) => subjectIds.has(id)))
 
-  return { ...rest, ...before, serves, goalRefused: null }
+  return { ...rest, ...before, serves, goalRefused: null, goalUndone: { text: o.goal.text, setAt: o.goal.setAt } }
 }
+
+/** Whether `text` restates the started suggestion the person took off with Undo. */
+export const restatesUndoneGoal = (o: SessionStatus, text: string): boolean =>
+  o.goalUndone !== undefined && restatesGoal(text, o.goalUndone.text)

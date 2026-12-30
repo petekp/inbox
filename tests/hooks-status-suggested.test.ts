@@ -70,6 +70,24 @@ test('Start this sets the goal with its first step under way and tells the agent
   expect(w.sent[1]).toContain(ERRORS)
 })
 
+test('another goal typed over the one just started tells the agent of the change', async ($, on) => {
+  const { pane, text, clock } = await suggested($, on)
+
+  await pane.press({ key: `start-goal-${suggestionId(ERRORS)}` })
+  await clock.settle()
+  await clock.advance(SETTLED_MS)
+  await clock.settle()
+  await pane.press({ key: 'type-goal-goal-key' })
+  await clock.settle()
+  await pane.input({ key: await replyKey(pane, 'goal'), text: 'Large files import in a minute' })
+  await clock.settle()
+
+  expect(await text('goal-text')).toBe('Large files import in a minute')
+  expect(w.sent).toHaveLength(2)
+  expect(w.sent[1]).toContain(ERRORS)
+  expect(w.sent[1]).toContain('Large files import in a minute')
+})
+
 test('Undo while the message is still held sends nothing', async ($, on) => {
   const { pane, text, clock } = await suggested($, on)
 

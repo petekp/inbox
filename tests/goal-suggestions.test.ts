@@ -4,6 +4,7 @@ import { test } from './test-with-timeout'
 import { parseStatus } from '../core/domain/status'
 import { canUndoStart, startSuggestion, suggestionsFor, undoStart } from '../core/domain/goal-suggestions'
 import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
+import { withAgentGoal } from '../core/domain/status-agent-goal'
 import { applyStatus } from '../core/domain/status-ops'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goalKeyPlan } from '../core/view/status-keys'
@@ -135,4 +136,47 @@ test('the page leads with the first suggestion or the picked one, and one pick l
   expect([part?.lead.id, part?.others.map(x => x.id)]).toEqual([guide, [errors, speed]])
   expect(suggestionId('Import guide matches the new flow')).toBe(guide)
   expect(suggestedPart([], () => false)).toBeNull()
+})
+
+test('after Undo, neither the agent nor an answer that read the started goal can bring it back, and the page still suggests it', () => {
+  const o = afterRemoval(CSV)
+  const [suggestion] = suggestionsFor(o, 50)
+  if (suggestion === undefined) throw new Error('no suggestion')
+  const started = startSuggestion(o, suggestion, 50)
+  const undone = undoStart(started)
+  const goalLine = parseStatus(
+    'GOAL: Import errors name the bad row | working Add the row number; queued Test a bad file',
+  )
+  if (goalLine?.kind !== 'ops') throw new Error('no goal line')
+  const withAnswer = (readSetAt: number | null) => applyStatus(undone, goalLine, 60, new Set(), readSetAt)
+  const call = {
+    goal: suggestion.text,
+    milestones: suggestion.steps.map(name => ({ id: null, name, status: null })),
+    remove: new Set<string>(),
+    isUserAsked: false,
+    isCallerUnknown: false,
+  }
+
+  expect(withAnswer(50)?.goal).toBeNull()
+  expect(withAnswer(null)?.goal).toBeNull()
+  expect(withAgentGoal(undone, call, 60, new Set(), new Set())).toEqual({ why: 'removed', isSameGoal: true })
+  expect(withAgentGoal(undone, { ...call, isUserAsked: true }, 60, new Set(), new Set())).toMatchObject({
+    goal: { text: suggestion.text },
+  })
+  expect(names(undone)).toEqual([suggestion.text])
+  expect(startSuggestion(undone, suggestion, 70).goalUndone).toBeUndefined()
+})
+
+test('an answer that read the started goal leaves the met goal Undo brought back as it was', () => {
+  const met = after(null, RUNNING.replace('working Import', 'done Import').replace('queued Error', 'done Error'), 20)
+  const o = after(after(met, 'DONE: s1 | shipped', 30), DOCS, 40)
+  const [suggestion] = suggestionsFor(o, 50)
+  if (suggestion === undefined) throw new Error('no suggestion')
+  const undone = undoStart(startSuggestion(o, suggestion, 50))
+  const step = parseStatus('MILESTONE: working | Update the steps')
+  if (step?.kind !== 'ops') throw new Error('no milestone line')
+
+  const answered = applyStatus(undone, step, 60, new Set(), 50)
+  expect(answered?.goal?.metAt).toBe(20)
+  expect(answered?.milestones).toEqual(undone.milestones)
 })
