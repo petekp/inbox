@@ -16,7 +16,7 @@ import { bridgePutAway, type PutAwayPress } from './put-away'
 import { stopFeedbackOf } from './resume-all'
 import { NO_VIEWER_FILE, toneColor } from './row-view'
 import { askRowToInboxRow, registerScopedActions, type ScopedActionTarget, type ScopedRow } from './scoped-actions'
-import { ownKeyIn, sharedSessions, type SessionsRead } from './sessions-read'
+import { latestSessions, ownKeyIn, type SessionsRead } from './sessions-read'
 
 type Line = Result<'loadInbox'>['projects'][number]
 type Button = ScopedRow['actions'][number]
@@ -31,7 +31,8 @@ type PageProjects = { projects: Line[]; isOverList: boolean }
 export type ProjectSource = {
   /** Whether the person has a listed row open there, which stays also over a tab's own rows. */
   hasOpenRow: boolean
-  list: () => PageProjects
+  /** Null while the sessions are not read. */
+  list: () => PageProjects | null
 }
 
 /** What the list reads of the sessions. */
@@ -139,14 +140,12 @@ function markOf({ row, state }: ListedProject): { text: string; tone: Parameters
 }
 
 /** `listedOn` for page `page`, ready to run. `pageKey` is the session the page is of, or null for All. */
-export async function projectsOnPage(
-  read: Read,
-  pageKey: SessionKey | null,
-  page: ListPage,
-  now = Date.now(),
-): Promise<ProjectSource> {
+export async function projectsOnPage(read: Read, pageKey: SessionKey | null, page: ListPage, now = Date.now()) {
   const away = await bridgePutAway.read()
-  return { hasOpenRow: page.openRow !== '', list: () => listedOn(read, pageKey, page, away, now) }
+  return {
+    hasOpenRow: page.openRow !== '',
+    list: () => listedOn(read, pageKey, page, away, now),
+  } satisfies ProjectSource
 }
 
 /** Every project of the person as page `page` lists them, from one read of their sessions. */
@@ -235,14 +234,19 @@ function listedOn(
   return { projects: lines, isOverList: pageKey !== null && lines.length > 0 }
 }
 
-/** The projects for the page of the session a client opens by `page.id`, or null while the sessions are not read. */
+/** The projects for the page of the session a client opens by `page.id`. Only listing them reads the other sessions. */
 export async function projectsForSession(
   page: ListPage,
   listed: () => Promise<ListedSessions>,
-): Promise<ProjectSource | null> {
-  const read = await sharedSessions(listed)
-  const ownKey = read && ownKeyIn(read, page.id)
-  return read && ownKey !== null ? projectsOnPage(read, ownKey, page) : null
+): Promise<ProjectSource> {
+  const away = await bridgePutAway.read()
+  const list = () => {
+    const read = latestSessions(listed)
+    const ownKey = read && ownKeyIn(read, page.id)
+    return read && ownKey !== null ? listedOn(read, ownKey, page, away, Date.now()) : null
+  }
+
+  return { hasOpenRow: page.openRow !== '', list }
 }
 
 export function resolvePutAway(key: string, pageId: string | undefined): Offer | undefined {

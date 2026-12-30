@@ -34,12 +34,9 @@ import type { BannerView } from '../../core/view/banners'
 import type { Result } from '../app.contract'
 
 /** What a page reads of the person's other sessions, each only while it draws something from it. */
-export type OtherSessions = {
-  /** For an open ask that reads as naming one. */
-  readNamed: () => Promise<NamedFrom | null>
-  /** For a tab with nothing of its own, which lists the projects, or a listed row the person has open. */
-  readProjects: () => Promise<ProjectSource | null>
-  hasOpenRow: boolean
+export type OtherSessions = ProjectSource & {
+  /** For an open ask that reads as naming one. Null while the sessions are not read. */
+  readNamed: () => NamedFrom | null
 }
 
 type ProjectionSource = {
@@ -134,14 +131,14 @@ export async function projectInbox(
     collapsedView.offer,
     source.agent,
     source.isSendHeld === true,
-    namesAnother ? ((await source.others?.readNamed()) ?? null) : null,
+    namesAnother ? (source.others?.readNamed() ?? null) : null,
   )
   const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   const hasEmptyTab =
     statusEmpty !== null ||
     view.prs.drawn.length === 0 ||
     [groups.asks, groups.findings].some(rows => rows.length === 0)
-  const others = hasEmptyTab || source.others?.hasOpenRow ? (await source.others?.readProjects())?.list() : null
+  const others = hasEmptyTab || source.others?.hasOpenRow ? source.others?.list() : null
   const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {

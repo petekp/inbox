@@ -398,9 +398,8 @@ export async function selectedView(
       openRow,
     })
   const others = {
+    ...(await projectsForSession(page, listed)),
     readNamed: () => namedFromSession(targetId, listed),
-    readProjects: () => projectsForSession(page, listed),
-    hasOpenRow: openRow !== '',
   }
   const localSummary = targetId ? await bridgeLocalProvider.findByCatalogId(targetId) : undefined
   if (localSummary) {
@@ -409,7 +408,7 @@ export async function selectedView(
       summaries: [localSummary],
       mode,
       idOfSessionKey: localCatalogId,
-      others: await others.readProjects(),
+      others,
     })
     registerScopedActions(actions)
     return view

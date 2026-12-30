@@ -44,6 +44,7 @@ export function viewLimitError(preferences: Preferences): string {
       collapsed: preferences.collapsed,
       collapses: preferences.collapses,
       openRow: 'r'.repeat(2048),
+      knownProjects: Array.from({ length: VIEW_ENTRY_LIMIT }, () => 'p'.repeat(16)),
     }),
   ).byteLength
   return bytes > VIEW_REQUEST_BYTES ? 'These fold settings are too large to save.' : ''

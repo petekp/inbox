@@ -663,8 +663,10 @@ fn isOpenChoice(inbox: Inbox, id: string): bool = inbox.statusSince.decided.filt
 fn settledChoices(inbox: Inbox): SinceChoice[] = inbox.statusSince.decided.filter(c => c.command != "reply" and c.note != "")
 fn takeBackKeyOf(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.takeBackKey, case none => "" }
 fn choiceTitle(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.text, case none => "" }
-fn settledFeedback(inbox: Inbox): SettledRow[] = rowsIn(inbox).filter(r => r.state == "settled").map(r => SettledRow(id=r.id, feedback=r.feedback)).concat(settledChoices(inbox).map(c => SettledRow(id=c.id, feedback=c.note)))
-fn settledRows(inbox: Inbox): string[] = rowsIn(inbox).filter(r => r.state == "settled").map(r => r.id).concat(settledChoices(inbox).map(c => c.id))
+// On All, a question put away from the list of projects is still open among the tab's own.
+fn settledIn(inbox: Inbox): Row[] = rowsIn(inbox).filter(r => r.state == "settled" and not hasOpenRow(inbox, r.id))
+fn settledFeedback(inbox: Inbox): SettledRow[] = settledIn(inbox).map(r => SettledRow(id=r.id, feedback=r.feedback)).concat(settledChoices(inbox).map(c => SettledRow(id=c.id, feedback=c.note)))
+fn settledRows(inbox: Inbox): string[] = settledIn(inbox).map(r => r.id).concat(settledChoices(inbox).map(c => c.id))
 
 shape LegendLine
   id: string

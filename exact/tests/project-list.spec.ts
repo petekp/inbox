@@ -10,6 +10,9 @@ import { localCatalogId } from '../bridge/local-sessions'
 import { federatedScopedView } from '../bridge/opened-fleet'
 import { readSessions } from '../bridge/federation'
 import { projectsForSession, projectsOnPage } from '../bridge/project-list'
+import { sentProjects } from '../bridge/sent-projects'
+import { latestSessions } from '../bridge/sessions-read'
+import { knownProjects, knownVersions, withKnownProjects } from '../client-projects'
 import { SCOPE_ALL_ID } from '../view-limits'
 
 const idOf = (name: string) => localCatalogId(sessionKeyOf('local', 'local', name))
@@ -153,7 +156,12 @@ test('a session’s own page lists the other projects, under a heading about tha
   await publish('ferry', { asks: [question('Which pier?')] })
   await publish('kiosk')
   const page = { id: idOf('kiosk'), viewer: 'reader', openRow: '' }
-  const found = (await projectsForSession(page, async () => listed))?.list()
+  const source = await projectsForSession(page, async () => listed)
+  let found = source.list()
+  while (!found) {
+    await Bun.sleep(5)
+    found = source.list()
+  }
 
   expect(found?.isOverList).toBe(true)
   expect(found?.projects.map(p => [p.name, p.opens])).toEqual([
@@ -213,4 +221,59 @@ test('All lists the projects once a tab is empty, and then no tab says more than
   const { projects, findsEmptyHint, prEmptyHint } = await all('reader')
   expect(projects.length).toBeGreaterThan(0)
   expect([findsEmptyHint, prEmptyHint]).toEqual(['', ''])
+})
+
+test('a page starts a read of the other sessions only to list them, and answers before it ends', async () => {
+  setSystemTime(Date.now() + 60_000)
+  let reads = 0
+  const slow = Promise.withResolvers<typeof listed>()
+  const readSlowly = () => {
+    reads += 1
+    return slow.promise
+  }
+  const source = await projectsForSession({ id: idOf('kiosk'), viewer: 'reader', openRow: '' }, readSlowly)
+  expect(reads).toBe(0)
+  source.list()
+  expect(reads).toBe(1)
+  slow.resolve(listed)
+  await Bun.sleep(50)
+})
+
+test('a press on a session’s own page is followed by a new read of the sessions', async () => {
+  setSystemTime(Date.now() + 120_000)
+  let reads = 0
+  const counted = async () => {
+    reads += 1
+    return listed
+  }
+  latestSessions(counted)
+  await Bun.sleep(50)
+  latestSessions(counted)
+  expect(reads).toBe(1)
+  setSystemTime(Date.now() + 1)
+  await submitPress({
+    ...{ operation: crypto.randomUUID().replaceAll('-', ''), key: 'a'.repeat(64), text: '' },
+    ...{ session: idOf('kiosk'), viewer: VIEWER, shownSince: 0 },
+  })
+  latestSessions(counted)
+  expect(reads).toBe(2)
+})
+
+test('a client gets each project once, and then only those that changed', async () => {
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await publish('kiosk')
+  const read = async () => {
+    const held = knownProjects(SCOPE_ALL_ID)
+    const { projects } = await all('phone')
+    const sent = sentProjects(projects, knownVersions(held))
+    expect(withKnownProjects({ projects: JSON.parse(JSON.stringify(sent)) }, held)).toEqual({ projects })
+    return sent.map(project => (typeof project === 'string' ? 'same' : project.line.name))
+  }
+  const start = Date.now()
+  setSystemTime(start)
+  expect(await read()).toEqual(['ferry', 'kiosk'])
+  setSystemTime(start + 1_000)
+  expect(await read()).toEqual(['same', 'same'])
+  await publish('kiosk', { asks: [question('Which door?')], writtenAt: start + 1 })
+  expect(await read()).toEqual(['same', 'kiosk'])
 })

@@ -1,4 +1,4 @@
-use firstId, KeyMap, Place, rowsIn from "./model.contract"
+use firstId, KeyMap, listedRows, Place, rowsIn from "./model.contract"
 
 members App
   resource keyMap = loadKeys() as shape KeyMap else empty()
@@ -99,7 +99,9 @@ members App
         toggleStatusAsk(chosen)
       preventDefault()
     else if inlineAsk != "" and not statusGuarded and not disconnected and not isPressOut
-      match first(rowsIn(inbox).filter(r => r.id == inlineAsk))
+      // On All, the tab's own row of the same question has the same id.
+      let rows = openListed != "" ? listedRows(inbox) : rowsIn(inbox)
+      match first(rows.filter(r => r.id == inlineAsk))
         case some(row)
           match first(row.shownActions.filter(a => a.hotkey == k and not a.disabled))
             case some(item)

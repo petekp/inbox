@@ -365,9 +365,10 @@ export function submitPress(input: unknown): Promise<Receipt> {
   const request = readPressRequest(input)
   const session = request.session
   const target = session ? resolveScopedAction(request.key, session) : undefined
-  if (target) return publications.run(target.catalogId, () => publish(request).finally(noteSessionPress))
-  if (session && isScopeId(session) && !resolveResumeAll(request.key, session)) return publish(request)
-  return publications.run(session ?? '', () => publish(request))
+  const publishNoted = () => publish(request).finally(noteSessionPress)
+  if (target) return publications.run(target.catalogId, publishNoted)
+  if (session && isScopeId(session) && !resolveResumeAll(request.key, session)) return publishNoted()
+  return publications.run(session ?? '', publishNoted)
 }
 
 function reconcileReceipt(id: string): Promise<Receipt> {

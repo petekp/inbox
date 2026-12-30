@@ -28,13 +28,26 @@ export function viewRequest(value: unknown): {
   preferences: ViewPreferences
   /** The row the person has open in the list of projects, or ''. */
   openRow: string
+  /** The versions of the listed projects the client holds, or null for a client that takes each project whole. */
+  knownProjects: string[] | null
 } {
   const schema = parseViewSchema(value)
   const input = value as Record<string, unknown>
   if (
     Object.keys(input).some(
       key =>
-        !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'collapsed', 'collapses', 'openRow'].includes(key),
+        ![
+          'session',
+          'viewer',
+          'since',
+          'schema',
+          'mode',
+          'folds',
+          'collapsed',
+          'collapses',
+          'openRow',
+          'knownProjects',
+        ].includes(key),
     )
   )
     throw new Error('Unknown view field.')
@@ -53,6 +66,8 @@ export function viewRequest(value: unknown): {
     Array.isArray(value) &&
     value.length <= VIEW_ENTRY_LIMIT &&
     value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 2048)
+  const knownProjects = input.knownProjects ?? null
+  if (knownProjects !== null && !ids(knownProjects)) throw new Error('Invalid known projects.')
   const folds = input.folds ?? NO_VIEW_PREFERENCES.folds,
     collapsed = input.collapsed ?? NO_VIEW_PREFERENCES.collapsed,
     collapses = input.collapses ?? []
@@ -84,5 +99,6 @@ export function viewRequest(value: unknown): {
     mode: input.mode === 'mobile' ? 'mobile' : 'desktop',
     preferences: { folds, collapsed, collapses },
     openRow,
+    knownProjects,
   }
 }

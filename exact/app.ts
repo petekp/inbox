@@ -31,6 +31,7 @@ import {
   planConnection,
 } from './client-shared.js'
 import { expectPdf, localEffects, previewPathOf, showFile } from './client-local-work'
+import { knownProjects, knownVersions, withKnownProjects } from './client-projects'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
@@ -426,8 +427,9 @@ const sources: Sources = {
     const visit = viewing
     const shownSince = visit.since
     const origin = await resolveApi()
-    const value = await loadCachedInbox(storage, origin, session, () =>
-      request(
+    const held = knownProjects(session)
+    const value = await loadCachedInbox(storage, origin, session, async () => {
+      const answer = await request(
         '/api/view',
         {
           method: 'POST',
@@ -441,11 +443,13 @@ const sources: Sources = {
             collapsed,
             collapses,
             openRow,
+            knownProjects: knownVersions(held),
           }),
         },
         { expectViewSchema: VIEW_SCHEMA, origin },
-      ),
-    )
+      )
+      return withKnownProjects(answer, held)
+    })
     if (value.connected && visit.since === 0) visit.since = value.serverNow
     expectPdf(native, [...value.asks, ...value.findings, ...value.projects.flatMap(p => p.rows)])
     return value
