@@ -70,25 +70,26 @@ export function isRemoteCommandPress(value: unknown): value is RowPress | PrPres
     'discard',
     'remove-goal',
     'restore-goal',
+    'start-goal',
     'resume',
   ]
   if (typeof p.action !== 'string' || !actions.includes(p.action) || typeof p.id !== 'string') return false
-  const goal = p.id === 'goal' && ['type', 'remove-goal', 'restore-goal'].includes(p.action)
+  const goal = p.id === 'goal' && ['type', 'remove-goal', 'restore-goal', 'start-goal', 'undo'].includes(p.action)
   const resume = p.id === 'session' && p.action === 'resume'
   if (p.action === 'resume' && !resume) return false
   const choice = isChoiceId(p.id) && (p.action === 'type' || p.action === 'undo')
   if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id)) return false
-  const fields =
-    p.action === 'type'
-      ? ['action', 'id', 'text']
-      : p.action === 'answer'
-        ? ['action', 'id', 'option']
-        : p.action === 'step'
-          ? ['action', 'id', 'step', 'label']
-          : ['action', 'id']
+  const hasText = p.action === 'type' || p.action === 'start-goal'
+  const fields = hasText
+    ? ['action', 'id', 'text']
+    : p.action === 'answer'
+      ? ['action', 'id', 'option']
+      : p.action === 'step'
+        ? ['action', 'id', 'step', 'label']
+        : ['action', 'id']
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every(key => fields.includes(key))) return false
-  if (p.action === 'type' || p.action === 'answer') {
-    const text = p.action === 'type' ? p.text : p.option
+  if (hasText || p.action === 'answer') {
+    const text = hasText ? p.text : p.option
     return typeof text === 'string' && text.trim() !== '' && text.length <= 8000
   }
   return (

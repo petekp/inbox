@@ -1,0 +1,3 @@
+use Inbox, rowsIn from "./model.contract"
+
+fn isUndoAction(inbox: Inbox, key: string): bool = rowsIn(inbox).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => (c.command == "undo" and c.key == key) or c.takeBackKey == key).length > 0 or inbox.statusActions.filter(a => a.action == "undo" and a.key == key).length > 0

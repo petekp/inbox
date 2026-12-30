@@ -146,5 +146,9 @@ export const HERDR: LookTable = {
     'question-points': { kind: 'full' },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
+    'suggested-goals': {
+      kind: 'different',
+      reason: "The suggestions' buttons take clicks only, since the Status page selects no row.",
+    },
   },
 }

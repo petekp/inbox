@@ -26,6 +26,7 @@ import { isMessageOnItsWay } from '../domain/last-actions'
 import { sendingIds } from '../domain/point-sends'
 import { actionId } from '../domain/press-labels'
 import { applyPress, sendsWithId, withRewrite } from '../view/press-reducer'
+import { isGoalStartOffered } from '../view/pressed'
 import {
   withMessageArrived,
   withMessageNotConfirmed,
@@ -70,6 +71,7 @@ export function isRepeatWhileOut(s: Session, p: RowPress | PrPress, at: number, 
     return lastPressOf(presses, rowId, fetchedAt).out.includes(actionId(p))
   }
   if (row?.state.is === 'settled' || row?.state.is === 'held') return false
+  if (isGoalStartOffered(s.ledger, p, at)) return false
   const read = { reportedAt: row?.item?.reportedAt }
 
   return rowPresses(rowId, view.lastActions[rowId], { turns: s.presence, now: at }, read).out.includes(actionId(p))

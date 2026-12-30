@@ -233,5 +233,10 @@ export const ANTIGRAVITY: Client = {
     },
     'agent-milestones': { kind: 'full' },
     'milestone-offer': { kind: 'full' },
+    'suggested-goals': {
+      kind: 'different',
+      reason:
+        "In agy CLI (Herdr), the suggestions' buttons take clicks only since Status selects no row. In Antigravity.app, the shared MCP App side pane supports the Codex tab behavior.",
+    },
   },
 }

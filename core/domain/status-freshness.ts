@@ -21,7 +21,7 @@ function pageWords(o: SessionStatus | null): string {
 
   const choices = o.decided?.map(d => [d.at, d.what, d.why])
 
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, choices])
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, choices, o.suggestions])
 }
 
 /**

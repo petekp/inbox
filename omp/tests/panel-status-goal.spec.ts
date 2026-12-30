@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { SETTLED_MS, NO_HOLDS } from '../../core/view/timing'
-import { goalKeyPlan } from '../../core/view/status-keys'
+import { goalKeyPlan, GOAL_FIELD } from '../../core/view/status-keys'
 import { stepsKeyRows } from '../../core/view/steps-keys'
 import { sessionView } from '../../core/view/session-view'
 import type { SessionStatus } from '../../types'
@@ -14,7 +14,15 @@ const MIN = 60_000
 
 const screenWith = (fields: Partial<SessionStatus>) => {
   const s = demoState(NOW)
-  const overview = { ...s.ledger.overview!, askSubjects: {}, goal: null, milestones: [], serves: {}, ...fields }
+  const overview = {
+    ...s.ledger.overview!,
+    askSubjects: {},
+    goal: null,
+    milestones: [],
+    serves: {},
+    suggestions: [],
+    ...fields,
+  }
 
   return screenOf({ view: sessionView({ ...s, ledger: { ...s.ledger, overview } }, NOW, SETTLED_MS, NO_HOLDS) })
 }
@@ -84,7 +92,7 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text at the text 
   expect(lines[lineAt(lines, 'Pilot ready to announce')]?.indexOf('Pilot')).toBe(textColumn)
 
   const typing = text(screen, keys(screen, withCursorOn(onPage, 'goal'), 's'), 60).split('\n')
-  expect(typing[lineAt(typing, 'An outcome to work toward:')]?.indexOf('An outcome')).toBe(textColumn)
+  expect(typing[lineAt(typing, GOAL_FIELD.placeholder)]?.indexOf('What should')).toBe(textColumn)
 })
 
 test('a set goal draws Edit and Remove at the right end of its heading row', () => {
@@ -116,7 +124,7 @@ test('e on the goal’s Edit opens the field with the goal in it in place of the
   expect(hasBar(typing)).toBe(false)
   const edited: PanelUi = keys(screen, typing, 'backspace', 'backspace', 'backspace', 'backspace', 'backspace')
   const lines = text(screen, edited).split('\n')
-  expect(lines.some(l => l.includes('An outcome to work toward:'))).toBe(true)
+  expect(lines.some(l => l.includes(GOAL_FIELD.placeholder))).toBe(true)
   expect(lines.some(l => l.includes('Pilot ready to ann'))).toBe(true)
   expect(lines.some(l => l.includes('Edit'))).toBe(false)
   expect(lines.some(l => /^ Goal ─+$/.test(l))).toBe(true)

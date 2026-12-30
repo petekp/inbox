@@ -1,7 +1,16 @@
 import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { openIds } from './agent'
-import { UNCONFIRMED, demo, demoWithMore, herdr, omp, only, pressAfterChange } from './seed-cases'
+import {
+  UNCONFIRMED,
+  demo,
+  demoWithMore,
+  demoWithoutSuggestions,
+  herdr,
+  omp,
+  only,
+  pressAfterChange,
+} from './seed-cases'
 
 const HOST_ANSWER = "in the draw after the host's answer"
 
@@ -430,7 +439,7 @@ export const PRESS_SEEDS: {
     detail: 'fit goal field',
     issue: 1127,
     isOpen: false,
-    case: herdr(demo, [
+    case: herdr(demoWithoutSuggestions, [
       { is: 'click', on: 'tab', n: 4, label: 'overview' },
       { is: 'click', on: 'button', n: 1, label: 'Remove' },
       { is: 'wait', ms: 100 },

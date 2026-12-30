@@ -179,6 +179,8 @@ const GOAL_FIELDS: Rules<GoalBlock> = {
 const PAGE_FIELDS: Rules<StatusPage> = {
   goal: NESTED,
   canRestoreGoal: BUTTON,
+  canUndoStart: BUTTON,
+  suggested: NESTED,
   isEmpty: notText('It picks the empty tab’s text in place of the page.'),
   head: notText('Its words show as the goal’s `now` or as the first `part` row, whose rules check them.'),
   rows: NESTED,

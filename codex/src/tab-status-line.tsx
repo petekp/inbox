@@ -36,7 +36,7 @@ function fitMergedLine(el: HTMLElement | null, merged: string) {
 /** Opens the goal's field with `text` in it. */
 const openGoalField = (text: string) => dispatch([{ type: 'open-field', id: GOAL_KEYS_ID, seed: text }])
 
-/** A Status key as a tab key. Remove goal draws out while the goal's press is on its way. */
+/** A Status key as a tab key. The goal's buttons draw out while a press on the goal is on its way. */
 function statusKey({ press, label, emphasis, kind, isOut }: StatusKey): Key {
   if (press.action === 'show-row')
     return { label, emphasis, run: by => dispatch([{ type: 'show-row', tab: press.tab, id: press.id, by }]) }
@@ -47,17 +47,17 @@ function statusKey({ press, label, emphasis, kind, isOut }: StatusKey): Key {
     return {
       label,
       emphasis,
-      ...(isOut ? { isOut } : {}),
+      ...(isOut || (press.id === GOAL_KEYS_ID && outOn(GOAL_KEYS_ID) !== null) ? { isOut: true } : {}),
       run: by => pressRow({ action: 'undo', id: press.id }, by, { pending: null, kind }),
     }
-  if (press.action !== 'remove-goal' && press.action !== 'restore-goal')
+  if (press.action !== 'remove-goal' && press.action !== 'restore-goal' && press.action !== 'start-goal')
     throw new Error(`The Status page draws no button for ${press.action}`)
 
   return {
     label,
     emphasis,
     ...(outOn(GOAL_KEYS_ID) === null ? {} : { isOut: true }),
-    run: by => pressRow({ action: press.action, id: GOAL_KEYS_ID }, by, { pending: null, kind }),
+    run: by => pressRow({ ...press, id: GOAL_KEYS_ID }, by, { pending: null, kind }),
   }
 }
 

@@ -15,7 +15,7 @@ import { tabState, entering, closingFolds, drawnRows, root } from './tab-state'
 import { drawsAtRest } from './tab-sight'
 import { later } from './tab-host'
 import { fadeForms, formHoldMs, swapsForm, takenPartsShown, takenTitleShown } from './tab-form-swap'
-import { fadeGoalTextIn } from './tab-goal-text'
+import { fadeGoalTextIn, isGoalTextNew } from './tab-goal-text'
 import { atEndGlides, drawnLine, glideLine, openTitle, releaseLine, showClosedLine } from './tab-title-motion'
 import type { DrawnLine } from './tab-title-motion'
 import {
@@ -97,7 +97,7 @@ export function measure(): Drawing {
  * content fades, whichever draw started its leave (`leaveWaitMs`), nothing a read brings in grows before that space
  * starts to close. That covers a block that enters, and a row a read selects and the row it closes. A row whose padding
  * grows because a row beside it leaves waits too. In a draw that is not a read, the selection's rows do not wait for a
- * leave.
+ * leave. The goal's text waits in every draw that changes its words.
  * A leave turned back waits only once it no longer holds its space, as a block that enters does. A block that a later
  * draw restarts while it still waits keeps what is left of its wait. A glide under way and a block's own change of
  * height never wait.
@@ -266,7 +266,7 @@ function moveRow(
   const isOwnMove = (state === 'opening' && !tabState.isReadDraw) || isUnderWay(el)
   const waitLeft = waitLeftMs(el)
   const scalesEdges = isScalingEdges(el)
-  const waitsForLeave = state === 'opening' || waitLeft > 0 || key.startsWith('closed-')
+  const waitsForLeave = state === 'opening' || waitLeft > 0 || key.startsWith('closed-') || isGoalTextNew(el)
   const ownWait = isOwnMove && !changed.has(key) ? waitLeft : 0
   const delay = Math.max(isOwnMove ? ownWait : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
   if (track && changed.has(key) && startState(el, key, track, from, isFresh, was?.openTop ?? null, was?.line ?? null))

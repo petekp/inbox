@@ -13,11 +13,12 @@ import type { Block, Button, StatusLine } from './blocks'
 import { emptyStatusBlock, goalHeadBlocks, headNote, keyButtons, listBlocks, markOf, underLines } from './draw-status'
 import type { ListUi, StatusUi } from './draw-status'
 import { otherPrsBlocks, withPrs } from './draw-status-pr'
+import { suggestedBlocks } from './draw-suggested'
 
 const SENT_LABEL = `✓ ${CONTINUED_LABEL}`
 
 type StepsUi = ListUi &
-  Pick<StatusUi, 'goalField' | 'choiceField'> & {
+  Pick<StatusUi, 'goalField' | 'goalDraft' | 'choiceField'> & {
     canContinue: boolean
     canChangeChoices: boolean
     /** Whether the list of projects follows an empty Status. */
@@ -156,14 +157,18 @@ export function stepsBlocks(view: SessionView, ui: StepsUi): Block[] {
   const parts = partBlocks(page, ui)
   const empty = parts.length === 0 ? emptyStatusBlock(view, ui.goalField, ui.isOverList) : null
   if (empty) return [empty]
-  const head = goalHeadBlocks(view.statusPage, page.goal?.bar ?? null, ui.goalField, g =>
+  const suggested = suggestedBlocks(view.statusPage, ui)
+  const isSuggesting = suggested.length > 0
+  const goalBlocks = goalHeadBlocks(view.statusPage, page.goal?.bar ?? null, isSuggesting ? null : ui.goalField, g =>
     goalNotes(g).filter(n => n.kind === 'was'),
   )
+  const isGoalShown = !isSuggesting || view.statusPage.goal !== null
   const steps = page.steps.flatMap(s => stepBlocks(s, ui))
   const done = page.done === null ? [] : foldBlocks(page.done, ui)
 
   return [
-    ...head,
+    ...suggested,
+    ...(isGoalShown ? goalBlocks : []),
     ...summaryBlocks(page, view.statusPage.goal?.mark != null, ui),
     ...(page.note === null && steps.length + done.length > 0 ? [{ kind: 'gap', id: 'gap steps' } as const] : []),
     ...steps,

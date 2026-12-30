@@ -1,5 +1,8 @@
 use Place, placeFor, toggled, sessionName, sessionPath, sessionTab, settledRows, hasOpenRow, draftFor, replyFieldId, CollapseEntry from "./model.contract"
 
+// As `withOnePicked` in `core/view/suggested-goals.ts`: Status leads with one suggested goal, so a press on one lets go of the one before.
+fn withOnePicked(folds: string[], id: string): string[] = id.startsWith("suggested-goal:") ? folds.filter(f => f == id or not f.startsWith("suggested-goal:")) : folds
+
 members App
   action restoreListLayout
     listRestore = listTop
@@ -122,7 +125,11 @@ members App
   action toggleFold(id: string)
     foldError = ""
     interaction = interaction + 1
-    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=toggled(activePlace.folds, id))])
+    // As `foldStatus` in `core/view/ui-controller.ts`: another suggested goal closes the goal's field unless the person changed its words.
+    let closesGoalField = id.startsWith("suggested-goal:") and activeDraft.row == "goal" and activeDraft.text == activeDraft.start
+    let nextReply = closesGoalField ? "" : replyId
+    replyId = nextReply
+    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=nextReply, folds=toggled(withOnePicked(activePlace.folds, id), id))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
     openSession(id, sessionTab(placeFor(places, id).tab), "")

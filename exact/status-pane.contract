@@ -1,11 +1,13 @@
-use Inbox, StatusAction, StatusSince, VisualPr from "./model.contract"
+use Inbox, StatusSince, VisualPr from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"
 use StatusRowView from "./status-row.contract"
 use isEmptyStatus from "./project-list.contract"
+use StatusHeading from "./status-heading.contract"
 use StatusSummary from "./status-summary.contract"
-use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
+use SuggestedGoalsView from "./suggested-goals.contract"
+use rowEntry, rowExit, rowLayout from "./motion.contract"
 
 component StatusPane
   props
@@ -33,6 +35,7 @@ component StatusPane
     submittedKey: string
     isSendingRow: bool
     isGoalSending: bool
+    isGoalSettling: bool
     isBarShown: bool
     isBarArriving: bool
     isContinueOut: bool
@@ -51,9 +54,8 @@ component StatusPane
     onFieldLeft: action
     onSend: action
   derive readOnly = inbox.readOnly or not inbox.connected or isGoalSending
-  action pressHeading(a: StatusAction)
-    if not (a.disabled or pending or (a.key != "" and readOnly))
-      onItem(a)
+  // The goal's field says itself that its text is being sent, until it closes.
+  derive showsSaving = isGoalSending and not isGoalSettling and replyRow != "goal"
   view
     if isEmptyStatus(inbox)
       column padding="36px 24px" gap=8 align-items="center"
@@ -68,31 +70,16 @@ component StatusPane
     else
       column gap=0 padding-top=2
         column padding="4px 16px 0 16px" gap=6
-          row gap=8 align-items="center"
-            if inbox.statusMark != ""
-              column width=16 align-items="center"
-                MarkGlyph(mark=inbox.statusMark, color=inbox.statusMarkColor, running=false, reduced=reduced, size=10)
-            text inbox.statusLabel font-size=(compact ? 13 : 14) color=(inbox.statusIsMet ? inbox.statusMarkColor : "ink.muted")
-            box flex=1 height=1 background-color="surface.soft"
-            if inbox.statusHeadingActions.length > 0
-              row gap=6 align-items="center" margin-right=textPillInset(-1)
-                for a, ai in inbox.statusHeadingActions key=a.action
-                  if ai > 0
-                    text "·" font-size=(compact ? 13 : 14) color="ink.faint"
-                  button press=pressHeading(a) aria-disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or (a.key != "" and readOnly) ? 0.4 : 1)
-                    :hover
-                      background-color="transparent"
-                    :active
-                      background-color="surface.pressed"
-                    text a.label color=quietLabelInk() font-weight=buttonWeight() font-size=(compact ? 13 : 14)
+          if inbox.statusSuggested.label != ""
+            column padding-bottom=(inbox.statusLabel != "" ? 16 : 0)
+              SuggestedGoalsView(suggested=inbox.statusSuggested, headingActions=(inbox.statusLabel != "" ? [] : inbox.statusHeadingActions), compact=compact, pending=pending, readOnly=readOnly, saving=showsSaving, reduced=reduced, holds=holds, onAction=onAction, onItem=onItem)
+          if inbox.statusLabel != ""
+            StatusHeading(label=inbox.statusLabel, mark=inbox.statusMark, color=inbox.statusMarkColor, isMet=inbox.statusIsMet, actions=inbox.statusHeadingActions, compact=compact, pending=pending, readOnly=readOnly, saving=(showsSaving and inbox.statusSuggested.label == ""), reduced=reduced, onItem=onItem)
           column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
-            if isGoalSending
-              row gap=6 align-items="center" animation=rowEntry(reduced, true, false)
-                MarkGlyph(mark="●", color="ink.muted", running=true, reduced=reduced, size=8)
-                text "Saving goal…" color="ink.muted"
             if inbox.statusError != ""
               text inbox.statusError color="tone.needsYou" -exact-layout-transition=rowLayout(reduced, holds)
-            text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted") -exact-layout-transition=rowLayout(reduced, holds)
+            if inbox.statusTitle != ""
+              text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted") -exact-layout-transition=rowLayout(reduced, holds)
             if inbox.statusSegments.length > 0 and isBarShown
               column animation=rowEntry(reduced, isBarArriving, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                 GoalBarView(segments=inbox.statusSegments, label=inbox.statusBarLabel, reduced=reduced)

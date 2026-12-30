@@ -1,5 +1,6 @@
-use hasText, isUndoAction, listedRows, rowsIn, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf, containsAction from "./model.contract"
+use hasText, listedRows, rowsIn, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf, containsAction from "./model.contract"
 use showsGoalBar from "./motion.contract"
+use isUndoAction from "./undo-action.contract"
 
 members App
   // The session of the page takes only its own rows. A listed row of another session has an id that names that session.
@@ -14,6 +15,8 @@ members App
   state barHidIn = ""
   derive isSaveUnconfirmed = receiptId != "" and receipt.id == receiptId and receipt.state == "unconfirmed"
   derive isGoalSending = submittedRow == "goal" and isSendOut and not isSaveUnconfirmed
+  // The host shows a goal it has set before it has sent the message, and Undo works from then on.
+  derive isGoalPressWaiting = isGoalSending and hostHasNotApplied
   derive savingGoal = submittedSession == selectedSession and submittedRow == "goal" and ((savesGoal and isGoalSending) or goalSettles)
   derive isContinueOut = submittedSession == selectedSession and submittedRow == "session" and ((isSendOut and not isSaveUnconfirmed) or continueSettles)
   derive isGoalBarShown = showsGoalBar(replyVisible and replyIsGoal, savingGoal)
@@ -169,7 +172,7 @@ members App
     bringIntoView(replyPane, not drawsAtRest)
   action placeCaretAtEnd
     isReplyJustOpened = false
-    isReplyUnseen = true
+    isReplyUnseen = not replyIsGoal
     setSelectionRange(replyField, draft.length, draft.length)
   state hasRepliesFailed = false
   state isReplyAsked = false
