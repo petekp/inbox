@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-30T16:09:23.550Z. 1345367 characters follow.
+// Built at 2026-12-30T16:34:55.203Z. 1345367 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -5492,6 +5492,7 @@ var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
+var WIDEST_AGES = ["now", "00m"];
 var MARK_PT = 6 * SPACE_UNIT;
 var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
 var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
@@ -26298,7 +26299,6 @@ function rowEl(r, p) {
   })).children(r.lead ? [leadEl(r.id, r.lead, shownMark, false, p)] : []).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex18().children(sourceLine ? [sourceLine] : []).child(v_flex18().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
 }
 var titleBoxEl = (r, text) => h_flex22().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
-var WIDEST_AGES = ["now", "00m"];
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
 `), p);
 var widestAgeEl = (r, p) => widthCopyEl(`widest age ${r.id}`, widestAgeKey(r.id), WIDEST_AGES.join(`
