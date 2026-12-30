@@ -36,6 +36,7 @@ import { NO_PRS } from './status-prs'
 import type { StatusCallInput } from './status-prompt'
 import { GOAL_LINE_EXAMPLE, nextGoalAsk } from './status-prompt-goal'
 import { isGoalMet } from './status-goal-gate'
+import { suggestAsk } from './status-prompt-suggest'
 import { answersNextGoal, hasRunningGoal, isNextGoalAsked, isNextGoalDeclined } from './status-next-goal'
 
 /** Which exchange a Status call reads. */
@@ -130,7 +131,8 @@ const SERVES_WITH_GOAL_ASK =
  * The retry for an answer to the Status call that read `input` through `prompt`, or null when the answer left nothing
  * out. It asks once more for a line for each subject in <idle> the answer did not answer, for the open work
  * `finishedForWithNoLine` gives, and for the next goal when no
- * goal runs after the answer and the answer gave none, with SERVES lines that link the open work to it. It keeps a
+ * goal runs after the answer and the answer gave none, with SERVES lines that link the open work to it. When a goal ran
+ * as the call read the Status, that ask also asks for the goals the page suggests, which the prompt did not. It keeps a
  * SERVES line only from a second answer whose GOAL code applies, so neither a `GOAL: -` nor a refused GOAL relinks the
  * met goal's work. When the answer met the goal that ran, it asks whether the exchange names the next work, and a
  * `GOAL: -` keeps the met goal. A `GOAL: -` answers the next goal only when the prompt asked for one, as it does while
@@ -209,13 +211,18 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
     const goalQuestion = isGoalMetByAnswer
       ? MET_BY_ANSWER_ASK
       : `After your answer no goal runs, and your answer has no GOAL line. ${nextGoalAsk(after)}`
-    const goalAsk = `${goalQuestion} ${SERVES_WITH_GOAL_ASK}`
+    const isSuggestUnasked = reads !== 'mid-turn' && !isNextGoalAsked(input.last)
+    const goalAsk = [
+      `${goalQuestion} ${SERVES_WITH_GOAL_ASK}`,
+      ...(isSuggestUnasked ? [suggestAsk(after, input.findings ?? [])] : []),
+    ].join(NL)
     const workAsk = `Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open. ${SERVES_WITH_GOAL_ASK}`
     const given = refusedGoal?.kind === 'goal' ? refusedGoal.milestones.length : 0
     const shortAsk = `Code refused your GOAL line: a goal needs ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, and code read ${given} in it. Write the GOAL line again with its milestones after a |, each as its status, its name, then where it stands: ${GOAL_LINE_EXAMPLE}. ${SERVES_WITH_GOAL_ASK}`
 
     const keepsOther = (op: Op) =>
       ((isNextGoalMissing || isGoalShort) && (op.kind === 'goal' || op.kind === 'no-goal')) ||
+      (isNextGoalMissing && (op.kind === 'suggest' || op.kind === 'no-suggest')) ||
       (isGoalWithoutWork &&
         (op.kind === 'new' || op.kind === 'done' || op.kind === 'goal' || op.kind === 'head' || op.kind === 'link')) ||
       unanswered.some(s => isLineFor(op, s, input.last, askIds, input.now)) ||

@@ -16,9 +16,9 @@ import { hasRunningGoal } from './status-next-goal'
 import { withFinishedKept } from './status-steps'
 
 /** The most suggestions a Status keeps: the one the page leads with, and two more. */
-const SUGGESTIONS_MAX = 3
+export const SUGGESTIONS_MAX = 3
 /** The most words of a suggestion's evidence, which draws as one line. */
-const EVIDENCE_KEPT = 20
+export const EVIDENCE_KEPT = 20
 
 /** A SUGGEST line as a suggestion, or null when it lacks its evidence or the steps a goal needs. */
 function suggestionOf(op: Extract<Op, { kind: 'suggest' }>): GoalSuggestion | null {

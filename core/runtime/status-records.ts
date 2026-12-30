@@ -191,6 +191,7 @@ export async function askAndWriteStatus<S extends Session>(
     asks: withoutOfferRows(s.ledger).items,
     prs: openStatusPrs(s),
     endedPrs: endedLinkedPrs(s),
+    findings: s.ledger.findings,
     tasks,
     now: readAt,
   }

@@ -5,6 +5,7 @@ import { parseStatus } from '../core/domain/status'
 import { FILED_FOR_LATER } from '../core/domain/status-limits'
 import { hostStatusSystem, PARTS_STATUS_SYSTEM, STATUS_SYSTEM, statusMidTurnPrompt } from '../core/domain/status-prompt'
 import { GOAL_LINE_EXAMPLE, nextGoalAsk } from '../core/domain/status-prompt-goal'
+import { SUGGEST_LINE_EXAMPLE, suggestAsk } from '../core/domain/status-prompt-suggest'
 import { activityAsk } from '../core/domain/status-retry-activity'
 import { unservedAsk } from '../core/domain/status-retry-goal'
 import { HOSTS } from '../evals/model-agents'
@@ -14,6 +15,7 @@ import { REPLAYS } from '../evals/status-replays'
 const MATCHES_ANY_PAGE = '.'
 const PASSING_PATTERN_KEY = /^(match|\w+Match|left)$/
 const GOAL_LINE_PARTS = 7
+const SUGGEST_LINE_PARTS = 4
 
 function patternsIn(value: unknown, key = ''): string[] {
   if (typeof value === 'string') return PASSING_PATTERN_KEY.test(key) ? [value] : []
@@ -28,6 +30,13 @@ function goalLineParts(line: string): string[] {
   const ops = answer?.kind === 'ops' ? answer.ops : []
 
   return ops.flatMap(op => (op.kind === 'goal' ? [op.text, ...op.milestones.flatMap(m => [m.name, m.text])] : []))
+}
+
+function suggestLineParts(line: string): string[] {
+  const answer = parseStatus(line)
+  const ops = answer?.kind === 'ops' ? answer.ops : []
+
+  return ops.flatMap(op => (op.kind === 'suggest' ? [op.text, op.evidence, ...op.steps] : []))
 }
 
 function rightExamples(text: string): string[] {
@@ -48,13 +57,15 @@ const statusTexts = [
   PARTS_STATUS_SYSTEM,
   statusMidTurnPrompt({ last: null, asks: [], tasks: [], now: 0 }, { person: null, trigger: null, activity: [] }),
   nextGoalAsk(null),
+  suggestAsk(null, []),
   activityAsk({ subjects: [], milestones: [] }),
   unservedAsk([]),
 ]
 
 test('no right example in the Status texts matches a replay pattern, so a copied example passes no rule', () => {
   const goalParts = goalLineParts(GOAL_LINE_EXAMPLE)
-  const examples = [...new Set([...statusTexts.flatMap(rightExamples), ...goalParts])].filter(
+  const suggestParts = suggestLineParts(SUGGEST_LINE_EXAMPLE)
+  const examples = [...new Set([...statusTexts.flatMap(rightExamples), ...goalParts, ...suggestParts])].filter(
     e => e !== FILED_FOR_LATER,
   )
   const matches = REPLAYS.flatMap(replay =>
@@ -72,6 +83,7 @@ test('no right example in the Status texts matches a replay pattern, so a copied
 
   expect(STATUS_SYSTEM).toContain(GOAL_LINE_EXAMPLE)
   expect(goalParts).toHaveLength(GOAL_LINE_PARTS)
+  expect(suggestParts).toHaveLength(SUGGEST_LINE_PARTS)
   expect(examples.length).toBeGreaterThan(goalParts.length)
   expect([...new Set(matches)]).toEqual([])
 })
