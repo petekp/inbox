@@ -62,7 +62,7 @@ const NUMBERED = new RegExp(`(?:(?:${PR_NAME}|draft)\\s+|${COUNTED})(${NUMBER})\
 const NEGATED = /\b(?:not|no|never|without|cannot)\b|n't\b/i
 /** What can stand before a PR's name with no other word in between, so "backend PR #12" keeps its words. */
 const BEFORE_NAME =
-  /(?:^|[;,.:(]\s*|\b(?:[a-z]+ing|on|of|in|for|to|with|by|from|via|until|after|before|once|when|while|and|or|but|as|than|is|merge|fix|land|ship|review|close|open|update|rebase|finish)\s+)$/i
+  /(?:^|[;,.:(]\s*|(?<!\b(?:the|an?|our|its|this|that|their|my|your|\w+['’]s)\s+)\b(?:[a-z]+ing|on|of|in|for|to|with|by|from|via|until|after|before|once|when|while|and|or|but|as|than|is|merge|fix|land|ship|review|close|open|update|rebase|finish)\s+)$/i
 const PLAIN_VERB = /^(?!(?:is|has|was)\b)[a-z]+s\b/i
 const HAS_VERB = /\b(?:is|are|was|were|has|have|will|can|must|needs?|waits?|waiting)\b/i
 const BARE_STATE = /^(?:an?\s+)?(?:drafts?|open|approved|(?:merge\s+)?conflicts?)$/i
@@ -85,8 +85,10 @@ const numbersIn = (text: string): string[] => text.match(NUMBERS) ?? []
 function startsClause(piece: string, before: string, prs: readonly StepPr[]): boolean {
   if (HAS_VERB.test(piece)) return true
   const isMoreThanAWord = /\s/.test(piece.trim())
+  const isSentence =
+    numbersIn(before).length > 0 || HAS_VERB.test(before) || (/\s/.test(before) && /^[A-Z]/.test(piece))
 
-  return isSaid(before, prs) && !ENDS_IN_THING.test(before) && (isMoreThanAWord || isSaid(piece, prs))
+  return isSentence && isSaid(before, prs) && !ENDS_IN_THING.test(before) && (isMoreThanAWord || isSaid(piece, prs))
 }
 
 /** The clauses of `text`. A list of PR numbers stays in one, and so do two things that a bare "and" joins. */

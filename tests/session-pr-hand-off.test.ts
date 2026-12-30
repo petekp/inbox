@@ -44,6 +44,7 @@ type Kind = {
   start: PrView
   problemGone: Partial<PrView>
   midTurn?: Partial<PrView>
+  open?: PrPress
   working: string
   button: string
   plan: (s: Session, now: number) => { label: string; isOut: boolean } | null
@@ -91,6 +92,7 @@ const KINDS: Kind[] = [
   {
     name: 'Address',
     press: { action: 'thread-address', ref: FIX_REF, thread: 't1' },
+    open: { action: 'thread-open', ref: FIX_REF, thread: 't1' },
     start: { ...READY, threads: [waiting('t1')] },
     problemGone: { threads: [] },
     working: 'Addressing…',
@@ -107,6 +109,7 @@ const KINDS: Kind[] = [
   {
     name: 'Fix',
     press: { action: 'check-fix', ref: FIX_REF, check: checkKey({ name: 'test' }) },
+    open: { action: 'log', ref: FIX_REF, check: checkKey({ name: 'test' }) },
     start: { ...READY, checks: [{ name: 'test', bucket: 'fail', url: null }] },
     problemGone: { checks: [] },
     working: 'Fixing…',
@@ -160,7 +163,7 @@ for (const kind of KINDS) {
   test(`${kind.name} pressed on the Status page reads ${kind.working} there until the reply, whatever a read shows meanwhile`, async () => {
     const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...kind.start, fetchedAt: 1 })
     await press(t.host, kind.press, false, NO_HOLDS)
-    await press(t.host, { action: 'pr-open', ref: FIX_REF }, false, NO_HOLDS)
+    await press(t.host, kind.open ?? { action: 'pr-open', ref: FIX_REF }, false, NO_HOLDS)
 
     const now = await t.host.now()
     const pressed = await t.host.read()

@@ -227,13 +227,17 @@ const openKey = (ref: string, opening: PrLine['opening']): StatusKey => ({
   ...(opening === 'opening' ? { isOut: true as const } : {}),
 })
 
-/** `presses` without the open of PR `ref`. Its number shows that, so the button goes on showing its own press. */
-function pressesBesideOpen(presses: PressState, ref: string): PressState {
-  const id = prMarkId(ref)
-  const last = presses.lastActions[id]
-  if (last?.result?.action !== 'pr-open') return presses
+const OPENS: readonly string[] = ['pr-open', 'thread-open', 'log'] satisfies PrPress['action'][]
 
-  return { ...presses, lastActions: { ...presses.lastActions, [id]: { ...last, result: undefined } } }
+/** `presses` without the pages opened from a PR's rows, so a hand-off on the same row goes on showing. */
+function pressesBesideOpens(presses: PressState): PressState {
+  const lastActions = Object.fromEntries(
+    Object.entries(presses.lastActions).map(([id, last]) =>
+      OPENS.includes(last.result?.action ?? '') ? [id, { ...last, result: undefined }] : [id, last],
+    ),
+  )
+
+  return { ...presses, lastActions }
 }
 
 export type LinkedPrLine = Omit<PrLine, 'id'>
@@ -243,7 +247,7 @@ export function prLineOf(pr: PrView, on: LineContext): { line: LinkedPrLine; isR
   const { lastActions, turns, now } = on.presses
   const last = lastActions[prMarkId(pr.ref)]
   const review = reviewWaitOf(pr, { last, turns, isSent: on.isSent, now })
-  const presses = pressesBesideOpen(on.presses, pr.ref)
+  const presses = pressesBesideOpens(on.presses)
   const next = moveOf(pr, { ...on, presses })
   const stands = standsText(pr, on)
   const pressShown = next?.press ?? (stands === null ? ({ action: 'pr-merge', ref: pr.ref } as const) : null)
