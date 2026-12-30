@@ -4,6 +4,7 @@ use ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ResultText from "./result-text.contract"
 use RowActions from "./row-actions.contract"
+use RowAge from "./row-age.contract"
 use RowPanel from "./row-panel.contract"
 use buttonWeight, partStep, rowBgFade, rowEntry, rowExit, rowLayout, rowLeave, rowSettledEntry, stepLineGap, stepLineWidth, stepPartHeight, textPillInset from "./motion.contract"
 
@@ -139,8 +140,7 @@ component ListedProject
                     if r.holdsUpParts.length > 0 and not isOpen
                       column color="ink.muted"
                         ClampedInlineText(parts=r.holdsUpParts, maxLines=1, bold=false)
-                  if r.age != ""
-                    text r.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=16
+                  RowAge(age=r.age, gap=16, waits=false, reduced=reduced)
       for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id
         column padding="0 16px 6px 16px" position="relative" -exact-exit-animation=rowExit(reduced)
           RowPanel(panel=panelOf(r, replyRow), opening=opening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)

@@ -104,6 +104,12 @@ export const EDGE_PT = 4 * SPACE_UNIT
 /** The widest an empty tab's text and controls draw, centred. The terminal and omp draw it in their own columns. */
 export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 
+/**
+ * The widest forms an age takes in its first 99 minutes, as `shortAgo` writes it: "now", and two digits before "m",
+ * the widest of its units. An hour or day age has at most two digits for 99 days.
+ */
+export const WIDEST_AGES = ['now', '00m']
+
 /** The width of the column marks hang in. Text after a mark starts at `EDGE_PT + MARK_PT`. */
 export const MARK_PT = 6 * SPACE_UNIT
 

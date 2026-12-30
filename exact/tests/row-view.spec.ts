@@ -71,6 +71,25 @@ test('row transport preserves both shared action plans and their authorized pres
   ).toBe(true)
 })
 
+test('the quiet buttons of a row, other than All options, are its follow-ups and come last', async () => {
+  const { view, groups, allowed } = await projected()
+  const sources = [...view.needsYou.questions, ...view.needsYou.tasks]
+  const rows = groups.askGroups.flatMap(group => group.rows)
+  expect(sources.length).toBeGreaterThan(0)
+  for (const source of sources) {
+    const row = rows.find(row => row.id === source.id)
+    if (!row) throw new Error(`The projection has no row ${source.id}`)
+    for (const all of [false, true]) {
+      const buttons = all ? row.allActions : row.shownActions
+      const followUps = buttons.filter(button => button.emphasis === 'quiet' && button.command !== 'options')
+      expect(followUps.map(button => allowed.get(button.key)?.press)).toEqual(
+        rowKeyPlan(source, all).more.map(key => key.action.press),
+      )
+      expect(buttons.slice(buttons.length - followUps.length)).toEqual(followUps)
+    }
+  }
+})
+
 test('a question the person responded to does not open by itself until the agent changes it', () => {
   const s = fixtureSession(Date.now())
   const question = s.ledger.items.find(item => item.kind === 'question')
