@@ -1,9 +1,10 @@
 import {
+  besideNotSent,
   feedbackText,
   feedbackTone,
   type Feedback,
   holdsStatusWhileOut,
-  isStatusUnderActions,
+  statusPlaces,
   type FeedbackTone,
 } from '../../core/view/feedback'
 import type { DrawnAfter } from './tab-held-after'
@@ -23,15 +24,36 @@ import { statusLinesOf, statusMotion, type StatusLine } from './tab-status-part'
 export function pressOf(row: Row): Press {
   const out = outOn(row.id)
   const isStatusOut = out !== null && !holdsStatusWhileOut(out.kind)
-  const pending = outPending(tabState.view, row.id, out !== null && !isStatusOut)
+  const ownPending = outPending(tabState.view, row.id, out !== null && !isStatusOut)
   const isSending = out !== null && out.pending === null
   const isStatusSending = isSending && isStatusOut
   const f = isFeedbackShown(row) ? row.feedback : null
-  const label = isStatusSending ? null : pending ? feedbackText(pending, 'codex') : f ? feedbackLabel(row) : null
-  const tone: FeedbackTone = isStatusOut ? 'muted' : feedbackTone(f)
+  const pending = ownPending && besideNotSent(ownPending, f)
+  const lineOf = (status: Feedback): PlacedStatus => ({
+    text: (pending ? feedbackText(status, 'codex') : feedbackLabel(row, status)) ?? '',
+    tone: isStatusOut && status.is !== 'notSent' ? 'muted' : feedbackTone(status),
+    result: isStatusOut ? null : status,
+  })
+  const placesIn = (isOpen: boolean): StatusPlaces => {
+    const { atTitle, underActions } = statusPlaces(isStatusSending ? null : (pending ?? f), isOpen)
 
-  return { isStatusOut, pending, isSending, isStatusSending, f, label, tone, result: isStatusOut ? null : f }
+    return { atTitle: atTitle && lineOf(atTitle), underActions: underActions && lineOf(underActions) }
+  }
+
+  return {
+    isStatusOut,
+    pending,
+    isSending,
+    isStatusSending,
+    f,
+    places: { open: placesIn(true), closed: placesIn(false) },
+  }
 }
+
+/** A status as one place of the row draws it. `result` is the saved press result it reads, or null while a press out takes the status. */
+type PlacedStatus = { text: string; tone: FeedbackTone; result: Feedback | null }
+
+type StatusPlaces = { atTitle: PlacedStatus | null; underActions: PlacedStatus | null }
 
 type Press = {
   /** A press is out and its status takes the row's. */
@@ -41,10 +63,8 @@ type Press = {
   /** The press is sending and its status takes the row's: the line draws none until the reply. */
   isStatusSending: boolean
   f: Row['feedback']
-  label: string | null
-  tone: FeedbackTone
-  /** The saved press result `label` reads, or null while a press out takes the status. */
-  result: Feedback | null
+  /** What the row's open and closed forms say at the title and under the buttons, as `statusPlaces` places it. */
+  places: { open: StatusPlaces; closed: StatusPlaces }
   /** The status the row's line drew after its title, which the form a row leaves keeps. */
   after?: DrawnAfter | null
 }
@@ -52,14 +72,7 @@ type Press = {
 /** The press each row's line last drew, which the form a row leaves keeps while it fades out. */
 export const drawnPresses = new Map<string, Press>()
 
-/** The status an open row draws under its buttons, as `isStatusUnderActions` places it, or null when it draws none. */
-function statusUnderOf(press: Press): string | null {
-  const { pending, isStatusSending, f, label } = press
-
-  return !isStatusSending && isStatusUnderActions(pending ?? f, true) ? label : null
-}
-
-type PressLine = TextLine & Pick<Press, 'tone' | 'result'>
+type PressLine = TextLine & Pick<PlacedStatus, 'tone' | 'result'>
 
 /** The press status under each open row's buttons, and the status lines above them, as this draw steps them. */
 export const pressLines = new Map<string, PressLine[]>()
@@ -96,8 +109,8 @@ export function startPanelLines() {
  * drew, for a row that draws the form it leaves.
  */
 export function stepPanelLines(row: Row, press = pressOf(row), now: number, changed: Set<string>, kept: Set<string>) {
-  const text = statusUnderOf(press)
-  const lines = text ? [{ id: row.id, text, tone: press.tone, result: press.result }] : []
+  const { underActions } = press.places.open
+  const lines = underActions ? [{ id: row.id, ...underActions }] : []
   const isPressed = outOn(row.id) !== null || tabState.answeredRows.has(row.id)
   pressLines.set(row.id, stepLines(lines, lastPressLines.get(row.id), pressMotion, now, changed, kept, isPressed))
   const status = statusLinesOf(row.id, statusTextOf(row))

@@ -5,6 +5,7 @@ use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledE
 use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
 use RowPanel, TitleText from "./row-panel.contract"
+use besideNotSent from "./not-sent.contract"
 use InlineSpan, Row from "./model.contract"
 use isGroupNew, isGroupWaiting, VisualGroup, VisualRow from "./visual.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
@@ -19,7 +20,7 @@ fn isRowOpen(row: VisualRow, replyRow: string): bool = row.row.state != "settled
 fn isTitleOpening(row: VisualRow, replyRow: string): bool = isRowOpen(row, replyRow) and (row.phase == "opening" or row.target != "open")
 fn isTitleMoving(row: VisualRow, replyRow: string, still: bool): bool = not still and (isRowOpen(row, replyRow) ? isTitleOpening(row, replyRow) : row.phase == "closing" or row.phase == "settling")
 
-fn feedbackLine(row: VisualRow): string = row.localText != "" ? row.localText : row.isSending and row.row.state != "settled" ? "Sending…" : row.row.feedback
+fn feedbackLine(row: VisualRow): string = row.localText != "" ? besideNotSent(row.row.feedback, row.localText) : row.isSending and row.row.state != "settled" ? "Sending…" : row.row.feedback
 
 fn hasResultBox(row: VisualRow): bool = feedbackLine(row) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
 

@@ -31,14 +31,8 @@ import {
 } from '../../core/view/pr-rows'
 import { readiness, commentParts, readableComment, threadWhere } from '../../core/domain/prs'
 import { otherPrsStart, OTHER_PRS_TEXT, rankAgainPlan } from '../../core/view/pr-order'
-import {
-  feedbackOf,
-  feedbackText,
-  hasAge,
-  isFailure,
-  prStoppedWarningOf,
-  stoppedWarningOf,
-} from '../../core/view/feedback'
+import { feedbackOf, feedbackText, hasAge, isFailure } from '../../core/view/feedback'
+import { prStoppedWarningOf, stoppedWarningOf } from '../../core/view/stopped-warning'
 import { settledLabel, shortAgo, type OutsideSession } from '../../core/view/rows'
 import { clipLabel } from '../../core/domain/text'
 import { parseInline } from '../../core/domain/inline'

@@ -2,6 +2,7 @@ import type { RowPress } from '../../core/domain/presses'
 import type { PrPress } from '../../core/view/pr-press'
 import { START_BY_MS, type PressSender } from './out'
 import type { PressQueue } from './press-queue'
+import type { PressKind } from '../../types'
 
 /** How a press ended that had `START_BY_MS` to start. The later press of one `made-again` shows its own end. */
 export type UnstartedEnd = 'went-out' | 'not-sent' | 'made-again'
@@ -11,6 +12,8 @@ type SentPress = {
   sender: PressSender
   uiPressId: number
   press: RowPress | PrPress
+  /** Its button's kind, or null for a press that no plan action makes. */
+  kind: PressKind | null
 }
 
 /** A press that may not have started: whether its `send` finished, and what the queue's `newestLike` gave before it. */

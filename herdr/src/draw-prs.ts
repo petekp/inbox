@@ -1,15 +1,9 @@
 import { prNumberText } from '../../core/domain/forge'
 import type { PrCheck, PrThread, PrView } from '../../types'
-import {
-  feedbackOf,
-  feedbackText,
-  feedbackTone,
-  hasAge,
-  markedFeedbackText,
-  prStoppedWarningOf,
-  stoppedWarningOf,
-} from '../../core/view/feedback'
+import { feedbackOf, feedbackText, feedbackTone, hasAge, markedFeedbackText } from '../../core/view/feedback'
 import type { PressState } from '../../core/view/feedback'
+import { prStoppedWarningOf, stoppedWarningOf } from '../../core/view/stopped-warning'
+import { rowStatus } from './row-status'
 import { prPressEffect } from '../../core/view/pr-press'
 import type { PrAction } from '../../core/view/pr-press'
 import type { SessionView } from '../../core/view/session-view'
@@ -97,6 +91,10 @@ function prFeedback(screen: PrScreen, id: string): RowBlock['feedback'] {
   return { text: agedText(aged, now), tone, source: f, aged }
 }
 
+/** `line` on a row, which has a place for each part of it. */
+const placed = (line: RowBlock['feedback']): RowBlock['feedback'] =>
+  line?.source?.is === 'local' ? rowStatus(line.source, part => feedbackText(part, LOOK)) : line
+
 const markOf = (m: PrRowMark): Mark => ({
   text: m.text,
   tone: m.tone,
@@ -126,7 +124,7 @@ function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressStat
     mark: markOf(text.mark),
     title: text.title,
     age: t.at === null ? null : shortAgo(screen.now - t.at),
-    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: 'muted', source: null } : null),
+    feedback: placed(feedback) ?? (text.fold?.note ? { text: text.fold.note, tone: 'muted', source: null } : null),
     settled: null,
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
@@ -157,7 +155,7 @@ function checkRow(screen: PrScreen, pr: PrView, c: PrCheck, presses: PressState)
     mark: markOf(text.mark),
     title: text.lead ? `${text.lead} / ${text.title}` : text.title,
     age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
-    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: 'muted', source: null } : null),
+    feedback: placed(feedback) ?? (text.fold?.note ? { text: text.fold.note, tone: 'muted', source: null } : null),
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,

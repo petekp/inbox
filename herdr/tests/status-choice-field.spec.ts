@@ -12,7 +12,7 @@ import { contractSessions } from '../../tests/view-contract-sessions'
 import type { Button } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
 import type { LookScreen } from '../src/draw'
-import { notSentLine } from '../src/out'
+import { notSentLine, type RowLine } from '../src/out'
 import { demoScreen, NOW, outOn, sentOut, uiOn } from './fixtures'
 
 function choiceScreen(canChangeChoices = true) {
@@ -87,6 +87,14 @@ test('an Ask again that did not reach the session says why on the PR’s line, w
     isError: true,
     key: { label: 'Ask again', isOut: false },
   })
+})
+
+test('a PR line whose Ask again was not sent also says that its page did not open', () => {
+  const unsent = notSentLine('this session ended.')
+  const failed = { ...notSentLine('no browser.'), isOpen: true as const, above: unsent }
+  const state = (line: RowLine) => reviewStepWith({ prPresses: { outs: [], lines: { [PR_ROW]: line } } }).state
+  expect(state(failed)).toBe(`Not sent: this session ended.${DOT}Not sent: no browser.`)
+  expect(state(unsent)).toBe('Not sent: this session ended.')
 })
 
 test('the number opens the PR, and says so while Ask again and the line stay as they were', () => {
