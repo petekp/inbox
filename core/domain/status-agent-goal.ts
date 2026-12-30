@@ -1,4 +1,5 @@
 import type { Milestone, SessionStatus, StatusGoal } from '../../types'
+import { restatesUndoneGoal } from './goal-suggestions'
 import { restatesGoal } from './status-goal-ops'
 import { AGENT_MILESTONES_MAX, hasSameWords, nameKey, stems } from './status-limits'
 import { settleGoal, withoutLinksTo } from './status-milestone-work'
@@ -25,7 +26,7 @@ type AgentGoal = {
 /** Why the call changes nothing. */
 export type AgentGoalRefusal =
   | { why: 'no-goal' | 'typed' }
-  /** The person removed the goal the call names, or any goal while the work stays as it was. */
+  /** The person removed the goal the call names or took it off with Undo, or removed any goal while the work stays as it was. */
   | { why: 'removed'; isSameGoal: boolean }
   | { why: 'unknown-id'; ids: string[] }
   /** Milestones the list leaves out that are done, under way or linked to work, and that `remove` does not name. */
@@ -99,9 +100,9 @@ function goalWordsRefusal(o: SessionStatus, call: AgentGoal): AgentGoalRefusal |
   const isTypedKept = g !== null && g.source === 'typed' && g.metAt === null
   if (isTypedKept && isReworded(g, text)) return { why: 'typed' }
   const isNewText = g === null || isReworded(g, text)
-  const isRemoved = isNewText && o.removedGoals.some(key => restatesGoal(text, key))
+  const isRemoved = o.removedGoals.some(key => restatesGoal(text, key)) || restatesUndoneGoal(o, text)
 
-  return isRemoved ? { why: 'removed', isSameGoal: true } : null
+  return isNewText && isRemoved ? { why: 'removed', isSameGoal: true } : null
 }
 
 /**

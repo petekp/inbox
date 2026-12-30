@@ -1,5 +1,5 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
-import { canUndoStart, withStartSettled, withSuggestionLines } from './goal-suggestions'
+import { canUndoStart, restatesUndoneGoal, withStartSettled, withSuggestionLines } from './goal-suggestions'
 import type { Op, StatusAnswer } from './status'
 import { isAgentsChange, isSetByAgent } from './status-agent-plan'
 import { isSubjectSeen } from './status-children'
@@ -86,7 +86,8 @@ const MILESTONE_LINES: ReadonlySet<Op['kind']> = new Set(['milestone', 'serves',
  * another goal, as `namesOtherGoal` says, a MILESTONE or SERVES line for a milestone the goal lacks changes nothing,
  * since it belongs to the refused goal, unless the goal waits for its milestones, which MILESTONE lines give it.
  * Nor does any line for a goal or a milestone from a call that read the Status before the agent set another goal or the
- * person started a suggested one: a milestone it calls done was done for the goal before.
+ * person started a suggested one or took it off: a milestone it calls done was done for the goal it read. A GOAL line for
+ * a started goal the person took off changes nothing.
  */
 export function applyOps(
   last: SessionStatus | null,
@@ -189,12 +190,15 @@ export function applyOps(
   const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt)
   const isPlannedGoalSetSinceRead =
     last !== null && (isSetByAgent(last) || canUndoStart(last)) && last.goal?.setAt !== readSetAt
+  const isStartUndoneSinceRead = last?.goalUndone !== undefined && last.goalUndone.setAt === readSetAt
+  const isOtherGoalRead = isPlannedGoalSetSinceRead || isStartUndoneSinceRead
   const isOfEarlierGoal = (op: Op) =>
     (isGoalRemovedSinceRead && GOAL_LINES.has(op.kind)) ||
-    (isPlannedGoalSetSinceRead && (GOAL_LINES.has(op.kind) || MILESTONE_LINES.has(op.kind)))
-  const judged = ops.filter(op => !isOfEarlierGoal(op))
-  /** The milestone a line names, or null when the line is from a call that read another goal than the planned one. */
-  const milestoneIn = (ref: string) => (isPlannedGoalSetSinceRead ? null : findMilestone(o, ref))
+    (isOtherGoalRead && (GOAL_LINES.has(op.kind) || MILESTONE_LINES.has(op.kind)))
+  const setsUndoneGoal = (op: Op) => op.kind === 'goal' && last !== null && restatesUndoneGoal(last, op.text)
+  const judged = ops.filter(op => !isOfEarlierGoal(op) && !setsUndoneGoal(op))
+  /** The milestone a line names, or null when the line is from a call that read another goal than the page's. */
+  const milestoneIn = (ref: string) => (isOtherGoalRead ? null : findMilestone(o, ref))
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt)
     .map((op, n) => ({ op, n }))
     .sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n)
@@ -249,7 +253,7 @@ export function applyOps(
     } else if (op.kind === 'link') {
       const child = o.children.find(c => c.id === op.ref)
       const subject = find(op.subject)
-      const milestone = subject || isPlannedGoalSetSinceRead ? null : linkableMilestone(o, op.subject)
+      const milestone = subject || isOtherGoalRead ? null : linkableMilestone(o, op.subject)
       const linked = subject ?? milestone
       if (child && subject) {
         if (child.subjectId !== null && child.subjectId !== subject.id) child.movedAt = now

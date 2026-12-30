@@ -17,13 +17,23 @@ const withStatus = (ledger: Ledger, to: SessionStatus, now: number): Ledger => (
   overview: withChangeNoted(statusIn(ledger), to, false, now),
 })
 
+/** Whether the agent never read that the person started a goal, since Start's message is held or failed. */
+const isStartUnsent = (last: LastAction | undefined): boolean =>
+  last?.action === 'start-goal' && (last.delivery?.state === 'held' || last.delivery?.state === 'failed')
+
 /**
  * A press on the Status page's goal: Remove goal, its Undo, or a goal the person typed. Each changes the saved Status at
- * once and sends nothing, and counts as a change to the page, so the stale line clears. Remove goal notes the work as it
+ * once and sends nothing, except another goal typed over one just started, which the agent was told to begin. Each counts as a change to the page, so the stale line clears. Remove goal notes the work as it
  * stands, as `withGoalRemovedFor` says. A typed goal that rewords the goal keeps its milestones. A goal typed before the
  * first Status starts one.
  */
-export function goalPressed(ledger: Ledger, p: RowPress, record: RecordPress, now: number): PressResult {
+export function goalPressed(
+  ledger: Ledger,
+  p: RowPress,
+  record: RecordPress,
+  now: number,
+  last?: LastAction,
+): PressResult {
   const o = statusIn(ledger)
   const unchanged: PressResult = { ledger, last: null, effects: [] }
   const changed = (to: SessionStatus): PressResult => ({
@@ -45,12 +55,16 @@ export function goalPressed(ledger: Ledger, p: RowPress, record: RecordPress, no
   if (p.action !== 'type') return { stale: true }
   const typed = setTypedGoal(o, p.text, now)
   if (typed === o) return unchanged
+  if (o.goal === null || typed.goal === null || !canUndoStart(o)) return changed(typed)
+  if (canUndoStart(typed)) return { ...changed(typed), last: null }
+  if (isStartUnsent(last)) return changed(typed)
+  const text = messages.startedGoalChanged(o.goal.text, typed.goal.text)
 
-  return changed(typed)
+  return { ...changed(typed), last: record('handoff'), effects: [{ kind: 'send', text, by: null }] }
 }
 
 /** The presses that start a suggested goal and take it off again. */
-export type GoalStartPress = Extract<RowPress, { action: 'start-goal' | 'undo' }>
+type GoalStartPress = Extract<RowPress, { action: 'start-goal' | 'undo' }>
 
 export const isGoalStartPress = (p: RowPress): p is GoalStartPress => p.action === 'start-goal' || p.action === 'undo'
 
@@ -80,9 +94,7 @@ export function goalStartPressed(
   }
   if (o.goal === null || !canUndoStart(o)) return { stale: true }
   const undone = withStatus(ledger, undoStart(o), now)
-  const isStartUnsent =
-    last?.action === 'start-goal' && (last.delivery?.state === 'held' || last.delivery?.state === 'failed')
-  if (isStartUnsent) return { ledger: undone, last: null, dropLast: true, effects: [] }
+  if (isStartUnsent(last)) return { ledger: undone, last: null, dropLast: true, effects: [] }
 
   return {
     ledger: undone,
