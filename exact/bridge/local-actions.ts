@@ -75,10 +75,12 @@ async function sessionAction(id: string, key: string, row: string, version: stri
 }
 
 async function requestedAction(request: PressIdentity): Promise<LocalAction> {
-  const isScopedView =
-    isScopeId(request.session) || (await bridgeLocalProvider.findByCatalogId(request.session)) !== undefined
-  if (!isScopedView) return sessionAction(request.session, request.key, request.row, request.version)
   const target = resolveScopedAction(request.key, request.session)
+  const isScopedView =
+    target !== undefined ||
+    isScopeId(request.session) ||
+    (await bridgeLocalProvider.findByCatalogId(request.session)) !== undefined
+  if (!isScopedView) return sessionAction(request.session, request.key, request.row, request.version)
   if (!target || target.drawnRow !== request.row || target.version !== request.version) throw new Error(CHANGED)
   if (target.sessionButton !== undefined)
     return sessionAction(target.catalogId, target.sessionButton, target.rowId, target.expectedDigest)

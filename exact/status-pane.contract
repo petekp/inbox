@@ -3,6 +3,7 @@ use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"
 use StatusRowView from "./status-row.contract"
+use isEmptyStatus from "./project-list.contract"
 use StatusSummary from "./status-summary.contract"
 use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
 
@@ -53,9 +54,8 @@ component StatusPane
   action pressHeading(a: StatusAction)
     if not (a.disabled or pending or (a.key != "" and readOnly))
       onItem(a)
-  derive isEmptyStatus = not inbox.statusHasGoal and inbox.statusLabel == "" and inbox.statusRows.length == 0 and inbox.statusDetail != ""
   view
-    if isEmptyStatus
+    if isEmptyStatus(inbox)
       column padding="36px 24px" gap=8 align-items="center"
         if inbox.statusError != ""
           text inbox.statusError color="tone.needsYou" text-align="center" max-width=360
