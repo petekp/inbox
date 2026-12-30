@@ -123,6 +123,7 @@ html[data-goal-measure] .status-page .status-head.goal {
   gap: var(--control-gap);
   margin-left: auto;
   margin-right: calc(-1 * var(--goal-sep-w));
+  color: var(--text);
   clip-path: inset(-8px calc(var(--goal-sep-w) - 5px) -8px -8px);
 }
 .status-page .goal-heading .goal-action {
