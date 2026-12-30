@@ -28,6 +28,7 @@ import {
   spread,
   titleLines,
   visibleLength,
+  wholeStatus,
   wrapResult,
   wrapText,
 } from './panel-text'
@@ -66,6 +67,7 @@ export function boxed(inner: string[], tone: BannerTone, width: number, s: Style
 
 /** The most lines a selected review thread's comment takes. */
 const BODY_LINES = 8
+export const MIN_BODY_LINES = 6
 
 const LEAD_TONES: Record<BannerTone, Tone> = { error: 'error', warning: 'needsYou', notice: 'key', ask: 'key' }
 
@@ -218,30 +220,11 @@ export function paintMark(m: { mark: string; tone: Tone | null; isRunning: boole
   return feedbackPaint(m.tone, s)(m.isRunning ? runningMark(now) : textMark(m.mark))
 }
 
-/** A collapsed row's feedback whole on its own lines at `indent`, its mark leading the first. */
-function wholeStatus(
-  text: string,
-  mark: string,
-  indent: number,
-  room: number,
-  paint: (text: string) => string,
-): string[] {
-  const markCells = visibleLength(mark)
-
-  return wrapResult(text, Math.max(10, room - indent - markCells - 1)).map(
-    (l, n) => ' '.repeat(indent) + (n === 0 ? mark : ' '.repeat(markCells)) + paint(l),
-  )
-}
-
 /** The cells a settled row keeps for its Undo or Cancel, so the one that gives way to the other keeps its place. */
 const SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1
 /** The columns between a settled row's result and its button. */
 const SETTLED_LINE_GAP = 2
 
-/**
- * The lines under a settled row's title, at its column `indent`: its result, with its button at the right edge of the
- * ages column, or under it as `settledLine` places it. The button's cells stay empty once it ends.
- */
 function settledResultLines(
   settled: NonNullable<Line['settled']>,
   { mark, indent, room, s }: { mark: string; indent: number; room: number; s: Style },
@@ -255,14 +238,15 @@ function settledResultLines(
         minResult: SETTLED_RESULT_MIN_CELLS,
       })
     : { isButtonUnder: false, resultRoom: lineRoom }
-  const mostLines = isButtonUnder ? 2 : 1
+  const mostLines = isButtonUnder && resultRoom > 1 ? 2 : 1
   const cut = cutLine(settled.label, text => wrapResult(text, resultRoom).length <= mostLines)
   const [first = '', ...rest] = wrapResult(cut, resultRoom)
   const result = `${' '.repeat(indent)}${mark}${s.dim(first)}`
   const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : ''
   if (!isButtonUnder) return [button ? spread(result, `${button} `, room) : result]
 
-  return [result, ...rest.map(l => ' '.repeat(at) + s.dim(l)), `${' '.repeat(at)}${button}`]
+  const buttonAt = Math.max(0, Math.min(at, room - SETTLED_BUTTON_CELLS))
+  return [result, ...rest.map(l => ' '.repeat(at) + s.dim(l)), `${' '.repeat(buttonAt)}${button}`]
 }
 
 export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
@@ -338,14 +322,17 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
     const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - cellWidth(heldAge))
     const title = cutLine(line.title, text => cellWidth(text) <= space)
     const heading = head + paintTitle(title)
-    const under = settledResultLines(line.settled, {
-      mark,
-      indent: visibleLength(head) - visibleLength(gutter),
-      room,
-      s,
-    })
-
-    const result = under.map(l => gutter + l)
+    const at = visibleLength(head) - visibleLength(gutter)
+    const under = settledResultLines(line.settled, { mark, indent: at, room, s })
+    const result = room < SETTLED_BUTTON_CELLS ? under : under.map(l => gutter + l)
+    if (line.feedback) {
+      const paint = feedbackPaint(line.feedback.tone, s)
+      const limit = MIN_BODY_LINES - 1 - under.length
+      const cells = room - at - 1
+      const compact = cells < 10 || wrapResult(line.feedback.text, cells).length > limit
+      if (compact) result.push(...indented(line.feedback.text, 0, width, limit, paint))
+      else result.push(...indented(line.feedback.text, at, room, limit, paint).map(l => gutter + l))
+    }
     if (age && titleRoom < 1) return [heading, ...result, age]
     return [age ? spread(heading, `${age} `, width) : heading, ...result]
   }

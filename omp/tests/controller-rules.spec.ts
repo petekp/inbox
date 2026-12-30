@@ -12,7 +12,7 @@ import { demoState } from '../src/demo'
 import { OMP_LOOK } from '../src/panel'
 import { demoOf, flush, open, sharingUi } from './controller-harness'
 
-const NOT_SENT: SettledOutcome = { error: 'Not sent: omp is busy', note: null, isUnconfirmed: false }
+const NOT_SENT = { error: 'Not sent: omp is busy', note: null, isUnconfirmed: false } satisfies SettledOutcome
 
 async function openedOn(tab: ShownTab, isAsksEmpty = false): Promise<ShownTab | undefined> {
   const demo = demoOf(() => 1_700_000_000_000)
@@ -271,6 +271,50 @@ test.each(['accepted', 'refused'])(
     expect(restored.join('\n')).not.toContain('u Undo')
   },
 )
+
+test('a refused Undo shows its error on the dismissed row and a retry can reopen it', async () => {
+  const { panel, source, runFor } = open({}, 19)
+  await panel.start()
+  panel.handleInput('x')
+  await runFor(PRESS_GUARD_MS)
+  const deliver = source.press
+  source.press = async () => NOT_SENT
+  panel.handleInput('u')
+  await flush()
+  const lines = () => panel.render(42).join('\n')
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*\n.*Dismissed\n.*u Undo\n.*Not sent: omp is busy/)
+  expect(lines()).not.toContain('Sending…')
+  const compact = panel.render(16).join('\n')
+  expect(compact).toContain('u Undo')
+  expect(compact.replace(/\s+/g, ' ')).toContain(NOT_SENT.error)
+
+  source.press = deliver
+  panel.handleInput('u')
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  expect(lines()).not.toContain('omp is busy')
+  await flush()
+  const reopened = await source.screen(NO_HOLDS, {})
+  expect(reopened.view.needsYou.questions.find(r => r.id === 'd11')?.state.is).toBe('open')
+  expect(lines()).not.toMatch(/Sending…|omp is busy|u Undo/)
+  panel.dispose()
+})
+
+test('a refusal does not restart the Undo window', async () => {
+  const { panel, source, runFor } = open()
+  await panel.start()
+  panel.handleInput('x')
+  await flush()
+  await runFor(SETTLED_MS - 100)
+  source.press = async () => NOT_SENT
+  panel.handleInput('u')
+  await flush()
+  const lines = () => panel.render(100).join('\n')
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*\n.*Dismissed.*u Undo *\n.*Not sent: omp is busy/)
+  await runFor(100)
+  expect(lines()).toContain('Bring a dismissed')
+  expect(lines()).not.toContain('u Undo')
+  panel.dispose()
+})
 
 test('a short panel reveals the pending Undo until the next navigation key', async () => {
   const { panel, source, runFor } = open({}, 19)

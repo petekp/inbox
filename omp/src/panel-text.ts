@@ -133,6 +133,21 @@ export function titleLines(title: string, first: number, next: number, maxLines:
   return [head, ...after.slice(0, maxLines - 2), cut]
 }
 
+/** A collapsed row's feedback whole on its own lines at `indent`, its mark leading the first. */
+export function wholeStatus(
+  text: string,
+  mark: string,
+  indent: number,
+  room: number,
+  paint: (text: string) => string,
+): string[] {
+  const markCells = visibleLength(mark)
+
+  return wrapResult(text, Math.max(10, room - indent - markCells - 1)).map(
+    (l, n) => ' '.repeat(indent) + (n === 0 ? mark : ' '.repeat(markCells)) + paint(l),
+  )
+}
+
 export function indented(
   text: string,
   indent: number,
