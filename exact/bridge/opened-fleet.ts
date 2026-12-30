@@ -1,10 +1,11 @@
 import { hostname } from 'node:os'
 import type { Result } from '../app.contract'
-import { readSessions, type ListedSessions } from './federation'
+import type { ListedSessions } from './federation'
 import { projectsOnPage } from './project-list'
 import { bridgeSameFinds } from './same-finds'
 import { registerScopedActions } from './scoped-actions'
 import { projectScopedSnapshot } from './scoped-view'
+import { readEverySession } from './sessions-read'
 import { fleetScopeId } from '../view-limits'
 
 /** The opened Fleet. */
@@ -25,7 +26,7 @@ export async function federatedScopedView({
   openRow?: string
   now?: number
 }): Promise<Result<'loadInbox'>> {
-  const { withoutInboxKeys, herdrHomes, ...read } = await readSessions(listed, now)
+  const { withoutInboxKeys, herdrHomes, ...read } = await readEverySession(listed, now)
   const uncertain = [...read.degraded.flatMap(d => d.affectedSessionKeys), ...read.readFailedKeys]
   const sameFindings = await bridgeSameFinds.after(
     { summaries: read.summaries, unread: read.unreadSessionKeys, uncertain, withoutInbox: withoutInboxKeys },

@@ -22,14 +22,18 @@ export function noteSessionPress(): void {
   pressedAt = Date.now()
 }
 
+/** Reads every session, and keeps the read for the pages of single sessions. */
+export async function readEverySession(sessions: ListedSessions, startedAt: number): Promise<SessionsRead> {
+  const read = await readSessions(sessions, startedAt)
+  if (!last || last.startedAt < startedAt) last = { startedAt, read }
+  return read
+}
+
 function startRead(listed: () => Promise<ListedSessions>): void {
   const startedAt = Date.now()
   runningSince = startedAt
   void listed()
-    .then(sessions => readSessions(sessions, startedAt))
-    .then(read => {
-      if (!last || last.startedAt < startedAt) last = { startedAt, read }
-    })
+    .then(sessions => readEverySession(sessions, startedAt))
     .catch(() => undefined)
     .finally(() => {
       if (runningSince === startedAt) runningSince = null

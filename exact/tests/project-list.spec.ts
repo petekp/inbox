@@ -152,16 +152,13 @@ test('a list is sorted again for 3 seconds while a session is unread, then holds
   expect(await drawn('waiting', start + 3_000)).toEqual(['kiosk', 'ferry'])
 })
 
-test('a session’s own page lists the other projects, under a heading about that session', async () => {
+test('a session opened from All lists the other projects at once, under a heading about that session', async () => {
+  setSystemTime(Date.now() + 30_000)
   await publish('ferry', { asks: [question('Which pier?')] })
   await publish('kiosk')
+  await all('reader')
   const page = { id: idOf('kiosk'), viewer: 'reader', openRow: '' }
-  const source = await projectsForSession(page, async () => listed)
-  let found = source.list()
-  while (!found) {
-    await Bun.sleep(5)
-    found = source.list()
-  }
+  const found = (await projectsForSession(page, async () => listed)).list()
 
   expect(found?.isOverList).toBe(true)
   expect(found?.projects.map(p => [p.name, p.opens])).toEqual([
