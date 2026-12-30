@@ -44,34 +44,46 @@ function start(e) {
   // The browser reports a drag whenever the page scrolls under a finger, so a press would look like one.
   const byHand = () => document.querySelector('[data-testid="let-go"]')?.click()
   let landed = null
-  node.addEventListener('touchstart', event => {
-    letGo()
-    landed = event.touches[0]
-  }, { passive: true })
+  node.addEventListener(
+    'touchstart',
+    event => {
+      letGo()
+      landed = event.touches[0]
+    },
+    { passive: true },
+  )
   let wheeledAt = -1000
-  node.addEventListener('wheel', event => {
-    const isSideways = Math.abs(event.deltaX) > Math.abs(event.deltaY)
-    if (!isSideways) return
-    const isNewSwipe = event.timeStamp - wheeledAt > 150
-    wheeledAt = event.timeStamp
-    if (!isNewSwipe) return
-    made.spring.stop()
-    free(node)
-    byHand()
-  }, { passive: true })
-  node.addEventListener('touchmove', event => {
-    const { clientX, clientY } = event.touches[0]
-    const hasDragged = landed && Math.hypot(clientX - landed.clientX, clientY - landed.clientY) > 3
-    if (hasDragged) {
-      landed = null
+  node.addEventListener(
+    'wheel',
+    event => {
+      const isSideways = Math.abs(event.deltaX) > Math.abs(event.deltaY)
+      if (!isSideways) return
+      const isNewSwipe = event.timeStamp - wheeledAt > 150
+      wheeledAt = event.timeStamp
+      if (!isNewSwipe) return
+      made.spring.stop()
+      free(node)
       byHand()
-    }
-    const isDragging = landed === null
-    if (!isDragging) return
-    letGo()
-    made.hasMoved = true
-    last = [...last.filter(([t]) => event.timeStamp - t < 90), [event.timeStamp, node.scrollLeft]]
-  }, { passive: true })
+    },
+    { passive: true },
+  )
+  node.addEventListener(
+    'touchmove',
+    event => {
+      const { clientX, clientY } = event.touches[0]
+      const hasDragged = landed && Math.hypot(clientX - landed.clientX, clientY - landed.clientY) > 3
+      if (hasDragged) {
+        landed = null
+        byHand()
+      }
+      const isDragging = landed === null
+      if (!isDragging) return
+      letGo()
+      made.hasMoved = true
+      last = [...last.filter(([t]) => event.timeStamp - t < 90), [event.timeStamp, node.scrollLeft]]
+    },
+    { passive: true },
+  )
   const lift = event => {
     if (!made.caught || event.touches.length > 0) return
     made.caught = false
@@ -131,7 +143,9 @@ function dissolve(from) {
     over.append(copy)
   }
   flights.append(over)
-  over.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in-out', fill: 'forwards' }).finished.then(() => over.remove())
+  over
+    .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in-out', fill: 'forwards' })
+    .finished.then(() => over.remove())
 }
 
 export function pagerChanged(e) {

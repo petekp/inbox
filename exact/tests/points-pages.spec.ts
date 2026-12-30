@@ -16,7 +16,11 @@ const KEY = 'a'.repeat(64)
 let sessions = 0
 const nameOf = (path: string) => pointFileName(KEY, path)
 const pointsOf = (count: number): Point[] =>
-  Array.from({ length: count }, (_, i) => ({ name: `Rule ${i + 1}`, text: `Words ${i + 1}`, preview: `/work/${i}.png` }))
+  Array.from({ length: count }, (_, i) => ({
+    name: `Rule ${i + 1}`,
+    text: `Words ${i + 1}`,
+    preview: `/work/${i}.png`,
+  }))
 
 function sessionWith(points: Point[], change: Partial<Item> = {}): Session {
   const base = emptySession()
@@ -105,7 +109,9 @@ test('a question the agent asks again without points hands its comments to the r
   publish(sessionWith([], { points: undefined, options: ['Yes', 'No'] }))
   const read = move('read')
   expect(read.page.id).toBe('')
-  expect(read.replies.map(r => [r.id, r.title, r.text])).toEqual([['q1', 'Approve the rules?', expect.stringContaining('Use blue')]])
+  expect(read.replies.map(r => [r.id, r.title, r.text])).toEqual([
+    ['q1', 'Approve the rules?', expect.stringContaining('Use blue')],
+  ])
   expect(move('reply-kept').replies).toEqual([])
 })
 

@@ -89,7 +89,8 @@ function draw(made, [x, y, w, h]) {
   const isFull = x === 0 && y === 0 && w === W && h === H
   document.documentElement.toggleAttribute('data-page-moves', !isFull)
   if (isFull) {
-    for (const node of [card, middle, top, foot]) node.removeAttribute('style'), (node.style.cssText = made.styles.get(node))
+    for (const node of [card, middle, top, foot])
+      (node.removeAttribute('style'), (node.style.cssText = made.styles.get(node)))
     if (from) from.ghost.style.opacity = '0'
     for (const caption of made.captions) caption.style.opacity = ''
     made.captions = []
@@ -102,7 +103,9 @@ function draw(made, [x, y, w, h]) {
   const scale = Math.max(0.01, w / W)
   const radius = mix(from?.radius ?? 40, 40, Math.min(1, p * 3)) * (1 - smooth(0.93, 1, p))
   card.style.clipPath = `inset(${y}px ${W - x - w}px ${H - y - h}px ${x}px round ${radius}px)`
-  card.style.backgroundColor = from ? `color-mix(in srgb, ${made.paper} ${100 * smooth(0, 0.08, p)}%, ${from.tone})` : made.paper
+  card.style.backgroundColor = from
+    ? `color-mix(in srgb, ${made.paper} ${100 * smooth(0, 0.08, p)}%, ${from.tone})`
+    : made.paper
   scrim.style.opacity = String(p * 0.5)
   made.edge.style.cssText = `${EDGE};left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${radius}px;opacity:${0.22 * smooth(0, 0.08, p) * (1 - smooth(0.93, 1, p))}`
   if (from) from.ghost.style.opacity = String(1 - smooth(0, 0.08, p))
@@ -110,8 +113,16 @@ function draw(made, [x, y, w, h]) {
   const lift = made.isCentred ? Math.min(0, (room - made.room * scale) / 2) : 0
   place(middle, `0 ${-made.middleTop}px`, x, y + lift, scale, smooth(0.04, 0.16, p))
   place(top, `0 ${-made.topTop}px`, x, y, scale, smooth(0.35, 0.65, p))
-  for (const caption of made.captions) caption.style.opacity = String(smooth(made.captionEnd, made.captionEnd + 50, h / scale))
-  place(foot, '0 100%', x, y + Math.max(h, made.footEnd * scale) - H, scale, smooth(made.footFrom, made.footFrom + 0.1, h / scale / H))
+  for (const caption of made.captions)
+    caption.style.opacity = String(smooth(made.captionEnd, made.captionEnd + 50, h / scale))
+  place(
+    foot,
+    '0 100%',
+    x,
+    y + Math.max(h, made.footEnd * scale) - H,
+    scale,
+    smooth(made.footFrom, made.footFrom + 0.1, h / scale / H),
+  )
 }
 
 /** The views that draw the caption of the point on screen, and how far down the page they reach. */
@@ -220,7 +231,9 @@ export function closed(node) {
     document.documentElement.removeAttribute('data-page-moves')
     return
   }
-  const offsets = [...node.querySelectorAll('*')].filter(n => n.scrollLeft || n.scrollTop).map(n => [n, n.scrollLeft, n.scrollTop])
+  const offsets = [...node.querySelectorAll('*')]
+    .filter(n => n.scrollLeft || n.scrollTop)
+    .map(n => [n, n.scrollLeft, n.scrollTop])
   const at = made.spring.x
   const speed = made.throw ?? made.spring.v
   made.spring.stop()
@@ -251,7 +264,9 @@ export function closed(node) {
     made.from = isReduced() ? null : sourceOf(made.card, false)
     const fade = () => {
       made.isFading = true
-      layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: 'ease-in', fill: 'forwards' }).finished.then(made.end)
+      layer
+        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: 'ease-in', fill: 'forwards' })
+        .finished.then(made.end)
     }
     leaving = made
     if (!made.from) return fade()
@@ -280,10 +295,14 @@ export function closed(node) {
 }
 
 let skipsNext = false
-addEventListener('popstate', event => {
-  skipsNext = event.hasUAVisualTransition === true && stage !== null
-  setTimeout(() => (skipsNext = false), 0)
-}, { capture: true })
+addEventListener(
+  'popstate',
+  event => {
+    skipsNext = event.hasUAVisualTransition === true && stage !== null
+    setTimeout(() => (skipsNext = false), 0)
+  },
+  { capture: true },
+)
 
 addEventListener('resize', () => {
   if (!stage) return
@@ -306,48 +325,56 @@ export function dragging(e) {
     if (isReduced()) stage.spring.set(full())
     else stage.spring.go(full(), { v, ...OPEN })
   }
-  node.addEventListener('touchstart', event => {
-    if (hold?.from && stage?.node === node) springBack([0, 0, 0, 0])
-    const isOneFinger = event.touches.length === 1
-    const isInField = event.target.closest('textarea, [data-testid="strip"]') !== null
-    const isInRead = (event.target.closest('[data-testid^="words-"]')?.scrollTop ?? 0) > 0
-    if (!isOneFinger || isInField || isInRead || isZoomed(event.target)) {
-      hold = null
-      return
-    }
-    const { clientX, clientY } = event.touches[0]
-    hold = { x: clientX, y: clientY, from: null, moves: [] }
-  }, { passive: true })
-  node.addEventListener('touchmove', event => {
-    if (!hold || stage?.node !== node) return
-    const { clientX, clientY } = event.touches[0]
-    const dx = clientX - hold.x
-    const dy = clientY - hold.y
-    if (!hold.from) {
-      const isUndecided = Math.hypot(dx, dy) < 6
-      if (isUndecided) return
-      const isDown = dy > Math.abs(dx)
-      if (!isDown || event.touches.length > 1) {
+  node.addEventListener(
+    'touchstart',
+    event => {
+      if (hold?.from && stage?.node === node) springBack([0, 0, 0, 0])
+      const isOneFinger = event.touches.length === 1
+      const isInField = event.target.closest('textarea, [data-testid="strip"]') !== null
+      const isInRead = (event.target.closest('[data-testid^="words-"]')?.scrollTop ?? 0) > 0
+      if (!isOneFinger || isInField || isInRead || isZoomed(event.target)) {
         hold = null
         return
       }
-      stage.spring.stop()
-      hold.from = { x: clientX, y: clientY, card: [...stage.spring.x] }
-    }
-    event.preventDefault()
-    const mx = clientX - hold.from.x
-    const my = clientY - hold.from.y
-    const down = Math.max(0, my)
-    const scale = 1 - 0.32 * (1 - Math.exp(-down / 420))
-    const [left, top, width, height] = hold.from.card
-    const x = hold.from.x + mx - (hold.from.x - left) * scale
-    const y = hold.from.y + (my < 0 ? my * 0.25 : my) - (hold.from.y - top) * scale
-    const next = [x, y, width * scale, height * scale]
-    hold.moves.push([event.timeStamp, ...next])
-    hold.moves = hold.moves.filter(([t]) => event.timeStamp - t < 90)
-    stage.spring.x = next
-    stage.spring.draw(next)
-  }, { passive: false })
+      const { clientX, clientY } = event.touches[0]
+      hold = { x: clientX, y: clientY, from: null, moves: [] }
+    },
+    { passive: true },
+  )
+  node.addEventListener(
+    'touchmove',
+    event => {
+      if (!hold || stage?.node !== node) return
+      const { clientX, clientY } = event.touches[0]
+      const dx = clientX - hold.x
+      const dy = clientY - hold.y
+      if (!hold.from) {
+        const isUndecided = Math.hypot(dx, dy) < 6
+        if (isUndecided) return
+        const isDown = dy > Math.abs(dx)
+        if (!isDown || event.touches.length > 1) {
+          hold = null
+          return
+        }
+        stage.spring.stop()
+        hold.from = { x: clientX, y: clientY, card: [...stage.spring.x] }
+      }
+      event.preventDefault()
+      const mx = clientX - hold.from.x
+      const my = clientY - hold.from.y
+      const down = Math.max(0, my)
+      const scale = 1 - 0.32 * (1 - Math.exp(-down / 420))
+      const [left, top, width, height] = hold.from.card
+      const x = hold.from.x + mx - (hold.from.x - left) * scale
+      const y = hold.from.y + (my < 0 ? my * 0.25 : my) - (hold.from.y - top) * scale
+      const next = [x, y, width * scale, height * scale]
+      hold.moves.push([event.timeStamp, ...next])
+      hold.moves = hold.moves.filter(([t]) => event.timeStamp - t < 90)
+      stage.spring.x = next
+      stage.spring.draw(next)
+    },
+    { passive: false },
+  )
   const lift = event => {
     const held = hold
     hold = null
