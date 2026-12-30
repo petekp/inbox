@@ -126,6 +126,32 @@ test('a turn that ends before any reply text leaves no Show explanation, and a l
   expect(savedExplanation()).toBeUndefined()
 })
 
+test('Discuss pressed before the reply to Explain leaves Show explanation for that reply', async ($, on) => {
+  const clock = await planReady($, on)
+  await $.tool.call({
+    tool: 'mcp__inbox__record',
+    kind: 'finding',
+    finding_kind: 'issue',
+    title: 'README is stale',
+    detail: 'It names the old command.',
+  } as never)
+  const pane = await $.ui.mount({ ...PANE, viewport: FULLSCREEN })
+  await pane.press({ key: 'tab-findings' })
+  w.inFlight.push(pane.press({ key: 'explain-f3-key' }))
+  await arrive($)
+  await $.turn.start({ text: w.sent.at(-1) ?? '', turnId: 't2' })
+  w.submitAnswer = 'hold'
+  w.inFlight.push(pane.press({ key: 'discuss-f3-key' }))
+  await clock.advance(QUEUED_AFTER_MS + 500)
+  await reply($, 'reply-1', 'The README names a command that is gone.')
+  await endTurn($, 't2')
+  await clock.settle()
+  await pane.redraw()
+
+  expect(await pane.find({ text: /^Queued:\sDiscuss$/ })).toBeDefined()
+  expect(await pane.find({ key: 'show-explanation-f3' })).toBeDefined()
+})
+
 test('Show explanation pressed while Explain again is out keeps Explain again out', async ($, on) => {
   const clock = await planReady($, on)
   const pane = await $.ui.mount({ ...PANE, viewport: FULLSCREEN })
