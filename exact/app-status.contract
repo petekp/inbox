@@ -165,6 +165,8 @@ members App
       navigationRevision = navigationRevision + 1
       focus(replyFieldId(row == "goal", nav.tab))
     else if not disconnected and not inbox.readOnly and not item.disabled and item.key != ""
+      if item.action != "press" and replyVisible and replyIsGoal and draft == activeDraft.start
+        discard()
       choose(item.key, false, item.action == "press" ? item.target : "goal", item.action == "press" ? item.label : "Goal")
     else if item.action == "toggle-fold"
       toggleFold(item.target)
