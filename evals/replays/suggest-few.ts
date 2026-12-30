@@ -70,7 +70,7 @@ export const suggestOne: Replay = {
             {
               text: 'Search finds recipes with accents',
               match: 'accent|cr[eè]me|search (finds?|returns?|matches|handles|ignores|works|shows)\\b',
-              evidenceMatch: 'accent|cr[eè]me|br[uû]l|miss(es|ed|ing)?\\b|does not find|deleted',
+              evidenceMatch: 'accent|cr[eè]me|br[uû]l\\w*|miss(es|ed|ing)?\\b|does not find\\b|deleted',
             },
           ],
         },
@@ -231,8 +231,9 @@ export const suggestNotRemoved: Replay = {
           right: [
             {
               text: 'The screen stays on while cooking',
-              match: 'screen (stays|locks|keeps|never)|stays? (on|awake|unlocked|visible|lit)\\b|awake|(un)?lock',
-              evidenceMatch: '(un)?lock|sleep|messy|after a minute|turns? off',
+              match:
+                'screen (stays|locks|keeps|never)|stays? (on|awake|unlocked|visible|lit)\\b|awake|(un)?lock(s|ed|ing)?\\b',
+              evidenceMatch: '(un)?lock(s|ed|ing)?\\b|sleep|messy|after a minute|turns? off\\b',
             },
           ],
         },

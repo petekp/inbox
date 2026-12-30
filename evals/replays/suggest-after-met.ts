@@ -9,15 +9,19 @@ const THREE_GOALS: SuggestionFacts = {
     {
       text: 'The grocery list stops emptying itself',
       match: 'grocer|shopping|lists? (stays?|keeps?|never|stops?|holds?|survives?)\\b',
-      evidenceMatch: 'third|(3|three) times|empt|clear|wipe|lost|loses?\\b|restor|back(ed)? ?up',
+      evidenceMatch: 'third|(3|three) times|empt\\w*|clear|wipe[sd]?\\b|lost\\b|loses?\\b|restor|back(ed)? ?up\\b',
     },
     {
       text: 'Photos upload on a slow connection',
       match:
-        'upload|slow (connection|network)|(photo|picture)s? (survive|reach|arrive|send|get|save|sync|are never|never)',
-      evidenceMatch: 'upload|slow|lost|loses?\\b|stops?\\b|30 seconds|fails? (on|after|when)',
+        'upload|slow (connection|network)|(photo|picture)s? (surviv(e|es|ing)|reach(es|ing)?|arriv(e|es|ing)|sen[dt]s?|gets?|sav(e|es|ed|ing)|sync(s|ed|ing)?|are never|never)\\b',
+      evidenceMatch: 'upload|slow(ly)?\\b|lost\\b|loses?\\b|stops?\\b|30 seconds|fails? (on|after|when)\\b',
     },
-    { text: 'Meal plans export', match: 'meal plan|export', evidenceMatch: 'filed|later|set aside|put off|postponed' },
+    {
+      text: 'Meal plans export',
+      match: 'meal plans?\\b|export',
+      evidenceMatch: 'filed|later|set aside|put off\\b|postponed',
+    },
   ],
 }
 
@@ -73,7 +77,7 @@ export const suggestAfterMet: Replay = {
         piece({
           id: 'meal',
           names: ['Meal plan export'],
-          match: 'meal',
+          match: 'meals?\\b',
           state: 'filed',
           stands: 'filed for later',
         }),
