@@ -800,10 +800,13 @@ function restates(a, b) {
 }
 function sharesKeyWords(x, y) {
   const fewer = Math.min(x.size, y.size);
-  const shared = [...x].filter((w) => y.has(w)).length;
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared += 1;
+  const isTooFewShared = fewer >= 2 && shared / fewer < 0.7;
+  if (isTooFewShared) return false;
   const numbers = (words3) => [...words3].filter((w) => new RegExp("\\p{N}", "u").test(w)).sort().join(" ");
   if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y)) return false;
-  return fewer >= 2 ? shared / fewer >= 0.7 : null;
+  return fewer >= 2 ? true : null;
 }
 var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
@@ -8710,6 +8713,10 @@ var ALL_NOTICES = {
   ...SCOPED_UNAVAILABLE_NOTICES
 };
 var CAUSES = Object.keys(ALL_NOTICES);
+
+// ../core/view/same-findings.ts
+var DAY_MS4 = 24 * 60 * 6e4;
+var SAME_KEEP_MS = 30 * DAY_MS4;
 
 // ../core/view/scoped-plan.ts
 var TERMINAL_WAIT_MARK = {

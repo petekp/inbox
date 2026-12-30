@@ -9,6 +9,7 @@ import { fileNameOf, UNCHANGED, type PlaceRead, type ReadClock } from './place'
 import type { Read, SummaryFacts } from './provider-summary'
 import { heldAfter, type Held, type HeldRead, type Unreachable } from './reads'
 import { drawableReadView, undrawableReadView } from './screen'
+import { SameFinds, type SameIo } from './same-finds'
 import { TypedFiles, type TypedIo } from './typed-files'
 
 type Viewed = Pick<StoredSession, 'readable' | 'view' | 'viewEndsAt'>
@@ -164,8 +165,11 @@ export class SessionStore {
   /** What the person typed in any pane and has not sent, or null for a look that saves none. */
   readonly typed: TypedFiles | null
 
-  constructor(typedIo: TypedIo | null = null) {
+  readonly same: SameFinds
+
+  constructor(typedIo: TypedIo | null = null, sameIo: SameIo | null = null) {
     this.typed = typedIo && new TypedFiles(typedIo)
+    this.same = new SameFinds(sameIo)
   }
 
   /** The session of file `fileKey`, which shows what `before` holds until its first read. */

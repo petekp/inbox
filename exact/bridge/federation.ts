@@ -6,11 +6,14 @@ import { parentClaims, type ParentClaims } from '../../core/remote/session-paren
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { DegradedSource, ScopedUnavailableCause } from '../../core/view/degraded'
+import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
 import type { HostBinding, SessionBinding } from './binding'
 import type { Terminal } from './core'
 import { desktopBinding, desktopDirectory } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
+import { bridgeSameFinds } from './same-finds'
+import { onePerSession } from './one-per-session'
 import { ownRowsOf, registerScopedActions, type OwnRow } from './scoped-actions'
 import { projectScopedSnapshot } from './scoped-view'
 import type { NamedFrom } from './row-view'
@@ -28,31 +31,6 @@ function entrySortRank(entry: Pick<DirectoryEntry, 'state' | 'asks'>): number {
   if (entry.state === 'waiting') return 1
   if (entry.state === 'working') return 2
   return 3
-}
-
-const standInRank = (state: DirectoryEntry['state']): number =>
-  state === 'ended' ? 2 : state === 'disconnected' || state === 'unavailable' || state === 'unsupported' ? 1 : 0
-
-/**
- * One entry per session key. A catalog id includes the terminal, so a session resumed in a new terminal also keeps its
- * ended entry in the old one. The entry that can still answer stands for the session: a live one before an unreachable
- * one before an ended one, and among equals the one `discoveryOrderOf` puts last, the one the helper found last.
- */
-export function onePerSession<E>(
-  entries: Iterable<E>,
-  keyOf: (entry: E) => SessionKey,
-  stateOf: (entry: E) => DirectoryEntry['state'],
-  discoveryOrderOf: (entry: E) => number,
-): E[] {
-  const kept = new Map<SessionKey, E>()
-  for (const entry of entries) {
-    const key = keyOf(entry)
-    const held = kept.get(key)
-    const rank = held === undefined ? 0 : standInRank(stateOf(entry)) - standInRank(stateOf(held))
-    const isLater = held !== undefined && discoveryOrderOf(entry) > discoveryOrderOf(held)
-    if (held === undefined || rank < 0 || (rank === 0 && isLater)) kept.set(key, entry)
-  }
-  return [...kept.values()]
 }
 
 /** Attention-first directory sort: open asks, waiting, working, idle/other, ended. */
@@ -130,6 +108,10 @@ type HerdrCatalogEntry = {
   hasInbox?: boolean
 }
 
+/** Whether the session's host could not read its saved inbox, so the view lists no rows. */
+const isReadFailed = ({ sync: { ledger } }: SessionView): boolean =>
+  ledger.is === 'unavailable' && ledger.why === 'read-failed'
+
 const herdrKeyOf = (binding: SessionBinding): SessionKey =>
   sessionKeyOf('herdr', binding.machine ?? 'local', binding.session || binding.terminal)
 
@@ -164,6 +146,8 @@ async function readSessions(opts: ListedSessions, now: number) {
   )
   const summaries: SessionSummary[] = []
   const unreadSessionKeys: SessionKey[] = []
+  const readFailedKeys: SessionKey[] = []
+  const withoutInboxKeys: SessionKey[] = []
   const idByKey = new Map<SessionKey, string>()
   const knownSessionIds = new Set<string>()
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
@@ -227,6 +211,7 @@ async function readSessions(opts: ListedSessions, now: number) {
           unreadSessionKeys.push(sessionKey)
           return
         }
+        if (!catalogRecord.hadReadable && !catalogRecord.homeMismatch) withoutInboxKeys.push(sessionKey)
         addDegradedSession('missing', why)
       }
 
@@ -293,6 +278,7 @@ async function readSessions(opts: ListedSessions, now: number) {
         if (!current) throw new Error('The Inbox is unavailable.')
         expectedDigests.set(sessionKey, current.versions)
         ownRows.set(sessionKey, ownRowsOf(current))
+        if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
         const isReadOnly =
           process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
             ? !current.canPublish || current.envelope.remoteProtocol !== 2
@@ -388,6 +374,7 @@ async function readSessions(opts: ListedSessions, now: number) {
               if (!current) throw new Error('The desktop Inbox is unavailable.')
               expectedDigests.set(sessionKey, current.versions)
               ownRows.set(sessionKey, ownRowsOf(current))
+              if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
               if (!current.canPublish) readOnlyKeys.add(sessionKey)
               summaries.push(
                 sessionSummaryOf({
@@ -457,10 +444,15 @@ async function readSessions(opts: ListedSessions, now: number) {
 
   const placed = withParents(summaries, key => herdrMembers.get(key), opts.terminals)
 
+  const degraded = [...degradedBySource.values()]
+
   return {
     summaries: placed,
-    degraded: [...degradedBySource.values()],
+    degraded,
     unreadSessionKeys,
+    readFailedKeys,
+    withoutInboxKeys,
+    herdrHomes: herdrEntries.map(([, { binding }]) => binding.localAppHome ?? binding.appHome),
     idOfSessionKey: (k: SessionKey) => idByKey.get(k) ?? localCatalogId(k),
     isReadOnlySession: (s: SessionSummary) => readOnlyKeys.has(s.sessionKey),
     isNotTakingPresses: (key: SessionKey) => notTakingPressesKeys.has(key),
@@ -482,8 +474,16 @@ export async function federatedScopedView({
   folds?: readonly string[]
   now?: number
 }): Promise<Result<'loadInbox'>> {
+  const { withoutInboxKeys, herdrHomes, ...read } = await readSessions(listed, now)
+  const uncertain = [...read.degraded.flatMap(d => d.affectedSessionKeys), ...read.readFailedKeys]
+  const sameFindings = await bridgeSameFinds.after(
+    { summaries: read.summaries, unread: read.unreadSessionKeys, uncertain, withoutInbox: withoutInboxKeys },
+    herdrHomes,
+    now,
+  )
   const { view, actions } = projectScopedSnapshot({
-    ...(await readSessions(listed, now)),
+    ...read,
+    sameFindings,
     scopeId,
     mode,
     folds,

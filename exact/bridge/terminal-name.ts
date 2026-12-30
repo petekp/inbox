@@ -1,6 +1,6 @@
 import { herdrSessionTitle } from '../../core/domain/session-tree'
 import { agentsPerTab } from '../../core/remote/herdr-labels'
-import { UNNAMED_SESSION } from '../../core/view/scoped-view'
+import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import { listsAsAgent, type HostBinding } from './binding'
 import type { Terminal } from './core'
 

@@ -1,7 +1,6 @@
 import {
   buildSessionTree,
   hasLiveSession,
-  isGenericName,
   resolveScope,
   sessionDisplayName,
   type OrphanProvenance,
@@ -19,7 +18,9 @@ import {
 import { askUrgencyTier, compareSummaryAsks, type AskUrgencyTier } from '../domain/ask-order'
 import { withToolInWords } from '../domain/claude-tool-words'
 import { consolidateDegraded, type DegradedSource, type ScopedDegradedSource } from './degraded'
+import { repeatedFindings, type SameFindings } from './same-findings'
 import { settledAsk, settledFinding, type SettledRow } from './scoped-settled'
+import { sessionShortName } from './session-short-name'
 
 /** Globally unique key (`${sessionKey}/${rowId}`) for cross-session view reconciliation and motion. */
 type ScopedRowKey = string
@@ -198,6 +199,10 @@ export function buildScopedView(
     mode?: 'desktop' | 'mobile'
     focusedSessionKey?: SessionKey | null
     settled?: ReadonlyMap<SessionKey, readonly SettledRow[]>
+    /** The findings known to name the same fault, which a page of several sessions shows once. */
+    sameFindings?: SameFindings
+    /** The sessions that list no rows since their saved inbox is missing or was not read. */
+    readFailedKeys?: readonly SessionKey[]
   },
   fullTree = buildSessionTree(input.summaries),
 ): ScopedView {
@@ -205,6 +210,10 @@ export function buildScopedView(
   const unreadKeys = new Set(input.unreadSessionKeys)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
+  const degradedKeys = (input.degradedSources ?? []).flatMap(d => d.affectedSessionKeys)
+  const uncertain = [...degradedKeys, ...(input.readFailedKeys ?? [])]
+  const known = { tree: fullTree, unread: input.unreadSessionKeys ?? [], uncertain }
+  const isRepeated = repeatedFindings(isMultiSession ? (input.sameFindings ?? []) : [], inScope, known)
   const drawnAgents = inScope.filter(s => s.state !== 'ended').map(s => agentName(s.agent)?.toLowerCase())
   const agentsInScope = new Set(drawnAgents.filter(Boolean))
   const shownAgent = (agent: string) => (agentsInScope.size > 1 ? agentName(agent) : null)
@@ -292,13 +301,16 @@ export function buildScopedView(
         if (s.state === 'waiting' || s.asks.length > 0) waiting++
       }
       for (const ask of s.asks) rawAsks.push(toScopedAsk(s, ask))
-      for (const finding of s.findings) findings.push(toScopedFinding(s, finding))
+      const isOwnPage = input.scope.kind === 'fleet' && input.scope.rootKey === s.sessionKey
+      const isLeftOut = ({ id, at }: SummaryFinding) => !isOwnPage && isRepeated({ sessionKey: s.sessionKey, id, at })
+      for (const finding of s.findings) if (!isLeftOut(finding)) findings.push(toScopedFinding(s, finding))
       const openIds = new Set([...s.asks, ...s.findings].map(r => r.id))
       for (const r of input.settled?.get(s.sessionKey) ?? []) {
         if (openIds.has(r.row.id)) continue
-        if (r.row.type === 'finding')
-          settled.findings.push({ ...toScopedFinding(s, settledFinding(r.row)), settled: r })
-        else settled.asks.push({ ...toScopedAsk(s, settledAsk(r.row)), settled: r })
+        if (r.row.type === 'finding') {
+          const finding = settledFinding(r.row)
+          if (!isLeftOut(finding)) settled.findings.push({ ...toScopedFinding(s, finding), settled: r })
+        } else settled.asks.push({ ...toScopedAsk(s, settledAsk(r.row)), settled: r })
       }
       for (const pr of s.prs) {
         const refKey = pr.ref.toLowerCase()
@@ -488,17 +500,6 @@ function agentName(agent: string): string | null {
   const name = agent.trim()
   const lower = name.toLowerCase()
   return name && lower !== 'agent' && lower !== 'unknown agent' ? name : null
-}
-
-/** What the web and iPhone list a session as when nothing names it. */
-export const UNNAMED_SESSION = 'Agent session'
-
-/** What an open row calls the session it came from: its name, or the title of its Status when the name says nothing. */
-export function sessionShortName(name: string, head: SessionSummary['head']): string {
-  const shown = sessionDisplayName(name)
-  const isUnnamed = shown === UNNAMED_SESSION || isGenericName(shown)
-
-  return isUnnamed ? sessionDisplayName(head?.title, shown) : shown
 }
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
