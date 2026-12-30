@@ -2,10 +2,11 @@ import type { LastAction, PrView, Turns } from '../../types'
 import { reviewAskedAt } from '../domain/last-actions'
 import { waitsForApproval } from '../domain/prs'
 import type { IsThreadSent } from '../domain/prs'
-import { feedbackOf, feedbackText, isFailure } from './feedback'
+import { feedbackText, isFailure } from './feedback'
 import type { Feedback } from './feedback'
 import { PR_READ_FIRST_LABELS, pressOutLabel } from './pr-press'
 import { prMarkId } from './pr-rows'
+import { actionStatus } from './row-presses'
 import type { StatusKey } from './status-keys'
 import type { StatusStall } from './status-page'
 import { DOT } from './rows'
@@ -46,16 +47,9 @@ export function canAskReview(pr: PrView, { last, isSent, now }: Omit<WaitContext
   return now - waitsSince(requestedAt, reviewAskedAt(last)) >= REVIEW_WAIT_MS
 }
 
-/** What the row's last press says about asking again, and null for any other press. */
-function askFeedback(pr: PrView, { last, turns, now }: WaitContext): Feedback | null {
-  if (last === undefined) return null
-  const isReadShown = last.result?.action === 'pr-ask-review' && last.result.state !== 'done'
-  if (!isReadShown && last.action !== 'pr-ask-review') return null
-  const isReadSince = last.result?.state === 'failed' && (pr.fetchedAt ?? 0) > last.result.at
-  const shown = isReadShown && !isReadSince ? last : { ...last, result: undefined }
-
-  return feedbackOf(prMarkId(pr.ref), shown, undefined, turns, now)
-}
+/** What the row's Ask again press says, and null when it has none. */
+const askFeedback = (pr: PrView, { last, turns, now }: WaitContext): Feedback | null =>
+  actionStatus(prMarkId(pr.ref), last, 'pr-ask-review', { turns, now }, pr.fetchedAt)
 
 /** "Waiting on a reviewer · 2d": hours in the first day, then days, and no age in the first hour. */
 function waitingText(since: number, now: number): string {

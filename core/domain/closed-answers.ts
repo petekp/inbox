@@ -32,6 +32,9 @@ function laterReply(c: Closed, lastActions: LastActions): LastAction | null {
   return isLater ? last : null
 }
 
+/** Whether the person replied on the row after `c` closed it, so its outcome is no longer their latest word. */
+export const isRepliedSince = (c: Closed, lastActions: LastActions): boolean => laterReply(c, lastActions) !== null
+
 const hasArrived = (last: LastAction): boolean => last.delivery === undefined || last.delivery.state === 'arrived'
 
 /** The words of the reply that reached the agent after `c` closed, or null when none did. */

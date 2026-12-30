@@ -1,4 +1,5 @@
 import type { LastAction, Session, TurnEnd, Turns } from '../../types'
+import { messagePressOf, withEachPress } from './kept-presses'
 import { isPrRowId } from './presses'
 
 export function isAwaitingReply(
@@ -23,18 +24,19 @@ export function repliedAtTurnEnd(
 ): Record<string, LastAction> {
   const cutOff = how === 'cancelled' || how === 'failed' ? { isTurnCutOff: true as const } : {}
 
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => {
-      const isAnswered =
-        last.kind === 'handoff' &&
-        isPrRowId(id) &&
-        last.repliedAt === undefined &&
-        last.turnsStarted !== undefined &&
-        last.turnsStarted < turns.turnsStarted &&
-        isAwaitingReply(last, turns)
+  const answered = (press: LastAction): LastAction => {
+    const isAnswered =
+      press.kind === 'handoff' &&
+      press.repliedAt === undefined &&
+      press.turnsStarted !== undefined &&
+      press.turnsStarted < turns.turnsStarted &&
+      isAwaitingReply(press, turns)
 
-      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt), ...cutOff } : last]
-    }),
+    return isAnswered ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff } : press
+  }
+
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, last]) => [id, isPrRowId(id) ? withEachPress(last, answered) : last]),
   )
 }
 
@@ -67,13 +69,16 @@ export function isMessageOnItsWay(last: LastAction, { sent, presence }: Pick<Ses
 
 /**
  * When the person last asked again for a review on a PR row whose last press is `last`, or null. A press whose send
- * failed, or whose turn was cut off, does not count. The agent looks for an earlier comment before it posts another.
+ * failed, or whose turn was cut off, does not count, also when a later press copied its time before it failed. The agent
+ * looks for an earlier comment before it posts another.
  */
 export function reviewAskedAt(last: LastAction | undefined): number | null {
-  const isAsk = last?.action === 'pr-ask-review' && last.kind !== 'local'
-  const hasReachedAgent = isAsk && last.delivery?.state !== 'failed' && last.isTurnCutOff !== true
+  const ask = messagePressOf(last, 'pr-ask-review')
+  const hasReachedAgent = ask !== undefined && ask.delivery?.state !== 'failed' && ask.isTurnCutOff !== true
+  if (hasReachedAgent) return ask.at
+  const copied = last?.reviewAskedAt ?? null
 
-  return hasReachedAgent ? last.at : (last?.reviewAskedAt ?? null)
+  return copied === ask?.at ? null : copied
 }
 
 export function isFoldingPress(id: string, last: Pick<LastAction, 'kind' | 'action'> | undefined): boolean {

@@ -51,7 +51,12 @@ test('a bulk PR prompt arrives on every affected row without acknowledging a new
   const arrived = notePrompt(newer, text, 210).state
   assert.equal(arrived.lastActions[rows[0]!]?.delivery?.state, 'arrived')
   assert.equal(arrived.lastActions[rows[2]!]?.delivery?.state, 'arrived')
-  assert.deepEqual(arrived.lastActions[rows[1]!], newer.lastActions[rows[1]!])
+  const shared = arrived.lastActions[rows[1]!]
+  assert.deepEqual([shared?.action, shared?.delivery?.state], ['thread-discuss', 'queued'])
+  assert.deepEqual(
+    shared?.earlierPresses?.map(p => [p.action, p.delivery?.state]),
+    [['thread-address', 'arrived']],
+  )
   const discussed = notePrompt(arrived, newer.sent[1]!.text, 220).state
   assert.equal(discussed.lastActions[rows[1]!]?.delivery?.state, 'arrived')
 })

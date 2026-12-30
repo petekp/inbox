@@ -33,6 +33,35 @@ A press that tells the agent something, such as an answer, sends one message. Tr
 
 No other move exists. A Not confirmed row an earlier build closed stays closed, since only a move to Not confirmed opens a question.
 
+## A row with several presses
+
+A row keeps the latest press of each of its actions, and each press ends on its own. A later press on the row neither ends nor hides the work of an earlier one. The newest is the row's last action, and the others are in its `earlierPresses` (`core/domain/kept-presses.ts:pressesToKeep`). A session saved before that field loads as it is, and an earlier build ignores the field.
+
+`core/view/row-presses.ts:rowPresses` reads which buttons are out and which say "again" from every press. A button stays out until its own press ends:
+
+| Press | What ends it |
+| --- | --- |
+| Explain, Discuss | The agent's reply to that message, or the end of the turn that read it |
+| Compare | The question recorded again with its page, or `COMPARE_LIMIT_MS` |
+| Resolve conflicts, Fix, Address, Draft reply, Address all, Merge | The end of the turn that read the message, then a fetch of the PR after that turn. With no fetch, `PR_READ_WAIT_MS` (60 seconds) after the turn ended |
+| An open, a copy, Re-run, a read of the PR | Its result. A result that never comes counts for `PRESS_TIMEOUT_MS` (60 seconds) |
+| Any message | A refusal, or a delivery that nothing confirms. Its button can then be pressed again |
+
+A press waits for the turn that reads its message, and `core/runtime/message-moves.ts:withMessageArrived` sets which one that is. When two presses go out before the agent reads either, the turn that answers the first does not end the second.
+
+A message the host refused, or an open that failed, stays until the next message on the row. The next open replaces only a failed open. A Done, a Dismiss, an answer and a typed reply are never kept behind a later press. The sends of an answer to one point have their own list, `earlierSends`. A row's presses go when the inbox forgets the row.
+
+The row has one status line. It shows, in this order (`core/view/feedback.ts:feedbackOf`):
+
+1. The newest press, when it is an open, a copy or a re-run that runs, failed or has just finished.
+2. A message that was refused.
+3. The newest press while its own work goes on.
+4. Once the newest is over, an earlier message that is Not confirmed, then an earlier press still at work, then the newest.
+
+Cancel and Undo bring back the presses the row kept (`core/domain/kept-presses.ts:lastOfKept`).
+
+A Done message leaves out a task the person replied on after Done, since the reply is their latest word (`core/view/press-reducer.ts:isDoneNoticeDue`).
+
 ## After the person stops the agent
 
 The person answered once, so an answer the agent did not read goes with their next typed message, and they press nothing again. Which move does that depends on what the host tells Inbox:

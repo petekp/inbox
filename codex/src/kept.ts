@@ -4,6 +4,7 @@
 
 import type { Closed } from '../../types'
 import { pressedEarlierLine } from '../../core/domain/inbox-text'
+import { pressesOf } from '../../core/domain/kept-presses'
 import { isPressedBefore } from '../../core/domain/presence'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
 import { withMessageWaiting } from '../../core/runtime/message-moves'
@@ -167,7 +168,9 @@ const isInCodexQueue = (s: SessionState, x: Sent) =>
   x.deliveryId !== null &&
   !isKept(s, x) &&
   !isGiven(s, x) &&
-  sendsWithId(s.lastActions, x.deliveryId).some(({ row }) => s.lastActions[row]?.delivery?.state === 'queued')
+  sendsWithId(s.lastActions, x.deliveryId).some(({ row }) =>
+    pressesOf(s.lastActions[row]).some(({ delivery }) => delivery?.state === 'queued'),
+  )
 
 /** The messages Codex's queue holds or is about to, which the agent reads after a prompt typed now. */
 export const sentToCodexQueue = (s: SessionState): Sent[] =>

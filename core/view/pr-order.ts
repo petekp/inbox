@@ -10,7 +10,8 @@ import { RANK_AGAIN_ID } from './pr-rows'
 import { openPrViews } from './pr-views'
 import type { DrawnPr } from './pr-views'
 import { lastPressOf, prPlan, withOut } from './pr-press'
-import type { LastPress, PrAction, PrPlan } from './pr-press'
+import type { PrAction, PrPlan } from './pr-press'
+import type { RowPresses } from './row-presses'
 
 export const RANK_AGAIN_LABEL = 'Rank again'
 
@@ -138,7 +139,7 @@ export function rankAgainPlan(actions: PrAction[], presses: PressState, outside:
 /**
  * The changed line's buttons: Rank again. Its label reads the same after a press, since it already says "again".
  */
-function prOrderActions(row: LastPress): PrAction[] {
+function prOrderActions(row: RowPresses): PrAction[] {
   return withOut(row, [
     {
       press: { action: 'pr-rank-again' },

@@ -1,4 +1,4 @@
-import type { Item, PressKind, Finding, LastAction, Tab } from '../../types'
+import type { Item, PressKind, Finding, Tab } from '../../types'
 import { actionId, ISSUE_LABEL, SHOW_EXPLANATION_LABEL } from '../domain/press-labels'
 import { stepIconKind } from '../domain/help-steps'
 import { canOpenPreviews, previewsLabel } from '../domain/option-previews'
@@ -20,8 +20,8 @@ import {
   type OutsideSession,
 } from './rows'
 import type { ActionIcon, AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
-import { pressOutAction, outAction, isAgain, fixLabel, stoppedWarningOf } from './feedback'
-import type { Feedback } from './feedback'
+import { fixLabel, stoppedWarningOf } from './feedback'
+import type { RowPresses } from './row-presses'
 import type { RowWait } from './open-row'
 import type { InboxView } from './view'
 
@@ -94,16 +94,13 @@ function prUndos(prs: readonly DrawnPr[]): ShownUndo[] {
 
 export function actionsOf(
   row: { id: string; item: Item | null; finding: Finding | null; steps: HelpStep[]; otherMachine: OtherMachine | null },
-  last: LastAction | undefined,
+  { last, pressing, out, again }: RowPresses,
   state: RowState,
-  feedback: Feedback | null,
   isUndoOut = false,
   canScrollConversation = false,
 ): ActionView[] {
   const { id, item, steps } = row
-  const pressing = pressOutAction(last, feedback)
-  const out = outAction(last, feedback)
-  const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing === 'explain'
+  const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing.includes('explain')
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== undefined && !isFirstExplanationOut
   const iconOf = (press: RowPress): ActionIcon | undefined => {
     if (press.action === 'done') return 'done'
@@ -122,7 +119,7 @@ export function actionsOf(
 
     return {
       press,
-      label: press.action !== 'type' && isAgain(last, pressAction, pressing === pressAction) ? `${label} again` : label,
+      label: press.action !== 'type' && again.includes(pressAction) ? `${label} again` : label,
       kind,
       emphasis:
         flags.isPrimary || press.action === 'address'
@@ -141,7 +138,7 @@ export function actionsOf(
       isFolded: flags.isFolded ?? false,
       isFollowUp: FOLLOW_UPS.has(press.action),
       ...(ACTION_KEYS[press.action] ? { hotkey: ACTION_KEYS[press.action] } : {}),
-      isOut: out === pressAction || (press.action === 'undo' && isUndoOut),
+      isOut: out.includes(pressAction) || (press.action === 'undo' && isUndoOut),
     }
   }
   if (state.is === 'settled')
