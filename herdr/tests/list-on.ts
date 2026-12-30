@@ -14,7 +14,7 @@ export const listOn = (controller: ScopeController, scope: Scope, followedKey: S
     const result = list.draw(
       sessionsAt(controller.provider, followedKey, now),
       scope,
-      { tab, hasOwnRow: false, hasRuns: scope.kind === 'fleet', projectsUse: 'none' },
+      { tab, hasOwnRow: false, ownRow: null, hasRuns: scope.kind === 'fleet', projectsUse: 'none' },
       now,
       false,
     )

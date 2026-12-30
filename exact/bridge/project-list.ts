@@ -51,7 +51,7 @@ type ListPage = {
 }
 
 /** A device that has not read its page for this long has left it, so its next read lists the projects afresh. */
-const LEFT_MS = 60_000
+export const LEFT_MS = 60_000
 
 /** How long a list is sorted again as the first reads of sessions end, before it holds its order without the rest. */
 const FIRST_READS_MS = 3_000

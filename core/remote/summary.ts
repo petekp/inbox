@@ -14,6 +14,7 @@ import type {
   SummaryRowFeedback,
 } from '../domain/session-tree'
 import { isAskedForChoices } from '../domain/ask-match'
+import { stopsAgent } from '../domain/ask-order'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { lostTurn } from '../domain/presence'
 import { clipLabel, drawableText } from '../domain/text'
@@ -142,6 +143,7 @@ function toSummaryAsk(
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2,
+    ...(item && stopsAgent(item, s, now) ? { stopsAgent: true as const } : {}),
     desktopOnly,
     at: isDialog ? (row.at ?? 0) : (row.at ?? s.presence.lastReplyAt ?? 0),
     holdsUp: holdsUpSubjectsOf(s, row.id),

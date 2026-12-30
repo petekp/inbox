@@ -1,4 +1,4 @@
-import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
+import { askKindRank, findingKindRank, groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { createHash } from 'node:crypto'
 import type { Scope, SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
@@ -9,7 +9,14 @@ import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import { ITEM_GAP_PT } from '../../core/view/layout'
 import { ROW_COPY } from '../../core/view/rows'
 import type { SameFindings } from '../../core/view/same-findings'
-import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
+import {
+  buildScopedView,
+  scopedNodeTitle,
+  type ScopedAskRow,
+  type ScopedFindingRow,
+  type ScopedView,
+} from '../../core/view/scoped-view'
+import { scopedFindingId } from '../../core/view/coordinator-page'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
@@ -20,6 +27,7 @@ import { tabBadge } from '../../core/view/tabs'
 import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion, scopedRowsVersion } from './render-version'
+import { inVisitOrder, type PageVisit } from './page-visits'
 import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
 import type { ProjectSource } from './project-list'
 import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
@@ -246,8 +254,8 @@ export function buildScopeEntries(
 }
 
 /**
- * Pure projection from `buildScopedView` into an Exact `Result<'loadInbox'>` snapshot
- * plus an action-routing table mapping 64-hex keys to owning sessions.
+ * Projection from `buildScopedView` into an Exact `Result<'loadInbox'>` snapshot
+ * plus an action-routing table mapping 64-hex keys to owning sessions. Only `visit` changes: it keeps the order shown.
  */
 export function projectScopedSnapshot(input: {
   scopeId: string
@@ -269,6 +277,8 @@ export function projectScopedSnapshot(input: {
   ownPointsIn?: (key: SessionKey) => OwnPoints['session'] | undefined
   /** The person's projects, which the page's empty tabs list. */
   others?: ProjectSource | null
+  /** The device's visit to the page. Without one, the rows are sorted afresh. */
+  visit?: PageVisit
 }): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
   const now = input.now ?? Date.now()
   const idOf = input.idOfSessionKey ?? ((k: SessionKey) => createHash('sha256').update(k).digest('hex'))
@@ -321,7 +331,11 @@ export function projectScopedSnapshot(input: {
     return own ? [{ ...own, session: idOf(sessionKey) }] : []
   })
   const points: Inbox['points'] = { sessions: inScope, rows: [] }
-  const groupedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
+  const { visit } = input
+  const { unreadSessions } = scoped
+  const sortedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
+  const askOrder = { idOf: scopedAskId, kindOf: (r: ScopedAskRow) => askKindRank(r.ask.kind), unreadSessions }
+  const groupedAsks = visit ? inVisitOrder(visit, 'asks', sortedAsks, askOrder) : sortedAsks
   const askGroups = groupedAsks.map(group => {
     const rows = group.rows.map(row => {
       const shown = askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
@@ -353,7 +367,13 @@ export function projectScopedSnapshot(input: {
   })
   const asks = rowsWithNeighbors(askGroups)
 
-  const groupedFindings = groupScopedFindings(scoped.findings, scope)
+  const sortedFindings = groupScopedFindings(scoped.findings, scope)
+  const findingOrder = {
+    idOf: scopedFindingId,
+    kindOf: (r: ScopedFindingRow) => findingKindRank(r.finding.kind),
+    unreadSessions,
+  }
+  const groupedFindings = visit ? inVisitOrder(visit, 'findings', sortedFindings, findingOrder) : sortedFindings
   const findingGroups = groupedFindings.map(group =>
     makeScopedRowGroup(
       group.id,

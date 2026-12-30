@@ -1,6 +1,7 @@
 import { hostname } from 'node:os'
 import type { Result } from '../app.contract'
 import type { ListedSessions } from './federation'
+import { visitTo } from './page-visits'
 import { projectsOnPage } from './project-list'
 import { bridgeSameFinds } from './same-finds'
 import { registerScopedActions } from './scoped-targets'
@@ -38,6 +39,7 @@ export async function federatedScopedView({
     ...read,
     others: await projectsOnPage(read, root?.sessionKey ?? null, { id: scopeId, viewer, openRow }, now),
     sameFindings,
+    visit: visitTo({ id: scopeId, viewer }, now),
     scopeId,
     mode,
     folds,

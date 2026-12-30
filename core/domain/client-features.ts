@@ -103,6 +103,7 @@ export type FeatureId =
   | 'agent-milestones'
   | 'milestone-offer'
   | 'suggested-goals'
+  | 'stopping-questions-first'
 
 /** The hosts. Terminal and desktop share `claude-code`, since both run the mod. */
 const CLIENT_IDS = ['claude-code', 'codex', 'omp', 'antigravity'] as const

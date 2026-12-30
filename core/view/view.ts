@@ -1,6 +1,7 @@
 import type { Ledger, LastAction, RowNote, Session, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
 import { heldWorkOf } from './status-goal-page'
+import { compareSaysItStops } from '../domain/ask-order'
 import { questionNumbers } from '../domain/inbox-text'
 import { capitalized } from '../domain/press-labels'
 import { isReplyAction } from '../domain/presses'
@@ -94,9 +95,9 @@ function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[] } {
     if (item.kind === 'question') questions.push(item)
     else if (item.kind === 'task') tasks.push(item)
   }
-  const newestReplyFirst = (a: Item, b: Item) => b.turn - a.turn
+  const stoppingThenNewest = (a: Item, b: Item) => compareSaysItStops(a, b) || b.turn - a.turn
 
-  return { questions: questions.sort(newestReplyFirst), tasks: tasks.sort(newestReplyFirst) }
+  return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) }
 }
 
 /** A settled row's state with `sentAt`, when its message is queued and the host has recorded when it left. */

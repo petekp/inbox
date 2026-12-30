@@ -58,7 +58,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/machine-lookup.ts` | Shared module. `MACHINE_LOOKUP`: the command that names the machine a process runs on, for the mod and omp. |
 | `core/view/saved-presence.ts` | Shared module. `savedPresence`: a loaded session's `presence`, with each damaged turn, visit or time dropped. |
 | `core/view/session-files.ts` | Shared module. The empty session, a session's saved file name, which saved files may be deleted, and `upgradeSession`, which converts a session an earlier build saved to the current shape. |
-| `core/domain/question-history.ts` | Shared module. The question history's file shape, its version, the answers it keeps and how long, the history folder, and the baseline week during which matches are stored and not drawn. |
+| `core/domain/question-history.ts` | Shared module. The question history's file shape, its version, the answers it keeps, those that changed, the history folder, and the baseline week during which matches are stored and not drawn. |
 | `core/runtime/file-batches.ts` | Reads a folder in small batches and keeps its listing order. |
 | `core/runtime/history-store.ts` | Shared module. `historyStep` gives the function a host calls after a save succeeds, which publishes the answers the save changed. `recordMatches` finds the earlier answers a `record` call lists. |
 | `core/view/saved-check-keys.ts` | Shared module. `withCheckKeys`, which `upgradeSession` runs to rename the checks an earlier build saved by name alone, in last actions, sent rows and a PR order's recorded statuses, to each check's `checkKey`. |

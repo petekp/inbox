@@ -1709,6 +1709,22 @@ function answerOf(c, isReuse, saved, earlier) {
   if (reused) return { answer: reused.answer, answeredAt: reused.answeredAt };
   return ANSWERED_BEFORE.test(c.outcome.trim()) ? null : { answer: c.outcome, answeredAt: c.at };
 }
+var isSameGiven = (a, b) => a.answeredAt === b.answeredAt && sameAnswer(a.answer, b.answer);
+function changedAnswers(previous, questions, isOpen2, now) {
+  const standing = new Map(questions.map((q) => [keyOf(q), q]));
+  const isChanged = (q) => {
+    const stands = standing.get(keyOf(q));
+    return stands === void 0 || !sameAnswer(stands.answer, q.answer);
+  };
+  const earlier = previous?.changed ?? [];
+  const isNew = (q) => !earlier.some((c) => keyOf(c) === keyOf(q) && isSameGiven(c, q));
+  const added = (previous?.questions ?? []).filter(isNew).map((q) => ({
+    ...q,
+    changedAt: now,
+    change: isOpen2(q) ? "reopened" : "replaced"
+  }));
+  return [...earlier, ...added].filter((q) => isChanged(q) && now - q.answeredAt <= HISTORY_KEEP_MS);
+}
 function questionHistory(previous, s, place, now, listedFor = () => []) {
   const inFlight = answersInFlight(s.ledger.closed, s);
   const saved = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
@@ -1730,7 +1746,8 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
         askedAt: c.item?.at ?? null,
         ...given,
         how: c.how,
-        isAfterReply: c.how === "update" && isReplyAction(s.lastActions[c.id]?.action)
+        isAfterReply: c.how === "update" && isReplyAction(s.lastActions[c.id]?.action),
+        rec: c.item?.rec ?? null
       }
     ];
   });
@@ -1740,6 +1757,7 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
     if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }));
   for (const q of answered2) byKey.set(keyOf(q), q);
   const questions = [...byKey.values()].filter((q) => !open4.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS).sort((a, b) => a.answeredAt - b.answeredAt);
+  const changed = changedAnswers(previous, questions, (q) => open4.has(keyOf(q)), now);
   return {
     version: HISTORY_VERSION,
     host: place.host,
@@ -1747,12 +1765,13 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
     repo: place.repo ?? previous?.repo ?? null,
     created: previous?.created ?? now,
     savedAt: now,
-    questions
+    questions,
+    ...changed.length > 0 ? { changed } : {}
   };
 }
 function isHistoryChanged(previous, next) {
   if (!previous) return next.questions.length > 0;
-  const said = (f) => JSON.stringify([f.repo, f.questions]);
+  const said = (f) => JSON.stringify([f.repo, f.questions, f.changed ?? []]);
   return said(previous) !== said(next);
 }
 function upgradeHistoryFile(raw) {
@@ -6772,6 +6791,21 @@ function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
 
+// ../core/domain/ask-order.ts
+var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
+var compareSaysItStops = (a, b) => Number(saysItStops(b)) - Number(saysItStops(a));
+var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
+function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
+  const inOrder4 = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
+  return inOrder4.flatMap((w) => w.rows);
+}
+function isAgentStill({ presence, ledger }, now) {
+  const isWorkLeft = presence.workLeftIn === presence.turnsStarted;
+  const isHelperRunning = ledger.overview?.children.some((c) => c.kind !== "delegate" && isChildRunning(c, now)) === true;
+  return !presence.isTurnRunning && !isWorkLeft && !isHelperRunning;
+}
+var stopsAgent = (item, s, now) => saysItStops(item) && isAgentStill(s, now);
+
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, s) {
   const isUntold = c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification;
@@ -7624,6 +7658,7 @@ function toSummaryAsk(s, row, view, openDialog, links, now) {
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
+    ...item && stopsAgent(item, s, now) ? { stopsAgent: true } : {},
     desktopOnly,
     at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
@@ -9764,8 +9799,8 @@ function needsYouOrder(ledger) {
     if (item.kind === "question") questions.push(item);
     else if (item.kind === "task") tasks.push(item);
   }
-  const newestReplyFirst = (a, b) => b.turn - a.turn;
-  return { questions: questions.sort(newestReplyFirst), tasks: tasks.sort(newestReplyFirst) };
+  const stoppingThenNewest = (a, b) => compareSaysItStops(a, b) || b.turn - a.turn;
+  return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) };
 }
 var withSentAt = (state, send) => {
   const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : void 0;
@@ -11190,8 +11225,13 @@ function stepRow(row, m, waits, work, awaySince) {
     prs,
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
-      ...asks.flatMap((item) => askRowsOf(m.id, item)),
-      ...needs.map((n) => needRowOf(m.id, n)),
+      ...stoppingFirst(
+        [
+          ...asks.map(({ item, stops }) => ({ holds: false, stops, rows: askRowsOf(m.id, item) })),
+          ...needs.map((n) => ({ holds: n.isHolding, stops: n.leads, rows: [needRowOf(m.id, n)] }))
+        ],
+        waits.hasStopping
+      ),
       ...linkRows(m.id, findingLinks(links), 1, null),
       ...waitingWork.filter((x) => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map((c) => childRow(c, null, 1))
@@ -11240,26 +11280,24 @@ function notInPart(o) {
   }));
   return rows.length === 0 ? null : { text: NOT_IN_TEXT, rows };
 }
-function looseAsks(work, isGoalOpen) {
-  const { o, items } = work;
-  return items.map((item) => {
-    const links = o.askSubjects[item.id] ?? [];
-    const isOutside = links.length > 0 && links.every((id) => o.serves[id] === "none");
-    return {
-      id: `loose-${item.id}`,
-      ...askMarkOf(item.kind),
-      name: oneLine6(item.ask),
-      text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
-      ask: { id: item.id, kind: item.kind }
-    };
-  });
+function looseAsk({ id, kind, ask }, o, isGoalOpen) {
+  const links = o.askSubjects[id] ?? [];
+  const isOutside = links.length > 0 && links.every((link2) => o.serves[link2] === "none");
+  return {
+    id: `loose-${id}`,
+    ...askMarkOf(kind),
+    name: oneLine6(ask),
+    text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
+    ask: { id, kind }
+  };
 }
-var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text: text3, ask, from, childId }) => {
-  const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
-  const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
+function looseNeed(need, o, isGoalOpen) {
+  const { mark, tone, text: text3, ask, from, childId } = need;
+  const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
+  const isOutside = isGoalOpen && subjectId != null && o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
   return { id: `loose-${ask.id}`, mark, tone, name: oneLine6(text3), text: notes.join(" \xB7 ") || null, ask };
-});
+}
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   const needs = team?.needs ?? [];
@@ -11295,23 +11333,33 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null;
   };
+  const comesFirst = (item) => team === null ? saysItStops(item) : team.ownLeads.has(item.id);
+  const waitOf = (item) => ({ item, stops: comesFirst(item) });
+  const ownAsks = [...items].sort(compareSaysItStops);
   const steps2 = openSteps.map(
     ({ row, m }) => stepRow(
       row,
       m,
-      { asks: items.filter((i) => stepOfAsk.get(i.id) === m.id), needs: needs.filter((n) => stepOfNeed(n) === m.id) },
+      {
+        asks: ownAsks.filter((i) => stepOfAsk.get(i.id) === m.id).map(waitOf),
+        needs: needs.filter((n) => stepOfNeed(n) === m.id),
+        hasStopping: team?.hasStopping
+      },
       work,
       note?.awaySince ?? null
     )
   );
   const toneOf = new Map(steps2.map((x) => [x.id, x.tone]));
   const barRows = all.map((row) => ({ ...row, tone: toneOf.get(row.id) ?? row.tone }));
-  const outsideAsks = items.filter((i) => !stepOfAsk.has(i.id));
+  const outsideAsks = ownAsks.filter((i) => !stepOfAsk.has(i.id));
   const outsideNeeds = needs.filter((n) => stepOfNeed(n) === null);
-  const asks = [
-    ...looseAsks({ ...work, items: outsideAsks }, isGoalOpen),
-    ...looseNeeds(outsideNeeds, work, isGoalOpen)
-  ];
+  const asks = stoppingFirst(
+    [
+      ...outsideAsks.map((item) => ({ holds: false, stops: comesFirst(item), rows: [looseAsk(item, o, isGoalOpen)] })),
+      ...outsideNeeds.map((n) => ({ holds: n.isHolding, stops: n.leads, rows: [looseNeed(n, o, isGoalOpen)] }))
+    ],
+    team?.hasStopping
+  );
   const openStepIds = new Set(openSteps.map(({ m }) => m.id));
   const waitingDelegates = o.children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
   const blocked2 = waitingDelegates.filter((c) => !openStepIds.has(o.serves[c.subjectId ?? ""] ?? "")).map((c) => childRow(c, null, 0));

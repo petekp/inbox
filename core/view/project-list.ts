@@ -1,7 +1,8 @@
 import type { SessionKey, SummaryStep } from '../domain/session-tree'
 import { PROJECTS_COPY, projectsPage, type Project } from './projects-page'
 import { isPutAway, sessionOf, type PutAway } from './put-away'
-import { everyUnder, isCoordinator, isOpenRow, type CardRow } from './scoped-cards'
+import { everyUnder, holdsUp, isCoordinator, isOpenRow, type CardRow } from './scoped-cards'
+import { isStopping } from './scoped-groups'
 import type { ScopedStatusNode, ScopedView } from './scoped-view'
 
 /** How a project stands. The list shows the projects in this order, with a gap before the `idle` ones. */
@@ -59,6 +60,14 @@ const isStop = (r: CardRow): boolean => r.is === 'ask' && r.row.ask.kind === 'st
 
 /** A project shows one row, so what the person can answer here comes before an agent that waits in its own terminal. */
 const waitRank = (r: CardRow): number => (isStop(r) ? 2 : r.is === 'agent' ? 1 : 0)
+
+/** Once a question in `rows` stopped its agent, the first open dialog, or that question when no dialog is open. */
+function firstOnceStopped(rows: readonly CardRow[]): CardRow | null {
+  const asks = rows.flatMap(r => (r.is === 'ask' && !isStop(r) ? [r] : []))
+  const stopping = asks.find(r => isStopping(r.row))
+
+  return stopping === undefined ? null : (asks.find(r => holdsUp(r.row)) ?? stopping)
+}
 
 /**
  * The session whose goal a project's line shows: its coordinator that has a goal, else the session that worked last. Of
@@ -141,7 +150,9 @@ export function projectList(
       .sort((a, b) => waitRank(a) - waitRank(b))
     const staying = (r: CardRow) => inUse.has(r.id) || (rowsBefore.has(r.id) && (!isSorting || !isOpenRow(r)))
 
-    return offered.find(staying) ?? offered.find(isOpenRow) ?? null
+    const open = offered.filter(isOpenRow)
+
+    return offered.find(staying) ?? firstOnceStopped(open) ?? open[0] ?? null
   }
   const listed = all.flatMap((project): ListedProject[] => {
     const { id, name, owner, goals, quiet, now } = project

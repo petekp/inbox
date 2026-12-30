@@ -2,6 +2,7 @@ import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
 import { findCoordinatorRoots } from './coordinator-roots'
 import { compareDirectoryEntries } from './federation'
 import { federatedScopedView } from './opened-fleet'
+import { visitTo } from './page-visits'
 import { projectsForSession } from './project-list'
 import { namedFromSession } from './sessions-read'
 import { bridgeLocalProvider, entryAttention, localCatalogId } from './local-sessions'
@@ -384,6 +385,7 @@ export async function selectedView(
 ): Promise<Result<'loadInbox'>> {
   const targetId = id || (await sessionDirectory()).defaultId
   const page = { id: targetId, viewer, openRow }
+  const visit = visitTo(page, Date.now())
   const listed = async () => {
     if (!discoveredOnce) await sessionDirectory().catch(() => undefined)
     return { herdrEntries: entries, metaById, terminals: latestTerminals }
@@ -409,6 +411,7 @@ export async function selectedView(
       mode,
       idOfSessionKey: localCatalogId,
       others,
+      visit,
     })
     registerScopedActions(actions)
     return view
