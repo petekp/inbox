@@ -44,6 +44,11 @@ export type TabRows = {
   tab: ShownTab
   /** Whether the page has a row of its own there, which the cursor is on until the person moves it. */
   hasOwnRow: boolean
+  /**
+   * That row when the cursor went to it by itself, else null. Unless the page's own agent stopped for it, a question that
+   * stopped a session the page runs opens in its place.
+   */
+  ownRow: string | null
   /** Whether the page's session runs others, whose rows it draws among its own. */
   hasRuns: boolean
   /**
@@ -74,6 +79,8 @@ export type RowInputs = TabRows &
     /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
     followedKey: SessionKey | null
     selectedKey: string | null
+    /** The page's own row that opened by itself in the last finished draw. It stays open while the person is there. */
+    heldOwnRow: string | null
     typing: string | null
     collapsedRows: ReadonlySet<string>
     /** The rows whose long list of answers shows in full. */
@@ -188,6 +195,7 @@ const INPUTS: Rules<RowInputs> = {
   scope: byText,
   tab: replaced,
   hasOwnRow: replaced,
+  ownRow: replaced,
   hasRuns: replaced,
   projectsUse: replaced,
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
@@ -200,6 +208,7 @@ const INPUTS: Rules<RowInputs> = {
   broughtBack: replaced,
   followedKey: replaced,
   selectedKey: replaced,
+  heldOwnRow: replaced,
   typing: replaced,
   collapsedRows: setOf,
   optionsShown: setOf,

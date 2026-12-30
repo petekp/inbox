@@ -14,7 +14,7 @@ import {
   type BlockedAgent,
   type ShownOrder,
 } from './scoped-cards'
-import { compareGroupedAsks, compareGroupedFindings } from './scoped-groups'
+import { compareGroupedAsks, compareGroupedFindings, isStopping } from './scoped-groups'
 import { scopedAskId } from './scoped-plan'
 import { isApiErrorStop } from './scoped-resume'
 import { sessionMark } from './scoped-status'
@@ -65,6 +65,15 @@ export type CoordinatorPage = {
   blockedAgents: PageBlockedAgent[]
   /** The questions, tasks, issues and opportunities each keep the place of a row a press settled, for now. */
   questions: ScopedAskRow[]
+  /**
+   * The ids of the first of `questions`, which come before the coordinator's own that stop nothing: those that had
+   * stopped their agent as the person came to the page.
+   */
+  leads: ReadonlySet<string>
+  /** The coordinator's own questions, by the item's id, that it had stopped for as the person came to the page. */
+  ownLeads: ReadonlySet<string>
+  /** Whether `leads` or `ownLeads` had any as the person came to the page, also once each is answered. */
+  hasStopping: boolean
   tasks: ScopedAskRow[]
   issues: ScopedFindingRow[]
   opportunities: ScopedFindingRow[]
@@ -87,6 +96,16 @@ export const scopedFindingId = (row: ScopedFindingRow): string => `scoped:${row.
 
 /** An ask's place in the kept order, by kind, since questions and tasks are separate lists. */
 const askPlace = (row: ScopedAskRow): string => `${row.ask.kind} ${scopedAskId(row)}`
+
+const leadPlace = (rowId: string): string => `leads ${rowId}`
+
+const OWN_LEAD_PLACE = 'leads own '
+
+/** Always in the kept order, so the order of a page with nothing under the coordinator yet is not taken for no order. */
+const VISIT_PLACE = 'visit'
+
+/** Whether question `rowId` was among the page's `leads` when `order` was shown. It then leads while the person stays. */
+export const isLeadIn = (order: ShownOrder, rowId: string): boolean => order.some(p => p.id === leadPlace(rowId))
 
 /** The sessions `node` runs. The ones an ended session left behind follow it, so the page still lists them. */
 const runBy = (node: ScopedStatusNode): ScopedStatusNode[] =>
@@ -123,6 +142,17 @@ export function coordinatorPage(
   const settledAsks = view.settled.asks.filter(isUnder).map(fromSession)
   const settledFindings = view.settled.findings.filter(isUnder).map(fromSession)
   const listedAsks = inShownOrder([...waitingAsks, ...settledAsks].sort(compareGroupedAsks), askPlace)
+  const isSortedAfresh = isOpening || order.length === 0
+  const isLead = (row: ScopedAskRow) => (isSortedAfresh ? isStopping(row) : isLeadIn(order, scopedAskId(row)))
+  const leads = new Set(listedAsks.filter(isLead).map(scopedAskId))
+  const ownAsks = [...view.asks, ...view.settled.asks].filter(row => !isUnder(row))
+  const ownLeads = new Set(
+    isSortedAfresh
+      ? ownAsks.filter(isStopping).map(row => row.ask.id)
+      : order.flatMap(p => (p.id.startsWith(OWN_LEAD_PLACE) ? [p.id.slice(OWN_LEAD_PLACE.length)] : [])),
+  )
+  const hadStopping = order.some(p => p.id.startsWith(leadPlace('')))
+  const hasStopping = isSortedAfresh ? leads.size + ownLeads.size > 0 : hadStopping
   const listedFindings = inShownOrder([...findings, ...settledFindings].sort(compareGroupedFindings), scopedFindingId)
   const blockedAgents = inShownOrder(blocked, a => a.id).map(a => ({
     ...a,
@@ -153,6 +183,9 @@ export function coordinatorPage(
     apiErrorStops: view.asks.filter(isApiErrorStop),
     blockedAgents,
     questions: listedAsks.filter(row => row.ask.kind === 'question'),
+    leads,
+    ownLeads,
+    hasStopping,
     tasks: listedAsks.filter(row => row.ask.kind === 'task'),
     issues: listedFindings.filter(row => row.finding.kind === 'issue'),
     opportunities: listedFindings.filter(row => row.finding.kind !== 'issue'),
@@ -161,8 +194,11 @@ export function coordinatorPage(
     counts: { needsYou: waitingAsks.length, findings: findings.length },
     unreadSessions: view.unreadSessions - Number(isRootUnread),
     order: orderWith([
+      VISIT_PLACE,
       ...blockedAgents.map(a => a.id),
       ...listedAsks.map(askPlace),
+      ...[...leads].map(leadPlace),
+      ...[...ownLeads].map(id => OWN_LEAD_PLACE + id),
       ...listedFindings.map(scopedFindingId),
     ]),
   }

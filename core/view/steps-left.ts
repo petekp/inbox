@@ -1,4 +1,5 @@
 import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '../../types'
+import { compareSaysItStops, saysItStops, stoppingFirst } from '../domain/ask-order'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen } from '../domain/status-limits'
 import { notInYet, stepOf } from '../domain/status-steps'
@@ -151,7 +152,7 @@ const joined = (rows: HangingRow[]): StatusRow[] =>
   rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? 'last' : 'mid' }))
 
 /** What waits on the person under a step: this session's asks, and what the sessions it runs hold. */
-type StepWaits = { asks: Item[]; needs: TeamNeed[] }
+type StepWaits = { asks: { item: Item; stops: boolean }[]; needs: TeamNeed[]; hasStopping?: boolean }
 
 /** Whether step `row` has begun, or no unfinished step comes before it in the goal. */
 function canStart(row: MilestoneRow, { milestones }: SessionStatus): boolean {
@@ -201,8 +202,13 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
     prs,
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
-      ...asks.flatMap(item => askRowsOf(m.id, item)),
-      ...needs.map(n => needRowOf(m.id, n)),
+      ...stoppingFirst(
+        [
+          ...asks.map(({ item, stops }) => ({ holds: false, stops, rows: askRowsOf(m.id, item) })),
+          ...needs.map(n => ({ holds: n.isHolding, stops: n.leads, rows: [needRowOf(m.id, n)] })),
+        ],
+        waits.hasStopping,
+      ),
       ...linkRows(m.id, findingLinks(links), 1, null),
       ...waitingWork.filter(x => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map(c => childRow(c, null, 1)),
@@ -258,32 +264,28 @@ function notInPart(o: SessionStatus): StepsPage['notIn'] {
   return rows.length === 0 ? null : { text: NOT_IN_TEXT, rows }
 }
 
-function looseAsks(work: Work, isGoalOpen: boolean): LooseAskRow[] {
-  const { o, items } = work
+function looseAsk({ id, kind, ask }: Item, o: SessionStatus, isGoalOpen: boolean): LooseAskRow {
+  const links = o.askSubjects[id] ?? []
+  const isOutside = links.length > 0 && links.every(link => o.serves[link] === 'none')
 
-  return items.map(item => {
-    const links = o.askSubjects[item.id] ?? []
-    const isOutside = links.length > 0 && links.every(id => o.serves[id] === 'none')
-
-    return {
-      id: `loose-${item.id}`,
-      ...askMarkOf(item.kind),
-      name: oneLine(item.ask),
-      text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
-      ask: { id: item.id, kind: item.kind },
-    }
-  })
+  return {
+    id: `loose-${id}`,
+    ...askMarkOf(kind),
+    name: oneLine(ask),
+    text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
+    ask: { id, kind },
+  }
 }
 
-/** What the sessions a coordinator runs hold and no step waits on, as rows of "Also needs you". */
-const looseNeeds = (needs: readonly TeamNeed[], work: Work, isGoalOpen: boolean): LooseAskRow[] =>
-  needs.map(({ mark, tone, text, ask, from, childId }) => {
-    const subjectId = work.o.children.find(c => c.id === childId)?.subjectId
-    const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === 'none'
-    const notes = [...(from === null ? [] : [from]), ...(isOutside ? [NOT_IN_GOAL_TEXT] : [])]
+/** What a session a coordinator runs holds and no step waits on, as a row of "Also needs you". */
+function looseNeed(need: TeamNeed, o: SessionStatus, isGoalOpen: boolean): LooseAskRow {
+  const { mark, tone, text, ask, from, childId } = need
+  const subjectId = o.children.find(c => c.id === childId)?.subjectId
+  const isOutside = isGoalOpen && subjectId != null && o.serves[subjectId] === 'none'
+  const notes = [...(from === null ? [] : [from]), ...(isOutside ? [NOT_IN_GOAL_TEXT] : [])]
 
-    return { id: `loose-${ask.id}`, mark, tone, name: oneLine(text), text: notes.join(' · ') || null, ask }
-  })
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine(text), text: notes.join(' · ') || null, ask }
+}
 
 const isRunningWork = (row: StatusRow): row is Extract<StatusRow, { kind: 'subject' }> =>
   row.kind === 'subject' && row.isRunning
@@ -342,23 +344,33 @@ export function stepsPage(
     const subjectId = o.children.find(c => c.id === childId)?.subjectId
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null
   }
+  const comesFirst = (item: Item) => (team === null ? saysItStops(item) : team.ownLeads.has(item.id))
+  const waitOf = (item: Item) => ({ item, stops: comesFirst(item) })
+  const ownAsks = [...items].sort(compareSaysItStops)
   const steps = openSteps.map(({ row, m }) =>
     stepRow(
       row,
       m,
-      { asks: items.filter(i => stepOfAsk.get(i.id) === m.id), needs: needs.filter(n => stepOfNeed(n) === m.id) },
+      {
+        asks: ownAsks.filter(i => stepOfAsk.get(i.id) === m.id).map(waitOf),
+        needs: needs.filter(n => stepOfNeed(n) === m.id),
+        hasStopping: team?.hasStopping,
+      },
       work,
       note?.awaySince ?? null,
     ),
   )
   const toneOf = new Map(steps.map(x => [x.id, x.tone]))
   const barRows = all.map(row => ({ ...row, tone: toneOf.get(row.id) ?? row.tone }))
-  const outsideAsks = items.filter(i => !stepOfAsk.has(i.id))
+  const outsideAsks = ownAsks.filter(i => !stepOfAsk.has(i.id))
   const outsideNeeds = needs.filter(n => stepOfNeed(n) === null)
-  const asks = [
-    ...looseAsks({ ...work, items: outsideAsks }, isGoalOpen),
-    ...looseNeeds(outsideNeeds, work, isGoalOpen),
-  ]
+  const asks = stoppingFirst(
+    [
+      ...outsideAsks.map(item => ({ holds: false, stops: comesFirst(item), rows: [looseAsk(item, o, isGoalOpen)] })),
+      ...outsideNeeds.map(n => ({ holds: n.isHolding, stops: n.leads, rows: [looseNeed(n, o, isGoalOpen)] })),
+    ],
+    team?.hasStopping,
+  )
   const openStepIds = new Set(openSteps.map(({ m }) => m.id))
   const waitingDelegates = o.children.filter(c => isBlockedAlone(c, needs) && isChildRunning(c, now))
   const blocked = waitingDelegates

@@ -1,5 +1,6 @@
 import type { HomeKey } from './session-homes'
 import type { SessionKey } from '../../core/domain/session-tree'
+import { isLeadIn } from '../../core/view/coordinator-page'
 import { firstUnsent, rowAfterClose } from '../../core/view/open-row'
 import { namedIn } from '../../core/view/go-there'
 import type { ShownOrder } from '../../core/view/scoped-cards'
@@ -24,6 +25,8 @@ import type { NewRowsButton, StillPage } from './still-all'
 export type DrawnRows = {
   homes: ReadonlyMap<SessionKey, HomeKey>
   selectedKey: string | null
+  /** The page's own row that is open by itself, once the page has its order. */
+  heldOwnRow: string | null
   typing: string | null
   /** Its rows, or on a session's page those the cursor can go to when its row closes. */
   rowIds: readonly string[]
@@ -44,6 +47,7 @@ export type DrawnRows = {
 export const NO_ROWS: DrawnRows = {
   homes: new Map(),
   selectedKey: null,
+  heldOwnRow: null,
   typing: null,
   rowIds: [],
   foldIds: [],
@@ -113,9 +117,8 @@ function drawPageRows(
   const { selectedKey, clock, lookup } = screen
   const { firstReadsUntil } = inputs
   const isOnProject = selectedKey !== null && last.stops.includes(selectedKey)
-  const runs = hasRuns
-    ? drawCoordinatorRows({ ...screen, hasOwnRow: screen.hasOwnRow || isOnProject }, pageKey, tab)
-    : NO_SCOPED_ROWS()
+  const cursor = isOnProject ? { hasOwnRow: true, ownRow: null } : {}
+  const runs = hasRuns ? drawCoordinatorRows({ ...screen, ...cursor }, pageKey, tab) : NO_SCOPED_ROWS()
   const { under } = runs
   const rowsOnTab =
     tab === 'prs'
@@ -168,7 +171,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const every = () => (everySession ??= scopedViewOf(held, { kind: 'all' }, settled))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
-    const { broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs
+    const { ownRow, heldOwnRow, broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs
     const screen: ListScreen = {
       view,
       followedKey,
@@ -180,6 +183,8 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       shownOrder,
       isOpening,
       hasOwnRow,
+      ownRow,
+      heldOwnRow,
       broughtBack,
       pressErrors,
       localResults,
@@ -236,16 +241,25 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
 
     return firstUnsent(scopedWaits(shownIds, rows), lastRowIds, isScopedUnsent(rows))
   }
-  const nextKey = goneKey === null ? (selectedKey ?? backKey()) : keyAfter(goneKey)
+  /** The row after `gone`, or null when a row of the page's own comes before it. */
+  const drawnAfter = (gone: string) => {
+    const after = keyAfter(gone)
+    const isOwnNext = hasOwnRow && isLeadIn(inputs.shownOrder, gone) && !isLeadIn(inputs.shownOrder, after ?? '')
+
+    return isOwnNext ? null : after
+  }
+  const nextKey = goneKey === null ? (selectedKey ?? backKey()) : drawnAfter(goneKey)
   const result = nextKey === selectedKey && goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const readsWakeAt = result.isReading || result.projects?.isReading ? inputs.firstReadsUntil : null
   const wakes = [resumeWakeAt, readsWakeAt, ...inputs.putAway.settling.map(s => s.wakeAt)].filter(at => at !== null)
   const wakeAt = wakes.length > 0 ? Math.min(...wakes) : null
+  const hasPageOrder = (result.under?.page.order ?? []).length > 0
   const drawn = {
     homes: new Map([...inputs.sessions].map(([key, session]) => [key, session.homeKey])),
     selectedKey: result.selectedKey ?? (scope.kind === 'fleet' ? null : nextKey),
+    heldOwnRow: hasPageOrder && result.selectedKey === null ? inputs.ownRow : null,
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
@@ -264,6 +278,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const next = {
     ...inputs,
     selectedKey: drawn.selectedKey,
+    heldOwnRow: drawn.heldOwnRow,
     typing,
     shownOrder,
     isOpening: false,

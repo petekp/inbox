@@ -12,7 +12,10 @@ import { isReplyAction } from './presses'
  */
 const HISTORY_VERSION = 1
 
-/** A question the person answered. `isAfterReply` marks an update close that followed a reply they typed. */
+/**
+ * A question the person answered. `isAfterReply` marks an update close that followed a reply they typed. `rec` is the
+ * option the agent recommended as it closed, or null for none. Absent in an answer an earlier build saved.
+ */
 type HistoryQuestion = {
   id: string
   ask: string
@@ -22,6 +25,14 @@ type HistoryQuestion = {
   answeredAt: number
   how: 'answered' | 'update'
   isAfterReply: boolean
+  rec?: string | null
+}
+
+/** An answer in the history that no longer stands. `changedAt` is when the history first saw that. */
+type ChangedAnswer = HistoryQuestion & {
+  changedAt: number
+  /** Whether the question opened again, or closed with another answer. */
+  change: 'reopened' | 'replaced'
 }
 
 /** `created` is when the host first wrote the file, so the oldest file's tells when the history began. */
@@ -33,6 +44,11 @@ export type HistoryFile = {
   created: number
   savedAt: number
   questions: HistoryQuestion[]
+  /**
+   * The answers that no longer stand, oldest change first. They are apart from `questions`, whose every answer an agent
+   * can get as the person's. Absent when none changed, and in a file an earlier build saved.
+   */
+  changed?: ChangedAnswer[]
 }
 
 const DAY_MS = 24 * 60 * 60_000
@@ -109,6 +125,34 @@ function answerOf(
   return ANSWERED_BEFORE.test(c.outcome.trim()) ? null : { answer: c.outcome, answeredAt: c.at }
 }
 
+const isSameGiven = (a: Answer, b: Answer) => a.answeredAt === b.answeredAt && sameAnswer(a.answer, b.answer)
+
+/**
+ * The answers of `previous` that `questions`, the answers that stand now, no longer has, with those that changed before.
+ * One that stands again leaves, as when the person opens the question again and gives the same answer.
+ */
+function changedAnswers(
+  previous: HistoryFile | null,
+  questions: readonly HistoryQuestion[],
+  isOpen: (q: HistoryQuestion) => boolean,
+  now: number,
+): ChangedAnswer[] {
+  const standing = new Map(questions.map(q => [keyOf(q), q]))
+  const isChanged = (q: HistoryQuestion) => {
+    const stands = standing.get(keyOf(q))
+    return stands === undefined || !sameAnswer(stands.answer, q.answer)
+  }
+  const earlier = previous?.changed ?? []
+  const isNew = (q: HistoryQuestion) => !earlier.some(c => keyOf(c) === keyOf(q) && isSameGiven(c, q))
+  const added = (previous?.questions ?? []).filter(isNew).map((q): ChangedAnswer => ({
+    ...q,
+    changedAt: now,
+    change: isOpen(q) ? 'reopened' : 'replaced',
+  }))
+
+  return [...earlier, ...added].filter(q => isChanged(q) && now - q.answeredAt <= HISTORY_KEEP_MS)
+}
+
 /**
  * `previous` with the session's answered questions merged in. An answer whose question is open again leaves, and so
  * does one older than `HISTORY_KEEP_MS`. An answer whose message is unsent or still sending stays out, and leaves when
@@ -149,6 +193,7 @@ export function questionHistory(
           ...given,
           how: c.how,
           isAfterReply: c.how === 'update' && isReplyAction(s.lastActions[c.id]?.action),
+          rec: c.item?.rec ?? null,
         },
       ]
     })
@@ -160,6 +205,7 @@ export function questionHistory(
   const questions = [...byKey.values()]
     .filter(q => !open.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS)
     .sort((a, b) => a.answeredAt - b.answeredAt)
+  const changed = changedAnswers(previous, questions, q => open.has(keyOf(q)), now)
 
   return {
     version: HISTORY_VERSION,
@@ -169,13 +215,14 @@ export function questionHistory(
     created: previous?.created ?? now,
     savedAt: now,
     questions,
+    ...(changed.length > 0 ? { changed } : {}),
   }
 }
 
 /** Whether the session's answers differ from what its history file holds, so the file needs writing. */
 export function isHistoryChanged(previous: HistoryFile | null, next: HistoryFile): boolean {
   if (!previous) return next.questions.length > 0
-  const said = (f: HistoryFile) => JSON.stringify([f.repo, f.questions])
+  const said = (f: HistoryFile) => JSON.stringify([f.repo, f.questions, f.changed ?? []])
 
   return said(previous) !== said(next)
 }

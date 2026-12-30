@@ -22,8 +22,8 @@ const prId = (row: ScopedPrRow): string => `scoped:${row.key}`
 const said = new WeakMap<ScopedAskRow['ask'], string>()
 
 /**
- * What an ask says, without its buttons, what a press checks or brings, the time its age counts from, and what it
- * holds up.
+ * What an ask says, without its buttons, what a press checks or brings, the time its age counts from, what it holds
+ * up, and whether its agent has stopped.
  */
 export function saidBy({ ask }: ScopedAskRow): string {
   const known = said.get(ask)
@@ -37,6 +37,7 @@ export function saidBy({ ask }: ScopedAskRow): string {
     holdsUp: _h,
     steps: _s,
     actions: _b,
+    stopsAgent: _p,
     ...words
   } = ask
   const text = JSON.stringify(words)
@@ -135,7 +136,7 @@ export function stillView(shown: ScopedView, live: Live): StillView {
     const id = scopedAskId(row)
     const isTaken = isSame(row, liveRow)
     if (!isTaken) held.add(id)
-    const { at, holdsUp, steps } = row.ask
+    const { at, holdsUp, steps, stopsAgent } = row.ask
     const { feedback, lastResume } = pressed.has(id) ? ask : row.ask
     const base = isTaken ? ask : row.ask
     const isUnchanged =
@@ -144,7 +145,7 @@ export function stillView(shown: ScopedView, live: Live): StillView {
       feedback === row.ask.feedback &&
       lastResume === row.ask.lastResume
 
-    return isUnchanged ? row : { ...row, ask: { ...base, at, holdsUp, steps, feedback, lastResume } }
+    return isUnchanged ? row : { ...row, ask: { ...base, at, holdsUp, steps, stopsAgent, feedback, lastResume } }
   }
   const heldPr = (row: ScopedPrRow, liveRow: ScopedPrRow): ScopedPrRow => {
     if (saysTheSamePr(row, liveRow)) return liveRow

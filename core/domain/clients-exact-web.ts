@@ -161,5 +161,6 @@ export const EXACT_WEB: LookTable = {
       reason:
         "The suggestions' buttons take clicks only, and the goal field opens above the page, where the web app opens it for every goal.",
     },
+    'stopping-questions-first': { kind: 'full' },
   },
 }

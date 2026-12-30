@@ -5,7 +5,7 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `core/domain/session-tree.ts` | Shared module. `buildSessionTree` connects sessions, `sessionModeOf` identifies supervisors and `liveAncestorsOf` lists a session’s running ancestors. `herdrSessionTitle` names a Herdr session, and `untitledSessionName` one that nobody named. |
-| `core/domain/ask-order.ts` | Shared module. The order of several sessions' questions and tasks: oldest first, and on a phone by urgency before that. |
+| `core/domain/ask-order.ts` | Shared module. Which questions stop their agent, and the order of several sessions' questions and tasks: oldest first, and on a phone by urgency before that. |
 | `core/domain/session-role.ts` | Shared module. `inferTerminalRole` gives a Herdr terminal’s role from its labels, and `topologyFromEnv` reads a session’s parent and role from `INBOX_PARENT` and `INBOX_ROLE`. |
 | `core/remote/delegate-routing.ts` | Shared module. `resolveDelegateSession` checks Herdr terminal claims or an explicit local delegate’s live parent. |
 | `core/view/scoped-view.ts` | Shared module. `buildScopedView` projects `SessionSummary` lists and a `Scope` across Status, Asks, Finds and PRs with globally unique `scopedRowKey` keys, consolidated `degradedSources`, PR branch-owner deduplication, and `marksChildStatusSeen` false in multi-session views. `terminals` carries the terminals a host lists live, each with whether its agent is blocked. |

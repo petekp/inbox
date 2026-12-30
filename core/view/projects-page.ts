@@ -12,7 +12,7 @@ import {
   type CardRow,
   type ShownOrder,
 } from './scoped-cards'
-import { compareAsksOwnFirst } from './scoped-groups'
+import { compareAsksOwnFirst, isStopping } from './scoped-groups'
 import { scopedAskId } from './scoped-plan'
 import {
   scopedRowOrigin,
@@ -186,11 +186,12 @@ function heldStepsOf({ node, helperOf }: Owner, r: CardRow): readonly string[] {
   return isAboutIt ? stepOf(helper) : []
 }
 
-const RANKS = { held: 0, question: 1, task: 2, pr: 3, working: 4, quiet: 5 } as const
+const RANKS = { held: 0, stopping: 1, question: 2, task: 3, pr: 4, working: 5, quiet: 6 } as const
 
 function rankOf(r: ProjectRow): number {
   if (r.is === 'pr') return RANKS.pr
   if (r.is === 'agent' || holdsUp(r.row)) return RANKS.held
+  if (isStopping(r.row)) return RANKS.stopping
 
   return r.row.ask.kind === 'task' ? RANKS.task : RANKS.question
 }

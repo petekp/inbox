@@ -109,7 +109,11 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
   ]
   const isShown = selectedKey !== null && rowIdsByTab.flat().includes(selectedKey)
   const tabRowIds = (tab === 'needsYou' ? rowIdsByTab[0] : tab === 'findings' ? rowIdsByTab[1] : undefined) ?? []
-  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstWaiting(scopedWaits(tabRowIds, o))
+  const { ownRow = null } = o
+  const isHeldOpen = !o.isOpening && ownRow === o.heldOwnRow
+  const yieldsToLeads = ownRow !== null && !page.ownLeads.has(ownRow) && !isHeldOpen
+  const mayOpen = !o.hasOwnRow ? undefined : yieldsToLeads ? page.leads : new Set<string>()
+  const selected = isShown ? selectedKey : firstWaiting(scopedWaits(tabRowIds, o), mayOpen)
   const ui: PageRows['ui'] = {
     selectedKey: selected,
     collapsedRows: o.collapsedRows ?? new Set(),

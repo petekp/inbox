@@ -79,6 +79,7 @@ agy loads `record`, `close` and `order_prs` on demand. Its prompt lists them by 
 | `fold-on-typed-message` | full | A root PreInvocation 0 whose `lastUserInput` matches no sent message is one the person typed [live]. | Host test |
 | `band-and-stop-rows` | different | Copies the Herdr look's entry. The stop comes from Stop's `terminationReason` and `error`, or an `error` status. | Host test |
 | `stopped-session-send` | different | The host holds a message only while a turn runs or a dialog is open, so it never refuses one after the person stops a turn, as in omp. | none |
+| `stopping-questions-first` | full | The turn's end and `fullyIdle`, which says whether a command still runs. | Shared test |
 | `hooks-need-trust` | unsupported | agy ran the plugin's hooks without asking anyone to trust them [live], as omp does. | none |
 
 ## Not agy's
