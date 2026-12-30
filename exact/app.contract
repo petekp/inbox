@@ -8,7 +8,7 @@ use PairScreen from "./pair-screen.contract"
 use PointsScreen from "./points-page.contract"
 use SessionList from "./session-list.contract"
 use ScopePill, ScopeSheet from "./scope-sheet.contract"
-use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, Clock, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, SavedReplies, draftFor, replyKey, rowsIn, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
+use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, Clock, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, SavedReplies, draftFor, replyKey, rowsIn, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, goalKeyFor, matchingSessions, urlTab from "./model.contract"
 
 routes nav
   tab asks "/"
@@ -76,7 +76,7 @@ component App
   derive selected = openListed == "" ? expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed) : ""
   derive activeDraft = draftFor(drafts, replyId)
   derive draft = isSubmittedText and not replyIsGoal ? "" : activeDraft.text
-  derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? inbox.statusGoalKey : "") : replyKey(inbox, activeDraft.row)
+  derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? goalKeyFor(inbox, activeDraft.start) : "") : replyKey(inbox, activeDraft.row)
   derive replyOpen = replyId != "" and activeDraft.session == selectedSession and draftsLoaded
   derive replyIsGoal = activeDraft.row == "goal"
   derive receiptWaiting = submittedSession == selectedSession and receiptId != "" and not failed(receipt) and (receipt.id != receiptId or receipt.state == "" or receipt.state == "submitted")
@@ -131,7 +131,7 @@ component App
     every(500, refreshReceipt)
   task rejected when (draftsLoaded or submittedDraft == "") and receiptId != "" and receipt.id == receiptId and current(receipt) and terminalReceipt(receipt.state) key=receipt.id
     after(1, settlePending)
-  task confirmed when hasConfirmedReceipt key=receipt.id
+  task confirmed when hasConfirmedReceipt and not isGoalUnshown key=receipt.id
     after(1, finishPress)
 
   action restorePending

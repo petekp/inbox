@@ -18,9 +18,18 @@ import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
 import { draftedRows, hasTypedWords, hasWords, heldReplies, keptDiscards, SETTLED_MS, writingOn } from './timing'
 import type { Holds } from './timing'
+import { withEditedSuggestion } from './suggested-goals'
 import { selectRestored } from './ui-controller-restored'
+import { GOAL_KEYS_ID } from './status-keys'
 import { isGuardedPress, selectedOf, tabWaits, withCursor, withCursorKeptOn } from './ui-controller-selection'
-import { draftSending, isSentDraft, releasedDrafts, replyKept, withWaitingReplyOut } from './ui-controller-sent-drafts'
+import {
+  draftSending,
+  isSentDraft,
+  releasedDrafts,
+  replyKept,
+  takesBackReply,
+  withWaitingReplyOut,
+} from './ui-controller-sent-drafts'
 import { askedIn, editsSentReply, itemAsSent } from './ui-controller-sent-reply'
 import {
   DEMO_REPLY_MS,
@@ -131,6 +140,12 @@ function undoEnded(ui: UiState, id: string, isConfirmed: boolean, now: number): 
   return { ...ui, typing, pointsPage, restoring: isRestoring ? null : ui.restoring }
 }
 
+/** `pressesOut` as another press on the goal goes out. Each press on the goal changes it at once, so the ones before are over. */
+const followed = (pressesOut: UiState['pressesOut']): UiState['pressesOut'] =>
+  Object.fromEntries(
+    Object.entries(pressesOut).map(([id, o]) => [id, o.rowId === GOAL_KEYS_ID ? { ...o, isFollowed: true } : o]),
+  )
+
 const isUndoPress = (p: RowPress | PrPress) => p.action === 'undo' || p.action === 'pr-undo'
 
 /** What press `p` sends as a reply, or null when it is none. */
@@ -168,10 +183,10 @@ function isSendingReply(ui: UiState, id: string): boolean {
 
 /**
  * Sends a press, unless it repeats an action still out on its row, falls in the guard of the input that opened the
- * row, speaks for a row whose own reply is still out, or is a reply with no words. A reply repeats only when a reply
- * is out on its row and its words match the row's latest sent reply. A reply's field closes and its draft stays,
- * holding its row, until the reply arrives. The press carries what `drawnPreconditions` reads from `view`, so `view`
- * must be the one the person pressed in.
+ * row, speaks for a row whose own reply is still out, or is a reply with no words. A press on the goal repeats only the
+ * goal's latest. A reply repeats only when a reply is out on its row and its words match the row's latest sent reply. A
+ * reply's field closes and its draft stays, holding its row, until the reply arrives. The press carries what
+ * `drawnPreconditions` reads from `view`, so `view` must be the one the person pressed in.
  */
 export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by: InputKind, now: number): UiStep {
   const rowId = pressRowId(p)
@@ -180,7 +195,8 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   const isReply = reply !== null
   const lastSent = ui.sentReplies[rowId]
   const isOtherReply = isReply && !(lastSent && isSamePart(lastSent, reply))
-  const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(o => o.rowId === rowId && o.action === action)
+  const isSameOut = (o: PressOut) => o.rowId === rowId && o.action === action && !o.isFollowed
+  const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(isSameOut)
   const isBlank = reply !== null && (reply.points ? Object.keys(reply.points).length === 0 : reply.text === '')
   const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId)
   if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now)) return withCommands(ui)
@@ -206,10 +222,10 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   let next: UiState = {
     ...ui,
     nextPressId: pressId + 1,
-    pressesOut: { ...ui.pressesOut, [pressId]: out },
+    pressesOut: { ...(rowId === GOAL_KEYS_ID ? followed(ui.pressesOut) : ui.pressesOut), [pressId]: out },
     errors,
     notes,
-    ...(p.action === 'undo' ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}),
+    ...(takesBackReply(p.action, rowId) ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}),
   }
   if (reply !== null) {
     next = {
@@ -226,7 +242,13 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null }
 
-  return withCommands(next, { kind: 'press', pressId, press: p, holds, when: drawnPreconditions(view, p) })
+  return withCommands(next, {
+    kind: 'press',
+    pressId,
+    press: withEditedSuggestion(p, ui, view.statusPage),
+    holds,
+    when: drawnPreconditions(view, p),
+  })
 }
 
 /** Row or PR `id` as it closed, or null when the view draws it unsettled or not at all. */
@@ -322,7 +344,7 @@ export function pressSettled(
       ? replyKept(next, view, row, true, now)
       : { ...next, sentReplies: { ...next.sentReplies, [row]: { ...sent, isConfirmed } } }
   }
-  if (out.action === 'undo') next = undoEnded(next, row, isConfirmed, now)
+  if (takesBackReply(out.action, row)) next = undoEnded(next, row, isConfirmed, now)
   const restored = selectRestored(next, view, now)
   next = restored.ui
   if (outcome.isDemoSent)

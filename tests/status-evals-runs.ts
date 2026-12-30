@@ -7,6 +7,7 @@ import {
 } from './status-evals-answers'
 import { MERGED_RUNS } from './status-evals-merged-runs'
 import { STEP_RUNS } from './status-evals-runs-steps'
+import { SUGGEST_RUNS } from './status-evals-runs-suggest'
 import { COORDINATOR_DAY_ANSWERS, SINGLE_TASK_ANSWERS, STALE_GOAL_ANSWERS } from './status-evals-runs-long'
 
 const servesLines = [
@@ -17,6 +18,7 @@ const servesLines = [
 export const GOOD_RUNS: Record<string, string[]> = {
   ...MERGED_RUNS,
   ...STEP_RUNS,
+  ...SUGGEST_RUNS,
   'coordinator-day': COORDINATOR_DAY_ANSWERS,
   'single-task': SINGLE_TASK_ANSWERS,
   'release-notes-approval': [

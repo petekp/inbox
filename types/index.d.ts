@@ -1419,6 +1419,8 @@ export type PressOut = {
   by: InputKind
   /** What the row asked when it was pressed, as `askedOf` hashes it. Missing on a PR's row and a press an older version saved. */
   asked?: string
+  /** The person made another press on the goal since, so this press made again is a new one. */
+  isFollowed?: boolean
 }
 
 /** A look's interaction state, which the shared controller in `core/view/ui-controller.ts` keeps. */

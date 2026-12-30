@@ -6460,14 +6460,15 @@ function withRemovalChecked(o, isReadBefore) {
   const { goalRemovedFor: _, ...rest } = o;
   return rest;
 }
+var declinesNextGoal = (answer) => answer.kind === "ops" && (answer.ops.some((op) => op.kind === "no-goal") || answer.ops.some((op) => op.kind === "suggest") && !answer.ops.some((op) => op.kind === "goal"));
 function withNoGoalNoted(o, answer, askIds) {
-  const isDeclined = answer.kind === "ops" && answer.ops.some((op) => op.kind === "no-goal") && isNextGoalAsked(o);
-  return isDeclined ? withNoGoalFor(o, askIds) : o;
+  return declinesNextGoal(answer) && isNextGoalAsked(o) ? withNoGoalFor(o, askIds) : o;
 }
-var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal" || op.kind === "no-goal");
+var answersNextGoal = (answer) => declinesNextGoal(answer) || answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal");
 
 // ../core/domain/goal-suggestions.ts
 var SUGGESTIONS_MAX = 3;
+var EVIDENCE_WORDS = 12;
 var EVIDENCE_KEPT = 20;
 function suggestionOf(op) {
   const steps = op.steps.filter((name, n, all) => all.findIndex((other) => nameKey(other) === nameKey(name)) === n);
@@ -6482,9 +6483,10 @@ function suggestionOf(op) {
 }
 function withSuggestionLines(o, ops) {
   const lines = ops.filter((op) => op.kind === "suggest" || op.kind === "no-suggest");
-  if (lines.length === 0)
-    return o;
   const written = lines.flatMap((op) => op.kind === "suggest" ? suggestionOf(op) ?? [] : []);
+  const saysNone = lines.some((op) => op.kind === "no-suggest");
+  if (written.length === 0 && !saysNone)
+    return o;
   return { ...o, suggestions: written.slice(0, SUGGESTIONS_MAX) };
 }
 var canUndoStart = (o) => hasRunningGoal(o) && o.goalStarted !== undefined && o.goalStarted.startedAt === o.goal?.setAt;
@@ -6510,16 +6512,32 @@ function suggestionsFor(o, now) {
   const settled = [...o.removedGoals, ...o.goal ? [o.goal.text] : []];
   return (o.suggestions ?? []).filter((s, n, all) => ![...settled, ...all.slice(0, n).map((x) => x.text)].some((goal) => restatesGoal(s.text, goal)));
 }
+var offeredSuggestion = (o, text, now) => suggestionsFor(o, now).find((s) => s.text === text);
+var milestonesOf = (o, steps, now) => steps.map((name, n) => ({
+  id: `m${o.nextMilestoneId + n}`,
+  name,
+  status: "queued",
+  text: "",
+  was: null,
+  changedAt: now,
+  closedAt: null
+}));
+function withTypedGoal(o, text, now, from) {
+  const typed = setTypedGoal(withoutUndoneGoal(o, text), text, now);
+  const suggestion = from === undefined ? undefined : offeredSuggestion(o, from, now);
+  const isNewGoal = typed.goal?.isAwaitingMilestones === true && typed.goal !== o.goal;
+  if (suggestion === undefined || typed.goal === null || !isNewGoal)
+    return typed;
+  const milestones = milestonesOf(o, suggestion.steps, now);
+  return withoutLinksTo({
+    ...withFinishedKept(typed),
+    goal: { ...typed.goal, isAwaitingMilestones: false },
+    milestones,
+    nextMilestoneId: o.nextMilestoneId + milestones.length
+  }, milestones);
+}
 function startSuggestion(o, { text, steps }, now) {
-  const milestones = steps.map((name, n) => ({
-    id: `m${o.nextMilestoneId + n}`,
-    name,
-    status: n === 0 ? "working" : "queued",
-    text: "",
-    was: null,
-    changedAt: now,
-    closedAt: null
-  }));
+  const milestones = milestonesOf(o, steps, now).map((m, n) => n === 0 ? { ...m, status: "working" } : m);
   const { goal, goalRemoved, serves, askSubjects, prSubjects } = o;
   return withoutLinksTo({
     ...withFinishedKept(withoutUndoneGoal(o, text)),
@@ -7874,7 +7892,7 @@ function goalPressed(ledger, p, record, now, last) {
   }
   if (p.action !== "type")
     return { stale: true };
-  const typed = setTypedGoal(withoutUndoneGoal(o, p.text), p.text, now);
+  const typed = withTypedGoal(o, p.text, now, p.from);
   if (typed === o)
     return unchanged;
   if (o.goal === null || typed.goal === null || !canUndoStart(o))
@@ -7887,15 +7905,14 @@ function goalPressed(ledger, p, record, now, last) {
   return { ...changed(typed), last: record("handoff"), effects: [{ kind: "send", text, by: null }] };
 }
 var isGoalStartPress = (p) => p.action === "start-goal" || p.action === "undo";
-var suggestionToStart = (o, text, now) => suggestionsFor(o, now).find((s) => s.text === text);
 function offersGoalStartPress(ledger, p, now) {
   const o = statusIn(ledger);
-  return p.action === "start-goal" ? suggestionToStart(o, p.text, now) !== undefined : canUndoStart(o);
+  return p.action === "start-goal" ? offeredSuggestion(o, p.text, now) !== undefined : canUndoStart(o);
 }
 function goalStartPressed(ledger, p, record, now, last, hold, takeBack) {
   const o = statusIn(ledger);
   if (p.action === "start-goal") {
-    const suggestion = suggestionToStart(o, p.text, now);
+    const suggestion = offeredSuggestion(o, p.text, now);
     if (suggestion === undefined)
       return { stale: true };
     return {
@@ -9171,7 +9188,7 @@ function milestoneOf(saved) {
     ...status === "done" && m.isDoneByAgent === true ? { isDoneByAgent: true } : {}
   };
 }
-function milestonesOf(saved) {
+function milestonesOf2(saved) {
   return (Array.isArray(saved) ? saved : []).map(milestoneOf).filter((m) => m !== null);
 }
 var isStringRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -9220,7 +9237,7 @@ function goalWorkOf(saved) {
   const serves = Object.entries(r.serves).filter((e) => typeof e[1] === "string");
   const asks = Object.entries(r.askSubjects).filter((e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string"));
   return {
-    milestones: milestonesOf(r.milestones),
+    milestones: milestonesOf2(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks),
     prSubjects: savedWorkLinks(r.prSubjects)
@@ -9230,7 +9247,7 @@ function droppedMilestoneIds(milestones) {
   return new Set(milestones.filter((m) => m.status === "dropped").map((m) => m.id));
 }
 function goalFields(o, subjects) {
-  const milestones = milestonesOf(o.milestones);
+  const milestones = milestonesOf2(o.milestones);
   const dropped = droppedMilestoneIds(milestones);
   const live = new Map(milestones.filter((m) => !dropped.has(m.id)).map((m) => [m.id, m]));
   const names = new Map(subjects.map((s) => [s.id, s.name]));
@@ -9246,7 +9263,7 @@ function goalFields(o, subjects) {
   const keys = saved.flatMap((d) => typeof d === "string" ? [nameKey(d)] : []);
   const removed = [...new Set(keys)].filter((key) => key !== "");
   const goal = goalOf(o.goal);
-  const pastSteps = milestonesOf(o.pastSteps).slice(-PAST_STEPS_KEPT);
+  const pastSteps = milestonesOf2(o.pastSteps).slice(-PAST_STEPS_KEPT);
   const suggestions = suggestionsOf(o.suggestions).slice(0, SUGGESTIONS_MAX);
   const goalStarted = goalStartedOf(o.goalStarted);
   const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT);
@@ -14336,7 +14353,7 @@ var SUBAGENT_REFUSED = "Not set: only the main agent sets this session's goal an
 var oneLine3 = (value) => trimmed(value).replace(/\s+/g, " ");
 var quoted3 = (milestones) => milestones.map((m) => `"${m.name}"`).join(", ");
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-function milestonesOf2(value) {
+function milestonesOf3(value) {
   if (!Array.isArray(value))
     return "give milestones, the whole list in order.";
   if (value.length < MILESTONES_MIN)
@@ -14397,7 +14414,7 @@ function setMilestones(host, ledger, input, now, prViews) {
   const tooLong = tooLongText({ goal }, MILESTONES_LIMITS, ["goal"]);
   if (tooLong)
     return refused(`Not set: ${tooLong}`);
-  const milestones = milestonesOf2(input.milestones);
+  const milestones = milestonesOf3(input.milestones);
   if (typeof milestones === "string")
     return refused(`Not set: ${milestones}`);
   const remove = new Set(Array.isArray(input.remove) ? input.remove.map(trimmed).filter(Boolean) : []);
@@ -15490,10 +15507,14 @@ function draftSending(ui, view, row, sent, now) {
   const draft = isPriorOver ? withoutPart(before, prior) : withPrior;
   return sent.points ? { text: "", ...draft, since, points: { ...sent.points } } : { ...withPart(draft, sent, since), since };
 }
+var takesBackReply = (action, id) => action === "undo" && id !== GOAL_KEYS_ID;
 function sentFate(ui, view, row, now) {
   const sent = ui.sentReplies[row];
   if (sent === undefined)
     return "keep";
+  const isGoalSaved = row === GOAL_KEYS_ID && (sent.isConfirmed || isReplySaved(sent, view.lastActions[row]));
+  if (isGoalSaved)
+    return "release";
   const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now);
   return replyFate(sent, view.lastActions[row], isOut);
 }
@@ -15534,7 +15555,7 @@ function replyKept(ui, view, row, isOver, now) {
 function releasedDrafts(ui, view, now) {
   let next = ui;
   for (const row of Object.keys(ui.sentReplies)) {
-    const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && o.action === "undo");
+    const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && takesBackReply(o.action, row));
     if (isTakingBack || ui.restoring?.id === row)
       continue;
     const prior = next.sentReplies[row];
@@ -15548,7 +15569,8 @@ function releasedDrafts(ui, view, now) {
       next = replyKept(next, view, row, fate === "keep", now);
     const sent = next.sentReplies[row];
     const last = view.lastActions[row];
-    const isQueued = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === "queued";
+    const isWaitingToSend = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === "queued";
+    const isQueued = isWaitingToSend && row !== GOAL_KEYS_ID;
     if (!(fate === "release" || isQueued) || writingOn(next) === row)
       continue;
     const isCleared = !sent?.isDraftCleared && isSentDraft(next, row);
@@ -16770,7 +16792,7 @@ var SOMETHING_ELSE = {
   emphasis: "quiet"
 };
 var suggestedGoals = (o, now) => o === null ? [] : suggestionsFor(o, now).map((s) => ({ id: suggestionId(s.text), ...s }));
-var leadKeys = (text) => [
+var suggestionKeys = (text) => [
   {
     press: { action: "start-goal", text },
     label: START_GOAL_LABEL,
@@ -16781,6 +16803,12 @@ var leadKeys = (text) => [
   { press: { action: "type-goal", text }, label: "Edit", hotkey: "e", kind: "view", emphasis: "normal" }
 ];
 var openGoalDraft = ({ typing, drafts }) => typing === GOAL_KEYS_ID ? drafts[GOAL_KEYS_ID] ?? {} : null;
+function withEditedSuggestion(p, { drafts }, { suggested }) {
+  const from = drafts[GOAL_KEYS_ID]?.seed;
+  const isGoalTyped = p.action === "type" && p.id === GOAL_KEYS_ID;
+  const isSuggestion = suggested.some((s) => s.text === from);
+  return isGoalTyped && isSuggestion ? { ...p, from } : p;
+}
 function suggestedPart({ suggested, goal }, isUnfolded, goalDraft) {
   const lead = suggested.find((s) => isUnfolded(s.id)) ?? suggested[0];
   if (lead === undefined)
@@ -16793,7 +16821,7 @@ function suggestedPart({ suggested, goal }, isUnfolded, goalDraft) {
   return {
     lead,
     fieldAt,
-    keys: fieldAt === "lead" ? [] : leadKeys(lead.text),
+    keys: fieldAt === "lead" ? [] : suggestionKeys(lead.text),
     others: suggested.flatMap((s) => s.id === lead.id ? [] : [{ id: s.id, text: s.text, key: toggleFold(s.id, s.text) }]),
     somethingElse: SOMETHING_ELSE
   };
@@ -19448,6 +19476,7 @@ function undoEnded(ui, id, isConfirmed, now) {
   const pointsPage = ui.pointsPage?.id === id && isAsSent ? null : ui.pointsPage;
   return { ...ui, typing, pointsPage, restoring: isRestoring ? null : ui.restoring };
 }
+var followed = (pressesOut) => Object.fromEntries(Object.entries(pressesOut).map(([id, o]) => [id, o.rowId === GOAL_KEYS_ID ? { ...o, isFollowed: true } : o]));
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
 function replyPartOf(p, view) {
   if (p.action === "type")
@@ -19483,7 +19512,8 @@ function press(ui, view, p, by, now) {
   const isReply = reply !== null;
   const lastSent = ui.sentReplies[rowId];
   const isOtherReply = isReply && !(lastSent && isSamePart(lastSent, reply));
-  const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some((o) => o.rowId === rowId && o.action === action);
+  const isSameOut = (o) => o.rowId === rowId && o.action === action && !o.isFollowed;
+  const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(isSameOut);
   const isBlank = reply !== null && (reply.points ? Object.keys(reply.points).length === 0 : reply.text === "");
   const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId);
   if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now))
@@ -19510,10 +19540,10 @@ function press(ui, view, p, by, now) {
   let next = {
     ...ui,
     nextPressId: pressId + 1,
-    pressesOut: { ...ui.pressesOut, [pressId]: out },
+    pressesOut: { ...rowId === GOAL_KEYS_ID ? followed(ui.pressesOut) : ui.pressesOut, [pressId]: out },
     errors,
     notes,
-    ...p.action === "undo" ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}
+    ...takesBackReply(p.action, rowId) ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}
   };
   if (reply !== null) {
     next = {
@@ -19530,7 +19560,13 @@ function press(ui, view, p, by, now) {
     next = withCursorKeptOn(next, ui, view, rowId);
   const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId;
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null };
-  return withCommands(next, { kind: "press", pressId, press: p, holds, when: drawnPreconditions(view, p) });
+  return withCommands(next, {
+    kind: "press",
+    pressId,
+    press: withEditedSuggestion(p, ui, view.statusPage),
+    holds,
+    when: drawnPreconditions(view, p)
+  });
 }
 function settledOf(view, id) {
   const row = allRows(view).find((r) => r.id === id)?.state;
@@ -19589,7 +19625,7 @@ function pressSettled(ui, view, pressId, outcome, now) {
     const isRefused = outcome.error !== null || outcome.note !== null;
     next = isRefused ? replyKept(next, view, row, true, now) : { ...next, sentReplies: { ...next.sentReplies, [row]: { ...sent, isConfirmed } } };
   }
-  if (out.action === "undo")
+  if (takesBackReply(out.action, row))
     next = undoEnded(next, row, isConfirmed, now);
   const restored = selectRestored(next, view, now);
   next = restored.ui;
@@ -24051,10 +24087,10 @@ async function movedLegacyCommands(store, s, log) {
   }
   return withoutLegacy(s);
 }
-var followed = new Map;
+var followed2 = new Map;
 async function followCommandRows(store, key, s, log) {
   if (!hasCommandRows(s)) {
-    followed.delete(key);
+    followed2.delete(key);
     return;
   }
   const facts = JSON.stringify([
@@ -24063,13 +24099,13 @@ async function followCommandRows(store, key, s, log) {
     Object.entries(s.lastActions).flatMap(([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []),
     s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
   ]);
-  if (followed.get(key) === facts)
+  if (followed2.get(key) === facts)
     return;
   try {
     await store.update((current) => remoteCommandState(current, s));
-    rememberRecent(followed, key, facts);
+    rememberRecent(followed2, key, facts);
   } catch (err) {
-    followed.delete(key);
+    followed2.delete(key);
     log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
   }
 }
@@ -25680,6 +25716,30 @@ var LINK_RULES = `- Write LINK for each item in <asks> that has no subject yet, 
 - Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "Invoices work, receipts next", not "building the receipts" under "Receipt layout". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "Receipts work, refunds next", not "delegate building receipts" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is done and not checked yet. Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. Work the exchange says the person is still doing on it, such as testing or tuning it, is its own work: it stays working until that is done. A release still waits until it is published.
 - Write LINK with a PR's ref from <prs> for the subject or milestone whose work waits on that PR's review or merge, unless <prs> shows that link already. Name the subject when one covers that work, else the milestone. A subject waits on its own PR once only the review or the merge is left. Never link a PR to work that goes on without it. Code shows the PR and where it stands under that work until the PR merges or closes.`;
 
+// ../core/domain/status-prompt-suggest.ts
+var EVIDENCE_READ = 8;
+var FINDING_READ_WORDS = 30;
+var SUGGEST_LINE_EXAMPLE = "SUGGEST: Alarms ring after a restart | The silent alarm came back after two repairs | Cause of the silent alarm known; Alarms survive a restart";
+var SUGGEST_RULE = `When your answer has GOAL: -, suggest what the person could take on next. After GOAL: -, also when that follows NO CHANGE, write up to ${SUGGESTIONS_MAX} lines, the strongest first:
+SUGGEST: outcome | evidence | step; step
+The outcome is at most ${DESCRIPTION_WORDS} words, never a task, with a finish line someone could check, as a goal has. The evidence is one line of at most ${EVIDENCE_WORDS} words, using only facts and numbers given here, that says what in this session points to it: a problem that came back, a finding in <open-findings>, or work in <filed-for-later>. It stays on the page for days, so use no word such as today. The steps are ${MILESTONES_MIN} to ${MILESTONES_MAX} outcomes it needs, in order, each a name of a few words, never a task: ${SUGGEST_LINE_EXAMPLE}.
+Suggest only what the evidence shows. One suggestion is right when one thing points to a goal, and none is right when nothing does: never fill the list, and never write a suggestion because a kind of work is usually good to do, such as more tests or a cleanup. Work that is finished, with nothing left of it, is no evidence. Each suggestion is for different work. Work in <subjects> that is still open is on the page already, so never suggest it. Never suggest the met goal again, and never suggest a goal in <removed> or the work it covered, in any words, whatever evidence there is for it.`;
+var KEEP_RULE = "The page shows the suggestions in <saved-suggestions>. Drop one only when its work started or finished, or when its problem is in <closed-findings>. Keep every other one: its evidence may come from an earlier reply, which is not given here. While none is dropped and nothing stronger came up, write no SUGGEST line. Otherwise write every line again, or SUGGEST: - when none is left.";
+var list = (tag, lines) => lines.length === 0 ? [] : [`<${tag}>`, ...lines.map((line) => `- ${line}`), `</${tag}>`];
+function suggestAsk(o, { findings = [], closedFindings = [], now }) {
+  const found = findings.slice(-EVIDENCE_READ).map((f) => clipWords(`${f.title}: ${f.detail}`, FINDING_READ_WORDS));
+  const filed = (o?.subjects ?? []).filter(isFiledForLater).slice(-EVIDENCE_READ).map((s) => s.name);
+  const saved = (o === null ? [] : suggestionsFor(o, now)).map((s) => [s.text, s.evidence, s.steps.join("; ")].join(" | "));
+  return [
+    SUGGEST_RULE,
+    ...saved.length === 0 ? [] : [KEEP_RULE],
+    ...list("open-findings", found),
+    ...list("filed-for-later", filed),
+    ...list("saved-suggestions", saved),
+    ...saved.length === 0 ? [] : list("closed-findings", closedFindings.slice(-EVIDENCE_READ).map((f) => clipWords(f.title, FINDING_READ_WORDS)))
+  ].join(NL7);
+}
+
 // ../core/domain/status-plan-rules.ts
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
 var NAMED_PIECES_RULE = ` When the person or the reply names pieces of the work one after another, such as a calendar view and then its reminders, each piece is its own subject, queued until it starts. The steps of one piece, such as making it and testing it, stay in its subject.`;
@@ -25800,8 +25860,9 @@ function statusBlocks({ last, asks, prs = [], endedPrs = [], tasks, now }) {
     ...list === "" ? [] : [`<tasks>${NL7}${list}${NL7}</tasks>`]
   ];
 }
+var suggestBlock = (input) => isNextGoalAsked(input.last) ? [`<suggest>${NL7}${suggestAsk(input.last, input)}${NL7}</suggest>`] : [];
 function statusPrompt(input, ex) {
-  return [...statusBlocks(input), ...exchangeBlocks(ex), ...pendingChangeRule(input)].join(NL7);
+  return [...statusBlocks(input), ...suggestBlock(input), ...exchangeBlocks(ex), ...pendingChangeRule(input)].join(NL7);
 }
 function statusMidTurnPrompt(input, turn) {
   return [
@@ -25819,6 +25880,7 @@ function statusCatchUpPrompt(input, transcript) {
   return [
     intro,
     ...statusBlocks(input),
+    ...suggestBlock(input),
     `<conversation>${NL7}${numberBlocks(transcript)}${NL7}</conversation>`,
     ...pendingChangeRule(input)
   ].join(NL7);
@@ -26082,6 +26144,7 @@ function isHeldLine(op, retried, held, last, after) {
   return retried.some((r) => servesClosedWork(r) && r.kind === "serves" && r.milestone !== null && key(r.milestone) === key(op.name));
 }
 var MET_BY_ANSWER_ASK = "Your answer met the goal, and it has no GOAL line. Does this exchange name the work that comes next, as a next step the agent recommends or the person asks for? A check the agent says it will make on finished work, such as looking at crash reports after a release, is not next work. If it names next work, write GOAL for that outcome, with a finish line. If it names no next work, as when it only finishes the met goal's work, write GOAL: -. The met goal then stays. Open work the met goal never held is no reason for a goal, and a goal never only groups unrelated work.";
+var isSuggestLine = (op) => op.kind === "suggest" || op.kind === "no-suggest";
 var SERVES_WITH_GOAL_ASK = "When you write a new GOAL, write SERVES for every open subject: the milestone its work is part of, or - when the goal does not need it.";
 function statusRetry(input, prompt, reads) {
   return (answer, text) => {
@@ -26090,8 +26153,8 @@ function statusRetry(input, prompt, reads) {
     const prs = { ...NO_PRS2, open: input.prs ?? [], ended: new Set(input.endedPrs?.map((pr) => pr.ref)) };
     const applied = (a) => applyStatus(input.last, a, input.now, askIds, undefined, undefined, prs);
     const isAnswered = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
-    const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some((op) => op.kind === "no-goal");
-    const judged = isUnaskedNoGoal ? { kind: "ops", ops: ops.filter((op) => op.kind !== "no-goal") } : answer;
+    const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some((op) => op.kind === "no-goal" || op.kind === "suggest");
+    const judged = isUnaskedNoGoal ? { kind: "ops", ops: ops.filter((op) => op.kind !== "no-goal" && op.kind !== "suggest") } : answer;
     const after = applied(judged);
     const isGoalMetByAnswer = input.last !== null && hasRunningGoal(input.last) && after !== null && isGoalMet(after);
     const isNextGoalMissing = after !== null && isNextGoalAsked(after) && !answersNextGoal(judged) && !isNextGoalDeclined(after, askIds);
@@ -26113,11 +26176,16 @@ function statusRetry(input, prompt, reads) {
       return null;
     const idleAsk = `Your answer has no line for these subjects in <idle>: ${unanswered.map((s) => `${s.id} ${s.name}`).join(", ")}. Write one line for each: DONE when its work is finished, DROP with why when it was left behind, or SET to keep it, working when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it still waits on outside the session.`;
     const goalQuestion = isGoalMetByAnswer ? MET_BY_ANSWER_ASK : `After your answer no goal runs, and your answer has no GOAL line. ${nextGoalAsk(after)}`;
-    const goalAsk = `${goalQuestion} ${SERVES_WITH_GOAL_ASK}`;
+    const isSuggestUnasked = reads !== "mid-turn" && !isNextGoalAsked(input.last);
+    const goalAsk = [
+      `${goalQuestion} ${SERVES_WITH_GOAL_ASK}`,
+      ...isSuggestUnasked ? [suggestAsk(after, input)] : []
+    ].join(NL7);
     const workAsk = `Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open. ${SERVES_WITH_GOAL_ASK}`;
     const given = refusedGoal?.kind === "goal" ? refusedGoal.milestones.length : 0;
     const shortAsk = `Code refused your GOAL line: a goal needs ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, and code read ${given} in it. Write the GOAL line again with its milestones after a |, each as its status, its name, then where it stands: ${GOAL_LINE_EXAMPLE}. ${SERVES_WITH_GOAL_ASK}`;
-    const keepsOther = (op) => (isNextGoalMissing || isGoalShort) && (op.kind === "goal" || op.kind === "no-goal") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now)) || finishedFor.some((w) => isFinishedForLine(op, w.id, input));
+    const isGoalAsked = isNextGoalMissing || isGoalShort || isGoalWithoutWork;
+    const keepsOther = (op) => (isNextGoalMissing || isGoalShort) && (op.kind === "goal" || op.kind === "no-goal") || isGoalAsked && isSuggestLine(op) || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now)) || finishedFor.some((w) => isFinishedForLine(op, w.id, input));
     const keepsHeld = (op, retried) => held.length > 0 && input.last !== null && after !== null && isHeldLine(op, retried, held, input.last, after);
     const unservedKeys = new Set(unserved.map(milestoneKey));
     const isToUnserved = (op) => op.kind === "serves" && !!op.milestone && unservedKeys.has(milestoneKey(op.milestone));
@@ -26167,8 +26235,8 @@ function statusRetry(input, prompt, reads) {
         ...named.length > 0 ? [subjectNameAsk(named)] : [],
         "Your other lines stand. Answer with only the lines asked for here."
       ].join(NL7),
-      ...isGoalWithoutWork || isGoalShort || isUnaskedNoGoal && isNextGoalMissing || leftOut !== null || named.length > 0 ? {
-        dropFromFirst: (op, retried) => isDropped(op) || isReplaced(op) && setsGoal(retried) || isRenamed(op) && fixesNames(retried)
+      ...isGoalAsked || leftOut !== null || named.length > 0 ? {
+        dropFromFirst: (op, retried) => isDropped(op) || isGoalAsked && isSuggestLine(op) && retried.some(isSuggestLine) || isReplaced(op) && setsGoal(retried) || isRenamed(op) && fixesNames(retried)
       } : {},
       finishedFor,
       keeps: (op, retried) => keepsPlain(op, retried) || isGoalWork(op, retried) && setsGoal(retried) || named.length > 0 && isNameAgainLine(op) && fixesNames(retried)
@@ -26309,6 +26377,8 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
     asks: withoutOfferRows(s.ledger).items,
     prs: openStatusPrs(s),
     endedPrs: endedLinkedPrs(s),
+    findings: s.ledger.findings,
+    closedFindings: s.ledger.closedFindings.slice(-EVIDENCE_READ),
     tasks,
     now: readAt
   };
@@ -27340,12 +27410,13 @@ function isRemoteCommandPress(value) {
   if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id))
     return false;
   const hasText = p.action === "type" || p.action === "start-goal";
-  const fields = hasText ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
+  const isGoalEdit = p.id === "goal" && p.action === "type" && "from" in p;
+  const fields = isGoalEdit ? ["action", "id", "text", "from"] : hasText ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key)))
     return false;
   if (hasText || p.action === "answer") {
-    const text = hasText ? p.text : p.option;
-    return typeof text === "string" && text.trim() !== "" && text.length <= 8000;
+    const texts = [hasText ? p.text : p.option, ...isGoalEdit ? [p.from] : []];
+    return texts.every((text) => typeof text === "string" && text.trim() !== "" && text.length <= 8000);
   }
   return p.action !== "step" || typeof p.step === "number" && Number.isInteger(p.step) && p.step >= 0 && p.step < 256 && typeof p.label === "string" && p.label.trim() !== "" && p.label.length <= 256;
 }
