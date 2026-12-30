@@ -1,10 +1,10 @@
 import type { LastAction, Ledger, SessionStatus } from '../../types'
 import type { PressResult } from '../view/press-reducer'
-import { canUndoStart, startSuggestion, suggestionsFor, undoStart, withoutUndoneGoal } from './goal-suggestions'
+import { canUndoStart, offeredSuggestion, startSuggestion, undoStart, withTypedGoal } from './goal-suggestions'
 import { messages } from './press-messages'
 import type { RowPress } from './presses'
 import { withChangeNoted } from './status-freshness'
-import { removeGoal, restoreGoal, setTypedGoal } from './status-goal-ops'
+import { removeGoal, restoreGoal } from './status-goal-ops'
 import { EMPTY_SESSION_STATUS } from './status-limits'
 import { withGoalRemovedFor } from './status-next-goal'
 
@@ -24,8 +24,8 @@ const isStartUnsent = (last: LastAction | undefined): boolean =>
 /**
  * A press on the Status page's goal: Remove goal, its Undo, or a goal the person typed. Each changes the saved Status at
  * once and sends nothing, except another goal typed over one just started, which the agent was told to begin. Each counts as a change to the page, so the stale line clears. Remove goal notes the work as it
- * stands, as `withGoalRemovedFor` says. A typed goal that rewords the goal keeps its milestones. A goal typed before the
- * first Status starts one.
+ * stands, as `withGoalRemovedFor` says. A typed goal that rewords the goal keeps its milestones, and one edited from a
+ * suggestion takes its steps. A goal typed before the first Status starts one.
  */
 export function goalPressed(
   ledger: Ledger,
@@ -53,7 +53,7 @@ export function goalPressed(
     return changed(restored)
   }
   if (p.action !== 'type') return { stale: true }
-  const typed = setTypedGoal(withoutUndoneGoal(o, p.text), p.text, now)
+  const typed = withTypedGoal(o, p.text, now, p.from)
   if (typed === o) return unchanged
   if (o.goal === null || typed.goal === null || !canUndoStart(o)) return changed(typed)
   if (canUndoStart(typed)) return { ...changed(typed), last: null }
@@ -68,14 +68,11 @@ type GoalStartPress = Extract<RowPress, { action: 'start-goal' | 'undo' }>
 
 export const isGoalStartPress = (p: RowPress): p is GoalStartPress => p.action === 'start-goal' || p.action === 'undo'
 
-const suggestionToStart = (o: SessionStatus, text: string, now: number) =>
-  suggestionsFor(o, now).find(s => s.text === text)
-
 /** Whether the goal as it stands offers `p`. Start this and Undo each change the goal at once, so neither offers itself again. */
 export function offersGoalStartPress(ledger: Ledger, p: GoalStartPress, now: number): boolean {
   const o = statusIn(ledger)
 
-  return p.action === 'start-goal' ? suggestionToStart(o, p.text, now) !== undefined : canUndoStart(o)
+  return p.action === 'start-goal' ? offeredSuggestion(o, p.text, now) !== undefined : canUndoStart(o)
 }
 
 /**
@@ -94,7 +91,7 @@ export function goalStartPressed(
 ): PressResult {
   const o = statusIn(ledger)
   if (p.action === 'start-goal') {
-    const suggestion = suggestionToStart(o, p.text, now)
+    const suggestion = offeredSuggestion(o, p.text, now)
     if (suggestion === undefined) return { stale: true }
 
     return {

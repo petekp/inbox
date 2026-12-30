@@ -2,6 +2,7 @@ import type { Draft, LastAction, SentReply } from '../../types'
 import { holdsPart, holdsSent, withDraft, withoutPart, withPart } from './draft-parts'
 import type { SentPart } from './draft-parts'
 import type { SessionView } from './session-view'
+import { GOAL_KEYS_ID } from './status-keys'
 import { writingOn } from './timing'
 import {
   earlierFate,
@@ -66,10 +67,15 @@ export function draftSending(ui: UiState, view: SessionView, row: string, sent: 
 /** `keep` is final, and `unconfirmed` keeps the words too, but the reply may still arrive. */
 type SentFate = 'wait' | 'release' | 'keep' | 'unconfirmed'
 
-/** What the view says about a sent reply: still on its way, arrived, refused, or not confirmed yet. */
+/** Whether press `action` on row `id` takes back the reply sent there. The goal's Undo takes off a started goal, whose press had no words. */
+export const takesBackReply = (action: string, id: string): boolean => action === 'undo' && id !== GOAL_KEYS_ID
+
+/** What the view says about a sent reply: still on its way, arrived, refused, or not confirmed yet. A typed goal arrived once it is saved. */
 export function sentFate(ui: UiState, view: SessionView, row: string, now: number): SentFate {
   const sent = ui.sentReplies[row]
   if (sent === undefined) return 'keep'
+  const isGoalSaved = row === GOAL_KEYS_ID && (sent.isConfirmed || isReplySaved(sent, view.lastActions[row]))
+  if (isGoalSaved) return 'release'
   const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now)
 
   return replyFate(sent, view.lastActions[row], isOut)
@@ -114,14 +120,15 @@ export function replyKept(ui: UiState, view: SessionView, row: string, isOver: b
 
 /**
  * Deletes each sent reply from its draft, unedited and with its field closed, once the view shows it queued or arrived. A
- * queued one keeps its record, which brings its words back if it fails. An unconfirmed one keeps both, since a host
- * without `isDeliveryHeldUntilRun` saves each send as unconfirmed until the agent takes it. A reply whose Cancel is out
- * keeps its draft, since the view can show the press gone before the Cancel's answer comes.
+ * queued one keeps its record, which brings its words back if it fails. A saved goal keeps none, since only the message
+ * about it is queued. An unconfirmed one keeps both, since a host without `isDeliveryHeldUntilRun` saves each send as
+ * unconfirmed until the agent takes it. A reply whose Cancel is out keeps its draft, since the view can show the press
+ * gone before the Cancel's answer comes.
  */
 export function releasedDrafts(ui: UiState, view: SessionView, now: number): UiState {
   let next = ui
   for (const row of Object.keys(ui.sentReplies)) {
-    const isTakingBack = Object.values(ui.pressesOut).some(o => o.rowId === row && o.action === 'undo')
+    const isTakingBack = Object.values(ui.pressesOut).some(o => o.rowId === row && takesBackReply(o.action, row))
     if (isTakingBack || ui.restoring?.id === row) continue
     const prior = next.sentReplies[row]
     if (!prior) continue
@@ -132,7 +139,8 @@ export function releasedDrafts(ui: UiState, view: SessionView, now: number): UiS
     if (fate === 'keep' || fate === 'unconfirmed') next = replyKept(next, view, row, fate === 'keep', now)
     const sent = next.sentReplies[row]
     const last = view.lastActions[row]
-    const isQueued = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === 'queued'
+    const isWaitingToSend = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === 'queued'
+    const isQueued = isWaitingToSend && row !== GOAL_KEYS_ID
     if (!(fate === 'release' || isQueued) || writingOn(next) === row) continue
     const isCleared = !sent?.isDraftCleared && isSentDraft(next, row)
     if (isQueued && !isCleared) continue

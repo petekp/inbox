@@ -1,4 +1,4 @@
-import type { Child, GoalSource, Item, Milestone, SessionStatus, Subject, SubjectStatus } from '../../types'
+import type { Child, Finding, GoalSource, Item, Milestone, SessionStatus, Subject, SubjectStatus } from '../../types'
 import type { Facts, Piece } from '../status-facts'
 import { createdBeforeClosing } from '../../core/domain/status-upgrade'
 import { minutes } from '../status-replay'
@@ -72,6 +72,10 @@ export function question(id: string, ask: string, at: number): Item {
     at: minutes(at),
     from: 'record',
   }
+}
+
+export function finding(id: string, title: string, detail: string, at: number): Finding {
+  return { id, kind: 'issue', title, detail, path: null, at: minutes(at) }
 }
 
 export function overview(o: Pick<SessionStatus, 'head' | 'subjects'> & Partial<SessionStatus>): SessionStatus {

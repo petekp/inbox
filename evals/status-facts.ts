@@ -1,6 +1,6 @@
 import { IDLE_MARK, SUBJECT_MARKS } from '../core/view/help'
 import type { SubjectStatus } from '../types'
-import type { DecisionFact, StepFact } from './status-facts-steps'
+import type { DecisionFact, StepFact, SuggestionFacts } from './status-facts-steps'
 
 /**
  * A case-insensitive pattern from the facts, matched only where a word starts, so "date" never matches "update". Every
@@ -192,6 +192,8 @@ export type Facts = {
   leadingPieces?: string[]
   /** Every choice the agent made alone so far. None is given for a replay that does not check them. */
   decided?: DecisionFact[]
+  /** The goals this step's page may suggest. None is given for a step that does not check them. */
+  suggestions?: SuggestionFacts
   /** The ids of pieces and milestones whose state, place or plan changed at this step. Empty when nothing changed. */
   changed: string[]
 }
@@ -220,6 +222,7 @@ export type FactsChange = {
   hasNoGoal?: true
   leadingPieces?: string[]
   decided?: DecisionFact[]
+  suggestions?: SuggestionFacts
 }
 
 /** The fields of a piece whose change counts it as changed at a step. */
@@ -315,6 +318,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
     ...(change?.hasNoGoal ? { hasNoGoal: true as const } : {}),
     ...(change?.leadingPieces ? { leadingPieces: change.leadingPieces } : {}),
     ...(decided ? { decided } : {}),
+    ...(change?.suggestions ? { suggestions: change.suggestions } : {}),
     changed,
   }
 }

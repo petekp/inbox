@@ -36,6 +36,7 @@ import { NO_PRS } from './status-prs'
 import type { StatusCallInput } from './status-prompt'
 import { GOAL_LINE_EXAMPLE, nextGoalAsk } from './status-prompt-goal'
 import { isGoalMet } from './status-goal-gate'
+import { suggestAsk } from './status-prompt-suggest'
 import { answersNextGoal, hasRunningGoal, isNextGoalAsked, isNextGoalDeclined } from './status-next-goal'
 
 /** Which exchange a Status call reads. */
@@ -123,6 +124,8 @@ function isHeldLine(
 const MET_BY_ANSWER_ASK =
   "Your answer met the goal, and it has no GOAL line. Does this exchange name the work that comes next, as a next step the agent recommends or the person asks for? A check the agent says it will make on finished work, such as looking at crash reports after a release, is not next work. If it names next work, write GOAL for that outcome, with a finish line. If it names no next work, as when it only finishes the met goal's work, write GOAL: -. The met goal then stays. Open work the met goal never held is no reason for a goal, and a goal never only groups unrelated work."
 
+const isSuggestLine = (op: Op) => op.kind === 'suggest' || op.kind === 'no-suggest'
+
 const SERVES_WITH_GOAL_ASK =
   'When you write a new GOAL, write SERVES for every open subject: the milestone its work is part of, or - when the goal does not need it.'
 
@@ -130,7 +133,9 @@ const SERVES_WITH_GOAL_ASK =
  * The retry for an answer to the Status call that read `input` through `prompt`, or null when the answer left nothing
  * out. It asks once more for a line for each subject in <idle> the answer did not answer, for the open work
  * `finishedForWithNoLine` gives, and for the next goal when no
- * goal runs after the answer and the answer gave none, with SERVES lines that link the open work to it. It keeps a
+ * goal runs after the answer and the answer gave none, with SERVES lines that link the open work to it. When a goal ran
+ * as the call read the Status, that ask also asks for the goals the page suggests, which the prompt did not. The second
+ * answer's SUGGEST lines replace the first's. It keeps a
  * SERVES line only from a second answer whose GOAL code applies, so neither a `GOAL: -` nor a refused GOAL relinks the
  * met goal's work. When the answer met the goal that ran, it asks whether the exchange names the next work, and a
  * `GOAL: -` keeps the met goal. A `GOAL: -` answers the next goal only when the prompt asked for one, as it does while
@@ -164,9 +169,10 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
     const prs = { ...NO_PRS, open: input.prs ?? [], ended: new Set(input.endedPrs?.map(pr => pr.ref)) }
     const applied = (a: StatusAnswer) => applyStatus(input.last, a, input.now, askIds, undefined, undefined, prs)
     const isAnswered = (s: Subject) => ops.some(op => isLineFor(op, s, input.last, askIds, input.now))
-    const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some(op => op.kind === 'no-goal')
+    const isUnaskedNoGoal =
+      !isNextGoalAsked(input.last) && ops.some(op => op.kind === 'no-goal' || op.kind === 'suggest')
     const judged: StatusAnswer = isUnaskedNoGoal
-      ? { kind: 'ops', ops: ops.filter(op => op.kind !== 'no-goal') }
+      ? { kind: 'ops', ops: ops.filter(op => op.kind !== 'no-goal' && op.kind !== 'suggest') }
       : answer
     const after = applied(judged)
     const isGoalMetByAnswer = input.last !== null && hasRunningGoal(input.last) && after !== null && isGoalMet(after)
@@ -209,13 +215,19 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
     const goalQuestion = isGoalMetByAnswer
       ? MET_BY_ANSWER_ASK
       : `After your answer no goal runs, and your answer has no GOAL line. ${nextGoalAsk(after)}`
-    const goalAsk = `${goalQuestion} ${SERVES_WITH_GOAL_ASK}`
+    const isSuggestUnasked = reads !== 'mid-turn' && !isNextGoalAsked(input.last)
+    const goalAsk = [
+      `${goalQuestion} ${SERVES_WITH_GOAL_ASK}`,
+      ...(isSuggestUnasked ? [suggestAsk(after, input)] : []),
+    ].join(NL)
     const workAsk = `Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open. ${SERVES_WITH_GOAL_ASK}`
     const given = refusedGoal?.kind === 'goal' ? refusedGoal.milestones.length : 0
     const shortAsk = `Code refused your GOAL line: a goal needs ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, and code read ${given} in it. Write the GOAL line again with its milestones after a |, each as its status, its name, then where it stands: ${GOAL_LINE_EXAMPLE}. ${SERVES_WITH_GOAL_ASK}`
 
+    const isGoalAsked = isNextGoalMissing || isGoalShort || isGoalWithoutWork
     const keepsOther = (op: Op) =>
       ((isNextGoalMissing || isGoalShort) && (op.kind === 'goal' || op.kind === 'no-goal')) ||
+      (isGoalAsked && isSuggestLine(op)) ||
       (isGoalWithoutWork &&
         (op.kind === 'new' || op.kind === 'done' || op.kind === 'goal' || op.kind === 'head' || op.kind === 'link')) ||
       unanswered.some(s => isLineFor(op, s, input.last, askIds, input.now)) ||
@@ -279,14 +291,13 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
         ...(named.length > 0 ? [subjectNameAsk(named)] : []),
         'Your other lines stand. Answer with only the lines asked for here.',
       ].join(NL),
-      ...(isGoalWithoutWork ||
-      isGoalShort ||
-      (isUnaskedNoGoal && isNextGoalMissing) ||
-      leftOut !== null ||
-      named.length > 0
+      ...(isGoalAsked || leftOut !== null || named.length > 0
         ? {
             dropFromFirst: (op: Op, retried: readonly Op[]) =>
-              isDropped(op) || (isReplaced(op) && setsGoal(retried)) || (isRenamed(op) && fixesNames(retried)),
+              isDropped(op) ||
+              (isGoalAsked && isSuggestLine(op) && retried.some(isSuggestLine)) ||
+              (isReplaced(op) && setsGoal(retried)) ||
+              (isRenamed(op) && fixesNames(retried)),
           }
         : {}),
       finishedFor,

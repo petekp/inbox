@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { isRemoteCommandPress } from '../../core/remote/remote-press'
+import { isMcpPress } from '../../core/view/mcp-tab'
 import { suggestionId } from '../../core/view/suggested-goals'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Session } from '../../types'
@@ -74,9 +76,47 @@ test('a picked suggestion leads, and one alone has no Or', async () => {
   expect(alone.snapshot.statusSuggested.others.map(a => a.label)).toEqual(['Something else…'])
 })
 
+test('a picked suggestion can be started and edited by a press that does not name the pick', async () => {
+  const picked = await project(withNoGoal(2), [suggestionId(DIM_ROOM)])
+  const { allowed } = await project(withNoGoal(2))
+
+  expect(picked.snapshot.statusSuggested.actions.map(a => allowed.get(a.key))).toEqual([
+    { press: { action: 'start-goal', id: 'goal', text: DIM_ROOM }, disabled: false },
+    { press: { action: 'type', id: 'goal', text: '', from: DIM_ROOM }, disabled: false },
+  ])
+})
+
+test('a field opened from a suggestion still sets the goal with its steps once another one leads', async () => {
+  const editOf = (actions: Awaited<ReturnType<typeof project>>['snapshot']['statusActions'], text: string) =>
+    actions.find(a => a.action === 'type-goal' && a.text === text)
+  const { snapshot, allowed } = await project(withNoGoal(2), [suggestionId(DIM_ROOM)])
+
+  expect(snapshot.statusSuggested.text).toBe(DIM_ROOM)
+  expect(allowed.get(editOf(snapshot.statusActions, RESTART)?.key ?? '')?.press).toEqual({
+    action: 'type',
+    id: 'goal',
+    text: '',
+    from: RESTART,
+  })
+})
+
 test('with no suggestion the goal section stays as it is', async () => {
   const { snapshot } = await project(withNoGoal(0))
   expect(snapshot.statusSuggested).toEqual(NO_SUGGESTED)
   expect(snapshot.statusLabel).toBe('Goal')
   expect(snapshot.statusHeadingActions.map(a => a.label)).toEqual(['Set a goal'])
+})
+
+test('Edit sets the goal with the suggestion it came from, and Something else… and an open field set it with none', async () => {
+  const { snapshot, allowed } = await project(withNoGoal(2))
+  const pressOf = (key: string | undefined) => allowed.get(key ?? '')?.press
+  const { actions, others } = snapshot.statusSuggested
+  const edit = pressOf(actions.find(a => a.label === 'Edit')?.key)
+
+  expect(edit).toEqual({ action: 'type', id: 'goal', text: '', from: RESTART })
+  expect(pressOf(others.at(-1)?.key)).toEqual({ action: 'type', id: 'goal', text: '' })
+  expect(snapshot.statusGoalKey).toBe(others.at(-1)?.key ?? '')
+  expect(isRemoteCommandPress({ ...edit, text: 'Glances come back' })).toBe(true)
+  expect(isMcpPress({ ...edit, text: 'Glances come back' })).toBe(true)
+  expect(isRemoteCommandPress({ action: 'type', id: 'i1', text: 'Yes', from: RESTART })).toBe(false)
 })
