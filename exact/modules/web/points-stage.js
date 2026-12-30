@@ -210,9 +210,10 @@ function giveFocusBack({ focused }) {
 
 /** Safari counts a row's slide twice when the page opens during it, if the slide adds to the row's place. */
 function steadyRows() {
-  for (const { effect } of document.getAnimations()) {
-    const isRowSlide = effect?.composite === 'add' && effect.getKeyframes().every(frame => 'translate' in frame)
-    if (isRowSlide) effect.composite = 'replace'
+  const slides = document.getAnimations().filter(a => a.effect.getKeyframes().some(frame => 'translate' in frame))
+  for (const { effect } of slides) {
+    const isAlone = slides.filter(a => a.effect.target === effect.target).length === 1
+    if (isAlone && effect.composite === 'add') effect.composite = 'replace'
   }
 }
 

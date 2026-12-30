@@ -265,6 +265,7 @@ test('a browser with no key sees the command to run, and an open page gets it as
   expect([page.status, page.headers.get('content-type')]).toEqual([403, 'text/html; charset=utf-8'])
   expect(page.headers.get('content-security-policy')).toContain("default-src 'none'")
   expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+  expect(page.headers.get('content-security-policy')).not.toContain('script-src')
   expect(await page.text()).toContain('bun run open')
   const openPage = { 'sec-fetch-site': 'same-origin' }
   const refused = (await (await send('/api/sessions', openPage)).json()) as { error: string }

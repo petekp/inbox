@@ -4,6 +4,7 @@ const EDGE_SIDE = 64
 const MAIN_SHARE = 0.3
 const LEVELS = 16
 const CLEAR_ALPHA = 128
+const NAME_WAIT_MS = 1000
 
 function borderOf(image) {
   const canvas = document.createElement('canvas')
@@ -73,6 +74,10 @@ document.head.append(undrawn)
 /** Gives each picture in `node` the color of its own edge around it, now and as it loads. */
 export function colorEdges(node) {
   for (const image of node.querySelectorAll('img')) if (image.complete && image.src) color(image)
+  // A picture whose file has gone never gets an address, so its name shows instead.
+  setTimeout(() => {
+    for (const image of node.querySelectorAll('img:not([src])')) image.dataset.drawn = ''
+  }, NAME_WAIT_MS)
   const drawn = event => event.target.tagName === 'IMG' && colorLater(event.target)
   node.addEventListener('load', drawn, true)
   node.addEventListener('error', drawn, true)
