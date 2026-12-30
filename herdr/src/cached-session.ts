@@ -4,7 +4,7 @@ import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownPress } from '../../core/view/shown-press'
-import type { PressKind } from '../../types'
+import type { Draft, PressKind } from '../../types'
 import { askedNow } from './asked-now'
 import { outAction } from './out'
 import { CutTries } from './own-step'
@@ -61,6 +61,9 @@ export class CachedSession {
    * each press. A row they have not responded to, or took their response back from, has none.
    */
   askedAtResponse: Readonly<Record<string, string | null | undefined>> = {}
+
+  /** The answers to points not sent yet, by question, which `TypedSaves` takes from the words the pages share. */
+  pointDrafts: Readonly<Record<string, Draft>> = {}
 
   /** The entry shows at once what another pane's read of the session gave. */
   constructor(

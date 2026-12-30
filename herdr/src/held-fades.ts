@@ -1,5 +1,6 @@
 import { NEXT_FRAME_MS } from './block-glide'
 import { eased } from '../../core/view/easing'
+import { FAINT_OPACITY } from '../../core/view/row-motion'
 
 /** An opacity fade as the look hands it to gpui-kit: the opacity it goes to, how long it takes, and whether it eases in. */
 export type Handed = { opacity: number; ms: number; isEasedIn?: true }
@@ -48,7 +49,7 @@ export class HeldFades {
   private held = new Map<string, Held>()
   private joined = new Map<string, Joined>()
   private draw = 0
-  private midwayAt: number | null = null
+  private nextDrawAt: number | null = null
 
   /**
    * The fade to hand gpui-kit for `name` in the draw at `now`. Each element that shares a name gets the same fade. A
@@ -115,6 +116,22 @@ export class HeldFades {
     return h === undefined ? null : shownAt(h, now)
   }
 
+  /**
+   * Whether the fade named `name` shows more than `above` at `now`. While one that fades out does, the look draws
+   * again once it has ended, however late the draw that started it came.
+   */
+  isSeen(name: string, now: number, above = FAINT_OPACITY): boolean {
+    const h = this.held.get(name)
+    if (h === undefined || shownAt(h, now) <= above) return false
+    if (h.handed.opacity === 0) this.drawAgainAt(h.since + h.handed.ms)
+
+    return true
+  }
+
+  private drawAgainAt(at: number): void {
+    this.nextDrawAt = Math.min(this.nextDrawAt ?? Infinity, at)
+  }
+
   /** The opacity the element `id` shows at `now`, or null for an element the last draws did not draw. */
   elementShownOf(id: string, now: number): number | null {
     return this.joined.get(id)?.shownAt(now) ?? null
@@ -175,8 +192,7 @@ export class HeldFades {
       isFollowing: false,
       shownAt: shown,
     })
-    if (isNew && handed.opacity !== fade.handed.opacity)
-      this.midwayAt = Math.min(this.midwayAt ?? Infinity, now + NEXT_FRAME_MS)
+    if (isNew && handed.opacity !== fade.handed.opacity) this.drawAgainAt(now + NEXT_FRAME_MS)
 
     return handed
   }
@@ -262,15 +278,15 @@ export class HeldFades {
 
   /**
    * Ends a draw. Forgets each fade and element it did not draw, and gives when the next draw is due, or null: when a
-   * held fade starts, or the frame after an element joined a fade midway. A stopped fade starts no sooner than its stop
-   * ends, which the look's motion schedules.
+   * held fade starts, the frame after an element joined a fade midway, or once a fade `isSeen` to go has ended. A
+   * stopped fade starts no sooner than its stop ends, which the look's motion schedules.
    */
   drew(): number | null {
     for (const [name, h] of this.held) if (h.drawnIn !== this.draw) this.held.delete(name)
     for (const [id, j] of this.joined) if (j.drawnIn !== this.draw) this.joined.delete(id)
     const starts = [...this.held.values()].flatMap(h => (h.waiting && !h.isStopped ? [h.waiting.at] : []))
-    if (this.midwayAt !== null) starts.push(this.midwayAt)
-    this.midwayAt = null
+    if (this.nextDrawAt !== null) starts.push(this.nextDrawAt)
+    this.nextDrawAt = null
 
     return starts.length === 0 ? null : Math.min(...starts)
   }

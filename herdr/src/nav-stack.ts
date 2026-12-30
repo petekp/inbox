@@ -20,6 +20,18 @@ export type Stack = {
 /** One page of the stack. `none` is a terminal with no session while no session is live anywhere. */
 export type Page = { is: 'all' } | { is: 'session'; key: SessionKey } | { is: 'none' }
 
+/** A page above the one that shows, as the bar names it. */
+export type Level = { page: Page; label: string }
+
+/** The bar at the top of every page. */
+export type Bar = {
+  title: string
+  /** The pages above it, All first. */
+  above: Level[]
+  /** On All, the session on the terminal the look follows, or null when it has none with an inbox. */
+  here: { key: SessionKey; label: string } | null
+}
+
 export const HOME: Stack = { at: 'home', isHelpShown: false, leftKey: null }
 
 /** The sessions as the look holds them, with the followed terminal's. */

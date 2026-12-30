@@ -230,17 +230,17 @@ test.each<[string, Step]>([
   expect(undo).toEqual(result)
 })
 
-test('a settled row keeps its hidden age’s room, so its title has one width before a press, after it and after Undo', async () => {
+test('a row’s age keeps the widest age’s room, hidden too, so its title has one width as minutes pass, before a press, after it and after Undo', async () => {
   const { layoutAtRest } = await import('./frames')
   const { widestAgeKey, widestWordKey } = await import('../src/heights')
   const measured = { [widestWordKey('d13')]: 60, [widestAgeKey('d13')]: 24 }
   const ageOf = (blocks: Block[]) => {
     const age = [...layoutAtRest(blocks, measured).placed.keys()].find(n => n.id === 'age d13')
     if (!age) throw new Error('Missing the row’s age')
-    return { text: age.text, gap: age.style.ml, isShown: age.style.opacity !== 0 }
+    return { text: age.text, gap: age.style.ml, room: age.style.minW, isShown: age.style.opacity !== 0 }
   }
   const open = ageOf(tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' })))
-  expect(open.isShown).toBe(true)
+  expect(open).toMatchObject({ isShown: true, room: 24 })
   expect(ageOf(tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' })))).toEqual({
     ...open,
     isShown: false,

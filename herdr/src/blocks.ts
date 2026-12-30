@@ -14,7 +14,6 @@ import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowFrom } from '../../core/view/scoped-from'
 import type { Connector, RowPart } from '../../core/view/row-parts'
-import { drawnSpans } from '../../core/domain/inline'
 import { withWholeFlags } from '../../core/domain/text'
 import type { LineBlock, NoteBlock } from './note-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
@@ -22,7 +21,6 @@ import type { GoalBlock, ListedBlock, ProjectBlock, ProjectLead, WorkBlock } fro
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
 import type { PrNumber } from './pr-number'
-import { styledWordsOf } from './styled-words'
 import type { StyledWord } from './styled-words'
 
 /**
@@ -105,6 +103,8 @@ export type Button = {
    * fit on one line, and its fill alone marks the recommendation.
    */
   unmarkedLabel?: string
+  /** What ends a label of one line. A narrow line cuts `label` before it. */
+  labelEnd?: string
 }
 
 export const button = (
@@ -135,14 +135,6 @@ export const sessionButtons = (id: string, key: SessionButton | null): Button[] 
 
 /** The field a row or the goal draws while the person types in it, with its Send or Save, and Cancel or Discard. */
 export type Field = { rowId: string; buttons: Button[] }
-
-/** `text`'s words when its inline Markdown styles some of it. Plain text keeps the line that breaks between its dots. */
-export function spansOf(text: string): { words?: StyledWord[] } {
-  const spans = drawnSpans(text)
-  const isStyled = spans.some(s => s.bold || s.italic || s.strike || s.code || s.link)
-
-  return isStyled ? { words: styledWordsOf(spans) } : {}
-}
 
 /** The line of a row that quotes the command its agent asks to run, which holds no Markdown. */
 export const commandLine = (command: string): BodyLine => ({

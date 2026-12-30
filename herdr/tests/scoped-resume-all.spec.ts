@@ -121,7 +121,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
 
   const ready = headingOf(draw(now).blocks)
   expect(ready.text).toBe('Stopped by an API error')
-  expect(ready.count).toBe(3)
+  expect(ready.count).toBeNull()
   expect(ready.buttons.map(b => [b.label, b.isOut])).toEqual([['Resume 2', false]])
 
   const resumeAll = ready.buttons[0]
@@ -168,7 +168,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
   await controller.provider.refresh(NO_WAIT, false, later)
   const settled = draw(later)
   const result = headingOf(settled.blocks)
-  expect(result.count).toBe(2)
+  expect(result.count).toBeNull()
   expect(result.buttons).toEqual([])
   expect(result.result).toEqual([
     { text: '✓ Resumed 1', tone: 'done' },

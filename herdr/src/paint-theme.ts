@@ -387,7 +387,7 @@ export type Paint = {
   tab: ShownTab
   /** The time left each timed button draws, by its id. */
   timeLeft: ReadonlyMap<string, TimeLeft>
-  input: (rowId: string) => TextareaState | null
+  input: (rowId: string, isInert?: boolean) => TextareaState | null
   /** Whether the pane is under `NARROW_PANE` wide. */
   isNarrow: boolean
   /** The list's height inside its padding, from its last measure, which an empty tab's block fills. Null until measured. */

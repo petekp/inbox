@@ -165,6 +165,29 @@ test('a click on an open row’s title collapses it and closes its reply field, 
   expect(panel.panel.input?.state.value()).toBe('Ran it and it passed')
 })
 
+test('a row folded with its reply field open keeps the field and its words above its buttons while it fades', async () => {
+  const panel = await openPanel()
+  const rowId = openRowWithReply(panel)
+  const row = () => allOf(byId(panel.paint(), rowId)!)
+  panel.click(row().find(n => n.label === 'Reply')!)
+  const { state } = panel.panel.input!
+  typeIn(state, 'Ran it and it passed')
+  await panel.settle()
+  pastGuard()
+  panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title text '))!)
+  const closing = row()
+  expect(closing.some(n => n.label === 'Send')).toBe(true)
+  expect(closing.filter(n => n.field !== null).map(n => n.field?.value())).toEqual(['Ran it and it passed'])
+  expect(panel.panel.input).toBeNull()
+  giveKeysElsewhere()
+  panel.click(closing.find(n => n.field !== null)!)
+  expect(keysHolder()).not.toBe(state as unknown)
+  setSystemTime(new Date((clock += 2_000)))
+  panel.paint()
+  await panel.settle()
+  expect(row().some(n => n.field !== null)).toBe(false)
+})
+
 test('a click anywhere on an open row folds it, except on or just beside its buttons, answers and field, and a second click of a double-click turns the row but presses no button', async () => {
   const panel = await openPanel()
   const rowId = openRowWithReply(panel, false)

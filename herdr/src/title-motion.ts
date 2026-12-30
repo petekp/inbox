@@ -1,55 +1,48 @@
 import { LINE_PT } from '../../core/view/layout'
-import { ENTER_FADE_MS, LEAVE_FADE_MS, titleFades, titleSwapMs } from '../../core/view/row-motion'
-import type { TitleFade } from '../../core/view/row-motion'
+import { enterDelayMs, titleSwapMs } from '../../core/view/row-motion'
 import { FRAME_MS, HEIGHT_SETTLE_MS, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
+import { NEXT_FRAME_MS } from './block-glide'
 import type { TitleRest } from './title-cut'
 
 /**
  * How a row's title moves between a short form and a tall form. Between the closed row and the open one, the tall form
  * is the whole title, wrapped, and the short form the closed row's (`shortTitleOf`). Between a settled row's one line
- * and a collapsed row's cut, `tallForm` is the cut and the short form the one line. Both forms are drawn, one over the
- * other, since they wrap at different places. `isTaller` says the title moves to its tall form, and `low` is the short
- * form's height. A title that grows has its box grow to the tall height from the start, and fades to its tall form from
- * `swapsAt`, once that box has come to rest, so `swapsAt` is null until the tall height is measured. A title that
- * shrinks while its row's height holds for the whole fade fades to its short form from the next draw, as its row's
- * lines fade out, and its box shrinks once the hold ends. One whose height holds more briefly, or not at all, takes its
- * short form at once. `isFaded` says the forms fade (`titleFades`) rather than swap. `box` is the title box's spring
- * at `boxAt`, the draw that last set its target, and `boxTo` that target, so a move that turns back counts from where
- * the box really is. `swapDrawnAt` is the first draw at or after `swapsAt`, and the forms' fades count from it, as the
- * fades a draw hands gpui-kit start from that draw. At `endsAt` the title draws one form again.
+ * and a collapsed row's cut, `tallForm` is the cut and the short form the one line. The title moves in two parts: the
+ * lines the short form covers, `low` px tall, and the tall form's lines under them, which fade. `isTaller` says the
+ * title moves to its tall form. Its box then grows to the tall height from the start, and the lower lines may fade in
+ * from `fadesAt`, once the box is nearly open, which is null until the tall height is measured. A title that shrinks
+ * fades its lower lines out from the draw after `since`, and its box shrinks once its row's height stops holding.
+ * `isFromRest` says the title rested as the move started. `box` is the title box's spring at `boxAt`, the draw that
+ * last set its target, and `boxTo` that target, so a move that turns back counts from where the box really is. At
+ * `endsAt`, or once its row rests if that is later, the title draws its resting form alone again.
  */
 export type TitleGlide = {
   isTaller: boolean
   tallForm: 'whole' | 'cut'
   low: number
-  isFaded: boolean
   since: number
-  swapsAt: number | null
-  swapDrawnAt: number | null
+  isFromRest: boolean
+  fadesAt: number | null
   box: SpringState
   boxAt: number
   boxTo: number
   endsAt: number
 }
 
-/** One form's fade while a title changes form: from `startsAt`, over `ms`. */
-export type FormFade = { startsAt: number; ms: number }
-
 /**
- * How a title draws in this draw while it moves: its tall form, whether its short form is one line, as at the move's
- * start, and whether the tall form shows, else the short form, with `tall` and `short` how each fades when that changes,
- * counted from the swap.
+ * How a title draws in this draw while it moves: its tall form, the height of its short form and whether that is one
+ * line, as at the move's start, whether the title moves to its tall form, and the opacity its lower lines go to, from
+ * `fadesAt`.
  */
 export type TitleMotion = {
   tallForm: TitleGlide['tallForm']
+  low: number
   isShortOneLine: boolean
-  isTallShown: boolean
-  tall: FormFade
-  short: FormFade
+  isTaller: boolean
+  lower: 0 | 1
+  fadesAt: number
 }
-
-const AT_ONCE: TitleFade = { delayMs: 0, ms: 0 }
 
 const isAbove = (height: number | undefined, low: number): height is number =>
   height !== undefined && height > low + 0.5
@@ -57,18 +50,23 @@ const isAbove = (height: number | undefined, low: number): height is number =>
 const boxNow = (g: TitleGlide, now: number): SpringState => springStep(g.box, g.boxTo, now - g.boxAt)
 
 /**
- * The glide with its box's target set to `to` in this draw, as the look sets it. A growing title swaps once the box
- * rests at the tall height, counted from where the box is now.
+ * The glide with its box's target set to `to` in this draw, as the look sets it. A growing title's lower lines wait
+ * until the box is nearly at the tall height, counted from where the box is now.
  */
 function aimed(g: TitleGlide, to: number, now: number): TitleGlide {
-  if (to === g.boxTo && (g.swapsAt !== null || !g.isTaller)) return g
+  if (to === g.boxTo && (g.fadesAt !== null || !g.isTaller)) return g
   const box = boxNow(g, now)
-  const restsAt = now + titleSwapMs(to, box)
-  const swapsAt = !g.isTaller ? g.swapsAt : isAbove(to, g.low) ? restsAt : null
+  const opensAt = isAbove(to, g.low) ? now + enterDelayMs(to, box) : null
+  const fadesAt = g.isTaller ? opensAt : g.fadesAt
 
-  const fadesUntil = g.isTaller ? restsAt + ENTER_FADE_MS : restsAt
-
-  return { ...g, box, boxAt: now, boxTo: to, swapsAt, endsAt: Math.max(g.endsAt, fadesUntil + FRAME_MS) }
+  return {
+    ...g,
+    box,
+    boxAt: now,
+    boxTo: to,
+    fadesAt,
+    endsAt: Math.max(g.endsAt, now + titleSwapMs(to, box) + FRAME_MS),
+  }
 }
 
 type Move = { live: TitleGlide | null; tallForm: TitleGlide['tallForm']; low: number; to: number; now: number }
@@ -83,10 +81,9 @@ function growing({ live, tallForm, low, to, now }: Move, from: number): TitleGli
       isTaller: true,
       tallForm,
       low,
-      isFaded: true,
       since: now,
-      swapsAt: null,
-      swapDrawnAt: null,
+      isFromRest: live === null,
+      fadesAt: null,
       box,
       boxAt: now,
       boxTo: live?.boxTo ?? from,
@@ -97,22 +94,19 @@ function growing({ live, tallForm, low, to, now }: Move, from: number): TitleGli
   )
 }
 
-/** A title that shrinks to its short form from `height`, fading while its row's height holds `heldMs` long enough. */
-function shrinking({ live, tallForm, low, to, now }: Move, height: number, heldMs: number): TitleGlide {
+/** A title that shrinks to its short form from `height`. */
+function shrinking({ live, tallForm, low, to, now }: Move, height: number): TitleGlide {
   const box = live ? boxNow(live, now) : { x: height, v: 0 }
   const endsAt = now + HEIGHT_SETTLE_MS + FRAME_MS
-  const isFaded = heldMs >= LEAVE_FADE_MS
-  const swapsAt = isFaded ? now + FRAME_MS : now
 
   return aimed(
     {
       isTaller: false,
       tallForm,
       low,
-      isFaded,
       since: now,
-      swapsAt,
-      swapDrawnAt: null,
+      isFromRest: live === null,
+      fadesAt: now,
       box,
       boxAt: now,
       boxTo: live?.boxTo ?? height,
@@ -127,61 +121,59 @@ function shrinking({ live, tallForm, low, to, now }: Move, height: number, heldM
  * A row's title glide in this draw, from its last glide, what the title glide reads of the row as last drawn, `was`,
  * and now, `is`, the title's measured height, which is its tall form's while the row is open or its title moves, and
  * how many more ms the row's height holds from this draw, while its panel or its settled lines fade. A title whose
- * forms take the same height has no glide. An open that turns a close back grows the box from where it is, and fades to
- * the whole title at once if the box still rests at its height. A shrink whose height holds starts its fade in the next
- * draw, since a form drawn first in this draw takes its opacity at once.
+ * forms take the same height has no glide. An open that turns a close back grows the box from where it is. A row left
+ * while its title still grows from one line grows it on to its closed form, unless lines past that form may show. A glide
+ * lasts as long as its row moves (`isRowMoving`), since its lower lines fade with the row's panel.
  */
-export function stepTitle(...args: Parameters<typeof stepGlide>): TitleGlide | null {
-  const g = stepGlide(...args)
-  const now = args[3]
-  if (g === null) return null
-  const hasSwapped = g.swapsAt !== null && now >= g.swapsAt
-
-  return { ...g, swapDrawnAt: hasSwapped ? (g.swapDrawnAt ?? now) : null }
-}
-
-function stepGlide(
+export function stepTitle(
   last: TitleGlide | null,
   was: TitleRest | null,
   is: TitleRest | null,
   now: number,
   height: number | undefined,
-  heldMs = 0,
+  heldMs: number,
+  isRowMoving: boolean,
 ): TitleGlide | null {
   if (is === null) return null
-  const live = last !== null && now < last.endsAt ? last : null
+  const live = last !== null && (now < last.endsAt || isRowMoving) ? last : null
   const rest = is.height
   const to = (is.isOpen || heldMs > 0) && isAbove(height, rest) ? height : rest
   const wasOpen = was?.isOpen ?? false
   const whole: Move = { live, tallForm: 'whole', low: rest, to, now }
   const from = was?.height ?? rest
   if (is.isOpen && !wasOpen) return growing({ ...whole, low: Math.min(from, live?.low ?? from) }, from)
-  if (!is.isOpen && wasOpen) return isAbove(height, rest) ? shrinking(whole, height, heldMs) : null
   const cut: Move = { live, tallForm: 'cut', low: LINE_PT, to, now }
+  const isStillOneLine = live !== null && live.isTaller && isAbove(rest, live.low)
+  const isWholeShown = isAbove(height, rest) && now >= (live?.fadesAt ?? Infinity)
+  if (!is.isOpen && wasOpen && isStillOneLine && !isWholeShown) return growing({ ...cut, to: rest }, from)
+  if (!is.isOpen && wasOpen) return isAbove(height, rest) ? shrinking(whole, height) : null
   const isLineChange = !is.isOpen && was !== null && was.isOneLine !== is.isOneLine
   if (isLineChange && !is.isOneLine) return isAbove(rest, LINE_PT) ? growing(cut, LINE_PT) : null
-  if (isLineChange) return isAbove(height, LINE_PT) ? shrinking(cut, height, heldMs) : null
+  if (isLineChange) return isAbove(height, LINE_PT) ? shrinking(cut, height) : null
   if (!live) return null
-  if (live.isTaller && live.swapsAt === null && now !== live.since && !isAbove(height, live.low)) return null
+  if (live.isTaller && live.fadesAt === null && now !== live.since && !isAbove(height, live.low)) return null
 
   return aimed(live, to, now)
 }
 
 export function titleMotion(g: TitleGlide | null, now: number): TitleMotion | null {
   if (g === null) return null
-  const hasSwapped = g.swapsAt !== null && now >= g.swapsAt
-  const fades = g.isFaded ? titleFades(g.isTaller) : { taken: AT_ONCE, left: AT_ONCE }
-  const swappedAt = g.swapDrawnAt ?? now
-  const fromSwap = (f: TitleFade): FormFade => ({ startsAt: swappedAt + f.delayMs, ms: f.ms })
+  const isFirstDraw = g.isFromRest && now === g.since
+  const isTallShown = g.isTaller ? !isFirstDraw && g.fadesAt !== null : isFirstDraw
 
   return {
     tallForm: g.tallForm,
+    low: g.low,
     isShortOneLine: !isAbove(g.low, LINE_PT),
-    isTallShown: g.isTaller === hasSwapped,
-    tall: fromSwap(g.isTaller ? fades.taken : fades.left),
-    short: fromSwap(g.isTaller ? fades.left : fades.taken),
+    isTaller: g.isTaller,
+    lower: isTallShown ? 1 : 0,
+    fadesAt: g.fadesAt ?? now,
   }
 }
 
 /** The times a title glide changes how it draws, so the look draws again then. */
-export const titleTimes = (g: TitleGlide | null): number[] => (g === null ? [] : [g.swapsAt ?? 0, g.endsAt])
+export function titleTimes(g: TitleGlide | null): number[] {
+  if (g === null) return []
+
+  return [g.since + NEXT_FRAME_MS, g.fadesAt ?? 0, g.endsAt]
+}

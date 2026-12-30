@@ -77,18 +77,21 @@ export function buttonEl(
       : isPill
         ? t.foreground
         : quietLabelOf(t, under)
-  const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent
-  const base = h_flex()
-    .id(`button ${b.id}`)
-    .when(!isWrapping, e => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H))
-    .when(isWrapping, e => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y))
+  const box = h_flex().id(`button ${b.id}`)
+  const sized = isWrapping
+    ? box.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)
+    : b.labelEnd === undefined
+      ? box.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H)
+      : box.flex_shrink_1().min_w(0).h(BUTTON_H)
+  const base = sized
     .items_center()
     .font_weight(BUTTON_LABEL.weight)
     .when(isPill, e => e.justify_center())
     .when(!b.isSpent, e => e.accessibility_label(b.label))
-    .when(runsOutAt !== undefined, e => e.relative())
-    .when(runsOutAt !== undefined && isPill, e => e.w(TIMED_W))
-    .when(isQuietTimed, e => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true)))
+    .when(runsOutAt !== undefined, e => {
+      if (isPill) return e.relative().w(TIMED_W)
+      return b.isSpent ? e.relative() : e.relative().on_size_change(p.sizeReport(quietTimedKey(b.id), true))
+    })
     .when(left !== undefined, e => {
       if (!left) return e
       const at = runsOutAt ?? 0
@@ -208,14 +211,23 @@ function shownLabel(b: Button, p: Paint, room: number | undefined): string {
   )
 }
 
-/** The label, over hidden copies of the button's other labels, which hold the width of the widest. */
-const labelEl = (b: Button): Element | string =>
-  b.labels
-    ? v_flex()
-        .items_center()
-        .child(b.label)
-        .children(b.labels.filter(l => l !== b.label).map(l => div().invisible().h(0).child(l)))
-    : b.label
+/**
+ * The label, over hidden copies of the button's other labels, which hold the width of the widest. One with a `labelEnd`
+ * is cut before it on a line too narrow for both, and is set flush right, so the end follows its last letter.
+ */
+function labelEl(b: Button): Element | string {
+  if (b.labels)
+    return v_flex()
+      .items_center()
+      .child(b.label)
+      .children(b.labels.filter(l => l !== b.label).map(l => div().invisible().h(0).child(l)))
+  if (b.labelEnd === undefined) return b.label
+
+  return h_flex()
+    .min_w(0)
+    .child(div().min_w(0).truncate().text_right().child(b.label))
+    .child(div().flex_none().child(b.labelEnd))
+}
 
 /** How far a button whose press is out fades back, so it is the quietest thing in its row. */
 const OUT_OPACITY = 0.5
