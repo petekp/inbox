@@ -105,8 +105,8 @@ export const EDGE_PT = 4 * SPACE_UNIT
 export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 
 /**
- * The widest forms an age takes in its first 99 minutes, as `shortAgo` writes it: "now", and two digits before "m",
- * the widest of its units. An hour or day age has at most two digits for 99 days.
+ * The widest forms an age takes, as `shortAgo` writes it: "now", and two digits before "m", the widest of its units.
+ * Only an age past 99 days has a third digit.
  */
 export const WIDEST_AGES = ['now', '00m']
 

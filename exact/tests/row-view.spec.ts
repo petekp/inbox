@@ -75,7 +75,7 @@ test('the quiet buttons of a row, other than All options, are its follow-ups and
   const { view, groups, allowed } = await projected()
   const sources = [...view.needsYou.questions, ...view.needsYou.tasks]
   const rows = groups.askGroups.flatMap(group => group.rows)
-  expect(sources.length).toBeGreaterThan(0)
+  expect(sources.flatMap(source => rowKeyPlan(source, false).more).length).toBeGreaterThan(0)
   for (const source of sources) {
     const row = rows.find(row => row.id === source.id)
     if (!row) throw new Error(`The projection has no row ${source.id}`)
