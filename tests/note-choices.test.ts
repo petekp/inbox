@@ -122,7 +122,7 @@ for (const [host, opened] of HOSTS)
 
 const ENDS = [
   [HOSTS[0], (s: Session, at: number, input: ListInput) => withLook(s, false, at, {}, input)],
-  [HOSTS[1], (s: Session, at: number, input: ListInput) => reported(s, NOW + MINUTE, at, input)],
+  [HOSTS[1], (s: Session, at: number, input: ListInput, startedAt = NOW + MINUTE) => reported(s, startedAt, at, input)],
 ] as const
 
 const NOTES = [
@@ -154,6 +154,13 @@ for (const [[host, opened], ended] of ENDS)
         expect(shows(last.s, at + MINUTE, { shownSince: at + MINUTE })).toBe(false)
       })
 
+      test('shows at the next look when the person left the app and came back with the pointer still on the note', () => {
+        const back = act + 3 * MINUTE
+        const again = opened(ended(held(), act + 2 * MINUTE, over), back)
+        const next = nextLook(ended(again, back + MINUTE, over, back))
+        expect(shows(next.s, next.shownSince + 1, next)).toBe(!wasShown)
+      })
+
       test('does not count as seen for the moment between the pointer leaving and the look ending', () => {
         const left = withPointerOnNote(over, false, act + 2 * MINUTE)
         const next = nextLook(ended(held(), act + 2 * MINUTE + LOOK_MIN_MS - 1, left))
@@ -183,6 +190,18 @@ for (const [[host, opened], ended] of ENDS)
         expect(shows(moved, now, { ...look, listInput: left }) || wasShown).toBe(true)
       })
     })
+
+test('a choice kept out of a note they read past its hour shows at the next look, whatever they used before it', () => {
+  const hour = NOW + 60 * MINUTE
+  const look = { shownSince: hour - 5 * MINUTE, listInput: { since: NOW + MINUTE, last: NOW + MINUTE } }
+  const s = typed(returned({ answer: ANSWER }), hour - 10 * MINUTE)
+  const chosen = deciding(s, 'Sync runs hourly', hour + MINUTE)
+  expect(drawn(chosen, hour + 5 * MINUTE, look)).toMatchObject({ title: 'While you were away', decided: [] })
+
+  const over = reported(chosen, look.shownSince, hour + 10 * MINUTE, look.listInput)
+  const next = hour + 20 * MINUTE
+  expect(drawn(over, next, { shownSince: next })).toMatchObject({ decided: ['Sync runs hourly.'] })
+})
 
 test('a look that never reports itself hides the note only until it ends', () => {
   const s = deciding(returned({ answer: ANSWER }), 'Photos stay out', LEFT + 500)

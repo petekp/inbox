@@ -169,13 +169,16 @@ type CountedLook = { startedAt: number; endedAt: number; choicesMadeBy: number; 
 
 /**
  * What `look` showed, counted as seen in `after`. `before` is the session the look drew. A choice that a note kept in
- * place left out `LOOK_MIN_MS` before the end was not shown long enough to count.
+ * place left out `LOOK_MIN_MS` before the end was not shown long enough to count. The person can have kept the note in
+ * place since an earlier look, when they left the app and came back with the pointer still on it.
  */
 function lookCounted<S extends Watched>(before: Watched, after: S, look: CountedLook): S {
   const { startedAt, endedAt, choicesMadeBy, listInput } = look
   if (endedAt - startedAt < LOOK_MIN_MS) return after
-  const { keptSince } = noteSubject(before, endedAt - LOOK_MIN_MS, { shownSince: startedAt, listInput })
-  const drawnMadeBy = Math.min(choicesMadeBy, keptSince ?? Infinity)
+  const keptFrom = (shownSince: number): number =>
+    noteSubject(before, endedAt - LOOK_MIN_MS, { shownSince, listInput }).keptSince ?? Infinity
+  const useBegan = Math.min(startedAt, listInput?.since ?? startedAt)
+  const drawnMadeBy = Math.min(choicesMadeBy, keptFrom(startedAt), keptFrom(useBegan))
   const seen = repliesShown(choicesShown(after, endedAt, drawnMadeBy), endedAt, choicesMadeBy)
 
   return withNoteRead(before, seen, startedAt, endedAt)
