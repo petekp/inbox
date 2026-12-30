@@ -2734,6 +2734,40 @@ function isPrRowId(id) {
 }
 var isReplyAction = (action) => action === "type" || action === "answer-points";
 
+// ../core/domain/kept-presses.ts
+function pressesOf(last) {
+  if (last === void 0) return [];
+  const { earlierPresses = [], result, ...own } = last;
+  const local = result ? [{ kind: "local", action: result.action ?? own.action, text: own.text, at: result.at, result }] : [];
+  const message2 = own.kind === "local" ? [] : [own];
+  const startedOrEndedAt = (press) => press.result?.at ?? press.at;
+  return [...local, ...message2, ...earlierPresses.toReversed()].toSorted(
+    (a, b) => startedOrEndedAt(b) - startedOrEndedAt(a)
+  );
+}
+var isMessagePress = (press) => press.kind !== "local";
+var messagePressOf = (last, action) => pressesOf(last).find((press) => press.action === action && isMessagePress(press));
+var handOffPressOf = (last) => pressesOf(last).find((press) => press.kind === "handoff");
+var isFailedPress = ({ delivery, result }) => delivery?.state === "failed" || result?.state === "failed";
+var keptOn = (presses) => presses.length > 0 ? { earlierPresses: presses } : {};
+function lastOfKept(presses = []) {
+  const newest2 = presses.findLast(isMessagePress) ?? presses.at(-1);
+  return newest2 && { ...newest2, ...keptOn(presses.filter((press) => press !== newest2)) };
+}
+function withoutResults(last, isGone) {
+  const { result, earlierPresses = [], ...own } = last;
+  const isTopGone = result !== void 0 && isGone(result);
+  const kept2 = earlierPresses.filter((press) => press.result === void 0 || !isGone(press.result));
+  if (!isTopGone && kept2.length === earlierPresses.length) return last;
+  return { ...own, ...result && !isTopGone ? { result } : {}, ...keptOn(kept2) };
+}
+function withEachPress(last, change) {
+  const own = change(last);
+  const earlier = last.earlierPresses?.map(change);
+  const isKeptSame = !earlier?.some((press, n) => press !== last.earlierPresses?.[n]);
+  return isKeptSame ? own : { ...own, earlierPresses: earlier };
+}
+
 // ../core/domain/last-actions.ts
 function isAwaitingReply(last, turns) {
   const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
@@ -2741,11 +2775,12 @@ function isAwaitingReply(last, turns) {
 }
 function repliedAtTurnEnd(lastActions, turns, endedAt, how) {
   const cutOff2 = how === "cancelled" || how === "failed" ? { isTurnCutOff: true } : {};
+  const answered = (press) => {
+    const isAnswered = press.kind === "handoff" && press.repliedAt === void 0 && press.turnsStarted !== void 0 && press.turnsStarted < turns.turnsStarted && isAwaitingReply(press, turns);
+    return isAnswered ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff2 } : press;
+  };
   return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => {
-      const isAnswered = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === void 0 && last.turnsStarted !== void 0 && last.turnsStarted < turns.turnsStarted && isAwaitingReply(last, turns);
-      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt), ...cutOff2 } : last];
-    })
+    Object.entries(lastActions).map(([id, last]) => [id, isPrRowId(id) ? withEachPress(last, answered) : last])
   );
 }
 function isHandedOff(last, turns) {
@@ -2762,9 +2797,11 @@ function isMessageOnItsWay(last, { sent, presence }) {
   return state === "held";
 }
 function reviewAskedAt(last) {
-  const isAsk = last?.action === "pr-ask-review" && last.kind !== "local";
-  const hasReachedAgent = isAsk && last.delivery?.state !== "failed" && last.isTurnCutOff !== true;
-  return hasReachedAgent ? last.at : last?.reviewAskedAt ?? null;
+  const ask = messagePressOf(last, "pr-ask-review");
+  const hasReachedAgent = ask !== void 0 && ask.delivery?.state !== "failed" && ask.isTurnCutOff !== true;
+  if (hasReachedAgent) return ask.at;
+  const copied = last?.reviewAskedAt ?? null;
+  return copied === ask?.at ? null : copied;
 }
 function isFoldingPress(id, last) {
   return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
@@ -2882,9 +2919,11 @@ function askedOf(entry) {
 }
 function respondedAt(last) {
   if (last === void 0) return null;
-  const hasSent = last.kind !== "local" || (last.earlierSends ?? []).length > 0;
-  if (last.result?.action === "check-rerun") return hasSent ? Math.max(last.at, last.result.at) : last.result.at;
-  return hasSent ? last.at : null;
+  const isResponse2 = (press) => isMessagePress(press) || press.action === "check-rerun";
+  const times = pressesOf(last).flatMap((press) => isResponse2(press) ? [press.at] : []);
+  const hasSentAnswers = (last.earlierSends ?? []).length > 0;
+  if (times.length === 0 && !hasSentAnswers) return null;
+  return Math.max(...times, ...hasSentAnswers ? [last.at] : []);
 }
 function hasResponded(last, entry) {
   if (last === void 0 || respondedAt(last) === null) return false;
@@ -3151,9 +3190,6 @@ function retryOf(id, last) {
       return null;
   }
 }
-function isRepeatOf(last, action) {
-  return last?.action === action && last.kind !== "local" && last.delivery?.state !== "failed";
-}
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
 }
@@ -3238,8 +3274,8 @@ function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, li
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
   const isUndoShown = id !== void 0 && (undoShown ?? []).includes(id);
   const isWaitingOnItsMessage = isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt;
-  const isWaiting = now < dueAt || isUndoShown || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
-  return isWaitingOnItsMessage || isSeenAt(state.at, { shownSince, timesAway }) && isWaiting;
+  const isWaiting2 = now < dueAt || isUndoShown || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
+  return isWaitingOnItsMessage || isSeenAt(state.at, { shownSince, timesAway }) && isWaiting2;
 }
 var hasAnswers = (d) => Object.keys(givenAnswers(d.points)).length > 0;
 var hasWords = (d) => d.text.trim() !== "" || hasAnswers(d);
@@ -4133,8 +4169,8 @@ var CLEAR_FINISHED_ID = "pr:finished";
 var PR_QUOTE_CHARS = 1200;
 function threadSentIn(lastActions) {
   return (pr, t) => {
-    const last = lastActions[prThreadId(pr, t)];
-    return last?.kind === "handoff" && last.delivery?.state !== "failed" && last.at > ((t.reply ?? t).at ?? 0);
+    const handOff = handOffPressOf(lastActions[prThreadId(pr, t)]);
+    return handOff !== void 0 && handOff.delivery?.state !== "failed" && handOff.at > ((t.reply ?? t).at ?? 0);
   };
 }
 
@@ -5146,6 +5182,7 @@ function laterReply(c, lastActions) {
   const isLater = last.at > c.at || c.replyOnItsWayAt !== void 0 && last.at >= c.replyOnItsWayAt;
   return isLater ? last : null;
 }
+var isRepliedSince = (c, lastActions) => laterReply(c, lastActions) !== null;
 var hasArrived2 = (last) => last.delivery === void 0 || last.delivery.state === "arrived";
 function arrivedReply(c, lastActions) {
   const reply = laterReply(c, lastActions);
@@ -5814,8 +5851,9 @@ function settledCollapses(s) {
 }
 
 // ../core/view/press-reducer.ts
-function isDoneNoticeDue(c, turn) {
-  return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
+function isDoneNoticeDue(c, { ledger, lastActions }) {
+  const isUntold = c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification;
+  return isUntold && c.item?.turn === ledger.turn && !isRepliedSince(c, lastActions);
 }
 function reopenRefusedDone(ledger, notificationId) {
   return ledger.closed.filter((c) => c.how === "done" && c.doneNotification?.id === notificationId).reduce((l, c) => reopenItem(l, c.id), ledger);
@@ -5825,40 +5863,49 @@ function noteText() {
   return STALE_TEXT;
 }
 function withDeliveries(action, change) {
-  const { at: at2, delivery, earlierSends } = action;
+  const { at: at2, delivery, earlierSends, earlierPresses } = action;
   const changed = delivery && change({ at: at2, delivery });
   const previous = changed?.state === "held" ? changed.previous : void 0;
   const putBack = previous && withDeliveries(previous, change);
   const own = changed?.state === "held" && putBack !== previous ? { ...changed, previous: putBack } : changed;
   const earlier = earlierSends?.map((s) => ({ ...s, delivery: change(s) }));
-  const isSame = own === delivery && !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery);
+  const presses = earlierPresses?.map((press) => withDeliveries(press, change));
+  const isSame = own === delivery && !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery) && !presses?.some((press, i) => press !== earlierPresses?.[i]);
   if (isSame) return action;
-  return { ...action, ...own ? { delivery: own } : {}, ...earlier ? { earlierSends: earlier } : {} };
+  return {
+    ...action,
+    ...own ? { delivery: own } : {},
+    ...earlier ? { earlierSends: earlier } : {},
+    ...presses ? { earlierPresses: presses } : {}
+  };
 }
 var putBackOf = ({ delivery }) => delivery?.state === "held" && delivery.previous ? [delivery.previous] : [];
 var sendsOf2 = (action) => [
   action,
-  ...putBackOf(action),
-  ...action.earlierSends ?? []
+  ...putBackOf(action).flatMap(sendsOf2),
+  ...action.earlierSends ?? [],
+  ...action.earlierPresses ?? []
 ];
-var isRefusedIn = (action, id) => action !== void 0 && [action, ...putBackOf(action)].some(({ delivery }) => delivery?.state === "failed" && delivery.id === id);
+var isRefusedIn = (action, id) => action !== void 0 && [action, ...putBackOf(action), ...action.earlierPresses ?? []].some(
+  ({ delivery }) => delivery?.state === "failed" && delivery.id === id
+);
 var sendsWithId = (lastActions, id) => Object.entries(lastActions).flatMap(
   ([row, action]) => sendsOf2(action).flatMap(
     ({ at: at2, delivery }) => delivery && "id" in delivery && delivery.id === id ? [{ row, at: at2 }] : []
   )
 );
 function withArrival(lastActions, message2, pressedAt, deliveryId) {
-  const isWaiting = (d) => (d?.state === "queued" || d?.state === "unconfirmed") && (deliveryId ? d.id === deliveryId : d.message === message2);
+  const isWaiting2 = (d) => (d?.state === "queued" || d?.state === "unconfirmed") && (deliveryId ? d.id === deliveryId : d.message === message2);
   let at2 = pressedAt;
   if (!deliveryId && at2 === void 0) {
     for (const action of Object.values(lastActions)) {
       for (const { at: sentAt, delivery } of sendsOf2(action))
-        if (isWaiting(delivery) && delivery.id === void 0) at2 = Math.min(at2 ?? Infinity, sentAt);
+        if (isWaiting2(delivery) && delivery.id === void 0) at2 = Math.min(at2 ?? Infinity, sentAt);
     }
   }
   let next = lastActions;
   for (const [id, action] of Object.entries(lastActions)) {
-    const isArriving = ({ at: sentAt, delivery }) => isWaiting(delivery) && (!!deliveryId || delivery.id === void 0 && sentAt === at2);
+    const isArriving = ({ at: sentAt, delivery }) => isWaiting2(delivery) && (!!deliveryId || delivery.id === void 0 && sentAt === at2);
     const arrived = withDeliveries(action, (send) => isArriving(send) ? { state: "arrived" } : send.delivery);
     const prior = action.priorReply;
     const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null;
@@ -5938,17 +5985,35 @@ function pressUnderWaySince(f) {
 function prTabHoldSince(f) {
   return f?.is === "working" && f.isHandoff === true ? null : pressUnderWaySince(f);
 }
+var isWaiting = (f) => f.is === "working" || f.is === "sending" || f.is === "queued";
+function shownOf(statuses) {
+  const [newest2] = statuses;
+  if (newest2 === void 0 || newest2.f.is === "local") return newest2?.f ?? null;
+  const failed = statuses.find(({ press }) => isMessagePress(press) && isFailedPress(press));
+  const isOver = newest2.f.is === "done" || newest2.f.is === "stillOpen" || newest2.f.is === "noComparison";
+  const unconfirmed = statuses.find(({ f }) => f.is === "unconfirmed");
+  const underWay = statuses.find(({ f }) => isWaiting(f) || f.is === "local");
+  const earlier = isOver ? unconfirmed ?? underWay : void 0;
+  return (failed ?? earlier ?? newest2).f;
+}
 function feedbackOf(id, last, note, turns, now, reportedAt) {
-  const result = last?.result;
-  if (note && now - note.at < SETTLED_MS && note.at >= Math.max(last?.at ?? 0, result?.at ?? 0))
+  if (note && now - note.at < SETTLED_MS && note.at >= Math.max(last?.at ?? 0, last?.result?.at ?? 0))
     return { is: "note", note: note.note, at: note.at };
-  if (result && (result.state !== "done" || now - result.at < SETTLED_MS)) {
-    const under = last.kind === "talk" ? feedbackOf(id, { ...last, result: void 0 }, void 0, turns, now, reportedAt) : null;
-    const isTalkOut = under?.is === "working" || under?.is === "sending" || under?.is === "queued";
-    const talkOutSince = isTalkOut ? under.is === "sending" ? under.sentAt : under.at : void 0;
-    return { is: "local", result, ...talkOutSince === void 0 ? {} : { talkOutSince } };
+  const statuses = pressesOf(last).flatMap((press) => {
+    const f = pressStatus(id, press, turns, now, reportedAt);
+    return f ? [{ press, f }] : [];
+  });
+  const shown = shownOf(statuses);
+  if (shown?.is !== "local") return shown;
+  const talk = statuses.flatMap(({ press, f }) => press.kind === "talk" && isWaiting(f) ? [f] : [])[0];
+  const talkOutSince = talk?.is === "sending" ? talk.sentAt : talk?.at;
+  return { ...shown, ...talkOutSince === void 0 ? {} : { talkOutSince } };
+}
+function pressStatus(id, last, turns, now, reportedAt) {
+  if (last.kind === "local") {
+    const { result } = last;
+    return result && (result.state !== "done" || now - result.at < SETTLED_MS) ? { is: "local", result } : null;
   }
-  if (!last || last.kind === "local") return null;
   const delivery = last.delivery;
   const pending = pendingDeliveryAt(last, now);
   if (pending === "waiting") return { is: "queued", label: pressLabel("waiting", last), at: last.at };
@@ -5993,11 +6058,9 @@ function feedbackIn(id, state, last, note, turns, now, reportedAt) {
   if (state.is === "settled") return null;
   const f = feedbackOf(id, last, note, turns, now, reportedAt);
   if (state.is !== "held") return f;
-  const isFailedReply = f?.is === "notSent" && last !== void 0 && isReplyAction(last.action) && last.at >= state.at;
+  const isReplySince = last !== void 0 && isReplyAction(last.action) && last.at >= state.at;
+  const isFailedReply = f?.is === "notSent" && isReplySince && isFailedPress(last);
   return f?.is === "note" || isFailedReply ? f : { is: "closed", label: state.label, at: state.at };
-}
-function pressFeedbackIn(id, state, last, turns, now, reportedAt) {
-  return feedbackIn(id, state, last, void 0, turns, now, reportedAt);
 }
 var fixLabel = (f) => f.kind === "opportunity" ? "Do it" : "Fix";
 var WORKING_LABELS = {
@@ -6054,18 +6117,6 @@ function rowAgeAt(last, arrivedAt) {
 function isPressOut(f) {
   return f?.is === "working" || f?.is === "sending" || f?.is === "queued" || f?.is === "unconfirmed" || f?.is === "local" && f.result.state === "pending";
 }
-function pressOutAction(last, f) {
-  if (f?.is === "local" && f.result.state !== "pending" && f.talkOutSince !== void 0) return last?.action ?? null;
-  if (!isPressOut(f)) return null;
-  return (f?.is === "local" ? f.result.action : last?.action) ?? null;
-}
-function outAction(last, f) {
-  const action = f?.is === "unconfirmed" ? null : pressOutAction(last, f);
-  return action !== null && isReplyAction(action) ? null : action;
-}
-function isAgain(last, action, isOut) {
-  return action !== "answer" && isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
-}
 var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
 var VERBS = {
   open: { pending: "Opening", done: "Opened", failed: "open" },
@@ -6112,6 +6163,40 @@ function feedbackText(f, look, there = null) {
     case "closed":
       return f.label;
   }
+}
+
+// ../core/view/row-presses.ts
+function isViewBeforeReply(last, fetchedAt) {
+  return pressesOf(last).some(
+    ({ repliedAt }) => repliedAt !== void 0 && fetchedAt !== void 0 && fetchedAt <= repliedAt
+  );
+}
+var isAwaitingFreshRead = (press, fetchedAt, now) => press.repliedAt !== void 0 && isViewBeforeReply(press, fetchedAt) && now - press.repliedAt < PR_READ_WAIT_MS;
+function rowPresses(id, last, { turns, now }, { fetchedAt, reportedAt } = {}) {
+  const presses = pressesOf(last).map((press) => {
+    const f = pressStatus(id, press, turns, now, reportedAt);
+    const isPressing = isPressOut(f) || isAwaitingFreshRead(press, fetchedAt, now);
+    const isRepeatable = f?.is === "unconfirmed" || isReplyAction(press.action);
+    return { press, isPressing, isOut: isPressing && !isRepeatable };
+  });
+  const messages2 = presses.filter(({ press }) => isMessagePress(press));
+  const actionsOf2 = (some) => some.map(({ press }) => press.action);
+  return {
+    last,
+    sent: (messages2.find(({ press }) => isFailedPress(press)) ?? messages2[0])?.press,
+    pressing: actionsOf2(presses.filter((p) => p.isPressing)),
+    out: actionsOf2(presses.filter((p) => p.isOut)),
+    again: actionsOf2(
+      messages2.filter(
+        ({ press, isPressing }) => press.action !== "answer" && !isFailedPress(press) && (!isPressing || press.isRepeat === true)
+      )
+    )
+  };
+}
+function actionStatus(id, last, action, { turns, now }, fetchedAt = 0) {
+  const isPast = ({ result }) => result?.state === "done" || result?.state === "failed" && fetchedAt > result.at;
+  const press = pressesOf(last).find((p) => p.action === action && !isPast(p));
+  return press ? pressStatus(id, press, turns, now) : null;
 }
 
 // ../core/view/pr-press.ts
@@ -6168,37 +6253,18 @@ function prRetryOf(last, ref, thread, check = null) {
     return { press: { action: a, ref }, kind: last.kind };
   return null;
 }
-function isViewBeforeReply(last, fetchedAt) {
-  return last?.repliedAt !== void 0 && fetchedAt !== void 0 && fetchedAt <= last.repliedAt;
-}
-function isAwaitingFreshRead(last, fetchedAt, now) {
-  return isViewBeforeReply(last, fetchedAt) && now - last.repliedAt < PR_READ_WAIT_MS;
-}
 function lastPressOf(presses, rowId, fetchedAt) {
-  const last = presses.lastActions[rowId];
-  const feedback = sentFeedback(rowId, last, presses);
-  const pressing = pressOutAction(last, feedback);
-  const isChecking = last?.kind === "handoff" && pressing === null && isAwaitingFreshRead(last, fetchedAt, presses.now);
-  const running = last?.result?.state === "pending" ? last.result.action : void 0;
-  const beside = (action) => [action, running].filter((a) => a !== null && a !== void 0);
-  return {
-    last,
-    pressing: beside(isChecking ? last.action : pressing),
-    out: beside(isChecking ? last.action : outAction(last, feedback))
-  };
-}
-function sentFeedback(rowId, last, { turns, now }) {
-  return pressFeedbackIn(rowId, { is: "open" }, last && { ...last, result: void 0 }, turns, now);
+  return rowPresses(rowId, presses.lastActions[rowId], presses, { fetchedAt });
 }
 var AGAIN = " again";
 function again(row, action, label) {
-  return isAgain(row.last, action, row.pressing.includes(action)) ? `${label}${AGAIN}` : label;
+  return row.again.includes(action) ? `${label}${AGAIN}` : label;
 }
 function withOut(row, actions) {
   return actions.map((a) => ({ ...a, isOut: row.out.includes(a.press.action) }));
 }
 function prPlan(row, actions, outside) {
-  const delivery = row.last?.delivery;
+  const delivery = row.sent?.delivery;
   const reason = delivery?.state === "failed" ? delivery.reason : null;
   const shown = isRetryRefused(reason, outside) ? actions.filter((a) => a.isRetry !== true) : actions;
   return { actions: shown, sessionKey: sessionKeyOf(reason, outside) };
@@ -6295,7 +6361,7 @@ var withRecord = (log, id, record) => ({
   commands: { ...log.commands, [id]: record }
 });
 function awaitsDoneNotice(c, s) {
-  return c.doneNotification !== void 0 || isDoneNoticeDue(c, s.ledger.turn);
+  return c.doneNotification !== void 0 || isDoneNoticeDue(c, s);
 }
 var isDoneAwaited = (s, row) => s.ledger.closed.some((c) => c.id === row && awaitsDoneNotice(c, s));
 function remoteCommandState(log, s) {
@@ -6351,10 +6417,10 @@ function hasCommandRows(s) {
 function pendingCommandRows(s) {
   const rows = Object.entries(s.lastActions).flatMap(([row, last]) => {
     const delivery = last.delivery;
-    const isWaiting = delivery?.state === "held" || (delivery?.state === "queued" || delivery?.state === "unconfirmed") && delivery.id === void 0 || last.action === "done" && !delivery && isDoneAwaited(s, row);
-    return last.commandId && isWaiting ? [row] : [];
+    const isWaiting2 = delivery?.state === "held" || (delivery?.state === "queued" || delivery?.state === "unconfirmed") && delivery.id === void 0 || last.action === "done" && !delivery && isDoneAwaited(s, row);
+    return last.commandId && isWaiting2 ? [row] : [];
   });
-  const closed = s.ledger.closed.flatMap((c) => c.commandId && isDoneNoticeDue(c, s.ledger.turn) ? [c.id] : []);
+  const closed = s.ledger.closed.flatMap((c) => c.commandId && isDoneNoticeDue(c, s) ? [c.id] : []);
   return [...rows, ...closed];
 }
 async function confirmRemoteDelivery(host, state, deliveryId) {
@@ -6449,8 +6515,19 @@ function withMessageQueued(s, id, text3) {
   );
   return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions };
 }
-function withMessageArrived(s, id) {
-  const lastActions = withArrival(s.lastActions, "", void 0, id);
+function waitingForTurn(s, id, readIn) {
+  const { turnsStarted: counted, isTurnRunning } = s.presence;
+  if (readIn === "counted-turn" && !isTurnRunning) return s.lastActions;
+  const turnsStarted = readIn === "next-turn" ? counted : counted - 1;
+  const waiting = (press) => {
+    if (press.turnsStarted === void 0 || !isMessage(id)(press)) return press;
+    const { repliedAt: _otherTurn, isTurnCutOff: _otherCutOff, ...unanswered } = press;
+    return { ...unanswered, turnsStarted };
+  };
+  return Object.fromEntries(Object.entries(s.lastActions).map(([row, last]) => [row, withEachPress(last, waiting)]));
+}
+function withMessageArrived(s, id, readIn = "counted-turn") {
+  const lastActions = withArrival(waitingForTurn(s, id, readIn), "", void 0, id);
   const arrived = { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions };
   return withPointsSettled(arrived, rowsOf(s, id));
 }
@@ -6523,10 +6600,10 @@ function withMessageWaiting(s, id, reason, held) {
     const putBack = previous && asItStands(s, previous);
     return last ? [[row, { ...last, delivery: { ...delivery, waitsForMessage: true, ...putBack && { previous: putBack } } }]] : [];
   });
-  const isWaiting = new Set(rows.map(({ row }) => row));
+  const isWaiting2 = new Set(rows.map(({ row }) => row));
   const ledger = answeredAgain(s, isMessage(id));
   const closed = ledger.closed.map((c) => {
-    if (!isWaiting.has(c.id) || c.answerMessage?.id !== id) return c;
+    if (!isWaiting2.has(c.id) || c.answerMessage?.id !== id) return c;
     const { answerMessage: _sent, ...unsent } = c;
     return unsent;
   });
@@ -6555,7 +6632,7 @@ function withOldArrived(s, x) {
   const old = Object.fromEntries(Object.entries(s.lastActions).filter(([, last]) => isOld(last)));
   return { ...s, lastActions: { ...s.lastActions, ...withUnconfirmed(old, x.text) } };
 }
-function withTextArrived(s, text3) {
+function withTextArrived(s, text3, readIn = "counted-turn") {
   const same = s.sent.filter((x) => x.text.trim() === text3.trim()).toSorted((a, b) => a.at - b.at);
   const [oldest, ...later] = same;
   if (!oldest) return { state: s, sentBy: null };
@@ -6565,7 +6642,7 @@ function withTextArrived(s, text3) {
   const ids = settled.flatMap((x) => x.deliveryId ?? []);
   return {
     state: {
-      ...ids.reduce(withMessageArrived, withOldArrived(s, oldest)),
+      ...ids.reduce((acc, id) => withMessageArrived(acc, id, readIn), withOldArrived(s, oldest)),
       sent: s.sent.filter((x) => !settled.includes(x))
     },
     sentBy: { press: newest2.press, deliveryId: newest2.deliveryId }
@@ -6637,7 +6714,7 @@ function refreshProblem(prs, links) {
 function prRefreshView(prs, links, presses, shownSince) {
   const problem = refreshProblem(prs, links);
   const row = lastPressOf(presses, PR_REFRESH_ID);
-  const feedback = pressFeedbackIn(PR_REFRESH_ID, { is: "open" }, row.last, presses.turns, presses.now);
+  const feedback = feedbackOf(PR_REFRESH_ID, row.last, void 0, presses.turns, presses.now);
   const isMadeGood = problem === null && feedback?.is === "local" && feedback.result.state === "failed";
   const isPressShown = feedback !== null && !isMadeGood && row.last !== void 0 && (row.pressing.length > 0 || isShownSince(row.last.at, shownSince));
   if (problem === null && !isPressShown) return null;
@@ -6730,7 +6807,9 @@ function withUndismissed(ledger, ref, wasLinked) {
 }
 function pressBeforeDismiss(dismissed) {
   const at2 = dismissed.reviewAskedAt;
-  return at2 === void 0 ? null : { kind: "handoff", action: "pr-ask-review", text: PR_READ_FIRST_LABELS["pr-ask-review"], at: at2 };
+  const kept2 = lastOfKept(dismissed.earlierPresses);
+  if (at2 === void 0) return kept2 ?? null;
+  return kept2 ? { ...kept2, reviewAskedAt: at2 } : { kind: "handoff", action: "pr-ask-review", text: PR_READ_FIRST_LABELS["pr-ask-review"], at: at2 };
 }
 
 // ../core/view/review-wait.ts
@@ -6754,14 +6833,7 @@ function canAskReview(pr, { last, isSent, now }) {
   if (requestedAt === void 0 || pr.isYours !== true || !waitsForApproval(pr, isSent)) return false;
   return now - waitsSince(requestedAt, reviewAskedAt(last)) >= REVIEW_WAIT_MS;
 }
-function askFeedback(pr, { last, turns, now }) {
-  if (last === void 0) return null;
-  const isReadShown = last.result?.action === "pr-ask-review" && last.result.state !== "done";
-  if (!isReadShown && last.action !== "pr-ask-review") return null;
-  const isReadSince = last.result?.state === "failed" && (pr.fetchedAt ?? 0) > last.result.at;
-  const shown = isReadShown && !isReadSince ? last : { ...last, result: void 0 };
-  return feedbackOf(prMarkId(pr.ref), shown, void 0, turns, now);
-}
+var askFeedback = (pr, { last, turns, now }) => actionStatus(prMarkId(pr.ref), last, "pr-ask-review", { turns, now }, pr.fetchedAt);
 function waitingText(since, now) {
   const waited = now - since;
   const days = Math.floor(waited / REVIEW_WAIT_MS);
@@ -6855,7 +6927,7 @@ function threadActions(pr, t, presses, outside = null) {
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt);
   const on = { ref: pr.ref, thread: t.id };
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.last, pr.ref, t.id)),
+    ...retryAction(prRetryOf(row.sent, pr.ref, t.id)),
     {
       press: { action: "thread-address", ...on },
       label: again(row, "thread-address", "Address"),
@@ -6914,7 +6986,7 @@ function checkActions(pr, c, presses, outside = null) {
     }
   ];
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.last, pr.ref, null, on.check)),
+    ...retryAction(prRetryOf(row.sent, pr.ref, null, on.check)),
     ...mainMove,
     {
       press: { action: "log", ...on },
@@ -6956,7 +7028,7 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = nu
     ] : []
   ];
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.last, pr.ref, null)),
+    ...retryAction(prRetryOf(row.sent, pr.ref, null)),
     ...moves.map((m, n) => ({ ...m, emphasis: n === 0 ? "primary" : "normal" })),
     {
       press: { action: "pr-open", ref: pr.ref },
@@ -7110,9 +7182,9 @@ function linksOf(work, targets, waitsOn2 = []) {
   return [...prs, ...findings.slice(0, Math.max(0, LINK_ROWS - prs.length))];
 }
 function subjectLinksOf(x, isHeld, targets, waitsOn2) {
-  const isWaiting = x.status === "waits-on-other" || isHeld;
+  const isWaiting2 = x.status === "waits-on-other" || isHeld;
   const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
-  const holding = isWaiting ? waitsOn2 : waitsOn2.filter((ref) => !drafts.has(ref.toLowerCase()));
+  const holding = isWaiting2 ? waitsOn2 : waitsOn2.filter((ref) => !drafts.has(ref.toLowerCase()));
   return linksOf(x, targets, holding);
 }
 var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
@@ -7268,10 +7340,10 @@ var isChildWorkingFor = (m, o) => {
 function withStatusOfWork(m, o) {
   if (!isOpen(m)) return m;
   const openWork2 = servingOf(m, o).filter(isOpen);
-  const isWaiting = (x) => x.status === "waits-on-other";
+  const isWaiting2 = (x) => x.status === "waits-on-other";
   const isAnyWorking = isChildWorkingFor(m, o) || openWork2.some((x) => x.status === "working");
-  const isEveryWaiting = openWork2.length > 0 && openWork2.every(isWaiting);
-  const hasStartedByWaiting = m.status === "queued" && openWork2.some(isWaiting);
+  const isEveryWaiting = openWork2.length > 0 && openWork2.every(isWaiting2);
+  const hasStartedByWaiting = m.status === "queued" && openWork2.some(isWaiting2);
   if (isAnyWorking) return { ...m, status: "working" };
   return isEveryWaiting || hasStartedByWaiting ? { ...m, status: "waits-on-other" } : m;
 }
@@ -7753,11 +7825,9 @@ var ACTION_KEYS = {
   dismiss: "x",
   discard: "x"
 };
-function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConversation = false) {
+function actionsOf(row, { last, pressing, out, again: again2 }, state, isUndoOut = false, canScrollConversation = false) {
   const { id, item, steps: steps2 } = row;
-  const pressing = pressOutAction(last, feedback);
-  const out = outAction(last, feedback);
-  const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing === "explain";
+  const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing.includes("explain");
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== void 0 && !isFirstExplanationOut;
   const iconOf = (press) => {
     if (press.action === "done") return "done";
@@ -7769,7 +7839,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
     const icon = iconOf(press);
     return {
       press,
-      label: press.action !== "type" && isAgain(last, pressAction, pressing === pressAction) ? `${label} again` : label,
+      label: press.action !== "type" && again2.includes(pressAction) ? `${label} again` : label,
       kind,
       emphasis: flags.isPrimary || press.action === "address" ? "primary" : press.action === "type" || press.action === "discuss" || press.action === "explain" || press.action === "show-explanation" || press.action === "compare" || press.action === "dismiss" || press.action === "discard" ? "quiet" : "normal",
       ...icon ? { icon } : {},
@@ -7777,7 +7847,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
       isFolded: flags.isFolded ?? false,
       isFollowUp: FOLLOW_UPS.has(press.action),
       ...ACTION_KEYS[press.action] ? { hotkey: ACTION_KEYS[press.action] } : {},
-      isOut: out === pressAction || press.action === "undo" && isUndoOut
+      isOut: out.includes(pressAction) || press.action === "undo" && isUndoOut
     };
   };
   if (state.is === "settled")
@@ -8041,9 +8111,8 @@ function inboxView({
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions2 = actionsOf(
       row,
-      last,
+      rowPresses(row.id, last, { turns, now }, { reportedAt: row.item?.reportedAt }),
       state,
-      pressFeedbackIn(row.id, state, last, turns, now, row.item?.reportedAt),
       undoOut.includes(row.id),
       canScrollConversation
     );
@@ -8586,9 +8655,9 @@ function waitingWorkOf(m, work) {
   const { o, items } = work;
   const isPr = (link2) => link2.to.tab === "prs";
   return servingOf2(o, m).filter((x) => {
-    const isWaiting = isOpen(x) && x.status === "waits-on-other";
+    const isWaiting2 = isOpen(x) && x.status === "waits-on-other";
     const isSaidByAsk = asksLinkedTo(items, o.askSubjects, x.id).length > 0;
-    return isWaiting && !isSaidByAsk && !linksOfWork(x, work).some(isPr);
+    return isWaiting2 && !isSaidByAsk && !linksOfWork(x, work).some(isPr);
   });
 }
 var isAskJustClosed = (m, { o, items }) => isHeldByAsk(o, m, o.askSubjects, (ask) => !items.some((i) => i.id === ask));
@@ -9124,8 +9193,8 @@ function goingText(x) {
   if (x.isGoalWorkRunning) return null;
   if (!x.isStepHeld) return x.hold;
   const end = newestTurnEnd(x.s.presence);
-  const isWaiting = x.isAllWorkEnded && end?.how === "finished";
-  return isWaiting ? `The work stopped at ${momentText(end.at, x.now)} and waits for you.` : null;
+  const isWaiting2 = x.isAllWorkEnded && end?.how === "finished";
+  return isWaiting2 ? `The work stopped at ${momentText(end.at, x.now)} and waits for you.` : null;
 }
 function stepsSummary(x) {
   const isGoalOpen = x.goal !== null && !x.goal.isMet;
@@ -9536,7 +9605,7 @@ function standsText(pr, { sync, isSent }) {
 function pressedMove(pr, action, presses) {
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt);
   const isOut = row.out.includes(action);
-  if (!isOut && prRetryOf(row.last, pr.ref, null)?.press.action !== action) return void 0;
+  if (!isOut && prRetryOf(row.sent, pr.ref, null)?.press.action !== action) return void 0;
   return {
     press: { action, ref: pr.ref },
     label: again(row, action, PR_READ_FIRST_LABELS[action]),
@@ -9580,11 +9649,13 @@ function handOffOn(ref, rowId, action) {
   return move !== void 0 && rowId === prMarkId(ref) ? { action: move, ref } : null;
 }
 function moveStillOut(pr, presses) {
-  const outs = Object.entries(presses.lastActions).flatMap(([rowId, { action, at: at2 }]) => {
-    const press2 = handOffOn(pr.ref, rowId, action);
-    const isOut = press2 !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action);
-    return isOut ? [{ press: press2, at: at2 }] : [];
-  });
+  const outs = Object.entries(presses.lastActions).flatMap(
+    ([rowId, last]) => pressesOf(last).flatMap(({ action, at: at2 }) => {
+      const press2 = handOffOn(pr.ref, rowId, action);
+      const isOut = press2 !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action);
+      return isOut ? [{ press: press2, at: at2 }] : [];
+    })
+  );
   const [latest2] = outs.toSorted((x, y) => y.at - x.at);
   if (latest2 === void 0) return void 0;
   const { press } = latest2;
@@ -9594,7 +9665,7 @@ function moveOf(pr, on) {
   const { presses } = on;
   const moves = movesOf2(pr, on);
   const isFailed = ({ press }) => isLinePress(press) && pressNote(pr, press, presses) !== null;
-  const isNew = ({ press }) => presses.lastActions[pressRowId(press)]?.action !== press.action;
+  const isNew = ({ press }) => !pressesOf(presses.lastActions[pressRowId(press)]).some((p) => p.action === press.action);
   const out = moves.find((a) => a.isOut) ?? moveStillOut(pr, presses);
   return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0];
 }
@@ -9602,9 +9673,9 @@ function keyOf2(move, presses) {
   if (move === void 0 || !isLinePress(move.press)) return null;
   const { press, label, kind, isOut } = move;
   const rowId = pressRowId(press);
-  const last = presses.lastActions[rowId];
-  const isLastSent = last?.action === press.action;
-  const outLabel = pressOutLabel(press.action, label, isLastSent ? sentFeedback(rowId, last, presses) : null);
+  const sent = messagePressOf(presses.lastActions[rowId], press.action);
+  const status = sent ? pressStatus(rowId, sent, presses.turns, presses.now) : null;
+  const outLabel = pressOutLabel(press.action, label, status);
   return {
     press,
     label: isOut ? outLabel : label,
@@ -9615,20 +9686,15 @@ function keyOf2(move, presses) {
     ...isOut ? { isOut: true } : {}
   };
 }
-function pressNote(pr, press, { lastActions, turns, now }) {
+function pressNote(pr, press, presses) {
   const rowId = pressRowId(press);
-  const last = lastActions[rowId];
-  const isOwnResult = last?.result?.action === press.action;
-  if (last === void 0 || !(isOwnResult || last.action === press.action)) return null;
-  const isReadSince = last.result?.state === "failed" && (pr.fetchedAt ?? 0) > last.result.at;
-  const shown = isOwnResult && !isReadSince ? last : { ...last, result: void 0 };
-  const f = feedbackOf(rowId, shown, void 0, turns, now);
+  const f = actionStatus(rowId, presses.lastActions[rowId], press.action, presses, pr.fetchedAt);
   if (f === null || !(isFailure(f) || f.is === "unconfirmed")) return null;
   return { text: feedbackText(f, "desktop"), tone: feedbackTone(f) };
 }
 function openingOf(last, now) {
-  const result = last?.result;
-  if (result?.action !== "pr-open") return null;
+  const result = pressesOf(last).find((press) => press.action === "pr-open")?.result;
+  if (result === void 0) return null;
   if (result.state === "pending") return "opening";
   return result.state === "done" && now - result.at < SETTLED_MS ? "opened" : null;
 }
@@ -9715,13 +9781,9 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
 
 // ../core/view/session-view.ts
 var PRESS_TIMEOUT_MS = 6e4;
-function withoutStaleResult(last, now) {
-  if (last.result?.state !== "pending" || now - last.result.at < PRESS_TIMEOUT_MS) return last;
-  const { result: _result, ...rest } = last;
-  return rest;
-}
 function withoutStalePending(lastActions, now) {
-  return Object.fromEntries(Object.entries(lastActions).map(([id, last]) => [id, withoutStaleResult(last, now)]));
+  const isStale = ({ state, at: at2 }) => state === "pending" && now - at2 >= PRESS_TIMEOUT_MS;
+  return Object.fromEntries(Object.entries(lastActions).map(([id, last]) => [id, withoutResults(last, isStale)]));
 }
 var STORED_KEYS = /* @__PURE__ */ new Set([
   "id",
@@ -9861,8 +9923,8 @@ function completedAttempt(state, deliveryId, outcome) {
   }
   if (outcome.state === "taken-back") {
     const session2 = withMessageWaiting(state, deliveryId, outcome.reason);
-    const isWaiting = (id) => Object.values(session2.lastActions).some((a) => a.commandId === id && a.delivery?.state === "held");
-    return { session: session2, carried: { ids: ids.filter((id) => !isWaiting(id)), arrived: false } };
+    const isWaiting2 = (id) => Object.values(session2.lastActions).some((a) => a.commandId === id && a.delivery?.state === "held");
+    return { session: session2, carried: { ids: ids.filter((id) => !isWaiting2(id)), arrived: false } };
   }
   const withRecord2 = (change) => ({
     ...state,
@@ -9891,7 +9953,9 @@ function rowsInPlace(s, now = Date.now(), viewers = {}) {
     ...pendingCommandRows(s)
   ]);
   for (const [id, last] of Object.entries(s.lastActions)) {
-    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isMessageOnItsWay(last, s);
+    const isSending = pressesOf(last).some(
+      (press) => isSendOnItsWay(pendingDeliveryAt(press, now)) || isMessageOnItsWay(press, s)
+    );
     if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id);
   }
   const told = new Set(s.told.closed);
@@ -10966,7 +11030,7 @@ function compacted(s) {
   return { ...s, told: { ...s.told, inbox: null } };
 }
 function notePrompt(host, s, text3, isOpen2, delegate, isFromPerson = true, now = null) {
-  const matched = withTextArrived(s, text3);
+  const matched = withTextArrived(s, text3, "next-turn");
   const r = recordPrompt(
     host,
     startTurn(matched.state),
@@ -11937,12 +12001,13 @@ function cutSummaryText(text3, max = 140) {
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
 }
-function toSummaryRowFeedback(row, s) {
-  const last = s.lastActions[row.id];
+function toSummaryRowFeedback(row, view, s, now) {
+  const read = { reportedAt: row.item?.reportedAt };
+  const { out, again: again2 } = rowPresses(row.id, view.lastActions[row.id], { turns: s.presence, now }, read);
   const f = row.feedback;
-  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
+  const explained = again2.includes("explain");
   if (!f) return explained ? { text: "", explained: true } : null;
-  const isExplaining = outAction(last, f) === "explain";
+  const isExplaining = out.includes("explain");
   return {
     text: cutSummaryText(feedbackText(f, "herdr", row.otherMachine?.name ?? null), 100),
     tone: feedbackTone(f),
@@ -11958,14 +12023,14 @@ function toOptionDescriptions(options, descriptions) {
   });
   return noted.length > 0 ? Object.fromEntries(noted) : null;
 }
-function toSummaryAsk(s, row, view, openDialog, links) {
+function toSummaryAsk(s, row, view, openDialog, links, now) {
   const item = row.item;
   const isDialog = row.type === "dialog";
   const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
   const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
   const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
-  const feedback = toSummaryRowFeedback(row, s);
+  const feedback = toSummaryRowFeedback(row, view, s, now);
   const options = (item?.options ?? []).slice(0, MAX_OPTIONS);
   const optionDescriptions = toOptionDescriptions(options, item?.optionDescriptions ?? {});
   return {
@@ -11991,9 +12056,9 @@ function toSummaryAsk(s, row, view, openDialog, links) {
   };
 }
 var MAX_FINDING_TITLE = 140;
-function toSummaryFinding(row, view, s) {
+function toSummaryFinding(row, view, s, now) {
   if (!row.finding) return null;
-  const feedback = toSummaryRowFeedback(row, s);
+  const feedback = toSummaryRowFeedback(row, view, s, now);
   return {
     id: row.id,
     kind: row.finding.kind,
@@ -12013,7 +12078,7 @@ function isUnconfirmed(s, c) {
 }
 var toSummarySettled = (s) => s.ledger.closed.filter((c) => closedState(c) !== "lapsed" && !isAskedForChoices(c) && !isUnconfirmed(s, c)).slice(-MAX_CLOSED).map((c) => c.id);
 function toSummaryHandedOff(s, listed) {
-  const { items, findings, closed, closedFindings, turn } = s.ledger;
+  const { items, findings, closed, closedFindings } = s.ledger;
   const askOf = (kind, ask, at2) => ({
     kind,
     title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
@@ -12026,7 +12091,7 @@ function toSummaryHandedOff(s, listed) {
   });
   const canReopen = (c) => isUnconfirmed(s, c);
   const byId = new Map([
-    ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
+    ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, s)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
     ...closedFindings.filter(canReopen).map((f) => [f.id, findingOf(f.title, f.at)]),
     ...items.map((i) => [i.id, askOf(i.kind, i.ask, i.at)]),
     ...findings.map((f) => [f.id, findingOf(f.title, f.at)])
@@ -12122,8 +12187,9 @@ function sessionSummaryOf(input) {
       } : null
     });
   }
-  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links));
-  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
+  for (const r of openAskRows(view))
+    asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links, input.writtenAt));
+  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s, input.writtenAt)).filter((f) => f !== null);
   const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map((row) => row.id)));
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
   const delegates = toSummaryDelegates(s, links);
@@ -13336,8 +13402,8 @@ function agyDialogOutcome(questions, result, error) {
 
 // src/unread.ts
 function unreadIds(s) {
-  const isWaiting = (x) => x.phase !== "uncertain" && x.phase !== "accepted";
-  const typed = s.sent.flatMap((x) => x.deliveryId !== null && isWaiting(x) ? [x.deliveryId] : []);
+  const isWaiting2 = (x) => x.phase !== "uncertain" && x.phase !== "accepted";
+  const typed = s.sent.flatMap((x) => x.deliveryId !== null && isWaiting2(x) ? [x.deliveryId] : []);
   return [.../* @__PURE__ */ new Set([...s.held.map((h) => h.deliveryId), ...typed])];
 }
 function refusedUnread(s, deliveryIds, reason) {
