@@ -1,5 +1,6 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import type { SameFindings } from '../../core/view/same-findings'
 import type { PressedRow } from '../../core/view/still-page'
 import type { SettledRow } from '../../core/view/scoped-settled'
 import type { ShownTab } from '../../core/view/tabs'
@@ -53,6 +54,9 @@ export type RowInputs = TabRows &
     scope: Scope
     listed: Listed
     tree: SessionTree
+    /** The findings of two sessions that name the same fault. */
+    same: SameFindings
+    rowless: readonly SessionKey[]
     sessions: ReadonlyMap<SessionKey, RowSession>
     /** The rows a press settled that keep their place. */
     settled: SettledBySession
@@ -83,7 +87,7 @@ export type RowInputs = TabRows &
   }
 
 export function sessionInputs(
-  { summaries, degraded, unread, terminals, tree, followedKey }: Sessions,
+  { summaries, degraded, unread, terminals, tree, followedKey, same, rowless }: Sessions,
   provider: HerdrProvider,
   settled: SettledViews,
 ) {
@@ -96,6 +100,8 @@ export function sessionInputs(
     listed: { summaries, degraded, unread, terminals },
     sessions,
     tree,
+    same,
+    rowless,
     followedKey,
     settled: settled.rowsBySession(sessions.values()),
     broughtBack: settled.broughtBack,
@@ -175,6 +181,8 @@ const INPUTS: Rules<RowInputs> = {
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
+  same: replaced,
+  rowless: items,
   sessions: mapOf(fieldsOf(SESSION)),
   settled: mapOf<readonly SettledRow[]>(replaced),
   broughtBack: replaced,

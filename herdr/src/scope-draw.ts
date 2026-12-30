@@ -3,7 +3,8 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { rowAfterClose } from '../../core/view/action-plan'
 import { namedIn } from '../../core/view/go-there'
 import type { ShownOrder } from '../../core/view/scoped-cards'
-import type { ScopedView } from '../../core/view/scoped-view'
+import type { SameFinding } from '../../core/view/same-findings'
+import { scopedRowKey, type ScopedView } from '../../core/view/scoped-view'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import { isKeyStop } from './blocks'
@@ -173,14 +174,17 @@ function drawPageRows(
  * project or session on one line. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
-  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds } = inputs
-  const view = scopedViewOf({ ...listed, tree, followedKey }, scope, settled)
+  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds, rowless } = inputs
+  const isTypedOn = ({ lower }: SameFinding) => inputs.typing === `scoped:${scopedRowKey(lower.sessionKey, lower.id)}`
+  const same = inputs.same.filter(pair => !isTypedOn(pair))
+  const held = { ...listed, tree, followedKey, same, rowless }
+  const view = scopedViewOf(held, scope, settled)
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
   const namedBy = namedIn(tree)
   let everySession: ScopedView | null = null
-  const every = () => (everySession ??= scopedViewOf({ ...listed, tree, followedKey }, { kind: 'all' }, settled))
+  const every = () => (everySession ??= scopedViewOf(held, { kind: 'all' }, settled))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
     const { broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs

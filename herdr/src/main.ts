@@ -66,14 +66,14 @@ import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
 const calls = { exec, hc, readTextFile, writeTextFile, home, appHome }
-const { queueIo, typedIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls)
+const { queueIo, typedIo, sameIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls)
 
 const isChecking = checkingOf(herdr)
 
 const focusedTerminal = () => focused()?.terminal ?? null
 
 export default class Inbox extends View implements PagePane {
-  static store = new SessionStore(typedIo)
+  static store = new SessionStore(typedIo, sameIo)
   tab: string | null = null
   private readonly ownTab = new OwnTab(herdr)
   last: string | null = null

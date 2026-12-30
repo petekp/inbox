@@ -4,7 +4,8 @@ import { parentClaims, type ParentClaims } from '../../core/remote/session-paren
 import type { Result } from '../app.contract'
 import type { SessionBinding } from './binding'
 import type { Terminal } from './core'
-import { emptyFederatedSummary, onePerSession } from './federation'
+import { emptyFederatedSummary } from './federation'
+import { onePerSession } from './one-per-session'
 import { withParents, type HerdrMember } from './session-parents'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
