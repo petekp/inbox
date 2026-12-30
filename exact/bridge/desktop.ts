@@ -11,6 +11,7 @@ import { isSessionFile } from '../../core/view/session-files'
 import type { CompanionRequest, CompanionView } from '../../core/remote/companion-protocol'
 import type { ViewPreferences } from './collapse-view'
 import type { CurrentView } from './view'
+import type { NamedFrom } from './row-view'
 import type { Result } from '../app.contract'
 import { entryAttention } from './local-sessions'
 import { sessionDisplayName } from '../../core/domain/session-tree'
@@ -294,6 +295,7 @@ export async function desktopView(
   viewerId: string,
   preferences: ViewPreferences,
   opened: boolean,
+  readNamed?: () => Promise<NamedFrom | null>,
 ): Promise<CurrentView> {
   const read = (await desktopRequest(binding, {
     version: 1,
@@ -331,6 +333,7 @@ export async function desktopView(
       published: read.session,
       agent: 'Codex',
       signInHost: 'codex',
+      readNamed,
       name: sessionDisplayName(read.name),
       connected: true,
       waiting: false,

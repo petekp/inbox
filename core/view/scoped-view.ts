@@ -1,12 +1,9 @@
 import {
-  askUrgencyTier,
   buildSessionTree,
-  compareSummaryAsks,
   hasLiveSession,
   isGenericName,
   resolveScope,
   sessionDisplayName,
-  type AskUrgencyTier,
   type OrphanProvenance,
   type Scope,
   type SessionKey,
@@ -19,6 +16,7 @@ import {
   type SummaryStep,
   type TreeNode,
 } from '../domain/session-tree'
+import { askUrgencyTier, compareSummaryAsks, type AskUrgencyTier } from '../domain/ask-order'
 import { withToolInWords } from '../domain/claude-tool-words'
 import { consolidateDegraded, type DegradedSource, type ScopedDegradedSource } from './degraded'
 import { settledAsk, settledFinding, type SettledRow } from './scoped-settled'

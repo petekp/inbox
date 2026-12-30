@@ -50,7 +50,12 @@ export type Item = {
   points?: Point[]
   /** The milestone this question offers to start. Only the item of the ledger's `milestoneOffer` has it. */
   startsMilestone?: string
+  /** The question or task of another session that its text sends the person to. It closes once that one is settled. */
+  waitsFor?: WaitsFor
 }
+
+/** Question or task `id` of session `session`, called `title` there. It was open when text `ask` was matched to it. */
+export type WaitsFor = { session: string; id: string; ask: string; title?: string }
 
 /**
  * The offer to start the milestone `item.startsMilestone`, which the agent left to the person. `item` is in the ledger's

@@ -33,6 +33,7 @@ type SessionWriteCalls = Pick<
   | 'publishStatus'
   | 'syncLook'
   | 'tellAway'
+  | 'lookForNamed'
 >
 
 /**
@@ -131,6 +132,7 @@ export async function commit(
   if (before.ledger.overview === null && after.ledger.overview !== null) void m.syncLook()
   void m.publishStatus()
   void m.tellAway()
+  void m.lookForNamed()
   void m.sendUi(['read'])
 
   return committed

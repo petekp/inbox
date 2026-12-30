@@ -13,8 +13,9 @@ import type { OtherMachine } from '../../core/domain/other-machine'
 import { sessionDisplayName } from '../../core/domain/session-tree'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { footerError } from '../../core/view/view'
-import { projectRowGroups } from './row-view'
-import type { AllowedAction, ViewIdentity } from './row-view'
+import { projectRowGroups, reachesAgent } from './row-view'
+import type { AllowedAction, NamedFrom, ViewIdentity } from './row-view'
+import { isSentElsewhere } from '../../core/domain/named-asks'
 import { sessionView } from '../../core/view/session-view'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
@@ -54,6 +55,8 @@ type ProjectionSource = {
   isTrimmed?: boolean
   hooksTrust?: HooksTrust | null
   otherMachine?: OtherMachine | null
+  /** Reads the other sessions, which happens only while an open ask reads as naming one. */
+  readNamed?: () => Promise<NamedFrom | null>
   /** The session as its host holds it, which a press's row versions are hashed from, as `asSaved` says. */
   published: Session
 }
@@ -111,6 +114,7 @@ export async function projectInbox(
       ]),
     )
     .digest('hex')
+  const namesAnother = state.ledger.items.some(isSentElsewhere)
   const groups = projectRowGroups(
     binding,
     view,
@@ -121,6 +125,7 @@ export async function projectInbox(
     collapsedView.offer,
     source.agent,
     source.isSendHeld === true,
+    namesAnother ? ((await source.readNamed?.()) ?? null) : null,
   )
   const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
@@ -233,7 +238,7 @@ type ProjectedSnapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connect
 function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
   const gate = (action: ProjectedSnapshot['asks'][number]['actions'][number]) => ({
     ...action,
-    disabled: action.disabled || (action.command !== 'options' && action.command !== 'local'),
+    disabled: action.disabled || reachesAgent(action),
   })
   const buttons = (values: ProjectedSnapshot['asks'][number]['actions']) => values.map(gate)
   const rows = (values: ProjectedSnapshot['asks']) =>

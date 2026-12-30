@@ -26,6 +26,7 @@ import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
 import { asksBelowReader } from '../../core/remote/asks-below'
+import { runningSessionReads } from '../../core/remote/running-sessions'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { AWAY_CHECK_MS } from '../../node-host/away-watch'
 import type { UpdateMode } from '../../node-host/detached-update'
@@ -151,6 +152,12 @@ export function createHandler(
       localFiles: summaryFiles(log),
     }),
     asksBelow: asksBelowReader(herdrTarget(process.env), run, summaryFiles(log), localStateFolder(process.env)),
+    runningSessions: runningSessionReads(
+      herdrTarget(process.env),
+      run,
+      summaryFiles(log),
+      localStateFolder(process.env),
+    ),
     herdrSession: herdrClaimedSession(process.env, dir),
     openCatchUp: startUpdate && {
       codexHome,

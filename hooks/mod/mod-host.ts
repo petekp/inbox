@@ -42,6 +42,7 @@ type HostCalls = Pick<
   | 'publishStatus'
   | 'syncLook'
   | 'tellAway'
+  | 'lookForNamed'
   | 'fetchPrs'
 >
 

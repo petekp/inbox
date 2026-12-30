@@ -2,6 +2,7 @@ import type { Item, Closed, PressKind, Finding } from '../../types'
 import { closedState } from '../domain/ledger-close'
 import type { ClosedState } from '../domain/ledger-close'
 import { ago, cutLine } from '../domain/text'
+import type { NamedSession } from '../domain/named-session'
 import { capitalized } from '../domain/press-labels'
 import type { HelpStep } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
@@ -126,8 +127,11 @@ export const ROW_COPY = {
  */
 export const STOPPED_REASON = 'you stopped this session. It takes inbox messages again after you write to it.'
 
-/** The button that shows the session a message was not sent to, so the person can type there. */
-export type SessionKey = { label: string; emphasis: 'normal' }
+/**
+ * The button that shows the session a message was not sent to, so the person can type there. With `to`, it shows the
+ * session the row's text names, on the asks that text can mean.
+ */
+export type SessionKey = { label: string; emphasis: 'primary' | 'normal'; to?: NamedSession }
 
 /**
  * A look that shows the session from outside it, as the Herdr look does. `isSendHeld` says Claude Code holds the

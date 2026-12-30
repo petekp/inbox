@@ -184,6 +184,8 @@ export type Mod = {
   publishStatus: (isEnding?: boolean, isExit?: boolean) => Promise<boolean>
   /** Tells the person who is away what changed, as `tellAway` in `hooks/mod/mod-updates.ts` does. */
   tellAway: () => Promise<void>
+  /** Looks at once for what a new ask that names another session means there, as `hooks/mod/mod-named-asks.ts` does. */
+  lookForNamed: () => Promise<void>
   /** Starts or ends the Status look, as `syncLook` in `hooks/mod/mod-pane-open.ts` does. */
   syncLook: (isOpen?: boolean) => Promise<void>
   /** The SessionHost for `owner`, as `hostOf` in `hooks/mod/mod-host.ts` builds it. */

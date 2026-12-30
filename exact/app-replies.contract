@@ -189,6 +189,8 @@ members App
     if key.startsWith("options:")
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, options=activePlace.options.filter(x => x != row).concat([row]))])
       navigationRevision = navigationRevision + 1
+    else if key.startsWith("session:")
+      goToAsk(key)
     else if input and not draftsLoaded
       askForReplies()
     else if input

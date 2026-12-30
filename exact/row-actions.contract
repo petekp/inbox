@@ -122,9 +122,9 @@ component RowActionButton
   derive isSent = a.key == submittedKey and isSendingRow
   derive isOutState = a.out or isSent
   // A press that only opens something can be taken back, so it need not wait while the list moves.
-  derive actsAtOnce = not a.input and a.command != "options" and a.command != "local"
+  derive actsAtOnce = not a.input and a.command != "options" and a.command != "local" and a.command != "session"
   derive isDisabled = a.disabled or disconnected or isSent
-  derive isHeld = (isListGliding and actsAtOnce) or (pending and a.command != "options") or (a.command == "local" and localActive)
+  derive isHeld = (isListGliding and actsAtOnce) or (pending and a.command != "options" and a.command != "session") or (a.command == "local" and localActive)
   view
     if a.command == "local"
       ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, held=isHeld, dimmed=isOutState, testId=`action-${a.key}`, onPress=onLocal(a, session, item.id, item.version))

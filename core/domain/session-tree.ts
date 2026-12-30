@@ -9,8 +9,6 @@ export type SessionMode = 'supervisor' | 'coordinator' | 'subordinate' | 'delega
 
 export type SessionState = 'running' | 'waiting' | 'idle' | 'stopped' | 'ended' | 'unreachable'
 
-export type AskUrgencyTier = 1 | 2 | 3
-
 export type SummaryRowFeedback = {
   text: string
   tone?: string | null
@@ -142,6 +140,8 @@ export type SessionSummary = {
   findings: readonly SummaryFinding[]
   /** Absent from an earlier build's summary. */
   handedOff?: readonly SummaryHandedOff[]
+  /** The ids of the questions and tasks settled last. Absent from an earlier build's summary. */
+  settled?: readonly string[]
   prs: readonly SummaryPr[]
   delegates: readonly SummaryDelegate[]
   /** The session carries the coordinator label. `role` also says coordinator for one that only ran a helper. */
@@ -350,27 +350,6 @@ export function herdrSessionTitle(opts: {
   const title = cleanDisplayCandidate(opts.title)
   if (title) return title
   return sessionDisplayName(opts.name, opts.fallback)
-}
-
-/** Tier 1 = stops/permissions/dialogs; Tier 3 = design choices & desktop-only tasks; Tier 2 = quick asks & tasks. */
-export function askUrgencyTier(ask: SummaryAsk): AskUrgencyTier {
-  if (ask.kind === 'stop' || ask.kind === 'permission' || ask.kind === 'dialog') return 1
-  if (ask.isDesignChoice || ask.desktopOnly) return 3
-  return 2
-}
-
-/** Deterministic comparator for asks in `desktop` or `mobile` triage order. */
-export function compareSummaryAsks(
-  a: { sessionKey: SessionKey; ask: SummaryAsk },
-  b: { sessionKey: SessionKey; ask: SummaryAsk },
-  mode: 'desktop' | 'mobile',
-): number {
-  if (mode === 'mobile') {
-    const tierDiff = askUrgencyTier(a.ask) - askUrgencyTier(b.ask)
-    if (tierDiff !== 0) return tierDiff
-  }
-  if (a.ask.at !== b.ask.at) return a.ask.at - b.ask.at
-  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id)
 }
 
 function rawParentOf(summary: SessionSummary): SessionKey | null {

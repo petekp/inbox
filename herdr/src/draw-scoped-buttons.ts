@@ -107,6 +107,8 @@ export function plannedButtons(
         }),
         ...(step.isResult ? { isOption: true as const } : {}),
       }
+    if (step.is === 'go-to-ask')
+      return button(`${rowKey} named`, GO_THERE, step.emphasis, { is: 'goToAsk', to: step.to }, hotkey)
     if (step.is === 'go-to-session') {
       const id = `${rowKey} session`
       actions.set(id, {

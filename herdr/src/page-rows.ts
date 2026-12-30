@@ -1,3 +1,5 @@
+import type { NamedSession } from '../../core/domain/named-session'
+import type { SessionKey } from '../../core/domain/session-tree'
 import { drawnLists, latestUndo, steppedIndex, tabUndos } from '../../core/view/action-plan'
 import { isScopedRowId } from '../../core/view/scoped-plan'
 import type { SessionView } from '../../core/view/session-view'
@@ -8,11 +10,14 @@ import type { Block, Button } from './blocks'
 import { buttonEvents, reopenEvents, titleClickEvents } from './controller'
 import { isOwnTabEmpty } from './draw'
 import { stopScreenOf } from './draw-stop'
+import { showNamed } from './go-to-ask'
 import type { LookContext } from './look-presses'
 import type { PanePages } from './pane-pages'
+import { openPointsEvents } from './points-field'
 import type { TabRows } from './row-inputs'
 import type { DrawnRows } from './scope-draw'
 import type { HereIoOf } from './scope-context'
+import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 import type { UsedTabs } from './used-tabs'
@@ -114,6 +119,19 @@ type PressedPane = {
   stay(): void
   focusTerminal(terminal?: string): void
   hereIo: HereIoOf
+  readonly scopes: Pick<ScopeController, 'provider' | 'goToAsk'>
+}
+
+const openAt = (pane: PressedPane, key: SessionKey, steps: UiEvent[], { id }: Button, cx: LookContext) =>
+  pane.movePage(pane.nextPages().place, pages => pages.openAt(key, steps, cx, id), cx)
+
+/** Takes the person to the session `to` names, or opens its page here when its terminal has no pane to go to. */
+function goToNamed(pane: PressedPane, to: NamedSession, button: Button, cx: LookContext): void {
+  const { provider, goToAsk } = pane.scopes
+  const terminal = provider.entryOf(to.key)?.terminal
+  const isThere = terminal != null && goToAsk.go(to, terminal, Date.now())
+  if (!isThere) return openAt(pane, to.key, showNamed(to), button, cx)
+  cx.notify()
 }
 
 /** Presses `button` on the page or list `on` drew it on. */
@@ -128,8 +146,9 @@ export function pressDrawnButton(
   const { does } = button
   if (does.is === 'points' && does.session !== undefined && does.event.type === 'open-points') {
     const { session, event } = does
-    return pane.movePage(pane.nextPages().place, pages => pages.openPoints(session, event.id, cx, button.id), cx)
+    return openAt(pane, session, openPointsEvents(event.id), button, cx)
   }
+  if (does.is === 'goToAsk') return goToNamed(pane, does.to, button, cx)
   const from = listOf(on, button.id)
   if (does.is === 'type') pane.stay()
   if (from) {
