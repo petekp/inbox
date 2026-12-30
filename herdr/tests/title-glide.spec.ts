@@ -280,6 +280,15 @@ test("a row fades its title's lower lines as it settles and as Undo brings it ba
       ],
       3 * LINE_HEIGHT,
     ],
+    ...[128, 160, 208].map((leftAt): [string, Step[], number] => [
+      `undo to open, then left after ${leftAt} ms`,
+      [
+        [0, dismissed],
+        [0, openBefore, 'input'],
+        [leftAt, collapsed, 'input'],
+      ],
+      2 * LINE_HEIGHT,
+    ]),
   ]
   for (const [name, steps, box] of moves) {
     const { jumps, cuts, titles } = framesOf(steps, 900)

@@ -121,7 +121,8 @@ function shrinking({ live, tallForm, low, to, now }: Move, height: number): Titl
  * A row's title glide in this draw, from its last glide, what the title glide reads of the row as last drawn, `was`,
  * and now, `is`, the title's measured height, which is its tall form's while the row is open or its title moves, and
  * how many more ms the row's height holds from this draw, while its panel or its settled lines fade. A title whose
- * forms take the same height has no glide. An open that turns a close back grows the box from where it is. A glide
+ * forms take the same height has no glide. An open that turns a close back grows the box from where it is. A row left
+ * while its title still grows from one line grows it on to its closed form, unless lines past that form may show. A glide
  * lasts as long as its row moves (`isRowMoving`), since its lower lines fade with the row's panel.
  */
 export function stepTitle(
@@ -141,8 +142,11 @@ export function stepTitle(
   const whole: Move = { live, tallForm: 'whole', low: rest, to, now }
   const from = was?.height ?? rest
   if (is.isOpen && !wasOpen) return growing({ ...whole, low: Math.min(from, live?.low ?? from) }, from)
-  if (!is.isOpen && wasOpen) return isAbove(height, rest) ? shrinking(whole, height) : null
   const cut: Move = { live, tallForm: 'cut', low: LINE_PT, to, now }
+  const isStillOneLine = live !== null && live.isTaller && isAbove(rest, live.low)
+  const isWholeShown = isAbove(height, rest) && now >= (live?.fadesAt ?? Infinity)
+  if (!is.isOpen && wasOpen && isStillOneLine && !isWholeShown) return growing({ ...cut, to: rest }, from)
+  if (!is.isOpen && wasOpen) return isAbove(height, rest) ? shrinking(whole, height) : null
   const isLineChange = !is.isOpen && was !== null && was.isOneLine !== is.isOneLine
   if (isLineChange && !is.isOneLine) return isAbove(rest, LINE_PT) ? growing(cut, LINE_PT) : null
   if (isLineChange) return isAbove(height, LINE_PT) ? shrinking(cut, height) : null
