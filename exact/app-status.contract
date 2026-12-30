@@ -147,8 +147,23 @@ members App
     if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
       bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
+  derive isGoalFieldUnedited = replyVisible and replyIsGoal and draft == activeDraft.start
+  // A goal press closes a goal field that nobody has edited.
+  action pressOverGoalField(key: string)
+    let nextDrafts = drafts.filter(d => d.id != replyId)
+    interaction = interaction + 1
+    foldError = ""
+    clearHeldReply(replyId)
+    queuedReply = ""
+    drafts = nextDrafts
+    send stored = discardDraft(replyId, nextDrafts)
+    replyId = ""
+    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
+    navigationRevision = navigationRevision + 1
+    pressOnRow(key, "goal")
   action statusAction(item: StatusAction)
     let row = item.action == "type-choice" ? item.target : "goal"
+    let canPressStatus = not disconnected and not inbox.readOnly and not item.disabled and item.key != ""
     let opensField = (item.action == "type-goal" or item.action == "type-choice") and not item.disabled
     if opensField and not draftsLoaded
       askForReplies()
@@ -164,9 +179,9 @@ members App
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id)])
       navigationRevision = navigationRevision + 1
       focus(replyFieldId(row == "goal", nav.tab))
-    else if not disconnected and not inbox.readOnly and not item.disabled and item.key != ""
-      if item.action != "press" and replyVisible and replyIsGoal and draft == activeDraft.start
-        discard()
+    else if canPressStatus and item.action != "press" and isGoalFieldUnedited
+      pressOverGoalField(item.key)
+    else if canPressStatus
       choose(item.key, false, item.action == "press" ? item.target : "goal", item.action == "press" ? item.label : "Goal")
     else if item.action == "toggle-fold"
       toggleFold(item.target)
