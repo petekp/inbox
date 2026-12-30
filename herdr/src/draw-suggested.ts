@@ -33,14 +33,14 @@ export function suggestedBlocks(page: StatusPage, ui: Pick<StatusUi, 'isUnfolded
   return [
     {
       kind: 'heading',
-      id: 'suggested heading',
+      id: page.goal === null ? 'goal heading' : 'suggested heading',
       text: SUGGESTED_HEADING,
       count: null,
       mark: null,
       buttons: page.goal === null ? keyButtons(GOAL_KEYS_ID, goalKeyPlan(page)) : [],
       isLabel: true,
     },
-    headTitle('suggested goal', lead.text),
+    headTitle(page.goal === null ? 'goal text' : 'suggested goal', lead.text),
     headNote('suggested evidence', lead.evidence, 'muted'),
     ...lead.steps.map((step, n): Block => ({
       kind: 'status',
