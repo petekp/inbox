@@ -3740,7 +3740,7 @@ var CODEX = {
     "dialog-descriptions": { kind: "full" },
     "open-dialog-asks": {
       kind: "different",
-      reason: "The inbox saves the questions of Codex's dialog as rows. It refuses the call, so no dialog opens, while the Inbox tab is open or the session runs in Herdr. Codex runs no hook while an approval waits, or while a dialog the inbox let open waits, so neither is listed."
+      reason: "The inbox saves the questions of Codex's dialog as rows. It refuses the call, so no dialog opens, while the Inbox tab shows in the app's window, covered by another app or not, or the session runs in Herdr. Codex runs no hook while an approval waits, or while a dialog the inbox let open waits, so neither is listed."
     },
     "tool-output-urls": { kind: "full" },
     "pr-link-from-output": {

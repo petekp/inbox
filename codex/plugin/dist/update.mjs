@@ -13785,6 +13785,7 @@ var CODEX2 = {
 function isTabOpen2(s, now) {
   return isTabOpen(s.tabSeenAt, now);
 }
+var TAB_IN_VIEW_MS = POLL_MS + 1500;
 function patchFiles(patch) {
   return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
 }
@@ -13824,6 +13825,9 @@ function diagnosticLines(stderr) {
   const lines = stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line));
   return sliceTail(lines.join("\n"), DIAGNOSTIC_CHARS);
 }
+
+// src/tab-views.ts
+var OUT_OF_VIEW = { tabInViewAt: 0, tabCoveredApp: null };
 
 // src/state.ts
 function withSavedFailure(saved) {
@@ -13874,6 +13878,7 @@ function emptyState(sessionId) {
     cliPath: null,
     ...emptySession(),
     tabSeenAt: 0,
+    ...OUT_OF_VIEW,
     lookRows: {},
     shownTab: "needsYou",
     heard: NOTHING_HEARD,

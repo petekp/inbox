@@ -12066,6 +12066,14 @@ ${message2}
 function isTabOpen2(s, now) {
   return isTabOpen(s.tabSeenAt, now);
 }
+var TAB_IN_VIEW_MS = POLL_MS + 1500;
+function isTabInView(s, now) {
+  return s.tabInViewAt > 0 && now - s.tabInViewAt < TAB_IN_VIEW_MS;
+}
+var COVERED_TAB_SILENT_MS = 9e4;
+function coveredAppOf(s, now) {
+  return now - s.tabSeenAt < COVERED_TAB_SILENT_MS ? s.tabCoveredApp : null;
+}
 function notePrompt2(s, text3, now, delegate = null, isSubagent = false) {
   const answered = withDialogAnswers(s, text3, now);
   return notePrompt(CODEX2, answered, text3, isTabOpen2(s, now), delegate, false, isSubagent ? null : now);
@@ -12148,6 +12156,9 @@ function diagnosticLines(stderr) {
   return sliceTail(lines.join("\n"), DIAGNOSTIC_CHARS);
 }
 
+// src/tab-views.ts
+var OUT_OF_VIEW = { tabInViewAt: 0, tabCoveredApp: null };
+
 // src/state.ts
 function withSavedFailure(saved) {
   const f = saved.lastModelFailure;
@@ -12197,6 +12208,7 @@ function emptyState(sessionId) {
     cliPath: null,
     ...emptySession(),
     tabSeenAt: 0,
+    ...OUT_OF_VIEW,
     lookRows: {},
     shownTab: "needsYou",
     heard: NOTHING_HEARD,
@@ -13161,6 +13173,20 @@ async function quietPushPaths(run2, command, output, folder) {
   if (pushes.size <= pushedPaths(command, output).length || FAILED.test(output)) return [];
   const read = await Promise.all([...pushes.values()].map((through) => remotePathsIn(run2, folder, through)));
   return read.flat();
+}
+
+// src/host-app.ts
+var COMMAND_TIMEOUT_MS = 2e3;
+async function outputOf(run2, args) {
+  const r = await run2(args, { cwd: "/", timeoutMs: COMMAND_TIMEOUT_MS });
+  return r.code === 0 ? r.stdout : "";
+}
+var asnsIn = (text3) => text3.match(/ASN:0x[\da-f]+-0x[\da-f]+/gi) ?? [];
+var frontAsn = async (run2) => asnsIn(await outputOf(run2, ["lsappinfo", "front"]))[0] ?? null;
+async function isAppBehind(run2, app) {
+  if (!isPidRunning(app.pid)) return false;
+  const front = await frontAsn(run2);
+  return front !== null && front !== app.asn;
 }
 
 // src/dialog-taken.ts
@@ -14990,7 +15016,12 @@ async function handleHook(input, deps) {
       }
       if (tool === DIALOG_TOOL) {
         const delegate = () => deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? Promise.resolve(null);
-        const isShown = (s) => deps.herdrTerminal !== void 0 || isTabOpen2(s, now());
+        const coveredApp = await read().then(
+          (s) => coveredAppOf(s, now()),
+          () => null
+        );
+        const isTabCovered = coveredApp !== null && await isAppBehind(deps.run, coveredApp);
+        const isShown = (s) => deps.herdrTerminal !== void 0 || isTabInView(s, now()) || isTabCovered && coveredAppOf(s, now()) !== null;
         const isSubagent = input.agent_id !== void 0;
         const call = { questions: toolInput2.questions, callId: input.tool_use_id, isSubagent, isShown, delegate };
         const update = (change) => write((s) => change(turnStillSeen(withRollout(s), now())));
