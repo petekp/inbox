@@ -15347,7 +15347,8 @@ var TITLE_LEVEL_PARTS = [
   "context",
   "detail",
   "file",
-  "prText"
+  "prText",
+  "from"
 ];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
@@ -16827,7 +16828,8 @@ function cleanDisplayCandidate(raw) {
     text = withoutCoordSession;
   return text;
 }
-var GENERIC_TAB_NAMES = new Set([
+var GENERIC_NAMES = new Set([
+  "session",
   "zsh",
   "bash",
   "sh",
@@ -16841,16 +16843,15 @@ var GENERIC_TAB_NAMES = new Set([
   "agy",
   "antigravity"
 ]);
+var isGenericName = (name) => /^\d*$/.test(name) || GENERIC_NAMES.has(name.toLowerCase());
 function explicitTabCandidate(tabName, where, programName) {
   const direct = tabName === undefined ? undefined : tabName ?? "";
   const raw = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
   const cleaned = cleanDisplayCandidate(raw);
-  if (!cleaned || /^\d+$/.test(cleaned))
-    return "";
-  const lower = cleaned.toLowerCase();
-  if (GENERIC_TAB_NAMES.has(lower))
+  if (isGenericName(cleaned))
     return "";
   if (programName) {
+    const lower = cleaned.toLowerCase();
     const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
     const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
     const progClean = cleanDisplayCandidate(programName).toLowerCase();
