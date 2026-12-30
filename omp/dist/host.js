@@ -3089,20 +3089,30 @@ function restates(a, b) {
 }
 function sharesKeyWords(x, y) {
   const fewer = Math.min(x.size, y.size);
-  const shared = [...x].filter((w) => y.has(w)).length;
+  let shared = 0;
+  for (const w of x)
+    if (y.has(w))
+      shared += 1;
+  const isTooFewShared = fewer >= 2 && shared / fewer < 0.7;
+  if (isTooFewShared)
+    return false;
   const numbers = (words) => [...words].filter((w) => /\p{N}/u.test(w)).sort().join(" ");
   if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y))
     return false;
-  return fewer >= 2 ? shared / fewer >= 0.7 : null;
+  return fewer >= 2 ? true : null;
 }
-function repeatsSubject(a, b) {
-  const x = keyWords(a);
-  const y = keyWords(b);
-  const stemsOf = (words) => new Set([...words].map(meaningOf));
-  const [xStems, yStems] = [stemsOf(x), stemsOf(y)];
-  const within = (inner, outer) => [...inner].every((w) => GENERIC.has(w) || outer.has(meaningOf(w)));
-  const isRestated = sharesKeyWords(xStems, yStems) === true;
-  return sameAsk(a, b) || isRestated && !contrasts(x, y) && (within(x, yStems) || within(y, xStems));
+var repeatsSubject = (a, b) => isSameSubject(subjectOf(a), subjectOf(b));
+function subjectOf(text) {
+  const found = keyWords(text);
+  return { said: words2(text).join(" "), words: found, stems: new Set([...found].map(meaningOf)) };
+}
+function isSameSubject(x, y) {
+  if (x.said !== "" && x.said === y.said)
+    return true;
+  if (sharesKeyWords(x.stems, y.stems) !== true || contrasts(x.words, y.words))
+    return false;
+  const within = (inner, outer) => [...inner.words].every((w) => GENERIC.has(w) || outer.stems.has(meaningOf(w)));
+  return within(x, y) || within(y, x);
 }
 var NO_SESSIONS_BELOW = { asks: [], repos: [] };
 var PASSING_ON = new Set(["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf));
@@ -8644,7 +8654,7 @@ function wasAndMerged(was, merged) {
 function createdBeforeClosing(closedAt) {
   return closedAt - 1;
 }
-function subjectOf(saved) {
+function subjectOf2(saved) {
   const s = saved;
   const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
   const changedAt = time2(s?.changedAt);
@@ -8758,7 +8768,7 @@ function upgradeStatus(saved) {
     return fromLists(o);
   if (!Array.isArray(o.subjects))
     return null;
-  const subjects = o.subjects.map(subjectOf).filter((s) => s !== null);
+  const subjects = o.subjects.map(subjectOf2).filter((s) => s !== null);
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
   const goal = goalFields(o, subjects);
   const dropped = droppedMilestoneIds(goal.milestones);
@@ -17132,6 +17142,12 @@ var ALL_NOTICES = {
   ...SCOPED_UNAVAILABLE_NOTICES
 };
 var CAUSES = Object.keys(ALL_NOTICES);
+
+// ../core/view/same-findings.ts
+var DAY_MS4 = 24 * 60 * 60000;
+var SAME_KEEP_MS = 30 * DAY_MS4;
+var titled = new WeakMap;
+var matchesOf = new WeakMap;
 
 // ../core/view/scoped-plan.ts
 var TERMINAL_WAIT_MARK = {

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-30T08:53:34.034Z. 1282922 characters follow.
+// Built at 2026-12-30T09:24:34.793Z. 1298972 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -241,6 +241,17 @@ var STATES = new Set(["new", "current", "existing", "old", "previous"]);
 var QUESTIONS = new Set(["how", "when", "where", "why", "who", "whether"]);
 var PAST = new Set(["was", "were", "did", "had"]);
 var FUTURE = new Set(["will", "shall"]);
+var CONTRASTS = [
+  [STATES, STATES],
+  [QUESTIONS, QUESTIONS],
+  [PAST, FUTURE]
+];
+function contrasts(x, y) {
+  const onlyX = [...x].filter((w) => !y.has(w));
+  const onlyY = [...y].filter((w) => !x.has(w));
+  const holds = (own, group) => own.some((w) => group.has(w));
+  return CONTRASTS.some(([one, other]) => holds(onlyX, one) && holds(onlyY, other) || holds(onlyX, other) && holds(onlyY, one));
+}
 var SYNONYMS = [
   ["vanish", "disappear"],
   ["remove", "delete"],
@@ -363,6 +374,32 @@ var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
 function isQuestionBack(answer) {
   const text = answer.trim();
   return text.endsWith("?") && QUESTION_WORD.test(text);
+}
+function sharesKeyWords(x, y) {
+  const fewer = Math.min(x.size, y.size);
+  let shared = 0;
+  for (const w of x)
+    if (y.has(w))
+      shared += 1;
+  const isTooFewShared = fewer >= 2 && shared / fewer < 0.7;
+  if (isTooFewShared)
+    return false;
+  const numbers = (words) => [...words].filter((w) => /\p{N}/u.test(w)).sort().join(" ");
+  if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y))
+    return false;
+  return fewer >= 2 ? true : null;
+}
+function subjectOf(text) {
+  const found = keyWords(text);
+  return { said: words2(text).join(" "), words: found, stems: new Set([...found].map(meaningOf)) };
+}
+function isSameSubject(x, y) {
+  if (x.said !== "" && x.said === y.said)
+    return true;
+  if (sharesKeyWords(x.stems, y.stems) !== true || contrasts(x.words, y.words))
+    return false;
+  const within = (inner, outer) => [...inner.words].every((w) => GENERIC.has(w) || outer.stems.has(meaningOf(w)));
+  return within(x, y) || within(y, x);
 }
 var PASSING_ON = new Set(["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf));
 var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
@@ -6777,7 +6814,7 @@ function wasAndMerged(was, merged) {
 function createdBeforeClosing(closedAt) {
   return closedAt - 1;
 }
-function subjectOf(saved) {
+function subjectOf2(saved) {
   const s = saved;
   const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
   const changedAt = time2(s?.changedAt);
@@ -6891,7 +6928,7 @@ function upgradeStatus(saved) {
     return fromLists(o);
   if (!Array.isArray(o.subjects))
     return null;
-  const subjects = o.subjects.map(subjectOf).filter((s) => s !== null);
+  const subjects = o.subjects.map(subjectOf2).filter((s) => s !== null);
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
   const goal = goalFields(o, subjects);
   const dropped = droppedMilestoneIds(goal.milestones);
@@ -8377,6 +8414,225 @@ function consolidateDegraded(explicit, scopedSummaries) {
   })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause));
 }
 
+// ../core/view/same-findings.ts
+var DAY_MS2 = 24 * 60 * 60000;
+var SAME_KEEP_MS = 30 * DAY_MS2;
+var refKey = ({ sessionKey, id, at }) => `${sessionKey}/${id}@${at}`;
+var pairKey = ({ upper, lower }) => `${refKey(upper)}\x00${refKey(lower)}`;
+var inFolder = (path, folder) => {
+  const root = folder?.replace(/[\\/]+$/, "");
+  const isInside = Boolean(root) && (path.startsWith(`${root}/`) || path.startsWith(`${root}\\`));
+  return isInside ? path.slice((root?.length ?? 0) + 1) : path;
+};
+var withoutLine = (path) => path.trim().replace(/(?:#L\d+(?:-L?\d+)?|(?::\d+){1,2}(?:-\d+)?)$/, "");
+var withSlashes = (path) => path.replaceAll("\\", "/").replace(/^\.\//, "");
+var fileOf = (path, folders) => withSlashes(folders.reduce(inFolder, withoutLine(path)));
+function fullPathOf({ path, project }) {
+  if (!path?.trim())
+    return null;
+  const file = withSlashes(withoutLine(path));
+  if (/^(?:\/|~|[a-z]:)/i.test(file))
+    return file;
+  return project && `${withSlashes(project).replace(/\/+$/, "")}/${file}`;
+}
+function hasOtherFile(a, b) {
+  if (!a.path?.trim() || !b.path?.trim())
+    return false;
+  const folders = [a.project, b.project];
+  const [x, y] = [fileOf(a.path, folders), fileOf(b.path, folders)];
+  return x !== y && !x.endsWith(`/${y}`) && !y.endsWith(`/${x}`);
+}
+var NEGATION = /\b(?:no|not|never|cannot|without|none|nothing|nobody|neither|nor)\b|n['’]t\b/i;
+var titled = new WeakMap;
+var titledOf = (summary) => {
+  const known = titled.get(summary);
+  if (known)
+    return known;
+  const found = summary.findings.map((finding) => ({
+    finding,
+    subject: subjectOf(finding.title),
+    isNegated: NEGATION.test(finding.title)
+  }));
+  titled.set(summary, found);
+  return found;
+};
+var matchesOf = new WeakMap;
+var areOtherRepos = (a, b) => Boolean(a.repo && b.repo) && a.repo?.toLowerCase() !== b.repo?.toLowerCase();
+function canBeSameFault(a, b) {
+  if (a.isNegated !== b.isNegated || !isSameSubject(a.subject, b.subject))
+    return false;
+  const [inA, inB] = [a, b].map(({ finding, summary }) => ({ path: finding.path, project: summary.project }));
+  if (inA === undefined || inB === undefined)
+    return false;
+  if (!areOtherRepos(a.summary, b.summary))
+    return !hasOtherFile(inA, inB);
+  const file = fullPathOf(inA);
+  return file !== null && file === fullPathOf(inB);
+}
+var heldBy = (summary) => titledOf(summary).map((t) => ({ ...t, summary }));
+var refOfHeld = ({ finding, summary }) => ({
+  sessionKey: summary.sessionKey,
+  id: finding.id,
+  at: finding.at
+});
+function matchesIn(upper, lower) {
+  const ofLower = matchesOf.get(lower) ?? new WeakMap;
+  matchesOf.set(lower, ofLower);
+  const known = ofLower.get(upper);
+  if (known)
+    return known;
+  const uppers = heldBy(upper);
+  const found = heldBy(lower).flatMap((b) => uppers.filter((a) => canBeSameFault(a, b)).map((a) => ({ upper: refOfHeld(a), lower: refOfHeld(b) })));
+  ofLower.set(upper, found);
+  return found;
+}
+var isListed = (summary) => summary !== undefined && summary.state !== "ended";
+var listsItsFindings = (summary) => summary.findings.length === summary.counts.findings;
+var isCurrent = (summary, notRead) => isListed(summary) && summary.state !== "unreachable" && !notRead.has(summary.sessionKey) && listsItsFindings(summary);
+var hasOpen = (summary, { id, at }) => summary?.findings.some((f) => f.id === id && f.at === at) === true;
+function sessionsAbove(tree, key) {
+  const above = [];
+  const seen = new Set([key]);
+  for (let at = tree.byKey.get(key)?.parentKey;at && !seen.has(at); at = tree.byKey.get(at)?.parentKey) {
+    seen.add(at);
+    const summary = tree.byKey.get(at)?.summary;
+    if (summary)
+      above.push(summary);
+  }
+  return above;
+}
+function matchesAcross(tree, notRead) {
+  const placed = [...tree.byKey.values()].map(({ summary }) => ({
+    summary,
+    above: sessionsAbove(tree, summary.sessionKey)
+  }));
+  const isUnsure = (summary) => isListed(summary) && !isCurrent(summary, notRead);
+  const unsureKeys = new Set(placed.filter(({ summary }) => isUnsure(summary)).flatMap(({ summary, above }) => [summary, ...above].map((s) => s.sessionKey)));
+  const matches = placed.flatMap(({ summary: lower, above }) => above.flatMap((upper) => matchesIn(upper, lower).map((match) => ({
+    match,
+    areBothListed: isListed(upper) && isListed(lower),
+    isAllRead: !above.some((s) => unsureKeys.has(s.sessionKey))
+  }))));
+  const timesMatched = new Map;
+  for (const { match } of matches)
+    for (const key of [refKey(match.upper), refKey(match.lower)])
+      timesMatched.set(key, (timesMatched.get(key) ?? 0) + 1);
+  const isOnlyMatch = (ref) => timesMatched.get(refKey(ref)) === 1;
+  return matches.flatMap(({ match, areBothListed, isAllRead }) => {
+    const isCertain = isOnlyMatch(match.upper) && isOnlyMatch(match.lower);
+    const isTooEarly = isCertain && !(areBothListed && isAllRead);
+    return isTooEarly ? [] : [{ ...match, isCertain }];
+  });
+}
+var heldIn = (same) => new Set(same.flatMap(({ upper, lower }) => [refKey(upper), refKey(lower)]));
+function sameFindingsAfter(known, sessions, now) {
+  const { tree } = sessions;
+  const notRead = new Set([...sessions.unread, ...sessions.uncertain]);
+  const summaryAt = (key) => tree.byKey.get(key)?.summary;
+  const kept = known.flatMap((pair) => {
+    const upper = summaryAt(pair.upper.sessionKey);
+    const lower = summaryAt(pair.lower.sessionKey);
+    const isHandled = isCurrent(upper, notRead) ? !hasOpen(upper, pair.upper) : pair.isHandled;
+    const isEitherOpen = hasOpen(upper, pair.upper) || hasOpen(lower, pair.lower);
+    const seenAt = isEitherOpen && now - pair.seenAt >= DAY_MS2 ? now : pair.seenAt;
+    if (now - seenAt >= SAME_KEEP_MS)
+      return [];
+    if (isHandled !== pair.isHandled)
+      return [{ ...pair, isHandled, changedAt: now, seenAt }];
+    return [seenAt === pair.seenAt ? pair : { ...pair, seenAt }];
+  });
+  const knownPairs = new Set(kept.map(pairKey));
+  const held = heldIn(kept);
+  const named = new Set(kept.flatMap(({ upper, lower }) => [upper.sessionKey, lower.sessionKey]));
+  const neverSaved = new Set(sessions.withoutInbox?.filter((key) => !named.has(key)));
+  const waitedFor = new Set([...notRead].filter((key) => !neverSaved.has(key)));
+  const found = matchesAcross(tree, waitedFor).filter((match) => !knownPairs.has(pairKey(match))).map((match) => {
+    const isCertain = match.isCertain && !held.has(refKey(match.upper)) && !held.has(refKey(match.lower));
+    return { ...match, isCertain, foundAt: now, isHandled: false, changedAt: now, seenAt: now };
+  });
+  const isUnchanged = found.length === 0 && kept.length === known.length && kept.every((pair, i) => pair === known[i]);
+  return isUnchanged ? known : [...kept, ...found];
+}
+function mergedSameFindings(mine, others) {
+  const pairs = new Map(mine.map((pair) => [pairKey(pair), pair]));
+  const timesHeld = new Map;
+  const hold = (pair) => {
+    for (const key of [refKey(pair.upper), refKey(pair.lower)])
+      timesHeld.set(key, (timesHeld.get(key) ?? 0) + 1);
+  };
+  mine.forEach(hold);
+  let isChanged = false;
+  for (const other of others) {
+    const own = pairs.get(pairKey(other));
+    const timesInOwn = own === undefined ? 0 : 1;
+    const isHeldWithThird = [other.upper, other.lower].some((ref) => (timesHeld.get(refKey(ref)) ?? 0) > timesInOwn);
+    if (own === undefined && other.isCertain && isHeldWithThird)
+      continue;
+    const { isHandled, changedAt } = own !== undefined && own.changedAt >= other.changedAt ? own : other;
+    const first = own !== undefined && own.foundAt <= other.foundAt ? own : other;
+    const { foundAt } = first;
+    const isCertain = first.isCertain && (first === own || !isHeldWithThird);
+    const seenAt = Math.max(other.seenAt, own?.seenAt ?? 0);
+    const isSame = own?.changedAt === changedAt && own.foundAt === foundAt && own.seenAt === seenAt;
+    if (isSame)
+      continue;
+    pairs.set(pairKey(other), { ...other, isCertain, foundAt, isHandled, changedAt, seenAt });
+    if (own === undefined)
+      hold(other);
+    isChanged = true;
+  }
+  return isChanged ? [...pairs.values()] : mine;
+}
+function repeatedFindings(same, inScope, sessions) {
+  if (same.length === 0)
+    return () => false;
+  const shownKeys = new Set(inScope.filter(isListed).map((s) => s.sessionKey));
+  const unread = new Set(sessions.unread);
+  const notRead = new Set([...sessions.unread, ...sessions.uncertain]);
+  const isLeftOut = ({ upper, isHandled }) => {
+    const summary = sessions.tree.byKey.get(upper.sessionKey)?.summary;
+    const isOnPage = shownKeys.has(upper.sessionKey);
+    if (isListed(summary) && hasOpen(summary, upper))
+      return isOnPage;
+    const isReadSoon = isOnPage && unread.has(upper.sessionKey);
+    return isHandled || isReadSoon || isCurrent(summary, notRead);
+  };
+  const leftOut = new Set(same.filter((pair) => pair.isCertain && isLeftOut(pair)).map((pair) => refKey(pair.lower)));
+  return (ref) => leftOut.has(refKey(ref));
+}
+var refOf2 = (value) => {
+  if (typeof value !== "object" || value === null)
+    return null;
+  const { sessionKey, id, at } = value;
+  const isWhole = typeof sessionKey === "string" && typeof id === "string" && typeof at === "number";
+  return isWhole ? { sessionKey, id, at } : null;
+};
+var SAME_FORMAT = 1;
+var sameFindingsText = (same) => JSON.stringify({ format: SAME_FORMAT, pairs: same });
+function sameFindingsFrom(text) {
+  try {
+    const file = JSON.parse(text || "null");
+    if (file === null)
+      return [];
+    if (file.format !== SAME_FORMAT)
+      return null;
+    if (!Array.isArray(file.pairs))
+      return [];
+    const pairs = file.pairs.flatMap((value) => {
+      const [upper, lower] = [refOf2(value?.upper), refOf2(value?.lower)];
+      if (upper === null || lower === null)
+        return [];
+      const [isCertain, isHandled] = [value?.isCertain === true, value?.isHandled === true];
+      const timeOf = (field) => Number(value?.[field]) || 0;
+      const [foundAt, changedAt, seenAt] = [timeOf("foundAt"), timeOf("changedAt"), timeOf("seenAt")];
+      return [{ upper, lower, isCertain, foundAt, isHandled, changedAt, seenAt }];
+    });
+    return mergedSameFindings([], pairs);
+  } catch {
+    return [];
+  }
+}
+
 // ../core/view/scoped-settled.ts
 var settledRowsOf = (view) => allRows(view).flatMap((row) => {
   const { state } = row;
@@ -8406,6 +8662,14 @@ var settledFinding = ({ id, title, at, detail, finding }) => ({
   path: finding?.path ?? null,
   at: at ?? 0
 });
+
+// ../core/view/session-short-name.ts
+var UNNAMED_SESSION = "Agent session";
+function sessionShortName(name, head) {
+  const shown = sessionDisplayName(name);
+  const isUnnamed = shown === UNNAMED_SESSION || isGenericName(shown);
+  return isUnnamed ? sessionDisplayName(head?.title, shown) : shown;
+}
 
 // ../core/view/scoped-view.ts
 function scopedRowKey(sessionKey, rowId) {
@@ -8439,6 +8703,10 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
   const unreadKeys = new Set(input.unreadSessionKeys);
   const inScope = resolveScope(fullTree, input.scope);
   const isMultiSession = input.scope.kind !== "session";
+  const degradedKeys = (input.degradedSources ?? []).flatMap((d) => d.affectedSessionKeys);
+  const uncertain = [...degradedKeys, ...input.readFailedKeys ?? []];
+  const known = { tree: fullTree, unread: input.unreadSessionKeys ?? [], uncertain };
+  const isRepeated = repeatedFindings(isMultiSession ? input.sameFindings ?? [] : [], inScope, known);
   const drawnAgents = inScope.filter((s) => s.state !== "ended").map((s) => agentName(s.agent)?.toLowerCase());
   const agentsInScope = new Set(drawnAgents.filter(Boolean));
   const shownAgent = (agent) => agentsInScope.size > 1 ? agentName(agent) : null;
@@ -8515,15 +8783,20 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
       }
       for (const ask of s.asks)
         rawAsks.push(toScopedAsk(s, ask));
+      const isOwnPage = input.scope.kind === "fleet" && input.scope.rootKey === s.sessionKey;
+      const isLeftOut = ({ id, at }) => !isOwnPage && isRepeated({ sessionKey: s.sessionKey, id, at });
       for (const finding of s.findings)
-        findings.push(toScopedFinding(s, finding));
+        if (!isLeftOut(finding))
+          findings.push(toScopedFinding(s, finding));
       const openIds = new Set([...s.asks, ...s.findings].map((r) => r.id));
       for (const r of input.settled?.get(s.sessionKey) ?? []) {
         if (openIds.has(r.row.id))
           continue;
-        if (r.row.type === "finding")
-          settled.findings.push({ ...toScopedFinding(s, settledFinding(r.row)), settled: r });
-        else
+        if (r.row.type === "finding") {
+          const finding = settledFinding(r.row);
+          if (!isLeftOut(finding))
+            settled.findings.push({ ...toScopedFinding(s, finding), settled: r });
+        } else
           settled.asks.push({ ...toScopedAsk(s, settledAsk(r.row)), settled: r });
       }
       for (const pr of s.prs) {
@@ -8688,12 +8961,6 @@ function agentName(agent) {
   const name = agent.trim();
   const lower = name.toLowerCase();
   return name && lower !== "agent" && lower !== "unknown agent" ? name : null;
-}
-var UNNAMED_SESSION = "Agent session";
-function sessionShortName(name, head) {
-  const shown = sessionDisplayName(name);
-  const isUnnamed = shown === UNNAMED_SESSION || isGenericName(shown);
-  return isUnnamed ? sessionDisplayName(head?.title, shown) : shown;
 }
 function scopedRowOrigin(host, shownAgent, localHost) {
   const parts = [];
@@ -10648,7 +10915,7 @@ function holdsOf(ui, now) {
     undoOut
   };
 }
-var isListed = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(view.prs.drawn).includes(id);
+var isListed2 = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(view.prs.drawn).includes(id);
 function openField(ui, view, id, seed, now) {
   const { draft: kept, sentReplies } = withWaitingReplyOut(ui, view, id, "field");
   const isSeeded = seed !== undefined && !(kept && hasTypedWords(kept));
@@ -10812,7 +11079,7 @@ function pressSettled(ui, view, pressId, outcome, now) {
   const row = out.rowId;
   const isUndo = out.action === "undo" || out.action === "pr-undo";
   const hasUndoTimeEnded = isUndo && !isUndoShown(ui, view, row, now);
-  const isRowListed = isListed(view, row) && !hasUndoTimeEnded;
+  const isRowListed = isListed2(view, row) && !hasUndoTimeEnded;
   if (outcome.note === "stale")
     next = isRowListed ? { ...next, notes: { ...next.notes, [row]: { note: "stale", at: now } } } : { ...next, notice: { text: noteText(), at: now, isError: false } };
   const errorShown = outcome.isMadeAgain || isNotSentShown(view, row) ? null : outcome.error;
@@ -20501,6 +20768,95 @@ var moved = (stack) => stack.leftKey === null ? stack : { ...stack, leftKey: nul
 var toggleHelp = (stack) => ({ ...stack, isHelpShown: !stack.isHelpShown });
 var followTerminal = (stack) => stack.at === "all" ? stack : HOME2;
 
+// src/same-finds.ts
+var withoutInboxIn = (provider) => provider.every.filter((entry) => entry.held.read?.is === "missing").map((entry) => entry.sessionKey);
+var rowlessIn = (provider) => [
+  ...provider.every.filter((entry) => entry.readable?.isReadFailed).map((entry) => entry.sessionKey),
+  ...withoutInboxIn(provider)
+];
+var SAVE_LEASE_MS = 1e4;
+var MOST_TRIES = 3;
+
+class SameFinds {
+  io;
+  pairs = [];
+  saved = this.pairs;
+  text = null;
+  isRead = false;
+  compared = new WeakMap;
+  saves = new ReadGate(SAVE_LEASE_MS);
+  constructor(io) {
+    this.io = io;
+  }
+  get isWaiting() {
+    return this.io !== null && !this.isRead;
+  }
+  async read() {
+    const { io } = this;
+    if (io === null || this.isRead)
+      return;
+    const text = await io.read(io.path()).catch(() => {
+      return;
+    });
+    if (text === undefined || this.isRead)
+      return;
+    this.isRead = this.take(text);
+  }
+  take(text) {
+    const held = sameFindingsFrom(text);
+    if (held === null)
+      return false;
+    this.saved = held;
+    this.pairs = mergedSameFindings(held, this.pairs);
+    this.text = text;
+    return true;
+  }
+  compare(provider, now) {
+    const { summaries, degraded, unread } = provider.list(now);
+    const last = this.compared.get(provider);
+    const isUnchanged = last?.length === summaries.length && last.every((summary, i) => summary === summaries[i]);
+    if (isUnchanged)
+      return false;
+    const pressed = provider.every.filter((entry) => entry.queue.shown.length > 0).map((entry) => entry.sessionKey);
+    const uncertain = [...degraded.flatMap((d) => d.affectedSessionKeys), ...rowlessIn(provider), ...pressed];
+    const read = { tree: buildSessionTree(summaries), unread, uncertain, withoutInbox: withoutInboxIn(provider) };
+    const pairs = sameFindingsAfter(this.pairs, read, now);
+    this.compared.set(provider, summaries);
+    const isChanged = pairs !== this.pairs;
+    this.pairs = pairs;
+    return isChanged;
+  }
+  save(cx) {
+    if (this.isRead && this.pairs !== this.saved)
+      this.saves.run("same", true, cx, () => this.write());
+  }
+  async write() {
+    const { io } = this;
+    if (io === null)
+      return;
+    for (let tries = 0;tries < MOST_TRIES && this.pairs !== this.saved; tries += 1) {
+      if (this.text === null) {
+        if (!await io.make(io.path()).catch(() => false))
+          return;
+        this.text = "";
+      }
+      const { pairs, text: expected } = this;
+      const text = sameFindingsText(pairs);
+      const isWritten = await io.write(io.path(), text, expected).then(() => true, () => false);
+      if (isWritten) {
+        this.saved = pairs;
+        this.text = text;
+        continue;
+      }
+      const theirs = await io.read(io.path()).catch(() => {
+        return;
+      });
+      if (theirs === undefined || theirs === expected || !this.take(theirs))
+        return;
+    }
+  }
+}
+
 // src/scope.ts
 function sessionsAt(provider, followedKey, now) {
   const listed = provider.list(now);
@@ -20508,7 +20864,14 @@ function sessionsAt(provider, followedKey, now) {
     const held = provider.entryOf(key)?.held;
     return held !== undefined && held.read?.is !== "read" && (held.unreachable !== null || unreadableOf(held.read) !== null);
   };
-  return { ...listed, tree: buildSessionTree(listed.summaries), followedKey, isUnreadable };
+  return {
+    ...listed,
+    tree: buildSessionTree(listed.summaries),
+    followedKey,
+    isUnreadable,
+    same: provider.store.same.pairs,
+    rowless: rowlessIn(provider)
+  };
 }
 var scopedViewOf = (sessions, scope, settled) => buildScopedView({
   summaries: sessions.summaries,
@@ -20518,7 +20881,9 @@ var scopedViewOf = (sessions, scope, settled) => buildScopedView({
   terminals: sessions.terminals,
   mode: "desktop",
   focusedSessionKey: sessions.followedKey,
-  settled
+  settled,
+  sameFindings: sessions.same,
+  readFailedKeys: sessions.rowless
 }, sessions.tree);
 function sessionNameOf(tree, key) {
   const node = tree.byKey.get(key);
@@ -21011,8 +21376,8 @@ function builtView(entry, read, presses) {
 }
 
 // src/ages.ts
-var DAY_MS2 = 24 * 60 * 60000;
-var wholeDays = (ms) => Math.floor(ms / DAY_MS2);
+var DAY_MS3 = 24 * 60 * 60000;
+var wholeDays = (ms) => Math.floor(ms / DAY_MS3);
 var isPrReadOld = (ms) => ms >= PR_FRESH_MS;
 function agesOf({ ledger, stop }, view) {
   const prs = view.prs.drawn.map((d) => d.pr);
@@ -22291,8 +22656,8 @@ async function readSessionFile(read, path, sleep, parse = readSession) {
 // src/place.ts
 var WINDOWS_MACHINE = { is: "unsupported" };
 var UNCHANGED = { is: "unchanged" };
-var fileOf = new WeakMap;
-var fileNameOf = (read) => (read && fileOf.get(read)) ?? null;
+var fileOf2 = new WeakMap;
+var fileNameOf = (read) => (read && fileOf2.get(read)) ?? null;
 async function parsed(text, file, clock, tries) {
   const cut = tries.onCutIfDue(file, Date.now());
   if (!cut)
@@ -22331,7 +22696,7 @@ function placesOn(calls, local, ioOn) {
           return UNCHANGED;
         const read = await parsed(text, text, clock, tries);
         if (read.is !== "unchanged")
-          fileOf.set(read, text);
+          fileOf2.set(read, text);
         return read;
       };
       const path = publishedSessionPath(calls.appHome(), sessionId);
@@ -22389,7 +22754,7 @@ function placesOn(calls, local, ioOn) {
           return UNCHANGED;
         const isKnownBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
         if (isKnownBySum)
-          fileOf.set(read, sum);
+          fileOf2.set(read, sum);
         return read;
       }
     };
@@ -22495,12 +22860,12 @@ function typedRowsOf(rows) {
 
 // src/typed-files.ts
 var TYPED_FORMAT = 1;
-var DAY_MS3 = 24 * 60 * 60000;
-var TYPED_KEEP_MS = 30 * DAY_MS3;
+var DAY_MS4 = 24 * 60 * 60000;
+var TYPED_KEEP_MS = 30 * DAY_MS4;
 var FIRST_TIDY_MS = 60000;
 var TIDY_MS = 60 * 60000;
-var SAVE_LEASE_MS = 1e4;
-var MOST_TRIES = 3;
+var SAVE_LEASE_MS2 = 1e4;
+var MOST_TRIES2 = 3;
 var NO_REQUESTS = new Map;
 function typedFileName({ machine, sessionId, place }) {
   const file = sessionFile(sessionId);
@@ -22567,7 +22932,7 @@ function savedRows(typed, file, queue) {
 class TypedFiles {
   io;
   files = new Map;
-  saves = new ReadGate(SAVE_LEASE_MS);
+  saves = new ReadGate(SAVE_LEASE_MS2);
   tidyAt = Date.now() + FIRST_TIDY_MS;
   constructor(io) {
     this.io = io;
@@ -22607,7 +22972,7 @@ class TypedFiles {
     Object.assign(file, { text, saved: typed, typed, recovered, savedRequests: recovered, seenAt, isRead: true });
   }
   isDue(file, now) {
-    const isSeenDue = file.isRunning && file.typed !== null && now - file.seenAt >= DAY_MS3;
+    const isSeenDue = file.isRunning && file.typed !== null && now - file.seenAt >= DAY_MS4;
     const requestChanged = file.savedRequests !== file.recovered && file.typed !== null;
     return file.isRead && (isSeenDue || requestChanged || file.text === "" || !isSameTyped(file.saved, file.typed));
   }
@@ -22623,7 +22988,7 @@ class TypedFiles {
   }
   async write(file, queue) {
     const { io } = this;
-    for (let tries = 0;tries < MOST_TRIES && this.isDue(file, Date.now()); tries += 1) {
+    for (let tries = 0;tries < MOST_TRIES2 && this.isDue(file, Date.now()); tries += 1) {
       const { path } = file;
       if (file.text === null) {
         if (!await io.make(path).catch(() => false))
@@ -22825,8 +23190,10 @@ var fileKeyOf = (machine, labelledHome, sessionId) => `${machine ?? ""}\x00${lab
 class SessionStore {
   sessions = new Map;
   typed;
-  constructor(typedIo = null) {
+  same;
+  constructor(typedIo = null, sameIo = null) {
     this.typed = typedIo && new TypedFiles(typedIo);
+    this.same = new SameFinds(sameIo);
   }
   at(fileKey, machine, before = null) {
     const stored = this.sessions.get(fileKey)?.deref() ?? this.add(fileKey, machine);
@@ -27367,7 +27734,7 @@ class ListSends {
 }
 
 // src/row-inputs.ts
-function sessionInputs({ summaries, degraded, unread, terminals, tree, followedKey }, provider, settled) {
+function sessionInputs({ summaries, degraded, unread, terminals, tree, followedKey, same, rowless }, provider, settled) {
   const sessions = new Map;
   for (const { sessionKey } of summaries) {
     const entry = provider.entryOf(sessionKey);
@@ -27378,6 +27745,8 @@ function sessionInputs({ summaries, degraded, unread, terminals, tree, followedK
     listed: { summaries, degraded, unread, terminals },
     sessions,
     tree,
+    same,
+    rowless,
     followedKey,
     settled: settled.rowsBySession(sessions.values()),
     broughtBack: settled.broughtBack
@@ -27435,6 +27804,8 @@ var INPUTS = {
   wasTabUsed: replaced2,
   listed: fieldsOf4({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   tree: { isSame: () => true },
+  same: replaced2,
+  rowless: items,
   sessions: mapOf(fieldsOf4(SESSION)),
   settled: mapOf(replaced2),
   broughtBack: replaced2,
@@ -28152,14 +28523,17 @@ function drawPageRows(screen, pageKey, inputs, every) {
   };
 }
 function drawRows(inputs, clock) {
-  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds } = inputs;
-  const view = scopedViewOf({ ...listed, tree, followedKey }, scope, settled);
+  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds, rowless } = inputs;
+  const isTypedOn = ({ lower }) => inputs.typing === `scoped:${scopedRowKey(lower.sessionKey, lower.id)}`;
+  const same = inputs.same.filter((pair) => !isTypedOn(pair));
+  const held = { ...listed, tree, followedKey, same, rowless };
+  const view = scopedViewOf(held, scope, settled);
   const lookup = (key) => sessions.get(key);
   const isShown = (r) => r.state !== "done" || clock.of((now) => now - r.at < SETTLED_MS);
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)));
   const namedBy = namedIn(tree);
   let everySession = null;
-  const every = () => everySession ??= scopedViewOf({ ...listed, tree, followedKey }, { kind: "all" }, settled);
+  const every = () => everySession ??= scopedViewOf(held, { kind: "all" }, settled);
   const render = (selectedKey) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs;
     const { broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs;
@@ -29155,7 +29529,10 @@ class ScopeController {
         for (const list of this.lists)
           list.rest();
     });
-    cx.timer.every(TYPED_SAVE_MS, (saveCx) => this.typed?.save(saveCx));
+    cx.timer.every(TYPED_SAVE_MS, (saveCx) => {
+      this.typed?.save(saveCx);
+      this.provider.store.same.save(saveCx);
+    });
   }
   runBy(rootKey) {
     const list = this.runs.get(rootKey) ?? new ScopedList(this);
@@ -29222,13 +29599,18 @@ class ScopeController {
   async readAll(cx, isAfterPress) {
     const round = new ReadRound(cx);
     const hooks = this.hooks.readHooks?.(cx) ?? {};
+    const { same } = this.provider.store;
     const changed = () => {
+      same.compare(this.provider, Date.now());
       hooks.changeWaits?.();
       round.changed();
     };
     try {
+      if (same.isWaiting)
+        await same.read();
       await this.provider.refresh(cx, true, Date.now(), { ...hooks, changed });
-      if (this.settleReplies() || isAfterPress)
+      const hasNewRows = same.compare(this.provider, Date.now());
+      if (this.settleReplies() || hasNewRows || isAfterPress)
         round.changed();
     } finally {
       round.draw();
@@ -30304,9 +30686,12 @@ function herdrIo(calls) {
     projectFolder,
     copy: (text) => cx.write_to_clipboard(text)
   });
+  const typedIo = typedIoOn(calls);
+  const sameIo = { ...typedIo, path: () => joinPath(calls.appHome(), "inbox", "finds", "same.json") };
   return {
     queueIo,
-    typedIo: typedIoOn(calls),
+    typedIo,
+    sameIo,
     pictures: new PointPictures({
       home: () => calls.appHome(),
       run: herdrRun,
@@ -30802,12 +31187,12 @@ class OwnTab {
 
 // src/main.ts
 var calls = { exec, hc, readTextFile, writeTextFile, home, appHome };
-var { queueIo, typedIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls);
+var { queueIo, typedIo, sameIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls);
 var isChecking = checkingOf(herdr);
 var focusedTerminal = () => focused()?.terminal ?? null;
 
 class Inbox extends View2 {
-  static store = new SessionStore(typedIo);
+  static store = new SessionStore(typedIo, sameIo);
   tab = null;
   ownTab = new OwnTab(herdr);
   last = null;
