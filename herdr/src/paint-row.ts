@@ -13,6 +13,7 @@ import {
   BOX_RADIUS,
   INSET,
   LINE_HEIGHT,
+  MARK_W,
   hoverFillOf,
   pressedFillOf,
   pressedOverOf,
@@ -46,6 +47,7 @@ import {
 import { ownPressEl } from './paint-guard'
 import { bodyLineEl } from './paint-body-line'
 import { fromLineEl } from './paint-from-line'
+import { leadEl } from './paint-listed'
 import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import { widthCopyEl } from './paint-width-copy'
@@ -65,6 +67,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
   const widestAge = shown.age === null ? undefined : p.heights.widthOf(widestAgeKey(r.id))
   const ageFit = ageFitOf(r, shown, widestAge, p)
+  const shownMark = swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark
   const isAgeUnder = ageFit === 'under'
   const under = [...sourceEls(r, shown, swap, p), ...(isAgeUnder ? ageEls(r, shown, swap, p, null) : [])]
   const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, widestAge ?? 0)
@@ -73,7 +76,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
-    .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
+    .when(!r.isAtEdge, e => e.child(r.lead ? div().flex_none().w(MARK_W) : shownMark))
     .child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
     .when(ageFit !== null, e => e.child(widestWordEl(r, p)))
     .when(shown.age !== null, e => e.child(widestAgeEl(r, p)))
@@ -113,6 +116,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
           if (p.takesClick(e, r.id)) p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx)
         }),
     )
+    .children(r.lead ? [leadEl(r.id, r.lead, shownMark, false, p)] : [])
     .child(titleEl(r, p, line))
     .child(
       sizeEl(

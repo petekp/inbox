@@ -34,7 +34,9 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-pr-number.ts` | Herdr adapter. A PR's number and its ↗ at the right end of a line, with the PR's title as its tooltip. |
 | `herdr/src/paint-help-line.ts` | Herdr adapter. A Help line: its key or mark in the left column, then its words, which move under the keys of their column when the column's widest word would not fit beside it (`wordsFitOf`). |
 | `herdr/src/paint-width-copy.ts` | Herdr adapter. A hidden, unwrapped copy of some text that measures its widest line, as a row's widest title word and age and a Help line's widest word. |
-| `herdr/src/paint-empty.ts` | Herdr adapter. An empty tab's block: its title, hint and any line, buttons, field or feedback under them, centred across and down the list's room, or at the top left where the next session's row can follow it. Its feedback line fades as `under-line.ts` steps it. |
+| `herdr/src/paint-empty.ts` | Herdr adapter. An empty tab's block: its title, hint and any line, buttons, field or feedback under them, centred across and down the list's room, or at the top left where the list of projects follows it. Its feedback line fades as `under-line.ts` steps it. |
+| `herdr/src/paint-listed.ts` | Herdr adapter. A project on an empty tab: `leadEl` draws its mark, name and step line, which a project's open question also has above it, and `listedEl` the whole press of a project with no open question. |
+| `herdr/src/paint-step-line.ts` | Herdr adapter. The line at the end of a project's row, with one part for each step of its goal. A part's states fade, and the gaps close on a spring once the goal is reached. |
 | `herdr/src/paint-message.ts` | Herdr adapter. The message for a terminal with no inbox, centred in the pane, in a box at its measured height that glides when the text changes, with the text faded as `herdr/src/message-swap.ts` says. |
 | `herdr/src/paint-body-line.ts` | Herdr adapter. Paints a line under a row's title with its part of the tree that starts under the text above the answers. |
 | `herdr/src/paint-from-line.ts` | Herdr adapter. Paints an open row's "From" line, which takes no press. |
@@ -70,5 +72,5 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/drawn-facts.ts` | Herdr adapter. `drawnFacts`: a key of what Herdr tells the pane only by drawing it, such as the panes, the theme and the rows another panel put away. A page is worked out again when it changes. |
 | `herdr/src/last-session.ts` | Herdr adapter. `LastSession`: the session that ran last on the terminal the look follows, whose page stays once it ended. |
 | `herdr/src/box-heights.ts` | Herdr adapter. The heights a page gives the boxes of each block: its title's, its content's and those of a block that changes kind. |
-| `herdr/src/styled-words.ts` | Herdr adapter. `styledWordsOf`: the agent's inline Markdown cut into the words `paint-text.ts` draws, worked out in the step. |
+| `herdr/src/styled-words.ts` | Herdr adapter. `spansOf`: the agent's inline Markdown cut into the words `paint-text.ts` draws, worked out in the step, or nothing for plain text. |
 | `herdr/src/draw-memory.ts` | Herdr adapter. `DrawMemory`: what the last finished draw leaves for the presses, keys and size reports after it and for the next draw, such as the blocks and view on screen, the measured sizes and each row's motion. `nextMemory` makes the copy a draw changes. |

@@ -22,7 +22,7 @@ import { chrome, rowWaits, tabBlocks, tabCells } from './draw'
 import type { RowWait } from '../../core/view/open-row'
 import type { LookUi, NamedElsewhere, TabCell } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
-import type { NextRows } from './draw-next-row'
+import type { ProjectRows } from './draw-project-list'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed, PageFollowed } from './follow'
 import { drawOuts } from './out'
@@ -174,8 +174,8 @@ type LookPresses = {
   unreachable?: Unreachable | null
   /** The rows of the sessions the page's session runs, or null when it runs none. */
   under?: CoordinatorRows | null
-  /** The row of the next session that needs the person, or null on a tab that draws none. */
-  next?: NextRows | null
+  /** The list of the person's projects, or null on a tab that draws none. */
+  projects?: ProjectRows | null
   named?: NamedElsewhere
 }
 
@@ -215,7 +215,7 @@ export function screenOf(
     pressReading: pressReadingOf(read, o.queue.copies),
     session: withReadShown(read, o.queue.shown).session,
     under,
-    next: o.next ?? null,
+    projects: o.projects ?? null,
     named: o.named,
   }
 

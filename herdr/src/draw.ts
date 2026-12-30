@@ -24,7 +24,7 @@ import { pressReadingBlocks } from './draw-press-reading'
 import type { PressReadingScreen } from './draw-press-reading'
 import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
-import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
+import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { coordinatorSteps } from '../../core/view/session-view'
 import { takesPrPress } from '../../core/remote/remote-actions'
@@ -41,11 +41,11 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import type { NamedSession } from '../../core/domain/named-session'
 import type { Item, PressKind, Session } from '../../types'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
-import { button, commandLine, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { button, commandLine, emptyBlock, sessionButtons } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
 import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
-import type { NextRows } from './draw-next-row'
+import { withProjects, type ProjectRows } from './draw-project-list'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
@@ -58,6 +58,7 @@ import { stepsBlocks } from './draw-steps'
 import { isChoiceId } from '../../core/domain/choices'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
+import { spansOf } from './styled-words'
 
 /** The look's name for its texts, which follow the desktop look's words, not the terminal's. */
 const LOOK = 'herdr'
@@ -114,8 +115,8 @@ export type LookScreen = {
   session: Session
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
   under: CoordinatorRows | null
-  /** The row of the next session that needs the person, or null on a tab that draws none. */
-  next?: NextRows | null
+  /** The list of the person's projects, or null on a tab that draws none. */
+  projects?: ProjectRows | null
   /** Finds the session a row's item sends the person to. */
   named?: NamedElsewhere
 }
@@ -300,9 +301,13 @@ function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: n
   }))
 }
 
-/** Whether `tab` has nothing of the page's own session, so another session's row can lead it. */
-export const isOwnTabEmpty = (view: SessionView, tab: NextTab, shownSince: number, stop: StopScreen | null): boolean =>
-  !(tab === 'needsYou' && stop !== null) && groupsOf(view, tab, shownSince).every(g => g.rows.length === 0)
+/** Whether `tab` has nothing of the page's own session, so the list of projects can fill it. */
+export const isOwnTabEmpty = (
+  view: SessionView,
+  tab: 'needsYou' | 'findings',
+  shownSince: number,
+  stop: StopScreen | null,
+): boolean => !(tab === 'needsYou' && stop !== null) && groupsOf(view, tab, shownSince).every(g => g.rows.length === 0)
 
 const waitsOf = (groups: Group[], collapsed: string[]): RowWait[] =>
   groups
@@ -324,7 +329,8 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
   const groups = groupsOf(screen.view, tab, screen.shownSince)
-  const { under, next } = screen
+  const { under, projects } = screen
+  const isOverList = projects?.isWhole === true
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
   const unreadSessions = under?.page.unreadSessions ?? 0
@@ -334,10 +340,9 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
     drawn: shown.length,
     hasBlocker: top.length > 0 || under?.isMissingSome === true,
     unreadSessions,
-    elsewhere: next?.elsewhere ?? null,
+    isOverList,
   })
-  const nextBlocks = next?.blocks ?? []
-  if (empty) return [emptyBlock(tab, empty, null, true), ...nextBlocks]
+  if (empty) return [emptyBlock(tab, empty, null, isOverList ? 'over list' : 'top')]
   const mayGetGroup = unreadSessions > 0 && shown.length < groups.length
 
   return [
@@ -347,7 +352,6 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
       ...groupBlocks(g, ui, ui.selected, screen),
     ]),
     ...(mayGetGroup ? [readingNote(unreadSessions)] : []),
-    ...(nextBlocks.length > 0 ? [{ kind: 'rule', id: 'rule next', text: null } as const, ...nextBlocks] : []),
   ]
 }
 
@@ -381,7 +385,9 @@ export function chrome(screen: LookScreen, tab: ShownTab): { banners: BannerView
 }
 
 export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
-  return [...pressReadingBlocks(screen.pressReading), ...(screen.under?.notices ?? []), ...tabListBlocks(screen, ui)]
+  const blocks = withProjects(tabListBlocks(screen, ui), screen.projects ?? null)
+
+  return [...pressReadingBlocks(screen.pressReading), ...(screen.under?.notices ?? []), ...blocks]
 }
 
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
@@ -416,6 +422,7 @@ function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
       choiceField,
       canContinue: screen.canContinue,
       canChangeChoices: screen.canChangeChoices,
+      isOverList: screen.projects?.isWhole === true,
     })
 
     return unread > 0 ? [...page, readingNote(unread)] : page

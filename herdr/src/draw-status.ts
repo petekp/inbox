@@ -239,7 +239,7 @@ export function goalHeadBlocks(
 }
 
 /** What an empty Status shows, with Set a goal, or null while it has something to draw. */
-export function emptyStatusBlock(view: SessionView, goalField: Field | null): Block | null {
+export function emptyStatusBlock(view: SessionView, goalField: Field | null, isOverList: boolean): Block | null {
   const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: goalField !== null })
   if (!empty) return null
   const setGoal = empty.under?.is === 'set-goal' ? empty.under : null
@@ -251,5 +251,5 @@ export function emptyStatusBlock(view: SessionView, goalField: Field | null): Bl
     field: setGoal.isFieldOpen ? goalField : null,
   }
 
-  return emptyBlock('overview', empty, parts)
+  return emptyBlock('overview', empty, parts, isOverList ? 'over list' : 'middle')
 }

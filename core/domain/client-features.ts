@@ -97,7 +97,7 @@ export type FeatureId =
   | 'resume-all'
   | 'not-taking-presses'
   | 'fault-report'
-  | 'next-session'
+  | 'project-list'
   | 'named-session'
   | 'question-points'
   | 'agent-milestones'

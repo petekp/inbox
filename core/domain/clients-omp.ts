@@ -166,9 +166,9 @@ export const OMP: Client = {
     },
     'not-taking-presses': { kind: 'full' },
     'fault-report': { kind: 'full' },
-    'next-session': {
+    'project-list': {
       kind: 'unsupported',
-      reason: 'The panel draws one omp session and knows of no other, so an empty tab points to none.',
+      reason: 'The panel draws one omp session and knows of no other, so an empty tab lists no projects.',
     },
     'named-session': {
       kind: 'different',

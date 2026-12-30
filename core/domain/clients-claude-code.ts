@@ -161,9 +161,9 @@ export const CLAUDE_CODE: Client = {
     },
     'not-taking-presses': { kind: 'full' },
     'fault-report': { kind: 'full' },
-    'next-session': {
+    'project-list': {
       kind: 'unsupported',
-      reason: 'A pane draws one conversation and knows of no other session, so an empty tab points to none.',
+      reason: 'A pane draws one conversation and knows of no other session, so an empty tab lists no projects.',
     },
     'named-session': {
       kind: 'different',

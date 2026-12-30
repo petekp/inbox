@@ -13,9 +13,10 @@ import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
 import type { ListScroll } from './paint-list'
 import { keptPages } from './kept-pages'
+import { isTabEmpty } from './page-rows'
 import { appHomeOf } from './machine'
 import { HOME, followTerminal, goBack, goUpTo, isShowable, moved, openSession, pathOf, toggleHelp } from './nav-stack'
-import type { Page, Stack } from './nav-stack'
+import type { Bar, Page, Stack } from './nav-stack'
 import { sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
@@ -41,18 +42,6 @@ type PagesPane = PagePane & {
 
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
 type Move = 'open' | 'back' | 'follow'
-
-/** A page above the one that shows, as the bar names it. */
-export type Level = { page: Page; label: string }
-
-/** The bar at the top of every page. */
-export type Bar = {
-  title: string
-  /** The pages above it, All first. */
-  above: Level[]
-  /** On All, the session on the terminal the look follows, or null when it has none with an inbox. */
-  here: { key: SessionKey; label: string } | null
-}
 
 /** Stands for the bar's button on All where a block's id says which line's press left All. */
 const HERE_BUTTON = 'page-here'
@@ -293,7 +282,9 @@ export class PanePages {
     const { page } = this
     this.moved()
     page.isTabSettled = true
-    this.under?.list.yieldCursor()
+    const now = Date.now()
+    const isListKept = [page.ui.tab, tab].every(t => isTabEmpty(page, page.view, t, now))
+    this.under?.list.changeTab(isListKept)
     this.settle('back', cx)
     if (page.view === null) page.ui = { ...page.ui, tab }
     else page.apply([{ type: 'show-tab', tab }], cx)

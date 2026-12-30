@@ -3,6 +3,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { drawnLists, latestUndo, steppedIndex, tabUndos } from '../../core/view/action-plan'
 import { isScopedRowId } from '../../core/view/scoped-plan'
 import type { SessionView } from '../../core/view/session-view'
+import { isStatusEmpty } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { openRowOf, selectedOf } from '../../core/view/ui-controller-selection'
@@ -16,12 +17,12 @@ import type { LookContext } from './look-presses'
 import type { PanePages } from './pane-pages'
 import { openPointsEvents } from './points-field'
 import type { TabRows } from './row-inputs'
+import type { DrawnProjects } from './draw-project-list'
 import type { DrawnRows } from './scope-draw'
 import type { HereIoOf } from './scope-context'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
-import type { UsedTabs } from './used-tabs'
 
 /** A list with what each of its rows and buttons stood for as they were drawn. */
 type DrawnList = { list: ScopedList; rows: DrawnRows }
@@ -44,24 +45,34 @@ export type DrawnOn = {
 export const hasOwnRow = ({ ui, view }: Pick<SessionPage, 'ui' | 'view'>): boolean =>
   ui.typing !== null || (view !== null && selectedOf(ui, view, ui.tab) !== null)
 
-/** Where the page draws rows of other sessions on its tab. `next` is the next session's row last drawn on each tab. */
+/** Whether `tab` has nothing of the page's own session, once its inbox was read, so the list of projects can fill it. */
+export function isTabEmpty(
+  { ui, readSession }: Pick<SessionPage, 'ui' | 'readSession'>,
+  view: SessionView | null,
+  tab: ShownTab,
+  now: number,
+): boolean {
+  if (view === null || readSession === null) return false
+  if (tab === 'overview') return isStatusEmpty(view)
+  if (tab === 'prs') return view.prs.drawn.length === 0
+
+  return isOwnTabEmpty(view, tab, ui.shownSince ?? now, stopScreenOf(readSession))
+}
+
+/** Where the page draws rows of other sessions on its tab. `last` is the list of projects as last drawn. */
 export function tabRowsOf(
   page: Pick<SessionPage, 'ui' | 'readSession'>,
   view: SessionView | null,
   hasRuns: boolean,
-  next: DrawnRows['nextByTab'],
-  usedTabs: Pick<UsedTabs, 'has'>,
+  last: DrawnProjects,
   now: number,
 ): TabRows {
-  const { ui, readSession } = page
+  const { ui } = page
   const { tab } = ui
-  const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), hasRuns, wasTabUsed: usedTabs.has(tab) }
-  if (tab !== 'needsYou' && tab !== 'findings') return { ...at, nextUse: 'none' }
-  const isEmpty =
-    view !== null && readSession !== null && isOwnTabEmpty(view, tab, ui.shownSince ?? now, stopScreenOf(readSession))
-  if (isEmpty) return { ...at, nextUse: 'any' }
+  const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), hasRuns }
+  if (isTabEmpty(page, view, tab, now)) return { ...at, projectsUse: 'all' }
 
-  return { ...at, nextUse: next[tab] === undefined ? 'none' : 'kept' }
+  return { ...at, projectsUse: last.tab === tab && last.rows.length > 0 ? 'kept' : 'none' }
 }
 
 /** The list that has block or button `id`, or null for one of the page's own. */
