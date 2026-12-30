@@ -22,6 +22,10 @@ const cases: [text: string, lines: Record<string, string>, shown: string | null]
   ['Trying option #2', { '#52': 'Draft' }, 'Trying option #2'],
   ['#47 and #48 are up', { '#47': 'Waiting on a reviewer', '#48': 'Draft' }, null],
   ['PR #47 adds undo, #48 adds redo', { '#47': 'Draft', '#48': 'Draft' }, 'PR #47 adds undo, #48 adds redo'],
+  ['PR #52 is a draft and Dana tests it', { '#52': 'Draft' }, 'Dana tests it'],
+  ['PR #52 is approved and checks pass', { '#52': 'Ready to merge' }, null],
+  ['Merge backend PR #52 first', { '#52': 'Ready to merge' }, 'Merge backend PR #52 first'],
+  ['Waits on acme/app#52', { '#52': 'Draft' }, 'Waits on acme/app#52'],
   ['Draft #52 is open', {}, 'Draft #52 is open'],
 ]
 

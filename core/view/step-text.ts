@@ -1,7 +1,8 @@
 import { capitalized } from '../domain/press-labels'
 import type { PrLine } from './pr-line'
 
-const NUMBER = String.raw`[#!]\d+`
+/** A number with no repository's name on it, as in "acme/app#12". */
+const NUMBER = String.raw`(?<![\w/.-])[#!]\d+`
 const PR_NAME = String.raw`(?:(?:the|its|this)\s+)?(?:draft\s+)?(?:PRs?|pull requests?|MRs?|merge requests?)`
 const NUMBERED_NAME = String.raw`(?:(?:${PR_NAME}|draft)\s+)?${NUMBER}`
 const JOINT = String.raw`\s*[;,.]\s+(?:(?:and|but|while)\s+)?|\s+(?:and|but|while)\s+`
@@ -54,19 +55,25 @@ const ENDS_NUMBERED = new RegExp(`${NUMBER}$`)
 const LAST_NAME = new RegExp(`\\s+(?:of|for|on)\\s+${NAMED}$`, 'i')
 const ASIDE = new RegExp(`\\s*\\((?:in\\s+)?${NAMED}\\)`, 'gi')
 const NUMBER_LIST = new RegExp(`${NUMBER}(?:${JOINT})${NUMBERED_NAME}`, 'i')
-const NUMBERS = /[#!]\d+/g
+const NUMBERS = new RegExp(NUMBER, 'g')
 const COUNTED = String.raw`(?<!\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?|issues?)\s+)`
 const NUMBERED = new RegExp(`(?:(?:${PR_NAME}|draft)\\s+|${COUNTED})(${NUMBER})\\b`, 'gi')
 
 const NEGATED = /\b(?:not|no|never|without|cannot)\b|n't\b/i
+/** What can stand before a PR's name with no other word in between, so "backend PR #12" keeps its words. */
+const BEFORE_NAME =
+  /(?:^|[;,.:(]\s*|\b(?:[a-z]+ing|on|of|in|for|to|with|by|from|via|until|after|before|once|when|while|and|or|but|as|than|is|merge|fix|land|ship|review|close|open|update|rebase|finish)\s+)$/i
 const PLAIN_VERB = /^(?!(?:is|has|was)\b)[a-z]+s\b/i
 const HAS_VERB = /\b(?:is|are|was|were|has|have|will|can|must|needs?|waits?|waiting)\b/i
 const BARE_STATE = /^(?:an?\s+)?(?:drafts?|open|approved|(?:merge\s+)?conflicts?)$/i
 /** "Draft, review and publish the post", whose first word is a verb. */
 const WORD_LIST = /^\w+(?:,\s+\w+)+,?\s+(?:and|or)\s/i
+/** A state that ends in a thing, so "and" after it can add another, as in "waits on review and copy". */
+const ENDS_IN_THING = /\b(?:review|reviewer|approval|with\s+\S+)$/i
 /** A clause that means nothing without the one before it. */
-const LEANS_BACK =
-  /^(?:is|are|was|were|has|have|so|because|since|which|that|who|until|unless|as|if|then|though|although|except|with|without)\b/i
+const LEANS_BACK = /^(?:so|because|since|which|that|who|until|unless|as|if|then|though|although|except|with|without)\b/i
+const NAMES_NO_SUBJECT = /^(?:is|are|was|were|has|have)\b/i
+const LEADING_BE = /^(?:is|are|was|were)\s+/i
 
 type StepPr = Pick<PrLine, 'number' | 'state'>
 /** `joint` is what stands between a clause and the one before it. */
@@ -74,8 +81,16 @@ type Clause = { joint: string; text: string }
 
 const numbersIn = (text: string): string[] => text.match(NUMBERS) ?? []
 
+/** Whether `piece`, after a bare "and", starts a clause of its own rather than adding to `before`. */
+function startsClause(piece: string, before: string, prs: readonly StepPr[]): boolean {
+  if (HAS_VERB.test(piece)) return true
+  const isMoreThanAWord = /\s/.test(piece.trim())
+
+  return isSaid(before, prs) && !ENDS_IN_THING.test(before) && (isMoreThanAWord || isSaid(piece, prs))
+}
+
 /** The clauses of `text`. A list of PR numbers stays in one, and so do two things that a bare "and" joins. */
-function clausesOf(text: string): Clause[] {
+function clausesOf(text: string, prs: readonly StepPr[]): Clause[] {
   const pieces = text.split(new RegExp(`(${JOINT})`, 'i'))
 
   return pieces.reduce<Clause[]>((done, piece, n) => {
@@ -83,8 +98,9 @@ function clausesOf(text: string): Clause[] {
     const joint = pieces[n - 1] ?? ''
     const before = done.at(-1)
     const isNumberList = before !== undefined && ENDS_NUMBERED.test(before.text) && STARTS_NUMBERED.test(piece)
-    const isOneClause = /^\s+[a-z]/i.test(joint) && !HAS_VERB.test(piece)
-    if (before === undefined || !(isNumberList || isOneClause)) return [...done, { joint, text: piece }]
+    const isBareJoint = /^\s+[a-z]/i.test(joint)
+    if (before === undefined || (!isNumberList && (!isBareJoint || startsClause(piece, before.text, prs))))
+      return [...done, { joint, text: piece }]
 
     return [...done.slice(0, -1), { ...before, text: `${before.text}${joint}${piece}` }]
   }, [])
@@ -127,19 +143,22 @@ function clausesBeside(clauses: readonly Clause[], prs: readonly StepPr[]): read
   }, [])
   const isCut = clauses.some((clause, n) => {
     const before = clauses[n - 1]
-    if (before === undefined || !LEANS_BACK.test(clause.text)) return false
-    const isKept = kept.includes(clause)
+    if (before === undefined) return false
+    if (kept.includes(clause)) return LEANS_BACK.test(clause.text) && !kept.includes(before)
 
-    return isKept ? !kept.includes(before) : kept.some(k => clauses.indexOf(k) < n)
+    return NAMES_NO_SUBJECT.test(clause.text) && kept.some(k => clauses.indexOf(k) < n)
   })
+  if (isCut) return clauses
+  const [first, ...rest] = kept
+  if (first === undefined || first === clauses[0]) return kept
 
-  return isCut ? clauses : kept
+  return [{ ...first, text: first.text.replace(LEADING_BE, '') }, ...rest]
 }
 
 /** `text` with its one PR called "the PR", since its number is at the end of the step's line. */
 const withPrUnnumbered = (text: string, number: string): string =>
-  text.replace(NUMBERED, (named, n: string) => {
-    if (n !== number) return named
+  text.replace(NUMBERED, (named: string, n: string, at: number) => {
+    if (n !== number || !BEFORE_NAME.test(text.slice(0, at))) return named
 
     return number.startsWith('!') ? 'the merge request' : 'the PR'
   })
@@ -153,7 +172,7 @@ export function textBesidePrs(text: string | null, prs: readonly StepPr[]): stri
   const [pr] = prs
   if (text === null || pr === undefined) return text
   const whole = text.trim().replace(/\.$/, '')
-  const clauses = WORD_LIST.test(whole) ? [{ joint: '', text: whole }] : clausesBeside(clausesOf(whole), prs)
+  const clauses = WORD_LIST.test(whole) ? [{ joint: '', text: whole }] : clausesBeside(clausesOf(whole, prs), prs)
   const isAlone = prs.length === 1
   const joined = clauses
     .map(({ joint, text: clause }, n) => `${n === 0 ? '' : joint}${isAlone ? trimmed(clause, pr) : clause}`)

@@ -27,7 +27,7 @@ import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/emp
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { coordinatorSteps } from '../../core/view/session-view'
 import { takesPrPress } from '../../core/remote/remote-actions'
-import { withPrButtons, withPrLines } from '../../core/view/steps-rows'
+import { withPrButtons, withPrLines, withStatesOnce } from '../../core/view/steps-rows'
 import type { SessionView } from '../../core/view/session-view'
 import type { StepsHolds } from '../../core/view/steps-left'
 import { shownGroups } from '../../core/view/shown-groups'
@@ -391,8 +391,9 @@ function statusViewOf(screen: LookScreen, holds: StepsHolds): SessionView {
   const view = withTeamSteps(screen, holds)
 
   const taken = withPrButtons(view.steps, action => takesPrPress(screen.remoteActions, action))
+  const pressed = withPrLines(taken, pr => prLineOut(pr, screen.prPresses))
 
-  return { ...view, steps: withPrLines(taken, pr => prLineOut(pr, screen.prPresses)) }
+  return { ...view, steps: withStatesOnce(pressed) }
 }
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {

@@ -9,7 +9,7 @@ import { feedbackOf, feedbackText, feedbackTone, isFailure, pressFeedbackIn } fr
 import type { PressState } from './feedback'
 import { again, lastPressOf, openPrLabel, PR_READ_FIRST_LABELS, pressOutLabel, pressRowId, prRetryOf } from './pr-press'
 import type { PrAction, PrPress } from './pr-press'
-import { prMarkId, shownReadiness } from './pr-rows'
+import { checkRowId, prMarkId, shownReadiness, threadRowId } from './pr-rows'
 import { checkActions, prBlockActions, threadActions } from './pr-tab'
 import { REVIEWER_TEXT, reviewWaitOf } from './review-wait'
 import type { StatusKey } from './status-keys'
@@ -56,6 +56,10 @@ const HOTKEYS: Record<PrLinePress['action'], string> = {
 /** The hand-offs that record on the PR's own row. */
 const PR_ROW_MOVES = ['pr-merge', 'pr-address-all', 'pr-conflicts'] as const
 type PrRowMove = (typeof PR_ROW_MOVES)[number]
+type HandOff =
+  | { action: PrRowMove; ref: string }
+  | { action: 'check-fix'; ref: string; check: string }
+  | { action: 'thread-address'; ref: string; thread: string }
 
 const isLinePress = (p: PrPress): p is PrLinePress => p.action in HOTKEYS
 
@@ -130,14 +134,32 @@ function movesOf(pr: PrView, { sync, isSent, presses }: LineContext): PrAction[]
   return pressedMerge === undefined ? merge : [pressedMerge]
 }
 
-/** A hand-off still out whose problem the line no longer names, such as Address once its thread counts as sent. */
-function moveStillOut(pr: PrView, presses: PressState): PrAction | undefined {
-  const own = PR_ROW_MOVES.map(action => pressedMove(pr, action, presses))
-  const threads = pr.threads.map(t =>
-    threadActions(pr, t, presses).actions.find(a => a.press.action === 'thread-address' && a.isRetry !== true),
-  )
+/** The hand-off saved as `action` on row `rowId` of PR `ref`, or null for another PR's row or another press. */
+function handOffOn(ref: string, rowId: string, action: string): HandOff | null {
+  const threadStart = threadRowId(ref, '')
+  const checkStart = checkRowId(ref, '')
+  if (action === 'thread-address' && rowId.startsWith(threadStart))
+    return { action, ref, thread: rowId.slice(threadStart.length) }
+  if (action === 'check-fix' && rowId.startsWith(checkStart))
+    return { action, ref, check: rowId.slice(checkStart.length) }
+  const move = PR_ROW_MOVES.find(m => m === action)
 
-  return [...own, ...threads].find(a => a?.isOut === true)
+  return move !== undefined && rowId === prMarkId(ref) ? { action: move, ref } : null
+}
+
+/** The last hand-off still out on `pr`, also when its thread or check is gone from the PR or the line names another problem. */
+function moveStillOut(pr: PrView, presses: PressState): PrAction | undefined {
+  const outs = Object.entries(presses.lastActions).flatMap(([rowId, { action, at }]) => {
+    const press = handOffOn(pr.ref, rowId, action)
+    const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out === action
+
+    return isOut ? [{ press, at }] : []
+  })
+  const [latest] = outs.toSorted((x, y) => y.at - x.at)
+  if (latest === undefined) return undefined
+  const { press } = latest
+
+  return { press, label: PR_READ_FIRST_LABELS[press.action], kind: 'handoff', emphasis: 'normal', isOut: true }
 }
 
 /** The one button: a press still out, then one that failed, then the first not handed off yet, then the first. */
@@ -146,8 +168,9 @@ function moveOf(pr: PrView, on: LineContext): PrAction | undefined {
   const moves = movesOf(pr, on)
   const isFailed = ({ press }: PrAction) => isLinePress(press) && pressNote(pr, press, presses) !== null
   const isNew = ({ press }: PrAction) => presses.lastActions[pressRowId(press)]?.action !== press.action
+  const out = moves.find(a => a.isOut) ?? moveStillOut(pr, presses)
 
-  return moves.find(a => a.isOut) ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0] ?? moveStillOut(pr, presses)
+  return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0]
 }
 
 function keyOf(move: PrAction | undefined, { lastActions, turns, now }: PressState): StatusKey | null {

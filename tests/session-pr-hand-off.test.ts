@@ -43,6 +43,7 @@ type Kind = {
   press: PrPress
   start: PrView
   problemGone: Partial<PrView>
+  midTurn?: Partial<PrView>
   working: string
   button: string
   plan: (s: Session, now: number) => { label: string; isOut: boolean } | null
@@ -73,6 +74,7 @@ const KINDS: Kind[] = [
     press: { action: 'pr-merge', ref: FIX_REF },
     start: READY,
     problemGone: { state: 'MERGED' },
+    midTurn: { mergeable: 'CONFLICTING' },
     working: 'Merging…',
     button: 'Merge',
     plan: blockAction('pr-merge'),
@@ -155,13 +157,19 @@ const statusLine = (s: Session, now: number, is: 'fresh' | 'old' = 'fresh') => {
 }
 
 for (const kind of KINDS) {
-  test(`${kind.name} pressed on the Status page reads ${kind.working} there until the reply, also once the read is old`, async () => {
+  test(`${kind.name} pressed on the Status page reads ${kind.working} there until the reply, whatever a read shows meanwhile`, async () => {
     const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...kind.start, fetchedAt: 1 })
     await press(t.host, kind.press, false, NO_HOLDS)
     await press(t.host, { action: 'pr-open', ref: FIX_REF }, false, NO_HOLDS)
 
-    const [s, now] = [await t.host.read(), await t.host.now()]
-    for (const is of ['fresh', 'old'] as const)
+    const now = await t.host.now()
+    const pressed = await t.host.read()
+    const changed = await fetchedAfter(kind.midTurn ?? kind.problemGone, now)(pressed)
+    for (const [s, is] of [
+      [pressed, 'fresh'],
+      [pressed, 'old'],
+      [changed, 'fresh'],
+    ] as const)
       expect(statusLine(s, now, is).key).toMatchObject({ press: kind.press, label: kind.working, isOut: true })
   })
 }
