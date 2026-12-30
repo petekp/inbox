@@ -5,9 +5,18 @@ import { capitalized } from '../domain/press-labels'
 import { prNeedsYou, threadsOnYou, waitsForApproval } from '../domain/prs'
 import type { IsThreadSent } from '../domain/prs'
 import { plural } from '../domain/text'
-import { feedbackOf, feedbackText, feedbackTone, isFailure, pressFeedbackIn } from './feedback'
+import { feedbackOf, feedbackText, feedbackTone, isFailure } from './feedback'
 import type { PressState } from './feedback'
-import { again, lastPressOf, openPrLabel, PR_READ_FIRST_LABELS, pressOutLabel, pressRowId, prRetryOf } from './pr-press'
+import {
+  again,
+  lastPressOf,
+  openPrLabel,
+  PR_READ_FIRST_LABELS,
+  pressOutLabel,
+  pressRowId,
+  prRetryOf,
+  sentFeedback,
+} from './pr-press'
 import type { PrAction, PrPress } from './pr-press'
 import { checkRowId, prMarkId, shownReadiness, threadRowId } from './pr-rows'
 import { checkActions, prBlockActions, threadActions } from './pr-tab'
@@ -90,7 +99,7 @@ function standsText(pr: PrView, { sync, isSent }: LineContext): string | null {
 /** The PRs tab's button for the PR's own hand-off `action`, whose press is out or was not sent. */
 function pressedMove(pr: PrView, action: PrRowMove, presses: PressState): PrAction | undefined {
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
-  const isOut = row.out === action
+  const isOut = row.out.includes(action)
   if (!isOut && prRetryOf(row.last, pr.ref, null)?.press.action !== action) return undefined
 
   return {
@@ -151,7 +160,7 @@ function handOffOn(ref: string, rowId: string, action: string): HandOff | null {
 function moveStillOut(pr: PrView, presses: PressState): PrAction | undefined {
   const outs = Object.entries(presses.lastActions).flatMap(([rowId, { action, at }]) => {
     const press = handOffOn(pr.ref, rowId, action)
-    const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out === action
+    const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action)
 
     return isOut ? [{ press, at }] : []
   })
@@ -173,15 +182,13 @@ function moveOf(pr: PrView, on: LineContext): PrAction | undefined {
   return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0]
 }
 
-function keyOf(move: PrAction | undefined, { lastActions, turns, now }: PressState): StatusKey | null {
+function keyOf(move: PrAction | undefined, presses: PressState): StatusKey | null {
   if (move === undefined || !isLinePress(move.press)) return null
   const { press, label, kind, isOut } = move
   const rowId = pressRowId(press)
-  const outLabel = pressOutLabel(
-    press.action,
-    label,
-    pressFeedbackIn(rowId, { is: 'open' }, lastActions[rowId], turns, now),
-  )
+  const last = presses.lastActions[rowId]
+  const isLastSent = last?.action === press.action
+  const outLabel = pressOutLabel(press.action, label, isLastSent ? sentFeedback(rowId, last, presses) : null)
 
   return {
     press,
@@ -227,32 +234,19 @@ const openKey = (ref: string, opening: PrLine['opening']): StatusKey => ({
   ...(opening === 'opening' ? { isOut: true as const } : {}),
 })
 
-const OPENS: readonly string[] = ['pr-open', 'thread-open', 'log'] satisfies PrPress['action'][]
-
-/** `presses` without the pages opened from a PR's rows, so a hand-off on the same row goes on showing. */
-function pressesBesideOpens(presses: PressState): PressState {
-  const lastActions = Object.fromEntries(
-    Object.entries(presses.lastActions).map(([id, last]) =>
-      OPENS.includes(last.result?.action ?? '') ? [id, { ...last, result: undefined }] : [id, last],
-    ),
-  )
-
-  return { ...presses, lastActions }
-}
-
 export type LinkedPrLine = Omit<PrLine, 'id'>
 
 /** What the Status page shows for open PR `pr`, and whether that says it waits for a reviewer. */
 export function prLineOf(pr: PrView, on: LineContext): { line: LinkedPrLine; isReviewSaid: boolean } {
-  const { lastActions, turns, now } = on.presses
+  const { presses } = on
+  const { lastActions, turns, now } = presses
   const last = lastActions[prMarkId(pr.ref)]
   const review = reviewWaitOf(pr, { last, turns, isSent: on.isSent, now })
-  const presses = pressesBesideOpens(on.presses)
-  const next = moveOf(pr, { ...on, presses })
+  const next = moveOf(pr, on)
   const stands = standsText(pr, on)
   const pressShown = next?.press ?? (stands === null ? ({ action: 'pr-merge', ref: pr.ref } as const) : null)
   const note =
-    pressNote(pr, openPress(pr.ref), on.presses) ??
+    pressNote(pr, openPress(pr.ref), presses) ??
     (pressShown !== null && isLinePress(pressShown) ? pressNote(pr, pressShown, presses) : null)
   const opening = openingOf(last, now)
 

@@ -4,7 +4,7 @@ import { remoteHeldRows } from './remote-viewers'
 import type { SessionHost } from './session-host'
 import { appliedCommands, pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
 import type { CarriedCommands, CommandRunner, CommandStore } from './remote-command-state'
-import { keptChoices } from '../domain/choices'
+import { savedChoices } from '../domain/choices'
 import { withRepliesOnTheirWay } from '../domain/closed-answers'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
@@ -68,7 +68,7 @@ export function isRepeatWhileOut(s: Session, p: RowPress | PrPress, at: number, 
     const fetchedAt = 'ref' in p ? s.prViews.views[p.ref]?.fetchedAt : undefined
     const presses = { lastActions: view.lastActions, turns: s.presence, now: at }
 
-    return lastPressOf(presses, rowId, fetchedAt).out === actionId(p)
+    return lastPressOf(presses, rowId, fetchedAt).out.includes(actionId(p))
   }
   const state: RowState = row?.state ?? { is: 'open' }
   const feedback = pressFeedbackIn(rowId, state, last, s.presence, at, row?.item?.reportedAt)
@@ -364,11 +364,11 @@ export function rowsInPlace(
   return rows
 }
 
-/** `ledger` with the choices `keptChoices` keeps for the replies `replied` names. */
-function withKeptChoices(ledger: Ledger, replied: ReadonlySet<string>): Ledger {
+/** `ledger` with the choices `savedChoices` keeps for the replies `replied` names. */
+function withSavedChoices(ledger: Ledger, replied: ReadonlySet<string>): Ledger {
   const o = ledger.overview
   const decided = o?.decided ?? []
-  const kept = keptChoices(decided, replied)
+  const kept = savedChoices(decided, replied)
 
   return o === null || kept.length === decided.length ? ledger : { ...ledger, overview: { ...o, decided: kept } }
 }
@@ -376,7 +376,7 @@ function withKeptChoices(ledger: Ledger, replied: ReadonlySet<string>): Ledger {
 /**
  * `s` as every write saves it. Each closed list is cut to its newest records, and keeps the records of `rowsInPlace`
  * for the session's live `viewers`. A PR's view goes once `isViewKept` no longer keeps it, and the collapses settle as
- * `settledCollapses` says. A choice the agent no longer makes goes once no reply to it keeps it. The row
+ * `settledCollapses` says. A choice the agent no longer makes goes as `savedChoices` says. The row
  * that offers the next milestone shows as `withMilestoneOfferSettled` says.
  */
 export function pruned<S extends Session>(s: S, now = Date.now(), viewers: ViewerLeases = {}): S {
@@ -385,7 +385,7 @@ export function pruned<S extends Session>(s: S, now = Date.now(), viewers: Viewe
 
   const kept = {
     ...s,
-    ledger: withKeptChoices(pruneClosed(s.ledger, inPlace), replied),
+    ledger: withSavedChoices(pruneClosed(s.ledger, inPlace), replied),
     prViews: keptPrViews(s, now),
     typed: settledTyped(s.typed, s.lastActions),
   }
