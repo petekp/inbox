@@ -3,13 +3,14 @@ use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ReplyPane from "./reply-pane.contract"
-use fillInset, fillPad, fillRadius, rowLayout, textPillInset from "./motion.contract"
+use fillInset, fillPad, fillRadius, heldNoteMargin, rowLayout, textPillInset from "./motion.contract"
 
 component StatusSummary
   props
     summary: string
     stop: StatusStop
     note: StatusSince
+    isNoteHeld: bool
     onNoteHover: action
     session: string
     isListGliding: bool
@@ -47,7 +48,7 @@ component StatusSummary
     if stop.note != "" and not isContinueOut
       text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced, holds)
     if note.title != ""
-      column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
+      column padding-top=8 margin-bottom=heldNoteMargin(isNoteHeld) align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
         column hover=onNoteHover margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
           if note.isEmpty
             text note.title color="ink.muted" padding=`8px ${fillPad()}px` testId="status-since"
