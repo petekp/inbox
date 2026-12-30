@@ -152,15 +152,16 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .child(div().flex_1())
     .when(b.aside !== undefined, e =>
       e.child(
-        div()
+        h_flex()
+          .flex_wrap()
+          .justify_end()
           .flex_shrink_1()
           .min_w(0)
           .ml(INSET)
-          .whitespace_normal()
-          .text_right()
+          .gap_x(SMALL_GAP)
           .font_family(p.mono)
           .text_color(t.muted)
-          .child(b.aside ?? ''),
+          .children((b.aside ?? '').split(' ').map(word => div().child(word))),
       ),
     )
     .when(b.result !== undefined, e =>
