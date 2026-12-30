@@ -614,6 +614,8 @@ fn hasOpenRow(inbox: Inbox, id: string): bool = rowsIn(inbox).filter(r => r.id =
 // A choice the agent made alone is open until its host takes the person's reply, and settled from then on.
 fn isOpenChoice(inbox: Inbox, id: string): bool = inbox.statusSince.decided.filter(c => c.id == id and c.command == "reply").length > 0
 fn settledChoices(inbox: Inbox): SinceChoice[] = inbox.statusSince.decided.filter(c => c.command != "reply" and c.note != "")
+// The key that sets a typed goal. A goal edited from a suggestion has a key of its own, while the page offers that suggestion.
+fn goalKeyFor(inbox: Inbox, start: string): string = match first(inbox.statusActions.filter(a => a.action == "type-goal" and not a.disabled and a.text == start)) { case some(a) => a.key, case none => inbox.statusGoalKey }
 fn takeBackKeyOf(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.takeBackKey, case none => "" }
 fn choiceTitle(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.text, case none => "" }
 // On All, a question put away from the list of projects is still open among the tab's own.

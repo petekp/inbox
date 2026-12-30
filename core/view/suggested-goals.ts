@@ -2,8 +2,10 @@ import type { Draft, Session, SessionStatus } from '../../types'
 import { isUnconfirmedSendRunning } from '../domain/last-actions'
 import { suggestionsFor } from '../domain/goal-suggestions'
 import { START_GOAL_LABEL } from '../domain/press-labels'
+import type { RowPress } from '../domain/presses'
 import { nameKey } from '../domain/status-limits'
 import { SUBJECT_MARKS } from './help'
+import type { PrPress } from './pr-press'
 import { deliveryLabel } from './rows'
 import type { StatusPage } from './status-page'
 import { GOAL_KEYS_ID, toggleFold } from './status-keys'
@@ -67,7 +69,8 @@ export type SuggestedPart = {
 /** Whether the goal's field opens among the suggestions. It opens in the place of the goal's text otherwise. */
 export const isFieldInSuggestions = (page: Pick<StatusPage, 'suggested'>): boolean => page.suggested.length > 0
 
-const leadKeys = (text: string): StatusKey[] => [
+/** The buttons that start or edit the suggested goal `text`. */
+export const suggestionKeys = (text: string): StatusKey[] => [
   {
     press: { action: 'start-goal', text },
     label: START_GOAL_LABEL,
@@ -81,6 +84,19 @@ const leadKeys = (text: string): StatusKey[] => [
 /** The first words of the open goal field, or null while it is shut. */
 export const openGoalDraft = ({ typing, drafts }: Pick<UiState, 'typing' | 'drafts'>): Pick<Draft, 'seed'> | null =>
   typing === GOAL_KEYS_ID ? (drafts[GOAL_KEYS_ID] ?? {}) : null
+
+/** Press `p` with the suggestion its goal field opened with, whose steps the goal then takes. Any other press is as it was. */
+export function withEditedSuggestion<P extends RowPress | PrPress>(
+  p: P,
+  { drafts }: Pick<UiState, 'drafts'>,
+  { suggested }: Pick<StatusPage, 'suggested'>,
+): P {
+  const from = drafts[GOAL_KEYS_ID]?.seed
+  const isGoalTyped = p.action === 'type' && p.id === GOAL_KEYS_ID
+  const isSuggestion = suggested.some(s => s.text === from)
+
+  return isGoalTyped && isSuggestion ? { ...p, from } : p
+}
 
 /**
  * The part the page draws of `suggested`, or null with none. `isUnfolded` names the suggestion the person picked, and
@@ -103,7 +119,7 @@ export function suggestedPart(
   return {
     lead,
     fieldAt,
-    keys: fieldAt === 'lead' ? [] : leadKeys(lead.text),
+    keys: fieldAt === 'lead' ? [] : suggestionKeys(lead.text),
     others: suggested.flatMap(s =>
       s.id === lead.id ? [] : [{ id: s.id, text: s.text, key: toggleFold(s.id, s.text) }],
     ),

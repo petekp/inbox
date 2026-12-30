@@ -175,6 +175,36 @@ test('an answer that meets the goal with no GOAL line is asked whether the excha
   expect(kept?.goal).toMatchObject({ text: 'Import ready to demo', metAt: 25 * MIN })
 })
 
+test('a suggestion with no GOAL line answers the next goal while it is asked, and the suggestions of a second answer replace the first’s', async () => {
+  const [first, second] = ['Import in the store', 'Import reads old files'].map(
+    text => `SUGGEST: ${text} | A file failed twice | Cause found; Old files read`,
+  )
+  expect((await asked(met(), [`NO CHANGE\n${first}`])).prompts).toHaveLength(1)
+
+  const running = after(
+    null,
+    `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`,
+    20 * MIN,
+  )
+  const meets = `DONE: Import works | shipped\nDONE: Error messages | clear\n${first}`
+  const suggestedAfter = async (answer: string) => {
+    const { prompts, applied } = await asked(running, [meets, answer])
+    expect(prompts).toHaveLength(2)
+    if (applied === null) throw new Error('the answer and its retry applied nothing')
+
+    return applyStatus(running, applied, 30 * MIN, new Set())?.suggestions?.map(s => s.text) ?? []
+  }
+
+  expect(await suggestedAfter(`GOAL: -\n${second}`)).toEqual(['Import reads old files'])
+  expect(await suggestedAfter('GOAL: -\nSUGGEST: -')).toEqual([])
+
+  const short = await asked(after(null, WORK, 20 * MIN), [
+    'GOAL: Import in the store | working Store listing',
+    `GOAL: -\n${second}`,
+  ])
+  expect(short.applied?.kind === 'ops' ? short.applied.ops.map(op => op.kind) : null).toEqual(['no-goal', 'suggest'])
+})
+
 test('an answer of only GOAL: - changes nothing but the note of the work it judged', () => {
   const none = parseStatus('NO CHANGE\nGOAL: -')!
 

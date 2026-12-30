@@ -185,7 +185,9 @@ members App
     isReplyAsked = true
     if not pending(savedReplies)
       refresh savedReplies
-  derive activeReplyWaiting = (receiptWaiting or pending(sent)) and submittedDraft == replyId
+  // The answer to a send names its receipt a moment before this page asks for it, and a confirmed one closes the field a moment later.
+  derive isReceiptUnasked = sentId != "" and receiptId == "" and not failed(sent)
+  derive activeReplyWaiting = (pending(sent) or isReceiptUnasked or receiptWaiting or hasConfirmedReceipt) and submittedDraft == replyId and submittedDraft != ""
   derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
   derive isReplyArriving = submittedDraft == replyId and (receiptWaiting or hasConfirmedReceipt)
   derive isSubmittedText = (isReplyArriving and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
@@ -265,10 +267,6 @@ members App
       submittedText = draft
       submittedRevision = activeDraft.revision
       pressError = ""
-      if replyIsGoal
-        let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, start="") : d)
-        drafts = nextDrafts
-        send stored = saveDrafts(nextDrafts)
       send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
     clearHeldReply(replyId)
@@ -337,6 +335,7 @@ members App
           replyId = ""
       send forgotten = forgetPending(receiptId, true)
       goalSettles = savesGoal
+      hasGoalWaited = false
       continueSettles = submittedRow == "session"
       savesGoal = false
       receiptId = ""

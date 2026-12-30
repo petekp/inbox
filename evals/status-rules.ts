@@ -5,6 +5,7 @@ import { FINISHED_RULES } from './status-rules-finished'
 import { GOAL_RULES } from './status-rules-goal'
 import { HEAD_RULES } from './status-rules-head'
 import { STEP_RULES } from './status-rules-steps'
+import { SUGGEST_RULES } from './status-rules-suggest'
 import { WORK_RULES } from './status-rules-work'
 import { HOLD_RULES } from './status-holds'
 import type { Step, StepResult } from './status-replay'
@@ -64,5 +65,6 @@ export const RULES: Rule[] = [
   ...ASK_RULES,
   ...GOAL_RULES,
   ...STEP_RULES,
+  ...SUGGEST_RULES,
   ...HOLD_RULES,
 ]
