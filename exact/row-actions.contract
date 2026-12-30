@@ -31,7 +31,7 @@ component RowActions
   derive followUps = buttons.filter(button => not answerKeys.includes(button.key))
   derive isStacked = item.kind != "task"
   derive answerGap = controlGap()
-  derive followUpGap = item.source != "" ? 8 : answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
+  derive followUpGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
   derive endsAtAnswers = followUps.length == 0 and not fieldFollows
   derive endsAtFollowUps = item.hasTree and not fieldFollows
   view
@@ -57,11 +57,6 @@ component RowActions
             for option, oi in answers key=option.id
               Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=false, isText=(option.button.emphasis == "quiet"))
                 RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
-      if item.source != ""
-        column position="relative" padding-left=partStep("from", item.hasTree) padding-top=(answers.length > 0 ? 12 : 0)
-          if item.hasTree and (followUps.length > 0 or fieldFollows)
-            Trunk(top=0)
-          text item.source selectionchange=onSelection("source") color="ink.muted" line-clamp=1 text-overflow="ellipsis"
       if followUps.length > 0
         column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=followUpGap clip-path=clipAbove(endsAtFollowUps, answers.length == 0 ? openTrunkTop() : 0)
           if item.hasTree and fieldFollows

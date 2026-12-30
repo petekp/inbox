@@ -28,7 +28,7 @@ function undoTarget(
 
 /** A settled row of one of several sessions, in the form its session's page gives it, with its live Undo or Cancel. */
 export function scopedSettledBlock(
-  { key, sessionKey, sessionName }: { key: string; sessionKey: SessionKey; sessionName: string },
+  { key, sessionKey, shortName }: { key: string; sessionKey: SessionKey; shortName: string },
   settled: SettledRow,
   { ui, actions, lookup, clock }: PageRows,
   place: Pick<RowBlock, 'source' | 'tree'> & { depth?: number } = {},
@@ -39,7 +39,7 @@ export function scopedSettledBlock(
   const block = settledRowBlock(settled.row, settled.state, { id, undoId, age })
   const error = rowFeedbackOf(id, settled.row.id, lookup(sessionKey), ui.pressErrors)
   if (block.buttons.some(b => !b.isSpent && !b.isOut))
-    actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName }))
+    actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName: shortName }))
 
   return { ...block, ...place, opens: sessionKey, feedback: error ?? block.feedback }
 }

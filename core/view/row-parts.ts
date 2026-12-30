@@ -61,6 +61,7 @@ const TITLE_LEVEL_PARTS: readonly RowPart[] = [
   'detail',
   'file',
   'prText',
+  'from',
 ]
 
 /**

@@ -491,9 +491,9 @@ function agentName(agent: string): string | null {
   return name && lower !== 'agent' && lower !== 'unknown agent' ? name : null
 }
 
-/** What an open row calls the session it came from: the title at the head of that session's Status, else its name. */
+/** What an open row calls the session it came from: its name, else the title at the head of its Status. */
 export const sessionShortName = (name: string, head: SessionSummary['head']): string =>
-  head?.title.trim() || sessionDisplayName(name)
+  sessionDisplayName(name, head?.title)
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
 export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {
