@@ -26,12 +26,28 @@ export function viewRequest(value: unknown): {
   schema: number | null
   mode: 'mobile' | 'desktop'
   preferences: ViewPreferences
+  /** The row the person has open in the list of projects, or ''. */
+  openRow: string
+  /** The versions of the listed projects the client holds, or null for a client that takes each project whole. */
+  knownProjects: string[] | null
 } {
   const schema = parseViewSchema(value)
   const input = value as Record<string, unknown>
   if (
     Object.keys(input).some(
-      key => !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'collapsed', 'collapses'].includes(key),
+      key =>
+        ![
+          'session',
+          'viewer',
+          'since',
+          'schema',
+          'mode',
+          'folds',
+          'collapsed',
+          'collapses',
+          'openRow',
+          'knownProjects',
+        ].includes(key),
     )
   )
     throw new Error('Unknown view field.')
@@ -44,10 +60,14 @@ export function viewRequest(value: unknown): {
   const validMode = input.mode === undefined || input.mode === 'mobile' || input.mode === 'desktop'
   if (!validSession || !validViewer || !validMode || typeof since !== 'number' || !Number.isFinite(since) || since < 0)
     throw new Error('Invalid view identity.')
+  const openRow = input.openRow ?? ''
+  if (typeof openRow !== 'string' || openRow.length > 2048) throw new Error('Invalid open row.')
   const ids = (value: unknown): value is string[] =>
     Array.isArray(value) &&
     value.length <= VIEW_ENTRY_LIMIT &&
     value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 2048)
+  const knownProjects = input.knownProjects ?? null
+  if (knownProjects !== null && !ids(knownProjects)) throw new Error('Invalid known projects.')
   const folds = input.folds ?? NO_VIEW_PREFERENCES.folds,
     collapsed = input.collapsed ?? NO_VIEW_PREFERENCES.collapsed,
     collapses = input.collapses ?? []
@@ -78,5 +98,7 @@ export function viewRequest(value: unknown): {
     schema,
     mode: input.mode === 'mobile' ? 'mobile' : 'desktop',
     preferences: { folds, collapsed, collapses },
+    openRow,
+    knownProjects,
   }
 }

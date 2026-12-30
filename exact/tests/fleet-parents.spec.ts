@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test'
 
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
-import { federatedScopedView } from '../bridge/federation'
+import { federatedScopedView } from '../bridge/opened-fleet'
 import { localCatalogId } from '../bridge/local-sessions'
 import { buildScopeEntries } from '../bridge/scoped-view'
 import * as bridgeView from '../bridge/view'

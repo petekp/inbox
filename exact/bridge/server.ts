@@ -11,6 +11,7 @@ import { webDistMissingMessage, webDistStaleWarning, webDistStatus } from './web
 import { resolve, sep } from 'node:path'
 import { submitPress, readReceipt } from './commands'
 import { sessionDirectory, selectedView } from './catalog'
+import { sentProjects } from './sent-projects'
 import { checkCaller, entranceOf, ICON_PATH, isFromBrowser, isPreviewFile } from './caller'
 import { openedTab, previewFileRoute, previewTabRoute, viewerFile } from './preview-routes'
 import { localOrigins, origin, port } from './connection-settings'
@@ -78,17 +79,18 @@ const server = Bun.serve({
         const mismatch = schemaMismatch(parseViewSchema(input), request.headers.has('sec-fetch-mode'))
         if (mismatch) return json(mismatch, 426)
         const requested = viewRequest(input)
+        const view = await selectedView(
+          requested.session,
+          requested.since,
+          requested.viewer,
+          requested.preferences,
+          requested.mode,
+          requested.openRow,
+        )
+        const snapshot = clientSnapshot(view, requested.schema)
+        const { knownProjects } = requested
         return json(
-          clientSnapshot(
-            await selectedView(
-              requested.session,
-              requested.since,
-              requested.viewer,
-              requested.preferences,
-              requested.mode,
-            ),
-            requested.schema,
-          ),
+          knownProjects ? { ...snapshot, projects: sentProjects(view.projects, knownProjects) } : snapshot,
           200,
           { [VIEW_SCHEMA_HEADER]: String(requested.schema ?? 1) },
         )
