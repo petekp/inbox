@@ -85,6 +85,8 @@ function gapBetween(prev: Block, b: Block): number {
   if ('gapAbove' in b && b.gapAbove !== undefined) return b.gapAbove
   const besideProject = projectGap(prev, b)
   if (besideProject !== null) return besideProject
+  const hasTextUnderTitle = prev.kind === 'empty' && prev.empty.hint !== null
+  if (hasTextUnderTitle) return SECTION_GAP
   if (isTitle(prev)) return LIST_MARGIN_TO_TEXT
   const isLabelled = prev.kind === 'heading' || (prev.kind === 'rule' && prev.text !== null)
   if (isLabelled) return HEAD_GAP
