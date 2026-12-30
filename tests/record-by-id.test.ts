@@ -152,6 +152,10 @@ describe('a record by id', () => {
     const ledger = opened({ ...deploy, stops_work: 'false' })
     expect(ledger.items[0]?.stopsWork).toBe(false)
     expect(record(ledger, { id: 'i1', stops_work: 'True' }).ledger.items[0]?.stopsWork).toBe(true)
+    expect(record(ledger, { id: 'i1', stops_work: 'yes' }).result).toBe(
+      'Not recorded: stops_work must be true or false.',
+    )
+    expect(record(EMPTY, { ...deploy, stops_work: null }).result).toStartWith('Recorded.')
   })
 
   test('keeps no word on whether a task stops the agent', () => {

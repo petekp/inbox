@@ -321,6 +321,8 @@ function readAsk(
   const { points, isAskedByPoint, problems } = readRecordPoints(input, kind, target?.points)
   input.points = points ?? undefined
   if (target === null && text(input.ask) === '') problems.push(`a ${kind} needs an ask.`)
+  const isStopsWorkRead = [undefined, null, true, false].includes(input.stops_work as boolean | null | undefined)
+  if (kind === 'question' && !isStopsWorkRead) problems.push('stops_work must be true or false.')
   const isOptionsGiven = Array.isArray(raw.options)
   const read = readOptions(isOptionsGiven ? (raw.options as unknown[]) : [])
   const options = isOptionsGiven ? read.labels : isAskedByPoint ? [] : [...(target?.options ?? [])]

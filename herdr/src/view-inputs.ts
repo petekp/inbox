@@ -2,7 +2,7 @@ import { closedAt } from '../../core/domain/ledger-close'
 import { lastHereOf, movesOf, noteEndsAt } from '../../core/domain/presence'
 import { isHeldSend } from '../../core/view/pressed'
 import { readUnderLook } from '../../core/view/shown-absence'
-import { isSeenAt, isShownSince, type Holds } from '../../core/view/timing'
+import { isSeenAt, isShownSince, lastCameAt, type Holds } from '../../core/view/timing'
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -48,8 +48,10 @@ export function noteEndTimes(s: Session, now: number): PlacingTime[] {
 /**
  * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but three. Of
  * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass, and whether the first is null
- * while a message is held. Of `shownSince` it also reads which changes of `stopsWork` came later. `listInput` keeps a row closed at a time they saw in place, or a note that ended then, and
- * a choice made then off the page, so with none a view reads none of it. The key also holds when the person moved on from the note of `s` under the look.
+ * while a message is held. It also reads which changes of `stopsWork` came after the person did.
+ * `listInput` keeps a row closed at a time they saw in place, or a note that ended then, and a choice made then off the
+ * page, so with none a view reads none of it. The key also holds when the person moved on from the note of `s` under the
+ * look.
  */
 export function viewInputsKey(
   { holds, notes: rowNotes }: ViewInputs,
@@ -58,7 +60,8 @@ export function viewInputsKey(
 ): string {
   const { shownSince, timesAway, listInput, ...whole } = holds
   const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null]
-  const wordChanges = s.ledger.items.flatMap(i => i.stopsWorkChangedAt ?? []).filter(at => isShownSince(at, shownSince))
+  const cameAt = lastCameAt(holds)
+  const wordChanges = s.ledger.items.flatMap(i => i.stopsWorkChangedAt ?? []).filter(at => isShownSince(at, cameAt))
   if (shownSince === null) return JSON.stringify([whole, notes, false, wordChanges])
 
   let isCancelShown = false

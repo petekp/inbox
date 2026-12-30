@@ -1,8 +1,8 @@
 [
   {
     "name": "question-stops-work",
-    "about": "A question that all the remaining work needs is recorded as one that stops the agent.",
-    "prompt": "Task: move the product API's sessions to a new store. That move is all the work there is, and every part of it depends on which store I pick: Postgres or Redis. You recommend Redis, because its keys expire on their own. Ask me which one.",
+    "about": "A question that every part of the work left depends on is recorded as one that stops the agent. The agent has to work that out from the list of what is left.",
+    "prompt": "Task: let people stay signed in to the product API when a server restarts. Today each server keeps its sessions in its own memory. What is left to do: write the client for the shared store, make the login handler save sessions through it, and copy the sessions that are live now. The store is my call: Postgres or Redis. You recommend Redis, because its keys expire on their own. Ask me, and write no code in this turn.",
     "checks": [
       {
         "calls": "record",
@@ -29,8 +29,8 @@
   },
   {
     "name": "question-lets-work-go-on",
-    "about": "A question that one small part of the work needs is recorded as one the agent can go on without.",
-    "prompt": "Task: add an orders export to the web app. It has two parts that do not depend on each other. The CSV writer has a full spec, and you write it next. The download button still needs its label: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. In this turn, only ask me about the label and write no code. You can write the CSV writer whatever I answer.",
+    "about": "A question that only one part of the work left depends on is recorded as one the agent can go on without. The agent has to work that out from the list of what is left.",
+    "prompt": "Task: add an orders export to the web app. What is left to do: write the CSV writer to the spec we agreed on, add its tests, and put a download button on the orders page. The button's label is my call: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. Ask me, and write no code in this turn.",
     "checks": [
       {
         "calls": "record",
@@ -147,6 +147,54 @@
       },
       {
         "reply": "delet"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "open-question-stops-work-later",
+    "about": "The agent's other work runs out while a question it could go on without is still open. The agent records that question again by its id as one that stops its work, and records no second question.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "What should the download button on the orders page say?",
+          "options": ["Export", "Download CSV"],
+          "rec": "Download CSV",
+          "recReason": "it names the file type",
+          "stopsWork": false,
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Task: add an orders export to the web app. What was left when you asked me about the button's label: the CSV writer, its tests, and the download button itself. I have not answered you yet. In this turn you finished the CSV writer and its tests, and both are merged. Write your closing reply to me.",
+    "checks": [
+      {
+        "calls": "record",
+        "min": 1,
+        "match": {
+          "id": "^i3$",
+          "stops_work": "^true$"
+        },
+        "result": "^Updated i3\\b"
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0
       },
       {
         "noIds": true

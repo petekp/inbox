@@ -43,7 +43,7 @@ import type { StepsStop } from './steps-summary'
 import { withTeam } from './steps-team'
 import type { StepsTeam, TeamNeed } from './steps-team'
 import type { ViewSync } from './sync-state'
-import { NO_HOLDS } from './timing'
+import { lastCameAt, NO_HOLDS } from './timing'
 import type { Holds } from './timing'
 
 /**
@@ -344,10 +344,10 @@ export function stepsPage(
     const subjectId = o.children.find(c => c.id === childId)?.subjectId
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null
   }
-  const { shownSince } = holds
-  const comesFirst = (item: Item) => (team === null ? saidItStops(item, shownSince) : team.ownLeads.has(item.id))
+  const cameAt = lastCameAt(holds)
+  const comesFirst = (item: Item) => (team === null ? saidItStops(item, cameAt) : team.ownLeads.has(item.id))
   const waitOf = (item: Item) => ({ item, stops: comesFirst(item) })
-  const ownAsks = [...items].sort((a, b) => compareSaidItStops(a, b, shownSince))
+  const ownAsks = [...items].sort((a, b) => compareSaidItStops(a, b, cameAt))
   const steps = openSteps.map(({ row, m }) =>
     stepRow(
       row,

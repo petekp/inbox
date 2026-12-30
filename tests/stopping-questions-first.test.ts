@@ -13,7 +13,7 @@ import { buildScopedView } from '../core/view/scoped-view'
 import { emptySession } from '../core/view/session-files'
 import { coordinatorSteps, sessionView } from '../core/view/session-view'
 import { teamOf } from '../core/view/steps-team'
-import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
+import { NO_HOLDS, SETTLED_MS, type Holds } from '../core/view/timing'
 import type { Item, Session } from '../types'
 import { ask, keyOf, session } from './scoped-sessions'
 import { question, withItems } from './ui-controller-helpers'
@@ -110,9 +110,9 @@ describe('questions that stop an agent come first', () => {
     const once = withStopsWork(second, true, NOW)
     const twice = withStopsWork(once, false, NOW + 1)
     const thrice = withStopsWork(twice, true, NOW + 2)
-    const orderOn = (changed: Item, shownSince: number) => {
+    const orderOn = (changed: Item, shownSince: number, timesAway: Holds['timesAway'] = []) => {
       const s = holding(first, changed)
-      const holds = { ...NO_HOLDS, shownSince }
+      const holds = { ...NO_HOLDS, shownSince, timesAway }
       const view = sessionView(s, NOW + 3, SETTLED_MS, holds)
 
       return [view.needsYou.questions.map(r => r.id), view.steps.needsYou?.asks.map(a => a.name)]
@@ -122,11 +122,15 @@ describe('questions that stop an agent come first', () => {
       ['first', 'second'],
     ]
 
+    const moves = [
+      ['second', 'first'],
+      ['second', 'first'],
+    ]
+
     for (const changed of [once, twice, thrice]) expect(orderOn(changed, NOW - 1)).toEqual(stays)
-    expect(orderOn(thrice, NOW + 3)).toEqual([
-      ['second', 'first'],
-      ['second', 'first'],
-    ])
+    expect(orderOn(thrice, NOW + 3)).toEqual(moves)
+    expect(orderOn(thrice, NOW - 9, [{ from: NOW - 5, to: NOW + 3 }])).toEqual(moves)
+    expect(orderOn(thrice, NOW - 9, [{ from: NOW - 5, to: NOW - 1 }])).toEqual(stays)
     expect(orderOn(twice, NOW + 3)).toEqual(stays)
   })
 })
