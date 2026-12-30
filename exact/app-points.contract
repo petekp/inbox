@@ -43,7 +43,7 @@ members App
       isPointsGone = false
       if openPoints.allGoodLabel != ""
         keptAllGood = openPoints.allGoodLabel
-    send pointsMoved = movePoints(pointsBook, inbox.points.sessions, move, time.epochAtZero + performanceNow() + pointsSkew)
+    send pointsMoved = movePoints(inbox.points.sessions, move, time.epochAtZero + performanceNow() + pointsSkew)
   action movePage(type: string, name: string, text: string, isOn: bool)
     movePointsBy(PointsMove(type=type, session=openPoints.session, id=openPoints.id, name=name, text=text, isOn=isOn, pressId=0))
 
@@ -62,7 +62,7 @@ members App
     if isPointsRestoreDue
       isPointsRestored = true
       savedPointsBook = savedPoints.book
-      movePointsBy(PointsMove(type="restore", session="", id="", name="", text="", isOn=false, pressId=0))
+      movePointsBy(PointsMove(type="restore", session="", id="", name="", text=savedPoints.book, isOn=false, pressId=0))
   derive pointsVersion = inbox.points.sessions.map(s => `${s.session}:${s.version}`).join(" ")
   task pointsRead when isPointsRestored and matchingInbox key=`${selectedSession} ${pointsVersion}`
     after(1, readPoints)

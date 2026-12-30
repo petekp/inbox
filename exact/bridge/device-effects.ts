@@ -40,7 +40,7 @@ const opensOneFile = (effects: readonly Effect[]) =>
 export const NO_VIEWER_FILE = { viewerFile: '', viewerName: '' }
 
 /** The picture or PDF a press opens in the iPhone's own viewer, when it does nothing else. */
-export function viewerFileOf([effect, ...others]: readonly Effect[]): typeof NO_VIEWER_FILE {
+function viewerFileOf([effect, ...others]: readonly Effect[]): typeof NO_VIEWER_FILE {
   if (effect?.kind !== 'open' || others.length > 0 || !isFilePath(effect.target)) return NO_VIEWER_FILE
   const viewerFile = basename(effect.target)
   return opensInViewer(viewerFile) ? { viewerFile, viewerName: effect.name } : NO_VIEWER_FILE

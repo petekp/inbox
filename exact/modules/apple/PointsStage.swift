@@ -66,6 +66,7 @@ final class PointsStage: NSObject, UIGestureRecognizerDelegate {
             view.addGestureRecognizer(down)
             view.addGestureRecognizer(edge)
             row = window.flatMap { PointsRow(shown: self.name, in: $0) }
+            coverRow(in: window)
             clock.start()
             return
         }
@@ -76,6 +77,14 @@ final class PointsStage: NSObject, UIGestureRecognizerDelegate {
             view.accessibilityViewIsModal = true
             comeBack()
         }
+    }
+
+    /// The list can change the row while the page waits for its picture, so the row's words stay on screen as they were.
+    private func coverRow(in window: UIWindow?) {
+        guard !UIAccessibility.isReduceMotionEnabled, let row, let window else { return }
+        row.words.isUserInteractionEnabled = false
+        window.addSubview(row.words)
+        row.hide()
     }
 
     /// Opens the page again while it is on its way out.

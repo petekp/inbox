@@ -1,6 +1,7 @@
 // The parts of the page that `app.ts` cannot reach, since Exact hides `document` and `navigator` from it.
 
-import { pointsPart, pointsPartEnded, rowPressed } from './points.js'
+import { pointsPart, pointsPartEnded } from './points.js'
+import { rowPressed } from './points-stage.js'
 
 /** The title or fold button that opens and closes what a click landed on, also for a click on the body of an open row. */
 const foldAt = (control, target) => {

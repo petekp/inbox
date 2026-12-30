@@ -135,6 +135,11 @@ members App
   action pointsDown
     pointsPressed = pointHereName
     pointsDowns = pointsDowns + 1
+  // The fill of a press ends with its own fade, or OK would fill again each time it is drawn anew.
+  task pointsDownFaded when pointsDowns > 0 key=`${pointsDowns}`
+    after(460, endPointsDown)
+  action endPointsDown
+    pointsDowns = 0
   action okPoint
     let name = pointsPressed != "" ? pointsPressed : pointHereName
     pointsPressed = ""
@@ -225,7 +230,7 @@ members App
       else if k == "Escape"
         leavePoints()
       else if k == "o"
-        pointsDown()
+        pointsDowns = pointsDowns + 1
         okPoint()
       else if k == "c"
         commentPoint()

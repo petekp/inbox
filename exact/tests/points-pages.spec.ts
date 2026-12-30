@@ -8,7 +8,7 @@ import { applyPressText } from '../bridge/press-request'
 import { pointsSourceOf, withNames } from '../points-source'
 import { movePoints } from '../tools/points-rules'
 
-type Move = Args<'movePoints'>[2]
+type Move = Args<'movePoints'>[1]
 type Moved = Result<'movePoints'>
 
 const NOW = 1_800_000_000_000
@@ -34,7 +34,6 @@ function sessionWith(points: Point[], change: Partial<Item> = {}): Session {
 }
 
 function pageOf(session: Session) {
-  let book = ''
   let now = NOW
   let current = session
   let version = 0
@@ -46,15 +45,15 @@ function pageOf(session: Session) {
     now += 50
     const sent = { session: own, version: String(version), source: JSON.stringify(withNames(source, nameOf)) }
     const all = { type, session: own, id: 'q1', name: '', text: '', isOn: false, pressId: 0, ...change }
-    const moved = movePoints([book, [sent], all, now])
-    book = moved.book
 
-    return moved
+    return movePoints([[sent], all, now])
   }
   const publish = (next: Session) => {
     current = next
     version += 1
   }
+
+  move('restore')
 
   return { move, publish }
 }

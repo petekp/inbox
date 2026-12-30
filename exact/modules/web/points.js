@@ -1,8 +1,6 @@
 import { dockIsHere } from './points-keyboard.js'
-import { closed, dragging, opened, rowPressed, settled } from './points-stage.js'
+import { closed, dragging, opened, settled } from './points-stage.js'
 import { pagerChanged, pagerEnded, setFlights } from './points-pager.js'
-
-export { rowPressed }
 
 /** Moves the page of a question's points. `e` is one part of it, as Exact made or changed it. */
 export function pointsPart(e) {

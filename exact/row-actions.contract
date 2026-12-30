@@ -71,7 +71,7 @@ component RowActions
             for a, ai in keys key=a.key
               Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
                 RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
-              for p in rowPoints.filter(p => a.command == "points" and p.row == item.id and p.count != "") key=p.row
+              for p in rowPoints.filter(p => a.command == "points" and p.row == item.id and p.count != "" and p.sending == "") key=p.row
                 text p.count color="ink.muted" font-variant-numeric="tabular-nums" testId=`points-count-${item.id}`
             if followUps.length > 0
               // This box moves whole to the next line when it does not fit, and wraps inside when it is wider than that line.

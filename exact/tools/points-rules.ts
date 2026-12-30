@@ -16,8 +16,8 @@ import { sessionOf } from '../points-source'
 import type { PointsSource } from '../points-source'
 
 type Moved = Result<'movePoints'>
-type Sent = Args<'movePoints'>[1][number]
-type Move = Args<'movePoints'>[2]
+type Sent = Args<'movePoints'>[0][number]
+type Move = Args<'movePoints'>[1]
 
 const EXACT_LOOK: LookConfig = {
   runningMarks: 'pulse',
@@ -35,12 +35,14 @@ type Session = { ui: UiState; known: Known }
 
 type Known = { sent: Sent; source: PointsSource }
 
-/** The last book and sources read, so a finger on the page parses neither again. */
-let lastBook: { text: string; book: Book } = { text: '', book: {} }
+/** What the person typed and sent in each session. Two moves can go out before the first is answered, so it stays here. */
+let book: Book = {}
+/** The last sources read, so a finger on the page parses none again. */
 const lastSources = new Map<string, Known>()
 
-/** The book saved as `text`. One from an earlier version of the app gets the parts that version did not have. */
+/** The book that the device saved as `text`. One from an earlier version of the app gets the parts that version did not have. */
 function readBook(text: string): Book {
+  if (text === '') return {}
   try {
     const saved = JSON.parse(text) as Book
 
@@ -50,13 +52,6 @@ function readBook(text: string): Book {
   } catch {
     return {}
   }
-}
-
-function bookOf(text: string): Book {
-  if (text === '') return {}
-  if (lastBook.text !== text) lastBook = { text, book: readBook(text) }
-
-  return lastBook.book
 }
 
 /** The name a picture is loaded by. The helper gives each file its key and extension as its path. */
@@ -271,11 +266,11 @@ let lastPressId = 0
 const newUi = (): UiState => ({ ...freshUi(EXACT_LOOK), nextPressId: lastPressId + 1 })
 
 /**
- * The points pages of the sessions in `sent` after one move of the person's, or after a read. `text` is the book as the
- * last call answered it: what the person typed and sent in each session. The client saves it and hands it back.
+ * The points pages of the sessions in `sent` after one move of the person's, or after a read. The client saves the `book`
+ * it answers with, and hands the saved one back in the `text` of its first move, `restore`.
  */
-export function movePoints([text, sent, move, now]: Args<'movePoints'>): Moved {
-  const book = bookOf(text)
+export function movePoints([sent, move, now]: Args<'movePoints'>): Moved {
+  if (move.type === 'restore') book = readBook(move.text)
   const isForAll = move.type === 'read' || move.type === 'restore'
   const moved = ({ ui: before, known }: Session): Session => {
     const { session } = known.sent
@@ -305,15 +300,13 @@ export function movePoints([text, sent, move, now]: Args<'movePoints'>): Moved {
   const isKept = ([, ui]: [string, UiState]) =>
     ui.pointsPage != null || isUiWorthKeeping(ui) || isUnfinished(ui) || ui.restoring !== null
   const all = [...others, ...sessions.map((s): [string, UiState] => [s.known.sent.session, s.ui])].filter(isKept)
-  const next: Book = Object.fromEntries(all)
+  book = Object.fromEntries(all)
   const open = sessions.find(({ ui }) => ui.pointsPage != null)
   const page = open ? pointsPage(open.ui, viewOf(open, now), 'codex') : null
-  const nextText = all.length === 0 ? '' : JSON.stringify(next)
-  lastBook = { text: nextText, book: next }
-  pressesOut = pressesOut.filter(({ session, id }) => next[session]?.pressesOut[id] !== undefined)
+  pressesOut = pressesOut.filter(({ session, id }) => book[session]?.pressesOut[id] !== undefined)
 
   return {
-    book: nextText,
+    book: all.length === 0 ? '' : JSON.stringify(book),
     page: open && page ? pageOf(page, open.known) : NO_PAGE,
     rows: [...sessions.flatMap(s => rowsOf(s, s === open ? page : null, now)), ...others.flatMap(draftedElsewhere)],
     presses: pressesOut,
