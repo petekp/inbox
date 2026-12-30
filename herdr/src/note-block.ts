@@ -1,6 +1,7 @@
 import type { GoalBar } from '../../core/view/goal-bar'
 import type { TextLevel } from '../../core/view/status-page-parts'
 import type { Button, Tone, TreeStroke } from './blocks'
+import type { PressLine } from './press-line'
 
 /**
  * A line of text. `isHead` keeps it close to the head's other lines, as the Status page's head does. `isAtEdge` starts it
@@ -29,4 +30,18 @@ export type NoteBlock = {
   feedback?: { text: string; tone: Tone } | null
   tree?: TreeStroke[]
   gapAbove?: number
+}
+
+/**
+ * A line with a text and the buttons after it, as the PR order's changed line or the refresh line. `warning` is the
+ * stopped warning above it, from `prStoppedWarningOf`.
+ */
+export type LineBlock = {
+  kind: 'line'
+  id: string
+  warning?: string
+  text: string | null
+  under: string | null
+  buttons: Button[]
+  feedback: PressLine | null
 }

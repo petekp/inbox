@@ -120,8 +120,7 @@ export async function world(isGroup: boolean) {
     tab: at.tab,
     hasOwnRow: false,
     hasRuns: isGroup,
-    nextUse: 'none' as const,
-    wasTabUsed: false,
+    projectsUse: 'none' as const,
   })
   const sessions = () => sessionsAt(controller.provider, at.followedKey, at.now)
   const draw = () => {

@@ -242,20 +242,15 @@ const ALL_SHOWN = { isUnfolded: () => true, effectsOf: () => [] }
 
 /**
  * The page of a session whose own inbox can't show, as while it is read or once its file is damaged: `message`, which
- * says why, then what the sessions it runs have on `tab`, then `next`, the row of another session the person uses.
+ * says why, then what the sessions it runs have on `tab`.
  */
-export function messagePageBlocks(
-  message: Message,
-  under: CoordinatorRows | null,
-  next: Block[],
-  tab: ShownTab,
-): Block[] {
+export function messagePageBlocks(message: Message, under: CoordinatorRows | null, tab: ShownTab): Block[] {
   const said = [
     lineOf('message title', message.title, true),
     ...(message.hint === null ? [] : [lineOf('message hint', message.hint, false)]),
     ...(under?.notices ?? []),
   ]
-  if (under === null) return [...said, ...next]
+  if (under === null) return said
   if (tab === 'overview') return [...said, ...partBlocks(teamParts(teamUnder(under, [])), ALL_SHOWN)]
   if (tab === 'prs')
     return [
@@ -270,5 +265,5 @@ export function messagePageBlocks(
     return rows.length === 0 ? [] : [groupHeading(g, openCount(rows)), ...rows]
   })
 
-  return [...said, ...(tab === 'needsYou' ? under.top : []), ...groups, ...next]
+  return [...said, ...(tab === 'needsYou' ? under.top : []), ...groups]
 }

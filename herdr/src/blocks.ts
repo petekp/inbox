@@ -16,9 +16,9 @@ import type { RowFrom } from '../../core/view/scoped-from'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/domain/inline'
 import { withWholeFlags } from '../../core/domain/text'
-import type { NoteBlock } from './note-block'
+import type { LineBlock, NoteBlock } from './note-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
-import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
+import type { GoalBlock, ListedBlock, ProjectBlock, ProjectLead, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
 import type { PrNumber } from './pr-number'
@@ -181,6 +181,9 @@ export type RowBlock = {
   /** The nesting connectors beside the row, as a Status line's `tree`. */
   tree?: TreeStroke[]
   mark: Mark | null
+  /** On an empty tab, the project it waits in, whose name and line take the row's first line, with the mark. */
+  lead?: ProjectLead
+  gapAbove?: number
   /** A dismissed PR's form: no mark column, so its title, lines and buttons start where the open PR's title does. */
   isAtEdge?: true
   title: string
@@ -264,8 +267,9 @@ const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSel
 
 const isPressableWork = (b: Block): b is WorkBlock => b.kind === 'work' && (b.opens !== null || b.toggle !== null)
 
-/** Whether `j` and `k` stop on the block: a row, or a project or session on one line on All. */
-export const isKeyStop = (b: Block): b is RowBlock | WorkBlock => isPressableWork(b) || isSelectableRow(b)
+/** Whether `j` and `k` stop on the block: a row, a project on an empty tab, or a project or session on one line on All. */
+export const isKeyStop = (b: Block): b is RowBlock | WorkBlock | ListedBlock =>
+  (b.kind === 'listed' && b.does !== null) || isPressableWork(b) || isSelectableRow(b)
 
 /** The id of the block the look shows as selected, or null. */
 export const selectedIn = (blocks: readonly Block[]): string | null =>
@@ -357,37 +361,24 @@ type EmptyUnderParts = {
 }
 
 /**
- * A tab's empty state from `emptyTab`, as the one block that draws it, with its `under` drawn as `parts`. With
- * `isAtTop` the text starts the list, as where the next session's row can follow it, rather than sits in its middle.
+ * A tab's empty state from `emptyTab`, as the one block that draws it, with its `under` drawn as `parts`, in the
+ * middle of the list, at its start, or at its start with the projects after it.
  */
 export function emptyBlock(
   tab: ShownTab,
   empty: EmptyTab,
   parts: EmptyUnderParts | null = null,
-  isAtTop = false,
+  place: 'middle' | 'top' | 'over list' = 'middle',
 ): Block {
   return {
     kind: 'empty',
     id: `empty ${tab}`,
     empty: { title: empty.title, hint: empty.hint },
     titleMark: empty.titleMark,
-    isAtTop,
+    isAtTop: place !== 'middle',
+    ...(place === 'over list' ? { isOverList: true as const } : {}),
     under: parts,
   }
-}
-
-/**
- * A line with a text and the buttons after it, as the PR order's changed line or the refresh line. `warning` is the
- * stopped warning above it, from `prStoppedWarningOf`.
- */
-export type LineBlock = {
-  kind: 'line'
-  id: string
-  warning?: string
-  text: string | null
-  under: string | null
-  buttons: Button[]
-  feedback: PressLine | null
 }
 
 export type Block =
@@ -422,6 +413,8 @@ export type Block =
       empty: EmptyText
       titleMark: EmptyTab['titleMark']
       isAtTop: boolean
+      /** Whether the list of projects follows, so its title is the page's heading. */
+      isOverList?: true
       under: EmptyUnderParts | null
     }
   | RowBlock
@@ -443,6 +436,7 @@ export type Block =
   | ProjectBlock
   | GoalBlock
   | WorkBlock
+  | ListedBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
    * column under a met goal's label.
