@@ -1,5 +1,5 @@
 import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '../../types'
-import { saysItStops, stoppingFirst } from '../domain/ask-order'
+import { compareSaysItStops, saysItStops, stoppingFirst } from '../domain/ask-order'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen } from '../domain/status-limits'
 import { notInYet, stepOf } from '../domain/status-steps'
@@ -152,7 +152,7 @@ const joined = (rows: HangingRow[]): StatusRow[] =>
   rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? 'last' : 'mid' }))
 
 /** What waits on the person under a step: this session's asks, and what the sessions it runs hold. */
-type StepWaits = { asks: Item[]; needs: TeamNeed[] }
+type StepWaits = { asks: { item: Item; stops: boolean }[]; needs: TeamNeed[] }
 
 /** Whether step `row` has begun, or no unfinished step comes before it in the goal. */
 function canStart(row: MilestoneRow, { milestones }: SessionStatus): boolean {
@@ -203,7 +203,7 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
       ...stoppingFirst([
-        ...asks.map(item => ({ stops: saysItStops(item), rows: askRowsOf(m.id, item) })),
+        ...asks.map(({ item, stops }) => ({ stops, rows: askRowsOf(m.id, item) })),
         ...needs.map(n => ({ stops: n.leads, rows: [needRowOf(m.id, n)] })),
       ]),
       ...linkRows(m.id, findingLinks(links), 1, null),
@@ -341,21 +341,27 @@ export function stepsPage(
     const subjectId = o.children.find(c => c.id === childId)?.subjectId
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null
   }
+  const comesFirst = (item: Item) => (team === null ? saysItStops(item) : team.ownLeads.has(item.id))
+  const waitOf = (item: Item) => ({ item, stops: comesFirst(item) })
+  const ownAsks = [...items].sort(compareSaysItStops)
   const steps = openSteps.map(({ row, m }) =>
     stepRow(
       row,
       m,
-      { asks: items.filter(i => stepOfAsk.get(i.id) === m.id), needs: needs.filter(n => stepOfNeed(n) === m.id) },
+      {
+        asks: ownAsks.filter(i => stepOfAsk.get(i.id) === m.id).map(waitOf),
+        needs: needs.filter(n => stepOfNeed(n) === m.id),
+      },
       work,
       note?.awaySince ?? null,
     ),
   )
   const toneOf = new Map(steps.map(x => [x.id, x.tone]))
   const barRows = all.map(row => ({ ...row, tone: toneOf.get(row.id) ?? row.tone }))
-  const outsideAsks = items.filter(i => !stepOfAsk.has(i.id))
+  const outsideAsks = ownAsks.filter(i => !stepOfAsk.has(i.id))
   const outsideNeeds = needs.filter(n => stepOfNeed(n) === null)
   const asks = stoppingFirst([
-    ...outsideAsks.map(item => ({ stops: saysItStops(item), rows: [looseAsk(item, o, isGoalOpen)] })),
+    ...outsideAsks.map(item => ({ stops: comesFirst(item), rows: [looseAsk(item, o, isGoalOpen)] })),
     ...outsideNeeds.map(n => ({ stops: n.leads, rows: [looseNeed(n, o, isGoalOpen)] })),
   ])
   const openStepIds = new Set(openSteps.map(({ m }) => m.id))

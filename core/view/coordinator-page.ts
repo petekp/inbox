@@ -70,6 +70,8 @@ export type CoordinatorPage = {
    * stopped their agent as the person came to the page.
    */
   leads: ReadonlySet<string>
+  /** The coordinator's own questions, by the item's id, that it had stopped for as the person came to the page. */
+  ownLeads: ReadonlySet<string>
   tasks: ScopedAskRow[]
   issues: ScopedFindingRow[]
   opportunities: ScopedFindingRow[]
@@ -94,6 +96,8 @@ export const scopedFindingId = (row: ScopedFindingRow): string => `scoped:${row.
 const askPlace = (row: ScopedAskRow): string => `${row.ask.kind} ${scopedAskId(row)}`
 
 const leadPlace = (rowId: string): string => `leads ${rowId}`
+
+const OWN_LEAD_PLACE = 'leads own '
 
 /** Whether question `rowId` was among the page's `leads` when `order` was shown. It then leads while the person stays. */
 export const isLeadIn = (order: ShownOrder, rowId: string): boolean => order.some(p => p.id === leadPlace(rowId))
@@ -136,6 +140,12 @@ export function coordinatorPage(
   const isSortedAfresh = isOpening || order.length === 0
   const isLead = (row: ScopedAskRow) => (isSortedAfresh ? isStopping(row) : isLeadIn(order, scopedAskId(row)))
   const leads = new Set(listedAsks.filter(isLead).map(scopedAskId))
+  const ownAsks = [...view.asks, ...view.settled.asks].filter(row => !isUnder(row))
+  const ownLeads = new Set(
+    isSortedAfresh
+      ? ownAsks.filter(isStopping).map(row => row.ask.id)
+      : order.flatMap(p => (p.id.startsWith(OWN_LEAD_PLACE) ? [p.id.slice(OWN_LEAD_PLACE.length)] : [])),
+  )
   const listedFindings = inShownOrder([...findings, ...settledFindings].sort(compareGroupedFindings), scopedFindingId)
   const blockedAgents = inShownOrder(blocked, a => a.id).map(a => ({
     ...a,
@@ -167,6 +177,7 @@ export function coordinatorPage(
     blockedAgents,
     questions: listedAsks.filter(row => row.ask.kind === 'question'),
     leads,
+    ownLeads,
     tasks: listedAsks.filter(row => row.ask.kind === 'task'),
     issues: listedFindings.filter(row => row.finding.kind === 'issue'),
     opportunities: listedFindings.filter(row => row.finding.kind !== 'issue'),
@@ -178,6 +189,7 @@ export function coordinatorPage(
       ...blockedAgents.map(a => a.id),
       ...listedAsks.map(askPlace),
       ...[...leads].map(leadPlace),
+      ...[...ownLeads].map(id => OWN_LEAD_PLACE + id),
       ...listedFindings.map(scopedFindingId),
     ]),
   }

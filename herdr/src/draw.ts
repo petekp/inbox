@@ -1,4 +1,4 @@
-import { saysItStops, stoppingFirst } from '../../core/domain/ask-order'
+import { stoppingFirst } from '../../core/domain/ask-order'
 import type { RowPress } from '../../core/domain/presses'
 import type { RowView } from '../../core/view/rows'
 import {
@@ -279,7 +279,7 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
     groupHeading(g, waitingCount(g.rows) + openCount(runRows)),
     ...stoppingFirst([
       ...g.rows.map(r => ({
-        stops: r.item !== null && saysItStops(r.item),
+        stops: r.type === 'dialog' || (r.item !== null && screen.under?.page.ownLeads.has(r.item.id) === true),
         rows: [rowBlock(r, ui, selected, screen)],
       })),
       ...runRows.map(b => ({ stops: screen.under?.page.leads.has(b.id) === true, rows: [b] })),

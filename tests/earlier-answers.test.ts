@@ -203,6 +203,14 @@ describe('the question history', () => {
       expect(replaced.changed).toMatchObject([{ answer: 'Yes', changedAt: NOW + DAY, change: 'replaced' }])
     })
 
+    test('says nothing changed once the person gives the same answer again', () => {
+      const reopened = questionHistory(first, open, place, NOW + DAY)
+      const again = questionHistory(reopened, answered('Yes', NOW + 2 * DAY), place, NOW + 2 * DAY)
+
+      expect(again.questions.map(q => q.answeredAt)).toEqual([NOW + 2 * DAY])
+      expect(again).not.toHaveProperty('changed')
+    })
+
     test('says nothing changed for the same answer read again, or for a file from before', () => {
       const { rec: _rec, ...older } = first.questions[0] ?? { rec: null }
       const before = { ...first, questions: [older] } as HistoryFile

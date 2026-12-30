@@ -42,9 +42,12 @@ const question = (id: string, stopsWork?: boolean): Item => ({
   ...(stopsWork === undefined ? {} : { stopsWork }),
 })
 
-function save(a: Agent, items: Item[]) {
+type Dialog = { openDialog?: 'permission'; openDialogText?: string }
+
+function save(a: Agent, items: Item[], was: Partial<Session['presence']> = {}, dialog: Dialog = {}) {
   const empty = emptySession()
-  const session: Session = { ...empty, ledger: { ...empty.ledger, items }, place: placeOf(a) }
+  const presence = { ...empty.presence, ...was }
+  const session: Session = { ...empty, presence, ledger: { ...empty.ledger, items }, place: placeOf(a) }
   const from = {
     host: 'claude-code' as const,
     agent: AGENT,
@@ -53,7 +56,7 @@ function save(a: Agent, items: Item[]) {
     remoteActions: REMOTE_ACTIONS,
     terminal: a.address.replace(/^.*\//, ''),
   }
-  sessionFiles.set(pathOf(a), JSON.stringify(herdrEnvelope(from, session)))
+  sessionFiles.set(pathOf(a), JSON.stringify(herdrEnvelope({ ...from, ...dialog }, session)))
 }
 
 const idOf = (row: string) => row.replace(/^row /, '')
@@ -73,10 +76,16 @@ const openOn = (panel: Panel) => {
   return rowsOn(panel).flatMap(b => (b.isSelected ? [b.id] : []))
 }
 
-async function visit(own: Item[], theirs: Item[]): Promise<Panel> {
+async function comeBack(panel: Panel) {
+  await goTo(panel, HERE)
+  await goTo(panel, LEAD)
+  toTab(panel, 'needsYou')
+}
+
+async function visit(own: Item[], theirs: Item[], presence: Partial<Session['presence']> = {}): Promise<Panel> {
   const panel = await openedOn(HERE)
   for (const a of [HERE, SAME_ID]) save(a, [])
-  save(LEAD, own)
+  save(LEAD, own, presence)
   save(WORKER, theirs)
   await reread(panel)
   await goTo(panel, LEAD)
@@ -136,8 +145,52 @@ test('no row moves while the person stays, and the order is new on the next visi
   expect(orderOn(panel)).toEqual([...OWN, GOES_ON, STOPS])
   expect(openOn(panel)).toEqual([FIRST])
 
-  await goTo(panel, HERE)
-  await goTo(panel, LEAD)
-  toTab(panel, 'needsYou')
+  await comeBack(panel)
   expect(orderOn(panel)).toEqual([STOPS, ...OWN, GOES_ON])
+  expect(openOn(panel)).toEqual([STOPS])
+})
+
+test('while the coordinator’s turn runs, its own question comes after one that stopped a session', async () => {
+  const panel = await visit([question('o1'), question('o2', true)], [question('w2', true)], { isTurnRunning: true })
+
+  expect(orderOn(panel)).toEqual([STOPS, SECOND, FIRST])
+  expect(openOn(panel)).toEqual([STOPS])
+})
+
+test('the coordinator’s open dialog comes before a question that stopped a session', async () => {
+  const panel = await visit([question('o1')], [question('w2', true)])
+  save(LEAD, [question('o1')], {}, { openDialog: 'permission', openDialogText: 'npm test' })
+  await reread(panel)
+  await comeBack(panel)
+
+  const [first, ...others] = orderOn(panel)
+  expect(first).toStartWith('dialog:permission')
+  expect(others).toEqual([STOPS, FIRST])
+})
+
+test('a question of the coordinator’s own that opened as it arrived gives way on the next visit', async () => {
+  const panel = await visit([question('o1')], [question('w1')])
+  expect(openOn(panel)).toEqual([FIRST])
+
+  save(LEAD, [question('o2'), question('o1')])
+  await reread(panel)
+  save(WORKER, [question('w1'), question('w2', true)])
+  await reread(panel)
+  expect(openOn(panel)).not.toEqual([STOPS])
+
+  await comeBack(panel)
+  expect(openOn(panel)).toEqual([STOPS])
+})
+
+test('the coordinator’s own open row stays open when a question that led the page comes back', async () => {
+  const own = [question('o1'), question('o2')]
+  const panel = await visit(own, [question('w1'), question('w2', true)])
+  save(WORKER, [question('w1')])
+  await reread(panel)
+  expect(openOn(panel)).toEqual([FIRST])
+
+  save(WORKER, [question('w1'), question('w2', true)])
+  await reread(panel)
+  expect(orderOn(panel)).toContain(STOPS)
+  expect(openOn(panel)).toEqual([FIRST])
 })

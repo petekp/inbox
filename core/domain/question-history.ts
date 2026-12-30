@@ -129,7 +129,7 @@ const isSameGiven = (a: Answer, b: Answer) => a.answeredAt === b.answeredAt && s
 
 /**
  * The answers of `previous` that `questions`, the answers that stand now, no longer has, with those that changed before.
- * One that stands again leaves, as when a later reply that would replace it is taken back.
+ * One that stands again leaves, as when the person opens the question again and gives the same answer.
  */
 function changedAnswers(
   previous: HistoryFile | null,
@@ -140,7 +140,7 @@ function changedAnswers(
   const standing = new Map(questions.map(q => [keyOf(q), q]))
   const isChanged = (q: HistoryQuestion) => {
     const stands = standing.get(keyOf(q))
-    return stands === undefined || !isSameGiven(stands, q)
+    return stands === undefined || !sameAnswer(stands.answer, q.answer)
   }
   const earlier = previous?.changed ?? []
   const isNew = (q: HistoryQuestion) => !earlier.some(c => keyOf(c) === keyOf(q) && isSameGiven(c, q))

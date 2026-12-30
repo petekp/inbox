@@ -97,10 +97,10 @@ describe('questions that stop an agent come first', () => {
 })
 
 describe('a coordinator’s page', () => {
-  const pageOf = (asks: SummaryAsk[], order: ShownOrder = [], isOpening = false) =>
+  const pageOf = (asks: SummaryAsk[], order: ShownOrder = [], isOpening = false, own: SummaryAsk[] = []) =>
     coordinatorPage(
       buildScopedView({
-        summaries: [session('Harbor', null), session('Sails', 'Harbor', { asks })],
+        summaries: [session('Harbor', null, { asks: own }), session('Sails', 'Harbor', { asks })],
         scope: { kind: 'fleet', rootKey: keyOf('Harbor') },
       }),
       keyOf('Harbor'),
@@ -131,16 +131,17 @@ describe('a coordinator’s page', () => {
       { ...question('own'), ask: 'Own, goes on' },
       { ...question('own2'), ask: 'Own, stops', stopsWork: true },
     )
-    const page = pageOf([olderGoesOn, newerStops])
-    const { needsYou } = coordinatorSteps(
-      sessionView(own, NOW, SETTLED_MS, NO_HOLDS),
-      own,
-      NOW,
-      teamOf(page, [], 'host-a', [], false),
-      NO_HOLDS,
-    )
+    const namesWith = (own2: SummaryAsk) => {
+      const page = pageOf([olderGoesOn, newerStops], [], false, [own2])
+      const team = teamOf(page, [], 'host-a', [], false)
+      const view = sessionView(own, NOW, SETTLED_MS, NO_HOLDS)
 
-    expect(needsYou?.asks.map(a => a.name)).toEqual(['Own, stops', newerStops.title, 'Own, goes on', olderGoesOn.title])
+      return coordinatorSteps(view, own, NOW, team, NO_HOLDS).needsYou?.asks.map(a => a.name)
+    }
+    const others = [newerStops.title, 'Own, goes on', olderGoesOn.title]
+
+    expect(namesWith(stopping('own2', 5))).toEqual(['Own, stops', ...others])
+    expect(namesWith(ask('own2', 5))).toEqual([newerStops.title, 'Own, stops', 'Own, goes on', olderGoesOn.title])
   })
 })
 
