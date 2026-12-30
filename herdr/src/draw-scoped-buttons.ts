@@ -128,6 +128,7 @@ export function plannedButtons(
       id,
       sessionKey: o.sessionKey,
       press,
+      kind,
       label,
       preconditions: o.preconditions,
       ...(opens.length > 0 ? { opens } : {}),

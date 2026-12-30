@@ -137,6 +137,17 @@ for (const { page, isGroup } of PAGES) {
     expect(opensAgain()).toBe(rowId)
   })
 
+  test(`${page} opens an unanswered task by itself after its session was not asked to open a file`, async () => {
+    const task = demoSession(NOW, AGENT).ledger.items.find(i => i.kind === 'task')
+    if (!task) throw new Error('expected a task')
+    const { w, opensAgain } = await pageOf(isGroup, [{ ...task, helps: [{ kind: 'open', path: 'plan.md' }] }])
+    const rowId = `scoped:${WORKER}/${task.id}`
+    w.disk.refusal = 'The disk is full.'
+    await w.press(w.buttonOn(rowId, 'Open plan.md'))
+    expect(w.list.pressErrors.has(rowId)).toBe(true)
+    expect(opensAgain()).toBe(rowId)
+  })
+
   test(`${page} opens a new stop by itself after a Resume of the last one was refused`, async () => {
     const { stop } = stopped()
     if (!stop) throw new Error('expected a stop')

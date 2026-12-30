@@ -68,7 +68,10 @@ export type StepsNote = {
   decided: NoteChoice[]
   /** From when on the steps mark what changed, as this note tells of it. Null when the note tells of no absence. */
   awaySince: number | null
-  /** When the note ends, or null while nothing has set that. A look can hold it past then, as `noteSubject` says. */
+  /**
+   * The time a look draws the note as of while it holds it, as `noteSubject` says, else when the note ends, or null
+   * while nothing has set that.
+   */
   endsAt: number | null
 }
 

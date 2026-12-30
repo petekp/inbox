@@ -245,8 +245,9 @@ export type PrAction = {
 export type PlannedPrAction = Omit<PrAction, 'isOut'>
 
 /**
- * A row's last press, the actions whose presses are still out, which read "… again" only once they settle,
- * and the actions that draw out, which `outAction` narrows. An open can be out beside a hand-off.
+ * A row's last press, the actions of it that are still out, which read "… again" only once they settle, and the actions
+ * that draw out, which `outAction` narrows. An open leaves the message under it in place, so both can be out. Any
+ * other press takes the place of the one before it, which then counts as out no more.
  */
 export type LastPress = { last: LastAction | undefined; pressing: readonly string[]; out: readonly string[] }
 

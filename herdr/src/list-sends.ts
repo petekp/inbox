@@ -2,7 +2,7 @@ import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
-import type { LocalResult } from '../../types'
+import type { LocalResult, PressKind } from '../../types'
 import type { ListHost, PressTerms } from './list-host'
 import { neverStartedLine, notAppliedText } from './out'
 import { PressStart, type UnstartedEnd } from './press-start'
@@ -60,7 +60,7 @@ export class ListSends {
   startSending(
     errorKey: string,
     cx: ScopeContext,
-    sent: { sessionKey: SessionKey; press: RowPress | PrPress; uiPressId: number },
+    sent: { sessionKey: SessionKey; press: RowPress | PrPress; kind?: PressKind; uiPressId: number },
     run: {
       terms: PressTerms
       onSent?: () => void
@@ -68,10 +68,10 @@ export class ListSends {
     },
     refusedLater = (reason: string) => this.refused(errorKey, reason),
   ): boolean {
-    const { sessionKey, press, uiPressId } = sent
+    const { sessionKey, press, kind = null, uiPressId } = sent
     const entry = this.host.provider.entryOf(sessionKey)
     const drawn = run.terms.preconditions.find(c => c.kind === 'row-version' && c.row === pressRowId(press))
-    entry?.keepAsked(press, null, drawn?.kind === 'row-version' ? drawn.version : undefined)
+    entry?.keepAsked(press, kind, drawn?.kind === 'row-version' ? drawn.version : undefined)
     const queue = entry?.queue
     const checked = (later: ScopeContext, end: UnstartedEnd) => {
       if (end !== 'went-out') queue?.forget('scoped', uiPressId)
