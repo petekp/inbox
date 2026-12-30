@@ -1,4 +1,5 @@
-import type { Delivery, LastAction, Ledger, PointSend, Press, RowNote } from '../../types'
+import type { Closed, Delivery, LastAction, Ledger, PointSend, Press, RowNote, Session } from '../../types'
+import { isRepliedSince } from '../domain/closed-answers'
 import { reopenItem } from '../domain/ledger-close'
 import { messages } from '../domain/press-messages'
 import { pressed } from './pressed'
@@ -26,17 +27,22 @@ export type HostEffect = Extract<Effect, { kind: 'open' | 'copy' | 'copy-file' |
 export type PressResult =
   { ledger: Ledger; last: LastAction | null; effects: Effect[]; reopenedId?: string; dropLast?: true } | { stale: true }
 
-/** Whether a row closed with Done still waits for the message that tells the agent, which only the current turn's tasks get. */
-export function isDoneNoticeDue(c: Ledger['closed'][number], turn: Ledger['turn']): boolean {
-  return c.how === 'done' && c.outcome === 'done' && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn
+/**
+ * Whether a row closed with Done still waits for the message that tells the agent, which only the current turn's tasks
+ * get. A task the person replied on since gets none, since the reply is their latest word on it.
+ */
+export function isDoneNoticeDue(c: Closed, { ledger, lastActions }: Pick<Session, 'ledger' | 'lastActions'>): boolean {
+  const isUntold = c.how === 'done' && c.outcome === 'done' && !c.isSentToAgent && !c.doneNotification
+
+  return isUntold && c.item?.turn === ledger.turn && !isRepliedSince(c, lastActions)
 }
 
 export function doneWake(
-  ledger: Ledger,
+  s: Pick<Session, 'ledger' | 'lastActions'>,
   ctx: { now: number; windowMs: number; isTurnRunning: boolean },
 ): { text: string; ids: string[] } | null {
   if (ctx.isTurnRunning) return null
-  const waited = ledger.closed.filter(c => isDoneNoticeDue(c, ledger.turn))
+  const waited = s.ledger.closed.filter(c => isDoneNoticeDue(c, s))
   if (waited.length === 0 || waited.some(c => ctx.now - c.at < ctx.windowMs)) return null
 
   return { text: messages.done(waited.map(c => c.ask)), ids: waited.map(c => c.id) }
@@ -117,36 +123,48 @@ export function withDeliveryId(
 type SentAt = Pick<PointSend, 'at' | 'delivery'>
 
 /**
- * `action` with what `change` makes of its delivery, of that of each earlier send it keeps and of that of the press
- * Cancel would put back, or `action` itself.
+ * `action` with what `change` makes of its delivery, of that of each earlier press and send it keeps and of that of the
+ * press Cancel would put back, or `action` itself.
  */
 export function withDeliveries(action: LastAction, change: (send: SentAt) => Delivery): LastAction {
-  const { at, delivery, earlierSends } = action
+  const { at, delivery, earlierSends, earlierPresses } = action
   const changed = delivery && change({ at, delivery })
   const previous = changed?.state === 'held' ? changed.previous : undefined
   const putBack = previous && withDeliveries(previous, change)
   const own = changed?.state === 'held' && putBack !== previous ? { ...changed, previous: putBack } : changed
   const earlier = earlierSends?.map(s => ({ ...s, delivery: change(s) }))
-  const isSame = own === delivery && !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery)
+  const presses = earlierPresses?.map(press => withDeliveries(press, change))
+  const isSame =
+    own === delivery &&
+    !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery) &&
+    !presses?.some((press, i) => press !== earlierPresses?.[i])
   if (isSame) return action
 
-  return { ...action, ...(own ? { delivery: own } : {}), ...(earlier ? { earlierSends: earlier } : {}) }
+  return {
+    ...action,
+    ...(own ? { delivery: own } : {}),
+    ...(earlier ? { earlierSends: earlier } : {}),
+    ...(presses ? { earlierPresses: presses } : {}),
+  }
 }
 
 const putBackOf = ({ delivery }: LastAction): LastAction[] =>
   delivery?.state === 'held' && delivery.previous ? [delivery.previous] : []
 
-/** Each send row action `action` holds: its own, that of the press Cancel would put back, and the earlier ones it keeps. */
+/** Each send row action `action` holds: its own, those of the press Cancel would put back, and the earlier ones it keeps. */
 export const sendsOf = (action: LastAction): Pick<LastAction, 'at' | 'delivery'>[] => [
   action,
-  ...putBackOf(action),
+  ...putBackOf(action).flatMap(sendsOf),
   ...(action.earlierSends ?? []),
+  ...(action.earlierPresses ?? []),
 ]
 
-/** Whether message `id` was refused, and it was the press of `action` or the one Cancel would put back. */
+/** Whether message `id` was refused, and it was the press of `action`, one it keeps or the one Cancel would put back. */
 export const isRefusedIn = (action: LastAction | undefined, id: string): boolean =>
   action !== undefined &&
-  [action, ...putBackOf(action)].some(({ delivery }) => delivery?.state === 'failed' && delivery.id === id)
+  [action, ...putBackOf(action), ...(action.earlierPresses ?? [])].some(
+    ({ delivery }) => delivery?.state === 'failed' && delivery.id === id,
+  )
 
 /** Each message with delivery id `id` in `lastActions`, with its row and when it was pressed. */
 export const sendsWithId = (lastActions: Record<string, LastAction>, id: string): { row: string; at: number }[] =>

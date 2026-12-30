@@ -2,6 +2,7 @@ import type { LastAction, Ledger, PrCheck, PrThread, PrView, PrViews, Session } 
 import { withQueued } from './press-reducer'
 import type { Effect } from './press-reducer'
 import { localLast, pendingResult, recordPress } from './pressed'
+import { pressesOf } from '../domain/kept-presses'
 import type { PrActionId } from '../domain/presses'
 import { checkKey, inPrOrder, prompts, rankOf, readiness, threadsOnYou } from '../domain/prs'
 import { parseRef } from '../domain/pr-refs'
@@ -55,7 +56,7 @@ export function threadActions(
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt)
   const on = { ref: pr.ref, thread: t.id }
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.last, pr.ref, t.id)),
+    ...retryAction(prRetryOf(row.sent, pr.ref, t.id)),
     {
       press: { action: 'thread-address', ...on },
       label: again(row, 'thread-address', 'Address'),
@@ -130,7 +131,7 @@ export function checkActions(
       ]
 
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.last, pr.ref, null, on.check)),
+    ...retryAction(prRetryOf(row.sent, pr.ref, null, on.check)),
     ...mainMove,
     {
       press: { action: 'log', ...on },
@@ -195,7 +196,7 @@ export function prBlockActions(
   ]
 
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.last, pr.ref, null)),
+    ...retryAction(prRetryOf(row.sent, pr.ref, null)),
     ...moves.map((m, n): PlannedPrAction => ({ ...m, emphasis: n === 0 ? 'primary' : 'normal' })),
     {
       press: { action: 'pr-open', ref: pr.ref },
@@ -490,7 +491,11 @@ export function applyPrPress(
       const rerun = check && rerunEffect(pr, check)
       const isRunRerunOut =
         check !== undefined &&
-        sameRunChecks(pr, check).some(o => lastActions[prCheckId(pr, o)]?.result?.state === 'pending')
+        sameRunChecks(pr, check).some(o =>
+          pressesOf(lastActions[prCheckId(pr, o)]).some(
+            press => press.action === 'check-rerun' && press.result?.state === 'pending',
+          ),
+        )
       if (!check || !rerun || isRunRerunOut) return stale
       return local([prCheckId(pr, check), markId], RERUN_LABEL, rerun)
     }

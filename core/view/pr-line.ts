@@ -5,22 +5,15 @@ import { capitalized } from '../domain/press-labels'
 import { prNeedsYou, threadsOnYou, waitsForApproval } from '../domain/prs'
 import type { IsThreadSent } from '../domain/prs'
 import { plural } from '../domain/text'
-import { feedbackOf, feedbackText, feedbackTone, isFailure } from './feedback'
+import { messagePressOf, pressesOf } from '../domain/kept-presses'
+import { feedbackText, feedbackTone, isFailure, pressStatus } from './feedback'
 import type { PressState } from './feedback'
-import {
-  again,
-  lastPressOf,
-  openPrLabel,
-  PR_READ_FIRST_LABELS,
-  pressOutLabel,
-  pressRowId,
-  prRetryOf,
-  sentFeedback,
-} from './pr-press'
+import { again, lastPressOf, openPrLabel, PR_READ_FIRST_LABELS, pressOutLabel, pressRowId, prRetryOf } from './pr-press'
 import type { PrAction, PrPress } from './pr-press'
 import { checkRowId, prMarkId, shownReadiness, threadRowId } from './pr-rows'
 import { checkActions, prBlockActions, threadActions } from './pr-tab'
 import { REVIEWER_TEXT, reviewWaitOf } from './review-wait'
+import { actionStatus } from './row-presses'
 import type { StatusKey } from './status-keys'
 import type { StatusStall } from './status-page'
 import type { PrSync } from './sync-state'
@@ -100,7 +93,7 @@ function standsText(pr: PrView, { sync, isSent }: LineContext): string | null {
 function pressedMove(pr: PrView, action: PrRowMove, presses: PressState): PrAction | undefined {
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
   const isOut = row.out.includes(action)
-  if (!isOut && prRetryOf(row.last, pr.ref, null)?.press.action !== action) return undefined
+  if (!isOut && prRetryOf(row.sent, pr.ref, null)?.press.action !== action) return undefined
 
   return {
     press: { action, ref: pr.ref },
@@ -158,12 +151,14 @@ function handOffOn(ref: string, rowId: string, action: string): HandOff | null {
 
 /** The last hand-off still out on `pr`, also when its thread or check is gone from the PR or the line names another problem. */
 function moveStillOut(pr: PrView, presses: PressState): PrAction | undefined {
-  const outs = Object.entries(presses.lastActions).flatMap(([rowId, { action, at }]) => {
-    const press = handOffOn(pr.ref, rowId, action)
-    const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action)
+  const outs = Object.entries(presses.lastActions).flatMap(([rowId, last]) =>
+    pressesOf(last).flatMap(({ action, at }) => {
+      const press = handOffOn(pr.ref, rowId, action)
+      const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action)
 
-    return isOut ? [{ press, at }] : []
-  })
+      return isOut ? [{ press, at }] : []
+    }),
+  )
   const [latest] = outs.toSorted((x, y) => y.at - x.at)
   if (latest === undefined) return undefined
   const { press } = latest
@@ -176,7 +171,8 @@ function moveOf(pr: PrView, on: LineContext): PrAction | undefined {
   const { presses } = on
   const moves = movesOf(pr, on)
   const isFailed = ({ press }: PrAction) => isLinePress(press) && pressNote(pr, press, presses) !== null
-  const isNew = ({ press }: PrAction) => presses.lastActions[pressRowId(press)]?.action !== press.action
+  const isNew = ({ press }: PrAction) =>
+    !pressesOf(presses.lastActions[pressRowId(press)]).some(p => p.action === press.action)
   const out = moves.find(a => a.isOut) ?? moveStillOut(pr, presses)
 
   return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0]
@@ -186,9 +182,9 @@ function keyOf(move: PrAction | undefined, presses: PressState): StatusKey | nul
   if (move === undefined || !isLinePress(move.press)) return null
   const { press, label, kind, isOut } = move
   const rowId = pressRowId(press)
-  const last = presses.lastActions[rowId]
-  const isLastSent = last?.action === press.action
-  const outLabel = pressOutLabel(press.action, label, isLastSent ? sentFeedback(rowId, last, presses) : null)
+  const sent = messagePressOf(presses.lastActions[rowId], press.action)
+  const status = sent ? pressStatus(rowId, sent, presses.turns, presses.now) : null
+  const outLabel = pressOutLabel(press.action, label, status)
 
   return {
     press,
@@ -202,22 +198,17 @@ function keyOf(move: PrAction | undefined, presses: PressState): StatusKey | nul
 }
 
 /** Why `press` on `pr` failed, or that nothing confirmed it. A read of the PR since then clears a failed read or open. */
-function pressNote(pr: PrView, press: PrLinePress, { lastActions, turns, now }: PressState): StatusStall | null {
+function pressNote(pr: PrView, press: PrLinePress, presses: PressState): StatusStall | null {
   const rowId = pressRowId(press)
-  const last = lastActions[rowId]
-  const isOwnResult = last?.result?.action === press.action
-  if (last === undefined || !(isOwnResult || last.action === press.action)) return null
-  const isReadSince = last.result?.state === 'failed' && (pr.fetchedAt ?? 0) > last.result.at
-  const shown = isOwnResult && !isReadSince ? last : { ...last, result: undefined }
-  const f = feedbackOf(rowId, shown, undefined, turns, now)
+  const f = actionStatus(rowId, presses.lastActions[rowId], press.action, presses, pr.fetchedAt)
   if (f === null || !(isFailure(f) || f.is === 'unconfirmed')) return null
 
   return { text: feedbackText(f, 'desktop'), tone: feedbackTone(f) }
 }
 
 function openingOf(last: LastAction | undefined, now: number): PrLine['opening'] {
-  const result = last?.result
-  if (result?.action !== 'pr-open') return null
+  const result = pressesOf(last).find(press => press.action === 'pr-open')?.result
+  if (result === undefined) return null
   if (result.state === 'pending') return 'opening'
 
   return result.state === 'done' && now - result.at < SETTLED_MS ? 'opened' : null

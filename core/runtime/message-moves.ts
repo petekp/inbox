@@ -2,6 +2,7 @@
 // and every path that makes a move. A move names its message by delivery id. Only `withTextArrived` goes by text.
 
 import type { Closed, HeldSend, LastAction, Ledger, Press, Session } from '../../types'
+import { withEachPress } from '../domain/kept-presses'
 import { closeItem } from '../domain/ledger-close'
 import { isRowOpen, reopenAnswersLostIn, reopenAnswersSentIn, reopenOnLoss } from '../domain/ledger-reopen'
 import { allOkArrivedAt, sendingIds } from '../domain/point-sends'
@@ -18,6 +19,7 @@ import {
 import { withRefusedSend } from './remote-command-state'
 
 type Moving = Pick<Session, 'ledger' | 'lastActions' | 'sent' | 'told'>
+type Arriving = Moving & Pick<Session, 'presence'>
 type Sent = Session['sent'][number]
 
 /**
@@ -70,9 +72,31 @@ export function withMessageQueued<S extends Moving>(s: S, id: string, text: stri
   return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions }
 }
 
-/** The agent got message `id`. */
-export function withMessageArrived<S extends Moving>(s: S, id: string): S {
-  const lastActions = withArrival(s.lastActions, '', undefined, id)
+/** The turn that reads a message: one the host has yet to count, or the latest it counted. */
+type ReadIn = 'next-turn' | 'counted-turn'
+
+/**
+ * The presses that sent message `id` wait for the turn that reads it. A turn that ended while the message was queued
+ * answered another one, so it no longer counts as the end of these. Once the turn that read the message is over, its
+ * number is not known, and the presses keep theirs.
+ */
+function waitingForTurn<S extends Arriving>(s: S, id: string, readIn: ReadIn): S['lastActions'] {
+  const { turnsStarted: counted, isTurnRunning } = s.presence
+  if (readIn === 'counted-turn' && !isTurnRunning) return s.lastActions
+  const turnsStarted = readIn === 'next-turn' ? counted : counted - 1
+  const waiting = (press: LastAction): LastAction => {
+    if (press.turnsStarted === undefined || !isMessage(id)(press)) return press
+    const { repliedAt: _otherTurn, isTurnCutOff: _otherCutOff, ...unanswered } = press
+
+    return { ...unanswered, turnsStarted }
+  }
+
+  return Object.fromEntries(Object.entries(s.lastActions).map(([row, last]) => [row, withEachPress(last, waiting)]))
+}
+
+/** The agent got message `id`, in the turn `readIn` says. */
+export function withMessageArrived<S extends Arriving>(s: S, id: string, readIn: ReadIn = 'counted-turn'): S {
+  const lastActions = withArrival(waitingForTurn(s, id, readIn), '', undefined, id)
   const arrived = { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions }
 
   return withPointsSettled(arrived, rowsOf(s, id))
@@ -82,7 +106,7 @@ export function withMessageArrived<S extends Moving>(s: S, id: string): S {
  * The agent read message `id` beside a newer typed one. The next prompt does not list its answers as closed since, which
  * would put an older "Yes" after the person's "stop".
  */
-export function withMessageReadBeside<S extends Moving>(s: S, id: string): S {
+export function withMessageReadBeside<S extends Arriving>(s: S, id: string): S {
   const arrived = withMessageArrived(s, id)
   const isGiven = (c: Closed) => c.how === 'answered' && c.answerMessage?.id === id
   const given = arrived.ledger.closed.filter(isGiven).map(c => c.id)
@@ -248,7 +272,11 @@ function withOldArrived<S extends Moving>(s: S, x: Sent): S {
  * When that one read not confirmed, a later one on its row is the same press tried again, so this settles both.
  * `sentBy` names the newest message settled, or is null when none has the text.
  */
-export function withTextArrived<S extends Moving>(s: S, text: string): { state: S; sentBy: SentBy | null } {
+export function withTextArrived<S extends Arriving>(
+  s: S,
+  text: string,
+  readIn: ReadIn = 'counted-turn',
+): { state: S; sentBy: SentBy | null } {
   const same = s.sent.filter(x => x.text.trim() === text.trim()).toSorted((a, b) => a.at - b.at)
   const [oldest, ...later] = same
   if (!oldest) return { state: s, sentBy: null }
@@ -259,7 +287,7 @@ export function withTextArrived<S extends Moving>(s: S, text: string): { state: 
 
   return {
     state: {
-      ...ids.reduce(withMessageArrived, withOldArrived(s, oldest)),
+      ...ids.reduce((acc, id) => withMessageArrived(acc, id, readIn), withOldArrived(s, oldest)),
       sent: s.sent.filter(x => !settled.includes(x)),
     },
     sentBy: { press: newest.press, deliveryId: newest.deliveryId },

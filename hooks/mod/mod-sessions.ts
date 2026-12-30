@@ -1,5 +1,6 @@
 import type { Away, DemoCopy, LastAction, Session } from '../../types'
 import { emptySession, upgradeSession, type SavedSession } from '../../core/view/session-files'
+import { pressesOf } from '../../core/domain/kept-presses'
 import { sessionToolFields, TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
 import { withQueueNotConfirmed } from '../../core/runtime/message-moves'
@@ -161,9 +162,11 @@ export function broughtBack(drawn: Session, loaded: Session, isTurnLost: boolean
 
   const settled = withQueueNotConfirmed(withProcessGone(loaded))
   const isShownLost = ({ deliveryId }: Session['sent'][number]) =>
-    Object.values(settled.lastActions).some(
-      ({ delivery }) => delivery?.state === 'unconfirmed' && delivery.id !== undefined && delivery.id === deliveryId,
-    )
+    Object.values(settled.lastActions)
+      .flatMap(pressesOf)
+      .some(
+        ({ delivery }) => delivery?.state === 'unconfirmed' && delivery.id !== undefined && delivery.id === deliveryId,
+      )
 
   return cutOffUpdate({
     ...settled,

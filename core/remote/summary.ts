@@ -20,11 +20,12 @@ import { clipLabel, drawableText } from '../domain/text'
 import { resumeOf, stopText } from '../view/banners'
 import { takesRemoteResume } from './remote-actions'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
-import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
+import { feedbackText, feedbackTone } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'
 import { closedState, MAX_CLOSED } from '../domain/ledger-close'
 import { isRowOpen, reopenOnFailure } from '../domain/ledger-reopen'
 import { isDoneNoticeDue } from '../view/press-reducer'
+import { rowPresses } from '../view/row-presses'
 import type { RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
 import { heldWorkOf } from '../view/status-goal-page'
@@ -64,12 +65,13 @@ function holdsUpSubjectsOf(s: Session, itemId: string): string[] {
   return heldWorkOf(s.ledger.overview, itemId).map(w => w.name)
 }
 
-function toSummaryRowFeedback(row: RowView, s: Session): SummaryRowFeedback | null {
-  const last = s.lastActions[row.id]
+function toSummaryRowFeedback(row: RowView, view: SessionView, s: Session, now: number): SummaryRowFeedback | null {
+  const read = { reportedAt: row.item?.reportedAt }
+  const { out, again } = rowPresses(row.id, view.lastActions[row.id], { turns: s.presence, now }, read)
   const f = row.feedback
-  const explained = isAgain(last, 'explain', pressOutAction(last, f) === 'explain')
+  const explained = again.includes('explain')
   if (!f) return explained ? { text: '', explained: true } : null
-  const isExplaining = outAction(last, f) === 'explain'
+  const isExplaining = out.includes('explain')
   return {
     text: cutSummaryText(feedbackText(f, 'herdr', row.otherMachine?.name ?? null), 100),
     tone: feedbackTone(f),
@@ -99,6 +101,7 @@ function toSummaryAsk(
   view: SessionView,
   openDialog: OpenDialog | null,
   links: StepLinks,
+  now: number,
 ): SummaryAsk {
   const item = row.item
   const isDialog = row.type === 'dialog'
@@ -116,7 +119,7 @@ function toSummaryAsk(
     (item?.options.length ?? 0) === 0 &&
     (item?.helps.length ?? 0) > 0 &&
     item!.helps.every(h => h.kind === 'open' || h.kind === 'terminal')
-  const feedback = toSummaryRowFeedback(row, s)
+  const feedback = toSummaryRowFeedback(row, view, s, now)
   const options = (item?.options ?? []).slice(0, MAX_OPTIONS)
   const optionDescriptions = toOptionDescriptions(options, item?.optionDescriptions ?? {})
 
@@ -145,9 +148,9 @@ function toSummaryAsk(
 
 const MAX_FINDING_TITLE = 140
 
-function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryFinding | null {
+function toSummaryFinding(row: RowView, view: SessionView, s: Session, now: number): SummaryFinding | null {
   if (!row.finding) return null
-  const feedback = toSummaryRowFeedback(row, s)
+  const feedback = toSummaryRowFeedback(row, view, s, now)
   return {
     id: row.id,
     kind: row.finding.kind,
@@ -184,7 +187,7 @@ const toSummarySettled = (s: Session): string[] =>
  * them. A closed row counts while its message is on its way and a refusal would open it again.
  */
 function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHandedOff[] {
-  const { items, findings, closed, closedFindings, turn } = s.ledger
+  const { items, findings, closed, closedFindings } = s.ledger
   const askOf = (kind: 'question' | 'task', ask: string, at: number | null | undefined): SummaryHandedOff => ({
     kind,
     title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
@@ -198,7 +201,7 @@ function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHan
   const canReopen = (c: Closed | ClosedFinding) => isUnconfirmed(s, c)
   const byId = new Map([
     ...closed
-      .filter(c => canReopen(c) || isDoneNoticeDue(c, turn))
+      .filter(c => canReopen(c) || isDoneNoticeDue(c, s))
       .map(c => [c.id, askOf(c.kind, c.ask, c.item?.at)] as const),
     ...closedFindings.filter(canReopen).map(f => [f.id, findingOf(f.title, f.at)] as const),
     ...items.map(i => [i.id, askOf(i.kind, i.ask, i.at)] as const),
@@ -328,11 +331,12 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
           : null,
     })
   }
-  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links))
+  for (const r of openAskRows(view))
+    asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links, input.writtenAt))
 
   const findings = view.findings.rows
     .filter(r => r.state.is === 'open')
-    .map(r => toSummaryFinding(r, view, s))
+    .map(r => toSummaryFinding(r, view, s, input.writtenAt))
     .filter((f): f is SummaryFinding => f !== null)
 
   const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map(row => row.id)))

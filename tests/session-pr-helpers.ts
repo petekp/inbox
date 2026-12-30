@@ -2,7 +2,7 @@ import { feedbackOf, feedbackText } from '../core/view/feedback'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { checkRowId, prMarkId } from '../core/view/pr-rows'
 import { withFetchedPrs } from '../core/runtime/session-presses'
-import { applied, endTurn, notePrompt, turnEnded } from '../core/runtime/session-turns'
+import { applied, endTurn, notePrompt, turnEnded, turnStarted } from '../core/runtime/session-turns'
 import type { PrView, Session } from '../types'
 import { fakeHost } from './session-fake-host'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
@@ -34,8 +34,11 @@ export async function blockedPrHost(refreshed: (pr: PrView, at: number) => PrVie
 
 const NO_UPDATE = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
 
-export function repliedTo(s: Session, text: string, now: number): Session {
-  const ended = endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, text, false, null).state, 'Done.', false, 1)
+export const readingIn = (s: Session, text: string, now: number): Session =>
+  turnStarted(notePrompt(CLAUDE_CODE, s, text, false, null).state, now)
 
-  return applied(turnEnded(ended, now), NO_UPDATE, now, now, false)
-}
+export const turnAnswered = (s: Session, now: number): Session =>
+  applied(turnEnded(endTurn(CLAUDE_CODE, s, 'Done.', false, 1), now), NO_UPDATE, now, now, false)
+
+export const repliedTo = (s: Session, text: string, now: number): Session =>
+  turnAnswered(notePrompt(CLAUDE_CODE, s, text, false, null).state, now)

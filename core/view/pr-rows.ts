@@ -2,6 +2,7 @@ import type { LastAction, PrCheck, PrFetchFailure, PrStatus, PrThread, PrView } 
 import { forgeName, forgeOfRef } from '../domain/forge'
 import { timedOutText } from '../domain/pr-fetch'
 import { baseName } from '../domain/open-targets'
+import { handOffPressOf, pressesOf } from '../domain/kept-presses'
 import { isFoldingPress } from '../domain/last-actions'
 import { respondedAt } from '../domain/responses'
 import { clipLabel, clockTime } from '../domain/text'
@@ -57,7 +58,9 @@ export function isBlockPressShown(pr: PrView, lastActions: Record<string, LastAc
   const isSamePress = (r: LastAction['result']) =>
     r !== undefined && (r.pressId !== undefined ? r.pressId === result.pressId : r.at === result.at)
 
-  return !blockingChecks(pr).some(c => isSamePress(lastActions[prCheckId(pr, c)]?.result))
+  return !blockingChecks(pr).some(c =>
+    pressesOf(lastActions[prCheckId(pr, c)]).some(press => isSamePress(press.result)),
+  )
 }
 
 export const GH_MISSING_TEXT = 'The inbox could not find gh. It needs gh to read your PRs.'
@@ -183,7 +186,7 @@ export function threadRowText(
   const isChanged = !isSent && t.isLinesChanged
 
   return {
-    mark: threadMark(isSent, lastActions[prThreadId(pr, t)], now),
+    mark: threadMark(isSent, handOffPressOf(lastActions[prThreadId(pr, t)]), now),
     fold:
       isSent || isChanged
         ? t.isLinesChanged
@@ -266,9 +269,9 @@ function checkRunText(c: PrCheck): string {
  */
 export function threadSentIn(lastActions: Record<string, LastAction>): IsThreadSent {
   return (pr, t) => {
-    const last = lastActions[prThreadId(pr, t)]
+    const handOff = handOffPressOf(lastActions[prThreadId(pr, t)])
 
-    return last?.kind === 'handoff' && last.delivery?.state !== 'failed' && last.at > ((t.reply ?? t).at ?? 0)
+    return handOff !== undefined && handOff.delivery?.state !== 'failed' && handOff.at > ((t.reply ?? t).at ?? 0)
   }
 }
 

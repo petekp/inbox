@@ -1,4 +1,5 @@
 import type { PressKind, Session } from '../../types'
+import { pressesOf } from '../../core/domain/kept-presses'
 import { STOPPED_REASON } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Mod } from './mod-ports'
@@ -41,8 +42,10 @@ const releasingUndos = new Set<number>()
  */
 export function maySendBeHeld(lastActions: Session['lastActions'], rowId: string): boolean {
   if (sessionState.isSendHeld) return true
-  const delivery = lastActions[rowId]?.delivery
-  return delivery?.state === 'failed' && delivery.reason === STOPPED_REASON
+
+  return pressesOf(lastActions[rowId]).some(
+    ({ delivery }) => delivery?.state === 'failed' && delivery.reason === STOPPED_REASON,
+  )
 }
 
 async function mayBeHeld(m: Pick<Mod, 'atoms'>, rowId: string): Promise<boolean> {
@@ -110,10 +113,12 @@ export function noteUndoRelease(pressId: number, isReleasing: boolean) {
 /** A row's last press that a message carries, by the row's id and the press's time. */
 type CarriedPress = { id: string; at: number }
 
-/** The presses whose message is the delivery `deliveryId` in `s`: each row's last press that carries it. */
+/** The presses whose message is the delivery `deliveryId` in `s`. */
 export function pressesOfDelivery(s: Session, deliveryId: string): CarriedPress[] {
   return Object.entries(s.lastActions).flatMap(([id, last]) =>
-    last.delivery && 'id' in last.delivery && last.delivery.id === deliveryId ? [{ id, at: last.at }] : [],
+    pressesOf(last).flatMap(({ at, delivery }) =>
+      delivery && 'id' in delivery && delivery.id === deliveryId ? [{ id, at }] : [],
+    ),
   )
 }
 

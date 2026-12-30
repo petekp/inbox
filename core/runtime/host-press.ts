@@ -5,7 +5,8 @@ import {
   remoteCommandState,
   undoneCommand,
 } from './remote-command-state'
-import { isPrPress, isPrReadFirstPress, isPrStaleReadPress, isViewBeforeReply, pressRowId } from '../view/pr-press'
+import { isPrPress, isPrReadFirstPress, isPrStaleReadPress, pressRowId } from '../view/pr-press'
+import { isViewBeforeReply } from '../view/row-presses'
 import type { PrPress } from '../view/pr-press'
 import { withMessageNotConfirmed, withMessageNotSent } from './message-moves'
 import { withDeliveryId, withUnconfirmed } from '../view/press-reducer'

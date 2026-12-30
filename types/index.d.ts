@@ -518,8 +518,14 @@ export type LastAction = {
   isTurnCutOff?: true
   /** When the person last asked again for a review of this row's PR, kept on a later press of the row. */
   reviewAskedAt?: number
-  /** The latest Local press's outcome: its opens and copies, pending until each has run. Talk, Hand-off and Mark presses clear it. */
+  /** The latest Local press's outcome: its opens and copies, pending until each has run. A later press moves it to `earlierPresses`. */
   result?: LocalResult
+  /**
+   * The row's earlier presses, oldest first: the latest one of each other action, as `pressesToKeep` picks them. Each
+   * keeps its own delivery, turn or result, so its button stays out until its own work ends. Missing when there are none,
+   * and on a press saved before the inbox kept them.
+   */
+  earlierPresses?: LastAction[]
   /** Whether the press's message reached the agent. Missing on a press that sent nothing, and on one saved before the mod kept it, which reads as arrived. */
   delivery?: Delivery
   /** A reply to a choice the agent made alone: the person looked at the Status after it went out, so the choice can leave the page. */

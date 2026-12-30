@@ -6,19 +6,24 @@ import { finishedResult, isRunByLook, withResult } from './press-effects'
 import { localLast, pendingResult } from '../view/pressed'
 import { pressOn, withHolds } from './session-presses'
 import type { Holds } from '../view/timing'
-import type { LastAction, Session } from '../../types'
+import { withoutResults } from '../domain/kept-presses'
+import type { LocalResult, Session } from '../../types'
 import type { SessionHost } from './session-host'
 
-/** A read-first press's check of the PR: the row's last press before it, and when its "Refreshing" result began. */
-type PrFixCheck = { rowId: string; before: LastAction | undefined; pendingAt: number; pressId: string }
+/** A read-first press's check of the PR: its row, and its "Refreshing" result. */
+type PrFixCheck = { rowId: string; pending: LocalResult }
 
-/** The row's last press as it was before the check, while the row still holds the check's result. */
+/** `s` without the check's result. The row's other presses stay as they are. */
 export function withoutCheck<S extends Session>(s: S, check: PrFixCheck | null): S {
-  const result = check ? s.lastActions[check.rowId]?.result : undefined
-  if (!check || result?.at !== check.pendingAt || result.pressId !== check.pressId) return s
-  const { [check.rowId]: _check, ...rest } = s.lastActions
+  const last = check ? s.lastActions[check.rowId] : undefined
+  if (!check || !last) return s
+  const { rowId, pending } = check
+  const left = withoutResults(last, ({ at, pressId }) => at === pending.at && pressId === pending.pressId)
+  if (left === last) return s
+  const { [rowId]: _check, ...rest } = s.lastActions
+  const isEmpty = left.kind === 'local' && !left.result && !left.earlierPresses && left.reviewAskedAt === undefined
 
-  return { ...s, lastActions: check.before ? { ...rest, [check.rowId]: check.before } : rest }
+  return { ...s, lastActions: isEmpty ? rest : { ...rest, [rowId]: left } }
 }
 
 type PrCheckHost<S extends Session> = Pick<
@@ -59,7 +64,7 @@ export async function checkPrFirst<S extends Session>(
     if (!pr || 'stale' in pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host)) return s
     const before = s.lastActions[rowId]
     const pending = pendingResult([readFirstEffect(pr)], at, pressId)
-    checking.check = { rowId, before, pendingAt: at, pressId }
+    checking.check = { rowId, pending }
 
     return {
       ...s,
@@ -75,15 +80,14 @@ export async function checkPrFirst<S extends Session>(
   const read: { failure?: string } = {}
   await host.update(async s => {
     const pr = s.prViews.views[p.ref]
-    const isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pendingAt
+    const isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pending.at
     const why = pr?.error ?? 'gh could not read it'
     read.failure = isRead ? undefined : `Nothing was sent. ${why}`
-    const pending = s.lastActions[rowId]?.result
-    if (isRead || !pending) return s
-    const failed = finishedResult(pending, [why], await host.now())
+    if (isRead) return s
+    const failed = finishedResult({ ...check.pending, action: p.action }, [why], await host.now())
     read.failure = `Nothing was sent. ${partsText(failed.parts)}`
 
-    return { ...s, lastActions: withResult(s.lastActions, rowId, check.pendingAt, failed) }
+    return { ...s, lastActions: withResult(s.lastActions, rowId, check.pending.at, failed) }
   })
 
   return read.failure === undefined ? check : { unread: read.failure }

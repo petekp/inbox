@@ -8,6 +8,8 @@ import { prLineOf } from '../core/view/pr-line'
 import { pressRowId } from '../core/view/pr-press'
 import type { PrPress } from '../core/view/pr-press'
 import { checkActions, prBlockActions, threadActions } from '../core/view/pr-tab'
+import { localLast, pendingResult } from '../core/view/pressed'
+import { finishedResult, withResult } from '../core/runtime/press-effects'
 import { prMarkId, threadSentIn } from '../core/view/pr-rows'
 import type { PrSync } from '../core/view/sync-state'
 import { withFetchedPrs } from '../core/runtime/session-presses'
@@ -15,7 +17,7 @@ import { notePrompt, turnEnded } from '../core/runtime/session-turns'
 import { NO_HOLDS, PR_READ_WAIT_MS, timedChangeAt } from '../core/view/timing'
 import type { LastAction, PrThread, PrView, Session } from '../types'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
-import { blockedPrHost, repliedTo } from './session-pr-helpers'
+import { blockedPrHost, readingIn, repliedTo, turnAnswered } from './session-pr-helpers'
 
 const waiting = (id: string): PrThread => ({
   id,
@@ -195,6 +197,103 @@ for (const kind of KINDS) {
       expect(statusLine(s, now, is).key).toMatchObject({ press: kind.press, label: kind.working, isOut: true })
   })
 }
+
+const BLOCK_PR = {
+  ...BLOCKED_PR,
+  threads: [waiting('t1'), waiting('t2')],
+  checks: [{ name: 'test', bucket: 'fail' as const, url: null }],
+}
+const PAIRS: { first: PrPress; then: PrPress; labels: [string, string] }[] = [
+  {
+    first: { action: 'thread-address', ref: FIX_REF, thread: 't1' },
+    then: { action: 'thread-draft', ref: FIX_REF, thread: 't1' },
+    labels: ['Address', 'Draft reply'],
+  },
+  {
+    first: { action: 'pr-conflicts', ref: FIX_REF },
+    then: { action: 'pr-address-all', ref: FIX_REF },
+    labels: ['Resolve conflicts', 'Address all 2 threads'],
+  },
+]
+
+for (const { first, then, labels } of PAIRS)
+  test(`${labels[0]} then ${labels[1]} on one row leaves both out until each one's turn ends, and sends each once`, async () => {
+    const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...BLOCK_PR, fetchedAt: 1 })
+    const drawn = async () => {
+      const s = await t.host.read()
+      const pr = s.prViews.views[FIX_REF]
+      const thread = pr?.threads[0]
+      if (!pr || !thread) throw new Error('The PR has no thread')
+      const now = presses(s, await t.host.now())
+      const actions = [
+        ...threadActions(pr, thread, now).actions,
+        ...prBlockActions(pr, () => false, null, now, { is: 'fresh' }).actions,
+      ]
+
+      return [first, then].map(p => {
+        const found = actions.find(a => a.press.action === p.action)
+        return found && [found.label, found.isOut]
+      })
+    }
+    await press(t.host, first, false, NO_HOLDS)
+    await press(t.host, then, false, NO_HOLDS)
+    expect(await drawn()).toEqual([
+      [labels[0], true],
+      [labels[1], true],
+    ])
+    await press(t.host, first, false, NO_HOLDS)
+    expect(t.delivered).toHaveLength(2)
+    const [firstSent = '', thenSent = ''] = t.delivered
+
+    await t.host.update(async s => repliedTo(s, firstSent, await t.host.now()))
+    await t.host.update(fetchedAfter({}, (await t.host.now()) + 100))
+    expect(await drawn()).toEqual([
+      [`${labels[0]} again`, false],
+      [labels[1], true],
+    ])
+
+    await t.host.update(async s => readingIn(s, thenSent, (await t.host.now()) + 150))
+    await t.host.update(fetchedAfter({}, (await t.host.now()) + 160))
+    expect(await drawn()).toEqual([
+      [`${labels[0]} again`, false],
+      [labels[1], true],
+    ])
+
+    await t.host.update(async s => turnAnswered(s, (await t.host.now()) + 200))
+    await t.host.update(fetchedAfter({}, (await t.host.now()) + 300))
+    expect(await drawn()).toEqual([
+      [`${labels[0]} again`, false],
+      [`${labels[1]} again`, false],
+    ])
+  })
+
+test('Re-run then Open log leaves Re-run out until the re-run has started or failed', async () => {
+  const check = { name: 'test', bucket: 'cancelled' as const, url: 'https://github.com/acme/app/actions/runs/77/job/9' }
+  const key = checkKey(check)
+  const t = await blockedPrHost(pr => pr, { ...READY, checks: [check], fetchedAt: 1 })
+  const rerun: PrPress = { action: 'check-rerun', ref: FIX_REF, check: key }
+  const rowId = pressRowId(rerun)
+  const at = await t.host.now()
+  const pending = pendingResult([{ kind: 'rerun', repo: 'acme/app', run: '77', name: 'CI' }], at, 'rerun')
+  const running = localLast(undefined, { action: 'check-rerun', text: 'Re-run' }, pending)
+  await t.host.update(s => ({ ...s, lastActions: { [rowId]: running } }))
+  await press(t.host, { action: 'log', ref: FIX_REF, check: key }, false, NO_HOLDS)
+
+  const isRerunOut = (s: Session, now: number) => {
+    const pr = s.prViews.views[FIX_REF]
+    if (!pr) throw new Error('The session has no view of the PR')
+    return checkActions(pr, check, presses(s, now)).actions.find(a => a.press.action === 'check-rerun')?.isOut
+  }
+  const now = await t.host.now()
+  const opened = await t.host.read()
+  expect(opened.lastActions[rowId]?.result?.action).toBe('log')
+  expect(isRerunOut(opened, now)).toBe(true)
+  for (const error of [null, 'gh failed']) {
+    const finished = finishedResult(running.result ?? pending, [error], now)
+    const lastActions = withResult(opened.lastActions, rowId, at, finished)
+    expect(isRerunOut({ ...opened, lastActions }, now)).toBe(false)
+  }
+})
 
 test('the Status page says a Fix or a Merge was not sent, and offers that press again', async () => {
   const fix: PrPress = { action: 'check-fix', ref: FIX_REF, check: checkKey({ name: 'build' }) }

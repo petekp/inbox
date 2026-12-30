@@ -1,4 +1,5 @@
 import type { LastAction, Ledger, LocalResult, Turns } from '../../types'
+import { withEachPress } from '../domain/kept-presses'
 import { isAwaitingReply } from '../domain/last-actions'
 import { pruneClosed } from '../domain/ledger-close'
 import type { Effect } from '../view/press-reducer'
@@ -25,10 +26,17 @@ export function withResult(
   result: LocalResult,
 ): Record<string, LastAction> {
   const last = lastActions[rowId]
-  if (last?.result?.state !== 'pending' || last.result.at !== pendingAt || last.result.pressId !== result.pressId)
-    return lastActions
+  const finished = (press: LastAction): LastAction => {
+    const pending = press.result
+    const isPressOfResult =
+      pending?.state === 'pending' && pending.at === pendingAt && pending.pressId === result.pressId
 
-  return { ...lastActions, [rowId]: { ...last, result } }
+    return isPressOfResult ? { ...press, result } : press
+  }
+  if (!last) return lastActions
+  const next = withEachPress(last, finished)
+
+  return next === last ? lastActions : { ...lastActions, [rowId]: next }
 }
 
 export const NOT_RUN_BY_LOOK =
