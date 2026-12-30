@@ -149,7 +149,7 @@ export async function projectInbox(
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
       hasBlocker: tab === 'needsYou' && (source.waiting || isCutOff),
-      listed: others?.listed ?? null,
+      isOverList: others?.isOverList,
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)
@@ -224,7 +224,7 @@ export async function projectInbox(
           actions: sessionActions,
         },
         source.isSendHeld === true,
-        others?.listed ?? null,
+        others?.isOverList,
       ),
       projects: others?.projects ?? [],
       asksBadge:

@@ -8,7 +8,8 @@ import { nodePublishFiles } from '../../node-host/atomic-write'
 import { submitPress } from '../bridge/commands'
 import { localCatalogId } from '../bridge/local-sessions'
 import { federatedScopedView } from '../bridge/opened-fleet'
-import { projectsForSession } from '../bridge/project-list'
+import { readSessions } from '../bridge/federation'
+import { projectsForSession, projectsOnPage } from '../bridge/project-list'
 import { SCOPE_ALL_ID } from '../view-limits'
 
 const idOf = (name: string) => localCatalogId(sessionKeyOf('local', 'local', name))
@@ -113,13 +114,45 @@ test('a project keeps its place on a device that is looking, and leads on one th
   expect((await all('opening')).projects.map(p => p.name)).toEqual(['kiosk', 'ferry'])
 })
 
-test('a session’s own page lists the other projects and names its own', async () => {
+test('while a device looks, a new project comes last and one whose session ended stays, with nothing to open', async () => {
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await publish('kiosk')
+  await all('staying')
+  await publish('ferry', { state: 'ended' })
+  await publish('dock', { asks: [question('Which crane?')] })
+  const { projects } = await all('staying')
+
+  expect(projects.map(p => p.name)).toEqual(['ferry', 'kiosk', 'dock'])
+  expect(lineOf(projects, 'ferry')).toMatchObject({ words: 'Ended', opens: '', rows: [], isQuiet: true })
+  expect(projects.map(p => p.startsGroup)).toEqual([false, true, true])
+})
+
+test('a list is sorted again for 3 seconds while a session is unread, then holds its order without it', async () => {
+  const drawn = async (viewer: string, now: number) => {
+    const read = { ...(await readSessions(listed, now)), unreadSessionKeys: [sessionKeyOf('herdr', 'far', 's1')] }
+    const { projects } = await projectsOnPage(read, null, { id: SCOPE_ALL_ID, viewer, openRow: '' }, now)
+    return projects.map(p => p.name)
+  }
+  const start = Date.now()
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await publish('kiosk')
+  expect(await drawn('waiting', start)).toEqual(['ferry', 'kiosk'])
+  await publish('ferry')
+  await publish('kiosk', { asks: [question('Which door?')] })
+
+  expect(await drawn('waiting', start + 2_000)).toEqual(['kiosk', 'ferry'])
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await publish('kiosk')
+  expect(await drawn('waiting', start + 3_000)).toEqual(['kiosk', 'ferry'])
+})
+
+test('a session’s own page lists the other projects, under a heading about that session', async () => {
   await publish('ferry', { asks: [question('Which pier?')] })
   await publish('kiosk')
   const page = { id: idOf('kiosk'), viewer: 'reader', openRow: '' }
   const found = await projectsForSession(page, async () => listed)
 
-  expect(found?.listed).toEqual({ own: 'kiosk' })
+  expect(found?.isOverList).toBe(true)
   expect(found?.projects.map(p => [p.name, p.opens])).toEqual([
     ['ferry', idOf('ferry')],
     ['kiosk', page.id],

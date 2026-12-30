@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto'
 import { hostname } from 'node:os'
 import { buildSessionTree, type SessionKey } from '../../core/domain/session-tree'
-import type { ListedUnder } from '../../core/view/empty-tab'
 import { namedIn } from '../../core/view/go-there'
 import { NOT_NOW_KEY } from '../../core/view/help'
 import { projectList, type ListedProject } from '../../core/view/project-list'
 import { askedBy, PUT_AWAY_COPY, sessionOf } from '../../core/view/put-away'
-import type { CardRow, ShownOrder } from '../../core/view/scoped-cards'
+import type { CardRow } from '../../core/view/scoped-cards'
 import { scopedAskMark } from '../../core/view/scoped-plan'
 import { buildScopedView, type ScopedAskRow } from '../../core/view/scoped-view'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -22,8 +21,11 @@ import { ownKeyIn, sharedSessions, type SessionsRead } from './sessions-read'
 type Line = Result<'loadInbox'>['projects'][number]
 type Button = ScopedRow['actions'][number]
 
-/** The person's projects as the empty tabs of one page list them, and the page's own project for the text over the list. */
-export type PageProjects = { projects: Line[]; listed: ListedUnder | null }
+/**
+ * The person's projects as the empty tabs of one page list them. `isOverList` says that the page is one session's, so
+ * the text over the list speaks of that session.
+ */
+export type PageProjects = { projects: Line[]; isOverList: boolean }
 
 /** What the list reads of the sessions. */
 type Read = Omit<SessionsRead, 'withoutInboxKeys' | 'herdrHomes'>
@@ -40,12 +42,17 @@ type ListPage = {
 /** A device that has not read its page for this long has left it, so its next read lists the projects afresh. */
 const LEFT_MS = 60_000
 
-const shownBy = new Map<string, { pageId: string; order: ShownOrder; at: number }>()
+/** How long a list is sorted again as the first reads of sessions end, before it holds its order without the rest. */
+const FIRST_READS_MS = 3_000
 
-function shownOrderOf({ id, viewer }: ListPage, now: number): { order: ShownOrder; isOpening: boolean } {
+/** A list as a device shows it. It holds its order from `heldFrom` on. */
+type Shown = { pageId: string; projects: readonly ListedProject[]; heldFrom: number; at: number }
+const shownBy = new Map<string, Shown>()
+
+function shownBefore({ id, viewer }: ListPage, now: number): Shown | null {
   for (const [key, shown] of shownBy) if (now - shown.at > LEFT_MS) shownBy.delete(key)
   const shown = shownBy.get(viewer)
-  return shown?.pageId === id ? { order: shown.order, isOpening: false } : { order: [], isOpening: true }
+  return shown?.pageId === id ? shown : null
 }
 
 type Offer = PutAwayPress & { pageId: string }
@@ -138,12 +145,16 @@ export async function projectsOnPage(
   const away = await bridgePutAway.read()
   const isSettling = (at: number) => now - at < SETTLED_MS
   const settling = new Set(away.filter(r => isSettling(r.at)).map(r => r.id))
-  const { projects, own, gone, order } = projectList(view, pageKey ?? '', {
-    ...shownOrderOf(page, now),
+  const shown = shownBefore(page, now)
+  const { projects, gone } = projectList(view, pageKey ?? '', {
+    last: shown?.projects,
+    isSorting: shown === null || now < shown.heldFrom,
     inUse: new Set([...settling, ...(page.openRow ? [page.openRow] : [])]),
     putAway: away,
   })
-  shownBy.set(page.viewer, { pageId: page.id, order, at: now })
+  const waitsUntil = shown?.heldFrom ?? now + FIRST_READS_MS
+  const heldFrom = read.unreadSessionKeys.length === 0 ? Math.min(waitsUntil, now) : waitsUntil
+  shownBy.set(page.viewer, { pageId: page.id, projects, heldFrom, at: now })
   await bridgePutAway.forget(gone).catch(() => undefined)
   for (const [key, offer] of offers) if (offer.pageId === page.id) offers.delete(key)
 
@@ -164,8 +175,10 @@ export async function projectsOnPage(
       ...stopFeedbackOf(page.id, row),
     }
   }
-  const lines = projects.map((project): Line => {
+  const idOf = (key: SessionKey | null) => (key === null ? '' : key === pageKey ? page.id : read.idOfSessionKey(key))
+  const lines = projects.map((project, n): Line => {
     const { id, name, owner, label, words, line, isQuiet, isOneLine, opens, row } = project
+    const isEnded = opens === null
     const mark = markOf(project)
     const shown = row?.is === 'ask' ? rowOf(row.row) : null
     const isPutAwayNow = row !== null && settling.has(row.id)
@@ -180,15 +193,16 @@ export async function projectsOnPage(
       mark: mark.text,
       markColor: toneColor(mark.tone),
       line: line?.isReached ? ['reached'] : [...(line?.steps ?? [])],
-      isQuiet,
+      isQuiet: isQuiet || isEnded,
+      startsGroup: n > 0 && projects[n - 1]?.isQuiet !== isQuiet,
       isOneLine,
-      opens: id === own?.id ? page.id : read.idOfSessionKey(row?.is === 'agent' ? sessionOf(row) : opens),
+      opens: idOf(row?.is === 'agent' ? sessionOf(row) : opens),
       rows,
     }
   })
   registerScopedActions(actions)
 
-  return { projects: lines, listed: pageKey === null || lines.length === 0 ? null : { own: own?.name ?? null } }
+  return { projects: lines, isOverList: pageKey !== null && lines.length > 0 }
 }
 
 /** The projects for the page of the session a client opens by `page.id`, or null while the sessions are not read. */

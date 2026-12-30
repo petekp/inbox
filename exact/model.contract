@@ -248,6 +248,7 @@ shape ProjectLine
   markColor: string
   line: string[]
   isQuiet: bool
+  startsGroup: bool
   isOneLine: bool
   opens: string
   rows: Row[]

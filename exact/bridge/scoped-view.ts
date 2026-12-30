@@ -381,7 +381,7 @@ export function projectScopedSnapshot(input: {
 
   const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
-  const { projects = [], listed = null } = input.others ?? {}
+  const { projects = [], isOverList = false } = input.others ?? {}
   const isListed = projects.length > 0
   const asksEmpty = emptyTab(emptySource, {
     tab: 'needsYou',
@@ -389,7 +389,7 @@ export function projectScopedSnapshot(input: {
     drawn: asks.length,
     hasBlocker: false,
     unreadSessions: scoped.unreadSessions,
-    listed,
+    isOverList,
   })
   const findsEmpty = emptyTab(emptySource, {
     tab: 'findings',
@@ -397,7 +397,7 @@ export function projectScopedSnapshot(input: {
     drawn: findings.length,
     hasBlocker: false,
     unreadSessions: scoped.unreadSessions,
-    listed,
+    isOverList,
   })
   const prsEmpty = emptyTab(emptySource, {
     tab: 'prs',
@@ -405,7 +405,7 @@ export function projectScopedSnapshot(input: {
     drawn: prLines.length,
     isFetchingPrs: false,
     unreadSessions: scoped.unreadSessions,
-    listed,
+    isOverList,
   })
   const base: Omit<Inbox, 'key'> = {
     rowVersion: scopedRowsVersion(asks, findings, askGroups),
