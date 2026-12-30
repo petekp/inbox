@@ -172,6 +172,18 @@ describe('projectList', () => {
     ).not.toContain('working')
   })
 
+  test('sorts afresh once more than ten projects have ended, unless a row is in use', () => {
+    const listWith = (count: number, inUse?: ReadonlySet<string>) => {
+      const ending = Array.from({ length: count }, (_, n) => idle(`ending-${n}`))
+      const { projects: last } = listOf([working, ...ending])
+      return listOf([working, asking], { last, inUse }).projects.map(p => p.name)
+    }
+
+    expect(listWith(10)).toHaveLength(13)
+    expect(listWith(11)).toEqual(['asking', 'working', 'page'])
+    expect(listWith(11, new Set(['a-row']))).toHaveLength(14)
+  })
+
   test('puts a session whose repository is known only later in the place it had, or with its project', () => {
     const started = idle('started', { repo: null })
     const { projects: last } = listOf([working, started])

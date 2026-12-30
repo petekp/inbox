@@ -43,6 +43,9 @@ export type ProjectList = {
 /** Said of a project whose last session ended while the person looks. */
 const ENDED = 'Ended'
 
+/** How many ended projects the list keeps before it sorts afresh, since a pane can stay in sight for days. */
+const MAX_ENDED = 10
+
 /** How `label` names each state. */
 const SPOKEN: Record<ProjectState, string> = {
   asks: 'asks',
@@ -98,9 +101,9 @@ function stepUnderWay(sessions: readonly ScopedStatusNode[], lead: ScopedStatusN
  * Every project of the person, for a tab with nothing of its own to show: those with something that waits, those whose
  * agent stopped, those under way, then the quiet and the finished. `last` is what the last draw showed. Each project in
  * it keeps its place, its form and its row, also once its last session ended, and a new one comes after them all, until
- * `isSorting` sorts the list afresh. A row in `putAway` counts as none until it asks something else. One in `inUse`,
- * which the person has open or has just pressed, stays also when its session can't be read. The list is empty while the
- * page's own project is the only one and nothing waits in it.
+ * `isSorting` sorts the list afresh, as more than `MAX_ENDED` ended ones do while no row is in use. A row in `putAway`
+ * counts as none until it asks something else. One in `inUse`, which the person has open or has just pressed, stays also
+ * when its session can't be read. The list is empty while the page's own project is the only one and nothing waits in it.
  */
 export function projectList(
   view: ScopedView,
@@ -185,6 +188,9 @@ export function projectList(
       ? []
       : [{ ...was, state: 'idle', words: ENDED, label: `${was.name}, ended`, opens: null, row: null }],
   )
+  const hasTooManyEnded = ended.length > MAX_ENDED && inUse.size === 0
+  if (hasTooManyEnded) return projectList(view, pageKey, { last, isSorting: true, putAway })
+
   const projects = [...listed, ...ended]
   const own = all.find(p => p.sessions.includes(pageKey))
   const isOnlyOwn = projects.every(p => p.id === own?.id && p.row === null)
