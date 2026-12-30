@@ -9,13 +9,19 @@ import { inTab, item } from './tab-harness'
 const isDrawn = (id: string) => document.querySelector(`[data-motion="${id}"]`) !== null
 
 test('what changed while the Codex tab was hidden shows its final form in the first draw, and a later change moves', async context => {
-  await inTab(async ({ window, state, settle, after, fades, moves }) => {
+  await inTab(async ({ window, state, settle, after, fades, moves, sightsSent }) => {
     let visibility = 'visible'
     Object.defineProperty(window.document, 'visibilityState', { get: () => visibility })
     const turn = async (to: 'visible' | 'hidden') => {
       visibility = to
+      sightsSent.length = 0
       window.document.dispatchEvent(new window.Event('visibilitychange'))
       await settle()
+      assert.deepEqual(
+        sightsSent,
+        [to === 'visible'],
+        'the page does not tell the server at once whether it is in view',
+      )
     }
     const close = (id: string) => {
       state.ledger = closeItem(state.ledger, id, { how: 'answered', outcome: 'done' }, Date.now())

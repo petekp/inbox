@@ -37,7 +37,7 @@ export function isTabInView(s: SessionState, now: number): boolean {
 /**
  * A view request from the Inbox tab, which names the tab it shows, and when it last had each Status subject row on
  * screen since its last request. A look ends when the tab shows another tab, and also when requests stopped for a
- * while, since the pane was closed: it then ended when the last request came. A look starts when the tab shows the
+ * while, since the tab was closed: it then ended when the last request came. A look starts when the tab shows the
  * Status. Each look counts the rows its requests reported. `listInput` is the person's use of the page.
  */
 export function lookOnView(

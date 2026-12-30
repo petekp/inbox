@@ -136,6 +136,8 @@ export function makeServer(given: ServerDeps): Server {
   const prunedFor = new Set<string>()
   /** Each chat's newest turn in its rollout, as its last view read it. */
   const newestTurns = new Map<string, string>()
+  /** When each chat's page last said it is in view, or 0 once it said it is not, noted in the order its requests came. */
+  const tabInViewAt = new Map<string, number>()
   const background = makeBackground()
   const hooksTrustNow = makeHooksTrustNow(deps, newestTurns, background.track)
   const herdrSession = deps.herdrSession?.()
@@ -211,6 +213,7 @@ export function makeServer(given: ServerDeps): Server {
         const holds = holdsOf(args)
         if (args.demo === true)
           return { ...text('Inbox demo'), structuredContent: await served(demoOf(id), id, true, holds) }
+        if (typeof args.isInView === 'boolean') tabInViewAt.set(id, args.isInView ? now() : 0)
         await wakeAfterSettle(id).catch(() => undefined)
         await catchUpOnOpen(id).catch(() => undefined)
         const sentTab = shownTabOf(args.tab)
@@ -221,8 +224,12 @@ export function makeServer(given: ServerDeps): Server {
             const shownTab = sentTab ?? s.shownTab
 
             const looked = lookOnView(s, shownTab, now(), shownRowsOf(args), holds.listInput)
-            const tabInViewAt = args.isInView === true ? now() : args.isInView === false ? 0 : s.tabInViewAt
-            return { ...withHolds(looked, holds), tabSeenAt: now(), tabInViewAt, shownTab }
+            return {
+              ...withHolds(looked, holds),
+              tabSeenAt: now(),
+              tabInViewAt: tabInViewAt.get(id) ?? s.tabInViewAt,
+              shownTab,
+            }
           },
           now,
         )

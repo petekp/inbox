@@ -64,6 +64,14 @@ test('the view request saves when the page was in view, until the page says it i
   assert.equal(await view({ isInView: false }), 0)
 })
 
+test('a page that says it is hidden while its last request is out stays out of view', async () => {
+  const { dir, call } = await setup(0, () => 100)
+  for (let n = 0; n < 20; n++) {
+    await Promise.all([true, false].map(isInView => call('inbox_view', { isInView }, { thread_id: 's1' })))
+    assert.equal((await readState(dir, 's1')).tabInViewAt, 0)
+  }
+})
+
 test('a release build saves a Status the page names and starts a look', async () => {
   const server = await setup(0, () => 100)
   await updateState(server.dir, 's1', s => ({
