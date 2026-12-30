@@ -2,7 +2,7 @@ import { expect, mock } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { SETTLED_MS } from '../core/view/timing'
-import { PANE } from './hooks-helpers'
+import { BAND, PANE } from './hooks-helpers'
 import { w, world } from './hooks-world'
 
 type On = Parameters<typeof world>[1]
@@ -67,6 +67,17 @@ test('an answer Escape takes out of Claude Code’s queue waits for the next typ
   expect(await t.isWaiting()).toBe(false)
   expect(w.sent).toHaveLength(sent)
   expect(await t.type('and now?')).not.toContain(ANSWER)
+})
+
+test('while the only answer waits for the next message, the band names it in place of Nothing needed', async ($, on) => {
+  const t = await stoppedWithAnswer($, on)
+  await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', reason: 'done' })
+  await t.clock.settle()
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const band = await $.ui.mount({ plugin: 'inbox', surface, ...BAND })
+    expect(await band.find({ text: /^Not sent until you write: Node$/ })).toBeDefined()
+    await band.unmount()
+  }
 })
 
 test('an answer that waits stays older than a message typed after it and before Escape', async ($, on) => {
