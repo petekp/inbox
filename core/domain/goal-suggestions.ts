@@ -10,6 +10,7 @@ import {
   MILESTONES_MIN,
   NAME_KEPT,
   nameKey,
+  REMOVED_KEPT,
 } from './status-limits'
 import { withoutLinksTo } from './status-milestone-work'
 import { hasRunningGoal } from './status-next-goal'
@@ -91,12 +92,11 @@ export function startSuggestion(o: SessionStatus, { text, steps }: GoalSuggestio
     changedAt: now,
     closedAt: null,
   }))
-  const { goalUndone: _, ...rest } = o
   const { goal, goalRemoved, serves, askSubjects, prSubjects } = o
 
   return withoutLinksTo(
     {
-      ...withFinishedKept(rest),
+      ...withFinishedKept(withoutUndoneGoal(o, text)),
       goal: {
         text,
         setAt: now,
@@ -124,9 +124,20 @@ export function undoStart(o: SessionStatus): SessionStatus {
   const subjectIds = new Set(o.subjects.map(s => s.id))
   const serves = Object.fromEntries(Object.entries(before.serves).filter(([id]) => subjectIds.has(id)))
 
-  return { ...rest, ...before, serves, goalRefused: null, goalUndone: { text: o.goal.text, setAt: o.goal.setAt } }
+  const undone = [...(withoutUndoneGoal(o, o.goal.text).undoneGoals ?? []), { text: o.goal.text, setAt: o.goal.setAt }]
+
+  return { ...rest, ...before, serves, goalRefused: null, undoneGoals: undone.slice(-REMOVED_KEPT) }
 }
 
-/** Whether `text` restates the started suggestion the person took off with Undo. */
+/** Whether `text` restates a started suggestion the person took off with Undo. */
 export const restatesUndoneGoal = (o: SessionStatus, text: string): boolean =>
-  o.goalUndone !== undefined && restatesGoal(text, o.goalUndone.text)
+  (o.undoneGoals ?? []).some(g => restatesGoal(text, g.text))
+
+/** `o` once the person asked for the goal `text` again, by starting or typing it, so a call may set it. */
+export function withoutUndoneGoal(o: SessionStatus, text: string): SessionStatus {
+  if (!restatesUndoneGoal(o, text)) return o
+  const { undoneGoals = [], ...rest } = o
+  const kept = undoneGoals.filter(g => !restatesGoal(text, g.text))
+
+  return kept.length === 0 ? rest : { ...rest, undoneGoals: kept }
+}

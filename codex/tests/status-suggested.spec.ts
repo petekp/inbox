@@ -34,6 +34,8 @@ test('with no goal the page leads with a suggestion the person can swap, edit or
     button('Edit').click()
     await settle()
     assert.equal(field()?.value, 'Glances hold still in a dim room')
+    assert.match(text(), /Suggested next.*Cancel.*Poor tracking is noticed.*Or.*Something else…/)
+    assert.doesNotMatch(text(), /Start this/)
     button('Cancel').click()
     await settle()
     assert.ok(field() === null)

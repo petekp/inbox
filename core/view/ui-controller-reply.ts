@@ -1,4 +1,5 @@
 import { drawnLists, latestUndo, tabUndos } from './action-plan'
+import { notSentOf } from './feedback'
 import { prRowIds } from './arrivals'
 import { pressRowId, type PrPress } from './pr-press'
 import { prMarkId } from './pr-rows'
@@ -64,7 +65,9 @@ export function openField(ui: UiState, view: SessionView, id: string, seed: stri
   const { draft: kept, sentReplies } = withWaitingReplyOut(ui, view, id, 'field')
   const isSeeded = seed !== undefined && !(kept && hasTypedWords(kept))
   const tookBack = kept?.tookBack ? { tookBack: kept.tookBack } : {}
-  const draft = isSeeded ? { text: seed, since: now, seed, ...tookBack } : (kept ?? { text: '', since: now })
+  const words = kept ?? { text: '', since: now }
+  const keptWords = seed === undefined ? words : { ...words, seed }
+  const draft = isSeeded ? { text: seed, since: now, seed, ...tookBack } : keptWords
   const drafts = { ...ui.drafts, [id]: draft }
   const next: UiState = { ...ui, typing: id, pointsPage: null, drafts, sentReplies, repliedOn: null }
 
@@ -275,7 +278,7 @@ function hasNotMoved(ui: UiState, out: PressOut): boolean {
 }
 
 const isNotSentShown = (view: SessionView, id: string) =>
-  allRows(view).find(r => r.id === id)?.feedback?.is === 'notSent'
+  notSentOf(allRows(view).find(r => r.id === id)?.feedback ?? null) !== null
 
 /**
  * What a press's answer does: notes, errors, a reopened field, Undo's restored row, the demo's reply. A Resume press's

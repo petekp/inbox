@@ -8,9 +8,17 @@ export type Aged = { lead: string; at: number }
 
 /**
  * A press's line. `source` is the press result it reads, when it has one. `ran` is how the opens and copies the look ran
- * itself went, while `source` still reads the press as under way.
+ * itself went, while `source` still reads the press as under way. `above` is a message that was not sent, which keeps
+ * the title's place while this line, an open's, draws under the buttons.
  */
-export type PressLine = { text: string; tone: Tone; source?: Feedback | null; ran?: LocalResult; aged?: Aged }
+export type PressLine = {
+  text: string
+  tone: Tone
+  source?: Feedback | null
+  ran?: LocalResult
+  aged?: Aged
+  above?: PressLine
+}
 
 /** The press result `f` shows: how the look's own opens went, once they ran, else the one it reads. */
 export const shownResultOf = (f: PressLine | null): Feedback | null =>

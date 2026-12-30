@@ -34,7 +34,7 @@ export function paneStatusSuggested(
     PaneStatusCtx,
     'look' | 'Box' | 'pal' | 'view' | 'foldRow' | 'foldButton' | 'markGlyph' | 'markWidth' | 'statusSpans'
   >,
-  { isTypingGoal, isBlockSelected, block, blockWidth, markInset, paragraph, space }: PaneStatusBlocks,
+  { goalDraft, isBlockSelected, block, blockWidth, markInset, paragraph, space }: PaneStatusBlocks,
   { goalHeading, goalField }: Pick<ReturnType<typeof paneStatusGoal>, 'goalHeading' | 'goalField'>,
   {
     keysRow,
@@ -68,19 +68,32 @@ export function paneStatusSuggested(
       lines: text.lines,
     }
   }
-  const leadBlock = ({ lead, keys }: SuggestedPart): Drawn =>
-    block(
+  /** The suggestion the page leads with. The field Edit opens takes its name's place, and its buttons leave. */
+  const leadBlock = ({ lead, keys, fieldAt }: SuggestedPart): Drawn => {
+    const name =
+      fieldAt === 'lead'
+        ? [...goalField(0, page), space('suggested-field-space', CONTROL_GAP_PT)]
+        : [statusSpans('suggested-goal', [{ text: lead.text, bold: true }], blockWidth)]
+    const buttons =
+      keys.length === 0
+        ? []
+        : [
+            space('suggested-keys-space', CONTROL_GAP_PT),
+            ...keysRow(lead.id, statusKeys({ id: lead.id, keys }), blockWidth),
+          ]
+
+    return block(
       `status-${lead.id}`,
       [
-        statusSpans('suggested-goal', [{ text: lead.text, bold: true }], blockWidth),
+        ...name,
         paragraph('suggested-evidence', lead.evidence),
         space('suggested-steps-space', LIST_GAP_PT),
         ...lead.steps.map(stepLine),
-        space('suggested-keys-space', CONTROL_GAP_PT),
-        ...keysRow(lead.id, statusKeys({ id: lead.id, keys }), blockWidth),
+        ...buttons,
       ],
       isBlockSelected(lead.id),
     )
+  }
   /** Another suggestion, whose press makes it the one the page leads with. */
   const otherLine = ({ id, text }: SuggestedPart['others'][number]): Drawn => {
     const key = foldKey(id)
@@ -104,11 +117,11 @@ export function paneStatusSuggested(
           isBlockSelected(id),
         )
   }
-  /** The line that sets another goal, or the field it or Edit opened. */
-  const lastLine = ({ somethingElse }: SuggestedPart): Drawn =>
+  /** The line that sets another goal, or the field it opened. */
+  const lastLine = ({ somethingElse, fieldAt }: SuggestedPart): Drawn =>
     block(
       `status-${SOMETHING_ELSE_ID}`,
-      isTypingGoal
+      fieldAt === 'something-else'
         ? goalField(0, page)
         : keysRow(SOMETHING_ELSE_ID, statusKeys({ id: SOMETHING_ELSE_ID, keys: [somethingElse] }), blockWidth),
       isBlockSelected(SOMETHING_ELSE_ID),
@@ -116,7 +129,7 @@ export function paneStatusSuggested(
 
   /** The page's first lines while it suggests goals, or none. With no goal, the goal's Undo sits on their heading. */
   return (): Drawn[] => {
-    const part = suggestedPart(page.suggested, isUnfolded)
+    const part = suggestedPart(page, isUnfolded, goalDraft)
     if (part === null) return []
     const headingKeys = page.goal === null ? statusKeys({ id: GOAL_KEYS_ID, keys: goalKeyPlan(page) }) : []
     const headingId = page.goal === null ? `status-${GOAL_KEYS_ID}` : 'suggested-heading'

@@ -1,5 +1,5 @@
 import type { Milestone, SessionStatus, StatusGoal } from '../../types'
-import { restatesUndoneGoal } from './goal-suggestions'
+import { restatesUndoneGoal, withoutUndoneGoal } from './goal-suggestions'
 import { restatesGoal } from './status-goal-ops'
 import { AGENT_MILESTONES_MAX, hasSameWords, nameKey, stems } from './status-limits'
 import { settleGoal, withoutLinksTo } from './status-milestone-work'
@@ -182,7 +182,7 @@ export function withAgentGoal(
   const serves = isSameList ? o.serves : Object.fromEntries(Object.entries(o.serves).filter(([, to]) => linked.has(to)))
   const next = withoutLinksTo(
     {
-      ...withFinishedKept(o),
+      ...withFinishedKept(withoutUndoneGoal(o, text)),
       goal,
       goalRemoved: null,
       goalRefused: null,

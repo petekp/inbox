@@ -15,6 +15,7 @@ import {
   isAfterTitle,
   markedFeedbackText,
   rowFeedbackText,
+  statusPlaces,
 } from '../../core/view/feedback'
 import type { PaneBase, PaneClient, Row } from './pane-context'
 import { doneResultTint } from './pane-title-tint'
@@ -95,18 +96,20 @@ export function paneRowLines({
     | 'Button'
   >) {
   const doneTint = doneResultTint({ look, pal, now, ui })
-  const feedbackLabel = (id: string, row?: Row) => {
+  const savedStatus = (id: string, row?: Row) =>
+    row?.view ? row.view.feedback : feedbackOf(id, lastActions[id], notes[id], turns, now)
+  /** What a row says of its presses in one place: all of it, or `f`, the part `statusPlaces` gives that place. */
+  const feedbackLabel = (id: string, row?: Row, f = savedStatus(id, row)) => {
     const error = rowError(id)
     if (error !== null) {
       const refused: Feedback = { is: 'notSent', reason: error, retry: null }
       return { text: error, age: '', isAfterTitle: false, tone: 'error' as const, done: null, feedback: refused }
     }
-    const f = row?.view ? row.view.feedback : feedbackOf(id, lastActions[id], notes[id], turns, now)
     if (!f) return null
     const mark = look === 'terminal' && row?.view ? rowResultMark(row.view) : null
     const lead = mark === null ? '' : `${resultGlyph(mark, now)} `
     const label = row?.view
-      ? rowFeedbackText(row.view, look)!
+      ? rowFeedbackText(row.view, look, f)!
       : hasAge(f)
         ? markedFeedbackText(f, row?.isMarkDone ?? false, look)
         : feedbackText(f, look)
@@ -119,6 +122,16 @@ export function paneRowLines({
       ? { text, age: ago(now - f.at), isAfterTitle: true, tone, done, feedback: f }
       : { text, age: '', isAfterTitle: isAfterTitle(f), tone, done, feedback: f }
   }
+  /** What an open or closed row says at its title and under its buttons. A press error of the pane's own goes at the title. */
+  const placedLabels = (row: Row, isOpen: boolean) => {
+    const hasError = rowError(row.id) !== null
+    const { atTitle, underActions } = statusPlaces(hasError ? null : savedStatus(row.id, row), isOpen)
+
+    return {
+      atTitle: hasError || atTitle ? feedbackLabel(row.id, row, atTitle) : null,
+      underActions: underActions && feedbackLabel(row.id, row, underActions),
+    }
+  }
   /** A press's result line on the PRs tab: its text in its result color, then its age, faint. */
   const pressLine = (id: string) => {
     const f = feedbackLabel(id)
@@ -128,11 +141,8 @@ export function paneRowLines({
   /** A press result's color: the error color, its tint while that lasts, or muted. */
   const feedbackColor = (f: NonNullable<ReturnType<typeof feedbackLabel>>) =>
     f.tone === 'error' ? pal.tone.error : (f.done?.color ?? pal.muted)
-  const pressedAge = (row: Row) => {
-    const f = feedbackLabel(row.id, row)
-
-    return f?.isAfterTitle ? `${DOT}${[f.text, isAgeDropped ? '' : f.age].filter(Boolean).join(' ')}` : null
-  }
+  const pressedAge = (f: ReturnType<typeof feedbackLabel>) =>
+    f?.isAfterTitle ? `${DOT}${[f.text, isAgeDropped ? '' : f.age].filter(Boolean).join(' ')}` : null
   // The row clips, not this Box: once its row scrolled out of view,
   // Claude Code drew lines this Box clipped elsewhere in the pane (anthropics/claude-code#100030).
   // Desktop draws no tree: its lines differ in height, so stacked glyphs break into separate bars.
@@ -203,7 +213,7 @@ export function paneRowLines({
   const buttonFrame = look === 'desktop' ? 2 : 0
   const closedLine = (row: Row) => {
     const plain = row.line ?? { text: row.title, age: row.titleAfter }
-    const f = feedbackLabel(row.id, row)
+    const f = placedLabels(row, false).atTitle
     if (f)
       return {
         ...plain,
@@ -394,12 +404,11 @@ export function paneRowLines({
     return toneCell(toneSvg(row.handleTone, row.handle, tint), row.handle)
   }
   const sideAge = (row: Row) => {
-    const f = row.view ? row.view.feedback : feedbackOf(row.id, lastActions[row.id], notes[row.id], turns, now)
-    const at = rowAgeAt(f, row.at)
+    const at = rowAgeAt(savedStatus(row.id, row), row.at)
     return at === undefined ? '' : shortAgo(now - at)
   }
   const rowClientProps = (row: Row, textColumnPt: number, titleColor?: string): RowProps => {
-    const f = feedbackLabel(row.id, row)
+    const f = placedLabels(row, false).atTitle
     const before = row.line?.before ?? ''
     const text = (row.line?.text ?? row.title).trim()
     const status = f?.isAfterTitle ? f.text : (row.line?.after ?? '').replace(LEADING_DOT, '').trim()
@@ -468,6 +477,7 @@ export function paneRowLines({
 
   return {
     feedbackLabel,
+    placedLabels,
     pressLine,
     resultText,
     responseArrow,

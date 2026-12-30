@@ -28,7 +28,7 @@ type GoalFields = Pick<
   | 'goalRemovedFor'
   | 'suggestions'
   | 'goalStarted'
-  | 'goalUndone'
+  | 'undoneGoals'
 >
 
 const REFUSAL_LINES: readonly GoalRefusal['line'][] = ['goal', 'retire']
@@ -145,13 +145,17 @@ function goalStartedOf(saved: unknown): GoalStarted | undefined {
   return { startedAt, goal: goalOf(r?.goal), goalRemoved: goalRemovedOf(r?.goalRemoved), ...work }
 }
 
-/** The started suggestion Undo took off, or undefined when it is missing or wrongly shaped. */
-function goalUndoneOf(saved: unknown): SessionStatus['goalUndone'] {
-  const r = saved as { text?: unknown; setAt?: unknown } | null | undefined
-  const text = nonEmpty(r?.text)
-  const setAt = time(r?.setAt)
+/** The started suggestions Undo took off, without any that is wrongly shaped. */
+function undoneGoalsOf(saved: unknown): { text: string; setAt: number }[] {
+  if (!Array.isArray(saved)) return []
 
-  return text === null || setAt === null ? undefined : { text, setAt }
+  return saved.flatMap((x: unknown) => {
+    const r = x as { text?: unknown; setAt?: unknown } | null
+    const text = nonEmpty(r?.text)
+    const setAt = time(r?.setAt)
+
+    return text === null || setAt === null ? [] : [{ text, setAt }]
+  })
 }
 
 const strings = (saved: unknown): string[] =>
@@ -230,7 +234,7 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
   const pastSteps = milestonesOf(o.pastSteps).slice(-PAST_STEPS_KEPT)
   const suggestions = suggestionsOf(o.suggestions).slice(0, SUGGESTIONS_MAX)
   const goalStarted = goalStartedOf(o.goalStarted)
-  const goalUndone = goalUndoneOf(o.goalUndone)
+  const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT)
   const goalRemoved = goalRemovedOf(o.goalRemoved)
   const isRemovedUnnoted = goal === null && goalRemoved !== null
   const removedFor =
@@ -249,6 +253,6 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
     ...(removedFor === null ? {} : { goalRemovedFor: removedFor }),
     ...(suggestions.length === 0 ? {} : { suggestions }),
     ...(goalStarted === undefined ? {} : { goalStarted }),
-    ...(goalUndone === undefined ? {} : { goalUndone }),
+    ...(undoneGoals.length === 0 ? {} : { undoneGoals }),
   }
 }

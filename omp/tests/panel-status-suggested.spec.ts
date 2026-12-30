@@ -77,3 +77,18 @@ test('the goal field opens in the place of Something else… and scrolls into vi
   expect(short).toContain('What should be true when this is done?')
   expect(text(screen, typing, 60)).not.toContain('Something else…')
 })
+
+test('Edit opens the goal field in the place of the lead’s name, in view in a short panel, over its evidence and steps', () => {
+  const screen = screenWith({})
+  const typing = keys(screen, onLead(), 'e')
+  const lines = text(screen, typing, 60).split('\n')
+  const lineOf = (words: string) => lines.findIndex(l => l.includes(words))
+  const short = drawPanel(screen, typing, 60, NOW, style, 16).lines.join('\n')
+
+  expect(lines.filter(l => l.includes(IMPORT.text))).toHaveLength(1)
+  const places = ['Suggested next', IMPORT.text, IMPORT.evidence, IMPORT.steps[0] ?? '', EXPORT.text, 'Something else…']
+  expect(places.map(lineOf)).toEqual(places.map(lineOf).toSorted((a, b) => a - b))
+  expect(places.map(lineOf)).not.toContain(-1)
+  expect(lineOf('Start this')).toBe(-1)
+  expect(short).toContain(IMPORT.text)
+})

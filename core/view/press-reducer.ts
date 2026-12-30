@@ -29,16 +29,17 @@ export type PressResult =
 
 /**
  * Whether a row closed with Done still waits for the message that tells the agent, which only the current turn's tasks
- * get. A task the person replied on since gets none, since the reply is their latest word on it.
+ * get. A task the person replied on since gets none, since the reply is their latest word on it, unless the reply was
+ * refused or may be lost.
  */
-export function isDoneNoticeDue(c: Closed, { ledger, lastActions }: Pick<Session, 'ledger' | 'lastActions'>): boolean {
+export function isDoneNoticeDue(c: Closed, s: Pick<Session, 'ledger' | 'lastActions' | 'sent'>): boolean {
   const isUntold = c.how === 'done' && c.outcome === 'done' && !c.isSentToAgent && !c.doneNotification
 
-  return isUntold && c.item?.turn === ledger.turn && !isRepliedSince(c, lastActions)
+  return isUntold && c.item?.turn === s.ledger.turn && !isRepliedSince(c, s)
 }
 
 export function doneWake(
-  s: Pick<Session, 'ledger' | 'lastActions'>,
+  s: Pick<Session, 'ledger' | 'lastActions' | 'sent'>,
   ctx: { now: number; windowMs: number; isTurnRunning: boolean },
 ): { text: string; ids: string[] } | null {
   if (ctx.isTurnRunning) return null

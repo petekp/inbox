@@ -56,6 +56,6 @@ export function withSends(page: PointsPage, queue: Queue): PointsPage {
     ...page,
     send: unlessRepeated(page.send),
     allGood: page.allGood && unlessRepeated(page.allGood),
-    note: isTold ? last.text : page.note,
+    note: isTold ? (last.above ?? last).text : page.note,
   }
 }

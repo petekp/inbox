@@ -56,11 +56,10 @@ export function KeyButton({ k }: { k: Key }) {
   return <ActionButton action={k} />
 }
 
-export function feedbackLabel(row: Row): string | null {
-  const f = row.feedback
+export function feedbackLabel(row: Row, f = row.feedback): string | null {
   if (!f) return null
 
-  return row.view ? rowFeedbackText(row.view, 'codex') : markedFeedbackText(f, row.isMarkDone ?? false, 'codex')
+  return row.view ? rowFeedbackText(row.view, 'codex', f) : markedFeedbackText(f, row.isMarkDone ?? false, 'codex')
 }
 
 export function noteOf(id: string): string | null {

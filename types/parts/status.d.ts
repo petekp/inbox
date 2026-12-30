@@ -267,10 +267,11 @@ export type SessionStatus = {
   /** Set while Undo can take off the suggestion the person started: until an answer applies from a call that read it. */
   goalStarted?: GoalStarted
   /**
-   * The started suggestion the person last took off with Undo. Neither the agent nor the Status call may set it again on
-   * its own, though the page still suggests it. Absent until an Undo, and once a suggestion is started again.
+   * The started suggestions the person took off with Undo, oldest first. Neither the agent nor the Status call may set
+   * one again on its own, though the page still suggests it. One goes once the person starts it, types it or asks the
+   * agent for it. Absent with none.
    */
-  goalUndone?: { text: string; setAt: number }
+  undoneGoals?: { text: string; setAt: number }[]
   /** The choices the agent made alone, oldest first. Absent until the Status call writes one, and in a Status an earlier build saved. */
   decided?: Decision[]
   /** The person has seen each choice in `decided` made at this time or before it. Absent until they have seen one. */

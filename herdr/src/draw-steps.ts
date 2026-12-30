@@ -18,7 +18,7 @@ import { suggestedBlocks } from './draw-suggested'
 const SENT_LABEL = `✓ ${CONTINUED_LABEL}`
 
 type StepsUi = ListUi &
-  Pick<StatusUi, 'goalField' | 'choiceField'> & {
+  Pick<StatusUi, 'goalField' | 'goalDraft' | 'choiceField'> & {
     canContinue: boolean
     canChangeChoices: boolean
     /** Whether the list of projects follows an empty Status. */

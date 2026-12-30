@@ -3,7 +3,7 @@ import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { GOAL_KEYS_ID, goalKeyPlan } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage } from '../../core/view/status-page'
-import { isFieldUnderSuggestions, SUGGESTED_HEADING } from '../../core/view/suggested-goals'
+import { isFieldInSuggestions, SUGGESTED_HEADING } from '../../core/view/suggested-goals'
 import type { TabView as View } from './core'
 import { ProgressBar } from './tab-goal-bar'
 import { connectorMotion, lineMotion } from './tab-line-steps'
@@ -39,11 +39,11 @@ const SuggestedSection = ({ page, line }: { page: StatusPage; line: SuggestedLin
  * finished ones. A met goal's heading hangs its ✓ in the mark column, and its lines start at the text column. While the
  * person types a goal, the field takes the text's place and the buttons leave the heading.
  * The buttons wrap under the rule, still at the right, when they do not fit beside the title. With no goal, the goals the
- * page suggests take the place of the goal's text, and the field opens under them.
+ * page suggests take the place of the goal's text, and the field opens among them.
  */
 function GoalSection({ page, drawn }: { page: StatusPage; drawn: DrawnStatus }) {
   const g = page.goal
-  const isSuggesting = isFieldUnderSuggestions(page)
+  const isSuggesting = isFieldInSuggestions(page)
   const isTyping = tabState.ui.typing === GOAL_KEYS_ID && !isSuggesting
   const keys = goalKeyPlan(page)
   const noGoal = isSuggesting ? (

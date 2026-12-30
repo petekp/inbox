@@ -14,7 +14,7 @@ import { paneGoalBar } from './pane-goal-bar'
 import { uncounted } from './pane-status-field'
 import type { paneStatusField } from './pane-status-field'
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
-import { isFieldUnderSuggestions } from '../../core/view/suggested-goals'
+import { isFieldInSuggestions } from '../../core/view/suggested-goals'
 import type { StatusPage } from '../../core/view/status-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import { STALL_GAP, WAS_LEVEL } from '../../core/view/status-page-parts'
@@ -162,8 +162,8 @@ export function paneStatusGoal(
           width,
         )
       : paragraph('goal-none', NO_GOAL_TEXT)
-    const isFieldHere = isTypingGoal && !isFieldUnderSuggestions(page)
-    const isBarShown = isFieldUnderSuggestions(page) || isGoalBarShown(goalEdit)
+    const isFieldHere = isTypingGoal && !isFieldInSuggestions(page)
+    const isBarShown = isFieldInSuggestions(page) || isGoalBarShown(goalEdit)
     const keys = isFieldHere ? [] : statusKeys({ id: GOAL_KEYS_ID, keys: goalKeyPlan(page) })
     const wasColor = isBlockSelected(GOAL_KEYS_ID) ? (pal.selectionFaint ?? pal.faint) : pal[WAS_LEVEL]
     const under = [

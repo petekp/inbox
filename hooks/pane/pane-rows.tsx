@@ -1,5 +1,4 @@
 import { desktopLines, desktopTextPt } from './desktop-metrics'
-import { isStatusUnderActions } from '../../core/view/feedback'
 import { paneState } from '../mod/mod-state'
 import { paneAskTree } from './pane-ask-tree'
 import type { AskEntry } from './pane-ask-tree'
@@ -73,6 +72,7 @@ export function paneRows(
     toned,
     rowClientProps,
     feedbackLabel,
+    placedLabels,
     pressedAge,
     resultText,
     feedbackColor,
@@ -187,9 +187,8 @@ export function paneRows(
           onSubmit={(value: string, submit) => sendTyped(row.id, value, submit.surface)}
         />
       ) : null
-    const f = feedbackLabel(row.id, row)
-    const isStatusUnder = f !== null && isStatusUnderActions(f.feedback, isSelected)
-    const titleAfter = (isStatusUnder ? null : pressedAge(row)) ?? (isAgeInSide ? undefined : row.titleAfter)
+    const { atTitle: f, underActions: under } = placedLabels(row, isSelected)
+    const titleAfter = pressedAge(f) ?? (isAgeInSide ? undefined : row.titleAfter)
     const fitsStatusLine = (text: string) => (look === 'desktop' ? desktopTextPt(text) : cellWidth(text)) <= room
     const noteLines = row.fold?.note ? partedLines(row.fold.note.split(DOT), fitsStatusLine) : []
     const status = [
@@ -242,7 +241,7 @@ export function paneRows(
         : []
     const isDesktopTree = look === 'desktop' && hasConnector
 
-    const titleStatus = f && !f.isAfterTitle && !isStatusUnder ? { text: f.text, color: feedbackColor(f) } : null
+    const titleStatus = f && !f.isAfterTitle ? { text: f.text, color: feedbackColor(f) } : null
     const titleEnd: RowPart = titleStatus ? 'titleStatus' : 'title'
     const titleStatusBlock = titleStatus ? (
       <Box key="title-status" marginTop={spaceBetween('title', 'titleStatus')}>
@@ -271,7 +270,7 @@ export function paneRows(
           (titleStatus ? lineCount(titleStatus.text, textWidth) : 0) -
           status.length -
           keyLines(keys, more, room) -
-          (isStatusUnder ? wrappedResult(f.text, room).length : 0)
+          (under ? wrappedResult(under.text, room).length : 0)
         : null
     const body =
       bodyLines !== null && row.clippedBody && row.body
@@ -298,9 +297,9 @@ export function paneRows(
           {statusLines}
         </Box>
       ) : null
-    const resultBlock = isStatusUnder ? (
+    const resultBlock = under ? (
       <Box key="result" marginLeft={step} marginTop={spaceBetween(actionsPart, 'result')}>
-        {resultText(f.text, feedbackColor(f))}
+        {resultText(under.text, feedbackColor(under))}
       </Box>
     ) : null
     const keysBlock = hasConnector ? (
@@ -317,8 +316,7 @@ export function paneRows(
     )
     // The `view-` Box is what select() scrolls into view. Drawn on the selected row alone, so the key exists only
     // once that row has redrawn expanded.
-    const desktopAfter =
-      f?.isAfterTitle && !isStatusUnder ? statusAfterTitle(`${DOT}${f.text}`, row.title, fitsTitleLine) : null
+    const desktopAfter = f?.isAfterTitle ? statusAfterTitle(`${DOT}${f.text}`, row.title, fitsTitleLine) : null
     const desktopTitle = hasClient ? (
       titleClient(elements, `collapse-${row.id}`, {
         title: row.title,
@@ -424,7 +422,7 @@ export function paneRows(
           <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1} paddingY={space.rowPad}>
             {openTitle(row, () => void pressTitle(row.id), textWidth - (isAgeInSide ? TERMINAL_SIDE_CELLS : 0), after, {
               titleColor: newTitleColor(row.id),
-              done: isStatusUnder ? null : f?.done,
+              done: f?.done,
             })}
             {titleStatusBlock}
             {row.subtitle}

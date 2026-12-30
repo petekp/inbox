@@ -329,6 +329,7 @@ test('a press whose session left the list before its task started reads "Not sen
     sender: 'scoped' as const,
     uiPressId: 1,
     press: { action: 'explain' as const, id: ROW },
+    kind: 'talk' as const,
   }
   const start = new PressStart<null>(press, { timer }, (_cx, end) => ended.push(end))
   check()

@@ -224,7 +224,7 @@ export function drawPanel(
   const pageSelected = isRowTab(ui.tab)
     ? null
     : ui.typing !== null
-      ? typedTarget(ui.typing)
+      ? typedTarget(screen.view.statusPage, ui)
       : stepsSelected(
           stepsKeyRows(screen.view, id => ui.statusUnfolded.includes(id), true),
           ui.statusSelection,

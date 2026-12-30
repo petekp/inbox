@@ -1,4 +1,4 @@
-import type { Session, SessionStatus } from '../../types'
+import type { Draft, Session, SessionStatus } from '../../types'
 import { isUnconfirmedSendRunning } from '../domain/last-actions'
 import { suggestionsFor } from '../domain/goal-suggestions'
 import { START_GOAL_LABEL } from '../domain/press-labels'
@@ -9,6 +9,7 @@ import type { StatusPage } from './status-page'
 import { GOAL_KEYS_ID, toggleFold } from './status-keys'
 import type { StatusKey } from './status-keys'
 import { pendingDeliveryAt } from './timing'
+import type { UiState } from './ui-controller-types'
 
 /** A goal the Status page offers to start. */
 export type SuggestedGoal = {
@@ -47,10 +48,15 @@ const SOMETHING_ELSE: StatusKey = {
 export const suggestedGoals = (o: SessionStatus | null, now: number): SuggestedGoal[] =>
   o === null ? [] : suggestionsFor(o, now).map(s => ({ id: suggestionId(s.text), ...s }))
 
+/** Where the goal's field is open while the page suggests goals: in the place of the lead's name, or of Something else…. */
+export type GoalFieldPlace = 'lead' | 'something-else'
+
 /** What the page draws of its suggestions, the one it leads with first. */
 export type SuggestedPart = {
   lead: SuggestedGoal
-  /** The lead's buttons, under its steps. */
+  /** Where the goal's field is open, or null while it is shut. */
+  fieldAt: GoalFieldPlace | null
+  /** The lead's buttons, under its steps. None while the field has its name's place. */
   keys: StatusKey[]
   /** The rest, one line each. A press on one's `key` makes it the lead. */
   others: { id: string; text: string; key: StatusKey }[]
@@ -58,32 +64,46 @@ export type SuggestedPart = {
   somethingElse: StatusKey
 }
 
-/**
- * Whether the goal's field opens in the place of Something else…, as it does while the page suggests goals. It opens in
- * the place of the goal's text otherwise.
- */
-export const isFieldUnderSuggestions = (page: Pick<StatusPage, 'suggested'>): boolean => page.suggested.length > 0
+/** Whether the goal's field opens among the suggestions. It opens in the place of the goal's text otherwise. */
+export const isFieldInSuggestions = (page: Pick<StatusPage, 'suggested'>): boolean => page.suggested.length > 0
 
-/** The part the page draws of `suggested`, or null with none. `isUnfolded` names the suggestion the person picked. */
+const leadKeys = (text: string): StatusKey[] => [
+  {
+    press: { action: 'start-goal', text },
+    label: START_GOAL_LABEL,
+    hotkey: 's',
+    kind: 'handoff',
+    emphasis: 'primary',
+  },
+  { press: { action: 'type-goal', text }, label: 'Edit', hotkey: 'e', kind: 'view', emphasis: 'normal' },
+]
+
+/** The first words of the open goal field, or null while it is shut. */
+export const openGoalDraft = ({ typing, drafts }: Pick<UiState, 'typing' | 'drafts'>): Pick<Draft, 'seed'> | null =>
+  typing === GOAL_KEYS_ID ? (drafts[GOAL_KEYS_ID] ?? {}) : null
+
+/**
+ * The part the page draws of `suggested`, or null with none. `isUnfolded` names the suggestion the person picked, and
+ * `goalDraft` is the draft of the open goal field. A field whose first words are the lead's own takes the lead's place,
+ * and keeps it when a new answer rewords or drops that suggestion.
+ */
 export function suggestedPart(
-  suggested: readonly SuggestedGoal[],
+  { suggested, goal }: { suggested: readonly SuggestedGoal[]; goal: StatusPage['goal'] },
   isUnfolded: (id: string) => boolean,
+  goalDraft: Pick<Draft, 'seed'> | null,
 ): SuggestedPart | null {
   const lead = suggested.find(s => isUnfolded(s.id)) ?? suggested[0]
   if (lead === undefined) return null
+  const seed = goalDraft?.seed ?? ''
+  const editedId = seed === '' || seed === goal?.text ? null : suggestionId(seed)
+  const isSuggestionGone = editedId !== null && !isUnfolded(lead.id) && suggested.every(s => s.id !== editedId)
+  const openAt = editedId === lead.id || isSuggestionGone ? 'lead' : 'something-else'
+  const fieldAt = goalDraft === null ? null : openAt
 
   return {
     lead,
-    keys: [
-      {
-        press: { action: 'start-goal', text: lead.text },
-        label: START_GOAL_LABEL,
-        hotkey: 's',
-        kind: 'handoff',
-        emphasis: 'primary',
-      },
-      { press: { action: 'type-goal', text: lead.text }, label: 'Edit', hotkey: 'e', kind: 'view', emphasis: 'normal' },
-    ],
+    fieldAt,
+    keys: fieldAt === 'lead' ? [] : leadKeys(lead.text),
     others: suggested.flatMap(s =>
       s.id === lead.id ? [] : [{ id: s.id, text: s.text, key: toggleFold(s.id, s.text) }],
     ),

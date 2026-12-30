@@ -51,16 +51,20 @@ A press waits for the turn that reads its message, and `core/runtime/message-mov
 
 A message the host refused, or an open that failed, stays until the next message on the row. The next open replaces only a failed open. A Done, a Dismiss, an answer and a typed reply are never kept behind a later press. The sends of an answer to one point have their own list, `earlierSends`. A row's presses go when the inbox forgets the row.
 
-The row has one status line. It shows, in this order (`core/view/feedback.ts:feedbackOf`):
+A row shows one status, and a second when an open or a copy was pressed while a message on the row was not sent. The first of these is the row's status (`core/view/feedback.ts:feedbackOf`):
 
 1. The newest press, when it is an open, a copy or a re-run that runs, failed or has just finished.
 2. A message that was refused.
 3. The newest press while its own work goes on.
 4. Once the newest is over, an earlier message that is Not confirmed, then an earlier press still at work, then the newest.
 
+An open sends the agent nothing, so it takes only the place under the buttons. The message that was not sent keeps its words after the title, or on its own line there, and keeps Try again (`core/view/feedback.ts:statusPlaces`). Its button does not read "again", since the agent never got it. An open that fails, or does not go out, leaves the message in place too. The next press that is not an open or a copy takes both away. A closed row shows only the message. A place with one line, such as a PR block, a Status line, or any row on the web and iPhone, reads both, the message first (`core/view/feedback.ts:besideNotSent`, `exact/not-sent.contract`).
+
+On All and a coordinator's page, Herdr runs an open itself, and its result has no turn or fetch to end it (`herdr/src/scoped-open-here.ts`). One that Herdr stopped before it began ends as failed after 5 seconds, and one with no result after 15 seconds. Either gives its button back, and a result that comes later replaces the failure. A failed open also goes once a later open on the same row works, on any page.
+
 Cancel and Undo bring back the presses the row kept (`core/domain/kept-presses.ts:lastOfKept`).
 
-A Done message leaves out a task the person replied on after Done, since the reply is their latest word (`core/view/press-reducer.ts:isDoneNoticeDue`).
+A Done message leaves out a task the person replied on after Done, since the reply is their latest word (`core/view/press-reducer.ts:isDoneNoticeDue`). A reply that was refused or may be lost does not count (`core/domain/closed-answers.ts:isReplyLostSince`). The Done message then goes, and where the reply was typed, the row stays with why it was not sent, its text and Discard. When the reply reads Not confirmed but is still in the agent's queue, Done goes after it, because Inbox cannot tell a lost reply from a late one.
 
 ## After the person stops the agent
 
@@ -85,7 +89,7 @@ Try again shows on an answer until one of these carries it. Four limits remain:
 A move names its message by delivery id. Only an arrival can lack one, because Claude Code, omp and Antigravity show the agent's messages as text, and so does Codex for a message from its own queue. What a Codex hook gives as a turn ends is shown to the person, so it has no id either. `codex/src/handover.ts:settleHandovers` finds it by its words, in a row of that turn's log written after the hook gave it. `core/runtime/message-moves.ts:withTextArrived` then picks the message:
 
 - The oldest message with the text arrived. A later one with the same text on another row stays Queued until its own arrival.
-- When the oldest is Not confirmed and a later one is on the same row, the later one is Try again of the same press. One arrival settles both, since the lost one may never come and nothing would then settle the new one. If the lost one comes first, the row reads Arrived while the new one is still queued.
+- When the oldest is Not confirmed and a later one is on the same row, the later one is Try again of the same press. One on another row of the same PR is too, since Address all sends Address's text when one comment is left. One arrival settles both, since the lost one may never come and nothing would then settle the new one. If the lost one comes first, the row reads Arrived while the new one is still queued.
 - An arrival also settles a message that already reads Not confirmed, and after a restart of Claude Code.
 - Two rows with the very same question and answer have the same text, so the oldest is taken to arrive first.
 - A message an early build saved with no id cannot be told from others with its text, so its rows read Not confirmed.

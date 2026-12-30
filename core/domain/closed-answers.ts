@@ -2,7 +2,7 @@
 // place of the answer it closed with.
 
 import type { Closed, LastAction, Ledger, Session } from '../../types'
-import { isUnconfirmedSendRunning } from './last-actions'
+import { isSendLost, isUnconfirmedSendRunning } from './last-actions'
 import { withoutOfferRows } from './milestone-offer'
 import { isReplyAction } from './presses'
 
@@ -32,8 +32,19 @@ function laterReply(c: Closed, lastActions: LastActions): LastAction | null {
   return isLater ? last : null
 }
 
-/** Whether the person replied on the row after `c` closed it, so its outcome is no longer their latest word. */
-export const isRepliedSince = (c: Closed, lastActions: LastActions): boolean => laterReply(c, lastActions) !== null
+/** Whether the person's reply on the row after `c` closed it was refused, or may be lost. */
+export function isReplyLostSince(c: Closed, { lastActions, sent }: Sends): boolean {
+  const reply = laterReply(c, lastActions)
+
+  return reply !== null && isSendLost(reply, sent)
+}
+
+/**
+ * Whether the person replied on the row after `c` closed it, so its outcome is no longer their latest word. A reply that
+ * was refused or may be lost does not count, since the agent then has only the outcome.
+ */
+export const isRepliedSince = (c: Closed, sends: Sends): boolean =>
+  laterReply(c, sends.lastActions) !== null && !isReplyLostSince(c, sends)
 
 const hasArrived = (last: LastAction): boolean => last.delivery === undefined || last.delivery.state === 'arrived'
 

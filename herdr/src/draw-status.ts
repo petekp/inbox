@@ -14,6 +14,7 @@ import { cellWidth } from '../../core/domain/text'
 import { button, emptyBlock } from './blocks'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
+import type { Draft } from '../../types'
 import type { Block, Button, Does, Field, Mark, StatusLine, Tone } from './blocks'
 import { withPrs } from './draw-status-pr'
 import type { PrEffectsOf } from './draw-status-pr'
@@ -198,6 +199,8 @@ export type StatusUi = {
   isUnfolded: (id: string) => boolean
   effectsOf: PrEffectsOf
   goalField: Field | null
+  /** The first words of the open goal field, or null while it is shut. */
+  goalDraft: Pick<Draft, 'seed'> | null
   /** The field open on a choice of the note, or null. */
   choiceField: Field | null
 }

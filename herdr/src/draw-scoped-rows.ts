@@ -10,6 +10,7 @@ import type { ScopedFindingRow, ScopedPrRow } from '../../core/view/scoped-view'
 import type { BodyLine, PrBlock, RowBlock } from './blocks'
 import type { ScopedActionTarget, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf, scopedFieldOf, type ScopedRowUi } from './draw-scoped-ask'
+import { joinedLine } from './row-status'
 import { fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import { scopedSettledBlock } from './draw-scoped-settled'
 import type { RowClock } from './row-clock'
@@ -97,7 +98,7 @@ export const prFeedbackOf = (
   pressErrors: ReadonlyMap<string, string>,
   local?: LocalResult,
 ): RowBlock['feedback'] =>
-  rowFeedbackOf(`scoped:${row.key}`, `pr:${row.pr.ref}`, lookup(row.owningSessionKey), pressErrors, local)
+  joinedLine(rowFeedbackOf(`scoped:${row.key}`, `pr:${row.pr.ref}`, lookup(row.owningSessionKey), pressErrors, local))
 
 /** A PR of one of several sessions. `unlisted` names the sessions that have it. */
 export function prRowBlock(

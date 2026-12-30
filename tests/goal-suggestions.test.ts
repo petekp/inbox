@@ -2,14 +2,19 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
+import { EMPTY } from '../core/domain/ledger'
+import { goalPressed } from '../core/domain/goal-press'
 import { canUndoStart, startSuggestion, suggestionsFor, undoStart } from '../core/domain/goal-suggestions'
 import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
 import { withAgentGoal } from '../core/domain/status-agent-goal'
 import { applyStatus } from '../core/domain/status-ops'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goalKeyPlan } from '../core/view/status-keys'
-import { suggestedPart, suggestionId, withOnePicked } from '../core/view/suggested-goals'
-import { after, MIN, NO_ASKS, page } from './status-helpers'
+import { openGoalDraft, suggestedPart, suggestionId, withOnePicked } from '../core/view/suggested-goals'
+import { freshUi, type UiEvent, type UiState } from '../core/view/ui-controller-types'
+import type { LastAction, SessionStatus } from '../types'
+import { after, MIN, NO_ASKS, opsOf, page } from './status-helpers'
+import { LOOK, send, sessionWith, T0 } from './ui-controller-helpers'
 
 const CSV =
   'SUGGEST: Import errors name the bad row | Three files failed today with no row number | Add the row number; Test a bad file'
@@ -19,6 +24,8 @@ const SPEED =
   'SUGGEST: Large files import in a minute | A 2 GB file took nine minutes | Measure the import; Fix the slowest part'
 const RUNNING =
   'NEW: working | Import | CSV works\nGOAL: Import ready to demo | working Import works; queued Error messages'
+
+const MARK: LastAction = { kind: 'mark', action: 'type', text: 'Reply', at: 75 }
 
 const names = (o: Parameters<typeof suggestionsFor>[0], now = 100) => suggestionsFor(o, now).map(s => s.text)
 
@@ -125,17 +132,55 @@ test('a save from before suggestions loads with none, and a damaged suggestion i
 })
 
 test('the page leads with the first suggestion or the picked one, and one pick lets go of the last', () => {
-  const { suggested } = page(afterRemoval([CSV, DOCS, SPEED].join('\n')), 50)
-  const [errors, guide, speed] = suggested.map(s => s.id)
+  const shown = page(afterRemoval([CSV, DOCS, SPEED].join('\n')), 50)
+  const [errors, guide, speed] = shown.suggested.map(s => s.id)
   if (errors === undefined || guide === undefined || speed === undefined) throw new Error('fewer than three')
   const picked = withOnePicked([errors, 'some-fold', guide], guide)
 
-  expect(suggestedPart(suggested, () => false)?.lead.id).toBe(errors)
+  expect(suggestedPart(shown, () => false, null)?.lead.id).toBe(errors)
   expect(picked).toEqual(['some-fold', guide])
-  const part = suggestedPart(suggested, id => picked.includes(id))
+  const part = suggestedPart(shown, id => picked.includes(id), null)
   expect([part?.lead.id, part?.others.map(x => x.id)]).toEqual([guide, [errors, speed]])
   expect(suggestionId('Import guide matches the new flow')).toBe(guide)
-  expect(suggestedPart([], () => false)).toBeNull()
+  expect(suggestedPart({ ...shown, suggested: [] }, () => false, null)).toBeNull()
+})
+
+test('the goal field opens in the lead’s place for Edit and in Something else…’s for that press, also over kept words and once an answer rewords the lead', () => {
+  const overview = afterRemoval([CSV, DOCS].join('\n'))
+  const shown = page(overview, 50)
+  const [errors, guide] = shown.suggested
+  if (errors === undefined || guide === undefined) throw new Error('fewer than two')
+  const bare = sessionWith({})
+  const s = { ...bare, ledger: { ...bare.ledger, overview } }
+  const placeOf = (ui: UiState, on = shown) => {
+    const part = suggestedPart(on, id => ui.statusUnfolded.includes(id), openGoalDraft(ui))
+
+    return [part?.lead.text, part?.fieldAt, part?.keys.length]
+  }
+  const sent = (ui: UiState, ...events: UiEvent[]) => events.reduce((from, e) => send(from, s, e, T0).ui, ui)
+  const open = (seed: string): UiEvent => ({ type: 'open-field', id: 'goal', seed })
+  const edited = sent(freshUi(LOOK, 'overview'), open(errors.text), {
+    type: 'edit-draft',
+    id: 'goal',
+    text: 'Every import names its bad row',
+  })
+
+  expect(placeOf(edited)).toEqual([errors.text, 'lead', 0])
+  const swapped = sent(edited, { type: 'status-fold', id: guide.id, isOpen: null })
+  expect(placeOf(swapped)).toEqual([guide.text, 'something-else', 2])
+  const emptied = sent(edited, { type: 'close-field', id: 'goal', isDiscard: false }, open(''))
+  expect(placeOf(emptied)).toEqual([errors.text, 'something-else', 2])
+  const reworded = page(afterRemoval([CSV.replace('name the bad row', 'say which row'), DOCS].join('\n')), 50)
+  expect(placeOf(edited, reworded)).toEqual(['Import errors say which row', 'lead', 0])
+  expect(placeOf(swapped, reworded)).toEqual([guide.text, 'something-else', 2])
+  const pickedThenEdited = sent(
+    freshUi(LOOK, 'overview'),
+    { type: 'status-fold', id: guide.id, isOpen: null },
+    open(guide.text),
+  )
+  const guideReworded = page(afterRemoval([CSV, DOCS.replace(guide.text, `The ${guide.text}`)].join('\n')), 50)
+  expect(placeOf(pickedThenEdited, guideReworded)).toEqual([`The ${guide.text}`, 'lead', 0])
+  expect(emptied.drafts.goal?.text).toBe('Every import names its bad row')
 })
 
 test('after Undo, neither the agent nor an answer that read the started goal can bring it back, and the page still suggests it', () => {
@@ -164,10 +209,46 @@ test('after Undo, neither the agent nor an answer that read the started goal can
     goal: { text: suggestion.text },
   })
   expect(names(undone)).toEqual([suggestion.text])
-  expect(startSuggestion(undone, suggestion, 70).goalUndone).toBeUndefined()
 })
 
-test('an answer that read the started goal leaves the met goal Undo brought back as it was', () => {
+test('each goal Undo took off stays barred from an answer until the person starts it again or types it, up to 10', () => {
+  const o = afterRemoval([CSV, DOCS].join('\n'))
+  const [errors, guide] = suggestionsFor(o, 50)
+  if (errors === undefined || guide === undefined) throw new Error('no suggestions')
+  const undoneBoth = undoStart(startSuggestion(undoStart(startSuggestion(o, errors, 50)), guide, 60))
+  const started = startSuggestion(undoneBoth, errors, 70)
+  const goalAfter = (from: SessionStatus, text: string) =>
+    after(from, `NEW: working | Other | begun\nGOAL: ${text} | working First step; queued Second step`, 80)?.goal
+
+  expect(goalAfter(undoneBoth, errors.text)).toBeNull()
+  expect(goalAfter(undoneBoth, guide.text)).toBeNull()
+  expect(started.undoneGoals?.map(g => g.text)).toEqual([guide.text])
+
+  const edited = goalPressed(
+    { ...EMPTY, overview: undoneBoth },
+    { action: 'type', id: 'goal', text: errors.text },
+    () => MARK,
+    75,
+  )
+  if ('stale' in edited || !edited.ledger.overview) throw new Error('the typed goal was refused')
+  const typed = edited.ledger.overview
+  expect(typed.undoneGoals?.map(g => g.text)).toEqual([guide.text])
+  const answered = applyStatus(
+    typed,
+    { kind: 'ops', ops: opsOf(`GOAL: ${errors.text} | working Row number; queued Bad file`) },
+    80,
+    NO_ASKS,
+    75,
+  )
+  expect(answered?.milestones.map(m => m.name)).toEqual(['Row number', 'Bad file'])
+
+  const many = Array.from({ length: 12 }, (_, n) => ({ ...errors, text: `Release ${n} is out` }))
+  const all = many.reduce((s, x, n) => undoStart(startSuggestion(s, x, 100 + n)), o)
+  expect(all.undoneGoals?.map(g => g.setAt)).toEqual([102, 103, 104, 105, 106, 107, 108, 109, 110, 111])
+  expect(upgradeStatus(JSON.parse(JSON.stringify(all)))?.undoneGoals).toEqual(all.undoneGoals)
+})
+
+test('an answer that read the started goal leaves the met goal Undo brought back as it was, also after a second start and Undo', () => {
   const met = after(null, RUNNING.replace('working Import', 'done Import').replace('queued Error', 'done Error'), 20)
   const o = after(after(met, 'DONE: s1 | shipped', 30), DOCS, 40)
   const [suggestion] = suggestionsFor(o, 50)
@@ -176,7 +257,10 @@ test('an answer that read the started goal leaves the met goal Undo brought back
   const step = parseStatus('MILESTONE: working | Update the steps')
   if (step?.kind !== 'ops') throw new Error('no milestone line')
 
-  const answered = applyStatus(undone, step, 60, new Set(), 50)
-  expect(answered?.goal?.metAt).toBe(20)
-  expect(answered?.milestones).toEqual(undone.milestones)
+  const twice = undoStart(startSuggestion(undone, suggestion, 55))
+  for (const shown of [undone, twice]) {
+    const answered = applyStatus(shown, step, 60, new Set(), 50)
+    expect(answered?.goal?.metAt).toBe(20)
+    expect(answered?.milestones).toEqual(undone.milestones)
+  }
 })

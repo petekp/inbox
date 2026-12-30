@@ -22,13 +22,18 @@ const keysLine = (id: string, buttons: ReturnType<typeof keyButtons>): Block => 
 
 /**
  * The page's first blocks while it suggests goals, or none: the best one with its evidence, steps and buttons, the rest,
- * then the line that sets another goal, or the field that line or Edit opened. With no goal, the goal's Undo sits on
- * their heading.
+ * then the line that sets another goal, or the field it opened. The field Edit opens takes the best one's name's place,
+ * and its buttons leave. With no goal, the goal's Undo sits on their heading.
  */
-export function suggestedBlocks(page: StatusPage, ui: Pick<StatusUi, 'isUnfolded' | 'goalField'>): Block[] {
-  const part = suggestedPart(page.suggested, ui.isUnfolded)
+export function suggestedBlocks(
+  page: StatusPage,
+  ui: Pick<StatusUi, 'isUnfolded' | 'goalField' | 'goalDraft'>,
+): Block[] {
+  const part = suggestedPart(page, ui.isUnfolded, ui.goalDraft)
   if (part === null) return []
-  const { lead, keys, others, somethingElse } = part
+  const { lead, keys, others, somethingElse, fieldAt } = part
+  const field: Block | null = ui.goalField && { kind: 'field', id: 'goal field', field: ui.goalField, isAtEdge: true }
+  const name = headTitle(page.goal === null ? 'goal text' : 'suggested goal', lead.text)
 
   return [
     {
@@ -40,7 +45,7 @@ export function suggestedBlocks(page: StatusPage, ui: Pick<StatusUi, 'isUnfolded
       buttons: page.goal === null ? keyButtons(GOAL_KEYS_ID, goalKeyPlan(page)) : [],
       isLabel: true,
     },
-    headTitle(page.goal === null ? 'goal text' : 'suggested goal', lead.text),
+    fieldAt === 'lead' && field ? field : name,
     headNote('suggested evidence', lead.evidence, 'muted'),
     ...lead.steps.map((step, n): Block => ({
       kind: 'status',
@@ -54,7 +59,7 @@ export function suggestedBlocks(page: StatusPage, ui: Pick<StatusUi, 'isUnfolded
       under: [],
       buttons: [],
     })),
-    keysLine('suggested keys', keyButtons('suggested', keys)),
+    ...(keys.length === 0 ? [] : [keysLine('suggested keys', keyButtons('suggested', keys))]),
     { kind: 'gap', id: 'gap suggested others' },
     ...(others.length === 0 ? [] : [{ kind: 'rule', id: 'suggested others', text: OTHER_GOALS_HEADING } as const]),
     ...others.map(({ id, text }): Block => ({
@@ -66,8 +71,8 @@ export function suggestedBlocks(page: StatusPage, ui: Pick<StatusUi, 'isUnfolded
       isAtEdge: true,
       change: { toggleFold: id },
     })),
-    ui.goalField
-      ? { kind: 'field', id: 'goal field', field: ui.goalField, isAtEdge: true }
+    fieldAt === 'something-else' && field
+      ? field
       : keysLine('suggested something else', keyButtons('something else', [somethingElse])),
   ]
 }

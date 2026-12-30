@@ -26,7 +26,7 @@ import { closedState, MAX_CLOSED } from '../domain/ledger-close'
 import { isRowOpen, reopenOnFailure } from '../domain/ledger-reopen'
 import { isDoneNoticeDue } from '../view/press-reducer'
 import { rowPresses } from '../view/row-presses'
-import type { RowView } from '../view/rows'
+import { DOT, type RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
 import { heldWorkOf } from '../view/status-goal-page'
 import { stepLinksOf, type StepLinks } from './summary-steps'
@@ -57,8 +57,15 @@ type SummaryInput = {
   pressOutcomes?: Readonly<Record<string, LocalPressOutcome>>
 }
 
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
 function cutSummaryText(text: string, max = 140): string {
-  return clipLabel(text.replace(/\s+/g, ' ').trim(), max)
+  return clipLabel(oneLine(text), max)
+}
+
+/** A row's status, whose parts keep `DOT` between them, since `exact/not-sent.contract` finds the first part by it. */
+function cutStatusText(text: string): string {
+  return clipLabel(text.split(DOT).map(oneLine).join(DOT), 100)
 }
 
 function holdsUpSubjectsOf(s: Session, itemId: string): string[] {
@@ -73,7 +80,7 @@ function toSummaryRowFeedback(row: RowView, view: SessionView, s: Session, now: 
   if (!f) return explained ? { text: '', explained: true } : null
   const isExplaining = out.includes('explain')
   return {
-    text: cutSummaryText(feedbackText(f, 'herdr', row.otherMachine?.name ?? null), 100),
+    text: cutStatusText(feedbackText(f, 'herdr', row.otherMachine?.name ?? null)),
     tone: feedbackTone(f),
     ...(isExplaining ? { isExplaining: true } : {}),
     ...(explained ? { explained: true } : {}),
