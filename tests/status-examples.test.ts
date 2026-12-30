@@ -57,7 +57,7 @@ const statusTexts = [
   PARTS_STATUS_SYSTEM,
   statusMidTurnPrompt({ last: null, asks: [], tasks: [], now: 0 }, { person: null, trigger: null, activity: [] }),
   nextGoalAsk(null),
-  suggestAsk(null, []),
+  suggestAsk(null, [], 0),
   activityAsk({ subjects: [], milestones: [] }),
   unservedAsk([]),
 ]

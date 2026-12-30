@@ -218,7 +218,7 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
     const isSuggestUnasked = reads !== 'mid-turn' && !isNextGoalAsked(input.last)
     const goalAsk = [
       `${goalQuestion} ${SERVES_WITH_GOAL_ASK}`,
-      ...(isSuggestUnasked ? [suggestAsk(after, input.findings ?? [])] : []),
+      ...(isSuggestUnasked ? [suggestAsk(after, input.findings ?? [], input.now)] : []),
     ].join(NL)
     const workAsk = `Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open. ${SERVES_WITH_GOAL_ASK}`
     const given = refusedGoal?.kind === 'goal' ? refusedGoal.milestones.length : 0

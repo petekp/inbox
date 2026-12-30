@@ -41,7 +41,7 @@ The goal adds these:
 - Each milestone in the fact list has a milestone with a mark its state allows, or none where the fact list says the page may leave it out. A working one may be planned in steps: while one of its milestones, or the one its work serves, is working, the others may be queued.
 - Once a new goal has its milestones, a milestone left from the goal before stays only where it stands for one of the new goal's milestones in the fact list. So "✓ 2.5 published" does not sit under "Search under 100 ms in 2.6".
 - Where the fact list says who has an open milestone's step, its STEP line is current and names them in the order they act. The work to do does more than restate the milestone's outcome, and what happens next names what is left and is not cut.
-- Where the fact list says which goals the page should suggest, the page offers at least as many as it asks for, each with evidence the session holds, and no other. No answer suggests a goal the person removed or work already open, even one the page leaves out.
+- Where the fact list says which goals the page should suggest, the page offers at least as many as it asks for, each with evidence the session holds, and no other. The evidence gives no people or numbers the session does not hold. Where the fact list names the strongest goal, it is first. No outcome or step is a task, and none is cut. No answer suggests a goal the person removed or work already open, even one the page leaves out.
 - Where the fact list says which queued milestone the plan takes up next, that milestone is the next one on the path.
 - A goal has 2 to 5 milestones, none named after a subject.
 - A milestone the call read marked too big still has more than 6 subjects after the step only when none of them is open.

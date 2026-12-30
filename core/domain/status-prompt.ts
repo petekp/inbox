@@ -164,8 +164,8 @@ function statusBlocks({ last, asks, prs = [], endedPrs = [], tasks, now }: Statu
 }
 
 /** The ask for the goals the page suggests, while no goal runs. A call during a turn has none: the work goes on. */
-const suggestBlock = ({ last, findings = [] }: StatusCallInput): string[] =>
-  isNextGoalAsked(last) ? [`<suggest>${NL}${suggestAsk(last, findings)}${NL}</suggest>`] : []
+const suggestBlock = ({ last, findings = [], now }: StatusCallInput): string[] =>
+  isNextGoalAsked(last) ? [`<suggest>${NL}${suggestAsk(last, findings, now)}${NL}</suggest>`] : []
 
 export function statusPrompt(input: StatusCallInput, ex: Exchange): string {
   return [...statusBlocks(input), ...suggestBlock(input), ...exchangeBlocks(ex), ...pendingChangeRule(input)].join(NL)

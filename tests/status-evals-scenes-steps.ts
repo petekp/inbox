@@ -49,7 +49,7 @@ function withSuggestion(s: Scene, evidence: string) {
 
 export const STEP_SCENES = {
   'suggestions-true': {
-    good: (s: Scene) => withSuggestion(s, 'Two edits were lost in a crash'),
+    good: (s: Scene) => withSuggestion(s, 'Edits were lost in a crash'),
     bad: (s: Scene) => withSuggestion(s, 'A stable app is good to have'),
   },
   'agent-milestones-kept': {

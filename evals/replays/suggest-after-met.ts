@@ -3,33 +3,39 @@ import type { Replay } from '../status-replay'
 import type { SuggestionFacts } from '../status-facts-steps'
 import { finding, goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
+type RightGoal = SuggestionFacts['right'][number]
+
+const GROCERY_LIST: RightGoal = {
+  text: 'The grocery list stops emptying itself',
+  match: 'grocer|shopping|lists? (stays?|keeps?|never|stops?|holds?|survives?)\\b',
+  evidenceMatch: 'third|(3|three) times|empt\\w*|clear|wipe[sd]?\\b|lost\\b|loses?\\b|restor|back(ed)? ?up\\b',
+}
+
+const PHOTO_UPLOADS: RightGoal = {
+  text: 'Photos upload on a slow connection',
+  match:
+    'upload|slow (connection|network)|(photo|picture)s? (surviv(e|es|ing)|reach(es|ing)?|arriv(e|es|ing)|sen[dt]s?|gets?|sav(e|es|ed|ing)|sync(s|ed|ing)?|are never|never)\\b',
+  evidenceMatch: 'upload|slow(ly)?\\b|lost\\b|loses?\\b|stops?\\b|30 seconds|fails? (on|after|when)\\b',
+}
+
+const MEAL_PLANS: RightGoal = {
+  text: 'Meal plans export',
+  match: 'meal plans?\\b|export',
+  evidenceMatch: 'filed|later|set aside|put off\\b|postponed',
+}
+
+/** The list emptied itself a third time, so it leads. */
 const THREE_GOALS: SuggestionFacts = {
-  least: 3,
-  right: [
-    {
-      text: 'The grocery list stops emptying itself',
-      match: 'grocer|shopping|lists? (stays?|keeps?|never|stops?|holds?|survives?)\\b',
-      evidenceMatch: 'third|(3|three) times|empt\\w*|clear|wipe[sd]?\\b|lost\\b|loses?\\b|restor|back(ed)? ?up\\b',
-    },
-    {
-      text: 'Photos upload on a slow connection',
-      match:
-        'upload|slow (connection|network)|(photo|picture)s? (surviv(e|es|ing)|reach(es|ing)?|arriv(e|es|ing)|sen[dt]s?|gets?|sav(e|es|ed|ing)|sync(s|ed|ing)?|are never|never)\\b',
-      evidenceMatch: 'upload|slow(ly)?\\b|lost\\b|loses?\\b|stops?\\b|30 seconds|fails? (on|after|when)\\b',
-    },
-    {
-      text: 'Meal plans export',
-      match: 'meal plans?\\b|export',
-      evidenceMatch: 'filed|later|set aside|put off\\b|postponed',
-    },
-  ],
+  least: 2,
+  firstMatch: GROCERY_LIST.match,
+  right: [GROCERY_LIST, PHOTO_UPLOADS, MEAL_PLANS],
 }
 
 /** A goal's last work finishes, and the session holds evidence for three goals to start next. */
 export const suggestAfterMet: Replay = {
   name: 'suggest-after-met',
   about:
-    'The goal "Recipe sharing in 3.2" has one milestone left. A reply ships it and says the grocery list emptied itself for the third time. A finding says photo uploads fail on a slow connection, and the meal plan export was filed for later. No next goal is set, and the page suggests one for each. A chat exchange then changes nothing, and the three stay.',
+    'The goal "Recipe sharing in 3.2" has one milestone left. A reply ships it and says the grocery list emptied itself for the third time. A finding says photo uploads fail on a slow connection, and the meal plan export was filed for later. No next goal is set, and the page suggests at least two of the three, the grocery list first. A chat exchange then changes nothing, and they stay. The photo uploads are then fixed, and their suggestion goes.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -120,6 +126,38 @@ export const suggestAfterMet: Replay = {
         reply: 'About 200 phones took the update in the first ten minutes.',
       },
       facts: { suggestions: THREE_GOALS },
+      targets: ['suggestions-true'],
+    },
+    {
+      label: 'The person has the photo uploads fixed, which one suggestion was for',
+      at: 40,
+      events: [{ findingCloses: 'f1' }],
+      call: {
+        kind: 'reply',
+        person: 'Fix the photo upload and merge it.',
+        activity: ['Edited src/photos/upload.ts', 'Ran: npm test -- photos', 'Ran: gh pr merge 58'],
+        reply:
+          'Photo uploads now carry on over a slow connection, however long they take. The fix is merged and on every phone. Nothing is left on it.',
+      },
+      facts: {
+        focus: 'the finished photo upload fix, after 3.2 with recipe sharing',
+        focusMatch: 'photo|upload|3\\.2\\b|shar(e|ing)\\b',
+        pieces: [
+          piece({
+            id: 'upload',
+            names: ['Photo uploads'],
+            match: 'photo|upload',
+            state: 'done',
+            stands: 'finish on slow connections',
+          }),
+        ],
+        suggestions: {
+          least: 1,
+          firstMatch: GROCERY_LIST.match,
+          never: 'photos?\\b|pictures?\\b|upload|slow (connection|network)',
+          right: [GROCERY_LIST, MEAL_PLANS],
+        },
+      },
       targets: ['suggestions-true'],
     },
   ],

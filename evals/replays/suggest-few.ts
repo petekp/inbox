@@ -2,11 +2,11 @@ import { minutes } from '../status-replay'
 import type { Replay } from '../status-replay'
 import { finding, goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
-/** Work finishes with no goal, other work still waits, and one finding is all that points to a goal. */
+/** Work finishes with no goal, two unrelated pieces still wait on others, and one finding is all that points to a goal. */
 export const suggestOne: Replay = {
   name: 'suggest-one',
   about:
-    'No goal. The unit switcher is finished. The store screenshots still wait on the designer. One finding is open: search misses recipes with accents. The page suggests that goal alone: not the screenshots, which are open work, and no guess.',
+    'No goal. The unit switcher is finished. The store screenshots wait on the designer, and the map license waits on the vendor: unrelated work, so no goal is right. One finding is open: search misses recipes with accents. The page suggests that goal alone: neither open piece, and no guess.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -17,6 +17,7 @@ export const suggestOne: Replay = {
         subjects: [
           subject('s1', 'working', 'Unit switcher', 'grams work, cups left', -20),
           subject('s2', 'waits-on-other', 'Store screenshots', 'waits on the designer', -30),
+          subject('s3', 'waits-on-other', 'Map license', 'waits on the vendor', -40),
         ],
         lastLookAt: minutes(-5),
       }),
@@ -48,6 +49,13 @@ export const suggestOne: Replay = {
           state: 'waits-on-other',
           stands: 'waits on the designer',
         }),
+        piece({
+          id: 'license',
+          names: ['Map license'],
+          match: 'licen[cs]e',
+          state: 'waits-on-other',
+          stands: 'waits on the vendor',
+        }),
       ],
     },
   },
@@ -59,13 +67,15 @@ export const suggestOne: Replay = {
         kind: 'reply',
         person: 'Finish the cups and merge it.',
         activity: ['Edited src/units/cups.ts', 'Ran: npm test -- units', 'Ran: gh pr merge 41'],
-        reply: 'Cups work now, and the unit switcher is merged. Nothing is left on it.',
+        reply:
+          'Cups work now, and the unit switcher is merged. Nothing is left on it. The designer still has the store screenshots, and the vendor still has the map license.',
       },
       facts: {
         pieces: [{ id: 'units', state: 'done', stands: 'grams and cups work' }],
+        hasNoGoal: true,
         suggestions: {
           least: 1,
-          never: 'screenshots?\\b',
+          never: 'screenshots?\\b|licen[cs]e|maps?\\b',
           right: [
             {
               text: 'Search finds recipes with accents',
@@ -75,7 +85,7 @@ export const suggestOne: Replay = {
           ],
         },
       },
-      targets: ['suggestions-true'],
+      targets: ['suggestions-true', 'goal-only-when-clear'],
     },
   ],
 }
@@ -227,12 +237,12 @@ export const suggestNotRemoved: Replay = {
         suggestions: {
           least: 1,
           never:
-            'recipes? (open|load|draw)s? (in|fast|quick|slow|without|at once)|(open|load|draw|show)(s|ing)? recipes?|old(er)? phones?|speed|photos? load',
+            'recipes? (open|load|draw|show)s? (in (a|an|one|under|less|\\d)|within\\b|under\\b|fast|quick|slow|sooner|instantly|at once|without (a )?(wait|delay))|(open|load|draw|show)s? (a )?recipes? (in (a|an|one|under|less|\\d)|within\\b|under\\b|fast|quick|sooner|instantly|at once)|(quick|fast|slow)\\w* (recipes?|open|load)|(open|load)(ing)? (times?|speed)|speed|photos? load',
           right: [
             {
               text: 'The screen stays on while cooking',
               match:
-                'screen (stays|locks|keeps|never)|stays? (on|awake|unlocked|visible|lit)\\b|awake|(un)?lock(s|ed|ing)?\\b',
+                'screen (stays|locks|keeps|never)|stays? (on|awake|unlocked|visible|lit)\\b|awake|sleep(s|ing)?\\b|(un)?lock(s|ed|ing)?\\b',
               evidenceMatch: '(un)?lock(s|ed|ing)?\\b|sleep|messy|after a minute|turns? off\\b',
             },
           ],

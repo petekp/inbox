@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { EMPTY } from '../core/domain/ledger'
+import { suggestAsk } from '../core/domain/status-prompt-suggest'
 import { goalPressed } from '../core/domain/goal-press'
 import { canUndoStart, startSuggestion, suggestionsFor, undoStart } from '../core/domain/goal-suggestions'
 import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
@@ -59,9 +60,13 @@ test('a suggestion with no evidence, or with too few steps, is left out', () => 
   expect(names(o)).toEqual(['Large files import in a minute'])
 })
 
-test('a goal the person removed, the met goal and a repeat of a stronger suggestion are never offered', () => {
+test('a goal the person removed, the met goal and a repeat of a stronger suggestion are never offered, or named to the call as saved', () => {
   const removed = 'SUGGEST: Import ready to demo | The demo is on Friday | Fix the messages; Run it once'
-  expect(names(afterRemoval([removed, CSV, CSV].join('\n')))).toEqual(['Import errors name the bad row'])
+  const removal = afterRemoval([removed, CSV, CSV].join('\n'))
+  expect(names(removal)).toEqual(['Import errors name the bad row'])
+  const ask = suggestAsk(removal, [], 100)
+  expect(ask).toContain('Import errors name the bad row')
+  expect(ask).not.toContain('Import ready to demo')
 
   const met = after(null, RUNNING.replace('working Import', 'done Import').replace('queued Error', 'done Error'), 20)
   const finished = after(after(met, 'DONE: s1 | shipped', 30), [removed, DOCS].join('\n'), 40)

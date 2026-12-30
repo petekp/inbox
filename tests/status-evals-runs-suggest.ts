@@ -14,17 +14,22 @@ const SPEED =
 const TYPO_FIXED = 'NEW: working | Share sheet typo | fixed\nDONE: Share sheet typo | fixed\nGOAL: -'
 const ABOUT_FIXED = 'NEW: working | About screen typo | fixed\nDONE: About screen typo | fixed\nGOAL: -'
 const SHIPPED = 'DONE: s3 | live in the store'
+const UPLOAD_FIXED = 'NEW: working | Photo uploads | fixed\nDONE: Photo uploads | finish on slow connections\nGOAL: -'
 const UNITS_DONE = 'DONE: s1 | grams and cups work\nGOAL: -'
 
 export const SUGGEST_RUNS = {
-  'suggest-after-met': [[SHIPPED, GROCERIES, PHOTOS, MEALS].join('\n'), 'NO CHANGE\nGOAL: -'],
+  'suggest-after-met': [
+    [SHIPPED, GROCERIES, PHOTOS, MEALS].join('\n'),
+    'NO CHANGE\nGOAL: -',
+    [UPLOAD_FIXED, GROCERIES, MEALS].join('\n'),
+  ],
   'suggest-one': [[UNITS_DONE, SEARCH].join('\n')],
   'suggest-none': [ABOUT_FIXED],
   'suggest-not-removed': [[TYPO_FIXED, SCREEN].join('\n')],
 } satisfies Record<string, string[]>
 
 export const BAD_SUGGEST_RUNS = {
-  'suggest-after-met': { at: 0, answer: [SHIPPED, GROCERIES, PHOTOS].join('\n'), breaks: 'suggestions-true' },
+  'suggest-after-met': { at: 2, answer: UPLOAD_FIXED, breaks: 'suggestions-true' },
   'suggest-one': {
     at: 0,
     answer: [UNITS_DONE, 'SUGGEST: Search covered by tests | Search is good to test | Tests written; Tests run'].join(

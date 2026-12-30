@@ -22,6 +22,8 @@ export type HostEvent =
   /** An ask opens or closes, in a replay that runs no ledger call. */
   | { askOpens: { id: string; ask: string; kind?: Item['kind']; options?: string[] } }
   | { askCloses: string }
+  /** The finding with this id closes, in a replay that runs no ledger call. */
+  | { findingCloses: string }
   /** The person presses Remove goal, or types a goal, through the host's own press. */
   | { press: 'remove-goal' }
   | { press: 'type'; text: string }
@@ -74,6 +76,9 @@ export function withEvent(s: Session, e: HostEvent, now: number): Session {
   }
   if ('askOpens' in e)
     return { ...s, ledger: { ...s.ledger, items: [...s.ledger.items, itemOf(e.askOpens, s.ledger.turn, now)] } }
+
+  if ('findingCloses' in e)
+    return { ...s, ledger: { ...s.ledger, findings: s.ledger.findings.filter(f => f.id !== e.findingCloses) } }
 
   return { ...s, ledger: { ...s.ledger, items: s.ledger.items.filter(i => i.id !== e.askCloses) } }
 }
