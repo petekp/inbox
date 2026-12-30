@@ -142,6 +142,7 @@ export async function projectInbox(
     versions,
     allowed,
     otherMachine: source.otherMachine ?? null,
+    drafted: holds.drafted ?? [],
   })
   const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   const hasEmptyTab =

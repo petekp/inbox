@@ -53,6 +53,8 @@ type PointsInput = {
   versions: ReadonlyMap<string, string>
   allowed: Map<string, AllowedAction>
   otherMachine: OtherMachine | null
+  /** The questions with words or answers on a device that shows this page. */
+  drafted: readonly string[]
 }
 
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -97,7 +99,7 @@ function pointsRow(row: RowView, { binding, versions, allowed }: PointsInput): P
  * `finalizeSessionSnapshot` names the session.
  */
 export function projectPoints(input: PointsInput): { points: Points; pictures: Map<string, string> } {
-  const source = hasPointsPage(input.actions) ? pointsSourceOf(input.state, input.otherMachine) : null
+  const source = hasPointsPage(input.actions) ? pointsSourceOf(input.state, input.otherMachine, input.drafted) : null
   if (source === null) return { points: NO_POINTS, pictures: new Map() }
   const pictures = pictureKeys(source, input.binding)
   const text = JSON.stringify(source)

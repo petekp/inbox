@@ -81,6 +81,7 @@ shape PointsRowNow
   aria: string
   sending: string
   isDrafted: bool
+  pictures: string[]
 
 shape PointsPress
   id: number
@@ -88,17 +89,38 @@ shape PointsPress
   row: string
   action: string
   text: string
-  label: string
 
 shape PointsReply
   session: string
   id: string
+  title: string
   text: string
+
+// The saved book of points pages: what the person typed and sent in each session.
+shape SavedPoints
+  book: string
+
+// A picture on this device. `src` is "" until it is here, `tall` is its height for each point of its width, and
+// `error` says why it cannot show.
+shape PictureHere
+  key: string
+  src: string
+  tall: number
+  error: string
 
 shape PointsMoved
   book: string
   page: PointsPage
   rows: PointsRowNow[]
-  press: PointsPress
+  presses: PointsPress[]
   replies: PointsReply[]
   isWaiting: bool
+
+// What a row says of its points now: how many are answered, and the answers on their way.
+shape RowPoints
+  row: string
+  count: string
+  aria: string
+  sending: string
+
+fn pointsSendingOn(points: RowPoints[], row: string): string = match first(points.filter(p => p.row == row and p.sending != "")) { case some(p) => p.sending, case none => "" }

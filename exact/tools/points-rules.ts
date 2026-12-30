@@ -9,7 +9,7 @@ import { allRows } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import type { SessionView } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
-import type { LookConfig, UiState } from '../../types'
+import type { Item, LookConfig, UiState } from '../../types'
 import type { Args, Result } from '../app.contract'
 import { sessionOf } from '../points-source'
 import type { PointsSource } from '../points-source'
@@ -56,11 +56,14 @@ function bookOf(text: string): Book {
   return lastBook.book
 }
 
+/** The name a picture is loaded by: its key, with the extension that says how to draw it. */
+const pictureName = ({ path, key }: Sent['pictures'][number]) => `${key}${/\.[a-z0-9]+$/.exec(path.toLowerCase())?.[0] ?? ''}`
+
 /** What is known of session `sent`. A picture from an earlier version stays, since an answer can still show it. */
 function knownOf(sent: Sent): Known {
   const known = lastSources.get(sent.session)
   if (known?.sent.version === sent.version) return known
-  const pictures = new Map([...(known?.pictures ?? []), ...sent.pictures.map(p => [p.path, p.key] as const)])
+  const pictures = new Map([...(known?.pictures ?? []), ...sent.pictures.map(p => [p.path, pictureName(p)] as const)])
   const read = { sent, source: JSON.parse(sent.source) as PointsSource, pictures }
   lastSources.set(sent.session, read)
 
@@ -117,12 +120,12 @@ function eventOf(ui: UiState, view: SessionView, move: Move): UiEvent | null {
   }
 }
 
-const NO_PRESS: Moved['press'] = { id: 0, session: '', row: '', action: '', text: '', label: '' }
+type Press = Moved['presses'][number]
 
 /** `at` after `move`, with the press its host sends for it. */
-function stepped(at: Session, move: Move, now: number): { at: Session; press: Moved['press'] } {
+function stepped(at: Session, move: Move, now: number): { at: Session; press: Press | null } {
   let { ui } = at
-  let press = NO_PRESS
+  let press: Press | null = null
   let event = eventOf(ui, viewOf(at, now), move)
   for (let reads = 0; event !== null && reads <= MOST_READS; reads += 1) {
     const step = reduceUi(ui, viewOf({ ...at, ui }, now), event, now)
@@ -139,7 +142,6 @@ function stepped(at: Session, move: Move, now: number): { at: Session; press: Mo
         row: command.press.id,
         action: command.press.action,
         text: answers,
-        label: ui.sentReplies[command.press.id]?.text ?? '',
       }
     }
   }
@@ -199,8 +201,23 @@ const pageOf = (page: Page, known: Known): Moved['page'] => ({
   note: page.note ?? '',
 })
 
+/** The names of the pictures that the points of `item` show, in their order, then those that only `page` shows. */
+function picturesOf(item: Item | null, page: Page | null, { pictures }: Known): string[] {
+  const own = (item?.points ?? []).flatMap(({ preview, beforePreview }) => [preview, beforePreview])
+  const drawn = (page?.points ?? []).flatMap(({ picture, before }) => [picture, before?.picture])
+  const names = [...own, ...drawn].flatMap(path => (path ? (pictures.get(path) ?? []) : []))
+
+  return [...new Set(names)]
+}
+
+const NO_ROW = { label: '', count: '', aria: '', sending: '', isDrafted: true, pictures: [] }
+
+/** The questions of a session that is not on the page whose answers the person has not sent. */
+const draftedElsewhere = ([session, ui]: [string, UiState]): Moved['rows'] =>
+  Object.keys(ui.drafts).map(id => ({ ...NO_ROW, session, id }))
+
 /** What each question's row shows: how many points are answered, and the words of an answer on its way. */
-function rowsOf(at: Session, now: number): Moved['rows'] {
+function rowsOf(at: Session, page: Page | null, now: number): Moved['rows'] {
   const { ui } = at
   const view = viewOf(at, now)
 
@@ -208,7 +225,8 @@ function rowsOf(at: Session, now: number): Moved['rows'] {
     const button = pointsButton(ui, view, row)
     const isOut = Object.values(ui.pressesOut).some(out => out.isReply && out.rowId === row.id)
     const sending = isOut ? (ui.sentReplies[row.id]?.text ?? '') : ''
-    if (button === null && sending === '') return []
+    const isDrafted = ui.drafts[row.id] !== undefined
+    if (button === null && sending === '' && !isDrafted) return []
 
     return [
       {
@@ -218,27 +236,37 @@ function rowsOf(at: Session, now: number): Moved['rows'] {
         count: button?.count ?? '',
         aria: button ? pointsLabel(button) : '',
         sending: sending === '' ? '' : `Sending: ${sending}`,
-        isDrafted: ui.drafts[row.id] !== undefined,
+        isDrafted,
+        pictures: picturesOf(row.item, page?.id === row.id ? page : null, at.known),
       },
     ]
   })
 }
 
-/** The words of each comment whose question has no points anymore, which its reply field takes over. */
-function withRepliesOut(at: Session, now: number): { at: Session; replies: Moved['replies'] } {
-  const view = viewOf(at, now)
-  const isReply = ([id, draft]: [string, UiState['drafts'][string]]) => {
-    const item = itemAsSent(view, id)
-    return item !== null && item.points === undefined && draft.text.trim() !== ''
-  }
-  const drafts = Object.entries(at.ui.drafts)
-  const replies = drafts.filter(isReply).map(([id, { text }]) => ({ session: at.known.sent.session, id, text }))
-  if (replies.length === 0) return { at, replies }
+/**
+ * The words of each comment whose question has no points anymore, which its reply field takes over. They stay in the
+ * book until the client says with `reply-kept` that the field has them.
+ */
+function repliesOf({ ui, known }: Session, now: number): Moved['replies'] {
+  const view = viewOf({ ui, known }, now)
 
-  return { at: { ...at, ui: { ...at.ui, drafts: Object.fromEntries(drafts.filter(d => !isReply(d))) } }, replies }
+  return Object.entries(ui.drafts).flatMap(([id, { text }]) => {
+    const item = itemAsSent(view, id)
+    const isReply = item !== null && item.points === undefined && text.trim() !== ''
+    return isReply ? [{ session: known.sent.session, id, title: item.title, text }] : []
+  })
+}
+
+function withoutDraft(ui: UiState, id: string): UiState {
+  const { [id]: _kept, ...drafts } = ui.drafts
+
+  return { ...ui, drafts }
 }
 
 const withoutPage = (ui: UiState): UiState => ({ ...ui, pointsPage: null })
+
+/** The presses the client has not said the end of, oldest first. It notes which of them it has sent. */
+let pressesOut: Press[] = []
 
 /**
  * The points pages of the sessions in `sent` after one move of the person's, or after a read. `text` is the book as the
@@ -247,19 +275,16 @@ const withoutPage = (ui: UiState): UiState => ({ ...ui, pointsPage: null })
 export function movePoints([text, sent, move, now]: Args<'movePoints'>): Moved {
   const book = bookOf(text)
   const isForAll = move.type === 'read' || move.type === 'restore'
-  let press = NO_PRESS
-  const replies: Moved['replies'] = []
   const moved = ({ ui: before, known }: Session): Session => {
     const { session } = known.sent
     const ui = move.type === 'restore' ? restoredUi(before) : before
     const isMoved = isForAll ? book[session] !== undefined : session === move.session
     if (!isMoved) return { ui, known }
+    if (move.type === 'reply-kept') return { ui: withoutDraft(ui, move.id), known }
     const step = stepped({ ui, known }, move, now)
-    if (step.press.id !== 0) press = step.press
-    const emptied = withRepliesOut(step.at, now)
-    replies.push(...emptied.replies)
+    if (step.press) pressesOut.push(step.press)
 
-    return emptied.at
+    return step.at
   }
   const sessions = sent.map(one => moved({ ui: book[one.session] ?? freshUi(EXACT_LOOK), known: knownOf(one) }))
   const isListed = (session: string) => sent.some(one => one.session === session)
@@ -267,7 +292,8 @@ export function movePoints([text, sent, move, now]: Args<'movePoints'>): Moved {
   const others = Object.entries(book).flatMap(([session, ui]): [string, UiState][] => {
     if (isListed(session)) return []
     const known = lastSources.get(session)
-    const next = known && move.type !== 'restore' ? moved({ ui, known }).ui : ui
+    const started = move.type === 'restore' ? restoredUi(ui) : ui
+    const next = known && move.type !== 'restore' ? moved({ ui, known }).ui : started
 
     return [[session, isForAll ? withoutPage(next) : next]]
   })
@@ -279,13 +305,14 @@ export function movePoints([text, sent, move, now]: Args<'movePoints'>): Moved {
   const page = open ? pointsPage(open.ui, viewOf(open, now), 'codex') : null
   const nextText = all.length === 0 ? '' : JSON.stringify(next)
   lastBook = { text: nextText, book: next }
+  pressesOut = pressesOut.filter(({ session, id }) => next[session]?.pressesOut[id] !== undefined)
 
   return {
     book: nextText,
     page: open && page ? pageOf(page, open.known) : NO_PAGE,
-    rows: sessions.flatMap(s => rowsOf(s, now)),
-    press,
-    replies,
+    rows: [...sessions.flatMap(s => rowsOf(s, s === open ? page : null, now)), ...others.flatMap(draftedElsewhere)],
+    presses: pressesOut,
+    replies: sessions.flatMap(s => repliesOf(s, now)),
     isWaiting: all.some(([, ui]) => isUnfinished(ui)),
   }
 }

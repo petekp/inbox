@@ -27,12 +27,15 @@ import {
   formatLocal,
   helpLegend,
   loadKeys,
+  movePoints,
   changeFolds,
   planConnection,
 } from './client-shared.js'
 import { expectPdf, localEffects, previewPathOf, showFile } from './client-local-work'
+import { loadPointPicture, loadPoints, pointsGrants, savePoints } from './client-points'
 import { knownProjects, knownVersions, withKnownProjects } from './client-projects'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
+import { heartbeat, ownViewerId, shownSince, viewerFor, visitTo } from './client-viewer'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
 
@@ -74,9 +77,10 @@ function resolveApi(forceReset = false): Promise<string> {
   resolvingApi = lookup
   return lookup
 }
-export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep inbox-device-key`
+export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep inbox-device-key\n${pointsGrants}`
 let deviceStore: Store | null = null
-let viewing: { session: string; since: number } | null = null
+/** The time on the helper's clock when it last answered. */
+let helperNow = 0
 
 async function request(
   path: string,
@@ -120,25 +124,6 @@ async function request(
   }
   return value
 }
-
-type Viewer = {
-  session: string
-  id: string
-  generation: number
-  sequence: number
-  active: boolean
-  tab: string
-  startedAt: number
-  shownRows: string[]
-  seenAt: number
-}
-let activeViewer: Viewer | null = null
-let viewerId = ''
-/** The id of this client, which the helper keeps its lists by, from the first load on. */
-const ownViewerId = (): string =>
-  (viewerId ||= `viewer-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`)
-let generation = 0
-const viewerFor = (session: string) => (activeViewer?.session === session ? activeViewer : null)
 
 async function endPreview(address: string): Promise<void> {
   const path = previewPathOf(address)
@@ -255,105 +240,16 @@ const sources: Sources = {
   formatLocal: args => formatLocal(args),
   advanceSelection: args => advanceSelection(args),
   advanceMotion: args => advanceMotion(args),
-  heartbeat: async ([session, active, tab, replies, drafted, shownRows, seenAt, clientNow, listActive]) => {
-    const hostTab = tab === 'status' ? 'overview' : tab === 'asks' || tab === 'sessions' ? 'needsYou' : tab
-    const previous = activeViewer
-    const leaving = previous && (previous.session !== session || previous.tab !== hostTab || !active)
-    if (leaving) {
-      activeViewer = null
-      if (viewing?.session === previous.session && (!active || previous.session !== session)) viewing = null
-      previous.sequence += 1
-      await request('/api/viewer', {
-        method: 'POST',
-        body: JSON.stringify({
-          session: previous.session,
-          id: previous.id,
-          generation: previous.generation,
-          sequence: previous.sequence,
-          active: false,
-          replies: [],
-          drafted: [],
-          shownRows: previous.shownRows,
-          seenAt: previous.seenAt,
-          tab: previous.tab,
-          listActive: false,
-          visibleForMs: Math.max(0, clientNow - previous.startedAt),
-        }),
-      }).catch(() => undefined)
-    }
-    if (!active) {
-      const prev = previous?.session === session ? previous : null
-      return {
-        enabled: true,
-        generation: prev?.generation ?? 0,
-        sequence: prev?.sequence ?? 0,
-        expiresAt: 0,
-        hostNow: clientNow,
-        released: true,
-      }
-    }
-    let viewer = viewerFor(session)
-    if (!viewer) {
-      viewer = {
-        session,
-        id: ownViewerId(),
-        generation: 0,
-        sequence: 0,
-        active: false,
-        tab: hostTab,
-        startedAt: clientNow,
-        shownRows: [],
-        seenAt: 0,
-      }
-      activeViewer = viewer
-    }
-    if (active && !viewer.active) {
-      viewer.generation = ++generation
-      viewer.startedAt = clientNow
-    }
-    viewer.active = active
-    viewer.tab = hostTab
-    viewer.shownRows = hostTab === 'overview' ? shownRows : []
-    viewer.seenAt = seenAt
-    viewer.sequence += 1
-    const result = await request('/api/viewer', {
-      method: 'POST',
-      body: JSON.stringify({
-        session,
-        id: viewer.id,
-        generation: viewer.generation,
-        sequence: viewer.sequence,
-        active,
-        replies,
-        drafted,
-        tab: hostTab,
-        shownRows: viewer.shownRows,
-        seenAt,
-        visibleForMs: Math.max(0, clientNow - viewer.startedAt),
-        listActive,
-      }),
-    })
-    if (
-      !record(result) ||
-      typeof result.enabled !== 'boolean' ||
-      typeof result.released !== 'boolean' ||
-      !['generation', 'sequence', 'expiresAt', 'hostNow'].every(k => typeof result[k] === 'number')
-    )
-      throw new Error('The viewer acknowledgment could not be read.')
-    if (
-      result.enabled &&
-      result.generation === viewer.generation &&
-      (result.released || Number(result.expiresAt) <= Number(result.hostNow))
-    )
-      viewer.active = false
-    return {
-      enabled: result.enabled,
-      generation: Number(result.generation),
-      sequence: Number(result.sequence),
-      expiresAt: Number(result.expiresAt),
-      hostNow: Number(result.hostNow),
-      released: result.released,
-    }
+  heartbeat: args => heartbeat(args, request),
+  movePoints: args => movePoints(args),
+  loadPoints: (_args, _store, storage) => loadPoints(storage),
+  savePoints: async ([book], _store, storage) => {
+    await savePoints(storage, book)
+    return { ok: true, id: '', state: 'stored', error: '' }
+  },
+  loadPointPicture: async ([name], _store, storage) => {
+    const origin = await resolveApi()
+    return loadPointPicture(storage, { name, origin, headers: deviceKeyHeader(deviceStore, origin), now: helperNow })
   },
   loadRecovery: async ([session, active], _store, storage) =>
     nextRecovery(storage, session, active, async pending => {
@@ -423,9 +319,8 @@ const sources: Sources = {
     return { ok: true, id, state: 'stored', error: '' }
   },
   loadInbox: async ([session, folds, collapsed, collapses, mode, openRow], _store, storage, native) => {
-    if (viewing?.session !== session) viewing = { session, since: 0 }
-    const visit = viewing
-    const shownSince = visit.since
+    const visit = visitTo(session)
+    const { since } = visit
     const origin = await resolveApi()
     const held = knownProjects(session)
     const value = await loadCachedInbox(storage, origin, session, async () => {
@@ -436,7 +331,7 @@ const sources: Sources = {
           body: JSON.stringify({
             schema: VIEW_SCHEMA,
             session,
-            since: shownSince,
+            since,
             viewer: ownViewerId(),
             mode,
             folds,
@@ -450,6 +345,7 @@ const sources: Sources = {
       )
       return withKnownProjects(answer, held)
     })
+    if (value.connected) helperNow = value.serverNow
     if (value.connected && visit.since === 0) visit.since = value.serverNow
     expectPdf(native, [...value.asks, ...value.findings, ...value.projects.flatMap(p => p.rows)])
     return value
@@ -479,7 +375,7 @@ const sources: Sources = {
                 viewer: prepared.action.viewer,
                 key: prepared.action.key,
                 text: prepared.action.text,
-                shownSince: viewing?.session === session ? viewing.since : 0,
+                shownSince: shownSince(session),
               }),
             })
       if (!isReceipt(value) || value.id !== id) throw new Error('The local Inbox helper returned an invalid receipt.')

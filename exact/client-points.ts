@@ -1,0 +1,91 @@
+import type { Result, Storage } from './app.contract'
+import { record } from './client-view'
+import { PICTURE_SIZE_HEADER } from './wire-schema'
+
+const BOOK = 'app:/data/points.json'
+const PICTURES = 'app:/cache/point-pictures'
+const PICTURE_TIMEOUT_MS = 20_000
+/** Another tab of the browser can still show a picture that this long has passed since it was loaded. */
+const KEPT_MS = 24 * 60 * 60 * 1000
+
+type Picture = Result<'loadPointPicture'>
+
+export const pointsGrants = [
+  `fs.read ${BOOK}`,
+  `fs.write ${BOOK}`,
+  `fs.read ${PICTURES}`,
+  `fs.write ${PICTURES}`,
+].join('\n')
+
+/** Each picture on this device by its key, with the tag that asks the helper whether its file has changed. */
+const here = new Map<string, { tag: string; picture: Picture }>()
+let loads = 0
+let folder: Promise<void> | null = null
+
+/** What the person typed and answered on the points pages, as this device last saved it. */
+export async function loadPoints(storage: Storage): Promise<Result<'loadPoints'>> {
+  const bytes = await storage.fs.readFile(BOOK).catch(error => {
+    if ((error as { code?: string }).code === 'ENOENT') return null
+    throw error
+  })
+
+  return { book: bytes === null ? '' : new TextDecoder().decode(bytes) }
+}
+
+export async function savePoints(storage: Storage, book: string): Promise<void> {
+  await storage.fs.atomicWriteFile(BOOK, new TextEncoder().encode(book))
+}
+
+const savedAt = (name: string) => Number(name.split('-')[0])
+
+/** Makes the folder of the pictures, and empties it of the ones that earlier launches loaded. */
+async function readyFolder(storage: Storage, now: number): Promise<void> {
+  await storage.fs.mkdir(PICTURES).catch(error => {
+    if ((error as { code?: string }).code !== 'EEXIST') throw error
+  })
+  const names: string[] = await storage.fs.readdir(PICTURES).catch(() => [])
+  const old = names.filter(name => now - savedAt(name) > KEPT_MS)
+  await Promise.all(old.map(name => storage.fs.rm(`${PICTURES}/${name}`).catch(() => undefined)))
+}
+
+/** The height of a picture for each point of its width, or 0 when its file does not say its size. */
+function tallOf(size: string | null): number {
+  const [width, height] = (size ?? '').split('x').map(Number)
+
+  return width && height ? height / width : 0
+}
+
+type Asked = { name: string; origin: string; headers: Record<string, string>; now: number }
+
+/**
+ * The picture `name`, a key and its file's extension, as a file on this device. Asked again, it loads the file again
+ * only when it changed on the agent's computer, and the page keeps the old one until then.
+ */
+export async function loadPointPicture(storage: Storage, { name, origin, headers, now }: Asked): Promise<Picture> {
+  const [key = '', extension = ''] = name.split('.')
+  const held = here.get(name)
+  folder ??= readyFolder(storage, now)
+  await folder
+  loads += 1
+  const src = `${PICTURES}/${Math.round(now)}-${loads}-${key.slice(0, 16)}.${extension}`
+  const response = await fetch(`${origin}/api/point-picture/${key}`, {
+    exactBodyTo: src,
+    exactTimeout: PICTURE_TIMEOUT_MS,
+    redirect: 'error',
+    headers: held ? { ...headers, 'if-none-match': held.tag } : headers,
+  })
+  if (held && response.status === 304) return held.picture
+  const value: unknown = response.ok ? null : await response.json().catch(() => null)
+  const isProblem = response.status === 422 && record(value) && typeof value.error === 'string'
+  if (!response.ok && !isProblem) {
+    if (held) return held.picture
+    throw new Error('The picture could not be loaded.')
+  }
+  const picture: Picture = isProblem
+    ? { key: name, src: '', tall: 0, error: String(value.error) }
+    : { key: name, src, tall: tallOf(response.headers.get(PICTURE_SIZE_HEADER)), error: '' }
+  here.set(name, { tag: response.headers.get('etag') ?? '', picture })
+  if (held && held.picture.src !== '') void storage.fs.rm(held.picture.src).catch(() => undefined)
+
+  return picture
+}

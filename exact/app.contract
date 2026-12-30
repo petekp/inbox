@@ -7,7 +7,7 @@ use TabBar from "./tab-bar.contract"
 use PairScreen from "./pair-screen.contract"
 use SessionList from "./session-list.contract"
 use ScopePill, ScopeSheet from "./scope-sheet.contract"
-use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, isMeasured, isReadable, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, SavedReplies, draftFor, replyKey, rowsIn, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
+use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, Clock, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, SavedReplies, draftFor, replyKey, rowsIn, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
 
 routes nav
   tab asks "/"
@@ -44,15 +44,9 @@ component App
   state pressError = ""
   state heldReply = ""
   state heldReplyWhy = ""
-  state visibleStatus: string[] = []
-  state statusSample = ""
-  derive statusSampleKey = statusSampleVersion(inbox, selectedSession, top(nav).id)
   members "./app-local-actions.contract"
   members "./app-preview.contract"
-  state interaction = 0
-  state recentInput = false
   state wakeCount = 0
-  mutation viewerAck as shape ViewerAck queue
   resource apiOrigin = loadApiOrigin(wakeCount) as shape ApiOrigin else empty(origin="", local=false, known=false) transient
   resource directory = loadSessions(selectedSession) as shape Directory else empty()
   resource savedNavigation = loadNavigation() as shape Navigation else empty()
@@ -99,6 +93,7 @@ component App
   derive mutationError = submittedSession != selectedSession ? "" : failed(sent) ? "Couldn’t confirm delivery. Refresh before trying again." : pressError
 
   members "./app-connection.contract"
+  members "./app-viewer.contract"
   members "./app-project-list.contract"
   members "./app-pairing.contract"
   task restoreNavigation when current(savedNavigation) and not pending(savedNavigation) and current(page) and not navigationLoaded
@@ -121,25 +116,6 @@ component App
     after(1, restoreScroll)
   task restore when current(savedReplies) and not pending(savedReplies) and not failed(savedReplies) and not draftsLoaded
     after(1, restoreDrafts)
-  state heartbeatQueued = false
-  task flushHeartbeat when heartbeatQueued and not pending(viewerAck)
-    after(1, renewViewer)
-  task heartbeat when connView.heartbeatActive
-    every(15000, renewViewer)
-  task viewerChanged when selectedSession != "" key=`${selectedSession}:${inSessions}:${disconnected}:${isVisible}:${isOnline}:${helpShown}:${nav.tab}:${heldReplies.join(",")}:${draftedReplies.join(",")}:${visibleStatus.join(",")}:${statusSample}`
-    after(1, renewViewer)
-  task activity when interaction > 0 key=interaction
-    after(1, interacted)
-  task quiet when recentInput key=interaction
-    after(1000, quiet, wait=scrollend)
-  task moving when recentInput and not selectedSession.startsWith("scope:")
-    every(500, renewViewer)
-  task statusVisibility when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown
-    every(5000, sampleStatus, wait=idle)
-  task statusChanged when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown and statusSample != statusSampleKey key=statusSampleKey
-    after(500, sampleStatus, wait=scrollend)
-  task statusMoved when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown and interaction > 0 key=`${interaction}:${viewport.width}`
-    after(500, sampleStatus, wait=scrollend)
   derive otherReady = recovery.ready and not (receiptWaiting and hostHasNotApplied) and recovery.id != receiptId and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
   derive canRecover = current(recovery) and not pending(recovery) and not pending(sent) and not pending(forgotten) and recovery.session == selectedSession and recovery.id != ""
   derive needsRecovery = canRecover and (submittedSession != selectedSession or (receiptId == "" and settlingKey == "" and recoveredId != recovery.id) or (receiptId != "" and otherReady))
@@ -156,30 +132,6 @@ component App
   task confirmed when hasConfirmedReceipt key=receipt.id
     after(1, finishPress)
 
-  action interacted
-    let startingInput = not recentInput
-    recentInput = true
-    if startingInput
-      sendHeartbeat(true)
-  action quiet
-    recentInput = false
-  action renewViewer
-    sendHeartbeat(recentInput)
-  action sendHeartbeat(listActive: bool)
-    if pending(viewerAck)
-      heartbeatQueued = true
-    else
-      heartbeatQueued = false
-      send viewerAck = heartbeat(selectedSession, isVisible and isOnline and not inSessions and not helpShown, nav.tab, heldReplies, draftedReplies, (nav.tab == "status" and matchingInbox and statusSample == statusSampleKey ? visibleStatus : []), inbox.updatedAt, time.epochAtZero + performanceNow(), listActive)
-  action sampleStatus
-    statusSample = statusSampleKey
-    let list = frame(`content-${top(nav).id}`)
-    let clear = frame(`clear-${top(nav).id}`)
-    let rows = frame(`content-${top(nav).id}-page`)
-    let first = max(list.y, clear.y)
-    let last = min(list.y + list.height, clear.y + clear.height)
-    let canRead = isMeasured(list) and isMeasured(clear) and isMeasured(rows)
-    visibleStatus = canRead ? inbox.statusRows.filter(s => isReadable(frame(`content-${top(nav).id}-status-${s.id}`), rows, first, last)).map(s => s.seen).flat() : []
   action restorePending
     if needsRecovery
       recoveredId = recovery.id
@@ -217,6 +169,8 @@ component App
   members "./app-pr-controls.contract"
   members "./app-collapse.contract"
   members "./app-replies.contract"
+  members "./app-reply-keyboard.contract"
+  members "./app-points.contract"
 
   view
     main key=keyPressed navigationKey=`${top(nav).id}` navigate=follow testId="app" data-helper=apiOrigin.origin width="100%" height="100%" font="-exact-body" font-size=(compact ? "13px" : page.navigationType != "" ? "14px" : "inherit") line-height=(compact ? "20px" : page.navigationType != "" ? "20px" : "normal") background-color="surface.bg" color="ink.primary"

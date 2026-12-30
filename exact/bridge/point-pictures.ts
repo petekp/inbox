@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { PICTURE_MAX_BYTES, pictureHead, svgSize } from '../../core/domain/point-pictures'
 import { PICTURE_SIZE_HEADER } from '../wire-schema'
 import { json } from './access-routes'
@@ -45,7 +46,10 @@ function problemOf(error: unknown): string {
   return isGone ? 'the file is missing' : 'it could not be read'
 }
 
-/** The route of a point's picture, with its size in a header, for a device that has passed its check. */
+/**
+ * The route of a point's picture, with its size in a header, for a device that has passed its check. A device that names
+ * the picture it has by its `etag` gets the bytes only when they changed.
+ */
 export async function pointPictureRoute(request: Request): Promise<Response | null> {
   const [, key = ''] = ROUTE.exec(new URL(request.url).pathname) ?? []
   if (key === '') return null
@@ -61,7 +65,11 @@ export async function pointPictureRoute(request: Request): Promise<Response | nu
     const type = besideType(picture.path)
     if (size === null || type === null) return json({ error: 'the file is not a picture' }, 422)
 
-    return answer(new Blob([new Uint8Array(bytes)]), { type, headers: { [PICTURE_SIZE_HEADER]: size } })
+    const etag = `"${createHash('sha256').update(bytes).digest('hex')}"`
+    const isUnchanged = request.headers.get('if-none-match') === etag
+    if (isUnchanged) return new Response(null, { status: 304, headers: { etag, 'cache-control': 'no-store' } })
+
+    return answer(new Blob([new Uint8Array(bytes)]), { type, headers: { [PICTURE_SIZE_HEADER]: size, etag } })
   } catch (error) {
     return json({ error: problemOf(error) }, 422)
   }

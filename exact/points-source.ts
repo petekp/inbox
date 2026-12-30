@@ -34,13 +34,20 @@ function withoutMessages(last: LastAction): LastAction {
 const hasSentPoints = (last: LastAction | undefined) => last?.points !== undefined || last?.earlierSends !== undefined
 
 /**
- * What the points page reads of session `s`, or null when no question there has points or answers to them. It has each
- * open question, since one that the agent asks again without points turns its comments into a reply.
+ * What the points page reads of session `s`, or null when no question there has points, answers to them or, in
+ * `drafted`, answers that a client has not sent. It has each open question, since one that the agent asks again without
+ * points turns its comments into a reply.
  */
-export function pointsSourceOf(s: Session, otherMachine: OtherMachine | null): PointsSource | null {
+export function pointsSourceOf(
+  s: Session,
+  otherMachine: OtherMachine | null,
+  drafted: readonly string[],
+): PointsSource | null {
   const questions = s.ledger.items.filter(item => item.kind === 'question')
   const closed = s.ledger.closed.filter(({ id, item }) => item?.points !== undefined && hasSentPoints(s.lastActions[id]))
-  const hasPoints = questions.some(item => item.points !== undefined || hasSentPoints(s.lastActions[item.id]))
+  const hasPoints = questions.some(
+    item => item.points !== undefined || hasSentPoints(s.lastActions[item.id]) || drafted.includes(item.id),
+  )
   if (!hasPoints && closed.length === 0) return null
   const ids = new Set([...questions, ...closed].map(({ id }) => id))
 
