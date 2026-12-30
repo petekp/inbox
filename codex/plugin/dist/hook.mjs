@@ -1579,6 +1579,22 @@ function answerOf(c, isReuse, saved, earlier) {
   if (reused) return { answer: reused.answer, answeredAt: reused.answeredAt };
   return ANSWERED_BEFORE.test(c.outcome.trim()) ? null : { answer: c.outcome, answeredAt: c.at };
 }
+var isSameGiven = (a, b) => a.answeredAt === b.answeredAt && sameAnswer(a.answer, b.answer);
+function changedAnswers(previous, questions, isOpen2, now) {
+  const standing = new Map(questions.map((q) => [keyOf(q), q]));
+  const isChanged = (q) => {
+    const stands = standing.get(keyOf(q));
+    return stands === void 0 || !sameAnswer(stands.answer, q.answer);
+  };
+  const earlier = previous?.changed ?? [];
+  const isNew = (q) => !earlier.some((c) => keyOf(c) === keyOf(q) && isSameGiven(c, q));
+  const added = (previous?.questions ?? []).filter(isNew).map((q) => ({
+    ...q,
+    changedAt: now,
+    change: isOpen2(q) ? "reopened" : "replaced"
+  }));
+  return [...earlier, ...added].filter((q) => isChanged(q) && now - q.answeredAt <= HISTORY_KEEP_MS);
+}
 function questionHistory(previous, s, place, now, listedFor = () => []) {
   const inFlight = answersInFlight(s.ledger.closed, s);
   const saved = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
@@ -1600,7 +1616,8 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
         askedAt: c.item?.at ?? null,
         ...given,
         how: c.how,
-        isAfterReply: c.how === "update" && isReplyAction(s.lastActions[c.id]?.action)
+        isAfterReply: c.how === "update" && isReplyAction(s.lastActions[c.id]?.action),
+        rec: c.item?.rec ?? null
       }
     ];
   });
@@ -1610,6 +1627,7 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
     if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }));
   for (const q of answered) byKey.set(keyOf(q), q);
   const questions = [...byKey.values()].filter((q) => !open3.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS).sort((a, b) => a.answeredAt - b.answeredAt);
+  const changed = changedAnswers(previous, questions, (q) => open3.has(keyOf(q)), now);
   return {
     version: HISTORY_VERSION,
     host: place.host,
@@ -1617,12 +1635,13 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
     repo: place.repo ?? previous?.repo ?? null,
     created: previous?.created ?? now,
     savedAt: now,
-    questions
+    questions,
+    ...changed.length > 0 ? { changed } : {}
   };
 }
 function isHistoryChanged(previous, next) {
   if (!previous) return next.questions.length > 0;
-  const said = (f) => JSON.stringify([f.repo, f.questions]);
+  const said = (f) => JSON.stringify([f.repo, f.questions, f.changed ?? []]);
   return said(previous) !== said(next);
 }
 function upgradeHistoryFile(raw) {
@@ -3001,6 +3020,7 @@ var openWork = (subjects) => subjects.filter(isOpen).map((s) => `${s.id} ${s.sta
 
 // ../core/domain/goal-suggestions.ts
 var SUGGESTIONS_MAX = 3;
+var EVIDENCE_WORDS = 12;
 var canUndoStart = (o) => hasRunningGoal(o) && o.goalStarted !== void 0 && o.goalStarted.startedAt === o.goal?.setAt;
 function suggestionsFor(o, now) {
   const hasFreshWork = o.subjects.some((s) => isOpen(s) && now - s.changedAt < IDLE_AFTER_MS);
@@ -6010,6 +6030,21 @@ function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
 
+// ../core/domain/ask-order.ts
+var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
+var compareSaysItStops = (a, b) => Number(saysItStops(b)) - Number(saysItStops(a));
+var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
+function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
+  const inOrder2 = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
+  return inOrder2.flatMap((w) => w.rows);
+}
+function isAgentStill({ presence, ledger }, now) {
+  const isWorkLeft = presence.workLeftIn === presence.turnsStarted;
+  const isHelperRunning = ledger.overview?.children.some((c) => c.kind !== "delegate" && isChildRunning(c, now)) === true;
+  return !presence.isTurnRunning && !isWorkLeft && !isHelperRunning;
+}
+var stopsAgent = (item, s, now) => saysItStops(item) && isAgentStill(s, now);
+
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, s) {
   const isUntold = c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification;
@@ -6893,6 +6928,7 @@ function toSummaryAsk(s, row, view, openDialog, links, now) {
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
+    ...item && stopsAgent(item, s, now) ? { stopsAgent: true } : {},
     desktopOnly,
     at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
@@ -9125,8 +9161,8 @@ function needsYouOrder(ledger) {
     if (item.kind === "question") questions.push(item);
     else if (item.kind === "task") tasks.push(item);
   }
-  const newestReplyFirst = (a, b) => b.turn - a.turn;
-  return { questions: questions.sort(newestReplyFirst), tasks: tasks.sort(newestReplyFirst) };
+  const stoppingThenNewest = (a, b) => compareSaysItStops(a, b) || b.turn - a.turn;
+  return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) };
 }
 var withSentAt = (state, send) => {
   const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : void 0;
@@ -10551,8 +10587,13 @@ function stepRow(row, m, waits, work, awaySince) {
     prs,
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
-      ...asks.flatMap((item) => askRowsOf(m.id, item)),
-      ...needs.map((n) => needRowOf(m.id, n)),
+      ...stoppingFirst(
+        [
+          ...asks.map(({ item, stops }) => ({ holds: false, stops, rows: askRowsOf(m.id, item) })),
+          ...needs.map((n) => ({ holds: n.isHolding, stops: n.leads, rows: [needRowOf(m.id, n)] }))
+        ],
+        waits.hasStopping
+      ),
       ...linkRows(m.id, findingLinks(links), 1, null),
       ...waitingWork.filter((x) => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map((c) => childRow(c, null, 1))
@@ -10601,26 +10642,24 @@ function notInPart(o) {
   }));
   return rows.length === 0 ? null : { text: NOT_IN_TEXT, rows };
 }
-function looseAsks(work, isGoalOpen) {
-  const { o, items } = work;
-  return items.map((item) => {
-    const links = o.askSubjects[item.id] ?? [];
-    const isOutside = links.length > 0 && links.every((id) => o.serves[id] === "none");
-    return {
-      id: `loose-${item.id}`,
-      ...askMarkOf(item.kind),
-      name: oneLine5(item.ask),
-      text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
-      ask: { id: item.id, kind: item.kind }
-    };
-  });
+function looseAsk({ id, kind, ask }, o, isGoalOpen) {
+  const links = o.askSubjects[id] ?? [];
+  const isOutside = links.length > 0 && links.every((link2) => o.serves[link2] === "none");
+  return {
+    id: `loose-${id}`,
+    ...askMarkOf(kind),
+    name: oneLine5(ask),
+    text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
+    ask: { id, kind }
+  };
 }
-var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text: text3, ask, from, childId }) => {
-  const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
-  const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
+function looseNeed(need, o, isGoalOpen) {
+  const { mark, tone, text: text3, ask, from, childId } = need;
+  const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
+  const isOutside = isGoalOpen && subjectId != null && o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
   return { id: `loose-${ask.id}`, mark, tone, name: oneLine5(text3), text: notes.join(" \xB7 ") || null, ask };
-});
+}
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   const needs = team?.needs ?? [];
@@ -10656,23 +10695,33 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null;
   };
+  const comesFirst = (item) => team === null ? saysItStops(item) : team.ownLeads.has(item.id);
+  const waitOf = (item) => ({ item, stops: comesFirst(item) });
+  const ownAsks = [...items].sort(compareSaysItStops);
   const steps2 = openSteps.map(
     ({ row, m }) => stepRow(
       row,
       m,
-      { asks: items.filter((i) => stepOfAsk.get(i.id) === m.id), needs: needs.filter((n) => stepOfNeed(n) === m.id) },
+      {
+        asks: ownAsks.filter((i) => stepOfAsk.get(i.id) === m.id).map(waitOf),
+        needs: needs.filter((n) => stepOfNeed(n) === m.id),
+        hasStopping: team?.hasStopping
+      },
       work,
       note?.awaySince ?? null
     )
   );
   const toneOf = new Map(steps2.map((x) => [x.id, x.tone]));
   const barRows = all.map((row) => ({ ...row, tone: toneOf.get(row.id) ?? row.tone }));
-  const outsideAsks = items.filter((i) => !stepOfAsk.has(i.id));
+  const outsideAsks = ownAsks.filter((i) => !stepOfAsk.has(i.id));
   const outsideNeeds = needs.filter((n) => stepOfNeed(n) === null);
-  const asks = [
-    ...looseAsks({ ...work, items: outsideAsks }, isGoalOpen),
-    ...looseNeeds(outsideNeeds, work, isGoalOpen)
-  ];
+  const asks = stoppingFirst(
+    [
+      ...outsideAsks.map((item) => ({ holds: false, stops: comesFirst(item), rows: [looseAsk(item, o, isGoalOpen)] })),
+      ...outsideNeeds.map((n) => ({ holds: n.isHolding, stops: n.leads, rows: [looseNeed(n, o, isGoalOpen)] }))
+    ],
+    team?.hasStopping
+  );
   const openStepIds = new Set(openSteps.map(({ m }) => m.id));
   const waitingDelegates = o.children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
   const blocked2 = waitingDelegates.filter((c) => !openStepIds.has(o.serves[c.subjectId ?? ""] ?? "")).map((c) => childRow(c, null, 0));
@@ -11759,6 +11808,13 @@ function goalRules(without, parts) {
 var LINK_RULES = `- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject or milestone gets no LINK. Link an ask only to a subject or milestone it holds up, never to one because it is the only one open or the head names it. When it holds up a piece of work the person asked for in this exchange that has no subject yet, write NEW for that piece, then LINK the ask to it. When the person has the agent record a question and says work depends on its answer, as in "change nothing until I answer", that work is open: write NEW for it, or LINK the question to the subject that already covers it, even when the reply recommends against the work. Its text says where the work stands, such as "not started", since code marks it as held. When the question asks whether to do the work at all, its answer is no goal: set none for that work alone. Work the person chose keeps its goal while a question holds up part of it. A recorded question that no work waits on holds up nothing: never link it to other open work. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
 - Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "Invoices work, receipts next", not "building the receipts" under "Receipt layout". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "Receipts work, refunds next", not "delegate building receipts" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is done and not checked yet. Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. Work the exchange says the person is still doing on it, such as testing or tuning it, is its own work: it stays working until that is done. A release still waits until it is published.
 - Write LINK with a PR's ref from <prs> for the subject or milestone whose work waits on that PR's review or merge, unless <prs> shows that link already. Name the subject when one covers that work, else the milestone. A subject waits on its own PR once only the review or the merge is left. Never link a PR to work that goes on without it. Code shows the PR and where it stands under that work until the PR merges or closes.`;
+
+// ../core/domain/status-prompt-suggest.ts
+var SUGGEST_LINE_EXAMPLE = "SUGGEST: Alarms ring after a restart | The silent alarm came back after two repairs | Cause of the silent alarm known; Alarms survive a restart";
+var SUGGEST_RULE = `When your answer has GOAL: -, suggest what the person could take on next. After GOAL: -, also when that follows NO CHANGE, write up to ${SUGGESTIONS_MAX} lines, the strongest first:
+SUGGEST: outcome | evidence | step; step
+The outcome is at most ${DESCRIPTION_WORDS} words, never a task, with a finish line someone could check, as a goal has. The evidence is one line of at most ${EVIDENCE_WORDS} words, using only facts and numbers given here, that says what in this session points to it: a problem that came back, a finding in <open-findings>, or work in <filed-for-later>. It stays on the page for days, so use no word such as today. The steps are ${MILESTONES_MIN} to ${MILESTONES_MAX} outcomes it needs, in order, each a name of a few words, never a task: ${SUGGEST_LINE_EXAMPLE}.
+Suggest only what the evidence shows. One suggestion is right when one thing points to a goal, and none is right when nothing does: never fill the list, and never write a suggestion because a kind of work is usually good to do, such as more tests or a cleanup. Work that is finished, with nothing left of it, is no evidence. Each suggestion is for different work. Work in <subjects> that is still open is on the page already, so never suggest it. Never suggest the met goal again, and never suggest a goal in <removed> or the work it covered, in any words, whatever evidence there is for it.`;
 
 // ../core/domain/status-plan-rules.ts
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
