@@ -147,18 +147,32 @@ function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: n
     const note = { ...(noteSince(after, absence) ?? emptyAwayNote(absence.at)), seenTo }
     return { ...after, presence: { ...after.presence, awayNote: note } }
   }
-  const hasActedUnderLook = (lastHereOf(before)?.at ?? -Infinity) > startedAt
-  const hasLeft = isNoteOver(before, absence, endedAt) && hasActedUnderLook
-  if (!back || hasLeft) return after
+  if (!back || isNoteOver(before, absence, endedAt)) return after
   const read = { at: readAtMove(before, absence, startedAt) ?? endedAt }
 
   return { ...after, presence: { ...after.presence, back: { ...back, movedOnAt: movedOnAt(before, absence), read } } }
 }
 
-/** The person pressed something at `at`. With the Status open, they have read its note by then. */
+/** What a look from `startedAt` to `endedAt` showed, counted as seen in `after`. `before` is the session the look drew. */
+function lookCounted<S extends Watched>(
+  before: Watched,
+  after: S,
+  { startedAt, endedAt, choicesMadeBy }: { startedAt: number; endedAt: number; choicesMadeBy: number },
+): S {
+  if (endedAt - startedAt < LOOK_MIN_MS) return after
+  const seen = repliesShown(choicesShown(after, endedAt, choicesMadeBy), endedAt, choicesMadeBy)
+
+  return withNoteRead(before, seen, startedAt, endedAt)
+}
+
+/**
+ * The person pressed something at `at`. With the Status open, they have read its note by then, and seen the choices made
+ * before they were last here. Sentences that arrived under the look stay folded, so nothing moves under the press.
+ */
 export function personPressed<S extends Watched>(s: S, at: number, isInNote: boolean): S {
-  const look = s.ledger.overview?.look ?? null
-  const read = look === null || isInNote ? s : withNoteRead(s, s, look.startedAt, at)
+  const startedAt = s.ledger.overview?.look?.startedAt ?? null
+  const choicesMadeBy = lastHereOf(s)?.at ?? -Infinity
+  const read = startedAt === null || isInNote ? s : lookCounted(s, s, { startedAt, endedAt: at, choicesMadeBy })
 
   return personHere(read, at, isInNote)
 }
@@ -168,12 +182,7 @@ export function personPressed<S extends Watched>(s: S, at: number, isInNote: boo
  * `withNoteRead` says, and each choice made by `choicesMadeBy` as seen, with the replies sent by then.
  */
 export function noteShown<S extends Watched>(s: S, startedAt: number, endedAt: number, choicesMadeBy = endedAt): S {
-  const ready = heldAnswerReleased(s)
-  const isLook = endedAt - startedAt >= LOOK_MIN_MS
-  if (!isLook) return ready
-  const seen = repliesShown(choicesShown(ready, endedAt, choicesMadeBy), endedAt, choicesMadeBy)
-
-  return withNoteRead(s, seen, startedAt, endedAt)
+  return lookCounted(s, heldAnswerReleased(s), { startedAt, endedAt, choicesMadeBy })
 }
 
 /**

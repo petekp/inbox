@@ -66,12 +66,20 @@ test('the note on what changed opens by itself, and a press on its title fades i
     const movePointerOver = (el: Element | null) =>
       el?.dispatchEvent(new window.PointerEvent('pointermove', { bubbles: true }) as unknown as Event)
     movePointerOver(box())
-    const typedAt = Date.now() + 1
-    await after(1)
-    Object.assign(state, personHere(noteShown(state, now, typedAt), typedAt))
-    await reread()
+    const type = async () => {
+      const typedAt = Date.now() + 1
+      await after(1)
+      Object.assign(state, personHere(noteShown(state, now, typedAt), typedAt))
+      await reread()
+    }
+    await type()
+    moves.length = 0
     await waitOut(after, 20 * FOLD_QUIET_MS)
-    assert.ok(box() !== null)
+    await type()
+    await waitOut(after, 20 * FOLD_QUIET_MS)
+    assert.equal(title().getAttribute('aria-expanded'), 'true')
+    assert.equal(text()?.querySelectorAll('.since-sentence').length, finished.length)
+    assert.ok(!moves.some(m => m.heights.at(-1) === 0))
 
     fades.length = 0
     movePointerOver(document.querySelector('main .status-head'))

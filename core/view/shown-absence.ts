@@ -38,7 +38,7 @@ function withReadUnderLook(s: Seen, holds: NoteHolds): Seen {
  * The absence the note tells of, until the note ends. A look that shows the page then keeps it while the person's
  * pointer is on the note, or while they have been using the page since before it ended, so nothing moves under a click.
  * It keeps an unread note that ends an hour after they came back while they read it: for a look that began since they
- * last did something.
+ * last did something. A note first read by what ended it was still drawn as unread then, so it stays unread while kept.
  */
 export function shownAbsence(saved: Seen, now: number, holds: NoteHolds): ShownAbsence | null {
   const { shownSince, timesAway, listInput } = holds
@@ -52,5 +52,8 @@ export function shownAbsence(saved: Seen, now: number, holds: NoteHolds): ShownA
   const isBeingRead = back.read === null && shownSince !== null && shownSince > (lastHereOf(s)?.at ?? -Infinity)
   const isHeld = isPointerOnNote || isBeingRead || isListInUseSince(listInput, endsAt, now)
 
-  return isHeld ? { ...back, endsAt } : null
+  if (!isHeld) return null
+  const wasUnreadUntilEnd = back.read?.at === endsAt
+
+  return { ...back, read: wasUnreadUntilEnd ? null : back.read, endsAt }
 }

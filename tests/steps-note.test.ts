@@ -163,6 +163,35 @@ describe('the note of what changed while the person was away', () => {
     expect(titleWith(over, seenAt + 50_000, seenAt + 40_000)).toBeNull()
   })
 
+  test('keeps the form it had when it ended while a pointer rests on it, open or folded', () => {
+    const seenAt = NOW + LOOK_MIN_MS
+    const endedAt = seenAt + 1000
+    const visit = personHere(told({ answer: { sentences: [SYNC], coversTo: NOW } }), NOW)
+    const { overview } = visit.ledger
+    if (!overview) throw new Error('no status')
+    const decided = [{ at: NOW + 1, what: 'Photos stay out', why: '' }]
+    const back = { ...visit, ledger: { ...visit.ledger, overview: { ...overview, decided } } }
+    const listInput = withPointerOnNote(null, true, NOW + 1)
+    const drawn = (s: Session, now: number) => {
+      const { note } = sessionView(s, now, SETTLED_MS, { ...NO_HOLDS, shownSince: NOW, listInput }).steps
+      if (note === null) return null
+      const { foldId, isOpenAtFirst, sentences } = note
+      return { foldId, isOpenAtFirst, sentences, decided: note.decided.map(d => d.text) }
+    }
+    const readBefore = noteShown(visit, NOW, seenAt)
+    const ends: [Session, Session][] = [
+      [back, personHere(noteShown(back, NOW, endedAt), endedAt)],
+      [back, personHere(back, endedAt)],
+      [readBefore, personHere(readBefore, endedAt)],
+    ]
+    for (const [before, after] of ends) {
+      expect(drawn(before, endedAt - 1)).not.toBeNull()
+      expect(drawn(after, endedAt + 60_000)).toEqual(drawn(before, endedAt - 1))
+    }
+    expect(drawn(back, endedAt)?.isOpenAtFirst).toBe(true)
+    expect(drawn(readBefore, endedAt)?.isOpenAtFirst).toBe(false)
+  })
+
   test('stays past its hour for a person who is reading it, until they do something', () => {
     const visit = personHere(told({ answer: { sentences: [SYNC], coversTo: NOW } }), NOW)
     const active = personHere(visit, NOW + 60_000)
@@ -172,6 +201,20 @@ describe('the note of what changed while the person was away', () => {
       sessionView(s, now, SETTLED_MS, { ...NO_HOLDS, shownSince: openedAt }).steps.note
     expect(noteIn(active, hourOn + 60_000)).not.toBeNull()
     expect(noteIn(personHere(active, hourOn + 61_000), hourOn + 61_001)).toBeNull()
+
+    const reported = noteShown(active, openedAt, hourOn + 60_000)
+    expect(noteAt(reported, hourOn + 60_001)).toBeNull()
+    expect(noteAt(reported, hourOn + 2 * UNREAD_NOTE_MS)).toBeNull()
+  })
+
+  test('stays through a return under a look that showed no sentence for the newest change', () => {
+    const openedAt = NOW - 60_000
+    const returned = (coversTo: number) => {
+      const s = personHere(told({ answer: { sentences: [SYNC], coversTo } }), NOW)
+      return sessionView(s, NOW + 1, SETTLED_MS, { ...NO_HOLDS, shownSince: openedAt }).steps.note
+    }
+    expect(returned(LEFT + 500)).not.toBeNull()
+    expect(returned(NOW)).toBeNull()
   })
 
   test('says that the sentences failed until the person who read that does something else', () => {

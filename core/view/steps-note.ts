@@ -193,7 +193,9 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
 /** The note for `absence`, or null when there is nothing to say of it and the agent decided nothing in it. */
 function absenceNote(o: SessionStatus, absence: ShownAbsence, now: number, replies: NoteReplies): StepsNote | null {
   const since = newSince(absence)
-  const until = absence.endedAt ?? now
+  const { endsAt } = absence
+  const isKeptUnread = absence.read === null && endsAt !== null && endsAt <= now
+  const until = isKeptUnread ? endsAt : (absence.endedAt ?? now)
   const isInAbsence = (at: number) => at > since && at <= until
   const { shown, unseen, replied } = noteChoices(o, replies)
   const decided = choicesOf(

@@ -8,7 +8,7 @@ import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { RESUMING_REMOTE_ACTIONS, takesRemoteResume } from '../core/remote/remote-actions'
 import { sessionSummaryOf } from '../core/remote/summary'
 import { sessionKeyOf } from '../core/domain/session-tree'
-import { noteShown, personHere, turnSeen } from '../core/runtime/session-presence'
+import { noteShown, personHere, personPressed, turnSeen } from '../core/runtime/session-presence'
 import { pressOn } from '../core/runtime/session-presses'
 import { cleared, cutOffTurn, messageTyped, startTurn, turnEnded, turnStarted } from '../core/runtime/session-turns'
 import { emptySession, upgradeSession } from '../core/view/session-files'
@@ -41,6 +41,7 @@ const mergedAt = (at: number): LastAction => ({
   turnsStarted: 0,
 })
 const typed = (s: Session, at: number) => messageTyped(s, at, 'What is left?', null)
+const pressed = (s: Session, at: number) => personPressed(s, at, false)
 const TEXTS = { comparePage: '', compareInBackground: false }
 const running = (at = T0) => turnSeen(turnStarted(startTurn(emptySession()), at), RUNNER, at)
 const lost = (at = T0) => cutOffTurn(running(at), at + 5 * 60_000, true)
@@ -266,11 +267,28 @@ describe('a choice the agent made alone', () => {
     expect(choicesAt(upgradeSession(seen), madeAt + LOOK_MIN_MS)).toEqual([])
   })
 
-  test('still shows after the first message sent with the Status open the whole time, and not after the second', () => {
+  test('still shows after the first message or press made with the Status open the whole time, and not after the second', () => {
     const open = { ...chosen, look: { startedAt: T0 } } as SessionStatus
-    const first = typed(withStatus(atLeaving(), open), madeAt + 60_000)
-    expect(choicesAt(first, madeAt + 60_001)).toEqual(['Photos stay out.'])
-    expect(choicesAt(typed(first, madeAt + 120_000), madeAt + 120_001)).toEqual([])
+    for (const act of [typed, pressed]) {
+      const first = act(withStatus(atLeaving(), open), madeAt + 60_000)
+      expect(choicesAt(first, madeAt + 60_001)).toEqual(['Photos stay out.'])
+      expect(choicesAt(act(first, madeAt + 120_000), madeAt + 120_001)).toEqual([])
+    }
+  })
+
+  test('leaves with the note that told of it at a press, and a press on it keeps that note', () => {
+    const back = T0 + AWAY_MS
+    const visit = typed(told(worked), back)
+    const { overview } = visit.ledger
+    if (!overview) throw new Error('no status')
+    const looking = withStatus(visit, { ...overview, look: { startedAt: back } } as SessionStatus)
+    const readAt = back + 60_000
+    expect(stepsAt(pressed(looking, readAt), readAt + 1).note).toBeNull()
+    expect(choicesAt(personPressed(looking, readAt, true), readAt + 1)).toEqual(['Photos stay out.'])
+
+    const lookedAway = noteShown(told(worked), back, back + LOOK_MIN_MS)
+    expect(stepsAt(pressed(lookedAway, readAt), readAt + 1).note).toBeNull()
+    expect(choicesAt(personPressed(lookedAway, readAt, true), readAt + 1)).toEqual(['Photos stay out.'])
   })
 })
 

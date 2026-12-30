@@ -269,8 +269,9 @@ export async function startPress<S extends Session>(
     }
     const at =
       typeof pressedAt === 'number' && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now
-    const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
-    const isDoneByLook = 'stale' in r || isRunByLook(r, s)
+    const here = personPressed(s, at, !isPrPress(p) && isChoiceId(rowId))
+    const r = pressOn(here, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
+    const isDoneByLook = 'stale' in r || isRunByLook(r, here)
     if (ran && !isDoneByLook) {
       error = NOT_RUN_BY_LOOK
       return s
@@ -292,7 +293,7 @@ export async function startPress<S extends Session>(
       firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts
     const undoneId = !isPrPress(p) && p.action === 'undo' ? undoneCommand(s, rowId) : undefined
     const next: S = {
-      ...personPressed(s, at, !isPrPress(p) && isChoiceId(rowId)),
+      ...here,
       ledger:
         commandId && p.action === 'done'
           ? {
@@ -301,7 +302,7 @@ export async function startPress<S extends Session>(
             }
           : r.ledger,
       lastActions: withLasts(
-        s.lastActions,
+        here.lastActions,
         commandId
           ? Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, { ...last, commandId }]))
           : pressLasts,
