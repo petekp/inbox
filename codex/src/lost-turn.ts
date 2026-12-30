@@ -5,6 +5,7 @@ import { turnSeen } from '../../core/runtime/session-presence'
 import { isPidRunning, isProcessRunning, processStartedAt, THIS_MACHINE } from '../../node-host/pid'
 import { ancestorCodex } from './cli'
 import type { TurnEvent } from './rollout-turns'
+import { POLL_MS } from './settle'
 import type { SessionState } from './state'
 import { newestTurnEvent } from './transcript'
 
@@ -68,6 +69,18 @@ export async function lastTurnEnd(saved: SessionState, rolloutPath: string | nul
     isStopped: (s: SessionState) =>
       newest?.kind === 'aborted' || (s.presence.isTurnRunning && newest?.kind !== 'completed' && !isLost(s)),
   }
+}
+
+/**
+ * Whether the rollout's `newest` row ends a turn before the running one, whose start Codex has not logged yet. After
+ * `POLL_MS` with no start the row counts, since a prompt another plugin's hook blocked leaves none.
+ */
+export function isEarlierTurnEnd(s: SessionState, newest: TurnEvent, now: number): boolean {
+  const open = openTurn(s.presence)
+  const isOfAnotherTurn = open?.id !== undefined && open.id !== newest.id
+  const isJustStarted = now - (s.presence.turnStartedAt ?? 0) < POLL_MS
+
+  return newest.kind !== 'started' && isOfAnotherTurn && isJustStarted
 }
 
 /**

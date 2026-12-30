@@ -1,7 +1,7 @@
 import type { Dialog, LastAction, Tab } from '../../types'
 import { MAYBE_STALE_TEXT, NOTHING_NEEDED_TEXT } from './banners'
 import type { ShownStop } from './banners'
-import { deliveryLabel, replyLine } from './rows'
+import { deliveryLabel, replyLine, shortOutcome } from './rows'
 import type { SessionView } from './session-view'
 import type { LedgerSync } from './sync-state'
 import { ROW_TABS } from './tabs'
@@ -50,7 +50,7 @@ export function nothingText(ledger: LedgerSync, current: string = NOTHING_NEEDED
 export function unsentText(lastActions: Record<string, LastAction>): string | null {
   const [first, ...others] = Object.values(lastActions).filter(isUnsent)
   if (!first) return null
-  const words = others.length > 0 ? `${others.length + 1} messages` : replyLine(first.reply ?? first.text)
+  const words = others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text))
 
   return deliveryLabel('waiting', words)
 }

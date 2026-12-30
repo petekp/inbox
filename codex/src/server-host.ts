@@ -33,7 +33,7 @@ import { copyToClipboard } from '../../node-host/clipboard'
 import { hasMissedPrompt, isTurnHeard, viewOf } from './core'
 import type { TabView } from './core'
 import { answerMessage } from './dialog-reply'
-import { turnNow } from './lost-turn'
+import { isEarlierTurnEnd, turnNow } from './lost-turn'
 import { noteTurnDialogs } from './dialogs'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
@@ -177,9 +177,11 @@ export function makeSessionHost(
 
   /**
    * Sets whether a turn runs from the rollout's last turn row, read inside the state lock so no hook writes between.
-   * It first finds a rollout Codex moved again, so the reads after it use the path it saves.
+   * It first finds a rollout Codex moved again, so the reads after it use the path it saves. A timed look ends a turn
+   * and starts none, since Codex logs a turn's end after the Stop hook saved it. It does start one while a
+   * message waits in Inbox, so the message is not sent into a turn no hook reported.
    */
-  async function syncTurn(id: string): Promise<SessionState> {
+  async function syncTurn(id: string, isTimedLook = false): Promise<SessionState> {
     let isFailureChanged = false
     let isTurnEnded = false
     const synced = await updateState(
@@ -192,7 +194,8 @@ export function makeSessionHost(
         isFailureChanged = isTurnUnread !== (arrived.turnReadFailedAt !== undefined)
         const { turnReadFailedAt: _failedAt, ...read } = arrived
         const s: SessionState = isTurnUnread ? { ...read, turnReadFailedAt: arrived.turnReadFailedAt ?? now() } : read
-        if (newest === 'unread' || newest === null) return isFailureChanged ? s : arrived
+        if (newest === 'unread' || newest === null || isEarlierTurnEnd(s, newest, now()))
+          return isFailureChanged ? s : arrived
         rememberRecent(newestTurns, id, newest.id)
         const { isRunning, isLost } = turnNow(s, newest)
         const isStopped = newest.kind === 'aborted' || isStopKept(s)
@@ -203,7 +206,8 @@ export function makeSessionHost(
 
           return isStopped === (x.stopped ?? false) ? noted : { ...noted, stopped: isStopped || undefined }
         }
-        if (isRunning === s.presence.isTurnRunning)
+        const mayStart = !isTimedLook || (s.kept?.length ?? 0) > 0
+        if (isRunning === s.presence.isTurnRunning || (isRunning && !mayStart))
           return withStop(withLostQueue(isFailureChanged ? s : arrived, now()))
 
         isTurnEnded = !isRunning
@@ -238,8 +242,8 @@ export function makeSessionHost(
     )
   }
 
-  const wakeAfterSettle = async (id: string) => {
-    const session = await syncTurn(id)
+  const wakeAfterSettle = async (id: string, isTimedLook = false) => {
+    const session = await syncTurn(id, isTimedLook)
     const host = hostFor(id)
     await wakeSessionAfterSettle(host, session)
     await queueKept({ ...host, now, queue: sendMessage })
@@ -255,7 +259,7 @@ export function makeSessionHost(
     if (watched.has(id)) return
     watched.add(id)
     const look = async () => {
-      await wakeAfterSettle(id).catch(() => undefined)
+      await wakeAfterSettle(id, true).catch(() => undefined)
       watched.delete(id)
       await watchTurnWhenDue(id)
     }

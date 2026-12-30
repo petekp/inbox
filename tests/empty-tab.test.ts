@@ -115,6 +115,9 @@ describe('emptyTab', () => {
     expect(emptyTab({ ...one, lastActions: { ...one.lastActions, i2: waiting('No') } }, ASKS)?.title).toBe(
       'Not sent until you write: 2 messages',
     )
+    const long = emptyTab({ ...VIEW, lastActions: { f1: waiting('Reply', 'word '.repeat(560)) } }, ASKS)?.title ?? ''
+    expect(long).toMatch(/word…$/)
+    expect(long.length).toBeLessThan(150)
     expect(emptyTab(one, { ...ASKS, tab: 'findings' })?.title).toBe('No findings yet')
   })
 
