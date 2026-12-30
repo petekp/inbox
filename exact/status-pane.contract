@@ -53,6 +53,8 @@ component StatusPane
     onFieldLeft: action
     onSend: action
   derive readOnly = inbox.readOnly or not inbox.connected or isGoalSending
+  // The goal's open field says itself that its text is being sent.
+  derive showsSaving = isGoalSending and replyRow != "goal"
   view
     if isEmptyStatus(inbox)
       column padding="36px 24px" gap=8 align-items="center"
@@ -69,9 +71,9 @@ component StatusPane
         column padding="4px 16px 0 16px" gap=6
           if inbox.statusSuggested.label != ""
             column padding-bottom=(inbox.statusLabel != "" ? 16 : 0)
-              SuggestedGoalsView(suggested=inbox.statusSuggested, headingActions=(inbox.statusLabel != "" ? [] : inbox.statusHeadingActions), compact=compact, pending=pending, readOnly=readOnly, saving=isGoalSending, reduced=reduced, holds=holds, onAction=onAction, onItem=onItem)
+              SuggestedGoalsView(suggested=inbox.statusSuggested, headingActions=(inbox.statusLabel != "" ? [] : inbox.statusHeadingActions), compact=compact, pending=pending, readOnly=readOnly, saving=showsSaving, reduced=reduced, holds=holds, onAction=onAction, onItem=onItem)
           if inbox.statusLabel != ""
-            StatusHeading(label=inbox.statusLabel, mark=inbox.statusMark, color=inbox.statusMarkColor, isMet=inbox.statusIsMet, actions=inbox.statusHeadingActions, compact=compact, pending=pending, readOnly=readOnly, saving=(isGoalSending and inbox.statusSuggested.label == ""), reduced=reduced, onItem=onItem)
+            StatusHeading(label=inbox.statusLabel, mark=inbox.statusMark, color=inbox.statusMarkColor, isMet=inbox.statusIsMet, actions=inbox.statusHeadingActions, compact=compact, pending=pending, readOnly=readOnly, saving=(showsSaving and inbox.statusSuggested.label == ""), reduced=reduced, onItem=onItem)
           column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
             if inbox.statusError != ""
               text inbox.statusError color="tone.needsYou" -exact-layout-transition=rowLayout(reduced, holds)

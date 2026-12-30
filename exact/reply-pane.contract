@@ -73,5 +73,7 @@ component ReplyPane
             :active
               background-color=(isDiscardUnavailable ? "transparent" : "surface.pressed")
             ButtonLabel(label=discardLabel, icon="", color=quietLabelInk())
-      if message != ""
+        if message != "" and goalReply
+          text message flex=1 min-width=0 color="ink.muted" font-size=12
+      if message != "" and not goalReply
         text message color="ink.muted" font-size=12
