@@ -7,7 +7,7 @@ import { projectPrs } from './pr-view'
 import { tabBadge } from '../../core/view/tabs'
 import { remoteRowDigest, remoteRowDigests } from '../../core/remote/remote-commands'
 import { emptyTab } from '../../core/view/empty-tab'
-import { UNNAMED_SESSION } from '../../core/view/scoped-view'
+import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import { withDialogRow, type OpenDialog } from '../../core/view/dialog-row'
 import type { OtherMachine } from '../../core/domain/other-machine'
 import { sessionDisplayName } from '../../core/domain/session-tree'
@@ -25,12 +25,19 @@ import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { choiceKeys } from './choice-keys'
-import { reviewAsks } from './review-ask-keys'
+import { keyedPrLines } from './pr-line-keys'
+import type { ProjectSource } from './project-list'
 import { resumePress } from './resume-press'
 import { projectStatus } from './status-view'
 import { sessionRowsVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
 import type { Result } from '../app.contract'
+
+/** What a page reads of the person's other sessions, each only while it draws something from it. */
+export type OtherSessions = ProjectSource & {
+  /** For an open ask that reads as naming one. Null while the sessions are not read. */
+  readNamed: () => NamedFrom | null
+}
 
 type ProjectionSource = {
   sessionId: string
@@ -55,8 +62,7 @@ type ProjectionSource = {
   isTrimmed?: boolean
   hooksTrust?: HooksTrust | null
   otherMachine?: OtherMachine | null
-  /** Reads the other sessions, which happens only while an open ask reads as naming one. */
-  readNamed?: () => Promise<NamedFrom | null>
+  others?: OtherSessions
   /** The session as its host holds it, which a press's row versions are hashed from, as `asSaved` says. */
   published: Session
 }
@@ -125,8 +131,14 @@ export async function projectInbox(
     collapsedView.offer,
     source.agent,
     source.isSendHeld === true,
-    namesAnother ? ((await source.readNamed?.()) ?? null) : null,
+    namesAnother ? (source.others?.readNamed() ?? null) : null,
   )
+  const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
+  const hasEmptyTab =
+    statusEmpty !== null ||
+    view.prs.drawn.length === 0 ||
+    [groups.asks, groups.findings].some(rows => rows.length === 0)
+  const others = hasEmptyTab || source.others?.hasOpenRow ? source.others?.list() : null
   const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
@@ -134,6 +146,7 @@ export async function projectInbox(
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
       hasBlocker: tab === 'needsYou' && (source.waiting || isCutOff),
+      isOverList: others?.isOverList,
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)
@@ -142,8 +155,14 @@ export async function projectInbox(
     { state, published: source.published, binding, actions: sessionActions, versions, allowed },
     view.steps.stop?.isContinueSent === true,
   )
-  const asks = reviewAsks(view.steps, { binding, actions: sessionActions, prVersion, versions, allowed })
-  const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
+  const prLines = keyedPrLines(view.steps, {
+    binding,
+    actions: sessionActions,
+    drawn: view.prs.drawn,
+    prVersion,
+    versions,
+    allowed,
+  })
   return {
     view,
     versions,
@@ -202,7 +221,9 @@ export async function projectInbox(
           actions: sessionActions,
         },
         source.isSendHeld === true,
+        others?.isOverList,
       ),
+      projects: others?.projects ?? [],
       asksBadge:
         tabBadge('needsYou', { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }) ??
         '',
@@ -217,13 +238,13 @@ export async function projectInbox(
       findsEmptyTitle: findsEmpty?.title ?? '',
       findsEmptyHint: findsEmpty?.hint ?? '',
       ...projectStatus(
-        { statusPage: view.statusPage, steps: asks.page },
+        { statusPage: view.statusPage, steps: prLines.page },
         {
           folds: preferences.folds,
           command: { binding, version: versions.get('goal') ?? '', allowed, actions: remoteActions },
           resume,
           choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
-          asks: asks.keys,
+          prKeys: prLines.keys,
           empty: statusEmpty,
         },
       ),

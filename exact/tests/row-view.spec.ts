@@ -5,6 +5,8 @@ import { renderVersion } from '../bridge/render-version'
 import { projectFolds } from '../bridge/fold-view'
 import { changeFolds } from '../tools/fold-rules'
 import { closeItem } from '../../core/domain/ledger-close'
+import { askedOf } from '../../core/domain/responses'
+import type { Session } from '../../types'
 import { NO_HOLDS } from '../../core/view/timing'
 import { collapseProjection, NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
 import { withCollapse } from '../../core/view/collapse'
@@ -67,6 +69,41 @@ test('row transport preserves both shared action plans and their authorized pres
   expect(
     row.allOptions.find(option => option.label === 'Voice')?.body.some(span => span.bold && span.text === 'dismiss'),
   ).toBe(true)
+})
+
+test('the quiet buttons of a row, other than All options, are its follow-ups and come last', async () => {
+  const { view, groups, allowed } = await projected()
+  const sources = [...view.needsYou.questions, ...view.needsYou.tasks]
+  const rows = groups.askGroups.flatMap(group => group.rows)
+  expect(sources.flatMap(source => rowKeyPlan(source, false).more).length).toBeGreaterThan(0)
+  for (const source of sources) {
+    const row = rows.find(row => row.id === source.id)
+    if (!row) throw new Error(`The projection has no row ${source.id}`)
+    for (const all of [false, true]) {
+      const buttons = all ? row.allActions : row.shownActions
+      const followUps = buttons.filter(button => button.emphasis === 'quiet' && button.command !== 'options')
+      expect(followUps.map(button => allowed.get(button.key)?.press)).toEqual(
+        rowKeyPlan(source, all).more.map(key => key.action.press),
+      )
+      expect(buttons.slice(buttons.length - followUps.length)).toEqual(followUps)
+    }
+  }
+})
+
+test('a question the person responded to does not open by itself until the agent changes it', () => {
+  const s = fixtureSession(Date.now())
+  const question = s.ledger.items.find(item => item.kind === 'question')
+  if (!question) throw new Error('The fixture has no question')
+  const last = { kind: 'talk', action: 'discuss', text: 'Discuss', at: 1, asked: askedOf(question) } as const
+  const opensWith = (lastActions: Session['lastActions']) =>
+    projectRowGroups(binding, sessionView({ ...s, lastActions }, Date.now(), 1000), new Map(), new Map())
+      .askGroups.flatMap(group => group.rows)
+      .find(row => row.id === question.id)?.waiting
+
+  expect(opensWith({})).toBe(true)
+  expect(opensWith({ [question.id]: last })).toBe(false)
+  question.ask = 'Which gesture clears a glance now?'
+  expect(opensWith({ [question.id]: last })).toBe(true)
 })
 
 test('a question lists its points under its context', async () => {

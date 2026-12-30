@@ -1,7 +1,7 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
  * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
- * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, `LINE_LEADING_PT` and `BOX_BORDER_PT`, and the gaps rise in this order, so space shows what belongs
+ * says. Each step is a whole number of `SPACE_UNIT`, except `STEP_LINE_GAP_PT`, `STEP_LINE_PART_PT`, `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, `LINE_LEADING_PT` and `BOX_BORDER_PT`, and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `GOAL_GAP_PT`, `SECTION_GAP_PT`.
  */
 export const SPACE_UNIT = 4
@@ -103,6 +103,12 @@ export const EDGE_PT = 4 * SPACE_UNIT
 
 /** The widest an empty tab's text and controls draw, centred. The terminal and omp draw it in their own columns. */
 export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
+
+/**
+ * The widest forms an age takes, as `shortAgo` writes it: "now", and two digits before "m", the widest of its units.
+ * Only an age past 99 days has a third digit.
+ */
+export const WIDEST_AGES = ['now', '00m']
 
 /** The width of the column marks hang in. Text after a mark starts at `EDGE_PT + MARK_PT`. */
 export const MARK_PT = 6 * SPACE_UNIT
@@ -259,6 +265,14 @@ export const BOX_BORDER_PT = 1
 
 /** One step of the bar beside a goal on All, with the space after it. */
 export const SMALL_SEGMENT_PT = 4 * SPACE_UNIT
+
+/** The line at the end of a project's row on an empty tab, which has one part for each step, and the same in a narrow pane. */
+export const STEP_LINE_PT = 18 * SPACE_UNIT
+export const NARROW_STEP_LINE_PT = 9 * SPACE_UNIT
+/** Between two parts of that line. A reached goal's line has no gaps. */
+export const STEP_LINE_GAP_PT = 3
+/** How thick a part is for a step done or under way, and for one to come. */
+export const STEP_LINE_PART_PT = { shown: 2, toCome: 1 } as const
 
 /** Between the name of a project or session on one line and what it does now. */
 export const NAME_TO_TEXT_PT = 2 * SPACE_UNIT

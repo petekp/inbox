@@ -17,7 +17,8 @@ import {
   textBeyondName,
 } from './status-page-parts'
 import type { ClosedWork, ListContext, OpenSplit, PartSplit, StatusAskRow } from './status-page-parts'
-import { linksOf, NO_LINK_TARGETS, subjectLinksOf } from './status-links'
+import { LINK_ROWS, linksOf, NO_LINK_TARGETS, subjectLinksOf } from './status-links'
+import type { PrLine } from './pr-line'
 import type { LinkTargets, StatusLinkRow } from './status-links'
 import { headPart, withoutRepeatedNow } from './status-repeats'
 import { buildGoalWithRows, partWithFolds } from './status-page-build'
@@ -63,6 +64,8 @@ export type StatusRow = {
       standsFor: string | null
       /** The open ask hung under it as its `ask` row, a question before a task. Null while no open ask holds it up. */
       ask: { id: string; kind: Item['kind'] } | null
+      /** The PRs it waits on or names, on the Status tab's page. `prParts` places them. */
+      prs?: PrLine[]
     }
   | {
       kind: 'child'
@@ -239,8 +242,8 @@ export function statusPage(
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
-    linksOf: x => (isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : []),
-    milestoneLinksOf: m => (isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : []),
+    linksOf: x => (isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)).slice(0, LINK_ROWS) : []),
+    milestoneLinksOf: m => (isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)).slice(0, LINK_ROWS) : []),
     running: shownChildren,
     isFinishedApart: false,
     isTurnRunning,

@@ -157,7 +157,7 @@ export function faintCloseFades(opacity: number): FadeStep[] {
 export const titleSwapMs = spaceRestMs
 
 /** One form's fade while a title changes form: `delayMs` after the change starts, over `ms`. */
-export type TitleFade = { delayMs: number; ms: number }
+type TitleFade = { delayMs: number; ms: number }
 
 /**
  * How a row's title fades from one form to the other, its closed form and its open form, which wrap at different

@@ -1,37 +1,71 @@
-import { AWAY_MS, leftAtOf, noteSince } from '../domain/presence'
-import {
-  awayWorkOf,
-  emptyAwayNote,
-  hasAwayCallFailed,
-  hasUncoveredChange,
-  isAwayCallRunning,
-  movedAt,
-} from '../domain/away-note'
+import { absenceOf, AWAY_MS, isNoteOver, lastHereOf, leftAtOf, movesOf, noteSince } from '../domain/presence'
+import { awayWorkOf, emptyAwayNote, hasUncoveredChange, movedAt } from '../domain/away-note'
+import { isToldBy, moveThatRead, noteShownFrom } from '../domain/note-read'
 import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
 import { isChoiceId } from '../domain/choices'
 import { isReplySent } from '../view/choice-reply'
+import { noteSubject } from '../view/note-choices'
 import { SETTLED_MS } from '../view/timing'
-import type { Absence, ActiveTurn, AwayNote, Exchange, LastAction, Ledger, Session, SessionStatus } from '../../types'
+import type { ListInput } from '../view/timing'
+import type {
+  Absence,
+  ActiveTurn,
+  AwayNote,
+  Decision,
+  Exchange,
+  LastAction,
+  LastHere,
+  Ledger,
+  Move,
+  Session,
+  SessionStatus,
+} from '../../types'
 
 /** How often a running turn saves that it is still active. */
 const TURN_SEEN_MS = 60_000
 
 type Watched = { ledger: Ledger } & Pick<Session, 'presence' | 'lastActions'>
 
+/** The absence from `before` that a message or press ended at `at`. Its note is read, and stays whole, when nothing changed since they looked. */
+function cameBack(s: Watched, before: LastHere, at: number, isInNote: boolean): Absence {
+  const note = noteSince(s, before)
+  const back: Absence = {
+    ...before,
+    read: null,
+    endedAt: at,
+    moves: isInNote ? [] : [{ at, hereBefore: before.at }],
+    ...(note ? { note } : {}),
+  }
+  const o = s.ledger.overview
+  const hasNews = o !== null && hasUncoveredChange(o, back, null, at)
+  if (note?.seenTo === undefined || hasNews) return back
+  const { seenTo: _, ...wholeNote } = note
+
+  return { ...back, read: { at }, note: wholeNote }
+}
+
+/** How many of the person's last moves an absence keeps. A note they never read can see an hour of them. */
+const MOVES_KEPT = 20
+
 /**
  * The person sent a message they typed, or pressed something, at `at`. The first one after `AWAY_MS` or longer starts a
- * visit, whose note says what changed since the one before it.
+ * visit, whose note says what changed since the one before it. A later one ends that note, as
+ * `core/domain/presence.ts:noteEndsAt` says, unless it is a press in the note itself.
  */
-export function personHere<S extends Watched>(s: S, at: number): S {
+export function personHere<S extends Watched>(s: S, at: number, isInNote = false): S {
   const before = leftAtOf(s)
   if (before !== null && at < before.at) return s
+  const last = s.presence.back ?? null
   const isBack = before !== null && at - before.at >= AWAY_MS
-  const note = isBack ? noteSince(s, before) : undefined
-  const back = isBack ? { back: { ...before, read: null, endedAt: at, ...(note ? { note } : {}) } } : {}
+  const move: Move = { at, hereBefore: before?.at ?? at }
+  const keepsEnd = isInNote || (last !== null && isNoteOver(s, last, at))
+  const back = isBack
+    ? cameBack(s, before, at, isInNote)
+    : last && { ...last, moves: keepsEnd ? movesOf(s, last) : [...movesOf(s, last), move].slice(-MOVES_KEPT) }
   const { awayNote: _, ...presence } = s.presence
 
-  return { ...s, presence: { ...presence, ...back, lastHere: { at } } }
+  return { ...s, presence: { ...presence, ...(back ? { back } : {}), lastHere: { at } } }
 }
 
 /**
@@ -43,10 +77,12 @@ function choicesShown<S extends Watched>(s: S, endedAt: number, madeBy: number):
   const decided = o?.decided ?? []
   const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy)
   const seenBefore = o?.decidedSeenAt ?? -Infinity
-  const isAnyNew = decided.some(d => d.at > seenBefore && d.at <= seenUpTo)
-  if (o === null || !isAnyNew) return s
+  const isNewlySeen = (d: Decision) => d.at > seenBefore && d.at <= seenUpTo
+  if (o === null || !decided.some(isNewlySeen)) return s
 
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, decidedSeenAt: seenUpTo } } }
+  const counted = decided.map(d => (isNewlySeen(d) ? { ...d, seenAt: endedAt } : d))
+
+  return { ...s, ledger: { ...s.ledger, overview: { ...o, decided: counted, decidedSeenAt: seenUpTo } } }
 }
 
 /** `s` with each reply to a choice pressed by `pressedBy` counted as seen when it showed as sent for `LOOK_MIN_MS` before `endedAt`. */
@@ -56,7 +92,7 @@ function repliesShown<S extends Watched>(s: S, endedAt: number, pressedBy: numbe
     isChoiceId(id) && last.isResultSeen !== true && last.at <= seenUpTo && isReplySent(last, endedAt)
   const seen = Object.entries(s.lastActions).filter(isNewlySeen)
   if (seen.length === 0) return s
-  const marked = seen.map(([id, last]) => [id, { ...last, isResultSeen: true as const }])
+  const marked = seen.map(([id, last]) => [id, { ...last, isResultSeen: true as const, resultSeenAt: endedAt }])
 
   return { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(marked) } }
 }
@@ -105,35 +141,83 @@ export function heldAnswerReleased<S extends Pick<Session, 'presence'>>(s: S): S
 }
 
 /**
- * Whether a look that ended at `endedAt` told the person all that `note`, as the look drew it, will say of `absence`. That
- * a call failed is all it will say of the changes that call read.
+ * `after` with the note counted as read by a look from `startedAt` to `endedAt` that showed all the note in `before`
+ * says. They have read the note by the time they do something under the look, so a look another app reports late still
+ * ends it then, and brings back none that ended. While they have done nothing since they left, the note stays unread and
+ * holds how far they have read.
  */
-function isToldBy(note: AwayNote | undefined, absence: Absence, { ledger }: Watched, endedAt: number): boolean {
-  const isStillWriting = Boolean(note?.held) || isAwayCallRunning(note, endedAt)
-  const hasChange = ledger.overview !== null && hasUncoveredChange(ledger.overview, absence, null, endedAt)
+function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: number, endedAt: number): S {
+  const absence = absenceOf(before, startedAt)
+  if (absence === null || absence.read !== null) return after
+  const isShown = endedAt - noteShownFrom(absence, startedAt) >= LOOK_MIN_MS
+  if (!isShown || !isToldBy(absence.note, absence, after, endedAt)) return after
+  const { back } = after.presence
+  if (absence.endedAt === undefined) {
+    const seenTo = absence.note?.answer?.coversTo ?? endedAt
+    const note = { ...(noteSince(after, absence) ?? emptyAwayNote(absence.at)), seenTo }
+    return { ...after, presence: { ...after.presence, awayNote: note } }
+  }
+  if (!back || isNoteOver(before, absence, endedAt)) return after
+  const readBy = moveThatRead(before, absence, at => (at <= endedAt ? startedAt : null))
+  const read = { at: readBy?.at ?? endedAt }
 
-  return !isStillWriting && (!hasChange || Boolean(note?.answer) || hasAwayCallFailed(note, endedAt))
+  return { ...after, presence: { ...after.presence, back: { ...back, moves: movesOf(before, absence), read } } }
+}
+
+/** A look at the Status, or the part of one up to a message or press at `endedAt`. `listInput` is the person's use of the page then. */
+type CountedLook = { startedAt: number; endedAt: number; choicesMadeBy: number; listInput: ListInput | null }
+
+/**
+ * What `look` showed, counted as seen in `after`. `before` is the session the look drew. A choice that a note kept in
+ * place left out `LOOK_MIN_MS` before the end was not shown long enough to count. The person can have kept the note in
+ * place since an earlier look, when they left the app and came back with the pointer still on it.
+ */
+function lookCounted<S extends Watched>(before: Watched, after: S, look: CountedLook): S {
+  const { startedAt, endedAt, choicesMadeBy, listInput } = look
+  if (endedAt - startedAt < LOOK_MIN_MS) return after
+  const keptFrom = (shownSince: number): number =>
+    noteSubject(before, endedAt - LOOK_MIN_MS, { shownSince, listInput }).keptSince ?? Infinity
+  const useBegan = Math.min(startedAt, listInput?.since ?? startedAt)
+  const drawnMadeBy = Math.min(choicesMadeBy, keptFrom(startedAt), keptFrom(useBegan))
+  const seen = repliesShown(choicesShown(after, endedAt, drawnMadeBy), endedAt, choicesMadeBy)
+
+  return withNoteRead(before, seen, startedAt, endedAt)
+}
+
+/** The person's use of the page in the look under way, as its tab last sent it. */
+export const lookInput = (s: Pick<Session, 'ledger'>): ListInput | null => s.ledger.overview?.look?.listInput ?? null
+
+/**
+ * The person pressed something at `at`. With the Status open, they have read its note by then, and seen the choices made
+ * before they were last here. Sentences that arrived under the look stay folded, so nothing moves under the press.
+ * `listInput` is as in `CountedLook`.
+ */
+export function personPressed<S extends Watched>(
+  s: S,
+  at: number,
+  isInNote: boolean,
+  listInput: ListInput | null = lookInput(s),
+): S {
+  const startedAt = s.ledger.overview?.look?.startedAt ?? null
+  const choicesMadeBy = lastHereOf(s)?.at ?? -Infinity
+  const look = startedAt === null || isInNote ? null : { startedAt, endedAt: at, choicesMadeBy, listInput }
+  const read = look === null ? s : lookCounted(s, s, look)
+
+  return personHere(read, at, isInNote)
 }
 
 /**
- * The Status showed from `startedAt` to `endedAt`, long enough to be a look or not. A look counts a visit's note as
- * read when it ended after the absence the note tells of and the look drew its sentences, and each choice
- * made by `choicesMadeBy` as seen, with the replies sent by then.
+ * The Status showed from `startedAt` to `endedAt`, long enough to be a look or not. A look counts the note as read, as
+ * `withNoteRead` says, and each choice made by `choicesMadeBy` as seen, with the replies sent by then.
  */
-export function noteShown<S extends Watched>(s: S, startedAt: number, endedAt: number, choicesMadeBy = endedAt): S {
-  const ready = heldAnswerReleased(s)
-  const isLook = endedAt - startedAt >= LOOK_MIN_MS
-  if (!isLook) return ready
-  const seen = repliesShown(choicesShown(ready, endedAt, choicesMadeBy), endedAt, choicesMadeBy)
-  const { back } = seen.presence
-  const isNoteRead =
-    back != null &&
-    back.read === null &&
-    isToldBy(s.presence.back?.note, back, seen, endedAt) &&
-    endedAt - back.at >= AWAY_MS
-  if (!isNoteRead) return seen
-
-  return { ...seen, presence: { ...seen.presence, back: { ...back, read: { at: endedAt } } } }
+export function noteShown<S extends Watched>(
+  s: S,
+  startedAt: number,
+  endedAt: number,
+  choicesMadeBy = endedAt,
+  listInput: ListInput | null = null,
+): S {
+  return lookCounted(s, heldAnswerReleased(s), { startedAt, endedAt, choicesMadeBy, listInput })
 }
 
 /**

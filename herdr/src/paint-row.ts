@@ -1,7 +1,13 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { ANSWER_REACH_PT, CONTROL_REACH_PT, LINE_LEADING_PT, OPEN_TRUNK_TOP_PT } from '../../core/view/layout'
+import {
+  ANSWER_REACH_PT,
+  CONTROL_REACH_PT,
+  LINE_LEADING_PT,
+  OPEN_TRUNK_TOP_PT,
+  WIDEST_AGES,
+} from '../../core/view/layout'
 import { HELD_STEP_LINES } from '../../core/view/projects-page'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
@@ -13,6 +19,7 @@ import {
   BOX_RADIUS,
   INSET,
   LINE_HEIGHT,
+  MARK_W,
   hoverFillOf,
   pressedFillOf,
   pressedOverOf,
@@ -46,6 +53,7 @@ import {
 import { ownPressEl } from './paint-guard'
 import { bodyLineEl } from './paint-body-line'
 import { fromLineEl } from './paint-from-line'
+import { leadEl } from './paint-listed'
 import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import { widthCopyEl } from './paint-width-copy'
@@ -63,18 +71,21 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const shown = swap?.from ?? r
   const x = rowColumns(r, p)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
-  const ageFit = ageFitOf(r, shown, p)
+  const widestAge = shown.age === null ? undefined : p.heights.widthOf(widestAgeKey(r.id))
+  const ageFit = ageFitOf(r, shown, widestAge, p)
+  const shownMark = swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark
   const isAgeUnder = ageFit === 'under'
-  const under = [...sourceEls(r, shown, swap, p), ...(isAgeUnder ? ageEls(r, shown, swap, p, true) : [])]
-  const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, false)
+  const under = [...sourceEls(r, shown, swap, p), ...(isAgeUnder ? ageEls(r, shown, swap, p, null) : [])]
+  const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, widestAge ?? 0)
   const fill = ROW_FILL
   const isMeasuring = ageFit === 'measuring'
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
-    .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
+    .when(!r.isAtEdge, e => e.child(r.lead ? div().flex_none().w(MARK_W) : shownMark))
     .child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
-    .when(ageFit !== null, e => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p)))
+    .when(ageFit !== null, e => e.child(widestWordEl(r, p)))
+    .when(shown.age !== null, e => e.child(widestAgeEl(r, p)))
     .children(beside.map(a => unseenWhile(isMeasuring, a)))
   const sourceLine =
     under.length > 0 ? h_flex().id(`source line ${r.id}`).relative().min_w(0).pl(x.text).children(under) : null
@@ -111,6 +122,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
           if (p.takesClick(e, r.id)) p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx)
         }),
     )
+    .children(r.lead ? [leadEl(r.id, r.lead, shownMark, false, p)] : [])
     .child(titleEl(r, p, line))
     .child(
       sizeEl(
@@ -134,19 +146,14 @@ export function rowEl(r: RowBlock, p: Paint): Element {
 const titleBoxEl = (r: RowBlock, text: Element): Element =>
   h_flex().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text)
 
-/**
- * The widest forms an age takes in its first 99 minutes, as `shortAgo` writes it: "now", and two digits before "m",
- * the widest of its units. An hour or day age has at most two digits for 99 days.
- */
-const WIDEST_AGES = ['now', '00m']
-
 /** Each word of a row's title on a line of its own, so its width is the widest word's. */
 const widestWordEl = (r: RowBlock, p: Paint): Element =>
   widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join('\n'), p)
 
 /**
- * The widest age forms, so the age's place does not change as its digits do. Measuring the age shown would move it
- * between beside and under the title as it grows a digit, and its first draw at a new width would use the old one.
+ * The widest age forms, so the age's place and the title's width do not change as its digits do. Measuring the age
+ * shown would move it between beside and under the title as it grows a digit, and its first draw at a new width would
+ * use the old one.
  */
 const widestAgeEl = (r: RowBlock, p: Paint): Element =>
   widthCopyEl(`widest age ${r.id}`, widestAgeKey(r.id), WIDEST_AGES.join('\n'), p)
@@ -162,16 +169,20 @@ const unseenWhile = (isUnseen: boolean, el: Element): Element => (isUnseen ? el.
  * uses the widths last measured until its own arrive, so a row on screen never hides its words. A title that draws on
  * one line, cut with an ellipsis, breaks no word, so its row waits for no measure. Null when the rule does not apply.
  */
-function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 'measuring' | null {
+function ageFitOf(
+  r: RowBlock,
+  shown: RowBlock,
+  widestAge: number | undefined,
+  p: Paint,
+): 'beside' | 'under' | 'measuring' | null {
   if (shown.age === null) return null
   const swapFrom = p.motion.get(r.id)?.swap?.from ?? null
   const word = p.heights.widthOf(widestWordKey(r.id))
-  const age = p.heights.widthOf(widestAgeKey(r.id))
   const isOneLine = !isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine
-  if (word === undefined || age === undefined) return isOneLine ? null : 'measuring'
+  if (word === undefined || widestAge === undefined) return isOneLine ? null : 'measuring'
   const titleRoom = contentWidth(r, p) - rowColumns(r, p).text
 
-  return word > titleRoom - INSET - age + 0.5 ? 'under' : 'beside'
+  return word > titleRoom - INSET - widestAge + 0.5 ? 'under' : 'beside'
 }
 
 /** `el` fading with the row's form when its age or source changes (`isAgeSwapped`). */
@@ -211,18 +222,20 @@ function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Pai
 /**
  * A row's age, muted, beside its title, or on the line under it where the title's widest word would not fit beside the
  * age (`ageFitOf`), after the row's source when it has one. A hidden age keeps its room beside the title, and takes
- * none under it.
+ * none under it. `besideRoom` is that room's least width, the widest age's, so a title wraps at the same words as its
+ * age ticks, or null for an age under the title.
  */
-function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint, isUnderTitle: boolean): Element[] {
+function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint, besideRoom: number | null): Element[] {
   const { isAgeHidden } = shown
+  const isUnderTitle = besideRoom === null
   if (shown.age === null || (isAgeHidden && isUnderTitle)) return []
   const followsSource = isUnderTitle && shown.source !== undefined
-  const el = div()
+  const text = div()
     .id(`age ${r.id}`)
     .flex_none()
-    .when(!isUnderTitle, a => a.ml(INSET))
     .text_color(p.t.muted)
     .child(followsSource ? `${DOT}${shown.age}` : shown.age)
+  const el = isUnderTitle ? text : text.ml(INSET).min_w(besideRoom).text_right()
 
   return [isAgeHidden ? el.opacity(0) : ageSwappedEl(swap, el)]
 }
@@ -311,10 +324,10 @@ function bodyEls(
 const swapFadeEl = (swap: SwapMotion | null, el: Element): Element =>
   swap ? el.opacity(swap.opacity).transition('opacity', { duration: swap.fadeMs, easing: 'ease-out' }) : el
 
-function replyField(row: RowBlock, p: Paint) {
+function replyField(row: RowBlock, p: Paint, isInert: boolean) {
   const { field } = row
   const pending = row.feedback?.pendingReply
-  if (!field || !pending || p.input(field.rowId)?.value().trim() !== pending) return field
+  if (!field || !pending || p.input(field.rowId, isInert)?.value().trim() !== pending) return field
   const buttons = field.buttons.map(b => (b.does.is === 'send' ? { ...b, isOut: true } : b))
 
   return { ...field, buttons }
@@ -366,7 +379,7 @@ function panelEl(
     trunkTop: under.length ? 0 : controlsTrunkTop,
     color,
   })
-  const field = replyField(from, p)
+  const field = replyField(from, p, isInert)
   const endGap = under.length === 0 ? LINE_LEADING_PT : undefined
   const actionsEndGap = from.field ? undefined : endGap
   const buttonLines = () =>

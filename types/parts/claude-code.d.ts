@@ -60,6 +60,8 @@ export type PressOut = {
   lastBefore: string
   /** The input that pressed. A click that closes its row guards the row the cursor moves to. */
   by: InputKind
+  /** What the row asked when it was pressed, as `askedOf` hashes it. Missing on a PR's row and a press an older version saved. */
+  asked?: string
 }
 
 /** A look's interaction state, which the shared controller in `core/view/ui-controller.ts` keeps. */
@@ -89,6 +91,8 @@ export type UiState = {
   selection: Record<Tab, UiCursor>
   statusSelection: string | null
   waitingSeen: Partial<Record<Tab, string[]>>
+  /** The row each tab opened by itself at the last read. Missing on a state saved before the inbox kept it. */
+  openedByItself?: Partial<Record<Tab, string | null>>
   heldClose: Partial<Record<Tab, string>>
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
   restoring: {
@@ -125,11 +129,12 @@ export type UiState = {
   nextPressId: number
   sentReplies: Record<string, SentReply>
   notes: Record<string, RowNote>
-  errors: Record<string, { text: string; at: number }>
+  /** Why a press on each row failed, with what the row asked when it was pressed, as `PressOut` has it. */
+  errors: Record<string, { text: string; at: number; asked?: string }>
   notice: { text: string; at: number; isError: boolean } | null
 
-  /** When the person's use of the list began and when it last went on. */
-  listInput: { since: number; last: number } | null
+  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note. */
+  listInput: { since: number; last: number; isOnNote?: true } | null
   undoSeen: Record<string, number>
 
   demoReplies: { pressId: number; dueAt: number }[]

@@ -48,10 +48,12 @@ import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/v
 import type { OutsideSession } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
-import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { button, emptyBlock, sessionButtons } from './blocks'
 import { agedText } from './press-line'
-import type { Block, Button, Does, LineBlock, Mark, RowBlock, Tone } from './blocks'
+import type { Block, Button, Does, Mark, RowBlock, Tone } from './blocks'
+import type { LineBlock } from './note-block'
 import type { LookScreen, LookUi } from './draw'
+import { spansOf } from './styled-words'
 
 const LOOK = 'herdr'
 
@@ -391,17 +393,21 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected'>): B
   const ownRefs = prs.drawn.map(d => d.pr.ref)
   const runs = runPrs(under, ownRefs)
   const shownCount = prs.drawn.length + runs.length
+  const isOverList = screen.projects?.isWhole === true
   const empty = emptyTab(view, {
     tab: 'prs',
     place: PLACE,
     drawn: shownCount,
     isFetchingPrs: screen.isFetchingPrs,
     unreadSessions: under?.page.unreadSessions ?? 0,
+    isOverList,
   })
   if (empty) {
     const refresh = empty.under?.is === 'pr-refresh' ? refreshParts(screen, empty.under.refresh) : null
 
-    return [emptyBlock('prs', empty, refresh && { id: PR_REFRESH_ID, ...refresh, field: null })]
+    const parts = refresh && { id: PR_REFRESH_ID, ...refresh, field: null }
+
+    return [emptyBlock('prs', empty, parts, isOverList ? 'over list' : 'middle')]
   }
   const presses: PressState = { lastActions: view.lastActions, turns: view.turns, now: screen.now }
   const notice = ghNoticeOf(prs.gh)

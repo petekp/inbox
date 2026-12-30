@@ -1,11 +1,12 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import type { SameFindings } from '../../core/view/same-findings'
 import type { PressedRow } from '../../core/view/still-page'
 import type { SettledRow } from '../../core/view/scoped-settled'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
-import type { NextByTab } from './draw-next-row'
+import type { DrawnProjects } from './draw-project-list'
 import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
@@ -22,11 +23,22 @@ type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly 
 export type RowSession = Readonly<
   Pick<
     CachedSession,
-    'homeKey' | 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'pressed' | 'summary' | 'summarized'
+    | 'homeKey'
+    | 'terminal'
+    | 'machine'
+    | 'ended'
+    | 'held'
+    | 'readable'
+    | 'view'
+    | 'pressed'
+    | 'summary'
+    | 'summarized'
+    | 'askedAtResponse'
+    | 'pointDrafts'
   >
 > & { readonly queue: RowQueue }
 
-/** Where a session's page draws rows of other sessions: those of the sessions it runs, and the next one that needs the person. */
+/** Where a session's page draws rows of other sessions: those of the sessions it runs, and those in the list of projects. */
 export type TabRows = {
   /** The tab it shows, which has only its own rows built. */
   tab: ShownTab
@@ -35,12 +47,10 @@ export type TabRows = {
   /** Whether the page's session runs others, whose rows it draws among its own. */
   hasRuns: boolean
   /**
-   * Which row of the sessions the page does not list it draws: none, the one it shows while the person uses it, or on a
-   * tab with no row of the page's session any that waits.
+   * What it draws of the person's projects: none, only the rows the person uses, or on a tab with nothing of the page's
+   * session the whole list.
    */
-  nextUse: 'none' | 'kept' | 'any'
-  /** Whether Herdr saved that some session once had a row for the tab. */
-  wasTabUsed: boolean
+  projectsUse: 'none' | 'kept' | 'all'
 }
 
 /**
@@ -53,6 +63,9 @@ export type RowInputs = TabRows &
     scope: Scope
     listed: Listed
     tree: SessionTree
+    /** The findings of two sessions that name the same fault. */
+    same: SameFindings
+    rowless: readonly SessionKey[]
     sessions: ReadonlyMap<SessionKey, RowSession>
     /** The rows a press settled that keep their place. */
     settled: SettledBySession
@@ -76,14 +89,14 @@ export type RowInputs = TabRows &
     resumeAll: ResumeAllDraw
     /** The rows of the last finished draw, which say where the cursor of a row that closed goes. */
     lastRowIds: readonly string[]
-    /** The next session's row the last finished draws showed on each tab, which stays while it waits. */
-    lastNextByTab: NextByTab
+    /** The list of projects as the last finished draw that had it showed it. */
+    lastProjects: DrawnProjects
     /** The rows of other sessions the person put away from the empty tabs. */
     putAway: PutAwayDraw
   }
 
 export function sessionInputs(
-  { summaries, degraded, unread, terminals, tree, followedKey }: Sessions,
+  { summaries, degraded, unread, terminals, tree, followedKey, same, rowless }: Sessions,
   provider: HerdrProvider,
   settled: SettledViews,
 ) {
@@ -96,6 +109,8 @@ export function sessionInputs(
     listed: { summaries, degraded, unread, terminals },
     sessions,
     tree,
+    same,
+    rowless,
     followedKey,
     settled: settled.rowsBySession(sessions.values()),
     broughtBack: settled.broughtBack,
@@ -115,7 +130,9 @@ const replaced = { isSame: (kept: unknown, now: unknown) => kept === now }
  */
 const heard = { isSame: () => true }
 
-const byText = { isSame: (kept: unknown, now: unknown) => JSON.stringify(kept) === JSON.stringify(now) }
+const byText = {
+  isSame: (kept: unknown, now: unknown) => kept === now || JSON.stringify(kept) === JSON.stringify(now),
+}
 
 const items = {
   isSame: (kept: readonly unknown[], now: readonly unknown[]) =>
@@ -162,6 +179,8 @@ const SESSION: Rules<RowSession> = {
   pressed: heard,
   summary: replaced,
   summarized: replaced,
+  askedAtResponse: replaced,
+  pointDrafts: replaced,
   queue: fieldsOf<RowQueue>({ lines: replaced, outs: replaced }),
 }
 
@@ -170,11 +189,12 @@ const INPUTS: Rules<RowInputs> = {
   tab: replaced,
   hasOwnRow: replaced,
   hasRuns: replaced,
-  nextUse: replaced,
-  wasTabUsed: replaced,
+  projectsUse: replaced,
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
+  same: replaced,
+  rowless: items,
   sessions: mapOf(fieldsOf(SESSION)),
   settled: mapOf<readonly SettledRow[]>(replaced),
   broughtBack: replaced,
@@ -193,7 +213,7 @@ const INPUTS: Rules<RowInputs> = {
   resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
   /** Only a cursor on no row reads these, and `rowsFor` compares them then. */
   lastRowIds: { isSame: () => true },
-  lastNextByTab: byText,
+  lastProjects: byText,
   putAway: byText,
   still: replaced,
   pressedRows: mapOf<PressedRow>(replaced),

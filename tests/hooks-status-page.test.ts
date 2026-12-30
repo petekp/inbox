@@ -191,7 +191,7 @@ const scrollKeyOf = async (id: string) => {
 }
 
 for (const look of ['terminal', 'desktop'] as const)
-  test(`in the ${look} look, View on a Status row draws the PR or ask it opens where the pane scrolls`, async ($, on) => {
+  test(`in the ${look} look, View on a Status row draws the ask it opens where the pane scrolls`, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     world($, on, [])
     w.paneState = { isShown: true, isFocused: true }
@@ -208,7 +208,6 @@ for (const look of ['terminal', 'desktop'] as const)
       return click(pane, { x: before.reduce((sum, t) => sum + t.width + gap, 0), y: 1, in: 'tabs' })
     }
     for (const [button, landed] of [
-      ['show-row-m2-pr:acme/visor#31', 'view-pr:acme/visor#31'],
       ['show-row-m3-d11', 'view-d11'],
       ['show-row-loose-d17', 'view-d17'],
     ] as const) {

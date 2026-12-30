@@ -7,6 +7,8 @@ import { chmod, lstat, mkdir, readFile, unlink, realpath } from "node:fs/promise
 import { join } from "node:path";
 
 // ../core/domain/status-limits.ts
+var DECIDED_KEPT = 10;
+var DECIDED_SAVED = 2 * DECIDED_KEPT;
 var MILESTONES_MIN = 2;
 var AGENT_MILESTONES_MAX = 12;
 var GOAL_LEFT_MS = 30 * 6e4;
@@ -272,6 +274,26 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 // ../core/domain/reply-parse.ts
 var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+
+// ../core/domain/presence.ts
+var AWAY_MS = 4 * 60 * 6e4;
+var UNREAD_NOTE_MS = 60 * 6e4;
+function listInputOf(raw) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { since, last, isOnNote } = raw;
+  const isTime2 = (x) => typeof x === "number" && Number.isFinite(x);
+  if (!isTime2(since) || !isTime2(last)) return null;
+  return isOnNote === true ? { since, last, isOnNote } : { since, last };
+}
+
 // ../core/domain/point-answers.ts
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === void 0 || typeof a.on.preview === "string");
@@ -327,6 +349,32 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/choices.ts
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+
+// ../core/domain/preconditions.ts
+var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
+var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isText = (x) => typeof x === "string" && x.length <= 1e3;
+function isPrecondition(x) {
+  if (!isRecord2(x)) return false;
+  switch (x.kind) {
+    case "row-version":
+      return isText(x.row) && isText(x.version);
+    case "pr-head-sha":
+      return isText(x.ref) && isText(x.sha);
+    case "expires-at":
+      return typeof x.at === "number" && Number.isFinite(x.at);
+    default:
+      return false;
+  }
+}
+function preconditionsOf(raw) {
+  if (raw === void 0) return [];
+  return Array.isArray(raw) && raw.length <= 16 && raw.every(isPrecondition) ? raw : null;
+}
+
 // ../core/domain/clipboard-steps.ts
 var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
 var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
@@ -336,21 +384,6 @@ var TEXT_FORMS = [
   new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
 ];
 var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
-
-// ../core/domain/choices.ts
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
-
-// ../core/domain/conversation.ts
-var FENCE = "```";
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
-
-// ../core/domain/presence.ts
-var AWAY_MS = 4 * 60 * 6e4;
 
 // ../core/domain/away-note.ts
 var AWAY_CALL_EVERY_MS = 60 * 6e4;
@@ -671,12 +704,6 @@ var NO_BREAK_SPACE = String.fromCharCode(160);
 
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;
-function listInputOf(raw) {
-  if (typeof raw !== "object" || raw === null) return null;
-  const { since, last } = raw;
-  const isTime2 = (x) => typeof x === "number" && Number.isFinite(x);
-  return isTime2(since) && isTime2(last) ? { since, last } : null;
-}
 var RUNNING_FRAME_MS = 300;
 var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 
@@ -790,29 +817,6 @@ function herdrTarget(env) {
 }
 var HERDR_FORMAT = 1;
 
-// ../core/domain/preconditions.ts
-var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
-var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-var isText = (x) => typeof x === "string" && x.length <= 1e3;
-function isPrecondition(x) {
-  if (!isRecord2(x)) return false;
-  switch (x.kind) {
-    case "row-version":
-      return isText(x.row) && isText(x.version);
-    case "pr-head-sha":
-      return isText(x.ref) && isText(x.sha);
-    case "expires-at":
-      return typeof x.at === "number" && Number.isFinite(x.at);
-    default:
-      return false;
-  }
-}
-function preconditionsOf(raw) {
-  if (raw === void 0) return [];
-  return Array.isArray(raw) && raw.length <= 16 && raw.every(isPrecondition) ? raw : null;
-}
-
 // ../core/remote/herdr-press-file.ts
 var isRanPart = (x) => isRecord3(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
 var PRESS_TARGETS = {
@@ -904,7 +908,11 @@ function pressFile(text) {
   if (typeof file.id !== "string" || file.id === "") return { ok: false, reason: "no id" };
   if ("look" in file) {
     const reason2 = lookProblem(file.look);
-    return reason2 ? { ok: false, reason: reason2 } : { ok: true, file };
+    if (reason2) return { ok: false, reason: reason2 };
+    const read2 = file;
+    const { listInput: rawInput, ...look } = read2.look;
+    const listInput = listInputOf(rawInput);
+    return { ok: true, file: { ...read2, look: { ...look, ...listInput && { listInput } } } };
   }
   if ("prsShown" in file) {
     return isRecord3(file.prsShown) && isTime(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };

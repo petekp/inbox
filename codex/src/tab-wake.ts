@@ -7,17 +7,14 @@ import { hasScrolledSince, scrollToNearest } from './tab-scroll'
 import { heldAfterEndsAt } from './tab-held-after'
 
 /**
- * Scrolls the open row, or the PR block `id` names, into view, and again once its height has come to rest unless the
- * person has scrolled since.
+ * Scrolls the open row into view, and again once its height has come to rest unless the person has scrolled since.
  */
-export function revealRow(id: string) {
+export function revealRow() {
   if (tabState.isDisposed) return
   const reveal = () => {
     if (tabState.isDisposed) return
     const open = [...root.querySelectorAll('.row.selected')].find(r => !r.closest('.form-left'))
-    const prBlock = [...root.querySelectorAll<HTMLElement>('.pr-entry')].find(b => b.dataset.id === id)
-    const target = open ?? prBlock
-    if (target) scrollToNearest(target, !drawsAtRest())
+    if (open) scrollToNearest(open, !drawsAtRest())
   }
   const revealedAt = performance.now()
   reveal()

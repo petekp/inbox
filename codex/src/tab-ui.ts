@@ -91,9 +91,8 @@ export const selectedId = (t: Tab): string | null => {
 /** Scrolls to the row the controller revealed, once it draws open. tab.tsx calls it after each draw. */
 export function afterDraw() {
   if (pendingReveal === null || isLeaving(pendingReveal.closedId)) return
-  const { id } = pendingReveal
   pendingReveal = null
-  revealRow(id)
+  revealRow()
 }
 
 /** A refused press's text on row `id`, while it shows. */
@@ -432,7 +431,13 @@ export async function read() {
   try {
     const next = await callTool<View>(
       'inbox_view',
-      { demo: tabState.isDemo, tab: tabState.ui.tab, ...readHolds(), shownRows: takeShownRows() },
+      {
+        demo: tabState.isDemo,
+        tab: tabState.ui.tab,
+        ...readHolds(),
+        shownRows: takeShownRows(),
+        isInView: document.visibilityState === 'visible',
+      },
       READ_TIMEOUT_MS,
     )
     if (tabState.isDisposed || generation !== tabState.viewGeneration) return
@@ -516,7 +521,7 @@ document.addEventListener(
     noteSight()
     if (document.visibilityState === 'hidden') saveTyped()
     dispatch([{ type: 'visible', isVisible: document.visibilityState === 'visible' }], { isDrawn: false })
-    if (document.visibilityState === 'visible') void read()
+    void read()
   },
   { signal: instanceAbort.signal },
 )

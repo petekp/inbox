@@ -1,4 +1,4 @@
-import type { RowWait } from '../../core/view/action-plan'
+import type { RowWait } from '../../core/view/open-row'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { ROW_COPY } from '../../core/view/rows'
@@ -17,7 +17,6 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import { namedPart, partOf } from './sent-words'
 import { rowSignature } from './out'
 import type { Out } from './out'
-import { foldClickOpens } from './fold-all'
 import type { SendOptions } from './press-queue'
 import type { HeldRead } from './reads'
 
@@ -60,7 +59,12 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
-  heldRows: Object.keys(heldReplies(ui)),
+  holds: {
+    replies: heldReplies(ui),
+    shownSince: ui.shownSince,
+    timesAway: ui.timesAway,
+    listInput: ui.listInput,
+  },
   drafts: ui.drafts,
 })
 
@@ -72,12 +76,10 @@ function changeEvents(c: ViewChange, by: InputKind): UiEvent[] {
 }
 
 /**
- * The events a button's press sends. With `isAll`, a fold's button folds or opens every fold of the tab. A field opens
- * with its draft, or with the button's text when it has none, as the goal's Edit gives the goal.
+ * The events a button's press sends. A field opens with its draft, or with the button's text when it has none, as the
+ * goal's Edit gives the goal.
  */
-export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false): UiEvent[] {
-  const opening = isAll ? foldClickOpens(d, ui) : null
-  if (opening !== null) return [{ type: 'fold-all', isOpening: opening }]
+export function buttonEvents(d: Does, ui: UiState, by: InputKind): UiEvent[] {
   if (d.is === 'view') return changeEvents(d.change, by)
   if (d.is === 'press') return [{ type: 'press', press: d.press, by }]
   if (d.is === 'type') {
@@ -147,14 +149,16 @@ export function pressSending(
 }
 
 /** The events of typing in a field, which move nothing. */
-export const TYPING_EVENTS: ReadonlySet<UiEvent['type']> = new Set(['edit-draft', 'point-comment'])
+const TYPING_EVENTS: ReadonlySet<UiEvent['type']> = new Set(['edit-draft', 'point-comment'])
+
+/** The events that change nothing the look draws at once. */
+export const UNDRAWN_EVENTS: ReadonlySet<UiEvent['type']> = new Set([...TYPING_EVENTS, 'list-input', 'note-pointer'])
 
 /**
  * Whether `e` is the person's own key or click in the look, which may give the keys to a field it opens. A pointer
  * moving over the list and typing are the person's too, but move nothing.
  */
-export const isLookMove = (e: UiEvent): boolean =>
-  PERSON_EVENTS.has(e.type) && !TYPING_EVENTS.has(e.type) && e.type !== 'list-input'
+export const isLookMove = (e: UiEvent): boolean => PERSON_EVENTS.has(e.type) && !UNDRAWN_EVENTS.has(e.type)
 
 /** Whether `e` only presses a button, which leaves the selection, the folds and the page as they are. */
 export const isPressOnly = (e: UiEvent): boolean => e.type === 'press' || e.type === 'undo-key'

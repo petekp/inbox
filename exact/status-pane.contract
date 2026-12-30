@@ -1,14 +1,18 @@
-use Inbox, StatusAction from "./model.contract"
+use Inbox, StatusAction, StatusSince, VisualPr from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"
 use StatusRowView from "./status-row.contract"
+use isEmptyStatus from "./project-list.contract"
 use StatusSummary from "./status-summary.contract"
 use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
 
 component StatusPane
   props
     inbox: Inbox
+    opens: VisualPr[]
+    note: StatusSince
+    onNoteHover: action
     pending: bool
     compact: bool
     prefix: string
@@ -50,9 +54,8 @@ component StatusPane
   action pressHeading(a: StatusAction)
     if not (a.disabled or pending or (a.key != "" and readOnly))
       onItem(a)
-  derive isEmptyStatus = not inbox.statusHasGoal and inbox.statusLabel == "" and inbox.statusRows.length == 0 and inbox.statusDetail != ""
   view
-    if isEmptyStatus
+    if isEmptyStatus(inbox)
       column padding="36px 24px" gap=8 align-items="center"
         if inbox.statusError != ""
           text inbox.statusError color="tone.needsYou" text-align="center" max-width=360
@@ -97,7 +100,7 @@ component StatusPane
               text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced, holds)
             if inbox.statusDetail != ""
               text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced, holds)
-            StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, since=inbox.statusSince, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, note=note, isNoteHeld=(inbox.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
         column gap=0 -exact-layout-transition=rowLayout(reduced, holds)
           for s in inbox.statusRows key=s.id
-            StatusRowView(s=s, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+            StatusRowView(s=s, opens=opens, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)

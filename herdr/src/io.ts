@@ -7,6 +7,7 @@ import { PointPictures } from './point-pictures'
 import { claimedPath } from './queue-io'
 import type { QueueIo } from './queue-io'
 import type { HereIo } from './run-here'
+import type { SameIo } from './same-finds'
 import type { TypedIo } from './typed-files'
 
 type Ran = { code: number; stdout: string; stderr: string }
@@ -144,9 +145,13 @@ export function herdrIo(calls: HerdrCalls) {
     copy: text => cx.write_to_clipboard(text),
   })
 
+  const typedIo = typedIoOn(calls)
+  const sameIo: SameIo = { ...typedIo, path: () => joinPath(calls.appHome(), 'inbox', 'finds', 'same.json') }
+
   return {
     queueIo,
-    typedIo: typedIoOn(calls),
+    typedIo,
+    sameIo,
     pictures: new PointPictures({
       home: () => calls.appHome(),
       run: herdrRun,

@@ -31,7 +31,7 @@ import { goToTerminal } from './go-there'
 import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
-import { openField, typeAhead, type OpenField } from './paint-field'
+import { leaveField, openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
 import { PaneSight, cameBack, hearInSight, hide, lookAtPane, readAtRest, readHooksOf } from './pane-sight'
 import { ReducedMotion } from './reduced-motion'
@@ -60,20 +60,19 @@ import { checkingOf, startBackground } from './background'
 import { startLinkReport } from './link-report'
 import { startPanelRequests } from './panel-requests'
 import type { PageWork } from './paint-page'
-import { UsedTabs } from './used-tabs'
 import { labelOwnPanel } from './own-panel-label'
 import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
 const calls = { exec, hc, readTextFile, writeTextFile, home, appHome }
-const { queueIo, typedIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls)
+const { queueIo, typedIo, sameIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls)
 
 const isChecking = checkingOf(herdr)
 
 const focusedTerminal = () => focused()?.terminal ?? null
 
 export default class Inbox extends View implements PagePane {
-  static store = new SessionStore(typedIo)
+  static store = new SessionStore(typedIo, sameIo)
   tab: string | null = null
   private readonly ownTab = new OwnTab(herdr)
   last: string | null = null
@@ -84,6 +83,7 @@ export default class Inbox extends View implements PagePane {
   paneWidth = Infinity
   width = new PaneWidth(herdr, () => this.pane, isChecking)
   input: OpenField | null = null
+  leftField: OpenField | null = null
   focus: FocusHandle | null = null
   /** Whether the open field went while the person typed in it, so the keys still coming were meant for it. */
   isFieldLost = false
@@ -112,7 +112,6 @@ export default class Inbox extends View implements PagePane {
   })
   private readonly keyMoves = new KeyMoves(this)
   look = new LookReports()
-  usedTabs = new UsedTabs(herdr)
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
@@ -244,7 +243,7 @@ export default class Inbox extends View implements PagePane {
     this.checkField()
     const at = focusedTerminal()
     const isInTerminal = at !== null && at !== this.input?.terminal
-    if (this.isMoved && isInTerminal && this.input?.owner !== this.pages.fieldOwner) this.releaseField()
+    if (this.isMoved && isInTerminal && this.input?.owner !== this.pages.fieldOwner) leaveField(this)
     const isHelpMove = isPageChosen && left.isHelpShown !== pages.isHelpShown
     const hasPaneKeys = this.focus?.is_focused() === true
     const hadKeys = this.input?.hasKeys === true || (hasPaneKeys && this.isTypedOn)
@@ -344,7 +343,7 @@ export default class Inbox extends View implements PagePane {
     if (typing === null) this.replyDue = null
     if (!this.isFieldStale()) return
     const hadField = this.input !== null
-    this.releaseField()
+    leaveField(this)
     if (typing === null) {
       if (!hadField || !takesKeys) return
       this.isFieldLost = !isByPerson
@@ -378,11 +377,6 @@ export default class Inbox extends View implements PagePane {
     const { typing, fieldOwner } = this.pages
     if (this.input === null) return typing !== null
     return this.input.rowId !== typing || this.input.owner !== fieldOwner
-  }
-
-  private releaseField(): void {
-    if (this.input) this.steps.releaseOnceDrawn(this.input.close())
-    this.input = null
   }
 
   isOnScreen(): boolean {

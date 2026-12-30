@@ -1,5 +1,7 @@
-import { cellWidth, cutForEllipsis } from '../../core/domain/text'
+import { cellWidth } from '../../core/domain/text'
 import { cellStep } from '../../core/view/layout'
+import type { PrLine } from '../../core/view/pr-line'
+import { prParts } from '../../core/view/pr-line-parts'
 import { statusKeyPlan } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
@@ -10,9 +12,9 @@ import type { NameLine } from '../../core/view/status-name-line'
 import type { StatusBranch, StatusRow, StatusStall } from '../../core/view/status-page'
 import { faceLines, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
-import { pageFocus } from './panel-lines'
-import type { ButtonFace } from './panel-lines'
-import { indented, wrapText } from './panel-text'
+import { keyFace, pageFocus } from './panel-lines'
+import { numberCell, numberCells, prPartLines, withEnd } from './panel-pr-line'
+import { indented, pageText, visibleLength, wrapText } from './panel-text'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import type { Style } from './panel'
 
@@ -34,17 +36,7 @@ const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
 }
 
 /** The room for a Status text after a mark at `indent`. */
-export const pageRoom = (indent: number, width: number) => Math.max(1, width - indent - 2 - 1)
-
-/** `text` wrapped to `room` cells, at most `maxLines` lines and cut with an ellipsis past them, each line painted. */
-export function pageText(text: string, room: number, maxLines: number, paint: (t: string) => string): string[] {
-  const wrapped = wrapText(text, room)
-  const lines = wrapped.slice(0, maxLines)
-  if (wrapped.length > lines.length)
-    lines[lines.length - 1] = `${cutForEllipsis(lines.at(-1)!, t => cellWidth(t) <= room)}…`
-
-  return lines.map(l => paint(l))
-}
+const pageRoom = (indent: number, width: number) => Math.max(1, width - indent - 2 - 1)
 
 /** Stands in for each space that joins a name's last word and the words after it, so a wrap never splits them. */
 const GLUE = '\uE000'
@@ -59,18 +51,28 @@ export function pageLine(
   mark: string,
   name: string,
   namePaint: (t: string) => string,
-  { stall = null, text = null }: { stall?: StatusStall | null; text?: string | null } = {},
+  {
+    stall = null,
+    text = null,
+    number = null,
+    selectedId = null,
+  }: { stall?: StatusStall | null; text?: string | null; number?: PrLine | null; selectedId?: string | null } = {},
 ): string[] {
   const { width, style: s } = d
   const textAt = indent + 2
   const room = pageRoom(indent, width)
+  const endCells = number === null ? 0 : numberCells(number)
+  const nameRoom = number === null ? room : Math.max(1, width - textAt - endCells)
   const names = stall
-    ? stalledName(name, stall, room, namePaint, s)
-    : pageText(name, room, STATUS_TEXT_LINES, namePaint)
+    ? stalledName(name, stall, nameRoom, namePaint, s)
+    : pageText(name, nameRoom, STATUS_TEXT_LINES, namePaint)
   const seconds = text ? pageText(text, room, STATUS_TEXT_LINES, s.dim) : []
 
+  const first = `${' '.repeat(indent)}${mark} ${names[0] ?? ''}`
+  const end = number && { text: numberCell(number, d, selectedId), cells: endCells }
+
   return [
-    `${' '.repeat(indent)}${mark} ${names[0] ?? ''}`,
+    end ? withEnd({ text: first, cells: visibleLength(first) }, end, width) : first,
     ...[...names.slice(1), ...seconds].map(l => ' '.repeat(textAt) + l),
   ]
 }
@@ -173,14 +175,7 @@ export function pageButtonLines(
   textAt = PAGE_TEXT_AT,
   between = '',
 ): string[] {
-  const faces = target.keys.map((k): ButtonFace => ({
-    label: k.label,
-    key: isSelected ? k.hotkey : null,
-    isRecommended: false,
-    isFollowUp: false,
-    ...(k.emphasis === 'quiet' ? { isQuiet: true } : {}),
-    ...(k.isOut ? { isOut: true } : {}),
-  }))
+  const faces = target.keys.map(k => keyFace(k, isSelected))
   const focus = isSelected ? pageFocus(target, d.ui) : -1
   const focused = focus < target.keys.length ? focus : -1
 
@@ -204,14 +199,19 @@ export function foldLine(d: Draw, text: string, { isOpen, isSelected, at, paint 
 type FoldLine = { isOpen: boolean; isSelected: boolean; at: number; paint: (t: string) => string }
 
 /** A line on the Status page, laid out as the shared row says. */
-export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string[] {
+export function drawPageRow(row: StatusRow, d: Draw, selectedId: string | null = null): string[] {
+  const isSelected = row.id === selectedId
   const { width, now, style: s } = d
   const at = markAt(row.depth)
   const textAt = at + PAGE_TEXT_AT - PAGE_MARK_AT
   if (row.kind === 'subject') {
     const mark = paintMark(row, now, s)
     const quiet = nameLevelOf(row, 'plain') === 'plain' ? (t: string) => t : s.dim
-    const out = pageLine(d, at, mark, row.name, quiet, { stall: row.stall, text: row.text })
+    const { number, lines } = prParts(row.text, row.prs ?? [])
+    const out = [
+      ...pageLine(d, at, mark, row.name, quiet, { stall: row.stall, number, selectedId }),
+      ...prPartLines(lines, row.prs ?? [], textAt, d, selectedId),
+    ]
     const room = pageRoom(at, width)
     if (row.merged)
       out.push(

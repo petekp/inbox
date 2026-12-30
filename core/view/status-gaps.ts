@@ -7,7 +7,7 @@ function isOneLineStatusRow(r: StatusRow): boolean {
   if (r.kind === 'ask' || r.kind === 'link') return false
   if (r.kind !== 'subject') return true
 
-  return !r.text && !r.merged && !r.was && statusKeyPlan(r).length === 0
+  return !r.text && !r.prs?.length && !r.merged && !r.was && statusKeyPlan(r).length === 0
 }
 
 /**

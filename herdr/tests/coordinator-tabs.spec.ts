@@ -64,7 +64,6 @@ test('a coordinator with no Status of its own, or one that can’t be read, stil
   const unreadable = messagePageBlocks(
     { title: 'Harbor', lines: ['No inbox to read.'] } as never,
     underOf(SESSIONS),
-    [],
     'overview',
   )
 

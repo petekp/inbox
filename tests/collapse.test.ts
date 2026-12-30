@@ -96,9 +96,21 @@ test('a check its failing sibling cancelled stays collapsed and is listed for se
 
   expect(collapsedRows(collapsed)).toEqual([cancelledId])
   expect(prRowWaits([pr], {}, [cancelledId])).toEqual([
-    { id: prCheckId(pr, failed), isWaiting: true, isCollapsed: false },
-    { id: cancelledId, isWaiting: false, isCollapsed: true },
+    { id: prCheckId(pr, failed), isWaiting: true, isCollapsed: false, hasResponse: false },
+    { id: cancelledId, isWaiting: false, isCollapsed: true, hasResponse: false },
   ])
+})
+
+test('a thread and a check the person responded to are new again after a later comment and a later failed run', () => {
+  const t = (at: number) => thread({ author: 'reviewer', body: 'Still?', url: `https://x/${at}`, at })
+  const prAt = (at: number) => ({ ...BLOCKED_PR, threads: [t(at)], checks: [check({ finishedAt: at })] })
+  const ids = [prThreadId(prAt(50), t(50)), prCheckId(prAt(50), check({}))]
+  const explained = { kind: 'talk' as const, action: 'explain', text: 'Explain', at: COLLAPSED_AT }
+  const lastActions = Object.fromEntries(ids.map(id => [id, explained]))
+  const responded = (at: number) => prRowWaits([prAt(at)], lastActions).map(r => r.hasResponse)
+
+  expect(responded(50)).toEqual([true, true])
+  expect(responded(LATER)).toEqual([false, false])
 })
 
 test('a comment or a failed run GitHub gave no time counts as new once it is not the one there at the collapse', () => {

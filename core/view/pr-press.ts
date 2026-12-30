@@ -1,10 +1,10 @@
 import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { Effect } from './press-reducer'
 import type { PrActionId, RowPress } from '../domain/presses'
-import { isAgain, outAction, pressFeedbackIn, pressOutAction } from './feedback'
+import { isAgain, outAction, pressFeedbackIn, pressOutAction, WORKING_LABELS } from './feedback'
 import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
 import type { ActionEmphasis, SessionKey } from './rows'
-import type { PressState } from './feedback'
+import type { Feedback, PressState } from './feedback'
 import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
 import { failedSibling, isSameRun, runOf } from '../domain/pr-checks'
 import { checkKey } from '../domain/prs'
@@ -141,6 +141,16 @@ export const PR_READ_FIRST_LABELS: Record<PrReadFirstPress['action'] | PrStaleRe
   'thread-address': 'Address',
 }
 
+/**
+ * What a PR's button on the Status page reads while its press is out: "Fixing…", or "Queued: Fix" while the message waits
+ * for the agent. `f` is the press's status, or null before the host has recorded it.
+ */
+export function pressOutLabel(action: PrPress['action'], label: string, f: Feedback | null = null): string {
+  if (f?.is === 'queued') return f.label
+
+  return action === 'check-rerun' ? 'Starting a re-run…' : (WORKING_LABELS[action] ?? label)
+}
+
 export function isPrStaleReadPress(p: PrPress): p is PrStaleReadPress {
   return p.action === 'pr-address-all' || p.action === 'pr-merge' || p.action === 'thread-address'
 }
@@ -235,10 +245,11 @@ export type PrAction = {
 export type PlannedPrAction = Omit<PrAction, 'isOut'>
 
 /**
- * A row's last press, the action whose press is still out, which reads "… again" only once it settles,
- * and the action that draws out, which `outAction` narrows.
+ * A row's last press, the actions of it that are still out, which read "… again" only once they settle, and the actions
+ * that draw out, which `outAction` narrows. An open leaves the message under it in place, so both can be out. Any
+ * other press takes the place of the one before it, which then counts as out no more.
  */
-export type LastPress = { last: LastAction | undefined; pressing: string | null; out: string | null }
+export type LastPress = { last: LastAction | undefined; pressing: readonly string[]; out: readonly string[] }
 
 /**
  * Whether the PR view predates the end of the turn that followed a hand-off press: no fetch has read the PR since the
@@ -260,22 +271,36 @@ function isAwaitingFreshRead(last: LastAction | undefined, fetchedAt: number | u
 /** `fetchedAt` is when a fetch last read the PR the row belongs to. */
 export function lastPressOf(presses: PressState, rowId: string, fetchedAt?: number): LastPress {
   const last = presses.lastActions[rowId]
-  const feedback = pressFeedbackIn(rowId, { is: 'open' }, last, presses.turns, presses.now)
+  const feedback = sentFeedback(rowId, last, presses)
   const pressing = pressOutAction(last, feedback)
-  const out = outAction(last, feedback)
   const isChecking = last?.kind === 'handoff' && pressing === null && isAwaitingFreshRead(last, fetchedAt, presses.now)
+  const running = last?.result?.state === 'pending' ? last.result.action : undefined
+  const beside = (action: string | null) => [action, running].filter(a => a !== null && a !== undefined)
 
-  return isChecking ? { last, pressing: last.action, out: last.action } : { last, pressing, out }
+  return {
+    last,
+    pressing: beside(isChecking ? last.action : pressing),
+    out: beside(isChecking ? last.action : outAction(last, feedback)),
+  }
+}
+
+/** Where the message of a row's last press stands, whatever an open or a re-run on the row shows over it. */
+export function sentFeedback(
+  rowId: string,
+  last: LastAction | undefined,
+  { turns, now }: Pick<PressState, 'turns' | 'now'>,
+): Feedback | null {
+  return pressFeedbackIn(rowId, { is: 'open' }, last && { ...last, result: undefined }, turns, now)
 }
 
 const AGAIN = ' again'
 
 export function again(row: LastPress, action: PrActionId, label: string): string {
-  return isAgain(row.last, action, row.pressing === action) ? `${label}${AGAIN}` : label
+  return isAgain(row.last, action, row.pressing.includes(action)) ? `${label}${AGAIN}` : label
 }
 
 export function withOut(row: LastPress, actions: PlannedPrAction[]): PrAction[] {
-  return actions.map(a => ({ ...a, isOut: a.press.action === row.out }))
+  return actions.map(a => ({ ...a, isOut: row.out.includes(a.press.action) }))
 }
 
 /**

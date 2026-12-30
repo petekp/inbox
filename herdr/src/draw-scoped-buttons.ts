@@ -3,6 +3,7 @@ import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { localEffects } from '../../core/domain/help-steps'
+import { pointsButton, pointsLabel } from '../../core/view/points-page'
 import type { PrPress } from '../../core/view/pr-press'
 import type { Connector } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
@@ -91,9 +92,11 @@ export function plannedButtons(
       }
     if (step.is === 'answer-points') {
       const event = { type: 'open-points', id: o.rowId } as const
+      const view = entry?.pressed?.view ?? entry?.view
+      const points = view && o.own ? pointsButton({ drafts: entry?.pointDrafts ?? {} }, view, o.own) : null
       return button(
         `${rowKey} points`,
-        step.label,
+        points ? pointsLabel(points) : step.label,
         step.emphasis,
         { is: 'points', event, session: o.sessionKey },
         hotkey,
@@ -128,6 +131,7 @@ export function plannedButtons(
       id,
       sessionKey: o.sessionKey,
       press,
+      kind,
       label,
       preconditions: o.preconditions,
       ...(opens.length > 0 ? { opens } : {}),

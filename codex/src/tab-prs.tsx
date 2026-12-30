@@ -27,7 +27,7 @@ import type { TabView as View } from './core'
 import { TAB_CONFIG } from './tab-config'
 import { tabState, drawnRows } from './tab-state'
 import { errorOf, pressRow } from './tab-ui'
-import { outOn } from './tab-press'
+import { isPrPressOut } from './tab-press'
 import type { Key, Row } from './tab-state'
 import { pendingLocal, pressesOf, prKey, pressTitle } from './tab-rows'
 import { KeyButton, ResultMarkView, GroupTitle, Banner, EmptyState } from './tab-parts'
@@ -57,7 +57,7 @@ function tabKey(rowId: string, a: PrAction): Key {
     ...(a.hotkey ? { hotkey: a.hotkey } : {}),
     label: a.label,
     emphasis: a.emphasis,
-    ...(a.isOut || outOn(rowId)?.action === a.press.action ? { isOut: true } : {}),
+    ...(a.isOut || isPrPressOut(rowId, a.press.action) ? { isOut: true } : {}),
     run: by => pressRow(a.press, by, { pending: null, kind: a.kind }),
   }
 }
@@ -174,7 +174,7 @@ function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; 
   const bodyClass = !was ? 'pr-body' : settled ? 'pr-body pr-was-open closing' : 'pr-body closing'
 
   return (
-    <section class={b.leftSettled ? 'pr-entry swaps-form' : 'pr-entry'} data-id={id} data-motion={prBlockMotion(id)}>
+    <section class={b.leftSettled ? 'pr-entry swaps-form' : 'pr-entry'} data-motion={prBlockMotion(id)}>
       <div class="pr-entry-content">
         {settled ? (
           <SettledPr key="settled" pr={b.pr} state={settled} isGoing={b.isLeaving} />

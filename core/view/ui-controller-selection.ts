@@ -1,7 +1,8 @@
-import { listWaits, openOnArrival, steppedIndex, type RowWait } from './action-plan'
+import { listWaits } from './action-plan'
 import { turnsAgain } from './click-run'
 import { foldAllOn } from './fold-all'
-import { prMarkId, prRowWaits } from './pr-rows'
+import { firstUnsent, firstWaiting, nextToOpen, openOnArrival, stillOpen, type RowWait } from './open-row'
+import { prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
 import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
@@ -17,10 +18,8 @@ import {
   type UiStep,
   withCommands,
 } from './ui-controller-types'
-import { isReplyTaken } from './ui-controller-sent-reply'
+import { isReplyTaken, isRowUnsent, unsavedResponses } from './ui-controller-sent-reply'
 import type { Tab } from '../../types'
-
-const opensFor = (r: RowWait) => r.isWaiting && !r.isCollapsed
 
 /**
  * The rows handed off to the agent, whose reply waits on it. A row whose reply press is still out is left out until the
@@ -56,12 +55,16 @@ export function collapsedOf(ui: UiState, view: SessionView): string[] {
   return [...collapsed]
 }
 
-/** The rows `tab` lists in drawn order, whether each waits, and whether the person collapsed it. */
+/** The rows `tab` lists in drawn order, with what decides whether each opens by itself. */
 export function tabWaits(ui: UiState, view: SessionView, tab: Tab): RowWait[] {
   const collapsed = collapsedOf(ui, view)
-  if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, collapsed)
+  const responses = unsavedResponses(ui, view)
+  const waits =
+    tab === 'prs'
+      ? prRowWaits(openPrViews(view.prs.drawn), view.lastActions, collapsed)
+      : listWaits({ ...view, collapsed })[tab]
 
-  return listWaits({ ...view, collapsed })[tab]
+  return waits.map(r => (responses.has(r.id) ? { ...r, hasResponse: true } : r))
 }
 
 /** Whether the person used the list within the last `FOLD_QUIET_MS`. A resting pointer counts only until then. */
@@ -69,12 +72,12 @@ export function isListInUse(ui: UiState, now: number): boolean {
   return ui.listInput !== null && now - ui.listInput.last < FOLD_QUIET_MS
 }
 
-/** The row `tab`'s cursor is on: the picked row, else the first that waits. */
+/** The row `tab`'s cursor is on: the picked row, else the first that opens by itself. */
 export function selectedOf(ui: UiState, view: SessionView, tab: ShownTab): string | null {
   if (!isRowTab(tab)) return ui.statusSelection
   const cursor = ui.selection[tab]
 
-  return cursor.id ?? tabWaits(ui, view, tab).find(opensFor)?.id ?? null
+  return cursor.id ?? firstWaiting(tabWaits(ui, view, tab))
 }
 
 /** The row `tab` draws open: the cursor's row, unless the person collapsed it. */
@@ -139,13 +142,6 @@ export function withCursorKeptOn(next: UiState, ui: UiState, view: SessionView, 
   return index < 0 ? next : withCursor(next, ui.tab, { id, index, guard: null })
 }
 
-/** The first row that opens at or after `index`, else the nearest before it. */
-function waitingFrom(waits: RowWait[], index: number): { id: string | null; index: number } {
-  const opening = waits.flatMap((r, i) => (opensFor(r) ? [{ id: r.id, index: i }] : []))
-
-  return opening.find(r => r.index >= index) ?? opening.filter(r => r.index < index).pop() ?? { id: null, index: -1 }
-}
-
 /** Whether the person's own press closed row `id`: a press on it is out, or one was saved within `SETTLED_MS`. */
 function isClosedByPerson(ui: UiState, view: SessionView, id: string, now: number): boolean {
   const lastAt = view.lastActions[id]?.at
@@ -159,7 +155,7 @@ function isClosedByPerson(ui: UiState, view: SessionView, id: string, now: numbe
  * any press of the person's did, that row also holds off keys, so a second key press does not answer it.
  */
 function movedOff(ui: UiState, view: SessionView, tab: Tab, closedId: string, index: number, now: number): UiStep {
-  const next = waitingFrom(tabWaits(ui, view, tab), index)
+  const next = nextToOpen(tabWaits(ui, view, tab), index)
   const isClosedByClick = Object.values(ui.pressesOut).some(p => p.rowId === closedId && p.by === 'click')
   const isRepliedByClick = ui.repliedOn?.id === closedId && ui.repliedOn.by === 'click'
   const guard = isClosedByClick || isRepliedByClick ? { by: 'click' as const, at: now } : null
@@ -231,10 +227,16 @@ export function readCursors(
     const picked = next.selection[tab].id
     const isOpenRowUnseen = picked === null && next.shownSince === null
     const isPickedFieldOpen = picked !== null && writingOn(next) === picked
-    const arrived = isOpenRowUnseen || isPickedFieldOpen ? null : openOnArrival(waits, picked, added[tab] ?? [])
-    if (arrived !== null)
-      next = withCursor(next, tab, { id: arrived, index: waits.findIndex(r => r.id === arrived), guard: null })
-    next = { ...next, waitingSeen: { ...next.waitingSeen, [tab]: waits.filter(r => r.isWaiting).map(r => r.id) } }
+    const isNonePicked = ui.selection[tab].id === null
+    const wasOpen = isNonePicked && picked === null && tab === next.tab ? next.openedByItself?.[tab] : null
+    const arrived = openOnArrival(waits, picked, added[tab] ?? [])
+    const isUnsent = (rowId: string) => isRowUnsent(step.ui, view, rowId)
+    const kept = isOpenRowUnseen || isPickedFieldOpen ? null : (stillOpen(waits, wasOpen) ?? arrived)
+    const id = kept ?? (picked === null ? firstUnsent(waits, next.waitingSeen[tab], isUnsent) : null)
+    if (id !== null) next = withCursor(next, tab, { id, index: waits.findIndex(r => r.id === id), guard: null })
+    const waitingSeen = { ...next.waitingSeen, [tab]: waits.filter(r => r.isWaiting).map(r => r.id) }
+    const openedByItself = { ...next.openedByItself, [tab]: isNonePicked ? firstWaiting(waits) : null }
+    next = { ...next, waitingSeen, openedByItself }
     step = { ui: next, commands }
   }
 
@@ -287,34 +289,6 @@ export function selectRow(
   const heldClose = without(ui.heldClose, tab)
 
   return { ...withCursor(ui, tab, { id, index, guard }), typing, pointsPage, heldClose }
-}
-
-/**
- * Where j or k starts from while the cursor is on a PR's block, which most looks leave out of `ids`: between the rows
- * drawn before the block's own rows and those drawn after its title. Null while the cursor is on no open PR's block.
- */
-function stepStartOnPr(view: SessionView, id: string, by: 1 | -1, ids: string[]): number | null {
-  const prs = openPrViews(view.prs.drawn)
-  const at = prs.findIndex(pr => prMarkId(pr.ref) === id)
-  if (at < 0) return null
-  const rowsOf = (views: typeof prs) => new Set(prRowWaits(views, view.lastActions).map(r => r.id))
-  const [before, after] = [rowsOf(prs.slice(0, at)), rowsOf(prs.slice(at))]
-  const firstAfter = ids.findIndex(x => after.has(x))
-  const gap = firstAfter >= 0 ? firstAfter : ids.findLastIndex(x => before.has(x)) + 1
-
-  return by === 1 ? gap - 1 : gap
-}
-
-/** j or k: the next or previous id in the look's own selectable order. */
-export function stepSelection(ui: UiState, view: SessionView, by: 1 | -1, ids: string[], now: number): UiState {
-  const selected = selectedOf(ui, view, ui.tab) ?? ''
-  const listedAt = ids.indexOf(selected)
-  const at = listedAt < 0 ? (stepStartOnPr(view, selected, by, ids) ?? listedAt) : listedAt
-  const next = steppedIndex(at, by, ids.length)
-
-  const id = ids[next]
-
-  return id === undefined ? ui : selectRow(ui, view, ui.tab, id, 'key', now)
 }
 
 const revealOf = (tab: Tab, id: string): UiCommand => ({ kind: 'reveal', tab, id, closedId: null, isOpening: true })

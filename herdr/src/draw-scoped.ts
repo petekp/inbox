@@ -6,6 +6,7 @@ import { sessionDisplayName, type SessionKey } from '../../core/domain/session-t
 import type { NamedBy } from '../../core/view/go-there'
 import type { PageBanner } from './draw-scoped-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import { firstWaiting } from '../../core/view/open-row'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
@@ -13,7 +14,7 @@ import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { Block } from './blocks'
 import type { TabCell } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
-import type { NextRows } from './draw-next-row'
+import type { ProjectRows } from './draw-project-list'
 import { addReplyTarget, askGroupBlocks } from './draw-ask-groups'
 import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
 import { degradedBanners, drawScopedStatus, emptyTabBlock, onlyOfItsKind } from './draw-scoped-tree'
@@ -22,22 +23,24 @@ import type { RowSession } from './row-inputs'
 import type { NewRowsButton, StillPage } from './still-all'
 import type { PressedRows } from '../../core/view/still-page'
 import type { HereEffect } from './run-here'
-import type { LocalResult } from '../../types'
+import type { LocalResult, PressKind } from '../../types'
 import type { ResumeAllPress } from '../../core/view/scoped-resume'
 import { isResumeResultDue, type ResumeAllDraw } from './resume-all'
 import { notTakingPressesBanners } from './draw-press-reading'
 import type { PutAwayPress } from './put-away'
+import { scopedWaits } from './scoped-waits'
 
 export type ScopedActionTarget = {
   id: string
   sessionKey: SessionKey
   press?: RowPress | PrPress
+  kind?: PressKind
   label: string
   preconditions: Precondition[]
   focusTerminal?: string
   /** The opens a Local press runs on this computer, with `press` naming the press. */
   opens?: HereEffect[]
-  /** For Not now on the next session's row and its Undo, which send nothing. */
+  /** For Not now on a question an empty tab lists and its Undo, which send nothing. */
   putAway?: PutAwayPress
   /** For an Undo or Cancel, when its row closed. */
   closedAt?: number
@@ -66,8 +69,8 @@ export type ScopedDrawResult = {
   order?: ShownOrder
   /** On a coordinator's page, what the sessions it runs add to the tab shown. `blocks` has the same blocks in one list. */
   under?: CoordinatorRows
-  /** On a session's page, the row of the next session that needs the person, which `blocks` ends with. */
-  next?: NextRows
+  /** On a session's page, the list of the person's projects, which `blocks` ends with. */
+  projects?: ProjectRows
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
   /** What All holds still from, and the person's presses after this draw. */
@@ -153,7 +156,7 @@ export function drawScopedScreen(o: {
     const groups = groupScopedAsks(view.asks, view.scope, isResultDue)
     const rowIds = groups.flatMap(g => g.rows.map(scopedAskId))
     const effectiveSelected =
-      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : (rowIds[0] ?? null)
+      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : firstWaiting(scopedWaits(rowIds, o))
     const { apiErrorStops } = o
     const asks: PageRows = { ...rows, ui: { ...rowUi, selectedKey: effectiveSelected } }
     const drawn = askGroupBlocks(groups, asks, { resumeAll: o.resumeAll, apiErrorStops })
@@ -168,7 +171,7 @@ export function drawScopedScreen(o: {
     const groups = groupScopedFindings(view.findings, view.scope)
     const rowIds = groups.flatMap(g => g.rows.filter(r => !r.settled).map(r => `scoped:${r.key}`))
     const effectiveSelected =
-      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : (rowIds[0] ?? null)
+      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : firstWaiting(scopedWaits(rowIds, o))
     const blocks: Block[] = []
     for (const group of groups) {
       blocks.push({

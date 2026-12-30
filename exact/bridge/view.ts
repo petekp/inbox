@@ -1,5 +1,5 @@
 import { desktopView } from './desktop'
-import { projectInbox } from './inbox-projection'
+import { projectInbox, type OtherSessions } from './inbox-projection'
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 import { agentClock } from './remote-clock'
@@ -9,8 +9,8 @@ import type { OpenDialog } from '../../core/view/dialog-row'
 import type { SessionView } from '../../core/view/session-view'
 import type { Session } from '../../types'
 import { ROW_COPY } from '../../core/view/rows'
-import { UNNAMED_SESSION } from '../../core/view/scoped-view'
-import type { AllowedAction, NamedFrom } from './row-view'
+import { UNNAMED_SESSION } from '../../core/view/session-short-name'
+import type { AllowedAction } from './row-view'
 import { NO_STEPS } from './steps-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { publishedTerminal } from './remote'
@@ -45,11 +45,11 @@ export async function currentView(
   viewerId = '',
   preferences: ViewPreferences = NO_VIEW_PREFERENCES,
   opened = !fresh,
-  readNamed?: () => Promise<NamedFrom | null>,
+  others?: OtherSessions,
 ): Promise<CurrentView | null> {
   binding ??= await activeBinding()
   if (!binding) return null
-  if (binding.source === 'codex') return desktopView(binding, shownSince, viewerId, preferences, opened, readNamed)
+  if (binding.source === 'codex') return desktopView(binding, shownSince, viewerId, preferences, opened, others)
   const terminal = await boundTerminal(binding, fresh)
   const session = binding.session
   const read = await readInbox(binding, fresh)
@@ -85,7 +85,7 @@ export async function currentView(
         ? notTakingPressesBanner(read.envelope.agent, read.envelope.host, session)
         : null,
       openDialog: read.openDialog,
-      readNamed,
+      others,
       isReadFailed: read.isReadFailed,
       turnReadFailedAt: read.turnReadFailedAt,
       isSendHeld: read.isSendHeld,
@@ -157,6 +157,7 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     findsEmptyTitle: '',
     findsEmptyHint: '',
     prLines: [],
+    projects: [],
     prNotice: '',
     prNoticeTone: '',
     prEmptyTitle: '',

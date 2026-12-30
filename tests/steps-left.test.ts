@@ -5,14 +5,17 @@ import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
 import { LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { noteShown } from '../core/runtime/session-presence'
 import { demoSession } from '../core/view/demo'
+import { prLineKeys } from '../core/view/pr-line-parts'
+import { DOT } from '../core/view/rows'
 import { REVIEW_WAIT_MS } from '../core/view/review-wait'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
-import { GOAL_KEYS_ID, statusKeyPlan } from '../core/view/status-keys'
+import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
-import { SETTLED_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
 import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, TurnEnd } from '../types'
+import { noteOf, said, withNote } from './away-helpers'
 import { askItem } from './status-helpers'
 import { LOOK, openOn, read, send } from './ui-controller-helpers'
 import { LEFT, NOW, sessionOf, START, statusOf, stepsOf, with_, withWork } from './steps-helpers'
@@ -69,7 +72,7 @@ describe('what holds up a step no agent works on', () => {
   }
   const summaryOf = (s: Session) => stepsOf(s).summary
 
-  test('a PR in the way shows on its row, and the summary does not repeat it', () => {
+  test('a PR in the way shows on its step, and the summary does not repeat it', () => {
     const cases: [Session, string][] = [
       [held({ mergeable: 'CONFLICTING' }), 'conflicts with main'],
       [held({ mergeable: 'CONFLICTING' }, 'queued'), 'conflicts with main'],
@@ -78,36 +81,71 @@ describe('what holds up a step no agent works on', () => {
     ]
     for (const [s, state] of cases) {
       const page = stepsOf(s)
-      const row = page.steps[0]?.rows[0]
-      expect(row?.kind === 'link' && row.state?.text.toLowerCase()).toContain(state)
+      expect(page.steps[0]?.prs[0]?.state?.text.toLowerCase()).toContain(state)
       expect(page.summary).toBeNull()
     }
+  })
+
+  test('each PR of a step shows on it, and a PR of two steps shows where it stands on the first only', () => {
+    const s = held({}, 'queued')
+    const { overview } = s.ledger
+    const first = s.prViews.views[REF]
+    if (!overview || !first) throw new Error('the session has no Status or PR')
+    const refs = [31, 32, 33].map(n => `acme/visor#${n}`)
+    const views = Object.fromEntries(refs.map((ref, n) => [ref, { ...first, ref, number: 31 + n, isDraft: true }]))
+    const steps = statusOf([
+      ['Merge the fix', 'queued'],
+      ['Tell the testers', 'queued'],
+    ])
+    const page = stepsOf({
+      ...s,
+      ledger: {
+        ...s.ledger,
+        prs: refs,
+        overview: {
+          ...overview,
+          ...steps,
+          prSubjects: { ...Object.fromEntries(refs.map(r => [r, ['m1']])), [REF]: ['m1', 'm2'] },
+        },
+      },
+      prViews: { ...s.prViews, views },
+    })
+
+    expect(page.steps.map(x => x.prs.map(pr => [pr.number, pr.state?.text ?? null]))).toEqual([
+      [
+        ['#31', 'Draft'],
+        ['#32', 'Draft'],
+        ['#33', 'Draft'],
+      ],
+      [['#31', null]],
+    ])
+    expect(page.otherPrs).toBeNull()
   })
 
   const asked = (over: Partial<PrView> = {}, status?: Milestone['status']) =>
     held({ reviewDecision: 'REVIEW_REQUIRED', reviewRequestedAt: NOW - REVIEW_WAIT_MS, ...over, isYours: true }, status)
   const reviewStep = (s: Session) => {
     const [step] = stepsOf(s).steps
-    const row = step?.rows.find(r => r.kind === 'link')
-    if (!step || !row) throw new Error('the page draws no PR line')
+    const [pr] = step?.prs ?? []
+    if (!step || !pr) throw new Error('the page draws no PR line')
 
-    return { owner: step.owner?.text ?? null, state: row.state?.text, keys: statusKeyPlan(row).map(k => k.label) }
+    return { owner: step.owner?.text ?? null, state: pr.state?.text, keys: prLineKeys(pr).map(k => k.label) }
   }
 
-  test('a step whose PR waits for a review is the reviewer’s, and offers Ask again after View PR once a day has passed', () => {
+  test('a step whose PR waits for a review says so on the PR’s line and not as its owner, and offers Ask again once a day has passed', () => {
     const s = asked()
     expect(reviewStep(s)).toEqual({
-      owner: 'Waits on reviewer',
-      state: 'No review for 1 day',
-      keys: ['View PR', 'Ask again'],
+      owner: null,
+      state: `Waiting on a reviewer${DOT}1d`,
+      keys: ['Open PR', 'Ask again'],
     })
     expect(reviewStep(noteShown(s, NOW, NOW + LOOK_MIN_MS + 1))).toEqual(reviewStep(s))
     expect(reviewStep(asked({ reviewRequestedAt: NOW - 1 }))).toEqual({
-      owner: 'Waits on reviewer',
-      state: 'Waiting for a reviewer',
-      keys: ['View PR'],
+      owner: null,
+      state: 'Waiting on a reviewer',
+      keys: ['Open PR'],
     })
-    expect(reviewStep(asked({ reviewRequestedAt: undefined }))).toMatchObject({ owner: null, keys: ['View PR'] })
+    expect(reviewStep(asked({ reviewRequestedAt: undefined }))).toMatchObject({ owner: null, keys: ['Open PR'] })
   })
 
   test('a step whose PR waits for a review stays with whoever else has it', () => {
@@ -152,10 +190,7 @@ describe('what holds up a step no agent works on', () => {
       ledger: { ...worked.ledger, overview: o && { ...o, prSubjects: { [REF]: ['s1'] } } },
     }
     const page = stepsOf(linked)
-    expect(page.steps[0]?.rows[0]).toMatchObject({
-      kind: 'link',
-      to: { tab: 'prs', id: expect.stringContaining('31') },
-    })
+    expect(page.steps[0]?.prs.map(pr => pr.number)).toEqual(['#31'])
     expect(page.summary).toBeNull()
   })
 
@@ -281,12 +316,15 @@ test('the keys go to Tell the agent to continue first, then to the ask, and neve
 })
 
 test('a step that changed while the person was away is tinted once, from when they first see it on the Status', () => {
-  const s = sessionOf(statusOf(with_({ 'Test the upgrade': 'waits-on-other' }), LEFT + 1000), statusOf(START))
+  const worked = sessionOf(statusOf(with_({ 'Test the upgrade': 'waits-on-other' }), LEFT + 1000), statusOf(START))
+  const sentences = [said('next', ['m2'], 'Your upgrade waits for its test.')]
+  const s = withNote(worked, noteOf(LEFT, { answer: { sentences, coversTo: NOW } }))
   const elsewhere = openOn(s, NOW, 'findings', { ...LOOK, titleTint: 'steps' })
   const shown = send(elsewhere.ui, s, { type: 'show-tab', tab: 'overview' }, NOW + 5000)
-  const later = read(shown.ui, s, NOW + 5000 + TINT_MS)
+  const paused = read(shown.ui, s, NOW + 5000 + FOLD_QUIET_MS)
+  const later = read(paused.ui, s, NOW + 5000 + TINT_MS)
   const clocks = [elsewhere, shown, later].map(run => new Set(Object.values(run.ui.closedSeen)))
 
   expect(clocks).toEqual([new Set(), new Set([NOW + 5000]), new Set([NOW + 5000])])
-  expect([shown.nextWakeAt, later.nextWakeAt]).toEqual([NOW + 5000 + NEW_HOLD_MS, null])
+  expect([paused.nextWakeAt, later.nextWakeAt]).toEqual([NOW + 5000 + NEW_HOLD_MS, null])
 })

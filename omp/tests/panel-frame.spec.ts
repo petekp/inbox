@@ -64,6 +64,10 @@ test('the band shows the counts with their labels at full brightness, and how to
   )
   const withPr = { ...empty, view: { ...empty.view, prs: { ...empty.view.prs, count: 1 } } }
   expect(strip(bandLines(withPr, 80, NOW, style)[0]!)).toContain('PRs 1')
+  const delivery = { state: 'held', message: 'Yes', until: NOW, by: null, waitsForMessage: true } as const
+  const answer = { at: NOW, action: 'answer', kind: 'handoff', text: 'Yes', delivery } as const
+  const unsent = { ...empty, view: { ...empty.view, lastActions: { i1: answer } } }
+  expect(strip(bandLines(unsent, 80, NOW, style)[0]!)).toContain('Not sent until you write: Yes')
   const failedLedger = { is: 'stale', since: null, why: 'failed' } as const
   const failed = { ...empty, view: { ...empty.view, sync: { ...empty.view.sync, ledger: failedLedger } } }
   expect(strip(bandLines(failed, 80, NOW, style)[0]!)).toContain('May be out of date')
@@ -213,9 +217,14 @@ test('a quiet button looks different from one whose press is out, and only the o
     return { isDim: [...line.matchAll(/\x1b\[2m(.*?)\x1b\[22m/g)].some(m => m[1]?.includes('Explain')) }
   }
   const pressed = keyed(screen, onRow(row), 'e').ui
+  const [explain] = Object.values(pressed.pressesOut)
+  if (!explain) throw new Error('Explain is not out')
+  const later = { ...explain, pressId: explain.pressId + 1, action: 'discuss' }
+  const pressedAfter = { ...pressed, pressesOut: { ...pressed.pressesOut, [later.pressId]: later } }
   expect(Object.keys(pressed.pressesOut)).toHaveLength(1)
   expect(explainIn(onRow(row))).toEqual({ isDim: false })
   expect(explainIn(pressed)).toEqual({ isDim: true })
+  expect(explainIn(pressedAfter)).toEqual({ isDim: true })
 })
 
 test('Asks and Finds draw a heading only for a section with rows', () => {

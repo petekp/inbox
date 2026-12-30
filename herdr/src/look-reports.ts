@@ -1,4 +1,5 @@
 import { HERDR_CHECK_MS, HERDR_FORMAT } from '../../core/remote/herdr'
+import type { ListInput } from '../../core/view/timing'
 import { newPressId } from './press-file'
 import { StatusLook, isSameHost, writeLook, writeReport, type Host } from './status-look'
 import type { HeldRead } from './reads'
@@ -17,7 +18,7 @@ type ShownTarget = { host: Host; tab: ReportedTab }
 
 /** What a report reads of the session page the look shows. */
 type ReportedPage = {
-  ui: { tab: string }
+  ui: { tab: string; listInput?: ListInput | null }
   entry: Pick<Host, 'sessionId' | 'place'> | null
   read: HeldRead | null
 }
@@ -69,7 +70,7 @@ export class LookReports {
    * shows `page`, and `scrollY` how far its Status list is scrolled.
    */
   async check(isPaneShown: boolean, page: ReportedPage, now: number, scrollY = 0): Promise<void> {
-    const ended = this.status.check(isPaneShown, now, scrollY)
+    const ended = this.status.check(isPaneShown, now, scrollY, page.ui.listInput)
     const target = this.shown.check(shownTarget(isPaneShown, page), now)
     if (ended) await writeLook(ended)
     if (target) await writeShown(target, now)

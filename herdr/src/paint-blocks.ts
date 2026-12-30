@@ -2,7 +2,8 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { enterDelayMs } from '../../core/view/row-motion'
-import type { Block, Button, LineBlock, PrBlock } from './blocks'
+import type { Block, Button, PrBlock } from './blocks'
+import type { LineBlock } from './note-block'
 import { foldOf } from './fold-all'
 import {
   BUTTON_H,
@@ -21,6 +22,7 @@ import { fieldEl } from './paint-field'
 import { FILL_PAD } from './paint-frame'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, nestedEl } from './paint-parts'
+import { listedEl } from './paint-listed'
 import { goalEl, projectEl, workEl } from './paint-project'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
@@ -127,6 +129,15 @@ function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null
 function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
   if (b.isLabel) return labelEl(b, p, isInert)
   const { t } = p
+  if (b.aside !== undefined)
+    return h_flex()
+      .flex_wrap()
+      .justify_between()
+      .gap_x(INSET)
+      .pl(p.edge)
+      .pr(p.edge)
+      .child(div().flex_none().font_semibold().child(b.text))
+      .child(div().flex_none().font_family(p.mono).text_color(t.muted).child(b.aside))
   const buttons = h_flex()
     .flex_none()
     .gap(CONTROL_GAP)
@@ -141,16 +152,6 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .child(div().min_w(0).whitespace_normal().font_semibold().child(b.text))
     .children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p))
     .child(div().flex_1())
-    .when(b.aside !== undefined, e =>
-      e.child(
-        div()
-          .flex_none()
-          .ml(INSET)
-          .font_family(p.mono)
-          .text_color(t.muted)
-          .child(b.aside ?? ''),
-      ),
-    )
     .when(b.result !== undefined, e =>
       e.child(
         div()
@@ -235,6 +236,7 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'project') return projectEl(b, p, isInert)
   if (b.kind === 'goal') return goalEl(b, p, isInert)
   if (b.kind === 'work') return workEl(b, p, isInert)
+  if (b.kind === 'listed') return listedEl(b, p, isInert)
   if (b.kind === 'pr') return prEl(b, p, isInert)
   if (b.kind === 'line') return textLineEl(b, p, isInert)
   if (b.kind === 'heading') return headingEl(b, p, isInert)

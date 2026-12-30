@@ -11,7 +11,9 @@ import {
   reconcileLocalPressReceipt,
 } from './local-sessions'
 import { resolveScopedAction } from './scoped-actions'
+import { publishPutAway, resolvePutAway } from './project-list'
 import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from './resume-all'
+import { noteSessionPress } from './sessions-read'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from '../submission-id'
@@ -177,6 +179,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
     return refuse('refused', 'Update Inbox before sending this reply.')
   const resumeAll = resolveResumeAll(request.key, request.session)
   if (resumeAll) return publishResumeAll(id, path, request, resumeAll, submitPress)
+  const putAway = resolvePutAway(request.key, request.session)
+  if (putAway) return publishPutAway(id, path, request, putAway)
 
   let publicationBinding: HostBinding
   let now: number
@@ -190,14 +194,17 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       request.session !== undefined && !isScopeId(request.session)
         ? await bridgeLocalProvider.findByCatalogId(request.session)
         : undefined
-    const isScopedOrLocal = request.session !== undefined && (isScopeId(request.session) || localSummary !== undefined)
+    const target = request.session === undefined ? undefined : resolveScopedAction(request.key, request.session)
+    const isScopedOrLocal =
+      target !== undefined ||
+      localSummary !== undefined ||
+      (request.session !== undefined && isScopeId(request.session))
 
     let current: NonNullable<Awaited<ReturnType<typeof currentView>>>
     let press: RowPress | PrPress
     let isRemote = false
 
     if (isScopedOrLocal) {
-      const target = resolveScopedAction(request.key, request.session)
       if (!target) return refuse('stale', 'This changed before your press. Refresh and try again.')
       if (target.readOnly) return refuse('refused', 'This session is read-only.')
       const runsOnDevice = target.localEffects !== undefined || target.sessionButton !== undefined
@@ -357,12 +364,11 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
 export function submitPress(input: unknown): Promise<Receipt> {
   const request = readPressRequest(input)
   const session = request.session
-  if (session && isScopeId(session)) {
-    const target = resolveScopedAction(request.key, session)
-    if (target) return publications.run(target.catalogId, () => publish(request))
-    if (!resolveResumeAll(request.key, session)) return publish(request)
-  }
-  return publications.run(session ?? '', () => publish(request))
+  const target = session ? resolveScopedAction(request.key, session) : undefined
+  const publishNoted = () => publish(request).finally(noteSessionPress)
+  if (target) return publications.run(target.catalogId, publishNoted)
+  if (session && isScopeId(session) && !resolveResumeAll(request.key, session)) return publishNoted()
+  return publications.run(session ?? '', publishNoted)
 }
 
 function reconcileReceipt(id: string): Promise<Receipt> {

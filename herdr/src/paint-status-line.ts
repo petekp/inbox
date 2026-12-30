@@ -17,6 +17,7 @@ import { FILL_PAD, ROW_FILL } from './paint-frame'
 import { stepTintOf } from './paint-title-tint'
 import { ruleLine } from './paint-notes'
 import { pageArrowEl } from './paint-chevron'
+import { numbersEl } from './paint-pr-number'
 import { contentBoxId } from './box-heights'
 import { helpLineEl } from './paint-help-line'
 import { sessionLinkEl } from './paint-session-link'
@@ -212,8 +213,11 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
     .items_start()
     .child(partEl('mark', markEl(s.mark, t)))
     .child(wordsEl)
+    .child(partEl('numbers', s.numbers?.length ? numbersEl(s.numbers, p, isInert) : div()))
+  const underColor = ({ level, isError }: StatusLine['under'][number]) =>
+    isError ? colorOf(t, 'error') : level === 'faint' ? faintOf(t) : t.muted
   const textEls = [
-    partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
+    partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, underColor(l))))),
     partEl('was', v_flex().children(s.was ? [lineEl(s.was, faintOf(t))] : [])),
   ]
   const headEls =

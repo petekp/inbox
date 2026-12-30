@@ -10,6 +10,7 @@ import type { SessionPrs } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff, isUnconfirmedSendRunning } from '../domain/last-actions'
+import { hasResponded } from '../domain/responses'
 import { isHeldHandoff, isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { canCancelHeld, isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
@@ -325,6 +326,7 @@ export function inboxView({
       | 'state'
       | 'openAgeAt'
       | 'feedback'
+      | 'hasResponse'
       | 'actions'
       | 'optionDescriptions'
       | 'commandLine'
@@ -356,6 +358,7 @@ export function inboxView({
       state,
       openAgeAt: state.is === 'settled' ? openAgeAt : null,
       feedback,
+      hasResponse: hasResponded(lastActions[row.id], row.item ?? row.finding),
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       commandLine: null,

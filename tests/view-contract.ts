@@ -5,6 +5,7 @@ import { rowTitle, settledLabel, shortAgo } from '../core/view/rows'
 import type { GoalBlock, MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
 import { WAS_PREFIX } from '../core/view/status-page'
+import type { PrLine } from '../core/view/pr-line'
 import type { FeatureId } from '../core/domain/client-features'
 import { parseInline } from '../core/domain/inline'
 import { shownMilestones, unfoldedRows } from '../core/view/status-folds'
@@ -22,6 +23,8 @@ export const KEY = notText('It names the line for presses and motion.')
 export const BUTTON = notText('It sets a button from the shared key plan, whose order tests check the buttons.')
 
 export type Rules<T, V = T> = Record<keyof T, FieldRule<V>>
+
+export const prTexts = (prs: readonly PrLine[]) => prs.flatMap(pr => [pr.number, pr.state?.text ?? null])
 
 const pressDoneAt = (r: RowView): number | null => (r.feedback?.is === 'done' ? r.feedback.at : null)
 
@@ -56,6 +59,7 @@ const ROW_FIELDS: Rules<RowView> & { pressAge: FieldRule<RowView> } = {
   ),
   openAgeAt: notText('It sets the width a settled row’s title takes, beside an age that does not show.'),
   feedback: text((r, d) => [rowFeedbackText(r, d.look)]),
+  hasResponse: notText('It decides whether the row opens by itself.'),
   actions: BUTTON,
   optionDescriptions: text(r => r.optionDescriptions.filter(o => !o.isFolded).flatMap(o => [o.description, o.reason])),
   commandLine: text(r => [r.commandLine]),
@@ -82,6 +86,7 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     hasChildren: STYLE,
     standsFor: KEY,
     ask: BUTTON,
+    prs: text(r => prTexts(r.prs ?? [])),
   },
   child: {
     depth: STYLE,
@@ -115,7 +120,6 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     state: text(r => [r.state?.text ?? null]),
     to: BUTTON,
     viewLabel: BUTTON,
-    review: BUTTON,
     branch: STYLE,
   },
   more: {

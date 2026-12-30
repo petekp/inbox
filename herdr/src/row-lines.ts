@@ -27,7 +27,8 @@ export class RowLines {
       this.restored.delete(id)
       if (this.all[id] !== prior.line) continue
       if (last && last.id === prior.reply.requestId && last.outcome !== 'applied') {
-        this.set(id, refusedLine(last.outcome === 'refused' ? last.why : noteText()))
+        const line = refusedLine(last.outcome === 'refused' ? last.why : noteText())
+        this.set(id, { ...line, isEarlierReply: true })
       } else this.clear(id)
     }
     for (const [id, reply] of waiting) {
@@ -36,6 +37,7 @@ export class RowLines {
       const line: RowLine = {
         text: label,
         tone: 'muted',
+        isEarlierReply: true,
         ...(reply.points ? {} : { pendingReply: reply.text }),
         source: { is: 'unconfirmed', label, at: now },
       }

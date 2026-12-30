@@ -42,13 +42,14 @@ export type AwayPiece = { at: number; text: string }
 
 /**
  * The newest model call that wrote sentences. `turn` is the session's `turnsStarted` as it was sent. `isOnReturn` says
- * the person was back by then.
+ * the person was back by then. `endedAt` is when it answered or failed.
  */
 export type AwayCall = {
   askedAt: number
   turn: number
   isOnReturn: boolean
   outcome: 'running' | 'answered' | 'failed'
+  endedAt?: number
 }
 
 /**
@@ -70,13 +71,25 @@ export type AwayNote = {
    */
   held: AwayAnswer | null
   call: AwayCall | null
+  /** How far into the absence the person has read, from a look at the Status before they came back. Absent without one. */
+  seenTo?: number
 }
+
+/** A message the person sent or a press they made, and when they were last here before it. */
+export type Move = LastHere & { hereBefore: number }
 
 /**
  * When the person left, and in `read` when they had read what changed. `read` is null until then.
  * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
+ * `moves` are their messages and presses outside the note, oldest first, from the one that brought them back up to the
+ * one that ended the note. Absent in a session an earlier build saved.
  */
-export type Absence = LastHere & { read: LastHere | null; endedAt?: number; note?: AwayNote }
+export type Absence = LastHere & {
+  read: LastHere | null
+  endedAt?: number
+  moves?: Move[]
+  note?: AwayNote
+}
 
 /** When the person and the agent were last active in a session, and how far its turns got. */
 export type Presence = {

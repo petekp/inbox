@@ -80,12 +80,13 @@ function answered<S extends Session>(
   if (note === null || call === null) return s
   const passing = answer === null || o === null ? [] : checkedSentences(answer, o, note.pieces)
   const hasFailed = answer === null || (answer.length > 0 && passing.length === 0)
-  if (hasFailed) return withCallMade(s, since, { ...call, outcome: 'failed' }, null, watched)
+  const endedAt = watched.now
+  if (hasFailed) return withCallMade(s, since, { ...call, outcome: 'failed', endedAt }, null, watched)
 
   const isPartial = passing.length < answer.length
   const written = { sentences: passing, coversTo: readAt, ...(isPartial ? { isPartial } : {}) }
 
-  return withCallMade(s, since, { ...call, outcome: 'answered' }, written, watched)
+  return withCallMade(s, since, { ...call, outcome: 'answered', endedAt }, written, watched)
 }
 
 /** A call about one absence, and what it wrote. */

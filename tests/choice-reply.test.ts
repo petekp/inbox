@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { choiceId } from '../core/domain/choices'
 import { parseStatus } from '../core/domain/status'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
-import { DECIDED_KEPT } from '../core/domain/status-limits'
+import { DECIDED_SAVED } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
 import { rowVersion } from '../core/domain/preconditions'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
@@ -130,6 +130,26 @@ test('a choice keeps the selection after the reply to it went out', async () => 
   const targets = stepsKeyRows(await view(), () => false, true)
 
   expect(stepsSelected(targets, id)).toEqual({ id, keys: [] })
+})
+
+test('a press on another row under a look that showed the choices and a sent reply leaves no note of them', async () => {
+  const { host, clock, id, view, settle } = await away()
+  const startedAt = clock.now
+  await host.update(async s => {
+    const { overview } = s.ledger
+    if (!overview) throw new Error('the session has no Status')
+    const open = { ...overview, look: { startedAt, shown: {} } }
+    return { ...s, ledger: { ...s.ledger, overview: open }, presence: { ...s.presence, lastHere: { at: startedAt } } }
+  })
+  const row = (await host.read()).ledger.items[0]
+  if (!row) throw new Error('the session has no row to press')
+  expect(textsOf(await view())).toHaveLength(2)
+
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await settle()
+  clock.now += SETTLED_MS + LOOK_MIN_MS
+  await press(host, { action: 'done', id: row.id }, false, NO_HOLDS)
+  expect((await view()).steps.note).toBeNull()
 })
 
 test('Cancel takes back a reply to a choice, and the choice offers Change this again', async () => {
@@ -266,12 +286,12 @@ test('a choice that left keeps the selection beside it for that visit, and none 
 test('newer choices never push out one whose field is open', async () => {
   const { host, choice, id, view, decide } = await away(ACCEPTED, withNoAbsence)
   await host.update(async s => ({ ...s, heldRows: [id] }))
-  for (let n = 0; n < DECIDED_KEPT + 1; n++) await decide(`DECIDED: Choice${n} kept`)
+  for (let n = 0; n < DECIDED_SAVED; n++) await decide(`DECIDED: Choice${n} kept`)
   expect(textsOf(await view(holding(id)))).toContain(`${choice.what}.`)
 
   await host.update(async s => ({ ...s, heldRows: [] }))
   await decide('DECIDED: The last one')
-  expect((await host.read()).ledger.overview?.decided).toHaveLength(DECIDED_KEPT)
+  expect((await host.read()).ledger.overview?.decided).toHaveLength(DECIDED_SAVED)
 })
 
 test('folding the note closes the field on its choice and keeps the words', async () => {

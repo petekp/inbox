@@ -12,6 +12,7 @@ import { readState, useQuestionHistory } from './state'
 import { cachedHtmlReader } from '../../node-host/mcp-tab'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { listHooksTrust } from './hook-trust'
+import { isAppBehind, makeCoveredHostApp } from './host-app'
 import { herdrOnWrite } from './host'
 import { summaryOnWrite, sweepCodexState } from './summary'
 import { eachOnWrite } from '../../node-host/summary-publish'
@@ -103,6 +104,7 @@ export function createHandler(
     tabHtml: TAB_HTML,
     fallbackCli: () => findCli(process.env, run, process.ppid),
     hooksTrust: listHooksTrust,
+    viewHost: { covered: makeCoveredHostApp(run, process.pid), isBehind: app => isAppBehind(run, app) },
     queueResumes: queueResumeCheck(run),
     devPage: devPageIn(dir),
     build: SERVER_BUILD,

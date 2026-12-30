@@ -164,10 +164,11 @@ describe('still-page', () => {
     expect(marked.find(p => p.name === 'Harbor')?.now.isWorking).toBe(true)
   })
 
-  test('names one or two projects on the button, and counts the rest', () => {
-    expect([['Harbor'], ['Harbor', 'Tides'], ['Harbor', 'Tides', 'Docks']].map(newRowsLabel)).toEqual([
+  test('names one project on the button, and counts the rest', () => {
+    const labels = [['Harbor'], ['Harbor', 'Tides'], ['Harbor', 'Tides', 'Docks']].map(newRowsLabel)
+    expect(labels.map(({ label, end }) => label + end)).toEqual([
       'New from Harbor',
-      'New from Harbor and Tides',
+      'New from Harbor and 1 more',
       'New from Harbor and 2 more',
     ])
   })

@@ -24,6 +24,8 @@ export type LastAction = {
   /** The points whose lost comments this reply carries, typed once the question had no points. It takes their place unless it is lost too. */
   replaces?: string[]
   at: number
+  /** What its question, task or finding asked at the press, as `askedOf` hashes it. Missing on other rows, and on a press saved before the inbox kept it. */
+  asked?: string
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press
    * settles keeps that age's room. Missing when no earlier press did, and on a press saved before the inbox kept it.
@@ -45,6 +47,8 @@ export type LastAction = {
   delivery?: Delivery
   /** A reply to a choice the agent made alone: the person looked at the Status after it went out, so the choice can leave the page. */
   isResultSeen?: true
+  /** When `isResultSeen` was set. Absent in a session an earlier build saved. */
+  resultSeenAt?: number
   /** Undo on a finding Fix handed off, which lists the row again while the agent works on it. */
   isKept?: true
   /** It repeated the latest action, so its button keeps reading "… again" while the press is out. */

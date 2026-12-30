@@ -7,6 +7,7 @@ import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
 import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
+import { hasAskResponse } from '../../core/domain/responses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import { openPrLabel, type PrPress } from '../../core/view/pr-press'
 import {
@@ -71,6 +72,8 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     hasChildren: false,
     foldOpen: true,
     actions: [],
+    numbers: [],
+    failure: '',
     ask: '',
     ...values,
   }
@@ -362,7 +365,7 @@ export function askRowToInboxRow(
     age: ageText,
     markTone: tone,
     markColor: toneColor(tone),
-    waiting: true,
+    waiting: !hasAskResponse(ask),
     running: false,
   }
 }
@@ -463,7 +466,7 @@ export function findingRowToInboxRow(
     age: f.finding.at > 0 ? shortAgo(Math.max(0, now - f.finding.at)) : '',
     markTone: groupInfo.tone,
     markColor: toneColor(groupInfo.tone),
-    waiting: true,
+    waiting: !f.finding.hasResponse,
     running: false,
   }
 }

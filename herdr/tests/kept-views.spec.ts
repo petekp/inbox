@@ -2,12 +2,15 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { readSession } from '../../core/remote/herdr-read'
+import { choiceId } from '../../core/domain/choices'
+import { UNREAD_NOTE_MS } from '../../core/domain/presence'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
+import { noteOf, said } from '../../tests/away-helpers'
 import type { Session } from '../../types'
 import { hasAgeTurned } from '../src/ages'
 import { startBackground } from '../src/background'
@@ -19,7 +22,7 @@ import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 import { readView } from '../src/screen'
 import { REREAD_MS } from '../src/status-look'
-import { placingTimes, viewInputsKey, type ViewInputs } from '../src/view-inputs'
+import { noteEndTimes, placingTimes, viewInputsKey, type ViewInputs } from '../src/view-inputs'
 import { NOW, demoEnvelopeText, demoScreen, dismissedSession, uiOn } from './fixtures'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
@@ -203,20 +206,75 @@ function withHeldAnswer(s: Session, at: number): Session {
   return { ...s, ledger: { ...s.ledger, closed }, lastActions: { ...s.lastActions, d12: last } }
 }
 
+function withEndedNote(s: Session, cameBackAgo = SECOND + UNREAD_NOTE_MS): Session {
+  const o = s.ledger.overview
+  if (!o) throw new Error('the session has no status')
+  const leftAt = NOW - 10 * HOUR
+  const sentences = [
+    said(
+      'next',
+      [...o.subjects, ...o.milestones].filter(x => x.status !== 'done').map(x => x.id),
+      'Pairing comes next.',
+    ),
+  ]
+  const note = noteOf(leftAt, { answer: { sentences, coversTo: NOW } })
+  const endedAt = NOW - cameBackAgo
+  const lastHere = { at: NOW - 3 * SECOND }
+  const back = {
+    at: leftAt,
+    read: null,
+    endedAt,
+    moves: [
+      { at: endedAt, hereBefore: leftAt },
+      { at: lastHere.at, hereBefore: endedAt },
+    ],
+    note,
+  }
+
+  return { ...s, presence: { ...s.presence, lastHere, back } }
+}
+
+function withCountedChoices(s: Session): Session {
+  const o = s.ledger.overview
+  if (!o) throw new Error('the session has no status')
+  const seenAt = NOW - 4 * SECOND
+  const decided = [
+    { at: NOW - 3 * HOUR, what: 'Photos stay out', why: '', seenAt: NOW - 2 * HOUR },
+    { at: NOW - HOUR, what: 'Sync runs hourly', why: '', seenAt },
+    { at: NOW - SECOND, what: 'The colour is blue', why: '' },
+  ]
+  const [replied] = decided
+  if (!replied) throw new Error('no choice')
+  const last = { kind: 'talk' as const, action: 'type', text: 'Keep', reply: 'Keep', at: NOW - HOUR }
+  const lastActions = { [choiceId(replied)]: { ...last, isResultSeen: true as const, resultSeenAt: seenAt + SECOND } }
+  const overview = { ...o, decided, decidedSeenAt: seenAt }
+
+  return { ...s, ledger: { ...s.ledger, overview }, lastActions: { ...s.lastActions, ...lastActions } }
+}
+
 for (const [holding, session] of [
   ['nothing', pressedSession()],
+  ['the choices counted as seen', withCountedChoices(pressedSession())],
+  ['the choices and a note that ended', withCountedChoices(withEndedNote(pressedSession()))],
   ['an answer', withHeldAnswer(pressedSession(), NOW - 2 * SECOND)],
+  ['a note that ended', withEndedNote(pressedSession())],
+  ['a note its reader left', withEndedNote(pressedSession(), 10 * 60 * SECOND)],
 ] as const)
   test(`two states of the look with one key read the same view while ${holding} waits for its Cancel`, () => {
     const read = readOf(session)
-    const times = placingTimes(read.session)
+    const times = [...placingTimes(read.session), ...noteEndTimes(read.session, NOW)]
     const edges = [...new Set(timesIn(read.session))].flatMap(t => [t, t + 1])
     const base: ViewInputs = { holds: { ...NO_HOLDS, shownSince: NOW - HOUR }, notes: {} }
     const replies = { d13: NOW - 2 * HOUR }
     const states: ViewInputs[] = [
       base,
       ...[null, 0, ...edges].flatMap(shownSince =>
-        [null, { since: NOW - 8 * SECOND, last: NOW }, { since: NOW, last: NOW }].map(listInput => ({
+        [
+          null,
+          { since: NOW - 8 * SECOND, last: NOW },
+          { since: NOW - 8 * SECOND, last: NOW - 7 * SECOND, isOnNote: true as const },
+          { since: NOW, last: NOW },
+        ].map(listInput => ({
           ...base,
           holds: { ...base.holds, shownSince, listInput },
         })),
@@ -232,7 +290,7 @@ for (const [holding, session] of [
     const viewOf = ({ holds, notes }: ViewInputs) => JSON.stringify(readView(read, NOW, holds, notes, null))
     const byKey = new Map<string, Set<string>>()
     for (const state of states) {
-      const key = viewInputsKey(state, times)
+      const key = viewInputsKey(state, times, read.session)
       byKey.set(key, (byKey.get(key) ?? new Set()).add(viewOf(state)))
     }
 

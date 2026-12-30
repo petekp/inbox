@@ -9,6 +9,7 @@ import { baseOf, isInputDrawOf } from './rules-herdr-vanish'
 type ShownText = {
   at: number
   block: string
+  place: string
   text: string
   opacity: number
   share: number
@@ -40,6 +41,12 @@ function isStatus(b: Block | undefined, text: string): boolean {
 const isOver = (a: ShownText, b: ShownText) =>
   Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) >= Math.min(a.height, b.height) / 2
 
+/** Whether `came` is the other form of words `before` showed under it, as a title's cut form after its whole one. */
+const isOtherForm = (came: ShownText, before: ShownText[]) =>
+  before.some(
+    b => baseOf(b.block) === baseOf(came.block) && isShown(b) && isOver(b, came) && isGoingOn(b.text, came.text),
+  )
+
 /**
  * The `swap-in-place` rule: a text that shows at `CUT_OPACITY` or more of opacity times share does not go in one frame
  * while a text with other words comes where it drew, in the same block, at `SHOWN_OPACITY` or more. Words swapped in
@@ -49,7 +56,8 @@ const isOver = (a: ShownText, b: ShownText) =>
  * press brought: the press has shown, and a status whose kind changes fades out while its space holds. Words that
  * differ only in their numbers, as a count or a timer, a row's age, which turns to "now" when the row changes, and a
  * row's or a Status line's mark change in place by design. Words that go on from each other, as a title's two forms,
- * and a text field that opens over the lines it takes the place of, are left out too. `vanish` counts such a swap as a
+ * and a text field that opens over the lines it takes the place of, are left out too. A mark that goes as the title
+ * beside it takes its other form is no swap, since the title took the place of its own words. `vanish` counts such a swap as a
  * change, so it misses it.
  */
 export function swapFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
@@ -81,6 +89,7 @@ export function swapFailures(run: HerdrRun, shown: ShownText[], at: At): Failure
       s => isShown(s) && !nowDrawn.has(keyOf(s)) && !isCounted(was, s) && isJudged(s),
     )
     for (const s of went) {
+      const isMark = s.place.startsWith('mark ')
       const came = (frames.get(t) ?? []).find(
         n =>
           baseOf(n.block) === baseOf(s.block) &&
@@ -91,7 +100,8 @@ export function swapFailures(run: HerdrRun, shown: ShownText[], at: At): Failure
           !n.text.startsWith(FIELD_TEXT) &&
           !isCountOn(s.text, n.text) &&
           !isGoingOn(s.text, n.text) &&
-          !isCounted(t, n),
+          !isCounted(t, n) &&
+          !(isMark && isOtherForm(n, frames.get(was) ?? [])),
       )
       if (!came) continue
       out.push({

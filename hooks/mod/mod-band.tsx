@@ -63,7 +63,7 @@ export async function band(
     </Text>
   ))
   const look = lookOf(e.surface)
-  const nothing = bandIdleText(view.sync.ledger, { agent: 'Claude', kind: openDialog })
+  const nothing = bandIdleText(view, { agent: 'Claude', kind: openDialog })
   const isStopFirst = isStopOnCountLine(stop, counts.length)
   const isChecking = counts.length === 0 && stop === null && nothing.isChecking
   if (isChecking && look === 'terminal') nextBandFrame(m, now)

@@ -152,8 +152,8 @@ times. The inbox model also links an open question or task to the subject it
 holds up. While that item is open, the subject keeps its status's mark, drawn
 in the needs-you tone while an open question holds it up, else in the tasks tone, and the item's Asks row reads "Holds up" and the subject's name.
 The Status draws the item under the step that subject serves, or under Also needs you when it serves none.
-An open PR that open work waits on or names hangs under that work's step, with where the PR stands and View PR. So does a finding
-it names, with View finding. A draft PR the subject does not name hangs there only while the subject waits on someone else or an open item.
+An open PR that open work waits on or names shows on that work's step: its number, which opens it, and where it stands. A finding
+it names hangs under the step, with View finding. A draft PR the subject does not name shows there only while the subject waits on someone else or an open item.
 _Avoid_: workstream, stream, item (an item is a question or task)
 
 **Goal**:
@@ -217,7 +217,8 @@ _Avoid_: headline
 
 **Absence**:
 Four hours or more with no message or press from the person. An open pane does not count as the person being there.
-When they come back, the Status shows a note, "Since 6:12 pm", with up to three sentences on what changed. It is open for that visit, then folded.
+When they come back, the Status shows a note, "While you were away", with up to three sentences on what changed.
+It leaves once they read it and go on.
 A choice the agent made alone does not wait for an absence: it shows until the person has seen it.
 _Avoid_: away mode
 

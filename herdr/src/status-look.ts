@@ -6,6 +6,7 @@ import type { ReportedLook } from '../../core/domain/status-children'
 import type { StepsPage } from '../../core/view/steps-left'
 import { seenByLine } from '../../core/view/steps-rows'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
+import type { ListInput } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
 import type { Block } from './blocks'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -190,6 +191,7 @@ type Run = {
   lastShownAt: number
   drawnWrittenAt: number
   shown: Record<string, number>
+  listInput: ListInput | null
 }
 
 /**
@@ -209,8 +211,11 @@ export class StatusLook {
     this.drawn = drawn
   }
 
-  /** The look that ended at this check, if it showed the Status for `LOOK_MIN_MS`. `scrollY` is how far the Status is scrolled. */
-  check(isPaneShown: boolean, now: number, scrollY = 0): EndedLook | null {
+  /**
+   * The look that ended at this check, if it showed the Status for `LOOK_MIN_MS`. `scrollY` is how far the Status is
+   * scrolled, and `listInput` the person's use of it.
+   */
+  check(isPaneShown: boolean, now: number, scrollY = 0, listInput: ListInput | null = null): EndedLook | null {
     const d = isPaneShown ? this.drawn : null
     const run = this.run
     const goesOn = d !== null && run !== null && isSameHost(run.host, d) && now - run.lastShownAt <= LOOK_GAP_MS
@@ -222,10 +227,12 @@ export class StatusLook {
         lastShownAt: now,
         drawnWrittenAt: d.writtenAt,
         shown: {},
+        listInput,
       }
     if (this.run && d) {
       this.run.lastShownAt = now
       this.run.drawnWrittenAt = d.writtenAt
+      this.run.listInput = listInput
       const isAtRest = d.placed !== null && now - this.restsFrom >= HEIGHT_SETTLE_MS
       const shownAt = Math.min(now, d.writtenAt)
       for (const id of isAtRest && d.placed ? inViewAt(d.placed, scrollY) : []) this.run.shown[id] = shownAt
@@ -235,10 +242,10 @@ export class StatusLook {
   }
 }
 
-function lookOf({ host, startedAt, lastShownAt, drawnWrittenAt, shown }: Run): EndedLook | null {
+function lookOf({ host, startedAt, lastShownAt, drawnWrittenAt, shown, listInput }: Run): EndedLook | null {
   if (lastShownAt - startedAt < LOOK_MIN_MS) return null
 
-  return { host, look: { startedAt, endedAt: lastShownAt, shown, drawnWrittenAt } }
+  return { host, look: { startedAt, endedAt: lastShownAt, shown, drawnWrittenAt, ...(listInput && { listInput }) } }
 }
 
 export function writeLook({ host, look }: EndedLook): Promise<void> {

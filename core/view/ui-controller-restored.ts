@@ -1,4 +1,4 @@
-import type { RowWait } from './action-plan'
+import type { RowWait } from './open-row'
 import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { holdsPart, withPart } from './draft-parts'

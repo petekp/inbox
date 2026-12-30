@@ -12,7 +12,8 @@ import {
   waitingCount,
 } from '../../core/view/rows'
 import { rowKeyPlan, rowPlanWarning } from '../../core/view/action-plan'
-import type { PlannedKey, RowKeyPlan, RowWait } from '../../core/view/action-plan'
+import type { PlannedKey, RowKeyPlan } from '../../core/view/action-plan'
+import type { RowWait } from '../../core/view/open-row'
 import { withGoThere } from '../../core/view/go-there'
 import { localEffects } from '../../core/domain/help-steps'
 import { bannerOf, tabBarBanners } from '../../core/view/banners'
@@ -23,42 +24,48 @@ import { pressReadingBlocks } from './draw-press-reading'
 import type { PressReadingScreen } from './draw-press-reading'
 import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
-import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
+import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { coordinatorSteps } from '../../core/view/session-view'
-import { withoutReviewAsks } from '../../core/view/steps-rows'
+import { takesPrPress } from '../../core/remote/remote-actions'
+import { withPrButtons, withPrLines, withStatesOnce } from '../../core/view/steps-rows'
 import type { SessionView } from '../../core/view/session-view'
+import type { StepsHolds } from '../../core/view/steps-left'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
-import { pointsButton } from '../../core/view/points-page'
+import { pointsButton, pointsLabel } from '../../core/view/points-page'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { NamedSession } from '../../core/domain/named-session'
 import type { Item, PressKind, Session } from '../../types'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
-import { button, commandLine, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { button, commandLine, emptyBlock, sessionButtons } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
 import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
-import type { NextRows } from './draw-next-row'
+import { withProjects, type ProjectRows } from './draw-project-list'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { markOf, settledRowBlock } from './draw-settled'
+import { prEffectsOf } from './draw-status-pr'
+import { prLineOut } from './pr-line-out'
+import type { PrPresses } from './pr-line-out'
 import { stepsBlocks } from './draw-steps'
 import { isChoiceId } from '../../core/domain/choices'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
+import { spansOf } from './styled-words'
 
 /** The look's name for its texts, which follow the desktop look's words, not the terminal's. */
 const LOOK = 'herdr'
 
 /**
  * What the drawing reads of the look's state: the tab, the row its cursor is on, what the person unfolded, and the row
- * whose field is open, or `GOAL_KEYS_ID` for the goal's. `heldRows` are the rows with an open field or a draft. A
+ * whose field is open, or `GOAL_KEYS_ID` for the goal's. `holds` is as `stepsPage` takes it. A
  * question's draft holds the answers to its points not sent.
  */
 export type LookUi = {
@@ -67,7 +74,7 @@ export type LookUi = {
   optionsShown: string[]
   statusUnfolded: string[]
   typing: string | null
-  heldRows: string[]
+  holds: StepsHolds
   drafts: UiState['drafts']
 }
 
@@ -92,8 +99,10 @@ export type LookScreen = {
   canContinue: boolean
   /** Whether the session's host takes a reply to a choice the agent made alone. */
   canChangeChoices: boolean
-  /** Whether the session's host takes Ask again on a PR that waits for a review. */
-  canAskReview: boolean
+  /** The presses the session's host takes from the look, from the published file. */
+  remoteActions: readonly string[]
+  /** The look's presses on the session, which the PR lines of Status read. */
+  prPresses: PrPresses
   /** The banner under the tabs while the session is not signed in, or null. */
   signIn: BannerView | null
   /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
@@ -106,8 +115,8 @@ export type LookScreen = {
   session: Session
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
   under: CoordinatorRows | null
-  /** The row of the next session that needs the person, or null on a tab that draws none. */
-  next?: NextRows | null
+  /** The list of the person's projects, or null on a tab that draws none. */
+  projects?: ProjectRows | null
   /** Finds the session a row's item sends the person to. */
   named?: NamedElsewhere
 }
@@ -175,10 +184,10 @@ function rowButtons(row: RowView, plan: RowKeyPlan, agent: string, points: Butto
 function pointsButtonOf(row: RowView, ui: LookUi, view: SessionView): Button | null {
   const points = pointsButton(ui, view, row)
   if (!points) return null
-  const { label, count, hotkey, event } = points
+  const { hotkey, event } = points
   const emphasis = row.item?.options.length ? 'normal' : 'primary'
 
-  return button(`${row.id} points`, count ? `${label}: ${count}` : label, emphasis, { is: 'points', event }, hotkey)
+  return button(`${row.id} points`, pointsLabel(points), emphasis, { is: 'points', event }, hotkey)
 }
 
 /** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */
@@ -292,14 +301,23 @@ function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: n
   }))
 }
 
-/** Whether `tab` has nothing of the page's own session, so another session's row can lead it. */
-export const isOwnTabEmpty = (view: SessionView, tab: NextTab, shownSince: number, stop: StopScreen | null): boolean =>
-  !(tab === 'needsYou' && stop !== null) && groupsOf(view, tab, shownSince).every(g => g.rows.length === 0)
+/** Whether `tab` has nothing of the page's own session, so the list of projects can fill it. */
+export const isOwnTabEmpty = (
+  view: SessionView,
+  tab: 'needsYou' | 'findings',
+  shownSince: number,
+  stop: StopScreen | null,
+): boolean => !(tab === 'needsYou' && stop !== null) && groupsOf(view, tab, shownSince).every(g => g.rows.length === 0)
 
 const waitsOf = (groups: Group[], collapsed: string[]): RowWait[] =>
   groups
     .flatMap(g => g.rows)
-    .map(r => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }))
+    .map(r => ({
+      id: r.id,
+      isWaiting: isWaitingRow(r),
+      isCollapsed: collapsed.includes(r.id),
+      hasResponse: r.hasResponse,
+    }))
 
 /** The rows a tab lists, in order, whether each waits on the person, and whether the person collapsed it. */
 export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
@@ -311,7 +329,8 @@ export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
   const groups = groupsOf(screen.view, tab, screen.shownSince)
-  const { under, next } = screen
+  const { under, projects } = screen
+  const isOverList = projects?.isWhole === true
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
   const unreadSessions = under?.page.unreadSessions ?? 0
@@ -321,10 +340,9 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
     drawn: shown.length,
     hasBlocker: top.length > 0 || under?.isMissingSome === true,
     unreadSessions,
-    elsewhere: next?.elsewhere ?? null,
+    isOverList,
   })
-  const nextBlocks = next?.blocks ?? []
-  if (empty) return [emptyBlock(tab, empty, null, true), ...nextBlocks]
+  if (empty) return [emptyBlock(tab, empty, null, isOverList ? 'over list' : 'top')]
   const mayGetGroup = unreadSessions > 0 && shown.length < groups.length
 
   return [
@@ -334,7 +352,6 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
       ...groupBlocks(g, ui, ui.selected, screen),
     ]),
     ...(mayGetGroup ? [readingNote(unreadSessions)] : []),
-    ...(nextBlocks.length > 0 ? [{ kind: 'rule', id: 'rule next', text: null } as const, ...nextBlocks] : []),
   ]
 }
 
@@ -368,37 +385,44 @@ export function chrome(screen: LookScreen, tab: ShownTab): { banners: BannerView
 }
 
 export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
-  return [...pressReadingBlocks(screen.pressReading), ...(screen.under?.notices ?? []), ...tabListBlocks(screen, ui)]
+  const blocks = withProjects(tabListBlocks(screen, ui), screen.projects ?? null)
+
+  return [...pressReadingBlocks(screen.pressReading), ...(screen.under?.notices ?? []), ...blocks]
 }
 
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
-function withTeamSteps({ view, session, now, under }: LookScreen, heldRows: readonly string[]): SessionView {
+function withTeamSteps({ view, session, now, under }: LookScreen, holds: StepsHolds): SessionView {
   if (under === null) return view
   const team = teamUnder(under, session.ledger.overview?.children ?? [])
 
-  return { ...view, steps: coordinatorSteps(view, session, now, team, heldRows) }
+  return { ...view, steps: coordinatorSteps(view, session, now, team, holds) }
 }
 
-/** The view the Status tab draws, with only the presses its host takes on a PR line. */
-function statusViewOf(screen: LookScreen, heldRows: readonly string[]): SessionView {
-  const view = withTeamSteps(screen, heldRows)
+/** The view the Status tab draws, with only the presses its host takes on a PR line, and the look's own presses on it. */
+function statusViewOf(screen: LookScreen, holds: StepsHolds): SessionView {
+  const view = withTeamSteps(screen, holds)
 
-  return screen.canAskReview ? view : { ...view, steps: withoutReviewAsks(view.steps) }
+  const taken = withPrButtons(view.steps, action => takesPrPress(screen.remoteActions, action))
+  const pressed = withPrLines(taken, pr => prLineOut(pr, screen.prPresses))
+
+  return { ...view, steps: withStatesOnce(pressed) }
 }
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
-    const shown = statusViewOf(screen, ui.heldRows)
+    const shown = statusViewOf(screen, ui.holds)
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
     const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf(ui.typing, false) : null
     const unread = screen.under?.page.unreadSessions ?? 0
     const page = stepsBlocks(shown, {
       isUnfolded: (id: string) => ui.statusUnfolded.includes(id),
+      effectsOf: prEffectsOf(screen.view.prs.drawn),
       goalField,
       choiceField,
       canContinue: screen.canContinue,
       canChangeChoices: screen.canChangeChoices,
+      isOverList: screen.projects?.isWhole === true,
     })
 
     return unread > 0 ? [...page, readingNote(unread)] : page

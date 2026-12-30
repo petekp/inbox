@@ -20,12 +20,14 @@ import type { Effect } from '../../core/view/press-reducer'
 import { unshownPressFeedback, unshownPressOut } from '../../core/view/unshown-press'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow, PlannedKey, RowKeyPlan } from '../../core/view/action-plan'
+import type { RowWait } from '../../core/view/open-row'
 import type { Connector } from '../../core/view/row-parts'
 import { opensLabel } from '../../core/view/marks'
 import type { BannerView } from '../../core/view/banners'
 import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { Feedback } from '../../core/view/feedback'
 import type { HelpKey, LegendEntry } from '../../core/view/help'
+import type { StatusKey } from '../../core/view/status-keys'
 import type { PanelPress, PanelScreen, PanelUi, Tone } from './panel'
 
 export const AGENT = 'omp'
@@ -112,6 +114,8 @@ export type Line = {
   isStatic: boolean
   /** Whether the line waits on the person, so a default selection may land on it. */
   isWaiting: boolean
+  /** Whether the person responded to the line's row as it reads now, so a default selection passes over it. */
+  hasResponse?: boolean
   /** Shows the detail when the line is not selected. */
   isDetailShown: boolean
   /** A handed-off row, drawn as its one line until the person opens it. */
@@ -129,6 +133,16 @@ export type Line = {
   isSending?: boolean
 }
 
+/** A Status key as a button, with the letter that presses it while its target is selected. */
+export const keyFace = (k: StatusKey, isSelected: boolean): ButtonFace => ({
+  label: k.label,
+  key: isSelected ? k.hotkey : null,
+  isRecommended: false,
+  isFollowUp: false,
+  ...(k.emphasis === 'quiet' ? { isQuiet: true } : {}),
+  ...(k.isOut ? { isOut: true } : {}),
+})
+
 export type Entry =
   /** A heading and a row with `at` draw that many cells in, as a PR's sections do under its number. */
   | { kind: 'heading'; text: string; count?: number; aside?: string; at?: number }
@@ -136,10 +150,11 @@ export type Entry =
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
   | { kind: 'row'; line: Line; at?: number }
   /**
-   * A part of the Status page. `id` names the Status target whose buttons or fold it draws, or is null. `seen` lists the
-   * steps and work a look counts as seen while its first line shows.
+   * A part of the Status page. `ids` names the Status targets whose buttons or fold it draws, one for each PR on a step,
+   * and `selectedId` is the one of them the keys work on. `seen` lists the steps and work a look counts as seen while its
+   * first line shows.
    */
-  | { kind: 'page'; id: string | null; seen: string[]; draw: (d: Draw, isSelected: boolean) => string[] }
+  | { kind: 'page'; ids: string[]; seen: string[]; draw: (d: Draw, selectedId: string | null) => string[] }
   | { kind: 'banner'; banner: BannerView }
   /** A key Help lists, starting at cell `at`, its keys padded to `column`. */
   | { kind: 'key'; key: HelpKey; at: number; column: number }
@@ -280,6 +295,7 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
     connector: plan.connector,
     row,
     isWaiting: isWaitingRow(row),
+    hasResponse: row.hasResponse,
     isFolded: state.is === 'handedOff',
   }
 }
@@ -314,9 +330,14 @@ export function pressFeedback(screen: PanelScreen, id: string, now: number, isMa
 export const doneAt = (f: Line['feedback']): number | null => (f?.source?.is === 'done' ? f.source.at : null)
 
 export const linesOf = (entries: Entry[]): Line[] => entries.flatMap(e => (e.kind === 'row' ? [e.line] : []))
-export const waitsOf = (lines: Line[]) =>
-  lines.map(l => ({ id: l.id, isWaiting: isSelectable(l) && l.isWaiting, isCollapsed: l.isCollapsed === true }))
-export const isSelectable = (line: Line) => line.settled === null && !line.isStatic
+export const waitsOf = (lines: Line[]): RowWait[] =>
+  lines.map(({ id, isWaiting, isCollapsed, hasResponse, ...line }) => ({
+    id,
+    isWaiting: isSelectable(line) && isWaiting,
+    isCollapsed,
+    hasResponse,
+  }))
+export const isSelectable = (line: Pick<Line, 'settled' | 'isStatic'>) => line.settled === null && !line.isStatic
 /**
  * A folded line the person has not opened: it draws one line and takes only Enter. A row of the ledger stays shut while
  * the shared view collapses it, and a PR row until Enter opens it.
@@ -357,17 +378,17 @@ function pressEffects(screen: PanelScreen, line: Line, press: RowPress | PrPress
 
 /**
  * `line` while a press on it is out that the view does not show yet, so the key shows its press in its own draw: the
- * buttons of the press's action draw out, the age reads `SENDING`, and the status reads what `unshownPressFeedback`
+ * buttons of every press out draw out, the age reads `SENDING`, and the status reads what `unshownPressFeedback`
  * gives. A line of the PRs tab's own buttons has no age. A settled line's Undo reads `SENDING` in its age's place.
  */
 export function withUnshownPress(line: Line, screen: PanelScreen, ui: PanelUi): Line {
   const outOf = (p: PanelPress | null | undefined) => {
     if (!p || !isSentPress(p)) return null
-    const out = unshownPressOut(ui.pressesOut, screen.view, pressRowId(p))
-    return out && actionId(p) === out.action ? out : null
+    return unshownPressOut(ui.pressesOut, screen.view, pressRowId(p), actionId(p))
   }
   if (line.settled) return outOf(line.settled.undo) ? { ...line, isSending: true } : line
-  const pressed = line.buttons.find(b => outOf(b.press))
+  const pressId = Math.max(...line.buttons.map(b => outOf(b.press)?.pressId ?? -Infinity))
+  const pressed = line.buttons.find(b => outOf(b.press)?.pressId === pressId)
   const out = outOf(pressed?.press)
   if (!pressed || !out || !isSentPress(pressed.press))
     return line.row?.feedback?.is === 'sending' ? { ...line, isSending: true } : line

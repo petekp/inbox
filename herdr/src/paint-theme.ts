@@ -342,6 +342,8 @@ export type Paint = {
   open: (key: SessionKey, cx: Context, line?: string) => void
   /** Has the pane work out its page again. */
   redraw: (cx: Context) => void
+  /** The pointer moved onto the Status note, or off it. */
+  overNote: (isOnNote: boolean, cx: Context) => void
   /** The session the person came back from, whose line is lit until their next move. */
   leftKey: SessionKey | null
   motion: ReadonlyMap<string, RowMotion>
@@ -385,7 +387,7 @@ export type Paint = {
   tab: ShownTab
   /** The time left each timed button draws, by its id. */
   timeLeft: ReadonlyMap<string, TimeLeft>
-  input: (rowId: string) => TextareaState | null
+  input: (rowId: string, isInert?: boolean) => TextareaState | null
   /** Whether the pane is under `NARROW_PANE` wide. */
   isNarrow: boolean
   /** The list's height inside its padding, from its last measure, which an empty tab's block fills. Null until measured. */

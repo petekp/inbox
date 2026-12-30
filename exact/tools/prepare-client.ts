@@ -12,6 +12,7 @@ import {
   FILL_INSET_PT,
   FILL_PAD_X_PT,
   FILL_RADIUS_PT,
+  ITEM_GAP_PT,
   LINE_PT,
   MARK_PT,
   OPEN_ARM_GAP_PT,
@@ -20,7 +21,12 @@ import {
   PATH_MARK_CLEAR_PT,
   RESPONSE_GAP_PT,
   RESPONSE_ICON_PT,
+  SECTION_GAP_PT,
+  STEP_LINE_GAP_PT,
+  STEP_LINE_PART_PT,
+  STEP_LINE_PT,
   TEXT_PILL_PAD_X_PT,
+  WIDEST_AGES,
 } from '../../core/view/layout'
 import { RESPONSE_ARROW, RESPONSE_ARROW_D, RESPONSE_NAME, responseLine } from '../../core/view/response'
 import {
@@ -37,10 +43,14 @@ import {
   THEME_BACKGROUND,
   THEME_TEXT,
 } from '../../core/view/tones'
+import { systemTextPt } from '../../core/view/text-width'
 import { SPACE_OPEN_MS } from './motion-rules'
 import { resolve } from 'node:path'
 
 const MIN_TEXT_CONTRAST = 4.5
+const AGE_TEXT_PT = 12
+/** `systemTextPt` measures 13-point text. */
+const AGE_ROOM_PT = Math.ceil((Math.max(...WIDEST_AGES.map(systemTextPt)) * AGE_TEXT_PT) / 13)
 const lightDark = (light: string, dark: string) => `light-dark(${light}, ${dark})`
 
 export function buildForma(): string {
@@ -195,10 +205,16 @@ export async function prepareClient(): Promise<void> {
     `fn fillInset(times: number): number = times * ${FILL_INSET_PT}`,
     `fn fillPad(): number = ${FILL_PAD_X_PT}`,
     `fn fillRadius(): number = ${FILL_RADIUS_PT}`,
+    `fn heldNoteMargin(held: bool): number = held ? ${ITEM_GAP_PT - SECTION_GAP_PT} : 0`,
+    `fn ageSize(): number = ${AGE_TEXT_PT}`,
+    `fn ageRoom(): number = ${AGE_ROOM_PT}`,
     `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
     `fn partStep(part: string, connected: bool): number = not connected or ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
+    `fn stepLineWidth(): number = ${STEP_LINE_PT}`,
+    `fn stepLineGap(count: number): number = count * ${2 * STEP_LINE_GAP_PT} <= ${STEP_LINE_PT} ? ${STEP_LINE_GAP_PT} : 1`,
+    `fn stepPartHeight(isToCome: bool): number = isToCome ? ${STEP_LINE_PART_PT.toCome} : ${STEP_LINE_PART_PT.shown}`,
     `fn controlGap(): number = ${CONTROL_GAP_PT}`,
     `fn scrollFadeTop(): number = ${SCROLL_FADE_PT.top}`,
     `fn scrollFadeBottom(): number = ${SCROLL_FADE_PT.bottom}`,

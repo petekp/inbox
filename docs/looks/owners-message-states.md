@@ -37,7 +37,7 @@ No other move exists. A Not confirmed row an earlier build closed stays closed, 
 
 The person answered once, so an answer the agent did not read goes with their next typed message, and they press nothing again. Which move does that depends on what the host tells Inbox:
 
-- Claude Code says that it took a queued message out, and omp puts it back in its editor. Codex keeps the message in Inbox until a hook gives it, and runs no hook at a stop, so its server reads the chat's log every 3 seconds while a message is kept (`codex/src/server-host.ts:watchKept`). In these three the answer waits, with Cancel.
+- Claude Code says that it took a queued message out, and omp puts it back in its editor. Codex keeps the message in Inbox until a hook gives it, and runs no hook at a stop, so its server reads the chat's log every 3 seconds while a turn runs or a message is kept (`codex/src/server-host.ts:watchTurn`). In these three the answer waits, with Cancel.
 - When Claude Code, omp or Antigravity does not say whether the agent read the answer, it reads Not confirmed and its question is open. The next typed message tells the agent the answer and closes the question. An answer the agent did read is told twice, in a note that says the item is closed.
 - Codex does not tell a Not confirmed answer again, because the person can have deleted that message from Codex's own queue. It keeps Try again.
 

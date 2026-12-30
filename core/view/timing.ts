@@ -43,6 +43,11 @@ function isQueuedAt(last: LastAction | undefined, now: number): boolean {
   return last?.delivery?.state === 'queued' && now - queuedSentAt(last) >= QUEUED_AFTER_MS
 }
 
+/** Whether a sent message waits in the inbox until the person writes their next one, as after a stopped turn. */
+export function isUnsent(last: LastAction): boolean {
+  return last.delivery?.state === 'held' && last.delivery.waitsForMessage === true
+}
+
 /**
  * A send still on its way, or held for Cancel before it leaves. For its first QUEUED_AFTER_MS after it was sent, a queued
  * send reads as sending, so a send that the agent takes at once never reads Queued. None reads as delivered, so none
@@ -58,23 +63,24 @@ export function pendingDeliveryAt(last: LastAction | undefined, now: number): Cl
 /** How long the list stays in use after the person's last press, key, click or pointer move on it. */
 export const FOLD_QUIET_MS = 1000
 
-/** The person's latest run of input on the list: when it began, and its last input. A gap of FOLD_QUIET_MS ends a run. */
-export type ListInput = { since: number; last: number }
+/**
+ * The person's latest run of input on the list: when it began, and its last input. A gap of FOLD_QUIET_MS ends a run,
+ * except while `isOnNote` says the pointer rests on the Status page's note.
+ */
+export type ListInput = { since: number; last: number; isOnNote?: true }
 
 /** `input` with one more input at `at`. */
 export function withListInput(input: ListInput | null, at: number): ListInput {
-  const isSameRun = input !== null && at - input.last < FOLD_QUIET_MS
+  const isSameRun = input !== null && (input.isOnNote || at - input.last < FOLD_QUIET_MS)
 
-  return isSameRun ? { since: input.since, last: Math.max(at, input.last) } : { since: at, last: at }
+  return isSameRun ? { ...input, last: Math.max(at, input.last) } : { since: at, last: at }
 }
 
-/** The list use in `raw`, or null when `raw` is absent or is not one. */
-export function listInputOf(raw: unknown): ListInput | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const { since, last } = raw as Record<string, unknown>
-  const isTime = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+/** `input` as the pointer moves onto the Status page's note, or off it, at `at`. */
+export function withPointerOnNote(input: ListInput | null, isOnNote: boolean, at: number): ListInput {
+  const { since, last } = withListInput(input, at)
 
-  return isTime(since) && isTime(last) ? { since, last } : null
+  return isOnNote ? { since, last, isOnNote } : { since, last }
 }
 
 /** Whether the person has been using the list without a break since `at`, so a row due then waits to fold. */
@@ -115,6 +121,14 @@ type Sight = { shownSince: number | null; timesAway?: readonly TimeAway[] }
 /** Whether the person could see the look's tab at `at`. */
 export function isSeenAt(at: number, { shownSince, timesAway }: Sight): boolean {
   return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway)
+}
+
+/** From when the person could see the look's tab without a break up to `at`, or null when they could not see it then. */
+export function seenFrom(at: number, sight: Sight): number | null {
+  if (sight.shownSince === null || !isSeenAt(at, sight)) return null
+  const returns = (sight.timesAway ?? []).flatMap(({ to }) => (to !== null && to <= at ? [to] : []))
+
+  return Math.max(sight.shownSince, ...returns)
 }
 
 /**

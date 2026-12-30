@@ -20,6 +20,8 @@ export type FoldProps = {
   fill: FillBox
   /** Cells from the region's edge to the line's content: its transparent frame's border and the side padding it gets. */
   frameInsetCells: number
+  /** Whether the pane hears when the pointer moves onto the line, or off it. */
+  tellsPointer?: boolean
   /** A null color is the theme's own. */
   colors: { rest: string | null; text: string | null; hoverText: string | null; pressed: string | null }
 }
@@ -74,11 +76,9 @@ const Fold: ClientModule<FoldProps & OverCopy, State> = (props, surface) => {
   // Reads the state when an event arrives: two events can both arrive before the next call.
   const set = (next: State) => {
     const was = surface.state
-    if (
-      next.hover !== (was?.hover ?? false) ||
-      next.isDown !== (was?.isDown ?? false) ||
-      next.isAll !== (was?.isAll ?? false)
-    )
+    const isPointerMoved = next.hover !== (was?.hover ?? false)
+    if (isPointerMoved && props.tellsPointer) surface.post({ isOnNote: next.hover })
+    if (isPointerMoved || next.isDown !== (was?.isDown ?? false) || next.isAll !== (was?.isAll ?? false))
       surface.setState(next)
   }
   surface.onPointer(e => {

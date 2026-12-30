@@ -3,7 +3,10 @@ import type { SessionView } from './session-view'
 import { GOAL_KEYS_ID, goalKeyPlan, statusKeyPlan, toggleFold } from './status-keys'
 import type { StatusKey, StatusKeyTarget } from './status-keys'
 import type { StatusRow } from './status-page'
-import type { LooseAskRow, StepsFold } from './steps-left'
+import type { PrLine } from './pr-line'
+import { prLineKeys } from './pr-line-parts'
+import type { LooseAskRow } from './steps-left'
+import type { StepsFold } from './steps-other'
 import { isNoteOpen, NOTE_ID } from './steps-note'
 import type { StepsNote } from './steps-note'
 import { CONTINUE_LABEL } from './steps-summary'
@@ -52,7 +55,9 @@ export function stepsKeyRows(
 ): StepsKeyTarget[] {
   const { stop, note, needsYou, other } = page
   const isContinueOffered = canContinue && stop?.canContinue === true && !stop.isContinueSent
-  const rowsOf = (rows: readonly StatusRow[]) => rows.map(r => ({ id: r.id, keys: statusKeyPlan(r) }))
+  const prsOf = (prs: readonly PrLine[] = []) => prs.map(pr => ({ id: pr.id, keys: prLineKeys(pr) }))
+  const rowsOf = (rows: readonly StatusRow[]) =>
+    rows.flatMap(r => [{ id: r.id, keys: statusKeyPlan(r) }, ...(r.kind === 'subject' ? prsOf(r.prs) : [])])
   const foldOf = (f: StepsFold) => [
     { id: f.id, keys: [toggleFold(f.id, f.text)] },
     ...(isUnfolded(f.id) ? rowsOf(f.rows) : []),
@@ -61,10 +66,11 @@ export function stepsKeyRows(
     { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) },
     ...(isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : []),
     ...(note ? noteTargets(note, isUnfolded) : []),
-    ...page.steps.flatMap(s => rowsOf(s.rows)),
+    ...page.steps.flatMap(s => [...prsOf(s.prs), ...rowsOf(s.rows)]),
     ...(page.done ? foldOf(page.done) : []),
     ...(needsYou ? [...needsYou.asks.map(a => ({ id: a.id, keys: looseAskKeys(a) })), ...rowsOf(needsYou.rows)] : []),
     ...(other ? [...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []),
+    ...prsOf(page.otherPrs?.prs),
   ]
 
   const choiceIds = new Set(note?.decided.map(c => c.id))

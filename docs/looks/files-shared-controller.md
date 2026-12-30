@@ -12,6 +12,7 @@ The UI controller decides how a look's tabs, cursor, fields and presses change. 
 | `core/view/choice-field.ts` | Shared module. Closes the field on a choice once the page draws the choice no more, and keeps its draft. |
 | `core/view/ui-controller-selection.ts` | Shared module. Each row tab's cursor: the row it is on, how it moves when its row closes or rows arrive, the press guard, title presses, collapses and folds. |
 | `core/view/click-run.ts` | Shared module. Whether a later click of a quick run acts: only when it lands on the row or fold the run began on. |
+| `core/view/ui-controller-step.ts` | Shared module. The row `j` and `k` move to in the look's own order, also from a PR's block. |
 | `core/view/ui-controller-restored.ts` | Shared module. The row or choice an Undo or Cancel brings back, with a cancelled reply's words or answers. |
 | `core/view/ui-controller-sent-reply.ts` | Shared module. Whether a host has saved a sent reply, and whether it has taken one whose press the look still draws as out |
 | `core/view/ui-controller-sent-drafts.ts` | Shared module. A draft's life around a send: what leaves it when its field opens again, how the reply went, and when its words come back or go. |
@@ -26,3 +27,5 @@ The UI controller decides how a look's tabs, cursor, fields and presses change. 
 | `core/view/ui-controller-clock.ts` | Shared module. `nextWakeAt`, the next time something drawn changes on the clock or the controller has work due. Also the first-read Undo clock, the ends of notes, errors and the notice, and the demo's replies. |
 | `core/view/typed-words.ts` | Shared module. What a session keeps of the words the person typed and has not sent: which drafts and sent replies it saves, when a save is due, when a receipt clears them, how a look draws them again after a restart, and how two looks' changes merge by row. |
 | `core/view/scroll-fades.ts` | Shared module. The fades at a scrolling list's edges: how far each reaches, how long it takes to come and go, when an edge shows one, and whether a row's first line can be read clear of them. |
+| `core/view/open-row.ts` | Shared module. Which row opens by itself: `firstWaiting` by default, `openOnArrival` when rows arrive, and `rowAfterClose` after a close. A row the person collapsed or responded to never does. |
+| `core/domain/responses.ts` | Shared module. Whether the person responded to a row as it reads now: which presses are responses, when the last one was, and a hash of what the row asked then. |

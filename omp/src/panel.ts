@@ -15,7 +15,8 @@ import { noticeOf } from '../../core/view/ui-controller'
 import { shownTab } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { LookConfig, UiState } from '../../core/view/ui-controller-types'
-import { bannerLines, boxed, drawLine, herdrAskKeyLines, MIN_BODY_LINES, paintMark } from './panel-draw'
+import { bannerLines, boxed, herdrAskKeyLines } from './panel-banner'
+import { drawLine, MIN_BODY_LINES, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { entriesOf } from './panel-entries'
 import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
@@ -236,9 +237,9 @@ export function drawPanel(
     } else if (e.kind === 'page') {
       const start = body.length
       subjectAt.push(...e.seen.map(id => [id, start] as [string, number]))
-      const isSelected = e.id !== null && e.id === pageSelected?.id
-      body.push(...e.draw(d, isSelected))
-      if (isSelected) pageSelectedAt = [start, body.length - 1]
+      const selectedId = e.ids.find(id => id === pageSelected?.id) ?? null
+      body.push(...e.draw(d, selectedId))
+      if (selectedId !== null) pageSelectedAt = [start, body.length - 1]
     } else if (e.kind === 'banner') body.push(...bannerLines(e.banner, width, style))
     else if (e.kind === 'key')
       body.push(
@@ -374,7 +375,7 @@ export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
 /** The band above the prompt: the counts, and under them why the last turn stopped, or that alone with nothing counted. */
 export function bandLines(screen: PanelScreen, width: number, now: number, style: Style): string[] {
   const counts = bandCounts(screen.view).map(c => `${c.label} ${style.tone(c.id, String(c.count))}`)
-  const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null })
+  const nothing = bandIdleText(screen.view, { agent: AGENT, kind: screen.openDialog ?? null })
   const { stop } = screen
   const said = stop && bandStopLine(stop, 'omp', now, false)
   const stopDrawn = said

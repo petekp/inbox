@@ -92,12 +92,12 @@ export function prRefreshView(
     feedback !== null &&
     !isMadeGood &&
     row.last !== undefined &&
-    (row.pressing !== null || isShownSince(row.last.at, shownSince))
+    (row.pressing.length > 0 || isShownSince(row.last.at, shownSince))
   if (problem === null && !isPressShown) return null
 
   return {
     text: problem !== null && tabWideProblem(prs) === null ? problem : null,
-    actions: problem === null && row.pressing === null ? [] : prRefreshActions(row),
+    actions: problem === null && row.pressing.length === 0 ? [] : prRefreshActions(row),
     showsPress: isPressShown,
   }
 }

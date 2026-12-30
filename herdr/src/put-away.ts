@@ -1,9 +1,7 @@
-import type { ShownTab } from '../../core/view/tabs'
-import { isPutAway, type PutAway } from '../../core/view/next-put-away'
-import type { NextRow } from '../../core/view/next-session'
+import type { PutAway } from '../../core/view/put-away'
 import { isSettledInPlace, nextFoldAt, SETTLED_MS } from '../../core/view/timing'
 import type { UiState } from '../../core/view/ui-controller-types'
-import type { NextByTab } from './draw-next-row'
+import type { DrawnProjects } from './draw-project-list'
 
 /** The shared value that lists the rows put away from the empty tabs. Herdr saves it across restarts. */
 export const PUT_AWAY_KEY = 'inbox.put-away-rows'
@@ -19,14 +17,16 @@ type Tasks = { startTask(body: () => Promise<void>, refused: () => void): void }
 /** A press of Not now on a row, or of the Undo that brings it back. */
 export type PutAwayPress = { is: 'not-now' | 'undo'; row: Omit<PutAway, 'at'> }
 
+/** A row put away just now, which keeps its place with its Undo, and when that next changes. */
+export type SettlingAway = { row: PutAway; canUndo: boolean; wakeAt: number | null }
+
 /** The put-away rows as a list's rows are built from them. */
 export type PutAwayDraw = {
   /** Whether Herdr can save one, without which no row offers Not now. */
   canSave: boolean
-  /** Those that no empty tab leads with. */
+  /** Those that no empty tab lists. */
   rows: readonly PutAway[]
-  /** The one put away just now, which keeps its place with its Undo, and when that next changes. */
-  settling: { row: PutAway; canUndo: boolean; wakeAt: number | null } | null
+  settling: readonly SettlingAway[]
 }
 
 type ListUse = Pick<UiState, 'shownSince' | 'timesAway' | 'listInput'>
@@ -36,10 +36,6 @@ const isSaved = (x: unknown): x is PutAway => {
   const { id, sessionKey, asked, at } = x as Record<string, unknown>
   return [id, sessionKey, asked].every(text => typeof text === 'string') && typeof at === 'number'
 }
-
-/** Whether `next` was put away just now and still asks the same. */
-export const isSettlingAway = (next: NextRow, { settling }: PutAwayDraw): boolean =>
-  settling !== null && isPutAway(next, [settling.row])
 
 /** The rows the person put away from the empty tabs, which every panel in the app shares. */
 export class PutAwayRows {
@@ -68,22 +64,22 @@ export class PutAwayRows {
     )
   }
 
-  /** What a list draws of them on `tab` at `now`. A row the person writes a reply on stays as it is. */
+  /** What a list that last drew `lastProjects` draws of them at `now`. A row the person writes a reply on stays as it is. */
   drawInput(
-    { tab, lastNextByTab, typing }: { tab: ShownTab; lastNextByTab: NextByTab; typing: string | null },
+    { lastProjects, typing }: { lastProjects: DrawnProjects; typing: string | null },
     { shownSince, timesAway, listInput }: ListUse,
     now: number,
   ): PutAwayDraw {
     const canSave = this.app.shared !== undefined && this.app.setShared !== undefined
     const rows = this.rows.filter(r => r.id !== typing)
-    const shownId = tab === 'needsYou' || tab === 'findings' ? lastNextByTab[tab]?.id : undefined
-    const row = rows.find(r => r.id === shownId)
-    if (row === undefined) return { canSave, rows, settling: null }
-    const state = { at: row.at, canUndo: now - row.at < SETTLED_MS, delivery: null }
+    const isShown = (row: PutAway) => lastProjects.rows.some(r => r.id === row.id)
     const use = { shownSince, timesAway, listInput, now, lastTypedMessageAt: null, settleWindowMs: SETTLED_MS }
-    if (!isSettledInPlace(state, { ...use, pressOutSince: null })) return { canSave, rows, settling: null }
-    const settling = { row, canUndo: state.canUndo, wakeAt: nextFoldAt([state], use) }
+    const settling = rows.filter(isShown).flatMap((row): SettlingAway[] => {
+      const state = { at: row.at, canUndo: now - row.at < SETTLED_MS, delivery: null }
+      if (!isSettledInPlace(state, { ...use, pressOutSince: null })) return []
+      return [{ row, canUndo: state.canUndo, wakeAt: nextFoldAt([state], use) }]
+    })
 
-    return { canSave, rows: rows.filter(r => r !== row), settling }
+    return { canSave, rows: rows.filter(r => !settling.some(s => s.row === r)), settling }
   }
 }

@@ -241,6 +241,15 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     isStatusStop(value.statusStop) &&
     isStatusSince(value.statusSince) &&
     list(value.statusNotes, note => record(note) && strings(note, ['kind', 'text'])) &&
+    list(
+      value.projects,
+      project =>
+        record(project) &&
+        strings(project, ['id', 'name', 'owner', 'label', 'words', 'mark', 'markColor', 'opens']) &&
+        ['isQuiet', 'isOneLine', 'startsGroup'].every(key => typeof project[key] === 'boolean') &&
+        list(project.line, state => typeof state === 'string') &&
+        list(project.rows, isRow),
+    ) &&
     list(value.asks, isRow) &&
     list(value.findings, isRow) &&
     list(value.askGroups, isGroup) &&
@@ -265,13 +274,18 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'jointBeside',
           'owner',
           'ownerColor',
+          'failure',
         ]) &&
         ['depth', 'padTop', 'padBottom', 'spaceAbove', 'changedAt', 'nameRoom'].every(
           k => typeof row[k] === 'number',
         ) &&
         ['bold', 'running', 'isMutedName', 'hasChildren', 'foldOpen'].every(k => typeof row[k] === 'boolean') &&
         list(row.seen, id => typeof id === 'string') &&
-        list(row.actions, isStatusAction),
+        list(row.actions, isStatusAction) &&
+        list(
+          row.numbers,
+          n => record(n) && strings(n, ['text', 'title', 'row', 'key', 'version', 'pendingText', 'opening']),
+        ),
     )
   )
 }

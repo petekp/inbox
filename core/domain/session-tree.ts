@@ -37,6 +37,8 @@ export type SummaryAsk = {
   actions: readonly string[]
   rowVersion?: string | null
   feedback?: SummaryRowFeedback | null
+  /** Whether the person responded to it as it reads now, as `hasResponded` says. Absent when not, and from an older summary. */
+  hasResponse?: true
   /** A stop's kind, which says whether Resume can continue past it. Absent on other asks and from an older summary. */
   stopKind?: 'sign-in' | 'billing' | 'usage-limit' | 'api-error'
   /** The ids of the goal's unfinished steps it holds up. Absent from an older summary. */
@@ -57,6 +59,8 @@ export type SummaryFinding = {
   at: number
   rowVersion?: string | null
   feedback?: SummaryRowFeedback | null
+  /** Whether the person responded to it as it reads now, as `hasResponded` says. Absent when not, and from an older summary. */
+  hasResponse?: true
 }
 
 export type SummaryHandedOff = Pick<SummaryAsk, 'title' | 'at'> & { kind: 'question' | 'task' | 'finding' }

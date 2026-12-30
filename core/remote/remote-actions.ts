@@ -36,9 +36,9 @@ export const REPLY_TO_CHOICE = 'reply-to-choice'
 export const takesChoiceReply = (remoteActions: readonly string[] = []): boolean =>
   remoteActions.includes(REPLY_TO_CHOICE)
 
-/** Whether a host that lists `remoteActions` takes Ask again on a PR that waits for a review. */
-export const takesReviewAsk = (remoteActions: readonly string[] = []): boolean =>
-  remoteActions.includes('pr-ask-review' satisfies PrPress['action'])
+/** Whether a host that lists `remoteActions` takes PR press `action`. */
+export const takesPrPress = (remoteActions: readonly string[] = [], action: PrPress['action']): boolean =>
+  remoteActions.includes(action)
 
 /** The remote actions of a host whose Resume continues past an API error and past a turn whose process ended. */
 export const RESUMING_REMOTE_ACTIONS: readonly string[] = [...REMOTE_ACTIONS, RESUME_LOST_TURN, REPLY_TO_CHOICE]

@@ -75,7 +75,10 @@ export class ScopeController implements ListHost {
       if (isVisible()) this.refresh(tickCx)
       else for (const list of this.lists) list.rest()
     })
-    cx.timer.every(TYPED_SAVE_MS, saveCx => this.typed?.save(saveCx))
+    cx.timer.every(TYPED_SAVE_MS, saveCx => {
+      this.typed?.save(saveCx)
+      this.provider.store.same.save(saveCx)
+    })
   }
 
   /** The rows of other sessions on the page of session `rootKey`. */
@@ -103,8 +106,7 @@ export class ScopeController implements ListHost {
       const { list, scope } = rows
       const ownKey = scope.kind === 'fleet' ? scope.rootKey : null
       const keys = resolveScope(sessions.tree, scope).flatMap(s => (s.sessionKey === ownKey ? [] : [s.sessionKey]))
-      const { needsYou, findings } = list.drawn.nextByTab
-      const every = new Set([...keys, ...[needsYou, findings].flatMap(next => next?.sessionKey ?? [])])
+      const every = new Set([...keys, ...list.drawn.projects.rows.map(r => r.sessionKey)])
       return [{ list, entries: [...every].flatMap(key => this.provider.entryOf(key) ?? []) }]
     })
   }
@@ -159,13 +161,17 @@ export class ScopeController implements ListHost {
   private async readAll(cx: ScopeContext, isAfterPress: boolean): Promise<void> {
     const round = new ReadRound(cx)
     const hooks = this.hooks.readHooks?.(cx) ?? {}
+    const { same } = this.provider.store
     const changed = () => {
+      same.compare(this.provider, Date.now())
       hooks.changeWaits?.()
       round.changed()
     }
     try {
+      if (same.isWaiting) await same.read()
       await this.provider.refresh(cx, true, Date.now(), { ...hooks, changed })
-      if (this.settleReplies() || isAfterPress) round.changed()
+      const hasNewRows = same.compare(this.provider, Date.now())
+      if (this.settleReplies() || hasNewRows || isAfterPress) round.changed()
     } finally {
       round.draw()
     }

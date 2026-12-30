@@ -1,6 +1,6 @@
 import type { Decision, SessionStatus } from '../../types'
 import { shortHash } from './short-hash'
-import { DECIDED_KEPT, hasSameWords } from './status-limits'
+import { DECIDED_KEPT, DECIDED_SAVED, hasSameWords } from './status-limits'
 
 /** The id of a choice the agent made alone, which a reply to it names. It holds no space, which would make it a PR row's. */
 export const choiceId = ({ at, what }: Pick<Decision, 'at' | 'what'>): string => `choice-${shortHash(`${at} ${what}`)}`
@@ -19,11 +19,21 @@ export function standingChoices(decided: readonly Decision[]): Decision[] {
 }
 
 /**
- * The choices a save keeps and the page can show: those that stand, and those `held` names, which the person is
- * replying to. A held one shows beside a later one that turns it around.
+ * The choices the page can show: those that stand, and those `held` names, which the person is replying to. A held one
+ * shows beside a later one that turns it around.
  */
-export function keptChoices(decided: readonly Decision[], held: ReadonlySet<string>): Decision[] {
+export function shownChoices(decided: readonly Decision[], held: ReadonlySet<string>): Decision[] {
   const standing = standingChoices(decided)
 
   return decided.filter(d => standing.includes(d) || held.has(choiceId(d)))
+}
+
+/**
+ * The choices a save keeps: those the page can show, and the newest `DECIDED_SAVED`. A page that a pointer keeps in
+ * place can still show one that a later choice replaced.
+ */
+export function savedChoices(decided: readonly Decision[], held: ReadonlySet<string>): Decision[] {
+  const shown = shownChoices(decided, held)
+
+  return decided.filter((d, n) => n >= decided.length - DECIDED_SAVED || shown.includes(d))
 }

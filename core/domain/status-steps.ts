@@ -192,7 +192,7 @@ const inOrder = (text: string): string => [...words(text)].join(' ')
 /**
  * The choices the agent made alone with the one `op` gives. One that stands in the same words stays as it was. The same
  * words in another order can say the opposite, as "SQLite, not Postgres", so that choice stands in place of the one
- * kept, as `standingChoices` says. A save drops what no longer stands, as `keptChoices` says.
+ * kept, as `standingChoices` says. `savedChoices` says how long a save keeps the replaced one.
  */
 export function withDecision(kept: readonly Decision[], op: Extract<Op, { kind: 'decided' }>, now: number): Decision[] {
   if (EMPTY_FIELD.test(op.what)) return [...kept]

@@ -10,7 +10,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { LocalResult, PressKind } from '../../types'
-import type { Block, Button, StatusLine } from './blocks'
+import type { Block, Button } from './blocks'
 import type { LastPress } from '../../core/remote/herdr-read'
 import type { ShownPress } from '../../core/view/shown-press'
 
@@ -70,11 +70,12 @@ export type Out = {
 }
 
 /** What a list's row reads of a press that is out: the fields that never change once it is sent. */
-export type RowOut = Pick<Out, 'rowId' | 'action' | 'pending' | 'shown'>
+export type RowOut = Pick<Out, 'rowId' | 'action' | 'kind' | 'pending' | 'shown'>
 
 /**
  * A line the look draws on a row in place of the one the publish gave, and the press result it reads. `unsent` is the
  * part of its text that says a reply or a Merge was not sent, which stays as other presses on the row end.
+ * `isEarlierReply` is set when it tells of a reply an earlier run of the look sent.
  */
 export type RowLine = {
   text: string
@@ -83,6 +84,7 @@ export type RowLine = {
   ran?: LocalResult
   unsent?: string
   pendingReply?: string
+  isEarlierReply?: true
 }
 
 /** The id the look tells a button's press by: a row press's `actionId`, a PR press's action. */
@@ -301,21 +303,20 @@ const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
 export const isUndelivered = (line: RowLine): boolean =>
   line.source.is === 'notSent' || line.source.is === 'unconfirmed'
 
-/**
- * A Status line with the look's presses drawn. A PR's line reads its Ask again in place of where the PR stands: the
- * press under way, with no button, or why it was not sent. No other press on that PR changes the line.
- */
-function statusLineOut(b: StatusLine, outs: readonly Out[], lineOf: (id: string) => RowLine | null): StatusLine {
-  const buttons = withOutButtons(b.buttons, outs)
-  const ask = buttons.find(x => x.does.is === 'press' && x.does.press.action === 'pr-ask-review')
-  if (ask?.does.is !== 'press' || b.stall === null) return { ...b, buttons }
-  const line = lineOf(pressRowId(ask.does.press))
-  if (line === null || !(ask.isOut || isUndelivered(line))) return { ...b, buttons }
+const outByRow = (outs: readonly Out[]) => new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
 
-  return {
-    ...b,
-    stall: { ...b.stall, text: line.text, tone: line.tone },
-    buttons: ask.isOut ? buttons.filter(x => x !== ask) : buttons,
+/** What the look's presses put on a row: the press under way, or how it ended. */
+export function rowLineOf(outs: readonly Out[], lines: Record<string, RowLine>): (id: string) => RowLine | null {
+  const byRow = outByRow(outs)
+
+  return id => {
+    const out = byRow.get(id)
+    const refused = lines[id]
+    const source = out?.pending
+    if (!source || refused) return refused ?? null
+    if (out.result) return { ...resultLine(out.result, out.machine), source, ran: out.result }
+
+    return { text: feedbackText(source, 'herdr'), tone: 'muted', source }
   }
 }
 
@@ -330,16 +331,8 @@ function statusLineOut(b: StatusLine, outs: readonly Out[], lineOf: (id: string)
  */
 export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
   if (outs.length === 0 && Object.keys(lines).length === 0) return blocks
-  const byRow = new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
-  const lineOf = (id: string): RowLine | null => {
-    const out = byRow.get(id)
-    const refused = lines[id]
-    const source = out?.pending
-    if (!source || refused) return refused ?? null
-    if (out.result) return { ...resultLine(out.result, out.machine), source, ran: out.result }
-    return { text: feedbackText(source, 'herdr'), tone: 'muted', source }
-  }
-
+  const byRow = outByRow(outs)
+  const lineOf = rowLineOf(outs, lines)
   const isSavingGoal = byRow.get(GOAL_KEYS_ID)?.action === 'type'
   const isBarShown = isGoalBarShown(isSavingGoal ? 'saving' : null)
   const shown = isBarShown ? blocks : blocks.filter(b => !(b.kind === 'note' && b.bar))
@@ -362,8 +355,7 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
       const feedback = lines[b.pressRow] ?? (byRow.has(b.pressRow) ? null : b.feedback)
       return { ...b, buttons: withOutButtons(b.buttons ?? [], outs), feedback }
     }
-    if (b.kind === 'status') return statusLineOut(b, outs, lineOf)
-    if (b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
+    if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
     if (b.kind === 'since')
       return {
         ...b,

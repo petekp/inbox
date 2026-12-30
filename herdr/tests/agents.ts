@@ -5,6 +5,7 @@ import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { emptySession } from '../../core/view/session-files'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
+import type { Finding } from '../../types'
 import { NOW, demoEnvelopeText } from './fixtures'
 import {
   allOf,
@@ -43,7 +44,12 @@ export function fileOf(a: Agent, writtenAt: number): string {
       remoteActions: REMOTE_ACTIONS,
     }),
   )
-  return JSON.stringify({ ...file, session: { ...file.session, place: placeOf(a) } })
+  const { ledger } = file.session
+  const findings = ledger.findings.map((f: Finding) => ({ ...f, path: `${a.id}/${f.path ?? f.id}` }))
+  return JSON.stringify({
+    ...file,
+    session: { ...file.session, place: placeOf(a), ledger: { ...ledger, findings } },
+  })
 }
 
 export const terminalOf = (a: Agent, program = RUNNING) => ({
@@ -79,14 +85,14 @@ export async function goTo(panel: Panel, at: Agent) {
   paintUntil(panel, () => panel.panel.drawn.terminal === at.address)
 }
 
-export async function changedWhileHidden(panel: Panel, change: () => void, beforeReads = () => {}) {
+export async function changedWhileHidden(panel: Panel, change: () => void | Promise<void>, beforeReads = () => {}) {
   const lookAtTab = () => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
   copyPlace.isZoomed = true
   lookAtTab()
   later(1_000)
   lookAtTab()
   later(20_000)
-  change()
+  await change()
   copyPlace.isZoomed = false
   lookAtTab()
   beforeReads()

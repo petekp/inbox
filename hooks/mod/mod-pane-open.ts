@@ -75,12 +75,13 @@ export async function paneOpened(m: PaneOpenCalls) {
  */
 export async function syncLook(m: PaneOpenCalls, isOpen?: boolean) {
   const owner = currentOwner()
+  const { listInput } = paneState
   if (await m.atoms.demo.read()) return
   const [ui, isPaneOpen, now] = await Promise.all([readUi(m), isOpen ?? isPaneShown(m), m.clock.now()])
   if (!mod.isOn || !isCurrent(owner)) return
   const isShown = isPaneOpen && ui.tab === 'overview'
   const shown = isShown ? {} : takeShownRows()
-  await m.commit(owner, s => withLook(s, isShown, now, shown)).catch(() => undefined)
+  await m.commit(owner, s => withLook(s, isShown, now, shown, listInput)).catch(() => undefined)
   if (mod.isOn && isCurrent(owner)) followDelegates(m, isShown)
 }
 

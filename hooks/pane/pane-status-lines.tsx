@@ -79,37 +79,43 @@ export function paneStatusLines({
   /** `spans` whole, wrapped to `width`. */
   const statusSpans = (key: string, spans: TerminalSpan[], width: number): Drawn =>
     wrappedText(key, look === 'desktop' ? [spans] : terminalSpanLines(spans, width), width)
-  /** One text of a Status line, wrapped to at most `limit` lines and cut with an ellipsis past them. */
-  const statusPageText = (key: string, spans: TerminalSpan[], depth: number, limit = STATUS_TEXT_LINES): Drawn =>
+  /** One text of a Status line `width` wide, wrapped to at most `limit` lines and cut with an ellipsis past them. */
+  const statusTextIn = (key: string, spans: TerminalSpan[], width: number, limit = STATUS_TEXT_LINES): Drawn =>
     wrappedText(
       key,
-      look === 'desktop'
-        ? [desktopSpanLines(spans, statusTextWidth(depth), limit)]
-        : terminalSpanLines(spans, statusTextWidth(depth), limit),
-      statusTextWidth(depth),
+      look === 'desktop' ? [desktopSpanLines(spans, width, limit)] : terminalSpanLines(spans, width, limit),
+      width,
     )
+  /** `statusTextIn` as wide as the text column at `depth`. */
+  const statusPageText = (key: string, spans: TerminalSpan[], depth: number, limit = STATUS_TEXT_LINES): Drawn =>
+    statusTextIn(key, spans, statusTextWidth(depth), limit)
   /**
    * A row's name with its stall word after `STALL_GAP`, or on its own line below the name, as `statusNameSpans` places
    * it.
    */
-  const statusNameLine = (key: string, name: TerminalSpan, stall: StatusStall | null, depth: number): Drawn => {
-    if (!stall) return statusPageText(key, [name], depth)
-    const width = statusTextWidth(depth)
+  const statusNameLine = (
+    key: string,
+    name: TerminalSpan,
+    stall: StatusStall | null,
+    depth: number,
+    width = statusTextWidth(depth),
+  ): Drawn => {
+    if (!stall) return statusTextIn(key, [name], width)
 
     return statusSpans(key, statusNameSpans(look, name, stall, width), width)
   }
   /**
-   * A step's name with `owner`, whom it waits on, at the right end of its first line, or under the name where
-   * `leastNameRoom` says so.
+   * A step's name in `lineWidth` with `owner`, whom it waits on, at the right end of its first line, or under the name
+   * where `leastNameRoom` says so.
    */
-  const statusStepName = (key: string, name: TerminalSpan, owner: TerminalSpan | null): Drawn => {
-    if (!owner) return statusPageText(key, [name], 0)
+  const statusStepName = (key: string, name: TerminalSpan, owner: TerminalSpan | null, lineWidth: number): Drawn => {
+    if (!owner) return statusTextIn(key, [name], lineWidth)
     const cell = look === 'desktop' ? DESKTOP_CELL_PT : 1
     const widthOf = look === 'desktop' ? desktopTextPt : cellWidth
-    const width = statusTextWidth(0) - widthOf(owner.text) - OWNER_GAP_CELLS * cell
+    const width = lineWidth - widthOf(owner.text) - OWNER_GAP_CELLS * cell
     const isOwnerBeside = width >= leastNameRoom(name.text, widthOf)
     if (!isOwnerBeside) {
-      const parts = [statusPageText(`${key}-name`, [name], 0), statusPageText(`${key}-owner`, [owner], 0)]
+      const parts = [statusTextIn(`${key}-name`, [name], lineWidth), statusTextIn(`${key}-owner`, [owner], lineWidth)]
 
       return stackedIn(
         <Box key={key} flexDirection="column">
@@ -171,6 +177,7 @@ export function paneStatusLines({
     statusTextWidth,
     desktopBlockWidth,
     statusSpans,
+    statusTextIn,
     statusPageText,
     statusNameLine,
     statusStepName,

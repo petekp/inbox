@@ -166,7 +166,7 @@ export function pressFeedbackIn(
 
 export const fixLabel = (f: Pick<Finding, 'kind'>) => (f.kind === 'opportunity' ? 'Do it' : 'Fix')
 
-const WORKING_LABELS: Record<string, string> = {
+export const WORKING_LABELS: Record<string, string> = {
   explain: 'Explaining…',
   compare: 'Comparing…',
   discuss: 'Discussing…',

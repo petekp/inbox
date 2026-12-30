@@ -1,4 +1,5 @@
 use RowActions from "./row-actions.contract"
+use RowAge from "./row-age.contract"
 use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, rowTitleEntry, rowTitleExit, textPillInset, centeredMarkLeft from "./motion.contract"
 use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
@@ -16,15 +17,6 @@ fn isRowOpen(row: VisualRow, replyRow: string): bool = row.row.state != "settled
 fn feedbackLine(row: VisualRow): string = row.localText != "" ? row.localText : row.isSending and row.row.state != "settled" ? "Sending…" : row.row.feedback
 
 fn hasResultBox(row: VisualRow): bool = feedbackLine(row) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
-
-component RowAge
-  props
-    age: string
-    waits: bool
-    reduced: bool
-  view
-    if age != ""
-      text age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=16 animation=rowSettledEntry(reduced, waits)
 
 component RowFeedback
   props
@@ -148,7 +140,7 @@ component InboxRows
                             ClampedInlineText(parts=r.row.titleParts, maxLines=0, bold=true)
                             column animation=rowSettledEntry(reduced, r.leavesSettled and r.phase == "opening")
                               TitleText(parts=r.row.holdsUpParts, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=noteSelection)
-                          RowAge(age=r.row.age, waits=(r.leavesSettled and r.phase == "opening"), reduced=reduced)
+                          RowAge(age=r.row.age, gap=16, waits=(r.leavesSettled and r.phase == "opening"), reduced=reduced)
                       else
                         row align-items="start" animation=rowTitleEntry(reduced, false, r.hasPanel and (r.phase == "closing" or r.phase == "settling")) -exact-exit-animation=rowTitleExit(reduced, true)
                           column flex=1 min-width=0
@@ -156,7 +148,7 @@ component InboxRows
                             if r.row.holdsUpParts.length > 0
                               column color="ink.muted" animation=rowSettledEntry(reduced, r.leavesSettled and r.phase == "closing")
                                 ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
-                          RowAge(age=r.row.age, waits=(r.leavesSettled and r.phase == "closing"), reduced=reduced)
+                          RowAge(age=r.row.age, gap=16, waits=(r.leavesSettled and r.phase == "closing"), reduced=reduced)
                 // This box holds a leaving panel in place when the title above it changes height.
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)

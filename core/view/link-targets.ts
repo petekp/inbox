@@ -2,9 +2,9 @@ import type { Session } from '../../types'
 import { sessionPrs } from '../domain/pr-fetch'
 import { parseRef } from '../domain/pr-refs'
 import { endedLinkedPrs } from './pr-ended'
-import { prMarkId, prSummary, prSyncOf, threadSentIn } from './pr-rows'
+import { endedPrLine, prLineOf } from './pr-line'
+import { prMarkId, prSyncOf, threadSentIn } from './pr-rows'
 import { openPrViews, PR_CLOSED_LABEL, PR_MERGED_LABEL } from './pr-views'
-import { reviewWaitOf } from './review-wait'
 import type { SessionView } from './session-view'
 import type { LinkTargets } from './status-links'
 
@@ -20,9 +20,11 @@ export function linkTargetsOf(
 ): LinkTargets {
   const { tracked, repo } = sessionPrs(s)
   const isSent = threadSentIn(lastActions)
+  const presses = { lastActions, turns, now }
+  const openPrs = openPrViews(prs.drawn)
 
   return {
-    prs: openPrViews(prs.drawn)
+    prs: openPrs
       .filter(pr => pr.state === 'OPEN')
       .map(pr => ({
         id: prMarkId(pr.ref),
@@ -30,8 +32,7 @@ export function linkTargetsOf(
         number: pr.number,
         title: pr.title,
         isDraft: pr.isDraft,
-        summary: prSummary(pr, prSyncOf(sync, pr.ref), isSent),
-        review: reviewWaitOf(pr, { last: lastActions[prMarkId(pr.ref)], turns, isSent, now }),
+        ...prLineOf(pr, { sync: prSyncOf(sync, pr.ref), isSent, presses }),
         isOnTab: true,
       })),
     endedPrs: endedLinkedPrs(s).map(pr => ({
@@ -40,8 +41,12 @@ export function linkTargetsOf(
       number: Number(parseRef(pr.ref).number),
       title: pr.title ?? '',
       isDraft: false,
-      summary: pr.how === 'merged' ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
-      review: null,
+      line: endedPrLine(
+        { ref: pr.ref, title: pr.title ?? '', state: pr.how === 'merged' ? PR_MERGED_LABEL : PR_CLOSED_LABEL },
+        openPrs.some(open => open.ref === pr.ref),
+        presses,
+      ),
+      isReviewSaid: false,
       isOnTab: prs.drawn.some(d => d.pr.ref === pr.ref),
     })),
     knownPrs: [...new Set(tracked.map(pr => pr.ref))],

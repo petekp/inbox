@@ -35,6 +35,71 @@ test('an answer reads as waiting for the next message soon after a stop, with no
   assert.equal(await isWaitingForMessage(t), true)
 })
 
+test('a turn stopped in a terminal is reported as ended soon after, with no message kept and no tab open', async () => {
+  let heard: (id: string) => void = () => undefined
+  const reports: { isTurnRunning: boolean; writtenAt: number }[] = []
+  const t = await chat({
+    isInApp: false,
+    server: {
+      followSaves: given => {
+        heard = given
+      },
+      onWrite: async ({ presence, writtenAt = 0 }) =>
+        void reports.push({ isTurnRunning: presence.isTurnRunning, writtenAt }),
+    },
+  })
+  await t.start('Build it')
+  const { presence, writtenAt = 0 } = await t.state()
+  assert.equal(presence.isTurnRunning, true)
+  heard('s1')
+
+  await sleep(1.2 * POLL_MS)
+  assert.equal(reports.length, 0)
+
+  t.log('turn_aborted')
+  const tries = (1.5 * POLL_MS) / 100
+  for (let i = 0; i < tries && reports.length === 0; i++) await sleep(100)
+  assert.deepEqual(
+    reports.map(r => [r.isTurnRunning, r.writtenAt > writtenAt]),
+    [[false, true]],
+  )
+})
+
+test('a turn whose Stop hook ran stays ended while Codex has not logged its end', async () => {
+  let heard: (id: string) => void = () => undefined
+  const t = await chat({
+    isInApp: false,
+    server: {
+      followSaves: given => {
+        heard = given
+      },
+    },
+  })
+  await t.start('Build it')
+  heard('s1')
+  await sleep(100)
+  await t.hook('Stop', { last_assistant_message: 'Done.' })
+  assert.equal((await t.state()).presence.isTurnRunning, false)
+
+  await sleep(1.3 * POLL_MS)
+  const { presence, turn } = await t.state()
+  assert.equal(presence.isTurnRunning, false)
+  assert.equal(turn.cutOff, undefined)
+})
+
+test('a turn stays running when the log ends with the turn before it, until its start is overdue', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.stop()
+  await t.hook('UserPromptSubmit', { prompt: 'Ship it', turn_id: 'next' })
+  await t.look()
+  assert.equal((await t.state()).presence.isTurnRunning, true)
+
+  t.pass(POLL_MS)
+  await t.look()
+  assert.equal((await t.state()).presence.isTurnRunning, false)
+})
+
 test('an answer stays older than a message the agent read after it and before the stop', async () => {
   const t = await chat()
   await t.start('Build it')

@@ -304,13 +304,14 @@ export function createPanel(deps: PanelDeps): Panel {
     },
     dispose() {
       if (isDisposed) return
+      const { listInput } = ui
       if (screen !== null) ui = applyEvents(screen, ui, [{ type: 'closed' }], deps.now()).ui
       version++
       isDisposed = true
       for (const stop of stops.splice(0)) stop()
       if (wake !== null) timers.stop(wake.timer)
       wake = null
-      if (isLoaded) source.keepUi(sharedOf(ui), holdsOf(ui, deps.now()))
+      if (isLoaded) source.keepUi({ ...sharedOf(ui), listInput }, holdsOf(ui, deps.now()))
     },
   }
 }

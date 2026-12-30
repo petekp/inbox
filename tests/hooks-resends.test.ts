@@ -2,7 +2,7 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { PRESS_GUARD_MS, QUEUED_AFTER_MS } from '../core/view/timing'
 import { w, arrive, arriveFirst, world } from './hooks-world'
-import { PANE, SAVED_SESSION } from './hooks-helpers'
+import { PANE, SAVED_SESSION, selectRow } from './hooks-helpers'
 
 test('a press resent after the app quit with its first delivery lost reads as delivered once Claude gets it', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -41,6 +41,8 @@ test('a press resent after the app quit with its first delivery lost reads as de
   const pane = await $.ui.mount(PANE)
   expect(await pane.find({ text: /Not\s+confirmed:\s+Explain/ })).toBeDefined()
 
+  await selectRow(pane, 'i1')
+  await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'explain-i1-key' })
   await clock.settle()
   expect(w.sent.at(-1)).toBe(explain)

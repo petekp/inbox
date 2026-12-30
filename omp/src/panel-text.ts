@@ -133,21 +133,6 @@ export function titleLines(title: string, first: number, next: number, maxLines:
   return [head, ...after.slice(0, maxLines - 2), cut]
 }
 
-/** A collapsed row's feedback whole on its own lines at `indent`, its mark leading the first. */
-export function wholeStatus(
-  text: string,
-  mark: string,
-  indent: number,
-  room: number,
-  paint: (text: string) => string,
-): string[] {
-  const markCells = visibleLength(mark)
-
-  return wrapResult(text, Math.max(10, room - indent - markCells - 1)).map(
-    (l, n) => ' '.repeat(indent) + (n === 0 ? mark : ' '.repeat(markCells)) + paint(l),
-  )
-}
-
 export function indented(
   text: string,
   indent: number,
@@ -200,6 +185,18 @@ export function indentedWithReason(
   const lines = spanLines(spans, room, Infinity, () => ({ text: '…', isWhy: true }), cellWidth)
 
   return lines.map(line => ' '.repeat(indent) + line.map(x => (x.isWhy ? s.dim(x.text) : x.text)).join(''))
+}
+
+/** `text` wrapped to `room` cells, at most `maxLines` lines and cut with an ellipsis past them, each line painted. */
+export function pageText(text: string, room: number, maxLines: number, paint: (t: string) => string): string[] {
+  const wrapped = wrapText(text, room)
+  const lines = wrapped.slice(0, maxLines)
+  if (wrapped.length > lines.length) {
+    const last = lines.pop() ?? ''
+    lines.push(`${cutForEllipsis(last, t => cellWidth(t) <= room)}…`)
+  }
+
+  return lines.map(l => paint(l))
 }
 
 /** `text`, the agent's words with inline Markdown, drawn as `indented` draws plain text: wrapped and cut after `maxLines`. */

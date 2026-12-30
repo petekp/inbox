@@ -1,15 +1,19 @@
 import { expect, test } from 'bun:test'
 
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { prMarkId } from '../../core/view/pr-rows'
+import { DOT } from '../../core/view/rows'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
-import { REVIEW_LINE, withLateReview } from '../../tests/review-ask-session'
-import { FIX_REF } from '../../tests/session-helpers'
+import { REVIEW_STEP, withLateReview } from '../../tests/review-ask-session'
+import { BLOCKED_PR, FIX_REF } from '../../tests/session-helpers'
 import { contractSessions } from '../../tests/view-contract-sessions'
+import type { Button } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
-import { drawOuts, notSentLine } from '../src/out'
-import { demoScreen, NOW, outOn, uiOn } from './fixtures'
+import type { LookScreen } from '../src/draw'
+import { notSentLine } from '../src/out'
+import { demoScreen, NOW, outOn, sentOut, uiOn } from './fixtures'
 
 function choiceScreen(canChangeChoices = true) {
   const found = contractSessions(NOW, 'Claude').find(s => s.name.startsWith('agent decided alone'))
@@ -45,43 +49,63 @@ test('a choice offers no Change this when its host takes no reply to one', () =>
 
 const PR_ROW = prMarkId(FIX_REF)
 
-function reviewBlocks(canAskReview = true) {
+function reviewStepWith(changes: Partial<LookScreen> = {}) {
   const view = sessionView(withLateReview(emptySession(), NOW), NOW, SETTLED_MS, NO_HOLDS)
+  const step = tabBlocks({ ...demoScreen(), view, ...changes }, uiOn('overview')).find(b => b.id === REVIEW_STEP)
+  if (step?.kind !== 'status') throw new Error('the page draws no step')
+  const [line] = step.under
+  const [number] = step.numbers ?? []
+  const [key] = step.buttons
 
-  return tabBlocks({ ...demoScreen(), view, canAskReview }, uiOn('overview'))
+  return { state: line?.text, isError: line?.isError === true, number, key }
 }
 
-function reviewLineIn(blocks: ReturnType<typeof tabBlocks>) {
-  const line = blocks.find(b => b.kind === 'status' && b.id === REVIEW_LINE)
-  if (line?.kind !== 'status') throw new Error('the page draws no line for the PR')
-  const ask = line.buttons.find(b => b.label === 'Ask again')
+const pressOf = (b: Button | null | undefined) => {
+  if (b?.does?.is !== 'press' || b.does.kind === null) throw new Error('the button sends no press')
 
-  return { state: line.stall?.text, tone: line.stall?.tone, ask: ask && { does: ask.does, isOut: ask.isOut } }
+  return { ...b.does, kind: b.does.kind }
 }
 
-test('a PR whose review is a day late offers Ask again, which reads the PR first, and its line says so at the press', () => {
-  const blocks = reviewBlocks()
-  const { state, ask } = reviewLineIn(blocks)
-  expect(state).toBe('No review for 1 day')
-  if (ask?.does.is !== 'press') throw new Error('Ask again sends no press')
-  const { press, effects, kind } = ask.does
+const LATE = `Waiting on a reviewer${DOT}1d`
+
+test('a PR whose review is a day late offers Ask again, which reads the PR first and is out from the press', () => {
+  const { state, key } = reviewStepWith()
+  expect(state).toBe(LATE)
+  const { press, kind, effects } = pressOf(key)
   expect(press).toEqual({ action: 'pr-ask-review', ref: FIX_REF })
-  if (kind === null) throw new Error('Ask again has no kind')
+  expect(effects).toMatchObject([{ kind: 'refresh-prs' }])
 
-  const out = reviewLineIn(outOn(blocks, PR_ROW, press.action, 'Ask again', kind, effects))
-  expect(out).toEqual({ state: 'Refreshing PR #12…', tone: 'muted', ask: undefined })
+  const outs = [sentOut(PR_ROW, press.action, 'Ask again', kind, effects)]
+  const pressed = reviewStepWith({ prPresses: { outs, lines: {} } })
+  expect([pressed.state, pressed.key?.label, pressed.key?.isOut]).toEqual([LATE, 'Asking for a review…', true])
 })
 
 test('an Ask again that did not reach the session says why on the PR’s line, with the button back', () => {
-  const drawn = reviewLineIn(drawOuts(reviewBlocks(), [], { [PR_ROW]: notSentLine('this session ended.') }))
-  expect(drawn).toMatchObject({ state: 'Not sent: this session ended.', tone: 'error', ask: { isOut: false } })
+  const prPresses = { outs: [], lines: { [PR_ROW]: notSentLine('this session ended.') } }
+  expect(reviewStepWith({ prPresses })).toMatchObject({
+    state: 'Not sent: this session ended.',
+    isError: true,
+    key: { label: 'Ask again', isOut: false },
+  })
 })
 
-test('another press out on the PR leaves its line as it was', () => {
-  const blocks = reviewBlocks()
-  expect(reviewLineIn(outOn(blocks, PR_ROW, 'pr-open', 'View PR', 'local'))).toEqual(reviewLineIn(blocks))
+test('the number opens the PR, and says so while Ask again and the line stay as they were', () => {
+  const { number } = reviewStepWith()
+  expect(number).toMatchObject({ text: '#12', opening: null })
+  const { press, kind, effects } = pressOf(number?.open)
+  expect(press).toEqual({ action: 'pr-open', ref: FIX_REF })
+  expect(effects).toMatchObject([{ kind: 'open', target: BLOCKED_PR.url }])
+
+  const outs = [sentOut(PR_ROW, press.action, 'Open PR', kind, effects)]
+  expect(reviewStepWith({ prPresses: { outs, lines: {} } })).toMatchObject({
+    state: LATE,
+    number: { opening: 'opening' },
+    key: { label: 'Ask again', isOut: false },
+  })
 })
 
 test('a PR line offers no Ask again when its host does not know the press', () => {
-  expect(reviewLineIn(reviewBlocks(false))).toMatchObject({ state: 'No review for 1 day', ask: undefined })
+  const remoteActions = REMOTE_ACTIONS.filter(a => a !== 'pr-ask-review')
+  const { state, number, key } = reviewStepWith({ remoteActions })
+  expect([state, number?.text, key]).toEqual([LATE, '#12', undefined])
 })

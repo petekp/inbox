@@ -18,7 +18,7 @@ import {
   titleSwapMs,
   turnBackFades,
 } from './row-fade'
-import type { FadeStep, TitleFade } from './row-fade'
+import type { FadeStep } from './row-fade'
 import { HEIGHT_SETTLE_MS } from './springs'
 
 export {
@@ -40,7 +40,7 @@ export {
   titleSwapMs,
   turnBackFades,
 }
-export type { FadeStep, TitleFade }
+export type { FadeStep }
 
 /**
  * A row's state. The resting states draw one form: `closed` its line, `open` its line and panel, `settled` its
