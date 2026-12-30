@@ -202,7 +202,7 @@ export function buildScopedView(
     settled?: ReadonlyMap<SessionKey, readonly SettledRow[]>
     /** The findings known to name the same fault, which a page of several sessions shows once. */
     sameFindings?: SameFindings
-    /** The sessions whose host could not read their saved inbox, so they list no rows. */
+    /** The sessions that list no rows since their saved inbox is missing or was not read. */
     readFailedKeys?: readonly SessionKey[]
   },
   fullTree = buildSessionTree(input.summaries),

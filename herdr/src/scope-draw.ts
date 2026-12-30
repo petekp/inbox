@@ -164,10 +164,10 @@ function drawPageRows(
  * project or session on one line. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
-  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds, readFailed } = inputs
+  const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds, rowless } = inputs
   const isTypedOn = ({ lower }: SameFinding) => inputs.typing === `scoped:${scopedRowKey(lower.sessionKey, lower.id)}`
   const same = inputs.same.filter(pair => !isTypedOn(pair))
-  const held = { ...listed, tree, followedKey, same, readFailed }
+  const held = { ...listed, tree, followedKey, same, rowless }
   const view = scopedViewOf(held, scope, settled)
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)

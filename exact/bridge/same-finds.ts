@@ -17,7 +17,7 @@ type Sessions = {
   summaries: readonly SessionSummary[]
   unread: readonly SessionKey[]
   uncertain: readonly SessionKey[]
-  neverSaved?: readonly SessionKey[]
+  withoutInbox?: readonly SessionKey[]
 }
 
 /** The file where the Herdr look on this computer keeps its own pairs, under the app home `appHome`. */

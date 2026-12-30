@@ -34,8 +34,8 @@ type ReadSessions = {
   readonly unread: readonly SessionKey[]
   /** The sessions whose rows may differ from what their agent holds. */
   readonly uncertain: readonly SessionKey[]
-  /** The ones of `uncertain` that never saved an inbox. They hold no finding, so no match waits for them. */
-  readonly neverSaved?: readonly SessionKey[]
+  /** The ones of `uncertain` that have no saved inbox. No match waits for one, unless a known pair names it. */
+  readonly withoutInbox?: readonly SessionKey[]
 }
 
 const refKey = ({ sessionKey, id, at }: FindingRef): string => `${sessionKey}/${id}@${at}`
@@ -224,7 +224,8 @@ export function sameFindingsAfter(known: SameFindings, sessions: ReadSessions, n
   })
   const knownPairs = new Set(kept.map(pairKey))
   const held = heldIn(kept)
-  const neverSaved = new Set(sessions.neverSaved)
+  const named = new Set(kept.flatMap(({ upper, lower }) => [upper.sessionKey, lower.sessionKey]))
+  const neverSaved = new Set(sessions.withoutInbox?.filter(key => !named.has(key)))
   const waitedFor = new Set([...notRead].filter(key => !neverSaved.has(key)))
   const found = matchesAcross(tree, waitedFor)
     .filter(match => !knownPairs.has(pairKey(match)))
@@ -239,25 +240,31 @@ export function sameFindingsAfter(known: SameFindings, sessions: ReadSessions, n
 
 /**
  * The pairs of `mine` and of `others`, which another app found. A pair both hold is handled as the app that saw it
- * change last says, and certain as the app that found it first says. A certain one of `others` is left out when `mine`
- * holds either of its findings with a third.
+ * change last says, and certain as the app that found it first says. One of `others` is never taken as certain when
+ * `mine` holds either of its findings with a third.
  */
 export function mergedSameFindings(mine: SameFindings, others: SameFindings): SameFindings {
   const pairs = new Map(mine.map(pair => [pairKey(pair), pair]))
-  const held = heldIn(mine)
+  const timesHeld = new Map<string, number>()
+  const hold = (pair: SameFinding) => {
+    for (const key of [refKey(pair.upper), refKey(pair.lower)]) timesHeld.set(key, (timesHeld.get(key) ?? 0) + 1)
+  }
+  mine.forEach(hold)
   let isChanged = false
   for (const other of others) {
     const own = pairs.get(pairKey(other))
-    const keys = [refKey(other.upper), refKey(other.lower)]
-    const isTaken = own === undefined && other.isCertain && keys.some(key => held.has(key))
-    if (isTaken) continue
+    const timesInOwn = own === undefined ? 0 : 1
+    const isHeldWithThird = [other.upper, other.lower].some(ref => (timesHeld.get(refKey(ref)) ?? 0) > timesInOwn)
+    if (own === undefined && other.isCertain && isHeldWithThird) continue
     const { isHandled, changedAt } = own !== undefined && own.changedAt >= other.changedAt ? own : other
-    const { isCertain, foundAt } = own !== undefined && own.foundAt <= other.foundAt ? own : other
+    const first = own !== undefined && own.foundAt <= other.foundAt ? own : other
+    const { foundAt } = first
+    const isCertain = first.isCertain && (first === own || !isHeldWithThird)
     const seenAt = Math.max(other.seenAt, own?.seenAt ?? 0)
     const isSame = own?.changedAt === changedAt && own.foundAt === foundAt && own.seenAt === seenAt
     if (isSame) continue
     pairs.set(pairKey(other), { ...other, isCertain, foundAt, isHandled, changedAt, seenAt })
-    for (const key of keys) held.add(key)
+    if (own === undefined) hold(other)
     isChanged = true
   }
 

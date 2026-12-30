@@ -42,13 +42,13 @@ const lead = (findings: SummaryFinding[], changes: Partial<SessionSummary> = {})
 const worker = (findings: SummaryFinding[], changes: Partial<SessionSummary> = {}) =>
   session('worker', 'lead', { ...listing(findings), ...changes })
 
-type Unsure = { unread?: string[]; uncertain?: string[]; neverSaved?: string[] }
+type Unsure = { unread?: string[]; uncertain?: string[]; withoutInbox?: string[] }
 
 const after = (
   known: SameFindings,
   summaries: SessionSummary[],
   now = NOW,
-  { unread = [], uncertain = [], neverSaved = [] }: Unsure = {},
+  { unread = [], uncertain = [], withoutInbox = [] }: Unsure = {},
 ) =>
   sameFindingsAfter(
     known,
@@ -56,7 +56,7 @@ const after = (
       tree: buildSessionTree(summaries),
       unread: unread.map(keyOf),
       uncertain: uncertain.map(keyOf),
-      neverSaved: neverSaved.map(keyOf),
+      withoutInbox: withoutInbox.map(keyOf),
     },
     now,
   )
@@ -257,12 +257,25 @@ describe('two different faults', () => {
 
   test('a session that never saved an inbox keeps no two others from pairing, and settles no known pair', () => {
     const summaries = [lead([LEAD]), worker([COPY]), session('second', 'lead', listing([]))]
-    const without = { uncertain: ['second'], neverSaved: ['second'] }
-    const leadGone = after(FOUND, [lead([]), worker([COPY])], NOW, { uncertain: ['lead'], neverSaved: ['lead'] })
+    const without = { uncertain: ['second'], withoutInbox: ['second'] }
+    const leadGone = after(FOUND, [lead([]), worker([COPY])], NOW, { uncertain: ['lead'], withoutInbox: ['lead'] })
 
     expect(page(summaries, after([], summaries, NOW, { uncertain: ['second'] })).ids).toEqual(['f1', 'f7'])
     expect(page(summaries, after([], summaries, NOW, without)).ids).toEqual(['f1'])
     expect(leadGone).toBe(FOUND)
+  })
+
+  test('two apps together hide no finding that each of them would show', () => {
+    const row = { ...LEAD, path: null }
+    const first = [lead([row]), worker([{ ...COPY, path: 'src/a/retry.ts' }])]
+    const second = [lead([row]), worker([{ ...COPY, id: 'f8', at: 2, path: 'src/b/retry.ts' }])]
+    const closed = [lead([]), second[1] ?? worker([])]
+    const theirs = after([], second, NOW + 1)
+    const mine = after(mergedSameFindings(after([], first), theirs), second, NOW + 2)
+    const merged = mergedSameFindings(mine, theirs)
+
+    expect(page(second, merged).ids).toEqual(['f1', 'f8'])
+    expect(page(closed, after(merged, closed, NOW + 3)).ids).toEqual(['f8'])
   })
 
   test('the lowest of three sessions shows when only the middle one names both', () => {

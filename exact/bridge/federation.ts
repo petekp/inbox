@@ -171,7 +171,7 @@ export async function federatedScopedView(opts: {
   const summaries: SessionSummary[] = []
   const unreadSessionKeys: SessionKey[] = []
   const readFailedKeys: SessionKey[] = []
-  const neverSavedKeys: SessionKey[] = []
+  const withoutInboxKeys: SessionKey[] = []
   const idByKey = new Map<SessionKey, string>()
   const knownSessionIds = new Set<string>()
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
@@ -235,7 +235,7 @@ export async function federatedScopedView(opts: {
           unreadSessionKeys.push(sessionKey)
           return
         }
-        if (!catalogRecord.hadReadable && !catalogRecord.homeMismatch) neverSavedKeys.push(sessionKey)
+        if (!catalogRecord.hadReadable && !catalogRecord.homeMismatch) withoutInboxKeys.push(sessionKey)
         addDegradedSession('missing', why)
       }
 
@@ -471,7 +471,7 @@ export async function federatedScopedView(opts: {
   const degraded = [...degradedBySource.values()]
   const uncertain = [...degraded.flatMap(d => d.affectedSessionKeys), ...readFailedKeys]
   const sameFindings = await bridgeSameFinds.after(
-    { summaries: placed, unread: unreadSessionKeys, uncertain, neverSaved: neverSavedKeys },
+    { summaries: placed, unread: unreadSessionKeys, uncertain, withoutInbox: withoutInboxKeys },
     herdrEntries.map(([, { binding }]) => binding.localAppHome ?? binding.appHome),
     now,
   )

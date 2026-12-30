@@ -10,9 +10,15 @@ import type { HerdrProvider } from './herdr-provider'
 import { ReadGate, type ReadContext } from './reads'
 import type { TypedIo } from './typed-files'
 
-/** The sessions whose host could not read their saved inbox, so they list no rows. */
-export const readFailedIn = (provider: HerdrProvider): SessionKey[] =>
-  provider.every.filter(entry => entry.readable?.isReadFailed).map(entry => entry.sessionKey)
+/** The sessions with no saved inbox. A session that ends deletes its file, which can be before its label goes. */
+const withoutInboxIn = (provider: HerdrProvider): SessionKey[] =>
+  provider.every.filter(entry => entry.held.read?.is === 'missing').map(entry => entry.sessionKey)
+
+/** The sessions that list no rows because their saved inbox is missing, or their host could not read it. */
+export const rowlessIn = (provider: HerdrProvider): SessionKey[] => [
+  ...provider.every.filter(entry => entry.readable?.isReadFailed).map(entry => entry.sessionKey),
+  ...withoutInboxIn(provider),
+]
 
 /** The one file of the pairs, on this computer, which only this person can read. */
 export type SameIo = Pick<TypedIo, 'read' | 'write' | 'make'> & { path(): string }
@@ -68,8 +74,9 @@ export class SameFinds {
     const isUnchanged = last?.length === summaries.length && last.every((summary, i) => summary === summaries[i])
     if (isUnchanged) return false
     const pressed = provider.every.filter(entry => entry.queue.shown.length > 0).map(entry => entry.sessionKey)
-    const uncertain = [...degraded.flatMap(d => d.affectedSessionKeys), ...readFailedIn(provider), ...pressed]
-    const pairs = sameFindingsAfter(this.pairs, { tree: buildSessionTree(summaries), unread, uncertain }, now)
+    const uncertain = [...degraded.flatMap(d => d.affectedSessionKeys), ...rowlessIn(provider), ...pressed]
+    const read = { tree: buildSessionTree(summaries), unread, uncertain, withoutInbox: withoutInboxIn(provider) }
+    const pairs = sameFindingsAfter(this.pairs, read, now)
     this.compared.set(provider, summaries)
     const isChanged = pairs !== this.pairs
     this.pairs = pairs

@@ -8,6 +8,7 @@ import { sameFindingsFrom } from '../../core/view/same-findings'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Finding } from '../../types'
 import type { SameIo } from '../src/same-finds'
+import { scopedViewOf, sessionsAt } from '../src/scope'
 import { SessionStore } from '../src/session-store'
 import {
   HERE,
@@ -27,10 +28,11 @@ import {
   pathOf,
   scopedRow,
   startedAfresh,
+  terminalOf,
   toTab,
 } from './agents'
 import { AGENT } from './fixtures'
-import { allOf, openPanel, sessionFiles } from './gpui-stand-in'
+import { allOf, openPanel, sessionFiles, setExtraTerminals, takenFiles } from './gpui-stand-in'
 
 const PATH = '/app/inbox/finds/same.json'
 const SHARED = { folder: '/work/shop', branch: null, repo: 'demo/shop' }
@@ -44,6 +46,7 @@ beforeEach(() => {
   startedAfresh()
   recordedAt = now() - 60_000
   files.clear()
+  takenFiles.clear()
 })
 
 const io: SameIo = {
@@ -109,6 +112,9 @@ const rowsOn = (panel: Panel) => {
 }
 const countOn = (panel: Panel) => allOf(found(paintPage(panel), 'tab findings')).flatMap(n => n.text ?? [])
 
+const onAll = (panel: Panel) =>
+  scopedViewOf(sessionsAt(panel.panel.scopes.provider, null, now()), { kind: 'all' }).findings.map(r => r.finding.id)
+
 async function saved(panel: Panel, store: SessionStore) {
   store.same.save(panel.cx as never)
   await panel.settle()
@@ -161,6 +167,19 @@ test('the copy shows while the coordinator could not read its saved inbox, and g
   save(LEAD, [LEADS()])
   await read(panel)
   expect(rowsOn(panel)).toEqual([OWN])
+})
+
+test('the copy shows once the coordinator ended with its row open, when a read found its file gone before its label', async () => {
+  const panel = await opened([LEADS()], [COPIED()])
+  sessionFiles.delete(pathOf(LEAD))
+  takenFiles.add(pathOf(LEAD).replace(/^here /, ''))
+  await read(panel)
+  await read(panel)
+  expect(onAll(panel)).toEqual(['f7'])
+
+  setExtraTerminals([SAME_ID, WORKER].map(a => terminalOf(a)))
+  await read(panel)
+  expect(onAll(panel)).toEqual(['f7'])
 })
 
 test('the copy shows while the coordinator has a file this build cannot read', async () => {
