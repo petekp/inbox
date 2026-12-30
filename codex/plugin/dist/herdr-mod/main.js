@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-30T10:27:35.518Z. 1323178 characters follow.
+// Built at 2026-12-30T11:35:15.697Z. 1330499 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2578,6 +2578,107 @@ function upgradeLastActions(saved) {
   }));
 }
 
+// ../core/domain/preconditions.ts
+var PRESS_LIFETIME_MS = 24 * 60 * 60000;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 60000;
+function withRemoteExpiry(when, now, expiryMs = REMOTE_PRESS_EXPIRY_MS) {
+  const deadline = now + expiryMs;
+  let hasExpiry = false;
+  const next = when.map((c) => {
+    if (c.kind !== "expires-at")
+      return c;
+    hasExpiry = true;
+    return { kind: "expires-at", at: Math.min(c.at, deadline) };
+  });
+  return hasExpiry ? next : [...next, { kind: "expires-at", at: deadline }];
+}
+var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+function canonical(value) {
+  if (Array.isArray(value))
+    return `[${value.map((v) => v === undefined ? "null" : canonical(v)).join(",")}]`;
+  if (!isRecord2(value))
+    return JSON.stringify(value) ?? "null";
+  const fields = Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
+  return `{${fields.join(",")}}`;
+}
+function indexedRows(ledger) {
+  const byId = (rows, which) => {
+    const found = new Map;
+    for (const row of rows)
+      if (which === "last" || !found.has(row.id))
+        found.set(row.id, row);
+    return found;
+  };
+  return {
+    items: byId(ledger.items, "first"),
+    findings: byId(ledger.findings, "first"),
+    closed: byId(ledger.closed, "last"),
+    closedFindings: byId(ledger.closedFindings, "last")
+  };
+}
+function fieldsOf(s, id, rows) {
+  if (id === "session")
+    return [s.stop, s.presence.turnsStarted];
+  const l = s.ledger;
+  if (id === "goal") {
+    const o = l.overview;
+    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
+  }
+  if (isChoiceId(id))
+    return [choiceOf(l.overview, id)];
+  const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
+  return [
+    item ? { ...item, dialog: undefined } : null,
+    (rows ? rows.findings.get(id) : l.findings.find((row) => row.id === id)) ?? null,
+    (rows ? rows.closed.get(id) : l.closed.findLast((row) => row.id === id)) ?? null,
+    (rows ? rows.closedFindings.get(id) : l.closedFindings.findLast((row) => row.id === id)) ?? null
+  ];
+}
+var versionOf = (fields) => shortHash(canonical(fields));
+function rowFieldReader(s, ids) {
+  const ordinary = ids.size - Number(ids.has("session")) - Number(ids.has("goal"));
+  const rows = ordinary > 1 ? indexedRows(s.ledger) : undefined;
+  return (id) => fieldsOf(s, id, rows);
+}
+function rowVersions(s, ids) {
+  const unique = new Set(ids);
+  const read = rowFieldReader(s, unique);
+  return Object.fromEntries(Array.from(unique, (id) => [id, versionOf(read(id))]));
+}
+
+// ../core/domain/responses.ts
+function askedOf(entry) {
+  if ("title" in entry)
+    return shortHash(canonical([entry.kind, entry.title, entry.detail, entry.path]));
+  const { kind, ask, options, points, instructions, helps } = entry;
+  const parts = points?.map(({ name, text, preview }) => [name, text, preview]);
+  const steps = kind === "task" ? [instructions, helps] : [];
+  return shortHash(canonical([kind, ask, options, parts, steps]));
+}
+function respondedAt(last) {
+  if (last === undefined)
+    return null;
+  const hasSent = last.kind !== "local" || (last.earlierSends ?? []).length > 0;
+  if (last.result?.action === "check-rerun")
+    return hasSent ? Math.max(last.at, last.result.at) : last.result.at;
+  return hasSent ? last.at : null;
+}
+var OPENS_OR_UNDOES = new Set([
+  "show-explanation",
+  "previews",
+  "thread-open",
+  "log",
+  "undo",
+  "discard"
+]);
+var isResponse = (action) => !OPENS_OR_UNDOES.has(action) && !action.startsWith("open-point-");
+function hasResponded(last, entry) {
+  if (last === undefined || respondedAt(last) === null)
+    return false;
+  return last.asked === undefined || entry === null || last.asked === askedOf(entry);
+}
+var hasAskResponse = (ask) => ask.hasResponse === true || Boolean(ask.lastResume);
+
 // ../core/domain/point-sends.ts
 var sendsOf = (last) => [
   ...last?.earlierSends ?? [],
@@ -3188,9 +3289,10 @@ function keptFrom(previous, sending = []) {
   return {
     ...replyId ? { explanation: { replyId } } : {},
     ...askedAt === null ? {} : { reviewAskedAt: askedAt },
-    ...earlierSends.length > 0 ? { earlierSends } : {}
+    ...earlierSends.length > 0 ? { earlierSends, ...askedIn(previous) } : {}
   };
 }
+var askedIn = (last) => last?.asked === undefined ? {} : { asked: last.asked };
 function retryOf(id, last) {
   if (!/^[if]\d+$/.test(id))
     return null;
@@ -3259,7 +3361,7 @@ function lastBeforeHeld(last) {
   const earlierSends = sendsToKeep(last).filter((s) => s.at !== previous?.at);
   const latest = earlierSends.at(-1);
   if (!previous)
-    return latest ? { last: { kind: "local", action, text, at: latest.at, earlierSends } } : { dropLast: true };
+    return latest ? { last: { kind: "local", action, text, at: latest.at, earlierSends, ...askedIn(last) } } : { dropLast: true };
   const { earlierSends: _then, ...rest } = previous;
   return { last: { ...rest, ...latest ? { earlierSends } : {} } };
 }
@@ -3285,12 +3387,15 @@ var closedItemOf = (ledger, id) => ledger.closed.findLast((c) => c.id === id)?.i
 function pressed(ledger, last, p, ctx) {
   const stale = { stale: true };
   const answerMessage = ctx.answerMessage ?? messages.answer;
-  const hasPoints = (ledger.items.find((i) => i.id === p.id) ?? closedItemOf(ledger, p.id))?.points !== undefined;
+  const pressedItem = ledger.items.find((i) => i.id === p.id) ?? closedItemOf(ledger, p.id);
+  const hasPoints = pressedItem?.points !== undefined;
+  const entry = pressedItem ?? [...ledger.closedFindings, ...ledger.findings].findLast((f) => f.id === p.id);
   const record = (kind) => {
     const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last);
     const replaces = p.action === "type" && !hasPoints ? commentsCarried(p.text, last, ctx.sending ?? []) : [];
     return {
       ...recorded,
+      ...entry ? { asked: askedOf(entry) } : {},
       ...last && setsAge(last) ? { priorAgeAt: last.at } : {},
       ...p.action === "type" ? { reply: p.text.trim() } : {},
       ...replaces.length > 0 ? { replaces } : {}
@@ -3933,10 +4038,16 @@ function isPrTabRunning(prs, lastActions, now) {
 function prRowWaits(prs, lastActions, collapsed = []) {
   const isSent = threadSentIn(lastActions);
   const isCollapsed = (id) => collapsed.includes(id);
+  const hasResponse = (id, newestAt) => (respondedAt(lastActions[id]) ?? -Infinity) > (newestAt ?? 0);
   return prs.flatMap((pr) => [
     ...waitingThreads(pr).map((t) => {
       const id = prThreadId(pr, t);
-      return { id, isWaiting: !isSent(pr, t), isCollapsed: isCollapsed(id) };
+      return {
+        id,
+        isWaiting: !isSent(pr, t),
+        isCollapsed: isCollapsed(id),
+        hasResponse: hasResponse(id, (t.reply ?? t).at)
+      };
     }),
     ...listedChecks(pr).map((c) => {
       const id = prCheckId(pr, c);
@@ -3945,7 +4056,8 @@ function prRowWaits(prs, lastActions, collapsed = []) {
       return {
         id,
         isWaiting: failedSibling(pr, c) === null && isFixWaiting,
-        isCollapsed: isCollapsed(id)
+        isCollapsed: isCollapsed(id),
+        hasResponse: hasResponse(id, c.finishedAt)
       };
     })
   ]);
@@ -5604,7 +5716,6 @@ function drawnLists(v, isSettledDrawn, toRow) {
     byTab: { needsYou: [...rowsIn(questions), ...rowsIn(tasks)], findings: rowsIn(findings) }
   };
 }
-var opensFor = (r) => r.isWaiting && !r.isCollapsed;
 function listWaits(v) {
   const lists = drawnLists(v, () => true, (r) => r);
   const collapsed = new Set(v.collapsed);
@@ -5612,48 +5723,16 @@ function listWaits(v) {
     id: x.row.id,
     isWaiting: isWaitingRow(x.row),
     isCollapsed: collapsed.has(x.row.id),
+    hasResponse: x.row.hasResponse,
     isHeld: x.row.state.is === "held"
   } : { id: x.settled.id, isWaiting: false });
   return { needsYou: waits([...lists.questions, ...lists.tasks]), findings: waits(lists.findings) };
-}
-function firstWaiting(rows, among) {
-  return rows.find((row) => opensFor(row) && (!among || among.has(row.id)))?.id ?? null;
-}
-function openOnArrival(rows, picked, added) {
-  if (added.length === 0)
-    return null;
-  if (picked === null)
-    return keptOpen(rows, added);
-  const current = rows.find((row) => row.id === picked);
-  if (!current?.isCollapsed && !current?.isHeld)
-    return null;
-  return firstWaiting(rows, new Set(added));
 }
 function steppedIndex(at, step, count) {
   if (count === 0)
     return -1;
   const from = at < 0 ? step > 0 ? -1 : 0 : at;
   return ((from + step) % count + count) % count;
-}
-function keptOpen(rows, added) {
-  const arrivals = new Set(added);
-  return rows.find((row) => opensFor(row) && !arrivals.has(row.id))?.id ?? null;
-}
-function rowAfterClose(rows, closedId) {
-  const at = rows.findIndex((r) => r.id === closedId);
-  if (at < 0)
-    return null;
-  for (let i = at + 1;i < rows.length; i++) {
-    const row = rows[i];
-    if (row && opensFor(row))
-      return row.id;
-  }
-  for (let i = at - 1;i >= 0; i--) {
-    const row = rows[i];
-    if (row && opensFor(row))
-      return row.id;
-  }
-  return null;
 }
 function rowsIn(entries) {
   return entries.flatMap((x) => ("row" in x) ? [x.row] : []);
@@ -5979,6 +6058,7 @@ function inboxView({
       state,
       openAgeAt: state.is === "settled" ? openAgeAt : null,
       feedback,
+      hasResponse: hasResponded(lastActions[row.id], row.item ?? row.finding),
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       commandLine: null,
@@ -6139,74 +6219,6 @@ function viewSync(s, now, inputs) {
     prs,
     openDialog: inputs.openDialog ?? null
   };
-}
-
-// ../core/domain/preconditions.ts
-var PRESS_LIFETIME_MS = 24 * 60 * 60000;
-var REMOTE_PRESS_EXPIRY_MS = 2 * 60000;
-function withRemoteExpiry(when, now, expiryMs = REMOTE_PRESS_EXPIRY_MS) {
-  const deadline = now + expiryMs;
-  let hasExpiry = false;
-  const next = when.map((c) => {
-    if (c.kind !== "expires-at")
-      return c;
-    hasExpiry = true;
-    return { kind: "expires-at", at: Math.min(c.at, deadline) };
-  });
-  return hasExpiry ? next : [...next, { kind: "expires-at", at: deadline }];
-}
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-function canonical(value) {
-  if (Array.isArray(value))
-    return `[${value.map((v) => v === undefined ? "null" : canonical(v)).join(",")}]`;
-  if (!isRecord2(value))
-    return JSON.stringify(value) ?? "null";
-  const fields = Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
-  return `{${fields.join(",")}}`;
-}
-function indexedRows(ledger) {
-  const byId = (rows, which) => {
-    const found = new Map;
-    for (const row of rows)
-      if (which === "last" || !found.has(row.id))
-        found.set(row.id, row);
-    return found;
-  };
-  return {
-    items: byId(ledger.items, "first"),
-    findings: byId(ledger.findings, "first"),
-    closed: byId(ledger.closed, "last"),
-    closedFindings: byId(ledger.closedFindings, "last")
-  };
-}
-function fieldsOf(s, id, rows) {
-  if (id === "session")
-    return [s.stop, s.presence.turnsStarted];
-  const l = s.ledger;
-  if (id === "goal") {
-    const o = l.overview;
-    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
-  }
-  if (isChoiceId(id))
-    return [choiceOf(l.overview, id)];
-  const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
-  return [
-    item ? { ...item, dialog: undefined } : null,
-    (rows ? rows.findings.get(id) : l.findings.find((row) => row.id === id)) ?? null,
-    (rows ? rows.closed.get(id) : l.closed.findLast((row) => row.id === id)) ?? null,
-    (rows ? rows.closedFindings.get(id) : l.closedFindings.findLast((row) => row.id === id)) ?? null
-  ];
-}
-var versionOf = (fields) => shortHash(canonical(fields));
-function rowFieldReader(s, ids) {
-  const ordinary = ids.size - Number(ids.has("session")) - Number(ids.has("goal"));
-  const rows = ordinary > 1 ? indexedRows(s.ledger) : undefined;
-  return (id) => fieldsOf(s, id, rows);
-}
-function rowVersions(s, ids) {
-  const unique = new Set(ids);
-  const read = rowFieldReader(s, unique);
-  return Object.fromEntries(Array.from(unique, (id) => [id, versionOf(read(id))]));
 }
 
 // ../core/view/press-preconditions.ts
@@ -10750,6 +10762,21 @@ function earlierFate(sent, last) {
   return state === "failed" ? "keep" : "wait";
 }
 var isReplySaved = (sent, last) => last?.reply !== undefined && last.at !== sent.atBefore && isSamePart({ text: last.reply.trim(), ...last.points ? { points: last.points } : {} }, sent);
+function askedIn2(view, id) {
+  const row = allRows(view).find((r) => r.id === id);
+  const entry = row?.item ?? row?.finding;
+  return entry ? askedOf(entry) : undefined;
+}
+function unsavedResponses(ui, view) {
+  const out = Object.values(ui.pressesOut).flatMap((o) => isResponse(o.action) ? [{ id: o.rowId, asked: o.asked }] : []);
+  const failed = Object.entries(ui.errors).map(([id, { asked }]) => ({ id, asked }));
+  const isAsAsked = (r) => r.asked === undefined || r.asked === askedIn2(view, r.id);
+  return new Set([...out, ...failed].filter(isAsAsked).map((r) => r.id));
+}
+function isRowUnsent(ui, view, id) {
+  const state = view.lastActions[id]?.delivery?.state;
+  return ui.errors[id] !== undefined || state === "failed" || state === "unconfirmed";
+}
 function isReplyWaiting(sent, last) {
   const state = last?.delivery?.state;
   return isReplySaved(sent, last) && (state === "held" || state === "queued");
@@ -10844,6 +10871,48 @@ function foldAllOn(view, tab, drawn, isOpening) {
   return foldAll(tabFolds(view, tab), drawn, isOpening);
 }
 
+// ../core/view/open-row.ts
+var opensByItself = (r) => r.isWaiting && !r.isCollapsed && !r.hasResponse;
+function firstWaiting(rows, among) {
+  return rows.find((row) => opensByItself(row) && (!among || among.has(row.id)))?.id ?? null;
+}
+function openOnArrival(rows, picked, added) {
+  if (added.length === 0)
+    return null;
+  if (picked === null)
+    return keptOpen(rows, added);
+  const current = rows.find((row) => row.id === picked);
+  if (!current?.isCollapsed && !current?.isHeld)
+    return null;
+  return firstWaiting(rows, new Set(added));
+}
+function stillOpen(rows, wasOpen) {
+  const row = rows.find((r) => r.id === wasOpen);
+  if (!row?.isWaiting || row.isCollapsed)
+    return null;
+  return firstWaiting(rows) === row.id ? null : row.id;
+}
+function firstUnsent(rows, wasWaiting, isUnsent) {
+  if (firstWaiting(rows) !== null || wasWaiting === undefined)
+    return null;
+  return rows.find((r) => r.isWaiting && !r.isCollapsed && !wasWaiting.includes(r.id) && isUnsent(r.id))?.id ?? null;
+}
+function keptOpen(rows, added) {
+  const arrivals = new Set(added);
+  return rows.find((row) => opensByItself(row) && !arrivals.has(row.id))?.id ?? null;
+}
+function nextToOpen(rows, index) {
+  const opening = rows.flatMap((r, i) => opensByItself(r) ? [{ id: r.id, index: i }] : []);
+  return opening.find((r) => r.index >= index) ?? opening.findLast((r) => r.index < index) ?? { id: null, index: -1 };
+}
+function rowAfterClose(rows, closedId) {
+  const at = rows.findIndex((r) => r.id === closedId);
+  if (at < 0)
+    return null;
+  const others = rows.filter((r) => r.id !== closedId);
+  return nextToOpen(others, at).id;
+}
+
 // ../core/view/ui-controller-types.ts
 var DEMO_REPLY_MS = SETTLED_MS;
 var COLLAPSE_WAIT_MS = 30000;
@@ -10903,7 +10972,6 @@ function chain(start, ...steps) {
 }
 
 // ../core/view/ui-controller-selection.ts
-var opensFor2 = (r) => r.isWaiting && !r.isCollapsed;
 function handedOffIds(ui, view) {
   const replying = new Set(Object.values(ui.pressesOut).flatMap((p) => p.isReply ? [p.rowId] : []));
   const isWaitingOnHost = (r) => replying.has(r.id) && !isReplyTaken(ui, view, r);
@@ -10929,9 +10997,9 @@ function collapsedOf(ui, view) {
 }
 function tabWaits(ui, view, tab) {
   const collapsed = collapsedOf(ui, view);
-  if (tab === "prs")
-    return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, collapsed);
-  return listWaits({ ...view, collapsed })[tab];
+  const responses = unsavedResponses(ui, view);
+  const waits = tab === "prs" ? prRowWaits(openPrViews(view.prs.drawn), view.lastActions, collapsed) : listWaits({ ...view, collapsed })[tab];
+  return waits.map((r) => responses.has(r.id) ? { ...r, hasResponse: true } : r);
 }
 function isListInUse(ui, now) {
   return ui.listInput !== null && now - ui.listInput.last < FOLD_QUIET_MS;
@@ -10940,7 +11008,7 @@ function selectedOf(ui, view, tab) {
   if (!isRowTab(tab))
     return ui.statusSelection;
   const cursor = ui.selection[tab];
-  return cursor.id ?? tabWaits(ui, view, tab).find(opensFor2)?.id ?? null;
+  return cursor.id ?? firstWaiting(tabWaits(ui, view, tab));
 }
 function openRowOf(ui, view, tab) {
   if (!isRowTab(tab))
@@ -10984,16 +11052,12 @@ function withCursorKeptOn(next, ui, view, id) {
   const index = tabWaits(ui, view, ui.tab).findIndex((r) => r.id === id);
   return index < 0 ? next : withCursor(next, ui.tab, { id, index, guard: null });
 }
-function waitingFrom(waits, index) {
-  const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
-  return opening.find((r) => r.index >= index) ?? opening.filter((r) => r.index < index).pop() ?? { id: null, index: -1 };
-}
 function isClosedByPerson(ui, view, id, now) {
   const lastAt = view.lastActions[id]?.at;
   return Object.values(ui.pressesOut).some((p) => p.rowId === id) || lastAt !== undefined && lastAt >= now - SETTLED_MS;
 }
 function movedOff(ui, view, tab, closedId, index, now) {
-  const next = waitingFrom(tabWaits(ui, view, tab), index);
+  const next = nextToOpen(tabWaits(ui, view, tab), index);
   const isClosedByClick = Object.values(ui.pressesOut).some((p) => p.rowId === closedId && p.by === "click");
   const isRepliedByClick = ui.repliedOn?.id === closedId && ui.repliedOn.by === "click";
   const guard = isClosedByClick || isRepliedByClick ? { by: "click", at: now } : null;
@@ -11043,10 +11107,17 @@ function readCursors(ui, view, added, now) {
     const picked = next.selection[tab].id;
     const isOpenRowUnseen = picked === null && next.shownSince === null;
     const isPickedFieldOpen = picked !== null && writingOn(next) === picked;
-    const arrived = isOpenRowUnseen || isPickedFieldOpen ? null : openOnArrival(waits, picked, added[tab] ?? []);
-    if (arrived !== null)
-      next = withCursor(next, tab, { id: arrived, index: waits.findIndex((r) => r.id === arrived), guard: null });
-    next = { ...next, waitingSeen: { ...next.waitingSeen, [tab]: waits.filter((r) => r.isWaiting).map((r) => r.id) } };
+    const isNonePicked = ui.selection[tab].id === null;
+    const wasOpen = isNonePicked && picked === null && tab === next.tab ? next.openedByItself?.[tab] : null;
+    const arrived = openOnArrival(waits, picked, added[tab] ?? []);
+    const isUnsent = (rowId) => isRowUnsent(step.ui, view, rowId);
+    const kept = isOpenRowUnseen || isPickedFieldOpen ? null : stillOpen(waits, wasOpen) ?? arrived;
+    const id = kept ?? (picked === null ? firstUnsent(waits, next.waitingSeen[tab], isUnsent) : null);
+    if (id !== null)
+      next = withCursor(next, tab, { id, index: waits.findIndex((r) => r.id === id), guard: null });
+    const waitingSeen = { ...next.waitingSeen, [tab]: waits.filter((r) => r.isWaiting).map((r) => r.id) };
+    const openedByItself = { ...next.openedByItself, [tab]: isNonePicked ? firstWaiting(waits) : null };
+    next = { ...next, waitingSeen, openedByItself };
     step = { ui: next, commands };
   }
   return step;
@@ -11084,25 +11155,6 @@ function selectRow(ui, view, tab, id, by, now) {
   const pointsPage = ui.pointsPage?.id === id ? ui.pointsPage : null;
   const heldClose = without(ui.heldClose, tab);
   return { ...withCursor(ui, tab, { id, index, guard }), typing, pointsPage, heldClose };
-}
-function stepStartOnPr(view, id, by, ids) {
-  const prs = openPrViews(view.prs.drawn);
-  const at = prs.findIndex((pr) => prMarkId(pr.ref) === id);
-  if (at < 0)
-    return null;
-  const rowsOf = (views) => new Set(prRowWaits(views, view.lastActions).map((r) => r.id));
-  const [before, after] = [rowsOf(prs.slice(0, at)), rowsOf(prs.slice(at))];
-  const firstAfter = ids.findIndex((x) => after.has(x));
-  const gap = firstAfter >= 0 ? firstAfter : ids.findLastIndex((x) => before.has(x)) + 1;
-  return by === 1 ? gap - 1 : gap;
-}
-function stepSelection(ui, view, by, ids, now) {
-  const selected = selectedOf(ui, view, ui.tab) ?? "";
-  const listedAt = ids.indexOf(selected);
-  const at = listedAt < 0 ? stepStartOnPr(view, selected, by, ids) ?? listedAt : listedAt;
-  const next = steppedIndex(at, by, ids.length);
-  const id = ids[next];
-  return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
 }
 var revealOf = (tab, id) => ({ kind: "reveal", tab, id, closedId: null, isOpening: true });
 function collapseRow(ui, view, id, isCollapsed, now) {
@@ -11409,7 +11461,19 @@ function press(ui, view, p, by, now) {
   const pressId = ui.nextPressId;
   const atBefore = view.lastActions[rowId]?.at ?? null;
   const lastBefore = lastActionKey(view, rowId);
-  const out = { pressId, rowId, tab: ui.tab, action, isReply, at: now, atBefore, lastBefore, by };
+  const asked = askedIn2(view, rowId);
+  const out = {
+    pressId,
+    rowId,
+    tab: ui.tab,
+    action,
+    isReply,
+    at: now,
+    atBefore,
+    lastBefore,
+    by,
+    ...asked ? { asked } : {}
+  };
   const { [rowId]: _error, ...errors } = ui.errors;
   const { [rowId]: _note, ...notes } = ui.notes;
   let next = {
@@ -11431,8 +11495,7 @@ function press(ui, view, p, by, now) {
     };
   }
   const tab = ui.tab;
-  const isPinning = !isUndoPress(p) && !isPrPress(p);
-  if (isPinning)
+  if (!isUndoPress(p))
     next = withCursorKeptOn(next, ui, view, rowId);
   const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId;
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null };
@@ -11483,7 +11546,10 @@ function pressSettled(ui, view, pressId, outcome, now) {
     next = isRowListed ? { ...next, notes: { ...next.notes, [row]: { note: "stale", at: now } } } : { ...next, notice: { text: noteText(), at: now, isError: false } };
   const errorShown = outcome.isMadeAgain || isNotSentShown(view, row) ? null : outcome.error;
   if (errorShown !== null)
-    next = isRowListed ? { ...next, errors: { ...next.errors, [row]: { text: errorShown, at: now } } } : { ...next, notice: { text: errorShown, at: now, isError: true } };
+    next = isRowListed ? {
+      ...next,
+      errors: { ...next.errors, [row]: { text: errorShown, at: now, ...out.asked ? { asked: out.asked } : {} } }
+    } : { ...next, notice: { text: errorShown, at: now, isError: true } };
   const isConfirmed = isPressConfirmed(outcome);
   if (!isConfirmed && next.repliedOn?.pressId === pressId)
     next = { ...next, repliedOn: null };
@@ -11500,10 +11566,14 @@ function pressSettled(ui, view, pressId, outcome, now) {
     next = { ...next, demoReplies: [...next.demoReplies, { pressId, dueAt: now + DEMO_REPLY_MS }] };
   const isReplyRefused = out.isReply && (outcome.error !== null || outcome.note === "stale");
   const isReplyBack = isReplyRefused && !outcome.isMadeAgain;
-  const isFieldBack = isReplyBack && !sent?.points;
-  if (!(isReplyBack || outcome.isRowFailed) || !hasNotMoved(next, out))
+  const isUnmoved = hasNotMoved(next, out);
+  const isFieldBack = isReplyBack && !sent?.points && isUnmoved;
+  const waits = isRowTab(out.tab) ? tabWaits(next, view, out.tab) : [];
+  const index = waits.findIndex((r) => r.id === row);
+  const isOnlyRowBack = errorShown !== null && waits[index]?.isWaiting === true && selectedOf(next, view, out.tab) === null;
+  const isBack = (isReplyBack || outcome.isRowFailed) && isUnmoved || isOnlyRowBack;
+  if (!isBack)
     return withCommands(next, ...restored.commands);
-  const index = isRowTab(out.tab) ? tabWaits(next, view, out.tab).findIndex((r) => r.id === row) : -1;
   const back = isRowTab(out.tab) ? withCursor(next, out.tab, { id: row, index, guard: null }) : next;
   return isFieldBack ? withCommands({ ...back, typing: row }, ...restored.commands, { kind: "focus-field", id: row }) : withCommands(back, ...restored.commands);
 }
@@ -11985,6 +12055,27 @@ function readPoints(ui, view, now) {
     next = withDraftEdited(next, id, draftWithoutPoints({ ...draft, points: Object.fromEntries(left) }));
   }
   return next;
+}
+
+// ../core/view/ui-controller-step.ts
+function stepStartOnPr(view, id, by, ids) {
+  const prs = openPrViews(view.prs.drawn);
+  const at = prs.findIndex((pr) => prMarkId(pr.ref) === id);
+  if (at < 0)
+    return null;
+  const rowsOf = (views) => new Set(prRowWaits(views, view.lastActions).map((r) => r.id));
+  const [before, after] = [rowsOf(prs.slice(0, at)), rowsOf(prs.slice(at))];
+  const firstAfter = ids.findIndex((x) => after.has(x));
+  const gap = firstAfter >= 0 ? firstAfter : ids.findLastIndex((x) => before.has(x)) + 1;
+  return by === 1 ? gap - 1 : gap;
+}
+function stepSelection(ui, view, by, ids, now) {
+  const selected = selectedOf(ui, view, ui.tab) ?? "";
+  const listedAt = ids.indexOf(selected);
+  const at = listedAt < 0 ? stepStartOnPr(view, selected, by, ids) ?? listedAt : listedAt;
+  const next = steppedIndex(at, by, ids.length);
+  const id = ids[next];
+  return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
 }
 
 // ../core/view/choice-field.ts
@@ -12737,6 +12828,7 @@ function dialogRow(dialog, agent) {
     state: { is: "open" },
     openAgeAt: null,
     feedback: null,
+    hasResponse: false,
     actions: [],
     optionDescriptions: [],
     commandLine: dialog.command ? drawableText(dialog.command) : null,
@@ -14337,6 +14429,55 @@ function drawScopedStatus(view, showQuietStatus, asks) {
   });
 }
 
+// src/scoped-waits.ts
+function hasUnsavedResponse(rowId, session) {
+  if (session === undefined)
+    return false;
+  const { outs, lines } = session.queue;
+  const line = lines[rowId];
+  return line !== undefined && isUndelivered(line) || outs.some((o) => o.rowId === rowId && isResponse(o.action));
+}
+function isScopedUnsent({ view, lookup, pressErrors }) {
+  const isUnsent = (row) => {
+    const { id, feedback } = "ask" in row ? row.ask : row.finding;
+    const line = lookup(row.sessionKey)?.queue.lines[id];
+    return line !== undefined ? isUndelivered(line) : feedback?.tone === "error";
+  };
+  const unsent = new Set([
+    ...view.asks.filter(isUnsent).map(scopedAskId),
+    ...view.findings.filter(isUnsent).map(scopedFindingId),
+    ...pressErrors?.keys() ?? []
+  ]);
+  return (id) => unsent.has(id);
+}
+function isRewritten(rowId, session) {
+  const before = session?.askedAtPress[rowId];
+  const now = session?.view ? askedIn2(session.view, rowId) : undefined;
+  return before !== undefined && now !== undefined && now !== before;
+}
+function scopedWaits(ids, o) {
+  const { view, lookup, collapsedRows, pressErrors } = o;
+  const responded = new Set(pressErrors?.keys());
+  const note = (id, rowId, sessionKey, isSaved) => {
+    const session = lookup(sessionKey);
+    const isUnsaved = responded.has(id) || hasUnsavedResponse(rowId, session);
+    if (isSaved || isUnsaved && !isRewritten(rowId, session))
+      responded.add(id);
+    else
+      responded.delete(id);
+  };
+  for (const row of view.asks)
+    note(scopedAskId(row), row.ask.id, row.sessionKey, hasAskResponse(row.ask));
+  for (const row of view.findings)
+    note(scopedFindingId(row), row.finding.id, row.sessionKey, row.finding.hasResponse === true);
+  return ids.map((id) => ({
+    id,
+    isWaiting: true,
+    isCollapsed: collapsedRows?.has(id) ?? false,
+    hasResponse: responded.has(id)
+  }));
+}
+
 // src/draw-scoped.ts
 function drawScopedScreen(o) {
   const { view, tab, selectedKey, clock, lookup } = o;
@@ -14389,7 +14530,7 @@ function drawScopedScreen(o) {
     }
     const groups = groupScopedAsks(view.asks, view.scope, isResultDue);
     const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
-    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
+    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : firstWaiting(scopedWaits(rowIds, o));
     const { apiErrorStops } = o;
     const asks = { ...rows, ui: { ...rowUi, selectedKey: effectiveSelected } };
     const drawn = askGroupBlocks(groups, asks, { resumeAll: o.resumeAll, apiErrorStops });
@@ -14402,7 +14543,7 @@ function drawScopedScreen(o) {
     }
     const groups = groupScopedFindings(view.findings, view.scope);
     const rowIds = groups.flatMap((g) => g.rows.filter((r) => !r.settled).map((r) => `scoped:${r.key}`));
-    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
+    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : firstWaiting(scopedWaits(rowIds, o));
     const blocks = [];
     for (const group of groups) {
       blocks.push({
@@ -15258,8 +15399,8 @@ function drawCoordinatorRows(o, rootKey, tab) {
     openRows([...page.issues, ...page.opportunities]).map(scopedFindingId)
   ];
   const isShown = selectedKey !== null && rowIdsByTab.flat().includes(selectedKey);
-  const firstId = (tab === "needsYou" ? rowIdsByTab[0] : tab === "findings" ? rowIdsByTab[1] : undefined)?.[0] ?? null;
-  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstId;
+  const tabRowIds = (tab === "needsYou" ? rowIdsByTab[0] : tab === "findings" ? rowIdsByTab[1] : undefined) ?? [];
+  const selected = isShown ? selectedKey : o.hasOwnRow ? null : firstWaiting(scopedWaits(tabRowIds, o));
   const ui = {
     selectedKey: selected,
     collapsedRows: o.collapsedRows ?? new Set,
@@ -15874,7 +16015,12 @@ function groupsOf(view, tab, shownSince) {
   }));
 }
 var isOwnTabEmpty = (view, tab, shownSince, stop) => !(tab === "needsYou" && stop !== null) && groupsOf(view, tab, shownSince).every((g) => g.rows.length === 0);
-var waitsOf = (groups, collapsed) => groups.flatMap((g) => g.rows).map((r) => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }));
+var waitsOf = (groups, collapsed) => groups.flatMap((g) => g.rows).map((r) => ({
+  id: r.id,
+  isWaiting: isWaitingRow(r),
+  isCollapsed: collapsed.includes(r.id),
+  hasResponse: r.hasResponse
+}));
 function rowWaits(screen, tab) {
   const { view, shownSince } = screen;
   if (tab === "prs")
@@ -19951,7 +20097,17 @@ function saidBy({ ask }) {
   const known = said.get(ask);
   if (known !== undefined)
     return known;
-  const { rowVersion: _, at: _at, feedback: _f, lastResume: _l, holdsUp: _h, steps: _s, actions: _b, ...words } = ask;
+  const {
+    rowVersion: _,
+    at: _at,
+    feedback: _f,
+    hasResponse: _r,
+    lastResume: _l,
+    holdsUp: _h,
+    steps: _s,
+    actions: _b,
+    ...words
+  } = ask;
   const text = JSON.stringify(words);
   said.set(ask, text);
   return text;
@@ -20004,7 +20160,7 @@ function stillView(shown, live) {
     const { at, holdsUp, steps } = row.ask;
     const { feedback, lastResume } = pressed.has(id) ? ask : row.ask;
     const base = isTaken ? ask : row.ask;
-    const isUnchanged = base.rowVersion === row.ask.rowVersion && feedback === row.ask.feedback && lastResume === row.ask.lastResume;
+    const isUnchanged = base.rowVersion === row.ask.rowVersion && base.hasResponse === row.ask.hasResponse && feedback === row.ask.feedback && lastResume === row.ask.lastResume;
     return isUnchanged ? row : { ...row, ask: { ...base, at, holdsUp, steps, feedback, lastResume } };
   };
   const heldPr = (row, liveRow) => {
@@ -21414,6 +21570,7 @@ function timePress(page, pane, c, cx) {
     return null;
   const { queue } = page.entry;
   const rowId = pressRowId(c.press);
+  page.entry.keepAsked(rowId);
   let isMadeAgain = false;
   const tellIfAway = () => {
     const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
@@ -21601,7 +21758,8 @@ function toSummaryAsk(s, row, view, openDialog, links) {
     steps: links.heldUpBy(row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
+    ...feedback ? { feedback } : {},
+    ...row.hasResponse ? { hasResponse: true } : {}
   };
 }
 var MAX_FINDING_TITLE = 140;
@@ -21617,7 +21775,8 @@ function toSummaryFinding(row, view, s) {
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
+    ...feedback ? { feedback } : {},
+    ...row.hasResponse ? { hasResponse: true } : {}
   };
 }
 function isUnconfirmed(s, c) {
@@ -27116,6 +27275,7 @@ class CachedSession {
   summarized = 0;
   summarizedPresses;
   pressed = null;
+  askedAtPress = {};
   constructor(listed, stored, now) {
     this.stored = stored;
     Object.assign(this, listed);
@@ -27123,6 +27283,10 @@ class CachedSession {
     this.summarizedPresses = listed.queue.shown;
     if (stored.revision > 0)
       summarize(this, now);
+  }
+  keepAsked(rowId) {
+    const asked = this.view ? askedIn2(this.view, rowId) : undefined;
+    this.askedAtPress = { ...this.askedAtPress, [rowId]: asked };
   }
   get isPressedSince() {
     return this.summarizedPresses !== this.queue.shown;
@@ -28232,7 +28396,9 @@ class ListSends {
   }
   startSending(errorKey, cx, sent, run, refusedLater = (reason) => this.refused(errorKey, reason)) {
     const { sessionKey, press, uiPressId } = sent;
-    const queue = this.host.provider.entryOf(sessionKey)?.queue;
+    const entry = this.host.provider.entryOf(sessionKey);
+    entry?.keepAsked(pressRowId(press));
+    const queue = entry?.queue;
     const checked = (later, end) => {
       if (end !== "went-out")
         queue?.forget("scoped", uiPressId);
@@ -28332,6 +28498,7 @@ var SESSION = {
   pressed: heard,
   summary: replaced2,
   summarized: replaced2,
+  askedAtPress: replaced2,
   queue: fieldsOf4({ lines: replaced2, outs: replaced2 })
 };
 var INPUTS = {
@@ -28727,8 +28894,8 @@ function drawAllScreen(o) {
   }
   const items = projectsItems(projects, expandedFolds);
   const isShown = items.some((i) => i.stop !== null && i.id === selectedKey);
-  const firstRow = items.find((i) => i.stop === "row");
-  const effectiveSelected = isShown ? selectedKey : firstRow?.id ?? null;
+  const rowIds = items.flatMap((i) => i.stop === "row" ? [i.id] : []);
+  const effectiveSelected = isShown ? selectedKey : firstWaiting(scopedWaits(rowIds, { ...o, view }));
   const ui = {
     selectedKey: effectiveSelected,
     followedKey: o.followedKey ?? null,
@@ -29115,9 +29282,22 @@ function drawRows(inputs, clock) {
   const workIds = new Set(first.blocks.filter((b) => b.kind === "work").map((b) => b.id));
   const isDrawn = selectedKey !== null && rowIds.includes(selectedKey);
   const goneKey = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey) ? selectedKey : null;
-  const keyAfter = (gone) => rowAfterClose(lastRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) && !workIds.has(id) })), gone);
-  const nextKey = goneKey === null ? selectedKey : keyAfter(goneKey);
-  const result = goneKey === null ? first : render(nextKey);
+  const keyAfter = (gone) => {
+    const { collapsedRows, pressErrors } = inputs;
+    const waits = scopedWaits(lastRowIds, { view: first.still?.view ?? view, lookup, collapsedRows, pressErrors });
+    return rowAfterClose(waits.map((r) => ({ ...r, isWaiting: rowIds.includes(r.id) && !workIds.has(r.id) })), gone);
+  };
+  const backKey = () => {
+    const { tab, isOpening, collapsedRows, pressErrors } = inputs;
+    if (selectedKey !== null || first.selectedKey !== null || isOpening || hasOwnRow)
+      return null;
+    const tabIndex = tab === "needsYou" ? 0 : tab === "findings" ? 1 : -1;
+    const shownIds = first.under ? first.under.rowIdsByTab[tabIndex] ?? [] : rowIds;
+    const rows = { view: first.still?.view ?? view, lookup, collapsedRows, pressErrors };
+    return firstUnsent(scopedWaits(shownIds, rows), lastRowIds, isScopedUnsent(rows));
+  };
+  const nextKey = goneKey === null ? selectedKey ?? backKey() : keyAfter(goneKey);
+  const result = nextKey === selectedKey && goneKey === null ? first : render(nextKey);
   const { offered = null, isResultShown = false } = result.resumeAll ?? {};
   const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock);
   const putAwayWakeAt = inputs.putAway.settling?.wakeAt ?? null;

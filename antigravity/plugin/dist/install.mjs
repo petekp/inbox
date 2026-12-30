@@ -555,6 +555,10 @@ var TOOL_FIELDS = {
 var MAX_STEPS = 3;
 var READ_STEPS = MAX_STEPS + 3;
 
+// ../core/domain/preconditions.ts
+var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
+
 // ../core/view/help.ts
 var FINDING_GROUPS = {
   issue: { title: "Issues", mark: "\u25B2", tone: "issue" },

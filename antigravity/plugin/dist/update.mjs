@@ -3043,6 +3043,33 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/short-hash.ts
+function shortHash(text3) {
+  let h1 = 3735928559;
+  let h2 = 1103547991;
+  for (let i = 0; i < text3.length; i++) {
+    const c = text3.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+// ../core/domain/choices.ts
+var choiceId = ({ at: at2, what }) => `choice-${shortHash(`${at2} ${what}`)}`;
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
+function standingChoices(decided) {
+  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
+  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
+}
+function keptChoices(decided, held) {
+  const standing = standingChoices(decided);
+  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
+}
+
 // ../core/domain/press-labels.ts
 function actionId(p) {
   if (p.action === "open-point") return `open-point-${p.name}`;
@@ -3053,6 +3080,76 @@ function capitalized(text3) {
 }
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
+
+// ../core/domain/preconditions.ts
+var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
+var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map((v) => v === void 0 ? "null" : canonical(v)).join(",")}]`;
+  if (!isRecord(value)) return JSON.stringify(value) ?? "null";
+  const fields2 = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
+  return `{${fields2.join(",")}}`;
+}
+function indexedRows(ledger) {
+  const byId = (rows, which) => {
+    const found = /* @__PURE__ */ new Map();
+    for (const row of rows) if (which === "last" || !found.has(row.id)) found.set(row.id, row);
+    return found;
+  };
+  return {
+    items: byId(ledger.items, "first"),
+    findings: byId(ledger.findings, "first"),
+    closed: byId(ledger.closed, "last"),
+    closedFindings: byId(ledger.closedFindings, "last")
+  };
+}
+function fieldsOf(s, id, rows) {
+  if (id === "session") return [s.stop, s.presence.turnsStarted];
+  const l = s.ledger;
+  if (id === "goal") {
+    const o = l.overview;
+    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
+  }
+  if (isChoiceId(id)) return [choiceOf(l.overview, id)];
+  const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
+  return [
+    item ? { ...item, dialog: void 0 } : null,
+    (rows ? rows.findings.get(id) : l.findings.find((row) => row.id === id)) ?? null,
+    (rows ? rows.closed.get(id) : l.closed.findLast((row) => row.id === id)) ?? null,
+    (rows ? rows.closedFindings.get(id) : l.closedFindings.findLast((row) => row.id === id)) ?? null
+  ];
+}
+var versionOf = (fields2) => shortHash(canonical(fields2));
+function rowFieldReader(s, ids) {
+  const ordinary = ids.size - Number(ids.has("session")) - Number(ids.has("goal"));
+  const rows = ordinary > 1 ? indexedRows(s.ledger) : void 0;
+  return (id) => fieldsOf(s, id, rows);
+}
+function rowVersions(s, ids) {
+  const unique = new Set(ids);
+  const read = rowFieldReader(s, unique);
+  return Object.fromEntries(Array.from(unique, (id) => [id, versionOf(read(id))]));
+}
+
+// ../core/domain/responses.ts
+function askedOf(entry) {
+  if ("title" in entry) return shortHash(canonical([entry.kind, entry.title, entry.detail, entry.path]));
+  const { kind, ask, options, points, instructions, helps } = entry;
+  const parts = points?.map(({ name, text: text3, preview }) => [name, text3, preview]);
+  const steps2 = kind === "task" ? [instructions, helps] : [];
+  return shortHash(canonical([kind, ask, options, parts, steps2]));
+}
+function respondedAt(last) {
+  if (last === void 0) return null;
+  const hasSent = last.kind !== "local" || (last.earlierSends ?? []).length > 0;
+  if (last.result?.action === "check-rerun") return hasSent ? Math.max(last.at, last.result.at) : last.result.at;
+  return hasSent ? last.at : null;
+}
+function hasResponded(last, entry) {
+  if (last === void 0 || respondedAt(last) === null) return false;
+  return last.asked === void 0 || entry === null || last.asked === askedOf(entry);
+}
 
 // ../core/domain/clipboard-steps.ts
 var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
@@ -3538,33 +3635,6 @@ function advancesMetGoal(metGoal, metMilestones, text3, milestones) {
   if (hasSameWords(text3, metGoal.text)) return false;
   const oldNames = new Set(metMilestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
   return milestones.some((m) => isOpen(m) && !oldNames.has(nameKey(m.name)));
-}
-
-// ../core/domain/short-hash.ts
-function shortHash(text3) {
-  let h1 = 3735928559;
-  let h2 = 1103547991;
-  for (let i = 0; i < text3.length; i++) {
-    const c = text3.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
-  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-}
-
-// ../core/domain/choices.ts
-var choiceId = ({ at: at2, what }) => `choice-${shortHash(`${at2} ${what}`)}`;
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
-var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
-function standingChoices(decided) {
-  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
-  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
-}
-function keptChoices(decided, held) {
-  const standing = standingChoices(decided);
-  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
 }
 
 // ../core/domain/away-note.ts
@@ -4995,7 +5065,7 @@ var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 var OPTIONS_FOLD_AT = 5;
 var DOT = "\u2007\xB7\u2002";
 function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAnswer = false) {
-  const isResponse = closed.how === "answered" && closed.askedAs === void 0;
+  const isResponse2 = closed.how === "answered" && closed.askedAs === void 0;
   const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at2, now, settleWindowMs);
   return {
     is: "settled",
@@ -5006,7 +5076,7 @@ function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAns
     undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
     delivery,
-    ...isResponse ? { isResponse } : {}
+    ...isResponse2 ? { isResponse: isResponse2 } : {}
   };
 }
 var isTerminalLike = (look) => look === "terminal" || look === "omp";
@@ -5152,7 +5222,7 @@ function withCheckKeys(s, views) {
 }
 
 // ../core/view/saved-away-note.ts
-var fieldsOf = (v) => typeof v === "object" && v !== null && !Array.isArray(v) ? v : null;
+var fieldsOf2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v) ? v : null;
 var MAX_DATE_MS = 864e13;
 var isTime2 = (v) => typeof v === "number" && Math.abs(v) <= MAX_DATE_MS;
 var isListOf = (v, isWhole) => Array.isArray(v) && v.every(isWhole);
@@ -5160,25 +5230,25 @@ var KINDS2 = { "use-now": true, next: true, "went-wrong": true };
 var OUTCOMES = { running: true, answered: true, failed: true };
 var isKeyOf = (v, keys) => typeof v === "string" && Object.hasOwn(keys, v);
 function isPiece(v) {
-  const piece = fieldsOf(v);
+  const piece = fieldsOf2(v);
   return piece !== null && isTime2(piece.at) && typeof piece.text === "string";
 }
 function isSentence(v) {
-  const x = fieldsOf(v);
+  const x = fieldsOf2(v);
   return x !== null && isKeyOf(x.kind, KINDS2) && typeof x.text === "string" && isListOf(x.cites, (id) => typeof id === "string");
 }
 function isCall(v) {
-  const call = fieldsOf(v);
+  const call = fieldsOf2(v);
   return call !== null && isTime2(call.askedAt) && typeof call.turn === "number" && typeof call.isOnReturn === "boolean" && isKeyOf(call.outcome, OUTCOMES) && (call.endedAt === void 0 || isTime2(call.endedAt));
 }
 function isAnswer(v) {
-  const answer = fieldsOf(v);
+  const answer = fieldsOf2(v);
   if (answer === null) return false;
   const isPartialKnown = answer.isPartial === void 0 || answer.isPartial === true;
   return isTime2(answer.coversTo) && isListOf(answer.sentences, isSentence) && isPartialKnown;
 }
 function isAwayNote(v) {
-  const note = fieldsOf(v);
+  const note = fieldsOf2(v);
   if (note === null) return false;
   const areAnswersWhole = [note.answer, note.held].every((x) => x === null || isAnswer(x));
   const isCallKnown = note.call === null || isCall(note.call);
@@ -5188,34 +5258,34 @@ function isAwayNote(v) {
 
 // ../core/view/saved-presence.ts
 var MAX_DATE_MS2 = 864e13;
-var fieldsOf2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v) ? v : null;
+var fieldsOf3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v) ? v : null;
 var isNumber = (v) => typeof v === "number" && Number.isFinite(v);
 var isTime3 = (v) => isNumber(v) && Math.abs(v) <= MAX_DATE_MS2;
 var isAbsentOr = (v, type) => v === void 0 || typeof v === type;
 function isRunner(v) {
   if (v === null) return true;
-  const runner = fieldsOf2(v);
+  const runner = fieldsOf3(v);
   if (runner === null) return false;
   const isStartKnown = runner.startedAt === null || isTime3(runner.startedAt);
   return isNumber(runner.pid) && isStartKnown && isAbsentOr(runner.machine, "string");
 }
 function isActiveTurn(v) {
-  const t = fieldsOf2(v);
+  const t = fieldsOf3(v);
   return t !== null && isNumber(t.turn) && isTime3(t.at) && isRunner(t.runner) && isAbsentOr(t.id, "string");
 }
 function isTypedTime(v) {
-  const typed = fieldsOf2(v);
+  const typed = fieldsOf3(v);
   return typed !== null && isTime3(typed.at) && isTime3(typed.since);
 }
 var HOW_ENDED = { finished: true, failed: true, cancelled: true };
 function isTurnEnd(v) {
-  const e = fieldsOf2(v);
+  const e = fieldsOf3(v);
   return e !== null && isNumber(e.turn) && isTime3(e.at) && typeof e.how === "string" && Object.hasOwn(HOW_ENDED, e.how);
 }
-var isLastHere = (v) => isTime3(fieldsOf2(v)?.at);
-var isMove = (v) => isLastHere(v) && isTime3(fieldsOf2(v)?.hereBefore);
+var isLastHere = (v) => isTime3(fieldsOf3(v)?.at);
+var isMove = (v) => isLastHere(v) && isTime3(fieldsOf3(v)?.hereBefore);
 function isAbsence(v) {
-  const { read, endedAt, moves, note } = fieldsOf2(v) ?? {};
+  const { read, endedAt, moves, note } = fieldsOf3(v) ?? {};
   const isReadKnown = read === null || isLastHere(read);
   const areMovesWhole = moves === void 0 || Array.isArray(moves) && moves.every(isMove);
   const isNoteWhole = note === void 0 || isAwayNote(note);
@@ -5227,7 +5297,7 @@ function kept(saved, key, isWhole) {
   return { [key]: v === null || isWhole(v) ? v : null };
 }
 function savedPresence(saved) {
-  const { statedStep: _statedStep, ...fields2 } = fieldsOf2(saved) ?? {};
+  const { statedStep: _statedStep, ...fields2 } = fieldsOf3(saved) ?? {};
   return {
     ...fields2,
     ...kept(fields2, "turnStartedAt", isTime3),
@@ -5557,57 +5627,6 @@ function machineOfAddress(address) {
 }
 function textOf(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-// ../core/domain/preconditions.ts
-var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
-var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
-var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map((v) => v === void 0 ? "null" : canonical(v)).join(",")}]`;
-  if (!isRecord(value)) return JSON.stringify(value) ?? "null";
-  const fields2 = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
-  return `{${fields2.join(",")}}`;
-}
-function indexedRows(ledger) {
-  const byId = (rows, which) => {
-    const found = /* @__PURE__ */ new Map();
-    for (const row of rows) if (which === "last" || !found.has(row.id)) found.set(row.id, row);
-    return found;
-  };
-  return {
-    items: byId(ledger.items, "first"),
-    findings: byId(ledger.findings, "first"),
-    closed: byId(ledger.closed, "last"),
-    closedFindings: byId(ledger.closedFindings, "last")
-  };
-}
-function fieldsOf3(s, id, rows) {
-  if (id === "session") return [s.stop, s.presence.turnsStarted];
-  const l = s.ledger;
-  if (id === "goal") {
-    const o = l.overview;
-    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
-  }
-  if (isChoiceId(id)) return [choiceOf(l.overview, id)];
-  const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
-  return [
-    item ? { ...item, dialog: void 0 } : null,
-    (rows ? rows.findings.get(id) : l.findings.find((row) => row.id === id)) ?? null,
-    (rows ? rows.closed.get(id) : l.closed.findLast((row) => row.id === id)) ?? null,
-    (rows ? rows.closedFindings.get(id) : l.closedFindings.findLast((row) => row.id === id)) ?? null
-  ];
-}
-var versionOf = (fields2) => shortHash(canonical(fields2));
-function rowFieldReader(s, ids) {
-  const ordinary = ids.size - Number(ids.has("session")) - Number(ids.has("goal"));
-  const rows = ordinary > 1 ? indexedRows(s.ledger) : void 0;
-  return (id) => fieldsOf3(s, id, rows);
-}
-function rowVersions(s, ids) {
-  const unique = new Set(ids);
-  const read = rowFieldReader(s, unique);
-  return Object.fromEntries(Array.from(unique, (id) => [id, versionOf(read(id))]));
 }
 
 // ../core/domain/closed-answers.ts
@@ -6167,6 +6186,7 @@ function dialogRow(dialog, agent) {
     state: { is: "open" },
     openAgeAt: null,
     feedback: null,
+    hasResponse: false,
     actions: [],
     optionDescriptions: [],
     commandLine: dialog.command ? drawableText(dialog.command) : null,
@@ -7963,7 +7983,8 @@ function toSummaryAsk(s, row, view, openDialog, links) {
     steps: links.heldUpBy(row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
+    ...feedback ? { feedback } : {},
+    ...row.hasResponse ? { hasResponse: true } : {}
   };
 }
 var MAX_FINDING_TITLE = 140;
@@ -7978,7 +7999,8 @@ function toSummaryFinding(row, view, s) {
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
+    ...feedback ? { feedback } : {},
+    ...row.hasResponse ? { hasResponse: true } : {}
   };
 }
 function isUnconfirmed(s, c) {
@@ -10168,6 +10190,7 @@ function inboxView({
       state,
       openAgeAt: state.is === "settled" ? openAgeAt : null,
       feedback,
+      hasResponse: hasResponded(lastActions[row.id], row.item ?? row.finding),
       actions: actions2,
       optionDescriptions: optionDescriptionsOf(row.item, actions2),
       commandLine: null,

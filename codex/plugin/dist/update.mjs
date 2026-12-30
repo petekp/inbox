@@ -4471,6 +4471,25 @@ function localEffects(row, press) {
   return step ? stepEffects(row.item, step) : [];
 }
 
+// ../core/domain/responses.ts
+function askedOf(entry) {
+  if ("title" in entry) return shortHash(canonical([entry.kind, entry.title, entry.detail, entry.path]));
+  const { kind, ask, options, points, instructions, helps } = entry;
+  const parts = points?.map(({ name, text: text3, preview }) => [name, text3, preview]);
+  const steps2 = kind === "task" ? [instructions, helps] : [];
+  return shortHash(canonical([kind, ask, options, parts, steps2]));
+}
+function respondedAt(last) {
+  if (last === void 0) return null;
+  const hasSent = last.kind !== "local" || (last.earlierSends ?? []).length > 0;
+  if (last.result?.action === "check-rerun") return hasSent ? Math.max(last.at, last.result.at) : last.result.at;
+  return hasSent ? last.at : null;
+}
+function hasResponded(last, entry) {
+  if (last === void 0 || respondedAt(last) === null) return false;
+  return last.asked === void 0 || entry === null || last.asked === askedOf(entry);
+}
+
 // ../core/domain/point-sends.ts
 var sendsOf = (last) => [
   ...last?.earlierSends ?? [],
@@ -5356,7 +5375,7 @@ function responseWords(line) {
 var OPTIONS_FOLD_AT = 5;
 var DOT = "\u2007\xB7\u2002";
 function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAnswer = false) {
-  const isResponse = closed.how === "answered" && closed.askedAs === void 0;
+  const isResponse2 = closed.how === "answered" && closed.askedAs === void 0;
   const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at2, now, settleWindowMs);
   return {
     is: "settled",
@@ -5367,7 +5386,7 @@ function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAns
     undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
     delivery,
-    ...isResponse ? { isResponse } : {}
+    ...isResponse2 ? { isResponse: isResponse2 } : {}
   };
 }
 var isTerminalLike = (look) => look === "terminal" || look === "omp";
@@ -6248,6 +6267,7 @@ function dialogRow(dialog, agent) {
     state: { is: "open" },
     openAgeAt: null,
     feedback: null,
+    hasResponse: false,
     actions: [],
     optionDescriptions: [],
     commandLine: dialog.command ? drawableText(dialog.command) : null,
@@ -7409,7 +7429,8 @@ function toSummaryAsk(s, row, view, openDialog, links) {
     steps: links.heldUpBy(row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
+    ...feedback ? { feedback } : {},
+    ...row.hasResponse ? { hasResponse: true } : {}
   };
 }
 var MAX_FINDING_TITLE = 140;
@@ -7424,7 +7445,8 @@ function toSummaryFinding(row, view, s) {
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
+    ...feedback ? { feedback } : {},
+    ...row.hasResponse ? { hasResponse: true } : {}
   };
 }
 function isUnconfirmed(s, c) {
@@ -9752,6 +9774,7 @@ function inboxView({
       state,
       openAgeAt: state.is === "settled" ? openAgeAt : null,
       feedback,
+      hasResponse: hasResponded(lastActions[row.id], row.item ?? row.finding),
       actions: actions2,
       optionDescriptions: optionDescriptionsOf(row.item, actions2),
       commandLine: null,

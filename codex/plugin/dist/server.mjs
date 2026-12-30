@@ -347,6 +347,32 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/choices.ts
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+
+// ../core/domain/preconditions.ts
+var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
+var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isText = (x) => typeof x === "string" && x.length <= 1e3;
+function isPrecondition(x) {
+  if (!isRecord2(x)) return false;
+  switch (x.kind) {
+    case "row-version":
+      return isText(x.row) && isText(x.version);
+    case "pr-head-sha":
+      return isText(x.ref) && isText(x.sha);
+    case "expires-at":
+      return typeof x.at === "number" && Number.isFinite(x.at);
+    default:
+      return false;
+  }
+}
+function preconditionsOf(raw) {
+  if (raw === void 0) return [];
+  return Array.isArray(raw) && raw.length <= 16 && raw.every(isPrecondition) ? raw : null;
+}
+
 // ../core/domain/clipboard-steps.ts
 var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
 var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
@@ -356,9 +382,6 @@ var TEXT_FORMS = [
   new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
 ];
 var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
-
-// ../core/domain/choices.ts
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
 
 // ../core/domain/away-note.ts
 var AWAY_CALL_EVERY_MS = 60 * 6e4;
@@ -791,29 +814,6 @@ function herdrTarget(env) {
   return { kind: "terminal", terminal, appHome, hc: installed("hc"), herdrApp: installed("herdr-app") };
 }
 var HERDR_FORMAT = 1;
-
-// ../core/domain/preconditions.ts
-var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
-var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-var isText = (x) => typeof x === "string" && x.length <= 1e3;
-function isPrecondition(x) {
-  if (!isRecord2(x)) return false;
-  switch (x.kind) {
-    case "row-version":
-      return isText(x.row) && isText(x.version);
-    case "pr-head-sha":
-      return isText(x.ref) && isText(x.sha);
-    case "expires-at":
-      return typeof x.at === "number" && Number.isFinite(x.at);
-    default:
-      return false;
-  }
-}
-function preconditionsOf(raw) {
-  if (raw === void 0) return [];
-  return Array.isArray(raw) && raw.length <= 16 && raw.every(isPrecondition) ? raw : null;
-}
 
 // ../core/remote/herdr-press-file.ts
 var isRanPart = (x) => isRecord3(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
