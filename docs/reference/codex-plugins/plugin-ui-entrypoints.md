@@ -130,7 +130,12 @@ its page could read. The app keeps a tab's page running after the person closes 
 - **`document.visibilityState` is right in each state tried [live].** It is `visible` while the tab is on screen, also
   with another app's window in front that covers part of it. It turns `hidden`, with a `visibilitychange` event, when
   the side panel closes, another panel tab or another chat takes its place, or the app's window is minimised. It turns
-  `visible` again on the way back. A window covered whole was not tried.
+  `visible` again on the way back.
+- **A window covered whole hides the page too [live].** So do another Space in front and hiding the app with ⌘H. The page's
+  size, focus and screen, and what the host sends it, are then the same as with the side panel closed.
+- **The front app tells the two apart [live].** macOS names another app in front 0.7 to 1 second before a covered page
+  hides, and up to 80 ms after ⌘H hides it. When the side panel closes, ChatGPT stays in front. `lsappinfo front` and
+  `lsappinfo info` read it in 14 ms with no permission. The plugin's server runs under the app's process.
 - **A tab closed with its × sends nothing [live].** Calls the page made on `pagehide` and `visibilitychange` did not reach
   the server, and no `ui/resource-teardown` call did either. The polls just stop.
 - **Its size does not change [live].** `innerWidth` and `innerHeight` keep the open panel's size while the panel is
@@ -139,6 +144,7 @@ its page could read. The app keeps a tab's page running after the person closes 
   at 1. With `trackVisibility`, `isVisible` stayed false after the panel opened again.
 - **`document.hasFocus()` is false throughout [live]**, since the person's focus was in the chat.
 - **A hidden page's timers run about once a second, and `requestAnimationFrame` stops [live].** A request every
-  3 seconds came every 4.
+  3 seconds came every 4, with one gap of 4.8 seconds in 158. After 5 minutes hidden, a plain `setInterval` ran once a
+  minute, and the page's requests still came every 4 seconds.
 - **Coming back to the tab sends the page `ui/notifications/tool-result` again [live].** The server gets another call with
   `{}` as its arguments first.

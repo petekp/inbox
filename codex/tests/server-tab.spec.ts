@@ -72,6 +72,37 @@ test('a page that says it is hidden while its last request is out stays out of v
   }
 })
 
+test('a page in view stays so while another app covers it, and one hidden with its app in front stays out of view', async () => {
+  let clock = 100
+  let isBehind = true
+  const { dir, call } = await setup(
+    0,
+    () => clock,
+    undefined,
+    false,
+    async () => isBehind,
+  )
+  const viewAt = async (at: number, isInView: boolean) => {
+    clock = at
+    await call('inbox_view', { isInView }, { thread_id: 's1' })
+    return (await readState(dir, 's1')).tabInViewAt
+  }
+
+  assert.equal(await viewAt(100, false), 0)
+  assert.equal(await viewAt(200, true), 200)
+  assert.equal(await viewAt(300, false), 300)
+  assert.equal(await viewAt(400, false), 400)
+  assert.equal(await viewAt(500, true), 500)
+  isBehind = false
+  assert.equal(await viewAt(600, false), 0)
+  isBehind = true
+  assert.equal(await viewAt(700, false), 0)
+  assert.equal(await viewAt(800, true), 800)
+  assert.equal(await viewAt(900, false), 900)
+  isBehind = false
+  assert.equal(await viewAt(1000, false), 0)
+})
+
 test('a release build saves a Status the page names and starts a look', async () => {
   const server = await setup(0, () => 100)
   await updateState(server.dir, 's1', s => ({

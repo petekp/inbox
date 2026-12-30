@@ -24,11 +24,11 @@ export function isTabOpen(s: SessionState, now: number): boolean {
   return isMcpTabOpen(s.tabSeenAt, now)
 }
 
-const TAB_IN_VIEW_MS = POLL_MS + 1500
+const TAB_IN_VIEW_MS = POLL_MS + 2500
 
 /**
- * Whether the Inbox tab is on screen, by what its page last said. A tab closed with its × stops polling without a word,
- * so what it said holds for one poll and the time that poll may run late.
+ * Whether the Inbox tab is in view, by what its page last said. A tab closed with its × stops polling without a word,
+ * so what it said holds for one poll and the time that poll may run late. A hidden page polls every 4 s, or up to 5 s.
  */
 export function isTabInView(s: SessionState, now: number): boolean {
   return s.tabInViewAt > 0 && now - s.tabInViewAt < TAB_IN_VIEW_MS

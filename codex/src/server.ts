@@ -39,6 +39,7 @@ import {
   turnOf,
 } from './server-tools'
 import { makeHooksTrustNow } from './server-trust'
+import { makeTabViews } from './tab-views'
 import { makeBackground } from '../../node-host/background'
 import { pruneSessions, readState, recordMatchesNow, updateState } from './state'
 import { readViewers } from '../../node-host/viewer-files'
@@ -67,6 +68,8 @@ export type ServerDeps = {
    * Without it, the tab does not say when Codex is not running the inbox's hooks.
    */
   hooksTrust?: (cli: string, folder: string) => Promise<HooksTrust | 'trusted' | null>
+  /** Whether another app is in front of the desktop app the server runs under. Without it, a hidden tab is out of view. */
+  isHostAppBehind?: () => Promise<boolean>
   /** Whether `codex queue` on a binary takes `--resume`. Without it, a press never passes `--resume`. */
   queueResumes?: (cli: string) => Promise<boolean>
   build?: string
@@ -136,8 +139,7 @@ export function makeServer(given: ServerDeps): Server {
   const prunedFor = new Set<string>()
   /** Each chat's newest turn in its rollout, as its last view read it. */
   const newestTurns = new Map<string, string>()
-  /** When each chat's page last said it is in view, or 0 once it said it is not, noted in the order its requests came. */
-  const tabInViewAt = new Map<string, number>()
+  const tabViews = makeTabViews(now, deps.isHostAppBehind ?? (async () => false))
   const background = makeBackground()
   const hooksTrustNow = makeHooksTrustNow(deps, newestTurns, background.track)
   const herdrSession = deps.herdrSession?.()
@@ -213,7 +215,7 @@ export function makeServer(given: ServerDeps): Server {
         const holds = holdsOf(args)
         if (args.demo === true)
           return { ...text('Inbox demo'), structuredContent: await served(demoOf(id), id, true, holds) }
-        if (typeof args.isInView === 'boolean') tabInViewAt.set(id, args.isInView ? now() : 0)
+        if (typeof args.isInView === 'boolean') await tabViews.heard(id, args.isInView)
         await wakeAfterSettle(id).catch(() => undefined)
         await catchUpOnOpen(id).catch(() => undefined)
         const sentTab = shownTabOf(args.tab)
@@ -227,7 +229,7 @@ export function makeServer(given: ServerDeps): Server {
             return {
               ...withHolds(looked, holds),
               tabSeenAt: now(),
-              tabInViewAt: tabInViewAt.get(id) ?? s.tabInViewAt,
+              tabInViewAt: tabViews.inViewAt(id) ?? s.tabInViewAt,
               shownTab,
             }
           },

@@ -75,7 +75,7 @@ export type SessionState = Session & {
   /** The codex binary the desktop app runs, as a hook's environment names it or the server found it. */
   cliPath: string | null
   tabSeenAt: number
-  /** When the Inbox tab's page last said it is in view, or 0 once it said it is not. Codex only. */
+  /** When the Inbox tab was last in view, as `makeTabViews` takes it from what the page says, or 0 once it is not. Codex only. */
   tabInViewAt: number
   /** When the Inbox tab last had each Status subject row on screen in the look under way, by the row's id. Codex only. */
   lookRows: Record<string, number>
