@@ -117,12 +117,12 @@ export class HeldFades {
   }
 
   /**
-   * Whether the fade named `name` shows more than `FAINT_OPACITY` at `now`. While one that fades out does, the look
-   * draws again once it has ended, however late the draw that started it came.
+   * Whether the fade named `name` shows more than `above` at `now`. While one that fades out does, the look draws
+   * again once it has ended, however late the draw that started it came.
    */
-  isSeen(name: string, now: number): boolean {
+  isSeen(name: string, now: number, above = FAINT_OPACITY): boolean {
     const h = this.held.get(name)
-    if (h === undefined || shownAt(h, now) <= FAINT_OPACITY) return false
+    if (h === undefined || shownAt(h, now) <= above) return false
     if (h.handed.opacity === 0) this.drawAgainAt(h.since + h.handed.ms)
 
     return true

@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
-import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { RowBlock } from './blocks'
 import type { RowMotion } from './motion'
@@ -17,7 +17,8 @@ import type { TitleMotion } from './title-motion'
  * copies that measure it. While its title moves, the title draws in two parts, so no draw shows two forms of the same
  * words. The tall form's lines under the short form fade, in flow, so the title measures its tall height. The lines the
  * short form covers take their other form in one draw: the tall form's as the lower lines come and until they show under
- * `FAINT_OPACITY` as they go, else the short form's.
+ * `FAINT_OPACITY` as they go, else the short form's. In a row that Undo brings back, they keep the tall form's until the
+ * lower lines have gone, since the one line the row settled to is itself about to go.
  * A move between the open and the closed row has the whole title as its tall form. One between a settled row's one line
  * and a collapsed row's cut has the cut.
  */
@@ -41,7 +42,9 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
     v_flex().overflow_hidden().child(div().mt(-g.low).child(tall())),
   )
   const isLowerShown = fade.opacity > 0 && p.fades.handedOf(lowerId) === fade.opacity
-  const isLowerSeen = isLowerShown || p.fades.isSeen(lowerId, p.now)
+  const leftForm = m?.swap?.from ?? null
+  const isOneLineLeaving = r.settled === null && leftForm !== null && leftForm.settled !== null
+  const isLowerSeen = isLowerShown || p.fades.isSeen(lowerId, p.now, isOneLineLeaving ? 0 : FAINT_OPACITY)
   const upper = isLowerSeen
     ? div().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(tall())
     : div().id(`short ${r.id}`).child(short())
@@ -50,14 +53,17 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
 }
 
 /**
- * The fade of a moving title's lower lines. They come with the row's panel as the row opens, and otherwise once the
- * title's box is nearly open. They always go over `LEAVE_FADE_MS`, also when a press takes the panel to faint at once.
+ * The fade of a moving title's lower lines. They come once the title's box is nearly open, and as the row opens no
+ * sooner than its panel. In a row that turns back open they come with the panel at once. They always go over `LEAVE_FADE_MS`, also when a press takes the panel to faint at once.
  */
 function lowerFadeOf(r: RowBlock, m: RowMotion | undefined, g: TitleMotion, p: Paint) {
   const comesWithPanel = g.isTaller && g.tallForm === 'whole' && (m?.swap ?? null) === null
   const panelFade = comesWithPanel ? panelFadeOf(r, m, p) : null
+  const isTurnedBack = (m?.panelFadeMs ?? null) !== null
+  if (panelFade !== null)
+    return isTurnedBack ? panelFade : { ...panelFade, startsAt: Math.max(panelFade.startsAt, g.fadesAt) }
 
-  return panelFade ?? { opacity: g.lower, duration: g.isTaller ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: g.fadesAt }
+  return { opacity: g.lower, duration: g.isTaller ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: g.fadesAt }
 }
 
 /**
