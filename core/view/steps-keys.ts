@@ -47,7 +47,7 @@ function noteTargets(note: StepsNote, isUnfolded: (id: string) => boolean): Step
 
 /** The suggested goals' presses: the lead's buttons, each other suggestion, then the line that sets another goal. */
 function suggestedTargets({ suggested }: StatusPage, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
-  const part = suggestedPart(suggested, isUnfolded)
+  const part = suggestedPart(suggested, isUnfolded, null)
   if (part === null) return []
 
   return [

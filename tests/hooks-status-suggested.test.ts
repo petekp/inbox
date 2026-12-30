@@ -102,7 +102,7 @@ test('Undo while the message is still held sends nothing', async ($, on) => {
   expect(w.sent).toEqual([])
 })
 
-test('a press on another suggestion leads the page with it, and Edit opens the goal field with its words in the place of Something else…', async ($, on) => {
+test('a press on another suggestion leads the page with it, and Edit opens the goal field in its place with its words, over its evidence', async ($, on) => {
   const { pane, text, clock } = await suggested($, on)
 
   await pane.press({ key: `fold-status-${suggestionId(GUIDE)}` })
@@ -112,8 +112,10 @@ test('a press on another suggestion leads the page with it, and Edit opens the g
   await pane.press({ key: `type-goal-${suggestionId(GUIDE)}` })
   await clock.settle()
   expect(await replyField(pane, 'goal')).toMatchObject({ props: { value: GUIDE } })
-  expect(await text('suggested-goal')).toBe(GUIDE)
-  expect(await pane.find({ key: 'type-goal-suggest-something-else' })).toBeUndefined()
+  expect(await text('suggested-goal')).toBeUndefined()
+  expect(await text('suggested-evidence')).toBeDefined()
+  expect(await pane.find({ key: `start-goal-${suggestionId(GUIDE)}` })).toBeUndefined()
+  expect(await pane.find({ key: 'type-goal-suggest-something-else' })).toBeDefined()
 
   await pane.press({ key: `fold-status-${suggestionId(ERRORS)}` })
   await clock.settle()

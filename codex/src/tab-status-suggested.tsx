@@ -1,6 +1,5 @@
-import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { StatusPage } from '../../core/view/status-page'
-import { OTHER_GOALS_HEADING, SUGGESTED_STEP_MARK, suggestedPart } from '../../core/view/suggested-goals'
+import { openGoalDraft, OTHER_GOALS_HEADING, SUGGESTED_STEP_MARK, suggestedPart } from '../../core/view/suggested-goals'
 import type { SuggestedGoal, SuggestedPart } from '../../core/view/suggested-goals'
 import { MarkGlyph } from './tab-parts'
 import { tabState } from './tab-state'
@@ -9,12 +8,17 @@ import { Keys } from './tab-status-line'
 import { ChangedText } from './tab-status-name'
 import { dispatch } from './tab-ui'
 
-function Lead({ lead, keys }: Pick<SuggestedPart, 'lead' | 'keys'>) {
+/** The suggestion the page leads with. The field Edit opens takes its name's place, and its buttons leave. */
+function Lead({ page, part: { lead, keys, fieldAt } }: { page: StatusPage; part: SuggestedPart }) {
   return (
     <>
-      <h1>
-        <ChangedText text={lead.text} />
-      </h1>
+      {fieldAt === 'lead' ? (
+        <GoalField page={page} />
+      ) : (
+        <h1>
+          <ChangedText text={lead.text} />
+        </h1>
+      )}
       <p class="muted">
         <ChangedText text={lead.evidence} />
       </p>
@@ -42,13 +46,12 @@ const OtherGoal = ({ id, text }: Pick<SuggestedPart['others'][number], 'id' | 't
 
 /** The goals the page suggests, under their heading: the best with its buttons, the rest, and the line that sets another. */
 export function SuggestedGoals({ page, suggested }: { page: StatusPage; suggested: readonly SuggestedGoal[] }) {
-  const part = suggestedPart(suggested, id => tabState.ui.statusUnfolded.includes(id))
+  const part = suggestedPart(suggested, id => tabState.ui.statusUnfolded.includes(id), openGoalDraft(tabState.ui))
   if (part === null) return null
-  const isTyping = tabState.ui.typing === GOAL_KEYS_ID
 
   return (
     <div class="suggested">
-      <Lead lead={part.lead} keys={part.keys} />
+      <Lead page={page} part={part} />
       {part.others.length === 0 ? null : (
         <>
           <div class="part-rule suggested-or">{OTHER_GOALS_HEADING}</div>
@@ -57,7 +60,7 @@ export function SuggestedGoals({ page, suggested }: { page: StatusPage; suggeste
           ))}
         </>
       )}
-      {isTyping ? <GoalField page={page} /> : <Keys keys={[part.somethingElse]} />}
+      {part.fieldAt === 'something-else' ? <GoalField page={page} /> : <Keys keys={[part.somethingElse]} />}
     </div>
   )
 }

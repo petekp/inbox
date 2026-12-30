@@ -8,8 +8,10 @@ import { withAgentGoal } from '../core/domain/status-agent-goal'
 import { applyStatus } from '../core/domain/status-ops'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goalKeyPlan } from '../core/view/status-keys'
-import { suggestedPart, suggestionId, withOnePicked } from '../core/view/suggested-goals'
+import { openGoalDraft, suggestedPart, suggestionId, withOnePicked } from '../core/view/suggested-goals'
+import { freshUi, type UiEvent, type UiState } from '../core/view/ui-controller-types'
 import { after, MIN, NO_ASKS, page } from './status-helpers'
+import { LOOK, send, sessionWith, T0 } from './ui-controller-helpers'
 
 const CSV =
   'SUGGEST: Import errors name the bad row | Three files failed today with no row number | Add the row number; Test a bad file'
@@ -130,12 +132,40 @@ test('the page leads with the first suggestion or the picked one, and one pick l
   if (errors === undefined || guide === undefined || speed === undefined) throw new Error('fewer than three')
   const picked = withOnePicked([errors, 'some-fold', guide], guide)
 
-  expect(suggestedPart(suggested, () => false)?.lead.id).toBe(errors)
+  expect(suggestedPart(suggested, () => false, null)?.lead.id).toBe(errors)
   expect(picked).toEqual(['some-fold', guide])
-  const part = suggestedPart(suggested, id => picked.includes(id))
+  const part = suggestedPart(suggested, id => picked.includes(id), null)
   expect([part?.lead.id, part?.others.map(x => x.id)]).toEqual([guide, [errors, speed]])
   expect(suggestionId('Import guide matches the new flow')).toBe(guide)
-  expect(suggestedPart([], () => false)).toBeNull()
+  expect(suggestedPart([], () => false, null)).toBeNull()
+})
+
+test('the goal field opens in the lead’s place for Edit and in Something else…’s for that press, also over kept words', () => {
+  const overview = afterRemoval([CSV, DOCS].join('\n'))
+  const { suggested } = page(overview, 50)
+  const [errors, guide] = suggested
+  if (errors === undefined || guide === undefined) throw new Error('fewer than two')
+  const bare = sessionWith({})
+  const s = { ...bare, ledger: { ...bare.ledger, overview } }
+  const placeOf = (ui: UiState) => {
+    const part = suggestedPart(suggested, id => ui.statusUnfolded.includes(id), openGoalDraft(ui))
+
+    return [part?.lead.text, part?.fieldAt, part?.keys.length]
+  }
+  const sent = (ui: UiState, ...events: UiEvent[]) => events.reduce((from, e) => send(from, s, e, T0).ui, ui)
+  const open = (seed: string): UiEvent => ({ type: 'open-field', id: 'goal', seed })
+  const edited = sent(freshUi(LOOK, 'overview'), open(errors.text), {
+    type: 'edit-draft',
+    id: 'goal',
+    text: 'Every import names its bad row',
+  })
+
+  expect(placeOf(edited)).toEqual([errors.text, 'lead', 0])
+  const swapped = sent(edited, { type: 'status-fold', id: guide.id, isOpen: null })
+  expect(placeOf(swapped)).toEqual([guide.text, 'something-else', 2])
+  const emptied = sent(edited, { type: 'close-field', id: 'goal', isDiscard: false }, open(''))
+  expect(placeOf(emptied)).toEqual([errors.text, 'something-else', 2])
+  expect(emptied.drafts.goal?.text).toBe('Every import names its bad row')
 })
 
 test('after Undo, neither the agent nor an answer that read the started goal can bring it back, and the page still suggests it', () => {

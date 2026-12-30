@@ -78,7 +78,7 @@ test('Start this presses with the goal in it, and the goal’s buttons draw out 
   expect(labelled(outOn(blocks, 'goal', 'start-goal', 'Start this', 'handoff'), 'Start this').isOut).toBe(true)
 })
 
-test('a press on another suggestion makes it the lead, and Edit opens the field with its words in the last line’s place', () => {
+test('a press on another suggestion makes it the lead, and Edit opens the field with its words in its place', () => {
   const screen = screenWith({})
   const picked = applyEvents(
     freshUi(HERDR_LOOK, 'overview'),
@@ -92,6 +92,16 @@ test('a press on another suggestion makes it the lead, and Edit opens the field 
   const edit = labelled(tabBlocks(screen, uiOn('overview', { statusUnfolded: picked.statusUnfolded })), 'Edit')
   const typing = applyEvents(picked, screen.view, buttonEvents(edit.does, picked, 'click'), NOW).ui
   expect([typing.typing, typing.drafts.goal?.text]).toEqual(['goal', EXPORT.text])
+  const editing = tabBlocks(screen, uiOn('overview', { ...typing }))
+  expect(editing[1]?.kind).toBe('field')
+  expect(wordsOf(editing).slice(0, 7)).toEqual([
+    'Suggested next',
+    EXPORT.evidence,
+    ...EXPORT.steps,
+    'Or',
+    IMPORT.text,
+    'Something else…',
+  ])
   const left = applyEvents(typing, screen.view, [{ type: 'close-field', id: 'goal', isDiscard: false }], NOW).ui
   const other = labelled(tabBlocks(screen, uiOn('overview')), 'Something else…')
   const emptied = applyEvents(left, screen.view, buttonEvents(other.does, left, 'click'), NOW).ui
