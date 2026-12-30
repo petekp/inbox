@@ -10,7 +10,6 @@ import type { CollapseSaves } from './collapse'
 import { HERDR_LOOK, TYPING_EVENTS, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
 import { checkOuts, sendPress, timePress, type LookContext, type PressPane, type PressedButton } from './look-presses'
-import { openPointsEvents } from './points-field'
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
@@ -150,9 +149,10 @@ export class SessionPage {
     return this.pane.isCurrent(this)
   }
 
-  /** Selects question `id` on Asks and opens the window of its points, once the page has its view. */
-  openPoints(id: string): void {
-    this.waitingSteps = openPointsEvents(id)
+  /** Runs `steps` once the page has its view, as those that show one of its rows. They pick the tab. */
+  startWith(steps: UiEvent[]): void {
+    this.waitingSteps = steps
+    this.isTabSettled = true
   }
 
   /**

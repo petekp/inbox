@@ -1,11 +1,8 @@
 import {
-  askUrgencyTier,
   buildSessionTree,
-  compareSummaryAsks,
   hasLiveSession,
   resolveScope,
   sessionDisplayName,
-  type AskUrgencyTier,
   type OrphanProvenance,
   type Scope,
   type SessionKey,
@@ -18,10 +15,12 @@ import {
   type SummaryStep,
   type TreeNode,
 } from '../domain/session-tree'
+import { askUrgencyTier, compareSummaryAsks, type AskUrgencyTier } from '../domain/ask-order'
 import { withToolInWords } from '../domain/claude-tool-words'
 import { consolidateDegraded, type DegradedSource, type ScopedDegradedSource } from './degraded'
 import { repeatedFindings, type SameFindings } from './same-findings'
 import { settledAsk, settledFinding, type SettledRow } from './scoped-settled'
+import { sessionShortName } from './session-short-name'
 
 /** Globally unique key (`${sessionKey}/${rowId}`) for cross-session view reconciliation and motion. */
 type ScopedRowKey = string
@@ -502,10 +501,6 @@ function agentName(agent: string): string | null {
   const lower = name.toLowerCase()
   return name && lower !== 'agent' && lower !== 'unknown agent' ? name : null
 }
-
-/** What an open row calls the session it came from: the title at the head of that session's Status, else its name. */
-export const sessionShortName = (name: string, head: SessionSummary['head']): string =>
-  head?.title.trim() || sessionDisplayName(name)
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
 export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {

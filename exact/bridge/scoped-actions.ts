@@ -1,5 +1,6 @@
 import { FINDING_GROUPS } from '../../core/view/help'
 import { shortAgo, type RowView } from '../../core/view/rows'
+import { scopedWithGoThere } from '../../core/view/go-there'
 import { rowFrom, rowFromText } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
@@ -22,6 +23,7 @@ import type { Effect } from '../../core/view/press-reducer'
 import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
 import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
+import { goThereButton, type NamedSessions } from './go-there'
 import {
   commandParts,
   inlineParts,
@@ -260,6 +262,7 @@ export function askRowToInboxRow(
     group?: ScopedGroup
     localHost?: string | null
     own?: OwnRow
+    sessions?: NamedSessions
   },
 ): ScopedRow {
   const ask = row.ask
@@ -284,8 +287,11 @@ export function askRowToInboxRow(
     readOnly,
     isRemote,
   }
-  const planned = scopedAskButtons(row, false, true, opts?.own?.row)
+  const item = opts?.own?.row?.item
+  const named = item ? (opts?.sessions?.namedBy(row.sessionKey, item) ?? null) : null
+  const planned = scopedWithGoThere(scopedAskButtons(row, false, true, opts?.own?.row), named)
   const buttons = planned.map(planned => {
+    if (planned.is === 'go-to-ask' && opts?.sessions) return goThereButton(planned, opts.sessions.idOf)
     const press: RowPress = planned.is === 'press' ? planned.press : { action: 'type', id: ask.id, text: '' }
     const step = opts?.own?.steps.get(actionId(press))
     if (step?.command === 'local')
@@ -349,7 +355,7 @@ export function askRowToInboxRow(
     holdsUpParts: ask.holdsUp.length > 0 ? inlineParts(`Holds up ${ask.holdsUp.join(', ')}`) : [],
     options: builtOptions,
     allOptions: builtOptions,
-    replyHint: `Reply to ${sessionDisplayName(row.sessionName)}…`,
+    replyHint: `Reply to ${row.shortName}…`,
     fileLabel: opts?.own?.fileLabel ?? '',
     fileName: opts?.own?.fileName ?? '',
     source: fromTextOf(row, opts),
@@ -450,7 +456,7 @@ export function findingRowToInboxRow(
     holdsUpParts: [],
     options: [],
     allOptions: [],
-    replyHint: `Reply to ${sessionDisplayName(f.sessionName)}…`,
+    replyHint: `Reply to ${f.shortName}…`,
     fileLabel: opts?.own?.fileLabel ?? '',
     fileName: opts?.own?.fileName ?? '',
     source: fromTextOf(f, opts),

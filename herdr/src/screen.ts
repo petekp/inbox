@@ -20,7 +20,7 @@ import type { RowNote } from '../../types'
 import type { Block } from './blocks'
 import { chrome, rowWaits, tabBlocks, tabCells } from './draw'
 import type { RowWait } from '../../core/view/action-plan'
-import type { LookUi, TabCell } from './draw'
+import type { LookUi, NamedElsewhere, TabCell } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
 import type { NextRows } from './draw-next-row'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -176,6 +176,7 @@ type LookPresses = {
   under?: CoordinatorRows | null
   /** The row of the next session that needs the person, or null on a tab that draws none. */
   next?: NextRows | null
+  named?: NamedElsewhere
 }
 
 /** The host's inbox build as Help names it, or null when its file says none. */
@@ -214,6 +215,7 @@ export function screenOf(
     session: withReadShown(read, o.queue.shown).session,
     under,
     next: o.next ?? null,
+    named: o.named,
   }
 
   const parts = chrome(screen, ui.tab)

@@ -9,7 +9,7 @@ import { SESSION_LABEL } from './herdr-labels'
 import { localSummariesFolder, readLocalSummary } from './local-provider'
 import type { SummaryFiles } from './session-summary'
 
-type SummaryReads = Pick<SummaryFiles, 'list' | 'read' | 'livePids'>
+export type SummaryReads = Pick<SummaryFiles, 'list' | 'read' | 'livePids'>
 
 const textOf = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
@@ -35,7 +35,7 @@ function terminalsBelow(listed: TerminalListEntry[], own: string): TerminalListE
 }
 
 /** The summaries in `read` whose process runs, or may still run when that cannot be told or a summary names none. */
-async function runningOnly(
+export async function runningOnly(
   read: (SessionSummary | null)[],
   files: SummaryReads,
 ): Promise<{ summary: SessionSummary; mayHaveEnded?: true }[]> {
@@ -50,7 +50,7 @@ async function runningOnly(
 }
 
 /** The tab a terminal shows in Herdr's sidebar, as the Herdr look names its session. */
-function tabOf(t: TerminalListEntry, address: string): string {
+export function tabOf(t: TerminalListEntry, address: string): string {
   return herdrSessionTitle({
     explicitTitle: textOf(t.labels['inbox.title']),
     where: textOf(t.labels.where),

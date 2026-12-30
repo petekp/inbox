@@ -2,9 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { topologyFromEnv } from '../core/domain/session-role'
 import {
-  askUrgencyTier,
   buildSessionTree,
-  compareSummaryAsks,
   hasLiveSession,
   herdrSessionTitle,
   nameUnderSession,
@@ -17,6 +15,7 @@ import {
   type SessionTree,
   type SummaryAsk,
 } from '../core/domain/session-tree'
+import { askUrgencyTier, compareSummaryAsks } from '../core/domain/ask-order'
 import { agentsPerTab } from '../core/remote/herdr-labels'
 
 function ask(overrides: Partial<SummaryAsk> = {}): SummaryAsk {

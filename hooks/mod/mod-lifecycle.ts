@@ -9,6 +9,7 @@ import { redraw } from './mod-drawn'
 import { recordsFolder } from './mod-engine-calls'
 import { isExitReason, listenForHerdrPresses, startInHerdr, stopHerdrAsk } from './mod-herdr'
 import { loadMissingConversation, loadStartedConversation } from './mod-load'
+import { closeModNamedAsks } from './mod-named-asks'
 import type { Mod } from './mod-ports'
 import { cancelSendWake } from './mod-press-run'
 import { pollPrs } from './mod-prs'
@@ -30,6 +31,7 @@ async function tick(m: Mod) {
   const hasConversation = conversation.id !== ''
   if (!hasConversation) void loadMissingConversation(m).catch(() => undefined)
   void m.tellAway()
+  void closeModNamedAsks(m).catch(() => undefined)
   const now = await m.clock.now()
   const [away, { presence }] = await Promise.all([m.atoms.away.read(), m.atoms.session.read()])
   if (away.isAway) {

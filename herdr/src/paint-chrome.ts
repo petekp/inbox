@@ -44,7 +44,6 @@ export function tabsEl(tabs: DrawnTab[], p: Paint): Element {
     .flex_none()
     .when(naming === 'symbols', e => e.flex_wrap())
     .px(FILL_INSET)
-    .pt(EDGE)
     .pb(CONTROL_GAP)
     .gap_x(SMALL_GAP)
     .gap_y(CONTROL_GAP)

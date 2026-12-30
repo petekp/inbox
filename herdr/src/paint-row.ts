@@ -280,10 +280,11 @@ function bodyEls(
     const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0
     isWarned ||= isFirstAnswer
     end = l.part
+    if (l.from) return [fromLineEl(l.from, above, p, x)]
     if (!optionIds) {
       const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null
 
-      return [l.from ? fromLineEl(l.from, above, p, x, trunk) : bodyLineEl({ ...l, trunk }, above, p, x, isSelected)]
+      return [bodyLineEl({ ...l, trunk }, above, p, x, isSelected)]
     }
     const buttons = from.buttons.filter(b => optionIds.includes(b.id))
     const lines = from.connector === 'results' ? branchLines(buttons, p, x) : [buttons]

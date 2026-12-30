@@ -116,6 +116,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     drafts: o.drafts,
     pressErrors: o.pressErrors ?? new Map(),
     localResults: o.localResults ?? new Map(),
+    namedBy: o.namedBy,
   }
   const rows: PageRows = { ui, actions, replyTargets, lookup, clock }
   const askBlock = (row: ScopedAskRow): Block => {

@@ -1,6 +1,7 @@
 import type { HomeKey } from './session-homes'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { rowAfterClose } from '../../core/view/action-plan'
+import { namedIn } from '../../core/view/go-there'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import type { SameFinding } from '../../core/view/same-findings'
 import { scopedRowKey, type ScopedView } from '../../core/view/scoped-view'
@@ -143,7 +144,16 @@ function drawPageRows(
   const { collapsedRows = new Set(), optionsShown = new Set(), typing = null, drafts } = screen
   const { pressErrors = new Map(), localResults = new Map() } = screen
   const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed, putAway }, sessions, {
-    ui: { selectedKey, collapsedRows, optionsShown, pressErrors, localResults, typing, drafts },
+    ui: {
+      selectedKey,
+      collapsedRows,
+      optionsShown,
+      pressErrors,
+      localResults,
+      typing,
+      drafts,
+      namedBy: screen.namedBy,
+    },
     actions: runs.actions,
     replyTargets: runs.replyTargets,
     lookup,
@@ -172,6 +182,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
+  const namedBy = namedIn(tree)
   let everySession: ScopedView | null = null
   const every = () => (everySession ??= scopedViewOf(held, { kind: 'all' }, settled))
   const render = (selectedKey: string | null) => {
@@ -200,6 +211,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       pressedRows,
       placing,
       firstReadsUntil,
+      namedBy,
     }
 
     return scope.kind === 'fleet' ? drawPageRows(screen, scope.rootKey, inputs, every) : drawAllScreen(screen)

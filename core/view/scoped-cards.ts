@@ -1,11 +1,11 @@
 import {
   scopedRowOrigin,
-  sessionShortName,
   type LiveTerminal,
   type ScopedAskRow,
   type ScopedStatusNode,
   type ScopedView,
 } from './scoped-view'
+import { sessionShortName } from './session-short-name'
 import type { RowFrom } from './scoped-from'
 import { TERMINAL_WAIT_MARK } from './scoped-plan'
 import { sessionDisplayName, type SessionKey } from '../domain/session-tree'

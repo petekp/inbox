@@ -102,6 +102,32 @@ export async function terminalList(
   return null
 }
 
+/**
+ * The terminals of connected machines that `hc ls` lists, each at an address that starts with its machine, or null when no
+ * `hc` answers with a list. `where` is its space and tab.
+ */
+export async function terminalsElsewhere(
+  run: Run,
+  hcs: readonly string[],
+): Promise<{ address: string; where: string | null; name: string | null }[] | null> {
+  const textIn = (value: unknown) => (typeof value === 'string' ? value : null)
+  for (const hc of hcs) {
+    const r = await run([hc, 'ls', '--json'], { cwd: '/', timeoutMs: HC_TIMEOUT_MS }).catch(() => null)
+    try {
+      const listed = r?.code === 0 ? (JSON.parse(r.stdout) as { terminals?: unknown } | null)?.terminals : null
+      if (!Array.isArray(listed)) continue
+      return (listed as ({ address?: unknown; where?: unknown; name?: unknown } | null)[]).flatMap(t => {
+        const address = textIn(t?.address)
+        return address?.includes('/') ? [{ address, where: textIn(t?.where), name: textIn(t?.name) }] : []
+      })
+    } catch {
+      continue
+    }
+  }
+
+  return null
+}
+
 /** A terminal as `terminal.list` lists it or `hc get --json` shows it. Both give the same record. */
 type TerminalRecord = AgentTerminal & { labels?: unknown }
 

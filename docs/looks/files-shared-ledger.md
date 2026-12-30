@@ -16,3 +16,5 @@ Part of [the look map](../looks.md#files).
 | `core/domain/milestone-offer.ts` | Shared module. The row that offers to start the next milestone of the agent's plan: the plan and the OFFER line's rule in the ledger prompt (`planBlocks`), the parser, and the offer an answer makes (`withOfferRead`). |
 | `core/view/milestone-offer-settled.ts` | Shared module. `withMilestoneOfferSettled`: when that row shows, hides, comes back and ends, and the held Start it takes back once the plan drops the step. |
 | `core/domain/ledger-prompt.ts` | Shared module. What the ledger call reads: `systemText`, and the prompt `buildPrompt` builds from the ledger and the new exchange. |
+| `core/domain/named-session.ts` | Shared module. `namedSession` finds the one running session a question or task sends the person to, and which of its open asks it means. |
+| `core/domain/named-asks.ts` | Shared module. `settleNamedAsks` closes a question or task that only sent the person to another session, once that session has its answer. |

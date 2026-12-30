@@ -15,6 +15,7 @@ import type { Background } from '../../node-host/background'
 import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { PrShared } from '../../core/domain/pr-fetch'
+import { closeNamedAsks, newNamedAsksLook } from '../../core/runtime/close-named-asks'
 import { press, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
 import type { HeldWaits } from '../../core/runtime/held-waits'
@@ -91,9 +92,18 @@ export function makeSessionHost(
 
   const away =
     deps.openCatchUp &&
-    awayWatch({ dir, now, storeOf: id => sessionStore(dir, id, now), start: deps.openCatchUp.startUpdate })
+    awayWatch({
+      dir,
+      now,
+      storeOf: id => sessionStore(dir, id, now),
+      start: deps.openCatchUp.startUpdate,
+      alsoCheck: async id =>
+        deps.runningSessions && closeNamedAsks<SessionState>(hostFor(id), id, deps.runningSessions),
+    })
+  const lookForNew = newNamedAsksLook()
   const checkAway = (id: string) => {
     if (away) background.track(away.check(id))
+    if (away && deps.runningSessions) background.track(lookForNew<SessionState>(hostFor(id), id, deps.runningSessions))
   }
   if (away) deps.followClock?.(() => background.track(away.checkAll()))
 

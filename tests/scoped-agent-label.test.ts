@@ -69,17 +69,36 @@ describe('the agent label on pages of several sessions', () => {
     ])
   })
 
-  test('an open row’s From line takes the title of its session’s Status, else its name, then the agent and machine that differ', () => {
+  test('an open row’s From line takes its session’s name, else the title of its Status, then the agent and machine that differ', () => {
     const head = { title: ' Design tool ', description: null }
-    const titled = session('long session name', 'Claude', { head })
+    const named = session('✳ Design planner', 'Claude', { head })
+    const titled = session('', 'Claude', {
+      sessionId: 's-titled',
+      sessionKey: sessionKeyOf('herdr', 'local', 's-titled'),
+      head,
+    })
+    const onWeb = (id: string, head: SessionSummary['head']) =>
+      session('Agent session', 'Claude', { sessionId: id, sessionKey: sessionKeyOf('herdr', 'local', id), head })
+    const titledOnWeb = onWeb('s-web-titled', head)
+    const namelessOnWeb = onWeb('s-web-nameless', null)
+    const namesNothing = ['✳ Claude Code', 'Session', '2', '✳ Agent session'].map((name, i) =>
+      session(name, 'Claude', { sessionId: `n${i}`, sessionKey: sessionKeyOf('herdr', 'local', `n${i}`), head }),
+    )
     const untitled = session('✳ Worker session', 'Codex', { host: 'box' })
-    const view = buildScopedView({ summaries: [titled, untitled], scope: { kind: 'all' } })
+    const view = buildScopedView({
+      summaries: [named, titled, titledOnWeb, namelessOnWeb, ...namesNothing, untitled],
+      scope: { kind: 'all' },
+    })
     const textOf = (s: SessionSummary, localHost?: string) => {
       const row = view.asks.find(r => r.sessionKey === s.sessionKey)
       if (!row) throw new Error(`no row for ${s.name}`)
       return rowFromText(rowFrom(row, { localHost }))
     }
+    expect(textOf(named)).toBe(`From Design planner${DOT}Claude`)
     expect(textOf(titled)).toBe(`From Design tool${DOT}Claude`)
+    expect(textOf(titledOnWeb)).toBe(`From Design tool${DOT}Claude`)
+    for (const s of namesNothing) expect(textOf(s)).toBe(`From Design tool${DOT}Claude`)
+    expect(textOf(namelessOnWeb)).toBe(`From Agent session${DOT}Claude`)
     expect(textOf(untitled)).toBe(`From Worker session${DOT}Codex · box`)
     expect(textOf(untitled, 'box')).toBe(`From Worker session${DOT}Codex`)
     expect(rowFromText({ name: null, origin: null })).toBeNull()

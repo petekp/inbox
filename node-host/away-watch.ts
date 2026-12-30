@@ -16,6 +16,8 @@ type AwayWatchDeps<S extends Session> = {
   storeOf: (sessionId: string) => Pick<SessionHost<S>, 'now' | 'read'>
   /** Starts the session's update process in the mode that only claims the call and writes the sentences. */
   start: (sessionId: string, mode: typeof AWAY_CALL) => void
+  /** What else `checkAll` runs for each session. */
+  alsoCheck?: (sessionId: string) => Promise<void>
 }
 
 /** The viewers of a session as its files hold them, for a process that only reads them. */
@@ -24,7 +26,7 @@ export const savedViewers = (dir: string, sessionId: string) => ({
 })
 
 /** Starts the call that tells the person what changed while they were away, for the sessions one server serves. */
-export function awayWatch<S extends Session>({ dir, now, storeOf, start }: AwayWatchDeps<S>) {
+export function awayWatch<S extends Session>({ dir, now, storeOf, start, alsoCheck }: AwayWatchDeps<S>) {
   const watched = new Set<string>()
   const startedAt = new Map<string, number>()
   const isStarting = (id: string) => now() - (startedAt.get(id) ?? -Infinity) < CLAIM_WAIT_MS
@@ -43,6 +45,6 @@ export function awayWatch<S extends Session>({ dir, now, storeOf, start }: AwayW
     watch: (id: string) => void watched.add(id),
     forget: (id: string) => void watched.delete(id),
     check,
-    checkAll: async () => void (await Promise.allSettled([...watched].map(check))),
+    checkAll: async () => void (await Promise.allSettled([...watched].flatMap(id => [check(id), alsoCheck?.(id)]))),
   }
 }

@@ -23,6 +23,7 @@ import { renderVersion, scopedRowsVersion } from './render-version'
 import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
 import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
 import { NO_STEPS } from './steps-view'
+import { namedIn } from '../../core/view/go-there'
 import {
   ancestorRailsOf,
   askRowToInboxRow,
@@ -298,6 +299,7 @@ export function projectScopedSnapshot(input: {
     input.summaries.filter(s => s.state !== 'ended' && s.state !== 'unreachable').map(s => s.sessionKey),
   )
   const isLive = (key: SessionKey) => liveKeys.has(key)
+  const sessions = { namedBy: namedIn(tree), idOf }
   const groupedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
   const askGroups = groupedAsks.map(group => {
     const rows = group.rows.map(row => {
@@ -306,6 +308,7 @@ export function projectScopedSnapshot(input: {
         readOnly: isReadOnly(row.sessionKey),
         expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
         own: input.ownRowOf?.(row.sessionKey, row.ask.id),
+        sessions,
         group,
         localHost: input.localHost,
       })

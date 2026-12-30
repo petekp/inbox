@@ -142,6 +142,7 @@ export const HERDR: LookTable = {
     'not-taking-presses': { kind: 'full' },
     'fault-report': { kind: 'host' },
     'next-session': { kind: 'full' },
+    'named-session': { kind: 'full' },
     'question-points': { kind: 'full' },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
