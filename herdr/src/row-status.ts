@@ -32,7 +32,7 @@ export function overPublished(line: RowLine | null, published: Status | null): S
   if (line === null) return published
   if (line.isKept && isOpenResult(published)) return { ...published, above: line }
   const notSent = published?.above ?? (published?.source?.is === 'notSent' ? published : undefined)
-  const isOpenAlone = isOpenResult(line) && line.above === undefined
+  const isOpenAlone = (line.isOpen === true || isOpenResult(line)) && line.above === undefined
 
   return isOpenAlone && notSent ? { ...line, above: notSent } : line
 }

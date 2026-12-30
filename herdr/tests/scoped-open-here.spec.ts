@@ -97,6 +97,34 @@ test('a failed open on one list goes once the same open works from another, and 
   expect(coordinator.shown()?.state).toBe('done')
 })
 
+test('a failed open on the session page goes once the same open works from a list', async () => {
+  const queue = new PressQueue(fakeIo().io)
+  const sent = queue.send(target, press, { ...opts('Open plan', 'local', 1), effects: opens })
+  if (sent.is !== 'sent') throw new Error('The open was refused.')
+  await sent.finish(
+    async () => {
+      throw new Error('no browser')
+    },
+    () => undefined,
+  )
+  expect(queue.lines[rowId]?.tone).toBe('error')
+
+  const all = listOn(queue)
+  all.open()
+  await all.end(null)
+  expect(queue.lines[rowId]).toBeUndefined()
+})
+
+test('a message that was not sent keeps its words above an open that is refused after it', () => {
+  const queue = new PressQueue(fakeIo().io)
+  queue.send({ ...target, isNotTakingPresses: true }, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 1))
+  const unsent = queue.lines[rowId]?.text
+  if (!unsent) throw new Error('The refused press left no line.')
+  queue.send(target, press, { ...opts('Open plan', 'local', 2), effects: opens })
+  queue.send(target, press, { ...opts('Open plan', 'local', 3), effects: opens })
+  expect(queue.lines[rowId]).toMatchObject({ isOpen: true, above: { text: unsent } })
+})
+
 test('a link of a session on another computer opens on this one', async () => {
   const list = listOn(new PressQueue(fakeIo().io), 'box-2')
   list.open()

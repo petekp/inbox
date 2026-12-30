@@ -239,8 +239,10 @@ function placedStatus(line: Line, isOpen: boolean): { atTitle: LineStatus | null
 export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const { ui, width, now, style: s } = d
   const seen = new Map(Object.entries(ui.closedSeen))
-  const resultTint = tintOf('done', resultClock(seen, line.id, line.feedback?.source ?? null, now), now)
-  const paintOf = (status: LineStatus | null) => resultPaint(status?.tone ?? null, s, resultTint)
+  const tintOfResult = (f: Feedback | null) => tintOf('done', resultClock(seen, line.id, f, now), now)
+  const resultTint = tintOfResult(line.feedback?.source ?? null)
+  const paintOf = (status: LineStatus | null) =>
+    resultPaint(status?.tone ?? null, s, tintOfResult(status?.source ?? null))
   const paintFeedback = paintOf(line.feedback)
   if (line.isTabButtons) {
     const cursor = isSelected ? s.tone('accent', '❯') : ' '

@@ -1,5 +1,5 @@
-// Whether a row's saved status says that its last message was not sent.
-fn isNotSent(feedback: string): bool = feedback.startsWith("Not sent")
+// Whether a row's saved status says that its last message was not sent. A message that waits reads "Not sent until you write".
+fn isNotSent(feedback: string): bool = feedback.startsWith("Not sent: ")
 
 // A row's line while an open this page ran shows: the message that was not sent before it stays in front.
 fn besideNotSent(feedback: string, local: string): string = isNotSent(feedback) ? `${feedback} · ${local}` : local

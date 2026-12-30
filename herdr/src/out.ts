@@ -1,4 +1,11 @@
-import { feedbackText, feedbackTone, isDoneResult, pressLabel, type FeedbackTone } from '../../core/view/feedback'
+import {
+  feedbackText,
+  feedbackTone,
+  isDoneResult,
+  isFailure,
+  pressLabel,
+  type FeedbackTone,
+} from '../../core/view/feedback'
 import type { Feedback } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
@@ -13,7 +20,7 @@ import type { LocalResult, PressKind } from '../../types'
 import type { Block, Button } from './blocks'
 import type { LastPress } from '../../core/remote/herdr-read'
 import type { ShownPress } from '../../core/view/shown-press'
-import type { PressLine } from './press-line'
+import { shownResultOf, type PressLine } from './press-line'
 import { joinedLine, overPublished } from './row-status'
 
 /** A press with no reread of the session file yet reads the file again then, in case a file watch was missed. */
@@ -312,6 +319,21 @@ export const isUndelivered = (line: RowLine): boolean =>
 /** `line` of a press of kind `kind`, marked when it says why an open did not go out. */
 export const lineOfKind = (line: RowLine, kind: PressKind | null): RowLine =>
   kind === 'local' && line.source.is === 'notSent' ? { ...line, isOpen: true } : line
+
+/** How a press that no host applied ended, for its sender. */
+export const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
+  error,
+  note: null,
+  isUnconfirmed: false,
+  ...(isMadeAgain ? { isMadeAgain } : {}),
+})
+
+/** Whether `line` is an open's or copy's: how it went, or why it did not go out. */
+export const isOpenLine = (line: RowLine): boolean => line.source.is === 'local' || line.isOpen === true
+
+/** Whether `line` says that an open or copy failed or did not go out. */
+export const isFailedOpen = (line: RowLine): boolean =>
+  isOpenLine(line) && (line.isOpen === true || isFailure(shownResultOf(line)))
 
 const outByRow = (outs: readonly Out[]) => new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
 

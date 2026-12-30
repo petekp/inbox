@@ -86,9 +86,16 @@ const HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS
 /** Undo takes the place of a settled row's buttons, so a settled row holds nothing from its open form. */
 export const heldKey = (r: RowBlock): string => (r.settled ? `settled ${r.id}` : r.id)
 
-/** Whether a row's status goes under its buttons: where `isStatusUnderActions` places it, or held there. */
-export const isStatusUnder = (r: RowBlock): boolean =>
-  r.feedback !== null && (r.isStatusHeldUnder === true || isStatusUnderActions(r.feedback.source, hasActions(r)))
+/**
+ * Whether a row's status goes under its buttons: where `isStatusUnderActions` places it, held there, or beside a
+ * message above them that was not sent.
+ */
+export const isStatusUnder = (r: RowBlock): boolean => {
+  if (r.feedback === null) return false
+  const isBesideMessage = r.feedback.above !== undefined && hasActions(r)
+
+  return r.isStatusHeldUnder === true || isBesideMessage || isStatusUnderActions(r.feedback.source, hasActions(r))
+}
 
 const lineOf = (f: Status, cameAt: number | undefined, isAgain: boolean, isSwapped = false): LineAbove => ({
   text: f.text,

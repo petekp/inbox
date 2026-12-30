@@ -11,7 +11,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import { pressRowId } from '../../core/view/pr-press'
 import type { SessionView } from '../../core/view/session-view'
 import { namedPart, partOf } from './sent-words'
-import { besideUnsent, lineOfKind, neverStartedLine, refusedLine, type RowLine } from './out'
+import { besideUnsent, isFailedOpen, isOpenLine, lineOfKind, neverStartedLine, refusedLine, type RowLine } from './out'
 import type { PressKind } from '../../types'
 
 /** The lines ended presses leave on their rows, by row id. `all` is a new record each time one changes. */
@@ -71,19 +71,25 @@ export class RowLines {
 
   /**
    * Draws `line`, of a press of kind `kind`, on row `rowId`, or none. It leaves a message that was not sent before an
-   * open, and what the row says of a reply or a Merge that was not sent.
+   * open, also one that did not go out, and what the row says of a reply or a Merge that was not sent.
    */
   set(rowId: string, line: RowLine | null, kind: PressKind | null = null): void {
     const was = this.all[rowId]
     const kept = was?.above ?? (was?.isKept ? was : undefined)
     const now = line && lineOfKind(line, kind)
     if (kept && now === null) this.all = { ...this.all, [rowId]: kept }
-    else if (kept && now?.source.is === 'local') this.all = { ...this.all, [rowId]: { ...now, above: kept } }
+    else if (kept && now && isOpenLine(now)) this.all = { ...this.all, [rowId]: { ...now, above: kept } }
     else {
       const next = was?.unsent === undefined ? now : besideUnsent(now, { ...was, text: was.unsent })
       if (next === null) this.clear(rowId)
       else this.all = { ...this.all, [rowId]: next }
     }
+  }
+
+  /** An open of row `rowId` worked on another page, so the line of one that failed here goes. */
+  openWorked(rowId: string): void {
+    const line = this.all[rowId]
+    if (line && isFailedOpen(line)) this.set(rowId, null)
   }
 
   /** Draws the line of `press`, which Herdr stopped before any of it ran, over `before`, the lines at its end. */

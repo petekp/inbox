@@ -18,6 +18,7 @@ import {
   notAppliedText,
   notSentLine,
   outAction,
+  refusedOutcome,
   resultLine,
   rowSignature,
   settleOuts,
@@ -63,13 +64,6 @@ export type SendOptions = {
   onTaken?: () => void
 }
 
-const refusedOutcome = (error: string | null, isMadeAgain: boolean) => ({
-  error,
-  note: null,
-  isUnconfirmed: false,
-  ...(isMadeAgain ? { isMadeAgain } : {}),
-})
-
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /**
@@ -80,7 +74,7 @@ const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressI
 export class PressQueue {
   outs: readonly Out[] = []
   shown: readonly ShownPress[] = []
-  private readonly rowLines = new RowLines()
+  readonly rowLines = new RowLines()
   /** How the Copy command on the session's not-taking-presses banner ended, which the look runs itself. */
   readonly copies = new CommandCopies()
   private ended: Ended[] = []
@@ -137,7 +131,7 @@ export class PressQueue {
     const { effects, label, kind, reply, sender, uiPressId } = o
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
-      this.endUntaken(sender, uiPressId, rowId, reason)
+      this.endUntaken(sender, uiPressId, rowId, reason, false, kind)
       o.onTaken?.()
       return { is: 'refused' }
     }
@@ -260,8 +254,15 @@ export class PressQueue {
     return isMadeAgain ? 'made-again' : 'not-sent'
   }
 
-  private endUntaken(sender: PressSender, uiPressId: number, rowId: string, error: string, isMadeAgain = false): void {
-    this.rowLines.set(rowId, notSentLine(error))
+  private endUntaken(
+    sender: PressSender,
+    uiPressId: number,
+    rowId: string,
+    error: string,
+    isMadeAgain = false,
+    kind: PressKind | null = null,
+  ): void {
+    this.rowLines.set(rowId, notSentLine(error), kind)
     this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])
   }
 

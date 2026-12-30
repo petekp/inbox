@@ -75,7 +75,10 @@ export function openHere(
   let shown: HereResult = pending
   const end = (result: LocalResult, cx: ScopeContext): boolean => {
     if (results.get(key) !== shown) return false
-    if (result.state === 'done') on.entry?.queue.opens.set(pressRowId(press), `list ${pending.at}`)
+    if (result.state === 'done') {
+      on.entry?.queue.opens.set(pressRowId(press), `list ${pending.at}`)
+      on.entry?.queue.rowLines.openWorked(pressRowId(press))
+    }
     shown = endedNow(result, on.entry, press)
     results.set(key, shown)
     cx.notify()
