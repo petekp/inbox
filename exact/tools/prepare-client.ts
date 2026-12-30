@@ -167,12 +167,15 @@ export async function prepareClient(): Promise<void> {
     '  from opacity=0',
     '  to opacity=1',
     '',
+    // iOS holds a step at an animation's end just short of its value, so these step halfway through (`titleUpper`).
     'keyframes titleShow',
     '  from opacity=0',
+    '  50% opacity=1',
     '  to opacity=1',
     '',
     'keyframes titleHide',
     '  from opacity=1',
+    '  50% opacity=0',
     '  to opacity=0',
     '',
     'keyframes heldFade',
@@ -192,7 +195,7 @@ export async function prepareClient(): Promise<void> {
     `fn rowPanelEntry(still: bool, opening: bool, waits: bool): string = still or not opening ? "none" : waits ? "panelEnter ${ENTER_FADE_MS}ms ease-out ${panelWaitMs(true)}ms both" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${panelWaitMs(false)}ms both"`,
     `fn rowSettledEntry(still: bool, settling: bool): string = still or not settling ? "none" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS}ms both"`,
     // A title's upper lines wait in one form, then take the other in one draw.
-    `fn titleUpper(shows: bool, opening: bool, waits: bool): string = \`\${shows ? "titleShow" : "titleHide"} \${opening ? (waits ? ${titleChange(true, panelWaitMs(true)).upperAt} : ${titleChange(true, panelWaitMs(false)).upperAt}) : ${titleChange(false).upperAt}}ms step-end both\``,
+    `fn titleUpper(shows: bool, opening: bool, waits: bool): string = \`\${shows ? "titleShow" : "titleHide"} \${opening ? (waits ? ${2 * titleChange(true, panelWaitMs(true)).upperAt} : ${2 * titleChange(true, panelWaitMs(false)).upperAt}) : ${2 * titleChange(false).upperAt}}ms step-end both\``,
     `fn titleLowerEntry(still: bool, opening: bool, fromWhole: bool, waits: bool): string = opening and fromWhole and not still ? "panelEnter ${titleChange(true).lower.ms}ms ease-out both" : rowPanelEntry(still, opening, waits)`,
     // An animation keeps its delay when the button is drawn anew. A transition would dim it at once.
     `fn heldDim(held: bool): string = held ? "heldFade ${ENTER_FADE_MS}ms ease-out 1000ms both" : "none"`,
