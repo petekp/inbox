@@ -28,8 +28,8 @@ export type OpenField = {
   isShown: boolean
   /** The terminal Herdr had focused when the field last took the keys. */
   terminal: string | null
-  /** Ends what its letters do, and gives its text field, which the rows on screen may still show. */
-  close: () => TextareaState
+  /** Ends what its letters do. */
+  close: () => void
 }
 
 /** The row a reply is typed on, on the page or list it is on. */
@@ -74,10 +74,7 @@ export function openField(
   state.set_auto_grow(1, REPLY_FIELD_LINES)
   const terminal = focusedTerminal()
   let isClosed = false
-  const close = () => {
-    isClosed = true
-    return state
-  }
+  const close = () => void (isClosed = true)
   const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal, close }
   const edited = (value: string, cx: PaneContext) => editDraft(of, value, cx)
   let text = state.value()
@@ -109,6 +106,35 @@ export function openField(
   state.on('blur', () => void (field.hasKeys = false))
 
   return field
+}
+
+type DrawnField = Pick<OpenField, 'rowId' | 'owner' | 'state'>
+
+/** The look's open field, and the one it closed last, which that field's row still draws while the row closes. */
+export type DrawnFields = { input: DrawnField | null; leftField: DrawnField | null }
+
+/** Closes the open field. Its text field stays until the next one closes, so its closing row can fade it out. */
+export function leaveField(
+  host: DrawnFields & { input: OpenField | null; readonly steps: Pick<PaneSteps, 'releaseOnceDrawn'> },
+): void {
+  if (host.input === null) return
+  if (host.leftField) host.steps.releaseOnceDrawn(host.leftField.state)
+  host.input.close()
+  host.leftField = host.input
+  host.input = null
+}
+
+/** The text field row `rowId` draws: the open one, or in a part that takes no presses the one `owner`'s row last closed. */
+export function fieldStateOf(
+  { input, leftField }: DrawnFields,
+  owner: OpenField['owner'] | null,
+  rowId: string,
+  isInert: boolean,
+): TextareaState | null {
+  if (input?.rowId === rowId) return input.state
+  const isLeft = isInert && leftField?.rowId === rowId && leftField.owner === owner
+
+  return isLeft ? leftField.state : null
 }
 
 export function controlsOpening(
@@ -148,7 +174,7 @@ export function fieldEl(
   radius = BOX_RADIUS,
 ): Element {
   const { t } = p
-  const state = p.input(f.rowId)
+  const state = p.input(f.rowId, isInert)
   const glide = { duration: ENTER_FADE_MS, startsAt: opening?.startsAt, isStopped: opening?.isStopped ?? false }
   const fieldKey = `text field ${place}`
   const faded = (e: Element) =>
