@@ -5,6 +5,7 @@ import type { InboxView } from '../../core/view/view'
 import { handleHook } from '../src/hook'
 import type { HookInput } from '../src/hook-input'
 import { makeServer } from '../src/server'
+import type { ServerDeps } from '../src/server'
 import { SETTLE_WINDOW_MS } from '../src/settle'
 import { readState, updateState } from '../src/state'
 import { handedOverTag, turnEndText } from '../src/texts'
@@ -58,7 +59,19 @@ function codexApp(isListRefused: boolean) {
   return { cli, add, take, texts: () => read().map(e => e.input[0]?.text) }
 }
 
-export async function chat({ isInApp = true, isListRefused = false, asks = ['Ship it?', 'Which port?', 'Why?'] } = {}) {
+type ChatOptions = {
+  isInApp?: boolean
+  isListRefused?: boolean
+  asks?: string[]
+  server?: Partial<ServerDeps>
+}
+
+export async function chat({
+  isInApp = true,
+  isListRefused = false,
+  asks = ['Ship it?', 'Which port?', 'Why?'],
+  server = {},
+}: ChatOptions = {}) {
   const dir = tempDir()
   const codex = codexApp(isListRefused)
   const clock = { at: START }
@@ -113,6 +126,7 @@ export async function chat({ isInApp = true, isListRefused = false, asks = ['Shi
     exec: runner.exec,
     tabHtml: '<html></html>',
     fallbackCli: async () => codex.cli,
+    ...server,
   })
   const call = (name: string, args: object) =>
     handle({

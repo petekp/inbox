@@ -392,7 +392,7 @@ function sendStepOf(delivery: ClosedDelivery): SendStep {
 }
 
 /** A reply's words on one line: its line breaks and runs of spaces become one space. */
-function replyLine(words: string): string {
+export function replyLine(words: string): string {
   return words.replace(/\s+/g, ' ').trim()
 }
 

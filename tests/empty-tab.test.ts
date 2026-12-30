@@ -95,6 +95,32 @@ describe('emptyTab', () => {
     })
   })
 
+  test('an Asks tab names what waits for the person’s next message, and the Finds tab does not', () => {
+    const waiting = (text: string, reply?: string) => ({
+      at: 1,
+      action: 'answer',
+      kind: 'handoff' as const,
+      text,
+      ...(reply !== undefined && { reply }),
+      delivery: { state: 'held', message: text, until: 1, by: null, waitsForMessage: true } as const,
+    })
+    const one = { ...VIEW, lastActions: { i1: waiting('Yes') } }
+    expect(emptyTab(one, ASKS)).toMatchObject({
+      title: 'Not sent until you write: Yes',
+      titleMark: { isRunning: false },
+    })
+    expect(emptyTab({ ...VIEW, lastActions: { f1: waiting('Reply', 'Fix it\nnow') } }, ASKS)?.title).toBe(
+      'Not sent until you write: Fix it now',
+    )
+    expect(emptyTab({ ...one, lastActions: { ...one.lastActions, i2: waiting('No') } }, ASKS)?.title).toBe(
+      'Not sent until you write: 2 messages',
+    )
+    const long = emptyTab({ ...VIEW, lastActions: { f1: waiting('Reply', 'word '.repeat(560)) } }, ASKS)?.title ?? ''
+    expect(long).toMatch(/word…$/)
+    expect(long.length).toBeLessThan(150)
+    expect(emptyTab(one, { ...ASKS, tab: 'findings' })?.title).toBe('No findings yet')
+  })
+
   test('the host’s own Asks text takes the place of the shared one, and not the Finds tab’s', () => {
     const hostText = { title: 'The inbox starts with your next message.', hint: null }
     expect(emptyTab(VIEW, { ...ASKS, hostText })).toEqual({ ...hostText, under: null, titleMark: null })

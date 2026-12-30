@@ -93,7 +93,7 @@ export type ServerDeps = {
   followLocalPresses?: (apply: LocalApply) => void
   /**
    * Starts calling `heard` with each session whose saved state changed, as when a hook saved it. The server then reads
-   * the PRs when the save shows a PR on the tab that no read has tried.
+   * the PRs when the save shows a PR on the tab that no read has tried, and follows a turn that runs until it ends.
    */
   followSaves?: (heard: (sessionId: string) => void) => void
   /** Starts calling `fn` each `AWAY_CHECK_MS`. Without it, only a save or a view checks whether to tell the person what changed. */
@@ -150,6 +150,7 @@ export function makeServer(given: ServerDeps): Server {
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
     checkAway,
+    watchTurnWhenDue,
     watchAway,
     served,
     onPress,
@@ -162,6 +163,7 @@ export function makeServer(given: ServerDeps): Server {
   deps.followLocalPresses?.(onLocalPress)
   deps.followSaves?.(id => {
     background.track(linkedPrs.heard(id))
+    background.track(watchTurnWhenDue(id))
     checkAway(id)
   })
 

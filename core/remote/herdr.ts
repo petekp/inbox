@@ -1,5 +1,5 @@
 import type { Dialog, Ledger, SessionStatus, StatusHead, Stop, Tab } from '../../types'
-import { bandCounts, isMaybeStale } from '../view/band'
+import { bandCounts, isMaybeStale, unsentText } from '../view/band'
 import { MAYBE_STALE_TEXT } from '../view/banners'
 import { delegateRef, hasRunningDelegate, onceEvery } from '../domain/children'
 import { delegatesInHc } from './hc-terminals'
@@ -135,25 +135,26 @@ function stopLine(stop: Stop): string {
 
 /**
  * What the status line reads when no stop or dialog leads it: the first ask that waits, how many asks and findings
- * wait, what the session is focused on, and `MAYBE_STALE_TEXT` when the band shows it.
+ * wait, what the session is focused on, and what the band reads in place of "Nothing needed": what waits for the person's next
+ * message, or that the rows may be missing some.
  */
 type StatusInput = {
   firstAsk: string | null
   asks: number
   findings: number
   focus: string | null
-  stale: string | null
+  idle: string | null
 }
 
 function statusLine(stop: Stop | null, dialogs: readonly Dialog[], input: StatusInput): string {
   if (stop) return stopLine(stop)
   const dialog = dialogs[0]
   if (dialog) return clipLabel(dialogLine(dialog), HERDR_VALUE_CHARS)
-  const { firstAsk, asks, findings, focus, stale } = input
+  const { firstAsk, asks, findings, focus, idle } = input
   if (firstAsk !== null) return asks > 1 ? `${asks} · ${firstAsk}` : firstAsk
   const findingsText = findings === 0 ? null : `${findings} finding${findings === 1 ? '' : 's'}`
 
-  return [stale, focus, findingsText].filter(Boolean).join(' · ')
+  return clipLabel([idle, focus, findingsText].filter(Boolean).join(' · '), HERDR_VALUE_CHARS)
 }
 
 /** The head's description, which says what the session does, or its title when it has none. */
@@ -172,12 +173,13 @@ export function herdrTokens(
   view: SessionView,
   dialogs: readonly Dialog[],
 ): HerdrTokens {
+  const staleText = isMaybeStale(view.sync.ledger) ? MAYBE_STALE_TEXT : null
   const input: StatusInput = {
     firstAsk: [...view.needsYou.questions, ...view.needsYou.tasks].find(isWaitingRow)?.title ?? null,
     asks: view.needsYou.count,
     findings: view.findings.count,
     focus: focusOf(ledger.overview?.head ?? null),
-    stale: bandCounts(view).length === 0 && isMaybeStale(view.sync.ledger) ? MAYBE_STALE_TEXT : null,
+    idle: bandCounts(view).length > 0 ? null : (unsentText(view.lastActions) ?? staleText),
   }
   const focus = input.focus ? clipLabel(input.focus, HERDR_VALUE_CHARS) : null
   const counts = ROW_TABS.map(t => {

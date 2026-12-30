@@ -43,6 +43,11 @@ function isQueuedAt(last: LastAction | undefined, now: number): boolean {
   return last?.delivery?.state === 'queued' && now - queuedSentAt(last) >= QUEUED_AFTER_MS
 }
 
+/** Whether a sent message waits in the inbox until the person writes their next one, as after a stopped turn. */
+export function isUnsent(last: LastAction): boolean {
+  return last.delivery?.state === 'held' && last.delivery.waitsForMessage === true
+}
+
 /**
  * A send still on its way, or held for Cancel before it leaves. For its first QUEUED_AFTER_MS after it was sent, a queued
  * send reads as sending, so a send that the agent takes at once never reads Queued. None reads as delivered, so none
