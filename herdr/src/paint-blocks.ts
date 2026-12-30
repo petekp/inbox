@@ -136,16 +136,26 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
   return h_flex()
     .pl(p.edge)
     .pr(p.edge)
-    .items_center()
+    .when(b.aside === undefined, e => e.items_center())
+    .when(b.aside !== undefined, e => e.items_start())
     .when(b.result !== undefined, e => e.min_h(BUTTON_H))
-    .child(div().min_w(0).whitespace_normal().font_semibold().child(b.text))
+    .child(
+      div()
+        .when(b.aside === undefined, e => e.min_w(0).whitespace_normal())
+        .when(b.aside !== undefined, e => e.flex_none())
+        .font_semibold()
+        .child(b.text),
+    )
     .children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p))
     .child(div().flex_1())
     .when(b.aside !== undefined, e =>
       e.child(
         div()
-          .flex_none()
+          .flex_shrink_1()
+          .min_w(0)
           .ml(INSET)
+          .whitespace_normal()
+          .text_right()
           .font_family(p.mono)
           .text_color(t.muted)
           .child(b.aside ?? ''),
