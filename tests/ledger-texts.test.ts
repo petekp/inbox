@@ -285,6 +285,8 @@ describe('the Herdr status line', () => {
     expect(herdrTokens(described, null, { ...session, lastActions: { i1: answer } }, []).inbox).toBe(
       'Not sent until you write: Yes · Lay out the PDF export',
     )
+    const long = { ...answer, reply: 'Yes, and keep the old export too. '.repeat(10) }
+    expect(herdrTokens(described, null, { ...session, lastActions: { i1: long } }, []).inbox).toHaveLength(80)
   })
 
   test('puts a stop and its fix first, then an open dialog', () => {

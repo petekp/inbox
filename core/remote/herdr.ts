@@ -154,7 +154,7 @@ function statusLine(stop: Stop | null, dialogs: readonly Dialog[], input: Status
   if (firstAsk !== null) return asks > 1 ? `${asks} · ${firstAsk}` : firstAsk
   const findingsText = findings === 0 ? null : `${findings} finding${findings === 1 ? '' : 's'}`
 
-  return [idle, focus, findingsText].filter(Boolean).join(' · ')
+  return clipLabel([idle, focus, findingsText].filter(Boolean).join(' · '), HERDR_VALUE_CHARS)
 }
 
 /** The head's description, which says what the session does, or its title when it has none. */
