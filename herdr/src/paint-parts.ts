@@ -213,8 +213,7 @@ function shownLabel(b: Button, p: Paint, room: number | undefined): string {
 
 /**
  * The label, over hidden copies of the button's other labels, which hold the width of the widest. One with a `labelEnd`
- * is cut before it on a line too narrow for both. The end starts where the cut label's letters end, not where its room
- * does, and a hidden copy of the end holds its room.
+ * is cut before it on a line too narrow for both, and is set flush right, so the end follows its last letter.
  */
 function labelEl(b: Button): Element | string {
   if (b.labels)
@@ -224,13 +223,10 @@ function labelEl(b: Button): Element | string {
       .children(b.labels.filter(l => l !== b.label).map(l => div().invisible().h(0).child(l)))
   if (b.labelEnd === undefined) return b.label
 
-  const end = div().absolute().top(0).left_full().whitespace_nowrap().child(b.labelEnd)
-  const cut = div().relative().max_w_full().child(div().truncate().child(b.label)).child(end)
-
   return h_flex()
     .min_w(0)
-    .child(v_flex().min_w(0).items_center().child(cut))
-    .child(div().flex_none().invisible().child(b.labelEnd))
+    .child(div().min_w(0).truncate().text_right().child(b.label))
+    .child(div().flex_none().child(b.labelEnd))
 }
 
 /** How far a button whose press is out fades back, so it is the quietest thing in its row. */
