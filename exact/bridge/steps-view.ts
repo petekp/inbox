@@ -77,7 +77,7 @@ export const statusAction = ({ press, label, emphasis }: StatusKey): Inbox['stat
   disabled: !['show-row', 'toggle-fold'].includes(press.action),
 })
 
-const line = (id: string, title: string, values: Partial<Line> = {}): Line => ({
+export const line = (id: string, title: string, values: Partial<Line> = {}): Line => ({
   seen: [],
   id,
   title,

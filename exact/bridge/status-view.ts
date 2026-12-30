@@ -21,6 +21,8 @@ type StatusOptions = {
   command?: {
     binding: ViewIdentity
     version: string
+    /** When the goal shown was set and when the last undone start was, so a button that comes back is a new press. */
+    goalSetAt: readonly (number | null)[]
     allowed: Map<string, AllowedAction>
     actions: readonly string[]
   }
@@ -64,8 +66,10 @@ export function projectStatus(
             : null
     if (!command || !press) return result
     const supported = command.actions.includes(press.action) && command.actions.includes('remove-goal')
+    // The key of the goal's field stays the same for as long as the text it replaces, since a field stays open that long.
+    const drawnFor = press.action === 'type' ? [] : command.goalSetAt
     const token = createHash('sha256')
-      .update(JSON.stringify([command.binding, command.version, press]))
+      .update(JSON.stringify([command.binding, command.version, press, ...drawnFor]))
       .digest('hex')
     command.allowed.set(token, { press, disabled: !supported })
     return { ...result, key: token, disabled: !supported }
@@ -80,6 +84,8 @@ export function projectStatus(
   const emptyFieldActions = [...statusHeadingActions, ...statusSuggested.others]
   const projection = {
     statusGoalHint: GOAL_FIELD.placeholder,
+    statusGoalId: 'goal',
+    statusNameId: 'name',
     statusGoalKey: emptyFieldActions.find(a => a.action === 'type-goal' && !a.disabled)?.key ?? '',
     statusSubmitLabel: goalSubmitLabel(page),
     statusLabel: isGoalShown ? (goal?.label ?? GOAL_HEADING) : '',

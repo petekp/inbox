@@ -1,0 +1,95 @@
+use Inbox, StatusSince from "./model.contract"
+use VisualPr from "./visual.contract"
+use GoalBarView from "./goal-bar.contract"
+use StatusBlock from "./status-blocks.contract"
+use StatusHeading from "./status-heading.contract"
+use StatusRowView from "./status-row.contract"
+use StatusSummary from "./status-summary.contract"
+use SuggestedChoices from "./suggested-goals.contract"
+use rowEntry, rowExit, rowLayout, rowSettledEntry from "./motion.contract"
+
+// One block of the Status page. The name and the steps are the same elements in both forms, so a suggestion that is started,
+// and a goal that is undone, leave them in place while the parts of one form fade out and those of the other fade in.
+component StatusGoal
+  props
+    block: StatusBlock
+    isFirst: bool
+    inbox: Inbox
+    opens: VisualPr[]
+    note: StatusSince
+    onNoteHover: action
+    pending: bool
+    readOnly: bool
+    compact: bool
+    prefix: string
+    reduced: bool
+    onAction: action
+    onItem: action
+    holds: bool
+    openAsk: string
+    opening: bool
+    waits: bool
+    replyArriving: bool
+    optionsShown: string[]
+    guarded: bool
+    isListGliding: bool
+    session: string
+    disconnected: bool
+    localActive: bool
+    submittedKey: string
+    isSendingRow: bool
+    showsSaving: bool
+    isBarShown: bool
+    isContinueOut: bool
+    tintedRows: string[]
+    onChoose: action
+    onLocal: action
+    replyRow: string
+    sendLabel: string
+    discardLabel: string
+    replyText: string
+    canSend: bool
+    replyMessage: string
+    onEdit: action
+    onDiscard: action
+    onCancel: action
+    onFieldLeft: action
+    onSend: action
+  derive isSuggested = block.form == "suggested"
+  derive isGoal = block.form == "goal"
+  derive label = isSuggested ? inbox.statusSuggested.label : isGoal ? inbox.statusLabel : ""
+  derive name = isSuggested ? inbox.statusSuggested.text : isGoal ? inbox.statusTitle : ""
+  derive isNameBold = isSuggested or inbox.statusHasGoal
+  derive headingActions = isGoal or inbox.statusLabel == "" ? inbox.statusHeadingActions : []
+  derive showsBar = inbox.statusSegments.length > 0 and isBarShown
+  derive hasSummary = inbox.statusSummary != "" or inbox.statusStop.key != "" or inbox.statusStop.note != "" or note.title != ""
+  derive hasGoalDetails = isGoal and (showsBar or inbox.statusNotes.length > 0 or inbox.statusDetail != "" or hasSummary)
+  derive spaceAbove = isFirst ? 4 : inbox.statusLabel != "" ? 22 : 6
+  view
+    column gap=0 animation=rowEntry(reduced, block.isNew, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+      if isSuggested or isGoal
+        column padding=`${spaceAbove}px 16px 0 16px` gap=6
+          if label != ""
+            StatusHeading(label=label, form=block.form, isChanged=block.isChanged, mark=(isGoal ? inbox.statusMark : ""), color=(isGoal ? inbox.statusMarkColor : "ink.muted"), isMet=(isGoal and inbox.statusIsMet), actions=headingActions, compact=compact, pending=pending, readOnly=readOnly, saving=(showsSaving and isFirst), reduced=reduced, onItem=onItem)
+          column padding-left=(isGoal and inbox.statusMark != "" ? 24 : 0) gap=4
+            if isGoal and inbox.statusError != ""
+              text inbox.statusError color="tone.needsYou" -exact-layout-transition=rowLayout(reduced, holds)
+            for n in (name != "" ? [inbox.statusNameId] : []) key=n
+              text name font-size=15 line-height="24px" font-weight=(isNameBold ? 600 : 400) color=(isNameBold ? "ink.primary" : "ink.muted") testId=(isSuggested ? "suggested-goal" : "") animation=rowSettledEntry(reduced, block.isNameNew) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+            if isSuggested
+              text inbox.statusSuggested.evidence color="ink.muted" testId="suggested-evidence" animation=rowEntry(reduced, block.isChanged, waits) -exact-exit-animation=rowExit(reduced)
+            if hasGoalDetails
+              column gap=4 animation=rowEntry(reduced, block.isChanged, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                if showsBar
+                  column animation=rowEntry(reduced, block.isBarNew, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                    GoalBarView(segments=inbox.statusSegments, label=inbox.statusBarLabel, reduced=reduced)
+                for n in inbox.statusNotes key=n.kind
+                  text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced, holds)
+                if inbox.statusDetail != ""
+                  text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced, holds)
+                StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, note=note, isNoteHeld=(inbox.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+      column gap=0 -exact-layout-transition=rowLayout(reduced, holds)
+        for s in block.rows key=s.id
+          StatusRowView(s=s, opens=opens, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+      if isSuggested
+        SuggestedChoices(suggested=inbox.statusSuggested, isChanged=block.isChanged, waits=waits, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, holds=holds, onAction=onAction, onItem=onItem)

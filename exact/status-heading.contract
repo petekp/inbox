@@ -1,10 +1,13 @@
 use StatusAction from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
-use buttonWeight, quietLabelInk, rowExit, rowFillEntry, textPillInset from "./motion.contract"
+use buttonWeight, quietLabelInk, rowExit, rowFillEntry, rowSettledEntry, textPillInset from "./motion.contract"
 
 component StatusHeading
   props
     label: string
+    // The words of one form fade out before those of the next fade in.
+    form: string
+    isChanged: bool
     mark: string
     color: string
     isMet: bool
@@ -23,14 +26,15 @@ component StatusHeading
       if mark != ""
         column width=16 align-items="center"
           MarkGlyph(mark=mark, color=color, running=false, reduced=reduced, size=10)
-      text label font-size=(compact ? 13 : 14) color=(isMet ? color : "ink.muted")
+      for f in [form] key=f
+        text label font-size=(compact ? 13 : 14) color=(isMet ? color : "ink.muted") animation=rowSettledEntry(reduced, isChanged) -exact-exit-animation=rowExit(reduced)
       box flex=1 height=1 background-color="surface.soft"
       if saving
         row gap=6 align-items="center" animation=rowFillEntry(reduced) -exact-exit-animation=rowExit(reduced) testId="saving-goal"
           MarkGlyph(mark="●", color="ink.muted", running=true, reduced=reduced, size=8)
           text "Saving goal…" font-size=(compact ? 13 : 14) color="ink.muted"
-      if actions.length > 0
-        row gap=6 align-items="center" margin-right=textPillInset(-1)
+      for f in (actions.length > 0 ? [form] : []) key=f
+        row gap=6 align-items="center" margin-right=textPillInset(-1) animation=rowSettledEntry(reduced, isChanged) -exact-exit-animation=rowExit(reduced)
           for a, ai in actions key=a.action
             if ai > 0
               text "·" font-size=(compact ? 13 : 14) color="ink.faint"
