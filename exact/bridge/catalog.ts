@@ -384,7 +384,7 @@ export async function selectedView(
   }
   if (isScopeId(targetId))
     return federatedScopedView({ ...(await listed()), scopeId: targetId, mode, folds: preferences.folds })
-  const readNamed = async () => namedFromSession(targetId, await listed())
+  const readNamed = () => namedFromSession(targetId, listed)
   const localSummary = targetId ? await bridgeLocalProvider.findByCatalogId(targetId) : undefined
   if (localSummary) {
     const { view, actions } = projectScopedSnapshot({

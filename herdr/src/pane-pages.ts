@@ -97,8 +97,6 @@ export class PanePages {
    * it runs stay while a reply is open on one, though the last of those sessions ended.
    */
   under: PageRows | null = null
-  /** When the person pressed the row that last brought them here from another session's page. */
-  private arrivedAt = 0
 
   constructor(private readonly pane: PagesPane) {
     this.page = new SessionPage(null, pane)
@@ -143,12 +141,12 @@ export class PanePages {
     if (isMoved && this.leftLine === HERE_BUTTON) this.leftLine = null
     const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
     if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, at: 'all' }
-    const arrival = this.pane.scopes.goToAsk.arrival(followedKey, this.arrivedAt, now)
+    const arrival = this.pane.scopes.goToAsk.arrival(followedKey, now)
     if (arrival) this.stack = HOME
     this.settle('follow', cx)
     if (arrival && this.page.key === followedKey) {
-      this.page.startWith(arrival.steps)
-      this.arrivedAt = arrival.at
+      this.page.startWith(arrival)
+      this.pane.scopes.goToAsk.arrived()
     }
     if (this.place !== place) this.turn = null
     this.kept = keptPages(

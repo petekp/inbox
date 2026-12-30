@@ -12,31 +12,48 @@ export type NamedSession<K extends string = string> = { key: K; askIds: readonly
 
 /** Stands for the session's name in the wordings below. */
 const NAME = '\0'
-const PLACE = `(?:the )?${NAME}(?:['’]s)?(?: (?:tab|session|terminal|agent|pane|inbox))?(?:['’]s)?`
-const COUNT = '(?:(?:the|its|an?|one|two|three|four|five|six|seven|eight|nine|ten|several|some|all|\\d+) )?'
-const ASKS = `${COUNT}(?:(?:open|waiting|new) )?(?:questions?|tasks?|asks?|requests?|decisions?)`
-const WAIT = '(?:waits?|(?:is |are )?waiting|(?:is |are )open)(?: (?:on|for) you)?'
+const ROOM = '(?:tab|session|terminal|agent|pane|inbox)'
+/** The name with "tab" or a possessive after it, so that a plain word such as "review" is not read as a session's. */
+const MARKED = `(?:the )?${NAME}(?:(?:['’]s?)? ${ROOM}(?:['’]s)?|['’]s?)`
+const PLACE = `(?:${MARKED}|(?:the )?${NAME})`
+const HOW_MANY = '(?:one|two|three|four|five|six|seven|eight|nine|ten|several|some|\\d+)'
+const COUNTED = `(?:(?:the|its|an?|all|both)(?: the)? )?(?:${HOW_MANY} )?(?:(?:open|waiting|new) )?(?:questions?|tasks?|asks?|requests?|decisions?)`
+const ASKS = `${COUNTED}(?: and ${COUNTED})?`
+const ON_YOU = '(?: (?:on|for) you)'
+const NEEDS_YOU = '(?:still )?needs? (?:you|an answer|your (?:answer|reply|decision|attention))'
+const WAIT = `(?:(?:still )?waits?${ON_YOU}?|(?:(?:is|are) )?(?:still )?waiting${ON_YOU}?|(?:is|are) (?:still )?open|${NEEDS_YOU})`
 const TOPIC = '(?:(?:\\s*[:,–—]| -)\\s*(.+)| (?:about|on|regarding) (.+)|[.!?])?'
 
 const WORDINGS = [
   // "Answer the billing tab's question about retries", "Answer billing tab: retry how often?"
-  `(?:answer|reply to|respond to) (?:${ASKS} (?:in|from|on|at|of) )?${PLACE}(?: ${ASKS})?${TOPIC}`,
+  `answer (?:${ASKS} (?:from|in|at|of) )?${PLACE}(?: ${ASKS})?${TOPIC}`,
+  `(?:answer|reply to|respond to) (?:${ASKS} (?:from|in|on|at|of) )?${MARKED}(?: ${ASKS})?${TOPIC}`,
+  // "Go to the billing tab and answer: retry how often?"
+  `(?:go to|open|switch to) ${MARKED} (?:and|to) (?:answer|reply)(?: it| ${ASKS})?${TOPIC}`,
   // "billing: 5 tasks wait in its tab"
-  `${PLACE}(?:\\s*[:,–—]| -| has| have)? ${ASKS} ${WAIT}(?: (?:in|on) (?:its|the|that) (?:tab|session|terminal|inbox))?${TOPIC}`,
+  `${PLACE}(?:\\s*[:,–—]| -| has| have)? ${ASKS} ${WAIT}(?: (?:in|on) (?:its|the|that) ${ROOM})?${TOPIC}`,
+  // "billing is waiting on you: retry how often?"
+  `${PLACE} (?:(?:still )?waits?${ON_YOU}|is (?:still )?waiting${ON_YOU}|${NEEDS_YOU})${TOPIC}`,
   // "5 tasks wait in the billing tab"
-  `${ASKS} ${WAIT} (?:in|on|at) ${PLACE}${TOPIC}`,
+  `${ASKS} ${WAIT} (?:(?:in|at) ${PLACE}|on ${MARKED})${TOPIC}`,
   // "Retry how often? Answer in billing's tab."
-  `(.+?)[.?!:;,–—]\\s*(?:answer|reply|respond|decide)(?: it| this| that| them)? (?:in|on|at) ${PLACE}[.!]?`,
+  `(.+?)[.?!:;,–—]\\s*(?:answer|reply|respond|decide)(?: it| this| that| them)? (?:in|on|at) ${MARKED}[.!]?`,
 ].map(wording => new RegExp(`^(?:please )?${wording}$`, 'iu'))
+
+const ONLY_ASKS = new RegExp(`^${ASKS}(?: ${WAIT})?[.!]?$`, 'iu')
+const NAMES_SEVERAL = /[,;&+]|\b(?:and|plus|also|then)\b/i
+const PLURAL_ASKS = /\b(?:questions|tasks|asks|requests|decisions)\b/i
 
 const WITH_ANY_NAME = WORDINGS.map(({ source, flags }) => new RegExp(source.replaceAll(NAME, '.{1,120}?'), flags))
 
 const LEAD = /^(?:needs you|waiting on you|waits on you)\s*:\s*/i
 
 const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
+/** `text` on one line, without the quotes or marks that can stand around a name. */
 const oneLine = (text: string) =>
   text
     .normalize('NFKC')
+    .replace(/[`*"“”]/g, '')
     .replace(/[\s\0]+/g, ' ')
     .trim()
 
@@ -59,36 +76,47 @@ function topicFor(ask: string, name: string): string | null {
   return null
 }
 
-/** Whether `title` can be what `topic` is about: they share most of the topic's telling words, and no number differs. */
-function fitsTopic(topic: string, title: string): boolean {
+/** Whether an ask can be what `topic` is about: it shares most of the topic's telling words, and no number differs. */
+function fitsTopic(topic: string, { kind, title }: { kind: string; title: string }): boolean {
+  const isOtherKind = topic.endsWith('?') && kind === 'task' && !title.endsWith('?')
+  if (isOtherKind) return false
+  const spoken = (text: string) => ` ${words(text).join(' ')} `
+  if (words(topic).length > 1 && spoken(title).includes(spoken(topic))) return true
   const theirs = new Set(words(title).map(meaningOf))
   const telling = [...keyWords(topic)].filter(word => !GENERIC.has(word))
   const shared = telling.filter(word => theirs.has(meaningOf(word))).length
   const hasOtherNumber = telling.some(word => /\p{N}/u.test(word) && !theirs.has(meaningOf(word)))
 
-  return shared > 0 && shared >= telling.length / 2 && !hasOtherNumber
+  return shared > telling.length / 2 && !hasOtherNumber
+}
+
+/** Whether `ask` sends the person to all that waits there: it gives no topic, or it names several things. */
+function meansAll(ask: string, topic: string): boolean {
+  return ONLY_ASKS.test(topic) || topic === '' || NAMES_SEVERAL.test(topic) || PLURAL_ASKS.test(ask.replace(topic, ''))
 }
 
 /**
  * The one session in `sessions` that `ask` sends the person to, in one of the `WORDINGS`. Null when none or several fit,
- * since the wrong session is worse than none. An ask that gives a topic means the asks about it, and any other means
- * every open question and task there.
+ * since the wrong session is worse than none. A name that another fitting one holds whole, as "Shop" in "Shop - docs",
+ * does not count. An ask about one thing means the asks that share its topic, and any other means every open question
+ * and task there.
  */
 export function namedSession<K extends string>(
   ask: string,
   sessions: readonly NameableSession<K>[],
 ): NamedSession<K> | null {
   const text = withoutLead(ask)
-  const named = sessions.flatMap(session => {
+  const fitting = sessions.flatMap(session => {
     const names = session.names.flatMap(name => (name && oneLine(name) ? [oneLine(name)] : []))
-    const topic = names.map(name => topicFor(text, name)).find(found => found !== null)
-    return topic === undefined || topic === null ? [] : [{ session, topic }]
+    const read = names.map(name => ({ name: name.toLowerCase(), topic: topicFor(text, name) }))
+    return read.flatMap(({ name, topic }) => (topic === null ? [] : [{ session, name, topic }]))
   })
-  const [only] = named
-  if (only === undefined || named.length > 1) return null
+  const whole = fitting.filter(f => !fitting.some(o => o.name !== f.name && o.name.includes(f.name)))
+  const [only] = whole
+  if (only === undefined || whole.some(({ session }) => session !== only.session)) return null
   const { session, topic } = only
   const open = session.asks.filter(({ kind }) => kind === 'question' || kind === 'task')
-  const meant = topic === '' ? open : open.filter(({ title }) => fitsTopic(topic, title))
+  const meant = meansAll(text, topic) ? open : open.filter(a => fitsTopic(topic, a))
 
   return { key: session.key, askIds: meant.map(({ id }) => id) }
 }

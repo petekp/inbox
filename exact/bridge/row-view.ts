@@ -153,7 +153,8 @@ function projectActions(
   outside: OutsideSession | null = null,
   namedFrom: NamedFrom | null = null,
 ) {
-  const named = row.item ? (namedFrom?.named(row.item) ?? null) : null
+  const isOpen = row.state.is === 'open'
+  const named = isOpen && row.item ? (namedFrom?.named(row.item) ?? null) : null
   const plan = withGoThere(rowKeyPlan(row, all, outside), named)
   type Key = PlannedKey | ({ slot: 'answer' } & PlannedOption)
   const keys: Key[] =

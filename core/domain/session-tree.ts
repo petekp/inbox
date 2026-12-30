@@ -61,7 +61,12 @@ export type SummaryFinding = {
   feedback?: SummaryRowFeedback | null
 }
 
-export type SummaryHandedOff = Pick<SummaryAsk, 'title' | 'at'> & { kind: 'question' | 'task' | 'finding' }
+/** A row that is with the agent. An earlier build's summary gives no `id`. `isDone` marks a task the person has done. */
+export type SummaryHandedOff = Pick<SummaryAsk, 'title' | 'at'> & {
+  kind: 'question' | 'task' | 'finding'
+  id?: string
+  isDone?: boolean
+}
 
 export type SummaryPr = {
   ref: string

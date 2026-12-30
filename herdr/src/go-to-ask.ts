@@ -55,11 +55,16 @@ export class GoToAsk {
     return true
   }
 
-  /** The press after `since` that brought the person to session `key`, with what shows its ask, or null. */
-  arrival(key: SessionKey | null, since: number, now: number): { at: number; steps: UiEvent[] } | null {
+  /** What shows the ask of a press that brings the person to session `key`, or null. `arrived` ends it. */
+  arrival(key: SessionKey | null, now: number): UiEvent[] | null {
     const gone = this.app.shared?.(GO_TO_KEY)
-    const isDue = isGoneTo(gone) && gone.key === key && gone.at > since && now - gone.at < GO_TO_MS
+    const isDue = isGoneTo(gone) && gone.key === key && now - gone.at < GO_TO_MS
 
-    return isDue ? { at: gone.at, steps: showAsk(gone.askId) } : null
+    return isDue ? showAsk(gone.askId) : null
+  }
+
+  /** Forgets the press once the person has arrived, so a copy that opens later stays on its own page. */
+  arrived(): void {
+    this.app.setShared?.(GO_TO_KEY, null)
   }
 }

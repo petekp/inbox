@@ -494,9 +494,23 @@ export async function federatedScopedView({
   return view
 }
 
+/** How long one read of every session serves the pages of single sessions, which clients read every few seconds. */
+const NAMED_READ_MS = 10_000
+let namedRead: { at: number; sessions: ReturnType<typeof readSessions> } | null = null
+
 /** The sessions the asks of the session a client opens by `ownId` can name, or null when it is not listed. */
-export async function namedFromSession(ownId: string, listed: ListedSessions): Promise<NamedFrom | null> {
-  const { summaries, idOfSessionKey } = await readSessions(listed, Date.now())
+export async function namedFromSession(
+  ownId: string,
+  listed: () => Promise<ListedSessions>,
+): Promise<NamedFrom | null> {
+  const now = Date.now()
+  if (namedRead === null || now - namedRead.at >= NAMED_READ_MS)
+    namedRead = { at: now, sessions: listed().then(l => readSessions(l, now)) }
+  const { sessions } = namedRead
+  const { summaries, idOfSessionKey } = await sessions.catch(error => {
+    if (namedRead?.sessions === sessions) namedRead = null
+    throw error
+  })
   const own = summaries.find(s => idOfSessionKey(s.sessionKey) === ownId)
   if (!own) return null
   const namedBy = namedIn(buildSessionTree(summaries))

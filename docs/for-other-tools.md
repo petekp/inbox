@@ -38,6 +38,8 @@ running session with Inbox, in `$XDG_STATE_HOME/inbox/summaries`, else
 | `asks[].steps[]` | string | The `id` of each unfinished step that a question or task holds up. |
 | `findings[].title` | string | The finding in one line, cut at 140 characters. |
 | `findings[].at` | number | When it was added, in milliseconds since 1970. |
+| `handedOff[].id` | string | The entry's id, as `asks[].id` has it. An older Inbox leaves it out. |
+| `handedOff[].isDone` | boolean | Whether the person marked the task done, and only the agent may not know it yet. An older Inbox leaves it out. |
 | `handedOff[].kind` | `"question"`, `"task"` or `"finding"` | What the entry is. |
 | `handedOff[].title` | string | The entry in one line, cut as in `asks` and `findings`. |
 | `handedOff[].at` | number | When it was added, as `asks[].at` gives it. |

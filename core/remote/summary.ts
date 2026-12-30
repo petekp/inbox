@@ -163,15 +163,24 @@ function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryF
  */
 function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHandedOff[] {
   const { items, findings, closed, closedFindings, turn } = s.ledger
-  const askOf = (kind: 'question' | 'task', ask: string, at: number | null | undefined): SummaryHandedOff => ({
+  const askOf = (
+    id: string,
+    kind: 'question' | 'task',
+    ask: string,
+    at: number | null | undefined,
+  ): SummaryHandedOff => ({
+    id,
     kind,
     title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
     at: at ?? s.presence.lastReplyAt ?? 0,
+    isDone: false,
   })
-  const findingOf = (title: string, at: number): SummaryHandedOff => ({
+  const findingOf = (id: string, title: string, at: number): SummaryHandedOff => ({
+    id,
     kind: 'finding',
     title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
     at,
+    isDone: false,
   })
   const canReopen = (c: Closed | ClosedFinding) => {
     const last = s.lastActions[c.id]
@@ -182,10 +191,13 @@ function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHan
   const byId = new Map([
     ...closed
       .filter(c => canReopen(c) || isDoneNoticeDue(c, turn))
-      .map(c => [c.id, askOf(c.kind, c.ask, c.item?.at)] as const),
-    ...closedFindings.filter(canReopen).map(f => [f.id, findingOf(f.title, f.at)] as const),
-    ...items.map(i => [i.id, askOf(i.kind, i.ask, i.at)] as const),
-    ...findings.map(f => [f.id, findingOf(f.title, f.at)] as const),
+      .map(c => {
+        const row = askOf(c.id, c.kind, c.ask, c.item?.at)
+        return [c.id, { ...row, isDone: c.how === 'done' }] as const
+      }),
+    ...closedFindings.filter(canReopen).map(f => [f.id, findingOf(f.id, f.title, f.at)] as const),
+    ...items.map(i => [i.id, askOf(i.id, i.kind, i.ask, i.at)] as const),
+    ...findings.map(f => [f.id, findingOf(f.id, f.title, f.at)] as const),
   ])
 
   return [...byId].flatMap(([id, row]) => (listed.has(id) ? [] : [row]))
