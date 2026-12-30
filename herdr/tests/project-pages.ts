@@ -112,7 +112,7 @@ export const listedOn = (panel: Panel, name: string) => {
 export const pressProject = (panel: Panel, name: string) =>
   panel.click(found(panel.paint(), `press ${listedOn(panel, name).id}`))
 
-export const HERE_EMPTY = ['Nothing needed in t1', null]
+export const HERE_EMPTY = ['Nothing needed in this session', null]
 const NAMES = ['box-2-t1', 't1', 't7', 't8']
 export const listedBut = (...waiting: string[]) => NAMES.filter(n => !waiting.includes(n)).map(n => `listed ${n}`)
 export const openRow = (panel: Panel, row: string) => {

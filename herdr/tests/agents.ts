@@ -85,14 +85,14 @@ export async function goTo(panel: Panel, at: Agent) {
   paintUntil(panel, () => panel.panel.drawn.terminal === at.address)
 }
 
-export async function changedWhileHidden(panel: Panel, change: () => void, beforeReads = () => {}) {
+export async function changedWhileHidden(panel: Panel, change: () => void | Promise<void>, beforeReads = () => {}) {
   const lookAtTab = () => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
   copyPlace.isZoomed = true
   lookAtTab()
   later(1_000)
   lookAtTab()
   later(20_000)
-  change()
+  await change()
   copyPlace.isZoomed = false
   lookAtTab()
   beforeReads()

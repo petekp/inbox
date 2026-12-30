@@ -1,15 +1,7 @@
 import type { SessionKey, SummaryStep } from '../domain/session-tree'
 import { PROJECTS_COPY, projectsPage, type Project } from './projects-page'
 import { isPutAway, sessionOf, type PutAway } from './put-away'
-import {
-  everyUnder,
-  isCoordinator,
-  isOpenRow,
-  keepsShownOrder,
-  sessionSentence,
-  type CardRow,
-  type ShownOrder,
-} from './scoped-cards'
+import { everyUnder, isCoordinator, isOpenRow, type CardRow } from './scoped-cards'
 import type { ScopedStatusNode, ScopedView } from './scoped-view'
 
 /** How a project stands. The list shows the projects in this order, with a gap before the `idle` ones. */
@@ -28,36 +20,28 @@ export type ListedProject = {
   /** The rest of its repository's path, where another project in the list has the same name. */
   owner: string | null
   state: ProjectState
-  /** Under its name: the question, why its agent stopped, the step it is on, or what it did last. */
+  /** Under its name: the question, why its agent stopped, the step it is on, what it did last, or that it ended. */
   words: string
   /** Null for a project with no goal or no steps. */
   line: ProjectLine | null
-  /** Whether it is after the gap, among the projects that were quiet as the person came. */
+  /** Whether it is among the projects after the gap, which were quiet as the person came. */
   isQuiet: boolean
   /** Whether it shows only its name. */
   isOneLine: boolean
-  /** The session whose page a press opens. */
-  opens: SessionKey
+  /** The session whose page a press opens, or null once its last session ended. */
+  opens: SessionKey | null
   /** What waits on the person in it, which a press opens in place instead of the page. */
   row: CardRow | null
 }
 
 export type ProjectList = {
   projects: ListedProject[]
-  /** The project of the page's own session, or null while no read has reached it. */
-  own: Pick<ListedProject, 'id' | 'name'> | null
   /** The ids in `putAway` whose session was read and no longer has the row. */
   gone: readonly string[]
-  order: ShownOrder
 }
 
-/** What the shown order says of the form a project had, so it keeps that form while the person stays. */
-const FORM = {
-  quiet: (p: { id: string }) => `quiet ${p.id}`,
-  oneLine: (p: { id: string }) => `one line ${p.id}`,
-  row: (id: string) => `row ${id}`,
-  lead: (key: SessionKey) => `lead ${key}`,
-}
+/** Said of a project whose last session ended while the person looks. */
+const ENDED = 'Ended'
 
 /** How `label` names each state. */
 const SPOKEN: Record<ProjectState, string> = {
@@ -100,41 +84,51 @@ const stepOn = ({ steps }: ScopedStatusNode): SummaryStep | undefined => {
   return underWay.find(s => s.isRunning) ?? underWay[0]
 }
 
-/** A coordinator's step is under way also while only a session it runs works. */
-function wordsOf(row: CardRow | null, state: ProjectState, lead: ScopedStatusNode, { now }: Project): string {
-  if (row) return row.is === 'agent' ? row.agent.title : row.row.ask.title
-  const isOnStep = state === 'working' && (lead.isWorking || isCoordinator(lead))
+/**
+ * The step that a session at work in the project is on: that of `lead` when it works. Of the others the first by key,
+ * so a save in one does not swap them.
+ */
+function stepUnderWay(sessions: readonly ScopedStatusNode[], lead: ScopedStatusNode): SummaryStep | undefined {
+  const others = sessions.filter(n => n !== lead).sort((a, b) => (a.sessionKey < b.sessionKey ? -1 : 1))
 
-  return (isOnStep && stepOn(lead)?.name) || (now.unread ?? now.text ?? sessionSentence(lead) ?? PROJECTS_COPY.idle)
+  return [lead, ...others].flatMap(n => (n.isWorking ? (stepOn(n) ?? []) : []))[0]
 }
 
 /**
  * Every project of the person, for a tab with nothing of its own to show: those with something that waits, those whose
- * agent stopped, those under way, then the quiet and the finished. `order` is what the last draw showed. Each project
- * keeps its place, its form and its row until the person comes to the page again, which `isOpening` says, and a new one
- * comes last of its group. A row in `putAway` counts as none until it asks something else. One in `inUse`, which the
- * person has open or has just pressed, stays also when its session can't be read. The list is empty while the page's own
- * project is the only one and nothing waits in it.
+ * agent stopped, those under way, then the quiet and the finished. `last` is what the last draw showed. Each project in
+ * it keeps its place, its form and its row, also once its last session ended, and a new one comes after them all, until
+ * `isSorting` sorts the list afresh. A row in `putAway` counts as none until it asks something else. One in `inUse`,
+ * which the person has open or has just pressed, stays also when its session can't be read. The list is empty while the
+ * page's own project is the only one and nothing waits in it.
  */
 export function projectList(
   view: ScopedView,
   pageKey: SessionKey,
   {
-    order = [],
-    isOpening = false,
+    last = [],
+    isSorting = false,
     inUse = new Set(),
     putAway = [],
-  }: { order?: ShownOrder; isOpening?: boolean; inUse?: ReadonlySet<string>; putAway?: readonly PutAway[] } = {},
+  }: {
+    last?: readonly ListedProject[]
+    isSorting?: boolean
+    inUse?: ReadonlySet<string>
+    putAway?: readonly PutAway[]
+  } = {},
 ): ProjectList {
-  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
-  const shownBefore = new Set(order.filter(p => p.left === null).map(p => p.id))
-  const isKept = (form: string) => !isOpening && shownBefore.has(form)
+  const kept = new Map((isSorting ? [] : last).map((p, place) => [p.id, { ...p, place }]))
+  const rowsBefore = new Set(last.map(p => p.row?.id))
   const nodes = new Map(view.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
   const unreadable = new Set([
     ...view.degradedSources.flatMap(d => d.affectedSessionKeys),
     ...[...nodes.values()].filter(n => n.state === 'unreachable').map(n => n.sessionKey),
   ])
   const all = projectsPage(view, []).projects
+  const ids = new Set(all.map(p => p.id))
+  const movedFrom = ({ sessions }: Project) =>
+    [...kept.values()].find(p => !ids.has(p.id) && p.opens !== null && sessions.includes(p.opens))
+  const before = new Map(all.map(p => [p.id, kept.get(p.id) ?? movedFrom(p)]))
   const rowsOf = ({ goals, quiet }: Project): CardRow[] =>
     [...goals, ...quiet].flatMap(g => [...g.rows, ...g.more]).flatMap(r => (r.is === 'pr' ? [] : [r]))
 
@@ -142,16 +136,16 @@ export function projectList(
     const offered = rowsOf(project)
       .filter(r => inUse.has(r.id) || (!unreadable.has(sessionOf(r)) && !isPutAway(r, putAway)))
       .sort((a, b) => waitRank(a) - waitRank(b))
-    const staying = (r: CardRow) =>
-      inUse.has(r.id) || (shownBefore.has(FORM.row(r.id)) && (!isOpening || !isOpenRow(r)))
+    const staying = (r: CardRow) => inUse.has(r.id) || (rowsBefore.has(r.id) && (!isSorting || !isOpenRow(r)))
 
     return offered.find(staying) ?? offered.find(isOpenRow) ?? null
   }
   const listed = all.flatMap((project): ListedProject[] => {
-    const { id, name, owner, goals, quiet } = project
+    const { id, name, owner, goals, quiet, now } = project
+    const was = before.get(id)
     const lead = leadOf(
       [...goals, ...quiet].flatMap(g => nodes.get(g.sessionKey) ?? []),
-      n => isKept(FORM.lead(n.sessionKey)),
+      n => n.sessionKey === was?.opens,
     )
     if (!lead) return []
     const row = waitingIn(project)
@@ -160,10 +154,13 @@ export function projectList(
     const restingState = isWorking ? 'working' : line?.isReached ? 'done' : 'idle'
     const state = row === null ? restingState : isStop(row) ? 'stopped' : 'asks'
     const isAtRest = state === 'idle' || state === 'done'
-    const isAllSaidByName = isAtRest && project.now.unread === null
-    const wasListed = isKept(id)
+    const isAllSaidByName = isAtRest && now.unread === null
     const isOpened = row !== null && inUse.has(row.id)
-    const words = wordsOf(row, state, lead, project)
+    const sessions = project.sessions.flatMap(key => nodes.get(key) ?? [])
+    const working = stepUnderWay(sessions, lead)?.name ?? now.unread ?? PROJECTS_COPY.working
+    const resting = isWorking ? working : (now.unread ?? now.text ?? PROJECTS_COPY.idle)
+    const asked = row && (row.is === 'agent' ? row.agent.title : row.row.ask.title)
+    const words = asked ?? resting
 
     return [
       {
@@ -174,20 +171,24 @@ export function projectList(
         state,
         words,
         line,
-        isQuiet: wasListed ? isKept(FORM.quiet(project)) : isAtRest,
-        isOneLine: !isOpened && (wasListed ? isKept(FORM.oneLine(project)) : isAllSaidByName),
+        isQuiet: was?.isQuiet ?? isAtRest,
+        isOneLine: !isOpened && (was?.isOneLine ?? isAllSaidByName),
         opens: lead.sessionKey,
         row,
       },
     ]
   })
-  const own = all.find(p => p.sessions.includes(pageKey)) ?? null
-  const isOnlyOwn = listed.every(p => p.id === own?.id && p.row === null)
-  const placeOf = (p: ListedProject) => Number(p.isQuiet) * PROJECT_STATES.length + PROJECT_STATES.indexOf(p.state)
-  const projects = inShownOrder(
-    (isOnlyOwn ? [] : listed).sort((a, b) => placeOf(a) - placeOf(b)),
-    p => p.id,
-  ).sort((a, b) => Number(a.isQuiet) - Number(b.isQuiet))
+  const sessionsListed = new Set(all.flatMap(p => p.sessions))
+  const isListed = new Set(listed.map(p => p.id))
+  const ended = [...kept.values()].flatMap(({ place: _, ...was }): ListedProject[] =>
+    isListed.has(was.id) || (was.opens !== null && sessionsListed.has(was.opens))
+      ? []
+      : [{ ...was, state: 'idle', words: ENDED, label: `${was.name}, ended`, opens: null, row: null }],
+  )
+  const projects = [...listed, ...ended]
+  const own = all.find(p => p.sessions.includes(pageKey))
+  const isOnlyOwn = projects.every(p => p.id === own?.id && p.row === null)
+  const placeOf = (p: ListedProject) => (kept.get(p.id) ?? before.get(p.id))?.place ?? kept.size
   const everyId = new Set(all.flatMap(rowsOf).map(r => r.id))
   const isRead = (key: SessionKey) => {
     const node = nodes.get(key)
@@ -195,17 +196,11 @@ export function projectList(
   }
 
   return {
-    projects,
-    own,
+    projects: isOnlyOwn
+      ? []
+      : projects.sort(
+          (a, b) => placeOf(a) - placeOf(b) || PROJECT_STATES.indexOf(a.state) - PROJECT_STATES.indexOf(b.state),
+        ),
     gone: putAway.filter(p => isRead(p.sessionKey) && !everyId.has(p.id)).map(p => p.id),
-    order: orderWith(
-      projects.flatMap(p => [
-        p.id,
-        FORM.lead(p.opens),
-        ...(p.isQuiet ? [FORM.quiet(p)] : []),
-        ...(p.isOneLine ? [FORM.oneLine(p)] : []),
-        ...(p.row ? [FORM.row(p.row.id)] : []),
-      ]),
-    ),
   }
 }

@@ -15,8 +15,12 @@ const EMPTY_TITLES = {
   prsFetching: 'Checking for PRs…',
 } as const
 
-/** The title of an empty tab over the list of projects, before the name of the page's own. */
-const EMPTY_IN = { needsYou: 'Nothing needed in', findings: 'Nothing found in', prs: 'No PRs in' } as const
+/** The title of an empty tab over the list of projects, where the page's own project can hold another session's row. */
+const TITLES_OVER_LIST = {
+  needsYou: 'Nothing needed in this session',
+  findings: 'Nothing found in this session',
+  prs: 'No PRs in this session',
+} as const
 
 export type EmptyText = { title: string; hint: string | null }
 
@@ -32,9 +36,6 @@ type EmptyUnder =
  */
 export type EmptyTab = EmptyText & { under: EmptyUnder | null; titleMark: { isRunning: boolean } | null }
 
-/** The list of the person's projects that a look draws under an empty tab's text. `own` names the page's project, or is null while no read has reached it. */
-export type ListedUnder = { own: string | null }
-
 /** What a look knows about a tab that the shared view does not. */
 type EmptyTabLook =
   | {
@@ -49,8 +50,8 @@ type EmptyTabLook =
       hostText?: EmptyText | null
       /** Sessions the look shows that it has not read yet. */
       unreadSessions?: number
-      /** For a look that reads other sessions. Null while it draws no list. */
-      listed?: ListedUnder | null
+      /** Whether the look draws the list of the person's projects under the text. */
+      isOverList?: boolean
     }
   | {
       tab: 'prs'
@@ -60,7 +61,7 @@ type EmptyTabLook =
       drawn: number
       isFetchingPrs: boolean
       unreadSessions?: number
-      listed?: ListedUnder | null
+      isOverList?: boolean
     }
   | { tab: 'overview'; isGoalFieldOpen: boolean }
 
@@ -68,9 +69,6 @@ type EmptyTabLook =
 export function readingSessionsText(unread: number): string {
   return `Reading ${unread} ${unread === 1 ? 'session' : 'sessions'}…`
 }
-
-const titleOverList = (tab: keyof typeof EMPTY_IN, { own }: ListedUnder): string =>
-  `${EMPTY_IN[tab]} ${own ?? 'this session'}`
 
 /** The empty Status tab's text. Its title is the tab's name. */
 export const EMPTY_STATUS_TEXT: { title: string; hint: string } = {
@@ -121,12 +119,12 @@ export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | nul
   if (look.tab === 'prs') {
     if (look.drawn > 0) return null
     const { refresh } = view.prs
-    const { listed = null, unreadSessions: unread = 0 } = look
-    const none = listed ? titleOverList('prs', listed) : EMPTY_TITLES.prs
+    const { isOverList = false, unreadSessions: unread = 0 } = look
+    const none = isOverList ? TITLES_OVER_LIST.prs : EMPTY_TITLES.prs
 
     return {
       title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : none,
-      hint: ghNoticeOf(view.prs.gh)?.text ?? (listed ? null : prsEmptyHint(look.place)),
+      hint: ghNoticeOf(view.prs.gh)?.text ?? (isOverList ? null : prsEmptyHint(look.place)),
       under: refresh ? { is: 'pr-refresh', refresh } : null,
       titleMark: null,
     }
@@ -143,12 +141,12 @@ export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | nul
   if (unread > 0)
     return {
       title: readingSessionsText(unread),
-      hint: look.listed ? null : hint,
+      hint: look.isOverList ? null : hint,
       under: null,
       titleMark: { isRunning: true },
     }
-  const shown = look.listed
-    ? { title: titleOverList(look.tab, look.listed), hint: null }
+  const shown = look.isOverList
+    ? { title: TITLES_OVER_LIST[look.tab], hint: null }
     : { title: EMPTY_TITLES[look.tab], hint }
   const { text, isChecking } = nothingText(view.sync.ledger, shown.title)
 

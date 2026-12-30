@@ -108,6 +108,7 @@ function drawPageRows(
 ): ScopedDrawResult {
   const { tab, hasRuns, projectsUse, lastProjects: last, isOpening, putAway } = inputs
   const { selectedKey, clock, lookup } = screen
+  const { firstReadsUntil } = inputs
   const isOnProject = selectedKey !== null && last.stops.includes(selectedKey)
   const runs = hasRuns
     ? drawCoordinatorRows({ ...screen, hasOwnRow: screen.hasOwnRow || isOnProject }, pageKey, tab)
@@ -131,8 +132,9 @@ function drawPageRows(
   const { pressErrors = new Map(), localResults = new Map(), namedBy } = screen
   const ui = { selectedKey, collapsedRows, optionsShown, pressErrors, localResults, typing, drafts, namedBy }
   const { actions, replyTargets } = runs
+  const isReading = firstReadsUntil !== null && clock.of(now => now < firstReadsUntil)
   const projects = drawProjectList(
-    { view: every(), pageKey, tab, last, isOpening, inUse, isKeptOnly, putAway },
+    { view: every(), pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway },
     { ui, actions, replyTargets, lookup, clock },
   )
   const isCursorOnOne = selectedKey !== null && projects.drawn.stops.includes(selectedKey)
@@ -235,7 +237,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const result = nextKey === selectedKey && goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
-  const readsWakeAt = result.isReading ? inputs.firstReadsUntil : null
+  const readsWakeAt = result.isReading || result.projects?.isReading ? inputs.firstReadsUntil : null
   const wakes = [resumeWakeAt, readsWakeAt, ...inputs.putAway.settling.map(s => s.wakeAt)].filter(at => at !== null)
   const wakeAt = wakes.length > 0 ? Math.min(...wakes) : null
   const drawn = {
@@ -255,6 +257,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
 
   const isCursorOnRow = selectedKey === null || isDrawn
   const { shownOrder, typing } = drawn
+  const isHeld = scope.kind === 'all' ? shownOrder.length > 0 : drawn.projects.isHeld
   const next = {
     ...inputs,
     selectedKey: drawn.selectedKey,
@@ -265,7 +268,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     still: drawn.still,
     pressedRows: result.pressedRows ?? inputs.pressedRows,
     placing: null,
-    firstReadsUntil: shownOrder.length > 0 ? null : inputs.firstReadsUntil,
+    firstReadsUntil: isHeld ? null : inputs.firstReadsUntil,
   }
 
   return { ...result, view, drawn, wakeAt, read: { inputs, next, isCursorOnRow, clock } }
