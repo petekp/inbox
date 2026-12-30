@@ -140,6 +140,15 @@ function pointDraftsOf(typed: TypedWords | null): Record<string, Draft> {
   )
 }
 
+/** Gives `entry` the answers to points in `typed`, and whether they changed. */
+export function takePointDrafts(entry: CachedSession, typed: TypedWords | null): boolean {
+  const pointDrafts = pointDraftsOf(typed)
+  if (JSON.stringify(pointDrafts) === JSON.stringify(entry.pointDrafts)) return false
+  entry.pointDrafts = pointDrafts
+
+  return true
+}
+
 function pageLook(page: SessionPage, view: SessionView, cx: ScopeContext | undefined): Look {
   return {
     owner: page,
@@ -293,11 +302,7 @@ export class TypedSaves {
       }
       for (const look of looks) isTaken = this.take(look, file) || isTaken
       for (const { owner, words } of this.looksAt(entry)) this.seenBy(owner).set(file.path, words)
-      const pointDrafts = pointDraftsOf(file.typed)
-      if (JSON.stringify(pointDrafts) !== JSON.stringify(entry.pointDrafts)) {
-        entry.pointDrafts = pointDrafts
-        isTaken = true
-      }
+      isTaken = takePointDrafts(entry, file.typed) || isTaken
     }
     if (isTaken) cx?.notify()
   }

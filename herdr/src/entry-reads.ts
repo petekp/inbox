@@ -4,9 +4,11 @@ import type { HomeKey } from './session-homes'
 import type { CachedSession } from './cached-session'
 import { isHeldNotTakingPresses } from './draw-press-reading'
 import { ownStep } from './own-step'
+import type { SessionStore } from './session-store'
 import type { ReadClock } from './place'
 import { summarize } from './provider-summary'
 import { rowsOnTheirWay } from './settled-views'
+import { takePointDrafts } from './typed-saves'
 
 /** What a read of session `key` tells its caller, in this order. */
 export type ReadHooks = {
@@ -40,6 +42,13 @@ const marksOf = (entry: CachedSession): string => {
 /** Whether two summaries draw the same. A summary with no file behind it takes `writtenAt` from each read's clock. */
 const isSameSummary = (a: SessionSummary, b: SessionSummary): boolean =>
   a === b || JSON.stringify({ ...a, writtenAt: 0 }) === JSON.stringify({ ...b, writtenAt: 0 })
+
+/** Reads the words typed for the session, so its first draw counts the answers to points not sent yet. */
+export async function readTyped({ typed }: SessionStore, entry: CachedSession): Promise<void> {
+  if (typed === null) return
+  await typed.read(entry)
+  takePointDrafts(entry, typed.at(entry).typed)
+}
 
 /** No read has reached the session yet. One on a machine found unreachable has had its answer. */
 export function isUnread(entry: CachedSession): boolean {

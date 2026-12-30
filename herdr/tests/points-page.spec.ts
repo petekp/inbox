@@ -12,8 +12,10 @@ import {
   HERE,
   type Panel,
   buttonOf,
+  WORKER,
   fileOf,
   found,
+  goTo,
   later,
   now,
   openByName,
@@ -23,15 +25,18 @@ import {
   reread,
   scopedRow,
   startedAfresh,
+  terminalOf,
   writtenPresses,
   toAll,
+  toTab,
 } from './agents'
 import { NOW, withQuestion } from './fixtures'
-import { allOf, copyPlace, openPanel, sessionFiles, typeIn } from './gpui-stand-in'
+import { allOf, copyPlace, openPanel, sessionFiles, setExtraTerminals, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { overlays } from './overlay-stand-in'
 import { openWindow } from './points-window'
 import type { Window } from './points-window'
+import { save } from './project-pages'
 
 beforeEach(startedAfresh)
 
@@ -68,8 +73,8 @@ function type(panel: Panel, text: string) {
   typeIn(panel.panel.input.state, text)
 }
 
-async function openedPage(open = openPanel) {
-  const panel = await openedOn(HERE, open)
+async function openedPage(open = openPanel, at = HERE) {
+  const panel = await openedOn(at, open)
   panel.click(buttonOf(panel, pageRow(ROW), 'Answer each point'))
 
   return { panel, page: openWindow(panel) }
@@ -275,6 +280,24 @@ test('a question opened from All after Herdr restarts starts on the first point 
   panel.drawAsked()
   expect(shownPoint(panel)).toBe(THIRD)
   expect(openWindow(panel).texts()).toContain('Send 2 of 4')
+})
+
+test('a question that joins the projects of an empty tab after Herdr restarts counts the answers not sent at once', async () => {
+  const { startedApp } = savedWords()
+  const first = await openedPage(startedApp, WORKER)
+  answerTwo(first.page)
+  await savedDrafts(first.panel)
+
+  const panel = await startedApp()
+  save(HERE)
+  save(WORKER, { asks: [ROW] })
+  await goTo(panel, HERE)
+  toTab(panel, 'needsYou')
+  setExtraTerminals([terminalOf(WORKER)])
+  await reread(panel)
+  panel.paint()
+  await panel.settle()
+  buttonOf(panel, scopedRow(WORKER, ROW), 'Answer each point: 2 of 4 answered')
 })
 
 test('answers not sent outlast a reply to the same question sent from All', async () => {
