@@ -20876,6 +20876,7 @@ function tintOf(tone, clock, now) {
   return tone && share > 0 ? { tone, share } : undefined;
 }
 var BODY_LINES = 8;
+var MIN_BODY_LINES = 6;
 var buttonLabelCells = (b) => b.key ? b.key.length + 2 : 1;
 var KEYED_LABEL_CELLS = buttonLabelCells({ key: "1" });
 function buttonCell(b, isFocused, s, mark = "") {
@@ -20968,14 +20969,15 @@ function settledResultLines(settled, { mark, indent, room, s }) {
     gap: SETTLED_LINE_GAP,
     minResult: SETTLED_RESULT_MIN_CELLS
   }) : { isButtonUnder: false, resultRoom: lineRoom };
-  const mostLines = isButtonUnder ? 2 : 1;
+  const mostLines = isButtonUnder && resultRoom > 1 ? 2 : 1;
   const cut = cutLine(settled.label, (text) => wrapResult(text, resultRoom).length <= mostLines);
   const [first = "", ...rest] = wrapResult(cut, resultRoom);
   const result = `${" ".repeat(indent)}${mark}${s.dim(first)}`;
   const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : "";
   if (!isButtonUnder)
     return [button ? spread(result, `${button} `, room) : result];
-  return [result, ...rest.map((l) => " ".repeat(at) + s.dim(l)), `${" ".repeat(at)}${button}`];
+  const buttonAt = Math.max(0, Math.min(at, room - SETTLED_BUTTON_CELLS));
+  return [result, ...rest.map((l) => " ".repeat(at) + s.dim(l)), `${" ".repeat(buttonAt)}${button}`];
 }
 function drawLine(line, isSelected, d) {
   const { ui, width, now, style: s } = d;
@@ -21028,13 +21030,19 @@ function drawLine(line, isSelected, d) {
     const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - heldCells);
     const title = cutLine(line.title, (text) => cellWidth(text) <= space);
     const heading = head + paintTitle(title);
-    const under = settledResultLines(line.settled, {
-      mark,
-      indent: visibleLength(head) - visibleLength(gutter),
-      room,
-      s
-    });
-    const result = under.map((l) => gutter + l);
+    const at = visibleLength(head) - visibleLength(gutter);
+    const under = settledResultLines(line.settled, { mark, indent: at, room, s });
+    const result = room < SETTLED_BUTTON_CELLS ? under : under.map((l) => gutter + l);
+    if (line.feedback) {
+      const paint = feedbackPaint(line.feedback.tone, s);
+      const limit = MIN_BODY_LINES - 1 - under.length;
+      const cells = room - at - 1;
+      const compact = cells < 10 || wrapResult(line.feedback.text, cells).length > limit;
+      if (compact)
+        result.push(...indented(line.feedback.text, 0, width, limit, paint));
+      else
+        result.push(...indented(line.feedback.text, at, room, limit, paint).map((l) => gutter + l));
+    }
     if (age && titleRoom < 1)
       return [heading, ...result, age];
     return [age ? spread(heading, `${age} `, width) : heading, ...result];
@@ -22420,7 +22428,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   ];
   const body = [];
   let selectedAt = [0, 0];
-  let pendingUndo = null;
+  let undoFeedback = null;
   const pageSelected = isRowTab(ui.tab) || ui.typing !== null ? null : stepsSelected(stepsKeyRows(screen.view, (id) => ui.statusUnfolded.includes(id), true), ui.statusSelection);
   let pageSelectedAt = null;
   const subjectAt = [];
@@ -22455,12 +22463,12 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
         body.push(...drawLine(e.line, isSelected, d));
       if (isSelected)
         selectedAt = [start, body.length - 1];
-      const isPendingUndo = e.line.id === ui.rowScroll.undoId && e.line.settled && e.line.isSending;
-      if (isPendingUndo)
-        pendingUndo = { first: start, last: body.length - 1 };
+      const showsUndo = e.line.isSending || e.line.feedback?.tone === "error";
+      if (e.line.id === ui.rowScroll.undoId && e.line.settled && showsUndo)
+        undoFeedback = { first: start, last: body.length - 1 };
     }
   }
-  const roomBeside = (foot) => height === undefined ? Infinity : Math.max(6, height - head.length - foot.length);
+  const roomBeside = (foot) => height === undefined ? Infinity : Math.max(MIN_BODY_LINES, height - head.length - foot.length);
   const isPage = ui.isHelpShown || !isRowTab(ui.tab);
   const plainRoom = roomBeside(footer(d, false));
   const isScrolling = isPage ? body.length > plainRoom : rowRest(body.length, selectedAt, plainRoom).above > 0;
@@ -22473,7 +22481,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
     rowId: selectedId,
     up: Math.min(scrolledUp, rest.above),
     above: rest.above,
-    undoId: pendingUndo ? ui.rowScroll.undoId : null,
+    undoId: undoFeedback ? ui.rowScroll.undoId : null,
     undoHidesSelection: false
   };
   const blanks = (shown) => Array(Math.max(0, minHeight - head.length - shown.length - foot.length)).fill("");
@@ -22483,17 +22491,21 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   const top = isRevealed ? Math.min(Math.max(ui.pageTop, last - room + 2), Math.max(0, first - 1)) : ui.pageTop;
   const pageTop = isPage ? Math.min(Math.max(0, top), isOverflowing ? body.length - room + 1 : 0) : ui.pageTop;
   let rowTop = rest.start - rowScroll.up;
-  if (pendingUndo && isOverflowing) {
-    const earliest = Math.min(body.length - room, pendingUndo.last - room + 2);
-    const latest = Math.max(0, pendingUndo.first - 1);
+  let fullRow = null;
+  if (undoFeedback && isOverflowing) {
+    const earliest = Math.min(body.length - room, undoFeedback.last - room + 2);
+    const latest = Math.max(0, undoFeedback.first - 1);
     const start = Math.min(latest, Math.max(earliest, rowTop));
     const cursor = selectedAt[0] ?? 0;
     const above = start > 0 && cursor <= start;
     const below = start + room < body.length && cursor >= start + room - 1;
-    rowScroll.undoHidesSelection = start !== rowTop && (above || below);
+    const fitsBetweenArrows = undoFeedback.last - undoFeedback.first + 1 <= room - 2;
+    if (!fitsBetweenArrows)
+      fullRow = body.slice(undoFeedback.first, Math.min(undoFeedback.last + 1, undoFeedback.first + room));
+    rowScroll.undoHidesSelection = !fitsBetweenArrows || start !== rowTop && (above || below);
     rowTop = start;
   }
-  const shown = !isOverflowing ? body : isPage ? pageWindow(body, pageTop, room, width, style) : scrolled(body, rowTop, room, width, style);
+  const shown = !isOverflowing ? body : isPage ? pageWindow(body, pageTop, room, width, style) : fullRow ?? scrolled(body, rowTop, room, width, style);
   const isStatusShown = ui.tab === "overview" && !ui.isHelpShown;
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length };
   const shownSubjects = isStatusShown ? subjectAt.filter(([, at]) => at >= shownLines.start && at < shownLines.end).map(([id]) => id) : [];
