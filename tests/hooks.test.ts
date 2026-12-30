@@ -17,7 +17,7 @@ import { rowKeyPlan } from '../core/view/action-plan'
 import { stepsKeyRows } from '../core/view/steps-keys'
 import { shownTabs } from '../core/view/tabs'
 import { world } from './hooks-world'
-import { click, PANE, openTitle } from './hooks-helpers'
+import { click, CLICK_REGION_COLUMNS, PANE, openTitle } from './hooks-helpers'
 
 const inOrder = (drawn: string[], plan: string[]) => {
   let at = 0
@@ -262,9 +262,22 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       () => false,
       true,
     )
+    const isNumber = (action: string) => action === 'pr-open'
     const planned = targets.flatMap(t =>
-      t.keys.filter(k => k.press.action !== 'toggle-fold').map(k => `${t.id} ${k.label}`),
+      t.keys
+        .filter(k => k.press.action !== 'toggle-fold' && !(isNumber(k.press.action) && look === 'desktop'))
+        .map(k => `${t.id} ${isNumber(k.press.action) ? t.id.split('#').at(-1) : k.label}`),
     )
+    const numbers = targets.flatMap(t => t.keys.filter(k => isNumber(k.press.action)).map(() => t.id))
+    expect(numbers.length, 'the demo’s Status has PR numbers').toBeGreaterThan(1)
+    if (look === 'desktop')
+      for (const id of numbers) {
+        const key = `links-number-${id}`
+        await click(pane, { x: CLICK_REGION_COLUMNS - 2, y: 0, in: key })
+        await clock.settle()
+        const { links } = (await pane.find({ key }))?.props.props as LinksProps
+        expect(links[0]?.label, `desktop number of ${id}, pressed`).toBe(`#${id.split('#').at(-1)} ✓`)
+      }
     expect(planned, 'the demo’s Status has rows with buttons').not.toEqual([])
     const targetOf = new Map<string, string>(targets.flatMap(t => t.keys.map(k => [`${k.press.action}-${t.id}`, t.id])))
     const statusButtons = (await drawn()).buttons

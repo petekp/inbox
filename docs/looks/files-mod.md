@@ -72,7 +72,8 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-status-block.tsx` | Mod only. A block of lines under the goal: its frame, selection and inset. |
 | `hooks/pane/pane-status-row.tsx` | Mod only. The Status list's rows, marks, connectors and fold lines. |
 | `hooks/pane/pane-text.tsx` | Mod only. The pane's formatted text: inline Markdown, and lines already wrapped into spans. |
-| `hooks/pane/pane-status-part.tsx` | Mod only. A Status part's line: the space above it, its title and its rule. |
+| `hooks/pane/pane-status-part.tsx` | Mod only. A Status part's line: its space above, title and rule. |
+| `hooks/pane/pane-status-pr.tsx` | Mod only. A Status line's PR number, and a name's lines and buttons. |
 | `hooks/pane/pane-status-steps.tsx` | Mod only. The steps, the done fold, Also needs you and other work, with the gaps between them. |
 | `hooks/pane/pane-status-summary.tsx` | Mod only. The summary, Tell the agent to continue, and the note of what changed. |
 | `hooks/pane/pane-help.tsx` | Mod only. The Help page: the key list and the mark legend. |
@@ -104,6 +105,6 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/row-client.tsx` | Mod only. A Client region for a collapsed row in the desktop pane. |
 | `hooks/pane/fold-keys.ts` | Mod only. The key a fold of Status work draws under, which a desktop click and hover come back with. |
 | `hooks/pane/fold-client.tsx` | Mod only. A Client region for a desktop fold line, as a fold of work on the Status. |
-| `hooks/pane/links-client.tsx` | Mod only. A Client region for an open row's follow-ups on desktop. |
+| `hooks/pane/links-client.tsx` | Mod only. A desktop Client for an open row's follow-ups or a PR's number. |
 | `hooks/pane/press-client.tsx` | Mod only. A Client region that takes a click over its whole shape and tints under the pointer. Undo uses it on desktop. |
 | `hooks/pane/desktop-metrics.ts` | Mod only. How wide the desktop pane draws text: characters per column, a Button's padding, and line wrapping. Each character's width comes from `core/view/text-width.ts`. |

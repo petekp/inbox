@@ -142,7 +142,19 @@ shape StatusSince
   replyHint: string
   decided: SinceChoice[]
 
+// A PR's number at the right end of a Status line. `key` is "" for a PR this client cannot open.
+shape StatusNumber
+  text: string
+  title: string
+  row: string
+  key: string
+  version: string
+  pendingText: string
+  opening: string
+
 shape StatusLine
+  numbers: StatusNumber[]
+  failure: string
   seen: string[]
   ask: string
   kind: string

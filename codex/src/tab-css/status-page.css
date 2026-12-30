@@ -278,6 +278,95 @@ html[data-goal-measure] .status-page .status-head.goal {
   right: 0;
   opacity: 0;
 }
+/* A PR's number at the right end of a line, which stays on the first line as the text beside it wraps. */
+.status-page .numbered {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  column-gap: var(--item-gap);
+}
+.status-page .numbered-text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.status-page .numbered-end {
+  flex: none;
+  transition: opacity var(--fade);
+  @starting-style {
+    opacity: 0;
+  }
+}
+.status-page .numbered-end.gone {
+  position: absolute;
+  top: 0;
+  right: 0;
+  opacity: 0;
+  transition: opacity var(--leave-fade);
+}
+.status-page .pr-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
+  border-radius: var(--fill-radius);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.status-page .pr-number .icon {
+  width: 12px;
+  height: 12px;
+}
+.status-page button.pr-number:hover {
+  background: var(--hover-fill);
+  color: var(--text);
+}
+.still .status-page button.pr-number:not(:active):hover {
+  background: none;
+  color: var(--muted);
+}
+.status-page button.pr-number:active {
+  background: var(--held-fill);
+}
+.status-page button.pr-number:focus-visible {
+  border-radius: var(--fill-radius);
+}
+.status-page .pr-number.opening .icon {
+  animation: running-pulse var(--pulse) ease-in-out infinite;
+}
+/* A PR's button belongs to the line above it, so the next PR's line keeps clear of it. */
+.status-page .pr-part:has(.pr-key) + .pr-part {
+  margin-top: var(--control-gap);
+}
+/* A PR's button is smaller than a row's own, so the step's name and line keep the weight. */
+.status-page .content .pr-key {
+  margin: var(--control-gap) 0 2px;
+}
+.status-page .pr-key .key {
+  position: relative;
+  min-height: calc(6 * var(--unit));
+  padding-block: 1px;
+  border-radius: calc(3.5 * var(--unit));
+}
+.status-page .pr-key .key::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+/* The open PRs of no step, their numbers at the right edge. */
+.status-page .other-pr-line {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--item-gap);
+}
+.status-page .other-pr-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: calc(var(--item-gap) + var(--unit));
+  margin-left: auto;
+}
 /* A connector fades with the rows it ties together. One drawn beside rows that rest fades in for `--enter-fade` as it is
    drawn. While its rows enter it takes an entering class, and `showConnectors` fades it in on the first row's own fade,
    so it waits with that row for its space to open. It fades out for `--leave-fade` through a leaving class while the
@@ -301,17 +390,20 @@ html[data-goal-measure] .status-page .status-head.goal {
   padding-left: 0;
   padding-right: var(--edge);
   padding-bottom: calc(var(--head-gap) - var(--row-below-pad, calc(var(--item-gap) / 2)));
+}
+/* The line of the open PRs that no step has starts a section too. */
+.status-page .row:is(.part-line, .other-prs) {
   margin-top: calc(var(--section-gap) - var(--row-above-pad, calc(var(--item-gap) / 2)) - var(--status-row-pad));
   transition: margin-top var(--settle);
   transition-delay: var(--leave-wait, 0ms);
 }
 /* A part that starts its section sits under the section's own space, without its padding above. Rows leaving above it
    (inert) do not count, so it glides up as they close, once their fade ends, rather than jumping when they go. */
-.status-page .list > .row.part-line:first-child,
-.status-page .list > .row.part-line:nth-child(1 of :not([inert])) {
+.status-page .list > .row:is(.part-line, .other-prs):first-child,
+.status-page .list > .row:is(.part-line, .other-prs):nth-child(1 of :not([inert])) {
   margin-top: calc(-1 * var(--status-row-pad));
 }
-.status-page .list > [inert] ~ .row.part-line:nth-child(1 of :not([inert])) {
+.status-page .list > [inert] ~ .row:is(.part-line, .other-prs):nth-child(1 of :not([inert])) {
   transition-delay: var(--leave-fade-time);
 }
 .status-page .part-rule {

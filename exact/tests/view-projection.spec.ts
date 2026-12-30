@@ -142,7 +142,7 @@ describe('schema=5 view projections', () => {
     expect(open.statusHeadingActions.map(a => a.label)).toEqual(['Edit', 'Remove'])
     const viewedBy = (id: string) =>
       open.statusRows.find(r => r.id === id)?.actions.map(a => ({ action: a.action, tab: a.tab, target: a.target }))
-    expect(viewedBy('m2-pr:acme/visor#31')).toEqual([{ action: 'show-row', tab: 'prs', target: 'pr:acme/visor#31' }])
+    expect(viewedBy('m2')).toEqual([{ action: 'press', tab: '', target: 'pr:acme/visor#31' }])
     expect(viewedBy('m3-i11')).toEqual([{ action: 'show-row', tab: 'asks', target: 'i11' }])
 
     const metState = structuredClone(state)

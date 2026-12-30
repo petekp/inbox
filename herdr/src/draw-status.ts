@@ -1,7 +1,6 @@
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import type { StatusTone } from '../../core/view/help'
-import { readFirstEffect } from '../../core/view/pr-press'
-import { goalKeyPlan, statusKeyPlan, GOAL_FIELD, GOAL_KEYS_ID } from '../../core/view/status-keys'
+import { goalKeyPlan, isPrLinePress, statusKeyPlan, GOAL_FIELD, GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import type { GoalBar } from '../../core/view/goal-bar'
@@ -16,6 +15,8 @@ import { button, emptyBlock } from './blocks'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import type { Block, Button, Does, Field, Mark, StatusLine, Tone } from './blocks'
+import { withPrs } from './draw-status-pr'
+import type { PrEffectsOf } from './draw-status-pr'
 
 /** The most cells a merged line holds before it cuts its names: three lines of the pane at its usual width. */
 const MERGED_CELLS = 150
@@ -35,8 +36,7 @@ function doesOf(k: StatusKey): Does {
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
   if (p.action === 'type-choice') return { is: 'type', rowId: p.id, text: '', hint: CHOICE_FIELD.placeholder }
   if (p.action === 'undo') return { is: 'press', press: { action: 'undo', id: p.id }, effects: [], kind: k.kind }
-  if (p.action === 'pr-ask-review')
-    return { is: 'press', press: p, effects: [readFirstEffect({ ref: p.ref })], kind: k.kind }
+  if (isPrLinePress(p)) return { is: 'nothing' }
 
   return { is: 'press', press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
 }
@@ -57,11 +57,12 @@ export function underLines(text: UnderLine | null, merged: string | null): Under
 
 const wasLine = (was: string | null): string | null => (was ? `${WAS_PREFIX}${was}` : null)
 
-function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean): Block[] {
-  if (row.kind === 'subject') {
-    const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged)
+/** What the rows of a Status list are drawn from besides the rows. */
+export type ListUi = Pick<StatusUi, 'isUnfolded' | 'effectsOf'>
 
-    return [
+function rowBlocks(row: StatusRow, { isUnfolded, effectsOf }: ListUi): Block[] {
+  if (row.kind === 'subject')
+    return withPrs(
       {
         kind: 'status',
         id: row.id,
@@ -71,13 +72,15 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean): Block[]
         isBold: false,
         nameLevel: nameLevelOf(row, 'plain'),
         stall: row.stall,
-        under,
+        under: underLines(null, row.merged),
         was: wasLine(row.was),
         buttons: keyButtons(row.id, statusKeyPlan(row)),
         ...(row.hasChildren ? { tree: [{ depth: row.depth, is: 'down' as const }] } : {}),
       },
-    ]
-  }
+      row.text ? { text: row.text, level: textLevelOf(row) } : null,
+      row.prs ?? [],
+      effectsOf,
+    )
   if (row.kind === 'ask' || row.kind === 'link')
     return [
       {
@@ -157,10 +160,10 @@ const withGap = (b: Block, gap: number | null | undefined): Block =>
   gap != null && (b.kind === 'status' || b.kind === 'note' || b.kind === 'fold') ? { ...b, gapAbove: gap } : b
 
 /** Each row's blocks, the first carrying the space `statusGaps` sets above the row. */
-export function listBlocks(rows: StatusRow[], isUnfolded: (id: string) => boolean): Block[][] {
+export function listBlocks(rows: StatusRow[], ui: ListUi): Block[][] {
   const gaps = statusGaps(rows)
 
-  return rows.map((r, n) => rowBlocks(r, isUnfolded).map((b, k) => (k === 0 ? withGap(b, gaps[n]) : b)))
+  return rows.map((r, n) => rowBlocks(r, ui).map((b, k) => (k === 0 ? withGap(b, gaps[n]) : b)))
 }
 
 const note = (id: string, text: string, tone: Tone): Extract<Block, { kind: 'note' }> => ({
@@ -189,9 +192,10 @@ const headTitle = (id: string, text: string): Extract<Block, { kind: 'note' }> =
   isStrong: true,
 })
 
-/** What the Status page draws besides the shared page: the folds the person opened or shut, and the goal's open field. */
+/** What the Status page draws besides the shared page: the folds the person opened or shut, what a PR press runs first, and the goal's open field. */
 export type StatusUi = {
   isUnfolded: (id: string) => boolean
+  effectsOf: PrEffectsOf
   goalField: Field | null
   /** The field open on a choice of the note, or null. */
   choiceField: Field | null

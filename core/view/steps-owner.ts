@@ -2,7 +2,7 @@
 export type StepOwner = { text: string; tone: 'needsYou' | 'tasks' | null }
 
 const PERSON_TEXT = 'Needs you'
-const REVIEWER_NAME = 'reviewer'
+const REVIEWER_NAME = /^(?:an? |the )?reviewer$/i
 const waitsOn = (name: string) => `Waits on ${name}`
 
 /**
@@ -10,8 +10,8 @@ const waitsOn = (name: string) => `Waits on ${name}`
  * order, and only the first counts, once the step can start. A step under way is the agent's, whatever the line says, and
  * a person who has answered what held it up no longer holds it.
  *
- * `heldTone` is the tone of what waits on the person under the step, or null. `isReviewAwaited` says a PR under it waits
- * for a reviewer, who holds the step when the line names nobody.
+ * `heldTone` is the tone of what waits on the person under the step, or null. `isReviewSaid` says a PR's line on the step
+ * says it waits for a reviewer, so the owner does not say so again.
  */
 export function stepOwner(
   who: readonly string[],
@@ -21,15 +21,15 @@ export function stepOwner(
     /** Whether it has begun, or no unfinished step comes before it. */
     canStart: boolean
     hasPersonAnswered: boolean
-    isReviewAwaited: boolean
+    isReviewSaid: boolean
   },
 ): StepOwner | null {
   if (on.heldTone) return { text: PERSON_TEXT, tone: on.heldTone }
   if (on.isAgentOnIt) return null
-  if (who.length === 0) return on.isReviewAwaited ? { text: waitsOn(REVIEWER_NAME), tone: null } : null
   const isPersonPast = on.hasPersonAnswered && who[0] === 'person'
   const next = isPersonPast ? who[1] : who[0]
   if (!on.canStart || next === undefined || next === 'agent') return null
+  if (on.isReviewSaid && REVIEWER_NAME.test(next)) return null
 
   return { text: next === 'person' ? PERSON_TEXT : waitsOn(next), tone: null }
 }

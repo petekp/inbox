@@ -1,4 +1,5 @@
 import { useContext } from 'preact/hooks'
+import { prParts } from '../../core/view/pr-line-parts'
 import { GOAL_KEYS_ID, statusKeyPlan } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
@@ -15,6 +16,7 @@ import type { Key } from './tab-state'
 import { NameLine, nameClassOf, WasLine } from './tab-status-name'
 import { listPads, rowPads } from './tab-status-pads'
 import type { RowPad } from './tab-status-pads'
+import { NumberedLine, OtherPrsLine, PrPartLines } from './tab-status-pr'
 import { StepLine } from './tab-status-step'
 import type { StatusListRow } from './tab-status-steps'
 import { dispatch, pressRow } from './tab-ui'
@@ -48,8 +50,6 @@ function statusKey({ press, label, emphasis, kind, isOut }: StatusKey): Key {
       ...(isOut ? { isOut } : {}),
       run: by => pressRow({ action: 'undo', id: press.id }, by, { pending: null, kind }),
     }
-  if (press.action === 'pr-ask-review')
-    return { label, emphasis, run: by => pressRow(press, by, { pending: null, kind }) }
   if (press.action !== 'remove-goal' && press.action !== 'restore-goal')
     throw new Error(`The Status page draws no button for ${press.action}`)
 
@@ -86,9 +86,19 @@ function StatusLine({
   const workAttribute = work.length > 0 ? { [WORK_ATTRIBUTE]: work.join(' ') } : {}
   if (row.kind === 'subject' && row.step)
     return <StepLine step={row.step} under={under} style={rowStyle} {...workAttribute} {...lineMotion(motion)} />
+  if (row.kind === 'subject' && row.otherPrs)
+    return (
+      <div class="row other-prs" style={rowStyle} {...lineMotion(motion)}>
+        <span class="mark" />
+        <div class="content tight">
+          <OtherPrsLine {...row.otherPrs} />
+        </div>
+      </div>
+    )
   if (row.kind === 'subject') {
     const connector = connectorOf(under)
     const merged = row.merged
+    const { number, lines } = prParts(row.text, row.prs ?? [])
 
     return (
       <div
@@ -101,14 +111,12 @@ function StatusLine({
           <MarkGlyph text={row.mark} />
         </span>
         <div class="content tight">
-          <div class={nameClassOf(row, 'plain')}>
-            <NameLine name={row.name} stall={row.stall} />
-          </div>
-          {row.text ? (
-            <div class={`${textLevelOf(row)} clamp`} style={{ '--lines': STATUS_TEXT_LINES }}>
-              {row.text}
+          <NumberedLine number={number}>
+            <div class={nameClassOf(row, 'plain')}>
+              <NameLine name={row.name} stall={row.stall} />
             </div>
-          ) : null}
+          </NumberedLine>
+          <PrPartLines lines={lines} level={textLevelOf(row)} />
           {merged ? (
             <div
               class="outcome muted clamp"

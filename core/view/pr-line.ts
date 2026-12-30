@@ -1,0 +1,290 @@
+import type { LastAction, PrView } from '../../types'
+import { prNumberText } from '../domain/forge'
+import { blockingChecks } from '../domain/pr-checks'
+import { capitalized } from '../domain/press-labels'
+import { prNeedsYou, threadsOnYou, waitsForApproval } from '../domain/prs'
+import type { IsThreadSent } from '../domain/prs'
+import { plural } from '../domain/text'
+import { feedbackOf, feedbackText, feedbackTone, isFailure, pressFeedbackIn } from './feedback'
+import type { PressState } from './feedback'
+import { again, lastPressOf, openPrLabel, PR_READ_FIRST_LABELS, pressOutLabel, pressRowId, prRetryOf } from './pr-press'
+import type { PrAction, PrPress } from './pr-press'
+import { checkRowId, prMarkId, shownReadiness, threadRowId } from './pr-rows'
+import { checkActions, prBlockActions, threadActions } from './pr-tab'
+import { REVIEWER_TEXT, reviewWaitOf } from './review-wait'
+import type { StatusKey } from './status-keys'
+import type { StatusStall } from './status-page'
+import type { PrSync } from './sync-state'
+import { SETTLED_MS } from './timing'
+
+/** A PR press made on the Status page. It is the PRs tab's own press, so it records on the same row and sends the same message. */
+export type PrLinePress =
+  | { action: 'pr-open' | 'pr-merge' | 'pr-conflicts' | 'pr-address-all' | 'pr-ask-review'; ref: string }
+  | { action: 'check-fix' | 'check-rerun'; ref: string; check: string }
+  | { action: 'thread-address'; ref: string; thread: string }
+
+/** One PR of a step or of other work on the Status page: its number, and the line that says where it stands. */
+export type PrLine = {
+  id: string
+  ref: string
+  /** "#12", or "!12" on GitLab. */
+  number: string
+  /** Shown while a pointer rests on the number, in a look with tooltips. */
+  title: string
+  /** Where it stands, or why a press on it failed. Null while the last read is too old to say it is ready. */
+  state: StatusStall | null
+  /** The number's press. Null for a PR the session no longer tracks. */
+  open: StatusKey | null
+  opening: 'opening' | 'opened' | null
+  /** The one button for what the line says is left to do, or null. */
+  key: StatusKey | null
+}
+
+type LineContext = { sync: PrSync; isSent: IsThreadSent; presses: PressState }
+
+const HOTKEYS: Record<PrLinePress['action'], string> = {
+  'pr-open': 'o',
+  'pr-merge': 'm',
+  'pr-conflicts': 'r',
+  'pr-address-all': 'a',
+  'pr-ask-review': 'a',
+  'check-fix': 'f',
+  'check-rerun': 'r',
+  'thread-address': 'a',
+}
+
+/** The hand-offs that record on the PR's own row. */
+const PR_ROW_MOVES = ['pr-merge', 'pr-address-all', 'pr-conflicts'] as const
+type PrRowMove = (typeof PR_ROW_MOVES)[number]
+type HandOff =
+  | { action: PrRowMove; ref: string }
+  | { action: 'check-fix'; ref: string; check: string }
+  | { action: 'thread-address'; ref: string; thread: string }
+
+const isLinePress = (p: PrPress): p is PrLinePress => p.action in HOTKEYS
+
+/** `reason` in the page's words: "2 checks failed" where the PRs tab says "2 failing checks". */
+function reasonText(pr: PrView, reason: string): string {
+  const checks = blockingChecks(pr)
+  const [first] = checks
+  if (pr.mergeable === 'CONFLICTING' || first === undefined) return reason
+  const count = checks.filter(c => c.bucket === first.bucket).length
+
+  return `${plural(count, 'check', 'checks')} ${first.bucket === 'cancelled' ? 'cancelled' : 'failed'}`
+}
+
+function standsText(pr: PrView, { sync, isSent }: LineContext): string | null {
+  const shown = shownReadiness(pr, sync, isSent, 'the agent')
+  if (shown === null) return null
+  const { status, head, reason } = shown
+  const isOnPerson = prNeedsYou(pr, isSent) || pr.mergeBlocker?.isOnPerson === true
+  const isDraftAlone = status === 'draft' && !isOnPerson
+  if (reason === null || isDraftAlone) return head
+  if (status === 'draft') return `${head}, ${reasonText(pr, reason)}`
+  if (status === 'blocked') return capitalized(reasonText(pr, reason))
+  const isReviewerNext = pr.reviewDecision === 'CHANGES_REQUESTED'
+
+  return isReviewerNext ? REVIEWER_TEXT : capitalized(reason)
+}
+
+/** The PRs tab's button for the PR's own hand-off `action`, whose press is out or was not sent. */
+function pressedMove(pr: PrView, action: PrRowMove, presses: PressState): PrAction | undefined {
+  const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
+  const isOut = row.out === action
+  if (!isOut && prRetryOf(row.last, pr.ref, null)?.press.action !== action) return undefined
+
+  return {
+    press: { action, ref: pr.ref },
+    label: again(row, action, PR_READ_FIRST_LABELS[action]),
+    kind: 'handoff',
+    emphasis: 'normal',
+    isOut,
+  }
+}
+
+/** The PRs tab's actions for what `standsText` names. Each check has its own there. */
+function movesOf(pr: PrView, { sync, isSent, presses }: LineContext): PrAction[] {
+  const onPr = prBlockActions(pr, isSent, null, presses, sync).actions
+  const named = (actions: PrAction[], ...names: PrPress['action'][]) =>
+    actions.filter(a => a.isRetry !== true && names.includes(a.press.action))
+  if (pr.mergeable === 'CONFLICTING') return named(onPr, 'pr-conflicts')
+
+  const checks = blockingChecks(pr)
+  const [first] = checks
+  if (first !== undefined)
+    return checks
+      .filter(c => c.bucket === first.bucket)
+      .flatMap(c => named(checkActions(pr, c, presses).actions, 'check-fix', 'check-rerun'))
+  if (pr.mergeBlocker?.isOnPerson === true) return []
+
+  const threads = threadsOnYou(pr, isSent)
+  const [thread] = threads
+  if (thread !== undefined && threads.length === 1)
+    return named(threadActions(pr, thread, presses).actions, 'thread-address')
+  const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
+  if (thread !== undefined)
+    return named(onPr, 'pr-address-all').map(a => ({
+      ...a,
+      label: again(row, 'pr-address-all', PR_READ_FIRST_LABELS['pr-address-all']),
+    }))
+  const merge = named(onPr, 'pr-merge')
+  const isReadOld = shownReadiness(pr, sync, isSent, 'the agent') === null
+  const pressedMerge = isReadOld ? pressedMove(pr, 'pr-merge', presses) : undefined
+
+  return pressedMerge === undefined ? merge : [pressedMerge]
+}
+
+/** The hand-off saved as `action` on row `rowId` of PR `ref`, or null for another PR's row or another press. */
+function handOffOn(ref: string, rowId: string, action: string): HandOff | null {
+  const threadStart = threadRowId(ref, '')
+  const checkStart = checkRowId(ref, '')
+  if (action === 'thread-address' && rowId.startsWith(threadStart))
+    return { action, ref, thread: rowId.slice(threadStart.length) }
+  if (action === 'check-fix' && rowId.startsWith(checkStart))
+    return { action, ref, check: rowId.slice(checkStart.length) }
+  const move = PR_ROW_MOVES.find(m => m === action)
+
+  return move !== undefined && rowId === prMarkId(ref) ? { action: move, ref } : null
+}
+
+/** The last hand-off still out on `pr`, also when its thread or check is gone from the PR or the line names another problem. */
+function moveStillOut(pr: PrView, presses: PressState): PrAction | undefined {
+  const outs = Object.entries(presses.lastActions).flatMap(([rowId, { action, at }]) => {
+    const press = handOffOn(pr.ref, rowId, action)
+    const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out === action
+
+    return isOut ? [{ press, at }] : []
+  })
+  const [latest] = outs.toSorted((x, y) => y.at - x.at)
+  if (latest === undefined) return undefined
+  const { press } = latest
+
+  return { press, label: PR_READ_FIRST_LABELS[press.action], kind: 'handoff', emphasis: 'normal', isOut: true }
+}
+
+/** The one button: a press still out, then one that failed, then the first not handed off yet, then the first. */
+function moveOf(pr: PrView, on: LineContext): PrAction | undefined {
+  const { presses } = on
+  const moves = movesOf(pr, on)
+  const isFailed = ({ press }: PrAction) => isLinePress(press) && pressNote(pr, press, presses) !== null
+  const isNew = ({ press }: PrAction) => presses.lastActions[pressRowId(press)]?.action !== press.action
+  const out = moves.find(a => a.isOut) ?? moveStillOut(pr, presses)
+
+  return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0]
+}
+
+function keyOf(move: PrAction | undefined, { lastActions, turns, now }: PressState): StatusKey | null {
+  if (move === undefined || !isLinePress(move.press)) return null
+  const { press, label, kind, isOut } = move
+  const rowId = pressRowId(press)
+  const outLabel = pressOutLabel(
+    press.action,
+    label,
+    pressFeedbackIn(rowId, { is: 'open' }, lastActions[rowId], turns, now),
+  )
+
+  return {
+    press,
+    label: isOut ? outLabel : label,
+    outLabel,
+    hotkey: HOTKEYS[press.action],
+    kind,
+    emphasis: 'normal',
+    ...(isOut ? { isOut: true as const } : {}),
+  }
+}
+
+/** Why `press` on `pr` failed, or that nothing confirmed it. A read of the PR since then clears a failed read or open. */
+function pressNote(pr: PrView, press: PrLinePress, { lastActions, turns, now }: PressState): StatusStall | null {
+  const rowId = pressRowId(press)
+  const last = lastActions[rowId]
+  const isOwnResult = last?.result?.action === press.action
+  if (last === undefined || !(isOwnResult || last.action === press.action)) return null
+  const isReadSince = last.result?.state === 'failed' && (pr.fetchedAt ?? 0) > last.result.at
+  const shown = isOwnResult && !isReadSince ? last : { ...last, result: undefined }
+  const f = feedbackOf(rowId, shown, undefined, turns, now)
+  if (f === null || !(isFailure(f) || f.is === 'unconfirmed')) return null
+
+  return { text: feedbackText(f, 'desktop'), tone: feedbackTone(f) }
+}
+
+function openingOf(last: LastAction | undefined, now: number): PrLine['opening'] {
+  const result = last?.result
+  if (result?.action !== 'pr-open') return null
+  if (result.state === 'pending') return 'opening'
+
+  return result.state === 'done' && now - result.at < SETTLED_MS ? 'opened' : null
+}
+
+const openPress = (ref: string) => ({ action: 'pr-open', ref }) as const
+
+const openKey = (ref: string, opening: PrLine['opening']): StatusKey => ({
+  press: openPress(ref),
+  label: openPrLabel(ref),
+  hotkey: HOTKEYS['pr-open'],
+  kind: 'local',
+  emphasis: 'quiet',
+  ...(opening === 'opening' ? { isOut: true as const } : {}),
+})
+
+const OPENS: readonly string[] = ['pr-open', 'thread-open', 'log'] satisfies PrPress['action'][]
+
+/** `presses` without the pages opened from a PR's rows, so a hand-off on the same row goes on showing. */
+function pressesBesideOpens(presses: PressState): PressState {
+  const lastActions = Object.fromEntries(
+    Object.entries(presses.lastActions).map(([id, last]) =>
+      OPENS.includes(last.result?.action ?? '') ? [id, { ...last, result: undefined }] : [id, last],
+    ),
+  )
+
+  return { ...presses, lastActions }
+}
+
+export type LinkedPrLine = Omit<PrLine, 'id'>
+
+/** What the Status page shows for open PR `pr`, and whether that says it waits for a reviewer. */
+export function prLineOf(pr: PrView, on: LineContext): { line: LinkedPrLine; isReviewSaid: boolean } {
+  const { lastActions, turns, now } = on.presses
+  const last = lastActions[prMarkId(pr.ref)]
+  const review = reviewWaitOf(pr, { last, turns, isSent: on.isSent, now })
+  const presses = pressesBesideOpens(on.presses)
+  const next = moveOf(pr, { ...on, presses })
+  const stands = standsText(pr, on)
+  const pressShown = next?.press ?? (stands === null ? ({ action: 'pr-merge', ref: pr.ref } as const) : null)
+  const note =
+    pressNote(pr, openPress(pr.ref), on.presses) ??
+    (pressShown !== null && isLinePress(pressShown) ? pressNote(pr, pressShown, presses) : null)
+  const opening = openingOf(last, now)
+
+  return {
+    line: {
+      ref: pr.ref,
+      number: prNumberText(pr.ref, pr.number),
+      title: pr.title,
+      state: note ?? review?.state ?? (stands === null ? null : { text: stands, tone: 'muted' }),
+      open: openKey(pr.ref, opening),
+      opening,
+      key: keyOf(next, presses) ?? review?.askAgain ?? null,
+    },
+    isReviewSaid: review !== null || waitsForApproval(pr, on.isSent) || stands === REVIEWER_TEXT,
+  }
+}
+
+/** What the page shows for a PR that merged or closed, until a Status call has read it. */
+export function endedPrLine(
+  { ref, title, state }: { ref: string; title: string; state: string },
+  isTracked: boolean,
+  { lastActions, now }: Pick<PressState, 'lastActions' | 'now'>,
+): LinkedPrLine {
+  const opening = openingOf(lastActions[prMarkId(ref)], now)
+
+  return {
+    ref,
+    number: prNumberText(ref),
+    title,
+    state: { text: state, tone: 'muted' },
+    open: isTracked ? openKey(ref, opening) : null,
+    opening,
+    key: null,
+  }
+}

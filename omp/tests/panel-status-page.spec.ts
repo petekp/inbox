@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 
 import { SETTLED_MS, NO_HOLDS } from '../../core/view/timing'
+import { demoSession } from '../../core/view/demo'
+import { OPENS_MARK } from '../../core/view/marks'
 import { EMPTY_STATUS_TEXT } from '../../core/view/empty-tab'
 import { sessionView } from '../../core/view/session-view'
 import { cellWidth } from '../../core/domain/text'
@@ -38,13 +40,22 @@ test('the Status page draws the goal, the summary, the steps with who has each, 
   expect(order).toEqual([...order].sort((a, b) => a - b))
   for (const step of steps.steps) {
     const line = lines[stepAt(lines, step.name)] ?? ''
-    expect(line.trimEnd().endsWith(step.owner?.text ?? step.name)).toBe(true)
+    const [pr] = step.prs
+    const [end, before] = pr ? [`${pr.number} ${OPENS_MARK}`, step.owner?.text] : [step.owner?.text ?? step.name]
+    expect(line.trimEnd().endsWith(end)).toBe(true)
+    expect(line).toContain(before ?? step.name)
   }
   for (const row of steps.done?.rows ?? []) expect(lines.join('\n')).not.toContain('name' in row ? row.name : '')
 })
 
 test('a step’s rows hang from its mark, ├─ for each and └─ for the last, with the line beside what wraps above them', () => {
-  const lines = text(screenOf(), onPage, 40).split('\n')
+  const s = demoSession(NOW, 'Claude')
+  const { overview } = s.ledger
+  if (!overview) throw new Error('the demo has no Status')
+  const askSubjects = { ...overview.askSubjects, d12: ['m2'] }
+  const held = { ...s, ledger: { ...s.ledger, overview: { ...overview, askSubjects } } }
+  const screen = screenOf({ view: sessionView(held, NOW, SETTLED_MS, NO_HOLDS) })
+  const lines = text(screen, onPage, 40).split('\n')
   const from = stepAt(lines, 'Pinch dismisses')
   const to = stepAt(lines, 'Beta build sent')
   const trunk = lines.slice(from + 1, to).map(l => l.slice(1, 3))

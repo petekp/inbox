@@ -30,17 +30,17 @@ export function paneStatusPart({
   })
   const desktopPartLines = plus(exactly(1), desktopFrameLines(STATUS_PAD_Y))
   /**
-   * The space above a labeled rule: `SECTION_GAP_PT` from the row above, less `rowAbovePad`, the padding under that row,
-   * and the rule's own padding. The terminal draws whole lines, so its space is a blank line.
+   * The space above a line that starts a section: `SECTION_GAP_PT` from the row above, less `rowAbovePad`, the padding
+   * under that row, and `ownPad`, the line's own. The terminal draws whole lines, so its space is a blank line.
    */
-  const gap = (key: string, rowAbovePad: number) => {
-    const lines = (SECTION_GAP_PT - rowAbovePad - LIST_GAP_PT / 2) / DESKTOP_LINE_PT
+  const sectionGap = (key: string, rowAbovePad: number, ownPad: number) => {
+    const lines = (SECTION_GAP_PT - rowAbovePad - ownPad) / DESKTOP_LINE_PT
 
     return oneLine(<Box key={key} height={look === 'desktop' ? lines : 1} />, exactly(lines))
   }
   /** A part's line: the space above it, its title, then a rule. A part with no text draws the rule alone. */
   const statusPartLine = (id: string, text: string | null, isFirst: boolean, rowAbovePad = ITEM_GAP_PT / 2): Drawn => {
-    const above = isFirst ? [] : [gap('part-above', rowAbovePad)]
+    const above = isFirst ? [] : [sectionGap('part-above', rowAbovePad, LIST_GAP_PT / 2)]
     const line = oneLine(
       look === 'desktop' ? (
         desktopFrame({
@@ -79,5 +79,5 @@ export function paneStatusPart({
     )
   }
 
-  return { statusPartLine }
+  return { statusPartLine, sectionGap }
 }

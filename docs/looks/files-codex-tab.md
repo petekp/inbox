@@ -63,6 +63,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-pr-lines.ts` | Codex adapter. The press status under a PR block's buttons and under the order's changed line. |
 | `codex/src/tab-status.tsx` | Codex adapter. The Status tab: the goal, its text field, offers, errors, and the main list of rows. |
 | `codex/src/tab-status-pads.ts` | Codex adapter. The space above and below each Status row, which rows beside a leaving row take at once. |
+| `codex/src/tab-status-pr.tsx` | Codex adapter. A PR's number, and the lines and buttons under a name on the Status tab. |
 | `codex/src/tab-status-step.tsx` | Codex adapter. A step's row on the Status tab, with whom it waits on at the end of its name's line. |
 | `codex/src/tab-status-line.tsx` | Codex adapter. A Status row with its keys and presses, and the fitting of merged lines to the width. |
 | `codex/src/tab-status-field.tsx` | Codex adapter. The Status page's text field with its submit button and Cancel, for the goal and for a reply to a choice. |

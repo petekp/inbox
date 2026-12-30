@@ -2,6 +2,7 @@ import type { PressKind, Tab, UiState } from '../../types'
 import { isChoiceId } from '../domain/choices'
 import type { GoalEdit } from './goal-bar'
 import { UNDO_KEY } from './help'
+import type { PrLinePress } from './pr-line'
 import type { ActionEmphasis } from './rows'
 import type { StatusPage, StatusRow } from './status-page'
 import type { StatusAskRow } from './status-page-parts'
@@ -11,7 +12,7 @@ import type { StatusAskRow } from './status-page-parts'
  * goal, prefilled with `text`, and `type-choice` opens it for a choice the agent made alone. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` opens
  * a work fold, or shuts it again, in the look that drew it. `undo` is Cancel, which takes back a reply to a choice while
  * its host still holds it.
- * `pr-ask-review` presses Ask again on the PR's row, and is the only one that sends the agent a message.
+ * A `PrLinePress` is a PR's own press, and all but `pr-open` and `check-rerun` send the agent a message.
  */
 type StatusPress =
   | { action: 'show-row'; tab: Tab; id: string }
@@ -21,17 +22,23 @@ type StatusPress =
   | { action: 'remove-goal' }
   | { action: 'restore-goal' }
   | { action: 'toggle-fold'; foldId: string }
-  | { action: 'pr-ask-review'; ref: string }
+  | PrLinePress
 
-/** `isOut` is set while the key's own press is out. */
+/**
+ * `isOut` is set while the key's own press is out. `outLabel` is what it reads then, for a look that draws a press out
+ * before its host has recorded it.
+ */
 export type StatusKey = {
   press: StatusPress
   label: string
+  outLabel?: string
   hotkey: string
   kind: PressKind
   emphasis: ActionEmphasis
   isOut?: true
 }
+/** Whether `press` is a PR's own, which a look sends as it sends the PRs tab's. */
+export const isPrLinePress = (press: { action: string }): press is PrLinePress => 'ref' in press
 
 /** What on the Status page has buttons: the goal or a row. Its id is the selection's. */
 export type StatusKeyTarget = { id: string; keys: StatusKey[] }
@@ -62,7 +69,7 @@ const viewRow = (tab: Tab, id: string, label: string): StatusKey => ({
 })
 
 /**
- * A Status row's buttons, in the order every look draws them. A row with none takes no press. A work
+ * A Status row's own buttons, in the order every look draws them, apart from those of its PRs, which `prLineKeys` gives. A row with none takes no press. A work
  * fold's one key is the fold itself, which each look draws as its fold line rather than as a button.
  */
 export function statusKeyPlan(row: StatusRow): StatusKey[] {
@@ -70,10 +77,9 @@ export function statusKeyPlan(row: StatusRow): StatusKey[] {
 
   if (row.kind === 'ask') return [viewRow('needsYou', row.ask.id, VIEW_ASK_LABELS[row.ask.kind])]
 
-  if (row.kind !== 'link') return []
-  const view = row.viewLabel === null ? [] : [viewRow(row.to.tab, row.to.id, row.viewLabel)]
+  if (row.kind !== 'link' || row.viewLabel === null) return []
 
-  return row.review?.askAgain ? [...view, row.review.askAgain] : view
+  return [viewRow(row.to.tab, row.to.id, row.viewLabel)]
 }
 
 /** A fold's one key, which each look draws as the fold's line rather than as a button. */

@@ -1,6 +1,7 @@
 import { useRef } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { stepClock } from '../../core/view/arrivals'
+import { prParts } from '../../core/view/pr-line-parts'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import type { StepRow } from '../../core/view/steps-left'
 import { leastNameRoom } from '../../core/view/steps-owner'
@@ -10,6 +11,7 @@ import { connectorOf } from './tab-line-steps'
 import { markClassOf, MarkGlyph, pulseInStep } from './tab-parts'
 import { tabState } from './tab-state'
 import { ChangedText } from './tab-status-name'
+import { NumberedLine, PrPartLines } from './tab-status-pr'
 import { TitleTint } from './tab-title-tint'
 
 const ownerClass = (owner: StepOwner) => (owner.tone ? `tone-${owner.tone}` : 'muted')
@@ -40,6 +42,7 @@ export function StepLine({
 } & JSX.HTMLAttributes<HTMLDivElement>) {
   const connector = connectorOf(under)
   const seen = new Map(Object.entries(tabState.ui.closedSeen))
+  const { number, lines } = prParts(step.text, step.prs)
 
   return (
     <div
@@ -50,22 +53,20 @@ export function StepLine({
         <MarkGlyph text={step.mark} />
       </span>
       <div class="content tight">
-        <div class="step-head">
-          <div
-            class="clamp"
-            style={{ '--lines': STATUS_TEXT_LINES, 'flex-basis': `${leastNameRoom(step.name, systemTextPt)}px` }}
-          >
-            <TitleTint row={stepClock(seen, step)} tone="key">
-              {step.name}
-            </TitleTint>
+        <NumberedLine number={number}>
+          <div class="step-head">
+            <div
+              class="clamp"
+              style={{ '--lines': STATUS_TEXT_LINES, 'flex-basis': `${leastNameRoom(step.name, systemTextPt)}px` }}
+            >
+              <TitleTint row={stepClock(seen, step)} tone="key">
+                {step.name}
+              </TitleTint>
+            </div>
+            <Owner owner={step.owner} />
           </div>
-          <Owner owner={step.owner} />
-        </div>
-        {step.text === null ? null : (
-          <div class="muted clamp" style={{ '--lines': STATUS_TEXT_LINES }}>
-            {step.text}
-          </div>
-        )}
+        </NumberedLine>
+        <PrPartLines lines={lines} />
       </div>
     </div>
   )

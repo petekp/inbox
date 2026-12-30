@@ -14,9 +14,9 @@ import { cellWidth } from '../../core/domain/text'
 
 const goalEntry = (id: string | null, draw: (d: Draw, isSelected: boolean) => string[]): Entry => ({
   kind: 'page',
-  id,
+  ids: id === null ? [] : [id],
   seen: [],
-  draw,
+  draw: (d, selectedId) => draw(d, selectedId !== null),
 })
 
 /**

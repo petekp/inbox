@@ -26,7 +26,8 @@ import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { coordinatorSteps } from '../../core/view/session-view'
-import { withoutReviewAsks } from '../../core/view/steps-rows'
+import { takesPrPress } from '../../core/remote/remote-actions'
+import { withPrButtons, withPrLines, withStatesOnce } from '../../core/view/steps-rows'
 import type { SessionView } from '../../core/view/session-view'
 import type { StepsHolds } from '../../core/view/steps-left'
 import { shownGroups } from '../../core/view/shown-groups'
@@ -49,6 +50,9 @@ import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { markOf, settledRowBlock } from './draw-settled'
+import { prEffectsOf } from './draw-status-pr'
+import { prLineOut } from './pr-line-out'
+import type { PrPresses } from './pr-line-out'
 import { stepsBlocks } from './draw-steps'
 import { isChoiceId } from '../../core/domain/choices'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
@@ -93,8 +97,10 @@ export type LookScreen = {
   canContinue: boolean
   /** Whether the session's host takes a reply to a choice the agent made alone. */
   canChangeChoices: boolean
-  /** Whether the session's host takes Ask again on a PR that waits for a review. */
-  canAskReview: boolean
+  /** The presses the session's host takes from the look, from the published file. */
+  remoteActions: readonly string[]
+  /** The look's presses on the session, which the PR lines of Status read. */
+  prPresses: PrPresses
   /** The banner under the tabs while the session is not signed in, or null. */
   signIn: BannerView | null
   /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
@@ -380,11 +386,14 @@ function withTeamSteps({ view, session, now, under }: LookScreen, holds: StepsHo
   return { ...view, steps: coordinatorSteps(view, session, now, team, holds) }
 }
 
-/** The view the Status tab draws, with only the presses its host takes on a PR line. */
+/** The view the Status tab draws, with only the presses its host takes on a PR line, and the look's own presses on it. */
 function statusViewOf(screen: LookScreen, holds: StepsHolds): SessionView {
   const view = withTeamSteps(screen, holds)
 
-  return screen.canAskReview ? view : { ...view, steps: withoutReviewAsks(view.steps) }
+  const taken = withPrButtons(view.steps, action => takesPrPress(screen.remoteActions, action))
+  const pressed = withPrLines(taken, pr => prLineOut(pr, screen.prPresses))
+
+  return { ...view, steps: withStatesOnce(pressed) }
 }
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
@@ -396,6 +405,7 @@ function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
     const unread = screen.under?.page.unreadSessions ?? 0
     const page = stepsBlocks(shown, {
       isUnfolded: (id: string) => ui.statusUnfolded.includes(id),
+      effectsOf: prEffectsOf(screen.view.prs.drawn),
       goalField,
       choiceField,
       canContinue: screen.canContinue,
