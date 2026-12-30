@@ -127,7 +127,7 @@ export function makeSessionHost(
       deliver: async (s, message, deliveryId) => {
         const kept = await keepIfWaiting({ ...store, commands }, message, deliveryId)
         if (!kept) return sendMessage(s, message, preparedCli)
-        watchKept(id)
+        watchTurn(id)
 
         return kept
       },
@@ -181,6 +181,7 @@ export function makeSessionHost(
    */
   async function syncTurn(id: string): Promise<SessionState> {
     let isFailureChanged = false
+    let isTurnEnded = false
     const synced = await updateState(
       dir,
       id,
@@ -205,11 +206,12 @@ export function makeSessionHost(
         if (isRunning === s.presence.isTurnRunning)
           return withStop(withLostQueue(isFailureChanged ? s : arrived, now()))
 
+        isTurnEnded = !isRunning
         return withStop(isRunning ? turnStarted(s, null) : cutOffTurn(s, now(), isLost))
       },
       now,
     )
-    if (isFailureChanged) await deps.onWrite?.(synced)
+    if (isFailureChanged || isTurnEnded) await hostFor(id).update(s => s)
     if (synced.handovers?.length) settleInBackground(id)
     if (!synced.stopped || !synced.kept?.length) return synced
     const host = hostFor(id)
@@ -246,22 +248,27 @@ export function makeSessionHost(
   const watched = new Set<string>()
 
   /**
-   * Looks at the chat every `POLL_MS` while a message waits in Inbox. Codex runs no hook when the person stops a turn,
-   * and a chat in a terminal has no tab that asks for views.
+   * Looks at the chat every `POLL_MS` while a turn runs or a message waits in Inbox. Codex runs no hook when the person
+   * stops a turn, and a chat in a terminal has no tab that asks for views.
    */
-  function watchKept(id: string) {
+  function watchTurn(id: string) {
     if (watched.has(id)) return
     watched.add(id)
     const look = async () => {
       await wakeAfterSettle(id).catch(() => undefined)
       watched.delete(id)
-      const hasKept = await readState(dir, id).then(
-        s => (s.kept?.length ?? 0) > 0,
-        () => false,
-      )
-      if (hasKept) watchKept(id)
+      await watchTurnWhenDue(id)
     }
     setTimeout(() => void look(), POLL_MS).unref()
+  }
+
+  async function watchTurnWhenDue(id: string) {
+    if (watched.has(id)) return
+    const isDue = await readState(dir, id).then(
+      s => s.presence.isTurnRunning || (s.kept?.length ?? 0) > 0,
+      () => false,
+    )
+    if (isDue) watchTurn(id)
   }
 
   function fetchPrsNow(id: string) {
@@ -400,6 +407,7 @@ export function makeSessionHost(
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
     checkAway,
+    watchTurnWhenDue,
     watchAway: (id: string) => away?.watch(id),
     served,
     onPress,

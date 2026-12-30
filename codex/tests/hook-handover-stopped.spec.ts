@@ -35,6 +35,36 @@ test('an answer reads as waiting for the next message soon after a stop, with no
   assert.equal(await isWaitingForMessage(t), true)
 })
 
+test('a turn stopped in a terminal is reported as ended soon after, with no message kept and no tab open', async () => {
+  let heard: (id: string) => void = () => undefined
+  const reports: { isTurnRunning: boolean; writtenAt: number }[] = []
+  const t = await chat({
+    isInApp: false,
+    server: {
+      followSaves: given => {
+        heard = given
+      },
+      onWrite: async ({ presence, writtenAt = 0 }) =>
+        void reports.push({ isTurnRunning: presence.isTurnRunning, writtenAt }),
+    },
+  })
+  await t.start('Build it')
+  const { presence, writtenAt = 0 } = await t.state()
+  assert.equal(presence.isTurnRunning, true)
+  heard('s1')
+
+  await sleep(1.2 * POLL_MS)
+  assert.equal(reports.length, 0)
+
+  t.log('turn_aborted')
+  const tries = (1.5 * POLL_MS) / 100
+  for (let i = 0; i < tries && reports.length === 0; i++) await sleep(100)
+  assert.deepEqual(
+    reports.map(r => [r.isTurnRunning, r.writtenAt > writtenAt]),
+    [[false, true]],
+  )
+})
+
 test('an answer stays older than a message the agent read after it and before the stop', async () => {
   const t = await chat()
   await t.start('Build it')
