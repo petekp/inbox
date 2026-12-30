@@ -132,6 +132,8 @@ members App
   action openSession(id: string, nextTab: string, ask: string)
     measureList()
     helpShown = false
+    if ask != ""
+      listedAsk = ""
     revealId = ask
     revealTab = nextTab
     revealSession = id
@@ -160,6 +162,8 @@ members App
       listedAsk = saved.row
       listedOn = selectedSession
       listedTab = tab
+    else
+      listedAsk = ""
     replyId = id
     isReplyJustOpened = true
     apartReply = matchingInbox and settledRows(inbox).includes(saved.row) ? id : ""

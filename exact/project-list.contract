@@ -95,6 +95,7 @@ component ListedProject
   derive isOpen = openRow != "" and p.rows.map(r => r.id).includes(openRow)
   derive presses = projectPress(p, session, tab)
   derive showsWords = p.rows.length == 0 or p.isOneLine
+  derive edge = p.isOneLine and not isOpen ? 4 : 6
   action noteSelection(para: string, selection: Selection)
     if selection.text != ""
       selectedPara = para
@@ -115,7 +116,7 @@ component ListedProject
         box-shadow="none"
       :active
         background-color=(isOpen ? "surface.selected-pressed" : "transparent")
-      button id=`${prefix}-listed-select-${p.id}` press=pressLead aria-label=p.label aria-expanded=isOpen disabled=(presses.length == 0) pointer-events=(isOpen or presses.length == 0 ? "none" : "auto") appearance="none" border-width=0 background-color="transparent" padding=`${p.isOneLine and not isOpen ? 4 : 6}px ${textPillInset(1)}px` margin=`0 ${16 - textPillInset(1)}px` width=`calc(100% - ${32 - textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 color="ink.primary" opacity=1 min-height=(compact ? 28 : 44) testId=`listed-${p.name}`
+      button id=`${prefix}-listed-select-${p.id}` press=pressLead aria-label=p.label aria-expanded=isOpen disabled=(presses.length == 0) pointer-events=(isOpen or presses.length == 0 ? "none" : "auto") appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`${edge}px ${16 - textPillInset(1)}px` width=`calc(100% - ${32 - textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 color="ink.primary" opacity=1 min-height=((compact ? 28 : 44) - 2 * edge) testId=`listed-${p.name}`
         :hover
           background-color="transparent"
         :active

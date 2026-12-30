@@ -1,5 +1,8 @@
-use listedRows, Place from "./model.contract"
+use Inbox, listedRows, Place from "./model.contract"
 use listsProjects from "./project-list.contract"
+
+// The open row as tab `tab` shows it: in the list of projects, or kept on the tab that showed it last.
+fn listedRowOn(inbox: Inbox, tab: string, row: string, lastTab: string): string = row != "" and (listsProjects(inbox, tab) or lastTab == tab) ? row : ""
 
 // The question of another project that the person has open in the list of projects.
 members App
@@ -10,11 +13,9 @@ members App
   derive heldListed = listedOn == selectedSession ? listedAsk : ""
   derive openListedIds = matchingInbox ? listedRows(inbox).filter(r => r.state != "settled").map(r => r.id) : []
   derive isListing = matchingInbox and listsProjects(inbox, nav.tab)
-  derive openListed = openListedIds.includes(heldListed) and (isListing or listedTab == nav.tab) ? heldListed : ""
+  derive stillOpenListed = openListedIds.includes(heldListed) ? heldListed : ""
+  derive openListed = listedRowOn(inbox, nav.tab, stillOpenListed, listedTab)
   derive inlineAsk = openListed != "" ? openListed : statusOpenAsk
-  // No row of the session's own opens by itself while the person has another project's open on the tab.
-  derive asksToOpen = openListed != "" and nav.tab == "asks" ? [] : inbox.asks
-  derive findsToOpen = openListed != "" and nav.tab == "findings" ? [] : inbox.findings
   task listedTabShown when openListed != "" and isListing and listedTab != nav.tab
     after(1, noteListedTab)
   action noteListedTab

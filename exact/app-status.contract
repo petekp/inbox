@@ -169,6 +169,7 @@ members App
     else if item.action == "toggle-fold"
       toggleFold(item.target)
     else if item.action == "show-row"
+      listedAsk = ""
       keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=item.tab, asksExpanded=item.tab == "asks" ? item.target : activePlace.asksExpanded, findsExpanded=item.tab == "findings" ? item.target : activePlace.findsExpanded, prsExpanded=item.tab == "prs" ? item.target : activePlace.prsExpanded, collapsed=activePlace.collapsed.filter(id => id != item.target))]))
       revealId = item.target
       revealTab = item.tab

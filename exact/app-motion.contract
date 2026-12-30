@@ -1,12 +1,14 @@
 use expandedRow, VisualFrame from "./model.contract"
+use listedRowOn from "./app-project-list.contract"
 
 // A timer takes only a fixed time, so a wait runs as a few of these steps instead of a check every 50 ms.
 fn motionStep(left: number): number = left > 320 ? 320 : left > 160 ? 160 : left > 80 ? 80 : 40
 
 members App
   state visualFrame: VisualFrame = VisualFrame(session="", signature="", asks=[], finds=[], prs=[], holds=false, heldUntil=0, asksEmptied=false, findsEmptied=false, deadline=0)
-  derive openAsk = expandedRow(asksToOpen, activePlace.asksExpanded, effectiveCollapsed)
-  derive openFind = expandedRow(findsToOpen, activePlace.findsExpanded, effectiveCollapsed)
+  // While the person has another project's row open on a tab, none of the session's own is open there.
+  derive openAsk = listedRowOn(inbox, "asks", stillOpenListed, listedTab) == "" ? expandedRow(inbox.asks, activePlace.asksExpanded, effectiveCollapsed) : ""
+  derive openFind = listedRowOn(inbox, "findings", stillOpenListed, listedTab) == "" ? expandedRow(inbox.findings, activePlace.findsExpanded, effectiveCollapsed) : ""
   derive sessionFeedbacks = localFeedbacks.filter(f => f.session == selectedSession)
   derive feedbackKey = sessionFeedbacks.map(f => `${f.sequence}:${f.row}:${f.version}:${f.pending}:${f.failed}:${f.text}`).join("|")
   derive motionKey = `${selectedSession}:${inbox.rowVersion}:${inbox.prVersion}:${openAsk}:${openFind}:${selectedPr}:${viewport.prefersReducedMotion}:${isSendingRow}:${submittedKey}:${feedbackKey}`
