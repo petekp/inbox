@@ -160,6 +160,25 @@ const statusLine = (s: Session, now: number, is: 'fresh' | 'old' = 'fresh') => {
 }
 
 for (const kind of KINDS) {
+  test(`${kind.name} stays out beside an open on its row, and sends nothing when pressed again`, async () => {
+    const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...kind.start, fetchedAt: 1 })
+    const open = kind.open ?? { action: 'pr-open', ref: FIX_REF }
+    await press(t.host, kind.press, false, NO_HOLDS)
+    await press(t.host, open, false, NO_HOLDS)
+    const opened = await t.host.read()
+    const now = await t.host.now()
+    const rowId = pressRowId(kind.press)
+    const last = opened.lastActions[rowId]
+    if (last?.result?.action !== open.action) throw new Error('The open is not on the row')
+    const opening: LastAction = { ...last, result: { ...last.result, state: 'pending' } }
+
+    for (const s of [opened, { ...opened, lastActions: { ...opened.lastActions, [rowId]: opening } }])
+      expect(kind.plan(s, now)).toEqual({ label: kind.button, isOut: true })
+    const sent = t.delivered.length
+    await press(t.host, kind.press, false, NO_HOLDS)
+    expect(t.delivered.length).toBe(sent)
+  })
+
   test(`${kind.name} pressed on the Status page reads ${kind.working} there until the reply, whatever a read shows meanwhile`, async () => {
     const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...kind.start, fetchedAt: 1 })
     await press(t.host, kind.press, false, NO_HOLDS)

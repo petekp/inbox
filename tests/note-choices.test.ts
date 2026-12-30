@@ -1,6 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { heldAnswerReleased, noteShown, personHere, personPressed } from '../core/runtime/session-presence'
+import { pruned } from '../core/runtime/session-presses'
 import { lookReportedOn, withLook, withLookInput } from '../core/runtime/session-status'
 import { messageTyped } from '../core/runtime/session-turns'
 import { choiceId } from '../core/domain/choices'
@@ -144,12 +145,32 @@ for (const [[host, opened], ended] of ENDS)
         return deciding(typed(open, act, over), 'Sync runs hourly', madeAt)
       }
       const nextLook = (s: Session) => ({ shownSince: act + 10 * MINUTE, s: opened(s, act + 10 * MINUTE) })
-      const wasShown = shows(held(), madeAt + MINUTE, look)
+
+      test('moves nothing, whether it is new or replaces one the note lists', () => {
+        const open = opened(noted(), NOW + MINUTE)
+        const before = drawn(open, act, look)
+        expect(before).toMatchObject({ title, decided: ['Photos stay out.'] })
+        for (const what of ['Sync runs hourly', 'Out stay photos']) {
+          const after = pruned(deciding(open, what, madeAt), madeAt)
+          expect(drawn(after, madeAt + MINUTE, look)).toEqual(before)
+          const left = { ...look, listInput: withPointerOnNote(over, false, madeAt + MINUTE) }
+          expect(drawn(after, madeAt + MINUTE + 1, left)).toEqual(before)
+          expect(drawn(after, madeAt + MINUTE + FOLD_QUIET_MS, left)?.decided).toContain(`${what}.`)
+        }
+      })
+
+      test('stays out however many messages and presses come after it', () => {
+        const s = held()
+        const before = drawn(s, madeAt + 1, look)
+        const moves = Array.from({ length: 30 }, (_, n) => madeAt + (n + 1) * 1000)
+        const moved = moves.reduce((x, at) => typed(x, at, over), s)
+        expect(drawn(moved, madeAt + MINUTE, look)).toEqual(before)
+      })
 
       test('shows at the next look when this one kept it out, and only then', () => {
         const next = nextLook(ended(held(), act + 2 * MINUTE, over))
         const at = next.shownSince + MINUTE
-        expect(shows(next.s, at, next)).toBe(!wasShown)
+        expect(shows(next.s, at, next)).toBe(true)
         const last = nextLook(ended(next.s, at, { since: at, last: at }))
         expect(shows(last.s, at + MINUTE, { shownSince: at + MINUTE })).toBe(false)
       })
@@ -158,13 +179,13 @@ for (const [[host, opened], ended] of ENDS)
         const back = act + 3 * MINUTE
         const again = opened(ended(held(), act + 2 * MINUTE, over), back)
         const next = nextLook(ended(again, back + MINUTE, over, back))
-        expect(shows(next.s, next.shownSince + 1, next)).toBe(!wasShown)
+        expect(shows(next.s, next.shownSince + 1, next)).toBe(true)
       })
 
       test('does not count as seen for the moment between the pointer leaving and the look ending', () => {
         const left = withPointerOnNote(over, false, act + 2 * MINUTE)
         const next = nextLook(ended(held(), act + 2 * MINUTE + LOOK_MIN_MS - 1, left))
-        expect(shows(next.s, next.shownSince + 1, next)).toBe(!wasShown)
+        expect(shows(next.s, next.shownSince + 1, next)).toBe(true)
       })
 
       test('shows at the next look when the session was saved and loaded in between', () => {
@@ -174,7 +195,7 @@ for (const [[host, opened], ended] of ENDS)
         const isSeenHere = host === HOSTS[0][0]
         const end = act + 2 * MINUTE
         const next = nextLook(isSeenHere ? withLook(loaded, false, end, {}) : ended(loaded, end, over))
-        expect(shows(next.s, next.shownSince + 1, next)).toBe(!wasShown)
+        expect(shows(next.s, next.shownSince + 1, next)).toBe(true)
       })
 
       test('counts as seen once the note without the pointer has shown it', () => {
@@ -187,7 +208,7 @@ for (const [[host, opened], ended] of ENDS)
         const moved = pressed(typed(held(), act + MINUTE, over), act + 2 * MINUTE, over)
         const left = withPointerOnNote(over, false, act + 3 * MINUTE)
         const now = act + 3 * MINUTE + FOLD_QUIET_MS
-        expect(shows(moved, now, { ...look, listInput: left }) || wasShown).toBe(true)
+        expect(shows(moved, now, { ...look, listInput: left })).toBe(true)
       })
     })
 

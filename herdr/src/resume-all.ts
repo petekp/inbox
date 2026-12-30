@@ -122,7 +122,9 @@ export class ResumeAll {
     const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
     const starts = keys.map(key => {
       const uiPressId = presses.nextId++
-      const queue = provider.entryOf(key)?.queue
+      const entry = provider.entryOf(key)
+      entry?.keepAsked(RESUME, null, versions.get(key) ?? undefined)
+      const queue = entry?.queue
       const checked = (later: ScopeContext, end: UnstartedEnd) => {
         this.sending.delete(key)
         if (end !== 'went-out') queue?.forget('scoped', uiPressId)

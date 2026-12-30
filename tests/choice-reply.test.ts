@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { choiceId } from '../core/domain/choices'
 import { parseStatus } from '../core/domain/status'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
-import { DECIDED_KEPT } from '../core/domain/status-limits'
+import { DECIDED_SAVED } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
 import { rowVersion } from '../core/domain/preconditions'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
@@ -286,12 +286,12 @@ test('a choice that left keeps the selection beside it for that visit, and none 
 test('newer choices never push out one whose field is open', async () => {
   const { host, choice, id, view, decide } = await away(ACCEPTED, withNoAbsence)
   await host.update(async s => ({ ...s, heldRows: [id] }))
-  for (let n = 0; n < DECIDED_KEPT + 1; n++) await decide(`DECIDED: Choice${n} kept`)
+  for (let n = 0; n < DECIDED_SAVED; n++) await decide(`DECIDED: Choice${n} kept`)
   expect(textsOf(await view(holding(id)))).toContain(`${choice.what}.`)
 
   await host.update(async s => ({ ...s, heldRows: [] }))
   await decide('DECIDED: The last one')
-  expect((await host.read()).ledger.overview?.decided).toHaveLength(DECIDED_KEPT)
+  expect((await host.read()).ledger.overview?.decided).toHaveLength(DECIDED_SAVED)
 })
 
 test('folding the note closes the field on its choice and keeps the words', async () => {

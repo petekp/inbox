@@ -378,17 +378,17 @@ function pressEffects(screen: PanelScreen, line: Line, press: RowPress | PrPress
 
 /**
  * `line` while a press on it is out that the view does not show yet, so the key shows its press in its own draw: the
- * buttons of the press's action draw out, the age reads `SENDING`, and the status reads what `unshownPressFeedback`
+ * buttons of every press out draw out, the age reads `SENDING`, and the status reads what `unshownPressFeedback`
  * gives. A line of the PRs tab's own buttons has no age. A settled line's Undo reads `SENDING` in its age's place.
  */
 export function withUnshownPress(line: Line, screen: PanelScreen, ui: PanelUi): Line {
   const outOf = (p: PanelPress | null | undefined) => {
     if (!p || !isSentPress(p)) return null
-    const out = unshownPressOut(ui.pressesOut, screen.view, pressRowId(p))
-    return out && actionId(p) === out.action ? out : null
+    return unshownPressOut(ui.pressesOut, screen.view, pressRowId(p), actionId(p))
   }
   if (line.settled) return outOf(line.settled.undo) ? { ...line, isSending: true } : line
-  const pressed = line.buttons.find(b => outOf(b.press))
+  const pressId = Math.max(...line.buttons.map(b => outOf(b.press)?.pressId ?? -Infinity))
+  const pressed = line.buttons.find(b => outOf(b.press)?.pressId === pressId)
   const out = outOf(pressed?.press)
   if (!pressed || !out || !isSentPress(pressed.press))
     return line.row?.feedback?.is === 'sending' ? { ...line, isSending: true } : line
