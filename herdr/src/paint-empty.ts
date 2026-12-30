@@ -31,20 +31,22 @@ export function emptyEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
 
 /**
  * An empty tab's text at the start of the list, on the headings' edge, then what sits under it. Over the list of
- * projects its title is the page's heading. Else a title that stands alone is muted. The mark follows the title, in a
+ * projects its title is the page's heading, on one line, so the list starts at the same place on every tab. Else a title that stands alone is muted. The mark follows the title, in a
  * place kept while it does not run.
  */
 function topTextEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { empty, titleMark, under } = b
-  const isHeading = b.isOverList === true || empty.hint !== null
+  const isOverList = b.isOverList === true
+  const isHeading = isOverList || empty.hint !== null
   const mark = { text: titleMark?.isRunning ? RUNNING_MARK : '', tone: null, isRunning: titleMark?.isRunning === true }
   const title = div()
     .min_w(0)
-    .whitespace_normal()
+    .when(!isOverList, e => e.whitespace_normal())
+    .when(isOverList, e => e.truncate())
     .text_color(isHeading ? t.foreground : t.muted)
     .when(isHeading, e => e.font_semibold())
-    .when(b.isOverList === true, e => e.text_size(HEAD_TEXT).line_height(HEAD_LINE))
+    .when(isOverList, e => e.text_size(HEAD_TEXT).line_height(HEAD_LINE))
     .child(empty.title)
   const mutedEl = (text: string) => div().whitespace_normal().text_color(t.muted).child(text)
 

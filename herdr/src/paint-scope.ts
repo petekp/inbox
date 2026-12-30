@@ -330,7 +330,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   next.timeLeft = timeLeftDraws(moved.blocks, last.timeLeft, now)
   paint.timeLeft = next.timeLeft
 
-  const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, ui.tab) ?? 'all')
+  const pageList = projects?.listed && ui.tab !== 'overview' ? 'projects' : ui.tab
+  const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, pageList) ?? 'all')
   paint.selected = selectedIn(shown)
   const { revealed } = page
   /** The block to scroll into view as the page comes on screen, or null. */

@@ -1,18 +1,11 @@
 import { beforeEach, expect, test } from 'bun:test'
 
-import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
-import { herdrEnvelope } from '../../core/remote/herdr-envelope'
-import { demoSession } from '../../core/view/demo'
-import { emptySession } from '../../core/view/session-files'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
-import type { Session } from '../../types'
 import {
   HERE,
   LEAD,
   SAME_ID,
   WORKER,
-  type Agent,
-  type Panel,
   activePage,
   buttonOf,
   changedWhileHidden,
@@ -24,7 +17,6 @@ import {
   openedOn,
   paintUpdate,
   pathOf,
-  placeOf,
   pressesSent,
   reread,
   scopedRow,
@@ -34,102 +26,26 @@ import {
   toAll,
   toTab,
 } from './agents'
-import { AGENT, NOW } from './fixtures'
-import { allOf, copyPlace, sessionFiles, setExtraTerminals, typeIn, type Painted } from './gpui-stand-in'
+import { AGENT } from './fixtures'
+import { allOf, copyPlace, sessionFiles, setExtraTerminals, typeIn } from './gpui-stand-in'
+import {
+  HERE_EMPTY,
+  MINUTE,
+  labelled,
+  listedBut,
+  listedOn,
+  onEmptyPage,
+  openRow,
+  pressProject,
+  rowOn,
+  save,
+  settled,
+  shown,
+  textOf,
+  titleOf,
+} from './project-pages'
 
 beforeEach(startedAfresh)
-
-const MINUTE = 60_000
-const demo = demoSession(NOW, AGENT)
-
-type Waiting = {
-  asks?: readonly string[]
-  finds?: readonly string[]
-  at?: number
-  permission?: string
-  question?: string
-  hasStatus?: true
-}
-
-function save(a: Agent, { asks = [], finds = [], at = now() - MINUTE, permission, question, hasStatus }: Waiting = {}) {
-  const base = emptySession()
-  const items = demo.ledger.items.filter(i => asks.includes(i.id)).map(i => ({ ...i, at }))
-  const findings = demo.ledger.findings.filter(f => finds.includes(f.id)).map(f => ({ ...f, at }))
-  const session: Session = {
-    ...base,
-    place: placeOf(a),
-    ledger: {
-      ...base.ledger,
-      items,
-      findings,
-      ...(hasStatus && demo.ledger.overview && { overview: { ...demo.ledger.overview, children: [] } }),
-    },
-  }
-  const envelope = {
-    host: 'claude-code' as const,
-    agent: AGENT,
-    sessionId: a.id,
-    writtenAt: now(),
-    remoteActions: REMOTE_ACTIONS,
-    terminal: a.address.replace(/^.*\//, ''),
-    ...(permission && { openDialog: 'permission' as const, openDialogText: permission }),
-    ...(question && { openDialog: 'question' as const, openDialogText: question }),
-  }
-  sessionFiles.set(pathOf(a), JSON.stringify(herdrEnvelope(envelope, session)))
-}
-
-async function onEmptyPage(waiting: [Agent, Waiting][], tab: 'needsYou' | 'findings' = 'needsYou'): Promise<Panel> {
-  const panel = await openedOn(HERE)
-  for (const a of [HERE, LEAD, SAME_ID, WORKER]) save(a)
-  for (const [a, rows] of waiting) save(a, rows)
-  await reread(panel)
-  toTab(panel, tab)
-  settled(panel)
-  return panel
-}
-
-function settled(panel: Panel) {
-  panel.paint()
-  later(1_000)
-  panel.paint()
-}
-
-const shown = (panel: Panel) => {
-  panel.paint()
-  return panel.panel.blocks.map(b => {
-    if (b.kind === 'empty') return [b.empty.title, b.empty.hint]
-    if (b.kind === 'listed') return `listed ${b.name}`
-    return b.kind === 'row' ? `row ${b.id}` : b.kind
-  })
-}
-const rowOn = (panel: Panel, id: string) => {
-  const block = panel.panel.blocks.find(b => `row ${b.id}` === id)
-  if (block?.kind !== 'row') throw new Error(`${id} is not drawn`)
-  return block
-}
-const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
-const titleOf = (panel: Panel) => textOf(found(panel.paint(), 'page-title'))
-
-const labelled = (panel: Panel, label: string) => {
-  const node = allOf(panel.paint()).find(n => n.label === label)
-  if (!node) throw new Error(`${label} is not drawn`)
-  return node
-}
-const listedOn = (panel: Panel, name: string) => {
-  const block = panel.panel.blocks.find(b => b.kind === 'listed' && b.name === name)
-  if (block?.kind !== 'listed') throw new Error(`${name} is not listed`)
-  return block
-}
-const pressProject = (panel: Panel, name: string) =>
-  panel.click(found(panel.paint(), `press ${listedOn(panel, name).id}`))
-
-const HERE_EMPTY = ['Nothing needed in t1', null]
-const NAMES = ['box-2-t1', 't1', 't7', 't8']
-const listedBut = (...waiting: string[]) => NAMES.filter(n => !waiting.includes(n)).map(n => `listed ${n}`)
-const openRow = (panel: Panel, row: string) => {
-  panel.click(found(panel.paint(), row))
-  settled(panel)
-}
 
 test('an empty Asks tab lists the projects, the one that waits first, and its question opens in place and is answered there', async () => {
   const panel = await onEmptyPage([[WORKER, { asks: ['d11', 'd12'] }]])
@@ -547,4 +463,40 @@ test('a coordinator’s empty tab lists the projects while a session it runs wai
   settled(panel)
   expect(shown(panel)[0]).toEqual(['Nothing found in t8', null])
   expect(shown(panel).slice(2)).toEqual(listedBut('t7'))
+})
+
+test('an answer on a coordinator’s empty tab leaves the next question of the session it runs closed', async () => {
+  const panel = await openedOn(LEAD)
+  for (const a of [LEAD, HERE, SAME_ID]) save(a)
+  save(WORKER, { asks: ['d11', 'd12'] })
+  await reread(panel)
+  toTab(panel, 'findings')
+  settled(panel)
+  panel.click(buttonOf(panel, scopedRow(WORKER, 'd11'), 'Flick'))
+  await panel.settle()
+
+  save(WORKER, { asks: ['d12'] })
+  await reread(panel)
+  later(10_000)
+  settled(panel)
+  expect(shown(panel)).toContain(scopedRow(WORKER, 'd12'))
+  expect(rowOn(panel, scopedRow(WORKER, 'd12')).isSelected).toBe(false)
+})
+
+test('a list scrolled on one empty tab is scrolled the same on the next, and Status keeps its own place', async () => {
+  const panel = await onEmptyPage([])
+  const scroll = () => {
+    const list = found(panel.paint(), 'inbox-list')
+    if (!list.scroll) throw new Error('the list tracks no scroll position')
+    return list.scroll
+  }
+  scroll().y = 40
+  for (const tab of ['findings', 'prs'] as const) {
+    toTab(panel, tab)
+    settled(panel)
+    expect(scroll().y).toBe(40)
+  }
+  toTab(panel, 'overview')
+  settled(panel)
+  expect(scroll().y).toBe(0)
 })

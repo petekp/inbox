@@ -204,7 +204,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const nearRowIds = (result: ScopedDrawResult) => {
     const isWithCursor = (ids: string[]) => result.selectedKey !== null && ids.includes(result.selectedKey)
     const alone = projectIdsOf(result).map(id => [id])
-    return [...(result.under?.rowIdsByTab ?? []), ...alone].find(isWithCursor) ?? rowIdsOf(result)
+    return [...alone, ...(result.under?.rowIdsByTab ?? [])].find(isWithCursor) ?? rowIdsOf(result)
   }
   const { selectedKey } = inputs
   const first = render(selectedKey)

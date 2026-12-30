@@ -1,13 +1,12 @@
 import { div } from 'gpui-kit'
 import type { Context, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { HELD_STEP_LINES } from '../../core/view/projects-page'
 import { padOf } from './paint-gaps'
 import { markEl } from './paint-parts'
 import { pressLayers } from './paint-press-layers'
 import { partsOf } from './paint-status-line'
 import { stepLineEl } from './paint-step-line'
-import { CONTROL_GAP, INSET, LINE_HEIGHT, MARK_W } from './paint-theme'
+import { CONTROL_GAP, INSET, MARK_W } from './paint-theme'
 import type { Paint } from './paint-theme'
 import type { ListedBlock, ProjectLead } from './project-block'
 
@@ -44,15 +43,17 @@ export function leadEl(
     .children(line === null ? [] : [stepLineEl(`lead ${id}`, line, isQuiet, p).ml(INSET)])
 }
 
-/** A project with no open question, on an empty tab. A press opens its page, or the question that waits in it. */
+/**
+ * A project with no open question, on an empty tab. A press opens its page, or the question that waits in it. Its words
+ * take one line, so no row under it moves as it goes from one step to the next.
+ */
 export function listedEl(b: ListedBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { does, words } = b
   const { partEl } = partsOf('listed', b.id, b.mark, p)
   const wordsEl = div()
-    .whitespace_normal()
-    .max_h(HELD_STEP_LINES * LINE_HEIGHT)
-    .overflow_hidden()
+    .min_w(0)
+    .truncate()
     .text_color(t.muted)
     .child(words ?? '')
   const line = v_flex()

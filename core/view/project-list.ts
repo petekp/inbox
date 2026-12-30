@@ -56,6 +56,7 @@ const FORM = {
   quiet: (p: { id: string }) => `quiet ${p.id}`,
   oneLine: (p: { id: string }) => `one line ${p.id}`,
   row: (id: string) => `row ${id}`,
+  lead: (key: SessionKey) => `lead ${key}`,
 }
 
 /** How `label` names each state. */
@@ -72,12 +73,18 @@ const isStop = (r: CardRow): boolean => r.is === 'ask' && r.row.ask.kind === 'st
 /** A project shows one row, so what the person can answer here comes before an agent that waits in its own terminal. */
 const waitRank = (r: CardRow): number => (isStop(r) ? 2 : r.is === 'agent' ? 1 : 0)
 
-const latestFirst = (a: ScopedStatusNode, b: ScopedStatusNode): number =>
-  Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt
-
-/** The session whose goal a project's line shows: its coordinator that has a goal, else the session that worked last. */
-function leadOf(nodes: readonly ScopedStatusNode[]): ScopedStatusNode | undefined {
-  const latest = [...nodes].sort(latestFirst)
+/**
+ * The session whose goal a project's line shows: its coordinator that has a goal, else the session that worked last. Of
+ * two that both work or both rest, the one that `wasLead` stays, so a save in the other does not swap them.
+ */
+function leadOf(
+  nodes: readonly ScopedStatusNode[],
+  wasLead: (n: ScopedStatusNode) => boolean,
+): ScopedStatusNode | undefined {
+  const latest = [...nodes].sort(
+    (a, b) =>
+      Number(b.isWorking) - Number(a.isWorking) || Number(wasLead(b)) - Number(wasLead(a)) || b.writtenAt - a.writtenAt,
+  )
 
   return latest.find(n => isCoordinator(n) && n.steps.length > 0) ?? latest[0]
 }
@@ -93,11 +100,12 @@ const stepOn = ({ steps }: ScopedStatusNode): SummaryStep | undefined => {
   return underWay.find(s => s.isRunning) ?? underWay[0]
 }
 
+/** A coordinator's step is under way also while only a session it runs works. */
 function wordsOf(row: CardRow | null, state: ProjectState, lead: ScopedStatusNode, { now }: Project): string {
   if (row) return row.is === 'agent' ? row.agent.title : row.row.ask.title
-  const step = state === 'working' && lead.isWorking ? stepOn(lead)?.name : undefined
+  const isOnStep = state === 'working' && (lead.isWorking || isCoordinator(lead))
 
-  return step ?? now.text ?? sessionSentence(lead) ?? PROJECTS_COPY.idle
+  return (isOnStep && stepOn(lead)?.name) || (now.unread ?? now.text ?? sessionSentence(lead) ?? PROJECTS_COPY.idle)
 }
 
 /**
@@ -141,7 +149,10 @@ export function projectList(
   }
   const listed = all.flatMap((project): ListedProject[] => {
     const { id, name, owner, goals, quiet } = project
-    const lead = leadOf([...goals, ...quiet].flatMap(g => nodes.get(g.sessionKey) ?? []))
+    const lead = leadOf(
+      [...goals, ...quiet].flatMap(g => nodes.get(g.sessionKey) ?? []),
+      n => isKept(FORM.lead(n.sessionKey)),
+    )
     if (!lead) return []
     const row = waitingIn(project)
     const line = lineOf(lead)
@@ -149,6 +160,7 @@ export function projectList(
     const restingState = isWorking ? 'working' : line?.isReached ? 'done' : 'idle'
     const state = row === null ? restingState : isStop(row) ? 'stopped' : 'asks'
     const isAtRest = state === 'idle' || state === 'done'
+    const isAllSaidByName = isAtRest && project.now.unread === null
     const wasListed = isKept(id)
     const isOpened = row !== null && inUse.has(row.id)
     const words = wordsOf(row, state, lead, project)
@@ -163,7 +175,7 @@ export function projectList(
         words,
         line,
         isQuiet: wasListed ? isKept(FORM.quiet(project)) : isAtRest,
-        isOneLine: !isOpened && (wasListed ? isKept(FORM.oneLine(project)) : isAtRest),
+        isOneLine: !isOpened && (wasListed ? isKept(FORM.oneLine(project)) : isAllSaidByName),
         opens: lead.sessionKey,
         row,
       },
@@ -189,6 +201,7 @@ export function projectList(
     order: orderWith(
       projects.flatMap(p => [
         p.id,
+        FORM.lead(p.opens),
         ...(p.isQuiet ? [FORM.quiet(p)] : []),
         ...(p.isOneLine ? [FORM.oneLine(p)] : []),
         ...(p.row ? [FORM.row(p.row.id)] : []),

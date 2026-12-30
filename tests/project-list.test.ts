@@ -91,6 +91,34 @@ describe('projectList', () => {
     })
   })
 
+  test('keeps the goal of one of two working sessions as the other saves, until it stops', () => {
+    const repo = 'tidehouse/harbor'
+    const at = (id: string, writtenAt: number, isTurnRunning = true) =>
+      session(id, null, { repo, writtenAt, isTurnRunning, state: isTurnRunning ? 'running' : 'idle' })
+    const first = listOf([at('one', 6_000), at('two', 5_000)])
+    const opensOf = (...both: SessionSummary[]) => projectIn(listOf(both, { order: first.order }), 'harbor').opens
+
+    expect(projectIn(first, 'harbor').opens).toBe(keyOf('one'))
+    expect(opensOf(at('one', 6_000), at('two', 9_000))).toBe(keyOf('one'))
+    expect(opensOf(at('one', 6_000, false), at('two', 9_000))).toBe(keyOf('two'))
+  })
+
+  test('says a coordinator’s step while only the session it runs works', () => {
+    const repo = 'tidehouse/harbor'
+    const lead = session('lead', null, { repo, state: 'idle', steps: [step('Paint', 'under-way')] })
+    const run = session('run', 'lead', { repo, state: 'running', isTurnRunning: true })
+
+    expect(projectIn(listOf([lead, run]), 'harbor')).toMatchObject({ state: 'working', words: 'Paint' })
+  })
+
+  test('says that a project can’t be reached', () => {
+    expect(projectIn(listOf([idle('away', { state: 'unreachable' })]), 'away')).toMatchObject({
+      words: 'unreachable',
+      isOneLine: false,
+      isQuiet: true,
+    })
+  })
+
   test('is empty while the person has no other project', () => {
     expect(listOf([]).projects).toEqual([])
   })

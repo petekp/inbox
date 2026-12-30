@@ -5,7 +5,7 @@ import type { Context, Element, Entity } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { Block } from './blocks'
-import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
+import { LIST_PLACES, SessionPlaces, type ListPlace, type PageList } from './list-places'
 import type { DrawMemory } from './draw-memory'
 import type { PaneContext } from './paint-context'
 import { scrollFadeEl } from './paint-chrome'
@@ -252,9 +252,9 @@ export class ListScroll {
     this.watch(cx, place)
   }
 
-  /** The place of `tab` of the session `homeKey` names. */
-  placeOf(homeKey: HomeKey, tab: ShownTab): ListPlace {
-    const { place, taken } = this.sessions.of(homeKey, tab)
+  /** The place of `list` of the session `homeKey` names. */
+  placeOf(homeKey: HomeKey, list: PageList): ListPlace {
+    const { place, taken } = this.sessions.of(homeKey, list)
     for (const other of taken) this.startOver(other)
     return place
   }
@@ -264,7 +264,7 @@ export class ListScroll {
     this.startOver(this.placeOf(homeKey, tab))
   }
 
-  /** Scrolls every tab of a session to its top. */
+  /** Scrolls every list of a session to its top. */
   startSessionOver(homeKey: HomeKey): void {
     for (const place of this.sessions.allOf(homeKey)) this.startOver(place)
   }
