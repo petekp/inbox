@@ -1381,13 +1381,13 @@ function arrivedReply(c, lastActions) {
 }
 var isReplyMissing = (c, lastActions) => laterReply(c, lastActions) !== null && arrivedReply(c, lastActions) === null;
 function unsentAnswers(closed, lastActions) {
-  const isUnsent = (c) => {
+  const isUnsent2 = (c) => {
     const last = lastActions[c.id];
     const state = last?.at === c.at ? last.delivery?.state : void 0;
     const isOwnUnsent = c.how === "answered" && (state === "held" || state === "queued" || state === "failed");
     return isOwnUnsent || isReplyMissing(c, lastActions);
   };
-  return new Set(closed.filter(isUnsent).map((c) => c.id));
+  return new Set(closed.filter(isUnsent2).map((c) => c.id));
 }
 function closedAnswers(closed, lastActions) {
   const replies = closed.flatMap((c) => {
@@ -3742,6 +3742,9 @@ function queuedSentAt(last) {
 function isQueuedAt(last, now) {
   return last?.delivery?.state === "queued" && now - queuedSentAt(last) >= QUEUED_AFTER_MS;
 }
+function isUnsent(last) {
+  return last.delivery?.state === "held" && last.delivery.waitsForMessage === true;
+}
 function pendingDeliveryAt(last, now) {
   if (last?.delivery?.state === "held") return last.delivery.waitsForMessage ? "waiting" : "held";
   if (last?.delivery?.state === "unconfirmed") return "unconfirmed";
@@ -4143,8 +4146,8 @@ function upgradeLedger(ledger) {
   return withUnsentDoneOpen(upgradeShape(ledger));
 }
 function withUnsentDoneOpen(ledger) {
-  const isUnsent = ({ doneNotification }) => doneNotification !== void 0 && "error" in doneNotification && doneNotification.error !== void 0 && !doneNotification.id.endsWith(":blocked");
-  return ledger.closed.filter(isUnsent).reduce((l, c) => reopenItem(l, c.id), ledger);
+  const isUnsent2 = ({ doneNotification }) => doneNotification !== void 0 && "error" in doneNotification && doneNotification.error !== void 0 && !doneNotification.id.endsWith(":blocked");
+  return ledger.closed.filter(isUnsent2).reduce((l, c) => reopenItem(l, c.id), ledger);
 }
 function upgradeShape(ledger) {
   const {
@@ -4872,6 +4875,12 @@ function isMaybeStale(ledger) {
 function bandCounts(view) {
   return ROW_TABS.map((t) => ({ id: t.id, label: t.label, count: view[t.id].count })).filter((c) => c.count > 0);
 }
+function unsentText(lastActions) {
+  const [first, ...others] = Object.values(lastActions).filter(isUnsent);
+  if (!first) return null;
+  const words3 = others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
+  return deliveryLabel("waiting", words3);
+}
 function dialogWaitText(agent, kind) {
   return kind === "question" ? `${agent} is waiting for your answer` : `${agent} is waiting for your permission`;
 }
@@ -5568,21 +5577,22 @@ function statusLine(stop, dialogs, input) {
   if (stop) return stopLine(stop);
   const dialog = dialogs[0];
   if (dialog) return clipLabel(dialogLine(dialog), HERDR_VALUE_CHARS);
-  const { firstAsk, asks, findings, focus, stale } = input;
+  const { firstAsk, asks, findings, focus, idle } = input;
   if (firstAsk !== null) return asks > 1 ? `${asks} \xB7 ${firstAsk}` : firstAsk;
   const findingsText = findings === 0 ? null : `${findings} finding${findings === 1 ? "" : "s"}`;
-  return [stale, focus, findingsText].filter(Boolean).join(" \xB7 ");
+  return clipLabel([idle, focus, findingsText].filter(Boolean).join(" \xB7 "), HERDR_VALUE_CHARS);
 }
 function focusOf(head) {
   return head ? drawableText(head.description || head.title) : null;
 }
 function herdrTokens(ledger, stop, view, dialogs) {
+  const staleText = isMaybeStale(view.sync.ledger) ? MAYBE_STALE_TEXT : null;
   const input = {
     firstAsk: [...view.needsYou.questions, ...view.needsYou.tasks].find(isWaitingRow)?.title ?? null,
     asks: view.needsYou.count,
     findings: view.findings.count,
     focus: focusOf(ledger.overview?.head ?? null),
-    stale: bandCounts(view).length === 0 && isMaybeStale(view.sync.ledger) ? MAYBE_STALE_TEXT : null
+    idle: bandCounts(view).length > 0 ? null : unsentText(view.lastActions) ?? staleText
   };
   const focus = input.focus ? clipLabel(input.focus, HERDR_VALUE_CHARS) : null;
   const counts = ROW_TABS.map((t) => {

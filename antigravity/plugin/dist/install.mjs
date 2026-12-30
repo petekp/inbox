@@ -74,62 +74,6 @@ function joinPath(base, ...names) {
 // ../core/view/banners.ts
 var NEXT_BUILD_MARK = ".next-build";
 
-// ../core/view/tabs.ts
-var TAB_NAMES = [
-  { id: "overview", label: "Status", symbol: "\u{1F9ED}" },
-  { id: "needsYou", label: "Asks", symbol: "\u{1F64B}" },
-  { id: "findings", label: "Finds", symbol: "\u{1F50D}" },
-  { id: "prs", label: "PRs", symbol: "\u{1F500}" }
-];
-var numbered = (tabs) => tabs.map((t, n) => ({ ...t, hotkey: String(n + 1) }));
-var SHOWN_TABS = numbered(TAB_NAMES);
-function isRowTab(tab) {
-  return tab !== "overview";
-}
-var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
-
-// ../core/domain/clipboard-steps.ts
-var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
-var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
-var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
-var TEXT_FORMS = [
-  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
-  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
-];
-var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
-
-// ../core/domain/open-targets.ts
-var types = (names) => new Set(names.trim().split(/\s+/));
-var SHOWN_TYPES = types(`
-  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
-  properties lock diff patch tex bib srt vtt plist
-  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
-  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
-  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
-  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
-`);
-var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
-var GONE_CODE = 3;
-var FIND = `
-is_set_in_finder() {
-  [ -x /usr/bin/xattr ] || return 1
-  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
-  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
-  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
-  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
-  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
-}
-real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
-real=\${real%end}
-[ -e "$real" ] || exit ${GONE_CODE}
-if [ ! -f "$real" ]; then kind=folder
-elif [ -x "$real" ]; then kind=program
-elif is_set_in_finder "$real"; then kind=own-app
-else kind=file
-fi
-printf '%s\\n%s\\nend' "$kind" "$real"
-`;
-
 // ../core/domain/status-limits.ts
 var DECIDED_KEPT = 10;
 var DECIDED_SAVED = 2 * DECIDED_KEPT;
@@ -287,6 +231,48 @@ onto in on of for with it use`.split(/\s+/)
 var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
 var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
 var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+
+// ../core/domain/clipboard-steps.ts
+var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
+var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
+var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
+var TEXT_FORMS = [
+  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
+  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
+];
+var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
+
+// ../core/domain/open-targets.ts
+var types = (names) => new Set(names.trim().split(/\s+/));
+var SHOWN_TYPES = types(`
+  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
+  properties lock diff patch tex bib srt vtt plist
+  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
+  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
+`);
+var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+var GONE_CODE = 3;
+var FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
+if [ ! -f "$real" ]; then kind=folder
+elif [ -x "$real" ]; then kind=program
+elif is_set_in_finder "$real"; then kind=own-app
+else kind=file
+fi
+printf '%s\\n%s\\nend' "$kind" "$real"
+`;
 
 // ../core/domain/ledger-expiry.ts
 var STALE_AFTER = 12;
@@ -561,6 +547,20 @@ var READ_STEPS = MAX_STEPS + 3;
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
 
+// ../core/view/tabs.ts
+var TAB_NAMES = [
+  { id: "overview", label: "Status", symbol: "\u{1F9ED}" },
+  { id: "needsYou", label: "Asks", symbol: "\u{1F64B}" },
+  { id: "findings", label: "Finds", symbol: "\u{1F50D}" },
+  { id: "prs", label: "PRs", symbol: "\u{1F500}" }
+];
+var numbered = (tabs) => tabs.map((t, n) => ({ ...t, hotkey: String(n + 1) }));
+var SHOWN_TABS = numbered(TAB_NAMES);
+function isRowTab(tab) {
+  return tab !== "overview";
+}
+var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
+
 // ../core/view/help.ts
 var FINDING_GROUPS = {
   issue: { title: "Issues", mark: "\u25B2", tone: "issue" },
@@ -653,14 +653,6 @@ var MARK_LEGEND = [
   }
 ];
 
-// ../core/view/marks.ts
-var NO_BREAK_SPACE = String.fromCharCode(160);
-
-// ../core/view/timing.ts
-var COMPARE_LIMIT_MS = 30 * 6e4;
-var RUNNING_FRAME_MS = 300;
-var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
-
 // ../core/view/response.ts
 var RESPONSE_ARROW = {
   stem: { from: [2, 1.5], to: [2, 5.3], control: [2, 7.3], corner: [4, 7.3], tip: [10, 7.3] },
@@ -671,6 +663,14 @@ var at = ([x, y]) => `${x} ${y}`;
 var RESPONSE_ARROW_D = (({ stem: stem2, head }) => `M${at(stem2.from)}L${at(stem2.to)}Q${at(stem2.control)} ${at(stem2.corner)}L${at(stem2.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(
   RESPONSE_ARROW
 );
+
+// ../core/view/marks.ts
+var NO_BREAK_SPACE = String.fromCharCode(160);
+
+// ../core/view/timing.ts
+var COMPARE_LIMIT_MS = 30 * 6e4;
+var RUNNING_FRAME_MS = 300;
+var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 
 // ../core/view/rows.ts
 var QUEUED_RESULT = { text: SUBJECT_MARKS.queued.mark, isRunning: false };

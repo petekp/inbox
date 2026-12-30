@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-30T13:32:57.912Z. 1341454 characters follow.
+// Built at 2026-12-30T14:59:32.401Z. 1342008 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -3615,6 +3615,9 @@ function queuedSentAt(last) {
 }
 function isQueuedAt(last, now) {
   return last?.delivery?.state === "queued" && now - queuedSentAt(last) >= QUEUED_AFTER_MS;
+}
+function isUnsent(last) {
+  return last.delivery?.state === "held" && last.delivery.waitsForMessage === true;
 }
 function pendingDeliveryAt(last, now) {
   if (last?.delivery?.state === "held")
@@ -12808,6 +12811,13 @@ function isMaybeStale(ledger) {
 function nothingText(ledger, current = NOTHING_NEEDED_TEXT) {
   return { text: isMaybeStale(ledger) ? MAYBE_STALE_TEXT : current, isChecking: ledger.is === "checking" };
 }
+function unsentText(lastActions) {
+  const [first, ...others] = Object.values(lastActions).filter(isUnsent);
+  if (!first)
+    return null;
+  const words = others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
+  return deliveryLabel("waiting", words);
+}
 function dialogWaitText(agent, kind) {
   return kind === "question" ? `${agent} is waiting for your answer` : `${agent} is waiting for your permission`;
 }
@@ -13339,7 +13349,8 @@ function emptyTab(view, look) {
       titleMark: { isRunning: true }
     };
   const shown = look.isOverList ? { title: TITLES_OVER_LIST[look.tab], hint: null } : { title: EMPTY_TITLES[look.tab], hint };
-  const { text, isChecking } = nothingText(view.sync.ledger, shown.title);
+  const unsent = look.tab === "needsYou" ? unsentText(view.lastActions) : null;
+  const { text, isChecking } = unsent === null ? nothingText(view.sync.ledger, shown.title) : { text: unsent, isChecking: false };
   return { title: text, hint: shown.hint, under: null, titleMark: { isRunning: isChecking } };
 }
 
