@@ -155,6 +155,10 @@ members App
     let saved = draftFor(drafts, id)
     let tab = saved.row == "goal" or saved.row.startsWith("choice-") ? "status" : inbox.findings.map(r => r.id).includes(saved.row) ? "findings" : "asks"
     let isInFoldedNote = matchingInbox and not inbox.statusSince.isOpen and inbox.statusSince.decided.map(c => c.id).includes(saved.row)
+    if matchingInbox and tab == "asks" and not inbox.asks.map(r => r.id).includes(saved.row)
+      listedAsk = saved.row
+      listedOn = selectedSession
+      listedTab = tab
     replyId = id
     isReplyJustOpened = true
     apartReply = matchingInbox and settledRows(inbox).includes(saved.row) ? id : ""

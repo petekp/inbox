@@ -67,7 +67,7 @@ component PrPane
               text inbox.prNotice color="tone.needsYou"
           else
             ErrorBanner(text=inbox.prNotice, testId="")
-      if inbox.prEmptyTitle != ""
+      if inbox.prEmptyTitle != "" and inbox.projects.length == 0
         column padding="36px 24px" gap=6 align-items="center"
           text inbox.prEmptyTitle font-weight=600 color="ink.primary" text-align="center"
           if inbox.prEmptyHint != ""

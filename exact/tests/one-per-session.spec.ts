@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
-import { federatedScopedView } from '../bridge/federation'
+import { federatedScopedView } from '../bridge/opened-fleet'
 import { localCatalogId } from '../bridge/local-sessions'
 import { fleetScopeId } from '../view-limits'
 

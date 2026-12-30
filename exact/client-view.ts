@@ -241,6 +241,15 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     isStatusStop(value.statusStop) &&
     isStatusSince(value.statusSince) &&
     list(value.statusNotes, note => record(note) && strings(note, ['kind', 'text'])) &&
+    list(
+      value.projects,
+      project =>
+        record(project) &&
+        strings(project, ['id', 'name', 'owner', 'label', 'words', 'mark', 'markColor', 'opens']) &&
+        ['isQuiet', 'isOneLine'].every(key => typeof project[key] === 'boolean') &&
+        list(project.line, state => typeof state === 'string') &&
+        list(project.rows, isRow),
+    ) &&
     list(value.asks, isRow) &&
     list(value.findings, isRow) &&
     list(value.askGroups, isGroup) &&

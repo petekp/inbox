@@ -21,6 +21,7 @@ import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion, scopedRowsVersion } from './render-version'
 import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
+import type { PageProjects } from './project-list'
 import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
 import { NO_STEPS } from './steps-view'
 import { namedIn } from '../../core/view/go-there'
@@ -254,6 +255,8 @@ export function projectScopedSnapshot(input: {
   isNotTakingPresses?: (key: SessionKey) => boolean
   expectedDigestOf?: (key: SessionKey, rowId: string) => string | undefined
   ownRowOf?: (key: SessionKey, rowId: string) => OwnRow | undefined
+  /** The person's projects, which the page's empty tabs list. */
+  others?: PageProjects | null
 }): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
   const now = input.now ?? Date.now()
   const idOf = input.idOfSessionKey ?? ((k: SessionKey) => createHash('sha256').update(k).digest('hex'))
@@ -378,12 +381,15 @@ export function projectScopedSnapshot(input: {
 
   const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
+  const { projects = [], listed = null } = input.others ?? {}
+  const isListed = projects.length > 0
   const asksEmpty = emptyTab(emptySource, {
     tab: 'needsYou',
     agent: null,
     drawn: asks.length,
     hasBlocker: false,
     unreadSessions: scoped.unreadSessions,
+    listed,
   })
   const findsEmpty = emptyTab(emptySource, {
     tab: 'findings',
@@ -391,6 +397,7 @@ export function projectScopedSnapshot(input: {
     drawn: findings.length,
     hasBlocker: false,
     unreadSessions: scoped.unreadSessions,
+    listed,
   })
   const prsEmpty = emptyTab(emptySource, {
     tab: 'prs',
@@ -398,6 +405,7 @@ export function projectScopedSnapshot(input: {
     drawn: prLines.length,
     isFetchingPrs: false,
     unreadSessions: scoped.unreadSessions,
+    listed,
   })
   const base: Omit<Inbox, 'key'> = {
     rowVersion: scopedRowsVersion(asks, findings, askGroups),
@@ -425,13 +433,16 @@ export function projectScopedSnapshot(input: {
     askGroups,
     findingGroups,
     asksEmptyTitle: asksEmpty?.title ?? '',
-    asksEmptyHint:
-      asksEmpty?.hint ??
-      (scoped.counts.running > 0 ? `${scoped.counts.running} running` : 'All sessions in this scope are clear.'),
+    asksEmptyHint: isListed
+      ? ''
+      : (asksEmpty?.hint ??
+        (scoped.counts.running > 0 ? `${scoped.counts.running} running` : 'All sessions in this scope are clear.')),
     findsEmptyTitle: findsEmpty?.title ?? '',
-    findsEmptyHint:
-      findsEmpty?.hint ?? (scoped.counts.sessions > 0 ? 'Observations across active sessions appear here.' : ''),
+    findsEmptyHint: isListed
+      ? ''
+      : (findsEmpty?.hint ?? (scoped.counts.sessions > 0 ? 'Observations across active sessions appear here.' : '')),
     prLines,
+    projects,
     prNotice: '',
     prNoticeTone: '',
     prEmptyTitle: prsEmpty?.title ?? '',

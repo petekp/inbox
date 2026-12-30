@@ -86,6 +86,7 @@ const server = Bun.serve({
               requested.viewer,
               requested.preferences,
               requested.mode,
+              requested.openRow,
             ),
             requested.schema,
           ),

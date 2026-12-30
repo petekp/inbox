@@ -5,13 +5,12 @@ import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { basename, isAbsolute, resolve } from 'node:path'
 import { hostname } from 'node:os'
 import { runtimeRoot } from '../tools/paths'
-import { projectInbox } from './inbox-projection'
+import { projectInbox, type OtherSessions } from './inbox-projection'
 import { NO_HOLDS } from '../../core/view/timing'
 import { isSessionFile } from '../../core/view/session-files'
 import type { CompanionRequest, CompanionView } from '../../core/remote/companion-protocol'
 import type { ViewPreferences } from './collapse-view'
 import type { CurrentView } from './view'
-import type { NamedFrom } from './row-view'
 import type { Result } from '../app.contract'
 import { entryAttention } from './local-sessions'
 import { sessionDisplayName } from '../../core/domain/session-tree'
@@ -295,7 +294,7 @@ export async function desktopView(
   viewerId: string,
   preferences: ViewPreferences,
   opened: boolean,
-  readNamed?: () => Promise<NamedFrom | null>,
+  others?: OtherSessions,
 ): Promise<CurrentView> {
   const read = (await desktopRequest(binding, {
     version: 1,
@@ -333,7 +332,7 @@ export async function desktopView(
       published: read.session,
       agent: 'Codex',
       signInHost: 'codex',
-      readNamed,
+      others,
       name: sessionDisplayName(read.name),
       connected: true,
       waiting: false,

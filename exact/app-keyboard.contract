@@ -1,4 +1,4 @@
-use firstId, KeyMap, Place from "./model.contract"
+use firstId, KeyMap, Place, rowsIn from "./model.contract"
 
 members App
   resource keyMap = loadKeys() as shape KeyMap else empty()
@@ -20,12 +20,12 @@ members App
               else if k == keyMap.undo
                 undoLatest()
                 preventDefault()
+              else if isListing or nav.tab == "status"
+                inlineKey(k)
               else if nav.tab == "prs"
                 prKey(k)
               else if nav.tab == "asks" or nav.tab == "findings"
                 rowKey(k)
-              else if nav.tab == "status"
-                statusKey(k)
   action rowKey(k: string)
     let rows = nav.tab == "findings" ? inbox.findings : inbox.asks
     let ids = rows.map(r => r.id)
@@ -65,28 +65,42 @@ members App
                   interaction = interaction
         case none
           interaction = interaction
-  action statusKey(k: string)
+  // The keys of a question open in the lines of Status, or in an empty tab's list of projects.
+  action inlineKey(k: string)
     let direction = k == "j" or k == "ArrowDown" ? 1 : k == "k" or k == "ArrowUp" ? -1 : 0
-    if direction != 0 and statusAskIds.length > 0
-      let at = statusAskIds.indexOf(statusSelected)
-      let count = statusAskRows.length
-      let nextIndex = at < 0 ? (direction > 0 ? 0 : -1) : (at + direction + count) % count
-      match statusAskRows.at(nextIndex)
-        case some(line)
-          selectStatusAsk(line.ask)
-          scrollIntoView(`content-${top(nav).id}-status-${line.id}`, block="nearest")
+    let ids = isListing ? openListedIds : statusAskIds
+    let chosen = isListing ? openListed : statusSelected
+    if direction != 0 and ids.length > 0
+      let at = ids.indexOf(chosen)
+      let nextIndex = at < 0 ? (direction > 0 ? 0 : -1) : (at + direction + ids.length) % ids.length
+      match ids.at(nextIndex)
+        case some(id)
+          if isListing
+            openListedAsk(id)
+          else
+            match first(statusAskRows.filter(s => s.ask == id))
+              case some(line)
+                selectStatusAsk(id)
+                scrollIntoView(`content-${top(nav).id}-status-${line.id}`, block="nearest")
+              case none
+                interaction = interaction
         case none
           interaction = interaction
       preventDefault()
-    else if k == keyMap.collapse and statusSelected != ""
-      toggleStatusAsk(statusSelected)
+    else if k == keyMap.collapse and chosen != ""
+      if isListing
+        closeListed()
+      else
+        toggleStatusAsk(chosen)
       preventDefault()
-    else if statusOpenAsk != "" and not statusGuarded and not disconnected and not isPressOut
-      match first(inbox.asks.filter(r => r.id == statusOpenAsk))
+    else if inlineAsk != "" and not statusGuarded and not disconnected and not isPressOut
+      match first(rowsIn(inbox).filter(r => r.id == inlineAsk))
         case some(row)
           match first(row.shownActions.filter(a => a.hotkey == k and not a.disabled))
             case some(item)
-              if not (isSendingRow and item.key == submittedKey)
+              if isListing and item.command == "local"
+                startLocal(item, selectedSession, row.id, row.version)
+              else if not (isSendingRow and item.key == submittedKey)
                 choose(item.key, item.input, row.id, row.title)
               preventDefault()
             case none

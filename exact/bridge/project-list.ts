@@ -1,0 +1,230 @@
+import { createHash } from 'node:crypto'
+import { hostname } from 'node:os'
+import { buildSessionTree, type SessionKey } from '../../core/domain/session-tree'
+import type { ListedUnder } from '../../core/view/empty-tab'
+import { namedIn } from '../../core/view/go-there'
+import { NOT_NOW_KEY } from '../../core/view/help'
+import { projectList, type ListedProject } from '../../core/view/project-list'
+import { askedBy, PUT_AWAY_COPY, sessionOf } from '../../core/view/put-away'
+import type { CardRow, ShownOrder } from '../../core/view/scoped-cards'
+import { scopedAskMark } from '../../core/view/scoped-plan'
+import { buildScopedView, type ScopedAskRow } from '../../core/view/scoped-view'
+import { SETTLED_MS } from '../../core/view/timing'
+import type { Result } from '../app.contract'
+import type { ListedSessions } from './federation'
+import { atomicWrite, publicReceipt, type Receipt, type SavedReceipt } from './receipt-store'
+import { bridgePutAway, type PutAwayPress } from './put-away'
+import { stopFeedbackOf } from './resume-all'
+import { NO_VIEWER_FILE, toneColor } from './row-view'
+import { askRowToInboxRow, registerScopedActions, type ScopedActionTarget, type ScopedRow } from './scoped-actions'
+import { ownKeyIn, sharedSessions, type SessionsRead } from './sessions-read'
+
+type Line = Result<'loadInbox'>['projects'][number]
+type Button = ScopedRow['actions'][number]
+
+/** The person's projects as the empty tabs of one page list them, and the page's own project for the text over the list. */
+export type PageProjects = { projects: Line[]; listed: ListedUnder | null }
+
+/** What the list reads of the sessions. */
+type Read = Omit<SessionsRead, 'withoutInboxKeys' | 'herdrHomes'>
+
+/** The page that lists the projects, as one device shows it. */
+type ListPage = {
+  /** The id a client opens the page by. */
+  id: string
+  viewer: string
+  /** The listed row the person has open there, or ''. */
+  openRow: string
+}
+
+/** A device that has not read its page for this long has left it, so its next read lists the projects afresh. */
+const LEFT_MS = 60_000
+
+const shownBy = new Map<string, { pageId: string; order: ShownOrder; at: number }>()
+
+function shownOrderOf({ id, viewer }: ListPage, now: number): { order: ShownOrder; isOpening: boolean } {
+  for (const [key, shown] of shownBy) if (now - shown.at > LEFT_MS) shownBy.delete(key)
+  const shown = shownBy.get(viewer)
+  return shown?.pageId === id ? { order: shown.order, isOpening: false } : { order: [], isOpening: true }
+}
+
+type Offer = PutAwayPress & { pageId: string }
+const offers = new Map<string, Offer>()
+
+/** The button of a Not now or its Undo, which `resolvePutAway` finds by its key. */
+function putAwayButton(is: PutAwayPress['is'], row: CardRow, pageId: string): Button {
+  const isUndo = is === 'undo'
+  const press = { is, row: { id: row.id, sessionKey: sessionOf(row), asked: askedBy(row) } }
+  const key = createHash('sha256')
+    .update(JSON.stringify([pageId, press]))
+    .digest('hex')
+  offers.set(key, { ...press, pageId })
+
+  return {
+    key,
+    label: isUndo ? PUT_AWAY_COPY.undo : PUT_AWAY_COPY.notNow,
+    emphasis: isUndo ? 'normal' : 'quiet',
+    primary: false,
+    out: false,
+    disabled: false,
+    input: false,
+    opensFile: false,
+    ...NO_VIEWER_FILE,
+    reason: '',
+    command: isUndo ? 'undo' : 'not-now',
+    icon: '',
+    hotkey: isUndo ? '' : NOT_NOW_KEY,
+    pendingText: '',
+  }
+}
+
+const withNotNow = (shown: ScopedRow, row: CardRow, pageId: string): ScopedRow => {
+  const notNow = putAwayButton('not-now', row, pageId)
+  const withIt = (buttons: Button[]) => [...buttons, notNow]
+
+  return {
+    ...shown,
+    actions: withIt(shown.actions),
+    shownActions: withIt(shown.shownActions),
+    allActions: withIt(shown.allActions),
+  }
+}
+
+/** The row in the place it had, just after Not now, with its Undo. */
+const settledRow = (shown: ScopedRow, row: CardRow, pageId: string): ScopedRow => {
+  const undo = [putAwayButton('undo', row, pageId)]
+  return {
+    ...shown,
+    state: 'settled',
+    feedback: PUT_AWAY_COPY.settled,
+    feedbackTone: '',
+    waiting: false,
+    actions: undo,
+    shownActions: undo,
+    allActions: undo,
+    options: [],
+    allOptions: [],
+  }
+}
+
+const RESTING_MARKS = {
+  working: { text: '●', tone: 'working' },
+  idle: { text: '', tone: null },
+  done: { text: '✓', tone: 'muted' },
+} as const
+
+function markOf({ row, state }: ListedProject): { text: string; tone: Parameters<typeof toneColor>[0] } {
+  if (row) return row.is === 'agent' ? row.agent.mark : scopedAskMark(row.row)
+  return RESTING_MARKS[state === 'working' || state === 'done' ? state : 'idle']
+}
+
+/**
+ * Every project of the person as page `page` lists them, from one read of their sessions. `pageKey` is the session the
+ * page is of, or null for All.
+ */
+export async function projectsOnPage(
+  read: Read,
+  pageKey: SessionKey | null,
+  page: ListPage,
+  now = Date.now(),
+): Promise<PageProjects> {
+  const view = buildScopedView({
+    summaries: read.summaries,
+    scope: { kind: 'all' },
+    degradedSources: read.degraded,
+    unreadSessionKeys: read.unreadSessionKeys,
+    readFailedKeys: read.readFailedKeys,
+  })
+  const away = await bridgePutAway.read()
+  const isSettling = (at: number) => now - at < SETTLED_MS
+  const settling = new Set(away.filter(r => isSettling(r.at)).map(r => r.id))
+  const { projects, own, gone, order } = projectList(view, pageKey ?? '', {
+    ...shownOrderOf(page, now),
+    inUse: new Set([...settling, ...(page.openRow ? [page.openRow] : [])]),
+    putAway: away,
+  })
+  shownBy.set(page.viewer, { pageId: page.id, order, at: now })
+  await bridgePutAway.forget(gone).catch(() => undefined)
+  for (const [key, offer] of offers) if (offer.pageId === page.id) offers.delete(key)
+
+  const summaryOf = new Map(read.summaries.map(s => [s.sessionKey, s]))
+  const sessions = { namedBy: namedIn(buildSessionTree(read.summaries)), idOf: read.idOfSessionKey }
+  const actions = new Map<string, ScopedActionTarget>()
+  const rowOf = (row: ScopedAskRow): ScopedRow => {
+    const summary = summaryOf.get(row.sessionKey)
+    return {
+      ...askRowToInboxRow(row, read.idOfSessionKey(row.sessionKey), actions, now, {
+        scopeId: page.id,
+        readOnly: summary !== undefined && read.isReadOnlySession(summary),
+        expectedDigest: read.expectedDigestOf(row.sessionKey, row.ask.id),
+        own: read.ownRowOf(row.sessionKey, row.ask.id),
+        sessions,
+        localHost: hostname(),
+      }),
+      ...stopFeedbackOf(page.id, row),
+    }
+  }
+  const lines = projects.map((project): Line => {
+    const { id, name, owner, label, words, line, isQuiet, isOneLine, opens, row } = project
+    const mark = markOf(project)
+    const shown = row?.is === 'ask' ? rowOf(row.row) : null
+    const isPutAwayNow = row !== null && settling.has(row.id)
+    const rows = row && shown ? [isPutAwayNow ? settledRow(shown, row, page.id) : withNotNow(shown, row, page.id)] : []
+
+    return {
+      id,
+      name,
+      owner: owner ?? '',
+      label,
+      words,
+      mark: mark.text,
+      markColor: toneColor(mark.tone),
+      line: line?.isReached ? ['reached'] : [...(line?.steps ?? [])],
+      isQuiet,
+      isOneLine,
+      opens: id === own?.id ? page.id : read.idOfSessionKey(row?.is === 'agent' ? sessionOf(row) : opens),
+      rows,
+    }
+  })
+  registerScopedActions(actions)
+
+  return { projects: lines, listed: pageKey === null || lines.length === 0 ? null : { own: own?.name ?? null } }
+}
+
+/** The projects for the page of the session a client opens by `page.id`, or null while the sessions are not read. */
+export async function projectsForSession(
+  page: ListPage,
+  listed: () => Promise<ListedSessions>,
+): Promise<PageProjects | null> {
+  const read = await sharedSessions(listed)
+  const ownKey = read && ownKeyIn(read, page.id)
+  return read && ownKey !== null ? projectsOnPage(read, ownKey, page) : null
+}
+
+export function resolvePutAway(key: string, pageId: string | undefined): PutAwayPress | undefined {
+  const offer = offers.get(key)
+  return offer && offer.pageId === pageId ? offer : undefined
+}
+
+/** Puts a row away or brings it back, which changes only this helper's lists, so its receipt is final at once. */
+export async function publishPutAway(
+  id: string,
+  path: string,
+  request: { key: string; text: string; session?: string },
+  { is, row }: PutAwayPress,
+): Promise<Receipt> {
+  await bridgePutAway.press({ is, row })
+  const saved: SavedReceipt = {
+    ok: true,
+    id,
+    state: 'confirmed',
+    error: '',
+    key: request.key,
+    text: request.text,
+    session: request.session ?? '',
+    submittedAt: Date.now(),
+    press: { action: 'dismiss', id: row.id },
+  }
+  await atomicWrite(path, JSON.stringify(saved))
+  return publicReceipt(saved)
+}

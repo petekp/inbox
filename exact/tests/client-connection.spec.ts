@@ -290,6 +290,7 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
       findsEmptyTitle: '',
       findsEmptyHint: '',
       prLines: [],
+      projects: [],
       prNotice: '',
       prNoticeTone: '',
       prNoOpenText: '',

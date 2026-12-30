@@ -17,14 +17,14 @@ members App
   derive statusOpenAsk = statusSelected == statusClosedAsk ? "" : statusSelected
   state statusGuardedAsk = ""
   state statusGuardUntil = 0
-  derive statusGuarded = statusOpenAsk != statusGuardedAsk or statusGuardUntil > 0
-  task guardStatusAsk when statusOpenAsk != statusGuardedAsk key=statusOpenAsk
+  derive statusGuarded = inlineAsk != statusGuardedAsk or statusGuardUntil > 0
+  task guardStatusAsk when inlineAsk != statusGuardedAsk key=inlineAsk
     after(1, guardStatusAsk)
   task releaseStatusGuard when statusGuardUntil > 0 key=`${statusGuardUntil}`
     every(200, releaseStatusGuard)
   action guardStatusAsk
-    statusGuardedAsk = statusOpenAsk
-    statusGuardUntil = statusOpenAsk == "" ? 0 : time.epochAtZero + performanceNow() + keyMap.pressGuardMs
+    statusGuardedAsk = inlineAsk
+    statusGuardUntil = inlineAsk == "" ? 0 : time.epochAtZero + performanceNow() + keyMap.pressGuardMs
   action releaseStatusGuard
     if time.epochAtZero + performanceNow() >= statusGuardUntil
       statusGuardUntil = 0
@@ -93,7 +93,7 @@ members App
   state revealTab = ""
   state revealSession = ""
   state revealAt = 0
-  derive revealableIds = revealTab == "status" ? inbox.statusRows.map(s => s.id) : revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
+  derive revealableIds = isListing ? openListedIds : revealTab == "status" ? inbox.statusRows.map(s => s.id) : revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
   task revealRow when revealId != "" and selectedSession == revealSession and nav.tab == revealTab and matchingInbox
     every(50, revealStatusRow)
   task abandonReveal when revealId != "" and (selectedSession != revealSession or nav.tab != revealTab or (matchingInbox and not revealableIds.includes(revealId)))
@@ -106,7 +106,7 @@ members App
     after(100, endListGlide, wait=scrollend, max=1000)
   action endListGlide
     isListGliding = false
-  derive revealedRow = revealTab == "status" ? match first(inbox.statusRows.filter(s => s.id == revealId)) { case some(line) => line.ask, case none => "" } : revealId
+  derive revealedRow = revealTab == "status" and not isListing ? match first(inbox.statusRows.filter(s => s.id == revealId)) { case some(line) => line.ask, case none => "" } : revealId
   derive isRevealedReplyFocused = isReplyFocused and isReplyRowOpen and activeDraft.row == revealedRow
   action bringIntoView(target: string, glides: bool)
     let list = frame(`content-${top(nav).id}`)
@@ -141,7 +141,7 @@ members App
     revealSession = selectedSession
     revealAt = drawsAtRest ? 0 : performanceNow() + rowLayoutLasts()
   action revealStatusRow
-    let target = `content-${top(nav).id}-${revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
+    let target = `content-${top(nav).id}-${isListing ? "listed" : revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
     if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
       bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
@@ -175,13 +175,17 @@ members App
       nav = open(nav, sessionPath(item.tab, selectedSession))
     else if item.action == "toggle-ask"
       toggleStatusAsk(item.target)
+    else if item.action == "toggle-listed"
+      toggleListed(item.target)
+    else if item.action == "show-status"
+      pick("status")
     else if item.action == "select-session" and item.target != ""
       selectSession(item.target)
   action statusPressed(item: StatusAction, event: MouseEvent)
     let at = performanceNow()
     let repeated = isSecondPress(at, event.clientX, event.clientY, rowPressAt, rowPressX, rowPressY)
     let isFold = item.action == "toggle-fold"
-    let isRow = isFold or item.action == "toggle-ask"
+    let isRow = isFold or item.action == "toggle-ask" or item.action == "toggle-listed"
     rowPressAt = at
     rowPressX = event.clientX
     rowPressY = event.clientY

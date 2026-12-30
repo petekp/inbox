@@ -26,12 +26,15 @@ export function viewRequest(value: unknown): {
   schema: number | null
   mode: 'mobile' | 'desktop'
   preferences: ViewPreferences
+  /** The row the person has open in the list of projects, or ''. */
+  openRow: string
 } {
   const schema = parseViewSchema(value)
   const input = value as Record<string, unknown>
   if (
     Object.keys(input).some(
-      key => !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'collapsed', 'collapses'].includes(key),
+      key =>
+        !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'collapsed', 'collapses', 'openRow'].includes(key),
     )
   )
     throw new Error('Unknown view field.')
@@ -44,6 +47,8 @@ export function viewRequest(value: unknown): {
   const validMode = input.mode === undefined || input.mode === 'mobile' || input.mode === 'desktop'
   if (!validSession || !validViewer || !validMode || typeof since !== 'number' || !Number.isFinite(since) || since < 0)
     throw new Error('Invalid view identity.')
+  const openRow = input.openRow ?? ''
+  if (typeof openRow !== 'string' || openRow.length > 2048) throw new Error('Invalid open row.')
   const ids = (value: unknown): value is string[] =>
     Array.isArray(value) &&
     value.length <= VIEW_ENTRY_LIMIT &&
@@ -78,5 +83,6 @@ export function viewRequest(value: unknown): {
     schema,
     mode: input.mode === 'mobile' ? 'mobile' : 'desktop',
     preferences: { folds, collapsed, collapses },
+    openRow,
   }
 }

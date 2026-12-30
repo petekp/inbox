@@ -1,4 +1,4 @@
-use hasText, isUndoAction, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf, containsAction from "./model.contract"
+use hasText, isUndoAction, listedRows, rowsIn, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf, containsAction from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
@@ -67,7 +67,7 @@ members App
   derive replyIsDetached = not replyIsGoal and (replyRowSettles ? apartReply == replyId or draft.trim() != "" : not matchingInbox or not hasOpenRow(inbox, activeDraft.row))
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
   derive isReplyChoiceOpen = nav.tab == "status" and inbox.statusSince.isOpen and isOpenChoice(inbox, activeDraft.row)
-  derive isReplyRowOpen = not replyRowSettles and (isReplyChoiceOpen or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row))
+  derive isReplyRowOpen = not replyRowSettles and (isReplyChoiceOpen or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row) or (openListed != "" and openListed == activeDraft.row))
   derive replyVisible = replyOpen and ((replyIsDetached and (hasText(activeDraft) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
   derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : isReplyQueued ? "This sends once your last press goes through." : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? (replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : "") : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
@@ -196,7 +196,7 @@ members App
     else if input
       let id = `${inbox.key}:${row}`
       let kept = draftFor(drafts, id)
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=title, key=key, version=kept.text != "" ? kept.version : rowVersionOf(inbox.asks.concat(inbox.findings), row), start="", text=kept.text)])
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=title, key=key, version=kept.text != "" ? kept.version : rowVersionOf(rowsIn(inbox), row), start="", text=kept.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id
@@ -212,7 +212,7 @@ members App
         stopQueuedReply()
       pressOnRow(key, row)
   action pressOnRow(key: string, row: string)
-    if not disconnected and not inbox.readOnly
+    if not disconnected and (not inbox.readOnly or listedRows(inbox).map(r => r.id).includes(row))
       receiptId = ""
       submittedDraft = ""
       submittedText = ""

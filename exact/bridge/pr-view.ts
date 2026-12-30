@@ -42,7 +42,7 @@ import {
 import { settledLabel, shortAgo, type OutsideSession } from '../../core/view/rows'
 import { clipLabel } from '../../core/domain/text'
 import { parseInline } from '../../core/domain/inline'
-import { emptyTab } from '../../core/view/empty-tab'
+import { emptyTab, type ListedUnder } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import type { PrViews } from '../../types'
 import type { Result } from '../app.contract'
@@ -82,6 +82,7 @@ export function projectPrs(
     actions: readonly string[]
   },
   isSendHeld = false,
+  listed: ListedUnder | null = null,
 ) {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
   const controls = (actions: PrAction[], effect: Effect | null = null): Line['controls'] =>
@@ -298,6 +299,7 @@ export function projectPrs(
     place: 'session',
     drawn: view.prs.drawn.length,
     isFetchingPrs: source.isFetching === true,
+    listed,
   })
   const notice = ghNoticeOf(view.prs.gh)
   return {

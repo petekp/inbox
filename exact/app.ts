@@ -420,7 +420,7 @@ const sources: Sources = {
     await discardSavedDraft(storage, id, drafts)
     return { ok: true, id, state: 'stored', error: '' }
   },
-  loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage, native) => {
+  loadInbox: async ([session, folds, collapsed, collapses, mode, openRow], _store, storage, native) => {
     if (viewing?.session !== session) viewing = { session, since: 0 }
     const visit = viewing
     const shownSince = visit.since
@@ -439,13 +439,14 @@ const sources: Sources = {
             folds,
             collapsed,
             collapses,
+            openRow,
           }),
         },
         { expectViewSchema: VIEW_SCHEMA, origin },
       ),
     )
     if (value.connected && visit.since === 0) visit.since = value.serverNow
-    expectPdf(native, [...value.asks, ...value.findings])
+    expectPdf(native, [...value.asks, ...value.findings, ...value.projects.flatMap(p => p.rows)])
     return value
   },
   press: async ([session, key, text, row, draft, previousId, undo, revision], _store, storage) => {
