@@ -7913,6 +7913,12 @@ function toSummaryFinding(row, view, s) {
     ...feedback ? { feedback } : {}
   };
 }
+function isUnconfirmed(s, c) {
+  const last = s.lastActions[c.id];
+  if (last === void 0 || !isMessageOnItsWay(last, s)) return false;
+  return c.how === "done" ? last.action === "done" : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id);
+}
+var toSummarySettled = (s) => s.ledger.closed.filter((c) => closedState(c) !== "lapsed" && !isAskedForChoices(c) && !isUnconfirmed(s, c)).slice(-MAX_CLOSED).map((c) => c.id);
 function toSummaryHandedOff(s, listed) {
   const { items, findings, closed, closedFindings, turn } = s.ledger;
   const askOf = (kind, ask, at2) => ({
@@ -7925,11 +7931,7 @@ function toSummaryHandedOff(s, listed) {
     title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
     at: at2
   });
-  const canReopen = (c) => {
-    const last = s.lastActions[c.id];
-    if (last === void 0 || !isMessageOnItsWay(last, s)) return false;
-    return c.how === "done" ? last.action === "done" : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id);
-  };
+  const canReopen = (c) => isUnconfirmed(s, c);
   const byId = new Map([
     ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
     ...closedFindings.filter(canReopen).map((f) => [f.id, findingOf(f.title, f.at)]),
@@ -8070,6 +8072,7 @@ function sessionSummaryOf(input) {
     asks,
     findings,
     handedOff,
+    settled: toSummarySettled(s),
     prs,
     delegates,
     ...input.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
@@ -8937,8 +8940,8 @@ function reviewWaitOf(pr, on) {
   if (isUnderWay2) return muted(feedbackText(feedback, "desktop"));
   if (!isDue) {
     if (!isAskedSinceRequest) return muted(WAITING_TEXT);
-    const isUnconfirmed = feedback?.is === "unconfirmed";
-    return muted(isUnconfirmed ? feedbackText(feedback, "desktop") : "\u2713 Told the agent to ask again");
+    const isUnconfirmed2 = feedback?.is === "unconfirmed";
+    return muted(isUnconfirmed2 ? feedbackText(feedback, "desktop") : "\u2713 Told the agent to ask again");
   }
   const key = canAskReview(pr, on) ? askAgain(pr.ref) : null;
   if (key !== null && feedback !== null && isFailure(feedback))
@@ -9406,8 +9409,8 @@ function choiceReply(id, { lastActions, sent }, now) {
   if (last.delivery?.state === "failed")
     return { key: changeThis(id), result: { text: `Not sent: ${last.delivery.reason}`, tone: "error" } };
   const pending = pendingDeliveryAt(last, now);
-  const isUnconfirmed = pending === "unconfirmed" && !isUnconfirmedSendRunning(last, sent);
-  if (isUnconfirmed)
+  const isUnconfirmed2 = pending === "unconfirmed" && !isUnconfirmedSendRunning(last, sent);
+  if (isUnconfirmed2)
     return { key: changeThis(id), result: { text: deliveryLabel("unconfirmed", words3), tone: "muted" } };
   if (pending === null) return { key: null, result: { text: `\u2713 Sent: ${words3}`, tone: "muted" } };
   const canCancel = last.delivery?.state === "held" && (last.delivery.waitsForMessage || now < last.delivery.until);
