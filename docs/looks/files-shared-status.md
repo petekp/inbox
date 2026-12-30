@@ -52,6 +52,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/away-note.ts` | Shared module. When a call for the note's sentences is due, whether one runs, and whether work changed that no sentence covers. |
 | `core/domain/away-sentences.ts` | Shared module. What the call for the sentences reads (`AWAY_SYSTEM`, `awayPrompt`), how its answer is read, and which sentences the saved work bears out. |
 | `core/runtime/away-calls.ts` | Shared module. Claims that call, makes it and saves its sentences. |
+| `core/domain/note-read.ts` | Shared module. Whether a look told the person all the note says, and when they did something under that look, which ends the note. |
 | `core/view/saved-away-note.ts` | Shared module. `isAwayNote`: whether a saved note has the shape this build reads. |
 | `core/runtime/session-presence.ts` | Shared module. Saves that the person is here, that they read the note on what changed, the pieces of replies the call for it reads, and that a turn is still active in its process. |
 | `core/view/moment-text.ts` | Shared module. A past moment in the person's clock, as "8:28 am" or "11:08 pm yesterday". |

@@ -42,13 +42,14 @@ export type AwayPiece = { at: number; text: string }
 
 /**
  * The newest model call that wrote sentences. `turn` is the session's `turnsStarted` as it was sent. `isOnReturn` says
- * the person was back by then.
+ * the person was back by then. `endedAt` is when it answered or failed.
  */
 export type AwayCall = {
   askedAt: number
   turn: number
   isOnReturn: boolean
   outcome: 'running' | 'answered' | 'failed'
+  endedAt?: number
 }
 
 /**

@@ -168,20 +168,26 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
   const titled = (title: string): Told => ({ title, sentences: [], later: null, isArrived: false })
   const hasMore = (answer: AwayAnswer | null | undefined) => hasUncoveredChange(o, absence, answer?.coversTo, now)
   const laterOf = (answer: AwayAnswer | null | undefined) => (hasMore(answer) || answer?.isPartial ? LATER_TEXT : null)
+  /** What the person has read already, while no sentence covers what changed since. */
+  const readOf = (answer: AwayAnswer | null | undefined): Told | null => {
+    const sentences = hasMore(answer) ? currentSentences(answer, o) : []
+    return sentences.length === 0 ? null : { title: AWAY_TEXT, sentences, later: LATER_TEXT, isArrived: false }
+  }
   const said = newOf(note?.answer)
   if (said.length > 0) return { title: AWAY_TEXT, sentences: said, later: laterOf(note?.answer), isArrived: false }
   if (isAwayCallRunning(note, now)) return titled(SUMMING_UP_TEXT)
   const arrived = newOf(note?.held)
   if (arrived.length > 0) return { title: AWAY_TEXT, sentences: arrived, later: laterOf(note?.held), isArrived: true }
-  if (!hasMore(note?.held ?? note?.answer)) return null
+  const newest = note?.held ?? note?.answer
+  if (!hasMore(newest)) return null
   const hasFailed = hasAwayCallFailed(note, now)
-  if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : null
+  if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest)
   const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : [])
   const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now)
   const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS
   if (isCallComing) return titled(SUMMING_UP_TEXT)
 
-  return isCallLeft || hasFailed ? titled(FAILED_TEXT) : null
+  return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest)
 }
 
 /** The note for `absence`, or null when there is nothing to say of it and the agent decided nothing in it. */

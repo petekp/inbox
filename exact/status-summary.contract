@@ -9,7 +9,8 @@ component StatusSummary
   props
     summary: string
     stop: StatusStop
-    since: StatusSince
+    note: StatusSince
+    onNoteHover: action
     session: string
     isListGliding: bool
     isContinueOut: bool
@@ -37,16 +38,6 @@ component StatusSummary
     onFieldLeft: action
     onSend: action
   derive isContinued = stop.isSent or isContinueOut
-  state heldNotes: StatusSince[] = []
-  state heldFor = ""
-  // The note as it was when the pointer came onto it, so one that ends stays until the pointer leaves.
-  derive note = since.title == "" and heldFor == session ? (match first(heldNotes) { case some(n) => n, case none => since }) : since
-  action overNote(isOver: bool)
-    heldFor = session
-    if isOver and since.title != ""
-      heldNotes = [since]
-    else
-      heldNotes = []
   view
     if summary != ""
       text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced, holds)
@@ -57,7 +48,7 @@ component StatusSummary
       text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced, holds)
     if note.title != ""
       column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
-        column hover=overNote margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
+        column hover=onNoteHover margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
           if note.isEmpty
             text note.title color="ink.muted" padding=`8px ${fillPad()}px` testId="status-since"
           else

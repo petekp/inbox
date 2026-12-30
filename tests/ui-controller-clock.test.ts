@@ -67,6 +67,7 @@ test('a look whose note left while the pointer was on it holds no later note for
   const over = send(openOn(S, T0, 'overview').ui, S, { type: 'note-pointer', isOnNote: true }, T0 + 1)
   expect(over.ui.listInput?.isOnNote).toBe(true)
   expect(read(over.ui, S, T0 + 2).ui.listInput?.isOnNote).toBeUndefined()
+  expect(send(over.ui, S, { type: 'closed' }, T0 + 2).ui.listInput).toBeNull()
 })
 
 test('a running-mark frame wakes the look without a read, and work that needs the view wakes both', () => {

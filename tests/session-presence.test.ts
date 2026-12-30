@@ -134,6 +134,14 @@ describe('what changed while the person was away', () => {
     expect(stepsAt(typed(visit, hourOn + 60_000), hourOn + 60_001).note).toBeNull()
   })
 
+  test('a look another app reports late brings back no note that ended under it', () => {
+    const back = T0 + AWAY_MS
+    const minutes = (n: number) => back + n * 60_000
+    const visit = typed(told(withStatus(atLeaving(), status('done'))), back)
+    const active = typed(typed(visit, minutes(30)), minutes(90))
+    expect(stepsAt(noteShown(active, minutes(40), minutes(95)), minutes(96)).note).toBeNull()
+  })
+
   test('a person who looks twice before they type sees the note both times, and typing ends it', () => {
     const left = told(withStatus(atLeaving(), status('done')))
     const first = T0 + AWAY_MS + 60 * 60_000

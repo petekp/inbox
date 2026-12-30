@@ -129,6 +129,14 @@ export function isSeenAt(at: number, { shownSince, timesAway }: Sight): boolean 
   return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway)
 }
 
+/** From when the person could see the look's tab without a break up to `at`, or null when they could not see it then. */
+export function seenFrom(at: number, sight: Sight): number | null {
+  if (sight.shownSince === null || !isSeenAt(at, sight)) return null
+  const returns = (sight.timesAway ?? []).flatMap(({ to }) => (to !== null && to <= at ? [to] : []))
+
+  return Math.max(sight.shownSince, ...returns)
+}
+
 /**
  * When a settled row comes due to fold: `settleWindowMs` after it settled, or sooner, at a message the person typed
  * after it once Undo no longer lasts. A message typed later never moves it, so a hold that began after the row folded

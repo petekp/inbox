@@ -205,7 +205,7 @@ function withHeldAnswer(s: Session, at: number): Session {
   return { ...s, ledger: { ...s.ledger, closed }, lastActions: { ...s.lastActions, d12: last } }
 }
 
-function withEndedNote(s: Session): Session {
+function withEndedNote(s: Session, cameBackAgo = SECOND + UNREAD_NOTE_MS): Session {
   const o = s.ledger.overview
   if (!o) throw new Error('the session has no status')
   const leftAt = NOW - 10 * HOUR
@@ -217,7 +217,7 @@ function withEndedNote(s: Session): Session {
     ),
   ]
   const note = noteOf(leftAt, { answer: { sentences, coversTo: NOW } })
-  const endedAt = NOW - SECOND - UNREAD_NOTE_MS
+  const endedAt = NOW - cameBackAgo
   const lastHere = { at: NOW - 3 * SECOND }
   const back = { at: leftAt, read: null, endedAt, movedOnAt: lastHere.at, note }
 
@@ -228,6 +228,7 @@ for (const [holding, session] of [
   ['nothing', pressedSession()],
   ['an answer', withHeldAnswer(pressedSession(), NOW - 2 * SECOND)],
   ['a note that ended', withEndedNote(pressedSession())],
+  ['a note its reader left', withEndedNote(pressedSession(), 10 * 60 * SECOND)],
 ] as const)
   test(`two states of the look with one key read the same view while ${holding} waits for its Cancel`, () => {
     const read = readOf(session)
@@ -259,7 +260,7 @@ for (const [holding, session] of [
     const viewOf = ({ holds, notes }: ViewInputs) => JSON.stringify(readView(read, NOW, holds, notes, null))
     const byKey = new Map<string, Set<string>>()
     for (const state of states) {
-      const key = viewInputsKey(state, times)
+      const key = viewInputsKey(state, times, read.session)
       byKey.set(key, (byKey.get(key) ?? new Set()).add(viewOf(state)))
     }
 

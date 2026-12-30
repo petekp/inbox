@@ -41,7 +41,8 @@ function isCall(v: unknown): boolean {
     isTime(call.askedAt) &&
     typeof call.turn === 'number' &&
     typeof call.isOnReturn === 'boolean' &&
-    isKeyOf(call.outcome, OUTCOMES)
+    isKeyOf(call.outcome, OUTCOMES) &&
+    (call.endedAt === undefined || isTime(call.endedAt))
   )
 }
 

@@ -119,6 +119,7 @@ export function closed(ui: UiState): UiState {
     isOpening: false,
     opensOnAsks: false,
     isFirstOpen: false,
+    listInput: null,
     heldArrivals: {},
     heldClose: {},
   }

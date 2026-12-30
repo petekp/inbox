@@ -5,7 +5,7 @@ import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { noteShown, personHere } from '../core/runtime/session-presence'
 import { withLook } from '../core/runtime/session-status'
 import { sessionView } from '../core/view/session-view'
-import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS, withPointerOnNote, type ListInput } from '../core/view/timing'
+import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS, withPointerOnNote, type Holds, type ListInput } from '../core/view/timing'
 import type { AwayCall, AwayNote, Session } from '../types'
 import { noteOf, said, withNote } from './away-helpers'
 import { LEFT, NOW, sessionOf, START, statusOf, stepsOf, with_ } from './steps-helpers'
@@ -114,6 +114,37 @@ describe('the note of what changed while the person was away', () => {
     const read = noteShown(looked, NOW + LOOK_MIN_MS, NOW + 2 * LOOK_MIN_MS)
     expect(noteAt(read, NOW + 2 * LOOK_MIN_MS)).toMatchObject({ isOpenAtFirst: false })
     expect(noteAt(read, NOW + 2 * LOOK_MIN_MS)?.sentences.map(x => x.text)).toEqual([SYNC.text])
+  })
+
+  test('leaves at a message sent under a look its host has not heard of, once that look had told it all', () => {
+    const minute = 60_000
+    const answer = { sentences: [SYNC], coversTo: NOW }
+    const titleAfter = (note: Partial<AwayNote>, holds: Pick<Holds, 'shownSince' | 'timesAway'>) => {
+      const s = personHere(personHere(told(note), NOW), NOW + 10 * minute)
+      return sessionView(s, NOW + 10 * minute + 1, SETTLED_MS, { ...NO_HOLDS, ...holds }).steps.note?.title ?? null
+    }
+    const away = [{ from: NOW + minute, to: NOW + 10 * minute - LOOK_MIN_MS + 1 }]
+    const answeredAt = (endedAt: number) => ({ answer, call: { ...call('answered', NOW + 1), endedAt } })
+    expect(titleAfter({ answer }, { shownSince: NOW })).toBeNull()
+    expect(titleAfter(answeredAt(NOW + minute), { shownSince: NOW })).toBeNull()
+    expect(titleAfter(answeredAt(NOW + 10 * minute - 1000), { shownSince: NOW })).toBe('While you were away')
+    expect(titleAfter({ answer }, { shownSince: NOW + 9 * minute, timesAway: away })).toBe('While you were away')
+    expect(titleAfter({ answer }, { shownSince: null })).toBe('While you were away')
+    expect(titleAfter({ call: call('running', NOW + 10 * minute) }, { shownSince: NOW })).not.toBeNull()
+  })
+
+  test('keeps the sentences a person read while away when a later change has none of its own', () => {
+    const answer = { sentences: [SYNC], coversTo: LEFT + 2000 }
+    const early = { answer, call: call('answered', NOW - 60_000), seenTo: LEFT + 2000 }
+    const o = finished().ledger.overview
+    if (!o) throw new Error('no status')
+    const milestones = o.milestones.map(m => (m.id === 'm3' ? { ...m, changedAt: NOW - 1000 } : m))
+    const s = finished()
+    const changed = { ...s, ledger: { ...s.ledger, overview: { ...o, milestones } } }
+    const { note, steps } = sessionView(personHere(told(early, changed), NOW), NOW + 1, SETTLED_MS).steps
+    expect(note).toMatchObject({ title: 'While you were away', later: 'Not every change is covered here.' })
+    expect(note?.sentences.map(x => x.text)).toEqual([SYNC.text])
+    expect(steps.filter(x => x.changedAwayAt !== null)).toHaveLength(1)
   })
 
   test('stays under a pointer that rests on it when it ends, and leaves once the pointer does', () => {

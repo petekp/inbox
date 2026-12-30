@@ -1,12 +1,6 @@
-import { absenceOf, AWAY_MS, isNoteOver, leftAtOf, movedOnAt, noteSince } from '../domain/presence'
-import {
-  awayWorkOf,
-  emptyAwayNote,
-  hasAwayCallFailed,
-  hasUncoveredChange,
-  isAwayCallRunning,
-  movedAt,
-} from '../domain/away-note'
+import { absenceOf, AWAY_MS, isNoteOver, lastHereOf, leftAtOf, movedOnAt, noteSince } from '../domain/presence'
+import { awayWorkOf, emptyAwayNote, hasUncoveredChange, movedAt } from '../domain/away-note'
+import { isToldBy, noteShownFrom, readAtMove } from '../domain/note-read'
 import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
 import { isChoiceId } from '../domain/choices'
@@ -137,28 +131,15 @@ export function heldAnswerReleased<S extends Pick<Session, 'presence'>>(s: S): S
 }
 
 /**
- * Whether a look that ended at `endedAt` told the person all that `note`, as the look drew it, will say of `absence`. That
- * a call failed is all it will say of the changes that call read.
- */
-function isToldBy(note: AwayNote | undefined, absence: Absence, { ledger }: Watched, endedAt: number): boolean {
-  const isStillWriting = Boolean(note?.held) || isAwayCallRunning(note, endedAt)
-  const hasChange = ledger.overview !== null && hasUncoveredChange(ledger.overview, absence, null, endedAt)
-
-  return !isStillWriting && (!hasChange || Boolean(note?.answer) || hasAwayCallFailed(note, endedAt))
-}
-
-/**
  * `after` with the note counted as read by a look from `startedAt` to `endedAt` that showed all the note in `before`
- * says. A page left open since before the person was away counts from when they came back. They have read the note by the
- * time they do something under the look, so a look another app reports late still ends it then. While they have done
- * nothing since they left, the note stays unread and holds how far they have read.
+ * says. They have read the note by the time they do something under the look, so a look another app reports late still
+ * ends it then, and brings back none that ended. While they have done nothing since they left, the note stays unread and
+ * holds how far they have read.
  */
 function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: number, endedAt: number): S {
   const absence = absenceOf(before, startedAt)
   if (absence === null || absence.read !== null) return after
-  const isOnReturn = startedAt - absence.at >= AWAY_MS
-  const shownFrom = isOnReturn ? startedAt : Math.max(startedAt, absence.endedAt ?? startedAt)
-  const isShown = endedAt - shownFrom >= LOOK_MIN_MS
+  const isShown = endedAt - noteShownFrom(absence, startedAt) >= LOOK_MIN_MS
   if (!isShown || !isToldBy(absence.note, absence, after, endedAt)) return after
   const { back } = after.presence
   if (absence.endedAt === undefined) {
@@ -166,13 +147,12 @@ function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: n
     const note = { ...(noteSince(after, absence) ?? emptyAwayNote(absence.at)), seenTo }
     return { ...after, presence: { ...after.presence, awayNote: note } }
   }
-  const movedOn = movedOnAt(before, absence)
-  const isEndedUnread = isNoteOver(before, absence, endedAt) && movedOn !== null && movedOn > startedAt
-  const isMovedOnUnderLook = movedOn !== null && movedOn - shownFrom >= LOOK_MIN_MS && movedOn <= endedAt
-  if (!back || (isEndedUnread && !isMovedOnUnderLook)) return after
-  const read = { at: isMovedOnUnderLook ? movedOn : endedAt }
+  const hasActedUnderLook = (lastHereOf(before)?.at ?? -Infinity) > startedAt
+  const hasLeft = isNoteOver(before, absence, endedAt) && hasActedUnderLook
+  if (!back || hasLeft) return after
+  const read = { at: readAtMove(before, absence, startedAt) ?? endedAt }
 
-  return { ...after, presence: { ...after.presence, back: { ...back, movedOnAt: movedOn, read } } }
+  return { ...after, presence: { ...after.presence, back: { ...back, movedOnAt: movedOnAt(before, absence), read } } }
 }
 
 /** The person pressed something at `at`. With the Status open, they have read its note by then. */

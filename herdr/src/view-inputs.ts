@@ -1,6 +1,7 @@
 import { closedAt } from '../../core/domain/ledger-close'
-import { lastHereOf, noteEndsAt } from '../../core/domain/presence'
+import { lastHereOf, movedOnAt, noteEndsAt } from '../../core/domain/presence'
 import { isHeldSend } from '../../core/view/pressed'
+import { readUnderLook } from '../../core/view/shown-absence'
 import { isSeenAt, isShownSince, type Holds } from '../../core/view/timing'
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
@@ -29,19 +30,26 @@ export function noteEndTimes(s: Session, now: number): PlacingTime[] {
   const { back } = s.presence
   const endedAt = back ? noteEndsAt(s, back) : null
   const here = lastHereOf(s)
-  if (endedAt === null || endedAt > now || here === null) return []
+  if (!back || here === null) return []
+  const ends = endedAt === null || endedAt > now ? [] : [endedAt, here.at]
+  const movedOn = movedOnAt(s, back)
 
-  return [endedAt, here.at].map(at => ({ at, isHeld: false }))
+  return [...ends, ...(movedOn === null ? [] : [movedOn])].map(at => ({ at, isHeld: false }))
 }
 
 /**
  * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but three. Of
  * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass, and whether the first is null
  * while a message is held. `listInput` keeps a row closed at a time they saw in place, or a note that ended then, so with
- * none a view reads none of it.
+ * none a view reads none of it. The key also holds whether the person read the note of `s` under the look.
  */
-export function viewInputsKey({ holds, notes }: ViewInputs, times: readonly PlacingTime[]): string {
+export function viewInputsKey(
+  { holds, notes: rowNotes }: ViewInputs,
+  times: readonly PlacingTime[],
+  s: Session,
+): string {
   const { shownSince, timesAway, listInput, ...whole } = holds
+  const notes = [rowNotes, readUnderLook(s, holds) !== null]
   if (shownSince === null) return JSON.stringify([whole, notes, false])
 
   let isCancelShown = false
