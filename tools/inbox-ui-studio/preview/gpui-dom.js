@@ -357,6 +357,12 @@ export class View {
     this.props = props
   }
 }
+export function image(path) {
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(path))
+    throw Error('The preview needs an embedded picture.')
+  return new El('div', { background: 'center / contain no-repeat url("' + path + '")' })
+}
+
 export const div = () => new El('div', {})
 export const h_flex = () => flex('row')
 export const v_flex = () => flex('column')

@@ -1,18 +1,19 @@
 import { $, page, say, DATA, plainName } from './workspace.js'
-import { diff, toFile, fromFile, fromLink } from './source.js'
+import { diff, toFile, fromFile } from './source.js'
 export function designFiles({ remember, resetHistory, changed, drawControls }) {
   const fileText = (values = page.values) => JSON.stringify(toFile(values, DATA.sources, DATA.base), null, 2) + '\n'
+  const storageKey = 'inbox-design:' + DATA.base
   let linked = null
   function keep() {
     try {
-      localStorage.setItem('inbox-design', fileText())
+      localStorage.setItem(storageKey, fileText())
     } catch {}
     try {
       history.replaceState(
         null,
         '',
         Object.keys(page.values).length
-          ? '#' + encodeURIComponent(JSON.stringify(page.values))
+          ? '#' + encodeURIComponent(JSON.stringify(toFile(page.values, DATA.sources, DATA.base)))
           : location.pathname + location.search,
       )
     } catch {}
@@ -25,7 +26,7 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
   }
   function parseDesign(text) {
     if (!text.trim()) throw new Error('The design file is empty.')
-    return checkedValues(fromFile(text, DATA.sources))
+    return checkedValues(fromFile(text, DATA.sources, DATA.base))
   }
   function applyDesign(values, startHistory = false) {
     page.values = values
@@ -292,10 +293,10 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
     } catch {}
     try {
       if (start && typeof start === 'object') {
-        page.values = checkedValues(fromLink(start, DATA.sources))
+        page.values = checkedValues(fromFile(start, DATA.sources, DATA.base))
       } else {
-        const t = localStorage.getItem('inbox-design')
-        if (t) page.values = checkedValues(fromFile(t, DATA.sources))
+        const t = localStorage.getItem(storageKey)
+        if (t) page.values = checkedValues(fromFile(t, DATA.sources, DATA.base))
       }
     } catch (error) {
       say('Could not restore your edits. ' + error.message)

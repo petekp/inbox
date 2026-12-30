@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { parsers } from 'prettier/plugins/typescript'
 import settings from './settings.json' with { type: 'json' }
 import { primary } from './src/controls.js'
-import { HERDR_STROKES, PATH_MARK_CLEARANCE } from './src/source.js'
+import { newText, HERDR_STROKES, PATH_MARK_CLEARANCE } from './src/source.js'
 
 function initializers(file, text) {
   const found = new Map()
@@ -75,4 +75,15 @@ export function substitute({ text, values }, replacement) {
     if (next !== undefined) text = text.slice(0, value.start) + next + text.slice(value.end)
   }
   return text
+}
+
+export function changes(files, values, sources) {
+  const changed = new Map()
+  for (const [path, source] of files) {
+    const next = substitute(source, ({ key }) =>
+      Object.hasOwn(values, key) ? newText(sources[key], values[key], values, sources) : undefined,
+    )
+    if (next !== source.text) changed.set(path, next)
+  }
+  return changed
 }

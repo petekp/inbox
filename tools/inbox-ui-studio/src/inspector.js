@@ -31,6 +31,7 @@ function filteredGroups(query) {
 }
 
 function focusedClient() {
+  if (page.version === 'desktop') return 'desktop'
   if (page.version === 'parts' || page.version === 'states') return page.app
   if (page.version !== 'apps' || page.compare !== 'live') return null
   if (page.focused) return page.app

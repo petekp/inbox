@@ -30,18 +30,17 @@ function settingKey(key, sources) {
   return key
 }
 
-export function fromFile(json, sources) {
+export function fromFile(json, sources, base) {
   const d = typeof json === 'string' ? JSON.parse(json) : json
   if (d?.inboxDesign !== 1 || !d.values || typeof d.values !== 'object' || Array.isArray(d.values))
     throw new Error('This file is not an Inbox UI Studio design.')
-  return readValues(d.values, sources, true)
+  if (!base || d.base !== base) {
+    throw new Error('This design comes from a different source revision. Open it in its original Studio build.')
+  }
+  return readValues(d.values, sources)
 }
 
-export function fromLink(overrides, sources) {
-  return readValues(overrides, sources, false)
-}
-
-function readValues(entries, sources, hasSourceText) {
+function readValues(entries, sources) {
   const values = {},
     unknown = [],
     stale = [],
@@ -61,7 +60,7 @@ function readValues(entries, sources, hasSourceText) {
       continue
     }
     const source = sources[key]
-    const value = hasSourceText ? edit?.to : edit
+    const value = edit?.to
     const isColor = typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
     const isNumber = typeof value === 'number' && Number.isFinite(value)
     const valid =
@@ -72,7 +71,7 @@ function readValues(entries, sources, hasSourceText) {
       continue
     }
     values[key] = value
-    if (hasSourceText && edit.from !== source.text) stale.push(key)
+    if (edit.from !== source.text) stale.push(key)
   }
   return { values, unknown, stale, review }
 }

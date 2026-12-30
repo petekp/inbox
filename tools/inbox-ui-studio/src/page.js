@@ -1,3 +1,4 @@
+import { drawDesktop, leaveDesktop, updateDesktop } from './desktop.js'
 import { scan, comparing, leaveComparison, mountComparison, updateComparison } from './comparison.js'
 import { $, el, btn, picker, page, original, actionIcon } from './workspace.js'
 import { appViews } from './apps.js'
@@ -33,6 +34,7 @@ function changed(key) {
   } else saveEdits()
   syncTop()
   syncControls(key)
+  updateDesktop()
   if (comparing()) updateComparison()
   else redraw(syncControls)
 }
@@ -149,7 +151,9 @@ function syncZoom() {
 }
 let play
 function render() {
+  leaveDesktop()
   leaveComparison()
+  $('#display').hidden = page.version === 'desktop'
   const focused = document.activeElement.closest('#bar') ? document.activeElement.getAttribute('aria-label') : null
   clear()
   if (page.version !== 'parts') inspect(null)
@@ -163,7 +167,9 @@ function render() {
   stage.scrollLeft = 0
   const comparison = layout(choices)
   syncZoom()
-  const view = { apps: drawApps, states: drawStates, parts: drawParts, motion: drawMotion }[page.version]
+  const view = { apps: drawApps, states: drawStates, parts: drawParts, motion: drawMotion, desktop: drawDesktop }[
+    page.version
+  ]
   play = view({ ...comparison, render, setValue, finishEdit, scope, inspect, selectSetting })
   mountComparison(comparison, {
     render,
@@ -187,6 +193,7 @@ const flip = () => {
   if ($('#before').hidden) return
   page.isBefore = !page.isBefore
   syncTop()
+  updateDesktop()
   if (comparing()) updateComparison()
   else redraw(syncControls)
 }
@@ -202,6 +209,12 @@ function switchView(id, compare) {
     page.isWholePart = false
     page.isBefore = false
   }
+  if (id === 'desktop') {
+    page.mode = 'dark'
+    theme.querySelector('select').value = 'dark'
+    page.isBefore = false
+    page.focused = false
+  }
   page.version = id
   const group = id === 'motion' ? 'motion' : id === 'parts' ? 'space' : null
   if (group) reveal(group)
@@ -212,14 +225,15 @@ function switchView(id, compare) {
 const shortcuts = ['apps', 'states', 'parts', 'motion']
 const views = { scene: 'Project', live: 'Live', wipe: 'Wipe', overlay: 'Overlay', parts: 'Inspect', motion: 'Motion' }
 $('#mode').append(el('span'), actionIcon('down'))
+if (document.documentElement.hasAttribute('data-desktop')) views.desktop = 'Claude desktop'
 for (const [id, name] of Object.entries(views)) {
-  const comparison = id !== 'parts' && id !== 'motion'
+  const comparison = id !== 'parts' && id !== 'motion' && id !== 'desktop'
   const button = btn(name, () => {
     $('#views').hidePopover()
     if (comparison) switchView('apps', id)
     else switchView(id)
   })
-  if (!comparison) button.append(el('kbd', {}, String(shortcuts.indexOf(id) + 1)))
+  if (shortcuts.includes(id)) button.append(el('kbd', {}, String(shortcuts.indexOf(id) + 1)))
   button.dataset.view = id
   $('#views').append(button)
 }

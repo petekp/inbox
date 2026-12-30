@@ -1,15 +1,15 @@
 import { gpuPlugin, gpuStyle, licenses } from './munari.mjs'
 import { join, relative } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { revision } from './revision.mjs'
 import { readSettings, substitute } from './settings.mjs'
 
 const app = import.meta.dir
 const root = join(app, '..', '..')
 const read = path => Bun.file(join(app, path)).text()
 const inline = text => text.replace(/<\/script/gi, () => '<\\/script').replace(/<!--/g, () => '<\\!--')
+const base = revision(root)
 const { sources, reach, files } = await readSettings(root)
 const version = (await Bun.file(join(root, '.claude-plugin/plugin.json')).json()).version
-const base = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
 const css = {}
 const tabStyles = join(root, 'codex/src/tab-css')
 for (const file of new Bun.Glob('*.css').scanSync(tabStyles)) {
@@ -132,5 +132,6 @@ const html = (await read('src/page.html'))
 const fontLicense = await Bun.file(join(fonts, 'OFL.txt')).text()
 const notices = [licenses, fontLicense].join('\n').replaceAll('-->', '-- >')
 const out = join(app, 'dist/index.html')
+if (revision(root) !== base) throw Error('Sources changed during the build. Build Studio again.')
 await Bun.write(out, html + '\n<!-- ' + notices + ' -->')
 console.log('Open file://' + out)
