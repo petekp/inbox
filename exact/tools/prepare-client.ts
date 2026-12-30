@@ -1,6 +1,6 @@
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import { isSteppedIn, ROW_PARTS } from '../../core/view/row-parts'
-import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX, titleFades } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX, titleChange } from '../../core/view/row-motion'
 import { FIRST_LINE_END_PT, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import { NEW_HOLD_MS, TINT_MS, TITLE_TINT } from '../../core/view/arrivals'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -44,7 +44,7 @@ import {
   THEME_TEXT,
 } from '../../core/view/tones'
 import { systemTextPt } from '../../core/view/text-width'
-import { SPACE_OPEN_MS } from './motion-rules'
+import { panelWaitMs, SPACE_OPEN_MS } from './motion-rules'
 import { resolve } from 'node:path'
 
 const MIN_TEXT_CONTRAST = 4.5
@@ -153,6 +153,10 @@ export async function prepareClient(): Promise<void> {
     'keyframes panelEnter',
     '  from opacity=0',
     '',
+    // A web page keeps an animation going while its name stays, so a move that takes over another needs its own.
+    'keyframes settledEnter',
+    '  from opacity=0',
+    '',
     'keyframes inboxLeave',
     '  to opacity=0',
     '',
@@ -167,6 +171,19 @@ export async function prepareClient(): Promise<void> {
     '  from opacity=0',
     '  to opacity=1',
     '',
+    // iOS holds a step at an animation's end just short of its value, so these step halfway through (`titleUpper`).
+    ...['openTitle', 'closedTitle'].flatMap(move =>
+      [
+        { shows: 'Show', from: 0, to: 1 },
+        { shows: 'Hide', from: 1, to: 0 },
+      ].flatMap(({ shows, from, to }) => [
+        `keyframes ${move}${shows}`,
+        `  from opacity=${from}`,
+        `  50% opacity=${to}`,
+        `  to opacity=${to}`,
+        '',
+      ]),
+    ),
     'keyframes heldFade',
     '  from opacity=1',
     '',
@@ -181,10 +198,13 @@ export async function prepareClient(): Promise<void> {
     // With `holds`, every box keeps its place and size until what leaves has faded out.
     `fn rowLayout(still: bool, holds: bool): string = still ? "none" : holds ? "${layout} ${LEAVE_FADE_MS}ms" : "${layout}"`,
     `fn rowLayoutLasts(): number = ${LEAVE_FADE_MS + HEIGHT_SPRING.response}`,
-    `fn rowPanelEntry(still: bool, opening: bool, waits: bool): string = still or not opening ? "none" : waits ? "panelEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + SPACE_OPEN_MS}ms both" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${SPACE_OPEN_MS}ms both"`,
-    `fn rowSettledEntry(still: bool, settling: bool): string = still or not settling ? "none" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS}ms both"`,
-    `fn rowTitleEntry(still: bool, opening: bool, closing: bool): string = still ? "none" : opening ? "panelEnter ${titleFades(true).taken.ms}ms ease-out both" : closing ? "panelEnter ${titleFades(false).taken.ms}ms ease-out both" : "none"`,
-    `fn rowTitleExit(still: bool, opening: bool): string = still ? "none" : opening ? "inboxLeave ${titleFades(true).left.ms}ms ease-out ${titleFades(true).left.delayMs}ms both" : "inboxLeave ${titleFades(false).left.ms}ms ease-out ${titleFades(false).left.delayMs}ms both"`,
+    `fn rowPanelEntry(still: bool, opening: bool, waits: bool): string = still or not opening ? "none" : waits ? "panelEnter ${ENTER_FADE_MS}ms ease-out ${panelWaitMs(true)}ms both" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${panelWaitMs(false)}ms both"`,
+    `fn rowSettledEntry(still: bool, settling: bool): string = still or not settling ? "none" : "settledEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS}ms both"`,
+    // A title's upper lines wait in one form, then take the other in one draw.
+    `fn titleUpper(shows: bool, opening: bool, waits: bool): string = \`\${opening ? "openTitle" : "closedTitle"}\${shows ? "Show" : "Hide"} \${opening ? (waits ? ${2 * titleChange(true, panelWaitMs(true)).upperAt} : ${2 * titleChange(true, panelWaitMs(false)).upperAt}) : ${2 * titleChange(false).upperAt}}ms step-end both\``,
+    `fn titleLowerEntry(still: bool, opening: bool, fromWhole: bool, waits: bool): string = opening and fromWhole and not still ? "panelEnter ${titleChange(true).lower.ms}ms ease-out both" : rowPanelEntry(still, opening, waits)`,
+    // The line under a closing title waits for the open form to leave, when that form showed.
+    `fn closedLineEntry(still: bool, closing: bool, waits: bool): string = still or not closing ? "none" : waits ? rowSettledEntry(still, true) : "panelEnter ${ENTER_FADE_MS}ms ease-out both"`,
     // An animation keeps its delay when the button is drawn anew. A transition would dim it at once.
     `fn heldDim(held: bool): string = held ? "heldFade ${ENTER_FADE_MS}ms ease-out 1000ms both" : "none"`,
     `fn rowBgFade(still: bool): string = still ? "none" : "background-color ${LEAVE_FADE_MS}ms ease-out"`,

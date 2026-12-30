@@ -1,4 +1,5 @@
-use expandedRow, VisualFrame from "./model.contract"
+use expandedRow from "./model.contract"
+use VisualFrame from "./visual.contract"
 use listedRowOn from "./app-project-list.contract"
 
 // A timer takes only a fixed time, so a wait runs as a few of these steps instead of a check every 50 ms.

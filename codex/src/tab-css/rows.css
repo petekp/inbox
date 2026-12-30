@@ -155,6 +155,12 @@
 .row.closing .line .text:not(.short) .title-part {
   display: block;
 }
+/* How much of a moving title's lower lines shows, while `fadeLower` masks them. */
+@property --lower {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
 /* A moving row's title in its closed form, which shows in place of the full title under it. */
 .row .line .text.short {
   position: absolute;
