@@ -92,6 +92,10 @@ test('a press on another suggestion makes it the lead, and Edit opens the field 
   const edit = labelled(tabBlocks(screen, uiOn('overview', { statusUnfolded: picked.statusUnfolded })), 'Edit')
   const typing = applyEvents(picked, screen.view, buttonEvents(edit.does, picked, 'click'), NOW).ui
   expect([typing.typing, typing.drafts.goal?.text]).toEqual(['goal', EXPORT.text])
+  const left = applyEvents(typing, screen.view, [{ type: 'close-field', id: 'goal', isDiscard: false }], NOW).ui
+  const other = labelled(tabBlocks(screen, uiOn('overview')), 'Something else…')
+  const emptied = applyEvents(left, screen.view, buttonEvents(other.does, left, 'click'), NOW).ui
+  expect([emptied.typing, emptied.drafts.goal?.text]).toEqual(['goal', ''])
   const open = tabBlocks(screen, uiOn('overview', { typing: 'goal' }))
   expect(open.filter(b => b.kind === 'field').length).toBe(1)
   expect(wordsOf(open)).not.toContain('Something else…')
