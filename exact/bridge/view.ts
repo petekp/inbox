@@ -9,6 +9,7 @@ import type { OpenDialog } from '../../core/view/dialog-row'
 import type { SessionView } from '../../core/view/session-view'
 import type { Session } from '../../types'
 import { ROW_COPY } from '../../core/view/rows'
+import { UNNAMED_SESSION } from '../../core/view/scoped-view'
 import type { AllowedAction, NamedFrom } from './row-view'
 import { NO_STEPS } from './steps-view'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -139,7 +140,7 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     collapsed: [],
     collapses: [],
     session: '',
-    name: 'Agent session',
+    name: UNNAMED_SESSION,
     connected: false,
     updatedAt: 0,
     serverNow: Date.now(),

@@ -20,6 +20,7 @@ import { classifySessionReadFailure, UnreadableInbox } from './read-inbox'
 import { keepOnlyListed, readListedSession } from './listed-session'
 import { finalizeSessionSnapshot } from './inbox-projection'
 import { isSessionFile } from '../../core/view/session-files'
+import { UNNAMED_SESSION } from '../../core/view/scoped-view'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { terminalNamer } from './terminal-name'
@@ -104,7 +105,7 @@ async function restoreCatalog(selected: SessionBinding) {
       entry: {
         id,
         session: b.session,
-        name: sessionDisplayName(e.name, 'Agent session'),
+        name: sessionDisplayName(e.name, UNNAMED_SESSION),
         project: e.project,
         location: typeof e.location === 'string' ? e.location : '',
         host: e.host,

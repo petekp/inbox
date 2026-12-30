@@ -92,8 +92,8 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 }
 
 /**
- * An ask's row as the Asks tab, the Status tree and All draw it: selecting it opens its command, its context, its
- * answers, each with its note, the session it came from and its buttons, and pressing it again collapses it.
+ * An ask's row as the Asks tab, the Status tree and All draw it: selecting it opens its command, its context, the
+ * session it came from, its answers, each with its note, and its buttons, and pressing it again collapses it.
  * `context` is that session's goal, which the Status tree leaves to the session the row hangs under. A row on All, and
  * the next session's row on an empty tab, has `card`: `source` is the line under its title, which stays while the row is
  * open when it `isPlainSource`, and `isOwn` leaves out the "From" line of a row whose session the page names above it.
@@ -138,7 +138,7 @@ export function askRowBlock(
         blockId,
         rowId: row.ask.id,
         sessionKey: row.sessionKey,
-        sessionName: row.sessionName,
+        sessionName: row.shortName,
         entry,
         preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
         actions: o.actions,
@@ -147,16 +147,16 @@ export function askRowBlock(
         connector,
       }).filter(b => !isTyping || b.isOption)
     : []
+  const reasonLines: BodyLine[] =
+    row.ask.recReason && !answerTree ? [{ part: 'note', text: `Recommended: ${row.ask.recReason}`, tone: 'muted' }] : []
   const body: BodyLine[] = isOpen
     ? [
         ...(row.ask.command ? [commandLine(row.ask.command)] : []),
         ...contextLine(o.context),
         ...contextLine(row.ask.context),
-        ...(connector === 'results' ? [resultsLine(buttons)] : answerLines(answers)),
-        ...(row.ask.recReason && !answerTree
-          ? [{ part: 'note' as const, text: `Recommended: ${row.ask.recReason}`, tone: 'muted' as const }]
-          : []),
+        ...(connector === 'results' ? [] : reasonLines),
         ...(card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group }))),
+        ...(connector === 'results' ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)),
       ]
     : []
 
