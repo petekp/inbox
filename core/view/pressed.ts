@@ -72,16 +72,26 @@ function keptFrom(
   press: Pick<LastAction, 'kind' | 'action'>,
   sending: readonly string[] = [],
 ): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'earlierSends' | 'asked' | 'earlierPresses'> {
-  const replyId = previous?.explanation?.replyId
+  const explanation = explanationKept(previous?.explanation, press)
   const askedAt = reviewAskedAt(previous)
   const earlierSends = sendsToKeep(previous, sending)
 
   return {
-    ...(replyId ? { explanation: { replyId } } : {}),
+    ...(explanation ? { explanation } : {}),
     ...(askedAt === null ? {} : { reviewAskedAt: askedAt }),
     ...(earlierSends.length > 0 ? { earlierSends, ...askedIn(previous) } : {}),
     ...keptOn(pressesToKeep(previous, press)),
   }
+}
+
+/** The row's explanation after `press`. A new Explain keeps only the reply it can scroll to until its own comes. */
+function explanationKept(
+  explanation: LastAction['explanation'],
+  press: Pick<LastAction, 'action'>,
+): LastAction['explanation'] {
+  if (press.action !== 'explain') return explanation
+
+  return explanation?.replyId ? { replyId: explanation.replyId } : undefined
 }
 
 const askedIn = (last: LastAction | undefined): Pick<LastAction, 'asked'> =>

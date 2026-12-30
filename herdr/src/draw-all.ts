@@ -90,7 +90,7 @@ function alwaysShownRows(
       undefined,
       row.ask.feedback,
     )
-    return line?.tone === 'error' || line?.source?.is === 'unconfirmed'
+    return line?.tone === 'error' || line?.above !== undefined || line?.source?.is === 'unconfirmed'
   }
 
   const hasFailedPress = (row: ScopedPrRow) => prFeedbackOf(row, lookup, pressErrors)?.tone === 'error'

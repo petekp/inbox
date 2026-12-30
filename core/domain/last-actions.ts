@@ -54,6 +54,13 @@ export function isUnconfirmedSendRunning(last: LastAction, sent: Session['sent']
   return delivery?.state === 'unconfirmed' && sent.some(x => x.deliveryId === delivery.id && x.phase === 'attempting')
 }
 
+/** Whether `last`'s message was refused, or its send ended and nothing says the agent got it. */
+export function isSendLost(last: LastAction, sent: Session['sent']): boolean {
+  const state = last.delivery?.state
+
+  return state === 'failed' || (state === 'unconfirmed' && !isUnconfirmedSendRunning(last, sent))
+}
+
 /**
  * Whether the agent may not have `last`'s message yet. A message that is queued or was not confirmed counts until the
  * inbox has read a later turn, since it may never arrive. A queued one also counts while a turn runs, which it can wait

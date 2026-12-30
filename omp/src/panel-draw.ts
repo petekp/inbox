@@ -1,7 +1,7 @@
 import { ago, cellWidth, cutLine } from '../../core/domain/text'
 import { actionLabel, fieldExit, replyHint, ROW_COPY } from '../../core/view/rows'
 import { actionLines } from '../../core/view/action-plan'
-import { isStatusUnderActions } from '../../core/view/feedback'
+import { feedbackText, feedbackTone, notSentOf, statusPlaces, type Feedback } from '../../core/view/feedback'
 import { SENDING } from '../../core/view/unshown-press'
 import { resultGlyph, runningMark } from '../../core/view/timing'
 import { closedMarkClock, newRowIn, resultClock, steppedTitleTint, type NewRow } from '../../core/view/arrivals'
@@ -220,11 +220,32 @@ function settledResultLines(
   return [result, ...rest.map(l => ' '.repeat(at) + s.dim(l)), `${' '.repeat(buttonAt)}${button}`]
 }
 
+type LineStatus = NonNullable<Line['feedback']>
+
+/** What a line says at its title and under its buttons, as `statusPlaces` places it. A line with no buttons is its own, so its open's result goes at the title. */
+function placedStatus(line: Line, isOpen: boolean): { atTitle: LineStatus | null; underActions: LineStatus | null } {
+  const own = line.feedback
+  const source = own?.source ?? null
+  const isFinishedLocal = source?.is === 'local' && source.result.state !== 'pending'
+  const isLineItsOwnButton = line.buttons.length === 0
+  if (!own || line.settled || (isLineItsOwnButton && isFinishedLocal)) return { atTitle: own, underActions: null }
+  const places = statusPlaces(source, isOpen)
+  if (source?.is !== 'local' || notSentOf(source) === null)
+    return places.underActions ? { atTitle: null, underActions: own } : { atTitle: own, underActions: null }
+  const partOf = (f: Feedback | null): LineStatus | null =>
+    f && { text: feedbackText(f, AGENT), tone: feedbackTone(f) === 'error' ? 'error' : null, source: f }
+
+  return { atTitle: partOf(places.atTitle), underActions: partOf(places.underActions) }
+}
+
 export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const { ui, width, now, style: s } = d
   const seen = new Map(Object.entries(ui.closedSeen))
-  const resultTint = tintOf('done', resultClock(seen, line.id, line.feedback?.source ?? null, now), now)
-  const paintFeedback = resultPaint(line.feedback?.tone ?? null, s, resultTint)
+  const tintOfResult = (f: Feedback | null) => tintOf('done', resultClock(seen, line.id, f, now), now)
+  const resultTint = tintOfResult(line.feedback?.source ?? null)
+  const paintOf = (status: LineStatus | null) =>
+    resultPaint(status?.tone ?? null, s, tintOfResult(status?.source ?? null))
+  const paintFeedback = paintOf(line.feedback)
   if (line.isTabButtons) {
     const cursor = isSelected ? s.tone('accent', '❯') : ' '
     const cells = line.buttons.map((b, i) => buttonCell(b, isSelected && i === focusOf(line, ui), s))
@@ -245,17 +266,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const status = line.status
     ? `  ${line.status.tone ? s.tone(line.status.tone, line.status.text) : s.dim(line.status.text)}${s.dim(line.status.rest)}`
     : ''
-  const source = line.feedback?.source ?? null
-  const isFinishedLocal = source?.is === 'local' && source.result.state !== 'pending'
-  const isLineItsOwnButton = line.buttons.length === 0
-  const statusUnder =
-    line.feedback &&
-    line.settled === null &&
-    !isShut(line, ui) &&
-    isStatusUnderActions(source, isOpen) &&
-    !(isLineItsOwnButton && isFinishedLocal)
-      ? line.feedback
-      : null
+  const { atTitle, underActions } = placedStatus(line, isOpen && !isShut(line, ui))
   const newRowTint = tintOf('key', line.isPrHead ? undefined : newRowIn(newRowsOf(ui), line.id, ui.tab), now)
   const settledMarkTint = line.settled
     ? tintOf(line.settled.markTint, closedMarkClock(seen, line.id, line.settled.at, now), now)
@@ -276,7 +287,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       : ''
   const ageCells = Math.max(AGE_CELLS, visibleLength(age)) + 3
   const besideAge = age ? width - ageCells : width
-  const after = line.feedback && !line.settled && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : ''
+  const after = atTitle && !line.settled ? `  ${mark}${paintOf(atTitle)(atTitle.text)}` : ''
   const paintTitle = (text: string) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text
     return newRowTint ? s.tint(newRowTint.tone, newRowTint.share, own) : own
@@ -321,7 +332,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const underTitle = wrapped
     ? [
         ...wrapped.slice(1).map(t => ' '.repeat(indent) + paintTitle(t)),
-        ...(statusUnder || !line.feedback ? [] : wholeStatus(line.feedback.text, mark, indent, room, paintFeedback)),
+        ...(atTitle ? wholeStatus(atTitle.text, mark, indent, room, paintOf(atTitle)) : []),
       ]
     : []
   const lines = (rest: string[]) => [first, ...[...underTitle, ...rest].map(l => gutter + l)]
@@ -374,10 +385,10 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       ? branches.flat().map(l => ' '.repeat(partAt('buttons')) + l)
       : connectorLines(branches, partAt, s)),
   )
-  if (statusUnder) {
+  if (underActions) {
     const resultAt = partAt('result')
     const markCells = mark ? 2 : 0
-    const [top, ...under] = indented(statusUnder.text, resultAt + markCells, room, 4, paintFeedback)
+    const [top, ...under] = indented(underActions.text, resultAt + markCells, room, 4, paintOf(underActions))
     if (top !== undefined) out.push(' '.repeat(resultAt) + mark + top.slice(resultAt + markCells), ...under)
   }
 

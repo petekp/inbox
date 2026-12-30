@@ -2,6 +2,7 @@ import { ago } from '../../core/domain/text'
 import { DOT } from '../../core/view/rows'
 import {
   feedbackOf,
+  besideNotSent,
   feedbackText,
   feedbackTone,
   hasAge,
@@ -35,13 +36,16 @@ export function pressLine(v: View, id: string, showsLast: boolean): PressLine | 
   const shownOut = out && !holdsStatusWhileOut(out.kind) ? out : null
   const pending = shownOut ? outPending(v, id) : null
   const plain = (text: string, tone: FeedbackTone = 'muted'): PressLine => ({ id, text, age: null, tone, result: null })
-  if (pending) return plain(feedbackText(pending, 'codex'))
+  const f = showsLast ? feedbackOf(id, v.lastActions[id], undefined, v.turns, v.at) : null
+  if (pending) {
+    const shown = besideNotSent(pending, f)
+    return plain(feedbackText(shown, 'codex'), feedbackTone(shown))
+  }
   if (shownOut && shownOut.pending === null) return plain(SENDING)
   const error = errorOf(id)
   if (error) return plain(error, 'error')
   const note = noteOf(id)
   if (note) return plain(note)
-  const f = showsLast ? feedbackOf(id, v.lastActions[id], undefined, v.turns, v.at) : null
   if (!f) return null
 
   return {

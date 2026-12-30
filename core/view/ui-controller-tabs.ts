@@ -14,7 +14,7 @@ import {
   type NewRows,
   type ShownResult,
 } from './arrivals'
-import { feedbackOf } from './feedback'
+import { feedbackOf, statusPlaces } from './feedback'
 import { isPrRowId } from '../domain/presses'
 import { allRows } from './rows'
 import type { SessionView } from './session-view'
@@ -190,7 +190,9 @@ function resultsIn(view: SessionView, now: number): ShownResult[] {
     .filter(([id]) => isPrRowId(id))
     .map(([id, last]) => ({ id, f: feedbackOf(id, last, undefined, view.turns, now) }))
 
-  return [...rows, ...prs].flatMap(({ id, f }) => {
+  return [...rows, ...prs].flatMap(({ id, f: shown }) => {
+    const { atTitle, underActions } = statusPlaces(shown, true)
+    const f = underActions ?? atTitle
     if (!f) return []
     const isCovering = f.is === 'local' || f.is === 'note'
 

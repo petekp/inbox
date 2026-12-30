@@ -4,6 +4,7 @@ use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledE
 use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
 use RowPanel, TitleText from "./row-panel.contract"
+use besideNotSent from "./not-sent.contract"
 use InlineSpan, isGroupNew, isGroupWaiting, Row, VisualGroup, VisualRow from "./model.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
@@ -14,7 +15,7 @@ use ActionPill from "./action-button.contract"
 // page during the tap.
 fn isRowOpen(row: VisualRow, replyRow: string): bool = row.row.state != "settled" and (row.target == "open" or replyRow == row.row.id)
 
-fn feedbackLine(row: VisualRow): string = row.localText != "" ? row.localText : row.isSending and row.row.state != "settled" ? "Sending…" : row.row.feedback
+fn feedbackLine(row: VisualRow): string = row.localText != "" ? besideNotSent(row.row.feedback, row.localText) : row.isSending and row.row.state != "settled" ? "Sending…" : row.row.feedback
 
 fn hasResultBox(row: VisualRow): bool = feedbackLine(row) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
 

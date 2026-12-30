@@ -7,13 +7,14 @@ import type { RowPress } from '../core/domain/presses'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { withTextArrived } from '../core/runtime/message-moves'
-import { recorded } from '../core/runtime/session-presses'
-import { feedbackOf } from '../core/view/feedback'
+import { recorded, type SendOutcome } from '../core/runtime/session-presses'
+import { finishedResult } from '../core/runtime/press-effects'
+import { feedbackOf, feedbackText, statusPlaces } from '../core/view/feedback'
 import { localLast, pendingResult } from '../core/view/pressed'
-import { allRows } from '../core/view/rows'
+import { allRows, DOT } from '../core/view/rows'
 import { upgradeSession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
-import { NO_HOLDS } from '../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { LastAction, Session, Turns } from '../types'
 import { fakeHost } from './session-fake-host'
 import { readingIn, repliedTo, turnAnswered } from './session-pr-helpers'
@@ -21,12 +22,14 @@ import { readingIn, repliedTo, turnAnswered } from './session-pr-helpers'
 async function recordedHost(...asks: Record<string, unknown>[]) {
   const clock = { now: 1_000_000 }
   const sent: string[] = []
+  const refused = new Set<string>()
   const host = {
     ...fakeHost(async () => null).host,
     now: () => clock.now,
-    deliver: async (_s: unknown, text: string) => {
+    deliver: async (_s: unknown, text: string): Promise<SendOutcome> => {
+      if ([...refused].some(part => text.includes(part))) return { state: 'rejected', reason: 'the session ended' }
       sent.push(text)
-      return { state: 'accepted' as const, queuedId: null }
+      return { state: 'accepted', queuedId: null }
     },
   }
   for (const ask of asks)
@@ -38,7 +41,7 @@ async function recordedHost(...asks: Record<string, unknown>[]) {
     return found && [found.label, found.isOut === true]
   }
 
-  return { host, clock, sent, button }
+  return { host, clock, sent, refused, button }
 }
 
 const FINDING = { kind: 'finding', title: 'Retry delay is hardcoded', detail: 'The delay ignores the config.' }
@@ -135,4 +138,48 @@ test('a task the person replied on after Done gets no Done message, and another 
   expect(sent).toHaveLength(2)
   expect(sent.find(text => text.startsWith('Done'))).toBe('Done: Sign in to npm')
   expect((await host.read()).lastActions[failed]?.reply).toBe('It failed')
+})
+
+test('a reply after Done that was refused leaves the Done message to go, and keeps its row with its words and Not sent', async () => {
+  const { host, clock, sent, refused } = await recordedHost({ kind: 'task', ask: 'Run the migration' })
+  const id = (await host.read()).ledger.items[0]?.id ?? ''
+  await press(host, { action: 'done', id }, false, NO_HOLDS)
+  refused.add('It failed')
+  clock.now += 1_000
+  await press(host, { action: 'type', id, text: 'It failed' }, false, NO_HOLDS)
+  clock.now += host.settleWindowMs
+  await wakeAfterSettle(host)
+
+  expect(sent).toEqual(['Done: Run the migration'])
+  const holds = { ...NO_HOLDS, replies: { [id]: clock.now } }
+  const row = allRows(sessionView(await host.read(), clock.now + SETTLED_MS, SETTLED_MS, holds)).find(r => r.id === id)
+  expect(row?.feedback && feedbackText(row.feedback, 'codex')).toBe('Not sent: the session ended')
+  expect(row?.state.is).toBe('held')
+})
+
+test('a failed answer and a failed open on one row each keep their own words, and Try again stays', async () => {
+  const { host, clock } = await recordedHost(FINDING)
+  const id = (await host.read()).ledger.findings[0]?.id ?? ''
+  const unsent: LastAction = {
+    kind: 'talk',
+    action: 'discuss',
+    text: 'Discuss',
+    at: clock.now,
+    delivery: { state: 'failed', reason: 'the session ended' },
+  }
+  const effect = { kind: 'open' as const, target: 'plan.md', name: 'plan.md' }
+  const result = finishedResult(pendingResult([effect], clock.now), ['no such file'], clock.now)
+  const last = localLast(unsent, { action: 'step-0', text: 'Open' }, result)
+  const session = { ...(await host.read()), lastActions: { [id]: last } }
+  const row = allRows(sessionView(session, clock.now, host.settleWindowMs)).find(r => r.id === id)
+  const said = (isOpen: boolean) => {
+    const { atTitle, underActions } = statusPlaces(row?.feedback ?? null, isOpen)
+    return [atTitle, underActions].map(f => f && feedbackText(f, 'codex'))
+  }
+  expect(said(true)).toEqual(['Not sent: the session ended', 'Could not open plan.md: no such file'])
+  expect(said(false)).toEqual(['Not sent: the session ended', null])
+  expect(row?.actions.find(a => a.press.action === 'discuss')?.label).toBe('Discuss')
+  expect(row?.feedback && feedbackText(row.feedback, 'codex')).toBe(
+    `Not sent: the session ended${DOT}Could not open plan.md: no such file`,
+  )
 })

@@ -1,7 +1,7 @@
 import './gpui-stand-in'
 import { expect, setDefaultTimeout, test } from 'bun:test'
 
-import { STOPPED_WARNING } from '../../core/view/feedback'
+import { STOPPED_WARNING } from '../../core/view/stopped-warning'
 import { rankedStatusOf } from '../../core/view/pr-order'
 import { prCheckId, prMarkId, prThreadId, RANK_AGAIN_ID } from '../../core/view/pr-rows'
 import { STOPPED_REASON } from '../../core/view/rows'

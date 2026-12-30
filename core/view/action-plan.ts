@@ -20,7 +20,8 @@ import {
   type OutsideSession,
 } from './rows'
 import type { ActionIcon, AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
-import { fixLabel, stoppedWarningOf } from './feedback'
+import { fixLabel, notSentOf } from './feedback'
+import { stoppedWarningOf } from './stopped-warning'
 import type { RowPresses } from './row-presses'
 import type { RowWait } from './open-row'
 import type { InboxView } from './view'
@@ -337,8 +338,9 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
   const keys: PlannedKey[] = []
   const choices = connector === 'results' ? results : keys
   const more: ActionKey[] = []
-  const unsent = r.feedback?.is === 'notSent' || r.feedback?.is === 'unconfirmed' ? r.feedback : null
-  const refusal = unsent?.is === 'notSent' ? unsent.reason : null
+  const refused = notSentOf(r.feedback)
+  const unsent = r.feedback?.is === 'unconfirmed' ? r.feedback : refused
+  const refusal = refused?.reason ?? null
   const retry = isRetryRefused(refusal, outside) ? null : unsent?.retry
   if (retry) {
     const retryId = actionId(retry)

@@ -64,7 +64,7 @@ test('while the session is not taking presses, a press is refused at once and wr
   expect(queue.fadesAt()).toBe(NOW + SETTLED_MS)
   clock.now = NOW + SETTLED_MS
   queue.fade()
-  expect(queue.lines[rowId]).toBeUndefined()
+  expect(queue.lines[rowId]?.text).toBe(`Not sent: ${AGENT} isn't picking up what you press here.`)
   expect(queue.fadesAt()).toBeNull()
   expect(queue.send(notTaking, press, { ...opts('Open plan', 'local', 3), effects: open }).is).toBe('sent')
 })

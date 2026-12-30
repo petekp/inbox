@@ -1,5 +1,5 @@
 import type { SessionKey, SummaryRowFeedback } from '../../core/domain/session-tree'
-import { feedbackText, isDoneResult } from '../../core/view/feedback'
+import { feedbackOf, feedbackText, notSentOf } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { scopedWithGoThere, type NamedBy } from '../../core/view/go-there'
 import { ROW_COPY } from '../../core/view/rows'
@@ -23,6 +23,7 @@ import { answerButtonId, fromLines, plannedButtons, rowPreconditions } from './d
 import type { ScopedActionTarget } from './draw-scoped'
 import { besideUnsent, resultLine, type RowLine } from './out'
 import type { RowSession } from './row-inputs'
+import { overPublished, rowStatus } from './row-status'
 import type { LocalResult } from '../../types'
 
 /** What the scoped look keeps about its rows: the selected one, those collapsed, those with every answer shown, the open field, drafts, failed presses and what its presses opened. */
@@ -53,6 +54,17 @@ export function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
   }
 }
 
+/** Row `rowId`'s last message, when it was not sent: `line` of this look's own queue, or the one its session saved. */
+function notSentOn(rowId: string, entry: RowSession | undefined, line: RowLine | undefined): RowBlock['feedback'] {
+  const last = line?.above ?? line
+  if (last?.source.is === 'notSent' && !last.isOpen) return last
+  const view = entry?.view
+  const press = view?.lastActions[rowId]
+  const saved = view && press ? notSentOf(feedbackOf(rowId, press, undefined, view.turns, press.at)) : null
+
+  return saved && rowStatus(saved, f => feedbackText(f, 'herdr'))
+}
+
 export function rowFeedbackOf(
   blockId: string,
   rowId: string,
@@ -66,11 +78,8 @@ export function rowFeedbackOf(
     ? { text: reason, tone: 'error', source: { is: 'notSent', reason, retry: null } }
     : null
   const line = entry?.queue.lines[rowId]
-  if (local && failed === null) {
-    const ran = resultLine(local, entry?.machine ?? null)
-    const isDone = isDoneResult(ran.source)
-    return line?.unsent && !isDone ? besideUnsent(ran, { ...line, text: line.unsent }) : ran
-  }
+  if (local && failed === null)
+    return overPublished(resultLine(local, entry?.machine ?? null), notSentOn(rowId, entry, line))
   if (failed && line?.unsent) return besideUnsent(failed, { ...line, text: line.unsent })
   if (failed) return failed
   if (line) return line

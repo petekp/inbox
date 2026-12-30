@@ -7,10 +7,16 @@ import type { Host } from '../core/domain/model-text'
 import { isRowOpen } from '../core/domain/ledger-reopen'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
-import { withMessageNotSent, withMessageWaiting, withQueueNotConfirmed } from '../core/runtime/message-moves'
+import {
+  withMessageNotSent,
+  withMessageWaiting,
+  withQueueNotConfirmed,
+  withTextArrived,
+} from '../core/runtime/message-moves'
 import { recorded } from '../core/runtime/session-presses'
 import type { SendOutcome } from '../core/runtime/session-presses'
 import { notePrompt } from '../core/runtime/session-turns'
+import { emptySession } from '../core/view/session-files'
 import { NO_HOLDS } from '../core/view/timing'
 import type { Session } from '../types'
 import { fakeHost } from './session-fake-host'
@@ -121,6 +127,25 @@ test('one arrival settles the older of two messages with the same text on two ro
 
   await t.arrive()
   expect(await t.reads('i2')).toEqual({ state: 'arrived', isOpen: false })
+})
+
+test('an arrival after an uncertain Address settles the Address all that sent the same text, and no Asks row', () => {
+  const record = (row: string, phase: 'uncertain' | 'accepted', at: number) => ({
+    text: 'Address the comment',
+    press: null,
+    at,
+    row,
+    queuedId: null,
+    pressedAt: at,
+    deliveryId: row,
+    phase,
+  })
+  const oldest = record('acme/visor#29 thread t1', 'uncertain', 1)
+  const [all, asked] = [record('pr:acme/visor#29', 'accepted', 2), record('i1', 'accepted', 3)]
+  const left = (sent: Session['sent']) => withTextArrived({ ...emptySession(), sent }, 'Address the comment').state.sent
+
+  expect(left([oldest, all, asked])).toEqual([asked])
+  expect(left([{ ...oldest, phase: 'accepted' }, all])).toEqual([all])
 })
 
 const takeBack = async (t: Awaited<ReturnType<typeof lostAnswer>>) => {
