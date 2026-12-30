@@ -227,14 +227,16 @@ export function readCursors(
     const picked = next.selection[tab].id
     const isOpenRowUnseen = picked === null && next.shownSince === null
     const isPickedFieldOpen = picked !== null && writingOn(next) === picked
-    const wasOpen = picked === null && tab === next.tab ? next.openedByItself?.[tab] : null
+    const isNonePicked = ui.selection[tab].id === null
+    const wasOpen = isNonePicked && picked === null && tab === next.tab ? next.openedByItself?.[tab] : null
     const arrived = openOnArrival(waits, picked, added[tab] ?? [])
     const isUnsent = (rowId: string) => isRowUnsent(step.ui, view, rowId)
     const kept = isOpenRowUnseen || isPickedFieldOpen ? null : (stillOpen(waits, wasOpen) ?? arrived)
     const id = kept ?? (picked === null ? firstUnsent(waits, next.waitingSeen[tab], isUnsent) : null)
     if (id !== null) next = withCursor(next, tab, { id, index: waits.findIndex(r => r.id === id), guard: null })
     const waitingSeen = { ...next.waitingSeen, [tab]: waits.filter(r => r.isWaiting).map(r => r.id) }
-    next = { ...next, waitingSeen, openedByItself: { ...next.openedByItself, [tab]: firstWaiting(waits) } }
+    const openedByItself = { ...next.openedByItself, [tab]: isNonePicked ? firstWaiting(waits) : null }
+    next = { ...next, waitingSeen, openedByItself }
     step = { ui: next, commands }
   }
 

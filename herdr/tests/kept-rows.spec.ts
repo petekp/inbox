@@ -286,7 +286,7 @@ for (const isGroup of [false, true])
   })
 
 for (const isGroup of [false, true])
-  test(`${isGroup ? 'A coordinator’s page' : 'All'} opens an ask again when its answer was not sent`, async () => {
+  test(`${isGroup ? 'A coordinator’s page' : 'All'} opens an ask again when its answer was not sent, and by itself once the agent changes it`, async () => {
     const question = demoSession(NOW, AGENT).ledger.items.find(i => i.kind === 'question')
     if (!question) throw new Error('expected a question')
     const w = await world(isGroup)
@@ -298,8 +298,9 @@ for (const isGroup of [false, true])
     }
     for (const id of ['lead', 'halted']) w.publish(id, base)
     await publishItems([question])
-    expect(w.list.selectedKey).toBe(`scoped:${WORKER}/${question.id}`)
-    await w.press(w.buttonOn(`scoped:${WORKER}/${question.id}`, 'Dismiss'))
+    const rowId = `scoped:${WORKER}/${question.id}`
+    expect(w.list.selectedKey).toBe(rowId)
+    await w.press(w.buttonOn(rowId, 'Dismiss'))
     w.draw()
     expect(w.list.selectedKey).toBe(null)
     const delivery = { state: 'failed', reason: 'No session' } as const
@@ -317,7 +318,15 @@ for (const isGroup of [false, true])
       lastActions: { [question.id]: last },
       lastHerdrPress: { id: out.pressId, outcome: 'applied' },
     })
-    expect(w.list.selectedKey).toBe(`scoped:${WORKER}/${question.id}`)
+    expect(w.list.selectedKey).toBe(rowId)
+
+    w.disk.refusal = 'The disk is full.'
+    await w.press(w.buttonOn(rowId, 'Explain'))
+    w.list.yieldCursor()
+    await publishItems([question])
+    expect(w.list.selectedKey).toBe(null)
+    await publishItems([{ ...question, ask: 'Which one ships now?' }])
+    expect(w.list.selectedKey).toBe(rowId)
   })
 
 test('a session record changed in place redraws its rows', async () => {
@@ -386,6 +395,7 @@ const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 
   ended: ended => !ended,
   summary: summary => ({ ...summary }),
   summarized: revision => revision + 1,
+  askedAtPress: asked => ({ ...asked }),
 }
 
 const QUEUE_CHANGES: Changes<RowSession['queue']> = {

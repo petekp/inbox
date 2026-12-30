@@ -104,6 +104,28 @@ test('answering a question opens none the person discussed, and the agent rewrit
   expect(openRow(closed, pressed.ui, later)).toBe('i2')
 })
 
+test('a question the person explained stays closed when one read brings the explanation and the close of the one they were on', () => {
+  const two = sessionWith({ items: [question('i1'), question('i2')] })
+  const explained: LastAction = { ...discussed(question('i1')), action: 'explain', text: 'Explain' }
+  const after = closedByAgent(withLastAction(two, 'i1', explained), 'i2', LATER)
+  const explain = { type: 'press', press: { action: 'explain', id: 'i1' }, by: 'click' } as const
+  const answer = { type: 'press', press: { action: 'answer', id: 'i2', option: 'Yes' }, by: 'click' } as const
+  const goToSecond = (ui: UiState) => send(ui, two, { type: 'title-press', id: 'i2', by: 'click' }, LATER).ui
+  const pressedHere = send(
+    goToSecond(send(openOn(two).ui, two, explain, T0 + 10).ui),
+    two,
+    answer,
+    LATER + PRESS_GUARD_MS,
+  ).ui
+  const pressedElsewhere = read(goToSecond(openOn(two).ui), two, LATER).ui
+  for (const ui of [pressedHere, pressedElsewhere]) {
+    const at = LATER + FOLD_QUIET_MS
+    const closed = read(ui, after, at).ui
+    expect(openRow(after, closed, at)).toBe(null)
+    expect(openRow(after, read(closed, after, at + 10).ui, at + 10)).toBe(null)
+  }
+})
+
 test('answering a question passes over one whose reply waits and opens the next one', () => {
   const { closed, ui } = closeFirst(withLastAction(THREE, 'i2', queuedReply))
   expect(openRow(closed, ui, LATER)).toBe('i3')

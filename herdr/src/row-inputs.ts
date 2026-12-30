@@ -23,7 +23,17 @@ type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly 
 export type RowSession = Readonly<
   Pick<
     CachedSession,
-    'homeKey' | 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'pressed' | 'summary' | 'summarized'
+    | 'homeKey'
+    | 'terminal'
+    | 'machine'
+    | 'ended'
+    | 'held'
+    | 'readable'
+    | 'view'
+    | 'pressed'
+    | 'summary'
+    | 'summarized'
+    | 'askedAtPress'
   >
 > & { readonly queue: RowQueue }
 
@@ -168,6 +178,7 @@ const SESSION: Rules<RowSession> = {
   pressed: heard,
   summary: replaced,
   summarized: replaced,
+  askedAtPress: replaced,
   queue: fieldsOf<RowQueue>({ lines: replaced, outs: replaced }),
 }
 

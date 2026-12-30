@@ -5,14 +5,18 @@ import type { advanceSelection as AdvanceSelection } from '../client-shared'
 export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, place, before]) => {
   const collapsed = new Set(place.collapsed)
   const pick = (
-    rows: { id: string; waiting: boolean; state?: string; feedbackTone?: string }[],
+    rows: { id: string; waiting: boolean; state?: string; feedbackTone?: string; failed?: boolean; folded?: boolean }[],
     chosen: string,
     previousIds: string[],
     previousIndex: number,
     restIds: string[] = [],
   ) => {
     const ids = rows.map(row => row.id)
-    const unsent = new Set(rows.flatMap(row => (row.state === 'open' && row.feedbackTone === 'error' ? [row.id] : [])))
+    const isUnsent = (row: (typeof rows)[number]) =>
+      row.state === undefined
+        ? row.failed === true && row.folded !== true
+        : row.state === 'open' && row.feedbackTone === 'error'
+    const unsent = new Set(rows.filter(isUnsent).map(row => row.id))
     const waits = rows.map(row => ({
       id: row.id,
       isWaiting: row.waiting || unsent.has(row.id),

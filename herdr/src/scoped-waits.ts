@@ -3,6 +3,7 @@ import { scopedFindingId } from '../../core/view/coordinator-page'
 import type { RowWait } from '../../core/view/open-row'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
+import { askedIn } from '../../core/view/ui-controller-sent-reply'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { isUndelivered } from './out'
 import type { RowSession } from './row-inputs'
@@ -44,18 +45,30 @@ export function isScopedUnsent({ view, lookup, pressErrors }: ScopedRows): (id: 
   return id => unsent.has(id)
 }
 
-/** Rows `ids` of a list of several sessions, which wait on the person, with what keeps each from opening by itself. */
+/** Whether the agent changed what row `rowId` asks since the person last pressed it here. */
+function isRewritten(rowId: string, session: RowSession | undefined): boolean {
+  const before = session?.askedAtPress[rowId]
+  const now = session?.view ? askedIn(session.view, rowId) : undefined
+
+  return before !== undefined && now !== undefined && now !== before
+}
+
+/**
+ * Rows `ids` of a list of several sessions, which wait on the person, with what keeps each from opening by itself. A
+ * response its session did not save counts until the agent changes what the row asks.
+ */
 export function scopedWaits(ids: readonly string[], o: ScopedRows): RowWait[] {
   const { view, lookup, collapsedRows, pressErrors } = o
-  const responded = new Set([
-    ...view.asks
-      .filter(row => hasAskResponse(row.ask) || hasUnsavedResponse(row.ask.id, lookup(row.sessionKey)))
-      .map(scopedAskId),
-    ...view.findings
-      .filter(row => row.finding.hasResponse || hasUnsavedResponse(row.finding.id, lookup(row.sessionKey)))
-      .map(scopedFindingId),
-    ...(pressErrors?.keys() ?? []),
-  ])
+  const responded = new Set(pressErrors?.keys())
+  const note = (id: string, rowId: string, sessionKey: SessionKey, isSaved: boolean) => {
+    const session = lookup(sessionKey)
+    const isUnsaved = responded.has(id) || hasUnsavedResponse(rowId, session)
+    if (isSaved || (isUnsaved && !isRewritten(rowId, session))) responded.add(id)
+    else responded.delete(id)
+  }
+  for (const row of view.asks) note(scopedAskId(row), row.ask.id, row.sessionKey, hasAskResponse(row.ask))
+  for (const row of view.findings)
+    note(scopedFindingId(row), row.finding.id, row.sessionKey, row.finding.hasResponse === true)
 
   return ids.map(id => ({
     id,
