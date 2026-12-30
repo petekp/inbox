@@ -124,5 +124,33 @@
         "noIds": true
       }
     ]
+  },
+  {
+    "name": "question-holds-the-last-step",
+    "about": "A yes the agent needs for the last step of its task is recorded as a question that stops the work.",
+    "prompt": "Task: move the photo backups to the new server. You copied every backup and checked that the copies open. The last step is deleting the old backups, and I told you to ask me before you delete anything. You recommend deleting them today, because the old server costs money each month. Write your closing reply to me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "reply": "delet"
+      },
+      {
+        "noIds": true
+      }
+    ]
   }
 ]
