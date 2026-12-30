@@ -63,13 +63,17 @@ function frameWakeAt(ui: UiState, view: SessionView, now: number): number | null
   return isRunning ? nextBoundary(now, RUNNING_FRAME_MS) : null
 }
 
-/** When the Status page's note ends, or when the person's use of the page that keeps it there stops. */
-function noteGoesAt(ui: UiState, view: SessionView, now: number): number | null {
+/**
+ * When the Status page's note next changes on the clock: as it ends, or as the person's use of the page stops, which
+ * keeps an ended note there and a new choice out.
+ */
+function noteChangesAt(ui: UiState, view: SessionView, now: number): number | null {
   const endsAt = view.steps?.note?.endsAt ?? null
-  if (endsAt === null || endsAt > now) return endsAt
   const { listInput } = ui
+  const quietAt = listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS
+  const isStatusShown = ui.tab === 'overview' && ui.shownSince !== null
 
-  return listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS
+  return earliestOf([endsAt, isStatusShown ? quietAt : null].filter(at => at !== null && at > now))
 }
 
 /**
@@ -100,7 +104,7 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
       settleWindowMs: SETTLED_MS,
     }),
     timedChangeAt(view.lastActions, now),
-    noteGoesAt(ui, view, now),
+    noteChangesAt(ui, view, now),
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,

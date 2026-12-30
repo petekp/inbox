@@ -287,6 +287,10 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   expect(await pane.find({ type: 'Link' })).toBeUndefined()
   expect(await pane.find({ text: /^ 1$/ })).toBeDefined()
   hasReply = true
+  await $.turn.start({ text: '', turnId: 't2' })
+  await $.turn.complete({ answer: 'Quoted it.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.settle()
+  await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'tab-findings' })
   await pane.press({ key: 'tab-prs' })
   await clock.settle()

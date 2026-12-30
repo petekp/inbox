@@ -34,7 +34,7 @@ import type { Key, Row, Lists } from './tab-state'
 import { TAB_CONFIG } from './tab-config'
 import { drawnSettled, isTabInPlace } from './settle'
 import { dispatch, drawnTab, isGuarded, openRowId, pressRow } from './tab-ui'
-import { isUndoing, outOn, sendingSince, undoingIds } from './tab-press'
+import { isPrPressOut, isUndoing, outOn, sendingSince, undoingIds } from './tab-press'
 import { foldAllHere } from './tab-fold-all'
 import { askTree } from './tab-ask-tree'
 import { partAttrs } from './tab-part-gap'
@@ -160,7 +160,7 @@ export function prKey(rowId: string, pr: PrView, a: PrAction): Key {
     emphasis: a.emphasis,
     ...(a.icon ? { icon: a.icon } : {}),
     ...(a.press.action === 'pr-dismiss' ? { isDismiss: true } : {}),
-    ...(a.isOut || outOn(rowId)?.action === a.press.action ? { isOut: true } : {}),
+    ...(a.isOut || isPrPressOut(rowId, a.press.action) ? { isOut: true } : {}),
     run: by => pressRow(a.press, by, { pending, kind: a.kind }),
   }
 }

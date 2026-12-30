@@ -23,7 +23,7 @@ import type { RowSession } from './row-inputs'
 import type { NewRowsButton, StillPage } from './still-all'
 import type { PressedRows } from '../../core/view/still-page'
 import type { HereEffect } from './run-here'
-import type { LocalResult } from '../../types'
+import type { LocalResult, PressKind } from '../../types'
 import type { ResumeAllPress } from '../../core/view/scoped-resume'
 import { isResumeResultDue, type ResumeAllDraw } from './resume-all'
 import { notTakingPressesBanners } from './draw-press-reading'
@@ -34,6 +34,7 @@ export type ScopedActionTarget = {
   id: string
   sessionKey: SessionKey
   press?: RowPress | PrPress
+  kind?: PressKind
   label: string
   preconditions: Precondition[]
   focusTerminal?: string

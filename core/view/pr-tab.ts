@@ -104,7 +104,9 @@ export function checkActions(
   const row = lastPressOf(presses, prCheckId(pr, c), pr.fetchedAt)
   const on = { ref: pr.ref, check: checkKey(c) }
   const isCancelled = c.bucket === 'cancelled'
-  const isRunRerunOut = sameRunChecks(pr, c).some(o => lastPressOf(presses, prCheckId(pr, o)).out === 'check-rerun')
+  const isRunRerunOut = sameRunChecks(pr, c).some(o =>
+    lastPressOf(presses, prCheckId(pr, o)).out.includes('check-rerun'),
+  )
   const mainMove: PlannedPrAction[] = isCancelled
     ? rerunEffect(pr, c)
       ? [

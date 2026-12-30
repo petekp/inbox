@@ -276,7 +276,7 @@ export class ScopedList {
   pressTarget(target: ScopedActionTarget, rows: DrawnRows, cx: ScopeContext, hostActions?: HostActions): void {
     if (target.putAway) return this.pressPutAway(target.putAway, cx)
     const { provider, presses } = this.host
-    const { press } = target
+    const { press, kind } = target
     const errorKey = press ? `scoped:${target.sessionKey}/${pressRowId(press)}` : target.id
     const homeKey = this.homeOf(rows, target.sessionKey, errorKey, cx)
     if (!homeKey) return
@@ -311,7 +311,7 @@ export class ScopedList {
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') this.sends.refused(errorKey, outcome.reason)
       await this.host.readAfterPress(runCx)
     }
-    const sending = { sessionKey, press, uiPressId }
+    const sending = { sessionKey, press, kind, uiPressId }
     const isStarted = this.sends.startSending(errorKey, cx, sending, { terms, onSent, settle })
     if (isStarted) cx.notify()
   }
