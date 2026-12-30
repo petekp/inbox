@@ -77,8 +77,15 @@ describe('the agent label on pages of several sessions', () => {
       sessionKey: sessionKeyOf('herdr', 'local', 's-titled'),
       head,
     })
+    const onWeb = (id: string, head: SessionSummary['head']) =>
+      session('Agent session', 'Claude', { sessionId: id, sessionKey: sessionKeyOf('herdr', 'local', id), head })
+    const titledOnWeb = onWeb('s-web-titled', head)
+    const namelessOnWeb = onWeb('s-web-nameless', null)
     const untitled = session('✳ Worker session', 'Codex', { host: 'box' })
-    const view = buildScopedView({ summaries: [named, titled, untitled], scope: { kind: 'all' } })
+    const view = buildScopedView({
+      summaries: [named, titled, titledOnWeb, namelessOnWeb, untitled],
+      scope: { kind: 'all' },
+    })
     const textOf = (s: SessionSummary, localHost?: string) => {
       const row = view.asks.find(r => r.sessionKey === s.sessionKey)
       if (!row) throw new Error(`no row for ${s.name}`)
@@ -86,6 +93,8 @@ describe('the agent label on pages of several sessions', () => {
     }
     expect(textOf(named)).toBe(`From Design planner${DOT}Claude`)
     expect(textOf(titled)).toBe(`From Design tool${DOT}Claude`)
+    expect(textOf(titledOnWeb)).toBe(`From Design tool${DOT}Claude`)
+    expect(textOf(namelessOnWeb)).toBe(`From Agent session${DOT}Claude`)
     expect(textOf(untitled)).toBe(`From Worker session${DOT}Codex · box`)
     expect(textOf(untitled, 'box')).toBe(`From Worker session${DOT}Codex`)
     expect(rowFromText({ name: null, origin: null })).toBeNull()

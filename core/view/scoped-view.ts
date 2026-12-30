@@ -491,9 +491,12 @@ function agentName(agent: string): string | null {
   return name && lower !== 'agent' && lower !== 'unknown agent' ? name : null
 }
 
+/** What the web and iPhone list a session as when nothing names it. */
+export const UNNAMED_SESSION = 'Agent session'
+
 /** What an open row calls the session it came from: its name, else the title at the head of its Status. */
 export const sessionShortName = (name: string, head: SessionSummary['head']): string =>
-  sessionDisplayName(name, head?.title)
+  sessionDisplayName(name === UNNAMED_SESSION ? head?.title : name, name)
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
 export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {
