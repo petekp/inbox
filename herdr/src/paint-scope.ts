@@ -188,7 +188,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     closedSeen: new Map(Object.entries(ui.closedSeen)),
     tab: activeTab,
     timeLeft: new Map(),
-    input: (rowId, isInert = false) => fieldStateOf(host, pages.fieldOwner, rowId, isInert),
+    input: (rowId, isInert = false) => fieldStateOf(host, [pages.fieldOwner, pages.under?.list], rowId, isInert),
     ...fit,
     fades: next.fades,
     boxes: next.boxes,

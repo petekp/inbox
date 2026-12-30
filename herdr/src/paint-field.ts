@@ -124,15 +124,18 @@ export function leaveField(
   host.input = null
 }
 
-/** The text field row `rowId` draws: the open one, or in a part that takes no presses the one `owner`'s row last closed. */
+/**
+ * The text field row `rowId` draws: the open one, or in a part that takes no presses the one closed last, when one of
+ * `shown`, the page and list on screen, had it.
+ */
 export function fieldStateOf(
   { input, leftField }: DrawnFields,
-  owner: OpenField['owner'] | null,
+  shown: readonly (OpenField['owner'] | undefined)[],
   rowId: string,
   isInert: boolean,
 ): TextareaState | null {
   if (input?.rowId === rowId) return input.state
-  const isLeft = isInert && leftField?.rowId === rowId && leftField.owner === owner
+  const isLeft = isInert && leftField?.rowId === rowId && shown.includes(leftField.owner)
 
   return isLeft ? leftField.state : null
 }
