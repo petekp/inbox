@@ -1,6 +1,7 @@
 import type { SessionKey, SummaryRowFeedback } from '../../core/domain/session-tree'
 import { feedbackText, isDoneResult } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
+import { scopedWithGoThere, type NamedBy } from '../../core/view/go-there'
 import { ROW_COPY } from '../../core/view/rows'
 import {
   ownRowOf,
@@ -37,6 +38,8 @@ export type ScopedRowUi = {
   pressErrors: ReadonlyMap<string, string>
   /** How the opens and copies the look ran for a row went, by its block. */
   localResults: ReadonlyMap<string, LocalResult>
+  /** Finds the session an ask sends the person to. */
+  namedBy?: NamedBy
 }
 
 export function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
@@ -120,6 +123,7 @@ export function askRowBlock(
   const hasGoThere = entry?.terminal != null && holdsUp(row)
   const isAllShown = ui.optionsShown.has(blockId)
   const own = isOpen ? ownRowOf(entry?.pressed?.view ?? entry?.view, row.ask.id) : null
+  const named = own?.item ? (ui.namedBy?.(row.sessionKey, own.item) ?? null) : null
   const local = ui.localResults.get(blockId)
   const connector = isOpen ? scopedConnector(row, isAllShown) : null
   const answerTree = scopedAnswerTree(row, isAllShown)
@@ -129,7 +133,7 @@ export function askRowBlock(
   const contextLine = (text: string | null): BodyLine[] => (text ? [{ part: 'context', text, tone: 'muted' }] : [])
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const buttons = isOpen
-    ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown, own, true), {
+    ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, isAllShown, own, true), named), {
         rowKey: row.key,
         blockId,
         rowId: row.ask.id,

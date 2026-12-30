@@ -6,6 +6,7 @@ import { collapsedOf } from '../../core/view/ui-controller-selection'
 import { withUnshownReplies } from '../../core/view/unshown-press'
 import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
+import type { NamedElsewhere } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
 import type { NextRows } from './draw-next-row'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -28,6 +29,7 @@ type Look = {
   under?: CoordinatorRows | null
   next?: NextRows | null
   isCursorElsewhere?: boolean
+  named?: NamedElsewhere
   page: {
     queue: Pick<PressQueue, 'outs' | 'lines' | 'copies' | 'shown'>
     unreachable: Unreachable | null
@@ -63,6 +65,7 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
     unreachable: look.page.unreachable,
     under: look.under,
     next: look.next,
+    named: look.named,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
   const shownUi = look.isCursorElsewhere ? { ...lookUi, selected: null } : lookUi

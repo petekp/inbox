@@ -128,6 +128,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     under: runBlocks,
     next: nextRows,
     isCursorElsewhere: runRows !== null && runRows.selectedKey !== null,
+    named: pages.named,
     paneWidth: host.paneWidth,
     listHeight: next.listHeight,
   }

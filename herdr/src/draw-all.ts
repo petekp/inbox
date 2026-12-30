@@ -1,6 +1,7 @@
 import type { ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
+import type { NamedBy } from '../../core/view/go-there'
 import { PROJECTS_COPY } from '../../core/view/projects-page'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
@@ -45,6 +46,8 @@ export type ListScreen = Partial<StillInputs> & {
   clock: RowClock
   lookup: (key: SessionKey) => RowSession | undefined
   sessions?: ReadonlyMap<SessionKey, RowSession>
+  /** Finds the session an ask sends the person to. */
+  namedBy?: NamedBy
 }
 
 /**
@@ -169,6 +172,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     drafts: o.drafts,
     pressErrors: o.pressErrors ?? new Map<string, string>(),
     localResults: o.localResults ?? new Map<string, LocalResult>(),
+    namedBy: o.namedBy,
   }
   const resumeLine = resumeLineOf(view, live, resumeAll, clock)
   const isAllClear = view.canSayNothingNeeded && !projects.some(p => p.isOpen)
