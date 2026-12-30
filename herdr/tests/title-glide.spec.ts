@@ -30,6 +30,8 @@ test('when the selection moves between rows whose titles wrap open, the rows clo
   ).toEqual([])
 })
 
+const showsOneForm = (t: { tall: number; short: number }) => Math.max(t.tall, t.short) === 1 && t.tall + t.short === 1
+
 function titleOf(steps: Step[]) {
   const { jumps, titles, cuts } = framesOf(steps, 900)
   const d11 = titles.filter(t => t.id === 'd11' && t.at >= 0)
@@ -41,14 +43,13 @@ function titleOf(steps: Step[]) {
     tallAtEnd: d11.at(-1)?.tall,
     boxAtEnd: Math.round(d11.at(-1)?.box ?? NaN),
     isTallShownOnlyOpen: d11.every(t => t.tall < 0.02 || t.box >= tallHeight - 0.5),
-    bothFormsWhileBoxMoves: d11.filter(t => t.tall > 0.02 && t.short > 0.02 && t.box < tallHeight - 0.5).map(t => t.at),
-    fadeFrames: d11.filter(t => t.tall > 0.02 && t.tall < 0.98).length,
+    framesWithoutOneForm: d11.filter(t => !showsOneForm(t)).map(t => t.at),
     boxShrinksAt: d11.find(t => t.box < tallHeight - 0.5)?.at ?? null,
     titleCuts: cuts.filter(c => c.text === LONG_TITLE),
   }
 }
 
-test('a closing row fades its title to its two-line cut while its title box holds, and the box shrinks after its panel fades', () => {
+test('a closing row takes its two-line cut at once, and its title box shrinks after its panel fades', () => {
   const closes: [string, Step[]][] = [
     [
       'the open row collapses',
@@ -71,20 +72,18 @@ test('a closing row fades its title to its two-line cut while its title box hold
       name,
       jumps: [],
       boxShrinksAt: title.boxShrinksAt,
-      tallAtFirst: 1,
+      tallAtFirst: 0,
       tallAtEnd: 0,
       boxAtEnd: 2 * LINE_HEIGHT,
       isTallShownOnlyOpen: true,
-      bothFormsWhileBoxMoves: [],
-      fadeFrames: title.fadeFrames,
+      framesWithoutOneForm: [],
       titleCuts: [],
     })
     expect(title.boxShrinksAt).toBeGreaterThanOrEqual(LEAVE_FADE_MS)
-    expect(title.fadeFrames).toBeGreaterThan(2)
   }
 })
 
-test('an opening row keeps its title cut until the title box is open, then fades it to the whole title', () => {
+test('an opening row keeps its title cut until the title box is open, then shows the whole title in one frame', () => {
   const opens: [string, Step[]][] = [
     [
       'the person opens the row',
@@ -118,12 +117,10 @@ test('an opening row keeps its title cut until the title box is open, then fades
       boxAtEnd: title.boxAtEnd,
       boxShrinksAt: title.boxShrinksAt,
       isTallShownOnlyOpen: true,
-      bothFormsWhileBoxMoves: [],
-      fadeFrames: title.fadeFrames,
+      framesWithoutOneForm: [],
       titleCuts: [],
     })
     expect(title.boxAtEnd).toBeGreaterThan(2 * LINE_HEIGHT)
-    expect(title.fadeFrames).toBeGreaterThan(2)
   }
 })
 
@@ -144,7 +141,7 @@ test('a row whose close or open turns back moves its title from where it is and 
       jumps: [],
       tallAtEnd: 1,
       isTallShownOnlyOpen: true,
-      bothFormsWhileBoxMoves: [],
+      framesWithoutOneForm: [],
       titleCuts: [],
     })
     expect({ at, ...recloses }).toMatchObject({
@@ -152,7 +149,7 @@ test('a row whose close or open turns back moves its title from where it is and 
       jumps: [],
       tallAtEnd: 0,
       boxAtEnd: 2 * LINE_HEIGHT,
-      bothFormsWhileBoxMoves: [],
+      framesWithoutOneForm: [],
       titleCuts: [],
     })
     expect(recloses.isTallShownOnlyOpen).toBe(true)
@@ -171,13 +168,13 @@ test('a row closed, opened and closed again a frame apart ends on its two-line c
       gap,
       tallAtEnd: 0,
       boxAtEnd: 2 * LINE_HEIGHT,
-      bothFormsWhileBoxMoves: [],
+      framesWithoutOneForm: [],
       titleCuts: [],
     })
   }
 })
 
-test('a row opened, closed before its panel shows and opened again fades to its whole title only once the title box rests', () => {
+test('a row opened, closed before its panel shows and opened again shows its whole title only once the title box rests', () => {
   const shut = asks(ALL, 'd11', null, ['d11'])
   const open = asks(ALL, 'd11')
   const sequences: Step[][] = [
@@ -206,7 +203,7 @@ test('a row opened, closed before its panel shows and opened again fades to its 
       jumps: [],
       tallAtEnd: 1,
       isTallShownOnlyOpen: true,
-      bothFormsWhileBoxMoves: [],
+      framesWithoutOneForm: [],
       titleCuts: [],
     })
   }
@@ -229,7 +226,7 @@ test('a collapsed row shows a title of one or two lines whole and cuts a longer 
   ])
 })
 
-test('a row whose collapsed title is cut fades to one line as it settles and back through Undo, without a jump or a cut', () => {
+test('a row whose collapsed title is cut goes to one line as it settles and back through Undo, one form a frame, without a jump or a cut', () => {
   const { NOW, demoScreen, uiOn, withDismissedAsk } = fixtures
   const dismissed = withLongTitle(tabBlocks(withDismissedAsk('d11', NOW), uiOn('needsYou', { selected: 'd12' })))
   const collapsed = withLongTitle(tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd12' })))
@@ -255,12 +252,12 @@ test('a row whose collapsed title is cut fades to one line as it settles and bac
     const { jumps, cuts, titles } = framesOf(steps, 900)
     const titleCuts = cuts.filter(c => c.at >= 0 && c.text.startsWith('Dismiss a glance'))
     const d11 = titles.filter(t => t.id === 'd11' && t.at >= 0)
-    const isFaded = d11.some(t => t.tall > 0.02 && t.tall < 0.98)
-    expect({ name, jumps, titleCuts, isFaded, box: d11.at(-1)?.box }).toEqual({
+    const showsOne = d11.every(showsOneForm)
+    expect({ name, jumps, titleCuts, showsOne, box: d11.at(-1)?.box }).toEqual({
       name,
       jumps: [],
       titleCuts: [],
-      isFaded: true,
+      showsOne: true,
       box,
     })
   }

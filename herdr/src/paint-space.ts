@@ -67,9 +67,8 @@ export function fitEl(key: string, p: Paint, el: Element, isPaneSized = false): 
 
 /**
  * A row's title in a box whose height springs to `titleHeightOf`. The box clips, `TEXT_PILL_PAD_X` past the line on each
- * side so the open title's pill is whole when nothing follows the title on its line. An opening title fades to its wrapped
- * form once its box comes to rest, and a closing title fades to its closed form while its box holds, before the box shrinks
- * (`stepTitle`). In a draw that takes heights at once, the title box takes its content's height, as the row's box
+ * side so the open title's pill is whole when nothing follows the title on its line. An opening title takes its
+ * wrapped form once its box comes to rest, and a closing title takes its closed form before the box shrinks (`stepTitle`). In a draw that takes heights at once, the title box takes its content's height, as the row's box
  * does, unless the title of a row that is not open is moving between its forms, whose box holds the move's height.
  */
 export function titleEl(r: RowBlock, p: Paint, el: Element): Element {
