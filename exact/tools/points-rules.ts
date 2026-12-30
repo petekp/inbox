@@ -265,6 +265,10 @@ const withoutPage = (ui: UiState): UiState => ({ ...ui, pointsPage: null })
 
 /** The presses the client has not said the end of, oldest first. It notes which of them it has sent. */
 let pressesOut: Press[] = []
+/** The highest id of a press. A session that left the book counts on from it, so no press takes the id of another. */
+let lastPressId = 0
+
+const newUi = (): UiState => ({ ...freshUi(EXACT_LOOK), nextPressId: lastPressId + 1 })
 
 /**
  * The points pages of the sessions in `sent` after one move of the person's, or after a read. `text` is the book as the
@@ -280,11 +284,14 @@ export function movePoints([text, sent, move, now]: Args<'movePoints'>): Moved {
     if (!isMoved) return { ui, known }
     if (move.type === 'reply-kept') return { ui: withoutDraft(ui, move.id), known }
     const step = stepped({ ui, known }, move, now)
-    if (step.press) pressesOut.push(step.press)
+    if (step.press) {
+      pressesOut.push(step.press)
+      lastPressId = Math.max(lastPressId, step.press.id)
+    }
 
     return step.at
   }
-  const sessions = sent.map(one => moved({ ui: book[one.session] ?? freshUi(EXACT_LOOK), known: knownOf(one) }))
+  const sessions = sent.map(one => moved({ ui: book[one.session] ?? newUi(), known: knownOf(one) }))
   const isListed = (session: string) => sent.some(one => one.session === session)
   // A press can end after the person left its session, and the page of a session that left stays closed.
   const others = Object.entries(book).flatMap(([session, ui]): [string, UiState][] => {

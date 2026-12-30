@@ -69,7 +69,10 @@ export async function loadPointPicture(
 ): Promise<Picture> {
   const [key = '', extension = ''] = name.split('.')
   const held = here.get(name)
-  folder ??= readyFolder(storage, now)
+  folder ??= readyFolder(storage, now).catch(error => {
+    folder = null
+    throw error
+  })
   await folder
   loads += 1
   const src = `${PICTURES}/${Math.round(now)}-${loads}-${key.slice(0, 16)}.${extension}`
@@ -87,7 +90,7 @@ export async function loadPointPicture(
     throw new Error('The picture could not be loaded.')
   }
   const picture: Picture = isProblem
-    ? { key: name, src: '', tall: 0, edge: '', error: String(value.error) }
+    ? { key: name, src: '', tall: 0, edge: '', error: `No picture: ${value.error}` }
     : {
         ...{ key: name, src, tall: tallOf(response.headers.get(PICTURE_SIZE_HEADER)) },
         ...{ edge: await edgeOf(native, src), error: '' },

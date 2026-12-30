@@ -31,7 +31,10 @@ members App
 
   // The pictures of the question whose page is open, else of the one that is open in the list, so they are here by then.
   derive pointsNear = inbox.points.rows.filter(r => isPointsOpen ? r.session == openPoints.session and r.id == openPoints.id : r.row == selected or r.row == statusOpenAsk or r.row == openListed)
-  derive pointPictureNames = match first(pointsNear) { case some(r) => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => n.pictures).flat(), case none => [] }
+  derive rowPictureNames = match first(pointsNear) { case some(r) => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => n.pictures).flat(), case none => [] }
+  // A question closed elsewhere leaves the lists before its page has closed, and the page still draws its pictures.
+  derive pagePictureNames = isPointsOpen or not isPointsGone ? drawnPoints.points.map(p => [p.picture, p.beforePicture]).flat().filter(n => n != "") : []
+  derive pointPictureNames = rowPictureNames.concat(pagePictureNames)
   resource pointPictures = loadPointPicture(name) for name in pointPictureNames as shape PictureHere
 
   action movePointsBy(move: PointsMove)
@@ -75,6 +78,8 @@ members App
   action storePoints
     savedPointsBook = pointsBook
     send pointsStored = savePoints(pointsBook)
+  task pointsUnsaved when failed(pointsStored)
+    every(5000, storePoints)
 
   // A press on the button of a question's row, before the saved answers are read or after.
   action openPointsOf(row: string)
@@ -98,6 +103,7 @@ members App
   // The presses that send answers or take them back go through the one slot of every other press.
   state pointsSent: string[] = []
   state pointsOut: PointsPress[] = []
+  state pointsOutKey = ""
   state pointsUndoKey = ""
   derive pointsDue = (match pointsMoved { case some(r) => r.presses, case none => [] }).filter(p => not pointsSent.includes(`${p.session}:${p.id}`))
   task pointsSend when pointsDue.length > 0 and not isPressOut key=pointsDue.map(p => `${p.session}:${p.id}`).join(" ")
@@ -116,12 +122,24 @@ members App
           settlePoints(p, "This item changed. Your draft is kept.", false)
         else if not isPressOut
           pointsOut = [p]
+          pointsOutKey = key
           startPress(key, row)
           send sent = press(selectedSession, key, p.text, row, "", "", isUndo, 0)
       case none
         pointsUndoKey = ""
   action settlePoints(p: PointsPress, error: string, isUnconfirmed: bool)
     movePointsBy(PointsMove(type="press-settled", session=p.session, id=p.row, name="", text=error, isOn=isUnconfirmed, pressId=p.id))
+  // Another press took the slot while this one still waits, so the row says how the answers ended.
+  derive isPointsSlotTaken = pointsOut.length > 0 and submittedKey != pointsOutKey
+  task pointsSlotTaken when isPointsSlotTaken
+    after(1, releasePointsPress)
+  action releasePointsPress
+    match first(pointsOut)
+      case some(p)
+        pointsOut = []
+        settlePoints(p, "", true)
+      case none
+        pointsOut = []
   // Runs when the press in the slot ends, whichever it was.
   action endPointsPress(error: string, isUnconfirmed: bool)
     match first(pointsOut)

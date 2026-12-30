@@ -126,7 +126,7 @@ component PointsScreen
               background-color="surface.raised-hover"
             :active
               background-color="surface.raised-pressed"
-            image "symbol:back"
+            image "symbol:back" font-size="min(-exact-body, 20px)"
           button testId="all-good" press=onAllGood disabled=(not shown.canSendAllGood) aria-hidden=(not hasAllGood) class=Pill min-width=0 opacity=(hasAllGood ? 1 : 0) scale=(hasAllGood ? 1 : 0.9) transition=(still ? "none" : "opacity 180ms ease-out, scale 180ms ease-out") background-color="surface.raised" color="ink.primary" font-size="min(-exact-subheadline, 20px)" font-weight=600
             :hover
               background-color="surface.raised-hover"

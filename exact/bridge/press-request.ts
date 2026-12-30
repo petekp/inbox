@@ -52,7 +52,7 @@ export function readPressRequest(value: unknown): PressRequest {
 
 /**
  * The answers in `text`, by point name. A device names the file it answered on, and the host saves its path. Null when
- * it names a file that no view has shown it.
+ * it says OK to a file that no view has shown it. A comment on such a file goes without it, and keeps its words.
  */
 function answersIn(text: string): Record<string, PointAnswer> | null {
   let answers: unknown = null
@@ -67,7 +67,7 @@ function answersIn(text: string): Record<string, PointAnswer> | null {
   for (const [name, { comment, on }] of Object.entries(answers)) {
     const { text: words, preview } = on
     const path = !preview || kindOf(preview) === 'link' ? preview : pointFilePath(preview)
-    if (path === null) return null
+    if (path === null && comment === null) return null
     given[name] = { comment, on: { text: words, ...(path ? { preview: path } : {}) } }
   }
 

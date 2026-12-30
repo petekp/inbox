@@ -89,8 +89,7 @@ function draw(made, [x, y, w, h]) {
   const isFull = x === 0 && y === 0 && w === W && h === H
   document.documentElement.toggleAttribute('data-page-moves', !isFull)
   if (isFull) {
-    for (const node of [card, middle, top, foot])
-      (node.removeAttribute('style'), (node.style.cssText = made.styles.get(node)))
+    for (const [node, own] of made.styles) Object.assign(node.style, own)
     if (from) from.ghost.style.opacity = '0'
     for (const caption of made.captions) caption.style.opacity = ''
     made.captions = []
@@ -150,11 +149,18 @@ function edgeOf(card) {
   return edge
 }
 
-function cardOf(node, isOpening) {
-  const [scrim, card, middle, top, foot] = ['scrim', 'card', 'middle', 'top', 'foot'].map(name => byTest(node, name))
-  const made = { node, scrim, card, middle, top, foot, edge: edgeOf(card) }
-  made.styles = new Map([card, middle, top, foot].map(n => [n, n.style.cssText]))
-  made.paper = getComputedStyle(card).backgroundColor
+/** The styles that `draw` writes over, as Exact set them. */
+const ownStyle = ({ style: { clipPath, backgroundColor, transformOrigin, transform, opacity } }) => ({
+  clipPath,
+  backgroundColor,
+  transformOrigin,
+  transform,
+  opacity,
+})
+
+/** Notes where the parts of the page stand, which changes with the point on screen and the window's size. */
+function measure(made) {
+  const { middle, top, foot } = made
   made.middleTop = middle.offsetTop
   made.topTop = top.offsetTop
   made.room = middle.offsetHeight
@@ -164,6 +170,14 @@ function cardOf(node, isOpening) {
   findCaptions(made, n)
   // How much of the page's height has to show before its lower part clears the words above it.
   made.footFrom = sheet ? Math.max(0.44, Math.min(0.9, (made.captionEnd + foot.offsetHeight) / innerHeight)) : 0.44
+}
+
+function cardOf(node, isOpening) {
+  const [scrim, card, middle, top, foot] = ['scrim', 'card', 'middle', 'top', 'foot'].map(name => byTest(node, name))
+  const made = { node, scrim, card, middle, top, foot, edge: edgeOf(card) }
+  made.styles = new Map([card, middle, top, foot].map(n => [n, ownStyle(n)]))
+  made.paper = getComputedStyle(card).backgroundColor
+  measure(made)
   made.home = node.parentElement
   made.from = sourceOf(card, isOpening)
   made.spring = new Spring(full(), x => draw(made, x), { rest: 0.5 })
@@ -228,6 +242,7 @@ export function closed(node) {
   if (skipsNext) {
     queueMicrotask(() => giveFocusBack(made))
     skipsNext = false
+    made.spring.stop()
     document.documentElement.removeAttribute('data-page-moves')
     return
   }
@@ -270,9 +285,7 @@ export function closed(node) {
     }
     leaving = made
     if (!made.from) return fade()
-    const n = Number(byTest(made.middle, 'pager').dataset.at) + 1
-    made.isCentred = !byTest(made.middle, `sheet-${n}`)
-    findCaptions(made, n)
+    measure(made)
     show(made, false)
     // The list can move while the page is on its way, and the row can leave it.
     const follow = x => {
@@ -306,6 +319,7 @@ addEventListener(
 
 addEventListener('resize', () => {
   if (!stage) return
+  measure(stage)
   if (stage.spring.isMoving) stage.spring.go(full())
   else stage.spring.x = full()
 })
@@ -357,6 +371,7 @@ export function dragging(e) {
           return
         }
         stage.spring.stop()
+        measure(stage)
         hold.from = { x: clientX, y: clientY, card: [...stage.spring.x] }
       }
       event.preventDefault()

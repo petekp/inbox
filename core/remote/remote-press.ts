@@ -55,7 +55,10 @@ export function isRemotePrPress(value: unknown): value is PrPress {
 
 const hasOnly = (value: object, fields: readonly string[]): boolean => Object.keys(value).every(k => fields.includes(k))
 
-/** Whether `press` answers the points of a question, with no more answers than a question has points. */
+/** The most answers of one press: one for each point, and the comments on points that the agent has replaced since. */
+const MAX_ANSWERS = 2 * MAX_POINTS
+
+/** Whether `press` answers the points of a question. */
 function isRemoteAnswers(press: Record<string, unknown>): boolean {
   const { id, answers } = press
   const isRow = typeof id === 'string' && /^i\d{1,16}$/.test(id)
@@ -64,7 +67,7 @@ function isRemoteAnswers(press: Record<string, unknown>): boolean {
 
   return (
     given.length > 0 &&
-    given.length <= MAX_POINTS &&
+    given.length <= MAX_ANSWERS &&
     given.every(a => hasOnly(a, ['comment', 'on']) && hasOnly(a.on, ['text', 'preview']))
   )
 }

@@ -122,6 +122,8 @@ members App
   action pointsRested
     isPointsByHand = false
   action pointsCaught
+    // A finger that slid off OK pressed nothing.
+    pointsPressed = ""
     pointsRestAt = pointsAt
     isPointsByHand = true
     if isPointTyping
@@ -213,11 +215,13 @@ members App
             pointsPressed = ""
       case none
         pointsPressed = ""
-  // The keys of the open page. An arrow turns it, and the rest are the keys Herdr's page takes.
-  action pointsKeyed(k: string)
+  // The keys of the open page. An arrow turns it, and turns on while it is held. The rest are the keys Herdr's page takes.
+  action pointsKeyed(k: string, isRepeat: bool)
     if isPointsOpen and ["ArrowRight", "ArrowLeft", "Escape", "o", "c", "b"].includes(k)
       if k == "ArrowRight" or k == "ArrowLeft"
         turnPointsTo(k == "ArrowRight" ? pointsAt + 1 : pointsAt - 1)
+      else if isRepeat
+        pointsPressed = ""
       else if k == "Escape"
         leavePoints()
       else if k == "o"

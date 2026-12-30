@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { emptySession } from '../../core/view/session-files'
-import type { Item, Point, Session } from '../../types'
+import type { Item, Point, PointAnswer, Session } from '../../types'
 import type { Args, Result } from '../app.contract'
 import { keepPointFiles, pointFileName } from '../bridge/point-pictures'
 import { applyPressText } from '../bridge/press-request'
@@ -101,6 +101,36 @@ test('a comment moves on to the next unanswered point, and a refused Send opens 
   expect(refused.rows[0]).toMatchObject({ sending: '', count: '1 of 3 answered', isDrafted: true })
 })
 
+test('a Send after an earlier one arrived has an id of its own', () => {
+  const session = sessionWith(pointsOf(2))
+  const { move, publish } = pageOf(session)
+  okEach(move, move('open-points'))
+  const [first] = move('send').presses
+  if (!first) throw new Error('The first Send made no press.')
+  move('press-settled', { pressId: first.id })
+  const sent = { kind: 'handoff', action: 'answer-points', text: 'Send', reply: 'All good' } as const
+  const points = JSON.parse(first.text) as Record<string, PointAnswer>
+  publish({ ...session, lastActions: { q1: { ...sent, points, at: NOW + 1_000, delivery: { state: 'arrived' } } } })
+  expect(move('read').book).toBe('')
+
+  const opened = move('open-points')
+  move('point-ok', { name: opened.page.points[0]?.name ?? '' })
+  move('point-field', { name: 'Rule 1' })
+  move('point-comment', { text: 'Too long' })
+  const [second] = move('send').presses
+  expect(second?.id).toBeGreaterThan(first.id)
+})
+
+test('a file the helper does not know stops an OK, and a comment on it still goes', () => {
+  const press = { action: 'answer-points' as const, id: 'q1', answers: {} }
+  const on = { text: 'Words', preview: `/${'b'.repeat(64)}.png` }
+  const applied = (comment: string | null) => applyPressText(press, JSON.stringify({ Rule: { comment, on } }))
+  expect(applied(null)).toEqual({ refused: 'This changed before your press. Refresh and try again.' })
+  expect(applied('Too long')).toEqual({
+    press: { ...press, answers: { Rule: { comment: 'Too long', on: { text: 'Words' } } } },
+  })
+})
+
 test('a question the agent asks again without points hands its comments to the reply field', () => {
   const { move, publish } = pageOf(sessionWith(pointsOf(2)))
   move('open-points')
@@ -124,7 +154,7 @@ test('another device may send only readable answers to the points of one questio
         press: { action: 'answer-points', id: 'i12', answers: { Rule: { comment: null, on } }, ...press },
       }),
     ).ok
-  const tooMany = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`Rule ${i}`, { comment: null, on }]))
+  const tooMany = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`Rule ${i}`, { comment: null, on }]))
 
   expect(isTaken({})).toBe(true)
   expect(isTaken({ id: 'goal' })).toBe(false)

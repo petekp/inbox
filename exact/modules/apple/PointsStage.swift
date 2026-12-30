@@ -21,6 +21,8 @@ final class PointsStage: NSObject, UIGestureRecognizerDelegate {
     private var spring = Spring([0, 0, 0, 0], near: 0.5)
     private let clock = FrameClock()
     private var waited = 0.0
+    /// Whether the page has its first layout and was on screen.
+    private var hasOpened = false
     private var grip = CGPoint.zero
     private var gripCard: [Double] = []
     private lazy var down = UIPanGestureRecognizer(target: self, action: #selector(dragged))
@@ -53,6 +55,7 @@ final class PointsStage: NSObject, UIGestureRecognizerDelegate {
             end()
             stage = view
             phase = .waiting
+            hasOpened = false
             waited = 0
             // Exact paints no words in a view it takes for hidden.
             view.alpha = 0.011
@@ -68,11 +71,25 @@ final class PointsStage: NSObject, UIGestureRecognizerDelegate {
         }
         if isLeaving {
             leave()
-        } else if phase == .leaving {
+        } else if phase == .leaving || phase == .fading {
             view.isUserInteractionEnabled = true
             view.accessibilityViewIsModal = true
+            comeBack()
+        }
+    }
+
+    /// Opens the page again while it is on its way out.
+    private func comeBack() {
+        if phase == .leaving {
             phase = .opening
             open(with: spring.speed)
+        } else if hasOpened {
+            phase = .open
+            card.fill(size)
+            UIView.animate(withDuration: Self.fadeTime, delay: 0, options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]) { [stage] in stage?.alpha = 1 }
+        } else {
+            phase = .waiting
+            clock.start()
         }
     }
 
@@ -90,6 +107,7 @@ final class PointsStage: NSObject, UIGestureRecognizerDelegate {
     private func open() {
         guard let stage else { return }
         card.ready(in: stage)
+        hasOpened = true
         if let pager { pager.delegate?.scrollViewDidScroll?(pager) }
         holdListScroll()
         UIAccessibility.post(notification: .screenChanged, argument: back?.view)

@@ -11,7 +11,7 @@ members App
   action keyPressed(k: string, event: KeyboardEvent)
     let isPlain = not event.isComposing and not event.metaKey and not event.ctrlKey and not event.altKey
     if isPlain and isPointsDrawn
-      pointsKeyed(k)
+      pointsKeyed(k, event.repeat)
     else if isPlain
       if k == "?" or (k == "Escape" and helpShown)
         helpShown = k == "?" and not helpShown
