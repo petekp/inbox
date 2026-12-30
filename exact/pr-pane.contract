@@ -1,6 +1,7 @@
 use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, rowSettledEntry, rowTitleEntry, rowTitleExit, controlReach from "./motion.contract"
 use Inbox, isPrRow, VisualPr from "./model.contract"
 use ClampedInlineText, SelectableText from "./inline-text.contract"
+use RowAge from "./row-age.contract"
 use RowFill from "./row-fill.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
@@ -98,8 +99,7 @@ component PrPane
                       text v.row.title color="ink.primary" font-weight=400 line-clamp=2 text-overflow="ellipsis"
                       if v.row.detail != ""
                         text v.row.detail color="ink.age" line-clamp=1 text-overflow="ellipsis" animation=rowSettledEntry(reduced, v.phase == "closing")
-                if v.row.age != ""
-                  text v.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
+                RowAge(age=v.row.age, gap=8, waits=false, reduced=reduced)
           else if v.row.kind == "block"
             text
               text `${v.row.number} ` font-weight=400 color="ink.muted"
