@@ -2485,6 +2485,7 @@ var STEP_NEXT_KEPT = 20;
 var WHO_KEPT = 5;
 var WHO_MAX = 3;
 var DECIDED_KEPT = 10;
+var DECIDED_SAVED = 2 * DECIDED_KEPT;
 var ASK_READ_WORDS = 30;
 var FINISHED_READ = 10;
 var MILESTONES_MAX = 5;
@@ -5795,9 +5796,13 @@ function standingChoices(decided) {
   const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
   return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
 }
-function keptChoices(decided, held) {
+function shownChoices(decided, held) {
   const standing = standingChoices(decided);
   return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
+}
+function savedChoices(decided, held) {
+  const shown = shownChoices(decided, held);
+  return decided.filter((d, n) => n >= decided.length - DECIDED_SAVED || shown.includes(d));
 }
 
 // ../core/domain/away-note.ts
@@ -11962,18 +11967,26 @@ function isAwaitingFreshRead(last, fetchedAt, now) {
 }
 function lastPressOf(presses, rowId, fetchedAt) {
   const last = presses.lastActions[rowId];
-  const feedback = pressFeedbackIn(rowId, { is: "open" }, last, presses.turns, presses.now);
+  const feedback = sentFeedback(rowId, last, presses);
   const pressing = pressOutAction(last, feedback);
-  const out = outAction(last, feedback);
   const isChecking = last?.kind === "handoff" && pressing === null && isAwaitingFreshRead(last, fetchedAt, presses.now);
-  return isChecking ? { last, pressing: last.action, out: last.action } : { last, pressing, out };
+  const running = last?.result?.state === "pending" ? last.result.action : undefined;
+  const beside = (action) => [action, running].filter((a) => a !== null && a !== undefined);
+  return {
+    last,
+    pressing: beside(isChecking ? last.action : pressing),
+    out: beside(isChecking ? last.action : outAction(last, feedback))
+  };
+}
+function sentFeedback(rowId, last, { turns, now }) {
+  return pressFeedbackIn(rowId, { is: "open" }, last && { ...last, result: undefined }, turns, now);
 }
 var AGAIN = " again";
 function again(row, action, label) {
-  return isAgain(row.last, action, row.pressing === action) ? `${label}${AGAIN}` : label;
+  return isAgain(row.last, action, row.pressing.includes(action)) ? `${label}${AGAIN}` : label;
 }
 function withOut(row, actions) {
-  return actions.map((a) => ({ ...a, isOut: a.press.action === row.out }));
+  return actions.map((a) => ({ ...a, isOut: row.out.includes(a.press.action) }));
 }
 function prPlan(row, actions, outside) {
   const delivery = row.last?.delivery;
@@ -12531,12 +12544,12 @@ function prRefreshView(prs, links, presses, shownSince) {
   const row = lastPressOf(presses, PR_REFRESH_ID);
   const feedback = pressFeedbackIn(PR_REFRESH_ID, { is: "open" }, row.last, presses.turns, presses.now);
   const isMadeGood = problem === null && feedback?.is === "local" && feedback.result.state === "failed";
-  const isPressShown = feedback !== null && !isMadeGood && row.last !== undefined && (row.pressing !== null || isShownSince(row.last.at, shownSince));
+  const isPressShown = feedback !== null && !isMadeGood && row.last !== undefined && (row.pressing.length > 0 || isShownSince(row.last.at, shownSince));
   if (problem === null && !isPressShown)
     return null;
   return {
     text: problem !== null && tabWideProblem(prs) === null ? problem : null,
-    actions: problem === null && row.pressing === null ? [] : prRefreshActions(row),
+    actions: problem === null && row.pressing.length === 0 ? [] : prRefreshActions(row),
     showsPress: isPressShown
   };
 }
@@ -12772,9 +12785,9 @@ function prOrderView(order, drawn, presses, shownSince) {
   const count = changedRankedPrs(order, openPrViews(drawn)).length;
   const row = lastPressOf(presses, RANK_AGAIN_ID);
   const last = row.last;
-  const isPressShownHere = last !== undefined && (row.pressing !== null || isShownSince(last.at, shownSince));
+  const isPressShownHere = last !== undefined && (row.pressing.length > 0 || isShownSince(last.at, shownSince));
   const isForThisOrder = last !== undefined && last.at >= order.at;
-  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count === 0;
+  const showsPress = row.pressing.length > 0 || isForThisOrder || isPressShownHere && count === 0;
   const isChangedShown = count > 0 || isPressShownHere;
   return {
     title,
@@ -12841,7 +12854,7 @@ function checkActions(pr, c, presses, outside = null) {
   const row = lastPressOf(presses, prCheckId(pr, c), pr.fetchedAt);
   const on = { ref: pr.ref, check: checkKey(c) };
   const isCancelled = c.bucket === "cancelled";
-  const isRunRerunOut = sameRunChecks(pr, c).some((o) => lastPressOf(presses, prCheckId(pr, o)).out === "check-rerun");
+  const isRunRerunOut = sameRunChecks(pr, c).some((o) => lastPressOf(presses, prCheckId(pr, o)).out.includes("check-rerun"));
   const mainMove = isCancelled ? rerunEffect(pr, c) ? [
     {
       press: { action: "check-rerun", ...on },
@@ -17047,13 +17060,12 @@ var choicesOf2 = (decided, now, replies) => [...decided].sort((x, y) => y.at - x
     reply: choiceReply(id, replies, now)
   };
 });
-function noteChoices(o, { isUnseen, isReplyKept }, { choices }) {
-  const shown = keptChoices(o.decided ?? [], choices);
-  return {
-    shown,
-    unseen: shown.filter(isUnseen),
-    replied: shown.filter((d) => choices.has(choiceId(d)) || isReplyKept(d))
-  };
+function noteChoices(o, { isUnseen, isReplyKept, keptSince }, { choices }) {
+  const isReplied = (d) => choices.has(choiceId(d)) || isReplyKept(d);
+  const isMadeInTime = (d) => keptSince === null || d.at <= keptSince;
+  const drawable = (o.decided ?? []).filter((d) => isMadeInTime(d) || isReplied(d));
+  const shown = shownChoices(drawable, choices);
+  return { shown, unseen: shown.filter(isUnseen), replied: shown.filter(isReplied) };
 }
 function choicesNote(open, keptSince, now, replies) {
   if (open.length === 0)
@@ -17225,7 +17237,8 @@ function noteSubject(s, now, holds) {
   const keptReplies = Object.entries(s.lastActions).flatMap(([id, { resultSeenAt }]) => isChoiceId(id) && resultSeenAt !== undefined && isHeldUnderHand(resultSeenAt, now, holds) ? [{ id, at: resultSeenAt }] : []);
   const absenceEnd = absence?.endsAt ?? null;
   const isAbsenceKept = absenceEnd !== null && absenceEnd <= now;
-  const kept = [...heldCounts, ...keptReplies.map((r) => r.at), ...isAbsenceKept ? [absenceEnd] : []];
+  const beforeHeldOut = decided.flatMap((d) => isHeldUnderHand(d.at, now, holds) ? [d.at - 1] : []);
+  const kept = [...heldCounts, ...keptReplies.map((r) => r.at), ...isAbsenceKept ? [absenceEnd] : [], ...beforeHeldOut];
   const keptSince = kept.length === 0 ? null : Math.min(...kept);
   const movedOn = absence === null ? readUnderLook(s, holds) : null;
   const seenUpTo = movedOn === null ? -Infinity : Math.min(movedOn.at - LOOK_MIN_MS, movedOn.hereBefore);
@@ -17801,7 +17814,7 @@ function standsText(pr, { sync, isSent }) {
 }
 function pressedMove(pr, action, presses) {
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt);
-  const isOut = row.out === action;
+  const isOut = row.out.includes(action);
   if (!isOut && prRetryOf(row.last, pr.ref, null)?.press.action !== action)
     return;
   return {
@@ -17851,7 +17864,7 @@ function handOffOn(ref, rowId, action) {
 function moveStillOut(pr, presses) {
   const outs = Object.entries(presses.lastActions).flatMap(([rowId, { action, at }]) => {
     const press = handOffOn(pr.ref, rowId, action);
-    const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out === action;
+    const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action);
     return isOut ? [{ press, at }] : [];
   });
   const [latest] = outs.toSorted((x, y) => y.at - x.at);
@@ -17868,12 +17881,14 @@ function moveOf(pr, on) {
   const out = moves.find((a) => a.isOut) ?? moveStillOut(pr, presses);
   return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0];
 }
-function keyOf3(move, { lastActions, turns, now }) {
+function keyOf3(move, presses) {
   if (move === undefined || !isLinePress(move.press))
     return null;
   const { press, label, kind, isOut } = move;
   const rowId = pressRowId(press);
-  const outLabel = pressOutLabel(press.action, label, pressFeedbackIn(rowId, { is: "open" }, lastActions[rowId], turns, now));
+  const last = presses.lastActions[rowId];
+  const isLastSent = last?.action === press.action;
+  const outLabel = pressOutLabel(press.action, label, isLastSent ? sentFeedback(rowId, last, presses) : null);
   return {
     press,
     label: isOut ? outLabel : label,
@@ -17914,20 +17929,15 @@ var openKey = (ref, opening) => ({
   emphasis: "quiet",
   ...opening === "opening" ? { isOut: true } : {}
 });
-var OPENS = ["pr-open", "thread-open", "log"];
-function pressesBesideOpens(presses) {
-  const lastActions = Object.fromEntries(Object.entries(presses.lastActions).map(([id, last]) => OPENS.includes(last.result?.action ?? "") ? [id, { ...last, result: undefined }] : [id, last]));
-  return { ...presses, lastActions };
-}
 function prLineOf(pr, on) {
-  const { lastActions, turns, now } = on.presses;
+  const { presses } = on;
+  const { lastActions, turns, now } = presses;
   const last = lastActions[prMarkId(pr.ref)];
   const review = reviewWaitOf(pr, { last, turns, isSent: on.isSent, now });
-  const presses = pressesBesideOpens(on.presses);
-  const next = moveOf(pr, { ...on, presses });
+  const next = moveOf(pr, on);
   const stands = standsText(pr, on);
   const pressShown = next?.press ?? (stands === null ? { action: "pr-merge", ref: pr.ref } : null);
-  const note = pressNote(pr, openPress(pr.ref), on.presses) ?? (pressShown !== null && isLinePress(pressShown) ? pressNote(pr, pressShown, presses) : null);
+  const note = pressNote(pr, openPress(pr.ref), presses) ?? (pressShown !== null && isLinePress(pressShown) ? pressNote(pr, pressShown, presses) : null);
   const opening = openingOf(last, now);
   return {
     line: {
@@ -18110,7 +18120,7 @@ function isRepeatWhileOut(s, p, at, drawn) {
   if (isPrPress(p)) {
     const fetchedAt = "ref" in p ? s.prViews.views[p.ref]?.fetchedAt : undefined;
     const presses = { lastActions: view.lastActions, turns: s.presence, now: at };
-    return lastPressOf(presses, rowId, fetchedAt).out === actionId(p);
+    return lastPressOf(presses, rowId, fetchedAt).out.includes(actionId(p));
   }
   const state = row?.state ?? { is: "open" };
   const feedback = pressFeedbackIn(rowId, state, last, s.presence, at, row?.item?.reportedAt);
@@ -18295,10 +18305,10 @@ function rowsInPlace(s, now = Date.now(), viewers = {}) {
   }
   return rows;
 }
-function withKeptChoices(ledger, replied) {
+function withSavedChoices(ledger, replied) {
   const o = ledger.overview;
   const decided = o?.decided ?? [];
-  const kept = keptChoices(decided, replied);
+  const kept = savedChoices(decided, replied);
   return o === null || kept.length === decided.length ? ledger : { ...ledger, overview: { ...o, decided: kept } };
 }
 function pruned(s, now = Date.now(), viewers = {}) {
@@ -18306,7 +18316,7 @@ function pruned(s, now = Date.now(), viewers = {}) {
   const replied = repliedChoices(s.lastActions, now, inPlace);
   const kept = {
     ...s,
-    ledger: withKeptChoices(pruneClosed(s.ledger, inPlace), replied),
+    ledger: withSavedChoices(pruneClosed(s.ledger, inPlace), replied),
     prViews: keptPrViews(s, now),
     typed: settledTyped(s.typed, s.lastActions)
   };
@@ -19438,12 +19448,12 @@ function frameWakeAt(ui, view, now) {
   const isRunning = showsRunningMark(view, ui.tab, ui.isHelpShown, now);
   return isRunning ? nextBoundary(now, RUNNING_FRAME_MS) : null;
 }
-function noteGoesAt(ui, view, now) {
+function noteChangesAt(ui, view, now) {
   const endsAt = view.steps?.note?.endsAt ?? null;
-  if (endsAt === null || endsAt > now)
-    return endsAt;
   const { listInput } = ui;
-  return listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS;
+  const quietAt = listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS;
+  const isStatusShown = ui.tab === "overview" && ui.shownSince !== null;
+  return earliestOf([endsAt, isStatusShown ? quietAt : null].filter((at) => at !== null && at > now));
 }
 function readWakeAt(ui, view, now) {
   const lasts = Object.values(view.lastActions);
@@ -19464,7 +19474,7 @@ function readWakeAt(ui, view, now) {
       settleWindowMs: SETTLED_MS
     }),
     timedChangeAt(view.lastActions, now),
-    noteGoesAt(ui, view, now),
+    noteChangesAt(ui, view, now),
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,
@@ -20011,8 +20021,8 @@ function stepsSelected(targets, selectedId) {
 // ../core/view/unshown-press.ts
 var SENDING = "Sending\u2026";
 var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
-function unshownPressOut(pressesOut, view, id) {
-  const out = Object.values(pressesOut).filter((p) => p.rowId === id && !p.isReply).pop();
+function unshownPressOut(pressesOut, view, id, action) {
+  const out = Object.values(pressesOut).filter((p) => p.rowId === id && !p.isReply && (action === undefined || p.action === action)).pop();
   if (!out || lastActionKey(view, id) !== out.lastBefore)
     return null;
   return out;
@@ -20040,7 +20050,7 @@ function withUnshownPrPresses(steps, view, pressesOut) {
       const press = key?.press;
       if (press === undefined || !isPrLinePress(press))
         return false;
-      return unshownPressOut(pressesOut, view, pressRowId(press))?.action === press.action;
+      return unshownPressOut(pressesOut, view, pressRowId(press), press.action) !== null;
     };
     const { open, key } = pr;
     return {
@@ -20737,12 +20747,12 @@ function withUnshownPress(line, screen, ui) {
   const outOf = (p) => {
     if (!p || !isSentPress(p))
       return null;
-    const out = unshownPressOut(ui.pressesOut, screen.view, pressRowId(p));
-    return out && actionId(p) === out.action ? out : null;
+    return unshownPressOut(ui.pressesOut, screen.view, pressRowId(p), actionId(p));
   };
   if (line.settled)
     return outOf(line.settled.undo) ? { ...line, isSending: true } : line;
-  const pressed = line.buttons.find((b) => outOf(b.press));
+  const pressId = Math.max(...line.buttons.map((b) => outOf(b.press)?.pressId ?? -Infinity));
+  const pressed = line.buttons.find((b) => outOf(b.press)?.pressId === pressId);
   const out = outOf(pressed?.press);
   if (!pressed || !out || !isSentPress(pressed.press))
     return line.row?.feedback?.is === "sending" ? { ...line, isSending: true } : line;
