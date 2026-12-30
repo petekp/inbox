@@ -7,12 +7,17 @@ import {
 } from '../../core/domain/session-tree'
 import { unreadableOf } from '../../core/remote/unreadable'
 import { buildScopedView, type ScopedView } from '../../core/view/scoped-view'
+import type { SameFindings } from '../../core/view/same-findings'
 import type { HerdrProvider } from './herdr-provider'
 import type { LiveSessions } from './nav-stack'
 import type { SettledBySession } from './settled-views'
 
 /** Every session the look lists, with the tree that says which runs which. */
-export type Sessions = LiveSessions & ReturnType<HerdrProvider['list']>
+export type Sessions = LiveSessions &
+  ReturnType<HerdrProvider['list']> & {
+    /** The findings of two of them that name the same fault. */
+    same: SameFindings
+  }
 
 /** The sessions `provider` holds, with `followedKey` the one on the terminal the look follows. It changes nothing. */
 export function sessionsAt(provider: HerdrProvider, followedKey: SessionKey | null, now: number): Sessions {
@@ -24,7 +29,13 @@ export function sessionsAt(provider: HerdrProvider, followedKey: SessionKey | nu
     )
   }
 
-  return { ...listed, tree: buildSessionTree(listed.summaries), followedKey, isUnreadable }
+  return {
+    ...listed,
+    tree: buildSessionTree(listed.summaries),
+    followedKey,
+    isUnreadable,
+    same: provider.store.same.pairs,
+  }
 }
 
 /** What All, or the page of one coordinator, shows of `sessions`. */
@@ -43,6 +54,7 @@ export const scopedViewOf = (
       mode: 'desktop',
       focusedSessionKey: sessions.followedKey,
       settled,
+      sameFindings: sessions.same,
     },
     sessions.tree,
   )

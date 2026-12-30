@@ -111,7 +111,7 @@ export class HerdrProvider {
   constructor(
     placeOn: PlaceFactory,
     hasPage: (homeKey: HomeKey) => boolean = () => false,
-    private readonly store = new SessionStore(),
+    readonly store = new SessionStore(),
   ) {
     this.homes = new SessionHomes(placeOn, hasPage)
   }

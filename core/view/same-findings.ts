@@ -2,7 +2,7 @@ import { repeatsSubject } from '../domain/ask-match'
 import type { SessionKey, SessionSummary, SessionTree, SummaryFinding } from '../domain/session-tree'
 
 /** One finding of one session. */
-export type FindingRef = { readonly sessionKey: SessionKey; readonly id: string }
+type FindingRef = { readonly sessionKey: SessionKey; readonly id: string }
 
 /**
  * Two findings of the same fault: one of a session, and one of a session above it. They stay a pair when either one's
@@ -24,7 +24,7 @@ const DAY_MS = 24 * 60 * 60_000
 export const SAME_KEEP_MS = 30 * DAY_MS
 
 /** The sessions a look knows of, and those whose rows it can't take as they are now. */
-export type ReadSessions = {
+type ReadSessions = {
   readonly tree: SessionTree
   readonly unread: readonly SessionKey[]
   /** The sessions whose rows may differ from what their agent holds. */
@@ -58,9 +58,23 @@ export function hasOtherFile(
   return x !== y && !x.endsWith(`/${y}`) && !y.endsWith(`/${x}`)
 }
 
+const MOST_COMPARED = 2_000
+/** Whether two titles say the same, by both, since each read of the sessions compares the same ones again. */
+const compared = new Map<string, boolean>()
+
+function saysTheSame(a: string, b: string): boolean {
+  const key = `${a}\0${b}`
+  const known = compared.get(key)
+  if (known !== undefined) return known
+  if (compared.size >= MOST_COMPARED) compared.clear()
+  const isSame = repeatsSubject(a, b)
+  compared.set(key, isSame)
+  return isSame
+}
+
 function isSameFault(upper: SessionSummary, a: SummaryFinding, lower: SessionSummary, b: SummaryFinding): boolean {
   const areFilesOther = hasOtherFile({ path: a.path, project: upper.project }, { path: b.path, project: lower.project })
-  return !areFilesOther && repeatsSubject(a.title, b.title)
+  return !areFilesOther && saysTheSame(a.title, b.title)
 }
 
 const isListed = (summary: SessionSummary | undefined): summary is SessionSummary =>
