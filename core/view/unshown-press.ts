@@ -23,15 +23,17 @@ export const sendingFeedback = (at: number): Feedback => ({ is: 'sending', label
 /**
  * The latest press out on row or PR line `id` that `view` does not show yet, or null. The view shows a press once its
  * row's last action differs from the one it had when pressed, as a saved pending result or a new action does. A reply
- * is never out, so it counts as none.
+ * is never out, so it counts as none. With `action`, only presses of that action count, so a button stays out under a
+ * later press of another on its row.
  */
 export function unshownPressOut(
   pressesOut: Readonly<Record<number, PressOut>>,
   view: Pick<SessionView, 'lastActions'>,
   id: string,
+  action?: string,
 ): PressOut | null {
   const out = Object.values(pressesOut)
-    .filter(p => p.rowId === id && !p.isReply)
+    .filter(p => p.rowId === id && !p.isReply && (action === undefined || p.action === action))
     .pop()
   if (!out || lastActionKey(view, id) !== out.lastBefore) return null
 
@@ -90,7 +92,7 @@ function withUnshownPrPresses(
       const press = key?.press
       if (press === undefined || !isPrLinePress(press)) return false
 
-      return unshownPressOut(pressesOut, view, pressRowId(press))?.action === press.action
+      return unshownPressOut(pressesOut, view, pressRowId(press), press.action) !== null
     }
     const { open, key } = pr
 

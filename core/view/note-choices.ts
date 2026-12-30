@@ -6,8 +6,8 @@ import type { NoteHolds, NoteSource, ShownAbsence } from './shown-absence'
 
 /**
  * What the page's note tells of: the absence, the choices the agent made alone that the person has not seen, and those
- * with a sent reply it keeps in place. `isUnseen` is as the look drew the choices when `keptSince` came. That is when
- * what the look keeps in place ended, or null when it keeps nothing.
+ * with a sent reply it keeps in place. A look that keeps the note in place draws the choices as they stood at
+ * `keptSince`, and none made later. It is null when the look keeps nothing.
  */
 export type NoteSubject = {
   absence: ShownAbsence | null
@@ -22,7 +22,8 @@ const countedAt = (d: Decision, decidedSeenAt: number): number | null =>
 
 /**
  * What the note tells of at `now`. A choice the session has counted as seen stays while `isHeldUnderHand` holds, and a
- * note kept in place gains no choice made after it ended. A look in another app counts its choices only once it ends.
+ * note kept in place gains no choice made after it ended. A choice made under the person's hand stays out by the same
+ * rule until they stop, counted or not, so the note gains no row under the pointer. A look in another app counts its choices only once it ends.
  * So once the person has moved on from the absence under it, the choices they had seen by then stay out too, as they do
  * for a look the host counts itself.
  */
@@ -40,7 +41,8 @@ export function noteSubject(s: NoteSource, now: number, holds: NoteHolds): NoteS
   )
   const absenceEnd = absence?.endsAt ?? null
   const isAbsenceKept = absenceEnd !== null && absenceEnd <= now
-  const kept = [...heldCounts, ...keptReplies.map(r => r.at), ...(isAbsenceKept ? [absenceEnd] : [])]
+  const beforeHeldOut = decided.flatMap(d => (isHeldUnderHand(d.at, now, holds) ? [d.at - 1] : []))
+  const kept = [...heldCounts, ...keptReplies.map(r => r.at), ...(isAbsenceKept ? [absenceEnd] : []), ...beforeHeldOut]
   const keptSince = kept.length === 0 ? null : Math.min(...kept)
   const movedOn = absence === null ? readUnderLook(s, holds) : null
   const seenUpTo = movedOn === null ? -Infinity : Math.min(movedOn.at - LOOK_MIN_MS, movedOn.hereBefore)

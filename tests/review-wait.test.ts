@@ -332,8 +332,11 @@ test('a press on its way draws its button out, and the line keeps where the PR s
     lastBefore: lastActionKey(view, ROW),
   } as const
   expect(lineIn(view.steps).key?.press).toEqual(ASK)
-  const { state, key } = lineIn(withUnshownReplies(view, { 1: out }).steps)
-  expect([state?.text, key?.label, key?.isOut]).toEqual([`Waiting on a reviewer${DOT}1d`, 'Asking for a review…', true])
+  const open = { ...out, pressId: 2, action: 'pr-open' }
+  for (const outs of [[out], [out, open]]) {
+    const { state, key } = lineIn(withUnshownReplies(view, Object.fromEntries(outs.map(o => [o.pressId, o]))).steps)
+    expect([state?.text, key?.label, key?.isOut]).toEqual([`Waiting on a reviewer${DOT}1d`, OUT, true])
+  }
 })
 
 test('the page of an older server, which sends no PR lines, draws with none', () => {

@@ -21,8 +21,9 @@ export const STEP_NEXT_KEPT = 20
 export const WHO_KEPT = 5
 /** The most names a step's owner line lists. */
 export const WHO_MAX = 3
-/** The choices the agent made alone that a session keeps. */
+/** The most choices the agent made alone that stand at once, and the newest that a session saves, standing or not. */
 export const DECIDED_KEPT = 10
+export const DECIDED_SAVED = 2 * DECIDED_KEPT
 /** The words of each ask the call reads. */
 export const ASK_READ_WORDS = 30
 /** Finished subjects the call reads, so it does not add one again. */

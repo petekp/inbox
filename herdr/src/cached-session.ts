@@ -1,7 +1,12 @@
+import type { RowPress } from '../../core/domain/presses'
+import { isResponse } from '../../core/domain/responses'
 import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
+import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { SessionView } from '../../core/view/session-view'
-import { askedIn } from '../../core/view/ui-controller-sent-reply'
 import type { ShownPress } from '../../core/view/shown-press'
+import type { PressKind } from '../../types'
+import { askedNow } from './asked-now'
+import { outAction } from './out'
 import { CutTries } from './own-step'
 import type { Place } from './place'
 import type { PressQueue } from './press-queue'
@@ -51,8 +56,11 @@ export class CachedSession {
   /** The view of `read` with the presses the pane's queue draws applied, which `summary` shows, or null when it draws none. */
   pressed: { read: Read; presses: readonly ShownPress[]; view: SessionView } | null = null
 
-  /** What each row asked when it was last pressed, as `askedIn` gives, in a new record after each press. */
-  askedAtPress: Readonly<Record<string, string | undefined>> = {}
+  /**
+   * What each row asked when the person last responded to it in this pane, as `askedNow` gives, in a new record after
+   * each press. A row they have not responded to, or took their response back from, has none.
+   */
+  askedAtResponse: Readonly<Record<string, string | null | undefined>> = {}
 
   /** The entry shows at once what another pane's read of the session gave. */
   constructor(
@@ -66,10 +74,17 @@ export class CachedSession {
     if (stored.revision > 0) summarize(this, now)
   }
 
-  /** Keeps what row `rowId` asks now, as the person presses it. */
-  keepAsked(rowId: string): void {
-    const asked = this.view ? askedIn(this.view, rowId) : undefined
-    this.askedAtPress = { ...this.askedAtPress, [rowId]: asked }
+  /**
+   * Keeps what the row of `press` asks, as the person responds to it. `drawn` is the version of the row they pressed.
+   * When the agent has changed the row since, `drawn` itself is kept, which no later ask equals.
+   */
+  keepAsked(press: RowPress | PrPress, kind: PressKind | null, drawn: string | undefined): void {
+    const rowId = pressRowId(press)
+    const isUndo = press.action === 'undo'
+    if (!isUndo && (kind === 'local' || !isResponse(outAction(press)))) return
+    const isChanged = drawn !== undefined && drawn !== this.view?.drawnVersions.rows[rowId]
+    const asked = isChanged ? drawn : askedNow(this, rowId)
+    this.askedAtResponse = { ...this.askedAtResponse, [rowId]: isUndo ? undefined : asked }
   }
 
   /** Whether the presses the pane draws applied changed since `summary` was built. */

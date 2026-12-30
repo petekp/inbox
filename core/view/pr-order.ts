@@ -112,9 +112,9 @@ export function prOrderView(
   const count = changedRankedPrs(order, openPrViews(drawn)).length
   const row = lastPressOf(presses, RANK_AGAIN_ID)
   const last = row.last
-  const isPressShownHere = last !== undefined && (row.pressing !== null || isShownSince(last.at, shownSince))
+  const isPressShownHere = last !== undefined && (row.pressing.length > 0 || isShownSince(last.at, shownSince))
   const isForThisOrder = last !== undefined && last.at >= order.at
-  const showsPress = row.pressing !== null || isForThisOrder || (isPressShownHere && count === 0)
+  const showsPress = row.pressing.length > 0 || isForThisOrder || (isPressShownHere && count === 0)
   const isChangedShown = count > 0 || isPressShownHere
 
   return {

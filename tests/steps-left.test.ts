@@ -12,7 +12,7 @@ import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
-import { SETTLED_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
 import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, TurnEnd } from '../types'
 import { noteOf, said, withNote } from './away-helpers'
@@ -321,9 +321,10 @@ test('a step that changed while the person was away is tinted once, from when th
   const s = withNote(worked, noteOf(LEFT, { answer: { sentences, coversTo: NOW } }))
   const elsewhere = openOn(s, NOW, 'findings', { ...LOOK, titleTint: 'steps' })
   const shown = send(elsewhere.ui, s, { type: 'show-tab', tab: 'overview' }, NOW + 5000)
-  const later = read(shown.ui, s, NOW + 5000 + TINT_MS)
+  const paused = read(shown.ui, s, NOW + 5000 + FOLD_QUIET_MS)
+  const later = read(paused.ui, s, NOW + 5000 + TINT_MS)
   const clocks = [elsewhere, shown, later].map(run => new Set(Object.values(run.ui.closedSeen)))
 
   expect(clocks).toEqual([new Set(), new Set([NOW + 5000]), new Set([NOW + 5000])])
-  expect([shown.nextWakeAt, later.nextWakeAt]).toEqual([NOW + 5000 + NEW_HOLD_MS, null])
+  expect([paused.nextWakeAt, later.nextWakeAt]).toEqual([NOW + 5000 + NEW_HOLD_MS, null])
 })

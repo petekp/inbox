@@ -11,7 +11,7 @@ import {
   workCited,
 } from '../domain/away-note'
 import { currentSentences, sentenceStatus } from '../domain/away-sentences'
-import { choiceId, keptChoices } from '../domain/choices'
+import { choiceId, shownChoices } from '../domain/choices'
 import type { NoteSubject } from './note-choices'
 import type { ShownAbsence } from './shown-absence'
 import { choiceReply } from './choice-reply'
@@ -68,7 +68,10 @@ export type StepsNote = {
   decided: NoteChoice[]
   /** From when on the steps mark what changed, as this note tells of it. Null when the note tells of no absence. */
   awaySince: number | null
-  /** When the note ends, or null while nothing has set that. A look can hold it past then, as `noteSubject` says. */
+  /**
+   * The time a look draws the note as of while it holds it, as `noteSubject` says, else when the note ends, or null
+   * while nothing has set that.
+   */
   endsAt: number | null
 }
 
@@ -95,14 +98,17 @@ const choicesOf = (decided: readonly Decision[], now: number, replies: NoteRepli
 /** The choices the note can show, which of them the person has not seen, and which it keeps for their reply. */
 type NoteChoices = { shown: Decision[]; unseen: Decision[]; replied: Decision[] }
 
-function noteChoices(o: SessionStatus, { isUnseen, isReplyKept }: NoteSubject, { choices }: NoteReplies): NoteChoices {
-  const shown = keptChoices(o.decided ?? [], choices)
+function noteChoices(
+  o: SessionStatus,
+  { isUnseen, isReplyKept, keptSince }: NoteSubject,
+  { choices }: NoteReplies,
+): NoteChoices {
+  const isReplied = (d: Decision) => choices.has(choiceId(d)) || isReplyKept(d)
+  const isMadeInTime = (d: Decision) => keptSince === null || d.at <= keptSince
+  const drawable = (o.decided ?? []).filter(d => isMadeInTime(d) || isReplied(d))
+  const shown = shownChoices(drawable, choices)
 
-  return {
-    shown,
-    unseen: shown.filter(isUnseen),
-    replied: shown.filter(d => choices.has(choiceId(d)) || isReplyKept(d)),
-  }
+  return { shown, unseen: shown.filter(isUnseen), replied: shown.filter(isReplied) }
 }
 
 /** The note for the `open` choices, while no absence has a note to hold them. */

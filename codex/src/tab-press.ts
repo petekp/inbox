@@ -27,6 +27,10 @@ export function outOn(id: string): { action: string | null; pending: Feedback | 
   }
 }
 
+/** Whether a press of `action` on PR row `id` is out, also under a later press on that row, such as an open. */
+export const isPrPressOut = (id: string, action: string): boolean =>
+  pressesOut().some(p => p.rowId === id && p.action === action)
+
 /** Whether a press on row `id` is out, drawn out or drawn applied, or was just answered. */
 export const isPressedRow = (id: string): boolean =>
   Object.values(tabState.ui.pressesOut).some(p => p.rowId === id) || tabState.answeredRows.has(id)

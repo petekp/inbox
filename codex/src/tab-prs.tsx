@@ -27,7 +27,7 @@ import type { TabView as View } from './core'
 import { TAB_CONFIG } from './tab-config'
 import { tabState, drawnRows } from './tab-state'
 import { errorOf, pressRow } from './tab-ui'
-import { outOn } from './tab-press'
+import { isPrPressOut } from './tab-press'
 import type { Key, Row } from './tab-state'
 import { pendingLocal, pressesOf, prKey, pressTitle } from './tab-rows'
 import { KeyButton, ResultMarkView, GroupTitle, Banner, EmptyState } from './tab-parts'
@@ -57,7 +57,7 @@ function tabKey(rowId: string, a: PrAction): Key {
     ...(a.hotkey ? { hotkey: a.hotkey } : {}),
     label: a.label,
     emphasis: a.emphasis,
-    ...(a.isOut || outOn(rowId)?.action === a.press.action ? { isOut: true } : {}),
+    ...(a.isOut || isPrPressOut(rowId, a.press.action) ? { isOut: true } : {}),
     run: by => pressRow(a.press, by, { pending: null, kind: a.kind }),
   }
 }

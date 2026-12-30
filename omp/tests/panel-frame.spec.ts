@@ -213,9 +213,14 @@ test('a quiet button looks different from one whose press is out, and only the o
     return { isDim: [...line.matchAll(/\x1b\[2m(.*?)\x1b\[22m/g)].some(m => m[1]?.includes('Explain')) }
   }
   const pressed = keyed(screen, onRow(row), 'e').ui
+  const [explain] = Object.values(pressed.pressesOut)
+  if (!explain) throw new Error('Explain is not out')
+  const later = { ...explain, pressId: explain.pressId + 1, action: 'discuss' }
+  const pressedAfter = { ...pressed, pressesOut: { ...pressed.pressesOut, [later.pressId]: later } }
   expect(Object.keys(pressed.pressesOut)).toHaveLength(1)
   expect(explainIn(onRow(row))).toEqual({ isDim: false })
   expect(explainIn(pressed)).toEqual({ isDim: true })
+  expect(explainIn(pressedAfter)).toEqual({ isDim: true })
 })
 
 test('Asks and Finds draw a heading only for a section with rows', () => {
