@@ -47,6 +47,7 @@ export async function startFixture(
     hooksTrust?: 'modified' | 'removed'
     longAges?: boolean
     sharedTab?: boolean
+    namesAnother?: boolean
     privateEntrance?: { origin: string; user: string }
     dist?: string
   } = {},
@@ -81,6 +82,7 @@ export async function startFixture(
           ...(options.trimmed && { INBOX_FIXTURE_TRIMMED: '1' }),
           ...(options.hooksTrust && { INBOX_FIXTURE_HOOKS_TRUST: options.hooksTrust }),
           ...(options.longAges && { INBOX_FIXTURE_LONG_AGES: '1' }),
+          ...(options.namesAnother && { INBOX_FIXTURE_NAMES_ANOTHER: '1' }),
           ...(options.sharedTab && { INBOX_FIXTURE_SHARED_TAB: '1' }),
           ...(options.privateEntrance && {
             INBOX_ORIGIN: options.privateEntrance.origin,

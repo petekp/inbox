@@ -124,13 +124,20 @@ members App
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=toggled(activePlace.folds, id))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
+    openSession(id, sessionTab(placeFor(places, id).tab), "")
+  // A `session:` button's key holds the session's 64-character id, then the ask to open, if any.
+  action goToAsk(key: string)
+    openSession(key.slice(8, 72), "asks", key.slice(73))
+  action openSession(id: string, nextTab: string, ask: string)
     measureList()
     helpShown = false
-    revealId = ""
+    revealId = ask
+    revealTab = nextTab
+    revealSession = id
+    revealAt = 0
     pickingSession = false
     let kept = placeFor(places, id)
-    let nextTab = sessionTab(kept.tab)
-    keepPlace(places.filter(p => p.id != id).concat([Place(kept, tab=nextTab, name=sessionName(directory.entries, id))]))
+    keepPlace(places.filter(p => p.id != id).concat([Place(kept, tab=nextTab, name=sessionName(directory.entries, id), asksExpanded=ask != "" ? ask : kept.asksExpanded, collapsed=kept.collapsed.filter(x => x != ask))]))
     selectedSession = id
     scrollOwner = ""
     restoreRevision = restoreRevision + 1
