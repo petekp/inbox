@@ -46,11 +46,12 @@ function isTurnEnd(v: unknown): v is TurnEnd {
 const isLastHere = (v: unknown): v is LastHere => isTime(fieldsOf(v)?.at)
 
 function isAbsence(v: unknown): v is Absence {
-  const { read, endedAt, note } = fieldsOf(v) ?? {}
+  const { read, endedAt, movedOnAt, note } = fieldsOf(v) ?? {}
   const isReadKnown = read === null || isLastHere(read)
+  const isMovedOnKnown = movedOnAt === undefined || movedOnAt === null || isTime(movedOnAt)
   const isNoteWhole = note === undefined || isAwayNote(note)
 
-  return isLastHere(v) && isReadKnown && isTime(endedAt) && isNoteWhole
+  return isLastHere(v) && isReadKnown && isTime(endedAt) && isMovedOnKnown && isNoteWhole
 }
 
 /** `saved` when it is null or passes `isWhole`, null when it is damaged, and no field when it was never saved. */

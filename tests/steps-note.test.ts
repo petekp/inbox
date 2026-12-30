@@ -1,10 +1,11 @@
 import { describe, expect } from 'claude-code/testing'
 import { AWAY_CALL_LIMIT_MS } from '../core/domain/away-note'
+import { UNREAD_NOTE_MS } from '../core/domain/presence'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { noteShown, personHere } from '../core/runtime/session-presence'
 import { withLook } from '../core/runtime/session-status'
 import { sessionView } from '../core/view/session-view'
-import { SETTLED_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS, withPointerOnNote, type ListInput } from '../core/view/timing'
 import type { AwayCall, AwayNote, Session } from '../types'
 import { noteOf, said, withNote } from './away-helpers'
 import { LEFT, NOW, sessionOf, START, statusOf, stepsOf, with_ } from './steps-helpers'
@@ -28,7 +29,7 @@ describe('the note of what changed while the person was away', () => {
   test('gives each sentence with the mark of its work', () => {
     const { note } = stepsOf(told({ answer: { sentences: [SYNC, PHOTOS], coversTo: NOW } }))
 
-    expect(note).toMatchObject({ title: expect.stringMatching(/^Since /), isOpenAtFirst: true, isEmpty: false })
+    expect(note).toMatchObject({ title: 'While you were away', isOpenAtFirst: true, isEmpty: false })
     expect(note?.sentences.map(x => [x.mark, x.text])).toEqual([
       ['✓', SYNC.text],
       ['○', PHOTOS.text],
@@ -80,34 +81,23 @@ describe('the note of what changed while the person was away', () => {
     ]
     const nothingAnswered = { answer: { sentences: [], coversTo: LEFT + 500 }, call: call('answered') }
     const uncovered = [told({}), told(nothingAnswered), lookedAt(told(nothingAnswered), NOW - 500)]
-    for (const s of summing)
-      expect(noteAt(s)).toMatchObject({
-        isEmpty: true,
-        title: expect.stringMatching(/^Summing up what changed since /),
-      })
+    for (const s of summing) expect(noteAt(s)).toMatchObject({ isEmpty: true, title: 'Summing up what you missed…' })
     for (const s of failed)
-      expect(noteAt(s)).toMatchObject({
-        isEmpty: true,
-        title: expect.stringMatching(/^Couldn't sum up what changed since /),
-      })
-    for (const s of uncovered)
-      expect(noteAt(s)).toMatchObject({
-        isEmpty: true,
-        title: expect.stringMatching(/^What changed since .* isn't covered yet\.$/),
-      })
-  })
-
-  test('says that nothing matters only when no work changed after that answer', () => {
-    const looked = (coversTo: number) =>
-      noteAt(told({ held: { sentences: [], coversTo }, call: call('answered') }, lookedAt(finished(), NOW - 500)))
-        ?.title
-    expect(looked(NOW)).toMatch(/^Nothing you need to know since /)
-    expect(looked(LEFT + 500)).toMatch(/isn't covered yet\.$/)
+      expect(noteAt(s)).toMatchObject({ isEmpty: true, title: "Couldn't sum up what you missed." })
+    for (const s of uncovered) expect(noteAt(s)).toBeNull()
   })
 
   test('is not there when nothing changed, or when nothing that changed matters to the person', () => {
+    const nothing = { sentences: [], coversTo: NOW }
     expect(stepsOf(sessionOf(statusOf(START), statusOf(START))).note).toBeNull()
-    expect(stepsOf(told({ answer: { sentences: [], coversTo: NOW } })).note).toBeNull()
+    expect(stepsOf(told({ answer: nothing })).note).toBeNull()
+    expect(noteAt(told({ held: nothing, call: call('answered') }, lookedAt(finished(), NOW - 500)))).toBeNull()
+  })
+
+  test('marks the steps that changed while it shows, and none without it', () => {
+    const marked = (s: Session) => stepsOf(s).steps.filter(x => x.changedAwayAt !== null).length
+    expect(marked(told({ answer: { sentences: [SYNC], coversTo: NOW } }))).toBeGreaterThan(0)
+    expect(marked(told({ answer: { sentences: [], coversTo: NOW } }))).toBe(0)
   })
 
   test('keeps sentences that arrive under a look folded until the next look, and counts as read only then', () => {
@@ -126,10 +116,40 @@ describe('the note of what changed while the person was away', () => {
     expect(noteAt(read, NOW + 2 * LOOK_MIN_MS)?.sentences.map(x => x.text)).toEqual([SYNC.text])
   })
 
-  test('leaves once a look has shown that the sentences failed, and stays while they are being written', () => {
+  test('stays under a pointer that rests on it when it ends, and leaves once the pointer does', () => {
+    const seenAt = NOW + LOOK_MIN_MS
+    const back = personHere(told({ answer: { sentences: [SYNC], coversTo: NOW } }), NOW)
+    const ended = personHere(noteShown(back, NOW, seenAt), seenAt + 1000)
+    const titleWith = (listInput: ListInput | null, now: number, shownSince = NOW) =>
+      sessionView(ended, now, SETTLED_MS, { ...NO_HOLDS, shownSince, listInput }).steps.note?.title ?? null
+    const over = withPointerOnNote(null, true, seenAt)
+    const left = withPointerOnNote(over, false, seenAt + 60_000)
+    expect(titleWith(over, seenAt + 50_000)).toBe('While you were away')
+    expect(titleWith(left, seenAt + 60_000)).toBe('While you were away')
+    expect(titleWith(left, seenAt + 60_000 + FOLD_QUIET_MS)).toBeNull()
+    expect(titleWith(null, seenAt + 1001)).toBeNull()
+    expect(titleWith(withPointerOnNote(null, true, seenAt + 2000), seenAt + 2001)).toBeNull()
+    expect(titleWith(over, seenAt + 50_000, seenAt + 40_000)).toBeNull()
+  })
+
+  test('stays past its hour for a person who is reading it, until they do something', () => {
+    const visit = personHere(told({ answer: { sentences: [SYNC], coversTo: NOW } }), NOW)
+    const active = personHere(visit, NOW + 60_000)
+    const hourOn = NOW + UNREAD_NOTE_MS
+    const openedAt = hourOn - 2000
+    const noteIn = (s: Session, now: number) =>
+      sessionView(s, now, SETTLED_MS, { ...NO_HOLDS, shownSince: openedAt }).steps.note
+    expect(noteIn(active, hourOn + 60_000)).not.toBeNull()
+    expect(noteIn(personHere(active, hourOn + 61_000), hourOn + 61_001)).toBeNull()
+  })
+
+  test('says that the sentences failed until the person who read that does something else', () => {
+    const seenAt = NOW + LOOK_MIN_MS
     const lookedAfter = (outcome: AwayCall['outcome']) =>
-      noteShown(personHere(told({ call: call(outcome) }), NOW), NOW, NOW + LOOK_MIN_MS)
-    expect(noteAt(lookedAfter('failed'), NOW + LOOK_MIN_MS)).toBeNull()
-    expect(noteAt(lookedAfter('running'), NOW + LOOK_MIN_MS)?.title).toMatch(/^Summing up/)
+      noteShown(personHere(told({ call: call(outcome) }), NOW), NOW, seenAt)
+    const failed = lookedAfter('failed')
+    expect(noteAt(failed, seenAt)?.title).toMatch(/^Couldn't sum up/)
+    expect(noteAt(personHere(failed, seenAt + 1), seenAt + 2)).toBeNull()
+    expect(noteAt(lookedAfter('running'), seenAt)?.title).toMatch(/^Summing up/)
   })
 })

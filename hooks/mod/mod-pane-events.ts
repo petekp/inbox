@@ -62,11 +62,16 @@ export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
     isPointer?: unknown
     isHelp?: unknown
     isRunning?: unknown
+    isOnNote?: unknown
   } | null
   if (data?.isRunning === true) {
     if (paneState.runningClients.has(e.element)) return
     paneState.runningClients.add(e.element)
     await redraw(m)
+    return
+  }
+  if (typeof data?.isOnNote === 'boolean') {
+    await m.sendUi([{ type: 'note-pointer', isOnNote: data.isOnNote }])
     return
   }
   await m.sendUi([{ type: 'list-input' }])

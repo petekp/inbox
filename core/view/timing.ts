@@ -58,23 +58,35 @@ export function pendingDeliveryAt(last: LastAction | undefined, now: number): Cl
 /** How long the list stays in use after the person's last press, key, click or pointer move on it. */
 export const FOLD_QUIET_MS = 1000
 
-/** The person's latest run of input on the list: when it began, and its last input. A gap of FOLD_QUIET_MS ends a run. */
-export type ListInput = { since: number; last: number }
+/**
+ * The person's latest run of input on the list: when it began, and its last input. A gap of FOLD_QUIET_MS ends a run,
+ * except while `isOnNote` says the pointer rests on the Status page's note.
+ */
+export type ListInput = { since: number; last: number; isOnNote?: true }
 
 /** `input` with one more input at `at`. */
 export function withListInput(input: ListInput | null, at: number): ListInput {
-  const isSameRun = input !== null && at - input.last < FOLD_QUIET_MS
+  const isSameRun = input !== null && (input.isOnNote || at - input.last < FOLD_QUIET_MS)
 
-  return isSameRun ? { since: input.since, last: Math.max(at, input.last) } : { since: at, last: at }
+  return isSameRun ? { ...input, last: Math.max(at, input.last) } : { since: at, last: at }
+}
+
+/** `input` as the pointer moves onto the Status page's note, or off it, at `at`. */
+export function withPointerOnNote(input: ListInput | null, isOnNote: boolean, at: number): ListInput {
+  const { since, last } = withListInput(input, at)
+
+  return isOnNote ? { since, last, isOnNote } : { since, last }
 }
 
 /** The list use in `raw`, or null when `raw` is absent or is not one. */
 export function listInputOf(raw: unknown): ListInput | null {
   if (typeof raw !== 'object' || raw === null) return null
-  const { since, last } = raw as Record<string, unknown>
+  const { since, last, isOnNote } = raw as Record<string, unknown>
   const isTime = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 
-  return isTime(since) && isTime(last) ? { since, last } : null
+  if (!isTime(since) || !isTime(last)) return null
+
+  return isOnNote === true ? { since, last, isOnNote } : { since, last }
 }
 
 /** Whether the person has been using the list without a break since `at`, so a row due then waits to fold. */

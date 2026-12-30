@@ -60,5 +60,7 @@ export function isAwayNote(v: unknown): v is AwayNote {
   const areAnswersWhole = [note.answer, note.held].every(x => x === null || isAnswer(x))
   const isCallKnown = note.call === null || isCall(note.call)
 
-  return isTime(note.since) && isListOf(note.pieces, isPiece) && areAnswersWhole && isCallKnown
+  const isSeenKnown = note.seenTo === undefined || isTime(note.seenTo)
+
+  return isTime(note.since) && isListOf(note.pieces, isPiece) && areAnswersWhole && isCallKnown && isSeenKnown
 }

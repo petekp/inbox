@@ -5,6 +5,9 @@ import { isAgentMessage } from './conversation'
 /** How long the person sends no message and presses nothing before they count as away. */
 export const AWAY_MS = 4 * 60 * 60_000
 
+/** How long a note nobody read stays after the person came back. */
+export const UNREAD_NOTE_MS = 60 * 60_000
+
 /**
  * How much later than saved the start of a turn's process may read before another process has taken its pid. A clock
  * correction moves the start `ps` gives, and a wrong answer would say that a running agent stopped.
@@ -118,10 +121,35 @@ export function noteSince({ presence }: Pick<Session, 'presence'>, here: LastHer
   return note?.since === here.at ? note : undefined
 }
 
-/** The absence the Status tells the person about: the one still going on, else the last one they came back from. */
+/** When the person last did something outside the note on `back`, up to what ended it, or null when they have not. */
+export const movedOnAt = (s: Seen, back: Absence): number | null =>
+  back.movedOnAt === undefined ? (lastHereOf(s)?.at ?? null) : back.movedOnAt
+
+/**
+ * When the note on `back` ends, or null while nothing has set that. A note they read ends when they next do something
+ * outside it. One they did not read ends `UNREAD_NOTE_MS` after they came back, once they have done something since.
+ */
+export function noteEndsAt(s: Seen, back: Absence): number | null {
+  const movedOn = movedOnAt(s, back)
+  if (movedOn === null || back.endedAt === undefined) return null
+  if (back.read !== null) return movedOn >= back.read.at ? movedOn : null
+
+  return movedOn > back.endedAt ? Math.max(back.endedAt + UNREAD_NOTE_MS, movedOn) : null
+}
+
+export function isNoteOver(s: Seen, back: Absence, at: number): boolean {
+  const endsAt = noteEndsAt(s, back)
+
+  return endsAt !== null && endsAt <= at
+}
+
+/** The absence the Status tells the person about: the one still going on, else the last one until its note ends. */
 export function absenceOf(s: Seen, now: number): Absence | null {
   const here = leftAtOf(s)
-  if (here === null || now - here.at < AWAY_MS) return s.presence.back ?? null
+  if (here === null || now - here.at < AWAY_MS) {
+    const back = s.presence.back ?? null
+    return back === null || isNoteOver(s, back, now) ? null : back
+  }
   const note = noteSince(s, here)
 
   return { ...here, read: null, ...(note ? { note } : {}) }

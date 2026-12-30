@@ -841,13 +841,22 @@ export type AwayNote = {
    */
   held: AwayAnswer | null
   call: AwayCall | null
+  /** How far into the absence the person has read, from a look at the Status before they came back. Absent without one. */
+  seenTo?: number
 }
 
 /**
  * When the person left, and in `read` when they had read what changed. `read` is null until then.
  * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
+ * `movedOnAt` is when they last sent a message or pressed something outside the note, from the one that brought them
+ * back up to the one that ended the note. Null before any, and absent in a session an earlier build saved.
  */
-export type Absence = LastHere & { read: LastHere | null; endedAt?: number; note?: AwayNote }
+export type Absence = LastHere & {
+  read: LastHere | null
+  endedAt?: number
+  movedOnAt?: number | null
+  note?: AwayNote
+}
 
 /** When the person and the agent were last active in a session, and how far its turns got. */
 export type Presence = {
@@ -1141,7 +1150,7 @@ export type RemoteViewerRecord = {
   tab: string
   shownRows: Record<string, number>
   listActiveAt: number | null
-  listInput?: { since: number; last: number } | null
+  listInput?: { since: number; last: number; isOnNote?: true } | null
 }
 
 /** The viewer leases a session's viewer store keeps, by viewer id. The saved session never holds them. */
@@ -1421,8 +1430,8 @@ export type UiState = {
   errors: Record<string, { text: string; at: number }>
   notice: { text: string; at: number; isError: boolean } | null
 
-  /** When the person's use of the list began and when it last went on. */
-  listInput: { since: number; last: number } | null
+  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note. */
+  listInput: { since: number; last: number; isOnNote?: true } | null
   undoSeen: Record<string, number>
 
   demoReplies: { pressId: number; dueAt: number }[]

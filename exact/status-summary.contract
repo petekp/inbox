@@ -10,6 +10,7 @@ component StatusSummary
     summary: string
     stop: StatusStop
     since: StatusSince
+    session: string
     isListGliding: bool
     isContinueOut: bool
     compact: bool
@@ -36,6 +37,16 @@ component StatusSummary
     onFieldLeft: action
     onSend: action
   derive isContinued = stop.isSent or isContinueOut
+  state heldNotes: StatusSince[] = []
+  state heldFor = ""
+  // The note as it was when the pointer came onto it, so one that ends stays until the pointer leaves.
+  derive note = since.title == "" and heldFor == session ? (match first(heldNotes) { case some(n) => n, case none => since }) : since
+  action overNote(isOver: bool)
+    heldFor = session
+    if isOver and since.title != ""
+      heldNotes = [since]
+    else
+      heldNotes = []
   view
     if summary != ""
       text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced, holds)
@@ -44,37 +55,37 @@ component StatusSummary
         ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or readOnly), held=pending, dimmed=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
     if stop.note != "" and not isContinueOut
       text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced, holds)
-    if since.title != ""
+    if note.title != ""
       column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
-        column margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
-          if since.isEmpty
-            text since.title color="ink.muted" padding=`8px ${fillPad()}px` testId="status-since"
+        column hover=overNote margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
+          if note.isEmpty
+            text note.title color="ink.muted" padding=`8px ${fillPad()}px` testId="status-since"
           else
-            button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=since.fold, label=since.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=since.isOpen testId="status-since"
+            button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=note.fold, label=note.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=note.isOpen testId="status-since"
               :hover
                 background-color="transparent"
               :active
                 background-color="surface.selected-pressed"
               row gap=4 align-items="center" flex-wrap="wrap"
-                text since.title font-weight=600 color="ink.primary"
-                ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
-          if since.isOpen
+                text note.title font-weight=600 color="ink.primary"
+                ActionIcon(name=(note.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
+          if note.isOpen
             column gap=8 padding=`0 ${fillPad()}px 8px`
-              if since.sentences.length > 0
+              if note.sentences.length > 0
                 column gap=4
-                  for c in since.sentences key=c.id
+                  for c in note.sentences key=c.id
                     row gap=8 align-items="start"
                       column width=16 padding-top=6 align-items="center"
                         MarkGlyph(mark=c.mark, color=c.color, running=false, reduced=reduced, size=8)
                       text c.text flex=1 min-width=0 color="ink.primary"
-                  if since.later != ""
-                    text since.later color="ink.muted"
-              if since.decided.length > 0
+                  if note.later != ""
+                    text note.later color="ink.muted"
+              if note.decided.length > 0
                 column gap=4
-                  if since.decidedLabel != ""
-                    text since.decidedLabel color="ink.muted"
+                  if note.decidedLabel != ""
+                    text note.decidedLabel color="ink.muted"
                   column gap=12
-                    for choice in since.decided key=choice.id
+                    for choice in note.decided key=choice.id
                       column align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
                         text color="ink.primary"
                           text choice.text
@@ -84,7 +95,7 @@ component StatusSummary
                           text choice.note color=(choice.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
                         if replyRow == choice.id and choice.command == "reply"
                           column padding="4px 0" align-items="stretch"
-                            ReplyPane(discardLabel=discardLabel, hint=since.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+                            ReplyPane(discardLabel=discardLabel, hint=note.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
                         else if choice.key != ""
                           row margin-left=textPillInset(-1)
                             ActionPill(label=choice.label, icon="", emphasis="quiet", compact=compact, disabled=(choice.disabled or readOnly or (isSendingRow and choice.key == submittedKey)), held=pending, dimmed=false, testId="status-choice-change", onPress=onItem(StatusAction(key=choice.key, action=(choice.command == "undo" ? "press" : "type-choice"), tab="", target=choice.id, label=choice.label, text="", emphasis="quiet", disabled=choice.disabled)))

@@ -244,7 +244,7 @@ export type RemoteViewerRecord = {
   tab: string
   shownRows: Record<string, number>
   listActiveAt: number | null
-  listInput?: { since: number; last: number } | null
+  listInput?: { since: number; last: number; isOnNote?: true } | null
 }
 
 /** The viewer leases a session's viewer store keeps, by viewer id. The saved session never holds them. */

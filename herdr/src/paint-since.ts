@@ -88,6 +88,8 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
   const texts = [...(b.sentences.length > 0 ? [sentences] : []), ...(b.decided.length > 0 ? [decided] : [])]
 
   return v_flex()
+    .id(`since-note ${b.id}`)
+    .when(!isInert, e => e.on_hover((isOver, cx) => p.overNote(isOver, cx)))
     .child(title)
     .child(
       partEl(

@@ -70,13 +70,22 @@ export type AwayNote = {
    */
   held: AwayAnswer | null
   call: AwayCall | null
+  /** How far into the absence the person has read, from a look at the Status before they came back. Absent without one. */
+  seenTo?: number
 }
 
 /**
  * When the person left, and in `read` when they had read what changed. `read` is null until then.
  * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
+ * `movedOnAt` is when they last sent a message or pressed something outside the note, from the one that brought them
+ * back up to the one that ended the note. Null before any, and absent in a session an earlier build saved.
  */
-export type Absence = LastHere & { read: LastHere | null; endedAt?: number; note?: AwayNote }
+export type Absence = LastHere & {
+  read: LastHere | null
+  endedAt?: number
+  movedOnAt?: number | null
+  note?: AwayNote
+}
 
 /** When the person and the agent were last active in a session, and how far its turns got. */
 export type Presence = {

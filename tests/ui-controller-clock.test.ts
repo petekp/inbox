@@ -9,7 +9,10 @@ import { readWakeAt } from '../core/view/ui-controller-clock'
 import { holdsOf } from '../core/view/ui-controller-reply'
 import { freshUi, MAX_KEPT_UI, type UiState } from '../core/view/ui-controller-types'
 import type { LastAction, Session } from '../types'
+import { AWAY_MS, UNREAD_NOTE_MS } from '../core/domain/presence'
+import { personHere } from '../core/runtime/session-presence'
 import { FOLD_QUIET_MS } from '../core/view/timing'
+import { AWAY_TEXT, leftWithWork, noteOf, said, withNote } from './away-helpers'
 import {
   closedByAgent,
   finding,
@@ -25,6 +28,7 @@ import {
 } from './ui-controller-helpers'
 
 const S = sessionWith({ items: [question('i1'), question('i2')], findings: [finding('f1')] })
+const ANSWER = { sentences: [said('use-now', ['m1'], AWAY_TEXT)], coversTo: T0 }
 const REFUSED = { error: 'Not sent.', note: null, isUnconfirmed: false }
 const dismissed = (s: Session, id: string, at: number): Session => ({
   ...s,
@@ -43,6 +47,26 @@ test('a look that draws running marks as frames wakes on each frame while a mark
   expect(pulse.nextWakeAt).toBe(null)
   const closed = send(helped.ui, S, { type: 'closed' }, T0 + 2)
   expect(closed.nextWakeAt).toBe(null)
+})
+
+test('a look reads again when the note on what changed ends, and a second after the pointer leaves a note that ended', () => {
+  const back = personHere(leftWithWork(S, T0), T0)
+  const active = personHere(withNote(back, noteOf(T0 - AWAY_MS, { answer: ANSWER })), T0 + 1)
+  const endsAt = T0 + UNREAD_NOTE_MS
+  const opened = openOn(active, T0 + 2, 'overview')
+  expect(readWakeAt(opened.ui, viewOf(active, opened.ui, T0 + 2), T0 + 2)).toBe(endsAt)
+  const over = send(opened.ui, active, { type: 'note-pointer', isOnNote: true }, endsAt - 1)
+  const held = personHere(active, endsAt + 1)
+  expect(viewOf(held, over.ui, endsAt + 10_000).steps.note).not.toBeNull()
+  expect(readWakeAt(over.ui, viewOf(held, over.ui, endsAt + 10_000), endsAt + 10_000)).toBeNull()
+  const off = send(over.ui, held, { type: 'note-pointer', isOnNote: false }, endsAt + 20_000)
+  expect(off.nextWakeAt).toBe(endsAt + 20_000 + FOLD_QUIET_MS)
+})
+
+test('a look whose note left while the pointer was on it holds no later note for that pointer', () => {
+  const over = send(openOn(S, T0, 'overview').ui, S, { type: 'note-pointer', isOnNote: true }, T0 + 1)
+  expect(over.ui.listInput?.isOnNote).toBe(true)
+  expect(read(over.ui, S, T0 + 2).ui.listInput?.isOnNote).toBeUndefined()
 })
 
 test('a running-mark frame wakes the look without a read, and work that needs the view wakes both', () => {

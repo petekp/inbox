@@ -9,7 +9,7 @@ import { CutTries } from './own-step'
 import { drawableReadView, undrawableReadView } from './screen'
 import { withReadShown } from './shown-press'
 import type { ShownPress } from '../../core/view/shown-press'
-import { placingTimes, viewInputsKey, viewInputsOf } from './view-inputs'
+import { noteEndTimes, placingTimes, viewInputsKey, viewInputsOf } from './view-inputs'
 import type { PlacingTime } from './view-inputs'
 
 type Read = Extract<ReadSession, { is: 'read' }>
@@ -24,10 +24,11 @@ type Kept = BuiltFor & { view: SessionView; until: number }
 /** A build whose first part has ended. */
 type Started = BuiltFor & { now: number; undrawable: UndrawableView }
 
-const timesOf = (read: Read, readShown: Read): PlacingTime[] => [
-  ...placingTimes(read.session),
-  ...(readShown === read ? [] : placingTimes(readShown.session)),
-]
+const timesOf = (read: Read, readShown: Read, now: number): PlacingTime[] =>
+  (readShown === read ? [read] : [read, readShown]).flatMap(({ session }) => [
+    ...placingTimes(session),
+    ...noteEndTimes(session, now),
+  ])
 
 /** What `prepare` uses of the look's context: a timer and a request to draw again. */
 type LookContext = { timer: { after(ms: number, fn: (cx: LookContext) => void): { cancel(): void } }; notify(): void }
@@ -112,7 +113,7 @@ export class ViewCache {
    * draw of a page builds none. Gives whether it could: a page that holds a row, such as one with a draft, reads its own.
    */
   adopt(s: NonNullable<Shown>, view: SessionView, now: number): boolean {
-    const times = timesOf(s.read, withReadShown(s.read, s.shown))
+    const times = timesOf(s.read, withReadShown(s.read, s.shown), now)
     const inputsKey = viewInputsKey(viewInputsOf(s.ui, now), times)
     if (inputsKey !== viewInputsKey(viewInputsOf(freshUi(HERDR_LOOK), now), times)) return false
     this.keep({ ...s, times, inputsKey }, view, now)
@@ -192,7 +193,7 @@ function start(s: NonNullable<Shown>, now: number): Started {
   const inputs = viewInputsOf(ui, now)
   const readShown = withReadShown(read, shown)
   const undrawable = undrawableReadView(readShown, now, inputs.holds, inputs.notes, machine)
-  const times = timesOf(read, readShown)
+  const times = timesOf(read, readShown, now)
 
   return { ...s, now, undrawable, times, inputsKey: viewInputsKey(inputs, times) }
 }

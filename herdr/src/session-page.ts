@@ -7,7 +7,7 @@ import { closed, opened, recordTabs } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { CollapseSaves } from './collapse'
-import { HERDR_LOOK, TYPING_EVENTS, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
+import { HERDR_LOOK, UNDRAWN_EVENTS, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
 import { checkOuts, sendPress, timePress, type LookContext, type PressPane, type PressedButton } from './look-presses'
 import { openPointsEvents } from './points-field'
@@ -393,7 +393,7 @@ export class SessionPage {
     for (const send of sends) send()
     if (this.isCurrent()) scheduleWake(this, applied.nextWakeAt, view, cx)
     else this.ui = closed(this.ui)
-    const isDrawn = !events.every(e => e.type === 'list-input' || TYPING_EVENTS.has(e.type))
+    const isDrawn = !events.every(e => UNDRAWN_EVENTS.has(e.type))
 
     return this.hearEnds(cx) || this.isShownNew || isDrawn
   }

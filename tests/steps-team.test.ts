@@ -11,7 +11,7 @@ import { emptySession } from '../core/view/session-files'
 import { coordinatorSteps, sessionView } from '../core/view/session-view'
 import type { StepsPage } from '../core/view/steps-left'
 import { teamOf } from '../core/view/steps-team'
-import { SETTLED_MS } from '../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { DelegateState, Session } from '../types'
 import { ask, helper, keyOf, session, terminal } from './scoped-sessions'
 import { BLOCKED_PR } from './session-helpers'
@@ -89,7 +89,7 @@ function pageWith(under: SessionSummary[], changes: Changes = {}): StepsPage {
   const page = coordinatorPage(scoped, keyOf(ROOT), [])
   const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome)
 
-  return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team, [])
+  return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team, NO_HOLDS)
 }
 
 const stepIn = (page: StepsPage, name: string) => {

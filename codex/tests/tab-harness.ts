@@ -1,6 +1,6 @@
 import type { TestContext } from 'node:test'
 import { Window } from 'happy-dom'
-import { NO_HOLDS } from '../../core/view/timing'
+import { listInputOf, NO_HOLDS } from '../../core/view/timing'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { Item } from '../../types'
 import { emptyState } from '../src/state'
@@ -173,10 +173,11 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
     const request = message as {
       id?: number
       method: string
-      params?: { name?: string; arguments?: { shownSince?: number | null } }
+      params?: { name?: string; arguments?: { shownSince?: number | null; listInput?: unknown } }
     }
     if (request.id === undefined) return
-    const holds = { ...NO_HOLDS, shownSince: request.params?.arguments?.shownSince ?? null }
+    const sent = request.params?.arguments
+    const holds = { ...NO_HOLDS, shownSince: sent?.shownSince ?? null, listInput: listInputOf(sent?.listInput) }
     const viewNow = (): TabView => ({
       ...viewOf(state, Date.now(), holds),
       ...(isPressHeld ? { source: { session: structuredClone(state), holds, inputs: NO_SYNC_INPUTS } } : {}),

@@ -14,7 +14,7 @@ type EventsHost = {
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: PaneContext): void
 }
 
-type PageEvents = Pick<Paint, 'takeKeys' | 'press' | 'turnRow' | 'pick' | 'open' | 'redraw'>
+type PageEvents = Pick<Paint, 'takeKeys' | 'press' | 'turnRow' | 'pick' | 'open' | 'redraw' | 'overNote'>
 
 /** What the elements of the page `place`, drawn on `drawnOn`, do when the person uses them. Each event runs through `by`. */
 export const pageEvents = (
@@ -35,4 +35,5 @@ export const pageEvents = (
   pick: (tab, on) => by(on, c => host.movePage(place, to => to.pick(tab, c), c)),
   open: (key, on, line) => by(on, c => host.movePage(place, to => to.open(key, c, line), c)),
   redraw: on => by(on, c => c.notify()),
+  overNote: (isOnNote, on) => by(on, c => drawnOn.page.apply([{ type: 'note-pointer', isOnNote }], c)),
 })
