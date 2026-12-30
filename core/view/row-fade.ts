@@ -156,6 +156,22 @@ export function faintCloseFades(opacity: number): FadeStep[] {
  */
 export const titleSwapMs = spaceRestMs
 
+/** When a title's two parts change as its row opens or closes, in ms from the move's start. */
+type TitleChange = { upperAt: number; lower: { to: 0 | 1; delayMs: number; ms: number } }
+
+/**
+ * How a title changes between its closed form and its open form in the web, iPhone and Codex looks. The lines both forms
+ * have, its upper lines, change form in one draw, at `upperAt`, with the "…" and the weight, so no draw shows two forms
+ * of the same words. Only the lines below them, its lower lines, fade. An opening title's lower lines fade in from
+ * `opensAt`, once its space is open, and its upper lines change in the draw that fade starts. A closing title's lower
+ * lines fade out at once, as its row's panel does, and its upper lines change in the draw they have gone, which is when
+ * the space starts to shut.
+ */
+export const titleChange = (isOpening: boolean, opensAt = 0): TitleChange =>
+  isOpening
+    ? { upperAt: opensAt, lower: { to: 1, delayMs: opensAt, ms: ENTER_FADE_MS } }
+    : { upperAt: LEAVE_FADE_MS, lower: { to: 0, delayMs: 0, ms: LEAVE_FADE_MS } }
+
 /** One form's fade while a title changes form: `delayMs` after the change starts, over `ms`. */
 type TitleFade = { delayMs: number; ms: number }
 

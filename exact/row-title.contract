@@ -1,0 +1,47 @@
+use ClampedInlineText from "./inline-text.contract"
+use ageRoom, rowExit, rowSettledEntry, titleLowerEntry, titleUpper from "./motion.contract"
+use InlineSpan from "./model.contract"
+
+// A row's title: whole and bold while the row is open, else at most two lines. A title that moves between two forms
+// changes the lines both have in one draw, and only the lower lines of the taller form fade, as `titleChange` in
+// `core/view/row-fade.ts` times them. The taller form is the open title, or the one that leaves room for an age.
+component RowTitle
+  props
+    parts: InlineSpan[]
+    isOpen: bool
+    isMoving: bool
+    fromWhole: bool
+    fromAged: bool
+    hasAge: bool
+    // The gap before the row's age.
+    ageGap: number
+    waits: bool
+    reduced: bool
+  derive ageChanges = fromAged != hasAge
+  derive moves = isMoving and (isOpen or fromWhole or ageChanges)
+  derive grows = isOpen or (hasAge and not fromAged and not fromWhole)
+  derive changes = not (grows and fromWhole)
+  derive isTallWhole = isOpen or fromWhole
+  // The form a move began with keeps the width it had then.
+  derive leftInset = not ageChanges ? 0 : hasAge ? -(ageRoom() + ageGap) : ageRoom() + ageGap
+  derive tallInset = grows ? 0 : leftInset
+  derive shortInset = grows ? leftInset : 0
+  view
+    column position="relative"
+      column opacity=(moves ? 0 : 1)
+        ClampedInlineText(parts=parts, maxLines=(isOpen ? 0 : 2), bold=isOpen)
+      if isOpen or moves
+        column position="absolute" top=0 left=0 right=0 inert=true opacity=(moves ? 1 : 0)
+          column opacity=0 margin-right=tallInset
+            ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : 2), bold=isTallWhole)
+          column position="absolute" top=0 right=0 bottom=0 left=0
+            column position="relative" flex-shrink=0 overflow="hidden" margin-right=shortInset
+              column opacity=(grows and changes ? 1 : 0) animation=(moves and changes ? titleUpper(not grows, isOpen, waits) : "none")
+                ClampedInlineText(parts=parts, maxLines=2, bold=false)
+              column position="absolute" top=0 right=(tallInset - shortInset) left=0 opacity=(grows and changes ? 0 : 1) animation=(moves and changes ? titleUpper(grows, isOpen, waits) : "none")
+                ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : 2), bold=isTallWhole)
+            // This box ends where the taller form ends, so it shows only the lines below the shorter form's.
+            if isOpen or (moves and ageChanges)
+              column flex=1 min-height=0 overflow="hidden" justify-content="flex-end" animation=(isOpen ? titleLowerEntry(reduced, isMoving, fromWhole, waits) : grows ? rowSettledEntry(reduced, true) : rowExit(reduced)) -exact-exit-animation=rowExit(reduced)
+                column flex-shrink=0 margin-right=tallInset
+                  ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : 2), bold=isTallWhole)

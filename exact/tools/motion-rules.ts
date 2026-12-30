@@ -1,5 +1,5 @@
 import { PRESS_GUARD_MS } from '../../core/view/timing'
-import { stepRow, isMoving, moveMs, ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { stepRow, isMoving, moveMs, titleChange, ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { shownGroups } from '../../core/view/shown-groups'
 import type { RowState, RowTrack, RowTarget } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -26,9 +26,28 @@ const trackOf = (row: Drawn): RowTrack => ({
   ...(row.phase === 'entering' && isSettledForm(row.target) ? { entersSettled: true as const } : {}),
 })
 
+/** How long an opening row's panel waits for its space, and for what leaves first when the row `waits`. */
+export const panelWaitMs = (waits: boolean) => SPACE_OPEN_MS + (waits ? LEAVE_FADE_MS : 0)
+
 /** Whether an opening row's panel still waits for its space, so closing the row leaves nothing to fade out. */
 const isPanelUnseen = (before: Drawn & { waits: boolean }, now: number) =>
-  before.phase === 'opening' && now - before.since < SPACE_OPEN_MS + (before.waits ? LEAVE_FADE_MS : 0)
+  before.phase === 'opening' && now - before.since < panelWaitMs(before.waits)
+
+type TitleMove = Drawn & { waits: boolean; fromWhole: boolean; fromAged: boolean; row: { age: string } }
+
+/** Whether a moving row's title still draws the form it leaves (`titleChange`). */
+function drawsTitleLeft({ phase, since, waits }: TitleMove, now: number): boolean {
+  const isOpening = phase === 'opening'
+  const isMovingTitle = isOpening || phase === 'closing' || phase === 'settling'
+
+  return isMovingTitle && now - since < titleChange(isOpening, panelWaitMs(waits)).upperAt
+}
+
+/** The form a row's title draws now: whole or closed, and at the width beside an age or without one. */
+const titleShown = (row: TitleMove, now: number) => ({
+  fromWhole: drawsTitleLeft(row, now) ? row.fromWhole : row.target === 'open',
+  fromAged: drawsTitleLeft(row, now) ? row.fromAged : row.row.age !== '',
+})
 
 const isSettledForm = (target: string) => target === 'settled' || target === 'undoing'
 
@@ -62,7 +81,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
     feedbacks.find(entry => entry.row === id && entry.version === version)
   const sameSession = before.session === inbox.key
   let isLeaving = false
-  const stepEntry = <T extends { id: string; version: string }, V extends Drawn & { waits: boolean }>(
+  const stepEntry = <T extends { id: string; version: string; age: string }, V extends TitleMove>(
     row: T,
     prior: V | undefined,
     target: Exclude<RowTarget, 'gone'>,
@@ -72,6 +91,12 @@ export const advanceMotion: typeof AdvanceMotion = ([
     if (!track) return null
     if (prior && leavesForm(prior, target) && !isPanelUnseen(prior, now)) isLeaving = true
     const note = feedbackFor(row.id, row.version)
+    const isSameMove = prior?.since === track.since && prior.phase === track.state
+    const titleLeft = isSameMove
+      ? { fromWhole: prior.fromWhole, fromAged: prior.fromAged }
+      : prior
+        ? titleShown(prior, now)
+        : { fromWhole: false, fromAged: row.age !== '' }
     return {
       guarded: !reduced && isMoving(track.state) && isGuarded(track.since, now),
       id: row.id,
@@ -82,6 +107,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
       target,
       arriving: track.state === 'entering',
       waits: prior?.since === track.since && prior.waits,
+      ...titleLeft,
       isSending: pendingRow === row.id,
       localText: note?.text ?? '',
       localFailed: note?.failed ?? false,

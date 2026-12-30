@@ -1,10 +1,12 @@
 use RowActions from "./row-actions.contract"
 use RowAge from "./row-age.contract"
-use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, rowTitleEntry, rowTitleExit, textPillInset, centeredMarkLeft from "./motion.contract"
+use RowTitle from "./row-title.contract"
+use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, titleLowerEntry, textPillInset, centeredMarkLeft from "./motion.contract"
 use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
 use RowPanel, TitleText from "./row-panel.contract"
-use InlineSpan, isGroupNew, isGroupWaiting, Row, VisualGroup, VisualRow from "./model.contract"
+use InlineSpan, Row from "./model.contract"
+use isGroupNew, isGroupWaiting, VisualGroup, VisualRow from "./visual.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
@@ -13,6 +15,9 @@ use ActionPill from "./action-button.contract"
 // The row whose reply field opens draws open at once, since Safari shows the keyboard only for a field that is on the
 // page during the tap.
 fn isRowOpen(row: VisualRow, replyRow: string): bool = row.row.state != "settled" and (row.target == "open" or replyRow == row.row.id)
+
+fn isTitleOpening(row: VisualRow, replyRow: string): bool = isRowOpen(row, replyRow) and (row.phase == "opening" or row.target != "open")
+fn isTitleMoving(row: VisualRow, replyRow: string, still: bool): bool = not still and (isRowOpen(row, replyRow) ? isTitleOpening(row, replyRow) : row.phase == "closing" or row.phase == "settling")
 
 fn feedbackLine(row: VisualRow): string = row.localText != "" ? row.localText : row.isSending and row.row.state != "settled" ? "Sending…" : row.row.feedback
 
@@ -128,27 +133,21 @@ component InboxRows
                     background-color="transparent"
                   :active
                     background-color=(isRowOpen(r, replyRow) ? "transparent" : "surface.pressed")
-                  row gap=8 align-items="start" width="100%"
+                  // A one-line title sits lower in the row than a longer one, so it glides when its lines change.
+                  row gap=8 align-items="start" width="100%" -exact-layout-transition=rowLayout(reduced, holds)
                     column width=16 padding-top=(r.row.mark == "□" ? 4 : r.row.mark == "?" or r.row.mark == "!" ? 2 : 6) align-items="center"
                       if r.row.mark != "" or r.row.running
                         MarkGlyph(mark=r.row.mark, color=r.row.markColor, running=r.row.running, reduced=reduced, size=(r.row.mark == "□" ? 13 : 8))
-                    // Each title holds its own age, so a leaving title keeps its line breaks when the next one has no age.
-                    column flex=1 min-width=0 gap=0
-                      if isRowOpen(r, replyRow)
-                        row align-items="start" animation=rowTitleEntry(reduced, r.phase == "opening", false) -exact-exit-animation=rowTitleExit(reduced, false)
-                          column flex=1 min-width=0
-                            ClampedInlineText(parts=r.row.titleParts, maxLines=0, bold=true)
-                            column animation=rowSettledEntry(reduced, r.leavesSettled and r.phase == "opening")
-                              TitleText(parts=r.row.holdsUpParts, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=noteSelection)
-                          RowAge(age=r.row.age, gap=16, waits=(r.leavesSettled and r.phase == "opening"), reduced=reduced)
-                      else
-                        row align-items="start" animation=rowTitleEntry(reduced, false, r.hasPanel and (r.phase == "closing" or r.phase == "settling")) -exact-exit-animation=rowTitleExit(reduced, true)
-                          column flex=1 min-width=0
-                            ClampedInlineText(parts=r.row.titleParts, maxLines=2, bold=false)
-                            if r.row.holdsUpParts.length > 0
-                              column color="ink.muted" animation=rowSettledEntry(reduced, r.leavesSettled and r.phase == "closing")
-                                ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
-                          RowAge(age=r.row.age, gap=16, waits=(r.leavesSettled and r.phase == "closing"), reduced=reduced)
+                    row flex=1 min-width=0 align-items="start"
+                      column flex=1 min-width=0
+                        RowTitle(parts=r.row.titleParts, isOpen=isRowOpen(r, replyRow), isMoving=isTitleMoving(r, replyRow, reduced), fromWhole=r.fromWhole, fromAged=r.fromAged, hasAge=(r.row.age != ""), ageGap=16, waits=r.waits, reduced=reduced)
+                        if isRowOpen(r, replyRow)
+                          column animation=titleLowerEntry(reduced, isTitleOpening(r, replyRow), r.fromWhole, r.waits) -exact-exit-animation=rowExit(reduced)
+                            TitleText(parts=r.row.holdsUpParts, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=noteSelection)
+                        else if r.row.holdsUpParts.length > 0
+                          column color="ink.muted" animation=rowSettledEntry(reduced, (r.hasPanel or r.leavesSettled) and (r.phase == "closing" or r.phase == "settling")) -exact-exit-animation=rowExit(reduced)
+                            ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
+                      RowAge(age=r.row.age, gap=16, entry=(not r.leavesSettled ? "none" : r.phase == "opening" ? rowPanelEntry(reduced, true, r.waits) : rowSettledEntry(reduced, r.phase == "closing")), reduced=reduced)
                 // This box holds a leaving panel in place when the title above it changes height.
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
