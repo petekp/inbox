@@ -324,10 +324,10 @@ function bodyEls(
 const swapFadeEl = (swap: SwapMotion | null, el: Element): Element =>
   swap ? el.opacity(swap.opacity).transition('opacity', { duration: swap.fadeMs, easing: 'ease-out' }) : el
 
-function replyField(row: RowBlock, p: Paint) {
+function replyField(row: RowBlock, p: Paint, isInert: boolean) {
   const { field } = row
   const pending = row.feedback?.pendingReply
-  if (!field || !pending || p.input(field.rowId)?.value().trim() !== pending) return field
+  if (!field || !pending || p.input(field.rowId, isInert)?.value().trim() !== pending) return field
   const buttons = field.buttons.map(b => (b.does.is === 'send' ? { ...b, isOut: true } : b))
 
   return { ...field, buttons }
@@ -379,7 +379,7 @@ function panelEl(
     trunkTop: under.length ? 0 : controlsTrunkTop,
     color,
   })
-  const field = replyField(from, p)
+  const field = replyField(from, p, isInert)
   const endGap = under.length === 0 ? LINE_LEADING_PT : undefined
   const actionsEndGap = from.field ? undefined : endGap
   const buttonLines = () =>

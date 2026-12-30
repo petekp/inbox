@@ -15,10 +15,12 @@ import {
   type Panel,
   buttonOf,
   fileOf,
+  found,
   later,
   now,
   openedOn,
   pageRow,
+  paintPage,
   pathOf,
   pressesSent,
   writtenPresses,
@@ -310,7 +312,7 @@ test('All lets an unchanged reply through as soon as its original request expire
 })
 
 for (const retype of ['before', 'after'] as const)
-  test(`retyping ${retype} a second restart keeps the draft separate from the outstanding request`, async () => {
+  test(`retyping ${retype} a second restart keeps the draft apart from the request, and Send out as the row folds`, async () => {
     const { path, id } = await sendOnPage(await startedApp())
     const next = await startedApp()
     aSecondPasses()
@@ -338,7 +340,9 @@ for (const retype of ['before', 'after'] as const)
     if (retype === 'after') edit(again)
     await again.settle()
     expect(buttonOf(again, pageRow(ROW), 'Send').isDisabled).toBe(true)
-    again.press('escape')
+    again.click(found(paintPage(again), `title text ${ROW}`))
+    const folding = allOf(found(paintPage(again), pageRow(ROW)))
+    expect(folding.filter(n => n.label === 'Send').map(n => n.isDisabled)).toEqual([true])
     await publishReply({ state: 'arrived' }, path, id)
     await reread(again)
     await saved(again)
