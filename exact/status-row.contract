@@ -131,7 +131,7 @@ component StatusRowView
       if s.spaceAbove > 0
         box height=s.spaceAbove
       if s.kind == "part"
-        row padding-top=s.padTop padding-bottom=s.padBottom gap=8 align-items="center"
+        row position="relative" padding-top=s.padTop padding-bottom=s.padBottom gap=8 align-items="center" -exact-layout-transition=rowLayout(reduced, holds)
           if s.title != ""
             text s.title font-weight=(s.bold ? 600 : 400) color="ink.primary"
           box flex=1 height=1 background-color="surface.soft"
