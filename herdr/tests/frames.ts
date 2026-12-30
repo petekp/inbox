@@ -43,7 +43,16 @@ const PANE_WIDTH = 300
 
 /** A box or a text that moved off its spring in one frame, by `by` px, at `opacity`. */
 type Jump = { at: number; id: string; by: number; opacity: number }
-type TitleForm = { at: number; id: string; tall: number; short: number; box: number; isBoxResting: boolean }
+type TitleForm = {
+  at: number
+  id: string
+  tall: number
+  short: number
+  lower: number
+  isMoving: boolean
+  box: number
+  isBoxResting: boolean
+}
 type ColumnGap = Gap & { at: number }
 type Cut = { at: number; box: string; text: string; share: number; opacity: number }
 type Fading = { at: number; id: string; height: number; opacity: number; target: number; isEasedIn: boolean }
@@ -352,7 +361,7 @@ export class Frames {
       if (id === undefined || !text) continue
       const box = `fit title ${id}`
       const formShown = (form: string) => {
-        const layer = text.kids.flatMap(c => [c, ...c.kids]).find(c => c.id === `${form} ${id}`)
+        const layer = text.kids.find(c => c.id === `${form} ${id}`)
         return layer ? (this.fades.states.get(`${form} ${id}`)?.shown ?? layer.style.opacity ?? 1) : 0
       }
       const atRest = text.kids.find(k => !k.style.isAbsolute && k.id === null)
@@ -360,8 +369,9 @@ export class Frames {
       const isWholeAtRest = atRest?.text === whole && !atRest?.style.isTruncated && atRest?.style.maxH === undefined
       const tall = atRest ? (isWholeAtRest ? 1 : 0) : formShown('tall')
       const short = atRest ? 1 - tall : formShown('short')
+      const lower = atRest ? tall : formShown('lower')
       const isBoxResting = this.springs.isResting(box)
-      this.titles.push({ at: now, id, tall, short, box: shown.get(box) ?? NaN, isBoxResting })
+      this.titles.push({ at: now, id, tall, short, lower, isMoving: !atRest, box: shown.get(box) ?? NaN, isBoxResting })
     }
     const sizes = [...sized, ...floating].map(({ node, height }) => ({ node, size: { width: PANE_WIDTH, height } }))
     this.sizeReports.report(sizes, allOf(tree), null, now)

@@ -1,17 +1,25 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
+import { v_flex } from 'gpui-base'
+import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { RowBlock } from './blocks'
+import { WAIT_OPACITY } from './form-swap'
+import type { RowMotion } from './motion'
+import { panelFadeOf } from './paint-panel-fade'
+import { fadeEl } from './paint-parts'
 import type { Paint } from './paint-theme'
 import { clippedHeightOf, cutTitleOf, oneLineTitleOf, shortTitleOf, titleCopiesOf, wrappedTitleOf } from './title-cut'
 import type { ShortTitle } from './title-cut'
+import type { TitleMotion } from './title-motion'
 
 /**
  * A row's title text: wrapped whole while the row is open, else in its short form (`shortTitleOf`), with the hidden
- * copies that measure it. While its title moves, the tall form is drawn in flow, so the title measures its height.
- * Until the tall form shows, it is hidden and the short form is drawn over its first lines. A move between the open and
- * the closed row has the whole title as its tall form. One between a settled row's one line and a collapsed row's cut
- * has the cut.
+ * copies that measure it. While its title moves, the title draws in two parts, so no draw shows two forms of the same
+ * words. The tall form's lines under the short form fade, in flow, so the title measures its tall height. The lines the
+ * short form covers take their other form in one draw: the tall form's while the lower lines show, else the short form's.
+ * A move between the open and the closed row has the whole title as its tall form. One between a settled row's one line
+ * and a collapsed row's cut has the cut.
  */
 export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
   const m = p.motion.get(r.id)
@@ -25,14 +33,31 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
   const whole = () => div().child(wrappedTitleOf(r, p.heights))
   const closed = () => shortTitleEl(shortTitleOf(r, m?.swap?.from ?? null, p.heights), r)
   if (g === null) return text.child(isOpenRow(r) ? whole() : closed())
-  const isCutTall = g.tallForm === 'cut'
-  const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights), r) : whole()
-  if (g.isTallShown) return text.child(div().id(`tall ${r.id}`).child(tall))
-  const shortForm = g.isShortOneLine ? shortTitleEl(oneLineTitleOf(r, p.heights), r) : closed()
+  const tall = () => (g.tallForm === 'cut' ? shortTitleEl(cutTitleOf(r, p.heights), r) : whole())
+  const short = () => (g.isShortOneLine ? shortTitleEl(oneLineTitleOf(r, p.heights), r) : closed())
+  const lowerId = `lower ${r.id}`
+  const fade = lowerFadeOf(r, m, g, p)
+  const lower = fadeEl(v_flex().id(lowerId).pt(g.low), lowerId, fade.opacity, fade, p).child(
+    v_flex().overflow_hidden().child(div().mt(-g.low).child(tall())),
+  )
+  const isLowerShown = fade.opacity > 0 && p.fades.handedOf(lowerId) === fade.opacity
+  const isLowerSeen = isLowerShown || (p.fades.shownOf(lowerId, p.now) ?? 0) > WAIT_OPACITY
+  const upper = isLowerSeen
+    ? div().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(tall())
+    : div().id(`short ${r.id}`).child(short())
 
-  return text
-    .child(div().id(`tall ${r.id}`).opacity(0).child(tall))
-    .child(div().id(`short ${r.id}`).absolute().top(0).left(0).w_full().child(shortForm))
+  return text.child(lower).child(upper.absolute().top(0).left(0).w_full())
+}
+
+/**
+ * The fade of a moving title's lower lines. They come with the row's panel as the row opens, and otherwise once the
+ * title's box is nearly open. They always go over `LEAVE_FADE_MS`, also when a press takes the panel to faint at once.
+ */
+function lowerFadeOf(r: RowBlock, m: RowMotion | undefined, g: TitleMotion, p: Paint) {
+  const comesWithPanel = g.isTaller && g.tallForm === 'whole' && (m?.swap ?? null) === null
+  const panelFade = comesWithPanel ? panelFadeOf(r, m, p) : null
+
+  return panelFade ?? { opacity: g.lower, duration: g.isTaller ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: g.fadesAt }
 }
 
 /**

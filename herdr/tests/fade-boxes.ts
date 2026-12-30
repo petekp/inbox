@@ -5,6 +5,7 @@ const FADE_PREFIXES = [
   'panel ',
   'buttons ',
   'status ',
+  'lower ',
   'form ',
   'mark ',
   'age ',
