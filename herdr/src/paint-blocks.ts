@@ -2,7 +2,8 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { enterDelayMs } from '../../core/view/row-motion'
-import type { Block, Button, LineBlock, PrBlock } from './blocks'
+import type { Block, Button, PrBlock } from './blocks'
+import type { LineBlock } from './note-block'
 import { foldOf } from './fold-all'
 import {
   BUTTON_H,
@@ -21,6 +22,7 @@ import { fieldEl } from './paint-field'
 import { FILL_PAD } from './paint-frame'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, nestedEl } from './paint-parts'
+import { listedEl } from './paint-listed'
 import { goalEl, projectEl, workEl } from './paint-project'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
@@ -235,6 +237,7 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'project') return projectEl(b, p, isInert)
   if (b.kind === 'goal') return goalEl(b, p, isInert)
   if (b.kind === 'work') return workEl(b, p, isInert)
+  if (b.kind === 'listed') return listedEl(b, p, isInert)
   if (b.kind === 'pr') return prEl(b, p, isInert)
   if (b.kind === 'line') return textLineEl(b, p, isInert)
   if (b.kind === 'heading') return headingEl(b, p, isInert)

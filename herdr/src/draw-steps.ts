@@ -17,7 +17,12 @@ import { otherPrsBlocks, withPrs } from './draw-status-pr'
 const SENT_LABEL = `✓ ${CONTINUED_LABEL}`
 
 type StepsUi = ListUi &
-  Pick<StatusUi, 'goalField' | 'choiceField'> & { canContinue: boolean; canChangeChoices: boolean }
+  Pick<StatusUi, 'goalField' | 'choiceField'> & {
+    canContinue: boolean
+    canChangeChoices: boolean
+    /** Whether the list of projects follows an empty Status. */
+    isOverList: boolean
+  }
 
 /** What the page shows between the goal's bar and its steps: the summary with Tell the agent to continue, and the note. */
 function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[] {
@@ -149,7 +154,7 @@ export const partBlocks = (
 export function stepsBlocks(view: SessionView, ui: StepsUi): Block[] {
   const { steps: page } = view
   const parts = partBlocks(page, ui)
-  const empty = parts.length === 0 ? emptyStatusBlock(view, ui.goalField) : null
+  const empty = parts.length === 0 ? emptyStatusBlock(view, ui.goalField, ui.isOverList) : null
   if (empty) return [empty]
   const head = goalHeadBlocks(view.statusPage, page.goal?.bar ?? null, ui.goalField, g =>
     goalNotes(g).filter(n => n.kind === 'was'),

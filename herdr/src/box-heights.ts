@@ -1,3 +1,4 @@
+import { LINE_PT } from '../../core/view/layout'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import type { BlockSwapMotion } from './block-swap'
@@ -29,7 +30,7 @@ export const titleHeightOf = (r: RowBlock, p: Paint): number | undefined => {
 
 /**
  * The height a block's content box moves to: its measured height, less a closing row's panel while `isPanelLeftOut`.
- * A row's height is its padding, its title's and the rest's, each measured on its own, so the row's box springs in step
+ * A row's height is its padding, its project's line, its title's and the rest's, the last two each measured on its own, so the row's box springs in step
  * with its title's box. A PR's is its title's, its status line box's and the lines' under it, so its box springs in step
  * with its status line's box. A block that changed kind takes its former form's height until its new form measures, so its
  * box glides between the two. Undefined until the block's first measure.
@@ -64,7 +65,9 @@ export function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number 
 
   const drop = heldLineDrop(b, p.now, p.heights) + droppedDrop(b, p.now, p.heights)
 
-  return 2 * padOf(b) + title + rest - panel - drop + rise
+  const lead = b.lead ? LINE_PT : 0
+
+  return 2 * padOf(b) + lead + title + rest - panel - drop + rise
 }
 
 /** The name of the box block `id`'s content sits in, whose height springs. */

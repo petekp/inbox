@@ -8,7 +8,7 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
 import type { NamedElsewhere } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
-import type { NextRows } from './draw-next-row'
+import type { ProjectRows } from './draw-project-list'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PageFollowed } from './follow'
 import type { Unreachable, HeldRead } from './reads'
@@ -27,7 +27,7 @@ type Read = Extract<ReadSession, { is: 'read' }>
 type Look = {
   followed: PageFollowed
   under?: CoordinatorRows | null
-  next?: NextRows | null
+  projects?: ProjectRows | null
   isCursorElsewhere?: boolean
   named?: NamedElsewhere
   page: {
@@ -64,7 +64,7 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
     pressNote: noticeOf(ui, now),
     unreachable: look.page.unreachable,
     under: look.under,
-    next: look.next,
+    projects: look.projects,
     named: look.named,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })

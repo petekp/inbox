@@ -106,8 +106,7 @@ export class ScopeController implements ListHost {
       const { list, scope } = rows
       const ownKey = scope.kind === 'fleet' ? scope.rootKey : null
       const keys = resolveScope(sessions.tree, scope).flatMap(s => (s.sessionKey === ownKey ? [] : [s.sessionKey]))
-      const { needsYou, findings } = list.drawn.nextByTab
-      const every = new Set([...keys, ...[needsYou, findings].flatMap(next => next?.sessionKey ?? [])])
+      const every = new Set([...keys, ...list.drawn.projects.rows.map(r => r.sessionKey)])
       return [{ list, entries: [...every].flatMap(key => this.provider.entryOf(key) ?? []) }]
     })
   }

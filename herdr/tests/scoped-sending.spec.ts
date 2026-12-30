@@ -149,7 +149,7 @@ const presses = [
 
 for (const [where, open] of Object.entries(pages))
   for (const { what, press, row, id, label, draft } of presses) {
-    if (open === onAll && row === FINDING) continue
+    if (open !== onCoordinator && row === FINDING) continue
     const openTab = id === 'd22' ? showsFindings(open) : open
     test(`${what} on ${where} folds its row to what is being sent, and Cancel opens it again`, async () => {
       const panel = await openTab()

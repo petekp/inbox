@@ -63,31 +63,17 @@ describe('emptyTab', () => {
     expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', drawn: 2 })).toBeNull()
   })
 
-  test('a look that reads the other sessions says what they have, and explains the tab only the first time', () => {
-    const none = { isNextDrawn: false, isNothingAnywhere: true, working: 2, unread: 0, isFirstTime: false }
-    const textOf = (tab: 'needsYou' | 'findings', change: Partial<typeof none>) => {
-      const empty = emptyTab(VIEW, { ...ASKS, tab, elsewhere: { ...none, ...change } })
-      return [empty?.title, empty?.hint]
-    }
+  test('a tab over the list of projects speaks of this session only, and explains nothing', () => {
+    const over = { isOverList: true }
+    const textOf = (empty: ReturnType<typeof emptyTab>) => [empty?.title, empty?.hint]
 
-    expect(textOf('needsYou', { isNextDrawn: true, isNothingAnywhere: false })).toEqual([
-      'Nothing needed in this session',
+    expect(textOf(emptyTab(VIEW, { ...ASKS, ...over }))).toEqual(['Nothing needed in this session', null])
+    expect(textOf(emptyTab(VIEW, { ...ASKS, tab: 'findings', ...over }))).toEqual([
+      'Nothing found in this session',
       null,
     ])
-    expect(textOf('findings', { isNextDrawn: true, isNothingAnywhere: false })).toEqual([
-      'No findings in this session',
-      null,
-    ])
-    expect(textOf('needsYou', {})).toEqual(['Nothing needed in any session', '2 sessions are working.'])
-    expect(textOf('findings', { working: 1 })).toEqual(['No findings in any session', '1 session is working.'])
-    expect(textOf('needsYou', { isNothingAnywhere: false, unread: 3 })).toEqual([
-      'Nothing needed in this session',
-      'Reading 3 sessions…',
-    ])
-    expect(textOf('needsYou', { isFirstTime: true })).toEqual([
-      'Nothing needed yet',
-      "Claude's questions and the tasks only you can do show up here.",
-    ])
+    expect(textOf(emptyTab(VIEW, { ...PRS, ...over }))).toEqual(['No PRs in this session', null])
+    expect(textOf(emptyTab(VIEW, { ...ASKS, ...over, unreadSessions: 3 }))).toEqual(['Reading 3 sessions…', null])
   })
 
   test('a row tab that may be missing rows says so in its title and keeps its hint', () => {

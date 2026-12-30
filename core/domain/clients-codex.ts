@@ -217,9 +217,9 @@ export const CODEX: Client = {
     },
     'not-taking-presses': { kind: 'full' },
     'fault-report': { kind: 'full' },
-    'next-session': {
+    'project-list': {
       kind: 'unsupported',
-      reason: 'The tab draws one chat and knows of no other session, so an empty tab points to none.',
+      reason: 'The tab draws one chat and knows of no other session, so an empty tab lists no projects.',
     },
     'named-session': {
       kind: 'different',

@@ -13,6 +13,7 @@ import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
 import type { ListScroll } from './paint-list'
 import { keptPages } from './kept-pages'
+import { isTabEmpty } from './page-rows'
 import { appHomeOf } from './machine'
 import { HOME, followTerminal, goBack, goUpTo, isShowable, moved, openSession, pathOf, toggleHelp } from './nav-stack'
 import type { Page, Stack } from './nav-stack'
@@ -293,7 +294,9 @@ export class PanePages {
     const { page } = this
     this.moved()
     page.isTabSettled = true
-    this.under?.list.yieldCursor()
+    const now = Date.now()
+    const isListKept = [page.ui.tab, tab].every(t => isTabEmpty(page, page.view, t, now))
+    this.under?.list.changeTab(isListKept)
     this.settle('back', cx)
     if (page.view === null) page.ui = { ...page.ui, tab }
     else page.apply([{ type: 'show-tab', tab }], cx)

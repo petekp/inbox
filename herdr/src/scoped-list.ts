@@ -44,6 +44,8 @@ export class ScopedList {
   drawn: DrawnRows = NO_ROWS
   /** The rows last worked out, even when Herdr cut off the rest of that step, or null once the pane went to another page. */
   private lastRows: RowsDraw | null = null
+  /** The tab the last rows were worked out for. */
+  private lastAt: TabRows | null = null
   /** The selection and field the last rows were worked out with. A move since then keeps its own. */
   private workedOutWith: { selectedKey: string | null; typing: string | null } = { selectedKey: null, typing: null }
   private moves = 0
@@ -52,13 +54,12 @@ export class ScopedList {
     this.sends = new ListSends(host, this)
   }
 
-  /** Closes the open field, and the next session's row, as the pane goes to another page. The draft stays. */
+  /** Closes the open field, and the open row of the project list, as the pane goes to another page. The draft stays. */
   leave(): void {
-    const { rowIds, nextByTab } = this.drawn
-    const { needsYou, findings } = nextByTab
-    if ([needsYou?.id, findings?.id].includes(this.selectedKey ?? '')) this.selectedKey = null
+    const { rowIds, projects } = this.drawn
+    if (projects.stops.includes(this.selectedKey ?? '')) this.selectedKey = null
     this.lastRows = null
-    this.drawn = { ...NO_ROWS, rowIds, nextByTab }
+    this.drawn = { ...NO_ROWS, rowIds, projects }
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -72,9 +73,18 @@ export class ScopedList {
     this.moves += 1
   }
 
-  /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
+  /** Yields the cursor as the page shows another tab, unless both tabs list the projects and it is on one. */
+  changeTab(isListKept: boolean): void {
+    const isOnProject = this.selectedKey !== null && this.drawn.projects.stops.includes(this.selectedKey)
+    if (!isListKept || !isOnProject) this.yieldCursor()
+  }
+
+  /**
+   * Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw that someone can see
+   * builds the rows again.
+   */
   rest(): void {
-    this.lastRows = null
+    this.lastRows = this.lastRows && { ...this.lastRows, read: null }
     this.still.forget()
   }
 
@@ -365,8 +375,13 @@ export class ScopedList {
     const listed = sessionInputs(sessions, this.host.provider, this.settled)
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this
     const { pressErrors, localResults, drafts } = this
-    const lastNextByTab = this.drawn.nextByTab
+    const lastProjects = this.drawn.projects
     dropPassed(localResults)
+    const now = Date.now()
+    const still =
+      scope.kind === 'all'
+        ? this.still.inputs(shownOrder, sessions.unread, now)
+        : { ...NO_STILL, firstReadsUntil: this.still.waitsUntil(lastProjects.isHeld, sessions.unread, now) }
     return {
       scope,
       ...at,
@@ -383,9 +398,9 @@ export class ScopedList {
       drafts,
       resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
-      lastNextByTab,
-      putAway: this.host.putAway.drawInput({ tab: at.tab, lastNextByTab, typing }, this.settled.ui, Date.now()),
-      ...(scope.kind === 'all' ? this.still.inputs(shownOrder, sessions.unread, Date.now()) : NO_STILL),
+      lastProjects,
+      putAway: this.host.putAway.drawInput({ lastProjects, typing }, this.settled.ui, now),
+      ...still,
     }
   }
 
@@ -403,11 +418,26 @@ export class ScopedList {
   ): RowsDraw {
     this.sentReplies.dropStrayDrafts(this, this.host.provider)
     const inputs = this.inputsFor(sessions, scope, at, isSortedAfresh)
-    const last = this.lastRows?.read.inputs
+    const last = this.lastRows?.read?.inputs
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing }
     this.lastRows = rowsFor(this.lastRows, isAfterCut && last ? withSessionsOf(last, inputs) : inputs, now)
+    this.lastAt = at
 
     return this.lastRows
+  }
+
+  /** The rows last worked out, for a page nobody sees, or null when there are none yet for `at`. It builds nothing. */
+  hiddenRows(at: TabRows): RowsDraw | null {
+    const { lastRows, lastAt } = this
+    const isForThis =
+      lastAt !== null &&
+      lastAt.tab === at.tab &&
+      lastAt.hasOwnRow === at.hasOwnRow &&
+      lastAt.hasRuns === at.hasRuns &&
+      lastAt.projectsUse === at.projectsUse
+    const isReading = lastRows?.projects?.isReading === true
+
+    return isForThis && !isReading ? lastRows : null
   }
 
   /** Keeps what a finished draw showed. */
@@ -420,7 +450,7 @@ export class ScopedList {
     if (this.typing === null) this.typingHint = null
     this.shownOrder = drawn.shownOrder
     if (rows === this.lastRows && !rows.isReading) this.isOpening = false
-    this.still.drew(rows.read.inputs, drawn.still, rows.pressedRows)
+    if (rows.read) this.still.drew(rows.read.inputs, drawn.still, rows.pressedRows)
     this.resumeAll.drew(drawn.resume)
   }
 }

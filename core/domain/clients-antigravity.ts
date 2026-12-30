@@ -217,10 +217,10 @@ export const ANTIGRAVITY: Client = {
     'resume-all': { kind: 'full' },
     'not-taking-presses': { kind: 'full' },
     'fault-report': { kind: 'full' },
-    'next-session': {
+    'project-list': {
       kind: 'different',
       reason:
-        'The side pane draws one conversation and points to no other session. The Herdr look draws the next row for the sessions of the agy CLI.',
+        'The side pane draws one conversation and lists no projects. The Herdr look lists them for the sessions of the agy CLI.',
     },
     'named-session': {
       kind: 'different',
