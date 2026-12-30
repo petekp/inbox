@@ -34,6 +34,7 @@ import {
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
 import {
+  coveredAppOf,
   endTurn,
   heardState,
   isTabInView,
@@ -296,12 +297,12 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       if (tool === DIALOG_TOOL) {
         const delegate = () => deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? Promise.resolve(null)
         const coveredApp = await read().then(
-          s => s.tabCoveredApp,
+          s => coveredAppOf(s, now()),
           () => null,
         )
         const isTabCovered = coveredApp !== null && (await isAppBehind(deps.run, coveredApp))
         const isShown = (s: SessionState) =>
-          deps.herdrTerminal !== undefined || isTabInView(s, now()) || (isTabCovered && s.tabCoveredApp !== null)
+          deps.herdrTerminal !== undefined || isTabInView(s, now()) || (isTabCovered && coveredAppOf(s, now()) !== null)
         const isSubagent = input.agent_id !== undefined
         const call = { questions: toolInput.questions, callId: input.tool_use_id, isSubagent, isShown, delegate }
         const update = (change: (s: SessionState) => SessionState) =>

@@ -140,6 +140,9 @@ its page could read. The app keeps a tab's page running after the person closes 
   `ASN:0x0-0x33033:`, in 4 to 7 ms. `lsappinfo find pid=<pid>` prints the same id for a process. `lsappinfo info` prints
   `"pid"=635` on macOS 15.7.7 and `pid = 635` on 27.2.1, so the inbox compares ids. On a locked screen the front app is
   macOS's login window (27.2.1).
+- **A covered page goes on sending requests [live].** With another app over the window for 9 minutes and the chat idle, the
+  gap between two requests was 4.0 seconds, and never longer. In 9.7 minutes after ⌘H with a turn running, the longest
+  gap was 4.6 seconds.
 - **A tab closed with its × sends nothing [live].** Calls the page made on `pagehide` and `visibilitychange` did not reach
   the server, and no `ui/resource-teardown` call did either. The polls just stop.
 - **Its size does not change [live].** `innerWidth` and `innerHeight` keep the open panel's size while the panel is

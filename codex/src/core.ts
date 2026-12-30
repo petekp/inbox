@@ -34,6 +34,16 @@ export function isTabInView(s: SessionState, now: number): boolean {
   return s.tabInViewAt > 0 && now - s.tabInViewAt < TAB_IN_VIEW_MS
 }
 
+const COVERED_TAB_SILENT_MS = 90_000
+
+/**
+ * The desktop app that holds an Inbox tab another app covers, or null. A hidden page may be slowed to one request a
+ * minute, so a covered tab counts as closed only after a longer silence.
+ */
+export function coveredAppOf(s: SessionState, now: number): SessionState['tabCoveredApp'] {
+  return now - s.tabSeenAt < COVERED_TAB_SILENT_MS ? s.tabCoveredApp : null
+}
+
 /**
  * A view request from the Inbox tab, which names the tab it shows, and when it last had each Status subject row on
  * screen since its last request. A look ends when the tab shows another tab, and also when requests stopped for a

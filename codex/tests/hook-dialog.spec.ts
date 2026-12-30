@@ -241,17 +241,26 @@ test('outside Herdr the dialog opens, with its question saved, unless the Inbox 
   assert.equal((await openRows(dir)).length, 4)
 })
 
-test('a tab another app covers keeps the dialog closed however long ago its page spoke, until its own app is in front', async () => {
+test('a tab another app covers keeps the dialog closed while its page still speaks, until its own app is in front', async () => {
   const dir = tempDir()
+  const pollAt = 10_000_000
+  let at = pollAt + 60_000
   let front = 'ASN:0x0-0x3a03a'
   const deps = {
     ...hookDeps(dir),
-    now: () => 10_000_000,
+    now: () => at,
     run: async () => ({ code: 0, stdout: `${front}:\n`, stderr: '' }),
   }
-  await updateState(dir, 's1', s => ({ ...s, tabCoveredApp: { pid: process.pid, asn: 'ASN:0x0-0x33033' } }))
+  await updateState(dir, 's1', s => ({
+    ...s,
+    tabSeenAt: pollAt,
+    tabCoveredApp: { pid: process.pid, asn: 'ASN:0x0-0x33033' },
+  }))
 
   reasonOf(await askDialog(deps, [DATABASE]))
+  at = pollAt + 120_000
+  assert.equal(await askDialog(deps, [{ title: 'What should the service be called?' }]), null)
+  at = pollAt + 60_000
   front = 'ASN:0x0-0x33033'
   assert.equal(await askDialog(deps, [{ title: 'Which region?' }]), null)
 })
