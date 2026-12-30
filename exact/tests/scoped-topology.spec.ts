@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { localCatalogId } from '../bridge/local-sessions'
-import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-actions'
+import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-targets'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { fleetScopeId } from '../view-limits'

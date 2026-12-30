@@ -1,4 +1,5 @@
 use firstLineEnd, scrollFadeTop, scrollFadeBottom from "./motion.contract"
+use InboxPoints from "./points-model.contract"
 
 shape Button
   key: string
@@ -254,6 +255,7 @@ shape ProjectLine
   rows: Row[]
 
 shape Inbox
+  points: InboxPoints
   projects: ProjectLine[]
   banners: HostBanner[]
   prVersion: string

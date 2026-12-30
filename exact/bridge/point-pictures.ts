@@ -1,0 +1,68 @@
+import { PICTURE_MAX_BYTES, pictureHead, svgSize } from '../../core/domain/point-pictures'
+import { PICTURE_SIZE_HEADER } from '../wire-schema'
+import { json } from './access-routes'
+import type { HostBinding } from './binding'
+import { besideType, readAgentFile, TooLargeError, UnreadFileError } from './preview-files'
+import { answer } from './preview-routes'
+
+type Kept = { binding: HostBinding; path: string; projectFolder: string | null }
+
+const ROUTE = /^\/api\/point-picture\/([a-f0-9]{64})$/
+const MAX_KEPT = 2_000
+/** An SVG gives its size in its first element. */
+const SVG_START_BYTES = 4_096
+
+/** Each picture that a view has named, by its key. A device can ask for no other file. */
+const kept = new Map<string, Kept>()
+
+export function keepPictures(
+  pictures: ReadonlyMap<string, string>,
+  { binding, projectFolder }: Omit<Kept, 'path'>,
+): void {
+  for (const [key, path] of pictures) {
+    kept.delete(key)
+    kept.set(key, { binding, projectFolder, path })
+    if (kept.size <= MAX_KEPT) continue
+    const [oldest] = kept.keys()
+    if (oldest !== undefined) kept.delete(oldest)
+  }
+}
+
+function sizeOf(bytes: Uint8Array): string | null {
+  const head = pictureHead(bytes)
+  if (head === null) return null
+  const { width, height } =
+    head.kind === 'svg' ? (svgSize(new TextDecoder().decode(bytes.subarray(0, SVG_START_BYTES))) ?? head) : head
+
+  return width === null || height === null ? '' : `${width}x${height}`
+}
+
+/** Why a picture is not shown, as the page reads it after "No picture:". */
+function problemOf(error: unknown): string {
+  if (error instanceof TooLargeError) return 'it is over 5 MB'
+  const isGone = error instanceof UnreadFileError && error.why === 'gone'
+
+  return isGone ? 'the file is missing' : 'it could not be read'
+}
+
+/** The route of a point's picture, with its size in a header, for a device that has passed its check. */
+export async function pointPictureRoute(request: Request): Promise<Response | null> {
+  const [, key = ''] = ROUTE.exec(new URL(request.url).pathname) ?? []
+  if (key === '') return null
+  if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
+  const picture = kept.get(key)
+  if (!picture) return json({ error: 'This picture is not on a page.' }, 404)
+  try {
+    const { bytes } = await readAgentFile(picture.binding, picture.path, picture.projectFolder, {
+      isWanted: async () => !request.signal.aborted,
+      maxBytes: PICTURE_MAX_BYTES,
+    })
+    const size = sizeOf(bytes)
+    const type = besideType(picture.path)
+    if (size === null || type === null) return json({ error: 'the file is not a picture' }, 422)
+
+    return answer(new Blob([new Uint8Array(bytes)]), { type, headers: { [PICTURE_SIZE_HEADER]: size } })
+  } catch (error) {
+    return json({ error: problemOf(error) }, 422)
+  }
+}

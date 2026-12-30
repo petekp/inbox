@@ -12,6 +12,7 @@ import { desktopBinding, desktopDirectory } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { onePerSession } from './one-per-session'
 import { ownRowsOf, type OwnRow } from './scoped-actions'
+import type { OwnPoints } from './scoped-points'
 import { withParents, type HerdrMember } from './session-parents'
 import { MissingInbox, UnreadableInbox } from './read-inbox'
 import { HostUnreachableError } from './remote'
@@ -147,6 +148,12 @@ export async function readSessions(opts: ListedSessions, now: number) {
   const knownSessionIds = new Set<string>()
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
   const ownRows = new Map<SessionKey, Map<string, OwnRow>>()
+  const ownPoints = new Map<SessionKey, OwnPoints['session']>()
+  const keepOwn = (key: SessionKey, current: Parameters<typeof ownRowsOf>[0]) => {
+    ownRows.set(key, ownRowsOf(current))
+    const [points] = current.snapshot.points.sessions
+    if (points) ownPoints.set(key, points)
+  }
   const readOnlyKeys = new Set<SessionKey>()
   const notTakingPressesKeys = new Set<SessionKey>()
   const degradedBySource = new Map<string, DegradedSource>()
@@ -272,7 +279,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
         const current = await currentView(0, binding, false, '', undefined, false)
         if (!current) throw new Error('The Inbox is unavailable.')
         expectedDigests.set(sessionKey, current.versions)
-        ownRows.set(sessionKey, ownRowsOf(current))
+        keepOwn(sessionKey, current)
         if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
         const isReadOnly =
           process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
@@ -368,7 +375,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
               const current = await currentView(0, binding, false, '', undefined, false)
               if (!current) throw new Error('The desktop Inbox is unavailable.')
               expectedDigests.set(sessionKey, current.versions)
-              ownRows.set(sessionKey, ownRowsOf(current))
+              keepOwn(sessionKey, current)
               if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
               if (!current.canPublish) readOnlyKeys.add(sessionKey)
               summaries.push(
@@ -455,5 +462,6 @@ export async function readSessions(opts: ListedSessions, now: number) {
     isNotTakingPresses: (key: SessionKey) => notTakingPressesKeys.has(key),
     expectedDigestOf: (key: SessionKey, rowId: string) => expectedDigests.get(key)?.get(rowId),
     ownRowOf: (key: SessionKey, rowId: string) => ownRows.get(key)?.get(rowId),
+    ownPointsIn: (key: SessionKey) => ownPoints.get(key),
   }
 }

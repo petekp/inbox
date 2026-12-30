@@ -27,7 +27,7 @@ const canSendOut = ({ isInApp }: Preview, request: Request) =>
   Number(/\bChrome\/(\d+)/.exec(request.headers.get('user-agent') ?? '')?.[1] ?? 0) < CHROME_THAT_CLOSES_WEBRTC
 
 /** Every answer that shows a file or part of one. A policy starts from nothing allowed, and `policy` adds to it. */
-function answer(
+export function answer(
   body: string | Blob,
   {
     type = 'text/html; charset=utf-8',

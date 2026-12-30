@@ -10,13 +10,14 @@ import {
   localCatalogId,
   reconcileLocalPressReceipt,
 } from './local-sessions'
-import { resolveScopedAction } from './scoped-actions'
+import { applyPressText, readPressRequest, type PressRequest } from './press-request'
+import { resolveScopedAction } from './scoped-targets'
 import { publishPutAway, resolvePutAway } from './project-list'
 import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from './resume-all'
 import { noteSessionPress } from './sessions-read'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
-import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from '../submission-id'
+import { submissionId, legacySubmissionId } from '../submission-id'
 import { publishInboxFile, notifyInbox } from './publication'
 import { agentClock } from './remote-clock'
 import { pressFile } from '../../core/remote/herdr-press-file'
@@ -53,61 +54,9 @@ import { notTakingPressesReason } from '../../core/view/press-reading'
 
 export { pruneExpiredReceipts }
 
-type PressRequest = {
-  operation?: string
-  recover?: boolean
-  viewer?: string
-  session?: string
-  key: string
-  text: string
-  shownSince: number
-}
 const publications = orderedKeys()
 const reading = new Map<string, Promise<Receipt>>()
 let lastPruneAt = 0
-
-function readPressRequest(value: unknown): PressRequest {
-  if (!value || typeof value !== 'object') throw new Error('A press must be an object.')
-  const v = value as Record<string, unknown>
-  if (Object.keys(v).some(k => !['operation', 'recover', 'viewer', 'session', 'key', 'text', 'shownSince'].includes(k)))
-    throw new Error('Unknown press field.')
-  if (typeof v.key !== 'string' || !/^[a-f0-9]{64}$/.test(v.key)) throw new Error('Invalid action.')
-  if (typeof v.text !== 'string' || v.text.length > MAX_REPLY_LENGTH)
-    throw new Error('Reply must be at most 8,000 characters.')
-  if (typeof v.shownSince !== 'number' || !Number.isFinite(v.shownSince) || v.shownSince < 0)
-    throw new Error('Invalid viewing time.')
-  if (
-    v.session !== undefined &&
-    (typeof v.session !== 'string' || (!/^[a-f0-9]{64}$/.test(v.session) && !isScopeId(v.session)))
-  )
-    throw new Error('Invalid session.')
-  if (v.viewer !== undefined && (typeof v.viewer !== 'string' || !/^[\w-]{16,100}$/.test(v.viewer)))
-    throw new Error('Invalid viewer.')
-  if (
-    v.operation !== undefined &&
-    (typeof v.operation !== 'string' || !/^[a-f0-9]{32}$/.test(v.operation) || typeof v.session !== 'string')
-  )
-    throw new Error('Invalid operation identity.')
-  if (v.recover !== undefined && typeof v.recover !== 'boolean') throw new Error('Invalid recovery request.')
-  return {
-    recover: v.recover === true,
-    operation: v.operation as string | undefined,
-    viewer: v.viewer as string | undefined,
-    session: v.session as string | undefined,
-    key: v.key,
-    text: v.text,
-    shownSince: v.shownSince,
-  }
-}
-
-function applyReplyText(press: RowPress | PrPress, text: string): { press: RowPress | PrPress } | { emptyReply: true } {
-  if (press.action === 'type') {
-    if (!text.trim()) return { emptyReply: true }
-    return { press: { ...press, text } }
-  }
-  if (text !== '') throw new Error('This action does not accept reply text.')
-  return { press }
-}
 
 async function ensureLegacyWritable(binding: HostBinding, shownSince: number): Promise<void> {
   const pinned = await currentView(shownSince, null, true)
@@ -209,8 +158,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       if (target.readOnly) return refuse('refused', 'This session is read-only.')
       const runsOnDevice = target.localEffects !== undefined || target.sessionButton !== undefined
       if (runsOnDevice) return refuse('refused', 'This action runs on the viewing device.')
-      const resolved = applyReplyText(target.press, request.text)
-      if ('emptyReply' in resolved) return refuse('refused', 'Write a reply first.')
+      const resolved = applyPressText(target.press, request.text)
+      if ('refused' in resolved) return refuse('refused', resolved.refused)
       press = resolved.press
       isRemote = target.isRemote
       expectedDigest = target.expectedDigest
@@ -263,8 +212,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       if (!fetched || !allowed || allowed.disabled)
         return refuse('stale', 'This changed before your press. Refresh and try again.')
       if (allowed.localEffects) return refuse('refused', 'This action runs on the viewing device.')
-      const resolved = applyReplyText(allowed.press, request.text)
-      if ('emptyReply' in resolved) return refuse('refused', 'Write a reply first.')
+      const resolved = applyPressText(allowed.press, request.text)
+      if ('refused' in resolved) return refuse('refused', resolved.refused)
       press = resolved.press
       current = fetched
       when = drawnPreconditions(current.view, press)

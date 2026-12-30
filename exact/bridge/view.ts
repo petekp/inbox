@@ -12,6 +12,8 @@ import { ROW_COPY } from '../../core/view/rows'
 import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import type { AllowedAction } from './row-view'
 import { NO_STEPS } from './steps-view'
+import { keepPictures } from './point-pictures'
+import { NO_POINTS } from './points-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { publishedTerminal } from './remote'
 import { readInbox, UnreadableInbox } from './read-inbox'
@@ -36,9 +38,19 @@ export type CurrentView = {
   envelope: Omit<ReadEnvelope, 'terminal' | 'format' | 'session'> & { terminal?: string }
   versions: Map<string, string>
   allowed: Map<string, AllowedPress>
+  /** The paths of the pictures its points show, by key. */
+  pictures: Map<string, string>
 }
 
-export async function currentView(
+/** One session's inbox as it is now, whose pictures a device can then ask for. */
+export async function currentView(...input: Parameters<typeof readView>): Promise<CurrentView | null> {
+  const current = await readView(...input)
+  if (current) keepPictures(current.pictures, current)
+
+  return current
+}
+
+async function readView(
   shownSince: number,
   binding: HostBinding | null = null,
   fresh = false,
@@ -129,6 +141,7 @@ export async function currentView(
 
 export function emptySnapshot(message = 'No agent session is connected.'): Snapshot {
   return {
+    points: NO_POINTS,
     banners: [],
     prVersion: '',
     foldPlans: [],

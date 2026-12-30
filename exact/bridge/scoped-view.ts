@@ -32,9 +32,11 @@ import {
   makeStatusLine,
   projectScopedPrs,
   type OwnRow,
-  type ScopedActionTarget,
   type ScopedRow,
 } from './scoped-actions'
+import { joinedPoints, NO_POINTS } from './points-view'
+import type { OwnPoints } from './scoped-points'
+import type { ScopedActionTarget } from './scoped-targets'
 
 type Inbox = Result<'loadInbox'>
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
@@ -257,6 +259,7 @@ export function projectScopedSnapshot(input: {
   isNotTakingPresses?: (key: SessionKey) => boolean
   expectedDigestOf?: (key: SessionKey, rowId: string) => string | undefined
   ownRowOf?: (key: SessionKey, rowId: string) => OwnRow | undefined
+  ownPointsIn?: (key: SessionKey) => OwnPoints['session'] | undefined
   /** The person's projects, which the page's empty tabs list. */
   others?: ProjectSource | null
 }): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
@@ -305,6 +308,12 @@ export function projectScopedSnapshot(input: {
   )
   const isLive = (key: SessionKey) => liveKeys.has(key)
   const sessions = { namedBy: namedIn(tree), idOf }
+  // An answer on its way settles after its row has left the page, so each session's points stay with the page.
+  const inScope = scoped.status.nodes.flatMap(({ sessionKey }) => {
+    const own = input.ownPointsIn?.(sessionKey)
+    return own ? [{ ...own, session: idOf(sessionKey) }] : []
+  })
+  const points: Inbox['points'] = { sessions: inScope, rows: [] }
   const groupedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
   const askGroups = groupedAsks.map(group => {
     const rows = group.rows.map(row => {
@@ -314,6 +323,7 @@ export function projectScopedSnapshot(input: {
         expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
         own: input.ownRowOf?.(row.sessionKey, row.ask.id),
         sessions,
+        points,
         group,
         localHost: input.localHost,
       })
@@ -384,8 +394,8 @@ export function projectScopedSnapshot(input: {
   const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
   const hasEmptyTab = Object.values(tabCounts).includes(0)
-  const { projects = [], isOverList = false } =
-    (hasEmptyTab || input.others?.hasOpenRow ? input.others?.list() : null) ?? {}
+  const others = (hasEmptyTab || input.others?.hasOpenRow ? input.others?.list() : null) ?? null
+  const { projects = [], isOverList = false } = others ?? {}
   const isListed = projects.length > 0
   const asksEmpty = emptyTab(emptySource, {
     tab: 'needsYou',
@@ -447,6 +457,7 @@ export function projectScopedSnapshot(input: {
       : (findsEmpty?.hint ?? (scoped.counts.sessions > 0 ? 'Observations across active sessions appear here.' : '')),
     prLines,
     projects,
+    points: joinedPoints(others?.points ?? NO_POINTS, points),
     prNotice: '',
     prNoticeTone: '',
     prEmptyTitle: prsEmpty?.title ?? '',

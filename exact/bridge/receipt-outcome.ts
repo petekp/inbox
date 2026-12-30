@@ -1,4 +1,5 @@
 import { actionId } from '../../core/domain/press-labels'
+import { isReplyAction } from '../../core/domain/presses'
 import type { remoteReceipts } from '../../core/runtime/remote-command-state'
 import type { HerdrPressOutcome, LastAction } from '../../types'
 import type { PreparedReceipt } from './receipt-store'
@@ -42,9 +43,9 @@ export function acknowledgedReceipt(
 ): PreparedReceipt | null {
   if (acknowledgement.outcome === 'refused')
     return { ...receipt, ok: false, state: 'refused', error: acknowledgement.why }
-  const isReply = receipt.press.action === 'type'
-  const replyArrived =
-    last?.action === actionId(receipt.press) && last.reply === receipt.text.trim() && last.delivery?.state === 'arrived'
+  const isReply = isReplyAction(receipt.press.action)
+  const isSameReply = receipt.press.action === 'answer-points' || last?.reply === receipt.text.trim()
+  const replyArrived = last?.action === actionId(receipt.press) && isSameReply && last.delivery?.state === 'arrived'
   const deliveryFailed = last?.delivery?.state === 'failed'
   const deliveryUnconfirmed = last?.delivery?.state === 'unconfirmed'
   if (acknowledgement.outcome !== 'stale' && isReply && !replyArrived && !deliveryFailed && !deliveryUnconfirmed)

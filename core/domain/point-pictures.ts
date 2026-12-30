@@ -118,6 +118,15 @@ export function pictureHead(bytes: Uint8Array): PictureHead | null {
   return isSvg(asciiAt(bytes, 0, bytes.length)) ? { kind: 'svg', width: null, height: null } : null
 }
 
+/** The size an SVG that starts with `text` gives itself, by its sides or else its view box, or null when it gives none. */
+export function svgSize(text: string): { width: number; height: number } | null {
+  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text)
+  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text)
+  const [, width, height] = (sides ?? box ?? []).map(Number)
+
+  return width && height ? { width, height } : null
+}
+
 /** What may stand before the first element of an SVG: its XML line, comments and document type, each with its end. */
 const BEFORE_ROOT = [
   ['<?', '?>'],
