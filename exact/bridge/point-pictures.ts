@@ -17,9 +17,13 @@ const SVG_START_BYTES = 4_096
 const kept = new Map<string, Kept>()
 
 /** What a device calls the file `path`: its key, with the extension that says what it is. No device learns its path. */
-export const pointFileName = (key: string, path: string): string => `/${key}${/\.[a-z0-9]+$/.exec(path.toLowerCase())?.[0] ?? ''}`
+export const pointFileName = (key: string, path: string): string =>
+  `/${key}${/\.[a-z0-9]+$/.exec(path.toLowerCase())?.[0] ?? ''}`
 
-export function keepPointFiles(files: ReadonlyMap<string, string>, { binding, projectFolder }: Omit<Kept, 'path'>): void {
+export function keepPointFiles(
+  files: ReadonlyMap<string, string>,
+  { binding, projectFolder }: Omit<Kept, 'path'>,
+): void {
   for (const [key, path] of files) {
     kept.delete(key)
     kept.set(key, { binding, projectFolder, path })

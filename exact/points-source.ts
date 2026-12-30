@@ -71,7 +71,10 @@ const namedAnswers = (answers: Answers, nameOf: NameOf): Pick<LastAction, 'point
 export const withNames = (source: PointsSource, nameOf: NameOf): PointsSource => ({
   ...source,
   items: source.items.map(item => namedItem(item, nameOf)),
-  closed: source.closed.map(({ item, ...closed }) => ({ ...closed, ...(item ? { item: namedItem(item, nameOf) } : {}) })),
+  closed: source.closed.map(({ item, ...closed }) => ({
+    ...closed,
+    ...(item ? { item: namedItem(item, nameOf) } : {}),
+  })),
   lastActions: Object.fromEntries(
     Object.entries(source.lastActions).map(([id, last]) => {
       const sends = last.earlierSends?.map(send => ({ ...send, ...namedAnswers(send.points, nameOf) }))
@@ -94,7 +97,9 @@ export function pointsSourceOf(
   drafted: readonly string[],
 ): PointsSource | null {
   const questions = s.ledger.items.filter(item => item.kind === 'question')
-  const closed = s.ledger.closed.filter(({ id, item }) => item?.points !== undefined && hasSentPoints(s.lastActions[id]))
+  const closed = s.ledger.closed.filter(
+    ({ id, item }) => item?.points !== undefined && hasSentPoints(s.lastActions[id]),
+  )
   const hasPoints = questions.some(
     item => item.points !== undefined || hasSentPoints(s.lastActions[item.id]) || drafted.includes(item.id),
   )
@@ -106,9 +111,13 @@ export function pointsSourceOf(
     closed,
     otherMachine,
     presence: s.presence,
-    sent: s.sent.filter(({ row }) => row !== null && ids.has(row)).map(({ held: _held, ...send }) => ({ ...send, text: '' })),
+    sent: s.sent
+      .filter(({ row }) => row !== null && ids.has(row))
+      .map(({ held: _held, ...send }) => ({ ...send, text: '' })),
     lastActions: Object.fromEntries(
-      Object.entries(s.lastActions).flatMap(([id, last]) => (ids.has(id) ? [[id, withoutMessages(last)] as const] : [])),
+      Object.entries(s.lastActions).flatMap(([id, last]) =>
+        ids.has(id) ? [[id, withoutMessages(last)] as const] : [],
+      ),
     ),
   }
 }

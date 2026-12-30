@@ -45,7 +45,8 @@ export class Spring {
     for (let i = 0; i < this.x.length; i++) {
       const pull = this.pull[i] ?? 1
       for (let s = 0; s < steps; s++) {
-        this.v[i] += (this.stiffness * pull * (this.to[i] - this.x[i]) - this.damping * Math.sqrt(pull) * this.v[i]) * dt
+        this.v[i] +=
+          (this.stiffness * pull * (this.to[i] - this.x[i]) - this.damping * Math.sqrt(pull) * this.v[i]) * dt
         this.x[i] += this.v[i] * dt
       }
       const isNear = Math.abs(this.to[i] - this.x[i]) < this.rest && Math.abs(this.v[i]) < this.rest * 20

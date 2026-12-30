@@ -44,7 +44,9 @@ function readBook(text: string): Book {
   try {
     const saved = JSON.parse(text) as Book
 
-    return Object.fromEntries(Object.entries(saved).map(([session, ui]) => [session, { ...freshUi(EXACT_LOOK), ...ui }]))
+    return Object.fromEntries(
+      Object.entries(saved).map(([session, ui]) => [session, { ...freshUi(EXACT_LOOK), ...ui }]),
+    )
   } catch {
     return {}
   }
@@ -132,7 +134,8 @@ function stepped(at: Session, move: Move, now: number): { at: Session; press: Pr
     event = null
     for (const command of step.commands) {
       if (command.kind === 'read') event = { type: 'read', host: FACTS }
-      const isOwn = command.kind === 'press' && (command.press.action === 'answer-points' || command.press.action === 'undo')
+      const isOwn =
+        command.kind === 'press' && (command.press.action === 'answer-points' || command.press.action === 'undo')
       if (!isOwn || !('id' in command.press)) continue
       const answers = command.press.action === 'answer-points' ? JSON.stringify(command.press.answers) : ''
       press = {

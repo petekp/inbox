@@ -28,7 +28,10 @@ function edgeColor(border) {
   if (solid.length < border.length / 2) return ''
   const byColor = new Map()
   for (const p of solid) {
-    const key = p.slice(0, 3).map(c => Math.floor(c / LEVELS)).join()
+    const key = p
+      .slice(0, 3)
+      .map(c => Math.floor(c / LEVELS))
+      .join()
     byColor.set(key, [...(byColor.get(key) ?? []), p])
   }
   const main = [...byColor.values()].reduce((most, of) => (of.length > most.length ? of : most))
