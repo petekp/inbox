@@ -3,6 +3,7 @@ import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import type { PrPress } from '../../core/view/pr-press'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
+import type { NamedBy } from '../../core/view/go-there'
 import type { PageBanner } from './draw-scoped-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { scopedAskId } from '../../core/view/scoped-plan'
@@ -93,6 +94,7 @@ export function drawScopedScreen(o: {
   section?: Pick<ScopedDrawResult, 'actions' | 'replyTargets'>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
+  namedBy?: NamedBy
   clock: RowClock
   lookup: (key: SessionKey) => RowSession | undefined
   resumeAll?: ResumeAllDraw
@@ -107,7 +109,16 @@ export function drawScopedScreen(o: {
   const localResults = o.localResults ?? new Map<string, LocalResult>()
   const typing = o.typing ?? null
   const drafts = o.drafts
-  const rowUi = { selectedKey, collapsedRows, optionsShown, typing, drafts, pressErrors, localResults }
+  const rowUi = {
+    selectedKey,
+    collapsedRows,
+    optionsShown,
+    typing,
+    drafts,
+    pressErrors,
+    localResults,
+    namedBy: o.namedBy,
+  }
   const actions = o.section?.actions ?? new Map<string, ScopedActionTarget>()
   const replyTargets = o.section?.replyTargets ?? new Map<string, ScopedReplyTarget>()
   const rows: PageRows = { ui: rowUi, actions, replyTargets, lookup, clock }

@@ -40,6 +40,7 @@ type UpdateCalls = Pick<
   | 'publishStatus'
   | 'syncLook'
   | 'tellAway'
+  | 'lookForNamed'
   | 'hostOf'
   | 'fetchPrs'
 >

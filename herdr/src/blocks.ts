@@ -4,6 +4,7 @@ import type { Feedback } from '../../core/view/feedback'
 import type { Effect } from '../../core/view/press-reducer'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
+import type { NamedSession } from '../../core/domain/named-session'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ActionEmphasis, SessionKey as SessionButton } from '../../core/view/rows'
 import type { StatusStall } from '../../core/view/status-page'
@@ -54,7 +55,8 @@ export type ViewChange = { showOptions: string } | { toggleFold: string } | { sh
  * refreshes, which the look shows as under way, and runs itself when each one is an open or a copy. `kind` is the
  * kind of the plan action the button draws, or null for a press that no plan action makes. `type` opens the
  * row's field with `text` in it and `hint` as its placeholder, `send` sends the field's words, and `leave` closes the field, dropping its draft
- * when `isDiscard`. `focusTerminal` gives focus to the terminal of the session the look shows. `copy` puts `text` on the
+ * when `isDiscard`. `focusTerminal` gives focus to the terminal of the session the look shows.
+ * `goToAsk` takes the person to the session a row names. `copy` puts `text` on the
  * clipboard, and the banner of session `id` shows how that went. `points` changes the page of a question's points, or opens it on
  * the page of `session`, for a row drawn on another page.
  */
@@ -66,6 +68,7 @@ export type Does =
   | { is: 'leave'; rowId: string; isDiscard: boolean }
   | { is: 'points'; event: PointsEvent; session?: SessionKey }
   | { is: 'focusTerminal' }
+  | { is: 'goToAsk'; to: NamedSession }
   | { is: 'copy'; id: string; text: string; name: string }
   | { is: 'nothing' }
 
@@ -119,7 +122,16 @@ export const LEVEL_ALL = 'All'
 
 /** Go there, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
 export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>
-  key ? [button(`${id} session`, GO_THERE, key.emphasis, { is: 'focusTerminal' })] : []
+  key
+    ? [
+        button(
+          `${id} session`,
+          GO_THERE,
+          key.emphasis,
+          key.to ? { is: 'goToAsk', to: key.to } : { is: 'focusTerminal' },
+        ),
+      ]
+    : []
 
 /** The field a row or the goal draws while the person types in it, with its Send or Save, and Cancel or Discard. */
 export type Field = { rowId: string; buttons: Button[] }

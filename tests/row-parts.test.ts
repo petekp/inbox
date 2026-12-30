@@ -136,6 +136,7 @@ test('a row with a connector steps in everything but its title and the text that
     'detail',
     'file',
     'prText',
+    'from',
   ])
 })
 

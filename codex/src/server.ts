@@ -4,6 +4,7 @@ import type { UpdateMode } from '../../node-host/detached-update'
 import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AskBelow } from '../../core/domain/ask-match'
+import type { RunningSession } from '../../core/domain/named-asks'
 import { withPointsTold } from '../../core/domain/point-sends'
 import { noteText } from '../../core/view/press-reducer'
 import { preconditionsOf } from '../../core/domain/preconditions'
@@ -102,6 +103,8 @@ export type ServerDeps = {
   delegate?: (sessionId: string) => Promise<DelegateSession | null>
   /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelowReader` reads them for a `record` call. Without it, none. */
   asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
+  /** The sessions that run here, as `core/remote/running-sessions.ts` reads them. Without it, no ask closes by them. */
+  runningSessions?: () => Promise<readonly RunningSession[]>
   /**
    * The Codex session that runs in the Herdr app terminal the server runs in, from the terminal's claim. The server asks
    * whether Codex runs the inbox's hooks for it as it starts, since a plugin update both stops the hooks and starts a new

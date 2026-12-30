@@ -37,6 +37,7 @@ type UiLoopCalls = Pick<
   | 'publishStatus'
   | 'syncLook'
   | 'tellAway'
+  | 'lookForNamed'
   | 'hostOf'
   | 'fetchPrs'
 >

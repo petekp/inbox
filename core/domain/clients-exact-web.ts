@@ -152,6 +152,7 @@ export const EXACT_WEB: LookTable = {
       kind: 'unsupported',
       reason: 'An empty tab points to no session. The session picker opens another one.',
     },
+    'named-session': { kind: 'full' },
     'question-points': {
       kind: 'different',
       reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',

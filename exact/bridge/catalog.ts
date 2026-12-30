@@ -1,6 +1,6 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
 import { findCoordinatorRoots } from './coordinator-roots'
-import { compareDirectoryEntries, federatedScopedView } from './federation'
+import { compareDirectoryEntries, federatedScopedView, namedFromSession } from './federation'
 import { bridgeLocalProvider, entryAttention, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { registerScopedActions } from './scoped-actions'
@@ -20,6 +20,7 @@ import { classifySessionReadFailure, UnreadableInbox } from './read-inbox'
 import { keepOnlyListed, readListedSession } from './listed-session'
 import { finalizeSessionSnapshot } from './inbox-projection'
 import { isSessionFile } from '../../core/view/session-files'
+import { UNNAMED_SESSION } from '../../core/view/scoped-view'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { terminalNamer } from './terminal-name'
@@ -104,7 +105,7 @@ async function restoreCatalog(selected: SessionBinding) {
       entry: {
         id,
         session: b.session,
-        name: sessionDisplayName(e.name, 'Agent session'),
+        name: sessionDisplayName(e.name, UNNAMED_SESSION),
         project: e.project,
         location: typeof e.location === 'string' ? e.location : '',
         host: e.host,
@@ -378,17 +379,13 @@ export async function selectedView(
   mode: 'mobile' | 'desktop' = 'desktop',
 ): Promise<Result<'loadInbox'>> {
   const targetId = id || (await sessionDirectory()).defaultId
-  if (isScopeId(targetId)) {
+  const listed = async () => {
     if (!discoveredOnce) await sessionDirectory().catch(() => undefined)
-    return federatedScopedView({
-      scopeId: targetId,
-      mode,
-      herdrEntries: entries,
-      metaById,
-      terminals: latestTerminals,
-      folds: preferences.folds,
-    })
+    return { herdrEntries: entries, metaById, terminals: latestTerminals }
   }
+  if (isScopeId(targetId))
+    return federatedScopedView({ ...(await listed()), scopeId: targetId, mode, folds: preferences.folds })
+  const readNamed = () => namedFromSession(targetId, listed)
   const localSummary = targetId ? await bridgeLocalProvider.findByCatalogId(targetId) : undefined
   if (localSummary) {
     const { view, actions } = projectScopedSnapshot({
@@ -414,7 +411,7 @@ export async function selectedView(
         rowVersion: entry.state,
       }
     try {
-      const current = await currentView(since, desktop, false, viewer, preferences)
+      const current = await currentView(since, desktop, false, viewer, preferences, true, readNamed)
       if (!current) throw new Error('The desktop Inbox is unavailable.')
       return finalizeSessionSnapshot(current.snapshot, targetId, 'active', !current.canPublish)
     } catch (error) {
@@ -453,7 +450,7 @@ export async function selectedView(
       readOnly: entry.readOnly,
     }
   try {
-    const current = await currentView(since, binding, false, viewer, preferences)
+    const current = await currentView(since, binding, false, viewer, preferences, true, readNamed)
     if (!current) throw new Error('The Inbox is unavailable.')
     const readOnly =
       process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'

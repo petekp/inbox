@@ -13,6 +13,7 @@ import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-st
 import { memoryViewerStores, remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import { pruned } from '../../core/runtime/session-presses'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
+import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
 import { memoryCommandStore } from '../../tests/memory-command-store'
 import { fakeHostWith } from '../../tests/session-script'
@@ -36,6 +37,9 @@ const agent = agentNames[agentHost]
 const programs: Record<ClientId, string> = { 'claude-code': 'claude', codex: 'codex', omp: 'omp', antigravity: 'agy' }
 const terminalTitle = process.env.INBOX_FIXTURE_LONG_AGES === '1' ? '✳ Release planning · Claude' : 'Release planning'
 const isSharedTab = process.env.INBOX_FIXTURE_SHARED_TAB === '1'
+const namesAnother = process.env.INBOX_FIXTURE_NAMES_ANOTHER === '1'
+const otherSession = '22222222-2222-4222-8222-222222222222'
+const otherTitle = 'Garden Planner'
 const sharedTabLabels = { 'herdr.tab': 'tb1', where: 'visor / Docs work' }
 const terminal = {
   address: 't1',
@@ -59,7 +63,17 @@ const terminals = isSharedTab
         labels: { 'inbox.session': 'neighbor', ...sharedTabLabels },
       },
     ]
-  : [terminal]
+  : namesAnother
+    ? [
+        terminal,
+        {
+          ...terminal,
+          address: 't2',
+          title: otherTitle,
+          labels: { 'inbox.session': otherSession, 'inbox.title': otherTitle },
+        },
+      ]
+    : [terminal]
 await mkdir(bin, { recursive: true })
 await mkdir(join(appHome, 'inbox/sessions'), { recursive: true })
 await writeFile(
@@ -172,6 +186,20 @@ if (previewQuestion) {
   await writeFile(previewPath, previewPageText(compareTemplate, previewQuestion))
   previewQuestion.previewPage = previewPath
 }
+const otherQuestion = structuredClone(state.ledger.items.find(item => item.kind === 'question'))
+if (namesAnother && otherQuestion) {
+  state.ledger.items.unshift({
+    ...structuredClone(artifactTask),
+    id: 'i90',
+    ask: `Answer ${otherTitle} tab: send invites to every volunteer?`,
+    context: undefined,
+    helps: [],
+  })
+  Object.assign(otherQuestion, {
+    ...{ id: 'i91', ask: 'Should the invites go to every volunteer?', options: ['Everyone', 'New ones only'] },
+    ...{ context: undefined, optionDescriptions: undefined, previewPage: undefined },
+  })
+}
 let writes = Promise.resolve()
 const commands = memoryCommandStore()
 const viewers = memoryViewerStores()
@@ -259,8 +287,25 @@ async function publish() {
     () => {},
   )
 }
+/** The session that the added task names, with one question open. */
+async function publishOther() {
+  if (!namesAnother || !otherQuestion) return
+  const empty = emptySession()
+  await publishSession(
+    files,
+    appHome,
+    {
+      ...{ host: agentHost, agent, sessionId: otherSession, terminal: 't2', writtenAt: Date.now() },
+      ...{ remoteProtocol: 2, remoteActions: RESUMING_REMOTE_ACTIONS, remoteHistoryAfter: 0 },
+      ...{ receipts: {}, viewers: {} },
+    },
+    { ...empty, ledger: { ...empty.ledger, items: [otherQuestion] } },
+    () => {},
+  )
+}
 built.host.supportsResume = agentHost !== 'codex'
 await built.host.update(s => s)
+await publishOther()
 await publish()
 const fileHost = { ...built.host, viewers: viewers.of(session, () => void publish()) }
 const drain = pressDrainer(

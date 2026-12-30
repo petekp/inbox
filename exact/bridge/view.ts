@@ -9,7 +9,8 @@ import type { OpenDialog } from '../../core/view/dialog-row'
 import type { SessionView } from '../../core/view/session-view'
 import type { Session } from '../../types'
 import { ROW_COPY } from '../../core/view/rows'
-import type { AllowedAction } from './row-view'
+import { UNNAMED_SESSION } from '../../core/view/scoped-view'
+import type { AllowedAction, NamedFrom } from './row-view'
 import { NO_STEPS } from './steps-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { publishedTerminal } from './remote'
@@ -44,10 +45,11 @@ export async function currentView(
   viewerId = '',
   preferences: ViewPreferences = NO_VIEW_PREFERENCES,
   opened = !fresh,
+  readNamed?: () => Promise<NamedFrom | null>,
 ): Promise<CurrentView | null> {
   binding ??= await activeBinding()
   if (!binding) return null
-  if (binding.source === 'codex') return desktopView(binding, shownSince, viewerId, preferences, opened)
+  if (binding.source === 'codex') return desktopView(binding, shownSince, viewerId, preferences, opened, readNamed)
   const terminal = await boundTerminal(binding, fresh)
   const session = binding.session
   const read = await readInbox(binding, fresh)
@@ -83,6 +85,7 @@ export async function currentView(
         ? notTakingPressesBanner(read.envelope.agent, read.envelope.host, session)
         : null,
       openDialog: read.openDialog,
+      readNamed,
       isReadFailed: read.isReadFailed,
       turnReadFailedAt: read.turnReadFailedAt,
       isSendHeld: read.isSendHeld,
@@ -137,7 +140,7 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     collapsed: [],
     collapses: [],
     session: '',
-    name: 'Agent session',
+    name: UNNAMED_SESSION,
     connected: false,
     updatedAt: 0,
     serverNow: Date.now(),

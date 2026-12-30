@@ -334,9 +334,10 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const isRowLine = line.row !== null && status === ''
   if (line.settled) {
     const openAgeAt = line.row?.openAgeAt ?? null
-    // The age does not show on a settled row, and keeps its room, so the title is cut to the width it has beside it.
     const heldAge = openAgeAt === null ? '' : `  ${ago(now - openAgeAt)} `
-    const title = cutLine(line.title, text => cellWidth(text + heldAge) <= width - visibleLength(head))
+    const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - cellWidth(heldAge))
+    const title = cutLine(line.title, text => cellWidth(text) <= space)
+    const heading = head + paintTitle(title)
     const under = settledResultLines(line.settled, {
       mark,
       indent: visibleLength(head) - visibleLength(gutter),
@@ -344,7 +345,9 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       s,
     })
 
-    return [`${head}${paintTitle(title)}`, ...under.map(l => gutter + l)]
+    const result = under.map(l => gutter + l)
+    if (age && titleRoom < 1) return [heading, ...result, age]
+    return [age ? spread(heading, `${age} `, width) : heading, ...result]
   }
   const wrapped =
     isRowLine && cellWidth(line.title) + visibleLength(after) > titleRoom

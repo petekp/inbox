@@ -3373,6 +3373,10 @@ var ANTIGRAVITY = {
       kind: "different",
       reason: "The side pane draws one conversation and points to no other session. The Herdr look draws the next row for the sessions of the agy CLI."
     },
+    "named-session": {
+      kind: "different",
+      reason: "A question or task that names another session closes once the one question it means is settled there. The side pane has no button to go there, since it cannot open another conversation. The Herdr look draws the button for the sessions of the agy CLI."
+    },
     "question-points": {
       kind: "different",
       reason: "Lists the points under the question, with Reply. It has no page to answer them on yet."
@@ -3533,6 +3537,10 @@ var CLAUDE_CODE = {
     "next-session": {
       kind: "unsupported",
       reason: "A pane draws one conversation and knows of no other session, so an empty tab points to none."
+    },
+    "named-session": {
+      kind: "different",
+      reason: "A question or task that names another session closes once the one question it means is settled there. The row has no button to go there: a mod cannot bring another terminal forward, and no link opens a running session in the Claude app."
     },
     "question-points": {
       kind: "different",
@@ -3740,6 +3748,10 @@ var CODEX = {
       kind: "unsupported",
       reason: "The tab draws one chat and knows of no other session, so an empty tab points to none."
     },
+    "named-session": {
+      kind: "different",
+      reason: "A question or task that names another session closes once the one question it means is settled there. The row has no button to go there: Codex's link to a chat opens the chat and not its Inbox tab, and nothing brings a terminal forward."
+    },
     "question-points": {
       kind: "different",
       reason: "Lists the points under the question, with Reply. It has no page to answer them on yet."
@@ -3912,6 +3924,10 @@ var OMP = {
     "next-session": {
       kind: "unsupported",
       reason: "The panel draws one omp session and knows of no other, so an empty tab points to none."
+    },
+    "named-session": {
+      kind: "different",
+      reason: "A question or task that names another session closes once the one question it means is settled there. The row has no button to go there, since omp cannot bring another terminal forward."
     },
     "question-points": {
       kind: "different",
@@ -9819,6 +9835,24 @@ async function terminalList(run, hcs, ownTerminal) {
   }
   return null;
 }
+async function terminalsElsewhere(run, hcs) {
+  const textIn = (value) => typeof value === "string" ? value : null;
+  for (const hc of hcs) {
+    const r = await run([hc, "ls", "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS }).catch(() => null);
+    try {
+      const listed = r?.code === 0 ? JSON.parse(r.stdout)?.terminals : null;
+      if (!Array.isArray(listed))
+        continue;
+      return listed.flatMap((t) => {
+        const address = textIn(t?.address);
+        return address?.includes("/") ? [{ address, where: textIn(t?.where), name: textIn(t?.name) }] : [];
+      });
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
 function sessionIdOf(t) {
   const label = typeof t.labels === "object" && t.labels !== null ? t.labels[SESSION_LABEL] : null;
   return typeof label === "string" && label !== "" ? label : null;
@@ -15347,7 +15381,8 @@ var TITLE_LEVEL_PARTS = [
   "context",
   "detail",
   "file",
-  "prText"
+  "prText",
+  "from"
 ];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
@@ -16827,7 +16862,8 @@ function cleanDisplayCandidate(raw) {
     text = withoutCoordSession;
   return text;
 }
-var GENERIC_TAB_NAMES = new Set([
+var GENERIC_NAMES = new Set([
+  "session",
   "zsh",
   "bash",
   "sh",
@@ -16841,16 +16877,15 @@ var GENERIC_TAB_NAMES = new Set([
   "agy",
   "antigravity"
 ]);
+var isGenericName = (name) => /^\d*$/.test(name) || GENERIC_NAMES.has(name.toLowerCase());
 function explicitTabCandidate(tabName, where, programName) {
   const direct = tabName === undefined ? undefined : tabName ?? "";
   const raw = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
   const cleaned = cleanDisplayCandidate(raw);
-  if (!cleaned || /^\d+$/.test(cleaned))
-    return "";
-  const lower = cleaned.toLowerCase();
-  if (GENERIC_TAB_NAMES.has(lower))
+  if (isGenericName(cleaned))
     return "";
   if (programName) {
+    const lower = cleaned.toLowerCase();
     const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
     const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
     const progClean = cleanDisplayCandidate(programName).toLowerCase();
@@ -20179,14 +20214,19 @@ function drawLine(line, isSelected, d) {
   if (line.settled) {
     const openAgeAt = line.row?.openAgeAt ?? null;
     const heldAge = openAgeAt === null ? "" : `  ${ago(now - openAgeAt)} `;
-    const title = cutLine(line.title, (text) => cellWidth(text + heldAge) <= width - visibleLength(head));
+    const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - cellWidth(heldAge));
+    const title = cutLine(line.title, (text) => cellWidth(text) <= space);
+    const heading = head + paintTitle(title);
     const under = settledResultLines(line.settled, {
       mark,
       indent: visibleLength(head) - visibleLength(gutter),
       room,
       s
     });
-    return [`${head}${paintTitle(title)}`, ...under.map((l) => gutter + l)];
+    const result = under.map((l) => gutter + l);
+    if (age && titleRoom < 1)
+      return [heading, ...result, age];
+    return [age ? spread(heading, `${age} `, width) : heading, ...result];
   }
   const wrapped = isRowLine && cellWidth(line.title) + visibleLength(after) > titleRoom ? titleLines(line.title, titleRoom, room - indent - 1, isOpen ? Infinity : COLLAPSED_TITLE_LINES) : null;
   const shownTitle = line.mark ? cutTitle(line.title, titleRoom - visibleLength(status) - visibleLength(after)) : line.title;
@@ -21204,6 +21244,9 @@ function planKey(screen, ui, lines, selected, key, now) {
   if (isPage)
     return {};
   const plan = rowTabKey(screen, ui, lines, selected, key, now);
+  const actsOnHiddenRow = ui.rowScroll.undoHidesSelection && !isStepKey(key) && key !== UNDO_KEY && (plan.events || plan.press || plan.patch);
+  if (actsOnHiddenRow)
+    return { patch: { focus: null } };
   const isPinned = selected === null || selected.id === cursorOf(ui);
   const pin = isPinned ? [] : [{ type: "select", tab: ui.tab, id: selected.id, by: "key" }];
   return { ...plan, events: [...pin, ...plan.events ?? []] };
@@ -21217,9 +21260,14 @@ function handleKey(screen, ui, key, now, text) {
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: "list-input" }];
   const result = applyEvents(screen, ui, events, now);
   const local = plan.patch ?? {};
+  const pressed = result.ui.pressesOut[ui.nextPressId];
+  const isUndo = pressed?.action === "undo" || pressed?.action === "pr-undo";
+  const keepsUndo = !plan.patch && !plan.press && events.every((e) => e.type === "list-input" || e.type === "select" || e.type === "undo-key");
+  const undoId = isUndo ? pressed.rowId : keepsUndo ? ui.rowScroll.undoId : null;
+  const rowScroll = local.rowScroll ?? { ...ui.rowScroll, up: 0 };
   return {
     ...result,
-    ui: { ...result.ui, rowScroll: { ...ui.rowScroll, up: 0 }, ...local },
+    ui: { ...result.ui, ...local, rowScroll: { ...rowScroll, undoId } },
     ...plan.press ? { press: plan.press } : {},
     ...plan.close ? { close: true } : {}
   };
@@ -21405,7 +21453,7 @@ var NO_LOCAL = {
   lostField: null,
   pageTop: 0,
   pageReveal: null,
-  rowScroll: { rowId: null, up: 0, above: 0 }
+  rowScroll: { rowId: null, up: 0, above: 0, undoId: null, undoHidesSelection: false }
 };
 var INITIAL_UI = { ...freshUi(OMP_LOOK), shownSince: 0, ...NO_LOCAL };
 function sharedOf(ui) {
@@ -21452,6 +21500,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   ];
   const body = [];
   let selectedAt = [0, 0];
+  let pendingUndo = null;
   const pageSelected = isRowTab(ui.tab) || ui.typing !== null ? null : stepsSelected(stepsKeyRows(screen.view, (id) => ui.statusUnfolded.includes(id), true), ui.statusSelection);
   let pageSelectedAt = null;
   const subjectAt = [];
@@ -21486,6 +21535,9 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
         body.push(...drawLine(e.line, isSelected, d));
       if (isSelected)
         selectedAt = [start, body.length - 1];
+      const isPendingUndo = e.line.id === ui.rowScroll.undoId && e.line.settled && e.line.isSending;
+      if (isPendingUndo)
+        pendingUndo = { first: start, last: body.length - 1 };
     }
   }
   const roomBeside = (foot) => height === undefined ? Infinity : Math.max(6, height - head.length - foot.length);
@@ -21497,14 +21549,31 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   const rest = rowRest(body.length, selectedAt, room);
   const selectedId = selected?.id ?? null;
   const scrolledUp = ui.rowScroll.rowId === selectedId ? ui.rowScroll.up : 0;
-  const rowScroll = isPage ? ui.rowScroll : { rowId: selectedId, up: Math.min(scrolledUp, rest.above), above: rest.above };
+  const rowScroll = isPage ? ui.rowScroll : {
+    rowId: selectedId,
+    up: Math.min(scrolledUp, rest.above),
+    above: rest.above,
+    undoId: pendingUndo ? ui.rowScroll.undoId : null,
+    undoHidesSelection: false
+  };
   const blanks = (shown) => Array(Math.max(0, minHeight - head.length - shown.length - foot.length)).fill("");
   const isOverflowing = body.length > room;
   const [first = 0, last = 0] = pageSelectedAt ?? [];
   const isRevealed = pageSelectedAt !== null && (ui.pageReveal === true || ui.pageReveal === pageSelected?.id);
   const top = isRevealed ? Math.min(Math.max(ui.pageTop, last - room + 2), Math.max(0, first - 1)) : ui.pageTop;
   const pageTop = isPage ? Math.min(Math.max(0, top), isOverflowing ? body.length - room + 1 : 0) : ui.pageTop;
-  const shown = !isOverflowing ? body : isPage ? pageWindow(body, pageTop, room, width, style) : scrolled(body, rest.start - rowScroll.up, room, width, style);
+  let rowTop = rest.start - rowScroll.up;
+  if (pendingUndo && isOverflowing) {
+    const earliest = Math.min(body.length - room, pendingUndo.last - room + 2);
+    const latest = Math.max(0, pendingUndo.first - 1);
+    const start = Math.min(latest, Math.max(earliest, rowTop));
+    const cursor = selectedAt[0] ?? 0;
+    const above = start > 0 && cursor <= start;
+    const below = start + room < body.length && cursor >= start + room - 1;
+    rowScroll.undoHidesSelection = start !== rowTop && (above || below);
+    rowTop = start;
+  }
+  const shown = !isOverflowing ? body : isPage ? pageWindow(body, pageTop, room, width, style) : scrolled(body, rowTop, room, width, style);
   const isStatusShown = ui.tab === "overview" && !ui.isHelpShown;
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length };
   const shownSubjects = isStatusShown ? subjectAt.filter(([, at]) => at >= shownLines.start && at < shownLines.end).map(([id]) => id) : [];
@@ -21626,6 +21695,18 @@ function createPanel(deps) {
     settled.push({ type: "press-settled", pressId, outcome });
     await refresh();
   }
+  function screenHolds() {
+    const now = deps.now();
+    let reading = screen ? expirePresses(ui, screen.view, now) : ui;
+    if (settled.length) {
+      const pressesOut = { ...reading.pressesOut };
+      for (const { pressId } of settled)
+        delete pressesOut[pressId];
+      reading = { ...reading, pressesOut };
+    }
+    const holds = holdsOf(reading, now);
+    return { ...holds, undoShown: holds.undoOut };
+  }
   async function refresh() {
     if (isDisposed)
       return;
@@ -21644,9 +21725,18 @@ function createPanel(deps) {
         return;
       }
     }
-    const next = await source.screen(holdsOf(ui, deps.now()), notesOf(ui)).catch(() => null);
+    const requested = ui.pressesOut;
+    const holds = screenHolds();
+    const next = await source.screen(holds, notesOf(ui)).catch(() => null);
     if (mine !== version || isDisposed)
       return;
+    const undoMayHaveChanged = requested !== ui.pressesOut || (holds.undoOut?.length ?? 0) > 0;
+    if (next && undoMayHaveChanged) {
+      const before = holds.undoOut ?? [];
+      const current = screenHolds().undoOut ?? [];
+      if (before.length !== current.length || current.some((id, i) => id !== before[i]))
+        return refresh();
+    }
     if (next === null) {
       if (screen && !screen.isReadFailed) {
         screen = withScreenReadFailed(screen);
@@ -25998,6 +26088,13 @@ function toSummaryFinding(row, view, s) {
     ...feedback ? { feedback } : {}
   };
 }
+function isUnconfirmed(s, c) {
+  const last = s.lastActions[c.id];
+  if (last === undefined || !isMessageOnItsWay(last, s))
+    return false;
+  return c.how === "done" ? last.action === "done" : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id);
+}
+var toSummarySettled = (s) => s.ledger.closed.filter((c) => closedState(c) !== "lapsed" && !isAskedForChoices(c) && !isUnconfirmed(s, c)).slice(-MAX_CLOSED).map((c) => c.id);
 function toSummaryHandedOff(s, listed) {
   const { items, findings, closed, closedFindings, turn } = s.ledger;
   const askOf = (kind, ask, at) => ({
@@ -26010,12 +26107,7 @@ function toSummaryHandedOff(s, listed) {
     title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
     at
   });
-  const canReopen = (c) => {
-    const last = s.lastActions[c.id];
-    if (last === undefined || !isMessageOnItsWay(last, s))
-      return false;
-    return c.how === "done" ? last.action === "done" : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id);
-  };
+  const canReopen = (c) => isUnconfirmed(s, c);
   const byId = new Map([
     ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
     ...closedFindings.filter(canReopen).map((f) => [f.id, findingOf(f.title, f.at)]),
@@ -26160,6 +26252,7 @@ function sessionSummaryOf(input) {
     asks,
     findings,
     handedOff,
+    settled: toSummarySettled(s),
     prs,
     delegates,
     ...input.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
@@ -29400,6 +29493,280 @@ function ompHerdrAsk(target, memory, changed) {
   };
 }
 
+// ../core/remote/asks-below.ts
+var textOf4 = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+function terminalsBelow(listed, own) {
+  const parentOf = parentsIn(listed, own);
+  const below = [];
+  const seen = new Set([own]);
+  let parents = new Set([own]);
+  while (parents.size > 0) {
+    const next = listed.filter((t) => typeof t.address === "string" && !seen.has(t.address) && parents.has(parentOf(t) ?? ""));
+    for (const t of next)
+      seen.add(t.address);
+    below.push(...next);
+    parents = new Set(next.map((t) => t.address));
+  }
+  return below.filter(isAgentRunning);
+}
+async function runningOnly(read, files) {
+  const summaries = read.flatMap((s) => s ? [s] : []);
+  const pids = summaries.flatMap((s) => s.pid === null ? [] : [s.pid]);
+  const live = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null;
+  return summaries.flatMap((summary) => {
+    if (live === null || summary.pid === null)
+      return [{ summary, mayHaveEnded: true }];
+    return live.has(summary.pid) ? [{ summary }] : [];
+  });
+}
+function tabOf(t, address) {
+  return herdrSessionTitle({
+    explicitTitle: textOf4(t.labels["inbox.title"]),
+    where: textOf4(t.labels.where),
+    title: textOf4(t.title),
+    name: textOf4(t.name),
+    fallback: address
+  });
+}
+async function sessionsBelow(target, run, files, stateFolder) {
+  if (target?.kind !== "terminal" || stateFolder === null)
+    return NO_SESSIONS_BELOW;
+  const listed = await terminalList(run, target.hc, target.terminal);
+  const below = listed ? terminalsBelow(listed, target.terminal) : [];
+  if (below.length === 0)
+    return NO_SESSIONS_BELOW;
+  const folder = localSummariesFolder(stateFolder);
+  const names = await files.list(folder);
+  const sessions = await Promise.all(below.map(async (t) => {
+    const sessionId = textOf4(t.labels[SESSION_LABEL]);
+    if (sessionId === null || !isSessionFile(`${sessionId}.json`))
+      return NO_SESSIONS_BELOW;
+    const ending = `-${sessionFile(sessionId)}`;
+    const read = await Promise.all(names.filter((n) => n.endsWith(ending)).map(async (n) => readLocalSummary(await files.read(`${folder}/${n}`))));
+    const summaries = (await runningOnly(read, files)).filter(({ summary }) => summary.sessionId === sessionId);
+    const address = t.address;
+    const tab = tabOf(t, address);
+    const asks = summaries.flatMap(({ summary, ...running }) => summary.asks.flatMap((a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }] : []));
+    const repos = summaries.flatMap(({ summary }) => summary.repo ?? []);
+    return { asks, repos };
+  }));
+  return { asks: sessions.flatMap((s) => s.asks), repos: [...new Set(sessions.flatMap((s) => s.repos))] };
+}
+function sessionsBelowReads(target, run, files, stateFolder) {
+  return () => sessionsBelow(target, run, files, stateFolder).catch(() => NO_SESSIONS_BELOW);
+}
+function mayRecordAsk(input) {
+  const hasId = typeof input.id === "string" && input.id.trim() !== "";
+  return hasId || input.kind === "question" || input.kind === "task";
+}
+function asksBelowReader(target, run, files, stateFolder) {
+  const read = sessionsBelowReads(target, run, files, stateFolder);
+  return async (input) => mayRecordAsk(input) ? (await read()).asks : [];
+}
+
+// ../core/remote/running-sessions.ts
+async function tabsById(target, run) {
+  const listed = target?.kind === "terminal" ? await terminalList(run, target.hc, target.terminal) : null;
+  return new Map((listed ?? []).flatMap((t) => {
+    const id = t.labels[SESSION_LABEL];
+    return typeof id === "string" && typeof t.address === "string" ? [[id, tabOf(t, t.address)]] : [];
+  }));
+}
+async function sessionsElsewhere(target, run) {
+  if (target?.kind !== "terminal")
+    return [];
+  const listed = await terminalsElsewhere(run, target.hc);
+  if (listed === null)
+    throw new Error("no hc listed the terminals of connected machines");
+  return listed.map(({ address, where, name }) => ({
+    key: address,
+    names: [herdrSessionTitle({ where, name })],
+    asks: [],
+    settled: []
+  }));
+}
+function runningSessionReads(target, run, files, stateFolder) {
+  const read = async () => {
+    if (stateFolder === null)
+      return [];
+    const folder = localSummariesFolder(stateFolder);
+    const names = (await files.list(folder)).filter((name) => name.endsWith(".json"));
+    const [tabs, elsewhere, summaries] = await Promise.all([
+      tabsById(target, run),
+      sessionsElsewhere(target, run),
+      Promise.all(names.map(async (name) => readLocalSummary(await files.read(`${folder}/${name}`))))
+    ]);
+    const here = (await runningOnly(summaries, files)).map(({ summary }) => ({
+      key: summary.sessionId,
+      names: [tabs.get(summary.sessionId) ?? summary.name, summary.head?.title],
+      asks: summary.asks,
+      settled: summary.settled ?? []
+    }));
+    return [...here, ...elsewhere];
+  };
+  return () => read().catch(() => []);
+}
+
+// ../core/domain/named-session.ts
+var NAME = "\x00";
+var ROOM = "(?:tab|session)";
+var MARKED = `(?:the )?${NAME}(?:(?:['\u2019]s?)? ${ROOM}(?:['\u2019]s)?|['\u2019]s?)`;
+var IN_ITS_TAB = `(?:in|on) (?:its|the|that) ${ROOM}`;
+var HOW_MANY = "(?:one|two|three|four|five|six|seven|eight|nine|ten|several|some|\\d+)";
+var COUNTED = `(?:(?:the|its|an?|all|both)(?: the)? )?(?:${HOW_MANY} )?(?:(?:open|waiting|new) )?(?:questions?|tasks?|asks?|requests?|decisions?)`;
+var ASKS = `${COUNTED}(?: and ${COUNTED})?`;
+var ON_YOU = "(?: (?:on|for) you)";
+var NEEDS_YOU = "(?:still )?needs? (?:you|an answer|your (?:answer|reply|decision|attention))";
+var WAIT = `(?:(?:still )?waits?${ON_YOU}?|(?:(?:is|are) )?(?:still )?waiting${ON_YOU}?|(?:is|are) (?:still )?open|${NEEDS_YOU})`;
+var HAS = "(?:\\s*[:,\u2013\u2014]| has| have)?";
+var TOPIC = "(?:\\s*[:,\u2013\u2014]\\s*(.+)| (?:about|on|regarding) (.+)|[.!?])?";
+var WORDINGS = [
+  `(?:answer|reply to|respond to) (?:${ASKS} (?:from|in|on|at|of) )?${MARKED}(?: ${ASKS})?${TOPIC}`,
+  `(?:go to|open|switch to) ${MARKED} (?:and|to) (?:answer|reply)(?: it| ${ASKS})?${TOPIC}`,
+  `(?:the )?${NAME}${HAS} ${ASKS} ${WAIT} ${IN_ITS_TAB}${TOPIC}`,
+  `${MARKED}${HAS} ${ASKS} ${WAIT}${TOPIC}`,
+  `${MARKED} (?:(?:still )?waits?${ON_YOU}|is (?:still )?waiting${ON_YOU}|${NEEDS_YOU})${TOPIC}`,
+  `${ASKS} ${WAIT} (?:in|at|on) ${MARKED}${TOPIC}`,
+  `(.+?)[.?!:;,\u2013\u2014]\\s*(?:answer|reply|respond|decide)(?: it| this| that| them)? (?:in|on|at) ${MARKED}[.!]?`
+].map((wording) => new RegExp(`^(?:please )?${wording}$`, "iu"));
+var ONLY_ASKS = new RegExp(`^${ASKS}(?: ${WAIT})?[.!]?$`, "iu");
+var NAMES_SEVERAL = /[,;&+]|\b(?:and|plus|also|then)\b|[.?!]\s+\S/i;
+var SEVERAL_ASKS = /\b(?:questions|tasks|asks|requests|decisions)\b|\b(?:question|task|ask|request|decision) and\b/i;
+var WITH_ANY_NAME = WORDINGS.map(({ source, flags }) => new RegExp(source.replaceAll(NAME, ".{1,120}?"), flags));
+var LEAD2 = /^(?:needs you|waiting on you|waits on you)\s*:\s*/i;
+var escaped2 = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+var oneLine8 = (text) => text.normalize("NFKC").replace(/[`*"\u201C\u201D]/g, "").replace(/[\s\0]+/g, " ").trim();
+var withoutLead = (ask) => oneLine8(ask).replace(LEAD2, "");
+var sendsElsewhere = (ask) => WITH_ANY_NAME.some((wording) => wording.test(withoutLead(ask)));
+var spotsOf = (text, name) => [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escaped2(name)}(?![\\p{L}\\p{N}])`, "giu"))].map((m) => m.index);
+function namingOf(text, name) {
+  for (const start of spotsOf(text, name)) {
+    const end = start + name.length;
+    const withSpot = `${text.slice(0, start)}${NAME}${text.slice(end)}`;
+    for (const wording of WORDINGS) {
+      const match = wording.exec(withSpot);
+      if (!match)
+        continue;
+      const said = match.slice(1).find((group) => group !== undefined) ?? "";
+      const isCount = ONLY_ASKS.test(said);
+      return { start, end, topic: isCount ? "" : said, around: isCount ? withSpot : withSpot.replace(said, () => "") };
+    }
+  }
+  return null;
+}
+var spoken = (text) => ` ${words2(text).join(" ")} `;
+function fitsTopic(topic, { kind, title }) {
+  const isOtherKind = topic.endsWith("?") && kind === "task" && !title.endsWith("?");
+  if (isOtherKind)
+    return false;
+  if (words2(topic).length > 1 && spoken(title).includes(spoken(topic)))
+    return true;
+  if (NAMES_SEVERAL.test(topic))
+    return false;
+  const theirs = new Set(words2(title).map(meaningOf));
+  const telling = [...keyWords(topic)].filter((word) => !GENERIC.has(word));
+  const shared = telling.filter((word) => theirs.has(meaningOf(word))).length;
+  const hasOtherNumber = telling.some((word) => /\p{N}/u.test(word) && !theirs.has(meaningOf(word)));
+  return shared > telling.length / 2 && !hasOtherNumber;
+}
+function fittingAsks({ topic, around }, asks) {
+  if (SEVERAL_ASKS.test(around))
+    return [];
+  const otherKind = /\btask\b/i.test(around) ? "question" : /\bquestion\b/i.test(around) ? "task" : null;
+  return asks.flatMap((ask) => {
+    const isAsked = (ask.kind === "question" || ask.kind === "task") && ask.kind !== otherKind;
+    return isAsked && (topic === "" || fitsTopic(topic, ask)) ? [ask.id] : [];
+  });
+}
+function destinationOf(ask, sessions) {
+  const text = withoutLead(ask);
+  const known = sessions.map((session) => ({
+    session,
+    names: session.names.flatMap((name) => name && oneLine8(name) ? [oneLine8(name)] : [])
+  }));
+  const [found, ...rest] = known.flatMap(({ session, names }) => {
+    const [naming] = names.flatMap((name) => namingOf(text, name) ?? []);
+    return naming ? [{ session, naming }] : [];
+  });
+  if (found === undefined || rest.length > 0)
+    return null;
+  const { session, naming } = found;
+  const isOutside = (start, name) => start < naming.start || start + name.length > naming.end;
+  const namesAnother = known.some((other) => other.session !== session && other.names.some((name) => spotsOf(text, name).some((s) => isOutside(s, name))));
+  return namesAnother ? null : { key: session.key, askIds: fittingAsks(naming, session.asks) };
+}
+function namedSession(ask, sessions) {
+  const to = destinationOf(ask, sessions);
+  if (to === null)
+    return null;
+  const [only = null, ...others] = to.askIds;
+  return { key: to.key, askId: others.length === 0 ? only : null };
+}
+
+// ../core/domain/named-asks.ts
+var isSentElsewhere = (item) => item.helps.length === 0 && sendsElsewhere(item.ask);
+var tiedTo = (item, session, id) => ({
+  ...item,
+  waitsFor: { session: session.key, id, ask: item.ask, title: session.asks.find((ask) => ask.id === id)?.title ?? "" }
+});
+function afterGone(item, last, session) {
+  const fitting = destinationOf(item.ask, [session])?.askIds ?? [];
+  const [next, ...others] = session.asks.filter((ask) => {
+    const isAsked = ask.kind === "question" || ask.kind === "task";
+    return isAsked && (fitting.includes(ask.id) || fitsTopic(last.title ?? "", ask));
+  });
+  if (next === undefined)
+    return session.settled.includes(last.id) ? "settled" : item;
+  return others.length === 0 ? tiedTo(item, session, next.id) : item;
+}
+function lookedAt(item, ownId, sessions) {
+  const { waitsFor } = item;
+  if (waitsFor?.ask === item.ask) {
+    const session = sessions.find(({ key }) => key === waitsFor.session);
+    const isStillOpen = session?.asks.some(({ id }) => id === waitsFor.id);
+    return session === undefined || isStillOpen ? item : afterGone(item, waitsFor, session);
+  }
+  const named = namedSession(item.ask, sessions);
+  const session = sessions.find(({ key }) => key === named?.key);
+  if (session === undefined || typeof named?.askId !== "string" || named.key === ownId)
+    return item;
+  return tiedTo(item, session, named.askId);
+}
+function settleNamedAsks(ledger, ownId, sessions, now) {
+  return ledger.items.filter(isSentElsewhere).reduce((l, item) => {
+    const looked = lookedAt(item, ownId, sessions);
+    if (looked === item)
+      return l;
+    const { waitsFor: _, ...untied } = item;
+    const next = looked === "settled" ? untied : looked;
+    const updated = { ...l, items: l.items.map((i) => i.id === item.id ? next : i) };
+    return looked === "settled" ? closeItem(updated, item.id, { how: "done", outcome: "settled in that session" }, now) : updated;
+  }, ledger);
+}
+
+// ../core/runtime/close-named-asks.ts
+async function closeNamedAsks(host, id, runningSessions) {
+  const { ledger } = await host.read();
+  if (!ledger.items.some(isSentElsewhere))
+    return;
+  const [sessions, now] = await Promise.all([runningSessions(), host.now()]);
+  if (settleNamedAsks(ledger, id, sessions, now) === ledger)
+    return;
+  await host.update((s) => ({ ...s, ledger: settleNamedAsks(s.ledger, id, sessions, now) }));
+}
+function newNamedAsksLook() {
+  const looked = new Set;
+  return async (host, id, runningSessions) => {
+    const { ledger } = await host.read();
+    const unseen = ledger.items.filter(isSentElsewhere).map((item) => JSON.stringify([id, item.id, item.ask])).filter((key) => !looked.has(key));
+    if (unseen.length === 0)
+      return;
+    for (const key of unseen)
+      looked.add(key);
+    await closeNamedAsks(host, id, runningSessions);
+  };
+}
+
 // ../core/runtime/away-calls.ts
 var AWAY_CALL = { call: "away", reads: "absence" };
 function withNoteChanged(s, since, change) {
@@ -29523,19 +29890,66 @@ async function tellAway(host) {
 // ../node-host/away-watch.ts
 var AWAY_CHECK_MS = 60000;
 
+// ../node-host/summary-files.ts
+import { constants } from "fs";
+import { copyFile, link, readdir as readdir5, readFile as readFile8, rename as rename5, rmdir, unlink as unlink3 } from "fs/promises";
+var codeOf = (error) => error.code;
+async function placeNoReplace(from, to) {
+  try {
+    await link(from, to);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "EEXIST")
+      return false;
+    if (codeOf(error) === "ENOENT")
+      throw error;
+  }
+  try {
+    await copyFile(from, to, constants.COPYFILE_EXCL);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "EEXIST")
+      return false;
+    throw error;
+  }
+}
+async function moveNoReplace(from, to) {
+  const isPlaced = await placeNoReplace(from, to);
+  if (isPlaced)
+    await unlink3(from);
+  return isPlaced;
+}
+var summaryFiles = (log) => ({
+  list: (folder) => readdir5(folder).catch(() => []),
+  read: (path) => readFile8(path, "utf8").catch(missingAsNull),
+  write: writePrivateFile,
+  move: (from, to) => rename5(from, to),
+  moveNoReplace,
+  removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
+  removeEmptyFolder: (folder) => rmdir(folder),
+  livePids: async (pids) => new Set(pids.filter(isPidRunning)),
+  log
+});
+
 // src/host-away.ts
 function followAway(ctx, context, sessions) {
   const { deps, listeners, memory } = context;
   const { id, signal, isCurrent } = sessionOwner(ctx, memory);
   const heard = listeners.get(id) ?? new Set;
   let timer = null;
+  const runningSessions = runningSessionReads(deps.herdrTarget, context.run, summaryFiles(context.logHerdr), deps.stateFolder ?? null);
+  const lookForNew = newNamedAsksLook();
   const check = () => {
-    if (isCurrent())
-      deps.background(sessions.tellAwayWhenDue(ctx));
+    if (!isCurrent())
+      return;
+    deps.background(sessions.tellAwayWhenDue(ctx));
+    deps.background(lookForNew(sessions.hostFor(ctx), id, runningSessions));
   };
   const checkEachMinute = () => {
     timer = ctx.setTimeout(() => {
       check();
+      if (isCurrent())
+        deps.background(closeNamedAsks(sessions.hostFor(ctx), id, runningSessions));
       if (!signal.aborted)
         checkEachMinute();
     }, AWAY_CHECK_MS);
@@ -29791,47 +30205,6 @@ function panelCalls(context, sessions, herdrAsk) {
   return { inbox, liveSource, releasePanel, band };
 }
 
-// ../node-host/summary-files.ts
-import { constants } from "fs";
-import { copyFile, link, readdir as readdir5, readFile as readFile8, rename as rename5, rmdir, unlink as unlink3 } from "fs/promises";
-var codeOf = (error) => error.code;
-async function placeNoReplace(from, to) {
-  try {
-    await link(from, to);
-    return true;
-  } catch (error) {
-    if (codeOf(error) === "EEXIST")
-      return false;
-    if (codeOf(error) === "ENOENT")
-      throw error;
-  }
-  try {
-    await copyFile(from, to, constants.COPYFILE_EXCL);
-    return true;
-  } catch (error) {
-    if (codeOf(error) === "EEXIST")
-      return false;
-    throw error;
-  }
-}
-async function moveNoReplace(from, to) {
-  const isPlaced = await placeNoReplace(from, to);
-  if (isPlaced)
-    await unlink3(from);
-  return isPlaced;
-}
-var summaryFiles = (log) => ({
-  list: (folder) => readdir5(folder).catch(() => []),
-  read: (path) => readFile8(path, "utf8").catch(missingAsNull),
-  write: writePrivateFile,
-  move: (from, to) => rename5(from, to),
-  moveNoReplace,
-  removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
-  removeEmptyFolder: (folder) => rmdir(folder),
-  livePids: async (pids) => new Set(pids.filter(isPidRunning)),
-  log
-});
-
 // ../core/remote/delegate-routing.ts
 async function readDelegate(source, sessionId) {
   const { env, herdrTarget, run, stateFolder, localFiles } = source;
@@ -29872,77 +30245,6 @@ async function readDelegate(source, sessionId) {
 }
 function delegateReadOf(source) {
   return (sessionId) => readDelegate(source, sessionId).catch(() => DELEGATE_UNREAD);
-}
-
-// ../core/remote/asks-below.ts
-var textOf4 = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
-function terminalsBelow(listed, own) {
-  const parentOf = parentsIn(listed, own);
-  const below = [];
-  const seen = new Set([own]);
-  let parents = new Set([own]);
-  while (parents.size > 0) {
-    const next = listed.filter((t) => typeof t.address === "string" && !seen.has(t.address) && parents.has(parentOf(t) ?? ""));
-    for (const t of next)
-      seen.add(t.address);
-    below.push(...next);
-    parents = new Set(next.map((t) => t.address));
-  }
-  return below.filter(isAgentRunning);
-}
-async function runningOnly(read, files) {
-  const summaries = read.flatMap((s) => s ? [s] : []);
-  const pids = summaries.flatMap((s) => s.pid === null ? [] : [s.pid]);
-  const live = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null;
-  return summaries.flatMap((summary) => {
-    if (live === null || summary.pid === null)
-      return [{ summary, mayHaveEnded: true }];
-    return live.has(summary.pid) ? [{ summary }] : [];
-  });
-}
-function tabOf(t, address) {
-  return herdrSessionTitle({
-    explicitTitle: textOf4(t.labels["inbox.title"]),
-    where: textOf4(t.labels.where),
-    title: textOf4(t.title),
-    name: textOf4(t.name),
-    fallback: address
-  });
-}
-async function sessionsBelow(target, run, files, stateFolder) {
-  if (target?.kind !== "terminal" || stateFolder === null)
-    return NO_SESSIONS_BELOW;
-  const listed = await terminalList(run, target.hc, target.terminal);
-  const below = listed ? terminalsBelow(listed, target.terminal) : [];
-  if (below.length === 0)
-    return NO_SESSIONS_BELOW;
-  const folder = localSummariesFolder(stateFolder);
-  const names = await files.list(folder);
-  const sessions = await Promise.all(below.map(async (t) => {
-    const sessionId = textOf4(t.labels[SESSION_LABEL]);
-    if (sessionId === null || !isSessionFile(`${sessionId}.json`))
-      return NO_SESSIONS_BELOW;
-    const ending = `-${sessionFile(sessionId)}`;
-    const read = await Promise.all(names.filter((n) => n.endsWith(ending)).map(async (n) => readLocalSummary(await files.read(`${folder}/${n}`))));
-    const summaries = (await runningOnly(read, files)).filter(({ summary }) => summary.sessionId === sessionId);
-    const address = t.address;
-    const tab = tabOf(t, address);
-    const asks = summaries.flatMap(({ summary, ...running }) => summary.asks.flatMap((a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }] : []));
-    const repos = summaries.flatMap(({ summary }) => summary.repo ?? []);
-    return { asks, repos };
-  }));
-  return { asks: sessions.flatMap((s) => s.asks), repos: [...new Set(sessions.flatMap((s) => s.repos))] };
-}
-function sessionsBelowReads(target, run, files, stateFolder) {
-  return () => sessionsBelow(target, run, files, stateFolder).catch(() => NO_SESSIONS_BELOW);
-}
-function mayRecordAsk(input) {
-  const hasId = typeof input.id === "string" && input.id.trim() !== "";
-  return hasId || input.kind === "question" || input.kind === "task";
-}
-function asksBelowReader(target, run, files, stateFolder) {
-  const read = sessionsBelowReads(target, run, files, stateFolder);
-  return async (input) => mayRecordAsk(input) ? (await read()).asks : [];
 }
 
 // ../node-host/status-record-files.ts

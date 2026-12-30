@@ -13,6 +13,7 @@ import {
 } from '../../core/view/rows'
 import { rowKeyPlan, rowPlanWarning } from '../../core/view/action-plan'
 import type { PlannedKey, RowKeyPlan, RowWait } from '../../core/view/action-plan'
+import { withGoThere } from '../../core/view/go-there'
 import { localEffects } from '../../core/domain/help-steps'
 import { bannerOf, tabBarBanners } from '../../core/view/banners'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
@@ -35,7 +36,8 @@ import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import { pointsButton } from '../../core/view/points-page'
 import type { UiState } from '../../core/view/ui-controller-types'
-import type { PressKind, Session } from '../../types'
+import type { NamedSession } from '../../core/domain/named-session'
+import type { Item, PressKind, Session } from '../../types'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
 import { button, commandLine, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
@@ -73,6 +75,9 @@ export type LookUi = {
   drafts: UiState['drafts']
 }
 
+/** The session another one's item sends the person to, or null. */
+export type NamedElsewhere = (item: Item) => NamedSession | null
+
 /** What one draw of a session shows, from its published file. */
 export type LookScreen = {
   view: SessionView
@@ -109,6 +114,8 @@ export type LookScreen = {
   under: CoordinatorRows | null
   /** The row of the next session that needs the person, or null on a tab that draws none. */
   next?: NextRows | null
+  /** Finds the session a row's item sends the person to. */
+  named?: NamedElsewhere
 }
 
 /** What a row's press does. A Local step lists its opens and copies, which the look runs itself. */
@@ -228,7 +235,8 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   const isSelected = row.id === selected
   const isOpen = isSelected && !isCollapsed
   const isTyping = ui.typing === row.id
-  const plan = isOpen ? rowKeyPlan(row, isAllShown, outsideOf(screen)) : null
+  const named = isOpen && row.item ? (screen.named?.(row.item) ?? null) : null
+  const plan = isOpen ? withGoThere(rowKeyPlan(row, isAllShown, outsideOf(screen)), named) : null
   const buttons = plan ? rowButtons(row, plan, screen.agent, pointsButtonOf(row, ui, screen.view)) : []
   const answers = plan?.options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note })) ?? []
   const warning = plan ? rowPlanWarning(plan, screen.isSendHeld, text) : null

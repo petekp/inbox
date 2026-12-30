@@ -1,11 +1,13 @@
 import { hasCoordinatorPage } from '../../core/view/coordinator-page'
 import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
 import { HELP_COPY } from '../../core/view/help'
-import { freshUi } from '../../core/view/ui-controller-types'
+import { freshUi, type UiEvent } from '../../core/view/ui-controller-types'
+import { namedIn } from '../../core/view/go-there'
 import type { ShownTab } from '../../core/view/tabs'
 import { helpShown, shownTab } from '../../core/view/ui-controller-tabs'
 import { LEVEL_ALL } from './blocks'
 import type { Block } from './blocks'
+import type { NamedElsewhere } from './draw'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
@@ -102,6 +104,13 @@ export class PanePages {
     this.sessions = sessionsAt(pane.scopes.provider, null, Date.now())
   }
 
+  /** Finds the session an item on the page on top sends the person to. */
+  get named(): NamedElsewhere {
+    const { key } = this.page
+    const namedBy = namedIn(this.sessions.tree)
+    return item => (key === null ? null : namedBy(key, item))
+  }
+
   get top(): Page {
     return this.path.at(-1) ?? { is: 'none' }
   }
@@ -132,7 +141,13 @@ export class PanePages {
     if (isMoved && this.leftLine === HERE_BUTTON) this.leftLine = null
     const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
     if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, at: 'all' }
+    const arrival = this.pane.scopes.goToAsk.arrival(followedKey, now)
+    if (arrival) this.stack = HOME
     this.settle('follow', cx)
+    if (arrival && this.page.key === followedKey) {
+      this.page.startWith(arrival)
+      this.pane.scopes.goToAsk.arrived()
+    }
     if (this.place !== place) this.turn = null
     this.kept = keptPages(
       this.kept,
@@ -220,10 +235,10 @@ export class PanePages {
     this.turn = this.path.length < depth ? 'back' : 'in'
   }
 
-  /** Opens the window of question `id`'s points from another session's row, on the page of its session `key`. */
-  openPoints(key: SessionKey, id: string, cx: LookContext, line: string): void {
+  /** Opens the page of session `key` from `line`, then runs `steps` there. */
+  openAt(key: SessionKey, steps: UiEvent[], cx: LookContext, line: string): void {
     this.open(key, cx, line)
-    if (this.page.key === key) this.page.openPoints(id)
+    if (this.page.key === key) this.page.startWith(steps)
   }
 
   /** Opens the followed terminal's session `key` from the bar's button on All, which All comes back from where it was. */

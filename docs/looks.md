@@ -97,6 +97,7 @@ The parts below hold the main table, split by subject. The omp table is in the p
 - [Spacing](looks/differences-spacing.md)
 - [How each host runs](looks/differences-hosts.md)
 - [How each host runs its hooks](looks/differences-hosts-hooks.md)
+- [What each host draws of other sessions](looks/differences-hosts-sessions.md)
 - [How each host runs in Herdr](looks/differences-hosts-herdr.md)
 - [The agent and its turns](looks/differences-agent-and-turns.md)
 - [The agent's question dialogs](looks/differences-dialogs.md)

@@ -7,6 +7,7 @@ import type { Session } from '../../types'
 import { hearStored } from '../src/entry-reads'
 import { SessionStore } from '../src/session-store'
 import { REMOTE_APP_HOME } from '../src/machine'
+import { run } from './app-commands'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
 import { overlayCalls, overlays } from './overlay-stand-in'
@@ -22,6 +23,7 @@ import { askForPage } from './whole-work'
 
 export type { Painted } from './painted'
 export { StandInScroll } from './scroll-stand-in'
+export { focusedByLook, peekedByLook } from './app-commands'
 
 type ReadFile = Extract<ReadSession, { is: 'read' }>
 
@@ -304,8 +306,6 @@ export const sessionFiles = new Map<string, string>()
 export const wokenTerminals: string[] = []
 export const openedByLook: string[] = []
 export const copiedByLook: string[] = []
-export const focusedByLook: string[] = []
-export const peekedByLook: string[] = []
 const fileAt = (path: string, on: string | null | undefined) => sessionFiles.get(`${on ?? 'here'} ${path}`)
 export const takenFiles = new Set<string>()
 
@@ -389,8 +389,7 @@ export const appModules = {
       }),
     hc: (args: readonly string[]) =>
       tasks.call(async () => (args[0] === 'label' && wokenTerminals.push(args[1] ?? ''), null)),
-    run: (command: 'pane.focus' | 'terminal.peek', to: { terminal: string }) =>
-      void { 'pane.focus': focusedByLook, 'terminal.peek': peekedByLook }[command].push(to.terminal),
+    run,
   },
 }
 

@@ -2,6 +2,7 @@ import { resolveScope, type Scope, type SessionKey, type SessionTree } from '../
 import { TYPED_SAVE_MS } from '../../core/view/typed-words'
 import type { CachedSession } from './cached-session'
 import type { ReadHooks } from './entry-reads'
+import { GoToAsk } from './go-to-ask'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import type { Place } from './place'
 import { PutAwayRows, type SharedValues } from './put-away'
@@ -43,6 +44,7 @@ export class ScopeController implements ListHost {
   readonly provider: HerdrProvider
   readonly presses = { nextId: 1 }
   readonly putAway: PutAwayRows
+  readonly goToAsk: GoToAsk
   readonly all = new ScopedList(this)
   private readonly runs = new Map<SessionKey, ScopedList>()
   private pollStarted = false
@@ -56,6 +58,7 @@ export class ScopeController implements ListHost {
   ) {
     this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store)
     this.putAway = new PutAwayRows(hooks.app ?? {})
+    this.goToAsk = new GoToAsk(hooks.app ?? {})
     const pane = {
       provider: this.provider,
       lists: () => this.lists,

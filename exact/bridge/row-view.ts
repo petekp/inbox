@@ -33,6 +33,11 @@ import type { RowPress } from '../../core/domain/presses'
 import type { SessionBinding } from './binding'
 import { opensInViewer } from './preview-files'
 import type { Result } from '../app.contract'
+import { withGoThere } from '../../core/view/go-there'
+import type { NamedSession } from '../../core/domain/named-session'
+import type { SessionKey } from '../../core/domain/session-tree'
+import type { Item } from '../../types'
+import { goThereButton, OPENS_SESSION, type NamedSessions } from './go-there'
 
 export type ViewIdentity = SessionBinding | string
 
@@ -49,6 +54,12 @@ export type AllowedAction = {
   localEffects?: Exclude<Effect, { kind: 'send' }>[]
 }
 type Allowed = Map<string, AllowedAction>
+
+/** The session each item of a session's own page sends the person to, with the id a client opens it by. */
+export type NamedFrom = {
+  named: (item: Item) => NamedSession<SessionKey> | null
+  idOf: NamedSessions['idOf']
+}
 type Target = Pick<RowView, 'id' | 'title' | 'at' | 'item' | 'finding' | 'state' | 'feedback'>
 
 function isDeviceLink(target: string): boolean {
@@ -140,8 +151,11 @@ function projectActions(
   allowed: Allowed,
   remoteActions: readonly string[],
   outside: OutsideSession | null = null,
+  namedFrom: NamedFrom | null = null,
 ) {
-  const plan = rowKeyPlan(row, all, outside)
+  const isOpen = row.state.is === 'open'
+  const named = isOpen && row.item ? (namedFrom?.named(row.item) ?? null) : null
+  const plan = withGoThere(rowKeyPlan(row, all, outside), named)
   type Key = PlannedKey | ({ slot: 'answer' } & PlannedOption)
   const keys: Key[] =
     row.state.is === 'settled'
@@ -216,6 +230,9 @@ function projectActions(
       hotkey: 'hotkey' in p ? (p.hotkey ?? '') : '',
     }
   })
+  const goThere = plan.sessionKey?.to ? { ...plan.sessionKey, to: plan.sessionKey.to } : null
+  if (goThere && namedFrom)
+    buttons.splice(plan.options.length + plan.results.length, 0, goThereButton(goThere, namedFrom.idOf))
   const fileButton = findingFileButton(binding, version, row, allowed)
   if (fileButton)
     buttons.splice(
@@ -245,12 +262,17 @@ function projectActions(
 
 /** `buttons` as `actions` gives them, for a released client that cannot run one on its own device. */
 export function withoutLocalActions(buttons: readonly Button[]): Button[] {
-  return buttons.map(button =>
-    button.command === 'local'
-      ? { ...button, disabled: true, reason: 'Open this from the agent’s computer.' }
-      : { ...button },
-  )
+  return buttons
+    .filter(button => button.command !== OPENS_SESSION)
+    .map(button =>
+      button.command === 'local'
+        ? { ...button, disabled: true, reason: 'Open this from the agent’s computer.' }
+        : { ...button },
+    )
 }
+
+/** Whether a press on `button` reaches the agent, which a read-only or stopped session refuses. */
+export const reachesAgent = ({ command }: Button): boolean => !['local', 'options', OPENS_SESSION].includes(command)
 
 /** Whether `target` is a path on the agent's computer, not a link. */
 export const isFilePath = (target: string) => !/^[a-z][a-z0-9+.-]*:/i.test(target)
@@ -312,10 +334,11 @@ function projectRow(
   remoteActions: readonly string[],
   agent: string,
   isSendHeld = false,
+  namedFrom: NamedFrom | null = null,
 ): Row {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
-  const shown = projectActions(binding, version, row, false, allowed, remoteActions, outside)
-  const expanded = projectActions(binding, version, row, true, allowed, remoteActions, outside)
+  const shown = projectActions(binding, version, row, false, allowed, remoteActions, outside, namedFrom)
+  const expanded = projectActions(binding, version, row, true, allowed, remoteActions, outside, namedFrom)
   const { plan, buttons: shownActions, options } = shown
   const { buttons: allActions, options: allOptions } = expanded
   const settled = row.state.is === 'settled' ? row.state : null
@@ -323,9 +346,7 @@ function projectRow(
   const shownFeedback = settled ? settledLabel(settled) : (rowFeedbackText(row, 'codex') ?? '')
   const stoppedWarning = settled ? null : rowPlanWarning(plan, isSendHeld, shownFeedback || null)
   if (stoppedWarning) {
-    const target = shownActions.find(
-      action => action.reason === '' && action.command !== 'local' && action.command !== 'options',
-    )
+    const target = shownActions.find(action => action.reason === '' && reachesAgent(action))
     if (target) target.reason = stoppedWarning
   }
   const mark = rowMark(row)
@@ -397,6 +418,7 @@ export function projectRowGroups(
   collapseFor: (id: string) => string = () => '',
   agent = 'the agent',
   isSendHeld = false,
+  namedFrom: NamedFrom | null = null,
 ): Pick<Inbox, 'asks' | 'findings' | 'askGroups' | 'findingGroups'> {
   const group = (id: string, title: string, rows: RowView[]): Group => {
     return {
@@ -407,7 +429,17 @@ export function projectRowGroups(
       // Installed clients on this `VIEW_SCHEMA` still require the field.
       empty: '',
       rows: rows.map(row => ({
-        ...projectRow(binding, versions.get(row.id) ?? '', row, allowed, now, remoteActions, agent, isSendHeld),
+        ...projectRow(
+          binding,
+          versions.get(row.id) ?? '',
+          row,
+          allowed,
+          now,
+          remoteActions,
+          agent,
+          isSendHeld,
+          namedFrom,
+        ),
         collapse: collapseFor(row.id),
       })),
       actions: [],

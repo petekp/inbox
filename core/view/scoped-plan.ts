@@ -1,3 +1,4 @@
+import type { NamedSession } from '../domain/named-session'
 import type { SummaryRowFeedback } from '../domain/session-tree'
 import type { RowPress } from '../domain/presses'
 import { ACTION_KEYS, ANSWER_POINTS, CHOICE_KEYS, answerRowOf, isOptionFolded, type AnswerRow } from './action-plan'
@@ -48,6 +49,8 @@ export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
   | { is: 'reply'; label: 'Reply'; emphasis: 'primary' | 'quiet'; hotkey: string | null }
   | { is: 'answer-points'; label: string; emphasis: 'primary' | 'normal'; hotkey: string }
   | { is: 'go-to-session'; label: 'Go to session'; emphasis: 'normal'; hotkey: null }
+  /** The way to the session the ask's text names, which `scopedWithGoThere` adds. */
+  | { is: 'go-to-ask'; label: string; emphasis: 'primary' | 'normal'; hotkey: null; to: NamedSession }
 
 function explainButtons(
   id: string,

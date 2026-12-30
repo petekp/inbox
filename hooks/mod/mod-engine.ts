@@ -4,6 +4,7 @@ import { configFolder, type EngineCalls } from './mod-engine-calls'
 import type { HerdrCalls } from './mod-herdr'
 import type { HistoryEngine } from './mod-history'
 import { hostOf } from './mod-host'
+import { lookForNewNamedAsks } from './mod-named-asks'
 import { syncLook } from './mod-pane-open'
 import type { Mod } from './mod-ports'
 import { fetchPrs } from './mod-prs'
@@ -115,6 +116,7 @@ export function modFrom(engine: Engine, parts: BoundParts): Mod {
     sendUi: (events, surface) => sendUi(m, events, surface),
     publishStatus: (isEnding, isExit) => publishStatus(m, isEnding, isExit),
     tellAway: () => tellAway(m),
+    lookForNamed: () => lookForNewNamedAsks(m).catch(() => undefined),
     syncLook: isOpen => syncLook(m, isOpen),
     hostOf: (owner, surface) => hostOf(m, owner, surface),
     fetchPrs: (findsBranchPr, isPress) => fetchPrs(m, findsBranchPr, isPress),
