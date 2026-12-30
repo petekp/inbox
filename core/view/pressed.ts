@@ -15,7 +15,7 @@ import { withAnswersTakenBack } from '../domain/point-answers'
 import { commentsCarried, sendsToKeep } from '../domain/point-sends'
 import { closedOnceAllOk, pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
-import { goalPressed, goalStartPressed, isGoalStartPress } from '../domain/goal-press'
+import { goalPressed, goalStartPressed, isGoalStartPress, offersGoalStartPress } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
 import { openPointEffects } from '../domain/point-opens'
 import { GOAL_KEYS_ID } from './status-keys'
@@ -201,7 +201,7 @@ const isUnsentReply = (last: LastAction | undefined): boolean =>
  * What Cancel leaves as the row's last press: the one before the held press, else the newest it kept, or none. The
  * earlier sends of answers stay on it as the held press has them by now, since their messages can have arrived meanwhile.
  */
-function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: true } {
+function lastBeforeHeld(last: LastAction): { last: LastAction } | { last: null; dropLast: true } {
   const previous = last.delivery?.state === 'held' ? last.delivery.previous : undefined
   const { action, text } = last
   const earlierSends = sendsToKeep(last).filter(s => s.at !== previous?.at)
@@ -212,7 +212,7 @@ function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: tr
       const sends = { earlierSends, ...askedIn(last) }
       return { last: { ...(kept ?? { kind: 'local', action, text, at: latest.at }), ...sends } }
     }
-    return kept ? { last: kept } : { dropLast: true }
+    return kept ? { last: kept } : { last: null, dropLast: true }
   }
   const { earlierSends: _then, ...rest } = previous
 
@@ -249,6 +249,10 @@ const SAVES_LAST_ACTION: ReadonlySet<RowPress['action']> = new Set([
 export const savesLastAction = (p: RowPress): boolean =>
   p.action === 'start-goal' || (p.id !== GOAL_KEYS_ID && SAVES_LAST_ACTION.has(p.action))
 
+/** Whether `p` is Start this or its Undo while the goal still offers it, so it repeats no earlier press. */
+export const isGoalStartOffered = (ledger: Ledger, p: RowPress, now: number): boolean =>
+  p.id === GOAL_KEYS_ID && isGoalStartPress(p) && offersGoalStartPress(ledger, p, now)
+
 const closedItemOf = (ledger: Ledger, id: string) => ledger.closed.findLast(c => c.id === id)?.item
 
 export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPress, ctx: PressContext): PressResult {
@@ -274,7 +278,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
     const hold = (start: LastAction, message: string) => held(start, message, null, ctx)
 
     return isGoalStartPress(p)
-      ? goalStartPressed(ledger, p, record, ctx.now, last, hold)
+      ? goalStartPressed(ledger, p, record, ctx.now, last, hold, lastBeforeHeld)
       : goalPressed(ledger, p, record, ctx.now, last)
   }
 
@@ -288,7 +292,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
 
       const before = lastBeforeHeld(last)
       const takenBack = withAnswersTakenBack(reopened, p.id, last.at)
-      const lastLeft = 'last' in before ? before.last : undefined
+      const lastLeft = before.last ?? undefined
       const left = closedOnceAllOk(takenBack, p.id, lastLeft, ctx.sending ?? [])
       const isReopened = closedByPress !== undefined && left === takenBack
 

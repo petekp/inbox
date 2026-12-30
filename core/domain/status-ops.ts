@@ -190,7 +190,7 @@ export function applyOps(
   const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt)
   const isPlannedGoalSetSinceRead =
     last !== null && (isSetByAgent(last) || canUndoStart(last)) && last.goal?.setAt !== readSetAt
-  const isStartUndoneSinceRead = last?.goalUndone !== undefined && last.goalUndone.setAt === readSetAt
+  const isStartUndoneSinceRead = (last?.undoneGoals ?? []).some(g => g.setAt === readSetAt)
   const isOtherGoalRead = isPlannedGoalSetSinceRead || isStartUndoneSinceRead
   const isOfEarlierGoal = (op: Op) =>
     (isGoalRemovedSinceRead && GOAL_LINES.has(op.kind)) ||

@@ -2,6 +2,8 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
+import { EMPTY } from '../core/domain/ledger'
+import { goalPressed } from '../core/domain/goal-press'
 import { canUndoStart, startSuggestion, suggestionsFor, undoStart } from '../core/domain/goal-suggestions'
 import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
 import { withAgentGoal } from '../core/domain/status-agent-goal'
@@ -10,7 +12,8 @@ import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goalKeyPlan } from '../core/view/status-keys'
 import { openGoalDraft, suggestedPart, suggestionId, withOnePicked } from '../core/view/suggested-goals'
 import { freshUi, type UiEvent, type UiState } from '../core/view/ui-controller-types'
-import { after, MIN, NO_ASKS, page } from './status-helpers'
+import type { LastAction, SessionStatus } from '../types'
+import { after, MIN, NO_ASKS, opsOf, page } from './status-helpers'
 import { LOOK, send, sessionWith, T0 } from './ui-controller-helpers'
 
 const CSV =
@@ -21,6 +24,8 @@ const SPEED =
   'SUGGEST: Large files import in a minute | A 2 GB file took nine minutes | Measure the import; Fix the slowest part'
 const RUNNING =
   'NEW: working | Import | CSV works\nGOAL: Import ready to demo | working Import works; queued Error messages'
+
+const MARK: LastAction = { kind: 'mark', action: 'type', text: 'Reply', at: 75 }
 
 const names = (o: Parameters<typeof suggestionsFor>[0], now = 100) => suggestionsFor(o, now).map(s => s.text)
 
@@ -194,7 +199,43 @@ test('after Undo, neither the agent nor an answer that read the started goal can
     goal: { text: suggestion.text },
   })
   expect(names(undone)).toEqual([suggestion.text])
-  expect(startSuggestion(undone, suggestion, 70).goalUndone).toBeUndefined()
+})
+
+test('each goal Undo took off stays barred from an answer until the person starts it again or types it, up to 10', () => {
+  const o = afterRemoval([CSV, DOCS].join('\n'))
+  const [errors, guide] = suggestionsFor(o, 50)
+  if (errors === undefined || guide === undefined) throw new Error('no suggestions')
+  const undoneBoth = undoStart(startSuggestion(undoStart(startSuggestion(o, errors, 50)), guide, 60))
+  const started = startSuggestion(undoneBoth, errors, 70)
+  const goalAfter = (from: SessionStatus, text: string) =>
+    after(from, `NEW: working | Other | begun\nGOAL: ${text} | working First step; queued Second step`, 80)?.goal
+
+  expect(goalAfter(undoneBoth, errors.text)).toBeNull()
+  expect(goalAfter(undoneBoth, guide.text)).toBeNull()
+  expect(started.undoneGoals?.map(g => g.text)).toEqual([guide.text])
+
+  const edited = goalPressed(
+    { ...EMPTY, overview: undoneBoth },
+    { action: 'type', id: 'goal', text: errors.text },
+    () => MARK,
+    75,
+  )
+  if ('stale' in edited || !edited.ledger.overview) throw new Error('the typed goal was refused')
+  const typed = edited.ledger.overview
+  expect(typed.undoneGoals?.map(g => g.text)).toEqual([guide.text])
+  const answered = applyStatus(
+    typed,
+    { kind: 'ops', ops: opsOf(`GOAL: ${errors.text} | working Row number; queued Bad file`) },
+    80,
+    NO_ASKS,
+    75,
+  )
+  expect(answered?.milestones.map(m => m.name)).toEqual(['Row number', 'Bad file'])
+
+  const many = Array.from({ length: 12 }, (_, n) => ({ ...errors, text: `Release ${n} is out` }))
+  const all = many.reduce((s, x, n) => undoStart(startSuggestion(s, x, 100 + n)), o)
+  expect(all.undoneGoals?.map(g => g.setAt)).toEqual([102, 103, 104, 105, 106, 107, 108, 109, 110, 111])
+  expect(upgradeStatus(JSON.parse(JSON.stringify(all)))?.undoneGoals).toEqual(all.undoneGoals)
 })
 
 test('an answer that read the started goal leaves the met goal Undo brought back as it was', () => {
