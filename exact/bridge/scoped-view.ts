@@ -8,6 +8,7 @@ import type { BannerView } from '../../core/view/banners'
 import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import { ITEM_GAP_PT } from '../../core/view/layout'
 import { ROW_COPY } from '../../core/view/rows'
+import type { SameFindings } from '../../core/view/same-findings'
 import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
@@ -240,6 +241,7 @@ export function projectScopedSnapshot(input: {
   summaries: readonly SessionSummary[]
   degraded?: readonly DegradedSource[]
   unreadSessionKeys?: readonly SessionKey[]
+  sameFindings?: SameFindings
   rootKey?: SessionKey | null
   folds?: readonly string[]
   localHost?: string | null
@@ -285,6 +287,7 @@ export function projectScopedSnapshot(input: {
     scope,
     degradedSources: input.degraded ?? [],
     unreadSessionKeys: input.unreadSessionKeys ?? [],
+    sameFindings: input.sameFindings,
     mode: input.mode ?? 'desktop',
   })
 

@@ -49,7 +49,10 @@ export function restates(a: string, b: string): boolean {
  */
 function sharesKeyWords(x: Set<string>, y: Set<string>): boolean | null {
   const fewer = Math.min(x.size, y.size)
-  const shared = [...x].filter(w => y.has(w)).length
+  let shared = 0
+  for (const w of x) if (y.has(w)) shared += 1
+  const isTooFewShared = fewer >= 2 && shared / fewer < 0.7
+  if (isTooFewShared) return false
   const numbers = (words: Set<string>) =>
     [...words]
       .filter(w => /\p{N}/u.test(w))
@@ -57,7 +60,7 @@ function sharesKeyWords(x: Set<string>, y: Set<string>): boolean | null {
       .join(' ')
   if (numbers(x) !== '' && numbers(y) !== '' && numbers(x) !== numbers(y)) return false
 
-  return fewer >= 2 ? shared / fewer >= 0.7 : null
+  return fewer >= 2 ? true : null
 }
 
 /**
@@ -69,16 +72,25 @@ function sharesKeyWords(x: Set<string>, y: Set<string>): boolean | null {
  * repeat "package.json has no license field". GENERIC and CONTRASTS words are matched as written, since `stem` cuts
  * "existing" to "exist" and "will" to "wil".
  */
-export function repeatsSubject(a: string, b: string): boolean {
-  const x = keyWords(a)
-  const y = keyWords(b)
-  const stemsOf = (words: Set<string>) => new Set([...words].map(meaningOf))
-  const [xStems, yStems] = [stemsOf(x), stemsOf(y)]
-  const within = (inner: Set<string>, outer: Set<string>) =>
-    [...inner].every(w => GENERIC.has(w) || outer.has(meaningOf(w)))
-  const isRestated = sharesKeyWords(xStems, yStems) === true
+export const repeatsSubject = (a: string, b: string): boolean => isSameSubject(subjectOf(a), subjectOf(b))
 
-  return sameAsk(a, b) || (isRestated && !contrasts(x, y) && (within(x, yStems) || within(y, xStems)))
+/** The words of a text that `isSameSubject` compares, for a caller that compares one text with many. */
+export type Subject = { readonly said: string; readonly words: Set<string>; readonly stems: Set<string> }
+
+export function subjectOf(text: string): Subject {
+  const found = keyWords(text)
+
+  return { said: words(text).join(' '), words: found, stems: new Set([...found].map(meaningOf)) }
+}
+
+/** Whether two texts repeat one subject, as `repeatsSubject` says. */
+export function isSameSubject(x: Subject, y: Subject): boolean {
+  if (x.said !== '' && x.said === y.said) return true
+  if (sharesKeyWords(x.stems, y.stems) !== true || contrasts(x.words, y.words)) return false
+  const within = (inner: Subject, outer: Subject) =>
+    [...inner.words].every(w => GENERIC.has(w) || outer.stems.has(meaningOf(w)))
+
+  return within(x, y) || within(y, x)
 }
 
 /**

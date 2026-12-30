@@ -1,4 +1,4 @@
-import { repeatsSubject } from '../domain/ask-match'
+import { isSameSubject, subjectOf, type Subject } from '../domain/ask-match'
 import type { SessionKey, SessionSummary, SessionTree, SummaryFinding } from '../domain/session-tree'
 
 /** One finding of one session. */
@@ -58,23 +58,42 @@ export function hasOtherFile(
   return x !== y && !x.endsWith(`/${y}`) && !y.endsWith(`/${x}`)
 }
 
-const MOST_COMPARED = 2_000
-/** Whether two titles say the same, by both, since each read of the sessions compares the same ones again. */
-const compared = new Map<string, boolean>()
+/** A finding with its title's subject worked out, which takes far longer than comparing two subjects. */
+type Titled = { readonly finding: SummaryFinding; readonly subject: Subject }
 
-function saysTheSame(a: string, b: string): boolean {
-  const key = `${a}\0${b}`
-  const known = compared.get(key)
-  if (known !== undefined) return known
-  if (compared.size >= MOST_COMPARED) compared.clear()
-  const isSame = repeatsSubject(a, b)
-  compared.set(key, isSame)
-  return isSame
+const titled = new WeakMap<SessionSummary, Titled[]>()
+const titledOf = (summary: SessionSummary): Titled[] => {
+  const known = titled.get(summary)
+  if (known) return known
+  const found = summary.findings.map(finding => ({ finding, subject: subjectOf(finding.title) }))
+  titled.set(summary, found)
+  return found
 }
 
-function isSameFault(upper: SessionSummary, a: SummaryFinding, lower: SessionSummary, b: SummaryFinding): boolean {
-  const areFilesOther = hasOtherFile({ path: a.path, project: upper.project }, { path: b.path, project: lower.project })
-  return !areFilesOther && saysTheSame(a.title, b.title)
+/** The ids of an upper and a lower finding of the same fault, in two summaries. */
+type SameIds = { readonly upper: string; readonly lower: string }
+
+/** What each two summaries hold in common, since most stay as they were from one read to the next. */
+const inCommon = new WeakMap<SessionSummary, WeakMap<SessionSummary, SameIds[]>>()
+
+function sameIn(upper: SessionSummary, lower: SessionSummary): SameIds[] {
+  const ofLower = inCommon.get(lower) ?? new WeakMap<SessionSummary, SameIds[]>()
+  inCommon.set(lower, ofLower)
+  const known = ofLower.get(upper)
+  if (known) return known
+  const found = titledOf(lower).flatMap(b =>
+    titledOf(upper).flatMap(a => {
+      const isSame =
+        isSameSubject(a.subject, b.subject) &&
+        !hasOtherFile(
+          { path: a.finding.path, project: upper.project },
+          { path: b.finding.path, project: lower.project },
+        )
+      return isSame ? [{ upper: a.finding.id, lower: b.finding.id }] : []
+    }),
+  )
+  ofLower.set(upper, found)
+  return found
 }
 
 const isListed = (summary: SessionSummary | undefined): summary is SessionSummary =>
@@ -120,15 +139,13 @@ export function sameFindingsAfter(known: SameFindings, sessions: ReadSessions, n
   for (const { summary: lower } of tree.byKey.values()) {
     if (!isListed(lower) || lower.findings.length === 0) continue
     for (const upper of listedAbove(tree, lower.sessionKey))
-      for (const b of lower.findings)
-        for (const a of upper.findings) {
-          const pair = {
-            upper: { sessionKey: upper.sessionKey, id: a.id },
-            lower: { sessionKey: lower.sessionKey, id: b.id },
-          }
-          if (knownKeys.has(pairKey(pair)) || !isSameFault(upper, a, lower, b)) continue
-          found.push({ ...pair, isHandled: false, seenAt: now })
+      for (const ids of sameIn(upper, lower)) {
+        const pair = {
+          upper: { sessionKey: upper.sessionKey, id: ids.upper },
+          lower: { sessionKey: lower.sessionKey, id: ids.lower },
         }
+        if (!knownKeys.has(pairKey(pair))) found.push({ ...pair, isHandled: false, seenAt: now })
+      }
   }
   const isUnchanged = found.length === 0 && kept.length === known.length && kept.every((pair, i) => pair === known[i])
 

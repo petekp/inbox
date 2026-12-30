@@ -10,6 +10,7 @@ import type { HostBinding, SessionBinding } from './binding'
 import type { Terminal } from './core'
 import { desktopBinding, desktopDirectory } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
+import { bridgeSameFinds } from './same-finds'
 import { ownRowsOf, registerScopedActions, type OwnRow } from './scoped-actions'
 import { projectScopedSnapshot } from './scoped-view'
 import { withParents, type HerdrMember } from './session-parents'
@@ -457,11 +458,19 @@ export async function federatedScopedView(opts: {
 
   const placed = withParents(summaries, key => herdrMembers.get(key), opts.terminals)
 
+  const degraded = [...degradedBySource.values()]
+  const sameFindings = await bridgeSameFinds.after(
+    { summaries: placed, unread: unreadSessionKeys, uncertain: degraded.flatMap(d => d.affectedSessionKeys) },
+    herdrEntries.map(([, { binding }]) => binding.localAppHome ?? binding.appHome),
+    now,
+  )
+
   const { view, actions } = projectScopedSnapshot({
     scopeId: opts.scopeId,
     summaries: placed,
-    degraded: [...degradedBySource.values()],
+    degraded,
     unreadSessionKeys,
+    sameFindings,
     mode: opts.mode,
     folds: opts.folds,
     localHost: hostname(),
