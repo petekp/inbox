@@ -50,6 +50,7 @@ export type Draw = {
 
 /** The most lines a selected review thread's comment takes. */
 const BODY_LINES = 8
+export const MIN_BODY_LINES = 6
 
 /** Cells an unfocused button's label starts in from its cell's edge: a space, then its key and a space if it has one. */
 const buttonLabelCells = (b: Pick<ButtonFace, 'key'>) => (b.key ? b.key.length + 2 : 1)
@@ -208,14 +209,15 @@ function settledResultLines(
         minResult: SETTLED_RESULT_MIN_CELLS,
       })
     : { isButtonUnder: false, resultRoom: lineRoom }
-  const mostLines = isButtonUnder ? 2 : 1
+  const mostLines = isButtonUnder && resultRoom > 1 ? 2 : 1
   const cut = cutLine(settled.label, text => wrapResult(text, resultRoom).length <= mostLines)
   const [first = '', ...rest] = wrapResult(cut, resultRoom)
   const result = `${' '.repeat(indent)}${mark}${s.dim(first)}`
   const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : ''
   if (!isButtonUnder) return [button ? spread(result, `${button} `, room) : result]
 
-  return [result, ...rest.map(l => ' '.repeat(at) + s.dim(l)), `${' '.repeat(at)}${button}`]
+  const buttonAt = Math.max(0, Math.min(at, room - SETTLED_BUTTON_CELLS))
+  return [result, ...rest.map(l => ' '.repeat(at) + s.dim(l)), `${' '.repeat(buttonAt)}${button}`]
 }
 
 type LineStatus = NonNullable<Line['feedback']>
@@ -303,14 +305,17 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
     const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - heldCells)
     const title = cutLine(line.title, text => cellWidth(text) <= space)
     const heading = head + paintTitle(title)
-    const under = settledResultLines(line.settled, {
-      mark,
-      indent: visibleLength(head) - visibleLength(gutter),
-      room,
-      s,
-    })
-
-    const result = under.map(l => gutter + l)
+    const at = visibleLength(head) - visibleLength(gutter)
+    const under = settledResultLines(line.settled, { mark, indent: at, room, s })
+    const result = room < SETTLED_BUTTON_CELLS ? under : under.map(l => gutter + l)
+    if (line.feedback) {
+      const paint = feedbackPaint(line.feedback.tone, s)
+      const limit = MIN_BODY_LINES - 1 - under.length
+      const cells = room - at - 1
+      const compact = cells < 10 || wrapResult(line.feedback.text, cells).length > limit
+      if (compact) result.push(...indented(line.feedback.text, 0, width, limit, paint))
+      else result.push(...indented(line.feedback.text, at, room, limit, paint).map(l => gutter + l))
+    }
     if (age && titleRoom < 1) return [heading, ...result, age]
     return [age ? spread(heading, `${age} `, width) : heading, ...result]
   }
