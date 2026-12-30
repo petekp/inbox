@@ -109,7 +109,7 @@ export function notePrompt<S extends Session>(
   isFromPerson = true,
   now: number | null = null,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
-  const matched = withTextArrived(s, text)
+  const matched = withTextArrived(s, text, 'next-turn')
   const r = recordPrompt(
     host,
     startTurn(matched.state),

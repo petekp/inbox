@@ -1,10 +1,11 @@
 import type { PrViews } from '../../types'
-import { pressFeedbackIn } from './feedback'
+import { feedbackOf } from './feedback'
 import type { PressState } from './feedback'
 import { fetchFailureWords, splitLinked } from '../domain/pr-fetch'
 import type { PrLinks } from '../domain/pr-fetch'
 import { lastPressOf, withOut } from './pr-press'
-import type { LastPress, PrAction } from './pr-press'
+import type { PrAction } from './pr-press'
+import type { RowPresses } from './row-presses'
 import { PR_REFRESH_ID } from './pr-rows'
 import { prNumberText } from '../domain/forge'
 import { isShownSince } from './timing'
@@ -86,7 +87,7 @@ export function prRefreshView(
 ): PrRefreshView | null {
   const problem = refreshProblem(prs, links)
   const row = lastPressOf(presses, PR_REFRESH_ID)
-  const feedback = pressFeedbackIn(PR_REFRESH_ID, { is: 'open' }, row.last, presses.turns, presses.now)
+  const feedback = feedbackOf(PR_REFRESH_ID, row.last, undefined, presses.turns, presses.now)
   const isMadeGood = problem === null && feedback?.is === 'local' && feedback.result.state === 'failed'
   const isPressShown =
     feedback !== null &&
@@ -103,7 +104,7 @@ export function prRefreshView(
 }
 
 /** The line's buttons: Refresh PRs. Its label stays the same after a press, since the next press refreshes again. */
-function prRefreshActions(row: LastPress): PrAction[] {
+function prRefreshActions(row: RowPresses): PrAction[] {
   return withOut(row, [
     { press: { action: 'pr-refresh' }, label: PR_REFRESH_LABEL, kind: 'local', emphasis: 'normal', icon: 'retry' },
   ])

@@ -21,6 +21,7 @@ import { sessionPrs } from '../domain/pr-fetch'
 import { withBranchPrRepo, withOwnPrsNewest } from '../domain/session-repos'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
+import { pressesOf } from '../domain/kept-presses'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { sendingIds } from '../domain/point-sends'
 import { actionId } from '../domain/press-labels'
@@ -44,9 +45,8 @@ import { allRows } from '../view/rows'
 import { isSendOnItsWay, isShownSince, pendingDeliveryAt } from '../view/timing'
 import { repliedChoices } from '../view/choice-reply'
 import { settledTyped } from '../view/typed-words'
-import { outAction, pressFeedbackIn } from '../view/feedback'
+import { rowPresses } from '../view/row-presses'
 import type { Holds } from '../view/timing'
-import type { RowState } from '../view/rows'
 import type { Ledger, PrFetchFailure, PrViews, Session, ToolFields, ViewerLeases } from '../../types'
 import { sessionView } from '../view/session-view'
 
@@ -63,17 +63,16 @@ export function isRepeatWhileOut(s: Session, p: RowPress | PrPress, at: number, 
   const rowId = pressRowId(p)
   const view = sessionView(s, at, drawn.settleWindowMs, drawn.holds)
   const row = allRows(view).find(r => r.id === rowId)
-  const last = view.lastActions[rowId]
   if (isPrPress(p)) {
     const fetchedAt = 'ref' in p ? s.prViews.views[p.ref]?.fetchedAt : undefined
     const presses = { lastActions: view.lastActions, turns: s.presence, now: at }
 
     return lastPressOf(presses, rowId, fetchedAt).out.includes(actionId(p))
   }
-  const state: RowState = row?.state ?? { is: 'open' }
-  const feedback = pressFeedbackIn(rowId, state, last, s.presence, at, row?.item?.reportedAt)
+  if (row?.state.is === 'settled' || row?.state.is === 'held') return false
+  const read = { reportedAt: row?.item?.reportedAt }
 
-  return outAction(last, feedback) === actionId(p)
+  return rowPresses(rowId, view.lastActions[rowId], { turns: s.presence, now: at }, read).out.includes(actionId(p))
 }
 
 export function pressOn(
@@ -351,7 +350,9 @@ export function rowsInPlace(
     ...pendingCommandRows(s),
   ])
   for (const [id, last] of Object.entries(s.lastActions)) {
-    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isMessageOnItsWay(last, s)
+    const isSending = pressesOf(last).some(
+      press => isSendOnItsWay(pendingDeliveryAt(press, now)) || isMessageOnItsWay(press, s),
+    )
     if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id)
   }
   const told = new Set(s.told.closed)

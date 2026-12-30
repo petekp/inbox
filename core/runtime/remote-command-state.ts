@@ -67,7 +67,7 @@ export const withRecord = (log: CommandLog, id: string, record: RemoteCommandRec
  * host will send one, which it does only for the current turn's tasks (`isDoneNoticeDue`).
  */
 function awaitsDoneNotice(c: Session['ledger']['closed'][number], s: Session): boolean {
-  return c.doneNotification !== undefined || isDoneNoticeDue(c, s.ledger.turn)
+  return c.doneNotification !== undefined || isDoneNoticeDue(c, s)
 }
 
 const isDoneAwaited = (s: Session, row: string) => s.ledger.closed.some(c => c.id === row && awaitsDoneNotice(c, s))
@@ -162,7 +162,7 @@ export function pendingCommandRows(s: Session): string[] {
       (last.action === 'done' && !delivery && isDoneAwaited(s, row))
     return last.commandId && isWaiting ? [row] : []
   })
-  const closed = s.ledger.closed.flatMap(c => (c.commandId && isDoneNoticeDue(c, s.ledger.turn) ? [c.id] : []))
+  const closed = s.ledger.closed.flatMap(c => (c.commandId && isDoneNoticeDue(c, s) ? [c.id] : []))
 
   return [...rows, ...closed]
 }
@@ -339,7 +339,7 @@ export function blockRemoteDeferred<S extends Session>(s: S, id: string, row: st
   const delivery = last?.commandId === id ? last.delivery : undefined
   const unsent = unsentMessage(s, delivery)
   const isRowBlocked = delivery?.state === 'held' || unsent !== null
-  const unsentDone = s.ledger.closed.filter(c => c.commandId === id && c.item && isDoneNoticeDue(c, s.ledger.turn))
+  const unsentDone = s.ledger.closed.filter(c => c.commandId === id && c.item && isDoneNoticeDue(c, s))
   if (!isRowBlocked && unsentDone.length === 0) return s
   const failed: Delivery = { state: 'failed', reason }
   const reopened = isRowBlocked && last ? reopenedOnRefusal(s, row, last.at) : s

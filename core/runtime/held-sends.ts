@@ -345,11 +345,14 @@ async function wakeTracked<S extends Session>(
 ): Promise<void> {
   const first = current ?? (await host.read())
   if (host.isStopped?.(first)) return
-  if (first.presence.isTurnRunning || !first.ledger.closed.some(c => isDoneNoticeDue(c, first.ledger.turn))) return
+  if (first.presence.isTurnRunning || !first.ledger.closed.some(c => isDoneNoticeDue(c, first))) return
   const applied = await appliedIn(host, first)
   const check = async (s: S) =>
     doneWake(
-      { ...s.ledger, closed: s.ledger.closed.filter(c => !c.commandId || applied.has(c.commandId)) },
+      {
+        ...s,
+        ledger: { ...s.ledger, closed: s.ledger.closed.filter(c => !c.commandId || applied.has(c.commandId)) },
+      },
       {
         now: await host.now(),
         windowMs: host.settleWindowMs,
@@ -378,7 +381,7 @@ async function wakeTracked<S extends Session>(
       const last =
         previous?.kind === 'mark' && previous.action === 'done' && previous.at === closed.at
           ? previous
-          : recordPress('mark', 'done', 'Done', { now: closed.at, turnsStarted: s.presence.turnsStarted })
+          : recordPress('mark', 'done', 'Done', { now: closed.at, turnsStarted: s.presence.turnsStarted }, previous)
       lastActions[closed.id] = {
         ...last,
         ...(closed.commandId && { commandId: closed.commandId }),

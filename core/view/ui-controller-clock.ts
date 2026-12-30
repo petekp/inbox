@@ -1,3 +1,4 @@
+import { pressesOf } from '../domain/kept-presses'
 import { tintStepsAfter, titleTintEndsAt } from './arrivals'
 import { prMarkId } from './pr-rows'
 import { reviewWaitChangeAt } from './review-wait'
@@ -82,7 +83,7 @@ function noteChangesAt(ui: UiState, view: SessionView, now: number): number | nu
  * a file reads it again only at this time.
  */
 export function readWakeAt(ui: UiState, view: SessionView, now: number): number | null {
-  const lasts = Object.values(view.lastActions)
+  const lasts = Object.values(view.lastActions).flatMap(pressesOf)
   const settled = settledStates(view)
   const isFirstRead = ui.config.undoClock === 'first-read'
   const cursor = isRowTab(ui.tab) ? ui.selection[ui.tab] : null

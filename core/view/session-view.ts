@@ -12,6 +12,7 @@ import { prClearActions } from './pr-tab'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
 import { sendingIds } from '../domain/point-sends'
+import { withoutResults } from '../domain/kept-presses'
 import { isPrRowId, isReplyAction } from '../domain/presses'
 import { feedbackOf, prTabHoldSince } from './feedback'
 import { MARK_LEGEND } from './help'
@@ -35,7 +36,7 @@ import type { StatusPage } from './status-page'
 import type { Holds } from './timing'
 import type { OtherMachine } from '../domain/other-machine'
 import type { ShownTab } from './tabs'
-import type { LastAction, RowNote, Session, Turns } from '../../types'
+import type { LastAction, LocalResult, RowNote, Session, Turns } from '../../types'
 import { withDrawableText } from '../domain/text'
 
 export const PRESS_TIMEOUT_MS = 60_000
@@ -77,16 +78,11 @@ export type SessionView = InboxView & {
   drawnVersions: DrawnVersions
 }
 
-/** Drops a Local result pending for `PRESS_TIMEOUT_MS`, whose press will not finish, at the time `readWakeAt` gives. */
-function withoutStaleResult(last: LastAction, now: number): LastAction {
-  if (last.result?.state !== 'pending' || now - last.result.at < PRESS_TIMEOUT_MS) return last
-  const { result: _result, ...rest } = last
-
-  return rest
-}
-
+/** Drops each Local result pending for `PRESS_TIMEOUT_MS`, whose press will not finish, at the time `readWakeAt` gives. */
 function withoutStalePending(lastActions: Record<string, LastAction>, now: number): Record<string, LastAction> {
-  return Object.fromEntries(Object.entries(lastActions).map(([id, last]) => [id, withoutStaleResult(last, now)]))
+  const isStale = ({ state, at }: LocalResult) => state === 'pending' && now - at >= PRESS_TIMEOUT_MS
+
+  return Object.fromEntries(Object.entries(lastActions).map(([id, last]) => [id, withoutResults(last, isStale)]))
 }
 
 /**

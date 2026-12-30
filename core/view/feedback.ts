@@ -2,7 +2,8 @@ import type { LocalResult, RowNote, LastAction, Turns, Finding, PressKind } from
 import { isAwaitingReply, isFoldingPress } from '../domain/last-actions'
 import { isPrRowId, isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
-import { retryOf, isRepeatOf } from './pressed'
+import { isFailedPress, isMessagePress, pressesOf } from '../domain/kept-presses'
+import { retryOf } from './pressed'
 import { noteText } from './press-reducer'
 import { SETTLED_MS, pendingDeliveryAt, COMPARE_LIMIT_MS, queuedSentAt } from './timing'
 import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, responseLabel, STOPPED_REASON } from './rows'
@@ -23,8 +24,8 @@ export type Feedback =
   | { is: 'unconfirmed'; label: string; at: number; retry?: RowPress }
   | { is: 'notSent'; reason: string; retry: RowPress | null }
   /**
-   * An open, copy or scroll's result. `talkOutSince` is when the row's talk press began, while that press still waits on
-   * its reply under the result, so its button stays out.
+   * An open, copy or scroll's result. `talkOutSince` is when the row's latest talk press still waiting on its reply
+   * under the result began.
    */
   | { is: 'local'; result: LocalResult; talkOutSince?: number }
   | { is: 'note'; note: RowNote['note']; at: number }
@@ -65,6 +66,29 @@ export function prTabHoldSince(f: Feedback | null): number | null {
   return f?.is === 'working' && f.isHandoff === true ? null : pressUnderWaySince(f)
 }
 
+type Status = { press: LastAction; f: Feedback }
+
+const isWaiting = (f: Feedback): f is Extract<Feedback, { is: 'working' | 'sending' | 'queued' }> =>
+  f.is === 'working' || f.is === 'sending' || f.is === 'queued'
+
+/**
+ * The status a row shows of its presses' own, newest first. The latest open, copy or re-run covers a message. Then
+ * comes a message that failed after a later press, since the person has not been told. A press that is over gives way to
+ * an earlier one whose message nothing confirmed, then to one still under way.
+ */
+function shownOf(statuses: readonly Status[]): Feedback | null {
+  const [newest] = statuses
+  if (newest === undefined || newest.f.is === 'local') return newest?.f ?? null
+  const failed = statuses.find(({ press }) => isMessagePress(press) && isFailedPress(press))
+  const isOver = newest.f.is === 'done' || newest.f.is === 'stillOpen' || newest.f.is === 'noComparison'
+  const unconfirmed = statuses.find(({ f }) => f.is === 'unconfirmed')
+  const underWay = statuses.find(({ f }) => isWaiting(f) || f.is === 'local')
+  const earlier = isOver ? (unconfirmed ?? underWay) : undefined
+
+  return (failed ?? earlier ?? newest).f
+}
+
+/** What a row shows of its last action, whose presses each say their own status by `pressStatus`. */
 export function feedbackOf(
   id: string,
   last: LastAction | undefined,
@@ -73,18 +97,33 @@ export function feedbackOf(
   now: number,
   reportedAt?: number,
 ): Feedback | null {
-  const result = last?.result
-  if (note && now - note.at < SETTLED_MS && note.at >= Math.max(last?.at ?? 0, result?.at ?? 0))
+  if (note && now - note.at < SETTLED_MS && note.at >= Math.max(last?.at ?? 0, last?.result?.at ?? 0))
     return { is: 'note', note: note.note, at: note.at }
-  if (result && (result.state !== 'done' || now - result.at < SETTLED_MS)) {
-    const under =
-      last.kind === 'talk' ? feedbackOf(id, { ...last, result: undefined }, undefined, turns, now, reportedAt) : null
-    const isTalkOut = under?.is === 'working' || under?.is === 'sending' || under?.is === 'queued'
-    const talkOutSince = isTalkOut ? (under.is === 'sending' ? under.sentAt : under.at) : undefined
+  const statuses = pressesOf(last).flatMap((press): Status[] => {
+    const f = pressStatus(id, press, turns, now, reportedAt)
 
-    return { is: 'local', result, ...(talkOutSince === undefined ? {} : { talkOutSince }) }
+    return f ? [{ press, f }] : []
+  })
+  const shown = shownOf(statuses)
+  if (shown?.is !== 'local') return shown
+  const talk = statuses.flatMap(({ press, f }) => (press.kind === 'talk' && isWaiting(f) ? [f] : []))[0]
+  const talkOutSince = talk?.is === 'sending' ? talk.sentAt : talk?.at
+
+  return { ...shown, ...(talkOutSince === undefined ? {} : { talkOutSince }) }
+}
+
+/** What one press on row `id`, as `pressesOf` gives it, says by itself. Null once an open, copy or re-run is done and has shown it. */
+export function pressStatus(
+  id: string,
+  last: LastAction,
+  turns: Turns,
+  now: number,
+  reportedAt?: number,
+): Feedback | null {
+  if (last.kind === 'local') {
+    const { result } = last
+    return result && (result.state !== 'done' || now - result.at < SETTLED_MS) ? { is: 'local', result } : null
   }
-  if (!last || last.kind === 'local') return null
   const delivery = last.delivery
   const pending = pendingDeliveryAt(last, now)
   if (pending === 'waiting') return { is: 'queued', label: pressLabel('waiting', last), at: last.at }
@@ -144,24 +183,10 @@ export function feedbackIn(
   if (state.is === 'settled') return null
   const f = feedbackOf(id, last, note, turns, now, reportedAt)
   if (state.is !== 'held') return f
-  const isFailedReply = f?.is === 'notSent' && last !== undefined && isReplyAction(last.action) && last.at >= state.at
+  const isReplySince = last !== undefined && isReplyAction(last.action) && last.at >= state.at
+  const isFailedReply = f?.is === 'notSent' && isReplySince && isFailedPress(last)
 
   return f?.is === 'note' || isFailedReply ? f : { is: 'closed', label: state.label, at: state.at }
-}
-
-/**
- * The feedback a row's buttons read their press from: the row's feedback without its note. A note, such as a stale
- * press's, does not end a press that is out, so its button stays out and ignores another press.
- */
-export function pressFeedbackIn(
-  id: string,
-  state: RowState,
-  last: LastAction | undefined,
-  turns: Turns,
-  now: number,
-  reportedAt?: number,
-): Feedback | null {
-  return feedbackIn(id, state, last, undefined, turns, now, reportedAt)
 }
 
 export const fixLabel = (f: Pick<Finding, 'kind'>) => (f.kind === 'opportunity' ? 'Do it' : 'Fix')
@@ -258,7 +283,7 @@ export function rowAgeAt<T>(last: Feedback | null, arrivedAt: T): number | T {
   return last && hasAge(last) ? last.at : arrivedAt
 }
 
-function isPressOut(f: Feedback | null): boolean {
+export function isPressOut(f: Feedback | null): boolean {
   return (
     f?.is === 'working' ||
     f?.is === 'sending' ||
@@ -266,34 +291,6 @@ function isPressOut(f: Feedback | null): boolean {
     f?.is === 'unconfirmed' ||
     (f?.is === 'local' && f.result.state === 'pending')
   )
-}
-
-/** The id of the action whose press is out on a row, as `actionId` makes it, or null. */
-export function pressOutAction(last: LastAction | undefined, f: Feedback | null): string | null {
-  if (f?.is === 'local' && f.result.state !== 'pending' && f.talkOutSince !== undefined) return last?.action ?? null
-  if (!isPressOut(f)) return null
-
-  return (f?.is === 'local' ? f.result.action : last?.action) ?? null
-}
-
-/**
- * The id of the action whose button draws dim and ignores another press until its press settles. A press that reads
- * Not confirmed does not, since pressing again is how the person resends a message that may be lost. A reply never
- * does, since each one sends new words.
- */
-export function outAction(last: LastAction | undefined, f: Feedback | null): string | null {
-  const action = f?.is === 'unconfirmed' ? null : pressOutAction(last, f)
-
-  return action !== null && isReplyAction(action) ? null : action
-}
-
-/**
- * Whether a button reads "… again". A first press gains "again" only once it settles, so its button keeps its width
- * while the press is out. A repeat press keeps "again" throughout. An answer's button names what it sends, so it never
- * reads "again".
- */
-export function isAgain(last: LastAction | undefined, action: string, isOut: boolean): boolean {
-  return action !== 'answer' && isRepeatOf(last, action) && (!isOut || last?.isRepeat === true)
 }
 
 /** What a PR row's buttons read their presses from. */

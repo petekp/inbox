@@ -168,7 +168,7 @@ export async function wakeForHeldSends(m: PressRunCalls) {
     if (delivery?.state === 'held' && delivery.until > now) next = Math.min(next, delivery.until)
   const { ledger } = session
   for (const row of ledger.closed)
-    if (isDoneNoticeDue(row, ledger.turn) && row.at + SETTLED_MS > now) next = Math.min(next, row.at + SETTLED_MS)
+    if (isDoneNoticeDue(row, session) && row.at + SETTLED_MS > now) next = Math.min(next, row.at + SETTLED_MS)
 
   // Claude can hold the first submit until a turn ends. Arm the next deadline before waiting for that submit.
   if (next < Infinity) wakeAt(m, owner, now, next)

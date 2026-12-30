@@ -6,6 +6,7 @@ import { withMilestoneOfferSettled } from '../core/view/milestone-offer-settled'
 import { emptySession } from '../core/view/session-files'
 import { actionsOf } from '../core/view/action-plan'
 import { applyPress } from '../core/view/press-reducer'
+import { NO_PRESSES } from '../core/view/row-presses'
 
 type Approval = {
   action: string
@@ -78,7 +79,7 @@ function approvalProblem(ledger: Ledger, added: Item[], expected: Approval): str
   if (added.length !== 1 || item?.kind !== 'question') return 'expected one new approval question'
 
   const row = { id: item.id, item, finding: null, steps: [], otherMachine: null }
-  const answers = actionsOf(row, undefined, { is: 'open' }, null).filter(a => a.press.action === 'answer')
+  const answers = actionsOf(row, NO_PRESSES, { is: 'open' }).filter(a => a.press.action === 'answer')
   const affirmative = new RegExp(
     `^(?:yes|(?:yes,? )?(?:approve|go ahead|proceed|ok(?:ay)?|do it|${expected.option}))[.!]?$`,
     'i',

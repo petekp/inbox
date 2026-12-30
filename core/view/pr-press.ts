@@ -1,10 +1,12 @@
 import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { Effect } from './press-reducer'
 import type { PrActionId, RowPress } from '../domain/presses'
-import { isAgain, outAction, pressFeedbackIn, pressOutAction, WORKING_LABELS } from './feedback'
+import { WORKING_LABELS } from './feedback'
 import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
 import type { ActionEmphasis, SessionKey } from './rows'
 import type { Feedback, PressState } from './feedback'
+import { rowPresses } from './row-presses'
+import type { RowPresses } from './row-presses'
 import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
 import { failedSibling, isSameRun, runOf } from '../domain/pr-checks'
 import { checkKey } from '../domain/prs'
@@ -18,7 +20,6 @@ import {
   prNoun,
   prPageOf,
 } from '../domain/forge'
-import { PR_READ_WAIT_MS } from './timing'
 
 /** Fetches every PR the session tracks. */
 export const PR_REFRESH: Effect = { kind: 'refresh-prs', name: 'PRs' }
@@ -244,62 +245,18 @@ export type PrAction = {
 
 export type PlannedPrAction = Omit<PrAction, 'isOut'>
 
-/**
- * A row's last press, the actions of it that are still out, which read "… again" only once they settle, and the actions
- * that draw out, which `outAction` narrows. An open leaves the message under it in place, so both can be out. Any
- * other press takes the place of the one before it, which then counts as out no more.
- */
-export type LastPress = { last: LastAction | undefined; pressing: readonly string[]; out: readonly string[] }
-
-/**
- * Whether the PR view predates the end of the turn that followed a hand-off press: no fetch has read the PR since the
- * agent worked on it. A PR view saved before the inbox kept `fetchedAt` has no time to compare, so it counts as read.
- */
-export function isViewBeforeReply(last: LastAction | undefined, fetchedAt: number | undefined): boolean {
-  return last?.repliedAt !== undefined && fetchedAt !== undefined && fetchedAt <= last.repliedAt
-}
-
-/**
- * A hand-off press whose turn ended, whose PR no fetch has read since: the PR may still show the problem the agent
- * fixed. Its button stays out, without "again", until that fetch, or until `PR_READ_WAIT_MS` after the turn ended,
- * since a host with no PRs tab open fetches none.
- */
-function isAwaitingFreshRead(last: LastAction | undefined, fetchedAt: number | undefined, now: number): boolean {
-  return isViewBeforeReply(last, fetchedAt) && now - last!.repliedAt! < PR_READ_WAIT_MS
-}
-
 /** `fetchedAt` is when a fetch last read the PR the row belongs to. */
-export function lastPressOf(presses: PressState, rowId: string, fetchedAt?: number): LastPress {
-  const last = presses.lastActions[rowId]
-  const feedback = sentFeedback(rowId, last, presses)
-  const pressing = pressOutAction(last, feedback)
-  const isChecking = last?.kind === 'handoff' && pressing === null && isAwaitingFreshRead(last, fetchedAt, presses.now)
-  const running = last?.result?.state === 'pending' ? last.result.action : undefined
-  const beside = (action: string | null) => [action, running].filter(a => a !== null && a !== undefined)
-
-  return {
-    last,
-    pressing: beside(isChecking ? last.action : pressing),
-    out: beside(isChecking ? last.action : outAction(last, feedback)),
-  }
-}
-
-/** Where the message of a row's last press stands, whatever an open or a re-run on the row shows over it. */
-export function sentFeedback(
-  rowId: string,
-  last: LastAction | undefined,
-  { turns, now }: Pick<PressState, 'turns' | 'now'>,
-): Feedback | null {
-  return pressFeedbackIn(rowId, { is: 'open' }, last && { ...last, result: undefined }, turns, now)
+export function lastPressOf(presses: PressState, rowId: string, fetchedAt?: number): RowPresses {
+  return rowPresses(rowId, presses.lastActions[rowId], presses, { fetchedAt })
 }
 
 const AGAIN = ' again'
 
-export function again(row: LastPress, action: PrActionId, label: string): string {
-  return isAgain(row.last, action, row.pressing.includes(action)) ? `${label}${AGAIN}` : label
+export function again(row: RowPresses, action: PrActionId, label: string): string {
+  return row.again.includes(action) ? `${label}${AGAIN}` : label
 }
 
-export function withOut(row: LastPress, actions: PlannedPrAction[]): PrAction[] {
+export function withOut(row: RowPresses, actions: PlannedPrAction[]): PrAction[] {
   return actions.map(a => ({ ...a, isOut: row.out.includes(a.press.action) }))
 }
 
@@ -309,8 +266,8 @@ export function withOut(row: LastPress, actions: PlannedPrAction[]): PrAction[] 
  */
 export type PrPlan = { actions: PrAction[]; sessionKey: SessionKey | null }
 
-export function prPlan(row: LastPress, actions: PrAction[], outside: OutsideSession | null): PrPlan {
-  const delivery = row.last?.delivery
+export function prPlan(row: RowPresses, actions: PrAction[], outside: OutsideSession | null): PrPlan {
+  const delivery = row.sent?.delivery
   const reason = delivery?.state === 'failed' ? delivery.reason : null
   const shown = isRetryRefused(reason, outside) ? actions.filter(a => a.isRetry !== true) : actions
 
