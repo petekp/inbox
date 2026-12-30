@@ -1,7 +1,13 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { ANSWER_REACH_PT, CONTROL_REACH_PT, LINE_LEADING_PT, OPEN_TRUNK_TOP_PT } from '../../core/view/layout'
+import {
+  ANSWER_REACH_PT,
+  CONTROL_REACH_PT,
+  LINE_LEADING_PT,
+  OPEN_TRUNK_TOP_PT,
+  WIDEST_AGES,
+} from '../../core/view/layout'
 import { HELD_STEP_LINES } from '../../core/view/projects-page'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
@@ -139,12 +145,6 @@ export function rowEl(r: RowBlock, p: Paint): Element {
 /** A row's title text, in the width its line has left. */
 const titleBoxEl = (r: RowBlock, text: Element): Element =>
   h_flex().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text)
-
-/**
- * The widest forms an age takes in its first 99 minutes, as `shortAgo` writes it: "now", and two digits before "m",
- * the widest of its units. An hour or day age has at most two digits for 99 days.
- */
-const WIDEST_AGES = ['now', '00m']
 
 /** Each word of a row's title on a line of its own, so its width is the widest word's. */
 const widestWordEl = (r: RowBlock, p: Paint): Element =>
