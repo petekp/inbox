@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
 import { ROW_COPY } from '../../core/view/rows'
-import { sessionView } from '../../core/view/session-view'
-import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { PRESS_TIMEOUT_MS, sessionView } from '../../core/view/session-view'
+import { FOLD_QUIET_MS, NO_HOLDS, PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import { DEMO_REPLY_MS, freshUi } from '../../core/view/ui-controller-types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
@@ -230,15 +230,132 @@ test('a reply’s draft stays while its press is out, and leaves once the sessio
   expect(Object.values(kept.drafts).map(d => d.text)).toEqual([])
 })
 
-test('a row the person dismisses keeps its Undo in place, and the cursor moves to the next waiting row at once, though the panel reads the change only after the press answers', async () => {
-  const { panel } = open({ onChange: () => () => {} })
+test.each(['accepted', 'refused'])(
+  'Dismiss moves the cursor and Undo shows Sending on that row until %s',
+  async outcome => {
+    const { panel, source, runFor } = open({ onChange: () => () => {} })
+    await panel.start()
+    panel.handleInput('x')
+    await runFor(PRESS_GUARD_MS)
+    const title = 'Dismiss a glance with a pinch'
+    const lines = panel.render(200)
+    const at = lines.findIndex(l => l.includes(title))
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(lines[at + 1]).toContain('u Undo')
+    expect(lines.find(l => l.includes('❯'))).toContain('Bring a dismissed glance back')
+
+    const deliver = source.press
+    let release = () => {}
+    const held = new Promise<void>(resolve => (release = resolve))
+    source.press = async (...args) => {
+      await held
+      return outcome === 'accepted' ? deliver(...args) : NOT_SENT
+    }
+    panel.handleInput('u')
+    const pending = panel.render(200)
+    expect(pending[at]).toContain(title)
+    expect(pending[at]).toContain('Sending…')
+    expect(pending[at + 1]).toBe(lines[at + 1])
+    await runFor(PRESS_GUARD_MS)
+    const narrow = panel.render(30)
+    expect(narrow.find(l => l.includes('Dismiss'))).toContain('Sending…')
+    expect(panel.render(16).join('\n')).toContain('Sending…')
+    await runFor(SETTLED_MS)
+    expect(panel.render(200).find(l => l.includes(title))).toContain('Sending…')
+    release()
+    await flush()
+    const restored = panel.render(200)
+    if (outcome === 'accepted') expect(restored.join('\n')).toContain(title)
+    else expect(restored.join('\n')).toContain('omp is busy')
+    expect(restored.join('\n')).not.toContain('Sending…')
+    expect(restored.join('\n')).not.toContain('u Undo')
+  },
+)
+
+test('a short panel reveals the pending Undo until the next navigation key', async () => {
+  const { panel, source, runFor } = open({}, 19)
   await panel.start()
   panel.handleInput('x')
+  await runFor(PRESS_GUARD_MS)
+  source.press = () => new Promise(() => {})
+  const lines = () => panel.render(42).join('\n')
+  expect(lines()).toContain('Bring a dismissed')
+  panel.handleInput('u')
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  await runFor(PRESS_GUARD_MS)
+  for (const key of ['u', 'unbound']) {
+    panel.handleInput(key)
+    expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  }
+  panel.handleInput('j')
+  expect(lines()).toMatch(/❯.*Show glances/)
+  expect(lines()).not.toContain('Sending…')
+  panel.dispose()
+})
+
+test('an action key reveals the row hidden by a pending Undo before it can act on that row', async () => {
+  const { panel, source, runFor, pressed } = open({}, 19)
+  await panel.start()
+  panel.handleInput('x')
+  await runFor(PRESS_GUARD_MS)
+  const lines = () => panel.render(42).join('\n')
+  const task = 'Check the glances outdoors'
+  const selected = /❯.*Check the glances outdoors/
+  for (let i = 0; i < 8 && !selected.test(lines()); i++) panel.handleInput('j')
+  expect(lines()).toMatch(selected)
+  const deliver = source.press
+  source.press = (...args) => (args[0].action === 'undo' ? new Promise(() => {}) : deliver(...args))
+  panel.handleInput('u')
+  await runFor(PRESS_GUARD_MS)
+  expect(lines()).toContain('Sending…')
+  expect(lines()).not.toContain(task)
+  panel.handleInput('x')
+  expect(lines()).toMatch(selected)
+  expect(pressed).toEqual([{ action: 'dismiss', id: 'd11' }])
+  panel.handleInput('x')
   await flush()
+  const updated = await source.screen({ ...NO_HOLDS, shownSince: 0 }, {})
+  expect(updated.view.needsYou.tasks.find(t => t.title.includes(task))?.state.is).toBe('settled')
+  expect(pressed.at(-1)).toMatchObject({ action: 'dismiss', id: 'd16' })
+  panel.dispose()
+})
+
+test('a read started before Undo cannot hide it, and a timed-out Undo releases the dismissed row', async () => {
+  let refresh = () => {}
+  const { panel, source, advance, runFor } = open({
+    onChange: listener => {
+      refresh = listener
+      return () => {}
+    },
+  })
+  await panel.start()
+  panel.handleInput('x')
+  await runFor(PRESS_GUARD_MS)
+  const screen = source.screen
+  let release = () => {}
+  const held = new Promise<void>(resolve => (release = resolve))
+  let reading = false
+  source.screen = async (...args) => {
+    reading = true
+    await held
+    return screen(...args)
+  }
+  source.press = () => new Promise(() => {})
+  refresh()
+  expect(reading).toBe(true)
+  panel.handleInput('u')
+  const lines = () => panel.render(100).join('\n')
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  advance(SETTLED_MS)
+  release()
   await flush()
-  const lines = panel.render(200)
-  expect(lines[lines.findIndex(l => l.includes('Dismiss a glance with a pinch')) + 1]).toContain('Undo')
-  expect(lines.find(l => l.includes('❯'))).toContain('Bring a dismissed glance back')
+  expect(lines()).toMatch(/Dismiss a glance[^\n]*Sending…/)
+  await runFor(PRESS_TIMEOUT_MS - SETTLED_MS - 1)
+  expect(lines()).toContain('Sending…')
+  await runFor(1)
+  expect(lines()).toContain('Bring a dismissed')
+  expect(lines()).not.toMatch(/Dismiss a glance|u Undo|Sending…/)
+  panel.dispose()
 })
 
 test('a panel closed while Help shows opens again on its tab, not on Help', async () => {

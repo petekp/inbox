@@ -7,7 +7,7 @@ import { asksStop, READING_TEXT } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { ShownTab } from '../../core/view/tabs'
 import { notesOf, restoredUi } from '../../core/view/ui-controller'
-import { holdsOf } from '../../core/view/ui-controller-reply'
+import { expirePresses, holdsOf } from '../../core/view/ui-controller-reply'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import type { HostFacts, SettledOutcome, UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { RowNote } from '../../types'
@@ -117,7 +117,7 @@ export function createPanel(deps: PanelDeps): Panel {
    * it answers, so that screen shows the change while the press still counts as out, and a close the person pressed
    * moves the cursor at once.
    */
-  const settled: UiEvent[] = []
+  const settled: Extract<UiEvent, { type: 'press-settled' }>[] = []
   /**
    * The panel's height while it is open: its tallest tab's when it opens, and after that only taller, so the session
    * above it stays still as tabs switch and rows grow or close.
@@ -189,6 +189,18 @@ export function createPanel(deps: PanelDeps): Panel {
     await refresh()
   }
 
+  function screenHolds(): Holds {
+    const now = deps.now()
+    let reading = screen ? expirePresses(ui, screen.view, now) : ui
+    if (settled.length) {
+      const pressesOut = { ...reading.pressesOut }
+      for (const { pressId } of settled) delete pressesOut[pressId]
+      reading = { ...reading, pressesOut }
+    }
+    const holds = holdsOf(reading, now)
+    return { ...holds, undoShown: holds.undoOut }
+  }
+
   /** Reads the session's latest screen, applies the answers to presses since the last read, and draws. */
   async function refresh(): Promise<void> {
     if (isDisposed) return
@@ -204,8 +216,16 @@ export function createPanel(deps: PanelDeps): Panel {
         return
       }
     }
-    const next = await source.screen(holdsOf(ui, deps.now()), notesOf(ui)).catch(() => null)
+    const requested = ui.pressesOut
+    const holds = screenHolds()
+    const next = await source.screen(holds, notesOf(ui)).catch(() => null)
     if (mine !== version || isDisposed) return
+    const undoMayHaveChanged = requested !== ui.pressesOut || (holds.undoOut?.length ?? 0) > 0
+    if (next && undoMayHaveChanged) {
+      const before = holds.undoOut ?? []
+      const current = screenHolds().undoOut ?? []
+      if (before.length !== current.length || current.some((id, i) => id !== before[i])) return refresh()
+    }
     if (next === null) {
       if (screen && !screen.isReadFailed) {
         screen = withScreenReadFailed(screen)

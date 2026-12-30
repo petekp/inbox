@@ -274,6 +274,9 @@ function planKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Line
   if (key === FOLD_ALL_KEY) return { events: [{ type: 'fold-all', isOpening: null } as UiEvent] }
   if (isPage) return {}
   const plan: KeyPlan = rowTabKey(screen, ui, lines, selected, key, now)
+  const actsOnHiddenRow =
+    ui.rowScroll.undoHidesSelection && !isStepKey(key) && key !== UNDO_KEY && (plan.events || plan.press || plan.patch)
+  if (actsOnHiddenRow) return { patch: { focus: null } }
   // The drawn line becomes the cursor's row first, so the controller acts on the row the person sees.
   const isPinned = selected === null || selected.id === cursorOf(ui)
   const pin: UiEvent[] = isPinned ? [] : [{ type: 'select', tab: ui.tab, id: selected.id, by: 'key' }]
@@ -300,10 +303,18 @@ export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: nu
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: 'list-input' } as UiEvent]
   const result = applyEvents(screen, ui, events, now)
   const local = plan.patch ?? {}
+  const pressed = result.ui.pressesOut[ui.nextPressId]
+  const isUndo = pressed?.action === 'undo' || pressed?.action === 'pr-undo'
+  const keepsUndo =
+    !plan.patch &&
+    !plan.press &&
+    events.every(e => e.type === 'list-input' || e.type === 'select' || e.type === 'undo-key')
+  const undoId = isUndo ? pressed.rowId : keepsUndo ? ui.rowScroll.undoId : null
+  const rowScroll = local.rowScroll ?? { ...ui.rowScroll, up: 0 }
 
   return {
     ...result,
-    ui: { ...result.ui, rowScroll: { ...ui.rowScroll, up: 0 }, ...local },
+    ui: { ...result.ui, ...local, rowScroll: { ...rowScroll, undoId } },
     ...(plan.press ? { press: plan.press } : {}),
     ...(plan.close ? { close: true as const } : {}),
   }
