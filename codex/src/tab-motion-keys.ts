@@ -1,4 +1,4 @@
-import type { StepsFold } from '../../core/view/steps-left'
+import type { StepsFold } from '../../core/view/steps-other'
 
 export const statusRowMotion = (id: string) => `status-${id}`
 export const goalLineMotion = (id: string) => `goal-${id}`

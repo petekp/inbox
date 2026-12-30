@@ -1,6 +1,8 @@
 import { cellWidth } from '../../core/domain/text'
 import { stepClock, steppedTitleTint } from '../../core/view/arrivals'
 import { resumeOf } from '../../core/view/banners'
+import type { PrLine } from '../../core/view/pr-line'
+import { prParts } from '../../core/view/pr-line-parts'
 import { leastNameRoom } from '../../core/view/steps-owner'
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
@@ -8,7 +10,8 @@ import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import type { StatusRow } from '../../core/view/status-page'
 import { goalEditOf } from '../../core/view/status-keys'
 import { CONTINUE_KEYS_ID, looseAskKeys } from '../../core/view/steps-keys'
-import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
+import type { LooseAskRow, StepRow, StepsPage } from '../../core/view/steps-left'
+import type { StepsFold } from '../../core/view/steps-other'
 import { isNoteOpen } from '../../core/view/steps-note'
 import type { NoteChoice, StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
@@ -26,23 +29,30 @@ import {
   PAGE_TEXT_AT,
   pageButtonLines,
   pageLine,
-  pageRoom,
-  pageText,
   partHeading,
   withTree,
 } from './panel-page'
 import { statusFieldLines } from './panel-status-field'
-import { indented, indentedWithReason, spread } from './panel-text'
+import { numberCell, numberCells, otherPrsLines, prPartLines, withEnd } from './panel-pr-line'
+import { indented, indentedWithReason, pageText, visibleLength } from './panel-text'
 import type { PanelScreen, PanelUi } from './panel'
 
 const BLANK: Entry = { kind: 'note', text: '' }
 
-const entry = (id: string | null, draw: (d: Draw, isSelected: boolean) => string[], seen: string[] = []): Entry => ({
+const entry = (id: string | null, draw: (d: Draw, isSelected: boolean) => string[]): Entry => ({
   kind: 'page',
-  id,
-  seen,
-  draw,
+  ids: id === null ? [] : [id],
+  seen: [],
+  draw: (d, selectedId) => draw(d, selectedId !== null),
 })
+
+/** Lines that draw `prs`, each a target of its own, beside the row's own `id` when it has buttons. */
+const prEntry = (
+  id: string | null,
+  prs: readonly PrLine[],
+  draw: (d: Draw, selectedId: string | null) => string[],
+  seen: string[] = [],
+): Entry => ({ kind: 'page', ids: [...(id === null ? [] : [id]), ...prs.map(pr => pr.id)], seen, draw })
 
 /** The Status page's lines in the shared order: the goal, the summary and note, the steps, then what else there is. */
 export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
@@ -50,7 +60,9 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   const seen = seenByLine(page)
   const isUnfolded = (id: string) => ui.statusUnfolded.includes(id)
   const rowEntries = (rows: StatusRow[]): Entry[] =>
-    rows.map(r => entry(r.id, (d, isSelected) => drawPageRow(r, d, isSelected), seen.get(r.id)))
+    rows.map(r =>
+      prEntry(r.id, r.kind === 'subject' ? (r.prs ?? []) : [], (d, at) => drawPageRow(r, d, at), seen.get(r.id)),
+    )
   const foldEntries = (fold: StepsFold): Entry[] => {
     const isOpen = isUnfolded(fold.id)
     const line = entry(fold.id, (d, isSelected) =>
@@ -61,9 +73,10 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   }
   const steps = page.steps.flatMap((step, at): Entry[] => [
     at === 0 ? BLANK : gapUnder(page.steps[at - 1]),
-    entry(null, d => stepLines(step, d), seen.get(step.id)),
+    prEntry(null, step.prs, (d, selectedId) => stepLines(step, d, selectedId), seen.get(step.id)),
     ...rowEntries(step.rows),
   ])
+  const { otherPrs } = page
   const lastStep = page.steps.at(-1)
   const done = page.done === null ? [] : [lastStep ? gapUnder(lastStep) : BLANK, ...foldEntries(page.done)]
 
@@ -80,13 +93,16 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
     ...(page.other === null
       ? []
       : [partEntry(page.other.text), ...rowEntries(page.other.rows), ...page.other.folds.flatMap(foldEntries)]),
+    ...(otherPrs === null
+      ? []
+      : [BLANK, prEntry(null, otherPrs.prs, (d, selectedId) => otherPrsLines(otherPrs, PAGE_TEXT_AT, d, selectedId))]),
   ]
 }
 
 /** A blank line under a step that draws more than its name line. */
 const gapUnder = (above: StepRow | undefined): Entry =>
   entry(null, d => {
-    const isTall = above !== undefined && (above.rows.length > 0 || stepLines(above, d).length > 1)
+    const isTall = above !== undefined && (above.rows.length > 0 || stepLines(above, d, null).length > 1)
 
     return isTall ? [''] : []
   })
@@ -192,11 +208,16 @@ function choiceEntry(choice: NoteChoice): Entry {
   })
 }
 
-/** A step's name, with whom it waits on at the right end of its first line, then where it stands. */
-function stepLines(step: StepRow, d: Draw): string[] {
+/**
+ * A step's name, with whom it waits on and its PR's number at the right end of its first line, then where it and its PRs
+ * stand.
+ */
+function stepLines(step: StepRow, d: Draw, selectedId: string | null): string[] {
   const { width, now, ui, style: s } = d
   const { owner } = step
-  const full = pageRoom(PAGE_MARK_AT, width)
+  const { number, lines: parts } = prParts(step.text, step.prs)
+  const endCells = number === null ? 1 : numberCells(number)
+  const full = Math.max(1, width - PAGE_TEXT_AT - endCells)
   const beside = owner ? full - cellWidth(owner.text) - 2 : full
   const isOwnerBeside = beside >= leastNameRoom(step.name, cellWidth)
   const clock = stepClock(new Map(Object.entries(ui.closedSeen)), step)
@@ -205,12 +226,15 @@ function stepLines(step: StepRow, d: Draw): string[] {
   const [first = '', ...rest] = pageText(step.name, isOwnerBeside ? beside : full, STATUS_TEXT_LINES, paintName)
   const paintOwner = (text: string) => (owner?.tone ? s.tone(owner.tone, text) : s.dim(text))
   const head = `${' '.repeat(PAGE_MARK_AT)}${paintMark(step, now, s)} ${first}`
-  const named =
-    owner && isOwnerBeside
-      ? [spread(head, `${paintOwner(owner.text)} `, width), ...rest.map(l => ' '.repeat(PAGE_TEXT_AT) + l)]
-      : [head, ...[...rest, ...(owner ? [paintOwner(owner.text)] : [])].map(l => ' '.repeat(PAGE_TEXT_AT) + l)]
-  const text = step.text === null ? [] : indented(step.text, PAGE_TEXT_AT, width, STATUS_TEXT_LINES, s.dim)
-  const lines = [...named, ...text]
+  const ownerEnd = owner && isOwnerBeside ? paintOwner(owner.text) : ''
+  const numberEnd = number === null ? ' ' : numberCell(number, d, selectedId)
+  const end = { text: `${ownerEnd}${numberEnd}`, cells: visibleLength(ownerEnd) + endCells }
+  const hasEnd = ownerEnd !== '' || number !== null
+  const lines = [
+    hasEnd ? withEnd({ text: head, cells: visibleLength(head) }, end, width) : head,
+    ...[...rest, ...(owner && !isOwnerBeside ? [paintOwner(owner.text)] : [])].map(l => ' '.repeat(PAGE_TEXT_AT) + l),
+    ...prPartLines(parts, step.prs, PAGE_TEXT_AT, d, selectedId),
+  ]
 
   return step.rows.length > 0 ? withTree(lines, PAGE_MARK_AT, null, '│', s) : lines
 }

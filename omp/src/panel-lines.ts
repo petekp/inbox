@@ -27,6 +27,7 @@ import type { BannerView } from '../../core/view/banners'
 import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { Feedback } from '../../core/view/feedback'
 import type { HelpKey, LegendEntry } from '../../core/view/help'
+import type { StatusKey } from '../../core/view/status-keys'
 import type { PanelPress, PanelScreen, PanelUi, Tone } from './panel'
 
 export const AGENT = 'omp'
@@ -132,6 +133,16 @@ export type Line = {
   isSending?: boolean
 }
 
+/** A Status key as a button, with the letter that presses it while its target is selected. */
+export const keyFace = (k: StatusKey, isSelected: boolean): ButtonFace => ({
+  label: k.label,
+  key: isSelected ? k.hotkey : null,
+  isRecommended: false,
+  isFollowUp: false,
+  ...(k.emphasis === 'quiet' ? { isQuiet: true } : {}),
+  ...(k.isOut ? { isOut: true } : {}),
+})
+
 export type Entry =
   /** A heading and a row with `at` draw that many cells in, as a PR's sections do under its number. */
   | { kind: 'heading'; text: string; count?: number; aside?: string; at?: number }
@@ -139,10 +150,11 @@ export type Entry =
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
   | { kind: 'row'; line: Line; at?: number }
   /**
-   * A part of the Status page. `id` names the Status target whose buttons or fold it draws, or is null. `seen` lists the
-   * steps and work a look counts as seen while its first line shows.
+   * A part of the Status page. `ids` names the Status targets whose buttons or fold it draws, one for each PR on a step,
+   * and `selectedId` is the one of them the keys work on. `seen` lists the steps and work a look counts as seen while its
+   * first line shows.
    */
-  | { kind: 'page'; id: string | null; seen: string[]; draw: (d: Draw, isSelected: boolean) => string[] }
+  | { kind: 'page'; ids: string[]; seen: string[]; draw: (d: Draw, selectedId: string | null) => string[] }
   | { kind: 'banner'; banner: BannerView }
   /** A key Help lists, starting at cell `at`, its keys padded to `column`. */
   | { kind: 'key'; key: HelpKey; at: number; column: number }

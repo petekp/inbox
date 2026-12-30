@@ -72,6 +72,8 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     hasChildren: false,
     foldOpen: true,
     actions: [],
+    numbers: [],
+    failure: '',
     ask: '',
     ...values,
   }

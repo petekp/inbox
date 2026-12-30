@@ -6,20 +6,20 @@ import { FIX_REF } from '../../tests/session-helpers'
 import { openStatus } from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
-test('Ask again on a PR line reads the PR first at the press with no button, and comes back with the reason when the press fails', async context => {
+test('Ask again on a PR line draws its button out from the press, and comes back with the reason when the press fails', async context => {
   await inTab(
     async ({ state, settle, after, answerPresses }) => {
       Object.assign(state, withLateReview(state, Date.now()))
       await openStatus({}, settle, after)
       const pageText = () => document.querySelector('main')?.textContent ?? ''
       const button = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Ask again')
-      assert.match(pageText(), /No\sreview\sfor\s1\sday/)
+      assert.match(pageText(), /Waiting\son\sa\sreviewer\s·\s1d/)
       const ask = button()
       if (!ask) throw new Error('the Status draws no Ask again')
 
       ask.click()
       await settle()
-      assert.match(pageText(), /Refreshing\sPR\s#12…/)
+      assert.match(pageText(), /Asking\sfor\sa\sreview…/)
       assert.equal(button() === undefined, true)
 
       state.lastActions = {

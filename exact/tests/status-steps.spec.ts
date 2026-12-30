@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { DOT } from '../../core/view/rows'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { LastAction, Session } from '../../types'
-import { REVIEW_LINE, withLateReview } from '../../tests/review-ask-session'
+import { REVIEW_STEP, withLateReview } from '../../tests/review-ask-session'
 import { FIX_REF } from '../../tests/session-helpers'
 import { missingTexts } from '../../tests/view-contract'
 import { contractSessions } from '../../tests/view-contract-sessions'
@@ -64,7 +65,15 @@ const shownTexts = (s: Snapshot): string =>
           ...s.statusSince.decided.flatMap(c => [c.text, c.why, c.label, c.note]),
         ]
       : []),
-    ...s.statusRows.flatMap(r => [r.title, r.stall, r.detail, r.merged, r.was]),
+    ...s.statusRows.flatMap(r => [
+      r.title,
+      r.stall,
+      r.failure,
+      r.detail,
+      r.merged,
+      r.was,
+      ...r.numbers.map(n => n.text),
+    ]),
   ].join('\n')
 
 function sessionNamed(name: string): Session {
@@ -192,22 +201,23 @@ test('fold all shuts the note that opens by itself, and opens it again', async (
   ])
 })
 
-test('a PR whose review is a day late offers Ask again only on a host that takes it', async () => {
+test('a step’s PR opens from its number, and one whose review is a day late offers Ask again only on a host that takes it', async () => {
   const s = withLateReview(emptySession(), NOW)
   const lineIn = ({ snapshot }: Awaited<ReturnType<typeof project>>) => {
-    const row = snapshot.statusRows.find(r => r.id === REVIEW_LINE)
-    if (!row) throw new Error('the snapshot has no line for the PR')
+    const row = snapshot.statusRows.find(r => r.id === REVIEW_STEP)
+    if (!row) throw new Error('the snapshot has no line for the step')
 
     return row
   }
   const taken = await project(s)
   const line = lineIn(taken)
-  expect(line.stall).toBe('No review for 1 day')
+  const [number] = line.numbers
+  expect([line.detail, number?.text]).toEqual([`Waiting on a reviewer${DOT}1d`, '#12'])
+  expect(taken.allowed.get(number?.key ?? '')?.press).toEqual({ action: 'pr-open', ref: FIX_REF })
   const ask = line.actions.find(a => a.label === 'Ask again')
   expect(taken.allowed.get(ask?.key ?? '')?.press).toEqual({ action: 'pr-ask-review', ref: FIX_REF })
 
   const olderActions = RESUMING_REMOTE_ACTIONS.filter(a => a !== 'pr-ask-review')
   const older = lineIn(await project(s, [], olderActions))
-  expect(older.stall).toBe('No review for 1 day')
-  expect(older.actions.map(a => a.label)).toEqual(['View PR'])
+  expect([older.detail, older.actions, older.numbers.length]).toEqual([`Waiting on a reviewer${DOT}1d`, [], 1])
 })

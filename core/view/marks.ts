@@ -2,6 +2,8 @@ import { CLOSED_MARKS, PR_MARKS, SUBJECT_MARKS, TASK_MARK } from './help'
 
 /** The mark of a step that opens something. */
 export const OPENS_MARK = '↗'
+/** What takes its place for a moment once the thing has opened. */
+export const OPENED_MARK = '✓'
 
 const NO_BREAK_SPACE = String.fromCharCode(0xa0)
 

@@ -4,18 +4,19 @@ import { looseAskKeys } from '../../core/view/steps-keys'
 import type { StatusRow } from '../../core/view/status-page'
 import { isNoteOpen } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
-import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
+import type { LooseAskRow, StepRow, StepsPage } from '../../core/view/steps-left'
+import type { StepsFold } from '../../core/view/steps-other'
 import { deliveryLabel } from '../../core/view/rows'
 import { STOP_ID } from './draw-stop'
 import { button } from './blocks'
-import type { Block, Button } from './blocks'
+import type { Block, Button, StatusLine } from './blocks'
 import { emptyStatusBlock, goalHeadBlocks, headNote, keyButtons, listBlocks, markOf, underLines } from './draw-status'
-import type { StatusUi } from './draw-status'
+import type { ListUi, StatusUi } from './draw-status'
+import { otherPrsBlocks, withPrs } from './draw-status-pr'
 
 const SENT_LABEL = `✓ ${CONTINUED_LABEL}`
 
-type FoldsUi = Pick<StatusUi, 'isUnfolded'>
-type StepsUi = FoldsUi &
+type StepsUi = ListUi &
   Pick<StatusUi, 'goalField' | 'choiceField'> & { canContinue: boolean; canChangeChoices: boolean }
 
 /** What the page shows between the goal's bar and its steps: the summary with Tell the agent to continue, and the note. */
@@ -76,30 +77,30 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
   return blocks
 }
 
-function stepBlocks(s: StepRow, ui: FoldsUi): Block[] {
-  return [
-    {
-      kind: 'status',
-      id: s.id,
-      depth: 0,
-      mark: markOf(s.mark, s.tone, s.isRunning),
-      name: s.name,
-      isBold: false,
-      nameLevel: 'plain',
-      stall: null,
-      changedAwayAt: s.changedAwayAt,
-      ...(s.owner ? { owner: s.owner } : {}),
-      under: underLines(s.text === null ? null : { text: s.text, level: 'muted' }, null),
-      buttons: [],
-      ...(s.rows.length > 0 ? { tree: [{ depth: 0, is: 'down' as const }] } : {}),
-    },
-    ...rowsOf(s.rows, ui),
-  ]
+function stepBlocks(s: StepRow, ui: ListUi): Block[] {
+  const line: StatusLine = {
+    kind: 'status',
+    id: s.id,
+    depth: 0,
+    mark: markOf(s.mark, s.tone, s.isRunning),
+    name: s.name,
+    isBold: false,
+    nameLevel: 'plain',
+    stall: null,
+    changedAwayAt: s.changedAwayAt,
+    ...(s.owner ? { owner: s.owner } : {}),
+    under: [],
+    buttons: [],
+    ...(s.rows.length > 0 ? { tree: [{ depth: 0, is: 'down' as const }] } : {}),
+  }
+  const text = s.text === null ? null : { text: s.text, level: 'muted' as const }
+
+  return [...withPrs(line, text, s.prs, ui.effectsOf), ...rowsOf(s.rows, ui)]
 }
 
-const rowsOf = (rows: StatusRow[], ui: FoldsUi): Block[] => listBlocks(rows, ui.isUnfolded).flat()
+const rowsOf = (rows: StatusRow[], ui: ListUi): Block[] => listBlocks(rows, ui).flat()
 
-function foldBlocks(fold: StepsFold, ui: FoldsUi): Block[] {
+function foldBlocks(fold: StepsFold, ui: ListUi): Block[] {
   const isOpen = ui.isUnfolded(fold.id)
 
   return [
@@ -129,7 +130,7 @@ const partHead = (id: string, text: string | null): Block[] => [
 /** The parts after the steps: what else needs the person, the finished work they lack, then the other work. */
 export const partBlocks = (
   { needsYou, notIn, other }: Pick<StepsPage, 'needsYou' | 'notIn' | 'other'>,
-  ui: FoldsUi,
+  ui: ListUi,
 ): Block[] => [
   ...(needsYou === null
     ? []
@@ -163,5 +164,6 @@ export function stepsBlocks(view: SessionView, ui: StepsUi): Block[] {
     ...steps,
     ...done,
     ...parts,
+    ...(page.otherPrs ? otherPrsBlocks(page.otherPrs, ui.effectsOf) : []),
   ]
 }

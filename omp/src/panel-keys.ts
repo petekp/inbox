@@ -7,7 +7,7 @@ import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { steppedIndex } from '../../core/view/action-plan'
 import { firstWaiting } from '../../core/view/open-row'
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
-import { GOAL_KEYS_ID } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, isPrLinePress } from '../../core/view/status-keys'
 import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { reduceUi } from '../../core/view/ui-controller'
 import { collapsedOf, isGuardedPress } from '../../core/view/ui-controller-selection'
@@ -383,7 +383,7 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
       patch: { focus: null, pageReveal: row.id },
     }
 
-  if (press.action === 'pr-ask-review')
+  if (isPrLinePress(press))
     return {
       events: [select(row.id), { type: 'press', press, by: 'key' }],
       patch: { focus: null, pageReveal: row.id },

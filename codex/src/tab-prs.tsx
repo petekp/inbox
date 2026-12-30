@@ -174,7 +174,7 @@ function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; 
   const bodyClass = !was ? 'pr-body' : settled ? 'pr-body pr-was-open closing' : 'pr-body closing'
 
   return (
-    <section class={b.leftSettled ? 'pr-entry swaps-form' : 'pr-entry'} data-id={id} data-motion={prBlockMotion(id)}>
+    <section class={b.leftSettled ? 'pr-entry swaps-form' : 'pr-entry'} data-motion={prBlockMotion(id)}>
       <div class="pr-entry-content">
         {settled ? (
           <SettledPr key="settled" pr={b.pr} state={settled} isGoing={b.isLeaving} />

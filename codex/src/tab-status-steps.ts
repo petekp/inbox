@@ -3,7 +3,8 @@ import type { GoalBar } from '../../core/view/goal-bar'
 import { deliveryLabel } from '../../core/view/rows'
 import { goalEditOf } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
-import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
+import type { LooseAskRow, StepRow, StepsPage } from '../../core/view/steps-left'
+import type { OtherPrs, StepsFold } from '../../core/view/steps-other'
 import { isNoteOpen } from '../../core/view/steps-note'
 import type { StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
@@ -18,9 +19,12 @@ import type { DrawnFolded } from './tab-work-fold-steps'
 
 type WorkFold = Extract<StatusRow, { kind: 'work-fold' }>
 
-/** A row of the page's lists. A subject row draws one of the goal's steps when it has `step`. */
+/**
+ * A row of the page's lists. A subject row draws one of the goal's steps when it has `step`, and the line of PRs that
+ * belong to no work when it has `otherPrs`.
+ */
 export type StatusListRow =
-  (Exclude<StatusRow, WorkFold> & { step?: StepRow }) | (Omit<WorkFold, 'id'> & { id: string })
+  (Exclude<StatusRow, WorkFold> & { step?: StepRow; otherPrs?: OtherPrs }) | (Omit<WorkFold, 'id'> & { id: string })
 
 /** The goal's progress bar, under one id for every goal, so a new goal's bar takes the place of the last one's. */
 type BarLine = { id: string; bar: GoalBar }
@@ -74,22 +78,32 @@ export const noteMotion = (id: string) => `note-${id}`
 export const noteTextMotion = (id: string) => `note-text-${id}`
 export const choiceMotion = (id: string) => `note-${id}`
 
+const BARE_ROW = {
+  kind: 'subject',
+  depth: 0,
+  mark: '',
+  tone: null,
+  isRunning: false,
+  text: null,
+  stall: null,
+  merged: null,
+  was: null,
+  hasChildren: false,
+  standsFor: null,
+  ask: null,
+} as const
+
 const stepListRows = (step: StepRow): StatusListRow[] => [
   {
-    kind: 'subject',
+    ...BARE_ROW,
     id: step.id,
-    depth: 0,
     mark: step.mark,
     tone: step.tone,
     isRunning: step.isRunning,
     name: step.name,
     text: step.text,
-    stall: null,
-    merged: null,
-    was: null,
+    prs: step.prs,
     hasChildren: step.rows.length > 0,
-    standsFor: null,
-    ask: null,
     step,
   },
   ...step.rows,
@@ -122,12 +136,13 @@ const goalRows = ({ steps, done }: StepsPage): StatusListRow[] => [
   ...(done === null ? [] : [foldRow(done)]),
 ]
 
-const partRows = ({ needsYou, notIn, other }: StepsPage): StatusListRow[] => [
+const partRows = ({ needsYou, notIn, other, otherPrs }: StepsPage): StatusListRow[] => [
   ...(needsYou === null
     ? []
     : [partRow('needs-you', needsYou.text), ...needsYou.asks.map(looseAskRow), ...needsYou.rows]),
   ...(notIn === null ? [] : [partRow('not-in', notIn.text), ...notIn.rows]),
   ...(other === null ? [] : [partRow('other-work', other.text), ...other.rows, ...other.folds.map(foldRow)]),
+  ...(otherPrs === null ? [] : [{ ...BARE_ROW, id: 'other-prs', name: otherPrs.text, otherPrs }]),
 ]
 
 /** Tell the agent to continue, and why it did not arrive. */

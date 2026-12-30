@@ -11,7 +11,7 @@ import { paneStatusSteps } from './pane-status-steps'
 import { paneStatusSummary } from './pane-status-summary'
 import { desktopButtonLines, desktopSpaceLines, exactly, stacked, stackedIn } from './pane-status-tops'
 import type { Drawn, RowTop } from './pane-status-tops'
-import { GOAL_KEYS_ID, isStatusField } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, isPrLinePress, isStatusField } from '../../core/view/status-keys'
 
 /** The Status tab in the terminal and desktop looks. */
 export function paneStatus(
@@ -85,7 +85,7 @@ export function paneStatus(
     if (press.action === 'undo') return runPress({ action: 'undo', id: press.id }, via)
     if (press.action === 'toggle-fold') return toggleFold(press.foldId)
     if (press.action === 'resume') return resume()
-    if (press.action === 'pr-ask-review') return runPress(press, via, kind)
+    if (isPrLinePress(press)) return runPress(press, via, kind)
     return pressGoal(press.action, via)
   }
   const isTypingHere = typing !== null && isStatusField(typing)

@@ -3,17 +3,17 @@ import { prNoun, prNumberText } from '../domain/forge'
 import { namedPrs } from '../domain/pr-refs'
 import { stems } from '../domain/status-limits'
 import { FINDING_GROUPS } from './help'
-import type { ReviewWait } from './review-wait'
+import type { LinkedPrLine, PrLine } from './pr-line'
 import type { StatusBranch, StatusStall } from './status-page'
 
 /**
- * `summary` is where the PR stands, as `prSummary` gives it, and `review` its wait for a review it was asked for.
+ * `line` is what the work's row shows for the PR, and `isReviewSaid` whether that says it waits for a reviewer.
  * `isOnTab` says whether the PRs tab draws its block, so a button can open it.
  */
 type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title' | 'isDraft'> & {
   id: string
-  summary: string | null
-  review: ReviewWait | null
+  line: LinkedPrLine
+  isReviewSaid: boolean
   isOnTab: boolean
 }
 
@@ -21,7 +21,7 @@ type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title' | 'isDraft'> & {
 export type LinkTargets = {
   /** The PRs the PRs tab draws open, each with the id its block takes there. */
   prs: readonly LinkedPr[]
-  /** The PRs the Status links to work that merged or closed since the last Status call, each with that as its `summary`. */
+  /** The PRs the Status links to work that merged or closed since the last Status call, as each one's `line` says. */
   endedPrs: readonly LinkedPr[]
   /** Every PR the session tracks, so a bare number two of them share names neither. */
   knownPrs: string[]
@@ -53,15 +53,16 @@ export type StatusLinkRow = {
   to: StatusLinkTarget
   /** Its button's label, as "View PR", or "View merge request" on GitLab. Null for a PR the PRs tab no longer draws. */
   viewLabel: string | null
-  /** Set while the PR waits for a review it was asked for, with Ask again once that is due. A view from an older server has none. */
-  review?: Pick<ReviewWait, 'askAgain'>
   branch: StatusBranch | null
 }
 
-export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'state' | 'to' | 'viewLabel' | 'review'>
+/** `pr` is the linked PR, and null for a finding. */
+export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'state' | 'to' | 'viewLabel'> & {
+  pr: Pick<LinkedPr, 'line' | 'isReviewSaid'> | null
+}
 
-/** The most links drawn under one subject or milestone. */
-const LINK_ROWS = 2
+/** The most links the page's text lists under one subject or milestone. A row on the Status tab shows each of its PRs. */
+export const LINK_ROWS = 2
 
 /** The fewest key words that match a name to a finding's title, since one shared word is too weak a match. */
 const MIN_SHARED_WORDS = 2
@@ -99,20 +100,28 @@ export function linksOf(
     mark: '',
     tone: null,
     text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
-    state: pr.review?.state ?? (pr.summary === null ? null : { text: pr.summary, tone: 'muted' }),
+    state: pr.line.state,
     to: { tab: 'prs', id: pr.id },
     viewLabel: pr.isOnTab ? `View ${prNoun(pr.ref)}` : null,
-    ...(pr.review ? { review: { askAgain: pr.review.askAgain } } : {}),
+    pr: { line: pr.line, isReviewSaid: pr.isReviewSaid },
   }))
   const findings = targets.findings
     .filter(f => namesFinding(work.name, f.title))
     .map((f): StatusLink => {
       const { mark, tone } = FINDING_GROUPS[f.kind]
 
-      return { mark, tone, text: f.title, state: null, to: { tab: 'findings', id: f.id }, viewLabel: 'View finding' }
+      return {
+        mark,
+        tone,
+        text: f.title,
+        state: null,
+        to: { tab: 'findings', id: f.id },
+        viewLabel: 'View finding',
+        pr: null,
+      }
     })
 
-  return [...prs, ...findings].slice(0, LINK_ROWS)
+  return [...prs, ...findings.slice(0, Math.max(0, LINK_ROWS - prs.length))]
 }
 
 /**
@@ -135,6 +144,12 @@ export function subjectLinksOf(
 /** The id of the row that links to `toId` under the row `parentId`. */
 export const linkRowId = (parentId: string, toId: string) => `${parentId}-${toId}`
 
+/** The PRs among `links` as the row `parentId` draws them. */
+export const prLinesOf = (parentId: string, links: readonly StatusLink[]): PrLine[] =>
+  links.flatMap(({ pr, to }) => (pr === null ? [] : [{ id: linkRowId(parentId, to.id), ...pr.line }]))
+
+export const findingLinks = (links: readonly StatusLink[]): StatusLink[] => links.filter(link => link.pr === null)
+
 /** The link rows under the row `parentId`. `lastBranch` is the last one's branch, and null when none takes a branch. */
 export const linkRows = (
   parentId: string,
@@ -142,7 +157,7 @@ export const linkRows = (
   depth: number,
   lastBranch: StatusBranch | null,
 ): StatusLinkRow[] =>
-  links.map((link, n) => ({
+  links.map(({ pr: _pr, ...link }, n) => ({
     kind: 'link',
     id: linkRowId(parentId, link.to.id),
     depth,

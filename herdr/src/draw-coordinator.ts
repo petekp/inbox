@@ -238,7 +238,7 @@ const lineOf = (id: string, text: string, isStrong: boolean): Block => ({
 })
 
 /** The folds of a page that has none. */
-const ALL_SHOWN = { isUnfolded: () => true }
+const ALL_SHOWN = { isUnfolded: () => true, effectsOf: () => [] }
 
 /**
  * The page of a session whose own inbox can't show, as while it is read or once its file is damaged: `message`, which

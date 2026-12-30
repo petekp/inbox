@@ -91,9 +91,8 @@ export const selectedId = (t: Tab): string | null => {
 /** Scrolls to the row the controller revealed, once it draws open. tab.tsx calls it after each draw. */
 export function afterDraw() {
   if (pendingReveal === null || isLeaving(pendingReveal.closedId)) return
-  const { id } = pendingReveal
   pendingReveal = null
-  revealRow(id)
+  revealRow()
 }
 
 /** A refused press's text on row `id`, while it shows. */

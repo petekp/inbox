@@ -1,6 +1,7 @@
 import { renderVersion } from './render-version'
 import { createHash } from 'node:crypto'
 import type { ChoiceKeys } from './choice-keys'
+import type { PrLineKey } from './pr-line-keys'
 import { toneColor } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import { NO_STEPS, projectSteps, statusAction } from './steps-view'
@@ -23,7 +24,7 @@ type StatusOptions = {
   }
   resume?: { key: string; disabled: boolean } | null
   choices?: ReadonlyMap<string, ChoiceKeys>
-  asks?: ReadonlyMap<string, string>
+  prKeys?: ReadonlyMap<string, PrLineKey>
   empty?: EmptyTab | null
 }
 
@@ -43,7 +44,7 @@ function segmentsOf(bar: GoalBar | null) {
 
 export function projectStatus(
   { statusPage: page, steps }: Pick<SessionView, 'statusPage' | 'steps'>,
-  { folds = [], command, resume = null, choices, asks, empty: emptyTab = null }: StatusOptions = {},
+  { folds = [], command, resume = null, choices, prKeys, empty: emptyTab = null }: StatusOptions = {},
 ) {
   const hasParts = steps.needsYou !== null || steps.other !== null
   const empty = hasParts ? null : emptyTab
@@ -85,7 +86,9 @@ export function projectStatus(
           .map(n => ({ kind: n.kind, text: WAS_PREFIX + n.text })),
     statusHeadingActions,
     statusActions: statusHeadingActions,
-    ...(empty ? { ...NO_STEPS, statusRows: [] } : projectSteps(steps, id => folds.includes(id), resume, choices, asks)),
+    ...(empty
+      ? { ...NO_STEPS, statusRows: [] }
+      : projectSteps(steps, id => folds.includes(id), resume, choices, prKeys)),
   }
   return { ...projection, statusVersion: renderVersion(projection) }
 }

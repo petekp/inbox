@@ -1,15 +1,16 @@
 import type { PressKind } from '../../types'
-import { feedbackText, holdsStatusWhileOut, rowAgeAt } from './feedback'
+import { holdsStatusWhileOut, rowAgeAt } from './feedback'
 import type { Feedback } from './feedback'
 import { cancelReply } from './choice-reply'
-import { readFirstEffect } from './pr-press'
+import { pressRowId } from './pr-press'
 import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
 import type { RowView } from './rows'
+import { isPrLinePress } from './status-keys'
 import type { StatusKey } from './status-keys'
 import type { StepsPage } from './steps-left'
-import { withLinkRows } from './steps-rows'
+import { withPrLines } from './steps-rows'
 import type { NoteChoice, StepsNote } from './steps-note'
 import type { PressOut } from './ui-controller-types'
 
@@ -78,29 +79,38 @@ function withUnshownChoices(
   return { ...note, decided: note.decided.map(withPressOut) }
 }
 
-/** `steps` with each PR line whose Ask again is out reading "Refreshing PR #12…", with no button, until its host records it. */
-function withUnshownAsks(
+/** `steps` with each PR press that is out drawn so, until its host records it. */
+function withUnshownPrPresses(
   steps: StepsPage,
   view: Pick<SessionView, 'lastActions'>,
   pressesOut: Readonly<Record<number, PressOut>>,
 ): StepsPage {
-  return withLinkRows(steps, row => {
-    const press = row.review?.askAgain?.press
-    if (press?.action !== 'pr-ask-review') return row
-    const out = unshownPressOut(pressesOut, view, row.to.id)
-    if (out?.action !== press.action) return row
-    const result = pendingResult([readFirstEffect({ ref: press.ref })], out.at)
+  return withPrLines(steps, pr => {
+    const isOut = (key: StatusKey | null): key is StatusKey => {
+      const press = key?.press
+      if (press === undefined || !isPrLinePress(press)) return false
+
+      return unshownPressOut(pressesOut, view, pressRowId(press))?.action === press.action
+    }
+    const { open, key } = pr
 
     return {
-      ...row,
-      state: { text: feedbackText({ is: 'local', result }, 'desktop'), tone: 'muted' },
-      review: { askAgain: null },
+      ...pr,
+      ...(isOut(open) ? { open: { ...open, isOut: true }, opening: 'opening' } : {}),
+      ...(isOut(key) ? { key: { ...key, label: key.outLabel ?? key.label, isOut: true } } : {}),
     }
   })
 }
 
+/** `steps` with no PR lines where an older server sent none. It still sends each PR as a row under its step. */
+const withPrsKnown = (steps: StepsPage): StepsPage => ({
+  ...steps,
+  steps: steps.steps.map(s => ({ ...s, prs: s.prs ?? [] })),
+  otherPrs: steps.otherPrs ?? null,
+})
+
 /**
- * `view` with each PR line whose Ask again is out as `withUnshownAsks` gives it, and each row whose reply is out
+ * `view` with each PR press that is out as `withUnshownPrPresses` gives it, and each row whose reply is out
  * reading `unshownReplyFeedback` in place of its own status. The row keeps its age until its host records the reply, as
  * `rowAgeAt` gives it.
  */
@@ -116,7 +126,7 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
   }
 
   // An older Codex server sends a view with no steps to a newer tab.
-  const steps = view.steps && withUnshownAsks(view.steps, view, pressesOut)
+  const steps = view.steps && withUnshownPrPresses(withPrsKnown(view.steps), view, pressesOut)
 
   return {
     ...view,
