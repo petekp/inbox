@@ -1,4 +1,5 @@
-import { fade, fadeShown, lowerShown, opacityOf } from './tab-glide'
+import { fade, fadeShown, lowerLines, opacityOf } from './tab-glide'
+import type { LowerLines } from './tab-glide'
 
 /** A row's title in each form: its line's title, or its settled line's. */
 export const TITLE = '.title-part, .what'
@@ -13,20 +14,34 @@ export function shownTitle(row: Element): HTMLElement | null {
 
 /**
  * How a row draws its title: at which opacity, in its closed form over its open one (`isShort`) or not, and its lower
- * lines at which opacity.
+ * lines from which place in the title, at which opacity.
  */
-export type TitleDrawn = { shown: number; isShort: boolean; lower: number }
+export type TitleDrawn = { shown: number; isShort: boolean; lower: LowerLines }
 
-const AT_REST: TitleDrawn = { shown: 1, isShort: false, lower: 1 }
+const WHOLE: LowerLines = { cut: 0, lower: 1 }
+
+const AT_REST: TitleDrawn = { shown: 1, isShort: false, lower: WHOLE }
+
+/** How a title a row has not drawn yet shows. */
+export const UNDRAWN: TitleDrawn = { ...AT_REST, shown: 0 }
+
+/** The lower lines of `title` as a fade of `el`, which holds it, draws them, or whole when none does. */
+function lowerIn(el: HTMLElement | null, title: HTMLElement): LowerLines {
+  const lines = el && lowerLines(el)
+
+  return lines
+    ? { ...lines, cut: lines.cut + el.getBoundingClientRect().top - title.getBoundingClientRect().top }
+    : WHOLE
+}
 
 export function titleDrawn(row: Element | null): TitleDrawn {
   const title = row && shownTitle(row)
   if (!title) return AT_REST
   const text = title.closest<HTMLElement>('.text')
   const isShort = text?.classList.contains('short') === true
-  const textLower = text && lowerShown(text)
+  const [own, ofText] = [lowerIn(title, title), lowerIn(text, title)]
 
-  return { shown: opacityOf(title), isShort, lower: Math.min(lowerShown(title) ?? 1, textLower ?? 1) }
+  return { shown: opacityOf(title), isShort, lower: own.lower < ofText.lower ? own : ofText }
 }
 
 /** Shows the title of a row at rest as `drawn` says a row on the move drew it: in its closed form, or its open one. */

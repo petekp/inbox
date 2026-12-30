@@ -104,10 +104,10 @@ function changeTitle(
   for (const title of takenTitles) fade(title, isLeftHidden ? 1 : 0, 1, 0, false, false, swapsAt)
   const leavesAt = lowerTop(from, from, to)
   if (leavesAt !== null && !isGoingOn)
-    fadeLower(from, leavesAt, drawn.lower, 0, LEAVE_FADE_MS, true, Math.max(0, swapsAt - LEAVE_FADE_MS))
+    fadeLower(from, leavesAt, 1, 0, LEAVE_FADE_MS, true, Math.max(0, swapsAt - LEAVE_FADE_MS), drawn.lower)
   const comesAt = lowerTop(to, to, from)
   if (comesAt !== null && lowerShown(to) === null)
-    fadeLower(to, comesAt, isLeftHidden ? drawn.lower : 0, 1, ENTER_FADE_MS, false, showsAt(to, swapsAt))
+    fadeLower(to, comesAt, isLeftHidden ? drawn.lower.lower : 0, 1, ENTER_FADE_MS, false, showsAt(to, swapsAt))
 }
 
 /**

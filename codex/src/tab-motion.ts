@@ -16,6 +16,7 @@ import { drawsAtRest } from './tab-sight'
 import { later } from './tab-host'
 import { fadeForms, formHoldMs, swapsForm, takenPartsShown, takenTitleDrawn } from './tab-form-swap'
 import { fadeGoalTextIn } from './tab-goal-text'
+import { UNDRAWN } from './tab-title-forms'
 import type { TitleDrawn } from './tab-title-forms'
 import { atEndGlides, drawnLine, glideLine, openTitle, releaseLine, showClosedLine } from './tab-title-motion'
 import type { DrawnLine } from './tab-title-motion'
@@ -242,8 +243,7 @@ function moveOne(el: HTMLElement, was: Drawn | undefined, changed: ReadonlySet<s
   if (changed.has(key) && swapsForm(el)) {
     const holdMs = Math.max(0, formHoldMs(key, drawnAt - sinceMs, was?.partsShown) - sinceMs)
     const isFaint = drawnRows.get(key)?.track?.entersFaint === true
-    const titleWas = was?.titleDrawn ?? { shown: 0, isShort: false, lower: 1 }
-    fadeForms(el, was?.openShown ?? 1, titleWas, was?.partsShown ?? [], sinceMs, holdMs, isFaint)
+    fadeForms(el, was?.openShown ?? 1, was?.titleDrawn ?? UNDRAWN, was?.partsShown ?? [], sinceMs, holdMs, isFaint)
   }
 }
 

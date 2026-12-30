@@ -20,6 +20,7 @@ import {
   springOf,
   stopFadeOut,
   stopLower,
+  stopLowerOut,
   waitLeftMs,
 } from './tab-glide'
 import { lowerTop, TITLE } from './tab-title-forms'
@@ -68,9 +69,10 @@ function swapTitle(title: MovingTitle, isOpen: boolean, opensAt: number, isFaded
   const { full, short } = title
   const { upperAt, lower } = titleChange(isOpen, opensAt)
   const swapsAt = isFaded ? upperAt : 0
+  const fullShown = fadeShown(full) ?? (isOpen ? 0 : 1)
   const shortShown = fadeShown(short) ?? (isOpen ? 1 : 0)
   const cut = lowerTopOf(title)
-  fade(full, fadeShown(full) ?? (isOpen ? 0 : 1), isOpen ? 1 : 0, 0, !isOpen, false, swapsAt)
+  fade(full, fullShown, isOpen ? 1 : 0, 0, !isOpen, false, swapsAt)
   fade(short, shortShown, isOpen ? 0 : 1, 0, true, false, swapsAt)
   const statuses = statusesOf(short).filter(part => isOpen || !part.matches('.open-only'))
   if (cut === null) {
@@ -78,7 +80,7 @@ function swapTitle(title: MovingTitle, isOpen: boolean, opensAt: number, isFaded
     statuses.forEach(stopFadeOut)
     return
   }
-  const from = lowerShown(full) ?? 1 - lower.to
+  const from = lowerShown(full) ?? fullShown
   fadeLower(full, cut, from, lower.to, isFaded ? lower.ms : 0, !isOpen, isFaded ? lower.delayMs : 0)
   for (const part of statuses) {
     const shown = fadeShown(part) ?? shortShown
@@ -194,7 +196,7 @@ export function releaseLine(el: HTMLElement, isOpening: boolean): SpringState | 
   const line = el.querySelector<HTMLElement>(OWN_LINE)
   const full = line && fullOf(line)
   if (full && !isOpening) {
-    stopLower(full)
+    stopLowerOut(full)
     for (const el of [full, ...aftersOf(line)]) stopFadeOut(el)
   }
   const was = line && glides.get(line)

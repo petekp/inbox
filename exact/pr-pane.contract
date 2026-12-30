@@ -1,4 +1,4 @@
-use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, rowSettledEntry, controlReach from "./motion.contract"
+use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, closedLineEntry, controlReach from "./motion.contract"
 use InlineSpan, Inbox, isPrRow from "./model.contract"
 use VisualPr from "./visual.contract"
 use SelectableText from "./inline-text.contract"
@@ -97,7 +97,7 @@ component PrPane
                   column color="ink.primary"
                     RowTitle(parts=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), fromWhole=v.fromWhole, fromAged=v.fromAged, hasAge=(v.row.age != ""), ageGap=8, waits=v.waits, reduced=reduced)
                   if v.row.detail != "" and not isPrOpen(v)
-                    text v.row.detail color="ink.age" line-clamp=1 text-overflow="ellipsis" animation=rowSettledEntry(reduced, v.phase == "closing") -exact-exit-animation=rowExit(reduced)
+                    text v.row.detail color="ink.age" line-clamp=1 text-overflow="ellipsis" animation=closedLineEntry(reduced, v.phase == "closing", v.fromWhole) -exact-exit-animation=rowExit(reduced)
                 RowAge(age=v.row.age, gap=8, entry="none", reduced=reduced)
           else if v.row.kind == "block"
             text

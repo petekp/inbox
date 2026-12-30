@@ -1,7 +1,7 @@
 use RowActions from "./row-actions.contract"
 use RowAge from "./row-age.contract"
 use RowTitle from "./row-title.contract"
-use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, titleLowerEntry, textPillInset, centeredMarkLeft from "./motion.contract"
+use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, titleLowerEntry, closedLineEntry, textPillInset, centeredMarkLeft from "./motion.contract"
 use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
 use RowPanel, TitleText from "./row-panel.contract"
@@ -145,9 +145,9 @@ component InboxRows
                           column animation=titleLowerEntry(reduced, isTitleOpening(r, replyRow), r.fromWhole, r.waits) -exact-exit-animation=rowExit(reduced)
                             TitleText(parts=r.row.holdsUpParts, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=noteSelection)
                         else if r.row.holdsUpParts.length > 0
-                          column color="ink.muted" animation=rowSettledEntry(reduced, (r.hasPanel or r.leavesSettled) and (r.phase == "closing" or r.phase == "settling")) -exact-exit-animation=rowExit(reduced)
+                          column color="ink.muted" animation=closedLineEntry(reduced, (r.hasPanel or r.leavesSettled) and (r.phase == "closing" or r.phase == "settling"), r.fromWhole or not r.fromAged) -exact-exit-animation=rowExit(reduced)
                             ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
-                      RowAge(age=r.row.age, gap=16, entry=(not r.leavesSettled ? "none" : r.phase == "opening" ? rowPanelEntry(reduced, true, r.waits) : rowSettledEntry(reduced, r.phase == "closing")), reduced=reduced)
+                      RowAge(age=r.row.age, gap=16, entry=(r.fromAged ? "none" : r.phase == "opening" ? rowPanelEntry(reduced, true, r.waits) : rowSettledEntry(reduced, r.phase == "closing")), reduced=reduced)
                 // This box holds a leaving panel in place when the title above it changes height.
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)

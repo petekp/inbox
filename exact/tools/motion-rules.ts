@@ -29,9 +29,12 @@ const trackOf = (row: Drawn): RowTrack => ({
 /** How long an opening row's panel waits for its space, and for what leaves first when the row `waits`. */
 export const panelWaitMs = (waits: boolean) => SPACE_OPEN_MS + (waits ? LEAVE_FADE_MS : 0)
 
-/** Whether an opening row's panel still waits for its space, so closing the row leaves nothing to fade out. */
-const isPanelUnseen = (before: Drawn & { waits: boolean }, now: number) =>
-  before.phase === 'opening' && now - before.since < panelWaitMs(before.waits)
+/**
+ * Whether an opening row shows nothing of its open form yet, so closing the row leaves nothing to fade out. A row that
+ * turned a close back shows its title's lower lines while its panel still waits.
+ */
+const isOpenFormUnseen = (before: TitleMove, now: number) =>
+  before.phase === 'opening' && !before.fromWhole && now - before.since < panelWaitMs(before.waits)
 
 type TitleMove = Drawn & { waits: boolean; fromWhole: boolean; fromAged: boolean; row: { age: string } }
 
@@ -89,7 +92,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
   ) => {
     const track = stepRow(prior && trackOf(prior), target, now, added, reduced)
     if (!track) return null
-    if (prior && leavesForm(prior, target) && !isPanelUnseen(prior, now)) isLeaving = true
+    if (prior && leavesForm(prior, target) && !isOpenFormUnseen(prior, now)) isLeaving = true
     const note = feedbackFor(row.id, row.version)
     const isSameMove = prior?.since === track.since && prior.phase === track.state
     const titleLeft = isSameMove
