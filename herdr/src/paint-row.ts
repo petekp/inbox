@@ -63,10 +63,11 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const shown = swap?.from ?? r
   const x = rowColumns(r, p)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
-  const ageFit = ageFitOf(r, shown, p)
+  const widestAge = shown.age === null ? undefined : p.heights.widthOf(widestAgeKey(r.id))
+  const ageFit = ageFitOf(r, shown, widestAge, p)
   const isAgeUnder = ageFit === 'under'
-  const under = [...sourceEls(r, shown, swap, p), ...(isAgeUnder ? ageEls(r, shown, swap, p, true) : [])]
-  const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, false)
+  const under = [...sourceEls(r, shown, swap, p), ...(isAgeUnder ? ageEls(r, shown, swap, p, null) : [])]
+  const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, widestAge ?? 0)
   const fill = ROW_FILL
   const isMeasuring = ageFit === 'measuring'
   const line = h_flex()
@@ -164,16 +165,20 @@ const unseenWhile = (isUnseen: boolean, el: Element): Element => (isUnseen ? el.
  * uses the widths last measured until its own arrive, so a row on screen never hides its words. A title that draws on
  * one line, cut with an ellipsis, breaks no word, so its row waits for no measure. Null when the rule does not apply.
  */
-function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 'measuring' | null {
+function ageFitOf(
+  r: RowBlock,
+  shown: RowBlock,
+  widestAge: number | undefined,
+  p: Paint,
+): 'beside' | 'under' | 'measuring' | null {
   if (shown.age === null) return null
   const swapFrom = p.motion.get(r.id)?.swap?.from ?? null
   const word = p.heights.widthOf(widestWordKey(r.id))
-  const age = p.heights.widthOf(widestAgeKey(r.id))
   const isOneLine = !isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine
-  if (word === undefined || age === undefined) return isOneLine ? null : 'measuring'
+  if (word === undefined || widestAge === undefined) return isOneLine ? null : 'measuring'
   const titleRoom = contentWidth(r, p) - rowColumns(r, p).text
 
-  return word > titleRoom - INSET - age + 0.5 ? 'under' : 'beside'
+  return word > titleRoom - INSET - widestAge + 0.5 ? 'under' : 'beside'
 }
 
 /** `el` fading with the row's form when its age or source changes (`isAgeSwapped`). */
@@ -213,23 +218,20 @@ function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Pai
 /**
  * A row's age, muted, beside its title, or on the line under it where the title's widest word would not fit beside the
  * age (`ageFitOf`), after the row's source when it has one. A hidden age keeps its room beside the title, and takes
- * none under it. That room is at least the widest age's, so a title wraps at the same words as its age ticks.
+ * none under it. `besideRoom` is that room's least width, the widest age's, so a title wraps at the same words as its
+ * age ticks, or null for an age under the title.
  */
-function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint, isUnderTitle: boolean): Element[] {
+function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint, besideRoom: number | null): Element[] {
   const { isAgeHidden } = shown
+  const isUnderTitle = besideRoom === null
   if (shown.age === null || (isAgeHidden && isUnderTitle)) return []
   const followsSource = isUnderTitle && shown.source !== undefined
-  const el = div()
+  const text = div()
     .id(`age ${r.id}`)
     .flex_none()
-    .when(!isUnderTitle, a =>
-      a
-        .ml(INSET)
-        .min_w(p.heights.widthOf(widestAgeKey(r.id)) ?? 0)
-        .text_right(),
-    )
     .text_color(p.t.muted)
     .child(followsSource ? `${DOT}${shown.age}` : shown.age)
+  const el = isUnderTitle ? text : text.ml(INSET).min_w(besideRoom).text_right()
 
   return [isAgeHidden ? el.opacity(0) : ageSwappedEl(swap, el)]
 }

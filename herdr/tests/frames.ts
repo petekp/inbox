@@ -353,7 +353,7 @@ export class Frames {
       const box = `fit title ${id}`
       const formShown = (form: string) => {
         const layer = text.kids.flatMap(c => [c, ...c.kids]).find(c => c.id === `${form} ${id}`)
-        return this.fades.states.get(`${form} ${id}`)?.shown ?? layer?.style.opacity ?? NaN
+        return layer ? (this.fades.states.get(`${form} ${id}`)?.shown ?? layer.style.opacity ?? 1) : 0
       }
       const atRest = text.kids.find(k => !k.style.isAbsolute && k.id === null)
       const whole = text.kids.find(k => k.id === `copy whole title ${id}`)?.text

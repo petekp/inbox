@@ -8,38 +8,31 @@ import type { ShortTitle } from './title-cut'
 
 /**
  * A row's title text: wrapped whole while the row is open, else in its short form (`shortTitleOf`), with the hidden
- * copies that measure it. While its title moves, the tall form is drawn in flow, so the title measures its height, and
- * the short form over its first lines, and one of the two shows. A move between the open and the closed row has the
- * whole title as its tall form. One between a settled row's one line and a collapsed row's cut has the cut.
+ * copies that measure it. While its title moves, the tall form is drawn in flow, so the title measures its height.
+ * Until the tall form shows, it is hidden and the short form is drawn over its first lines. A move between the open and
+ * the closed row has the whole title as its tall form. One between a settled row's one line and a collapsed row's cut
+ * has the cut.
  */
 export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
   const m = p.motion.get(r.id)
   const g = m?.title ?? null
-  const short = shortTitleOf(r, m?.swap?.from ?? null, p.heights)
   const text = div()
     .flex_1()
     .min_w(0)
     .relative()
     .text_color(color)
     .children(titleCopiesOf(r, p.heights).map(c => copyEl(c.key, c.text, p)))
-  const whole = div().child(wrappedTitleOf(r, p.heights))
-  if (g === null) return text.child(isOpenRow(r) ? whole : shortTitleEl(short, r))
-  const form = (id: string, isShown: boolean): Element =>
-    div()
-      .id(id)
-      .opacity(isShown ? 1 : 0)
+  const whole = () => div().child(wrappedTitleOf(r, p.heights))
+  const closed = () => shortTitleEl(shortTitleOf(r, m?.swap?.from ?? null, p.heights), r)
+  if (g === null) return text.child(isOpenRow(r) ? whole() : closed())
   const isCutTall = g.tallForm === 'cut'
-  const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights), r) : whole
-  const shortForm = shortTitleEl(g.isShortOneLine ? oneLineTitleOf(r, p.heights) : short, r)
+  const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights), r) : whole()
+  if (g.isTallShown) return text.child(div().id(`tall ${r.id}`).child(tall))
+  const shortForm = g.isShortOneLine ? shortTitleEl(oneLineTitleOf(r, p.heights), r) : closed()
 
-  return text.child(form(`tall ${r.id}`, g.isTallShown).child(tall)).child(
-    div()
-      .absolute()
-      .top(0)
-      .left(0)
-      .w_full()
-      .child(form(`short ${r.id}`, !g.isTallShown).child(shortForm)),
-  )
+  return text
+    .child(div().id(`tall ${r.id}`).opacity(0).child(tall))
+    .child(div().id(`short ${r.id}`).absolute().top(0).left(0).w_full().child(shortForm))
 }
 
 /**
