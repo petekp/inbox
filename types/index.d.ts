@@ -201,6 +201,24 @@ export type GoalRemoved = {
   prSubjects: Record<string, string[]>
 }
 
+/** A goal the Status call saved for the person to start next. Nothing starts until they press Start this. */
+export type GoalSuggestion = {
+  text: string
+  /** What in the session makes it worth doing next, in one line. */
+  evidence: string
+  /** The names of the milestones it would take, in order. */
+  steps: string[]
+}
+
+/** What the page held when the person started a suggestion, so Undo can bring it back. */
+export type GoalStarted = Pick<
+  SessionStatus,
+  'goal' | 'goalRemoved' | 'milestones' | 'serves' | 'askSubjects' | 'prSubjects'
+> & {
+  /** The `setAt` of the goal it started. */
+  startedAt: number
+}
+
 /** The Status tab's list. The Status call changes it by id; code keeps the order and every time. */
 export type SessionStatus = {
   /** Null until the Status call writes it. */
@@ -243,6 +261,13 @@ export type SessionStatus = {
    * person asked for it. Absent once they changed or a goal is let go another way, and before the first removal.
    */
   goalRemovedFor?: string
+  /**
+   * The goals the Status call last suggested, the strongest first, kept while no goal runs or Undo can take the started
+   * one off. `suggestionsFor` says which of them the page offers. Absent with none, and in a Status an earlier build saved.
+   */
+  suggestions?: GoalSuggestion[]
+  /** Set while Undo can take off the suggestion the person started: until an answer applies from a call that read it. */
+  goalStarted?: GoalStarted
   /** The choices the agent made alone, oldest first. Absent until the Status call writes one, and in a Status an earlier build saved. */
   decided?: Decision[]
   /** The person has seen each choice in `decided` made at this time or before it. Absent until they have seen one. */

@@ -1,10 +1,21 @@
 import type { LastAction, Ledger, SessionStatus } from '../../types'
 import type { PressResult } from '../view/press-reducer'
+import { canUndoStart, startSuggestion, suggestionsFor, undoStart } from './goal-suggestions'
+import { messages } from './press-messages'
 import type { RowPress } from './presses'
 import { withChangeNoted } from './status-freshness'
 import { removeGoal, restoreGoal, setTypedGoal } from './status-goal-ops'
 import { EMPTY_SESSION_STATUS } from './status-limits'
 import { withGoalRemovedFor } from './status-next-goal'
+
+type RecordPress = (kind: LastAction['kind']) => LastAction
+
+const statusIn = (ledger: Ledger): SessionStatus => ledger.overview ?? EMPTY_SESSION_STATUS
+
+const withStatus = (ledger: Ledger, to: SessionStatus, now: number): Ledger => ({
+  ...ledger,
+  overview: withChangeNoted(statusIn(ledger), to, false, now),
+})
 
 /**
  * A press on the Status page's goal: Remove goal, its Undo, or a goal the person typed. Each changes the saved Status at
@@ -12,16 +23,11 @@ import { withGoalRemovedFor } from './status-next-goal'
  * stands, as `withGoalRemovedFor` says. A typed goal that rewords the goal keeps its milestones. A goal typed before the
  * first Status starts one.
  */
-export function goalPressed(
-  ledger: Ledger,
-  p: RowPress,
-  record: (kind: LastAction['kind']) => LastAction,
-  now: number,
-): PressResult {
-  const o = ledger.overview ?? EMPTY_SESSION_STATUS
+export function goalPressed(ledger: Ledger, p: RowPress, record: RecordPress, now: number): PressResult {
+  const o = statusIn(ledger)
   const unchanged: PressResult = { ledger, last: null, effects: [] }
   const changed = (to: SessionStatus): PressResult => ({
-    ledger: { ...ledger, overview: withChangeNoted(o, to, false, now) },
+    ledger: withStatus(ledger, to, now),
     last: record('mark'),
     effects: [],
   })
@@ -41,4 +47,46 @@ export function goalPressed(
   if (typed === o) return unchanged
 
   return changed(typed)
+}
+
+/** The presses that start a suggested goal and take it off again. */
+export type GoalStartPress = Extract<RowPress, { action: 'start-goal' | 'undo' }>
+
+export const isGoalStartPress = (p: RowPress): p is GoalStartPress => p.action === 'start-goal' || p.action === 'undo'
+
+/**
+ * Start this on a suggested goal, or its Undo. Both tell the agent. `hold` keeps Start's message back for a moment, as
+ * it does each message that hands off work, and Undo sends nothing when that message never left. `last` is the last
+ * press on the goal.
+ */
+export function goalStartPressed(
+  ledger: Ledger,
+  p: GoalStartPress,
+  record: RecordPress,
+  now: number,
+  last: LastAction | undefined,
+  hold: (last: LastAction, message: string) => LastAction,
+): PressResult {
+  const o = statusIn(ledger)
+  if (p.action === 'start-goal') {
+    const suggestion = suggestionsFor(o, now).find(s => s.text === p.text)
+    if (suggestion === undefined) return { stale: true }
+
+    return {
+      ledger: withStatus(ledger, startSuggestion(o, suggestion, now), now),
+      last: hold(record('handoff'), messages.startGoal(suggestion)),
+      effects: [],
+    }
+  }
+  if (o.goal === null || !canUndoStart(o)) return { stale: true }
+  const undone = withStatus(ledger, undoStart(o), now)
+  const isStartUnsent =
+    last?.action === 'start-goal' && (last.delivery?.state === 'held' || last.delivery?.state === 'failed')
+  if (isStartUnsent) return { ledger: undone, last: null, dropLast: true, effects: [] }
+
+  return {
+    ledger: undone,
+    last: record('handoff'),
+    effects: [{ kind: 'send', text: messages.goalTakenOff(o.goal.text), by: null }],
+  }
 }

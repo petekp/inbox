@@ -1,0 +1,37 @@
+use StatusAction from "./model.contract"
+use MarkGlyph from "./mark-glyph.contract"
+use buttonWeight, quietLabelInk, textPillInset from "./motion.contract"
+
+component StatusHeading
+  props
+    label: string
+    mark: string
+    color: string
+    isMet: bool
+    actions: StatusAction[]
+    compact: bool
+    pending: bool
+    readOnly: bool
+    reduced: bool
+    onItem: action
+  action pressHeading(a: StatusAction)
+    if not (a.disabled or pending or (a.key != "" and readOnly))
+      onItem(a)
+  view
+    row gap=8 align-items="center"
+      if mark != ""
+        column width=16 align-items="center"
+          MarkGlyph(mark=mark, color=color, running=false, reduced=reduced, size=10)
+      text label font-size=(compact ? 13 : 14) color=(isMet ? color : "ink.muted")
+      box flex=1 height=1 background-color="surface.soft"
+      if actions.length > 0
+        row gap=6 align-items="center" margin-right=textPillInset(-1)
+          for a, ai in actions key=a.action
+            if ai > 0
+              text "·" font-size=(compact ? 13 : 14) color="ink.faint"
+            button press=pressHeading(a) aria-disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or (a.key != "" and readOnly) ? 0.4 : 1)
+              :hover
+                background-color="transparent"
+              :active
+                background-color="surface.pressed"
+              text a.label color=quietLabelInk() font-weight=buttonWeight() font-size=(compact ? 13 : 14)

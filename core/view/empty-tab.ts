@@ -4,7 +4,7 @@ import { ghNoticeOf } from './pr-rows'
 import type { PrRefreshView } from './pr-refresh'
 import type { SessionView } from './session-view'
 import { goalKeyPlan } from './status-keys'
-import type { StatusKey } from './status-keys'
+import type { GoalKeysPage, StatusKey } from './status-keys'
 import { screenTabOf } from './tabs'
 
 /** Each empty tab's title. The Status tab's is its own name. */
@@ -85,7 +85,7 @@ export function prsEmptyHint(place: string): string {
 export type EmptyTabView = {
   sync: Pick<SessionView['sync'], 'ledger'>
   lastActions: SessionView['lastActions']
-  statusPage: Pick<SessionView['statusPage'], 'isEmpty' | 'goal' | 'canRestoreGoal'>
+  statusPage: GoalKeysPage
   steps: Pick<SessionView['steps'], 'summary' | 'note' | 'needsYou' | 'notIn' | 'other'>
   prs: Pick<SessionView['prs'], 'gh' | 'refresh'>
 }

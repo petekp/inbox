@@ -23,6 +23,7 @@ export const REMOTE_ACTIONS: readonly (RowPress | PrPress)['action'][] = [
   'step',
   'remove-goal',
   'restore-goal',
+  'start-goal',
   'resume',
 ]
 

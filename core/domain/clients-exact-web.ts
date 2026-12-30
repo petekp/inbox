@@ -156,5 +156,10 @@ export const EXACT_WEB: LookTable = {
     },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
+    'suggested-goals': {
+      kind: 'different',
+      reason:
+        "The suggestions' buttons take clicks only, and the goal field opens above the page, where the web app opens it for every goal.",
+    },
   },
 }

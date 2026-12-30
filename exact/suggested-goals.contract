@@ -1,0 +1,57 @@
+use StatusAction, SuggestedGoals from "./model.contract"
+use ActionIcon from "./action-icon.contract"
+use ActionPill from "./action-button.contract"
+use MarkGlyph from "./mark-glyph.contract"
+use StatusHeading from "./status-heading.contract"
+use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
+
+// The goals the Status page offers to start: the best one, then the rest and the line that opens an empty goal field.
+component SuggestedGoalsView
+  props
+    suggested: SuggestedGoals
+    headingActions: StatusAction[]
+    compact: bool
+    pending: bool
+    readOnly: bool
+    reduced: bool
+    holds: bool
+    onAction: action
+    onItem: action
+  action setAnother(a: StatusAction)
+    if not (a.disabled or pending or readOnly)
+      onItem(a)
+  view
+    column gap=6 animation=rowEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+      StatusHeading(label=suggested.label, mark="", color="ink.muted", isMet=false, actions=headingActions, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onItem=onItem)
+      column gap=4
+        text suggested.text font-size=15 line-height="24px" font-weight=600 color="ink.primary" testId="suggested-goal"
+        text suggested.evidence color="ink.muted" testId="suggested-evidence"
+        for step in suggested.steps key=step
+          row gap=8 align-items="start"
+            column width=16 padding-top=6 align-items="center"
+              MarkGlyph(mark=suggested.stepMark, color="ink.muted", running=false, reduced=reduced, size=8)
+            text step flex=1 min-width=0 color="ink.muted"
+        row gap=8 padding-top=4
+          for a in suggested.actions key=a.action
+            ActionPill(label=a.label, icon="", emphasis=a.emphasis, compact=compact, disabled=(a.disabled or readOnly), held=pending, dimmed=false, testId=`suggested-${a.action}`, onPress=onItem(a))
+      if suggested.othersLabel != ""
+        column padding-top=12
+          StatusHeading(label=suggested.othersLabel, mark="", color="ink.muted", isMet=false, actions=[], compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onItem=onItem)
+      column gap=8 align-items="start"
+        for a in suggested.others key=(a.target != "" ? a.target : a.action)
+          if a.action == "toggle-fold"
+            button press=onAction(a) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 text-align="left" testId="suggested-other"
+              :hover
+                background-color="transparent"
+              :active
+                background-color="surface.pressed"
+              row gap=4 align-items="center"
+                text a.label color="ink.primary"
+                ActionIcon(name="chevron-right", color="ink.muted", size=12)
+          else
+            button press=setAnother(a) aria-disabled=(a.disabled or pending or readOnly) appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 opacity=(a.disabled or readOnly ? 0.4 : 1) testId="suggested-something-else"
+              :hover
+                background-color="transparent"
+              :active
+                background-color="surface.pressed"
+              text a.label color=quietLabelInk() font-weight=buttonWeight()

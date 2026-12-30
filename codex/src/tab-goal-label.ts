@@ -6,6 +6,9 @@ import { root } from './tab-state'
 /** The parts of the goal's heading that fade on their own as they change, as Herdr's `StatusPart`s do. */
 const PARTS = ['goal-mark', 'goal-title', 'goal-actions'] as const
 
+/** The goal's own heading, apart from the one over goals suggested above a met goal. */
+const HEADING = '.goal-heading:not(.suggested-heading)'
+
 type Part = (typeof PARTS)[number]
 
 type Shown = { key: string; copy: HTMLElement | null }
@@ -13,7 +16,7 @@ type Shown = { key: string; copy: HTMLElement | null }
 /** The goal heading's parts as drawn before a draw: what each says, and a copy of each where it shows. */
 type GoalLabel = Map<Part, Shown>
 
-const partOf = (part: Part) => root.querySelector<HTMLElement>(`.goal-heading > .${part}`)
+const partOf = (part: Part) => root.querySelector<HTMLElement>(`${HEADING} > .${part}`)
 
 const keyOf = (el: HTMLElement | null) => (el ? `${el.className} ${el.textContent}` : '')
 
@@ -28,7 +31,7 @@ function copyOf(el: HTMLElement): HTMLElement {
 
 /** The goal heading's label as the page shows it before a draw, or null with no goal heading. */
 export function goalLabelShown(): GoalLabel | null {
-  if (!root.querySelector('.goal-heading')) return null
+  if (!root.querySelector(HEADING)) return null
 
   return new Map(
     PARTS.map(part => {
@@ -62,7 +65,7 @@ function fadeOutCopies(copies: HTMLElement[]) {
  * was, then the new one fades in, so the title never shifts sideways while it shows.
  */
 export function fadeGoalLabel(was: GoalLabel | null) {
-  if (was === null || drawsAtRest() || !root.querySelector('.goal-heading')) return
+  if (was === null || drawsAtRest() || !root.querySelector(HEADING)) return
   const changed = PARTS.filter(part => was.get(part)?.key !== keyOf(partOf(part)))
   if (changed.length === 0) return
   fadeOutCopies(changed.flatMap(part => was.get(part)?.copy ?? []))

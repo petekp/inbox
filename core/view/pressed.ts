@@ -14,7 +14,7 @@ import { withAnswersTakenBack } from '../domain/point-answers'
 import { commentsCarried, sendsToKeep } from '../domain/point-sends'
 import { closedOnceAllOk, pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
-import { goalPressed } from '../domain/goal-press'
+import { goalPressed, goalStartPressed, isGoalStartPress } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
 import { openPointEffects } from '../domain/point-opens'
 import { GOAL_KEYS_ID } from './status-keys'
@@ -233,9 +233,10 @@ const SAVES_LAST_ACTION: ReadonlySet<RowPress['action']> = new Set([
 
 /**
  * Whether `pressed` applies `p` by saving its row a last action named for `p` at the press's time: a press that sends
- * the agent a message or holds one. A press on the goal saves none.
+ * the agent a message or holds one. Of the presses on the goal, only Start this does.
  */
-export const savesLastAction = (p: RowPress): boolean => p.id !== GOAL_KEYS_ID && SAVES_LAST_ACTION.has(p.action)
+export const savesLastAction = (p: RowPress): boolean =>
+  p.action === 'start-goal' || (p.id !== GOAL_KEYS_ID && SAVES_LAST_ACTION.has(p.action))
 
 const closedItemOf = (ledger: Ledger, id: string) => ledger.closed.findLast(c => c.id === id)?.item
 
@@ -258,7 +259,13 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
     }
   }
   const unchanged = { ledger, last: null, effects: [] }
-  if (p.id === GOAL_KEYS_ID) return goalPressed(ledger, p, record, ctx.now)
+  if (p.id === GOAL_KEYS_ID) {
+    const hold = (start: LastAction, message: string) => held(start, message, null, ctx)
+
+    return isGoalStartPress(p)
+      ? goalStartPressed(ledger, p, record, ctx.now, last, hold)
+      : goalPressed(ledger, p, record, ctx.now)
+  }
 
   if (p.action === 'undo') {
     const isOpenFinding = ledger.findings.some(f => f.id === p.id)

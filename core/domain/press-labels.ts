@@ -29,6 +29,8 @@ export function pressText(p: RowPress): string {
       return 'Remove'
     case 'restore-goal':
       return 'Undo'
+    case 'start-goal':
+      return START_GOAL_LABEL
     default:
       return capitalized(p.action)
   }
@@ -38,5 +40,6 @@ export function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+export const START_GOAL_LABEL = 'Start this'
 export const ISSUE_LABEL = 'File issue'
 export const SHOW_EXPLANATION_LABEL = 'Show explanation'

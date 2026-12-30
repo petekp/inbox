@@ -1,5 +1,6 @@
 import type { Child, Item, Ledger, Session, Subject } from '../../types'
 import { isChildRunning, isChildShown, isSubjectSeen, workSeenAt } from '../domain/status-children'
+import { canUndoStart } from '../domain/goal-suggestions'
 import { isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
 import { statusSyncText } from '../domain/status-freshness'
 import { prsHolding } from '../domain/status-prs'
@@ -21,6 +22,8 @@ import { LINK_ROWS, linksOf, NO_LINK_TARGETS, subjectLinksOf } from './status-li
 import type { PrLine } from './pr-line'
 import type { LinkTargets, StatusLinkRow } from './status-links'
 import { headPart, withoutRepeatedNow } from './status-repeats'
+import { suggestedGoals } from './suggested-goals'
+import type { SuggestedGoal } from './suggested-goals'
 import { buildGoalWithRows, partWithFolds } from './status-page-build'
 import { finishedFold, isFinishedMilestone, MORE_OPEN_ID, workFold } from './status-work-folds'
 import type { WorkFoldId } from './status-work-folds'
@@ -121,6 +124,10 @@ export type ChildRow = StatusRow & { kind: 'child' }
 /** What the Status page shows. Every look draws it as it is. */
 export type StatusPage = GoalParts & {
   isEmpty: boolean
+  /** The goals to start next, the strongest first. `suggestedPart` gives what a look draws of them. */
+  suggested: SuggestedGoal[]
+  /** Whether Undo can take off the suggested goal the person started. */
+  canUndoStart: boolean
   /**
    * What the session is focused on now. The description is null until the Status call writes one. While a goal is
    * open, the goal draws it as its Now line. While no goal is set, and once the goal is met, since the work no longer
@@ -321,8 +328,11 @@ export function statusPage(
   }
   const rows = isGoalOpen ? goalRows() : headedRows()
 
+  const suggested = suggestedGoals(o, now)
   const page: StatusPage = {
-    isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
+    isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal && suggested.length === 0,
+    suggested,
+    canUndoStart: o !== null && canUndoStart(o),
     head,
     ...goalParts,
     goal,

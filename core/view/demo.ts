@@ -238,6 +238,27 @@ export function demoView(now: number, agent: string): DemoCopy {
         nextMilestoneId: 6,
         serves: { s1: 'm2', s3: 'm3', s4: 'm1', s5: 'm5' },
         goalRefused: null,
+        suggestions: [
+          {
+            text: 'Glances survive a restart',
+            evidence: 'An open finding says snoozed glances come back after a restart',
+            steps: [
+              'Snoozed glances stay hidden',
+              'Pinned glances keep their place',
+              'The beta runs a week without a reset',
+            ],
+          },
+          {
+            text: 'Glances hold still in a dim room',
+            evidence: 'An open finding says a pinned glance slides a few centimeters a minute',
+            steps: ['Poor tracking is noticed', 'Pinned glances stop sliding'],
+          },
+          {
+            text: 'Long sessions use less battery',
+            evidence: 'An open finding says the view sorts every glance on every frame',
+            steps: ['Battery use is measured', 'Glances sort only when one moves'],
+          },
+        ],
         changedAt: null,
         quietCalls: 0,
       },

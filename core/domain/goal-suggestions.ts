@@ -1,0 +1,124 @@
+import type { GoalSuggestion, Milestone, SessionStatus } from '../../types'
+import type { Op } from './status'
+import { restatesGoal } from './status-goal-ops'
+import {
+  clipWords,
+  DESCRIPTION_KEPT,
+  IDLE_AFTER_MS,
+  isOpen,
+  MILESTONES_MAX,
+  MILESTONES_MIN,
+  NAME_KEPT,
+  nameKey,
+} from './status-limits'
+import { withoutLinksTo } from './status-milestone-work'
+import { hasRunningGoal } from './status-next-goal'
+import { withFinishedKept } from './status-steps'
+
+/** The most suggestions a Status keeps: the one the page leads with, and two more. */
+const SUGGESTIONS_MAX = 3
+/** The most words of a suggestion's evidence, which draws as one line. */
+const EVIDENCE_KEPT = 20
+
+/** A SUGGEST line as a suggestion, or null when it lacks its evidence or the steps a goal needs. */
+function suggestionOf(op: Extract<Op, { kind: 'suggest' }>): GoalSuggestion | null {
+  const steps = op.steps.filter((name, n, all) => all.findIndex(other => nameKey(other) === nameKey(name)) === n)
+  const hasEvidence = !/^(-|none)?$/i.test(op.evidence)
+  if (!hasEvidence || steps.length < MILESTONES_MIN) return null
+
+  return {
+    text: clipWords(op.text, DESCRIPTION_KEPT),
+    evidence: clipWords(op.evidence, EVIDENCE_KEPT),
+    steps: steps.slice(0, MILESTONES_MAX).map(name => clipWords(name, NAME_KEPT)),
+  }
+}
+
+/** `o` with the suggestions an answer wrote in place of the saved ones. An answer with no SUGGEST line leaves them. */
+export function withSuggestionLines(o: SessionStatus, ops: readonly Op[]): SessionStatus {
+  const lines = ops.filter(op => op.kind === 'suggest' || op.kind === 'no-suggest')
+  if (lines.length === 0) return o
+  const written = lines.flatMap(op => (op.kind === 'suggest' ? (suggestionOf(op) ?? []) : []))
+
+  return { ...o, suggestions: written.slice(0, SUGGESTIONS_MAX) }
+}
+
+/** Whether Undo can take off the suggestion the person started. */
+export const canUndoStart = (o: SessionStatus): boolean =>
+  hasRunningGoal(o) && o.goalStarted !== undefined && o.goalStarted.startedAt === o.goal?.setAt
+
+/**
+ * `o` after an answer from a call that read the goal set at `readSetAt`. Once a call read the started goal, the agent's
+ * work on it is on the page, so Undo ends. The suggestions then go too, since work toward a goal makes them out of date.
+ */
+export function withStartSettled(o: SessionStatus, readSetAt: number | null): SessionStatus {
+  const { goalStarted, suggestions, ...rest } = o
+  const isUndoKept = canUndoStart(o) && goalStarted?.startedAt !== readSetAt
+  const areSuggestionsKept = suggestions !== undefined && suggestions.length > 0 && (isUndoKept || !hasRunningGoal(o))
+
+  return {
+    ...rest,
+    ...(goalStarted && isUndoKept ? { goalStarted } : {}),
+    ...(areSuggestionsKept ? { suggestions } : {}),
+  }
+}
+
+/**
+ * The suggestions the page offers, the strongest first: with no goal, or on a met one while no open work points to the
+ * next. One that restates the met goal, a goal the person removed or a stronger suggestion is left out.
+ */
+export function suggestionsFor(o: SessionStatus, now: number): GoalSuggestion[] {
+  const hasFreshWork = o.subjects.some(s => isOpen(s) && now - s.changedAt < IDLE_AFTER_MS)
+  const isNextOpen = o.goal === null || (o.goal.metAt !== null && !hasFreshWork)
+  if (!isNextOpen) return []
+  const settled = [...o.removedGoals, ...(o.goal ? [o.goal.text] : [])]
+
+  return (o.suggestions ?? []).filter(
+    (s, n, all) => ![...settled, ...all.slice(0, n).map(x => x.text)].some(goal => restatesGoal(s.text, goal)),
+  )
+}
+
+/** Start this at `now`: the suggestion becomes the person's goal, with its steps as milestones and the first under way. */
+export function startSuggestion(o: SessionStatus, { text, steps }: GoalSuggestion, now: number): SessionStatus {
+  const milestones = steps.map((name, n): Milestone => ({
+    id: `m${o.nextMilestoneId + n}`,
+    name,
+    status: n === 0 ? 'working' : 'queued',
+    text: '',
+    was: null,
+    changedAt: now,
+    closedAt: null,
+  }))
+  const { goal, goalRemoved, serves, askSubjects, prSubjects } = o
+
+  return withoutLinksTo(
+    {
+      ...withFinishedKept(o),
+      goal: {
+        text,
+        setAt: now,
+        metAt: null,
+        was: goal?.text ?? null,
+        isAwaitingMilestones: false,
+        source: 'typed',
+      },
+      goalRemoved: null,
+      goalRefused: null,
+      milestones,
+      nextMilestoneId: o.nextMilestoneId + milestones.length,
+      serves: {},
+      goalStarted: { startedAt: now, goal, goalRemoved, milestones: o.milestones, serves, askSubjects, prSubjects },
+    },
+    milestones,
+  )
+}
+
+/** Undo of Start this: what the page held before comes back, with the suggestions. */
+export function undoStart(o: SessionStatus): SessionStatus {
+  const { goalStarted, ...rest } = o
+  if (goalStarted === undefined || !canUndoStart(o)) return o
+  const { startedAt: _, ...before } = goalStarted
+  const subjectIds = new Set(o.subjects.map(s => s.id))
+  const serves = Object.fromEntries(Object.entries(before.serves).filter(([id]) => subjectIds.has(id)))
+
+  return { ...rest, ...before, serves, goalRefused: null }
+}

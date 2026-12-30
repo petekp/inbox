@@ -424,6 +424,38 @@ html[data-goal-measure] .status-page .status-head.goal {
   flex: 1;
   border-top: 1px solid var(--soft);
 }
+/* A suggested goal's steps, whose marks hang in the mark column. */
+.status-page .suggested-steps {
+  margin: var(--list-gap) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.status-page .suggested-steps li {
+  display: grid;
+  grid-template-columns: calc(var(--text-x) - var(--mark-x)) minmax(0, 1fr);
+}
+/* The rule over the other suggestions, which starts where the suggestion's text does. */
+.status-page .suggested-or {
+  margin: var(--section-gap) 0 var(--unit);
+}
+/* Another suggestion takes a click across its whole line. */
+.status-page .suggested-other {
+  display: block;
+  width: calc(100% + 2 * var(--pill-pad-x));
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding: var(--unit) var(--pill-pad-x);
+  border-radius: var(--fill-radius);
+  text-align: left;
+}
+.status-page .suggested-other:hover {
+  background: var(--hover-fill);
+}
+.still .status-page .suggested-other:not(:active):hover {
+  background: none;
+}
+.status-page .suggested-other:active {
+  background: var(--held-fill);
+}
 /* Set a goal under the empty page's centred text. */
 .empty .status-head {
   padding: 0;

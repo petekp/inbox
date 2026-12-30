@@ -67,6 +67,7 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/bridge/pr-line-keys.ts` | Exact helper host. Gives each PR number and PR button on the Status page its action key, and leaves out the buttons whose press the session's host does not take. |
 | `exact/bridge/go-there.ts` | Exact helper host. `goThereButton` builds Go to session on a row that names another session. |
 | `exact/bridge/steps-view.ts` | Exact helper host. Projects the summary, Continue button, "Since" note and Status rows, with spacing and seen ids (`projectSteps`). |
+| `exact/bridge/suggested-view.ts` | Exact helper host. Projects the suggested goals and their buttons (`projectSuggested`). |
 | `exact/bridge/pr-view.ts` | Exact helper host. Projects PR blocks, review threads, checks, order sections, readiness and PR actions (`projectPrs`). |
 | `exact/bridge/help-view.ts` | Exact helper host. Serves the shared key legend, mark legend and host version label (`helpView`). |
 | `exact/bridge/render-version.ts` | Exact helper host. Computes SHA-256 render digests over projected snapshots so motion and polling skip unchanged draws (`renderVersion`). |

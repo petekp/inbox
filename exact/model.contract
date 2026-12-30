@@ -253,6 +253,16 @@ shape ProjectLine
   opens: string
   rows: Row[]
 
+shape SuggestedGoals
+  label: string
+  text: string
+  evidence: string
+  stepMark: string
+  steps: string[]
+  actions: StatusAction[]
+  othersLabel: string
+  others: StatusAction[]
+
 shape Inbox
   projects: ProjectLine[]
   banners: HostBanner[]
@@ -310,6 +320,7 @@ shape Inbox
   statusSince: StatusSince
   statusHeadingActions: StatusAction[]
   statusActions: StatusAction[]
+  statusSuggested: SuggestedGoals
   statusTitle: string
   statusDetail: string
   statusRows: StatusLine[]

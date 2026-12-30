@@ -199,7 +199,7 @@ export async function cachedGoal(storage: Storage, origin: string, session: stri
   const { views } = await stateFor(storage, origin).loaded
   const view = views.find(v => v.key === session)
 
-  return view?.statusActions.find(action => action.action === 'type-goal')?.text ?? ''
+  return view?.statusHeadingActions.find(action => action.action === 'type-goal')?.text ?? ''
 }
 
 export async function loadCachedDirectory(

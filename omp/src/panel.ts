@@ -24,6 +24,7 @@ import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { pageStep } from './panel-page'
+import { typedTarget } from './panel-suggested'
 import { footer, pageWindow, pageWindowLines, rowRest, scrolled, tabBar } from './panel-tabs'
 import { fit, indented, spread } from './panel-text'
 
@@ -220,9 +221,10 @@ export function drawPanel(
   const body: string[] = []
   let selectedAt = [0, 0]
   let pendingUndo: { first: number; last: number } | null = null
-  const pageSelected =
-    isRowTab(ui.tab) || ui.typing !== null
-      ? null
+  const pageSelected = isRowTab(ui.tab)
+    ? null
+    : ui.typing !== null
+      ? typedTarget(ui.typing)
       : stepsSelected(
           stepsKeyRows(screen.view, id => ui.statusUnfolded.includes(id), true),
           ui.statusSelection,

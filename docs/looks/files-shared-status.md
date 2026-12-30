@@ -64,6 +64,7 @@ Part of [the look map](../looks.md#files).
 | `core/view/link-targets.ts` | Shared module. The PRs and findings a Status row can link to. |
 | `core/view/goal-bar.ts` | Shared module. The bar under the goal: a segment for each milestone with its state and tone, the spoken label, whether it shows while the goal is edited, and how many cells a segment takes in the terminal and omp. |
 | `core/view/status-keys.ts` | Shared module. The Status page's buttons: View on a held subject or milestone, the goal's buttons, the order j and k move through them, which one is selected, and whether the goal is being typed or saved. |
+| `core/view/suggested-goals.ts` | Shared module. What a look draws of the suggested goals: the first with its buttons, the others, and Something else…. |
 | `core/domain/status-children.ts` | Shared module. A child the host reports, and its end and activity. Which child rows the page draws. The text of the subjects, asks and children that the Status call reads, with each delegate that finished since the last call read the Status. When a look at the Status starts and ends. |
 | `core/domain/status-upgrade.ts` | Shared module. `upgradeStatus`, which reads a saved Status from this build or an earlier one and leaves out anything wrongly shaped. |
 | `core/domain/status-upgrade-goal.ts` | Shared module. The goal's fields of a saved Status, for `upgradeStatus`. Only an object loads as a goal. |
@@ -80,4 +81,5 @@ Part of [the look map](../looks.md#files).
 | `core/domain/status-retry-activity.ts` | Shared module. The retry's ask for where it stands that says what is under way: `activityRows` lists the rows the answer wrote that way, and `isActivityLine` keeps a second answer's line for one of them only when it keeps the row's status. |
 | `core/runtime/status-records.ts` | Shared module. The Status call: `statusCallPrompt` builds its prompt, `askAndWriteStatus` sends it and writes the answer, and `refreshStatus` runs one during a long turn. It also holds the call records, `StatusRecord` and `writeStatusRecord`. |
 | `core/domain/goal-press.ts` | Shared module. Remove, its Undo and a typed goal as presses on the id `goal`, for `pressed`. |
+| `core/domain/goal-suggestions.ts` | Shared module. The goals the Status call saved for later: reading its SUGGEST lines, which ones the page may offer, and what Start this and its Undo change. |
 | `core/domain/choices.ts` | Shared module. The id of a choice the agent made alone, from when it was made and its words, and the choice an id names. Which choices stand, which the page can show, and which a save keeps. |

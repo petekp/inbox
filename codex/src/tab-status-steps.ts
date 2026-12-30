@@ -1,6 +1,7 @@
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import type { GoalBar } from '../../core/view/goal-bar'
 import { deliveryLabel } from '../../core/view/rows'
+import type { SessionView } from '../../core/view/session-view'
 import { goalEditOf } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
 import type { LooseAskRow, StepRow, StepsPage } from '../../core/view/steps-left'
@@ -10,6 +11,7 @@ import type { StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
+import type { SuggestedGoal } from '../../core/view/suggested-goals'
 import { stepLines } from './tab-line-steps'
 import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
 import { outOn } from './tab-press'
@@ -29,6 +31,9 @@ export type StatusListRow =
 /** The goal's progress bar, under one id for every goal, so a new goal's bar takes the place of the last one's. */
 type BarLine = { id: string; bar: GoalBar }
 
+/** The goals the page suggests above a met goal, under one id, so they come and go as one block. */
+export type SuggestedLine = { id: string; suggested: SuggestedGoal[] }
+
 /** A line under the goal's text. `isSent` says that Tell the agent to continue was sent, or is on its way. */
 export type HeadLine =
   | { id: 'was' | 'summary'; text: string }
@@ -47,6 +52,7 @@ export type NoteText = { id: string } & Pick<StepsNote, 'sentences' | 'later' | 
  * the parts after them. `folded` holds the rows of each open fold, and `seen` the work each line shows.
  */
 export type DrawnStatus = {
+  suggested: SuggestedLine[]
   bar: BarLine[]
   head: HeadLine[]
   note: NoteTitle[]
@@ -58,6 +64,7 @@ export type DrawnStatus = {
 }
 
 export const NO_STATUS: DrawnStatus = {
+  suggested: [],
   bar: [],
   head: [],
   note: [],
@@ -72,6 +79,7 @@ export const NO_STATUS: DrawnStatus = {
 export const SESSION_ID = 'session'
 
 export { goalLineMotion, statusRowMotion }
+export const suggestedMotion = (id: string) => `status-${id}`
 export const barMotion = (id: string) => `goal-${id}`
 export const goalHeadMotion = (id: string) => `head-${id}`
 export const noteMotion = (id: string) => `note-${id}`
@@ -166,7 +174,12 @@ const headLines = ({ goal, summary, stop }: StepsPage): HeadLine[] => [
  * Steps the Status page's lines through the row states, as `stepLists` does for the rows of the other tabs. A first
  * draw of the Status draws every line at rest.
  */
-export function stepStatus(page: StepsPage, now: number, changed: Set<string>, kept: Set<string>): DrawnStatus {
+export function stepStatus(
+  { statusPage, steps: page }: Pick<SessionView, 'statusPage' | 'steps'>,
+  now: number,
+  changed: Set<string>,
+  kept: Set<string>,
+): DrawnStatus {
   const last = tabState.lastStatus
   const bar = isGoalBarShown(goalEditOf(tabState.ui)) ? (page.goal?.bar ?? null) : null
   const { note } = page
@@ -176,7 +189,14 @@ export function stepStatus(page: StepsPage, now: number, changed: Set<string>, k
   const steps = step(goalRows(page), last?.steps, goalLineMotion)
   const parts = step(partRows(page), last?.parts, statusRowMotion)
 
+  const isAboveGoal = statusPage.goal !== null && statusPage.suggested.length > 0
+
   return {
+    suggested: step(
+      isAboveGoal ? [{ id: 'suggested', suggested: statusPage.suggested }] : [],
+      last?.suggested,
+      suggestedMotion,
+    ),
     bar: step(bar === null ? [] : [{ id: 'progress', bar }], last?.bar, barMotion),
     head: step(headLines(page), last?.head, goalHeadMotion),
     note: step(note === null ? [] : [{ id: note.id, note, isOpen }], last?.note, noteMotion),

@@ -1,0 +1,138 @@
+import { expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import { parseStatus } from '../core/domain/status'
+import { canUndoStart, startSuggestion, suggestionsFor, undoStart } from '../core/domain/goal-suggestions'
+import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
+import { applyStatus } from '../core/domain/status-ops'
+import { upgradeStatus } from '../core/domain/status-upgrade'
+import { goalKeyPlan } from '../core/view/status-keys'
+import { suggestedPart, suggestionId, withOnePicked } from '../core/view/suggested-goals'
+import { after, MIN, NO_ASKS, page } from './status-helpers'
+
+const CSV =
+  'SUGGEST: Import errors name the bad row | Three files failed today with no row number | Add the row number; Test a bad file'
+const DOCS =
+  'SUGGEST: Import guide matches the new flow | The guide still shows the old button | Update the steps; Replace the picture'
+const SPEED =
+  'SUGGEST: Large files import in a minute | A 2 GB file took nine minutes | Measure the import; Fix the slowest part'
+const RUNNING =
+  'NEW: working | Import | CSV works\nGOAL: Import ready to demo | working Import works; queued Error messages'
+
+const names = (o: Parameters<typeof suggestionsFor>[0], now = 100) => suggestionsFor(o, now).map(s => s.text)
+
+const afterRemoval = (lines: string) => after(removeGoal(after(null, RUNNING, 20), 30), lines, 40)
+
+test('SUGGEST lines are saved in order with their evidence and steps, three at most, and an answer with none keeps the saved ones', () => {
+  const o = afterRemoval([CSV, DOCS, SPEED, CSV.replace('Import errors', 'Export errors')].join('\n'))
+
+  expect(o.suggestions).toEqual([
+    {
+      text: 'Import errors name the bad row',
+      evidence: 'Three files failed today with no row number',
+      steps: ['Add the row number', 'Test a bad file'],
+    },
+    expect.objectContaining({ text: 'Import guide matches the new flow' }),
+    expect.objectContaining({ text: 'Large files import in a minute' }),
+  ])
+  expect(names(after(o, 'HEAD: Import | Next steps', 50))).toHaveLength(3)
+  expect(names(after(o, 'SUGGEST: -', 50))).toEqual([])
+})
+
+test('a suggestion with no evidence, or with too few steps, is left out', () => {
+  const o = afterRemoval(
+    [
+      'SUGGEST: Import errors name the bad row | - | Add the row number; Test a bad file',
+      'SUGGEST: Import guide matches the new flow | The guide shows the old button | Update the steps',
+      SPEED,
+    ].join('\n'),
+  )
+
+  expect(names(o)).toEqual(['Large files import in a minute'])
+})
+
+test('a goal the person removed, the met goal and a repeat of a stronger suggestion are never offered', () => {
+  const removed = 'SUGGEST: Import ready to demo | The demo is on Friday | Fix the messages; Run it once'
+  expect(names(afterRemoval([removed, CSV, CSV].join('\n')))).toEqual(['Import errors name the bad row'])
+
+  const met = after(null, RUNNING.replace('working Import', 'done Import').replace('queued Error', 'done Error'), 20)
+  const finished = after(after(met, 'DONE: s1 | shipped', 30), [removed, DOCS].join('\n'), 40)
+  expect(finished.goal?.metAt).toBe(20)
+  expect(names(finished)).toEqual(['Import guide matches the new flow'])
+})
+
+test('nothing is offered while a goal runs, or on a met goal while open work is fresh', () => {
+  expect(names(after(after(null, RUNNING, 20), CSV, 30))).toEqual([])
+  const met = after(null, RUNNING.replace('working Import', 'done Import').replace('queued Error', 'done Error'), 20)
+  const fresh = after(met, `NEW: working | Export | under way\n${CSV}`, 30)
+
+  expect(names(fresh, 30 + MIN)).toEqual([])
+})
+
+test('a started suggestion becomes the goal with its first step under way, and Undo brings the page back', () => {
+  const o = afterRemoval(CSV)
+  const [suggestion] = suggestionsFor(o, 50)
+  if (suggestion === undefined) throw new Error('no suggestion')
+  const started = startSuggestion(o, suggestion, 50)
+
+  expect(started.goal).toMatchObject({ text: 'Import errors name the bad row', source: 'typed', metAt: null })
+  expect(started.milestones.map(m => [m.name, m.status])).toEqual([
+    ['Add the row number', 'working'],
+    ['Test a bad file', 'queued'],
+  ])
+  expect(goalKeyPlan(page(started, 60)).map(k => [k.label, k.press.action])).toEqual([
+    ['Edit', 'type-goal'],
+    ['Undo', 'undo'],
+  ])
+  const undone = undoStart(started)
+  expect(undone).toMatchObject({ goal: null, goalRemoved: o.goalRemoved, milestones: [] })
+  expect(names(undone, 60)).toEqual(['Import errors name the bad row'])
+})
+
+test('Undo of a start lasts until a Status answer whose call read the started goal, which also drops the suggestions', () => {
+  const o = afterRemoval(CSV)
+  const [suggestion] = suggestionsFor(o, 50)
+  const answer = parseStatus('SET: s1 | working | rows named')
+  if (suggestion === undefined || answer === null) throw new Error('nothing to start')
+  const started = startSuggestion(o, suggestion, 50)
+  const readBefore = applyStatus(started, answer, 60, NO_ASKS, null, 30)
+  const readAfter = applyStatus(started, answer, 60, NO_ASKS, 50, null)
+
+  if (!readBefore || !readAfter) throw new Error('the answer did not apply')
+  expect([canUndoStart(readBefore), readBefore.suggestions?.length]).toEqual([true, 1])
+  expect([canUndoStart(readAfter), readAfter.suggestions, readAfter.goalStarted]).toEqual([false, undefined, undefined])
+})
+
+test('Undo ends once the person edits the started goal', () => {
+  const o = afterRemoval(CSV)
+  const [suggestion] = suggestionsFor(o, 50)
+  if (suggestion === undefined) throw new Error('no suggestion')
+  const edited = setTypedGoal(startSuggestion(o, suggestion, 50), 'Every import error says what to fix', 60)
+
+  expect(canUndoStart(edited)).toBe(false)
+})
+
+test('a save from before suggestions loads with none, and a damaged suggestion is dropped', () => {
+  const o = afterRemoval([CSV, DOCS].join('\n'))
+  const saved = JSON.parse(JSON.stringify(o))
+  const { suggestions, ...older } = saved
+  const damaged = { ...saved, suggestions: [suggestions[0], { text: 'No steps', evidence: 'x' }, 7] }
+
+  expect(upgradeStatus(older)?.suggestions ?? []).toEqual([])
+  expect(upgradeStatus(saved)?.suggestions).toEqual(o.suggestions)
+  expect(upgradeStatus(damaged)?.suggestions).toEqual(o.suggestions?.slice(0, 1))
+})
+
+test('the page leads with the first suggestion or the picked one, and one pick lets go of the last', () => {
+  const { suggested } = page(afterRemoval([CSV, DOCS, SPEED].join('\n')), 50)
+  const [errors, guide, speed] = suggested.map(s => s.id)
+  if (errors === undefined || guide === undefined || speed === undefined) throw new Error('fewer than three')
+  const picked = withOnePicked([errors, 'some-fold', guide], guide)
+
+  expect(suggestedPart(suggested, () => false)?.lead.id).toBe(errors)
+  expect(picked).toEqual(['some-fold', guide])
+  const part = suggestedPart(suggested, id => picked.includes(id))
+  expect([part?.lead.id, part?.others.map(x => x.id)]).toEqual([guide, [errors, speed]])
+  expect(suggestionId('Import guide matches the new flow')).toBe(guide)
+  expect(suggestedPart([], () => false)).toBeNull()
+})

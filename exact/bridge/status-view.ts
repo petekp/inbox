@@ -5,6 +5,7 @@ import type { PrLineKey } from './pr-line-keys'
 import { toneColor } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import { NO_STEPS, projectSteps, statusAction } from './steps-view'
+import { projectSuggested } from './suggested-view'
 import type { RowPress } from '../../core/domain/presses'
 import type { GoalBar } from '../../core/view/goal-bar'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
@@ -56,7 +57,9 @@ export function projectStatus(
         ? { action: 'type', id: 'goal', text: '' }
         : key.press.action === 'remove-goal' || key.press.action === 'restore-goal'
           ? { action: key.press.action, id: 'goal' }
-          : null
+          : key.press.action === 'start-goal' || key.press.action === 'undo'
+            ? { ...key.press, id: 'goal' }
+            : null
     if (!command || !press) return result
     const supported = command.actions.includes(press.action) && command.actions.includes('remove-goal')
     const token = createHash('sha256')
@@ -67,16 +70,19 @@ export function projectStatus(
   }
   const goalKeys = empty?.under?.is === 'set-goal' ? empty.under.keys : goalKeyPlan(page)
   const statusHeadingActions = goalKeys.map(mapGoalKey)
+  const statusSuggested = projectSuggested(page.suggested, id => folds.includes(id), mapGoalKey)
+  const isGoalShown = !empty && (goal !== null || page.suggested.length === 0)
+  const statusActions = [...statusHeadingActions, ...statusSuggested.actions, ...statusSuggested.others]
   const projection = {
     statusGoalHint: GOAL_FIELD.placeholder,
-    statusGoalKey: statusHeadingActions.find(a => a.action === 'type-goal' && !a.disabled)?.key ?? '',
+    statusGoalKey: statusActions.find(a => a.action === 'type-goal' && !a.disabled)?.key ?? '',
     statusSubmitLabel: goalSubmitLabel(page),
-    statusLabel: empty ? '' : (goal?.label ?? GOAL_HEADING),
+    statusLabel: isGoalShown ? (goal?.label ?? GOAL_HEADING) : '',
     statusMark: empty ? '' : (goal?.mark?.mark ?? ''),
     statusMarkColor: !empty && goal?.mark ? toneColor(goal.mark.tone) : toneColor(),
     statusHasGoal: !empty && goal !== null,
     statusIsMet: !empty && (goal?.isMet ?? false),
-    statusTitle: empty ? empty.title : (goal?.text ?? NO_GOAL_TEXT),
+    statusTitle: empty ? empty.title : isGoalShown ? (goal?.text ?? NO_GOAL_TEXT) : '',
     statusDetail: empty ? (empty.hint ?? '') : '',
     ...segmentsOf(empty ? null : (steps.goal?.bar ?? null)),
     statusNotes: empty
@@ -85,10 +91,11 @@ export function projectStatus(
           .filter(n => n.kind === 'was')
           .map(n => ({ kind: n.kind, text: WAS_PREFIX + n.text })),
     statusHeadingActions,
-    statusActions: statusHeadingActions,
+    statusActions,
     ...(empty
       ? { ...NO_STEPS, statusRows: [] }
       : projectSteps(steps, id => folds.includes(id), resume, choices, prKeys)),
+    statusSuggested,
   }
   return { ...projection, statusVersion: renderVersion(projection) }
 }

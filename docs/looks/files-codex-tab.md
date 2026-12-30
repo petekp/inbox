@@ -67,6 +67,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-status-step.tsx` | Codex adapter. A step's row on the Status tab, with whom it waits on at the end of its name's line. |
 | `codex/src/tab-status-line.tsx` | Codex adapter. A Status row with its keys and presses, and the fitting of merged lines to the width. |
 | `codex/src/tab-status-field.tsx` | Codex adapter. The Status page's text field with its submit button and Cancel, for the goal and for a reply to a choice. |
+| `codex/src/tab-status-suggested.tsx` | Codex adapter. The Status page's suggested goals, with the goal field in the place of Something else…. |
 | `codex/src/tab-shown.ts` | Codex adapter. The Status subject rows the tab had on screen since its last view request, which the request sends. |
 | `codex/src/tab-status-summary.tsx` | Codex adapter. The lines under the goal's bar, Tell the agent to continue with its result, and the note on what changed. |
 | `codex/src/tab-status-part.tsx` | Codex adapter. The block above an open row's buttons: its fold's note, its press note and its press error, as a line `stepLines` steps. |

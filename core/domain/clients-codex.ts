@@ -236,5 +236,10 @@ export const CODEX: Client = {
       reason:
         "Codex's Stop hook does not say whether a command still runs. A command that outlasts its call gets no PostToolUse, and neither does a call a hook denied, so the hooks cannot tell the two apart. The row that offers the next step waits for such a command only when the reply says so.",
     },
+    'suggested-goals': {
+      kind: 'different',
+      reason:
+        "The suggestions' buttons take clicks only, as the goal's do: the Codex Status has no row selection and is used by clicking.",
+    },
   },
 }

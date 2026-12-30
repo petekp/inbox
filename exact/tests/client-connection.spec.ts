@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Result, Storage } from '../app.contract'
+import { NO_SUGGESTED } from '../bridge/suggested-view'
 import { loadCachedDirectory, loadCachedInbox } from '../client-cache'
 import {
   appOlderError,
@@ -328,6 +329,7 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
       statusNotes: [],
       statusHeadingActions: [],
       statusActions: [],
+      statusSuggested: NO_SUGGESTED,
       statusTitle: '',
       statusDetail: '',
       statusRows: [],

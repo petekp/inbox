@@ -9,9 +9,10 @@ import type { StatusAskRow } from './status-page-parts'
 
 /**
  * A press on the Status page. `show-row` opens the row's tab with that row selected. `type-goal` opens Reply's field for the
- * goal, prefilled with `text`, and `type-choice` opens it for a choice the agent made alone. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` opens
- * a work fold, or shuts it again, in the look that drew it. `undo` is Cancel, which takes back a reply to a choice while
- * its host still holds it.
+ * goal, prefilled with `text`, and `type-choice` opens it for a choice the agent made alone. `remove-goal` removes the goal, and `restore-goal` is its Undo. `start-goal` starts
+ * the suggested goal `text`. `toggle-fold` opens a work fold, or shuts it again, in the look that drew it, and leads the
+ * page with another suggested goal. `undo` takes off the goal a person started, or is Cancel, which takes back a reply to
+ * a choice while its host still holds it.
  * A `PrLinePress` is a PR's own press, and all but `pr-open` and `check-rerun` send the agent a message.
  */
 type StatusPress =
@@ -21,6 +22,7 @@ type StatusPress =
   | { action: 'undo'; id: string }
   | { action: 'remove-goal' }
   | { action: 'restore-goal' }
+  | { action: 'start-goal'; text: string }
   | { action: 'toggle-fold'; foldId: string }
   | PrLinePress
 
@@ -42,6 +44,9 @@ export const isPrLinePress = (press: { action: string }): press is PrLinePress =
 
 /** What on the Status page has buttons: the goal or a row. Its id is the selection's. */
 export type StatusKeyTarget = { id: string; keys: StatusKey[] }
+
+/** What the goal's buttons depend on. */
+export type GoalKeysPage = Pick<StatusPage, 'goal' | 'canRestoreGoal' | 'isEmpty' | 'suggested' | 'canUndoStart'>
 
 /** The id of the goal's buttons, apart from row ids. */
 export const GOAL_KEYS_ID = 'goal'
@@ -107,6 +112,8 @@ const RESTORE_GOAL: StatusKey = {
   emphasis: 'normal',
 }
 
+const UNDO_START: StatusKey = { ...RESTORE_GOAL, press: { action: 'undo', id: GOAL_KEYS_ID }, kind: 'handoff' }
+
 /** Set a goal: opens an empty goal field. */
 const setAGoal = (emphasis: StatusKey['emphasis']): StatusKey => ({
   press: { action: 'type-goal', text: '' },
@@ -120,16 +127,23 @@ const setAGoal = (emphasis: StatusKey['emphasis']): StatusKey => ({
  * The goal's buttons, drawn on the goal's heading row, or under the empty page's text: Set a goal before a goal is
  * set, after Undo while a removed goal can come back, then Edit while one is set, or Set a goal once it is met, then
  * Remove. On the empty page Set a goal is primary, since it is the page's one action. Elsewhere Set a goal with no
- * goal, Edit and Remove are quiet, since a missing goal holds up no work and a set one needs no change.
+ * goal, Edit and Remove are quiet, since a missing goal holds up no work and a set one needs no change. Set a goal is
+ * left out while the page suggests goals, whose last line sets another. Undo stands in for Remove while it can take off
+ * the suggestion the person started.
  */
-export function goalKeyPlan(page: Pick<StatusPage, 'goal' | 'canRestoreGoal' | 'isEmpty'>): StatusKey[] {
+export function goalKeyPlan(page: GoalKeysPage): StatusKey[] {
   const g = page.goal
-  if (g === null) return [...(page.canRestoreGoal ? [RESTORE_GOAL] : []), setAGoal(page.isEmpty ? 'primary' : 'quiet')]
-  if (g.isMet) return [setAGoal('normal'), REMOVE_GOAL]
+  const isSuggesting = page.suggested.length > 0
+  if (g === null) {
+    const undo = page.canRestoreGoal ? [RESTORE_GOAL] : []
+
+    return isSuggesting ? undo : [...undo, setAGoal(page.isEmpty ? 'primary' : 'quiet')]
+  }
+  if (g.isMet) return isSuggesting ? [REMOVE_GOAL] : [setAGoal('normal'), REMOVE_GOAL]
 
   return [
     { press: { action: 'type-goal', text: g.text }, label: 'Edit', hotkey: 'e', kind: 'view', emphasis: 'quiet' },
-    REMOVE_GOAL,
+    page.canUndoStart ? UNDO_START : REMOVE_GOAL,
   ]
 }
 
@@ -137,7 +151,7 @@ export function goalKeyPlan(page: Pick<StatusPage, 'goal' | 'canRestoreGoal' | '
 export const isStatusField = (id: string): boolean => id === GOAL_KEYS_ID || isChoiceId(id)
 
 /** The goal's text field's placeholder. */
-export const GOAL_FIELD = { placeholder: 'An outcome to work toward' } as const
+export const GOAL_FIELD = { placeholder: 'What should be true when this is done?' } as const
 
 /** The label of the goal field's submit button: Set for a new goal, while none runs, and Save for an edit of the goal. */
 export const goalSubmitLabel = (page: StatusPage): string => (page.goal === null || page.goal.isMet ? 'Set' : 'Save')
