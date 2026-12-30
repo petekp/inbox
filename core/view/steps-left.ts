@@ -1,5 +1,5 @@
 import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '../../types'
-import { compareSaysItStops, saysItStops, stoppingFirst } from '../domain/ask-order'
+import { compareSaidItStops, saidItStops, stoppingFirst } from '../domain/ask-order'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen } from '../domain/status-limits'
 import { notInYet, stepOf } from '../domain/status-steps'
@@ -344,9 +344,10 @@ export function stepsPage(
     const subjectId = o.children.find(c => c.id === childId)?.subjectId
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null
   }
-  const comesFirst = (item: Item) => (team === null ? saysItStops(item) : team.ownLeads.has(item.id))
+  const { shownSince } = holds
+  const comesFirst = (item: Item) => (team === null ? saidItStops(item, shownSince) : team.ownLeads.has(item.id))
   const waitOf = (item: Item) => ({ item, stops: comesFirst(item) })
-  const ownAsks = [...items].sort(compareSaysItStops)
+  const ownAsks = [...items].sort((a, b) => compareSaidItStops(a, b, shownSince))
   const steps = openSteps.map(({ row, m }) =>
     stepRow(
       row,

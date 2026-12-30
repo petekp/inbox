@@ -1,7 +1,7 @@
 import type { Ledger, LastAction, RowNote, Session, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
 import { heldWorkOf } from './status-goal-page'
-import { compareSaysItStops } from '../domain/ask-order'
+import { compareSaidItStops } from '../domain/ask-order'
 import { questionNumbers } from '../domain/inbox-text'
 import { capitalized } from '../domain/press-labels'
 import { isReplyAction } from '../domain/presses'
@@ -88,14 +88,14 @@ export type InboxView = {
   collapsed: string[]
 }
 
-function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[] } {
+function needsYouOrder(ledger: Ledger, shownSince: number | null): { questions: Item[]; tasks: Item[] } {
   const questions: Item[] = []
   const tasks: Item[] = []
   for (const item of ledger.items) {
     if (item.kind === 'question') questions.push(item)
     else if (item.kind === 'task') tasks.push(item)
   }
-  const stoppingThenNewest = (a: Item, b: Item) => compareSaysItStops(a, b) || b.turn - a.turn
+  const stoppingThenNewest = (a: Item, b: Item) => compareSaidItStops(a, b, shownSince) || b.turn - a.turn
 
   return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) }
 }
@@ -268,7 +268,7 @@ export function inboxView({
       .map(f => [f.id, f] as const),
   )
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
-  const { questions, tasks } = needsYouOrder(placed)
+  const { questions, tasks } = needsYouOrder(placed, shownSince)
   const numbers = questionNumbers(ledger, ledger.turn + 1)
   const handOffState = (last: LastAction, label: string): SettledState => ({
     is: 'settled',

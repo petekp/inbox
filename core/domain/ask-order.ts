@@ -12,11 +12,28 @@ export function askUrgencyTier(ask: SummaryAsk): AskUrgencyTier {
 }
 
 /** Whether the agent said that it can do no more work until the person answers. */
-export const saysItStops = ({ kind, stopsWork }: Pick<Item, 'kind' | 'stopsWork'>): boolean =>
+const saysItStops = ({ kind, stopsWork }: Pick<Item, 'kind' | 'stopsWork'>): boolean =>
   kind === 'question' && stopsWork === true
 
-/** The questions of one session that stop its agent first. The others compare as equal. */
-export const compareSaysItStops = (a: Item, b: Item): number => Number(saysItStops(b)) - Number(saysItStops(a))
+/** `item` with what the agent says now of whether it can go on, when a record says so, and when that changed. */
+export function withStopsWork(item: Item, stopsWork: boolean | undefined, now: number): Item {
+  if (stopsWork === undefined) return item
+  const said = { ...item, stopsWork }
+  const isChanged = saysItStops(said) !== saysItStops(item)
+
+  return isChanged ? { ...said, stopsWorkChangedAt: [...(item.stopsWorkChangedAt ?? []), now] } : said
+}
+
+/** `saysItStops` as it was when a look began to show the page at `shownSince`, so no row moves while it shows. */
+export function saidItStops(item: Item, shownSince: number | null): boolean {
+  const changes = (item.stopsWorkChangedAt ?? []).filter(at => shownSince !== null && at >= shownSince)
+
+  return saysItStops(item) !== (changes.length % 2 === 1)
+}
+
+/** The questions of one session that stopped its agent as the page showed first. The others compare as equal. */
+export const compareSaidItStops = (a: Item, b: Item, shownSince: number | null): number =>
+  Number(saidItStops(b, shownSince)) - Number(saidItStops(a, shownSince))
 
 /**
  * The drawn `rows` of something that waits on the person. It `holds` a session up until they act, as an open dialog

@@ -48,7 +48,7 @@ export function noteEndTimes(s: Session, now: number): PlacingTime[] {
 /**
  * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but three. Of
  * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass, and whether the first is null
- * while a message is held. `listInput` keeps a row closed at a time they saw in place, or a note that ended then, and
+ * while a message is held. Of `shownSince` it also reads which changes of `stopsWork` came later. `listInput` keeps a row closed at a time they saw in place, or a note that ended then, and
  * a choice made then off the page, so with none a view reads none of it. The key also holds when the person moved on from the note of `s` under the look.
  */
 export function viewInputsKey(
@@ -59,6 +59,7 @@ export function viewInputsKey(
   const { shownSince, timesAway, listInput, ...whole } = holds
   const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null]
   if (shownSince === null) return JSON.stringify([whole, notes, false])
+  const wordChanges = s.ledger.items.flatMap(i => i.stopsWorkChangedAt ?? []).filter(at => isShownSince(at, shownSince))
 
   let isCancelShown = false
   let firstSeen: number | null = null
@@ -69,8 +70,8 @@ export function viewInputsKey(
     if (!isSeenAt(at, holds)) unseen.push(at)
     else if (firstSeen === null || at < firstSeen) firstSeen = at
   }
-  if (firstSeen === null) return JSON.stringify([whole, notes, isCancelShown])
+  if (firstSeen === null) return JSON.stringify([whole, notes, isCancelShown, wordChanges])
   const laterUnseen = unseen.filter(at => at > firstSeen)
 
-  return JSON.stringify([whole, notes, isCancelShown, firstSeen, laterUnseen, listInput])
+  return JSON.stringify([whole, notes, isCancelShown, wordChanges, firstSeen, laterUnseen, listInput])
 }

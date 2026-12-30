@@ -139,6 +139,7 @@ describe('a record by id', () => {
 
     const byId = record(ledger, { id: 'i1', stops_work: true })
     expect(byId.ledger.items[0]?.stopsWork).toBe(true)
+    expect(byId.ledger.items[0]?.stopsWorkChangedAt).toHaveLength(1)
     expect(byId.result).toStartWith('Updated i1, "Deploy to production now?": changed its stops_work.')
 
     const inItsWords = record(ledger, { ...deploy, stops_work: true })

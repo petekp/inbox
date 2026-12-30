@@ -1,6 +1,7 @@
 // An open question, task or finding changed by a `record` call that names its id.
 
 import type { Finding, Help, Item } from '../../types'
+import { withStopsWork } from './ask-order'
 import { isPreviewStep, previewsOf } from './option-previews'
 import type { PointPictures } from './point-pictures'
 import { questionBody, withBody } from './question-checks'
@@ -26,6 +27,7 @@ function withKind(item: Item, kind: Item['kind']): Item {
       previewPage,
       isDesignChoice,
       stopsWork,
+      stopsWorkChangedAt,
       points,
       ...rest
     } = item
@@ -101,21 +103,21 @@ export function changesDialogQuestion(before: Item, after: Pick<Item, 'ask' | 'o
 }
 
 /** `item` with the recommendation and reason a record gives, when it gives them. */
-function withRecord(item: Item, input: Record<string, unknown>): Item {
+function withRecord(item: Item, input: Record<string, unknown>, now: number): Item {
   const rec = typeof input.rec === 'string' ? input.rec : item.rec
   const why = text(input.why).replace(/^because\s+/i, '')
   const { recReason, ...rest } = item
   const reason = why || (rec === item.rec ? recReason : undefined)
   const isDesignChoice = typeof input.design_choice === 'boolean' ? input.design_choice : item.isDesignChoice
-  const stopsWork = typeof input.stops_work === 'boolean' ? input.stops_work : item.stopsWork
-
-  return {
+  const stopsWork = typeof input.stops_work === 'boolean' ? input.stops_work : undefined
+  const recorded = {
     ...rest,
     rec,
     ...(rec && reason ? { recReason: reason } : {}),
     ...(isDesignChoice !== undefined ? { isDesignChoice } : {}),
-    ...(stopsWork !== undefined ? { stopsWork } : {}),
   }
+
+  return withStopsWork(recorded, stopsWork, now)
 }
 
 /** `item` with a task's plain steps, when a record gives any. They replace its old ones. */
@@ -176,7 +178,7 @@ export function updatedItem(
   const ask = text(input.ask) || item.ask
   const options = Array.isArray(input.options) ? (input.options as string[]) : item.options
   const reworded = withOptions({ ...withKind(item, kind), ask }, options)
-  const recorded = kind === 'question' ? withRecord(reworded, input) : reworded
+  const recorded = kind === 'question' ? withRecord(reworded, input, now) : reworded
   const withOwnSteps = steps ? withSteps(recorded, steps) : recorded
   const stepped = { ...withOwnSteps, helps: withRecordedHelps(withOwnSteps.helps, links) }
   const value =

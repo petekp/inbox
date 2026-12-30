@@ -14,6 +14,7 @@ import {
 import type { AskBelow } from './ask-match'
 import { pointedAtBelow } from './ask-pointer'
 import { namesSubject } from './ask-subject'
+import { withStopsWork } from './ask-order'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
@@ -395,9 +396,8 @@ export function restatedItem(ledger: Ledger, openItem: Item, entry: AgentEntry, 
   const reason = entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : undefined
   const isNewOptions = openItem.kind === 'task' && openItem.options.length === 0 && entry.options.length > 0
   const options = isNewOptions ? entry.options : openItem.options
-  const { stopsWork = openItem.stopsWork } = entry
-  const stops = stopsWork === undefined ? {} : { stopsWork }
-  const reported = { ...withRec(openItem, rec, reason), options, helps, isDesignChoice, ...stops, reportedAt: now }
+  const said = withStopsWork(openItem, entry.stopsWork, now)
+  const reported = { ...withRec(said, rec, reason), options, helps, isDesignChoice, reportedAt: now }
   const items = ledger.items.map(i => (i === openItem ? reported : i))
 
   return {
@@ -407,7 +407,7 @@ export function restatedItem(ledger: Ledger, openItem: Item, entry: AgentEntry, 
     addedSteps: helps.length - openItem.helps.length,
     isNewOptions,
     isNewlyMarked: isDesignChoice && openItem.isDesignChoice !== true,
-    isNewStopsWork: stopsWork !== openItem.stopsWork,
+    isNewStopsWork: said.stopsWork !== openItem.stopsWork,
     newRec: rec !== openItem.rec ? rec : null,
     isNewReason: reason !== undefined && reason !== openItem.recReason,
   }
