@@ -64,7 +64,7 @@ On All and a coordinator's page, Herdr runs an open itself, and its result has n
 
 Cancel and Undo bring back the presses the row kept (`core/domain/kept-presses.ts:lastOfKept`).
 
-A Done message leaves out a task the person replied on after Done, since the reply is their latest word (`core/view/press-reducer.ts:isDoneNoticeDue`). A reply that was refused or may be lost does not count (`core/domain/closed-answers.ts:isReplyLostSince`). The Done message then goes, and where the reply was typed, the row stays with why it was not sent, its text and Discard.
+A Done message leaves out a task the person replied on after Done, since the reply is their latest word (`core/view/press-reducer.ts:isDoneNoticeDue`). A reply that was refused or may be lost does not count (`core/domain/closed-answers.ts:isReplyLostSince`). The Done message then goes, and where the reply was typed, the row stays with why it was not sent, its text and Discard. When the reply reads Not confirmed but is still in the agent's queue, Done goes after it, because Inbox cannot tell a lost reply from a late one.
 
 ## After the person stops the agent
 

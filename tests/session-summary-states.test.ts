@@ -4,12 +4,16 @@ import { test } from './test-with-timeout'
 import { sessionKeyOf } from '../core/domain/session-tree'
 import { writeSessionSummary } from '../core/remote/session-summary'
 import { sessionSummaryOf } from '../core/remote/summary'
+import { finishedResult } from '../core/runtime/press-effects'
+import { localLast, pendingResult } from '../core/view/pressed'
+import { DOT } from '../core/view/rows'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import { memoryFiles } from './memory-summary-files'
 import { fakeHost } from './session-fake-host'
 import { runSummaryScript } from './session-script'
+import { question, withItems } from './ui-controller-helpers'
 
 test('a written session summary lists each unfinished row once, through every state its press can have', async () => {
   const source = { client: 'claude-code' as const, sessionId: 's1', agent: 'Claude', projectFolder: null }
@@ -50,4 +54,23 @@ test('a question answered with a request for its choices is not settled, since i
     view: sessionView(session, 2, SETTLED_MS, NO_HOLDS),
   })
   expect(summary.settled).toEqual(['q2'])
+})
+
+test('a message not sent and the result of an open after it stay two parts in the summary', () => {
+  const refused = {
+    ...{ kind: 'mark' as const, action: 'answer', text: 'Node', at: 2 },
+    delivery: { state: 'failed' as const, reason: 'The session\nended' },
+  }
+  const pending = pendingResult([{ kind: 'open', target: 'page.html', name: 'the page' }], 3)
+  const opened = localLast(refused, { action: 'open', text: 'Open' }, finishedResult(pending, ['no such file'], 3))
+  const session = { ...withItems(emptySession(), [question('q1')]), lastActions: { q1: opened } }
+  const summary = sessionSummaryOf({
+    ...{ sessionKey: sessionKeyOf('local', 'local', 's'), sessionId: 's', provider: 'local', client: 'claude-code' },
+    ...{ host: 'local', name: 's', project: null, agent: 'Claude', writtenAt: 4, session },
+    view: sessionView(session, 4, SETTLED_MS, NO_HOLDS),
+  })
+  expect(summary.asks[0]?.feedback?.text.split(DOT)).toEqual([
+    'Not sent: The session ended',
+    'Could not open the page: no such file',
+  ])
 })

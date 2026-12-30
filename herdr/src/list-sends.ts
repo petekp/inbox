@@ -86,7 +86,7 @@ export class ListSends {
       }
       later.notify()
     }
-    const start = new PressStart({ queue, sender: 'scoped', uiPressId, press }, cx, checked)
+    const start = new PressStart({ queue, sender: 'scoped', uiPressId, press, kind }, cx, checked)
     const send = async (runCx: ScopeContext) => {
       if (start.isOver) return
       const onSent = () => {

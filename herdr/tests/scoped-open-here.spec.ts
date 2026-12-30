@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import type { LocalResult } from '../../types'
-import { GIVE_UP_MS, START_BY_MS } from '../src/out'
+import { GIVE_UP_MS, NEVER_STARTED, START_BY_MS } from '../src/out'
 import { PressQueue } from '../src/press-queue'
 import type { HereEffect } from '../src/run-here'
 import { dropPassed, isRunningHere, openHere } from '../src/scoped-open-here'
@@ -139,8 +139,45 @@ test('a message Herdr never started says so though an open was pressed on its ro
   const newestBefore = queue.newestLike(discuss)
   queue.send(target, discuss, opts('Discuss', 'talk', 1))
   queue.send(target, press, { ...opts('Open plan', 'local', 2), effects: opens })
-  const end = queue.endUnstarted({ sender: 'session', uiPressId: 1, press: discuss, isTaken: true, newestBefore })
+  const end = queue.endUnstarted({
+    sender: 'session',
+    uiPressId: 1,
+    press: discuss,
+    kind: 'talk',
+    isTaken: true,
+    newestBefore,
+  })
   expect(end).toBe('not-sent')
+})
+
+function neverStart(queue: PressQueue, uiPressId: number) {
+  const newestBefore = queue.newestLike(press)
+  return queue.endUnstarted({ sender: 'session', uiPressId, press, kind: 'local', isTaken: false, newestBefore })
+}
+
+test('an open Herdr never started leaves its row once the same open works', async () => {
+  const queue = new PressQueue(fakeIo().io)
+  expect(neverStart(queue, 1)).toBe('not-sent')
+  expect(queue.lines[rowId]).toMatchObject({ source: { is: 'notSent', reason: NEVER_STARTED }, isOpen: true })
+  queue.send(target, press, { ...opts('Open plan', 'local', 2), effects: opens })
+  expect(queue.lines[rowId]).toBeUndefined()
+
+  neverStart(queue, 3)
+  const all = listOn(queue)
+  all.open()
+  await all.end(null)
+  expect(queue.lines[rowId]).toBeUndefined()
+})
+
+test('a message that was not sent keeps its reason above an open Herdr never started, and once that open works', () => {
+  const queue = new PressQueue(fakeIo().io)
+  queue.send({ ...target, isNotTakingPresses: true }, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 1))
+  const unsent = queue.lines[rowId]?.text
+  if (!unsent) throw new Error('The refused press left no line.')
+  neverStart(queue, 2)
+  expect(queue.lines[rowId]).toMatchObject({ isOpen: true, above: { text: unsent } })
+  queue.send(target, press, { ...opts('Open plan', 'local', 3), effects: opens })
+  expect(queue.lines[rowId]?.text).toBe(unsent)
 })
 
 test('a message that was not sent keeps its words above an open on its row, until the next message', async () => {

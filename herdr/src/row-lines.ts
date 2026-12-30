@@ -14,6 +14,9 @@ import { namedPart, partOf } from './sent-words'
 import { besideUnsent, isFailedOpen, isOpenLine, lineOfKind, neverStartedLine, refusedLine, type RowLine } from './out'
 import type { PressKind } from '../../types'
 
+/** Whether `line` says that a message was not sent. */
+const isMessageUnsent = (line: RowLine): boolean => line.source.is === 'notSent' && !line.isOpen
+
 /** The lines ended presses leave on their rows, by row id. `all` is a new record each time one changes. */
 export class RowLines {
   all: Readonly<Record<string, RowLine>> = {}
@@ -64,8 +67,8 @@ export class RowLines {
   pressed(rowId: string, kind: PressKind | null): void {
     const was = this.all[rowId]
     const last = was?.above ?? was
-    const isMessageUnsent = last?.source.is === 'notSent' && !last.isOpen
-    if (kind === 'local' && last && isMessageUnsent) this.all = { ...this.all, [rowId]: { ...last, isKept: true } }
+    if (kind === 'local' && last && isMessageUnsent(last))
+      this.all = { ...this.all, [rowId]: { ...last, isKept: true } }
     else this.clear(rowId)
   }
 
@@ -75,7 +78,8 @@ export class RowLines {
    */
   set(rowId: string, line: RowLine | null, kind: PressKind | null = null): void {
     const was = this.all[rowId]
-    const kept = was?.above ?? (was?.isKept ? was : undefined)
+    const isKept = was?.isKept || (kind === 'local' && was !== undefined && isMessageUnsent(was))
+    const kept = was?.above ?? (isKept ? was : undefined)
     const now = line && lineOfKind(line, kind)
     if (kept && now === null) this.all = { ...this.all, [rowId]: kept }
     else if (kept && now && isOpenLine(now)) this.all = { ...this.all, [rowId]: { ...now, above: kept } }

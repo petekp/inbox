@@ -57,7 +57,8 @@ export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, c
   const rowId = pressRowId(c.press)
   const does = buttonOf(pane.blocks, c.press)?.does
   const drawn = pane.viewDrawn(page) ?? page.entry.view
-  page.entry.keepAsked(c.press, does?.is === 'press' ? does.kind : null, drawn?.drawnVersions.rows[rowId])
+  const kind = does?.is === 'press' ? does.kind : null
+  page.entry.keepAsked(c.press, kind, drawn?.drawnVersions.rows[rowId])
   let isMadeAgain = false
   const tellIfAway = () => {
     const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf('session', c.pressId)
@@ -68,7 +69,7 @@ export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, c
     if (page.isCurrent()) page.hearPresses(later)
     else later.notify()
   }
-  const press = { queue, sender: 'session', uiPressId: c.pressId, press: c.press } as const
+  const press = { queue, sender: 'session', uiPressId: c.pressId, press: c.press, kind } as const
   const start = new PressStart(press, cx, (later, end) => {
     isMadeAgain = end === 'made-again'
     if (end !== 'went-out') tellEnd(later)

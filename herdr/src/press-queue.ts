@@ -243,13 +243,13 @@ export class PressQueue {
    * Ends a press when nothing of it ran, and gives how. A task that starts later does nothing. One the person made again
    * leaves the row to the later one.
    */
-  endUnstarted({ sender, uiPressId, press, isTaken, newestBefore }: LatePress): UnstartedEnd {
+  endUnstarted({ sender, uiPressId, press, kind, isTaken, newestBefore }: LatePress): UnstartedEnd {
     const out = this.outOf(sender, uiPressId)
     if (out ? out.isStarted : isTaken) return 'went-out'
     const isMadeAgain = ![newestBefore, endKey(sender, uiPressId)].includes(this.newestLike(press))
     const { lines } = this
     if (out) this.end(out, notSentLine(NEVER_STARTED), isMadeAgain)
-    else this.endUntaken(sender, uiPressId, pressRowId(press), NEVER_STARTED, isMadeAgain)
+    else this.endUntaken(sender, uiPressId, pressRowId(press), NEVER_STARTED, isMadeAgain, kind)
     this.rowLines.unstarted(press, lines, isMadeAgain)
     return isMadeAgain ? 'made-again' : 'not-sent'
   }
@@ -259,8 +259,8 @@ export class PressQueue {
     uiPressId: number,
     rowId: string,
     error: string,
-    isMadeAgain = false,
-    kind: PressKind | null = null,
+    isMadeAgain: boolean,
+    kind: PressKind | null,
   ): void {
     this.rowLines.set(rowId, notSentLine(error), kind)
     this.pushEnded([{ sender, uiPressId, outcome: refusedOutcome(error, isMadeAgain) }])

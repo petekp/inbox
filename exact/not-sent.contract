@@ -1,5 +1,11 @@
 // Whether a row's saved status says that its last message was not sent. A message that waits reads "Not sent until you write".
 fn isNotSent(feedback: string): bool = feedback.startsWith("Not sent: ")
 
-// A row's line while an open this page ran shows: the message that was not sent before it stays in front.
-fn besideNotSent(feedback: string, local: string): string = isNotSent(feedback) ? `${feedback} · ${local}` : local
+// The dot between the two parts of a saved status, `DOT` in core/view/rows.ts.
+fn statusDot(): string = "\u{2007}·\u{2002}"
+
+fn firstPart(feedback: string): string = feedback.includes(statusDot()) ? feedback.slice(0, feedback.indexOf(statusDot())) : feedback
+
+// A row's line while an open this page ran shows: the message that was not sent before it stays in front, and the open's
+// result replaces that of an open another look ran.
+fn besideNotSent(feedback: string, local: string): string = isNotSent(feedback) ? `${firstPart(feedback)}${statusDot()}${local}` : local
