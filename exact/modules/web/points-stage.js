@@ -208,9 +208,20 @@ function giveFocusBack({ focused }) {
   next?.focus({ preventScroll: true })
 }
 
+/** Safari counts a row's slide twice when the page opens during it, if the slide adds to the row's place. */
+function steadyRows() {
+  for (const { effect } of document.getAnimations()) {
+    const isRowSlide = effect?.composite === 'add' && effect.getKeyframes().every(frame => 'translate' in frame)
+    if (isRowSlide) effect.composite = 'replace'
+  }
+}
+
 export function opened(node, data) {
+  steadyRows()
   rowId = data.from || rowId
   const made = cardOf(node, true)
+  // Safari draws a large picture some frames after the page around it, unless it is told to draw both at once.
+  for (const image of node.querySelectorAll('img')) image.decoding = 'sync'
   takeFocus(made, data.label)
   stage = made
   const caught = leaving

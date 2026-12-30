@@ -1,6 +1,7 @@
 // The parts of the page that `app.ts` cannot reach, since Exact hides `document` and `navigator` from it.
 
 import { pointsPart, pointsPartEnded } from './points.js'
+import { pictureNear } from './points-edge.js'
 import { rowPressed } from './points-stage.js'
 
 /** The title or fold button that opens and closes what a click landed on, also for a click on the body of an open row. */
@@ -32,9 +33,11 @@ export function app() {
   // The browser adds the same listener once, however often Exact calls this.
   document.addEventListener('click', ignoreMovedClick, true)
   document.addEventListener('click', rowPressed, true)
+  document.addEventListener('load', pictureNear, true)
 }
 
 export function appEnded() {
+  document.removeEventListener('load', pictureNear, true)
   document.removeEventListener('click', rowPressed, true)
   document.removeEventListener('click', ignoreMovedClick, true)
 }

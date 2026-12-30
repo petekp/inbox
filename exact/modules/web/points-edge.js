@@ -40,17 +40,50 @@ function edgeColor(border) {
   return `rgb(${mean.join(' ')})`
 }
 
-function color(image) {
-  if (!image.naturalWidth) return
+/** The color of each picture's edge, by its address, since reading it decodes the whole picture. */
+const known = new Map()
+
+function read(image) {
+  if (known.has(image.src)) return
   try {
-    image.style.backgroundColor = edgeColor(borderOf(image))
+    known.set(image.src, edgeColor(borderOf(image)))
   } catch {
-    image.style.backgroundColor = ''
+    known.set(image.src, '')
   }
 }
 
+function color(image) {
+  image.dataset.drawn = ''
+  if (!image.naturalWidth) return
+  read(image)
+  image.style.backgroundColor = known.get(image.src)
+}
+
+/** Safari draws the color some frames before the picture, so the color of a picture that just loaded waits for it. */
+function colorLater(image) {
+  image.dataset.drawn = ''
+  requestAnimationFrame(() => requestAnimationFrame(() => color(image)))
+}
+
+// Safari shows a picture's name in its place until the picture is here.
+const undrawn = document.createElement('style')
+undrawn.textContent = '[data-testid^="sheet-"] img:not([data-drawn]){visibility:hidden}'
+document.head.append(undrawn)
+
 /** Gives each picture in `node` the color of its own edge around it, now and as it loads. */
 export function colorEdges(node) {
-  for (const image of node.querySelectorAll('img')) color(image)
-  node.addEventListener('load', event => event.target.tagName === 'IMG' && color(event.target), true)
+  for (const image of node.querySelectorAll('img')) if (image.complete && image.src) color(image)
+  const drawn = event => event.target.tagName === 'IMG' && colorLater(event.target)
+  node.addEventListener('load', drawn, true)
+  node.addEventListener('error', drawn, true)
+}
+
+/** Decodes the pictures of the question that is open in the list, so that its page opens with them drawn. */
+export function pictureNear(event) {
+  const image = event.target
+  if (!image.closest?.('[data-testid="points-near"]')) return
+  image.decode().then(
+    () => read(image),
+    () => undefined,
+  )
 }

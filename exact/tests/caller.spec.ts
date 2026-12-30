@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { chmod, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
@@ -245,7 +246,11 @@ test('a browser that trades its code gets a private cookie, then the page, at ei
   expect(attributes).toEqual(
     expect.arrayContaining(['HttpOnly', 'SameSite=Strict', 'Path=/', `Max-Age=${400 * 24 * 60 * 60}`]),
   )
-  expect(await entered.text()).not.toContain(pair.split('=')[1])
+  const page = await entered.text()
+  expect(page).not.toContain(pair.split('=')[1])
+  const script = /<script>(.*)<\/script>/.exec(page)?.[1] ?? ''
+  const hash = createHash('sha256').update(script).digest('base64')
+  expect(entered.headers.get('content-security-policy')).toContain(`script-src 'sha256-${hash}'`)
   for (const host of [localHost(), localHost().replace('127.0.0.1', 'localhost')]) {
     const discovery = await send('/assets/runtime-origin.json', { host, cookie: `theme=dark; ${pair}` })
     expect(await discovery.json()).toEqual({ origin: `http://${host}` })

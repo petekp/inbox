@@ -22,7 +22,7 @@ The page shows one point at a time. It opens out of the question's row and close
 | `exact/modules/web/points-stage.js` | Exact web module. Opens the page out of its row, closes it back, and follows a finger that drags it down or from the left edge. |
 | `exact/modules/web/points-pager.js` | Exact web module. Turns the page after a press, and hands it to a finger that catches it. |
 | `exact/modules/web/points-keyboard.js` | Exact web module. Lifts the foot with the keyboard, and keeps Safari from moving the page to the field. |
-| `exact/modules/web/points-edge.js` | Exact web module. Reads the color of a picture's own edge, which fills the space around it. |
+| `exact/modules/web/points-edge.js` | Exact web module. Reads the color of a picture's own edge, which fills the space around it. Has the browser decode the pictures before the page opens, and hides each one until it has loaded. |
 | `exact/modules/web/spring.js` | Exact web module. The spring and the frame clock that move the page. |
 | `exact/modules/apple/PointsScreen.swift` | Exact iOS module. Holds the parts of the page and gives each to the file that moves it. |
 | `exact/modules/apple/PointsStage.swift` | Exact iOS module. The moves of `points-stage.js`. It also keeps VoiceOver and a tap on the status bar on the page while it is open. |
