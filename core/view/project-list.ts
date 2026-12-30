@@ -125,6 +125,10 @@ export function projectList(
     ...[...nodes.values()].filter(n => n.state === 'unreachable').map(n => n.sessionKey),
   ])
   const all = projectsPage(view, []).projects
+  const ids = new Set(all.map(p => p.id))
+  const movedFrom = ({ sessions }: Project) =>
+    [...kept.values()].find(p => !ids.has(p.id) && p.opens !== null && sessions.includes(p.opens))
+  const before = new Map(all.map(p => [p.id, kept.get(p.id) ?? movedFrom(p)]))
   const rowsOf = ({ goals, quiet }: Project): CardRow[] =>
     [...goals, ...quiet].flatMap(g => [...g.rows, ...g.more]).flatMap(r => (r.is === 'pr' ? [] : [r]))
 
@@ -138,7 +142,7 @@ export function projectList(
   }
   const listed = all.flatMap((project): ListedProject[] => {
     const { id, name, owner, goals, quiet, now } = project
-    const was = kept.get(id)
+    const was = before.get(id)
     const lead = leadOf(
       [...goals, ...quiet].flatMap(g => nodes.get(g.sessionKey) ?? []),
       n => n.sessionKey === was?.opens,
@@ -174,16 +178,17 @@ export function projectList(
       },
     ]
   })
+  const sessionsListed = new Set(all.flatMap(p => p.sessions))
   const isListed = new Set(listed.map(p => p.id))
   const ended = [...kept.values()].flatMap(({ place: _, ...was }): ListedProject[] =>
-    isListed.has(was.id)
+    isListed.has(was.id) || (was.opens !== null && sessionsListed.has(was.opens))
       ? []
       : [{ ...was, state: 'idle', words: ENDED, label: `${was.name}, ended`, opens: null, row: null }],
   )
   const projects = [...listed, ...ended]
   const own = all.find(p => p.sessions.includes(pageKey))
   const isOnlyOwn = projects.every(p => p.id === own?.id && p.row === null)
-  const placeOf = (p: ListedProject) => kept.get(p.id)?.place ?? kept.size
+  const placeOf = (p: ListedProject) => (kept.get(p.id) ?? before.get(p.id))?.place ?? kept.size
   const everyId = new Set(all.flatMap(rowsOf).map(r => r.id))
   const isRead = (key: SessionKey) => {
     const node = nodes.get(key)

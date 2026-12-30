@@ -172,6 +172,18 @@ describe('projectList', () => {
     ).not.toContain('working')
   })
 
+  test('puts a session whose repository is known only later in the place it had, or with its project', () => {
+    const started = idle('started', { repo: null })
+    const { projects: last } = listOf([working, started])
+    const names = (sessions: SessionSummary[]) => listOf(sessions, { last }).projects.map(p => p.name)
+
+    expect(last).toHaveLength(3)
+    expect(names([working, idle('started')])).toEqual(
+      last.map(p => (p.opens === keyOf('started') ? 'started' : p.name)),
+    )
+    expect(names([working, idle('started', { repo: 'tidehouse/working' })]).sort()).toEqual(['page', 'working'])
+  })
+
   test('opens a question in place in a project that showed only its name', () => {
     const { projects: last } = listOf([idle('second'), working])
     const others = [idle('second', { asks: [ask('Which color?', 5)] }), working]
