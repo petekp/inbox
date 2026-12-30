@@ -7766,6 +7766,7 @@ function helpKeys(look) {
 }
 
 // ../core/view/status-keys.ts
+var isPrLinePress = (press) => ("ref" in press);
 var GOAL_KEYS_ID = "goal";
 function goalEditOf(ui) {
   if (ui.typing === GOAL_KEYS_ID)
@@ -7790,10 +7791,9 @@ function statusKeyPlan(row) {
     return [toggleFold(row.id, row.text)];
   if (row.kind === "ask")
     return [viewRow("needsYou", row.ask.id, VIEW_ASK_LABELS[row.ask.kind])];
-  if (row.kind !== "link")
+  if (row.kind !== "link" || row.viewLabel === null)
     return [];
-  const view = row.viewLabel === null ? [] : [viewRow(row.to.tab, row.to.id, row.viewLabel)];
-  return row.review?.askAgain ? [...view, row.review.askAgain] : view;
+  return [viewRow(row.to.tab, row.to.id, row.viewLabel)];
 }
 var toggleFold = (foldId, label) => ({
   press: { action: "toggle-fold", foldId },
@@ -8154,6 +8154,7 @@ function replyToClosed(ledger, p, answerMessage) {
 
 // ../core/view/marks.ts
 var OPENS_MARK = "\u2197";
+var OPENED_MARK = "\u2713";
 var NO_BREAK_SPACE = String.fromCharCode(160);
 var opensLabel = (label) => `${label}${NO_BREAK_SPACE}${OPENS_MARK}`;
 function textMark(mark) {
@@ -9392,7 +9393,6 @@ function shownReadiness(pr, sync, isSent, agent) {
   const shown = readiness(pr, isSent, agent);
   return shown.status === "ready" && sync.is !== "fresh" ? null : shown;
 }
-var prSummary = (pr, sync, isSent) => shownReadiness(pr, sync, isSent, "the agent")?.summary ?? null;
 function prRefreshFailedText(error) {
   return `Last refresh failed: ${error}`;
 }
@@ -11736,6 +11736,11 @@ var PR_READ_FIRST_LABELS = {
   "pr-merge": "Merge",
   "thread-address": "Address"
 };
+function pressOutLabel(action, label, f = null) {
+  if (f?.is === "queued")
+    return f.label;
+  return action === "check-rerun" ? "Starting a re-run\u2026" : WORKING_LABELS[action] ?? label;
+}
 function isPrStaleReadPress(p) {
   return p.action === "pr-address-all" || p.action === "pr-merge" || p.action === "thread-address";
 }
@@ -12489,14 +12494,19 @@ function undoneDismiss(ledger, prState, lastActions, ref) {
 
 // ../core/view/review-wait.ts
 var REVIEW_WAIT_MS = 24 * 60 * 60000;
-var WAITING_TEXT = "Waiting for a reviewer";
-var askAgain = (ref) => ({
-  press: { action: "pr-ask-review", ref },
-  label: PR_READ_FIRST_LABELS["pr-ask-review"],
-  hotkey: "a",
-  kind: "handoff",
-  emphasis: "normal"
-});
+var REVIEWER_TEXT = "Waiting on a reviewer";
+var HOUR_MS = 60 * 60000;
+function askAgain(ref) {
+  const label = PR_READ_FIRST_LABELS["pr-ask-review"];
+  return {
+    press: { action: "pr-ask-review", ref },
+    label,
+    outLabel: pressOutLabel("pr-ask-review", label),
+    hotkey: "a",
+    kind: "handoff",
+    emphasis: "normal"
+  };
+}
 var waitsSince = (requestedAt, askedAt) => Math.max(requestedAt, askedAt ?? requestedAt);
 function canAskReview(pr, { last, isSent, now }) {
   const requestedAt = pr.reviewRequestedAt;
@@ -12514,9 +12524,12 @@ function askFeedback(pr, { last, turns, now }) {
   const shown = isReadShown && !isReadSince ? last : { ...last, result: undefined };
   return feedbackOf(prMarkId(pr.ref), shown, undefined, turns, now);
 }
-function daysText(since, now) {
-  const days = Math.floor((now - since) / REVIEW_WAIT_MS);
-  return `No review for ${days} ${days === 1 ? "day" : "days"}`;
+function waitingText(since, now) {
+  const waited = now - since;
+  const days = Math.floor(waited / REVIEW_WAIT_MS);
+  const hours = Math.floor(waited / HOUR_MS);
+  const age = days > 0 ? `${days}d` : hours > 0 ? `${hours}h` : null;
+  return [REVIEWER_TEXT, ...age === null ? [] : [age]].join(DOT);
 }
 function reviewWaitOf(pr, on) {
   const requestedAt = pr.reviewRequestedAt;
@@ -12528,27 +12541,31 @@ function reviewWaitOf(pr, on) {
   const isAskedSinceRequest = askedAt !== null && askedAt >= requestedAt;
   const isDue = on.now - waitsSince(requestedAt, askedAt) >= REVIEW_WAIT_MS;
   const isUnderWay = feedback !== null && feedback.is !== "done" && feedback.is !== "unconfirmed" && !isFailure(feedback);
-  if (isUnderWay)
-    return muted(feedbackText(feedback, "desktop"));
+  const waiting = muted(waitingText(requestedAt, on.now));
+  if (isUnderWay) {
+    const key = askAgain(pr.ref);
+    return { ...waiting, askAgain: { ...key, label: pressOutLabel("pr-ask-review", key.label, feedback), isOut: true } };
+  }
   if (!isDue) {
     if (!isAskedSinceRequest)
-      return muted(WAITING_TEXT);
+      return waiting;
     const isUnconfirmed = feedback?.is === "unconfirmed";
     return muted(isUnconfirmed ? feedbackText(feedback, "desktop") : "\u2713 Told the agent to ask again");
   }
   const key = canAskReview(pr, on) ? askAgain(pr.ref) : null;
   if (key !== null && feedback !== null && isFailure(feedback))
     return { state: { text: feedbackText(feedback, "desktop"), tone: "error" }, askAgain: key };
-  return { state: { text: daysText(requestedAt, on.now), tone: "muted" }, askAgain: key };
+  return { ...waiting, askAgain: key };
 }
 function reviewWaitChangeAt(pr, last, now) {
   const requestedAt = pr.reviewRequestedAt;
   if (requestedAt === undefined)
     return null;
   const askedAt = reviewAskedAt(last);
-  const nextDayAt = requestedAt + (Math.floor((now - requestedAt) / REVIEW_WAIT_MS) + 1) * REVIEW_WAIT_MS;
+  const step = now - requestedAt < REVIEW_WAIT_MS ? HOUR_MS : REVIEW_WAIT_MS;
+  const nextAgeAt = requestedAt + (Math.floor((now - requestedAt) / step) + 1) * step;
   const dueAt = askedAt === null ? null : askedAt + REVIEW_WAIT_MS;
-  return dueAt !== null && dueAt > now ? Math.min(nextDayAt, dueAt) : nextDayAt;
+  return dueAt !== null && dueAt > now ? Math.min(nextAgeAt, dueAt) : nextAgeAt;
 }
 
 // ../core/view/pr-order.ts
@@ -13212,16 +13229,24 @@ function linksOf(work, targets, waitsOn = []) {
     mark: "",
     tone: null,
     text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
-    state: pr.review?.state ?? (pr.summary === null ? null : { text: pr.summary, tone: "muted" }),
+    state: pr.line.state,
     to: { tab: "prs", id: pr.id },
     viewLabel: pr.isOnTab ? `View ${prNoun(pr.ref)}` : null,
-    ...pr.review ? { review: { askAgain: pr.review.askAgain } } : {}
+    pr: { line: pr.line, isReviewSaid: pr.isReviewSaid }
   }));
   const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
     const { mark, tone } = FINDING_GROUPS[f.kind];
-    return { mark, tone, text: f.title, state: null, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
+    return {
+      mark,
+      tone,
+      text: f.title,
+      state: null,
+      to: { tab: "findings", id: f.id },
+      viewLabel: "View finding",
+      pr: null
+    };
   });
-  return [...prs, ...findings].slice(0, LINK_ROWS);
+  return [...prs, ...findings.slice(0, Math.max(0, LINK_ROWS - prs.length))];
 }
 function subjectLinksOf(x, isHeld, targets, waitsOn) {
   const isWaiting = x.status === "waits-on-other" || isHeld;
@@ -13230,7 +13255,9 @@ function subjectLinksOf(x, isHeld, targets, waitsOn) {
   return linksOf(x, targets, holding);
 }
 var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
-var linkRows = (parentId, links, depth, lastBranch) => links.map((link, n) => ({
+var prLinesOf = (parentId, links) => links.flatMap(({ pr, to }) => pr === null ? [] : [{ id: linkRowId(parentId, to.id), ...pr.line }]);
+var findingLinks = (links) => links.filter((link) => link.pr === null);
+var linkRows = (parentId, links, depth, lastBranch) => links.map(({ pr: _pr, ...link }, n) => ({
   kind: "link",
   id: linkRowId(parentId, link.to.id),
   depth,
@@ -16542,8 +16569,8 @@ function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
-    linksOf: (x) => isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : [],
-    milestoneLinksOf: (m) => isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : [],
+    linksOf: (x) => isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)).slice(0, LINK_ROWS) : [],
+    milestoneLinksOf: (m) => isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)).slice(0, LINK_ROWS) : [],
     running: shownChildren,
     isFinishedApart: false,
     isTurnRunning,
@@ -16668,18 +16695,18 @@ function holdText(openSteps, work) {
 
 // ../core/view/steps-owner.ts
 var PERSON_TEXT = "Needs you";
-var REVIEWER_NAME = "reviewer";
+var REVIEWER_NAME = /^(?:an? |the )?reviewer$/i;
 var waitsOn = (name) => `Waits on ${name}`;
 function stepOwner(who, on) {
   if (on.heldTone)
     return { text: PERSON_TEXT, tone: on.heldTone };
   if (on.isAgentOnIt)
     return null;
-  if (who.length === 0)
-    return on.isReviewAwaited ? { text: waitsOn(REVIEWER_NAME), tone: null } : null;
   const isPersonPast = on.hasPersonAnswered && who[0] === "person";
   const next = isPersonPast ? who[1] : who[0];
   if (!on.canStart || next === undefined || next === "agent")
+    return null;
+  if (on.isReviewSaid && REVIEWER_NAME.test(next))
     return null;
   return { text: next === "person" ? PERSON_TEXT : waitsOn(next), tone: null };
 }
@@ -16687,6 +16714,273 @@ function leastNameRoom(name, widthOf) {
   const words = name.split(" ");
   const linesAt = words.map((_, at) => [words.slice(0, at).join(" "), words.slice(at).join(" ")]);
   return Math.min(...linesAt.map((lines) => Math.max(...lines.map(widthOf))));
+}
+
+// ../core/view/steps-rows.ts
+var stepsFolds = ({ done, other }) => [
+  ...done === null ? [] : [done],
+  ...other?.folds ?? []
+];
+var rowsOutsideFolds = ({ steps, needsYou, notIn, other }) => [
+  ...steps.flatMap((s) => s.rows),
+  ...needsYou?.rows ?? [],
+  ...notIn?.rows ?? [],
+  ...other?.rows ?? []
+];
+function withPrLines(page, lineOf) {
+  const drawn = (part) => ({
+    ...part,
+    rows: part.rows.map((r) => r.kind === "subject" && r.prs ? { ...r, prs: r.prs.map(lineOf) } : r)
+  });
+  const { steps, other, otherPrs } = page;
+  return {
+    ...page,
+    steps: steps.map((s) => ({ ...s, prs: s.prs.map(lineOf) })),
+    other: other && { ...drawn(other), folds: other.folds.map(drawn) },
+    otherPrs: otherPrs && { ...otherPrs, prs: otherPrs.prs.map(lineOf) }
+  };
+}
+function prLinesOn({ steps, other, otherPrs }) {
+  const rows = [...other?.rows ?? [], ...(other?.folds ?? []).flatMap((f) => f.rows)];
+  return [
+    ...steps.flatMap((s) => s.prs),
+    ...rows.flatMap((r) => r.kind === "subject" ? r.prs ?? [] : []),
+    ...otherPrs?.prs ?? []
+  ];
+}
+function withStatesOnce(page) {
+  const firstIds = new Map(prLinesOn(page).toReversed().map((pr) => [pr.ref, pr.id]));
+  return withPrLines(page, (pr) => firstIds.get(pr.ref) === pr.id ? pr : { ...pr, state: null, key: null });
+}
+function seenByLine(page) {
+  const rows = [...rowsOutsideFolds(page), ...stepsFolds(page).flatMap((f) => f.rows)];
+  return new Map([
+    ...page.steps.map((s) => [s.id, [s.id]]),
+    ...rows.map((r) => [r.id, seenWorkIds(r)])
+  ]);
+}
+function hasRunningStep(page) {
+  const rows = [...rowsOutsideFolds(page), ...stepsFolds(page).flatMap((f) => f.rows)];
+  return page.steps.some((s) => s.isRunning) || rows.some((r) => (r.kind === "subject" || r.kind === "child") && r.isRunning);
+}
+
+// ../core/view/step-text.ts
+var NUMBER = String.raw`(?<![\w/.-])[#!]\d+`;
+var PR_NAME = String.raw`(?:(?:the|its|this)\s+)?(?:draft\s+)?(?:PRs?|pull requests?|MRs?|merge requests?)`;
+var NUMBERED_NAME = String.raw`(?:(?:${PR_NAME}|draft)\s+)?${NUMBER}`;
+var JOINT = String.raw`\s*[;,.]\s+(?:(?:and|but|while)\s+)?|\s+(?:and|but|while)\s+`;
+var NAMED = String.raw`(?:${NUMBERED_NAME}(?:(?:${JOINT})${NUMBERED_NAME})*|${PR_NAME})`;
+var LINK_VERB = String.raw`(?:is|are|was|has|have|remains?|stays?|sits?|still|now|currently|been)`;
+var CHECKS = String.raw`(?:checks?|CI|tests?|builds?)`;
+var checksThat = (are) => String.raw`(?:\d+|an?|some|two|three)?\s*(?:${are})\s+${CHECKS}|(?:\d+\s+|the\s+|its\s+|all\s+)?${CHECKS}\s+(?:${LINK_VERB}\s+)?(?:${are})`;
+var STATES3 = [
+  { said: String.raw`(?:in\s+|as\s+)?(?:an?\s+)?drafts?`, line: /\bdraft\b/i },
+  { said: String.raw`(?:an?\s+)?open(?:\s+PR)?|up`, line: null },
+  {
+    said: [
+      String.raw`(?:out|open|ready|up|waiting|in|under)\s+(?:for\s+)?review`,
+      String.raw`(?:waits?|waiting|awaits?|awaiting)(?:\s+(?:on|for))?\s+(?:an?\s+|the\s+)?(?:review(?:er)?|approval)`,
+      String.raw`needs?\s+(?:an?\s+)?(?:review|approval)`
+    ].join("|"),
+    line: /\b(?:reviewer|approval)\b/i
+  },
+  {
+    said: String.raw`approved|mergeable|(?:ready|waiting)\s+(?:to\s+(?:be\s+)?merged?|for\s+merge)`,
+    line: /\bready to merge\b/i
+  },
+  { said: checksThat("pass|passed|passing|green"), line: /\bready to merge\b/i },
+  { said: checksThat("failing|failed|fail|red"), line: /\bchecks? failed\b/i },
+  { said: checksThat("cancelled"), line: /\bchecks? cancelled\b/i },
+  { said: checksThat("running|pending"), line: /\bchecks? running\b/i },
+  { said: String.raw`(?:merge\s+)?conflicts?(?:\s+with\s+\S+)?`, line: /\bconflicts\b/i }
+];
+var RULES = STATES3.map(({ said, line }) => ({ line, only: new RegExp(`^(?:${LINK_VERB}\\s+)*(?:${said})$`, "i") }));
+var DRAFT = /\bdraft\b/i;
+var LEADING_NAME = new RegExp(`^${NAMED}(?:\\s*:\\s*|\\s+|$)`, "i");
+var STARTS_NUMBERED = new RegExp(`^${NUMBERED_NAME}\\b`, "i");
+var ENDS_NUMBERED = new RegExp(`${NUMBER}$`);
+var LAST_NAME = new RegExp(`\\s+(?:of|for|on)\\s+${NAMED}$`, "i");
+var ASIDE = new RegExp(`\\s*\\((?:in\\s+)?${NUMBERED_NAME}\\)`, "gi");
+var NUMBER_LIST = new RegExp(`${NUMBER}(?:${JOINT})${NUMBERED_NAME}`, "i");
+var NUMBERS = new RegExp(NUMBER, "g");
+var COUNTED = String.raw`(?<!\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?|issues?)\s+)`;
+var NUMBERED2 = new RegExp(`(?:(?:${PR_NAME}|draft)\\s+|${COUNTED})(${NUMBER})\\b`, "gi");
+var NEGATED = /\b(?:not|no|never|without|cannot)\b|n't\b/i;
+var TASK = String.raw`(?:[a-z]+ing|merge|fix|land|ship|review|close|update|rebase|finish)`;
+var BEFORE_NAME = new RegExp(String.raw`(?:(?:^|[;,.:(]\s*|\b(?:and|then|to|is|are)\s+)(?:${TASK}\s+)?|\b(?:on|of|in|for|with|by|from|via|until|after|before|once|when|while|or|but|as|than)\s+)$`, "i");
+var PLAIN_VERB = /^(?!(?:is|has|was)\b)[a-z]+s\b/i;
+var STARTS_STATEMENT = new RegExp(String.raw`^(?:${NAMED}|(?:(?:the|its|an?|this)\s+)?(?!(?:what|that|which|who|how|where|why)\b)[\w-]+)\s+(?:is|are|was|were|has|have|will|can|must|needs?|waits?)\b`, "i");
+var TAKES_LIST = /\b(?:has|have|needs?|waits?|waiting|awaits?|awaiting|conflicts?)\b/i;
+var HAS_VERB = new RegExp(String.raw`\b(?:${LINK_VERB}|needs?|waits?|waiting|awaits?|awaiting)\b`, "i");
+var WORD_LIST = /^\w+(?:,\s+\w+)+,?\s+(?:and|or)\s/i;
+var LEANS_BACK = /^(?:is|are|was|were|has|have|so|because|since|which|that|who|until|unless|as|if|then|though|although|except|with|without)\b/i;
+var numbersIn = (text) => text.match(NUMBERS) ?? [];
+var isStatement = (clause) => numbersIn(clause).length > 0 || HAS_VERB.test(clause);
+function startsClause(piece, joint, before, prs) {
+  if (/[;.]/.test(joint) || STARTS_STATEMENT.test(piece))
+    return true;
+  if (joint.includes(","))
+    return !TAKES_LIST.test(before);
+  return isStatement(before) && isSaid(before, prs) && isSaid(piece, prs);
+}
+function clausesOf(text, prs) {
+  const pieces = text.split(new RegExp(`(${JOINT})`, "i"));
+  return pieces.reduce((done, piece, n) => {
+    if (n % 2 === 1)
+      return done;
+    const joint = pieces[n - 1] ?? "";
+    const before = done.at(-1);
+    if (before === undefined)
+      return [{ joint, text: piece }];
+    const isNumberList = ENDS_NUMBERED.test(before.text) && STARTS_NUMBERED.test(piece);
+    if (!isNumberList && startsClause(piece, joint, before.text, prs))
+      return [...done, { joint, text: piece }];
+    return [...done.slice(0, -1), { ...before, text: `${before.text}${joint}${piece}` }];
+  }, []);
+}
+function isSaid(clause, prs) {
+  const named = numbersIn(clause);
+  const isOtherNamed = named.some((n) => !prs.some((pr) => pr.number === n));
+  if (isOtherNamed || NEGATED.test(clause))
+    return false;
+  const about = named.length === 0 ? prs : prs.filter((pr) => named.includes(pr.number));
+  const isOnLines = (words) => words === null || about.every((pr) => words.test(pr.state?.text ?? ""));
+  const [name = ""] = clause.match(LEADING_NAME) ?? [];
+  if (DRAFT.test(name) && !isOnLines(DRAFT))
+    return false;
+  const state = clause.slice(name.length).replace(LAST_NAME, "");
+  return state === "" || RULES.some((r) => r.only.test(state) && isOnLines(r.line));
+}
+function trimmed2(clause, pr, isFirst) {
+  const bare = clause.replace(ASIDE, (aside) => numbersIn(aside)[0] === pr.number ? "" : aside);
+  const [name = ""] = bare.match(LEADING_NAME) ?? [];
+  const rest = bare.slice(name.length);
+  const named = numbersIn(name);
+  const isOnlyThis = named.length > 0 && named.every((n) => n === pr.number);
+  const isNameApart = isFirst && isOnlyThis && !NEGATED.test(clause) && (/:\s*$/.test(name) || PLAIN_VERB.test(rest));
+  return isNameApart ? rest : bare;
+}
+function clausesBeside(clauses, prs) {
+  const kept = clauses.reduce((done, clause) => {
+    const isListed = done.length > 0 && !isStatement(clause.text);
+    return isSaid(clause.text, prs) && !isListed ? done : [...done, clause];
+  }, []);
+  const isCut = clauses.some((clause, n) => {
+    const before = clauses[n - 1];
+    return before !== undefined && LEANS_BACK.test(clause.text) && kept.includes(clause) !== kept.includes(before);
+  });
+  return isCut ? clauses : kept;
+}
+var withPrUnnumbered = (text, number) => text.replace(NUMBERED2, (named, n, at) => {
+  if (n !== number || !BEFORE_NAME.test(text.slice(0, at)))
+    return named;
+  return number.startsWith("!") ? "the merge request" : "the PR";
+});
+function textBesidePrs(text, prs) {
+  const [pr] = prs;
+  if (text === null || pr === undefined)
+    return text;
+  const whole = text.trim().replace(/\.$/, "");
+  const clauses = WORD_LIST.test(whole) ? [{ joint: "", text: whole }] : clausesBeside(clausesOf(whole, prs), prs);
+  const isAlone = prs.length === 1;
+  const joined = clauses.map(({ joint, text: clause }, n) => `${n === 0 ? "" : joint}${isAlone ? trimmed2(clause, pr, n === 0) : clause}`).join("");
+  const shown = isAlone && !NUMBER_LIST.test(joined) ? withPrUnnumbered(joined, pr.number) : joined;
+  if (shown === whole)
+    return text;
+  return shown === "" ? null : capitalized(shown);
+}
+
+// ../core/view/steps-other.ts
+var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
+var OTHER_PRS_ID = "other-prs";
+function otherPrs({ prs }, shown) {
+  const shownRefs = new Set(shown.map((pr) => pr.ref));
+  const rest = prs.filter((pr) => !shownRefs.has(pr.ref));
+  const [first] = rest;
+  if (first === undefined)
+    return null;
+  const nouns = new Set(rest.map((pr) => prNoun(pr.ref)));
+  const noun = nouns.size === 1 ? prNoun(first.ref) : "PR";
+  const isOne = rest.length === 1;
+  const named = isOne ? noun : `${noun}s`;
+  const text = shown.length === 0 ? named : `${isOne ? "another" : "other"} ${named}`;
+  return {
+    text: capitalized(text),
+    prs: rest.map((pr) => ({ id: linkRowId(OTHER_PRS_ID, pr.id), ...pr.line, state: null, key: null }))
+  };
+}
+var sessionRow = ({ id, name }) => ({
+  kind: "child",
+  id,
+  depth: 0,
+  ...SUBJECT_MARKS.working,
+  isRunning: true,
+  name,
+  text: null,
+  branch: null
+});
+function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
+  const { o, items, now, isTurnRunning } = work;
+  const stepIds = new Set(openSteps.map((m) => m.id));
+  const servesStep = (x) => stepIds.has(o.serves[x.id] ?? "");
+  const open = o.subjects.filter((x) => x.into === null && isOpen(x) && !servesStep(x)).sort((x, y) => y.changedAt - x.changedAt);
+  const live = o.children.filter((c) => isChildRunning(c, now) && c.delegateState !== "finished");
+  const isRunning = (x) => x.status === "working" || childrenOf(live, x).some(isChildWorking);
+  const ctx = {
+    isNew: () => false,
+    isHeld: () => false,
+    holdKindsOf: () => [],
+    askSettingMarkOf: () => null,
+    items,
+    linksOf: (x) => findingLinks(linksOfWork(x, work)),
+    milestoneLinksOf: () => [],
+    running: [],
+    isFinishedApart: true,
+    isTurnRunning,
+    now
+  };
+  const prsOf = (id) => open.filter((x) => x.id === id).flatMap((x) => prLinesOf(id, linksOfWork(x, work)));
+  const rowsOf = (subjects) => partRows(subjects, ctx, 0).map((r) => {
+    if (r.kind !== "subject")
+      return r;
+    const prs = prsOf(r.id);
+    return {
+      ...r,
+      isRunning: r.isRunning || live.some((c) => c.subjectId === r.id && isChildWorking(c)),
+      text: textBesidePrs(r.text, prs),
+      prs
+    };
+  });
+  const holderOf = (c) => o.subjects.find((x) => x.id === c.subjectId);
+  const loose = live.filter((c) => {
+    const holder = holderOf(c);
+    return isChildWorking(c) && (holder === undefined || !isOpen(holder) && !servesStep(holder));
+  });
+  const running = open.filter(isRunning);
+  const isShownByAsk = (x) => listedAsks.some((i) => (o.askSubjects[i.id] ?? []).includes(x.id));
+  const rest = open.filter((x) => !isRunning(x) && !isShownByAsk(x));
+  const restFold = (more) => more.length === 0 ? [] : [{ id: STEP_FOLD_IDS.open, text: `${more.length} more open`, rows: rowsOf(more) }];
+  const looseRows = [...loose.map((c) => childRow(c, null, 0)), ...sessions.map(sessionRow)];
+  const runningCount = running.length + looseRows.length;
+  if (runningCount + rest.length === 0)
+    return null;
+  if (!isGoalOpen) {
+    const shown = running.slice(0, OPEN_SUBJECTS);
+    const rows = [...rowsOf(shown), ...looseRows];
+    return {
+      text: rows.length > 0 ? "Under way" : null,
+      rows,
+      folds: restFold([...running.slice(OPEN_SUBJECTS), ...rest])
+    };
+  }
+  const runningFold = runningCount === 0 ? [] : [
+    {
+      id: STEP_FOLD_IDS.running,
+      text: `Also under way: ${runningCount}`,
+      rows: [...rowsOf(running), ...looseRows]
+    }
+  ];
+  return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] };
 }
 
 // ../core/view/steps-note.ts
@@ -17180,7 +17474,6 @@ function withTeam(o, { names, needs }) {
 }
 
 // ../core/view/steps-left.ts
-var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
 var NOT_IN_TEXT = "Built, not in use yet";
 var oneLine6 = (text) => text.replace(/\s+/g, " ").trim();
@@ -17237,12 +17530,14 @@ function stepRow(row, m, waits, work, awaySince) {
   const line = stepOf(m);
   const name = stepName(m);
   const links = stepLinks(m, work);
+  const prs = prLinesOf(m.id, links);
+  const text = textBeyondName(name, line?.next) ?? textBeyondName(name, row.text) ?? textBeyondName(name, namedLikeStep?.text);
   const owner = stepOwner(line?.who ?? [], {
     heldTone: isHeld ? heldTone : null,
     isAgentOnIt,
     canStart: canStart(row, o),
     hasPersonAnswered: isAskJustClosed(m, work),
-    isReviewAwaited: links.some((link) => link.review !== undefined)
+    isReviewSaid: links.some((link) => link.pr?.isReviewSaid)
   });
   return {
     id: m.id,
@@ -17251,12 +17546,13 @@ function stepRow(row, m, waits, work, awaySince) {
     isRunning: isAgentOnIt,
     name,
     owner,
-    text: textBeyondName(name, line?.next) ?? textBeyondName(name, row.text) ?? textBeyondName(name, namedLikeStep?.text),
+    text: textBesidePrs(text, prs),
+    prs,
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
       ...asks.flatMap((item) => askRowsOf(m.id, item)),
       ...needs.map((n) => needRowOf(m.id, n)),
-      ...linkRows(m.id, links, 1, null),
+      ...linkRows(m.id, findingLinks(links), 1, null),
       ...waitingWork.filter((x) => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map((c) => childRow(c, null, 1))
     ])
@@ -17303,68 +17599,6 @@ function notInPart(o) {
     ask: null
   }));
   return rows.length === 0 ? null : { text: NOT_IN_TEXT, rows };
-}
-var sessionRow = ({ id, name }) => ({
-  kind: "child",
-  id,
-  depth: 0,
-  ...SUBJECT_MARKS.working,
-  isRunning: true,
-  name,
-  text: null,
-  branch: null
-});
-function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
-  const { o, items, now, isTurnRunning } = work;
-  const stepIds = new Set(openSteps.map((m) => m.id));
-  const servesStep = (x) => stepIds.has(o.serves[x.id] ?? "");
-  const open = o.subjects.filter((x) => x.into === null && isOpen(x) && !servesStep(x)).sort((x, y) => y.changedAt - x.changedAt);
-  const live = o.children.filter((c) => isChildRunning(c, now) && c.delegateState !== "finished");
-  const isRunning = (x) => x.status === "working" || childrenOf(live, x).some(isChildWorking);
-  const ctx = {
-    isNew: () => false,
-    isHeld: () => false,
-    holdKindsOf: () => [],
-    askSettingMarkOf: () => null,
-    items,
-    linksOf: (x) => linksOfWork(x, work),
-    milestoneLinksOf: () => [],
-    running: [],
-    isFinishedApart: true,
-    isTurnRunning,
-    now
-  };
-  const rowsOf = (subjects) => partRows(subjects, ctx, 0).map((r) => r.kind === "subject" ? { ...r, isRunning: r.isRunning || live.some((c) => c.subjectId === r.id && isChildWorking(c)) } : r);
-  const holderOf = (c) => o.subjects.find((x) => x.id === c.subjectId);
-  const loose = live.filter((c) => {
-    const holder = holderOf(c);
-    return isChildWorking(c) && (holder === undefined || !isOpen(holder) && !servesStep(holder));
-  });
-  const running = open.filter(isRunning);
-  const isShownByAsk = (x) => listedAsks.some((i) => (o.askSubjects[i.id] ?? []).includes(x.id));
-  const rest = open.filter((x) => !isRunning(x) && !isShownByAsk(x));
-  const restFold = (more) => more.length === 0 ? [] : [{ id: STEP_FOLD_IDS.open, text: `${more.length} more open`, rows: rowsOf(more) }];
-  const looseRows = [...loose.map((c) => childRow(c, null, 0)), ...sessions.map(sessionRow)];
-  const runningCount = running.length + looseRows.length;
-  if (runningCount + rest.length === 0)
-    return null;
-  if (!isGoalOpen) {
-    const shown = running.slice(0, OPEN_SUBJECTS);
-    const rows = [...rowsOf(shown), ...looseRows];
-    return {
-      text: rows.length > 0 ? "Under way" : null,
-      rows,
-      folds: restFold([...running.slice(OPEN_SUBJECTS), ...rest])
-    };
-  }
-  const runningFold = runningCount === 0 ? [] : [
-    {
-      id: STEP_FOLD_IDS.running,
-      text: `Also under way: ${runningCount}`,
-      rows: [...rowsOf(running), ...looseRows]
-    }
-  ];
-  return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] };
 }
 function looseAsks(work, isGoalOpen) {
   const { o, items } = work;
@@ -17438,7 +17672,11 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   const isGoalWorkRunning = isTurnRunning || sessions.length > 0 || working.some((c) => o.serves[c.subjectId ?? ""] !== "none");
   const otherRows = other === null ? [] : [...other.rows, ...other.folds.flatMap((f) => f.rows)];
   const otherRunning = otherRows.filter(isRunningWork);
-  return {
+  const shownPrs = [
+    ...steps.flatMap((x) => x.prs),
+    ...otherRows.flatMap((r) => r.kind === "subject" ? r.prs ?? [] : [])
+  ];
+  return withStatesOnce({
     goal: goal && { text: goal.text, isMet: goal.isMet, was: goal.was, bar: goalBar(barRows, goal.isMet) },
     summary: stepsSummary({
       s,
@@ -17462,46 +17700,9 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou: asks.length + blocked.length === 0 ? null : { text: isGoalOpen ? "Also needs you" : "Needs you", asks, rows: blocked },
     notIn: notInPart(o),
-    other
-  };
-}
-
-// ../core/view/steps-rows.ts
-var stepsFolds = ({ done, other }) => [
-  ...done === null ? [] : [done],
-  ...other?.folds ?? []
-];
-var rowsOutsideFolds = ({ steps, needsYou, notIn, other }) => [
-  ...steps.flatMap((s) => s.rows),
-  ...needsYou?.rows ?? [],
-  ...notIn?.rows ?? [],
-  ...other?.rows ?? []
-];
-function withLinkRows(page, linkOf) {
-  const linked = (part) => ({
-    ...part,
-    rows: part.rows.map((r) => r.kind === "link" ? linkOf(r) : r)
+    other,
+    otherPrs: otherPrs(targets, shownPrs)
   });
-  const { steps, done, needsYou, notIn, other } = page;
-  return {
-    ...page,
-    steps: steps.map(linked),
-    done: done && linked(done),
-    needsYou: needsYou && linked(needsYou),
-    notIn: notIn && linked(notIn),
-    other: other && { ...linked(other), folds: other.folds.map(linked) }
-  };
-}
-function seenByLine(page) {
-  const rows = [...rowsOutsideFolds(page), ...stepsFolds(page).flatMap((f) => f.rows)];
-  return new Map([
-    ...page.steps.map((s) => [s.id, [s.id]]),
-    ...rows.map((r) => [r.id, seenWorkIds(r)])
-  ]);
-}
-function hasRunningStep(page) {
-  const rows = [...rowsOutsideFolds(page), ...stepsFolds(page).flatMap((f) => f.rows)];
-  return page.steps.some((s) => s.isRunning) || rows.some((r) => (r.kind === "subject" || r.kind === "child") && r.isRunning);
 }
 
 // ../core/view/pr-ended.ts
@@ -17518,19 +17719,213 @@ function endedLinkedPrs(s) {
   });
 }
 
+// ../core/view/pr-line.ts
+var HOTKEYS = {
+  "pr-open": "o",
+  "pr-merge": "m",
+  "pr-conflicts": "r",
+  "pr-address-all": "a",
+  "pr-ask-review": "a",
+  "check-fix": "f",
+  "check-rerun": "r",
+  "thread-address": "a"
+};
+var PR_ROW_MOVES = ["pr-merge", "pr-address-all", "pr-conflicts"];
+var isLinePress = (p) => (p.action in HOTKEYS);
+function reasonText(pr, reason) {
+  const checks = blockingChecks(pr);
+  const [first] = checks;
+  if (pr.mergeable === "CONFLICTING" || first === undefined)
+    return reason;
+  const count = checks.filter((c) => c.bucket === first.bucket).length;
+  return `${plural(count, "check", "checks")} ${first.bucket === "cancelled" ? "cancelled" : "failed"}`;
+}
+function standsText(pr, { sync, isSent }) {
+  const shown = shownReadiness(pr, sync, isSent, "the agent");
+  if (shown === null)
+    return null;
+  const { status, head, reason } = shown;
+  const isOnPerson = prNeedsYou(pr, isSent) || pr.mergeBlocker?.isOnPerson === true;
+  const isDraftAlone = status === "draft" && !isOnPerson;
+  if (reason === null || isDraftAlone)
+    return head;
+  if (status === "draft")
+    return `${head}, ${reasonText(pr, reason)}`;
+  if (status === "blocked")
+    return capitalized(reasonText(pr, reason));
+  const isReviewerNext = pr.reviewDecision === "CHANGES_REQUESTED";
+  return isReviewerNext ? REVIEWER_TEXT : capitalized(reason);
+}
+function pressedMove(pr, action, presses) {
+  const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt);
+  const isOut = row.out === action;
+  if (!isOut && prRetryOf(row.last, pr.ref, null)?.press.action !== action)
+    return;
+  return {
+    press: { action, ref: pr.ref },
+    label: again(row, action, PR_READ_FIRST_LABELS[action]),
+    kind: "handoff",
+    emphasis: "normal",
+    isOut
+  };
+}
+function movesOf2(pr, { sync, isSent, presses }) {
+  const onPr = prBlockActions(pr, isSent, null, presses, sync).actions;
+  const named = (actions, ...names) => actions.filter((a) => a.isRetry !== true && names.includes(a.press.action));
+  if (pr.mergeable === "CONFLICTING")
+    return named(onPr, "pr-conflicts");
+  const checks = blockingChecks(pr);
+  const [first] = checks;
+  if (first !== undefined)
+    return checks.filter((c) => c.bucket === first.bucket).flatMap((c) => named(checkActions(pr, c, presses).actions, "check-fix", "check-rerun"));
+  if (pr.mergeBlocker?.isOnPerson === true)
+    return [];
+  const threads = threadsOnYou(pr, isSent);
+  const [thread] = threads;
+  if (thread !== undefined && threads.length === 1)
+    return named(threadActions(pr, thread, presses).actions, "thread-address");
+  const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt);
+  if (thread !== undefined)
+    return named(onPr, "pr-address-all").map((a) => ({
+      ...a,
+      label: again(row, "pr-address-all", PR_READ_FIRST_LABELS["pr-address-all"])
+    }));
+  const merge = named(onPr, "pr-merge");
+  const isReadOld = shownReadiness(pr, sync, isSent, "the agent") === null;
+  const pressedMerge = isReadOld ? pressedMove(pr, "pr-merge", presses) : undefined;
+  return pressedMerge === undefined ? merge : [pressedMerge];
+}
+function handOffOn(ref, rowId, action) {
+  const threadStart = threadRowId(ref, "");
+  const checkStart = checkRowId(ref, "");
+  if (action === "thread-address" && rowId.startsWith(threadStart))
+    return { action, ref, thread: rowId.slice(threadStart.length) };
+  if (action === "check-fix" && rowId.startsWith(checkStart))
+    return { action, ref, check: rowId.slice(checkStart.length) };
+  const move = PR_ROW_MOVES.find((m) => m === action);
+  return move !== undefined && rowId === prMarkId(ref) ? { action: move, ref } : null;
+}
+function moveStillOut(pr, presses) {
+  const outs = Object.entries(presses.lastActions).flatMap(([rowId, { action, at }]) => {
+    const press = handOffOn(pr.ref, rowId, action);
+    const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out === action;
+    return isOut ? [{ press, at }] : [];
+  });
+  const [latest] = outs.toSorted((x, y) => y.at - x.at);
+  if (latest === undefined)
+    return;
+  const { press } = latest;
+  return { press, label: PR_READ_FIRST_LABELS[press.action], kind: "handoff", emphasis: "normal", isOut: true };
+}
+function moveOf(pr, on) {
+  const { presses } = on;
+  const moves = movesOf2(pr, on);
+  const isFailed = ({ press }) => isLinePress(press) && pressNote(pr, press, presses) !== null;
+  const isNew = ({ press }) => presses.lastActions[pressRowId(press)]?.action !== press.action;
+  const out = moves.find((a) => a.isOut) ?? moveStillOut(pr, presses);
+  return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0];
+}
+function keyOf3(move, { lastActions, turns, now }) {
+  if (move === undefined || !isLinePress(move.press))
+    return null;
+  const { press, label, kind, isOut } = move;
+  const rowId = pressRowId(press);
+  const outLabel = pressOutLabel(press.action, label, pressFeedbackIn(rowId, { is: "open" }, lastActions[rowId], turns, now));
+  return {
+    press,
+    label: isOut ? outLabel : label,
+    outLabel,
+    hotkey: HOTKEYS[press.action],
+    kind,
+    emphasis: "normal",
+    ...isOut ? { isOut: true } : {}
+  };
+}
+function pressNote(pr, press, { lastActions, turns, now }) {
+  const rowId = pressRowId(press);
+  const last = lastActions[rowId];
+  const isOwnResult = last?.result?.action === press.action;
+  if (last === undefined || !(isOwnResult || last.action === press.action))
+    return null;
+  const isReadSince = last.result?.state === "failed" && (pr.fetchedAt ?? 0) > last.result.at;
+  const shown = isOwnResult && !isReadSince ? last : { ...last, result: undefined };
+  const f = feedbackOf(rowId, shown, undefined, turns, now);
+  if (f === null || !(isFailure(f) || f.is === "unconfirmed"))
+    return null;
+  return { text: feedbackText(f, "desktop"), tone: feedbackTone(f) };
+}
+function openingOf(last, now) {
+  const result = last?.result;
+  if (result?.action !== "pr-open")
+    return null;
+  if (result.state === "pending")
+    return "opening";
+  return result.state === "done" && now - result.at < SETTLED_MS ? "opened" : null;
+}
+var openPress = (ref) => ({ action: "pr-open", ref });
+var openKey = (ref, opening) => ({
+  press: openPress(ref),
+  label: openPrLabel(ref),
+  hotkey: HOTKEYS["pr-open"],
+  kind: "local",
+  emphasis: "quiet",
+  ...opening === "opening" ? { isOut: true } : {}
+});
+var OPENS = ["pr-open", "thread-open", "log"];
+function pressesBesideOpens(presses) {
+  const lastActions = Object.fromEntries(Object.entries(presses.lastActions).map(([id, last]) => OPENS.includes(last.result?.action ?? "") ? [id, { ...last, result: undefined }] : [id, last]));
+  return { ...presses, lastActions };
+}
+function prLineOf(pr, on) {
+  const { lastActions, turns, now } = on.presses;
+  const last = lastActions[prMarkId(pr.ref)];
+  const review = reviewWaitOf(pr, { last, turns, isSent: on.isSent, now });
+  const presses = pressesBesideOpens(on.presses);
+  const next = moveOf(pr, { ...on, presses });
+  const stands = standsText(pr, on);
+  const pressShown = next?.press ?? (stands === null ? { action: "pr-merge", ref: pr.ref } : null);
+  const note = pressNote(pr, openPress(pr.ref), on.presses) ?? (pressShown !== null && isLinePress(pressShown) ? pressNote(pr, pressShown, presses) : null);
+  const opening = openingOf(last, now);
+  return {
+    line: {
+      ref: pr.ref,
+      number: prNumberText(pr.ref, pr.number),
+      title: pr.title,
+      state: note ?? review?.state ?? (stands === null ? null : { text: stands, tone: "muted" }),
+      open: openKey(pr.ref, opening),
+      opening,
+      key: keyOf3(next, presses) ?? review?.askAgain ?? null
+    },
+    isReviewSaid: review !== null || waitsForApproval(pr, on.isSent) || stands === REVIEWER_TEXT
+  };
+}
+function endedPrLine({ ref, title, state }, isTracked, { lastActions, now }) {
+  const opening = openingOf(lastActions[prMarkId(ref)], now);
+  return {
+    ref,
+    number: prNumberText(ref),
+    title,
+    state: { text: state, tone: "muted" },
+    open: isTracked ? openKey(ref, opening) : null,
+    opening,
+    key: null
+  };
+}
+
 // ../core/view/link-targets.ts
 function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
   const { tracked, repo } = sessionPrs(s);
   const isSent = threadSentIn(lastActions);
+  const presses = { lastActions, turns, now };
+  const openPrs = openPrViews(prs.drawn);
   return {
-    prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map((pr) => ({
+    prs: openPrs.filter((pr) => pr.state === "OPEN").map((pr) => ({
       id: prMarkId(pr.ref),
       ref: pr.ref,
       number: pr.number,
       title: pr.title,
       isDraft: pr.isDraft,
-      summary: prSummary(pr, prSyncOf(sync, pr.ref), isSent),
-      review: reviewWaitOf(pr, { last: lastActions[prMarkId(pr.ref)], turns, isSent, now }),
+      ...prLineOf(pr, { sync: prSyncOf(sync, pr.ref), isSent, presses }),
       isOnTab: true
     })),
     endedPrs: endedLinkedPrs(s).map((pr) => ({
@@ -17539,8 +17934,8 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
       number: Number(parseRef(pr.ref).number),
       title: pr.title ?? "",
       isDraft: false,
-      summary: pr.how === "merged" ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
-      review: null,
+      line: endedPrLine({ ref: pr.ref, title: pr.title ?? "", state: pr.how === "merged" ? PR_MERGED_LABEL : PR_CLOSED_LABEL }, openPrs.some((open) => open.ref === pr.ref), presses),
+      isReviewSaid: false,
       isOnTab: prs.drawn.some((d) => d.pr.ref === pr.ref)
     })),
     knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
@@ -19429,6 +19824,39 @@ function noticeOf(ui, now) {
 }
 var isUiWorthKeeping = (ui) => Object.values(ui.drafts).some(hasWords) || Object.keys(ui.sentReplies).length > 0;
 
+// ../core/view/pr-line-parts.ts
+var joins = (pr) => pr.state !== null && pr.state.tone !== "error";
+function prParts(text, prs) {
+  const own = text === null ? [] : [{ id: "text", text, tone: "muted", number: null, button: null }];
+  const [only] = prs;
+  if (only === undefined)
+    return { number: null, lines: own };
+  const lineOf = (pr, number) => ({
+    id: pr.id,
+    text: pr.state?.text ?? null,
+    tone: pr.state?.tone ?? "muted",
+    number,
+    button: pr.key && { prId: pr.id, key: pr.key }
+  });
+  if (prs.length > 1)
+    return { number: null, lines: [...own, ...prs.map((pr) => lineOf(pr, pr))] };
+  const stands = lineOf(only, null);
+  if (text === null)
+    return { number: only, lines: stands.text === null && stands.button === null ? [] : [stands] };
+  const joined = joins(only) ? `${stands.text}${DOT}${text}` : text;
+  return joins(only) || stands.text === null ? { number: only, lines: [{ ...stands, text: joined }] } : {
+    number: only,
+    lines: [
+      { ...stands, button: null },
+      { ...stands, id: "text", text, tone: "muted" }
+    ]
+  };
+}
+var prLineKeys = ({ open, key }) => [
+  ...open === null ? [] : [open],
+  ...key === null ? [] : [key]
+];
+
 // ../core/view/steps-keys.ts
 var CONTINUE_KEYS_ID = "continue";
 var CONTINUE = {
@@ -19449,7 +19877,8 @@ function noteTargets(note, isUnfolded) {
 function stepsKeyRows({ statusPage, steps: page }, isUnfolded, canContinue) {
   const { stop, note, needsYou, other } = page;
   const isContinueOffered = canContinue && stop?.canContinue === true && !stop.isContinueSent;
-  const rowsOf = (rows) => rows.map((r) => ({ id: r.id, keys: statusKeyPlan(r) }));
+  const prsOf = (prs = []) => prs.map((pr) => ({ id: pr.id, keys: prLineKeys(pr) }));
+  const rowsOf = (rows) => rows.flatMap((r) => [{ id: r.id, keys: statusKeyPlan(r) }, ...r.kind === "subject" ? prsOf(r.prs) : []]);
   const foldOf = (f) => [
     { id: f.id, keys: [toggleFold(f.id, f.text)] },
     ...isUnfolded(f.id) ? rowsOf(f.rows) : []
@@ -19458,10 +19887,11 @@ function stepsKeyRows({ statusPage, steps: page }, isUnfolded, canContinue) {
     { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) },
     ...isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : [],
     ...note ? noteTargets(note, isUnfolded) : [],
-    ...page.steps.flatMap((s) => rowsOf(s.rows)),
+    ...page.steps.flatMap((s) => [...prsOf(s.prs), ...rowsOf(s.rows)]),
     ...page.done ? foldOf(page.done) : [],
     ...needsYou ? [...needsYou.asks.map((a) => ({ id: a.id, keys: looseAskKeys(a) })), ...rowsOf(needsYou.rows)] : [],
-    ...other ? [...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []
+    ...other ? [...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : [],
+    ...prsOf(page.otherPrs?.prs)
   ];
   const choiceIds = new Set(note?.decided.map((c) => c.id));
   return targets.filter((t) => t.keys.length > 0 || choiceIds.has(t.id));
@@ -19504,22 +19934,27 @@ function withUnshownChoices(note, view, pressesOut) {
   };
   return { ...note, decided: note.decided.map(withPressOut) };
 }
-function withUnshownAsks(steps, view, pressesOut) {
-  return withLinkRows(steps, (row) => {
-    const press = row.review?.askAgain?.press;
-    if (press?.action !== "pr-ask-review")
-      return row;
-    const out = unshownPressOut(pressesOut, view, row.to.id);
-    if (out?.action !== press.action)
-      return row;
-    const result = pendingResult([readFirstEffect({ ref: press.ref })], out.at);
+function withUnshownPrPresses(steps, view, pressesOut) {
+  return withPrLines(steps, (pr) => {
+    const isOut = (key) => {
+      const press = key?.press;
+      if (press === undefined || !isPrLinePress(press))
+        return false;
+      return unshownPressOut(pressesOut, view, pressRowId(press))?.action === press.action;
+    };
+    const { open, key } = pr;
     return {
-      ...row,
-      state: { text: feedbackText({ is: "local", result }, "desktop"), tone: "muted" },
-      review: { askAgain: null }
+      ...pr,
+      ...isOut(open) ? { open: { ...open, isOut: true }, opening: "opening" } : {},
+      ...isOut(key) ? { key: { ...key, label: key.outLabel ?? key.label, isOut: true } } : {}
     };
   });
 }
+var withPrsKnown = (steps) => ({
+  ...steps,
+  steps: steps.steps.map((s) => ({ ...s, prs: s.prs ?? [] })),
+  otherPrs: steps.otherPrs ?? null
+});
 function withUnshownReplies(view, pressesOut) {
   const sending = (r) => {
     const feedback = unshownReplyFeedback(pressesOut, view, r.id);
@@ -19527,7 +19962,7 @@ function withUnshownReplies(view, pressesOut) {
       return r;
     return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } };
   };
-  const steps = view.steps && withUnshownAsks(view.steps, view, pressesOut);
+  const steps = view.steps && withUnshownPrPresses(withPrsKnown(view.steps), view, pressesOut);
   return {
     ...view,
     needsYou: {
@@ -19965,6 +20400,15 @@ function indentedWithReason({ text, why }, indent, width, s) {
   const lines = spanLines(spans, room, Infinity, () => ({ text: "\u2026", isWhy: true }), cellWidth);
   return lines.map((line) => " ".repeat(indent) + line.map((x) => x.isWhy ? s.dim(x.text) : x.text).join(""));
 }
+function pageText(text, room, maxLines, paint) {
+  const wrapped = wrapText(text, room);
+  const lines = wrapped.slice(0, maxLines);
+  if (wrapped.length > lines.length) {
+    const last = lines.pop() ?? "";
+    lines.push(`${cutForEllipsis(last, (t) => cellWidth(t) <= room)}\u2026`);
+  }
+  return lines.map((l) => paint(l));
+}
 function inlineIndented(text, indent, width, maxLines, paint, s) {
   const room = Math.max(10, width - indent - 1);
   const lines = spanLines(drawnSpans(text), room, maxLines, () => ({ text: "\u2026" }), cellWidth);
@@ -20009,6 +20453,14 @@ var AGENT2 = "omp";
 var LEAD_CELLS = 3;
 var LEAD_AT = 3;
 var STOP_ID = "stop";
+var keyFace = (k, isSelected) => ({
+  label: k.label,
+  key: isSelected ? k.hotkey : null,
+  isRecommended: false,
+  isFollowUp: false,
+  ...k.emphasis === "quiet" ? { isQuiet: true } : {},
+  ...k.isOut ? { isOut: true } : {}
+});
 var BLANK_LEAD = { text: "", tone: null };
 var blankLine = (id) => ({
   id,
@@ -20560,6 +21012,72 @@ function nameBeforeStall(name, stall, measure) {
   return lines[0] ?? { words: cuts.at(-1) ?? [name], place: places.at(-1) ?? "own-line", stallWords };
 }
 
+// src/panel-pr-line.ts
+var KEY_CELLS = 3;
+var EDGE_CELLS = 1;
+var numberText = ({ number, open, opening }) => open === null ? number : `${number} ${opening === "opened" ? OPENED_MARK : OPENS_MARK}`;
+var numberCells = (pr) => KEY_CELLS + cellWidth(numberText(pr)) + EDGE_CELLS;
+var focusIn = (pr, d, selectedId) => pr.id === selectedId ? pageFocus({ id: pr.id, keys: prLineKeys(pr) }, d.ui) : -1;
+function numberCell(pr, d, selectedId) {
+  const { style: s } = d;
+  const { open } = pr;
+  const text = numberText(pr);
+  const blank = " ".repeat(KEY_CELLS);
+  if (open === null || pr.id !== selectedId)
+    return s.dim(`${blank}${text} `);
+  if (open.isOut)
+    return s.dim(`${blank}${text} `);
+  const isFocused = prLineKeys(pr)[focusIn(pr, d, selectedId)] === open;
+  return isFocused ? s.inverse(s.bold(` \u21B5 ${text} `)) : ` ${s.bold(open.hotkey)} ${text} `;
+}
+var withEnd = (line, end, width) => `${line.text}${" ".repeat(Math.max(0, width - line.cells - end.cells))}${end.text}`;
+function prPartLines(parts, prs, textAt, d, selectedId) {
+  const { width, style: s } = d;
+  const at = " ".repeat(textAt);
+  return parts.flatMap(({ text, tone, number, button }) => {
+    const paint = tone === "error" ? (t) => s.tone("error", t) : s.dim;
+    const endCells = number === null ? EDGE_CELLS : numberCells(number);
+    const wrapped = text === null ? [""] : pageText(text, Math.max(1, width - textAt - endCells), STATUS_TEXT_LINES, (t) => t);
+    const drawn = wrapped.map((t, n) => {
+      const line = `${at}${paint(t)}`;
+      if (n > 0 || number === null)
+        return line;
+      const end = { text: numberCell(number, d, selectedId), cells: endCells };
+      return withEnd({ text: line, cells: textAt + cellWidth(t) }, end, width);
+    });
+    const pr = prs.find((p) => p.id === button?.prId);
+    const buttons = () => {
+      if (button === null || pr === undefined)
+        return [];
+      const { key } = button;
+      const isFocused = prLineKeys(pr)[focusIn(pr, d, selectedId)] === key;
+      return faceLines([keyFace(key, pr.id === selectedId)], isFocused ? 0 : -1, textAt - 1, width, s);
+    };
+    return [...text === null && number === null ? [] : drawn, ...buttons()];
+  });
+}
+function otherPrsLines({ text, prs }, textAt, d, selectedId) {
+  const { width, style: s } = d;
+  const label = indented(text, textAt, width, STATUS_TEXT_LINES, s.dim);
+  const labelCells = textAt + cellWidth(text);
+  const room = width - textAt;
+  const lines = [];
+  for (const pr of prs) {
+    const cell = { text: numberCell(pr, d, selectedId), cells: numberCells(pr) };
+    const last = lines.at(-1);
+    if (last !== undefined && last.cells + cell.cells <= room) {
+      last.text += cell.text;
+      last.cells += cell.cells;
+    } else
+      lines.push(cell);
+  }
+  const [first, ...more] = lines;
+  const isBeside = first !== undefined && more.length === 0 && labelCells + first.cells <= width;
+  if (isBeside)
+    return [withEnd({ text: label[0] ?? "", cells: labelCells }, first, width)];
+  return [...label, ...lines.map((l) => withEnd({ text: "", cells: 0 }, l, width))];
+}
+
 // ../core/view/fold-chevron.ts
 var FOLD_CLOSED_CHEVRON = "\u203A";
 var FOLD_OPEN_CHEVRON = "v";
@@ -20575,22 +21093,24 @@ var TREE_ARMS = {
   last: { first: "\u2514\u2500", rest: " " }
 };
 var pageRoom = (indent, width) => Math.max(1, width - indent - 2 - 1);
-function pageText(text, room, maxLines, paint) {
-  const wrapped = wrapText(text, room);
-  const lines = wrapped.slice(0, maxLines);
-  if (wrapped.length > lines.length)
-    lines[lines.length - 1] = `${cutForEllipsis(lines.at(-1), (t) => cellWidth(t) <= room)}\u2026`;
-  return lines.map((l) => paint(l));
-}
 var GLUE = "\uE000";
-function pageLine(d, indent, mark, name, namePaint, { stall = null, text = null } = {}) {
+function pageLine(d, indent, mark, name, namePaint, {
+  stall = null,
+  text = null,
+  number = null,
+  selectedId = null
+} = {}) {
   const { width, style: s } = d;
   const textAt = indent + 2;
   const room = pageRoom(indent, width);
-  const names = stall ? stalledName(name, stall, room, namePaint, s) : pageText(name, room, STATUS_TEXT_LINES, namePaint);
+  const endCells = number === null ? 0 : numberCells(number);
+  const nameRoom = number === null ? room : Math.max(1, width - textAt - endCells);
+  const names = stall ? stalledName(name, stall, nameRoom, namePaint, s) : pageText(name, nameRoom, STATUS_TEXT_LINES, namePaint);
   const seconds = text ? pageText(text, room, STATUS_TEXT_LINES, s.dim) : [];
+  const first = `${" ".repeat(indent)}${mark} ${names[0] ?? ""}`;
+  const end = number && { text: numberCell(number, d, selectedId), cells: endCells };
   return [
-    `${" ".repeat(indent)}${mark} ${names[0] ?? ""}`,
+    end ? withEnd({ text: first, cells: visibleLength(first) }, end, width) : first,
     ...[...names.slice(1), ...seconds].map((l) => " ".repeat(textAt) + l)
   ];
 }
@@ -20638,14 +21158,7 @@ function partHeading(text, width, s, at = PAGE_MARK_AT, isTitle = false) {
   return `${" ".repeat(at)}${isTitle ? s.bold(label) + s.dim(rule) : s.dim(label + rule)}`;
 }
 function pageButtonLines(target, d, isSelected, textAt = PAGE_TEXT_AT, between = "") {
-  const faces = target.keys.map((k) => ({
-    label: k.label,
-    key: isSelected ? k.hotkey : null,
-    isRecommended: false,
-    isFollowUp: false,
-    ...k.emphasis === "quiet" ? { isQuiet: true } : {},
-    ...k.isOut ? { isOut: true } : {}
-  }));
+  const faces = target.keys.map((k) => keyFace(k, isSelected));
   const focus = isSelected ? pageFocus(target, d.ui) : -1;
   const focused = focus < target.keys.length ? focus : -1;
   return faces.length > 0 ? faceLines(faces, focused, textAt - 1, d.width, d.style, between) : [];
@@ -20658,14 +21171,19 @@ function foldLine(d, text, { isOpen, isSelected, at, paint }) {
   const chevron = isSelected ? s.tone("accent", glyph) : s.dim(glyph);
   return lines.map((line, i) => `${" ".repeat(at)}${line}${i === lines.length - 1 ? ` ${chevron}` : ""}`);
 }
-function drawPageRow(row, d, isSelected = false) {
+function drawPageRow(row, d, selectedId = null) {
+  const isSelected = row.id === selectedId;
   const { width, now, style: s } = d;
   const at = markAt(row.depth);
   const textAt = at + PAGE_TEXT_AT - PAGE_MARK_AT;
   if (row.kind === "subject") {
     const mark = paintMark(row, now, s);
     const quiet = nameLevelOf(row, "plain") === "plain" ? (t) => t : s.dim;
-    const out = pageLine(d, at, mark, row.name, quiet, { stall: row.stall, text: row.text });
+    const { number, lines } = prParts(row.text, row.prs ?? []);
+    const out = [
+      ...pageLine(d, at, mark, row.name, quiet, { stall: row.stall, number, selectedId }),
+      ...prPartLines(lines, row.prs ?? [], textAt, d, selectedId)
+    ];
     const room = pageRoom(at, width);
     if (row.merged)
       out.push(...indented(mergedLine(row.merged, (t) => cellWidth(t) <= room), textAt, width, STATUS_TEXT_LINES, s.dim));
@@ -20717,9 +21235,9 @@ function statusFieldLines({ id, placeholder, submit }, at, d) {
 // src/panel-goal.ts
 var goalEntry = (id, draw) => ({
   kind: "page",
-  id,
+  ids: id === null ? [] : [id],
   seen: [],
-  draw
+  draw: (d, selectedId) => draw(d, selectedId !== null)
 });
 function goalEntries(page, bar, edit) {
   const keysOf = edit === "typing" ? null : page;
@@ -20772,17 +21290,18 @@ function barLine(bar, at, { width, style: s }) {
 
 // src/panel-steps.ts
 var BLANK = { kind: "note", text: "" };
-var entry = (id, draw, seen = []) => ({
+var entry = (id, draw) => ({
   kind: "page",
-  id,
-  seen,
-  draw
+  ids: id === null ? [] : [id],
+  seen: [],
+  draw: (d, selectedId) => draw(d, selectedId !== null)
 });
+var prEntry = (id, prs, draw, seen = []) => ({ kind: "page", ids: [...id === null ? [] : [id], ...prs.map((pr) => pr.id)], seen, draw });
 function stepsEntries(screen, ui) {
   const { steps: page, statusPage } = screen.view;
   const seen = seenByLine(page);
   const isUnfolded = (id) => ui.statusUnfolded.includes(id);
-  const rowEntries = (rows) => rows.map((r) => entry(r.id, (d, isSelected) => drawPageRow(r, d, isSelected), seen.get(r.id)));
+  const rowEntries = (rows) => rows.map((r) => prEntry(r.id, r.kind === "subject" ? r.prs ?? [] : [], (d, at) => drawPageRow(r, d, at), seen.get(r.id)));
   const foldEntries = (fold) => {
     const isOpen = isUnfolded(fold.id);
     const line = entry(fold.id, (d, isSelected) => foldLine(d, fold.text, { isOpen, isSelected, at: PAGE_TEXT_AT, paint: d.style.dim }));
@@ -20790,9 +21309,10 @@ function stepsEntries(screen, ui) {
   };
   const steps = page.steps.flatMap((step, at) => [
     at === 0 ? BLANK : gapUnder(page.steps[at - 1]),
-    entry(null, (d) => stepLines(step, d), seen.get(step.id)),
+    prEntry(null, step.prs, (d, selectedId) => stepLines(step, d, selectedId), seen.get(step.id)),
     ...rowEntries(step.rows)
   ]);
+  const { otherPrs } = page;
   const lastStep = page.steps.at(-1);
   const done = page.done === null ? [] : [lastStep ? gapUnder(lastStep) : BLANK, ...foldEntries(page.done)];
   return [
@@ -20803,11 +21323,12 @@ function stepsEntries(screen, ui) {
     ...done,
     ...page.needsYou === null ? [] : [partEntry(page.needsYou.text), ...page.needsYou.asks.map(looseAskEntry), ...rowEntries(page.needsYou.rows)],
     ...page.notIn === null ? [] : [partEntry(page.notIn.text), ...rowEntries(page.notIn.rows)],
-    ...page.other === null ? [] : [partEntry(page.other.text), ...rowEntries(page.other.rows), ...page.other.folds.flatMap(foldEntries)]
+    ...page.other === null ? [] : [partEntry(page.other.text), ...rowEntries(page.other.rows), ...page.other.folds.flatMap(foldEntries)],
+    ...otherPrs === null ? [] : [BLANK, prEntry(null, otherPrs.prs, (d, selectedId) => otherPrsLines(otherPrs, PAGE_TEXT_AT, d, selectedId))]
   ];
 }
 var gapUnder = (above) => entry(null, (d) => {
-  const isTall = above !== undefined && (above.rows.length > 0 || stepLines(above, d).length > 1);
+  const isTall = above !== undefined && (above.rows.length > 0 || stepLines(above, d, null).length > 1);
   return isTall ? [""] : [];
 });
 var partEntry = (text) => entry(null, (d) => ["", partHeading(text, d.width, d.style, PAGE_MARK_AT, text !== null)]);
@@ -20880,10 +21401,12 @@ function choiceEntry(choice) {
     return [...indentedWithReason(choice, PAGE_MARK_AT, width, s), ...result, ...under];
   });
 }
-function stepLines(step, d) {
+function stepLines(step, d, selectedId) {
   const { width, now, ui, style: s } = d;
   const { owner } = step;
-  const full = pageRoom(PAGE_MARK_AT, width);
+  const { number, lines: parts } = prParts(step.text, step.prs);
+  const endCells = number === null ? 1 : numberCells(number);
+  const full = Math.max(1, width - PAGE_TEXT_AT - endCells);
   const beside = owner ? full - cellWidth(owner.text) - 2 : full;
   const isOwnerBeside = beside >= leastNameRoom(step.name, cellWidth);
   const clock = stepClock(new Map(Object.entries(ui.closedSeen)), step);
@@ -20892,9 +21415,15 @@ function stepLines(step, d) {
   const [first = "", ...rest] = pageText(step.name, isOwnerBeside ? beside : full, STATUS_TEXT_LINES, paintName);
   const paintOwner = (text) => owner?.tone ? s.tone(owner.tone, text) : s.dim(text);
   const head = `${" ".repeat(PAGE_MARK_AT)}${paintMark(step, now, s)} ${first}`;
-  const named = owner && isOwnerBeside ? [spread(head, `${paintOwner(owner.text)} `, width), ...rest.map((l) => " ".repeat(PAGE_TEXT_AT) + l)] : [head, ...[...rest, ...owner ? [paintOwner(owner.text)] : []].map((l) => " ".repeat(PAGE_TEXT_AT) + l)];
-  const text = step.text === null ? [] : indented(step.text, PAGE_TEXT_AT, width, STATUS_TEXT_LINES, s.dim);
-  const lines = [...named, ...text];
+  const ownerEnd = owner && isOwnerBeside ? paintOwner(owner.text) : "";
+  const numberEnd = number === null ? " " : numberCell(number, d, selectedId);
+  const end = { text: `${ownerEnd}${numberEnd}`, cells: visibleLength(ownerEnd) + endCells };
+  const hasEnd = ownerEnd !== "" || number !== null;
+  const lines = [
+    hasEnd ? withEnd({ text: head, cells: visibleLength(head) }, end, width) : head,
+    ...[...rest, ...owner && !isOwnerBeside ? [paintOwner(owner.text)] : []].map((l) => " ".repeat(PAGE_TEXT_AT) + l),
+    ...prPartLines(parts, step.prs, PAGE_TEXT_AT, d, selectedId)
+  ];
   return step.rows.length > 0 ? withTree(lines, PAGE_MARK_AT, null, "\u2502", s) : lines;
 }
 function looseAskEntry(ask) {
@@ -21497,7 +22026,7 @@ function pageKey(screen, ui, key) {
       events: [select(row.id), { type: "press", press: { action: "undo", id: press.id }, by: "key" }],
       patch: { focus: null, pageReveal: row.id }
     };
-  if (press.action === "pr-ask-review")
+  if (isPrLinePress(press))
     return {
       events: [select(row.id), { type: "press", press, by: "key" }],
       patch: { focus: null, pageReveal: row.id }
@@ -21683,9 +22212,9 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
     } else if (e.kind === "page") {
       const start = body.length;
       subjectAt.push(...e.seen.map((id) => [id, start]));
-      const isSelected = e.id !== null && e.id === pageSelected?.id;
-      body.push(...e.draw(d, isSelected));
-      if (isSelected)
+      const selectedId = e.ids.find((id) => id === pageSelected?.id) ?? null;
+      body.push(...e.draw(d, selectedId));
+      if (selectedId !== null)
         pageSelectedAt = [start, body.length - 1];
     } else if (e.kind === "banner")
       body.push(...bannerLines(e.banner, width, style));
@@ -26661,7 +27190,7 @@ var HERE_TEXT = /(?<!<)<<-?[^\S\n]*(['"]?)(\w+)\1([^\n]*)\n(?:[^]*?\n)??[^\S\n]*
 var PARTS = /\\\n|'[^']*'|"(?:[^"\\]|\\[^])*"|\\[^]|\d*[<>]+(?:&\d)?|&>+|&&|\|\||[;|&\n()]|[^\S\n]+|[^\s'"\\;|&()<>]+/g;
 var REDIRECT = /^(?:\d*[<>]|&>)/;
 var COMMAND_END = /^(?:&&|\|\||[;|&\n()])$/;
-var BEFORE_NAME = /^(?:\w+=.*|if|then|elif|else|while|until|do|time|command|env|sudo|[!{])$/s;
+var BEFORE_NAME2 = /^(?:\w+=.*|if|then|elif|else|while|until|do|time|command|env|sudo|[!{])$/s;
 var FAILED = /^(?:fatal|error):/m;
 function pushOptionFolders(args) {
   const folders = [];
@@ -26692,7 +27221,7 @@ function pushFolders(command) {
   };
   const endCommand = () => {
     endWord();
-    const [name, ...args] = words.slice(words.findIndex((w) => !BEFORE_NAME.test(w)));
+    const [name, ...args] = words.slice(words.findIndex((w) => !BEFORE_NAME2.test(w)));
     const pushed = name === "git" ? pushOptionFolders(args) : null;
     if (pushed)
       pushes.push([...folders, ...pushed]);
@@ -26734,7 +27263,7 @@ async function quietPushPaths(run, command, output, folder) {
 
 // src/ask-form-entities.ts
 var NAMED_CODE_POINTS = "AElig=c6 Aacute=c1 Acirc=c2 Agrave=c0 Aring=c5 Atilde=c3 Auml=c4 Ccedil=c7 ETH=d0 Eacute=c9 Ecirc=ca Egrave=c8 " + "Euml=cb Iacute=cd Icirc=ce Igrave=cc Iuml=cf Ntilde=d1 Oacute=d3 Ocirc=d4 Ograve=d2 Oslash=d8 Otilde=d5 Ouml=d6 " + "THORN=de Uacute=da Ucirc=db Ugrave=d9 Uuml=dc Yacute=dd aacute=e1 acirc=e2 aelig=e6 agrave=e0 aring=e5 atilde=e3 " + "auml=e4 amp=26 apos=27 bull=2022 brvbar=a6 ccedil=e7 cedil=b8 cent=a2 copy=a9 deg=b0 curren=a4 divide=f7 " + "emsp=2003 ensp=2002 euro=20ac eacute=e9 ecirc=ea egrave=e8 eth=f0 euml=eb frac12=bd frac14=bc frac34=be gt=3e " + "iacute=ed icirc=ee iexcl=a1 igrave=ec iquest=bf iuml=ef hellip=2026 laquo=ab ldquo=201c lsquo=2018 lt=3c " + "mdash=2014 macr=af micro=b5 middot=b7 nbsp=a0 ndash=2013 ntilde=f1 oacute=f3 ocirc=f4 ograve=f2 ordf=aa ordm=ba " + "oslash=f8 otilde=f5 ouml=f6 para=b6 pound=a3 plusmn=b1 quot=22 raquo=bb rdquo=201d reg=ae rsquo=2019 sect=a7 " + "shy=ad szlig=df thorn=fe sup1=b9 sup2=b2 sup3=b3 thinsp=2009 times=d7 trade=2122 uacute=fa ucirc=fb ugrave=f9 " + "uml=a8 uuml=fc yacute=fd yuml=ff yen=a5";
-var NAMED = new Map(NAMED_CODE_POINTS.split(" ").map((pair) => {
+var NAMED2 = new Map(NAMED_CODE_POINTS.split(" ").map((pair) => {
   const [name, hex] = pair.split("=");
   return [name, String.fromCodePoint(parseInt(hex, 16))];
 }));
@@ -26745,7 +27274,7 @@ function decodeEntities(text) {
     return text;
   return text.replace(ENTITY, (whole, entity) => {
     if (entity[0] !== "#")
-      return NAMED.get(entity) ?? NAMED.get(entity.toLowerCase()) ?? whole;
+      return NAMED2.get(entity) ?? NAMED2.get(entity.toLowerCase()) ?? whole;
     const hex = entity[1]?.toLowerCase() === "x";
     const code = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
     const unusable = !Number.isFinite(code) || code <= 0 || code > 1114111 || code >= 55296 && code <= 57343;
@@ -29836,8 +30365,8 @@ var ROOM = "(?:tab|session)";
 var MARKED = `(?:the )?${NAME}(?:(?:['\u2019]s?)? ${ROOM}(?:['\u2019]s)?|['\u2019]s?)`;
 var IN_ITS_TAB = `(?:in|on) (?:its|the|that) ${ROOM}`;
 var HOW_MANY = "(?:one|two|three|four|five|six|seven|eight|nine|ten|several|some|\\d+)";
-var COUNTED = `(?:(?:the|its|an?|all|both)(?: the)? )?(?:${HOW_MANY} )?(?:(?:open|waiting|new) )?(?:questions?|tasks?|asks?|requests?|decisions?)`;
-var ASKS = `${COUNTED}(?: and ${COUNTED})?`;
+var COUNTED2 = `(?:(?:the|its|an?|all|both)(?: the)? )?(?:${HOW_MANY} )?(?:(?:open|waiting|new) )?(?:questions?|tasks?|asks?|requests?|decisions?)`;
+var ASKS = `${COUNTED2}(?: and ${COUNTED2})?`;
 var ON_YOU = "(?: (?:on|for) you)";
 var NEEDS_YOU = "(?:still )?needs? (?:you|an answer|your (?:answer|reply|decision|attention))";
 var WAIT = `(?:(?:still )?waits?${ON_YOU}?|(?:(?:is|are) )?(?:still )?waiting${ON_YOU}?|(?:is|are) (?:still )?open|${NEEDS_YOU})`;
