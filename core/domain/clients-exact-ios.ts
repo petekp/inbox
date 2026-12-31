@@ -147,10 +147,7 @@ export const EXACT_IOS: LookTable = {
     'fault-report': { kind: 'host' },
     'project-list': { kind: 'full' },
     'named-session': { kind: 'full' },
-    'question-points': {
-      kind: 'different',
-      reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',
-    },
+    'question-points': { kind: 'full' },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
     'suggested-goals': {

@@ -14,8 +14,11 @@ import type { ListedSessions } from './federation'
 import { atomicWrite, publicReceipt, type Receipt, type SavedReceipt } from './receipt-store'
 import { bridgePutAway, type PutAwayPress } from './put-away'
 import { stopFeedbackOf } from './resume-all'
-import { NO_VIEWER_FILE, toneColor } from './row-view'
-import { askRowToInboxRow, registerScopedActions, type ScopedActionTarget, type ScopedRow } from './scoped-actions'
+import { NO_VIEWER_FILE } from './device-effects'
+import { joinedPoints } from './points-view'
+import { toneColor } from './row-view'
+import { askRowToInboxRow, type ScopedRow } from './scoped-actions'
+import { registerScopedActions, type ScopedActionTarget } from './scoped-targets'
 import { latestSessions, ownKeyIn, type SessionsRead } from './sessions-read'
 
 type Line = Result<'loadInbox'>['projects'][number]
@@ -25,7 +28,7 @@ type Button = ScopedRow['actions'][number]
  * The person's projects as the empty tabs of one page list them. `isOverList` says that the page is one session's, so
  * the text over the list speaks of that session.
  */
-type PageProjects = { projects: Line[]; isOverList: boolean }
+type PageProjects = { projects: Line[]; points: Result<'loadInbox'>['points']; isOverList: boolean }
 
 /** The projects of a page, which are listed only once a tab of it turns out to be empty. */
 export type ProjectSource = {
@@ -186,6 +189,7 @@ function listedOn(
   const summaryOf = new Map(read.summaries.map(s => [s.sessionKey, s]))
   const sessions = { namedBy: namedIn(buildSessionTree(read.summaries)), idOf: read.idOfSessionKey }
   const actions = new Map<string, ScopedActionTarget>()
+  const points: PageProjects['points'] = { sessions: [], rows: [] }
   const rowOf = (row: ScopedAskRow): ScopedRow => {
     const summary = summaryOf.get(row.sessionKey)
     return {
@@ -195,6 +199,7 @@ function listedOn(
         expectedDigest: read.expectedDigestOf(row.sessionKey, row.ask.id),
         own: read.ownRowOf(row.sessionKey, row.ask.id),
         sessions,
+        points,
         localHost: hostname(),
       }),
       ...stopFeedbackOf(page.id, row),
@@ -231,7 +236,7 @@ function listedOn(
   })
   registerScopedActions(actions)
 
-  return { projects: lines, isOverList: pageKey !== null && lines.length > 0 }
+  return { projects: lines, points: joinedPoints(points), isOverList: pageKey !== null && lines.length > 0 }
 }
 
 /** The projects for the page of the session a client opens by `page.id`. Only listing them reads the other sessions. */

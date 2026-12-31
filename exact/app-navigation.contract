@@ -182,14 +182,14 @@ members App
     let place = nav.tab == "status" ? activePlace.statusTop : nav.tab == "findings" ? activePlace.findsTop : nav.tab == "prs" ? activePlace.prsTop : activePlace.asksTop
     restoredTop = place
     nativeTop = place
-    scrollOwner = `${selectedSession}:${nav.tab}:${top(nav).id}`
+    scrollOwner = `${selectedSession}:${nav.tab}:${listRoute}`
   // Where the page is in the iPhone app. Its frames count the space under the floating header, and the scroll event does not.
   // No view reads it, so writing it on each step of a scroll redraws nothing.
   state nativeTop = 0
   action scrolled(routeId: number, x: number, y: number)
-    if page.navigationType == "" and top(nav).id == routeId
+    if page.navigationType == "" and listRoute == `${routeId}`
       nativeTop = max(0, y)
-    if not recentInput and top(nav).id == routeId
+    if not recentInput and listRoute == `${routeId}`
       interaction = interaction + 1
   // Runs when a scroll ends, not on each step of it: every step's write would redraw the whole page.
   action scrollEnded
@@ -197,10 +197,10 @@ members App
     keepPlace(places)
   // Saves these places with the page's own place measured now. One write, since a later write in the same action would undo it.
   action keepPlace(next: Place[])
-    let port = frame(`content-${top(nav).id}`)
-    let content = frame(`content-${top(nav).id}-page`)
+    let port = frame(`content-${listRoute}`)
+    let content = frame(`content-${listRoute}-page`)
     let isMeasured = not port.unavailable and not port.provisional and not content.unavailable and not content.provisional
-    let isShown = matchingInbox and scrollOwner == `${selectedSession}:${nav.tab}:${top(nav).id}`
+    let isShown = matchingInbox and scrollOwner == `${selectedSession}:${nav.tab}:${listRoute}`
     if isMeasured and isShown
       let shown = placeFor(next, selectedSession)
       let at = page.navigationType == "" ? nativeTop : max(0, port.y - content.y)

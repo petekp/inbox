@@ -174,6 +174,7 @@ function joinPath(base, ...names) {
 
 // ../core/domain/point-pictures.ts
 var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+var SVG_ROOT_WITHIN = 64 * 1024;
 
 // ../core/domain/ask-match.ts
 var PASSING_ON = new Set(
@@ -765,6 +766,15 @@ function isRemotePrPress(value) {
   const target = thread ? p.thread : check ? p.check : null;
   return target === null || typeof target === "string" && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target);
 }
+var hasOnly = (value, fields) => Object.keys(value).every((k) => fields.includes(k));
+var MAX_ANSWERS = 2 * MAX_POINTS;
+function isRemoteAnswers(press) {
+  const { id, answers } = press;
+  const isRow = typeof id === "string" && /^i\d{1,16}$/.test(id);
+  if (!isRow || !hasOnly(press, ["action", "id", "answers"]) || !arePointAnswers(answers)) return false;
+  const given = Object.values(answers);
+  return given.length > 0 && given.length <= MAX_ANSWERS && given.every((a) => hasOnly(a, ["comment", "on"]) && hasOnly(a.on, ["text", "preview"]));
+}
 function isRemoteCommandPress(value) {
   if (isRemotePrPress(value)) return true;
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -787,6 +797,7 @@ function isRemoteCommandPress(value) {
     "start-goal",
     "resume"
   ];
+  if (p.action === "answer-points") return isRemoteAnswers(p);
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string") return false;
   const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "start-goal", "undo"].includes(p.action);
   const resume = p.id === "session" && p.action === "resume";

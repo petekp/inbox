@@ -4,7 +4,6 @@ import { scopedWithGoThere } from '../../core/view/go-there'
 import { rowFrom, rowFromText } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { prName } from '../../core/domain/forge'
-import { createHash } from 'node:crypto'
 import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
 import { hasAskResponse } from '../../core/domain/responses'
@@ -24,21 +23,22 @@ import {
   scopedConnector,
   scopedFindingButtons,
 } from '../../core/view/scoped-plan'
-import type { Effect } from '../../core/view/press-reducer'
 import type { ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
 import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
 import { goThereButton, type NamedSessions } from './go-there'
+import { NO_VIEWER_FILE } from './device-effects'
+import { answerPointsButton } from './points-view'
+import { ownPointsOf, scopedPoints, type OwnPoints } from './scoped-points'
+import { commandParts, inlineParts, toneColor, withoutLocalActions, type AllowedAction } from './row-view'
 import {
-  commandParts,
-  inlineParts,
-  NO_VIEWER_FILE,
-  toneColor,
-  withoutLocalActions,
-  type AllowedAction,
-} from './row-view'
-
-export type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
+  ownPageKey,
+  scopedSha256,
+  scopedVersion,
+  type LocalEffect,
+  type RowTarget,
+  type ScopedActionTarget,
+} from './scoped-targets'
 
 type Inbox = Result<'loadInbox'>
 export type ScopedRow = Inbox['asks'][number]
@@ -92,40 +92,15 @@ export function ancestorRailsOf(ancestors: readonly boolean[]): string {
   return `rails:,${depths.join(',')},`
 }
 
-const MAX_SCOPED_ACTIONS = 2_000
-
-export type ScopedActionTarget = {
-  key: string
-  scopeId: string
-  sessionKey: SessionKey
-  catalogId: string
-  press: RowPress | PrPress
-  rowId: string
-  version: string
-  rowVersion: string | null
-  /** What the press checks besides its row's version. */
-  checks?: Precondition[]
-  /** The drawn row's time, as its summary gives it: a stop's, an ask's or a finding's. */
-  drawnAt?: number
-  expectedDigest?: string
-  readOnly?: boolean
-  label: string
-  isRemote: boolean
-  /** The id of the drawn row, which a press on this device names. */
-  drawnRow: string
-  localEffects?: LocalEffect[]
-  /** The key of the same button on the session's own page, which holds its files and links. */
-  sessionButton?: string
-}
-
 /** A row on its own session's page: the row as planned there, its steps' buttons by `actionId`, and the file it names. */
 export type OwnRow = Pick<ScopedRow, 'fileLabel' | 'fileName'> & {
   row: RowView | null
   steps: ReadonlyMap<string, ScopedButton>
+  points: OwnPoints | null
 }
 
 type OwnPage = {
-  snapshot: Pick<Inbox, 'asks' | 'findings'>
+  snapshot: Pick<Inbox, 'asks' | 'findings' | 'points'>
   view: SessionView
   allowed: ReadonlyMap<string, AllowedAction>
 }
@@ -138,37 +113,10 @@ export function ownRowsOf({ snapshot, view, allowed }: OwnPage): Map<string, Own
         const isStep = press?.action === 'step' || press?.action === 'previews'
         return isStep ? [[actionId(press), button] as const] : []
       })
-      return [id, { fileLabel, fileName, row: ownRowOf(view, id), steps: new Map(steps) }]
+      const points = ownPointsOf(snapshot.points, id)
+      return [id, { fileLabel, fileName, row: ownRowOf(view, id), steps: new Map(steps), points }]
     }),
   )
-}
-
-const actionRegistry = new Map<string, ScopedActionTarget>()
-
-export function registerScopedActions(entries: ReadonlyMap<string, ScopedActionTarget>): void {
-  for (const [key, value] of entries) {
-    if (actionRegistry.has(key)) actionRegistry.delete(key)
-    actionRegistry.set(key, value)
-    if (actionRegistry.size > MAX_SCOPED_ACTIONS) {
-      const oldest = actionRegistry.keys().next().value
-      if (oldest !== undefined) actionRegistry.delete(oldest)
-    }
-  }
-}
-
-export function resolveScopedAction(key: string, scopeId?: string): ScopedActionTarget | undefined {
-  const target = actionRegistry.get(key)
-  if (!target) return undefined
-  if (scopeId !== undefined && target.scopeId !== scopeId) return undefined
-  return target
-}
-
-export function scopedSha256(parts: readonly unknown[]): string {
-  return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
-}
-
-export function scopedVersion(parts: readonly unknown[]): string {
-  return `row-sha256-v2:${scopedSha256(parts)}`
 }
 
 function makeScopedButton(o: {
@@ -241,21 +189,14 @@ function makeScopedButton(o: {
   }
 }
 
-type RowTarget = Omit<ScopedActionTarget, 'key' | 'press' | 'label' | 'localEffects' | 'sessionButton'>
-
-/**
- * `button` of a row's own page, which opens or copies on the viewing device. A press on it is prepared from that page as
- * it is then, so a scoped view holds no path.
- */
+/** `button` of a row's own page, which opens or copies on the viewing device. */
 function ownPageButton(
   button: ScopedButton,
   press: RowPress,
   o: RowTarget,
   actions: Map<string, ScopedActionTarget>,
 ): ScopedButton {
-  const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, 'session-button', button.key, o.version])
-  if (!button.disabled) actions.set(key, { ...o, key, press, label: button.label, sessionButton: button.key })
-  return { ...button, key }
+  return button.disabled ? button : { ...button, key: ownPageKey(button, press, o, actions) }
 }
 
 /** The words of an open row's "From" line, or none. */
@@ -279,6 +220,8 @@ export function askRowToInboxRow(
     localHost?: string | null
     own?: OwnRow
     sessions?: NamedSessions
+    /** The page's points, which the row adds its own to. Without it, the row lists them. */
+    points?: Inbox['points']
   },
 ): ScopedRow {
   const ask = row.ask
@@ -306,9 +249,15 @@ export function askRowToInboxRow(
   const item = opts?.own?.row?.item
   const named = item ? (opts?.sessions?.namedBy(row.sessionKey, item) ?? null) : null
   const prPage = prAskPage(ask, ['https:'])
-  const planned = scopedWithGoThere(scopedAskButtons(row, false, true, opts?.own?.row), named)
+  const points = opts?.points && opts.own?.points ? scopedPoints(opts.own.points, target, actions) : null
+  if (points) {
+    opts?.points?.sessions.push(...points.sessions)
+    opts?.points?.rows.push(...points.rows)
+  }
+  const planned = scopedWithGoThere(scopedAskButtons(row, false, true, opts?.own?.row, points !== null), named)
   const buttons = planned.map(planned => {
     if (planned.is === 'go-to-ask' && opts?.sessions) return goThereButton(planned, opts.sessions.idOf)
+    if (planned.is === 'answer-points') return answerPointsButton(drawnRow, planned.emphasis)
     const press = planned.is === 'press' ? planned.press : { action: 'type' as const, id: ask.id, text: '' }
     const step = opts?.own?.steps.get(actionId(press))
     const opensPr = press.action === 'pr-open'
@@ -347,7 +296,7 @@ export function askRowToInboxRow(
     return button && label !== null ? [{ id: `${idx}:${label}`, label, button, body: [], reason }] : []
   })
 
-  const detail = [ask.pr ? null : ask.context, ask.pointLines].filter(Boolean).join('\n')
+  const detail = [ask.pr ? null : ask.context, points ? null : ask.pointLines].filter(Boolean).join('\n')
   const lineUnder = ask.pr ? (ask.context ?? '') : ask.holdsUp.length > 0 ? `Holds up ${ask.holdsUp.join(', ')}` : ''
 
   return {

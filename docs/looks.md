@@ -48,6 +48,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [Exact Web and iOS (early alpha)](looks/files-exact.md)
 - [Several sessions in Exact Web and iOS](looks/files-exact-sessions.md)
 - [A row's file in Exact Web and iOS](looks/files-exact-previews.md)
+- [A question's points in Exact Web and iOS](looks/files-exact-points.md)
 
 ## Who owns each rule
 

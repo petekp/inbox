@@ -6,7 +6,6 @@ import { prThreadId, threadRowText } from '../../core/view/pr-rows'
 import type { DrawnPr } from '../../core/view/pr-views'
 import { latestUndo, rowKeyPlan, rowPlanWarning, steppedIndex } from '../../core/view/action-plan'
 import { createHash } from 'node:crypto'
-import { basename } from 'node:path'
 import { opensByItself } from '../../core/view/open-row'
 import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedback'
 import { toneColors } from '../../core/view/tones'
@@ -29,14 +28,19 @@ import {
 import type { OutsideSession, RowView } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
-import type { Effect } from '../../core/view/press-reducer'
 import { localEffects as rowLocalEffects } from '../../core/domain/help-steps'
-import { pendingResult } from '../../core/view/pressed'
-import { feedbackText } from '../../core/view/feedback'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionBinding } from './binding'
 import { pressLine } from './press-line'
-import { opensInViewer } from './preview-files'
+import {
+  deviceButton,
+  deviceEffectsOf,
+  isDeviceLink,
+  isFilePath,
+  NO_VIEWER_FILE,
+  type DeviceEffect,
+} from './device-effects'
+import { answerPointsButton, canAnswerPoints, hasPointsPage, OPENS_POINTS } from './points-view'
 import type { Result } from '../app.contract'
 import { withGoThere } from '../../core/view/go-there'
 import type { NamedSession } from '../../core/domain/named-session'
@@ -56,7 +60,7 @@ export const NO_GROUP_MARK = { mark: '', tone: '', color: '' }
 export type AllowedAction = {
   press: RowPress | PrPress
   disabled: boolean
-  localEffects?: Exclude<Effect, { kind: 'send' }>[]
+  localEffects?: DeviceEffect[]
 }
 type Allowed = Map<string, AllowedAction>
 
@@ -66,15 +70,6 @@ export type NamedFrom = {
   idOf: NamedSessions['idOf']
 }
 type Target = Pick<RowView, 'id' | 'title' | 'at' | 'item' | 'finding' | 'state' | 'feedback'>
-
-function isDeviceLink(target: string): boolean {
-  try {
-    const url = new URL(target)
-    return url.protocol === 'https:' && !url.username && !url.password
-  } catch {
-    return false
-  }
-}
 
 export function toneColor(tone?: ToneName | 'errorMark' | 'muted' | null): string {
   if (tone == null || tone === 'muted') return '-exact-secondary-label'
@@ -149,7 +144,7 @@ function keyFor(
 }
 
 /** What a Local press on the row of a pull request opens. */
-const prEffects = (press: PrPress, prs: readonly DrawnPr[]): Effect[] =>
+const prEffects = (press: PrPress, prs: readonly DrawnPr[]): DeviceEffect[] =>
   prs.flatMap(({ pr }) => (press.action === 'pr-open' && pr.ref === press.ref ? [prPageEffect(pr)] : []))
 
 /** The comments that can open under the row of a pull request, each with its mark and state there. The PRs tab's lines hold the rest. */
@@ -181,7 +176,9 @@ function projectActions(
   const named = isOpen && row.item ? (namedFrom?.named(row.item) ?? null) : null
   const plan = withGoThere(rowKeyPlan(row, all, outside), named)
   type Key = PlannedKey | ({ slot: 'answer' } & PlannedOption)
-  const keys: Key[] =
+  const hasPoints = canAnswerPoints(row, remoteActions)
+  const isShown = (key: Key) => !(hasPoints && key.slot === 'action' && key.action.press.action === 'previews')
+  const planned: Key[] =
     row.state.is === 'settled'
       ? row.actions.map(action => ({ slot: 'action', action, hotkey: UNDO_KEY }))
       : [
@@ -190,6 +187,7 @@ function projectActions(
           ...plan.keys,
           ...plan.more,
         ]
+  const keys = planned.filter(isShown)
   const buttons = keys.map((p, index): Button => {
     if (p.slot === 'allOptions')
       return {
@@ -210,22 +208,13 @@ function projectActions(
       }
     const a = p.slot === 'retry' ? { ...p, isOut: false, isPrimary: false } : p.action
     const isLocal = a.kind === 'local'
-    const effects = !isLocal ? [] : isPrPress(a.press) ? prEffects(a.press, prs) : rowLocalEffects(row, a.press)
-    const localEffects = effects.filter((effect): effect is Exclude<Effect, { kind: 'send' }> => effect.kind !== 'send')
-    const canRunLocally =
-      isLocal &&
-      localEffects.length > 0 &&
-      localEffects.length === effects.length &&
-      localEffects.every(
-        effect =>
-          effect.kind === 'copy' ||
-          (effect.kind === 'copy-file' && isFilePath(effect.path)) ||
-          (effect.kind === 'open' && (isDeviceLink(effect.target) || isFilePath(effect.target))),
-      )
+    const effects = isPrPress(a.press) ? prEffects(a.press, prs) : rowLocalEffects(row, a.press)
+    const localEffects = isLocal ? deviceEffectsOf(effects) : null
+    const canRunLocally = localEffects !== null
     const unsupported = !isLocal && !remoteActions.includes(a.press.action)
     const key = keyFor(binding, version, row, a.press, `${all ? 'all' : 'folded'}-${p.slot}-${index}`)
     const disabled = a.isOut || (isLocal && !canRunLocally) || unsupported
-    allowed.set(key, { press: a.press, disabled, ...(canRunLocally ? { localEffects } : {}) })
+    allowed.set(key, { press: a.press, disabled, ...(localEffects ? { localEffects } : {}) })
     return {
       key,
       label: actionLabel(a),
@@ -234,8 +223,7 @@ function projectActions(
       out: a.isOut,
       disabled,
       input: a.press.action === 'type',
-      opensFile: canRunLocally && opensOneFile(localEffects),
-      ...(canRunLocally ? viewerFileOf(localEffects) : NO_VIEWER_FILE),
+      ...(localEffects ? deviceButton(localEffects) : { opensFile: false, ...NO_VIEWER_FILE, pendingText: '' }),
       reason:
         isLocal && !canRunLocally
           ? 'Open this on the agent’s computer.'
@@ -249,7 +237,6 @@ function projectActions(
           : a.press.action === 'undo'
             ? 'undo'
             : 'press',
-      pendingText: canRunLocally ? feedbackText({ is: 'local', result: pendingResult(effects, 0) }, 'codex') : '',
       icon: a.icon ?? '',
       hotkey: 'hotkey' in p ? (p.hotkey ?? '') : '',
     }
@@ -263,6 +250,12 @@ function projectActions(
       buttons.findIndex(button => button.command === 'reply'),
       0,
       fileButton,
+    )
+  if (hasPoints)
+    buttons.splice(
+      buttons.findIndex(button => button.command === 'reply'),
+      0,
+      answerPointsButton(row.id, row.item?.options.length ? 'normal' : 'primary'),
     )
   const answers: Row['options'] = plan.options.map((option, index) => {
     const button = buttons[index]
@@ -284,10 +277,13 @@ function projectActions(
   return { plan, buttons, options: [...answers, ...results] }
 }
 
+/** The buttons that open another page of the client. */
+const OPENS_PAGE: readonly string[] = [OPENS_SESSION, OPENS_POINTS]
+
 /** `buttons` as `actions` gives them, for a released client that cannot run one on its own device. */
 export function withoutLocalActions(buttons: readonly Button[]): Button[] {
   return buttons
-    .filter(button => button.command !== OPENS_SESSION)
+    .filter(button => !OPENS_PAGE.includes(button.command))
     .map(button =>
       button.command === 'local'
         ? { ...button, disabled: true, reason: 'Open this from the agent’s computer.' }
@@ -296,24 +292,7 @@ export function withoutLocalActions(buttons: readonly Button[]): Button[] {
 }
 
 /** Whether a press on `button` reaches the agent, which a read-only or stopped session refuses. */
-export const reachesAgent = ({ command }: Button): boolean => !['local', 'options', OPENS_SESSION].includes(command)
-
-/** Whether `target` is a path on the agent's computer, not a link. */
-export const isFilePath = (target: string) => !/^[a-z][a-z0-9+.-]*:/i.test(target)
-
-/** Whether a press opens one file, and at most copies besides, so a browser can open its tab during the tap. */
-const opensOneFile = (effects: readonly Effect[]) =>
-  effects.filter(effect => effect.kind === 'open' && isFilePath(effect.target)).length === 1 &&
-  effects.filter(effect => effect.kind !== 'copy').length === 1
-
-export const NO_VIEWER_FILE = { viewerFile: '', viewerName: '' }
-
-/** The picture or PDF a press opens in the iPhone's own viewer, when it does nothing else. */
-function viewerFileOf([effect, ...others]: readonly Effect[]): typeof NO_VIEWER_FILE {
-  if (effect?.kind !== 'open' || others.length > 0 || !isFilePath(effect.target)) return NO_VIEWER_FILE
-  const viewerFile = basename(effect.target)
-  return opensInViewer(viewerFile) ? { viewerFile, viewerName: effect.name } : NO_VIEWER_FILE
-}
+export const reachesAgent = ({ command }: Button): boolean => !['local', 'options', ...OPENS_PAGE].includes(command)
 
 /** The line, and column or last line, that may follow a finding's path, as in "app.ts:42". */
 const LINE_NUMBERS = /(?::\d+(?:[:-]\d+)?)$/
@@ -339,13 +318,11 @@ function findingFileButton(binding: ViewIdentity, version: string, row: RowView,
     out: false,
     disabled: false,
     input: false,
-    opensFile: isFile,
-    ...viewerFileOf(localEffects),
+    ...deviceButton(localEffects),
     reason: '',
     command: 'local',
     icon: '',
     hotkey: '',
-    pendingText: feedbackText({ is: 'local', result: pendingResult(localEffects, 0) }, 'codex'),
   }
 }
 
@@ -390,7 +367,7 @@ function projectRow(
   // The page draws `detail` under `context`, and a dialog's command goes over the line that says where to answer it.
   const [context, detail] = row.commandLine
     ? [row.commandLine, row.contextLine]
-    : [row.contextLine, row.detail ?? row.pointLines]
+    : [row.contextLine, row.detail ?? (hasPointsPage(remoteActions) ? null : row.pointLines)]
   return {
     latestUndo: false,
     next: '',

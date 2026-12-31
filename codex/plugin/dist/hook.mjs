@@ -812,6 +812,7 @@ var MILESTONES_LIMITS = { goal: 120, name: 60 };
 var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
 var isPicture = (preview) => PICTURE_PATH.test(preview);
+var SVG_ROOT_WITHIN = 64 * 1024;
 
 // ../core/domain/question-points.ts
 function choicesOf(item) {
@@ -6829,6 +6830,7 @@ var REMOTE_PR_ACTIONS = [
 ];
 var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
 var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
+var MAX_ANSWERS = 2 * MAX_POINTS;
 
 // ../core/remote/remote-actions.ts
 var LEGACY_REMOTE_ACTIONS = [
@@ -6846,6 +6848,7 @@ var LEGACY_REMOTE_ACTIONS = [
 var REMOTE_ACTIONS = [
   ...LEGACY_REMOTE_ACTIONS,
   ...REMOTE_PR_ACTIONS,
+  "answer-points",
   "compare",
   "step",
   "remove-goal",

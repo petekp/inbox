@@ -25,6 +25,7 @@ import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { choiceKeys } from './choice-keys'
+import { joinedPoints, NO_POINTS, pointsOf, projectPoints } from './points-view'
 import { keyedPrLines } from './pr-line-keys'
 import type { ProjectSource } from './project-list'
 import { resumePress } from './resume-press'
@@ -133,6 +134,16 @@ export async function projectInbox(
     source.isSendHeld === true,
     namesAnother ? (source.others?.readNamed() ?? null) : null,
   )
+  const { points, pointFiles } = projectPoints({
+    state,
+    view,
+    binding,
+    actions: remoteActions,
+    versions,
+    allowed,
+    otherMachine: source.otherMachine ?? null,
+    drafted: holds.drafted ?? [],
+  })
   const { overview } = state.ledger
   const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   const hasEmptyTab =
@@ -168,6 +179,7 @@ export async function projectInbox(
     view,
     versions,
     allowed,
+    pointFiles,
     snapshot: {
       banners: await projectBanners(
         state,
@@ -225,6 +237,7 @@ export async function projectInbox(
         others?.isOverList,
       ),
       projects: others?.projects ?? [],
+      points: joinedPoints(others?.points ?? NO_POINTS, points),
       asksBadge:
         tabBadge('needsYou', { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }) ??
         '',
@@ -327,6 +340,7 @@ export function finalizeSessionSnapshot(
   const projection = readOnly ? readOnlySnapshot(snapshot) : snapshot
   return {
     ...projection,
+    points: pointsOf(projection.points, key, readOnly),
     key,
     connectionState,
     readOnly,

@@ -1,10 +1,11 @@
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { fixtureSession } from './fixture-state'
+import { askInPoints, fixtureSession } from './fixture-state'
 import { isClientId } from '../../core/domain/client-features'
 import type { ClientId } from '../../core/domain/client-features'
 import { isHooksTrust } from '../../core/view/hooks-trust'
 import { previewPageText } from '../../core/domain/option-previews'
+import { isPicture } from '../../core/domain/point-pictures'
 import { publishSession, pressDrainer, startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { pressFolder } from '../../core/remote/herdr'
 import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
@@ -144,6 +145,11 @@ if (process.env.INBOX_FIXTURE_WORK_FOLD === '1' && state.ledger.overview) {
     })
   }
   state.ledger.overview.lastLookAt = now
+}
+const pointPictures = process.env.INBOX_FIXTURE_POINTS
+if (pointPictures) {
+  const files = (await readdir(pointPictures)).sort().map(name => join(pointPictures, name))
+  askInPoints(state, files.filter(isPicture))
 }
 const noteFile = join(root, 'sample-note.txt')
 await writeFile(noteFile, 'A private fixture note.')

@@ -5,7 +5,7 @@ import { scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
 import { toneColor } from './row-view'
-import { scopedSha256, scopedVersion, type LocalEffect, type ScopedActionTarget } from './scoped-actions'
+import { scopedSha256, scopedVersion, type LocalEffect, type ScopedActionTarget } from './scoped-targets'
 
 type ScopedPrLine = Result<'loadInbox'>['prLines'][number]
 

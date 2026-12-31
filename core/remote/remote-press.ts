@@ -1,4 +1,6 @@
 import { isChoiceId } from '../domain/choices'
+import { MAX_POINTS } from '../domain/field-limits'
+import { arePointAnswers } from '../domain/point-answers'
 import type { RowPress } from '../domain/presses'
 import type { PrPress } from '../view/pr-press'
 
@@ -54,6 +56,25 @@ export function isRemotePrPress(value: unknown): value is PrPress {
   )
 }
 
+const hasOnly = (value: object, fields: readonly string[]): boolean => Object.keys(value).every(k => fields.includes(k))
+
+/** The most answers of one press: one for each point, and the comments on points that the agent has replaced since. */
+export const MAX_ANSWERS = 2 * MAX_POINTS
+
+/** Whether `press` answers the points of a question. */
+function isRemoteAnswers(press: Record<string, unknown>): boolean {
+  const { id, answers } = press
+  const isRow = typeof id === 'string' && /^i\d{1,16}$/.test(id)
+  if (!isRow || !hasOnly(press, ['action', 'id', 'answers']) || !arePointAnswers(answers)) return false
+  const given = Object.values(answers)
+
+  return (
+    given.length > 0 &&
+    given.length <= MAX_ANSWERS &&
+    given.every(a => hasOnly(a, ['comment', 'on']) && hasOnly(a.on, ['text', 'preview']))
+  )
+}
+
 export function isRemoteCommandPress(value: unknown): value is RowPress | PrPress {
   if (isRemotePrPress(value)) return true
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
@@ -76,6 +97,7 @@ export function isRemoteCommandPress(value: unknown): value is RowPress | PrPres
     'start-goal',
     'resume',
   ]
+  if (p.action === 'answer-points') return isRemoteAnswers(p)
   if (typeof p.action !== 'string' || !actions.includes(p.action) || typeof p.id !== 'string') return false
   const goal = p.id === 'goal' && ['type', 'remove-goal', 'restore-goal', 'start-goal', 'undo'].includes(p.action)
   const resume = p.id === 'session' && p.action === 'resume'

@@ -1,0 +1,239 @@
+use sessionPath from "./model.contract"
+use Button from "./model.contract"
+use isPointAnswered, pointsStripStep from "./points-page.contract"
+
+// The fingers, keys and pointer on the open page of a question's points.
+members App
+  // The point the pictures came to rest on. The page is turning until it is the point on screen.
+  state pointsRestAt = -1
+  // The point that has been on screen long enough for every other picture to be off it.
+  state pointsStillAt = -1
+  state isPointsByHand = false
+  state pointsWide = 0
+  state pointsDowns = 0
+  // The point on screen when a finger came down on OK. The page may turn before it lifts.
+  state pointsPressed = ""
+  state isDoneHeld = false
+  state isPointsFieldLeft = false
+  // The page keeps the height it had before the keyboard came, so that the picture stays where it is.
+  state pointsTall = 0
+  state pointsTallAt = 0
+  derive pointsAt = drawnPoints.at
+  derive pointHere = drawnPoints.points.at(pointsAt)
+  derive pointHereName = match pointHere { case some(p) => p.name, case none => "" }
+  derive isPointTyping = match pointHere { case some(p) => p.isTyping, case none => false }
+  derive isPointsTurning = pointsRestAt != pointsAt
+  derive isPointsRoute = top(nav).name == "points"
+  derive isPointsDrawn = drawnPoints.id != "" and (page.navigationType == "" ? isPointsOpen or not isPointsGone : isPointsOpen and isPointsRoute)
+  // On the iPhone the page itself takes every touch and VoiceOver's focus, and an inert tab bar there would turn grey.
+  derive isListCovered = isPointsDrawn and isPointsOpen and page.navigationType != ""
+  derive isPointsLeaving = isPointsDrawn and not isPointsOpen
+  derive pointsHeight = (isPointTyping or viewport.keyboardHeight > 0) and pointsTallAt == viewport.width and pointsTall > 0 ? pointsTall : viewport.height
+  // The list under the page keeps its place while the page has a route of its own.
+  derive listRoute = stack(nav).filter(e => e.name != "points").map(e => `${e.id}`).slice(-1).join("")
+  derive pointsRow = first(inbox.points.rows.filter(r => r.session == drawnPoints.session and r.id == drawnPoints.id and (r.row == openListed or r.row == statusOpenAsk or r.row == selected)).concat(inbox.points.rows.filter(r => r.session == drawnPoints.session and r.id == drawnPoints.id)))
+  derive pointsRowId = match pointsRow { case some(r) => r.row, case none => "" }
+  derive pointsStatusLine = statusAskRows.filter(s => s.ask == pointsRowId).map(s => s.id).slice(0, 1).join("")
+  derive pointsFrom = pointsRowId == "" ? "" : pointsRowId == openListed ? `content-${listRoute}-listed-${pointsRowId}` : nav.tab == "status" ? `content-${listRoute}-status-${pointsStatusLine}` : `content-${listRoute}-row-${pointsRowId}`
+  derive pointsOpened = match first(localFeedbacks.filter(f => f.session == selectedSession and f.row == pointsRowId)) { case some(f) => f.text, case none => "" }
+  derive isPointsOpenFailed = localFeedbacks.filter(f => f.session == selectedSession and f.row == pointsRowId and f.failed).length > 0
+
+  action startPointsPage
+    pointsRestAt = -1
+    pointsStillAt = -1
+    isPointsByHand = false
+    pointsDowns = 0
+    pointsPressed = ""
+    isDoneHeld = false
+    if page.navigationType != "" and not isPointsRoute
+      nav = push(nav, path("points") + `?session=${encodeURIComponent(selectedSession)}`)
+  // The route follows the page, as when a cancelled send opens it again.
+  task pointsRouteDue when page.navigationType != "" and isPointsOpen and not isPointsRoute key=openPoints.id
+    after(1, followPointsPage)
+  action followPointsPage
+    if isPointsOpen and not isPointsRoute
+      if isPointsPushed
+        leavePoints()
+      else
+        startPointsPage()
+  // Whether this page's route was on the stack, so its end is the browser's Back.
+  state isPointsPushed = false
+  task pointsRouted when isPointsOpen and isPointsRoute and not isPointsPushed
+    after(1, notePointsRoute)
+  action notePointsRoute
+    isPointsPushed = true
+  task pointsRouteOver when isPointsRoute and not isPointsOpen and isPointsRestored and matchingInbox and pointsAsked == ""
+    after(1, dropPointsRoute)
+  action dropPointsRoute
+    isPointsPushed = false
+    if isPointsRoute and not isPointsOpen
+      nav = stack(nav).length > 1 ? back(nav) : replace(select(nav, activePlace.tab), sessionPath(activePlace.tab, selectedSession))
+  task pointsUnrouted when isPointsPushed and not isPointsOpen and not isPointsRoute
+    after(1, forgetPointsRoute)
+  action forgetPointsRoute
+    isPointsPushed = false
+
+  action leavePoints
+    if isPointsOpen
+      if isPointTyping
+        blur("points-comment")
+      movePage("leave-points", "", "", false)
+  action pointsGone
+    if not isPointsOpen
+      isPointsGone = true
+  action turnPointsTo(i: number)
+    match i < 0 ? none : drawnPoints.points.at(i)
+      case some(p)
+        if i != pointsAt and isPointsOpen
+          isPointsByHand = false
+          pointsPressed = ""
+          movePage("point-show", p.name, "", false)
+      case none
+        pointsPressed = ""
+  action pointsScrolled(x: number, y: number, e: ScrollEvent)
+    let wide = e.clientWidth
+    let nearest = wide > 0 ? round(x / wide) : 0
+    let off = x - pointsAt * wide
+    let isNear = off * off < 64
+    if wide != pointsWide
+      pointsWide = wide
+      pointsRestAt = isPointsByHand or isNear ? pointsAt : -1
+    else if isPointsTurning
+      if isNear
+        pointsRestAt = pointsAt
+    else if nearest != pointsAt and isPointsOpen
+      match nearest < 0 ? none : drawnPoints.points.at(nearest)
+        case some(p)
+          pointsRestAt = nearest
+          if not isPointsByHand
+            pointsPressed = ""
+          movePage("point-show", p.name, "", false)
+        case none
+          pointsRestAt = pointsAt
+  // A turn that gave no last scroll event ends here.
+  task pointsTurned when isPointsOpen and isPointsTurning key=pointsAt
+    after(900, endPointsTurn)
+  action endPointsTurn
+    pointsRestAt = pointsAt
+  task pointsStill when isPointsOpen and pointsStillAt != pointsAt key=pointsAt
+    after(700, notePointsStill)
+  action notePointsStill
+    pointsStillAt = pointsAt
+  action pointsRested
+    isPointsByHand = false
+  action pointsCaught
+    // A finger that slid off OK pressed nothing.
+    pointsPressed = ""
+    pointsRestAt = pointsAt
+    isPointsByHand = true
+    if isPointTyping
+      blur("points-comment")
+      movePage("point-field", "", "", false)
+  action pointsDragged
+    if page.navigationType == ""
+      pointsCaught()
+  action pointsDown
+    pointsPressed = pointHereName
+    pointsDowns = pointsDowns + 1
+  // The fill of a press ends with its own fade, or OK would fill again each time it is drawn anew.
+  task pointsDownFaded when pointsDowns > 0 key=`${pointsDowns}`
+    after(460, endPointsDown)
+  action endPointsDown
+    pointsDowns = 0
+  action okPoint
+    let name = pointsPressed != "" ? pointsPressed : pointHereName
+    pointsPressed = ""
+    match first(drawnPoints.points.filter(p => p.name == name and p.canOk))
+      case some(p)
+        if isPointsOpen
+          if not p.isOk
+            let isLast = drawnPoints.points.filter(q => q.name != name and not isPointAnswered(q)).length == 0
+            haptic(isLast ? "success" : "impact-light")
+          isPointsByHand = false
+          movePage("point-ok", name, "", false)
+      case none
+        pointsPressed = ""
+  action flipPoint(isBefore: bool)
+    movePage("point-flip", "", "", isBefore)
+  action pointsCommentDown
+    isDoneHeld = isPointTyping
+  action commentPoint
+    isDoneHeld = false
+    if isPointTyping
+      blur("points-comment")
+      isPointsByHand = false
+      movePage("point-comment-done", "", "", false)
+    else if isPointsOpen and pointHereName != ""
+      pointsTall = viewport.height
+      pointsTallAt = viewport.width
+      isPointsFieldLeft = false
+      movePage("point-field", pointHereName, "", false)
+      focus("points-comment")
+  // Safari takes the focus from the field as Done goes down, and Done then ends the comment itself.
+  action pointsFieldLeft
+    if isDoneHeld
+      isPointsFieldLeft = true
+    else if isPointTyping and isPointsOpen
+      movePage("point-field", "", "", false)
+  task pointsFieldLost when isPointsFieldLeft
+    after(700, dropPointsField)
+  action dropPointsField
+    isPointsFieldLeft = false
+    if isDoneHeld and isPointTyping and isPointsOpen
+      isDoneHeld = false
+      movePage("point-field", "", "", false)
+  action typePoint(text: string)
+    if isPointTyping and isPointsOpen
+      movePage("point-comment", "", text, false)
+  action pointsFieldKeyed(k: string, event: KeyboardEvent)
+    if not event.isComposing and k == "Escape"
+      blur("points-comment")
+      movePage("point-field", "", "", false)
+      preventDefault()
+    else if not event.isComposing and k == "Enter" and not event.shiftKey
+      if not event.repeat
+        commentPoint()
+      preventDefault()
+    stopPropagation()
+  action scrubPoints(e: PointerEvent)
+    let count = drawnPoints.points.length
+    if count > 0 and (e.buttons != 0 or e.pointerType == "touch")
+      let step = pointsStripStep(viewport.width, viewport.height, viewport.safeAreaLeft + viewport.safeAreaRight, count)
+      let i = max(0, min(count - 1, floor(e.offsetX / step)))
+      if i != pointsAt
+        haptic("selection")
+        turnPointsTo(i)
+  action sendPoints
+    if drawnPoints.canSend and isPointsOpen
+      movePage("send", "", "", false)
+  action sendAllGood
+    if drawnPoints.canSendAllGood and isPointsOpen
+      haptic("success")
+      movePage("send-all-good", "", "", false)
+  action openPointFile(name: string)
+    match pointsRow
+      case some(r)
+        match first(r.opens.filter(o => o.name == name))
+          case some(o)
+            startLocal(Button(key=o.key, label="", emphasis="normal", primary=false, out=false, disabled=false, input=false, opensFile=o.opensFile, viewerFile=o.viewerFile, viewerName=o.viewerName, reason="", command="local", icon="", hotkey="", pendingText=o.pendingText), selectedSession, r.row, r.version)
+          case none
+            pointsPressed = ""
+      case none
+        pointsPressed = ""
+  // The keys of the open page. An arrow turns it, and turns on while it is held. The rest are the keys Herdr's page takes.
+  action pointsKeyed(k: string, isRepeat: bool)
+    if isPointsOpen and ["ArrowRight", "ArrowLeft", "Escape", "o", "c", "b"].includes(k)
+      if k == "ArrowRight" or k == "ArrowLeft"
+        turnPointsTo(k == "ArrowRight" ? pointsAt + 1 : pointsAt - 1)
+      else if isRepeat
+        pointsPressed = ""
+      else if k == "Escape"
+        leavePoints()
+      else if k == "o"
+        pointsDowns = pointsDowns + 1
+        okPoint()
+      else if k == "c"
+        commentPoint()
+      else if match pointHere { case some(p) => p.hasBefore, case none => false }
+        flipPoint(not drawnPoints.isBefore)
+      preventDefault()

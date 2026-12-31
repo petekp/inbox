@@ -19,6 +19,7 @@ export const LEGACY_REMOTE_ACTIONS: readonly RowPress['action'][] = [
 export const REMOTE_ACTIONS: readonly (RowPress | PrPress)['action'][] = [
   ...LEGACY_REMOTE_ACTIONS,
   ...REMOTE_PR_ACTIONS,
+  'answer-points',
   'compare',
   'step',
   'remove-goal',

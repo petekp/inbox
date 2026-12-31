@@ -12,6 +12,8 @@ import { ROW_COPY } from '../../core/view/rows'
 import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import type { AllowedAction } from './row-view'
 import { NO_STEPS } from './steps-view'
+import { keepPointFiles } from './point-pictures'
+import { NO_POINTS } from './points-view'
 import { NO_SUGGESTED } from './suggested-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { publishedTerminal } from './remote'
@@ -37,9 +39,19 @@ export type CurrentView = {
   envelope: Omit<ReadEnvelope, 'terminal' | 'format' | 'session'> & { terminal?: string }
   versions: Map<string, string>
   allowed: Map<string, AllowedPress>
+  /** The paths of the files its points show and open, by key. */
+  pointFiles: Map<string, string>
 }
 
-export async function currentView(
+/** One session's inbox as it is now. A device can then name the files of its points. */
+export async function currentView(...input: Parameters<typeof readView>): Promise<CurrentView | null> {
+  const current = await readView(...input)
+  if (current) keepPointFiles(current.pointFiles, current)
+
+  return current
+}
+
+async function readView(
   shownSince: number,
   binding: HostBinding | null = null,
   fresh = false,
@@ -130,6 +142,7 @@ export async function currentView(
 
 export function emptySnapshot(message = 'No agent session is connected.'): Snapshot {
   return {
+    points: NO_POINTS,
     banners: [],
     prVersion: '',
     foldPlans: [],

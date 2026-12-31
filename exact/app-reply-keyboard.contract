@@ -1,0 +1,63 @@
+members App
+  // Safari reports a shorter keyboard, or none, while the page is zoomed in, which makes the page both narrower and
+  // shorter. So the space kept for the keyboard only grows while the reply has focus.
+  state keyboardSpace = 0
+  state replyPageWidth = 0
+  state replyPageHeight = 0
+  derive isReplyFocused = replyVisible and focusedField == replyField
+  derive isPageZoomedIn = viewport.width < replyPageWidth and viewport.height < replyPageHeight
+  derive isPageTurned = replyPageWidth > 0 and viewport.width != replyPageWidth and not isPageZoomedIn
+  derive isReplyPageUnknown = isReplyFocused and replyPageWidth == 0
+  derive isKeyboardTaller = isReplyFocused and webKeyboard > keyboardSpace
+  derive isKeyboardTurned = isReplyFocused and webKeyboard > 0 and isPageTurned
+  derive isKeyboardUp = webKeyboard >= 120
+  derive isKeyboardGone = replyPageWidth > 0 and not isKeyboardUp and not isReplyFocused
+  task replyPageShown when isReplyPageUnknown
+    after(1, keepReplyPage)
+  action keepReplyPage
+    replyPageWidth = viewport.width
+    replyPageHeight = viewport.height
+  task keyboardShown when isKeyboardTaller
+    after(1, growKeyboardSpace)
+  action growKeyboardSpace
+    if isKeyboardTaller
+      keyboardSpace = webKeyboard
+  // Safari may slide the whole page up to the field before it reports a keyboard. It then reports a shorter page and no
+  // keyboard, and Send can still be covered.
+  state isReplyRaised = false
+  derive isPageSlidUp = keyboardSpace == 0 and viewport.width == replyPageWidth and viewport.height < replyPageHeight
+  derive isReplyLeftLow = isReplyFocused and isPageSlidUp and not isReplyRaised
+  task pageSlidUp when isReplyLeftLow
+    after(1, raiseReply)
+  action raiseReply
+    if isReplyLeftLow
+      isReplyRaised = true
+      showReplyButtons()
+  // Safari reports a wrong height for up to 0.7 seconds after the device turns, often one that is too tall.
+  task keyboardTurned when isKeyboardTurned key=webKeyboard
+    after(1000, fitKeyboardSpace)
+  action fitKeyboardSpace
+    if isKeyboardTurned
+      keyboardSpace = webKeyboard
+      keepReplyPage()
+  task keyboardHidden when isKeyboardGone
+    after(1, removeKeyboardSpace)
+  action removeKeyboardSpace
+    if isKeyboardGone
+      keyboardSpace = 0
+      replyPageWidth = 0
+      replyPageHeight = 0
+      isReplyRaised = false
+  task replyCovered when keyboardSpace > 0 and isReplyFocused key=`${replyField}:${keyboardSpace}:${replyPageWidth}`
+    after(1, showReplyButtons)
+  derive replyPane = replyField.replaceAll("reply-", "reply-pane-")
+  action showReplyButtons
+    scrollIntoView(replyPane, block="nearest")
+  // The browser scrolls to a field it opens before the row has made room for it, and to the field alone.
+  state isReplyUnseen = false
+  derive isReplyLow = page.navigationType != "" and isReplyFocused and isReplyUnseen
+  task replyAtRest when isReplyLow key=replyField
+    after(320, glideToReplyButtons)
+  action glideToReplyButtons
+    isReplyUnseen = false
+    bringIntoView(replyPane, not drawsAtRest)

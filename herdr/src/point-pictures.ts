@@ -1,5 +1,6 @@
 import type { Run } from '../../core/domain/gh'
 import { joinPath } from '../../core/domain/local-paths'
+import { svgSize } from '../../core/domain/point-pictures'
 import { EDGE_SIDE, edgeColor } from './picture-edge'
 
 type PictureSize = { width: number; height: number }
@@ -54,11 +55,8 @@ const script = (text: string, ...args: string[]) => ['sh', '-c', text, 'sh', ...
 /** The size in what `DESCRIBE` printed, or null when it names none. */
 export function describedSize(text: string): PictureSize | null {
   const pixels = /(?:^|, )(\d+)(\+1)? ?x ?(\d+)(\+1)?(?:,|\s|$)/m.exec(text)
-  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text)
-  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text)
-  const size = pixels
-    ? { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) }
-    : { width: Number((sides ?? box)?.[1]), height: Number((sides ?? box)?.[2]) }
+  if (!pixels) return svgSize(text)
+  const size = { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) }
 
   return size.width > 0 && size.height > 0 ? size : null
 }

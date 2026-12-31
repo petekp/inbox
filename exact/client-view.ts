@@ -77,6 +77,21 @@ function isRow(value: unknown): boolean {
     list(value.comments, line => record(line) && strings(line, ['id', 'mark', 'color']))
   )
 }
+function isPoints(value: unknown): boolean {
+  const isOpen = (open: unknown) =>
+    record(open) &&
+    strings(open, ['name', 'key', 'viewerFile', 'viewerName', 'pendingText']) &&
+    typeof open.opensFile === 'boolean'
+
+  return (
+    record(value) &&
+    list(value.sessions, s => record(s) && strings(s, ['session', 'version', 'source'])) &&
+    list(
+      value.rows,
+      row => record(row) && strings(row, ['row', 'session', 'id', 'version', 'key']) && list(row.opens, isOpen),
+    )
+  )
+}
 function isGroup(value: unknown): boolean {
   return (
     record(value) &&
@@ -294,6 +309,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
         list(project.line, state => typeof state === 'string') &&
         list(project.rows, isRow),
     ) &&
+    isPoints(value.points) &&
     list(value.asks, isRow) &&
     list(value.findings, isRow) &&
     list(value.askGroups, isGroup) &&
