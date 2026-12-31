@@ -1,13 +1,19 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, setSystemTime, test } from 'bun:test'
 import type { SummaryAsk } from '../../core/domain/session-tree'
 import { ask, session } from '../../tests/scoped-sessions'
 import { pressedOn, visitTo } from '../bridge/page-visits'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
+import { heartbeat } from '../bridge/viewers'
 import { SCOPE_ALL_ID } from '../view-limits'
 
 const stopping = (id: string, at: number): SummaryAsk => ({ ...ask(id, at), stopsAgent: true })
 const NOW = 1_800_000_000_000
 const SECOND = 1_000
+const MINUTE = 60 * SECOND
+
+afterEach(() => {
+  setSystemTime()
+})
 
 function shownTo(viewer: string, sails: SummaryAsk[], anchors: SummaryAsk[], now: number): string[] {
   const { view } = projectScopedSnapshot({
@@ -48,7 +54,6 @@ test('each device keeps the order it was shown, and one that left gets a new one
 })
 
 test('a page left on screen gets a new order once nobody has touched it for 10 minutes', () => {
-  const MINUTE = 60 * SECOND
   const [sails, anchors] = [[ask('older', 10)], [ask('newer', 20)]]
   const all = SCOPE_ALL_ID
   const shownAfter = (viewer: string, minutes: number, touch?: (at: number) => void) => {
@@ -68,4 +73,25 @@ test('a page left on screen gets a new order once nobody has touched it for 10 m
   expect(untouched).toEqual(['newest', 'newer', 'older'])
   expect(folded).toEqual(['newer', 'newest', 'older'])
   expect(pressed).toEqual(['newer', 'newest', 'older'])
+})
+
+test('no row moves under a person who types or has a reply open, however long it takes', async () => {
+  const typing = { replies: ['scoped:older'], drafted: ['scoped:older'], listActive: true }
+  const quiet = { replies: [], drafted: [], listActive: false }
+  const shownAfter = async (viewer: string, minutes: number, use: Record<string, unknown>) => {
+    const older = [ask('older', 10)]
+    shownTo(viewer, older, [], NOW)
+    for (let at = 0; at < minutes * MINUTE; at += 15 * SECOND) {
+      setSystemTime(NOW + at)
+      await heartbeat({ session: SCOPE_ALL_ID, id: viewer, ...use })
+      shownTo(viewer, older, [stopping('newest', 90)], NOW + at)
+    }
+    return shownTo(viewer, older, [stopping('newest', 90)], NOW + minutes * MINUTE)
+  }
+
+  expect(await shownAfter('types', 25, typing)).toEqual(['older', 'newest'])
+  expect(await shownAfter('scrolls', 25, { ...quiet, listActive: true })).toEqual(['older', 'newest'])
+  expect(await shownAfter('left a draft', 25, { ...typing, listActive: false })).toEqual(['older', 'newest'])
+  expect(await shownAfter('opened a reply', 25, { ...quiet, replies: ['scoped:older'] })).toEqual(['older', 'newest'])
+  expect(await shownAfter('looks away', 25, quiet)).toEqual(['newest', 'older'])
 })

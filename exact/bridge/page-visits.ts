@@ -5,7 +5,7 @@ type Tab = 'asks' | 'findings'
 
 /**
  * What a device showed on a page of several sessions since it came there. `at` is its last read. `touchedAt` is when
- * the person last folded, opened or pressed something there, as far as the helper hears of it, or when the visit began.
+ * the person last used the page or had a reply open there, as far as the helper hears of it, or when the visit began.
  */
 export type PageVisit = {
   pageId: string
@@ -40,7 +40,13 @@ export function visitTo({ id, viewer, folds }: { id: string; viewer: string; fol
   return visit
 }
 
-/** Notes a press on page `id`. It does not say which device made it, so it counts for each one there. */
+/** Notes that the person at device `viewer` uses page `id`, or has a reply open or unsent there. */
+export function usedBy({ id, viewer }: { id: string; viewer: string }, now: number): void {
+  const visit = visits.get(viewer)
+  if (visit?.pageId === id) visit.touchedAt = now
+}
+
+/** Notes a press on page `id`. It may not say which device made it, so it counts for each one there. */
 export function pressedOn(id: string, now: number): void {
   for (const visit of visits.values()) if (visit.pageId === id) visit.touchedAt = now
 }
