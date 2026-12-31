@@ -6,7 +6,7 @@ members App
   state savesGoal = false
   state goalSettles = false
   state sentGoalLabel = ""
-  derive isGoalSending = submittedRow == "goal" and isSendOut and not isSaveUnconfirmed
+  derive isGoalSending = submittedRow == "goal" and isSendOut and not isSaveUnconfirmed and not failed(receipt)
   // The host shows a goal it has set before it has sent the message, and Undo works from then on.
   derive isGoalPressWaiting = isGoalSending and hostHasNotApplied and not isTypedGoalShown
   derive savingGoal = submittedSession == selectedSession and submittedRow == "goal" and ((savesGoal and isGoalSending and not isTypedGoalShown and not isGoalFieldClosed) or goalSettles)
@@ -27,13 +27,13 @@ members App
       replyId = ""
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
       navigationRevision = navigationRevision + 1
-  // A typed goal whose send failed. Its words come back beside the goal the page shows by then, so Save replaces that goal, and no later one.
+  // A typed goal whose send failed. Its words come back beside the goal the page reads next, so Save replaces that goal, and no later one.
   state refusedGoalDraft = ""
-  // The host refused it because the goal had changed, which this page may not show yet.
+  // The host refused it because the goal had changed, which that read may not show yet.
   state awaitsChangedGoal = false
   derive refusedGoal = draftFor(drafts, refusedGoalDraft)
   derive isNewGoalShown = matchingInbox and refusedGoal.session == selectedSession and inbox.statusGoalKey != "" and refusedGoal.key != inbox.statusGoalKey
-  task goalRefusalRead when refusedGoalDraft != "" and (refusedGoal.id == "" or isNewGoalShown or not awaitsChangedGoal)
+  task goalRefusalRead when refusedGoalDraft != "" and (refusedGoal.id == "" or isNewGoalShown or (not awaitsChangedGoal and not pending(inbox) and not failed(inbox)))
     after(1, readGoalRefusal)
   action readGoalRefusal
     if refusedGoal.id != "" and isNewGoalShown
@@ -44,6 +44,7 @@ members App
   action goalSendFailed
     refusedGoalDraft = savesGoal ? submittedDraft : ""
     awaitsChangedGoal = receipt.state == "stale"
+    refresh inbox
     if isGoalFieldClosed and submittedSession == selectedSession and replyId == ""
       replyId = submittedDraft
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=submittedDraft)])
