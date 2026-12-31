@@ -8,6 +8,7 @@ The page shows one point at a time. On the iPhone the row shows a small stack of
 | --- | --- |
 | `exact/picture-page.contract` | The iPhone's page: the pictures' own view, and the words, close button, All good, Send, OK and Comment over it. |
 | `exact/points-page.contract` | The web's page: the top bar, one page of the pager for each point, and the size of each picture. The `hatch` names are the parts the modules move. |
+| `exact/pictures-ready.contract` | Draws pictures out of sight before the page needs them: all of them in a browser, and each SVG once on the iPhone, which cannot read one itself. |
 | `exact/point-parts.contract` | A point's picture, its words, Before and After, and the button that opens what the picture shows. |
 | `exact/points-dock.contract` | The foot of the web's page: the strip of small pictures or the comment's field, and OK and Comment. |
 | `exact/points-model.contract` | The wire shapes of the page, its presses and the pictures. |
@@ -28,13 +29,14 @@ The page shows one point at a time. On the iPhone the row shows a small stack of
 | `exact/modules/apple/PicturePages.swift` | Exact iOS module. Holds the parts of the page that the contract draws, reads what the contract says of it, and joins it to the stacks in the list. |
 | `exact/modules/apple/PictureDeckView.swift` | Exact iOS module. The page: one picture for each point, side by side, with the words and buttons that stand over them. It tells the contract of a turn once the picture rests, since a redraw during a swipe takes longer than a frame. |
 | `exact/modules/apple/PictureLeaf.swift` | Exact iOS module. One point's picture: its zoom, its sharpest copy, Before and After, and the swipe that goes on past its edge to the next picture. |
-| `exact/modules/apple/PictureHand.swift` | Exact iOS module. What each touch does: a turn, a tap, a double tap for OK, a hold for a pin, and a drag that closes the page. |
+| `exact/modules/apple/PictureHand.swift` | Exact iOS module. What each touch does: a turn, a tap, a double tap for OK, and a drag that closes the page. It keeps each button to the point on screen. |
+| `exact/modules/apple/PicturePins.swift` | Exact iOS module. A hold for a pin, and the pin under a finger. `takesPins` keeps both off. |
 | `exact/modules/apple/PictureTyping.swift` | Exact iOS module. Makes room above the keyboard for the picture, the place a pin is on, or large words. |
 | `exact/modules/apple/PictureFlight.swift` | Exact iOS module. The picture's way from the row's stack to the page and back, which a finger can stop. |
 | `exact/modules/apple/PictureStack.swift` | Exact iOS module. The stack of up to three pictures in the row. |
 | `exact/modules/apple/PictureCard.swift` | Exact iOS module. One picture cut to any size between a card of the stack and the whole picture. |
 | `exact/modules/apple/PictureMarks.swift` | Exact iOS module. The pin, the mark of an OK, the segments at the top and the dark backdrop. |
-| `exact/modules/apple/PictureStore.swift` | Exact iOS module. Reads the pictures off the main thread at the size each place needs. |
+| `exact/modules/apple/PictureStore.swift` | Exact iOS module. Reads the pictures off the main thread at the size each place needs, and lets go of those far from the one on screen. Gives a see-through picture a ground its ink can be read on. |
 | `exact/modules/apple/PictureTicks.swift` | Exact iOS module. The haptics, as [the plan](../plans/several-points.md#haptics-on-the-iphone) lists them. |
 | `exact/modules/apple/PointsDock.swift` | Exact iOS module. Lifts OK, Comment and the comment's field with the keyboard, on the keyboard's own curve. |
 | `exact/modules/apple/Spring.swift` | Exact iOS module. The spring and the frame clock that move the page. |

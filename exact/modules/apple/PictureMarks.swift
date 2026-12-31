@@ -152,10 +152,14 @@ final class DeckSegments: UIView {
     private var bars: [CALayer] = []
     private var points: [DeckFacts.Point] = []
     private var progress: CGFloat = 0
+    var turned: (Int) -> Void = { _ in }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
+        isAccessibilityElement = true
+        accessibilityTraits = .adjustable
+        accessibilityIdentifier = "picture-segments"
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
@@ -178,6 +182,28 @@ final class DeckSegments: UIView {
         self.progress = progress
         color(isAnimated: false)
     }
+
+    // MARK: VoiceOver
+
+    /// The only place that says how many points there are, and that turns a page with no picture.
+    func words(for i: Int) -> String {
+        guard points.indices.contains(i) else { return "" }
+        let mark = ["ok": ", OK", "comment": ", commented", "changed": ", changed since you answered"][points[i].mark] ?? ""
+        return "Point \(i + 1) of \(points.count), \(points[i].name)\(mark)"
+    }
+
+    override var accessibilityLabel: String? {
+        get { words(for: min(max(0, Int(progress.rounded())), max(0, points.count - 1))) }
+        set {}
+    }
+
+    override var accessibilityFrame: CGRect {
+        get { UIAccessibility.convertToScreenCoordinates(bounds.insetBy(dx: 0, dy: -10), in: self) }
+        set {}
+    }
+
+    override func accessibilityIncrement() { turned(1) }
+    override func accessibilityDecrement() { turned(-1) }
 
     private func color(isAnimated: Bool) {
         CATransaction.begin()

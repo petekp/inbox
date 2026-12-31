@@ -11,18 +11,43 @@ final class PicturePages {
     private var early: DeckView?
     private weak var deck: DeckView?
     private let dock = PointsDock()
-    private var caret: NSObjectProtocol?
+    private var watches: [NSObjectProtocol] = []
 
     init(folder: URL) {
         store = PictureStore(folder: folder)
         // A comment opened again goes on from its end.
-        caret = NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: .main) { [weak parts] note in
+        watches.append(NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: .main) { [weak parts] note in
             guard let field = note.object as? UITextView, let dock = parts?.dock, field.isDescendant(of: dock) else { return }
             field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
-        }
+        })
+        watches.append(NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.deck?.spare()
+            self?.dropUnused()
+        })
     }
 
-    deinit { caret.map(NotificationCenter.default.removeObserver) }
+    deinit { watches.forEach(NotificationCenter.default.removeObserver) }
+
+    // MARK: Memory
+
+    /// Keeps only what the stacks in the list draw, unless a page is open.
+    func dropUnused() {
+        guard early == nil, deck == nil || deck?.phase == .gone else { return }
+        store.drop(but: Set(stacks.allObjects.flatMap(\.names)))
+    }
+
+    /// Takes the picture that Exact's own image has drawn from an SVG.
+    private func takeDrawing(_ element: ExactElement, _ view: UIView) {
+        let name = element.data[.picture] ?? ""
+        switch element.data[.state] {
+        case "drawn" where view.bounds.width > 0:
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            store.draw(name, UIGraphicsImageRenderer(bounds: view.bounds, format: format).image { view.layer.render(in: $0.cgContext) })
+        case "failed": store.draw(name, nil)
+        default: return
+        }
+    }
 
     func changed(_ element: ExactElement) {
         guard let view = element.view else { return }
@@ -36,6 +61,7 @@ final class PicturePages {
         case .dock:
             parts.dock = view
             dock.changed(view, isTyping: element.data[.typing] == "true")
+        case .drawing: return takeDrawing(element, view)
         default: return
         }
         deck?.partsChanged()
@@ -137,10 +163,9 @@ struct PictureSpot: Equatable {
 /// What the Contract says of the page, one line of each list for each point.
 struct DeckFacts {
     struct Point: Equatable {
-        var name = "", picture = "", before = "", mark = "", canOk = false
+        var name = "", picture = "", before = "", mark = "", canOk = false, hasComment = false
         var spot: PictureSpot?
         var isAnswered: Bool { mark == "ok" || mark == "comment" }
-        var hasPicture: Bool { picture != "" || before != "" }
     }
 
     var points: [Point] = []
@@ -158,9 +183,10 @@ struct DeckFacts {
         func lines(_ name: String) -> [String] { (props[name] ?? "").components(separatedBy: "\n") }
         let (pictures, befores) = (pictureNames(props["pictures"]), pictureNames(props["befores"]))
         let (marks, spots, okays) = (lines("marks"), lines("spots"), lines("okays"))
+        let comments = lines("comments")
         points = lines("names").enumerated().map { i, name in
             func at(_ list: [String]) -> String { i < list.count ? list[i] : "" }
-            return Point(name: name, picture: at(pictures), before: at(befores), mark: at(marks), canOk: at(okays) == "true", spot: PictureSpot(at(spots)))
+            return Point(name: name, picture: at(pictures), before: at(befores), mark: at(marks), canOk: at(okays) == "true", hasComment: at(comments) == "true", spot: PictureSpot(at(spots)))
         }
         at = min(max(0, Int(props["at"] ?? "") ?? 0), points.count - 1)
         showsBefore = props["side"] == "before"

@@ -25,6 +25,8 @@ final class PictureCard: UIView {
     private let clip = UIView()
     private let art = UIImageView()
     private let rim = UIView()
+    /// Stands in for a picture that iOS cannot draw.
+    private lazy var sign = UIImageView(image: UIImage(systemName: "photo.badge.exclamationmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30, weight: .regular)))
     private(set) var name = ""
 
     override init(frame: CGRect) {
@@ -62,6 +64,13 @@ final class PictureCard: UIView {
         art.image = image
         clip.backgroundColor = image == nil ? .secondarySystemFill : .clear
         art.frame = cover(clip.bounds.size)
+        if sign.superview != nil { sign.removeFromSuperview() }
+    }
+
+    func showBroken() {
+        sign.tintColor = .secondaryLabel
+        sign.center = CGPoint(x: clip.bounds.midX, y: clip.bounds.midY)
+        clip.addSubview(sign)
     }
 
     var hasImage: Bool { art.image != nil }

@@ -97,7 +97,7 @@ No line repeats what a mark or a button's label shows. The count is only in Send
 | Codex tab, and Antigravity's app | Covers the tab. | In the page, as data the page holds. Antigravity's app is unchecked, and falls back to Open picture ↗. |
 | omp | Takes the tab's place, by keys. | Open picture ↗. |
 | Web (Exact) | A page over the list, which keeps its place under it. It opens out of the question's row, and Back, the browser's Back, an edge swipe or a drag down closes it. The comment field stays above the keyboard. | From the Mac, through the bridge that serves previews today. |
-| iPhone (Exact) | The pictures, edge to edge. The row shows up to three of them as a stack, and the page opens out of it and closes back into it. A swipe turns the page and a pinch zooms. A tap hides the words and buttons. A double tap is OK. A hold puts a pin where the finger is and opens the comment. | As on the web, kept at three sizes: a card, the screen, and the picture's own pixels while zoomed. |
+| iPhone (Exact) | The pictures, edge to edge. The row shows up to three of them as a stack, and the page opens out of it and closes back into it. A swipe turns the page and a pinch zooms. A tap hides the words and buttons. A double tap is OK, and keeps a comment. | As on the web, kept at three sizes: a card, the screen, and the picture's own pixels while zoomed. |
 
 A look with no page yet lists the points as lines under the question, with Reply. See `point-lines.ts`.
 
@@ -117,7 +117,7 @@ One act plays one haptic, on the frame it is about.
 | --- | --- | --- |
 | A page settles after a turn by hand | Selection tick | Says that the page holds, as a picker does. A turn that follows an OK or a comment is silent. |
 | A pinch reaches the smallest or largest size | Rigid, 0.6 | The finger feels where it gives way. |
-| A pin lands | Medium | Says that the hold has worked. |
+| A double tap on a point with a comment | Rigid, 0.6 | The comment stays. |
 | OK | Light | The most frequent act, so the smallest. Taking an OK back is silent. |
 | The OK that answers the last point | Success, in the place of the OK's | Only Send is left. |
 | Send or All good | Success | The answers are on their way. |

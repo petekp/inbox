@@ -55,16 +55,13 @@ final class PictureStackView: UIView {
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
     var front: PictureCard? { cards.first }
+    var names: [String] { cards.map(\.name) }
 
     func show(_ names: [String], row: String) {
         self.row = row
         let shown = Array(names.prefix(3))
         if shown.count != cards.count { deal(shown.count) }
         for (card, name) in zip(cards, shown) where card.name != name || !card.hasImage { draw(name, on: card) }
-        if let first = shown.first {
-            pages.store.load(first, .screen)
-            pages.store.load(first, .glow)
-        }
     }
 
     private func deal(_ count: Int) {
@@ -79,11 +76,13 @@ final class PictureStackView: UIView {
         let isNew = !card.hasImage
         card.show(name, pages.store.image(name, .card))
         guard !card.hasImage else { return }
-        pages.store.load(name, .card) { [weak card] image in
+        pages.store.load(name, .card, then: { [weak card] image in
             guard let card, card.name == name else { return }
             guard isNew, card.window != nil else { return card.show(name, image) }
             UIView.transition(with: card, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction]) { card.show(name, image) }
-        }
+        }, failed: { [weak card] in
+            if let card, card.name == name { card.showBroken() }
+        })
     }
 
     private static func width(of count: Int) -> CGFloat {
@@ -122,6 +121,8 @@ final class PictureStackView: UIView {
     private func setTouched(_ isTouched: Bool) {
         guard self.isTouched != isTouched else { return }
         self.isTouched = isTouched
+        // The page that opens as the finger leaves needs what the touch made ready.
+        if !isTouched { DispatchQueue.main.async { [pages] in pages.dropUnused() } }
         guard !UIAccessibility.isReduceMotionEnabled else { return place() }
         UIView.animate(withDuration: 0.42, delay: 0, usingSpringWithDamping: 0.62, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.place() }
     }
@@ -130,6 +131,7 @@ final class PictureStackView: UIView {
         began = touches.first?.location(in: nil) ?? .zero
         setTouched(true)
         pages.ticks.ready()
+        if let front { pages.store.expect(front.name) }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {

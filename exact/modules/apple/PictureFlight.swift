@@ -22,6 +22,8 @@ extension DeckView {
     func open(from stack: PictureStackView) {
         guard let front = stack.front, let from = stack.frontShape(in: self) else { return }
         row = stack.row
+        pages.store.expect(front.name)
+        pages.store.load(front.name, .glow) { [weak self] _ in self?.shade() }
         lift(front.name, from)
         flight.rest(at: values(from, shade: 0, calm: 0, seen: 1))
         layoutIfNeeded()
@@ -86,6 +88,9 @@ extension DeckView {
     private func lift(_ name: String, _ shape: PictureShape) {
         let card = PictureCard()
         card.show(name, pages.store.best(name))
+        if pages.store.image(name, .screen) == nil {
+            pages.store.load(name, .screen) { [weak card] in card?.show(name, $0) }
+        }
         card.take(shape)
         still.insertSubview(card, belowSubview: calm)
         self.card = card
@@ -98,6 +103,7 @@ extension DeckView {
         let isFromPage = phase == .open
         phase = .leaving
         dueTurn?.cancel()
+        dueTurn = nil
         turnClock.stop()
         freeList()
         if isSent { pages.ticks.sent() }
@@ -220,6 +226,7 @@ extension DeckView {
         outStack?.takeFront(out: false)
         outStack = nil
         scrolled()
+        turnOwed()
     }
 
     private func finish() {
@@ -228,6 +235,7 @@ extension DeckView {
         outStack?.takeFront(out: false)
         outStack = nil
         isHidden = true
+        empty()
         UIAccessibility.post(notification: .screenChanged, argument: nil)
         say("gone")
         if superview is UIWindow { removeFromSuperview() }

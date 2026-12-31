@@ -2,7 +2,7 @@ import CoreImage
 import ImageIO
 import UIKit
 
-/// Reads the pictures of a question's points off the main thread, and keeps them decoded and ready to draw.
+/// Reads the pictures of a question's points off the main thread, and keeps those near the one on screen ready to draw.
 final class PictureStore {
     /// `card` fills a card of the row's stack, `screen` fills the screen, `full` has the picture's own pixels, and
     /// `glow` is the dark blurred copy behind the page.
@@ -12,10 +12,27 @@ final class PictureStore {
         let name: String, size: Size
     }
 
+    private struct Asked {
+        let then: (UIImage) -> Void, failed: () -> Void
+    }
+
+    private struct Found {
+        let image: UIImage, pixels: CGSize
+    }
+
     private let folder: URL
     private let queue = OperationQueue()
     private var ready: [Key: UIImage] = [:]
-    private var waiting: [Key: [(UIImage) -> Void]] = [:]
+    private var waiting: [Key: [Asked]] = [:]
+    /// The size of each picture's file in its own pixels.
+    private var pixels: [String: CGSize] = [:]
+    /// The pictures that iOS cannot read.
+    private var broken: Set<String> = []
+    /// The SVG files that Exact has drawn into a file beside them.
+    private var drawn: Set<String> = []
+    /// The pictures that may have more than a card's copy here, and the one that may have its own pixels.
+    private var near: Set<String> = []
+    private var sharp = ""
 
     init(folder: URL) {
         self.folder = folder
@@ -24,40 +41,102 @@ final class PictureStore {
     }
 
     func image(_ name: String, _ size: Size) -> UIImage? { ready[Key(name: name, size: size)] }
+    func isBroken(_ name: String) -> Bool { broken.contains(name) }
+    func pixels(of name: String) -> CGSize? { pixels[name] }
 
     /// The sharpest copy that is ready to fill the screen.
     func best(_ name: String) -> UIImage? { image(name, .screen) ?? image(name, .card) }
 
-    /// Calls `then` at once when the picture is ready. A picture that iOS cannot read never calls it.
-    func load(_ name: String, _ size: Size, then: @escaping (UIImage) -> Void = { _ in }) {
+    /// Calls `then` at once when the picture is ready, or `failed` when iOS cannot read it. Calls neither for a copy
+    /// that nothing wants by the time it is read.
+    func load(_ name: String, _ size: Size, then: @escaping (UIImage) -> Void = { _ in }, failed: @escaping () -> Void = {}) {
         guard name != "", !name.contains("/") else { return }
+        guard !broken.contains(name) else { return failed() }
         let key = Key(name: name, size: size)
         if let image = ready[key] { return then(image) }
-        guard waiting[key] == nil else {
-            waiting[key]?.append(then)
-            return
-        }
-        waiting[key] = [then]
-        let file = folder.appendingPathComponent(name)
+        let isAsked = waiting[key] != nil
+        waiting[key, default: []].append(Asked(then: then, failed: failed))
+        if !isAsked { read(key) }
+    }
+
+    private func read(_ key: Key) {
+        let isDrawing = key.name.lowercased().hasSuffix(".svg")
+        guard !isDrawing || drawn.contains(key.name) else { return }
+        let file = isDrawing ? drawing(of: key.name) : folder.appendingPathComponent(key.name)
         queue.addOperation { [weak self] in
-            let image = Self.read(file, size)
+            let found = Self.read(file, key.size)
+            DispatchQueue.main.async { self?.take(found, as: key) }
+        }
+    }
+
+    private func take(_ found: Found?, as key: Key) {
+        guard let found else { return fail(key.name) }
+        let asked = waiting.removeValue(forKey: key) ?? []
+        pixels[key.name] = found.pixels
+        let isWanted = key.size == .card || (key.size == .full ? key.name == sharp : near.contains(key.name))
+        guard isWanted else { return }
+        ready[key] = found.image
+        for one in asked { one.then(found.image) }
+    }
+
+    private func fail(_ name: String) {
+        broken.insert(name)
+        let asked = waiting.filter { $0.key.name == name }
+        for key in asked.keys { waiting[key] = nil }
+        for one in asked.values.joined() { one.failed() }
+    }
+
+    // MARK: SVG
+
+    private func drawing(of name: String) -> URL { folder.appendingPathComponent(name + ".png") }
+
+    /// iOS reads no SVG, so Exact's own image draws it once, and `image` is what it drew. It is nil when Exact could not.
+    func draw(_ name: String, _ image: UIImage?) {
+        guard name != "", !name.contains("/"), !drawn.contains(name) else { return }
+        guard let image else { return fail(name) }
+        let file = drawing(of: name)
+        queue.addOperation { [weak self] in
+            let isKept = (try? image.pngData()?.write(to: file, options: .atomic)) != nil
             DispatchQueue.main.async {
                 guard let self else { return }
-                let asked = self.waiting.removeValue(forKey: key) ?? []
-                guard let image else { return }
-                self.ready[key] = image
-                for tell in asked { tell(image) }
+                guard isKept else { return self.fail(name) }
+                self.drawn.insert(name)
+                self.waiting.keys.filter { $0.name == name }.forEach(self.read)
             }
         }
     }
 
+    // MARK: Memory
+
     /// Lets go of the large copies of every picture but `names`.
     func keep(_ names: Set<String>) {
-        ready = ready.filter { $0.key.size == .card || $0.key.size == .glow || names.contains($0.key.name) }
+        near = names
+        ready = ready.filter { $0.key.size == .card || names.contains($0.key.name) }
     }
 
-    func keepFull(_ name: String) {
+    /// The picture that a finger is about to open.
+    func expect(_ name: String) {
+        near.insert(name)
+        load(name, .screen)
+        load(name, .glow)
+    }
+
+    func sharpen(_ name: String, then: @escaping (UIImage) -> Void) {
+        sharp = name
         ready = ready.filter { $0.key.size != .full || $0.key.name == name }
+        load(name, .full, then: then)
+    }
+
+    func dropSharp() {
+        sharp = ""
+        ready = ready.filter { $0.key.size != .full }
+    }
+
+    /// Keeps nothing but the `cards` that the list draws.
+    func drop(but cards: Set<String>) {
+        dropSharp()
+        near = []
+        ready = ready.filter { $0.key.size == .card && cards.contains($0.key.name) }
     }
 
     // MARK: Reading
@@ -68,7 +147,7 @@ final class PictureStore {
     private static let glowSide = 160.0
     private static let brush = CIContext()
 
-    private static func read(_ file: URL, _ size: Size) -> UIImage? {
+    private static func read(_ file: URL, _ size: Size) -> Found? {
         guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let wide = (facts[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
@@ -84,10 +163,45 @@ final class PictureStore {
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: max(1, Int(side.rounded(.up))),
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        if size == .glow { return glow(of: image) }
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let image = onGround(thumbnail)
+        // A photo taken on its side has its width and height the other way around in the file.
+        let isOnSide = (wide > tall) != (image.width > image.height)
+        let pixels = isOnSide ? CGSize(width: tall, height: wide) : CGSize(width: wide, height: tall)
         let shown = UIImage(cgImage: image)
-        return shown.preparingForDisplay() ?? shown
+        return Found(image: size == .glow ? glow(of: image) ?? shown : shown.preparingForDisplay() ?? shown, pixels: pixels)
+    }
+
+    /// A picture that one can see through stands on a light ground, as in a browser, or its dark ink is lost on the page.
+    /// One with light ink stands on a dark ground.
+    private static func onGround(_ image: CGImage) -> CGImage {
+        guard let ground = ground(for: image), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let page = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return image }
+        let box = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        page.setFillColor(gray: ground, alpha: 1)
+        page.fill(box)
+        page.draw(image, in: box)
+        return page.makeImage() ?? image
+    }
+
+    private static func ground(for image: CGImage) -> CGFloat? {
+        guard ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let side = 64
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        let isRead = bytes.withUnsafeMutableBytes { room in
+            guard let small = CGContext(data: room.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            small.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard isRead else { return nil }
+        var (clear, ink, light) = (0, 0.0, 0.0)
+        for i in stride(from: 0, to: bytes.count, by: 4) {
+            if bytes[i + 3] < 128 { clear += 1 }
+            ink += Double(bytes[i + 3])
+            light += 0.2126 * Double(bytes[i]) + 0.7152 * Double(bytes[i + 1]) + 0.0722 * Double(bytes[i + 2])
+        }
+        guard clear * 50 > side * side else { return nil }
+        return ink > 0 && light / ink > 0.6 ? 0.11 : 0.96
     }
 
     /// The share is of light, so a white picture ends at a dark gray, and white words have a contrast of 10 to 1 on it.

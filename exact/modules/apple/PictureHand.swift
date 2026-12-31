@@ -31,7 +31,11 @@ final class TouchWatch: UIGestureRecognizer {
         state = .failed
     }
 
-    override func reset() { fingers = 0 }
+    override func reset() {
+        guard fingers > 0 else { return }
+        fingers = 0
+        left()
+    }
 }
 
 extension DeckView: UIGestureRecognizerDelegate {
@@ -50,12 +54,8 @@ extension DeckView: UIGestureRecognizerDelegate {
         tap.name = "tap"
         pager.addGestureRecognizer(tap)
 
-        holdPress.addTarget(self, action: #selector(heldDown))
-        holdPress.minimumPressDuration = 0.32
-        holdPress.allowableMovement = 8
-        holdPress.delegate = self
-        pager.addGestureRecognizer(holdPress)
-        tap.require(toFail: holdPress)
+        takeHold()
+        if Self.takesPins { tap.require(toFail: holdPress) }
 
         edgeDrag.addTarget(self, action: #selector(dragged))
         edgeDrag.edges = .left
@@ -66,15 +66,6 @@ extension DeckView: UIGestureRecognizerDelegate {
         closeDrag.delegate = self
         addGestureRecognizer(closeDrag)
         pager.panGestureRecognizer.require(toFail: edgeDrag)
-    }
-
-    func takePin(of leaf: PictureLeaf) {
-        let drag = UIPanGestureRecognizer(target: self, action: #selector(pinDragged))
-        leaf.pin.addGestureRecognizer(drag)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(pinTapped))
-        leaf.pin.addGestureRecognizer(tap)
-        for other in [pager.panGestureRecognizer, leaf.zoom.panGestureRecognizer, closeDrag] { other.require(toFail: drag) }
-        leaf.zoom.panGestureRecognizer.require(toFail: edgeDrag)
     }
 
     // MARK: Which touches count
@@ -89,17 +80,30 @@ extension DeckView: UIGestureRecognizerDelegate {
         if view is PicturePin { return false }
         guard view.isDescendant(of: calm) else { return true }
         guard recognizer !== holdPress else { return false }
-        let isOnWords = pages.parts.allWords.contains { view.isDescendant(of: $0.1) }
-        return isOnWords && !isOnButton(view)
+        return isOnWords(view) && button(at: view) == nil
     }
 
-    private func isOnButton(_ view: UIView) -> Bool {
+    private func isOnWords(_ view: UIView) -> Bool { pages.parts.allWords.contains { view.isDescendant(of: $0.1) } }
+
+    /// Whether `view` belongs to one point, as Close and Send do not.
+    private func isOfPoint(_ view: UIView) -> Bool { isOnWords(view) || pages.parts.dock.map(view.isDescendant) == true }
+
+    private func button(at view: UIView) -> UIView? {
+        guard view.isDescendant(of: calm) else { return nil }
         var next: UIView? = view
         while let here = next, here !== calm {
-            if here is UIControl || here.accessibilityTraits.contains(.button) { return true }
+            if here is UIControl || here.accessibilityTraits.contains(.button) { return here }
             next = here.superview
         }
-        return false
+        return nil
+    }
+
+    /// Whether a button takes no touch now. It acts on the point on screen, and that is not the Contract's while a turn
+    /// after an answer has not passed half way. The second press of a quick two would answer twice.
+    func refuses(_ view: UIView, at time: TimeInterval) -> Bool {
+        guard let button = button(at: view), isOfPoint(view) else { return false }
+        if let last = lastPress, last.button === button, time - last.time < Self.doubleTap { return true }
+        return isAnswerTurning && nearest != (owed ?? here)
     }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
@@ -110,7 +114,7 @@ extension DeckView: UIGestureRecognizerDelegate {
         let isDown = speed.y > 0 && speed.y > abs(speed.x) * 1.2
         guard phase != .gone, !facts.points.isEmpty else { return false }
         if phase == .leaving || phase == .opening { return isDown || phase == .leaving }
-        guard isDown, leaf?.isZoomed != true, !turnClock.isRunning, !pager.isDragging else { return false }
+        guard isDown, leaf?.isZoomed != true, !turnClock.isRunning, !isCaught, !pager.isDragging else { return false }
         if facts.isTyping {
             say("leave-field")
             return false
@@ -126,26 +130,38 @@ extension DeckView: UIGestureRecognizerDelegate {
 
     private func fingerCame(_ touch: UITouch?) {
         pages.ticks.ready()
-        // A button acts on the point the Contract has on screen.
-        if touch?.view?.isDescendant(of: calm) == true { tellUntold() }
-        dueTurn?.cancel()
-        dueTurn = nil
+        touchedAt = touch?.timestamp ?? CACurrentMediaTime()
+        guard touch?.view !== calm.dead else { return }
+        if let button = touch?.view.flatMap(button) {
+            lastPress = (button, touchedAt)
+            guard isOfPoint(button) else { return }
+            // The picture that fills most of the screen is the one a button means, so a turn by hand ends there.
+            if !isAnswerTurning, nearest != here {
+                if turnClock.isRunning { settleNear(speed: turn.speed[0]) } else { tellPage(nearest) }
+            }
+            return tellUntold()
+        }
+        isFingerDown = true
         guard turnClock.isRunning else { return }
         turnClock.stop()
         isCaught = true
     }
 
     private func fingerLeft() {
-        guard isCaught else { return }
-        isCaught = false
+        isFingerDown = false
+        // A tap that ends here acts first.
         DispatchQueue.main.async { [self] in
+            guard !isFingerDown else { return }
+            let wasCaught = isCaught
+            isCaught = false
             guard !pager.isDragging, !pager.isDecelerating, !turnClock.isRunning else { return }
-            settleNear(speed: 0)
+            if !wasCaught { turnOwed() } else if isTurnByHand { settleNear(speed: 0) } else { turnTo(here) }
         }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         isCaught = false
+        turnClock.stop()
         if facts.isTyping { say("leave-field") }
     }
 
@@ -157,13 +173,36 @@ extension DeckView: UIGestureRecognizerDelegate {
 
     func clamped(_ i: Int) -> Int { min(max(0, i), max(0, facts.points.count - 1)) }
 
+    /// UIKit keeps a touch that lands while the pager still moves, and no button hears of it. The turn goes on without UIKit.
+    func takeOverTurn(for view: UIView) {
+        guard pager.isDecelerating, button(at: view) != nil else { return }
+        let at = here
+        pager.setContentOffset(pager.contentOffset, animated: false)
+        turnTo(at, speed: drift.speed, isByHand: true)
+    }
+
+    /// The page whose picture fills most of the screen.
+    var nearest: Int { clamped(Int(progress.rounded())) }
+
+    /// Whether the page is about to turn, or turns, because of an answer.
+    private var isAnswerTurning: Bool { owed != nil || ((turnClock.isRunning || isCaught) && !isTurnByHand) }
+
+    /// Makes the turn that an answer asked for, unless a finger holds the page. It then waits for the finger to leave.
+    func turnOwed() {
+        guard let at = owed, dueTurn == nil, !isFingerDown, phase == .open, !pager.isDragging, !pager.isDecelerating else { return }
+        owed = nil
+        turnTo(at)
+    }
+
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { turned() }
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { turned() }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
         if !willDecelerate { turned() }
     }
 
     func turnTo(_ i: Int, speed: CGFloat = 0, isByHand: Bool = false) {
+        isTurnByHand = isByHand
         if isByHand {
             if i != here { ticksAt = i }
             tellPage(i)
@@ -191,26 +230,40 @@ extension DeckView: UIGestureRecognizerDelegate {
     }
 
     private func settleNear(speed: CGFloat) {
-        turnTo(clamped(Int(progress.rounded())), speed: speed, isByHand: true)
+        turnTo(nearest, speed: speed, isByHand: true)
     }
 
-    private func turned() {
-        for (i, leaf) in leaves where i != here { leaf.zoomOut(isAnimated: false) }
+    /// The pictures rest. Whatever turned the page, the Contract hears which point is on screen.
+    func turned() {
+        tellPage(nearest)
+        for (i, leaf) in leaves where i != here {
+            leaf.zoomOut(isAnimated: false)
+            leaf.dropSharp()
+        }
+        if leaf?.isZoomed != true { pages.store.dropSharp() }
         tellUntold()
         showCalm()
         tellBare()
         setNeedsLayout()
+        moveFocus()
+        turnOwed()
     }
 
     // MARK: Zooming
 
     func zoomBegan(_ leaf: PictureLeaf) {
+        // A look at the picture takes the place of the turn after an answer.
+        if owed != nil {
+            dropOwed()
+            tellPage(here)
+        }
         leaf.sharpen()
         showCalm()
     }
 
     func zoomEnded(_ leaf: PictureLeaf, isZoomed: Bool) {
         if !isZoomed { isBareByTap = false }
+        tellUntold()
         showCalm()
         tellBare()
     }
@@ -254,16 +307,27 @@ extension DeckView: UIGestureRecognizerDelegate {
     // MARK: Taps
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        guard phase == .open || phase == .opening else { return }
+        guard phase == .open || phase == .opening, touchedAt >= deafUntil else { return }
+        guard !isAnswerTurning else {
+            firstTap = nil
+            return
+        }
+        tellPage(nearest)
         let place = tap.location(in: self)
         let now = CACurrentMediaTime()
-        if let first = firstTap, now - first.time < Self.doubleTap, hypot(place.x - first.place.x, place.y - first.place.y) < 48 {
+        if let first = firstTap, touchedAt - first.time < Self.doubleTap, hypot(place.x - first.place.x, place.y - first.place.y) < 48 {
             firstTap = nil
             return okay(at: place)
         }
-        if facts.isTyping { return say("leave-field") }
+        // The words and buttons come back under the finger, so the second touch of a double tap goes past them.
+        if isBare || facts.isTyping { calm.passesUntil = now + Self.doubleTap }
+        if facts.isTyping {
+            deafUntil = now + Self.doubleTap
+            return say("leave-field")
+        }
         if let leaf, leaf.isZoomed {
             firstTap = nil
+            deafUntil = now + Self.doubleTap
             isBareByTap = false
             leaf.zoomOut()
             showCalm()
@@ -283,12 +347,24 @@ extension DeckView: UIGestureRecognizerDelegate {
         isBareByTap.toggle()
         showCalm()
         guard let point, let leaf, point.canOk || point.mark == "ok" else { return }
+        guard !point.hasComment else { return keepComment() }
         OkMark.land(on: leaf, at: convert(place, to: leaf))
         guard point.mark != "ok" else { return pages.ticks.okayed() }
         okTicked = here
         tickOk()
         tellUntold()
         say("ok:\(here)")
+    }
+
+    /// A comment is never lost to a gesture. The words nod instead.
+    private func keepComment() {
+        pages.ticks.keptComment()
+        guard !UIAccessibility.isReduceMotionEnabled, let words = wordHolders[here] else { return }
+        let nod = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        nod.values = [0, -7, 5, -3, 0]
+        nod.duration = 0.34
+        nod.isAdditive = true
+        words.layer.add(nod, forKey: "nod")
     }
 
     private func tickOk() {
@@ -304,58 +380,6 @@ extension DeckView: UIGestureRecognizerDelegate {
         guard let leaf, leaf.hasPicture else { return }
         let seen = leaf.shownRect.intersection(leaf.bounds)
         OkMark.land(on: leaf, at: CGPoint(x: seen.midX, y: seen.midY))
-    }
-
-    // MARK: The pin
-
-    @objc private func heldDown(_ press: UILongPressGestureRecognizer) {
-        guard let leaf else { return }
-        let place = press.location(in: leaf)
-        switch press.state {
-        case .began:
-            guard let spot = leaf.spot(at: place) else {
-                press.state = .cancelled
-                return
-            }
-            leaf.pin.alpha = 1
-            leaf.pin.hold(at: spot)
-            leaf.placePin()
-            pages.ticks.pinLanded()
-        case .changed:
-            guard let spot = leaf.spot(at: place, isInside: false) else { return }
-            leaf.pin.hold(at: spot)
-            leaf.placePin()
-        case .ended:
-            leaf.pin.letGo()
-            tellUntold()
-            if let spot = leaf.pin.spot { say("pin:\(here):\(spot.text)") }
-        case .cancelled, .failed:
-            leaf.pin.letGo()
-            leaf.pin.show(leaf.point.spot)
-            leaf.placePin()
-        default: return
-        }
-    }
-
-    @objc private func pinDragged(_ drag: UIPanGestureRecognizer) {
-        guard let leaf, let pin = drag.view as? PicturePin, pin === leaf.pin else { return }
-        // The finger holds the pin where it took it, not by its tip.
-        let tip = drag.state == .began ? pin.tip(in: leaf) : nil
-        if let tip { pin.took = CGVector(dx: tip.x - drag.location(in: leaf).x, dy: tip.y - drag.location(in: leaf).y) }
-        let place = CGPoint(x: drag.location(in: leaf).x + pin.took.dx, y: drag.location(in: leaf).y + pin.took.dy)
-        if let spot = leaf.spot(at: place, isInside: false) {
-            pin.hold(at: spot)
-            leaf.placePin()
-        }
-        guard drag.state == .ended || drag.state == .cancelled else { return }
-        pin.letGo()
-        if let spot = pin.spot { say("spot:\(here):\(spot.text)") }
-        if facts.isTyping { makeRoom(for: 0.25, curve: 7) }
-    }
-
-    @objc private func pinTapped() {
-        tellUntold()
-        if !facts.isTyping { say("comment:\(here)") }
     }
 
     // MARK: Dragging the page closed

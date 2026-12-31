@@ -19,6 +19,7 @@ final class PictureTicks {
 
     func pageSettled() { turned.selectionChanged() }
     func zoomLimit() { limit.impactOccurred(intensity: 0.6) }
+    func keptComment() { limit.impactOccurred(intensity: 0.6) }
     func pinLanded() { pin.impactOccurred() }
     func okayed() { light.impactOccurred() }
     func lastAnswered() { done.notificationOccurred(.success) }

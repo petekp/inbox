@@ -47,8 +47,8 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
         sheet.isAccessibilityElement = true
         sheet.accessibilityTraits = [.image, .adjustable]
         sheet.turned = { [weak self] step in
-            guard let self, let deck = self.deck, deck.hasPage(beside: self.index, onRight: step > 0) else { return }
-            deck.turnTo(self.index + step, isByHand: true)
+            guard let self, self.deck?.here == self.index else { return }
+            _ = self.deck?.turnBy(step)
         }
     }
 
@@ -71,18 +71,19 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
             sharp.image = nil
             for (name, art) in [(point.picture, after), (point.before, before)] {
                 art.image = store.best(name)
-                store.load(name, .screen) { [weak self, weak art] image in
+                store.load(name, .screen, then: { [weak self, weak art] image in
                     guard let self, let art, name == self.point.picture || name == self.point.before else { return }
                     let isFirst = art.image == nil
                     art.image = image
                     self.fit()
                     if isFirst { self.fadeIn(art) }
-                }
+                }, failed: { [weak self] in self?.deck?.cannotDraw(name) })
             }
             fit()
         }
         if isTurned {
             sharp.isHidden = true
+            if isZoomed { sharpen() }
             UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.16, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.showSide() }
         } else {
             showSide()
@@ -94,6 +95,7 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
     private var isBeforeShown: Bool { shownName == point.before && point.before != "" }
 
     private func showSide() {
+        sharp.frame = isBeforeShown ? before.frame : after.frame
         // The After picture stays under the Before one, so that nothing shows through as they turn.
         before.alpha = isBeforeShown ? 1 : 0
         after.alpha = isBeforeShown && before.image?.size != after.image?.size ? 0 : 1
@@ -109,12 +111,16 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
     /// Reads the picture's own pixels, for a zoom that may come.
     func sharpen() {
         let name = shownName
-        store.keepFull(name)
-        store.load(name, .full) { [weak self] image in
+        store.sharpen(name) { [weak self] image in
             guard let self, self.shownName == name else { return }
             self.sharp.image = image
             self.showSharp()
         }
+    }
+
+    func dropSharp() {
+        sharp.isHidden = true
+        sharp.image = nil
     }
 
     private func showSharp() {
@@ -125,10 +131,28 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
     // MARK: Its place
 
     func place(in room: CGRect) {
-        guard room != self.room || zoom.frame != bounds else { return }
+        guard room != self.room || placed != bounds.size else { return }
+        let seen = seen
         self.room = room
         zoom.frame = bounds
-        fit()
+        placed = bounds.size
+        fit(keeping: seen)
+    }
+
+    /// The page's size when the picture was last given its place.
+    private var placed = CGSize.zero
+    private var isFitDue = false
+
+    /// What the screen shows of a zoomed picture: how wide the whole of it is, and which part is in the middle.
+    private struct Seen {
+        let wide: CGFloat, middle: CGPoint
+    }
+
+    private var seen: Seen? {
+        let whole = zoom.contentSize
+        guard isZoomed, whole.width > 0, whole.height > 0 else { return nil }
+        let middle = CGPoint(x: zoom.contentOffset.x + placed.width / 2, y: zoom.contentOffset.y + placed.height / 2)
+        return Seen(wide: whole.width, middle: CGPoint(x: middle.x / whole.width, y: middle.y / whole.height))
     }
 
     private func fitted(_ image: UIImage?, in size: CGSize) -> CGSize {
@@ -137,27 +161,57 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
         return CGSize(width: image.width * scale, height: image.height * scale)
     }
 
-    private func fit() {
+    private func fit() { fit(keeping: seen) }
+
+    /// Gives the picture its size for the room. A zoomed one keeps its width and its middle on the screen.
+    private func fit(keeping seen: Seen?) {
         let main = after.image ?? before.image
         let size = fitted(main, in: room.size)
         guard size.width > 0 else { return }
+        isFitDue = isPinched
+        guard !isPinched else { return }
         rest = CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height)
-        let scale = zoom.zoomScale
-        guard scale <= 1.001 else { return }
-        zoom.zoomScale = 1
-        sheet.frame = CGRect(origin: .zero, size: size)
-        zoom.contentSize = size
+        let isSame = abs(sheet.bounds.width - size.width) < 0.5 && abs(sheet.bounds.height - size.height) < 0.5
+        let isKept = seen != nil && isSame && zoom.contentSize.width == seen?.wide && fittedIn == bounds.size
+        fittedIn = bounds.size
+        if !isKept {
+            zoom.zoomScale = 1
+            sheet.frame = CGRect(origin: .zero, size: size)
+            zoom.contentSize = size
+        }
         after.frame = sheet.bounds
         let early = fitted(before.image, in: size)
         before.frame = CGRect(x: (size.width - early.width) / 2, y: (size.height - early.height) / 2, width: early.width, height: early.height)
         sharp.frame = isBeforeShown ? before.frame : after.frame
-        let pixels = (main?.size.width ?? 0) / max(1, size.width * max(1, traitCollection.displayScale))
-        zoom.maximumZoomScale = min(12, max(4, pixels * 3))
+        let wide = store.pixels(of: after.image == nil ? point.before : point.picture)?.width ?? main?.size.width ?? 0
+        let pixels = wide / (size.width * max(1, traitCollection.displayScale))
+        // A tall picture has to get as wide as the screen before its words can be read.
+        zoom.maximumZoomScale = max(4, min(12, pixels * 3), bounds.width / size.width * 1.25)
         // UIKit makes the pinch once there is a range to zoom in.
         zoom.pinchGestureRecognizer?.addTarget(self, action: #selector(pinched))
+        placePin()
+        guard !isKept else { return }
         inset()
         zoom.contentOffset = CGPoint(x: -zoom.contentInset.left, y: -zoom.contentInset.top)
-        placePin()
+        guard let seen else { return }
+        zoomBack(to: seen, from: size)
+    }
+
+    private var fittedIn = CGSize.zero
+
+    private func zoomBack(to seen: Seen, from size: CGSize) {
+        guard seen.wide > size.width * 1.01 else {
+            DispatchQueue.main.async { [weak self] in self.map { $0.deck?.zoomEnded($0, isZoomed: false) } }
+            return
+        }
+        zoom.zoomScale = min(zoom.maximumZoomScale, seen.wide / size.width)
+        inset()
+        let (whole, edge) = (zoom.contentSize, zoom.contentInset)
+        func offset(_ middle: CGFloat, _ least: CGFloat, _ most: CGFloat) -> CGFloat { min(max(least, most), max(least, middle)) }
+        zoom.contentOffset = CGPoint(
+            x: offset(seen.middle.x * whole.width - bounds.width / 2, -edge.left, whole.width + edge.right - bounds.width),
+            y: offset(seen.middle.y * whole.height - bounds.height / 2, -edge.top, whole.height + edge.bottom - bounds.height)
+        )
     }
 
     /// Moves the picture from its place above the words to the middle of the screen as it grows.
@@ -185,6 +239,7 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
         self.isPinched = isPinched
         deck?.showCalm()
         if isPinched { deck?.tellBare() }
+        if isFitDue { fit() }
     }
 
     var isZoomed: Bool { zoom.zoomScale > 1.01 }
@@ -313,4 +368,7 @@ final class PictureSheet: UIView {
 
     override func accessibilityIncrement() { turned(1) }
     override func accessibilityDecrement() { turned(-1) }
+
+    /// A tap hides the words and buttons, which would take them from VoiceOver too.
+    override func accessibilityActivate() -> Bool { true }
 }
