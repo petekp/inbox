@@ -123,6 +123,7 @@ test('scope:all omits ended ghosts from Status, folds Quiet N behind toggle-fold
   })
   expect(unfoldedAll.view.statusRows.find(r => r.id === 'scoped-quiet')?.foldOpen).toBe(true)
   expect(unfoldedAll.view.statusRows.some(r => r.title === 'Quiet Session')).toBe(true)
+  expect(unfoldedAll.view.statusRows.filter(r => r.foldOpen).map(r => r.id)).toEqual(['scoped-quiet'])
   expect(unfoldedAll.view.askGroups.map(g => [g.title, g.rows.map(r => r.title)])).toEqual([
     ['Needs you now', ['Approve shell run?']],
     ['Active Worker', ['Pick color token?']],

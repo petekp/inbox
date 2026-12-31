@@ -73,7 +73,7 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     changedAt: 0,
     jointBeside: '',
     hasChildren: false,
-    foldOpen: true,
+    foldOpen: false,
     actions: [],
     numbers: [],
     failure: '',

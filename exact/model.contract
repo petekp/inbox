@@ -707,6 +707,7 @@ shape FoldChange
   collapses: CollapseEntry[]
 
 
+fn isFold(row: StatusLine): bool = ["work-fold", "quiet-fold"].includes(row.kind)
 fn isPrRow(row: PrLine): bool = row.kind == "thread" or row.kind == "check"
 fn firstPrId(rows: PrLine[]): string = match first(rows) { case some(row) => row.id, case none => "" }
 fn selectedPrId(rows: PrLine[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstPrId(rows.filter(row => isPrRow(row) and row.waiting and not collapsed.includes(row.id)))

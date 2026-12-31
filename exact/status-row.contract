@@ -1,7 +1,7 @@
 use ActionPill from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use ClampedInlineText from "./inline-text.contract"
-use Row, StatusAction, StatusLine from "./model.contract"
+use Row, StatusAction, StatusLine, isFold from "./model.contract"
 use RowPoints from "./points-model.contract"
 use VisualPr from "./visual.contract"
 use PrNumber from "./pr-number.contract"
@@ -143,7 +143,7 @@ component StatusRowView
           if s.title != ""
             text s.title font-weight=(s.bold ? 600 : 400) color="ink.primary"
           box flex=1 height=1 background-color="surface.soft"
-      else if s.kind == "quiet-fold" or s.kind == "work-fold"
+      else if isFold(s)
         row padding-left=(indent + 24) padding-top=s.padTop padding-bottom=s.padBottom
           match first(foldActions)
             case some(fa)
