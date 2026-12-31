@@ -103,6 +103,7 @@ members App
   // The presses that send answers or take them back go through the one slot of every other press.
   state pointsSent: string[] = []
   state pointsOut: PointsPress[] = []
+  derive isPointsCancelOut = pointsOut.filter(p => p.action == "undo").length > 0
   state pointsOutKey = ""
   state pointsUndoKey = ""
   derive pointsDue = (match pointsMoved { case some(r) => r.presses, case none => [] }).filter(p => not pointsSent.includes(`${p.session}:${p.id}`))

@@ -118,7 +118,8 @@ component App
     after(1, restoreScroll)
   task restore when current(savedReplies) and not pending(savedReplies) and not failed(savedReplies) and not draftsLoaded
     after(1, restoreDrafts)
-  derive otherReady = recovery.ready and not (receiptWaiting and hostHasNotApplied) and recovery.id != receiptId and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
+  // A Cancel keeps the slot until it ends, since the send that it takes back can end first.
+  derive otherReady = recovery.ready and not (receiptWaiting and (hostHasNotApplied or isPointsCancelOut)) and recovery.id != receiptId and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
   derive canRecover = current(recovery) and not pending(recovery) and not pending(sent) and not pending(forgotten) and recovery.session == selectedSession and recovery.id != ""
   derive needsRecovery = canRecover and (submittedSession != selectedSession or (receiptId == "" and settlingKey == "" and recoveredId != recovery.id) or (receiptId != "" and otherReady))
   task recover when needsRecovery key=`${selectedSession}:${recovery.id}`
