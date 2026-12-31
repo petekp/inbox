@@ -2,7 +2,7 @@ import type { Session } from '../../types'
 import type { RowPress } from '../domain/presses'
 import { resumableStop } from '../view/banners'
 import type { PrPress } from '../view/pr-press'
-import { REMOTE_PR_ACTIONS } from './remote-press'
+import { isPrAskDismissal, REMOTE_PR_ACTIONS } from './remote-press'
 
 export const LEGACY_REMOTE_ACTIONS: readonly RowPress['action'][] = [
   'type',
@@ -34,6 +34,13 @@ const RESUME_LOST_TURN = 'resume-lost-turn'
 /** What a host lists beside its remote actions once it takes a reply to a choice the agent made alone. */
 export const REPLY_TO_CHOICE = 'reply-to-choice'
 
+/** What a host lists beside its remote actions once it takes Dismiss and Undo on a pull request's row in Asks. */
+export const DISMISS_PR_ASK = 'dismiss-pr-ask'
+
+/** Whether a host that lists `remoteActions` takes `press` from another app. */
+export const takesPress = (remoteActions: readonly string[], press: RowPress | PrPress): boolean =>
+  remoteActions.includes(press.action) && (!isPrAskDismissal(press) || remoteActions.includes(DISMISS_PR_ASK))
+
 /** Whether a host that lists `remoteActions` takes a reply to a choice the agent made alone. */
 export const takesChoiceReply = (remoteActions: readonly string[] = []): boolean =>
   remoteActions.includes(REPLY_TO_CHOICE)
@@ -43,7 +50,12 @@ export const takesPrPress = (remoteActions: readonly string[] = [], action: PrPr
   remoteActions.includes(action)
 
 /** The remote actions of a host whose Resume continues past an API error and past a turn whose process ended. */
-export const RESUMING_REMOTE_ACTIONS: readonly string[] = [...REMOTE_ACTIONS, RESUME_LOST_TURN, REPLY_TO_CHOICE]
+export const RESUMING_REMOTE_ACTIONS: readonly string[] = [
+  ...REMOTE_ACTIONS,
+  RESUME_LOST_TURN,
+  REPLY_TO_CHOICE,
+  DISMISS_PR_ASK,
+]
 
 /** Whether a host that lists `remoteActions` takes Resume for what stopped `s`. A lost turn needs a newer host. */
 export function takesRemoteResume(

@@ -63,6 +63,10 @@ const isRemoteRef = (ref: unknown): ref is string =>
 const isPrAskId = (id: string): boolean =>
   id === MERGE_ORDER_ID || (id.startsWith(prMarkId('')) && isRemoteRef(id.slice(prMarkId('').length)))
 
+/** Whether a press of `action` on row `id` dismisses a pull request's row in Asks or brings it back. */
+export const isPrAskDismissal = ({ action, id }: { action: string; id?: unknown }): boolean =>
+  typeof id === 'string' && isPrAskId(id) && (action === 'dismiss' || action === 'undo')
+
 const hasOnly = (value: object, fields: readonly string[]): boolean => Object.keys(value).every(k => fields.includes(k))
 
 /** The most answers of one press: one for each point, and the comments on points that the agent has replaced since. */
@@ -110,7 +114,7 @@ export function isRemoteCommandPress(value: unknown): value is RowPress | PrPres
   const resume = p.id === 'session' && p.action === 'resume'
   if (p.action === 'resume' && !resume) return false
   const choice = isChoiceId(p.id) && (p.action === 'type' || p.action === 'undo')
-  const prAsk = isPrAskId(p.id) && (p.action === 'dismiss' || p.action === 'undo')
+  const prAsk = isPrAskDismissal({ action: p.action, id: p.id })
   if (!goal && !resume && !choice && !prAsk && !/^[if]\d{1,16}$/.test(p.id)) return false
   const hasText = p.action === 'type' || p.action === 'start-goal'
   const isGoalEdit = p.id === 'goal' && p.action === 'type' && 'from' in p

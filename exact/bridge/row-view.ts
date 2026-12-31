@@ -12,7 +12,8 @@ import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/domain/inline'
 import { FINDING_GROUPS } from '../../core/view/help'
-import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { LEGACY_REMOTE_ACTIONS, takesPress } from '../../core/remote/remote-actions'
+import { isPrAskDismissal } from '../../core/remote/remote-press'
 import {
   ROW_COPY,
   allRows,
@@ -162,6 +163,9 @@ const commentsUnder = (row: RowView, { prs, lastActions, turns }: SessionView, n
     }
   })
 
+/** Under Dismiss on a pull request's row whose session runs an Inbox that takes it only from its own window. */
+export const DISMISS_THERE = 'This session runs an older Inbox. Dismiss this there.'
+
 function projectActions(
   binding: ViewIdentity,
   version: string,
@@ -181,7 +185,9 @@ function projectActions(
   const isShown = (key: Key) => !(hasPoints && key.slot === 'action' && key.action.press.action === 'previews')
   const planned: Key[] =
     row.state.is === 'settled'
-      ? row.actions.map(action => ({ slot: 'action', action, hotkey: UNDO_KEY }))
+      ? row.actions
+          .filter(({ press }) => !isPrAskDismissal(press) || takesPress(remoteActions, press))
+          .map(action => ({ slot: 'action', action, hotkey: UNDO_KEY }))
       : [
           ...plan.options.map(option => ({ slot: 'answer' as const, ...option })),
           ...plan.results,
@@ -212,7 +218,7 @@ function projectActions(
     const effects = isPrPress(a.press) ? prEffects(a.press, prs) : rowLocalEffects(row, a.press)
     const localEffects = isLocal ? deviceEffectsOf(effects) : null
     const canRunLocally = localEffects !== null
-    const unsupported = !isLocal && !remoteActions.includes(a.press.action)
+    const unsupported = !isLocal && !takesPress(remoteActions, a.press)
     const key = keyFor(binding, version, row, a.press, `${all ? 'all' : 'folded'}-${p.slot}-${index}`)
     const disabled = a.isOut || (isLocal && !canRunLocally) || unsupported
     allowed.set(key, { press: a.press, disabled, ...(localEffects ? { localEffects } : {}) })
@@ -228,9 +234,11 @@ function projectActions(
       reason:
         isLocal && !canRunLocally
           ? 'Open this on the agent’s computer.'
-          : unsupported
-            ? 'Unavailable on this connection.'
-            : '',
+          : !unsupported
+            ? ''
+            : isPrAskDismissal(a.press)
+              ? DISMISS_THERE
+              : 'Unavailable on this connection.',
       command: canRunLocally
         ? 'local'
         : a.press.action === 'type'

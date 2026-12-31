@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { isRemoteCommandPress } from '../../core/remote/remote-press'
-import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { DISMISS_PR_ASK, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { applyPress } from '../../core/view/press-reducer'
 import { pressRowId } from '../../core/view/pr-press'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -9,25 +9,29 @@ import type { PointAnswer, Session } from '../../types'
 import { NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
 import { projectInbox } from '../bridge/inbox-projection'
 import { applyPressText, commandProblem } from '../bridge/press-request'
+import { DISMISS_THERE } from '../bridge/row-view'
 import { fixtureSession } from '../tools/fixture-state'
 
 const NOW = 1_700_000_000_000
 const ANSWERS: Record<string, PointAnswer> = { Edges: { comment: 'Thinner', on: { text: 'No border' } } }
 const TEXTS: Record<string, string> = { type: 'Use the pinch', 'answer-points': JSON.stringify(ANSWERS) }
 
-async function refusedPresses(state: Session): Promise<{ press: string; problem: string }[]> {
-  const { allowed, versions } = await projectInbox(
+const pageOf = (state: Session, actions = RESUMING_REMOTE_ACTIONS) =>
+  projectInbox(
     { source: 'demo', socket: '/fixture/core.sock', appHome: '/fixture/app', session: 'fixture', terminal: 't1' },
     state,
     {
       ...{ sessionId: 'fixture', published: state, agent: 'Claude', signInHost: 'claude-code', name: 'Fixture' },
       ...{ connected: true, waiting: true, writtenAt: NOW, fetching: false, reliable: true, canPublish: true },
-      ...{ durable: true, actions: RESUMING_REMOTE_ACTIONS },
+      ...{ durable: true, actions },
     },
     NOW,
     { ...NO_HOLDS, shownSince: NOW - 60_000 },
     NO_VIEW_PREFERENCES,
   )
+
+async function refusedPresses(state: Session): Promise<{ press: string; problem: string }[]> {
+  const { allowed, versions } = await pageOf(state)
 
   return [...allowed.values()].flatMap(({ press, disabled, localEffects }) => {
     if (disabled || localEffects) return []
@@ -42,13 +46,19 @@ async function refusedPresses(state: Session): Promise<{ press: string; problem:
   })
 }
 
-test('a host takes every press that a page offers, and Undo of a PR dismissed in Asks', async () => {
-  const state = fixtureSession(NOW)
+function withPrDismissed(state: Session): { id: string; dismissed: Session } {
   const row = state.ledger.items.find(item => item.prAsk)
   if (!row) throw new Error('the sample has no row for a PR')
   const context = { turnsStarted: 0, holdMs: 0, sessionPrs: NO_SESSION_PRS, comparePage: '', compareInBackground: true }
-  const dismissed = applyPress(state.ledger, undefined, { action: 'dismiss', id: row.id }, { ...context, now: NOW })
-  if ('stale' in dismissed) throw new Error('Dismiss did not apply')
+  const applied = applyPress(state.ledger, undefined, { action: 'dismiss', id: row.id }, { ...context, now: NOW })
+  if ('stale' in applied) throw new Error('Dismiss did not apply')
+
+  return { id: row.id, dismissed: { ...state, ledger: applied.ledger } }
+}
+
+test('a host takes every press that a page offers, and Undo of a PR dismissed in Asks', async () => {
+  const state = fixtureSession(NOW)
+  const { dismissed } = withPrDismissed(state)
   const stopped: Session = {
     ...state,
     stop: {
@@ -59,7 +69,23 @@ test('a host takes every press that a page offers, and Undo of a PR dismissed in
 
   expect(await refusedPresses(state)).toEqual([])
   expect(await refusedPresses(stopped)).toEqual([])
-  expect(await refusedPresses({ ...state, ledger: dismissed.ledger })).toEqual([])
+  expect(await refusedPresses(dismissed)).toEqual([])
+})
+
+test("a PR's row offers Dismiss and Undo only to a session that takes them, and else says where to press Dismiss", async () => {
+  const state = fixtureSession(NOW)
+  const { id, dismissed } = withPrDismissed(state)
+  const older = RESUMING_REMOTE_ACTIONS.filter(action => action !== DISMISS_PR_ASK)
+  const offered = async (shown: Session, actions: readonly string[]) => {
+    const { snapshot } = await pageOf(shown, actions)
+    const buttons = snapshot.asks.find(row => row.id === id)?.allActions ?? []
+    return buttons.flatMap(b => (['Dismiss', 'Undo'].includes(b.label) ? [[b.label, b.disabled, b.reason]] : []))
+  }
+
+  expect(await offered(state, RESUMING_REMOTE_ACTIONS)).toEqual([['Dismiss', false, '']])
+  expect(await offered(state, older)).toEqual([['Dismiss', true, DISMISS_THERE]])
+  expect(await offered(dismissed, RESUMING_REMOTE_ACTIONS)).toEqual([['Undo', false, '']])
+  expect(await offered(dismissed, older)).toEqual([])
 })
 
 test("Dismiss and Undo take a PR's row and a merge order's, and no other row takes them", () => {
