@@ -16,6 +16,7 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/server.ts` | Codex host. The MCP server: `makeServer`, which takes `ServerDeps` and answers each JSON-RPC call. Its `settled` resolves once the PR fetches, their state updates, the prune and the delegate check it started have ended. |
 | `codex/src/server-tools.ts` | Codex host. The tools and tab page the server lists, the tool fields of the last list it gave, and the readers of a call's session, turn and arguments. |
 | `codex/src/server-herdr.ts` | Codex host. `startCodexInHerdrApp`: in a Herdr app terminal, keeps the inbox's mod in the app current and removes the published sessions no live terminal can show. `codexHerdrAsk`: the question the Codex tab asks before it installs the Herdr mod, and its answer. |
+| `codex/src/resumed-chat.ts` | Codex host. `publishResumedChat`: publishes the chat `codex resume <id>` opened in a Herdr app terminal, since Codex runs no hook until the chat's first prompt. |
 | `codex/src/server-host.ts` | Codex host. The bindings `core/runtime/session-host.ts` runs on for presses, opening, sending a press's message and the session's background PR fetch. Also the tab view each answer carries, with the session it was built from. |
 | `codex/src/message-queue.ts` | Codex host. Codex's queue of messages for a chat: adds one with `codex queue`, and reads through the app-server when the person typed into it. |
 | `codex/src/app-server.ts` | Codex host. Runs a short-lived `codex app-server` over stdio for a few calls. |
