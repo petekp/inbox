@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T20:05:31.528Z. 1391705 characters follow.
+// Built at 2026-12-31T21:02:40.681Z. 1393518 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2148,12 +2148,14 @@ onto in on of for with it use`.split(/\s+/));
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
 var pointAsSeen = ({ text, preview }) => ({ text, ...preview ? { preview } : {} });
-var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
+var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore;
+var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on) && isSameSpot(a.spot, b.spot);
+var asGiven = ({ comment, on, spot }) => ({ comment, on, ...spot ? { spot } : {} });
 var isBlank = ({ comment }) => comment?.trim() === "";
 function givenAnswers(answers) {
   return Object.fromEntries(Object.entries(answers ?? {}).flatMap(([name, answer]) => {
     const given = isBlank(answer) ? answer.replaced : answer;
-    return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }]] : [];
+    return given ? [[name, asGiven({ ...given, comment: given.comment?.trim() ?? null })]] : [];
   }));
 }
 var withoutBlanks = (answers) => Object.fromEntries(Object.entries(answers).flatMap(([name, answer]) => {
@@ -2164,10 +2166,12 @@ var withoutBlanks = (answers) => Object.fromEntries(Object.entries(answers).flat
   return [[name, isOverOk ? own : answer]];
 }));
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string");
+var isShare = (v) => typeof v === "number" && v >= 0 && v <= 1;
+var isPointSpot = (s) => isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true);
+var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string") && (a.spot === undefined || isPointSpot(a.spot));
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === undefined || isPointAnswer(a.replaced));
 var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
-var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on }]) => [name, comment, on.text, on.preview ?? null]).sort(([a], [b]) => a < b ? -1 : 1));
+var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spot ?? null]).sort(([a], [b]) => a < b ? -1 : 1));
 var isSameAnswers = (a, b) => inOrder(a) === inOrder(b);
 function withRestOk(points, answers) {
   const rest = pointStates(points, givenAnswers(answers)).filter((s) => s.answer === null);
@@ -2223,7 +2227,7 @@ function withAnswersSent(points, asked, answers, at, open) {
     if (!state?.isNew || state.answer === null)
       return point;
     const before = point.answer ? { before: keptBefore(point.answer, open) } : {};
-    return { ...point, answer: { comment: state.answer.comment, on: state.answer.on, at, ...before } };
+    return { ...point, answer: { ...asGiven(state.answer), at, ...before } };
   });
 }
 function withoutSendsIn(answer, ats) {
@@ -12661,9 +12665,25 @@ function okPressed(answers, point) {
   const comment = given && given.comment !== null ? given : replaced;
   return { ...answers, [key]: { comment: null, on: pointAsSeen(point), ...comment ? { replaced: comment } : {} } };
 }
-function typedOver(was, text, on) {
+function typedOver(was, text, { on, spot }) {
   const ok = was?.comment === null ? was : was?.replaced;
-  return { comment: text, on, ...ok ? { replaced: { comment: ok.comment, on: ok.on } } : {} };
+  return {
+    ...{ comment: text, on, ...spot ? { spot } : {} },
+    ...ok ? { replaced: { comment: ok.comment, on: ok.on } } : {}
+  };
+}
+function movedTo(page, point, spot) {
+  const { answers, field } = page;
+  const key = answerKey(answers, point.name) ?? point.name;
+  const given = answers[key] ?? point.answer;
+  const isTyped = field !== null && sameText(field.name, point.name);
+  const isComment = given !== undefined && given.comment !== null;
+  const { on, comment = null } = given ?? {};
+  return {
+    ...page,
+    field: isTyped ? { ...field, ...spot ? { spot } : {} } : field,
+    answers: isComment && on && spot ? { ...answers, [key]: { ...answers[key], comment, on, spot } } : answers
+  };
 }
 var showing = ({ answers }, name) => ({
   at: name,
@@ -12696,15 +12716,25 @@ function pointsAfter(page, item, e) {
       const shown = showing(page, e.name);
       const point = pointCalled(e.name);
       const key = answerKey(shown.answers, e.name);
-      const on = point ? pointAsSeen(point) : key === undefined ? undefined : shown.answers[key]?.on;
-      return { ...shown, isBefore: page.isBefore, field: on ? { name: point?.name ?? e.name, on } : null };
+      const given = key === undefined ? undefined : shown.answers[key];
+      const on = point ? pointAsSeen(point) : given?.on;
+      const had = given ?? point?.answer;
+      const isPlaceKept = !point || !had || isAnswerCurrent(point, had);
+      const spot = e.spot ?? (isPlaceKept ? had?.spot : undefined);
+      const field = on ? { name: point?.name ?? e.name, on, ...spot ? { spot } : {} } : null;
+      const opened = { ...shown, isBefore: page.isBefore, field };
+      return point && e.spot ? movedTo(opened, point, e.spot) : opened;
+    }
+    case "point-spot": {
+      const point = pointCalled(e.name);
+      return point ? movedTo(page, point, e.spot) : page;
     }
     case "point-comment": {
       const { field } = page;
       if (!field)
         return page;
       const key = answerKey(page.answers, field.name) ?? field.name;
-      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field.on) } };
+      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field) } };
     }
     case "point-comment-done":
       return page.field ? answered(page, points, page.field.name) : page;
@@ -12867,6 +12897,7 @@ var PERSON_EVENTS = new Set([
   "point-flip",
   "point-ok",
   "point-field",
+  "point-spot",
   "point-comment",
   "point-comment-done",
   "press",
@@ -12993,6 +13024,7 @@ function handle(ui, view, e, now) {
     case "point-flip":
     case "point-ok":
     case "point-field":
+    case "point-spot":
     case "point-comment":
     case "point-comment-done":
       return pointsStep(ui, view, e, now);
@@ -14129,7 +14161,8 @@ var PR_CHECK_ACTIONS = new Set(["check-fix", "check-rerun", "log"]);
 // ../core/view/points-page.ts
 var pictureIn = (preview) => preview && isPicture(preview) ? preview : null;
 var asWas = (on) => ({ text: on.text, picture: pictureIn(on.preview) });
-var wordsIn = (field, name) => field && sameText(field.name, name) ? field.words : null;
+var fieldOf = (field, name) => field && sameText(field.name, name) ? field : null;
+var wordsIn = (field, name) => fieldOf(field, name)?.words ?? null;
 function pointOpenedLine(f, name, look, there) {
   const text = feedbackText(f, look, there);
   const isFailed = f.is !== "local" || f.result.state === "failed";
@@ -14160,6 +14193,7 @@ function pointView(s, field, row, look) {
   const comment = answer?.comment ?? null;
   const isOutdated = answer !== null && !s.isCurrent;
   const open = wordsIn(field, name);
+  const spot = open === null ? comment !== null && s.isCurrent && answer?.spot : fieldOf(field, name)?.spot;
   const earlier = pictureIn(beforePreview);
   const agentsBefore = earlier === null ? null : { text, picture: earlier };
   return {
@@ -14173,6 +14207,7 @@ function pointView(s, field, row, look) {
     mark: markOf(s, isOutdated),
     isSent: answer !== null && !s.isNew,
     comment,
+    spot: spot || null,
     field: open,
     hint: `Comment on point ${s.number}`,
     change: isOutdated ? comment === null ? "Changed after your OK" : "Changed after your comment" : null,
@@ -14194,6 +14229,7 @@ function removedView(r, field) {
     mark: "comment",
     isSent: false,
     comment: r.comment,
+    spot: null,
     field: open,
     hint: "Comment",
     change: "Removed by the agent",
@@ -14231,11 +14267,11 @@ function failedSendText(ui, row, look) {
   return unsent && feedbackText(unsent, look);
 }
 function openField2(ui, views, unsent) {
-  const name = ui.pointsPage?.field?.name;
+  const { name, spot = null } = ui.pointsPage?.field ?? {};
   if (name === undefined)
     return null;
   const typed = Object.entries(unsent).find(([n]) => sameText(n, name))?.[1].comment;
-  return { name, words: typed ?? views.find((v) => sameText(v.name, name))?.comment ?? "" };
+  return { name, words: typed ?? views.find((v) => sameText(v.name, name))?.comment ?? "", spot };
 }
 function pointsPage(ui, view, look) {
   const row = allRows(view).find((r) => r.id === ui.pointsPage?.id);
@@ -17315,7 +17351,7 @@ function pointsButtonOf(row, ui, view) {
   const emphasis = row.item?.options.length ? "normal" : "primary";
   return button(`${row.id} points`, pointsLabel(points), emphasis, { is: "points", event }, hotkey);
 }
-function fieldOf(rowId, isDiscard, send = ROW_COPY.send) {
+function fieldOf2(rowId, isDiscard, send = ROW_COPY.send) {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
   return {
     rowId,
@@ -17379,7 +17415,7 @@ function rowBlock(row, ui, selected, screen) {
     ...plan?.connector ? { connector: plan.connector } : {},
     ...plan ? sideBySideOf(answers, plan.answerRow) : {},
     buttons: isTyping ? buttons.filter((b) => b.isOption) : buttons,
-    field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === "discard") : null,
+    field: isOpen && isTyping ? fieldOf2(row.id, fieldExit(row) === "discard") : null,
     ...warning && { warning }
   };
 }
@@ -17470,8 +17506,8 @@ function statusViewOf(screen, holds) {
 function tabListBlocks(screen, ui) {
   if (ui.tab === "overview") {
     const shown = statusViewOf(screen, ui.holds);
-    const goalField = ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null;
-    const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf(ui.typing, false) : null;
+    const goalField = ui.typing === GOAL_KEYS_ID ? fieldOf2(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null;
+    const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf2(ui.typing, false) : null;
     const unread = screen.under?.page.unreadSessions ?? 0;
     const page = stepsBlocks(shown, {
       isUnfolded: (id) => ui.statusUnfolded.includes(id),
@@ -21173,7 +21209,7 @@ var glidingAt = (slide, now) => slide.map((page) => page.startedAt === null || p
 var atRest = (slide) => [
   { ...topOf(slide), from: IN_VIEW, to: IN_VIEW, startedAt: 0, isGliding: true }
 ];
-function movedTo(last, { to, turn, view }, now) {
+function movedTo2(last, { to, turn, view }, now) {
   const pages = setOffAt(pagesAt(last, now), now);
   const newBox = Math.max(...last.map((page) => page.box)) + 1;
   if (turn === null || view === null) {
@@ -26349,7 +26385,7 @@ function nextPageMemory(host, pages, isShort, now) {
   const move = { to: place, turn: canSlide ? pages.turn : null, view: host.steps.onScreen?.leaving ?? null };
   const shown = host.sight.isOut ? atRest(last.slide) : pagesAt(last.slide, now);
   const isSamePage = place === topOf(last.slide).place;
-  const slide = isSamePage ? shown : movedTo(last.slide, move, now);
+  const slide = isSamePage ? shown : movedTo2(last.slide, move, now);
   const turnedBack = last.slide.find((page) => page.view !== null && page.box === topOf(slide).box)?.view;
   const { fades, boxes, insets } = turnedBack?.memory ?? last;
   const left = isSamePage ? last.left : leftWith(last, host.paneWidth);
