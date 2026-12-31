@@ -24,6 +24,7 @@ import type { RowMotion } from './motion'
 import { boxOpensAt, buttonsEl, fadedLabel, fadeEl } from './paint-parts'
 import { partX } from './row-columns'
 import type { RowColumns } from './row-columns'
+import { LINE_LEADING_PT } from '../../core/view/layout'
 import { UNDO_GAP, UNDO_LINE_H, undoLineId, undoOf } from './undo-left'
 import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
@@ -88,6 +89,7 @@ export function undoLineEls(shown: RowBlock, m: RowMotion | undefined, p: Paint,
     .mx(-TEXT_PILL_PAD_X)
     .px(TEXT_PILL_PAD_X)
     .child(buttonsEl([button], p, partX('undo', x), isInert, UNDO_GAP))
+    .child(div().h(LINE_LEADING_PT))
 
   return [sizeEl(id, p, line)]
 }
@@ -116,14 +118,14 @@ export function titleLineEls(
 ): { lines: Element[]; over: Element[] } {
   const drawn = (l: TitleLine, n: number, isFadeStopped = false) => {
     const label = n === 0 && shown === r && r.settled ? m?.label : null
-    const fade = label ? (el: Element) => fadedLabel(div().child(el), `settled label ${r.id}`, label, p) : undefined
+    const fade = label ? (el: Element) => fadedLabel(el, `settled label ${r.id}`, label, p) : undefined
     const el = lineEl(label ? { ...l, text: label.line } : l, n, fade).id(statusLineId(r.id, n))
     return leavingEl(r, l, el, n, p, isFadeStopped)
   }
   const closing = m?.closing ?? null
   const lines = linesOf(shown, p)
   const isFormLeaving = m?.swap?.from != null
-  if (closing === null) return { lines: lines.map((l, n) => drawn(l, n, isFormLeaving)), over: [] }
+  if (closing === null || isFormLeaving) return { lines: lines.map((l, n) => drawn(l, n, isFormLeaving)), over: [] }
   const kept = linesOf(closing, p)
   const isAdded = (l: TitleLine) => !kept.some(k => k.text === l.text)
   const isDropped = (l: TitleLine) => !lines.some(s => s.text === l.text)

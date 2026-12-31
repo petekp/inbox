@@ -97,7 +97,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     p,
     (l, n, fade = el => el) => {
       const above = partPt(n === 0 ? 'title' : 'titleStatus', 'titleStatus')
-      const el = fade(bodyLineEl({ ...l, part: 'titleStatus' }, above, p, x, r.isSelected))
+      const el = div().child(fade(bodyLineEl({ ...l, part: 'titleStatus' }, above, p, x, r.isSelected)))
       return l.isHidden ? el.opacity(0) : el
     },
     el => panelFadeEl(r, m, p, el),
