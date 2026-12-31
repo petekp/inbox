@@ -156,6 +156,8 @@ In the helper's private runtime directory, create `desktop-hosts.json` with mode
 ]
 ```
 
+`name` is what the iPhone and web pages call that computer. Leave it as `""` to use this Mac's own name.
+
 The profile is the SHA-256 of the UTF-8 canonical data-directory path. The helper verifies it against the socket's response. Both configuration files and the socket must belong to the current user and be private. The loader creates its socket directory with mode `0700`.
 
 A first installation of the companion loader requires restarting Codex. Later handler updates reload through that loader on the next request. The connection is disabled when `companion.json` is absent or not enabled. Removing access takes effect on the next request; it does not cancel an already admitted command.

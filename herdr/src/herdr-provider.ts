@@ -33,9 +33,9 @@ import { readTarget, type NoTarget, type PressTarget } from './press-target'
 import { partOf } from './sent-words'
 import { READ_LEASE_MS, ReadGate, endsWithin, type ReadContext, type ReadLease } from './reads'
 import { SessionHomes, type HomeKey, type PlaceFactory } from './session-homes'
+import { degradedSourcesOf } from './provider-degraded'
 import { summarize } from './provider-summary'
 import { fileKeyOf, SessionStore } from './session-store'
-import { unreadableOf } from '../../core/remote/unreadable'
 import type { ReadClock } from './place'
 
 export type HerdrTerminalRecord = {
@@ -364,29 +364,12 @@ export class HerdrProvider {
   } {
     const summaries: SessionSummary[] = []
     const unread: SessionKey[] = []
-    const degradedBySource = new Map<string, DegradedSource>()
-    const addDegraded = (d: Omit<DegradedSource, 'provider' | 'affectedSessionKeys'>, key: SessionKey) => {
-      const id = `${d.host}\0${d.cause}`
-      const prev = degradedBySource.get(id)
-      if (!prev) degradedBySource.set(id, { provider: 'herdr', ...d, affectedSessionKeys: [key] })
-      else {
-        prev.since = Math.min(prev.since, d.since)
-        prev.affectedSessionKeys.push(key)
-      }
-    }
-
     for (const entry of this.sessions.values()) {
       summaries.push(entry.summary)
       if (isUnread(entry)) unread.push(entry.sessionKey)
-      const host = entry.machine ?? 'local'
-      const { unreachable } = entry.held
-      const unreadable = unreadableOf(entry.held.read)
-      if (unreachable)
-        addDegraded({ host, cause: 'unreachable', why: unreachable.why, since: unreachable.since }, entry.sessionKey)
-      else if (unreadable !== null && !entry.ended) addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey)
     }
 
-    return { summaries, degraded: [...degradedBySource.values()], unread, terminals: this.terminals }
+    return { summaries, degraded: degradedSourcesOf(this.sessions.values()), unread, terminals: this.terminals }
   }
 
   entryOf(key: SessionKey): CachedSession | undefined {

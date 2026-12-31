@@ -11,26 +11,23 @@ import { registerScopedActions } from './scoped-targets'
 import { buildScopeEntries, projectScopedSnapshot } from './scoped-view'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { agentNameOfApp } from '../../core/domain/client-features'
-import { sessionDisplayName } from '../../core/domain/session-tree'
 import { agentClock, forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
-import { basename, resolve } from 'node:path'
+import { basename } from 'node:path'
 import { hostname } from 'node:os'
-import { readFile } from 'node:fs/promises'
-import { atomicWritePrivateFile } from '../../node-host/atomic-write'
-import { runtimeRoot } from '../tools/paths'
+import { saveSessions, savedSessions } from './catalog-file'
+import { macName } from './mac-name'
 import { publishedTerminal, remoteHost } from './remote'
 import { classifySessionReadFailure, UnreadableInbox } from './read-inbox'
 import { keepOnlyListed, readListedSession } from './listed-session'
 import { finalizeSessionSnapshot } from './inbox-projection'
 import { isSessionFile } from '../../core/view/session-files'
-import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import type { Unreadable } from '../../core/remote/unreadable'
-import type { ScopedUnavailableCause } from '../../core/view/degraded'
+import type { LastRead, ScopedUnavailableCause } from '../../core/view/degraded'
 import { terminalNamer } from './terminal-name'
 import { activeBinding, boundTerminal, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
-import { coreRequest, listTerminals, type Terminal } from './core'
+import { coreRequest, listTerminals, SlowCoreError, type Terminal } from './core'
 import { currentView, emptySnapshot } from './view'
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
@@ -46,6 +43,7 @@ type CatalogRecord = {
   unavailable?: ScopedUnavailableCause
   missing?: boolean
   hadReadable?: boolean
+  lastRead?: LastRead
   createdMs?: number
   homeMismatch?: boolean
   hasInbox?: boolean
@@ -66,82 +64,29 @@ const keyOf = (b: SessionBinding) =>
 let refreshing: Promise<Directory> | null = null
 let discoveredOnce = false
 
-const cachePath = resolve(runtimeRoot, 'session-catalog.json')
 let loaded = false
-let persisted = ''
 
 async function restoreCatalog(selected: SessionBinding) {
   if (loaded) return
-  const raw = await readFile(cachePath, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return '[]'
-    throw error
-  })
-  const saved: unknown = JSON.parse(raw)
-  if (!Array.isArray(saved)) throw new Error('Saved sessions could not be read.')
-  for (const value of saved) {
-    if (!value || typeof value !== 'object') continue
-    const b = value.binding,
-      e = value.entry
-    if (
-      !b ||
-      !e ||
-      b.socket !== selected.socket ||
-      (b.machine
-        ? remoteHost(b.terminal)?.appHome !== b.appHome || remoteHost(b.terminal)?.id !== b.machineId
-        : b.appHome !== (selected.localAppHome ?? selected.appHome)) ||
-      typeof b.terminal !== 'string' ||
-      typeof b.session !== 'string'
-    )
-      continue
-    if (b.session !== '' && !isSessionFile(`${b.session}.json`)) continue
-    if (!['name', 'project', 'host', 'agent'].every(k => typeof e[k] === 'string')) continue
-    const binding = {
-      source: selected.source,
-      socket: selected.socket,
-      appHome: b.appHome,
-      session: b.session,
-      terminal: b.terminal,
-      ...(b.machine ? { machine: b.machine, machineId: b.machineId } : {}),
-    }
+  for (const { binding, named, lastRead } of await savedSessions(selected)) {
     const id = keyOf(binding)
     entries.set(id, {
       binding,
       entry: {
         id,
-        session: b.session,
-        name: sessionDisplayName(e.name, UNNAMED_SESSION),
-        project: e.project,
-        location: typeof e.location === 'string' ? e.location : '',
-        host: e.host,
-        agent: e.agent,
-        state: 'disconnected',
-        reason: 'The agent host is disconnected.',
+        session: binding.session,
+        ...named,
+        state: 'unavailable',
+        reason: 'This session has not been read yet.',
         asks: 0,
         attention: '',
         fresh: false,
         readOnly: id !== keyOf(selected),
       },
+      lastRead,
     })
   }
   loaded = true
-}
-
-async function saveCatalog() {
-  const text = JSON.stringify(
-    [...entries.values()].map(({ binding, entry }) => ({
-      binding,
-      entry: {
-        name: entry.name,
-        project: entry.project,
-        location: entry.location,
-        host: entry.host,
-        agent: entry.agent,
-      },
-    })),
-  )
-  if (text === persisted) return
-  await atomicWritePrivateFile(cachePath, text)
-  persisted = text
 }
 
 function directoryEntries() {
@@ -197,6 +142,7 @@ async function discover() {
         const homeMismatch = Boolean(labelledHome && labelledHome !== binding.appHome)
         const createdMs = terminal.created_ms ?? oldRecord?.createdMs
         let hadReadable = oldRecord?.hadReadable ?? false
+        let lastRead = oldRecord?.lastRead
         const connectedRemote = Boolean(remote && machine?.state === 'connected')
         const entry: Entry = {
           id,
@@ -261,6 +207,7 @@ async function discover() {
                   : listed.isTurnRunning || terminal.status?.state === 'working'
                     ? 'working'
                     : 'active'
+              lastRead = { asks: listed.counts.asks, prs: listed.counts.prs }
               entry.asks = listed.counts.asks
               entry.attention = entryAttention(listed.counts)
               entry.fresh = clock.reliable && listed.isLedgerCurrent
@@ -280,7 +227,7 @@ async function discover() {
         }
         entries.set(id, {
           ...{ binding, entry, unreadable, unavailable, missing },
-          ...{ hadReadable, createdMs, homeMismatch, hasInbox },
+          ...{ hadReadable, lastRead, createdMs, homeMismatch, hasInbox },
         })
       }),
     )
@@ -304,7 +251,7 @@ async function discover() {
       }
     let error = ''
     try {
-      await saveCatalog()
+      await saveSessions([...entries.values()])
     } catch {
       error = 'Session history could not be saved. Keep the helper running.'
     }
@@ -313,12 +260,20 @@ async function discover() {
       defaultId,
       error,
     }
-  } catch {
+  } catch (error) {
+    const isSlow = error instanceof SlowCoreError
     for (const saved of entries.values()) {
       forgetRemoteClock(saved.binding)
-      saved.entry = { ...saved.entry, state: 'disconnected', fresh: false, reason: 'The agent host is disconnected.' }
+      saved.entry = isSlow
+        ? { ...saved.entry, fresh: false }
+        : { ...saved.entry, state: 'disconnected', fresh: false, reason: 'The agent host is disconnected.' }
     }
-    return { entries: directoryEntries(), defaultId, error: 'The agent host is disconnected.' }
+    const mac = await macName()
+    return {
+      entries: directoryEntries(),
+      defaultId,
+      error: isSlow ? `${mac} is slow to answer, so this list may be out of date.` : `Can't reach Herdr on ${mac}.`,
+    }
   }
 }
 

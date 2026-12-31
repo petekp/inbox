@@ -13,16 +13,26 @@ import type { ViewPreferences } from './collapse-view'
 import type { CurrentView } from './view'
 import type { Result } from '../app.contract'
 import { entryAttention } from './local-sessions'
+import { savedLastRead } from './catalog-file'
+import { isUnnamed, macName } from './mac-name'
+import { isQuiet, type LastRead } from '../../core/view/degraded'
 import { sessionDisplayName } from '../../core/domain/session-tree'
 
 export type DesktopBinding = { source: 'codex'; socket: string; profile: string; session: string }
 type Endpoint = { socket: string; profile: string; name: string }
 type Entry = Result<'loadSessions'>['entries'][number]
-const entries = new Map<string, { binding: DesktopBinding; entry: Entry }>()
+type DesktopRecord = { binding: DesktopBinding; entry: Entry; lastRead?: LastRead }
+/** A Codex app that does not answer and whose chats were never listed, so nothing says whether one waits. */
+type NeverRead = { host: string; called: string }
+type DesktopList = { entries: Entry[]; error: string; neverRead: NeverRead[] }
+const entries = new Map<string, DesktopRecord>()
+/** The profiles whose Codex app has listed its chats since the helper started. */
+const answered = new Set<string>()
 const catalogFile = resolve(runtimeRoot, 'desktop-catalog.json')
+const DISCONNECTED = { state: 'disconnected', reason: 'The Codex app is disconnected.' } as const
 let restored = false
 let persisted = ''
-let listing: Promise<{ entries: Entry[]; error: string }> | null = null
+let listing: Promise<DesktopList> | null = null
 const keyOf = (binding: DesktopBinding) => createHash('sha256').update(JSON.stringify(binding)).digest('hex')
 
 async function endpoints(): Promise<Endpoint[]> {
@@ -117,7 +127,13 @@ export async function desktopRequest(
   })
 }
 
-async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
+/** The computer's name in the session list. This computer has the name its Herdr sessions show there. */
+const listedHost = (host: Endpoint): string => (isUnnamed(host.name) ? hostname() : host.name)
+
+const calledOf = async (host: Endpoint): Promise<string> =>
+  `the Codex app on ${isUnnamed(host.name) ? await macName() : host.name}`
+
+async function discoverDesktop(): Promise<DesktopList> {
   const hosts = await endpoints()
   if (!restored) {
     restored = true
@@ -145,13 +161,13 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
             binding,
             entry: {
               ...entry,
-              state: 'disconnected',
-              reason: 'The desktop host is disconnected.',
+              ...(entry.state === 'ended' ? {} : DISCONNECTED),
               fresh: false,
               readOnly: true,
               duplicate: false,
               asks: Number.isSafeInteger(entry.asks) ? entry.asks : 0,
             },
+            lastRead: savedLastRead(value.lastRead),
           })
         }
     } catch {
@@ -162,6 +178,7 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
     if (!hosts.some(host => host.socket === value.binding.socket && host.profile === value.binding.profile))
       entries.delete(key)
   const failures: string[] = []
+  const neverRead: NeverRead[] = []
   await Promise.all(
     hosts.map(async host => {
       try {
@@ -195,16 +212,18 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
           const id = keyOf(binding)
           present.add(id)
           if (!row.available) {
-            const previous = entries.get(id)?.entry
+            const last = entries.get(id)
+            const previous = last?.entry
             entries.set(id, {
               binding,
+              lastRead: last?.lastRead,
               entry: {
                 id,
                 session: row.id,
                 name: sessionDisplayName(row.name),
                 project: previous?.project ?? '',
                 location: previous?.location ?? '',
-                host: host.name || hostname(),
+                host: listedHost(host),
                 agent: 'Codex',
                 state: 'unavailable',
                 reason: row.error,
@@ -219,13 +238,14 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
           }
           entries.set(id, {
             binding,
+            lastRead: { asks: row.asks, prs: row.prs },
             entry: {
               id,
               session: row.id,
               name: sessionDisplayName(row.name),
               project: basename(row.project),
               location: row.project,
-              host: host.name || hostname(),
+              host: listedHost(host),
               agent: 'Codex',
               state: row.working ? 'working' : 'active',
               reason: '',
@@ -237,6 +257,7 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
             },
           })
         }
+        answered.add(host.profile)
         for (const [id, value] of entries)
           if (value.binding.profile === host.profile && !present.has(id))
             value.entry = {
@@ -247,16 +268,14 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
               fresh: false,
             }
       } catch {
-        failures.push(`${host.name || 'Codex'} is disconnected.`)
-        for (const value of entries.values())
-          if (value.binding.profile === host.profile)
-            value.entry = {
-              ...value.entry,
-              state: 'disconnected',
-              reason: 'The desktop host is disconnected.',
-              readOnly: true,
-              fresh: false,
-            }
+        const called = await calledOf(host)
+        const listed = [...entries.values()].filter(v => v.binding.profile === host.profile)
+        const shared = listed.filter(v => v.entry.state !== 'ended')
+        for (const value of shared)
+          value.entry = { ...value.entry, ...DISCONNECTED, host: listedHost(host), readOnly: true, fresh: false }
+        const isNeverRead = listed.length === 0 && !answered.has(host.profile)
+        if (isNeverRead) neverRead.push({ host: listedHost(host), called })
+        if (isNeverRead || shared.some(v => !isQuiet(v.lastRead))) failures.push(`Can't reach ${called}.`)
       }
     }),
   )
@@ -269,7 +288,7 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
       failures.push('Desktop session history could not be saved.')
     }
   }
-  return { entries: [...entries.values()].map(value => value.entry), error: failures.join(' ') }
+  return { entries: [...entries.values()].map(value => value.entry), error: failures.join(' '), neverRead }
 }
 
 export function desktopDirectory() {
@@ -277,6 +296,13 @@ export function desktopDirectory() {
     listing = null
   })
   return listing
+}
+
+/** What a notice calls the Codex app that shares chat `id`, and what the chat listed when it was last read. */
+export async function desktopSource(id: string): Promise<{ called: string; lastRead?: LastRead }> {
+  const record = entries.get(id)
+  const host = (await endpoints()).find(h => h.profile === record?.binding.profile)
+  return { called: host ? await calledOf(host) : 'the Codex app', lastRead: record?.lastRead }
 }
 
 export function desktopEntry(id: string): Entry | undefined {

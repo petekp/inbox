@@ -3,13 +3,14 @@ import { sessionKeyOf } from '../../core/domain/session-tree'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
-import type { DegradedSource, ScopedUnavailableCause } from '../../core/view/degraded'
+import { isQuiet, type DegradedSource, type LastRead, type ScopedUnavailableCause } from '../../core/view/degraded'
 import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
 import type { HostBinding, SessionBinding } from './binding'
 import type { Terminal } from './core'
-import { desktopBinding, desktopDirectory } from './desktop'
+import { desktopBinding, desktopDirectory, desktopSource } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
+import { macName } from './mac-name'
 import { onePerSession } from './one-per-session'
 import { ownRowsOf, type OwnRow } from './scoped-actions'
 import type { OwnPoints } from './scoped-points'
@@ -98,6 +99,7 @@ type HerdrCatalogEntry = {
   unavailable?: ScopedUnavailableCause
   missing?: boolean
   hadReadable?: boolean
+  lastRead?: LastRead
   createdMs?: number
   homeMismatch?: boolean
   /** False for an agent whose terminal has no `inbox.session` label. All leaves it out, as the Herdr pane does. */
@@ -157,7 +159,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
   }
   const readOnlyKeys = new Set<SessionKey>()
   const notTakingPressesKeys = new Set<SessionKey>()
-  const degradedBySource = new Map<string, DegradedSource>()
+  const degradedBySource = new Map<string, DegradedSource & { quietSessionKeys: SessionKey[] }>()
 
   const herdrMembers = new Map<SessionKey, HerdrMember>()
   for (const [catalogId, { binding, entry }] of herdrEntries) {
@@ -168,14 +170,21 @@ export async function readSessions(opts: ListedSessions, now: number) {
     })
   }
 
-  const addDegraded = (source: Omit<DegradedSource, 'affectedSessionKeys' | 'since'>, sessionKey: SessionKey) => {
+  const addDegraded = (
+    source: Pick<DegradedSource, 'provider' | 'host' | 'cause' | 'why' | 'called'>,
+    sessionKey: SessionKey,
+    lastRead: LastRead | undefined,
+  ) => {
     const key = `${source.provider}\0${source.host}\0${source.cause}`
-    const prev = degradedBySource.get(key)
-    if (!prev) degradedBySource.set(key, { ...source, since: now, affectedSessionKeys: [sessionKey] })
-    else prev.affectedSessionKeys.push(sessionKey)
+    const known = degradedBySource.get(key) ?? { ...source, since: now, affectedSessionKeys: [], quietSessionKeys: [] }
+    known.affectedSessionKeys.push(sessionKey)
+    if (isQuiet(lastRead)) known.quietSessionKeys.push(sessionKey)
+    degradedBySource.set(key, known)
   }
-  const recordDegraded = (provider: SessionSummary['provider'], host: string, why: string, sessionKey: SessionKey) =>
-    addDegraded({ provider, host, cause: 'unreachable', why: why || 'Host disconnected.' }, sessionKey)
+  /** A source with no known session. The key it gets keeps it off every page but All sessions. */
+  const addUnreadSource = (source: Pick<DegradedSource, 'provider' | 'host' | 'called'>, why: string) =>
+    addDegraded({ ...source, cause: 'unreachable', why }, `${source.provider}:${source.host}:error`, undefined)
+  const mac = await macName()
 
   const localSummaries: SessionSummary[] = []
   await Promise.all([
@@ -205,7 +214,13 @@ export async function readSessions(opts: ListedSessions, now: number) {
 
       const addDegradedSession = (cause: DegradedSource['cause'], why: string) => {
         summaries.push(idleSummary())
-        addDegraded({ provider: 'herdr', host: entry.host, cause, why }, sessionKey)
+        addDegraded({ provider: 'herdr', host: entry.host, cause, why }, sessionKey, catalogRecord.lastRead)
+      }
+
+      const addUnreachable = (why: string) => {
+        const called = binding.machine === undefined ? { called: `Herdr on ${mac}` } : {}
+        const source = { provider: 'herdr', host: entry.host, cause: 'unreachable' as const, why, ...called }
+        addDegraded(source, sessionKey, catalogRecord.lastRead)
       }
 
       const handleMissing = (why: string) => {
@@ -257,7 +272,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
             now,
           }),
         )
-        recordDegraded('herdr', entry.host, entry.reason, sessionKey)
+        addUnreachable(entry.reason)
         return
       }
       if (unreadable !== undefined) {
@@ -337,7 +352,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
               now,
             }),
           )
-          recordDegraded('herdr', entry.host, error.message, sessionKey)
+          addUnreachable(error.message)
           return
         }
         addDegradedSession('read-failed', 'could not read session')
@@ -345,6 +360,8 @@ export async function readSessions(opts: ListedSessions, now: number) {
     }),
     desktopDirectory()
       .then(async desktop => {
+        for (const { host, called } of desktop.neverRead)
+          addUnreadSource({ provider: 'codex-desktop', host, called }, 'The Codex app has not answered yet.')
         await Promise.all(
           desktop.entries.map(async entry => {
             knownSessionIds.add(entry.session)
@@ -352,7 +369,8 @@ export async function readSessions(opts: ListedSessions, now: number) {
             if (!binding) return
             const sessionKey = sessionKeyOf('codex-desktop', entry.host, entry.session)
             idByKey.set(sessionKey, entry.id)
-            if (entry.state === 'disconnected' || entry.state === 'unavailable') {
+            const { called, lastRead } = await desktopSource(entry.id)
+            const addWithoutRows = (state: SessionState, reason: string) =>
               summaries.push(
                 emptyFederatedSummary({
                   sessionKey,
@@ -365,12 +383,27 @@ export async function readSessions(opts: ListedSessions, now: number) {
                   role: 'standalone',
                   explicitParentKey: null,
                   nativeParentKey: null,
-                  state: 'unreachable',
-                  reason: entry.reason,
+                  state,
+                  reason,
                   now,
                 }),
               )
-              recordDegraded('codex-desktop', entry.host, entry.reason, sessionKey)
+            const addDegradedChat = (cause: 'unreachable' | 'read-failed', why: string) => {
+              addWithoutRows(cause === 'unreachable' ? 'unreachable' : 'idle', why)
+              const source = { provider: 'codex-desktop', host: entry.host, cause, why, called }
+              addDegraded(source, sessionKey, lastRead)
+            }
+            if (entry.state === 'ended') {
+              readFailedKeys.push(sessionKey)
+              addWithoutRows('ended', entry.reason)
+              return
+            }
+            if (entry.state === 'disconnected') {
+              addDegradedChat('unreachable', entry.reason)
+              return
+            }
+            if (entry.state === 'unavailable') {
+              addDegradedChat('read-failed', entry.reason)
               return
             }
             try {
@@ -402,32 +435,17 @@ export async function readSessions(opts: ListedSessions, now: number) {
                 }),
               )
             } catch (error) {
-              const why = error instanceof Error ? error.message : 'The desktop Inbox could not be read.'
-              summaries.push(
-                emptyFederatedSummary({
-                  sessionKey,
-                  sessionId: entry.session,
-                  provider: 'codex-desktop',
-                  client: 'codex',
-                  host: entry.host,
-                  name: entry.name,
-                  agent: entry.agent,
-                  role: 'standalone',
-                  explicitParentKey: null,
-                  nativeParentKey: null,
-                  state: 'unreachable',
-                  reason: why,
-                  now,
-                }),
+              addDegradedChat(
+                'read-failed',
+                error instanceof Error ? error.message : 'The desktop Inbox could not be read.',
               )
-              recordDegraded('codex-desktop', entry.host, why, sessionKey)
             }
           }),
         )
       })
       .catch(error => {
         const why = error instanceof Error ? error.message : 'Desktop sessions unavailable.'
-        recordDegraded('codex-desktop', 'desktop', why, 'codex-desktop:desktop:error')
+        addUnreadSource({ provider: 'codex-desktop', host: 'desktop', called: `the Codex app on ${mac}` }, why)
       }),
     bridgeLocalProvider
       .list()
@@ -436,7 +454,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
       })
       .catch(error => {
         const why = error instanceof Error ? error.message : 'Local sessions unavailable.'
-        recordDegraded('local', 'local', why, 'local:local:error')
+        addUnreadSource({ provider: 'local', host: 'local', called: `the sessions saved on ${mac}` }, why)
       }),
   ])
 
