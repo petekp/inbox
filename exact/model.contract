@@ -33,11 +33,11 @@ shape OptionLine
   body: InlineSpan[]
   reason: InlineSpan[]
 
+// A comment under its pull request's row. `saidOnRow` says that the row alone tells how the press went that sent it.
 shape CommentLine
   id: string
   mark: string
   color: string
-  // Whether the row of its pull request alone says how the press went that sent this comment.
   saidOnRow: bool
 
 shape Row
