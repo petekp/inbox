@@ -27,7 +27,11 @@ members App
       replyId = ""
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
       navigationRevision = navigationRevision + 1
-  action reopenGoalField
+  // The person has read that the goal changed, so Save then replaces the goal the page shows.
+  state refusedGoalDraft = ""
+  derive isGoalReplaceable = activeDraft.key == inbox.statusGoalKey or activeDraft.id == refusedGoalDraft
+  action goalSendFailed
+    refusedGoalDraft = savesGoal ? submittedDraft : ""
     if isGoalFieldClosed and submittedSession == selectedSession and replyId == ""
       replyId = submittedDraft
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=submittedDraft)])

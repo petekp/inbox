@@ -209,6 +209,7 @@ members App
       submittedRow = row
       savesGoal = false
       closedGoalDraft = ""
+      refusedGoalDraft = ""
       submittedRevision = 0
       pressError = ""
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)
@@ -295,7 +296,7 @@ members App
         drafts = nextDrafts
         send stored = saveDrafts(nextDrafts)
       send forgotten = forgetPending(receiptId, false)
-      reopenGoalField()
+      goalSendFailed()
       savesGoal = false
       submittedDraft = ""
       submittedText = ""
@@ -318,6 +319,7 @@ members App
       send forgotten = forgetPending(receiptId, true)
       goalSettles = savesGoal and not isTypedGoalShown and not isGoalFieldClosed
       closedGoalDraft = ""
+      refusedGoalDraft = ""
       hasGoalWaited = false
       continueSettles = submittedRow == "session"
       savesGoal = false

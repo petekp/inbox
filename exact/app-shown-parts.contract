@@ -1,5 +1,5 @@
 use idsKey, terminalReceipt from "./model.contract"
-use statusBlockParts, statusBlocks from "./status-blocks.contract"
+use hasSettled, statusBlockParts, statusBlocks from "./status-blocks.contract"
 
 // A part's name starts with its session and the tab that draws it, or `any` when every tab does.
 fn isOnPage(part: string, session: string, tab: string): bool = part.startsWith(`${session} any `) or part.startsWith(`${session} ${tab} `)
@@ -15,7 +15,8 @@ members App
   derive shownBanners = [readError != "" ? "read" : "", shownActionError != "" ? "press" : "", shownReceiptError != "" ? "receipt" : ""].filter(b => b != "").concat(matchingInbox ? inbox.banners.map(b => b.id) : [])
   derive shownResults = inbox.prLines.filter(p => p.feedback != "").map(p => p.id)
   derive replyPart = `${replyIsDetached ? "any" : nav.tab} reply ${replyId}`
-  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : ""].filter(p => p != "").concat(inbox.statusRows.concat(inbox.statusSuggested.steps).map(s => `status line ${s.id}`)).concat(matchingInbox ? statusBlockParts(inbox, drawnNote, isGoalBarShown) : []).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
+  derive blockParts = matchingInbox ? statusBlockParts(inbox, drawnNote, isGoalBarShown) : []
+  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
   derive partsKey = idsKey(shownParts)
   // Rows slide as one box only when a part above them comes or goes. That box holds every row, so sliding it is slow.
   derive hasPartAbove = shownBanners.length > 0 or connectionLabel != "Connected" or (matchingInbox and inbox.readOnly) or replyPlan.lines.length > 0 or (replyVisible and (replyIsDetached or replyIsGoal))
@@ -46,14 +47,17 @@ members App
   derive isListedOpening = arrivingParts.includes(`${selectedSession} any listed ${openListed}`)
   derive arrivingBanners = shownBanners.filter(b => arrivingParts.includes(`${selectedSession} any banner ${b}`))
   derive arrivingResults = shownResults.filter(r => arrivingParts.includes(`${selectedSession} prs result ${r}`))
-  derive drawnBlocks = statusBlocks(inbox, drawnNote, settledParts.filter(p => p.startsWith(`${selectedSession} `)).map(p => p.slice(selectedSession.length + 1)))
+  derive settledHere = settledParts.filter(p => p.startsWith(`${selectedSession} `)).map(p => p.slice(selectedSession.length + 1))
+  derive hasSettledStatus = hasSettled(settledHere)
+  derive drawnBlocks = statusBlocks(inbox, drawnNote, settledHere)
   derive isSavedOpening = arrivingParts.includes(`${selectedSession} any saved`)
   task partsDrawn when idsKey(drawnParts) != partsKey key=partsKey
     after(120, noteDrawnParts)
   action noteDrawnParts
     hasHeld = holds
     drawnParts = shownParts
-    settledParts = settledParts.filter(p => shownParts.includes(p) or isElsewhere(p, selectedSession, nav.tab))
+    // A Status page that has just opened is settled at once, so what a press then brings waits for its space.
+    settledParts = settledParts.filter(p => shownParts.includes(p) or isElsewhere(p, selectedSession, nav.tab)).concat(hasSettledStatus ? [] : blockParts.map(p => `${selectedSession} ${p}`))
   task partsSettled when hasHeld or arrivingParts.length > 0 key=partsKey
     after(600, noteSettledParts)
   action noteSettledParts

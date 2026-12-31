@@ -23,6 +23,8 @@ type StatusOptions = {
     version: string
     /** When the goal shown was set and when the last undone start was, so a Start or an Undo that comes back is a new press. */
     goalSetAt: readonly (number | null)[]
+    /** When the last press on the goal was, so a Remove, or its Undo, that comes back is a new press. */
+    goalPressedAt: number | null
     allowed: Map<string, AllowedAction>
     actions: readonly string[]
   }
@@ -67,7 +69,8 @@ export function projectStatus(
     if (!command || !press) return result
     const supported = command.actions.includes(press.action) && command.actions.includes('remove-goal')
     const isStartOrUndo = press.action === 'start-goal' || press.action === 'undo'
-    const drawnFor = isStartOrUndo ? command.goalSetAt : []
+    const isRemoveOrRestore = press.action === 'remove-goal' || press.action === 'restore-goal'
+    const drawnFor = isStartOrUndo ? command.goalSetAt : isRemoveOrRestore ? [command.goalPressedAt] : []
     const token = createHash('sha256')
       .update(JSON.stringify([command.binding, command.version, press, ...drawnFor]))
       .digest('hex')

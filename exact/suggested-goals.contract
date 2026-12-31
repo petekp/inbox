@@ -19,6 +19,10 @@ component SuggestedChoices
   action setAnother(a: StatusAction)
     if not (a.disabled or pending or readOnly)
       onItem(a)
+  // A `disabled` button is drawn at half strength, and a press would flash it.
+  action pickAnother(a: StatusAction, event: MouseEvent)
+    if not pending
+      onAction(a, event)
   view
     column gap=6 padding="4px 16px 0 16px" animation=rowPanelEntry(reduced, isNew, waits) -exact-exit-animation=rowExit(reduced)
       row gap=8 padding-top=4
@@ -30,7 +34,7 @@ component SuggestedChoices
       column gap=8 align-items="start"
         for a in suggested.others key=(a.target != "" ? a.target : a.action)
           if a.action == "toggle-fold"
-            button press=onAction(a) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 text-align="left" testId="suggested-other"
+            button press=pickAnother(a) aria-disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 text-align="left" testId="suggested-other"
               :hover
                 background-color="transparent"
               :active

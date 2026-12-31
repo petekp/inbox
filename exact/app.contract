@@ -80,7 +80,7 @@ component App
   derive selected = openListed == "" ? expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed) : ""
   derive activeDraft = draftFor(drafts, replyId)
   derive draft = isSubmittedText and not replyIsGoal ? "" : activeDraft.text
-  derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? goalKeyFor(inbox, activeDraft.start) : "") : replyKey(inbox, activeDraft.row)
+  derive liveReplyKey = activeDraft.row == "goal" ? (isGoalReplaceable ? goalKeyFor(inbox, activeDraft.start) : "") : replyKey(inbox, activeDraft.row)
   derive replyOpen = replyId != "" and activeDraft.session == selectedSession and draftsLoaded
   derive replyIsGoal = activeDraft.row == "goal"
   derive receiptWaiting = submittedSession == selectedSession and receiptId != "" and not failed(receipt) and (receipt.id != receiptId or receipt.state == "" or receipt.state == "submitted")
