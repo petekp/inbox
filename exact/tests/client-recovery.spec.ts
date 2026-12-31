@@ -331,6 +331,39 @@ test('a restarted client keeps pending replies separate through a failure and a 
   }
 })
 
+test('a typed goal that waits behind later goal presses gives its words back when its send fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-typed-goal-'))
+  try {
+    const storage = diskStorage(root)
+    const session = 'a'.repeat(64)
+    const draft = {
+      id: session + ':goal',
+      session,
+      row: 'goal',
+      key: 'b'.repeat(64),
+      title: 'Goal',
+      version: '',
+      start: '',
+    }
+    const typed = { session, row: 'goal', key: draft.key, draft: draft.id, text: 'Ship it', revision: 1 }
+    await storeDrafts(storage, [{ ...draft, text: 'Ship it', revision: 1 }])
+    const sent = await prepareSubmission(storage, typed)
+    const removed = await prepareSubmission(storage, { session, row: 'goal', key: 'c'.repeat(64), draft: '', text: '' })
+    if (sent.kind !== 'send' || removed.kind !== 'send') throw new Error('Missing goal press')
+
+    const waiting = await nextRecovery(storage, session, removed.action.id, async () => 'submitted')
+    expect(waiting.typedGoals.map(g => [g.id, g.text])).toEqual([[sent.action.id, 'Ship it']])
+    expect(waiting.queued).toEqual([])
+
+    await storeDrafts(storage, [{ ...draft, text: '', revision: 2 }])
+    await settlePending(storage, sent.action.id, false)
+    const [restored] = await loadSavedDrafts(storage, async () => ({ entries: [] }))
+    expect(restored?.text).toBe('Ship it')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test.each(['', '  \n'])(
   'a refusal restores a reply after a blank edit of %j and leaves other edits intact',
   async text => {

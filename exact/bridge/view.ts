@@ -167,6 +167,8 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     findsBadge: '',
     prsBadge: '',
     statusVersion: '',
+    statusGoalId: 'goal',
+    statusNameId: 'name',
     statusGoalKey: '',
     statusSubmitLabel: '',
     statusLabel: '',
