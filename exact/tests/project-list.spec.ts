@@ -121,11 +121,13 @@ test('a question put away keeps its place, with the space of its Undo, while the
     setSystemTime(at)
     await heartbeat({ session: SCOPE_ALL_ID, id: 'device-using-the-list', listActive: true })
   }
-  await useAt(start + SETTLED_MS - 500)
-  await useAt(start + SETTLED_MS)
+  await useAt(start + SETTLED_MS - 100)
+  setSystemTime(start + SETTLED_MS + 1000)
+  expect((await all('device-using-the-list')).projects.length).toBe(1)
+  await useAt(start + SETTLED_MS + 1100)
   const held = rowOf(lineOf((await all('device-using-the-list')).projects, 'ferry'))
   expect(held.actions).toMatchObject([{ label: 'Undo', emphasis: 'spent', disabled: true }])
-  setSystemTime(start + SETTLED_MS + FOLD_QUIET_MS)
+  setSystemTime(start + SETTLED_MS + 1100 + 2 * FOLD_QUIET_MS)
   expect((await all('device-using-the-list')).projects).toEqual([])
 })
 

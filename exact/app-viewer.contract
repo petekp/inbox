@@ -1,4 +1,4 @@
-use isMeasured, isReadable, statusSampleVersion, ViewerAck from "./model.contract"
+use isMeasured, isReadable, settledRows, statusSampleVersion, ViewerAck from "./model.contract"
 
 members App
   state visibleStatus: string[] = []
@@ -26,6 +26,17 @@ members App
     after(500, sampleStatus, wait=scrollend)
   task statusMoved when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown and interaction > 0 key=`${interaction}:${viewport.width}`
     after(500, sampleStatus, wait=scrollend)
+  derive hasPrDue = inbox.prLines.filter(line => line.controls.filter(c => c.command == "undo").length > 0).length > 0
+  derive hasRowDue = matchingInbox and (hasPrDue or settledRows(inbox).length > 0)
+  state pointedAt = 0
+  // The pointer reports each step of a move, so one count stands for the next 400 ms. It counts only while a row waits to
+  // leave the list, since each count sends the helper a heartbeat.
+  action pointed
+    let now = performanceNow()
+    let isNewMove = now - pointedAt >= 400
+    if hasRowDue and isNewMove
+      pointedAt = now
+      interaction = interaction + 1
   action interacted
     let startingInput = not recentInput
     recentInput = true

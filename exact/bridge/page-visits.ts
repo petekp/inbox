@@ -1,5 +1,5 @@
 import { keepsShownOrder, type ShownOrder } from '../../core/view/scoped-cards'
-import { withListInput, type ListInput } from '../../core/view/timing'
+import { withReportedInput, type ListInput } from '../../core/view/timing'
 
 type Tab = 'asks' | 'findings'
 
@@ -53,7 +53,7 @@ export function usedBy(
   const visit = visits.get(viewer)
   if (visit?.pageId !== id) return
   visit.touchedAt = now
-  if (isListActive) visit.listInput = withListInput(visit.listInput, now)
+  if (isListActive) visit.listInput = withReportedInput(visit.listInput, now)
 }
 
 /** The person's input on the list of page `id` at device `viewer`, or null when none is known. */

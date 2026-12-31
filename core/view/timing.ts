@@ -82,6 +82,17 @@ export function withListInput(input: ListInput | null, at: number): ListInput {
   return isSameRun ? { ...input, last: Math.max(at, input.last) } : { since: at, last: at }
 }
 
+/**
+ * How long a report of input from another device counts past its time. The device reports twice a second while the person
+ * uses its list, and over a slow link two reports can come more than `FOLD_QUIET_MS` apart.
+ */
+const REPORT_LATE_MS = 500
+
+/** `input` with one more report, at `at`, that the person uses the list on another device. */
+export function withReportedInput(input: ListInput | null, at: number): ListInput {
+  return { ...withListInput(input, at), last: at + REPORT_LATE_MS }
+}
+
 /** `input` as the pointer moves onto the Status page's note, or off it, at `at`. */
 export function withPointerOnNote(input: ListInput | null, isOnNote: boolean, at: number): ListInput {
   const { since, last } = withListInput(input, at)
