@@ -1,10 +1,13 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { UiState } from '../../core/view/ui-controller-types'
 import { visible } from '../../core/view/ui-controller-tabs'
+import type { CachedSession } from './cached-session'
 import type { ReadHooks } from './entry-reads'
 import type { LookContext } from './look-presses'
+import { choosesAnew } from './opening-tab'
 import type { PaneContext } from './paint-context'
 import type { PanePages } from './pane-pages'
+import { isPast, LONGEST_READ_MS } from './read-wait'
 import type { HomeKey } from './session-homes'
 import type { SessionPage } from './session-page'
 
@@ -23,17 +26,11 @@ const APP_HIDDEN_PAGE_MS = 2_000
 /** How long after a hidden page the next turn is any pane's. */
 const UNUSED_TURN_MS = 4_000
 
-/** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
-const LONGEST_READ_MS = 3_000
-
 /** How long after the pane comes back into sight All can still take its order anew, for the reads that begin then. */
 const RETURN_ARRANGE_MS = 1_000
 
 /** What a page shows: one session, rows of many, as All and a coordinator's page do, or neither, as Help. */
 type Shows = SessionKey | 'list' | null
-
-/** Whether `ms` have passed since `at`. A clock that was set back counts as past. */
-const isPast = (at: number, ms: number, now: number): boolean => Math.abs(now - at) >= ms
 
 /**
  * Whether the person can see the pane. Herdr draws no hidden pane and does not say when it hides one, and as the pane
@@ -63,6 +60,10 @@ export class PaneSight {
   private returns = { made: 0, shown: 0 }
   private cameAt = 0
   private drawnAt = 0
+  /** When a look last found the pane in the window in use, showing all that it asked Herdr to draw. */
+  private seenAt = 0
+  /** Whether the page now opens on another tab than the one of the picture Herdr shows first. */
+  private isPictureOld = false
   private isAway = false
   /** Whether the person pressed, moved or scrolled in the pane since it was last hidden, and so knows its rows' order. */
   private isInUse = false
@@ -99,7 +100,7 @@ export class PaneSight {
   }
 
   /** `isSortedAfresh` for a page that holds still once the person looks at it: not after its first moments back. */
-  private isArrangedAgain(now: number): boolean {
+  isArrangedAgain(now: number): boolean {
     return this.isSortedAfresh && (this.isOut || !isPast(this.cameAt, RETURN_ARRANGE_MS, now))
   }
 
@@ -127,6 +128,16 @@ export class PaneSight {
     }
 
     return !isDrawDue && (isLeft || (this.isOut && isInFront))
+  }
+
+  /** The pane is in front in the window the person uses. They can read a page that nothing draws anew for minutes. */
+  inUse(now: number): void {
+    if (!this.isOut && this.drawDueSince === null) this.seenAt = now
+  }
+
+  /** The hidden pane's page moved to another tab, so its next picture waits for no turn. */
+  tabMoved(): void {
+    this.isPictureOld = true
   }
 
   private wasHidden(): void {
@@ -159,19 +170,24 @@ export class PaneSight {
    * Whether the hidden pane may work out a page now. The pane that waits longest goes first, or any pane once that one
    * let its turn pass, as when it was closed. A page from a time still to come was before the clock was set back.
    * `isPlaced` asks Herdr for its list of panes, so it runs only for a pane whose turn has come. One that is not placed
-   * leaves the turn to another, and waits as after a page.
+   * leaves the turn to another, and waits as after a page. A page that moved to another tab comes at once.
    */
   takesHiddenPage(now: number, isPlaced: () => boolean): boolean {
     if (this.pageAt > now) this.pageAt = -Infinity
-    if (!this.isOut || !isPast(this.pageAt, HIDDEN_PAGE_MS, now)) return false
-    PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt)
-    const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now)
-    if (!isFirst || !isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now)) return false
+    if (!this.isOut || !(this.isPictureOld || this.isTurn(now))) return false
+    this.isPictureOld = false
     this.pageAt = now
     PaneSight.longestWaitFrom = Infinity
     if (!isPlaced()) return false
     PaneSight.hiddenPageAt = now
     return true
+  }
+
+  private isTurn(now: number): boolean {
+    if (!isPast(this.pageAt, HIDDEN_PAGE_MS, now)) return false
+    PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt)
+    const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now)
+    return isFirst && isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now)
   }
 
   /** Has the pages that show one of `keys` stay at rest until its read, just started, ends, for `LONGEST_READ_MS` at most. */
@@ -253,7 +269,7 @@ export class PaneSight {
         return [id, isUnseen ? { ...row, shownAt: null } : row]
       }),
     )
-    return visible({ ...ui, newRows }, false, this.drawnAt)
+    return visible({ ...ui, newRows }, false, Math.max(this.drawnAt, this.seenAt))
   }
 }
 
@@ -269,7 +285,11 @@ type Look = {
   isOnScreen(): boolean
   /** Takes what Herdr lists now, and turns to the page for it. */
   track(cx: PaneContext): void
-  scopes: { refresh(cx: LookContext): void; provider: { live: { sessionKey: SessionKey }[] } }
+  scopes: {
+    refresh(cx: LookContext): void
+    provider: { live: { sessionKey: SessionKey }[]; entryOf(key: SessionKey): CachedSession | undefined }
+    runBy(key: SessionKey): { readonly typing: string | null }
+  }
 }
 
 /** What on `pages` keeps rows in place while the person can see them: the page's session, and its lists. */
@@ -284,10 +304,21 @@ export function hide({ sight, shownNext }: Pick<Look, 'sight' | 'shownNext'>): v
 }
 
 /** Takes a look at whether the person sees the pane, whose tab shows its own terminal's session again once they go to another. */
-export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContext): void {
+export function lookAtPane(
+  look: Look,
+  { focusedTab, isWindowInUse }: { focusedTab: string | null; isWindowInUse: boolean },
+  cx: LookContext,
+): void {
   const { sight, tab } = look
-  if (sight.looked(look.isOnScreen())) cx.notify()
+  const now = Date.now()
+  const isInFront = look.isOnScreen()
+  if (sight.looked(isInFront)) cx.notify()
+  if (isInFront && isWindowInUse) sight.inUse(now)
   if (sight.isOut && look.shownNext.page.ui.isVisible) hide(look)
+  if (sight.isOut && choosesAnew(look, now)) {
+    sight.tabMoved()
+    cx.notify()
+  }
   if (focusedTab === null || tab === null || !sight.wentAway(tab, focusedTab)) return
   look.nextPages().leaveTab(cx)
   cx.notify()
@@ -324,11 +355,10 @@ function readAllAtRest(look: Look, cx: PaneContext): void {
 /** Runs as the pane comes back into sight, before its next page is worked out. */
 export function cameBack(look: Look, cx: PaneContext): void {
   const { shownNext } = look
-  const { page } = shownNext
-  const { opensOnAsks } = page.ui
+  const now = Date.now()
   hide(look)
-  for (const shown of holdersOn(shownNext)) shown.ui = visible(shown.ui, true, Date.now())
-  page.ui = { ...page.ui, opensOnAsks }
+  choosesAnew(look, now)
+  for (const shown of holdersOn(shownNext)) shown.ui = visible(shown.ui, true, now)
   cx.timer.after(0, own => readAllAtRest(look, own))
 }
 

@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { GH_TIMEOUT_MS } from '../core/domain/gh'
 import { w, world } from './hooks-world'
-import { click, PANE, promptIn } from './hooks-helpers'
+import { click, PANE, promptIn, watchFor } from './hooks-helpers'
 import { PRS_HIDDEN_REFRESH_MS } from '../core/runtime/host-prs'
 import { PR_POLL_MS } from '../core/domain/pr-fetch'
 import { PR_SHARED_MS } from '../core/domain/pr-fetch'
@@ -234,7 +234,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     expect(await pane.find({ text: /Linked work/ })).toBeDefined()
     isFailing = true
-    await clock.advance(3 * 60_000)
+    await (surface === 'desktop' ? watchFor(pane, clock, 3 * 60_000) : clock.advance(3 * 60_000))
     await clock.settle()
 
     type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }

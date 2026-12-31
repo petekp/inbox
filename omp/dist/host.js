@@ -7715,6 +7715,17 @@ function hasResponded(last, entry) {
     return false;
   return last.asked === undefined || entry === null || last.asked === askedOf(entry);
 }
+var ASKS_ABOUT_ROW = new Set(["explain", "compare", "discuss"]);
+function isAnswered(last, entry) {
+  const press = pressesOf(last).find(isMessagePress);
+  if (press === undefined || !hasResponded(last, entry))
+    return false;
+  const state = press.delivery?.state ?? "arrived";
+  if (state === "held" || state === "queued")
+    return true;
+  const hasMoreToAnswer = entry !== null && hasUnansweredPoint(entry);
+  return state === "arrived" && !ASKS_ABOUT_ROW.has(press.action) && !hasMoreToAnswer;
+}
 
 // ../core/domain/point-sends.ts
 var sendsOf = (last) => [
@@ -8646,6 +8657,7 @@ function pendingDeliveryAt(last, now) {
     return null;
   return isQueuedAt(last, now) ? "queued" : "sending";
 }
+var TAB_KEPT_MS = 60000;
 var FOLD_QUIET_MS = 1000;
 function withListInput(input, at) {
   const isSameRun = input !== null && (input.isOnNote || at - input.last < FOLD_QUIET_MS);
@@ -12141,6 +12153,7 @@ function prTabHoldSince(f) {
   return f?.is === "working" && f.isHandoff === true ? null : pressUnderWaySince(f);
 }
 var isWaiting = (f) => f.is === "working" || f.is === "sending" || f.is === "queued";
+var isMessageUnderWay = (f) => f !== null && (isWaiting(f) || f.is === "local" && f.talkOutSince !== undefined);
 function shownOf(statuses) {
   const [newest] = statuses;
   if (newest === undefined || newest.f.is === "local")
@@ -18687,7 +18700,7 @@ function freshUi(config, tab = "needsYou") {
     isVisible: true,
     isOpening: false,
     opensOnAsks: false,
-    isFirstOpen: false,
+    leftAt: null,
     rowsSeen: {},
     heldArrivals: {},
     newRows: {},
@@ -19396,19 +19409,24 @@ function shownTab(ui, tab, now) {
     timesAway: isChanged ? firstTimesAway(ui.isVisible, now) : ui.timesAway,
     typing: isChanged ? null : ui.typing,
     pointsPage: isChanged ? null : ui.pointsPage,
+    opensOnAsks: false,
     heldArrivals: {},
     heldClose: isChanged ? {} : ui.heldClose,
     newRows
   };
 }
-function opened(ui, now, isFirst = false) {
+var isTabLetGo = ({ leftAt }, now) => leftAt === null || Math.abs(now - leftAt) >= TAB_KEPT_MS;
+var leftAtOf2 = (ui, now) => {
+  const isSeen = ui.isVisible && ui.shownSince !== null && ui.shownSince <= now;
+  return isSeen ? now : ui.leftAt;
+};
+function opened(ui, now) {
   return {
     ...ui,
     shownSince: now,
     timesAway: firstTimesAway(ui.isVisible && !ui.isHelpShown, now),
     isOpening: true,
-    opensOnAsks: true,
-    isFirstOpen: isFirst,
+    opensOnAsks: isTabLetGo(ui, now),
     rowsSeen: {},
     newRows: {},
     closedSeen: {},
@@ -19416,9 +19434,10 @@ function opened(ui, now, isFirst = false) {
     heldArrivals: {}
   };
 }
-function closed(ui) {
+function closed(ui, now) {
   return {
     ...ui,
+    leftAt: leftAtOf2(ui, now),
     shownSince: null,
     timesAway: [],
     typing: null,
@@ -19426,7 +19445,6 @@ function closed(ui) {
     isHelpShown: false,
     isOpening: false,
     opensOnAsks: false,
-    isFirstOpen: false,
     listInput: null,
     heldArrivals: {},
     heldClose: {}
@@ -19448,8 +19466,11 @@ function helpShown(ui, isShown, now) {
 function visible(ui, isVisible, now) {
   if (ui.isVisible === isVisible)
     return ui;
-  const next = { ...ui, isVisible };
-  return isVisible ? { ...backInSight(next, now), opensOnAsks: true } : outOfSight(next, now);
+  const next = { ...ui, isVisible, leftAt: leftAtOf2(ui, now) };
+  return isVisible ? { ...backInSight(next, now), opensOnAsks: isTabLetGo(ui, now) } : outOfSight(next, now);
+}
+function inSight(ui, view, now) {
+  return ui.isVisible && ui.opensOnAsks && hasAsksWaiting(ui, view) ? openingMove(ui, view, now) : withCommands(ui);
 }
 function seenClosed(ui, view, now) {
   const seen = {};
@@ -19503,17 +19524,23 @@ function recordTabs(ui, view, host, now) {
     added: recorded.added
   };
 }
-var hasAsksWaiting = (view) => view.needsYou.count > 0;
+var hasWaitingAsk = (view) => {
+  const hasAnswer = (row) => row.type !== "pr" && isAnswered(view.lastActions[row.id], row.item);
+  const rows = needsYouRows(view).filter((row) => !isMessageUnderWay(row.feedback) && !hasAnswer(row));
+  return waitingCount(rows) > 0;
+};
+var hasAsksWaiting = (ui, view) => ui.host.runAsks === "waiting" || hasWaitingAsk(view);
 function openingMove(ui, view, now) {
-  const settled = { ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false };
+  const settled = { ...ui, isOpening: false, opensOnAsks: false };
   const isFree = !ui.isHelpShown && writingOn(ui) === null;
-  const isOnRowTab = isRowTab(ui.tab) && isFree;
-  const isOnFirstStatus = ui.tab === "overview" && ui.isFirstOpen && isFree;
-  if (!isOnRowTab && !isOnFirstStatus)
+  if (!isFree)
     return withCommands(settled);
-  if (ui.opensOnAsks && ui.tab !== "needsYou" && hasAsksWaiting(view))
+  const isOnAsksIfWaiting = ui.opensOnAsks && ui.tab !== "needsYou";
+  if (isOnAsksIfWaiting && hasAsksWaiting(ui, view))
     return moveTo(settled, "needsYou", now);
-  if (!isOnRowTab || !ui.isOpening || !isShownEmpty(ui, view, ui.tab))
+  if (isOnAsksIfWaiting && ui.host.runAsks === "unread")
+    return withCommands({ ...settled, opensOnAsks: true });
+  if (!isRowTab(ui.tab) || !ui.isOpening || !isShownEmpty(ui, view, ui.tab))
     return withCommands(settled);
   const to = followTo(ARRIVAL_TABS, ui.tab, true, { ...openRowIds(view), prs: [] });
   return to === null ? withCommands(settled) : moveTo(settled, to, now);
@@ -19540,7 +19567,7 @@ function follow(ui, view, added, now) {
 }
 function readTabs(ui, view, added, now) {
   if (ui.host.keepsTab)
-    return withCommands({ ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false, heldArrivals: {} });
+    return openingMove({ ...ui, isOpening: false, heldArrivals: {} }, view, now);
   if (!ui.isOpening && !ui.opensOnAsks)
     return follow(ui, view, added, now);
   const opening = openingMove(ui, view, now);
@@ -19936,7 +19963,7 @@ function restoredUi(ui) {
     repliedOn: null,
     isOpening: false,
     opensOnAsks: false,
-    isFirstOpen: false
+    leftAt: ui.leftAt ?? null
   };
 }
 function read(ui, view, host, now) {
@@ -19990,9 +20017,9 @@ function foldStatus(ui, view, id, isOpen, now) {
 function handle(ui, view, e, now) {
   switch (e.type) {
     case "opened":
-      return withCommands(opened(ui, now, e.isFirst === true));
+      return withCommands(opened(e.leftAt === undefined ? ui : { ...ui, leftAt: e.leftAt }, now));
     case "closed":
-      return withCommands(closed(ui));
+      return withCommands(closed(ui, now));
     case "reset":
       return withCommands({ ...resetUi(ui, now), sentReplies: ui.sentReplies });
     case "demo":
@@ -20000,7 +20027,7 @@ function handle(ui, view, e, now) {
     case "read":
       return read(ui, view, e.host, now);
     case "visible":
-      return withCommands(visible(ui, e.isVisible, now));
+      return inSight(visible(ui, e.isVisible, now), view, now);
     case "show-tab":
       return withCommands(shownTab(ui, e.tab, now), { kind: "tab-shown", tab: e.tab, startsOver: false });
     case "show-help":

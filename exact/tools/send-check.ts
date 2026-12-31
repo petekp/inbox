@@ -10,6 +10,7 @@ import { startFixture, type FixtureFetch } from '../tests/fixture-server'
 import type { BrowserContext, Locator, Page } from './browser-page'
 import { checkHeldReplies } from './held-replies-check'
 import { missingCompilerTool } from './missing-tools'
+import { checkOpeningTab } from './opening-tab-check'
 import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
 import { prepareClient } from './prepare-client'
 import { rewriteWebStyles } from './web-styles'
@@ -425,6 +426,7 @@ async function checkSend(): Promise<void> {
         },
       ),
     )
+    await within(PAGE_LIMIT_MS, 'Choosing the tab a session opens on', checkOpeningTab(context, page, fixture))
   } catch (error) {
     const shown = await within(5_000, 'Reading the page', page.locator('body').innerText()).catch(String)
     console.error(['Errors in the page:', ...pageErrors, '', 'Text on the page:', shown.slice(0, 2_000), ''].join('\n'))

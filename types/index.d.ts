@@ -1431,8 +1431,10 @@ export type HostFacts = {
   /** Something in the Asks tab's place waits on the person: a stop, an unreadable conversation, a host not heard. */
   hasAsksBlocker: boolean
   lastTypedMessageAt: number | null
-  /** No read moves the person to another tab, as on a coordinator's page, whose tabs hold other sessions' rows too. */
+  /** Rows that arrive move the person to no other tab, as on a coordinator's page, whose tabs hold other sessions' rows too. */
   keepsTab?: boolean
+  /** Whether a row of a session the coordinator runs waits, or `unread` when one not read yet may have one. */
+  runAsks?: 'waiting' | 'unread' | 'none'
 }
 
 export type InputKind = 'click' | 'key'
@@ -1484,9 +1486,10 @@ export type UiState = {
   timesAway: { from: number; to: number | null }[]
   isVisible: boolean
   isOpening: boolean
+  /** The next read moves to Asks if a row waits there. */
   opensOnAsks: boolean
-  /** The look opened with no tab the person chose, so its Status page gives way to Asks too. */
-  isFirstOpen: boolean
+  /** When the person last left the look, or null when they never did. */
+  leftAt: number | null
   rowsSeen: Partial<Record<Tab, string[]>>
   heldArrivals: Partial<Record<Tab, string[]>>
   /** Each new row's tab, and when its tab first showed it, or null until then. */

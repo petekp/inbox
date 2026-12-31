@@ -3,7 +3,75 @@ use Place, placeFor, toggled, sessionName, sessionPath, sessionTab, settledRows,
 // As `withOnePicked` in `core/view/suggested-goals.ts`: Status leads with one suggested goal, so a press on one lets go of the one before.
 fn withOnePicked(folds: string[], id: string): string[] = id.startsWith("suggested-goal:") ? folds.filter(f => f == id or not f.startsWith("suggested-goal:")) : folds
 
+// As `TAB_KEPT_MS` in `core/view/timing.ts`.
+fn tabKeptMs(): number = 60000
+fn placeLeft(places: Place[], id: string, at: number): Place[] = places.map(p => p.id == id ? Place(p, leftAt=at) : p)
+fn isTabLetGo(place: Place, tab: string, now: number): bool = tab != "asks" and place.reply == "" and (now < place.leftAt or now - place.leftAt >= tabKeptMs())
+
 members App
+  // True until the page that comes into view knows which tab it opens on. It draws no tab as chosen and no rows till then.
+  state choosingFor = ""
+  state isPageLeft = false
+  state lastInView = ""
+  derive isChoosingTab = not navigationLoaded or choosingFor == `${selectedSession}:${nav.tab}`
+  derive chosenTab = isChoosingTab ? "" : nav.tab
+  derive isPageVisible = page.visibilityState == "visible"
+  derive hasWaitingAsk = matchingInbox and inbox.asksBadge != ""
+  // A closed browser tab saves nothing as it goes, so a page in view saves again and again that the person is still there.
+  task placeInView when navigationLoaded and isPageVisible and not inSessions and nav.tab != "asks"
+    every(20000, stayHere)
+  // Saves only when the person was last here, so a page left open does not undo what another browser tab saved.
+  action stayHere
+    send navigationSaved = saveLeftAt(selectedSession, time.epochAtZero + performanceNow())
+  derive sessionInView = inSessions ? "" : selectedSession
+  task sessionLeft when navigationLoaded and lastInView != sessionInView key=sessionInView
+    after(1, leaveSession)
+  action leaveSession
+    places = placeLeft(places, lastInView, time.epochAtZero + performanceNow())
+    lastInView = sessionInView
+    navigationRevision = navigationRevision + 1
+  task pageLeft when navigationLoaded and current(page) and not isPageVisible and not isPageLeft
+    after(1, leavePage)
+  action leavePage
+    isPageLeft = true
+    if not inSessions
+      places = placeLeft(places, selectedSession, time.epochAtZero + performanceNow())
+    navigationRevision = navigationRevision + 1
+  // A browser shows a hidden page's last picture first, so the tab is let go while the page is still hidden.
+  task tabLetGo when isPageLeft and not isPageVisible and not isChoosingTab
+    after(60000, letGoTab)
+  task pageBack when isPageLeft and isPageVisible
+    after(1, comeBack)
+  action comeBack
+    isPageLeft = false
+    letGoTab()
+  action letGoTab
+    if not inSessions and not helpShown and top(nav).name != "points" and isTabLetGo(activePlace, nav.tab, time.epochAtZero + performanceNow())
+      choosingFor = `${selectedSession}:${nav.tab}`
+      // The list is empty while the tab is chosen, so its place is put back as the rows return.
+      scrollOwner = ""
+      restoredTop = 0
+  task tabRead when isChoosingTab and navigationLoaded and not inSessions and isPageVisible and not isPageLeft and ((matchingInbox and isBackRead) or isOffline or isCachedInbox or failed(inbox) or selectedSession == "")
+    after(1, settleTab)
+  task tabPicked when choosingFor != "" and not isChoosingTab
+    after(1, keepTab)
+  action keepTab
+    choosingFor = ""
+  task tabUnread when isChoosingTab and not inSessions and isPageVisible key=choosingFor
+    after(3000, settleTab)
+  action settleTab
+    if isChoosingTab
+      choosingFor = ""
+      if hasWaitingAsk and nav.tab != "asks" and activePlace.reply == "" and not helpShown and not inSessions
+        openOnAsks()
+      else
+        restoreRevision = restoreRevision + 1
+  action openOnAsks
+    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab="asks")])
+    nav = replace(select(nav, "asks"), sessionPath("asks", selectedSession))
+    scrollOwner = ""
+    restoreRevision = restoreRevision + 1
+    navigationRevision = navigationRevision + 1
   action restoreListLayout
     listRestore = listTop
     listReady = true
@@ -12,6 +80,9 @@ members App
   action restoreNavigation
     places = savedNavigation.places.map(p => Place(p, reply="", asksTop=0, statusTop=0, findsTop=0, prsTop=0))
     let nextSession = searchParam(top(nav), "session") != "" ? searchParam(top(nav), "session") : savedNavigation.selected
+    let keptPlace = placeFor(savedNavigation.places, nextSession)
+    let nextTab = nav.tab == "asks" and searchParam(top(nav), "session") == "" ? sessionTab(keptPlace.tab) : nav.tab
+    choosingFor = top(nav).name != "points" and isTabLetGo(Place(keptPlace, reply=""), nextTab, time.epochAtZero + performanceNow()) ? `${nextSession}:${nextTab}` : ""
     selectedSession = nextSession
     search = savedNavigation.search
     listTop = savedNavigation.listTop
@@ -21,15 +92,15 @@ members App
         if top(nav).name == "sessions"
           nav = back(nav)
       else if nextSession != "" and nav.tab == "asks"
-        let kept = placeFor(savedNavigation.places, nextSession)
-        let targetTab = sessionTab(kept.tab)
         pickingSession = false
-        nav = replace(select(nav, targetTab), sessionPath(targetTab, nextSession))
+        nav = replace(select(nav, nextTab), sessionPath(nextTab, nextSession))
     else
       pickingSession = false
     navigationLoaded = true
   action saveNavigation
-    send navigationSaved = saveNavigation(selectedSession, search, places, inSessions ? "sessions" : nav.tab, listTop)
+    let isInView = isPageVisible and not inSessions
+    let kept = isInView ? placeLeft(places, selectedSession, time.epochAtZero + performanceNow()) : places
+    send navigationSaved = saveNavigation(selectedSession, search, kept, inSessions ? "sessions" : nav.tab, listTop)
   action selectDefault
     let target = directory.entries.map(e => e.id).includes("scope:all") ? "scope:all" : directory.defaultId
     selectedSession = target
@@ -78,22 +149,20 @@ members App
     restoreRevision = restoreRevision + 1
     pickingSession = true
   action closeSessions
+    let opensOnAsks = isTabLetGo(activePlace, nav.tab, time.epochAtZero + performanceNow()) and hasWaitingAsk
     measureList()
     pickingSession = false
-    navigationRevision = navigationRevision + 1
-  action toggleSessions
-    keepPlace(places)
-    if inSessions
-      measureList()
-      pickingSession = false
+    if opensOnAsks
+      openOnAsks()
     else
-      helpShown = false
-      revealId = ""
-      listRestore = listTop
-      scrollOwner = ""
-      restoreRevision = restoreRevision + 1
-      pickingSession = true
+      navigationRevision = navigationRevision + 1
+  action toggleSessions
+    if inSessions
+      closeSessions()
+    else
+      openSessions()
   action pick(tab: string)
+    choosingFor = ""
     measureList()
     helpShown = false
     revealId = ""
@@ -132,7 +201,22 @@ members App
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=nextReply, folds=toggled(withOnePicked(activePlace.folds, id), id))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
-    openSession(id, sessionTab(placeFor(places, id).tab), "")
+    let kept = placeFor(places, id)
+    let keptTab = sessionTab(kept.tab)
+    let isShown = id == selectedSession and not inSessions
+    let isRead = id == selectedSession and isBackRead
+    let isLetGo = not isShown and isTabLetGo(kept, keptTab, time.epochAtZero + performanceNow())
+    openSession(id, keptTab, "")
+    if isLetGo
+      isBackRead = isRead
+      choosingFor = `${id}:${keptTab}`
+  action chooseSession(id: string)
+    // The app can start on its list with the session's own tab not drawn yet.
+    let isTabDrawn = nav.tab == sessionTab(activePlace.tab)
+    if id == selectedSession and inSessions and isTabDrawn
+      closeSessions()
+    else
+      selectSession(id)
   // A `session:` button's key holds the session's 64-character id, then the ask to open, if any.
   action goToAsk(key: string)
     openSession(key.slice(8, 72), "asks", key.slice(73))

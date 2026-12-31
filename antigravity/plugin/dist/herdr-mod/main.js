@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T11:23:20.573Z. 1382334 characters follow.
+// Built at 2026-12-31T11:50:37.624Z. 1390355 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1040,6 +1040,7 @@ function withAnswersTakenBack(ledger, id, at) {
   const closed = ledger.closed.map((c) => c.item ? { ...c, item: takenBack(c.item) } : c);
   return { ...ledger, items: ledger.items.map(takenBack), closed };
 }
+var hasUnansweredPoint = (item) => pointStates(item.points ?? [], {}).some((s) => !s.isAnswered);
 
 // ../core/domain/ledger-expiry.ts
 var STALE_AFTER = 12;
@@ -2839,6 +2840,17 @@ function hasResponded(last, entry) {
     return false;
   return last.asked === undefined || entry === null || last.asked === askedOf(entry);
 }
+var ASKS_ABOUT_ROW = new Set(["explain", "compare", "discuss"]);
+function isAnswered(last, entry) {
+  const press = pressesOf(last).find(isMessagePress);
+  if (press === undefined || !hasResponded(last, entry))
+    return false;
+  const state = press.delivery?.state ?? "arrived";
+  if (state === "held" || state === "queued")
+    return true;
+  const hasMoreToAnswer = entry !== null && hasUnansweredPoint(entry);
+  return state === "arrived" && !ASKS_ABOUT_ROW.has(press.action) && !hasMoreToAnswer;
+}
 var hasAskResponse = (ask) => ask.hasResponse === true || Boolean(ask.lastResume);
 
 // ../core/domain/point-sends.ts
@@ -3851,6 +3863,7 @@ function pendingDeliveryAt(last, now) {
     return null;
   return isQueuedAt(last, now) ? "queued" : "sending";
 }
+var TAB_KEPT_MS = 60000;
 var FOLD_QUIET_MS = 1000;
 function withListInput(input, at) {
   const isSameRun = input !== null && (input.isOnNote || at - input.last < FOLD_QUIET_MS);
@@ -4548,6 +4561,7 @@ function prTabHoldSince(f) {
   return f?.is === "working" && f.isHandoff === true ? null : pressUnderWaySince(f);
 }
 var isWaiting = (f) => f.is === "working" || f.is === "sending" || f.is === "queued";
+var isMessageUnderWay = (f) => f !== null && (isWaiting(f) || f.is === "local" && f.talkOutSince !== undefined);
 function shownOf(statuses) {
   const [newest] = statuses;
   if (newest === undefined || newest.f.is === "local")
@@ -11539,7 +11553,7 @@ function freshUi(config, tab = "needsYou") {
     isVisible: true,
     isOpening: false,
     opensOnAsks: false,
-    isFirstOpen: false,
+    leftAt: null,
     rowsSeen: {},
     heldArrivals: {},
     newRows: {},
@@ -12254,19 +12268,24 @@ function shownTab(ui, tab, now) {
     timesAway: isChanged ? firstTimesAway(ui.isVisible, now) : ui.timesAway,
     typing: isChanged ? null : ui.typing,
     pointsPage: isChanged ? null : ui.pointsPage,
+    opensOnAsks: false,
     heldArrivals: {},
     heldClose: isChanged ? {} : ui.heldClose,
     newRows
   };
 }
-function opened(ui, now, isFirst = false) {
+var isTabLetGo = ({ leftAt }, now) => leftAt === null || Math.abs(now - leftAt) >= TAB_KEPT_MS;
+var leftAtOf2 = (ui, now) => {
+  const isSeen = ui.isVisible && ui.shownSince !== null && ui.shownSince <= now;
+  return isSeen ? now : ui.leftAt;
+};
+function opened(ui, now) {
   return {
     ...ui,
     shownSince: now,
     timesAway: firstTimesAway(ui.isVisible && !ui.isHelpShown, now),
     isOpening: true,
-    opensOnAsks: true,
-    isFirstOpen: isFirst,
+    opensOnAsks: isTabLetGo(ui, now),
     rowsSeen: {},
     newRows: {},
     closedSeen: {},
@@ -12274,9 +12293,10 @@ function opened(ui, now, isFirst = false) {
     heldArrivals: {}
   };
 }
-function closed(ui) {
+function closed(ui, now) {
   return {
     ...ui,
+    leftAt: leftAtOf2(ui, now),
     shownSince: null,
     timesAway: [],
     typing: null,
@@ -12284,7 +12304,6 @@ function closed(ui) {
     isHelpShown: false,
     isOpening: false,
     opensOnAsks: false,
-    isFirstOpen: false,
     listInput: null,
     heldArrivals: {},
     heldClose: {}
@@ -12306,8 +12325,11 @@ function helpShown(ui, isShown, now) {
 function visible(ui, isVisible, now) {
   if (ui.isVisible === isVisible)
     return ui;
-  const next = { ...ui, isVisible };
-  return isVisible ? { ...backInSight(next, now), opensOnAsks: true } : outOfSight(next, now);
+  const next = { ...ui, isVisible, leftAt: leftAtOf2(ui, now) };
+  return isVisible ? { ...backInSight(next, now), opensOnAsks: isTabLetGo(ui, now) } : outOfSight(next, now);
+}
+function inSight(ui, view, now) {
+  return ui.isVisible && ui.opensOnAsks && hasAsksWaiting(ui, view) ? openingMove(ui, view, now) : withCommands(ui);
 }
 function seenClosed(ui, view, now) {
   const seen = {};
@@ -12361,17 +12383,23 @@ function recordTabs(ui, view, host, now) {
     added: recorded.added
   };
 }
-var hasAsksWaiting = (view) => view.needsYou.count > 0;
+var hasWaitingAsk = (view) => {
+  const hasAnswer = (row) => row.type !== "pr" && isAnswered(view.lastActions[row.id], row.item);
+  const rows = needsYouRows(view).filter((row) => !isMessageUnderWay(row.feedback) && !hasAnswer(row));
+  return waitingCount(rows) > 0;
+};
+var hasAsksWaiting = (ui, view) => ui.host.runAsks === "waiting" || hasWaitingAsk(view);
 function openingMove(ui, view, now) {
-  const settled = { ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false };
+  const settled = { ...ui, isOpening: false, opensOnAsks: false };
   const isFree = !ui.isHelpShown && writingOn(ui) === null;
-  const isOnRowTab = isRowTab(ui.tab) && isFree;
-  const isOnFirstStatus = ui.tab === "overview" && ui.isFirstOpen && isFree;
-  if (!isOnRowTab && !isOnFirstStatus)
+  if (!isFree)
     return withCommands(settled);
-  if (ui.opensOnAsks && ui.tab !== "needsYou" && hasAsksWaiting(view))
+  const isOnAsksIfWaiting = ui.opensOnAsks && ui.tab !== "needsYou";
+  if (isOnAsksIfWaiting && hasAsksWaiting(ui, view))
     return moveTo(settled, "needsYou", now);
-  if (!isOnRowTab || !ui.isOpening || !isShownEmpty(ui, view, ui.tab))
+  if (isOnAsksIfWaiting && ui.host.runAsks === "unread")
+    return withCommands({ ...settled, opensOnAsks: true });
+  if (!isRowTab(ui.tab) || !ui.isOpening || !isShownEmpty(ui, view, ui.tab))
     return withCommands(settled);
   const to = followTo(ARRIVAL_TABS, ui.tab, true, { ...openRowIds(view), prs: [] });
   return to === null ? withCommands(settled) : moveTo(settled, to, now);
@@ -12398,7 +12426,7 @@ function follow(ui, view, added, now) {
 }
 function readTabs(ui, view, added, now) {
   if (ui.host.keepsTab)
-    return withCommands({ ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false, heldArrivals: {} });
+    return openingMove({ ...ui, isOpening: false, heldArrivals: {} }, view, now);
   if (!ui.isOpening && !ui.opensOnAsks)
     return follow(ui, view, added, now);
   const opening = openingMove(ui, view, now);
@@ -12834,9 +12862,9 @@ function foldStatus(ui, view, id, isOpen, now) {
 function handle(ui, view, e, now) {
   switch (e.type) {
     case "opened":
-      return withCommands(opened(ui, now, e.isFirst === true));
+      return withCommands(opened(e.leftAt === undefined ? ui : { ...ui, leftAt: e.leftAt }, now));
     case "closed":
-      return withCommands(closed(ui));
+      return withCommands(closed(ui, now));
     case "reset":
       return withCommands({ ...resetUi(ui, now), sentReplies: ui.sentReplies });
     case "demo":
@@ -12844,7 +12872,7 @@ function handle(ui, view, e, now) {
     case "read":
       return read(ui, view, e.host, now);
     case "visible":
-      return withCommands(visible(ui, e.isVisible, now));
+      return inSight(visible(ui, e.isVisible, now), view, now);
     case "show-tab":
       return withCommands(shownTab(ui, e.tab, now), { kind: "tab-shown", tab: e.tab, startsOver: false });
     case "show-help":
@@ -12909,10 +12937,11 @@ function noticeOf(ui, now) {
   return ui.notice !== null && now < ui.notice.at + SETTLED_MS ? ui.notice : null;
 }
 var isUiWorthKeeping = (ui) => Object.values(ui.drafts).some(hasWords) || Object.keys(ui.sentReplies).length > 0;
-function keptUiStates(states, shownId) {
+function keptUiStates(states, shownId, now) {
   const others = Object.entries(states).filter(([id, s]) => id !== shownId && isUiWorthKeeping(s.ui)).sort(([, a], [, b]) => b.shownAt - a.shownAt).slice(0, MAX_KEPT_UI);
+  const justLeft = Object.entries(states).filter(([, s]) => !isTabLetGo(s.ui, now));
   const shown = shownId !== null && states[shownId] ? [[shownId, states[shownId]]] : [];
-  return Object.fromEntries([...shown, ...others]);
+  return Object.fromEntries([...shown, ...justLeft, ...others]);
 }
 
 // src/blocks.ts
@@ -17621,6 +17650,7 @@ var message = (title, hint, isError = false) => ({
   is: "message",
   message: { title, hint, isError }
 });
+var READING_SCREEN = message(READING_TEXT, null);
 function noInboxHint(followed) {
   if (followed.isCodexOnSharedDaemon)
     return CODEX_ON_SHARED_DAEMON;
@@ -22399,10 +22429,11 @@ class SessionPlaces {
 
 // src/kept-pages.ts
 function keptPages(pages, recent, isListed) {
-  const worthKeeping = keptUiStates(Object.fromEntries(pages), null);
+  const worthKeeping = keptUiStates(Object.fromEntries(pages), null, Date.now());
   const lastShown = [...pages.values()].filter(isListed).sort((a, b) => b.shownAt - a.shownAt).slice(0, SCROLLED_SESSIONS);
+  const isWorthKeeping = (key, p) => (key in worthKeeping) && (isListed(p) || isUiWorthKeeping(p.ui));
   const awaitsPress = (p) => isListed(p) ? p.queue.holdsPresses("session") : p.queue.holdsLivePress();
-  return new Map([...pages].filter(([key, p]) => recent.includes(p) || lastShown.includes(p) || (key in worthKeeping) || awaitsPress(p)));
+  return new Map([...pages].filter(([key, p]) => recent.includes(p) || lastShown.includes(p) || isWorthKeeping(key, p) || awaitsPress(p)));
 }
 
 // src/nav-stack.ts
@@ -22579,6 +22610,160 @@ var scopedViewOf = (sessions, scope, settled) => buildScopedView({
 function sessionNameOf(tree, key) {
   const node = tree.byKey.get(key);
   return node === undefined ? null : sessionDisplayName(node.summary.name);
+}
+
+// src/files.ts
+function isSessionChange(changed, appHome, sessionId) {
+  const folder = publishedSessionsFolder(appHome);
+  const file = publishedSessionPath(appHome, sessionId);
+  return changed.some((p) => p === file || p === folder || p === joinPath(folder, ""));
+}
+
+// src/read-wait.ts
+var LONGEST_READ_MS = 3000;
+var isPast = (at, ms, now) => Math.abs(now - at) >= ms;
+
+// src/opening-tab.ts
+var liveUnder = (node) => node.children.flatMap((child) => [
+  ...child.summary.state === "ended" ? [] : [child.summary.sessionKey],
+  ...liveUnder(child)
+]);
+var shownViewOf = ({ pressed, readable, view }) => pressed !== null && pressed.read === readable ? pressed.view : view;
+var isUnheard = ({ stored, summarized }) => summarized !== stored.revision;
+function runAsksOf(key, { tree, unread }, entryOf) {
+  const node = tree.byKey.get(key);
+  const keys = node ? liveUnder(node) : [];
+  const entries = keys.flatMap((key) => entryOf(key) ?? []);
+  const isWaitingIn = (entry) => {
+    const view = isUnheard(entry) ? null : shownViewOf(entry);
+    return view !== null && hasWaitingAsk(view);
+  };
+  if (entries.some(isWaitingIn))
+    return "waiting";
+  return keys.some((key) => unread.includes(key)) || entries.some(isUnheard) ? "unread" : "none";
+}
+function readRunsUnseen(look, changed, appHome, cx) {
+  const { page, sessions } = look.shownNext;
+  const node = page.key === null ? undefined : sessions.tree.byKey.get(page.key);
+  if (node === undefined || look.isOnScreen())
+    return;
+  for (const key of liveUnder(node)) {
+    const entry = look.scopes.provider.entryOf(key);
+    const isChanged = entry?.machine === null && isSessionChange(changed, appHome, entry.sessionId);
+    if (isChanged)
+      look.read(key, cx, true);
+  }
+}
+function seenAt(key, sessions, pane, now) {
+  const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key);
+  return {
+    runsOthers,
+    runAsks: runsOthers ? runAsksOf(key, sessions, (k) => pane.scopes.provider.entryOf(k)) : "none",
+    isEveryRead: sessions.unread.length === 0,
+    isRunFieldOpen: key !== null && pane.scopes.runBy(key).typing !== null,
+    isArrangedAgain: pane.sight.isArrangedAgain(now)
+  };
+}
+function choosesAnew(pane, now) {
+  const { page, sessions } = pane.shownNext;
+  const { tab } = page.ui;
+  page.opening.sees(seenAt(page.key, sessions, pane, now), now);
+  return page.ui.tab !== tab;
+}
+
+class OpeningTab {
+  page;
+  runsOthers = false;
+  isSettled = false;
+  isPicked = false;
+  runAsks = "none";
+  isRunFieldOpen = false;
+  tabLeft = null;
+  constructor(page) {
+    this.page = page;
+  }
+  get hostFacts() {
+    return { keepsTab: this.runsOthers, runAsks: this.runAsks };
+  }
+  get isDue() {
+    return this.page.ui.isVisible && this.page.ui.opensOnAsks && this.runAsks !== "unread";
+  }
+  isWaiting(now) {
+    const { ui, isOwnShown } = this.page;
+    const isUnread = this.runAsks === "unread" || !isOwnShown;
+    return this.runsOthers && ui.isVisible && ui.opensOnAsks && isUnread && this.isJustCome(now);
+  }
+  pick() {
+    this.isSettled = true;
+    this.isPicked = true;
+    this.page.ui = { ...this.page.ui, opensOnAsks: false };
+  }
+  get isWriting() {
+    return this.isRunFieldOpen || writingOn(this.page.ui) !== null;
+  }
+  isJustCome(now) {
+    return !isPast(this.page.shownAt, LONGEST_READ_MS, now);
+  }
+  sees({ runsOthers, runAsks, isEveryRead, isRunFieldOpen, isArrangedAgain }, now) {
+    const { page } = this;
+    this.isRunFieldOpen = isRunFieldOpen;
+    const isJustCome = this.isJustCome(now);
+    const isOver = page.isOwnShown && !isJustCome && !isArrangedAgain;
+    if ((isOver || this.isWriting) && page.ui.opensOnAsks)
+      page.ui = { ...page.ui, opensOnAsks: false };
+    this.runsOthers = runsOthers;
+    const whileUnknown = isJustCome ? runAsks : isArrangedAgain ? "unread" : "none";
+    this.runAsks = !runsOthers ? "none" : runAsks === "waiting" ? runAsks : whileUnknown;
+    this.tellController();
+    this.settle(isEveryRead);
+    if (page.ui.isVisible)
+      this.tabLeft = null;
+    else
+      this.chooseUnseen(now);
+    const isWithoutView = page.view === null && page.isOwnShown;
+    if (isWithoutView && this.isDue)
+      this.chooseWithoutView(now);
+  }
+  tellController() {
+    const { page, hostFacts } = this;
+    const { host } = page.ui;
+    const isTold = host.keepsTab === hostFacts.keepsTab && host.runAsks === hostFacts.runAsks;
+    if (!isTold)
+      page.ui = { ...page.ui, host: { ...host, ...hostFacts } };
+  }
+  settle(isEveryRead) {
+    const { page, runsOthers, isWriting } = this;
+    if (this.isSettled)
+      return;
+    if (runsOthers && !isWriting)
+      page.ui = { ...page.ui, tab: "overview", isOpening: false, opensOnAsks: true };
+    this.isSettled = runsOthers || isEveryRead || isWriting;
+  }
+  get isAskWaiting() {
+    const { view } = this.page;
+    return this.runAsks === "waiting" || view !== null && hasWaitingAsk(view);
+  }
+  chooseUnseen(now) {
+    const { ui } = this.page;
+    const isKept = !isTabLetGo(ui, now) || ui.isHelpShown || this.isWriting;
+    if (isKept)
+      return;
+    this.isPicked = false;
+    this.tabLeft ??= this.runsOthers ? "overview" : ui.tab;
+    this.show(this.isAskWaiting ? "needsYou" : this.tabLeft, now);
+  }
+  chooseWithoutView(now) {
+    if (this.isAskWaiting)
+      this.show("needsYou", now);
+    this.page.ui = { ...this.page.ui, opensOnAsks: false };
+  }
+  show(tab, now) {
+    const { page } = this;
+    if (tab === page.ui.tab)
+      return;
+    page.ui = shownTab(page.ui, tab, now);
+    page.startOver(tab);
+  }
 }
 
 // src/look-presses.ts
@@ -23406,10 +23591,9 @@ class SessionPage {
   viewed = null;
   waitingSteps = [];
   shownRead = [];
-  runsOthers = false;
-  isTabSettled = false;
+  opening = new OpeningTab(this);
   isOpened = false;
-  keepsTab = false;
+  isBack = false;
   outTimer = null;
   revealed = null;
   wake = null;
@@ -23446,29 +23630,32 @@ class SessionPage {
   get view() {
     return this.viewed !== null && this.viewed.read === this.read ? this.viewed.view : null;
   }
-  settleTab(runsOthers, isEveryRead) {
-    const { ui } = this;
-    if (runsOthers !== this.runsOthers) {
-      this.runsOthers = runsOthers;
-      this.ui = { ...ui, host: { ...ui.host, keepsTab: runsOthers } };
-    }
-    if (this.isTabSettled)
-      return;
-    if (runsOthers && ui.typing === null)
-      this.ui = { ...this.ui, tab: "overview", isOpening: false, opensOnAsks: false };
-    this.isTabSettled = runsOthers || isEveryRead || ui.typing !== null;
+  get isOwnShown() {
+    const isMessage = this.unreachable !== null || this.read !== null && this.read.is !== "read";
+    return this.isOpened || isMessage;
+  }
+  chooseTab(cx) {
+    const read = this.readSession;
+    const isDue = this.isOpened && this.comingRead === null && this.opening.isDue;
+    if (read !== null && isDue)
+      this.advance([{ type: "read", host: this.hostFacts(read) }], cx);
+  }
+  startOver(tab) {
+    this.pane.startOver(this, tab);
   }
   isCurrent() {
     return this.pane.isCurrent(this);
   }
   startWith(steps) {
     this.waitingSteps = steps;
-    this.isTabSettled = true;
+    this.opening.isSettled = true;
   }
-  enter(cx, keepsTab = false) {
-    this.keepsTab = keepsTab;
+  enter(cx, isBack = false) {
+    this.isBack = isBack;
     if (this.entry === null)
       return;
+    if (this.opening.runsOthers)
+      cx.timer.after(LONGEST_READ_MS, (own) => this.ui.opensOnAsks && own.notify());
     const now = Date.now();
     const { read } = this.entry.held;
     const isHeard = this.isOpened && read === this.heardRead;
@@ -23495,10 +23682,12 @@ class SessionPage {
   }
   openedUi() {
     const ui = { ...opened(this.ui, this.shownAt), rowsSeen: this.ui.rowsSeen };
-    return this.keepsTab || this.runsOthers ? { ...ui, isOpening: false, opensOnAsks: false } : ui;
+    if (this.opening.isPicked)
+      return { ...ui, isOpening: false, opensOnAsks: false };
+    return this.isBack || this.opening.runsOthers ? { ...ui, isOpening: false } : ui;
   }
   leave(now) {
-    this.ui = { ...closed(this.ui), isVisible: true };
+    this.ui = { ...closed(this.ui, now), isVisible: true };
     this.shownAt = now;
     this.isOpened = false;
     this.outTimer?.cancel();
@@ -23532,7 +23721,7 @@ class SessionPage {
     cx.notify();
   }
   hostFacts(read) {
-    return { ...hostFactsOf(read), keepsTab: this.runsOthers };
+    return { ...hostFactsOf(read), ...this.opening.hostFacts };
   }
   take(read, view, cx) {
     this.hear(read, cx, view);
@@ -23651,7 +23840,7 @@ class SessionPage {
     if (events.some((e) => e.type === "read"))
       this.shownRead = this.queue.shown;
     if (isMove) {
-      this.isTabSettled = true;
+      this.opening.isSettled = true;
       this.pane.moving(this, now);
     }
     const applied = applyEvents(this.ui, view, events, now);
@@ -23668,7 +23857,7 @@ class SessionPage {
     if (this.isCurrent())
       scheduleWake(this, applied.nextWakeAt, view, cx);
     else
-      this.ui = closed(this.ui);
+      this.ui = closed(this.ui, now);
     const isDrawn = !events.every((e) => UNDRAWN_EVENTS.has(e.type));
     return this.hearEnds(cx) || this.isShownNew || isDrawn;
   }
@@ -23883,7 +24072,7 @@ class PanePages {
   pick(tab, cx) {
     const { page } = this;
     this.moved();
-    page.isTabSettled = true;
+    page.opening.pick();
     const now = Date.now();
     const isListKept = [page.ui.tab, tab].every((t) => isTabEmpty(page, page.view, t, now));
     this.under?.list.changeTab(isListKept);
@@ -23912,12 +24101,13 @@ class PanePages {
     this.show(this.top.is === "session" ? this.top.key : null, comesAs, now);
     const { page, top } = this;
     const { key } = page;
-    const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key);
+    const seen = seenAt(key, sessions, pane, now);
+    const { runsOthers } = seen;
     const runs = key === null ? null : pane.scopes.runBy(key);
     const isReplying = runs !== null && runs.typing !== null;
     const hadRuns = this.under !== null && this.under.list === runs && this.under.hasRuns;
     this.under = key !== null && runs !== null ? { list: runs, scope: { kind: "fleet", rootKey: key }, hasRuns: runsOthers || isReplying && hadRuns } : null;
-    page.settleTab(runsOthers, sessions.unread.length === 0);
+    page.opening.sees(seen, now);
     this.shown = top.is === "all" ? { list: pane.scopes.all, scope: EVERY_SESSION } : null;
     const comingList = this.shown?.list ?? (runsOthers ? this.under?.list : undefined);
     if (comingList?.isOpening)
@@ -23925,10 +24115,10 @@ class PanePages {
     const isCovered = stack.isHelpShown || this.shown !== null;
     if (page.ui.isHelpShown !== isCovered)
       page.ui = helpShown(page.ui, isCovered, now);
-    if (this.entering === null)
-      return;
-    page.enter(cx, this.entering === "back");
+    if (this.entering !== null)
+      page.enter(cx, this.entering === "back");
     this.entering = null;
+    page.chooseTab(cx);
   }
   turned(from) {
     if (from.page !== this.page && from.page.isCurrent())
@@ -23983,8 +24173,9 @@ class PanePages {
     const ui = move === "open" ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, last.ui.tab);
     const page = known ?? new SessionPage(entry ?? null, pane, ui);
     page.shownAt = now;
-    if (move === "open")
-      page.isTabSettled = false;
+    page.opening.isPicked = false;
+    if (isTabLetGo(page.ui, now))
+      page.opening.isSettled = false;
     const { homeKey } = page;
     if (homeKey !== null) {
       this.kept = new Map(this.kept).set(homeKey, page);
@@ -24038,9 +24229,7 @@ var LATE_DRAW_MS = 250;
 var HIDDEN_PAGE_MS = 5000;
 var APP_HIDDEN_PAGE_MS = 2000;
 var UNUSED_TURN_MS = 4000;
-var LONGEST_READ_MS = 3000;
 var RETURN_ARRANGE_MS = 1000;
-var isPast = (at, ms, now) => Math.abs(now - at) >= ms;
 
 class PaneSight {
   static hiddenPageAt = -Infinity;
@@ -24057,6 +24246,8 @@ class PaneSight {
   returns = { made: 0, shown: 0 };
   cameAt = 0;
   drawnAt = 0;
+  seenAt = 0;
+  isPictureOld = false;
   isAway = false;
   isInUse = false;
   isCovered = false;
@@ -24099,6 +24290,13 @@ class PaneSight {
     }
     return !isDrawDue && (isLeft || this.isOut && isInFront);
   }
+  inUse(now) {
+    if (!this.isOut && this.drawDueSince === null)
+      this.seenAt = now;
+  }
+  tabMoved() {
+    this.isPictureOld = true;
+  }
   wasHidden() {
     this.isInUse = false;
   }
@@ -24125,18 +24323,22 @@ class PaneSight {
   takesHiddenPage(now, isPlaced) {
     if (this.pageAt > now)
       this.pageAt = -Infinity;
-    if (!this.isOut || !isPast(this.pageAt, HIDDEN_PAGE_MS, now))
+    if (!this.isOut || !(this.isPictureOld || this.isTurn(now)))
       return false;
-    PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt);
-    const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now);
-    if (!isFirst || !isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now))
-      return false;
+    this.isPictureOld = false;
     this.pageAt = now;
     PaneSight.longestWaitFrom = Infinity;
     if (!isPlaced())
       return false;
     PaneSight.hiddenPageAt = now;
     return true;
+  }
+  isTurn(now) {
+    if (!isPast(this.pageAt, HIDDEN_PAGE_MS, now))
+      return false;
+    PaneSight.longestWaitFrom = Math.min(PaneSight.longestWaitFrom, this.pageAt);
+    const isFirst = this.pageAt === PaneSight.longestWaitFrom || isPast(PaneSight.hiddenPageAt, UNUSED_TURN_MS, now);
+    return isFirst && isPast(PaneSight.hiddenPageAt, APP_HIDDEN_PAGE_MS, now);
   }
   readsStarted(keys, now) {
     this.awaited = new Map([...this.awaited, ...keys.map((key) => [key, now])]);
@@ -24195,7 +24397,7 @@ class PaneSight {
       const isUnseen = ui.isVisible && row.shownAt !== null && row.shownAt > this.drawnAt;
       return [id, isUnseen ? { ...row, shownAt: null } : row];
     }));
-    return visible({ ...ui, newRows }, false, this.drawnAt);
+    return visible({ ...ui, newRows }, false, Math.max(this.drawnAt, this.seenAt));
   }
 }
 var holdersOn = ({ page, shown, under }) => [
@@ -24206,12 +24408,20 @@ function hide({ sight, shownNext }) {
   for (const shown of holdersOn(shownNext))
     shown.ui = sight.hiddenUi(shown.ui);
 }
-function lookAtPane(look, focusedTab, cx) {
+function lookAtPane(look, { focusedTab, isWindowInUse }, cx) {
   const { sight, tab } = look;
-  if (sight.looked(look.isOnScreen()))
+  const now = Date.now();
+  const isInFront = look.isOnScreen();
+  if (sight.looked(isInFront))
     cx.notify();
+  if (isInFront && isWindowInUse)
+    sight.inUse(now);
   if (sight.isOut && look.shownNext.page.ui.isVisible)
     hide(look);
+  if (sight.isOut && choosesAnew(look, now)) {
+    sight.tabMoved();
+    cx.notify();
+  }
   if (focusedTab === null || tab === null || !sight.wentAway(tab, focusedTab))
     return;
   look.nextPages().leaveTab(cx);
@@ -24237,12 +24447,11 @@ function readAllAtRest(look, cx) {
 }
 function cameBack2(look, cx) {
   const { shownNext } = look;
-  const { page } = shownNext;
-  const { opensOnAsks } = page.ui;
+  const now = Date.now();
   hide(look);
+  choosesAnew(look, now);
   for (const shown of holdersOn(shownNext))
-    shown.ui = visible(shown.ui, true, Date.now());
-  page.ui = { ...page.ui, opensOnAsks };
+    shown.ui = visible(shown.ui, true, now);
   cx.timer.after(0, (own) => readAllAtRest(look, own));
 }
 function readHooksOf(look, cx) {
@@ -27485,7 +27694,8 @@ function* workOutPage(host, env, cx, isShort) {
   const runRows = drawsOthers && under ? (host.sight.isOut ? under.list.hiddenRows(at) : null) ?? under.list.draw(pages.sessions, under.scope, at, now, isShort, sight.isSortedAfresh) : null;
   const runBlocks = runRows?.under ?? null;
   const projects = runRows?.projects ?? null;
-  const hasOthersRows = runBlocks !== null || projects !== null && projects.blocks.length > 0;
+  const isChoosingTab = isInboxShown && page.opening.isWaiting(now);
+  const hasOthersRows = !isChoosingTab && (runBlocks !== null || projects !== null && projects.blocks.length > 0);
   yield;
   const look = {
     page,
@@ -27499,7 +27709,7 @@ function* workOutPage(host, env, cx, isShort) {
   };
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null;
   const fit = fitted?.fit ?? paneFit(look, zoom);
-  const screen = fitted?.screen ?? null;
+  const screen = isChoosingTab ? READING_SCREEN : fitted?.screen ?? null;
   const inbox = screen?.is === "inbox" ? screen : null;
   const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isArrangedAgain) : null;
   yield;
@@ -28479,7 +28689,7 @@ class SettledViews {
   leave() {
     if (this.ui.shownSince === null)
       return;
-    this.ui = { ...closed(this.ui), isVisible: true };
+    this.ui = { ...closed(this.ui, Date.now()), isVisible: true };
     this.broughtBack = new Set;
     for (const key of [...this.kept.keys()])
       this.drop(key);
@@ -31267,12 +31477,15 @@ class ScopeController {
     if (isChecking || this.pollStarted)
       return;
     this.pollStarted = true;
+    let wasVisible = false;
     cx.timer.every(SCOPED_REFRESH_MS, (tickCx) => {
-      if (isVisible())
+      const isShown = isVisible();
+      if (isShown || wasVisible)
         this.refresh(tickCx);
-      else
+      if (!isShown)
         for (const list of this.lists)
           list.rest();
+      wasVisible = isShown;
     });
     cx.timer.every(TYPED_SAVE_MS, (saveCx) => {
       this.typed?.save(saveCx);
@@ -32507,13 +32720,6 @@ class LookReports {
   }
 }
 
-// src/files.ts
-function isSessionChange(changed, appHome, sessionId) {
-  const folder = publishedSessionsFolder(appHome);
-  const file = publishedSessionPath(appHome, sessionId);
-  return changed.some((p) => p === file || p === folder || p === joinPath(folder, ""));
-}
-
 // src/background.ts
 var checkingOf = (app) => () => app.checking?.() ?? false;
 var WATCH_SLICE_MS = READ_LEASE_MS / 4;
@@ -32639,6 +32845,7 @@ function sessionWatch(look, app) {
             const isShownChanged = entry !== null && isSessionChange(changed, app.appHome(), entry.sessionId);
             if (isShownChanged)
               look.page.load(cx, true);
+            readRunsUnseen(look, changed, app.appHome(), cx);
           }
         } finally {
           if (active === watching)
@@ -33181,7 +33388,7 @@ class Inbox extends View2 {
   }
   checkTab(cx) {
     this.steps.startHanded(cx);
-    lookAtPane(this, focused()?.tab ?? null, cx);
+    lookAtPane(this, { focusedTab: focused()?.tab ?? null, isWindowInUse: herdrWindow()?.active === true }, cx);
   }
   async checkLook(isClosing = false) {
     const { isInboxShown, page } = this.pages;

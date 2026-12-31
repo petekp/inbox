@@ -7,6 +7,7 @@ import Fold from '../hooks/pane/fold-client'
 import Links from '../hooks/pane/links-client'
 import Press from '../hooks/pane/press-client'
 import RowClient from '../hooks/pane/row-client'
+import Sight from '../hooks/pane/sight-client'
 import Tabs from '../hooks/pane/tabs-client'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import Title from '../hooks/pane/title-client'
@@ -30,6 +31,7 @@ const MODULES: Record<string, unknown> = {
   'hooks/pane/links-client.tsx': Links,
   'hooks/pane/press-client.tsx': Press,
   'hooks/pane/row-client.tsx': RowClient,
+  'hooks/pane/sight-client.tsx': Sight,
   'hooks/pane/tabs-client.tsx': Tabs,
   'hooks/pane/title-client.tsx': Title,
 }
@@ -44,6 +46,7 @@ const SURFACE = {
   setState: () => {},
   onPointer: () => {},
   post: () => {},
+  every: () => {},
   columns: 0,
   rows: 0,
 }

@@ -111,7 +111,7 @@ A press must reach the session it was drawn for:
 ## The pages
 
 - All draws a card for each coordinator with up to three rows that wait, the other sessions, PRs, Finds and Quiet. A card's header, and the line that says how many more rows wait, open the coordinator's page. A heading that names a session is pressed whole and opens it, and so is any other session.
-- A session with a live session under it, or with the coordinator label, has a coordinator's page. It opens on Status, which ends with the sessions it runs. They follow under one heading, Sessions, the ones that wait on the person first. A session the Status shows under a piece of work opens from its row there and is not listed again. Asks, Finds and PRs add what every session under it has, after its own rows, and each such row names its session. Stopped turns, open dialogs and blocked helpers lead Asks.
+- A session with a live session under it, or with the coordinator label, has a coordinator's page. It opens on Asks while something there waits, else on Status, which ends with the sessions it runs. They follow under one heading, Sessions, the ones that wait on the person first. A session the Status shows under a piece of work opens from its row there and is not listed again. Asks, Finds and PRs add what every session under it has, after its own rows, and each such row names its session. Stopped turns, open dialogs and blocked helpers lead Asks.
 - When a session starts running others, their rows join its tabs and the tab shown does not change. When the last one ends, its rows leave. A row with an open reply stays until the reply is sent or closed.
 - Another terminal's session has a ↗ after its name in the bar, and the two are one button that goes to that terminal.
 

@@ -3,7 +3,7 @@ import { expect, setSystemTime, spyOn, test } from 'bun:test'
 import { demoSession } from '../../core/view/demo'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { closeItem } from '../../core/domain/ledger-close'
-import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS, TAB_KEPT_MS } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
@@ -105,16 +105,20 @@ test('rows that arrive while the shown tab is empty move the look to their tab, 
   expect(await run(false)).toEqual(['findings', 'findings'])
 })
 
-test('following another session and coming back shows Asks when a row waits there', async () => {
+test('following another session and coming back keeps the tab for a minute, then shows Asks when a row waits there', async () => {
   const panel = await opened()
-  panel.click(nodeOf(panel, 'tab findings'))
-  expect(panel.panel.page.ui.tab).toBe('findings')
-  focusTerminal('t2')
-  panel.paint()
-  focusTerminal('t1')
-  panel.paint()
-  await panel.settle()
-  expect(panel.panel.page.ui.tab).toBe('needsYou')
+  const tabAfter = async (ms: number) => {
+    panel.click(nodeOf(panel, 'tab findings'))
+    focusTerminal('t2')
+    panel.paint()
+    setSystemTime(new Date(Date.now() + ms))
+    focusTerminal('t1')
+    panel.paint()
+    await panel.settle()
+    return panel.panel.page.ui.tab
+  }
+  expect(await tabAfter(TAB_KEPT_MS - 1)).toBe('findings')
+  expect(await tabAfter(TAB_KEPT_MS)).toBe('needsYou')
 })
 
 test('each tab keeps its own cursor', async () => {

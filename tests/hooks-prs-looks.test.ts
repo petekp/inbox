@@ -4,7 +4,7 @@ import { DESKTOP_MARK_CELLS, DESKTOP_SIDE_CELLS } from '../hooks/pane/pane-sizes
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
-import { click, PANE } from './hooks-helpers'
+import { click, PANE, watchFor } from './hooks-helpers'
 
 for (const look of ['terminal', 'desktop'] as const) {
   test(`in the ${look} look, a fetch that finds PRs merged while the PRs tab shows settles each block as Merged with its own Undo`, async ($, on) => {
@@ -269,8 +269,9 @@ for (const look of ['terminal', 'desktop'] as const) {
     expect(await heads()).toEqual(['#14', '#15', '#12'])
     expect(await changedLine()).toBeUndefined()
 
+    const watch = () => (look === 'desktop' ? watchFor(pane, clock, 3 * 60_000) : clock.advance(3 * 60_000))
     failing.add(12)
-    await clock.advance(3 * 60_000)
+    await watch()
     expect(await changedLine()).toBeDefined()
     expect((await pane.find({ key: 'rank-again-order' }))?.props.label).toMatch(/Rank again$/)
     await pane.press({ key: 'rank-again-order' })
@@ -294,11 +295,11 @@ for (const look of ['terminal', 'desktop'] as const) {
     expect(await pane.find({ type: 'Text', text: /^✓ Ranked/ })).toBeDefined()
 
     await reply('Opened https://github.com/acme/greet/pull/16.', 't2')
-    await clock.advance(3 * 60_000)
+    await watch()
     expect(await heads()).toEqual(['#14', '#15', '#12', 'Other PRs', '#16'])
 
     states[14] = 'MERGED'
-    await clock.advance(3 * 60_000)
+    await watch()
     expect(await heads()).toEqual(['#15', '#12', 'Other PRs', '#16'])
 
     await pane.press({ key: 'dismiss-pr-acme/greet#15' })

@@ -39,7 +39,7 @@ import type { PaneWidth } from './pane-width'
 import type { ReducedMotion } from './reduced-motion'
 import type { RefusalNotice } from './refusal-notice'
 import { NO_PROJECTS } from './draw-project-list'
-import { helpVersionOf } from './screen'
+import { READING_SCREEN, helpVersionOf } from './screen'
 import { pagesAt, slideEndsAt } from './slide'
 import { statusDrawn } from './status-look'
 import type { Page, PageRow, PageWork } from './paint-page'
@@ -121,7 +121,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       : null
   const runBlocks = runRows?.under ?? null
   const projects = runRows?.projects ?? null
-  const hasOthersRows = runBlocks !== null || (projects !== null && projects.blocks.length > 0)
+  const isChoosingTab = isInboxShown && page.opening.isWaiting(now)
+  const hasOthersRows = !isChoosingTab && (runBlocks !== null || (projects !== null && projects.blocks.length > 0))
   yield
   const look = {
     page,
@@ -135,7 +136,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
   const fit = fitted?.fit ?? paneFit(look, zoom)
-  const screen = fitted?.screen ?? null
+  const screen = isChoosingTab ? READING_SCREEN : (fitted?.screen ?? null)
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList
     ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isArrangedAgain)

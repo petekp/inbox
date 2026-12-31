@@ -270,8 +270,9 @@ test('emptying the field takes back a reply that failed, and the choice leaves a
 test('a choice that left keeps the selection beside it for that visit, and none on the next', async () => {
   const { host, clock, id, look } = await away(ACCEPTED, withNoAbsence)
   const s = await host.read()
-  const { ui: opened } = openOn(s, clock.now, 'overview')
-  const selected = send(opened, s, { type: 'select', tab: 'overview', id, by: 'key' }, clock.now).ui
+  const { ui: opened } = openOn(s, clock.now)
+  const onStatus = send(opened, s, { type: 'show-tab', tab: 'overview' }, clock.now).ui
+  const selected = send(onStatus, s, { type: 'select', tab: 'overview', id, by: 'key' }, clock.now).ui
   await look()
   const seen = await host.read()
   const during = read(selected, seen, clock.now).ui
