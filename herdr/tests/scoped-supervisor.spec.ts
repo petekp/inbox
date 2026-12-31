@@ -10,7 +10,7 @@ import { sessionView } from '../../core/view/session-view'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { RowBlock } from '../src/blocks'
-import { drawScopedScreen } from '../src/draw-scoped'
+import { drawCoordinatorRows } from '../src/draw-coordinator'
 import { placesOn } from '../src/place'
 import { RowClock } from '../src/row-clock'
 import { ScopeController } from '../src/scope-controller'
@@ -289,21 +289,15 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
     ],
     scope: { kind: 'fleet', rootKey: sMeta.sessionKey },
   })
+  const drawOn = (tab: 'needsYou' | 'findings', selectedKey: string) =>
+    drawCoordinatorRows(
+      { view: scoped, selectedKey, expandedFolds: new Set(), clock: new RowClock(now), lookup: () => undefined },
+      sMeta.sessionKey,
+      tab,
+    )
   const blocks = [
-    ...drawScopedScreen({
-      view: scoped,
-      tab: 'needsYou',
-      selectedKey: `scoped:${sDom.sessionKey}/i1`,
-      clock: new RowClock(now),
-      lookup: () => undefined,
-    }).blocks,
-    ...drawScopedScreen({
-      view: scoped,
-      tab: 'findings',
-      selectedKey: `scoped:${sDom.sessionKey}/f1`,
-      clock: new RowClock(now),
-      lookup: () => undefined,
-    }).blocks,
+    ...drawOn('needsYou', `scoped:${sDom.sessionKey}/i1`).blocks,
+    ...drawOn('findings', `scoped:${sDom.sessionKey}/f1`).blocks,
   ]
   const qRow = blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === `scoped:${sDom.sessionKey}/i1`)
   if (!qRow) throw new Error('Missing qRow')
@@ -319,25 +313,13 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
   expect(fRow.buttons.map(b => b.label)).toEqual(['Fix', 'Reply', 'Explain', 'Dismiss'])
   expect(fRow.buttons.find(b => b.hotkey === 'e')?.does).toMatchObject({ is: 'press', kind: 'talk' })
 
-  const stopDraw = drawScopedScreen({
-    view: scoped,
-    tab: 'needsYou',
-    selectedKey: `scoped:${sDom.sessionKey}/session`,
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
+  const stopDraw = drawOn('needsYou', `scoped:${sDom.sessionKey}/session`)
   expect(
     stopDraw.blocks
       .find((b): b is RowBlock => b.kind === 'row' && b.id === `scoped:${sDom.sessionKey}/session`)
       ?.buttons.some(b => b.hotkey === 'e'),
   ).toBe(false)
-  const dlgDraw = drawScopedScreen({
-    view: scoped,
-    tab: 'needsYou',
-    selectedKey: `scoped:${sDom.sessionKey}/dialog:1`,
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
+  const dlgDraw = drawOn('needsYou', `scoped:${sDom.sessionKey}/dialog:1`)
   expect(
     dlgDraw.blocks
       .find((b): b is RowBlock => b.kind === 'row' && b.id === `scoped:${sDom.sessionKey}/dialog:1`)

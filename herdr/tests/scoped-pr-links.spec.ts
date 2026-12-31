@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { buildScopedView } from '../../core/view/scoped-view'
-import { drawScopedScreen } from '../src/draw-scoped'
+import { drawAllScreen } from '../src/draw-all'
 import { RowClock } from '../src/row-clock'
 
 const PAGE = 'https://github.com/acme/app/pull/7'
@@ -17,7 +17,7 @@ function sessionWithPr(url: string): SessionSummary {
     prs: [
       {
         ...{ ref: 'acme/app#7', url, number: 7, title: 'Name the release', status: 'Needs review' },
-        ...{ tone: 'notice', isBranchOwner: true, updatedAt: 150, actions: [], headSha: 'a1' },
+        ...{ tone: 'notice', isBranchOwner: true, updatedAt: 150, actions: [], headSha: 'a1', needsYou: true },
       },
     ],
     ...{ delegates: [], unreachableSince: null, unreachableWhy: null },
@@ -27,10 +27,10 @@ function sessionWithPr(url: string): SessionSummary {
 
 const openedBy = (url: string) =>
   [
-    ...drawScopedScreen({
+    ...drawAllScreen({
       view: buildScopedView({ summaries: [sessionWithPr(url)], scope: { kind: 'all' } }),
-      tab: 'prs',
       selectedKey: null,
+      expandedFolds: new Set(),
       clock: new RowClock(10_000),
       lookup: () => undefined,
     }).actions.values(),

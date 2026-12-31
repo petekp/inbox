@@ -20,13 +20,12 @@ import type { ListScreen } from './draw-all'
 import { blockedAgentBlock } from './draw-blocked-agent'
 import { notTakingPressesBanners } from './draw-press-reading'
 import { addReplyTarget } from './draw-ask-groups'
-import { drawScopedScreen, type ScopedDrawResult } from './draw-scoped'
+import { drawStopGroups, type ScopedDrawResult } from './draw-scoped'
 import { askRowBlock } from './draw-scoped-ask'
 import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
 import { scopedSettledBlock } from './draw-scoped-settled'
 import { bannerBlocks, degradedBanners, onlyOfItsKind } from './draw-scoped-tree'
 import { partBlocks } from './draw-steps'
-import { isResumeResultDue } from './resume-all'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
 import { scopedWaits } from './scoped-waits'
@@ -140,19 +139,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     })
   }
   const findingBlock = (row: ScopedFindingRow): Block => findingRowBlock(row, rows, scopedFindingId(row) === selected)
-  const areStopsShown = page.stops.length > 0 || isResumeResultDue(resumeAll, clock)
-  const stops = areStopsShown
-    ? drawScopedScreen({
-        ...ui,
-        view: { ...view, asks: page.stops },
-        apiErrorStops: page.apiErrorStops,
-        tab: 'needsYou',
-        clock,
-        lookup,
-        section: { actions, replyTargets },
-        resumeAll,
-      })
-    : null
+  const stops = drawStopGroups(page.stops, view.scope, rows, { resumeAll, apiErrorStops: page.apiErrorStops })
   const sources = view.degradedSources.filter(d => d.affectedSessionKeys.some(key => key !== rootKey))
   const runNodes = view.status.nodes.flatMap(n => n.children)
   const banners = [
@@ -160,7 +147,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     ...notTakingPressesBanners(runNodes, lookup).map(onlyOfItsKind),
   ]
   const top = withBlockedAgents(
-    stops?.blocks ?? [],
+    stops.blocks,
     page.blockedAgents.map(a => blockedAgentBlock(a, rootKey, null, rows)),
   )
   const groups: CoordinatorRows['groups'] = {
@@ -196,13 +183,12 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
   }
 
   return {
-    tabs: [],
     banners,
     blocks,
     actions,
     replyTargets,
     selectedKey: selected,
-    resumeAll: stops?.resumeAll,
+    resumeAll: stops.resumeAll,
     under,
   }
 }

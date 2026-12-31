@@ -4,7 +4,6 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { ROW_COPY } from '../../core/view/rows'
 import { rowFrom } from '../../core/view/scoped-from'
-import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedFindingRow, ScopedPrRow } from '../../core/view/scoped-view'
 import type { BodyLine, PrBlock, RowBlock } from './blocks'
@@ -26,12 +25,11 @@ export type PageRows = {
   clock: RowClock
 }
 
-/** A finding of one of several sessions, under the heading of `group` when it has one. */
+/** A finding of one of several sessions. */
 export function findingRowBlock(
   row: ScopedFindingRow,
   { ui, actions, replyTargets, lookup, clock }: PageRows,
   isSelected: boolean,
-  group?: ScopedGroup,
 ): RowBlock {
   if (row.settled) return scopedSettledBlock(row, row.settled, { ui, actions, replyTargets, lookup, clock })
   const { drafts, typing } = ui
@@ -67,7 +65,7 @@ export function findingRowBlock(
   const body: BodyLine[] = isOpen
     ? [
         ...(detail ? [{ part: 'detail' as const, text: detail, ...spansOf(detail), tone: null }] : []),
-        ...fromLines(rowFrom(row, { group })),
+        ...fromLines(rowFrom(row)),
       ]
     : []
 

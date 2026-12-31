@@ -1,31 +1,12 @@
-import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { degradedNotices } from '../../core/view/degraded'
-import { scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
-import { scopedAskId } from '../../core/view/scoped-plan'
-import { SCOPED_QUIET_FOLD_ID, scopedStatusRows } from '../../core/view/scoped-status'
+import type { ScopedView } from '../../core/view/scoped-view'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView, type SessionView } from '../../core/view/session-view'
-import type { ShownTab } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
-import type { Block, TreeStroke } from './blocks'
-import { button, emptyBlock } from './blocks'
-import type { ScopedActionTarget } from './draw-scoped'
-import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
-import type { RowClock } from './row-clock'
-import type { RowSession } from './row-inputs'
-
-const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
-  ancestors.flatMap((hasMore, depth) => (hasMore ? [{ depth, is: 'past' as const }] : []))
-
-/** What a Status tree draws its asks' rows with, as the Asks tab draws them. */
-type TreeAsks = {
-  ui: ScopedRowUi
-  actions: Map<string, ScopedActionTarget>
-  lookup: (k: SessionKey) => RowSession | undefined
-  clock: RowClock
-}
+import type { Block } from './blocks'
+import { emptyBlock } from './blocks'
 
 /**
  * A notice on a page of several sessions. Its `id` holds while its text changes and other notices come and go. `cause`
@@ -59,115 +40,17 @@ function emptyScopedSessionView(view: ScopedView, now: number): SessionView {
       ...base.sync,
       ledger: view.degradedSources.length > 0 ? { is: 'unavailable', why: 'read-failed' } : base.sync.ledger,
     },
-    statusPage: {
-      ...base.statusPage,
-      isEmpty: view.status.nodes.length === 0,
-    },
   }
 }
 
-export function emptyTabBlock(view: ScopedView, tab: ShownTab, now: number): Block | null {
-  const look: Parameters<typeof emptyTab>[1] =
-    tab === 'overview'
-      ? { tab: 'overview', isGoalFieldOpen: false }
-      : tab === 'prs'
-        ? {
-            tab: 'prs',
-            place: 'scope',
-            drawn: view.prs.length,
-            isFetchingPrs: false,
-            unreadSessions: view.unreadSessions,
-          }
-        : {
-            tab,
-            agent: null,
-            drawn: tab === 'needsYou' ? view.asks.length : view.findings.length,
-            hasBlocker: false,
-            unreadSessions: view.unreadSessions,
-          }
-  const empty = emptyTab(emptyScopedSessionView(view, now), look)
-  if (!empty) return null
-  return emptyBlock(tab, empty)
-}
-
-export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, asks: TreeAsks): Block[] {
-  const rows = scopedStatusRows(view, showQuietStatus)
-  return rows.map((row): Block => {
-    if (row.kind === 'quiet') {
-      return {
-        kind: 'heading',
-        id: SCOPED_QUIET_FOLD_ID,
-        text: 'Quiet',
-        count: row.count,
-        mark: null,
-        buttons: [
-          button('scoped-quiet-toggle', row.open ? 'Hide' : 'Show', 'quiet', {
-            is: 'view',
-            change: { toggleFold: SCOPED_QUIET_FOLD_ID },
-          }),
-        ],
-        isLabel: true,
-      }
-    }
-
-    const { depth, branch, ancestorHasMore } = row
-    const tree = pastStrokes(ancestorHasMore)
-    if (branch !== null) tree.push({ depth: depth - 1, is: branch })
-    if (row.kind === 'ask') {
-      const { askRow } = row
-      return askRowBlock(askRow, {
-        ui: asks.ui,
-        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
-        actions: asks.actions,
-        entry: asks.lookup(askRow.sessionKey),
-        age: asks.clock.ageOf(askRow.ask.at),
-        context: null,
-        depth,
-        tree,
-      })
-    }
-    if (row.kind === 'delegate') {
-      const { delegate } = row
-      return {
-        kind: 'status',
-        id: row.id,
-        depth,
-        mark: row.mark,
-        name: delegate.name,
-        isBold: false,
-        nameLevel: 'muted',
-        stall: null,
-        under: delegate.summary ? [{ text: delegate.summary, level: 'muted' }] : [],
-        buttons: [],
-        tree,
-      }
-    }
-    const { node } = row
-    if (row.childCount > 0) tree.push({ depth, is: 'down' })
-    const under: { text: string; level: 'muted' | 'faint' }[] = []
-    if (node.orphanedUnder) {
-      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: 'muted' })
-    }
-    if (node.goal) under.push({ text: node.goal, level: 'muted' })
-    else if (node.head?.title) under.push({ text: node.head.title, level: 'muted' })
-
-    return {
-      kind: 'status',
-      id: row.id,
-      depth: node.depth,
-      mark: row.mark,
-      name: scopedNodeTitle(node, view.scope),
-      isBold: row.bold,
-      nameLevel: node.state === 'ended' ? 'faint' : 'plain',
-      stall:
-        node.state === 'unreachable'
-          ? { text: 'unreachable', tone: 'muted' }
-          : node.isUnread
-            ? { text: 'reading', tone: 'muted' }
-            : null,
-      under,
-      buttons: [],
-      ...(tree.length > 0 ? { tree } : {}),
-    }
+export function emptyAsksBlock(view: ScopedView, now: number): Block | null {
+  const empty = emptyTab(emptyScopedSessionView(view, now), {
+    tab: 'needsYou',
+    agent: null,
+    drawn: view.asks.length,
+    hasBlocker: false,
+    unreadSessions: view.unreadSessions,
   })
+
+  return empty ? emptyBlock('needsYou', empty) : null
 }
