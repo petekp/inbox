@@ -91,7 +91,7 @@ export const RECORD_SCHEMA = {
     stops_work: {
       type: 'boolean',
       description:
-        "For a question: true when no work is left that you can do without this answer, as with a merge you hold as your last step. false when you have other work to do meanwhile, even if you end your turn now, or when your work is done and you ask about something extra or later. Of several questions, give true to each one the main part of the remaining work needs, and false to the others. Count your own work, not a subagent's. If your other work runs out while it is open, record it by its id with true. Give it with every question. The user sees the ones that stop you first.",
+        'For a question: true when you have work left and all of it waits for the answer. If that becomes so later, record the question by its id with true.',
     },
     finding_kind: {
       type: 'string',
