@@ -131,10 +131,9 @@ test.each([0, FRAME_MS].flatMap(lag => [150, 300, 450].map(undoAt => [lag, undoA
   },
 )
 
-test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ under the title and the outline of Undo where the word Dismissed starts', async () => {
+test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ under the title, and Undo, as big as an answer’s button, where the word Dismissed starts', async () => {
   const { layoutAtRest } = await import('./frames')
   const { dismissedPr } = await import('./fixtures')
-  const { TEXT_PILL_PAD_X } = await import('../src/paint-theme')
   const { resultWordsPt } = await import('../../core/view/response')
   type Painted = import('./gpui-stand-in').Painted
   const leftOf = (n: Painted): number => {
@@ -176,12 +175,13 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
   const timed = columnOf([buttonEl(undoButton, fullTime)], LINE).kids[0]
   const fill = timed?.kids.find(k => k.id?.startsWith('time left'))
   if (!timed || !fill) throw new Error('Missing the Undo’s time-left fill')
-  const fillEdges = {
-    leftOfLabel: undo.style.pl,
-    left: fill.style.left ?? 0,
-    width: String(fill.style.w),
-    rightPastLabel: timed.style.w === undefined ? timed.style.pr : 'the button’s fixed width',
-  }
+  const answerButton = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
+    .flatMap(b => (b.kind === 'row' && b.id === 'd13' ? b.buttons : []))
+    .find(b => b.emphasis === 'normal')
+  if (!answerButton) throw new Error('Missing the open question’s answer button')
+  const answer = columnOf([buttonEl(answerButton, paint)], LINE).kids[0]
+  if (!answer) throw new Error('Missing the drawn answer button')
+  const sizeOf = ({ style }: Painted) => ({ h: style.h, w: style.w, pl: style.pl, pr: style.pr })
 
   expect({
     title: leftOf(dismissedTitle),
@@ -189,14 +189,16 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
     line: leftOf(dismissedLine),
     undo: leftOf(undo),
     isUndoUnder: boxOf(undo).top >= boxOf(dismissedLine).top + boxOf(dismissedLine).height,
-    fillEdges,
+    size: sizeOf(timed),
+    fill: { left: fill.style.left ?? 0, width: String(fill.style.w) },
   }).toEqual({
     title: leftOf(openTitle),
     mark: leftOf(openTitle),
     line: leftOf(openTitle) + resultWordsPt('Dismissed', '✕'),
     undo: leftOf(openTitle) + resultWordsPt('Dismissed', '✕'),
     isUndoUnder: true,
-    fillEdges: { leftOfLabel: TEXT_PILL_PAD_X, left: 0, width: '100%', rightPastLabel: TEXT_PILL_PAD_X },
+    size: sizeOf(answer),
+    fill: { left: 0, width: '100%' },
   })
 })
 

@@ -28,7 +28,6 @@ import { LINE_LEADING_PT } from '../../core/view/layout'
 import { settledLabelBoxId, settledLabelHeight, settledLabelId } from './settled-label'
 import type { UnderMotion } from './under-line'
 import { isUndoShut, UNDO_GAP, UNDO_LINE_H, undoLineId, undoOf, undoWordsAt } from './undo-left'
-import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { resultTintOf } from './paint-title-tint'
 
@@ -81,9 +80,8 @@ const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
 ]
 
 /**
- * The line of a row's Undo or Cancel, right under the row's result. The button's outline, or its fill when it has no
- * outline, starts where the result's words do. Once the button leaves a row
- * that stays, the line keeps its height while the button fades out and while the person uses the list, then shuts
+ * The line of a row's Undo or Cancel, right under the row's result. The button's outline starts where the result's
+ * words do. Once the button leaves a row that stays, the line keeps its height while the button fades out and while the person uses the list, then shuts
  * (`stepUndoLeft`).
  */
 export function undoLineEls(shown: RowBlock, m: RowMotion | undefined, p: Paint, x: RowColumns, isInert: boolean) {
@@ -92,10 +90,9 @@ export function undoLineEls(shown: RowBlock, m: RowMotion | undefined, p: Paint,
   if (button === undefined) return []
   const id = undoLineId(shown.id)
   const wordsAt = left?.wordsAt ?? undoWordsAt(shown)
-  const fillPad = button.emphasis === 'quiet' ? TEXT_PILL_PAD_X : 0
   const isShut = left !== null && isUndoShut(left, p.now)
   const line = springBox(`fit ${id}`, isShut ? 0 : UNDO_LINE_H)
-    .child(buttonsEl([button], p, partX('titleStatus', x) + wordsAt + fillPad, isInert, UNDO_GAP))
+    .child(buttonsEl([button], p, partX('titleStatus', x) + wordsAt, isInert, UNDO_GAP))
     .child(div().h(LINE_LEADING_PT))
 
   return [sizeEl(id, p, line)]

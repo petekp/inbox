@@ -220,7 +220,7 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
   const { pr, state } = d
   const id = prMarkId(pr.ref)
   const undo: Button = {
-    ...button(`${id} undo`, ROW_COPY.undo, 'quiet', {
+    ...button(`${id} undo`, ROW_COPY.undo, 'normal', {
       is: 'press',
       press: { action: 'pr-undo', ref: pr.ref },
       effects: [],

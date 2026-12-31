@@ -6,7 +6,7 @@ import { HOLD_MS } from './block-glide'
 import { isOpenRow } from './blocks'
 import type { Block, Button, RowBlock } from './blocks'
 import type { Sizes } from './heights'
-import { TIMED_H } from './paint-timer'
+import { BUTTON_H } from './paint-theme'
 
 /**
  * A row's Undo or Cancel that went while the row stays: the button as last drawn, how far in the result's words started
@@ -18,7 +18,7 @@ export type UndoLeft = { button: Button; wordsAt: number; fadedAt: number; shuts
 export const UNDO_GAP = partPt('titleStatus', 'undo')
 
 /** The height of the line a row's Undo or Cancel takes, with the space above it and under it. */
-export const UNDO_LINE_H = UNDO_GAP + TIMED_H + LINE_LEADING_PT
+export const UNDO_LINE_H = UNDO_GAP + BUTTON_H + LINE_LEADING_PT
 
 /** The Undo or Cancel of a settled row, which has a line of its own under the row's result. */
 export const undoOf = (r: RowBlock): Button | undefined =>

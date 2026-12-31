@@ -4,15 +4,19 @@ import { UNDO_KEY } from '../../core/view/help'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { UndoLabel } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
+import { desktopButtonPt } from './desktop-metrics'
 import { undoSvg } from './desktop-svg'
 import type { PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { followUpPresses } from './pane-keys'
-import { DESKTOP_CELL_PT, DESKTOP_LINE_PT, UNDO_CELLS, UNDO_HEIGHT_PT } from './pane-sizes'
+import { DESKTOP_ANSWER_BUTTON_PT, DESKTOP_CELL_PT, DESKTOP_LINE_PT } from './pane-sizes'
 import type { PressAreaProps } from './press-client'
 import { terminalUndoText, undoText } from './terminal-text'
 
 /** Undo's fill under the pointer, and held down. One alpha serves both of the app's themes. */
 export const UNDO_FILL = { hover: 'rgba(128, 128, 128, 0.12)', pressed: 'rgba(128, 128, 128, 0.16)' }
+
+/** The button's height on desktop, in lines: a native answer Button's. */
+const DESKTOP_UNDO_LINES = DESKTOP_ANSWER_BUTTON_PT / DESKTOP_LINE_PT
 
 /** Draws the button that takes a press back, Undo or Cancel, and the space it leaves. */
 export function paneUndo(
@@ -25,22 +29,25 @@ export function paneUndo(
     const onPress = (press: UiPressArgument) => runPress(undo, press)
     if (svgClientElements) {
       followUpPresses.set(key, onPress)
+      const label = undoText(undoLabel)
+      const widthPt = desktopButtonPt(label, false)
+      const cells = widthPt / DESKTOP_CELL_PT
       const leftMs = at === null ? 0 : Math.max(0, SETTLED_MS - (now - at))
       return (
-        <Box key={`${key}-${at}`} width={UNDO_CELLS} height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}>
+        <Box key={`${key}-${at}`} width={cells} height={DESKTOP_UNDO_LINES}>
           <svgClientElements.Svg
-            source={undoSvg(undoText(undoLabel), leftMs / SETTLED_MS, leftMs)}
+            source={undoSvg(label, widthPt, leftMs / SETTLED_MS, leftMs)}
             alt={undoLabel}
-            width={UNDO_CELLS * DESKTOP_CELL_PT}
-            height={UNDO_HEIGHT_PT}
+            width={widthPt}
+            height={DESKTOP_ANSWER_BUTTON_PT}
           />
           <Box position="absolute" top={0} left={0}>
             <svgClientElements.Client
               key={key}
               module="./press-client.tsx"
-              width={UNDO_CELLS}
-              height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
-              props={{ pressKey: key, rows: UNDO_HEIGHT_PT / DESKTOP_LINE_PT, ...UNDO_FILL } satisfies PressAreaProps}
+              width={cells}
+              height={DESKTOP_UNDO_LINES}
+              props={{ pressKey: key, rows: DESKTOP_UNDO_LINES, ...UNDO_FILL } satisfies PressAreaProps}
             />
           </Box>
         </Box>
@@ -67,7 +74,7 @@ export function paneUndo(
   }
 
   /** The button's space once it is gone, which `state.keepsUndoSpace` keeps while the person uses the list. */
-  const undoSpace = <Box key="undo-space" height={svgClientElements ? UNDO_HEIGHT_PT / DESKTOP_LINE_PT : 1} />
+  const undoSpace = <Box key="undo-space" height={svgClientElements ? DESKTOP_UNDO_LINES : 1} />
 
   return { undoButton, undoSpace }
 }
