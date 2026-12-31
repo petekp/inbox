@@ -162,6 +162,29 @@ export function lastReply(steps: readonly TranscriptStep[], turnStartStep = 0): 
   return turnReply(texts)
 }
 
+const TASK_STARTED =
+  /background task with task id: \S+\/(task-\d+)\nTask Description: ([\s\S]*?)(?:\nTask logs are available|$)/
+const TASK_ENDED = /Task id "\S+\/(task-\d+)"/g
+const TASKS_STOPPED = 'background tasks have been stopped'
+
+/**
+ * The command of each background task that still runs after `steps`, by the step that says it started and the message
+ * that says it ended. Null stands for work they do not name, such as a subagent, or a task that began before them.
+ */
+export function runningCommands(steps: readonly TranscriptStep[]): (string | null)[] {
+  const running = new Map<string, string>()
+  for (const { type, status, content } of steps) {
+    const started = type === 'GENERIC' && status === 'RUNNING' ? TASK_STARTED.exec(content) : null
+    if (started?.[1] !== undefined) running.set(started[1], started[2] ?? '')
+    if (type !== 'SYSTEM_MESSAGE') continue
+    if (content.includes(TASKS_STOPPED)) running.clear()
+    for (const [, task] of content.matchAll(TASK_ENDED)) if (task !== undefined) running.delete(task)
+  }
+  const mayHoldEarlier = steps[0]?.index !== 0
+
+  return mayHoldEarlier || running.size === 0 ? [null, ...running.values()] : [...running.values()]
+}
+
 /**
  * Whether the transcript shows that a running turn starting at `minStepIndex` has reached a terminal step whose Stop
  * hook did not arrive: either a `CANCELED` last step (tool or planner cancel in Antigravity.app) or a final tool-free

@@ -22,6 +22,19 @@ export type OmpContext = {
   sessionManager: { getSessionId(): string; getBranch(): readonly unknown[] }
   setTimeout(callback: () => void, ms: number): unknown
   clearTimer?(handle: unknown): void
+  getAsyncJobSnapshot?(): {
+    running: readonly { command?: string }[]
+    delivery: { queued: number; delivering: boolean }
+  } | null
+}
+
+/** The command of each background job that still runs, or null for a subagent, or a result omp has yet to give the agent. */
+export function runningCommands(ctx: OmpContext): (string | null)[] {
+  const jobs = ctx.getAsyncJobSnapshot?.()
+  const isResultComing = jobs?.delivery.queued !== 0 || jobs.delivery.delivering
+  if (!jobs || isResultComing || jobs.running.length === 0) return [null]
+
+  return jobs.running.map(job => job.command ?? null)
 }
 
 export type Memory = {

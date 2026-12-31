@@ -14,6 +14,7 @@ import {
 } from '../../core/runtime/session-turns'
 import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { delegatesSettled } from '../../core/domain/children'
+import { leavesWork } from '../../core/domain/server-command'
 import { runUpdates } from '../../core/runtime/session-host'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
 import { turnSeen } from '../../core/runtime/session-presence'
@@ -28,7 +29,7 @@ import { ompCommandStore } from './command-log'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { OMP } from './texts'
 import { isDismissedAsk } from './tool-calls'
-import { isRunContinuing, isUnattended, sessionIdOf, sessionOwner } from './host-context'
+import { isRunContinuing, isUnattended, runningCommands, sessionIdOf, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
 import { placedAt, sessionFolders } from './session-folders'
@@ -339,6 +340,7 @@ export function turnHandlers(
     const updateHost = updateHostFor(ctx)
     const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch())
     const cwd = ctx.cwd
+    const isWorkLeft = event.awaitingAsyncWork === true && leavesWork(runningCommands(ctx))
     const clearsAtEnd = clears.get(id) ?? 0
     const last = lastAssistant(event.messages)
     const editor = last?.stopReason === 'aborted' ? (ctx as OmpContext & EditorContext) : null
@@ -371,7 +373,7 @@ export function turnHandlers(
         hostTasks,
         queuesEmptyReply: isDialogDismissed,
         how,
-        isWorkLeft: event.awaitingAsyncWork,
+        isWorkLeft,
       })
       addsPr = addsTabPr(s, ended)
 

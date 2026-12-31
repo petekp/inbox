@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { flattenConversation } from '../../core/domain/conversation'
-import { conversationTurns, isTranscriptTurnEnded, lastReply, readTranscript } from '../src/transcript'
+import { conversationTurns, isTranscriptTurnEnded, lastReply, readTranscript, runningCommands } from '../src/transcript'
 import { readTranscriptSteps } from '../src/transcript-file'
 import { fixtureText } from './replay'
 
@@ -381,4 +381,29 @@ test('isTranscriptTurnEnded matches only a final tool-free reply without falsely
     }),
   ]
   expect(isTranscriptTurnEnded(canceledThenContinued, 3)).toBe(false)
+})
+
+test('runningCommands names the background commands with no end, and null for work the steps do not name', () => {
+  const read = (steps: Record<string, unknown>[], first = 0) =>
+    runningCommands(
+      readTranscript(steps.map((s, i) => JSON.stringify({ step_index: first + i, ...s })).join('\n')).steps,
+    )
+  const request = { source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'go' }
+  const started = (task: number, command: string) => ({
+    source: 'MODEL',
+    type: 'GENERIC',
+    status: 'RUNNING',
+    content: `Created At: t\nTool is running as a background task with task id: c1/task-${task}\nTask Description: ${command}\nTask logs are available at: /tmp/${task}.log`,
+  })
+  const told = (content: string) => ({ source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', content })
+  const both = [request, started(1, 'npm run dev'), started(2, 'npm test')]
+
+  expect(read(both)).toEqual(['npm run dev', 'npm test'])
+  expect(read([...both, told('Task id "c1/task-2" finished with result: ok')])).toEqual(['npm run dev'])
+  expect(read([...both, told('Task id "c1/task-1" was canceled with output: ')])).toEqual(['npm test'])
+  expect(
+    read([...both, told('All your subagents and background tasks have been stopped due to server restart')]),
+  ).toEqual([null])
+  expect(read(both, 40)).toEqual([null, 'npm run dev', 'npm test'])
+  expect(read([request])).toEqual([null])
 })

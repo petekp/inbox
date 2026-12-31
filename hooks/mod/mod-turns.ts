@@ -2,6 +2,7 @@ import type { Hook } from 'claude-code'
 
 import type { Session, Stop, TurnEnd } from '../../types'
 import { delegatesSettled, subagentsSettled } from '../../core/domain/children'
+import { leavesWork } from '../../core/domain/server-command'
 import { stopOfMessage } from './claude'
 import { withApiError } from '../../core/domain/stops'
 import { withReplyWaitEnded } from './explanation-reply'
@@ -110,7 +111,7 @@ function withTurnOver(s: Session, endedAt: number, { reason, answer }: TurnCompl
     ? { ...ended, presence: { ...ended.presence, lastTurnEnd: { ...lastTurnEnd, isStillRead: true as const } } }
     : ended
   // `turnCommands` holds this turn's commands alone, so an earlier turn's mark goes first.
-  const turnOver = withWorkLeft(withWorkLeft(noted, false), sessionState.turnCommands.size > 0)
+  const turnOver = withWorkLeft(withWorkLeft(noted, false), leavesWork([...sessionState.turnCommands.values()]))
   // A stop can take back what Claude Code queued, so a queued message may never run. `submit` says so for each one this
   // process still waits on.
   const isStillAsked = (id: string) => s.sent.some(x => x.deliveryId === id && x.phase === 'attempting')

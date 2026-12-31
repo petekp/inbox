@@ -73,6 +73,7 @@ Each session ran the inbox from this repo's `omp/dist/host.js`, with an extensio
 - **`/fork` during a run [live 19.4.5].** omp aborted the run and printed "Operation aborted". It sent `agent_end`, then `session_switch` with reason `fork`. The fork's saved state kept the open question, and the old session saved its turn as not running.
 - **A background `task` job [live 19.4.5].** The main loop ended with `agent_end` carrying `willContinue` and `awaitingAsyncWork`. The subagent's `started` and `completed` frames followed. Between them, the subagent's own session sent `session_start` and its run's events to its own copy of the extension, which drops them, as "Nested subagents" says. The job's result started a new loop with `agent_start` and no `before_agent_start`, which ended with a plain `agent_end`, as on 19.2.1.
 - **The panel [live 19.4.5].** At 120 columns in the dark theme, `/inbox` opened on Asks and Tab moved through Finds, PRs and Status. In omp's light theme at 60 columns, `/inbox demo` drew the Asks and Status tabs in dark text on the light background, wrapped each row within the width, and drew the selected tab and button inverted.
+- `ctx.getAsyncJobSnapshot()` lists the background jobs that run, each with its `command` when it is a shell command, and in `delivery` the results omp has yet to give the agent [source 18.18.5, not checked on 19.4.5].
 - Not checked on 19.4.5: the Herdr look on omp, which needs the Herdr app.
 
 ## Approvals, `clear_context` and approval keys

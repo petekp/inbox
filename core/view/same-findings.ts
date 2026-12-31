@@ -199,14 +199,41 @@ function matchesAcross(tree: SessionTree, notRead: ReadonlySet<SessionKey>): (Ma
   })
 }
 
-/** The findings that `same` holds, in a certain pair or in doubt. */
-const heldIn = (same: SameFindings): Set<string> =>
-  new Set(same.flatMap(({ upper, lower }) => [refKey(upper), refKey(lower)]))
+/** How many pairs hold each finding, in a certain pair or in doubt. */
+class Holds {
+  readonly #times = new Map<string, number>()
+
+  constructor(pairs: SameFindings) {
+    for (const pair of pairs) this.add(pair)
+  }
+
+  of(ref: FindingRef): number {
+    return this.#times.get(refKey(ref)) ?? 0
+  }
+
+  add(pair: Match, change: 1 | -1 = 1): void {
+    for (const ref of [pair.upper, pair.lower]) this.#times.set(refKey(ref), this.of(ref) + change)
+  }
+}
+
+/**
+ * The pair of `pairs` that gives way to `match`: a session above recorded the fault again after the row that stood for
+ * the lower finding was handled. Null when either finding could mean another one.
+ */
+function replacedBy(match: Match, pairs: Iterable<SameFinding>, holds: Holds): SameFinding | null {
+  if (holds.of(match.upper) !== 0 || holds.of(match.lower) !== 1) return null
+  const lower = refKey(match.lower)
+  const earlier = [...pairs].find(pair => refKey(pair.lower) === lower)
+  const isRecordedAgain = earlier?.isCertain && earlier.isHandled && earlier.upper.at < match.upper.at
+
+  return isRecordedAgain ? earlier : null
+}
 
 /**
  * `known` after a read of the sessions: with the open findings that can name the same fault as one of a session above,
  * and with whether each upper finding is handled. A finding that once matched another is never in a new certain pair,
- * even once the other one closed. It is `known` itself when nothing changed.
+ * even once the other one closed, unless `replacedBy` says the new pair takes the old one's place. It is `known` itself
+ * when nothing changed.
  */
 export function sameFindingsAfter(known: SameFindings, sessions: ReadSessions, now: number): SameFindings {
   const { tree } = sessions
@@ -223,38 +250,43 @@ export function sameFindingsAfter(known: SameFindings, sessions: ReadSessions, n
     return [seenAt === pair.seenAt ? pair : { ...pair, seenAt }]
   })
   const knownPairs = new Set(kept.map(pairKey))
-  const held = heldIn(kept)
+  const holds = new Holds(kept)
+  const replaced = new Set<SameFinding>()
   const named = new Set(kept.flatMap(({ upper, lower }) => [upper.sessionKey, lower.sessionKey]))
   const neverSaved = new Set(sessions.withoutInbox?.filter(key => !named.has(key)))
   const waitedFor = new Set([...notRead].filter(key => !neverSaved.has(key)))
   const found = matchesAcross(tree, waitedFor)
     .filter(match => !knownPairs.has(pairKey(match)))
     .map((match): SameFinding => {
-      const isCertain = match.isCertain && !held.has(refKey(match.upper)) && !held.has(refKey(match.lower))
+      const earlier = match.isCertain ? replacedBy(match, kept, holds) : null
+      if (earlier) replaced.add(earlier)
+      const isFree = holds.of(match.upper) === 0 && holds.of(match.lower) === 0
+      const isCertain = match.isCertain && (isFree || earlier !== null)
       return { ...match, isCertain, foundAt: now, isHandled: false, changedAt: now, seenAt: now }
     })
   const isUnchanged = found.length === 0 && kept.length === known.length && kept.every((pair, i) => pair === known[i])
 
-  return isUnchanged ? known : [...kept, ...found]
+  return isUnchanged ? known : [...kept.filter(pair => !replaced.has(pair)), ...found]
 }
 
 /**
  * The pairs of `mine` and of `others`, which another app found. A pair both hold is handled as the app that saw it
  * change last says, and certain as the app that found it first says. One of `others` is never taken as certain when
- * `mine` holds either of its findings with a third.
+ * `mine` holds either of its findings with a third, unless it takes that pair's place as `replacedBy` says.
  */
 export function mergedSameFindings(mine: SameFindings, others: SameFindings): SameFindings {
   const pairs = new Map(mine.map(pair => [pairKey(pair), pair]))
-  const timesHeld = new Map<string, number>()
-  const hold = (pair: SameFinding) => {
-    for (const key of [refKey(pair.upper), refKey(pair.lower)]) timesHeld.set(key, (timesHeld.get(key) ?? 0) + 1)
-  }
-  mine.forEach(hold)
+  const holds = new Holds(mine)
   let isChanged = false
   for (const other of others) {
     const own = pairs.get(pairKey(other))
     const timesInOwn = own === undefined ? 0 : 1
-    const isHeldWithThird = [other.upper, other.lower].some(ref => (timesHeld.get(refKey(ref)) ?? 0) > timesInOwn)
+    const earlier = own === undefined && other.isCertain ? replacedBy(other, pairs.values(), holds) : null
+    if (earlier) {
+      pairs.delete(pairKey(earlier))
+      holds.add(earlier, -1)
+    }
+    const isHeldWithThird = [other.upper, other.lower].some(ref => holds.of(ref) > timesInOwn)
     if (own === undefined && other.isCertain && isHeldWithThird) continue
     const { isHandled, changedAt } = own !== undefined && own.changedAt >= other.changedAt ? own : other
     const first = own !== undefined && own.foundAt <= other.foundAt ? own : other
@@ -264,7 +296,7 @@ export function mergedSameFindings(mine: SameFindings, others: SameFindings): Sa
     const isSame = own?.changedAt === changedAt && own.foundAt === foundAt && own.seenAt === seenAt
     if (isSame) continue
     pairs.set(pairKey(other), { ...other, isCertain, foundAt, isHandled, changedAt, seenAt })
-    if (own === undefined) hold(other)
+    if (own === undefined) holds.add(other)
     isChanged = true
   }
 

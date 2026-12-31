@@ -4,6 +4,7 @@ import { childrenCutOff, childStarted, childWorked, delegatesRan } from '../../c
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import type { ScreenTab } from '../../core/domain/inbox-text'
 import { typedSinceTurn } from '../../core/domain/presence'
+import { leavesWork } from '../../core/domain/server-command'
 import { childEnded } from '../../core/domain/status-children'
 import { withApiError } from '../../core/domain/stops'
 import { clip } from '../../core/domain/text'
@@ -195,6 +196,7 @@ export function applyTurnEvent(
     now,
     isOpen,
     reply,
+    running = [null],
     tab = null,
     compaction = null,
     delegate = null,
@@ -203,6 +205,8 @@ export function applyTurnEvent(
     now: number
     isOpen: boolean
     reply: string
+    /** The commands that still run, with null for work not named. */
+    running?: readonly (string | null)[]
     tab?: ScreenTab | null
     compaction?: number | null
     delegate?: DelegateRead
@@ -371,9 +375,8 @@ export function applyTurnEvent(
       const isRunning = stepped.presence.isTurnRunning
       const isLateForCutOff = stepped.turn.cutOff !== undefined
       if (isRunning || isLateForCutOff) {
-        const ended = endTurn(host, withWorkLeft(turnEnded(stepped, now, now), !e.fullyIdle), reply, isOpen, now, {
-          tab,
-        })
+        const isWorkLeft = !e.fullyIdle && leavesWork(running)
+        const ended = endTurn(host, withWorkLeft(turnEnded(stepped, now, now), isWorkLeft), reply, isOpen, now, { tab })
         const { ledgerState } = ended.presence
         const presence = isRunning
           ? ended.presence
