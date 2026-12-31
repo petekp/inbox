@@ -157,7 +157,13 @@ const commentsUnder = (row: RowView, { prs, lastActions, turns }: SessionView, n
   shownComments(row, prs.drawn, { optionsShown: [row.id], collapsed: [] }, (pr, t) => {
     const id = prThreadId(pr, t)
     const { mark, last } = threadRowText(pr, t, lastActions, now, true)
-    return { id, mark: mark.text, color: toneColor(mark.tone), running: mark.isRunning, ...pressLine(id, last, turns, now) }
+    return {
+      id,
+      mark: mark.text,
+      color: toneColor(mark.tone),
+      running: mark.isRunning,
+      ...pressLine(id, last, turns, now),
+    }
   })
 
 function projectActions(
