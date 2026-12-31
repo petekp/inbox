@@ -1,4 +1,4 @@
-import type { Closed, ClosedFinding, Item } from '../../types'
+import type { Closed, ClosedFinding, Item, Ledger } from '../../types'
 import type { Update } from './reply-parse'
 import { rewordsRequest } from './ask-request'
 import { contrasts, GENERIC, keyWords, meaningOf, words } from './ask-words'
@@ -365,4 +365,36 @@ export function repeatsSettled(c: Closed, a: Update['added'][number]): boolean {
   if (c.how === 'answered') return false
 
   return c.how === 'dismissed' ? repeatsDismissed(c, a) : c.kind === a.kind && repeatsSubject(c.ask, a.ask)
+}
+
+function optionsKey(options: readonly string[]): string {
+  return options
+    .map(o => o.trim().toLowerCase())
+    .toSorted()
+    .join('\n')
+}
+
+/**
+ * The closed item or dismissed finding that `candidate` asks again, which a new record may not do. The user brings a
+ * dismissed one back by asking for it, and the agent then records it by its id. An item that expired or that the agent closed may be asked again. So may one the inbox closed when
+ * `candidate` gives other options or points and the outcome picked none of the old or new ones, as when the user put off a
+ * placeholder question until a concrete one came.
+ */
+export function settledRepeatOf(
+  ledger: Pick<Ledger, 'closed' | 'closedFindings'>,
+  candidate: Update['added'][number] & Pick<Item, 'points'>,
+): Closed | ClosedFinding | undefined {
+  const isPutOff = (c: Closed) => {
+    const before = c.item ? choicesOf(c.item) : []
+    const now = choicesOf(candidate)
+    const isOtherChoice = now.length > 0 && optionsKey(now) !== optionsKey(before)
+
+    return isOtherChoice && recommendedOption([...before, ...now], c.outcome) === null
+  }
+  const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude' || (c.how === 'update' && isPutOff(c))
+
+  return (
+    ledger.closed.findLast(c => !isAskable(c) && repeatsSettled(c, candidate)) ??
+    dismissedFindingOf(ledger.closedFindings, candidate.ask)
+  )
 }

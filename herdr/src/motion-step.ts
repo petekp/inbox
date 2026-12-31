@@ -142,6 +142,18 @@ export function stepTrackedBlock(
   const isShown = last !== undefined && isPanelShown(last, block.id)
   const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown)
   const underAt = underFadesAt(under, heightOf(underId(block.id)))
+  const title =
+    block.kind === 'row' && last
+      ? stepTitle(
+          last.title,
+          titleRestOf(last.block, last.swap, sizes),
+          titleRestOf(block, swap, sizes),
+          now,
+          heightOf(titleId(block.id)),
+          Math.max(0, heldUntil - now),
+          isMoving(track.state),
+        )
+      : null
   const { steps: stepped, isPressed: isPanelPressed } = stepPanel(
     track,
     last,
@@ -151,6 +163,7 @@ export function stepTrackedBlock(
     panelHeldUntil,
     underAt,
     isShown,
+    title?.fadesAt ?? now,
   )
   const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps: stepped }, now)
   const isUnderWithPanel = isPressedFaint && (underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt)
@@ -165,18 +178,6 @@ export function stepTrackedBlock(
     holdsPanel ? (panelHeight ?? last?.panelSpace?.to ?? 0) : 0,
     now,
   )
-  const title =
-    block.kind === 'row' && last
-      ? stepTitle(
-          last.title,
-          titleRestOf(last.block, last.swap, sizes),
-          titleRestOf(block, swap, sizes),
-          now,
-          heightOf(titleId(block.id)),
-          Math.max(0, heldUntil - now),
-          isMoving(track.state),
-        )
-      : null
   const countLeft = stepCountLeft(last?.countLeft ?? null, last?.block, block, now)
 
   const tracked: Tracked = {

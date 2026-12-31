@@ -1,6 +1,6 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { compareSummaryAsks } from '../core/domain/ask-order'
+import { compareSummaryAsks, withStopsWork } from '../core/domain/ask-order'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import { withChild } from '../core/domain/status-children'
 import { sessionSummaryOf } from '../core/remote/summary'
@@ -13,7 +13,7 @@ import { buildScopedView } from '../core/view/scoped-view'
 import { emptySession } from '../core/view/session-files'
 import { coordinatorSteps, sessionView } from '../core/view/session-view'
 import { teamOf } from '../core/view/steps-team'
-import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
+import { NO_HOLDS, SETTLED_MS, type Holds } from '../core/view/timing'
 import type { Item, Session } from '../types'
 import { ask, keyOf, session } from './scoped-sessions'
 import { question, withItems } from './ui-controller-helpers'
@@ -102,6 +102,36 @@ describe('questions that stop an agent come first', () => {
 
     expect(idsOf(items)).toEqual(['stops', 'goes on', 'old'])
     expect(idsOf(items.map(({ stopsWork: _said, ...item }) => item))).toEqual(['goes on', 'old', 'stops'])
+  })
+
+  test('on a session’s own page from the next visit, when the agent says so of an open question', () => {
+    const first = { ...question('first'), ask: 'first', turn: 3 }
+    const second = { ...question('second'), ask: 'second', turn: 1 }
+    const once = withStopsWork(second, true, NOW)
+    const twice = withStopsWork(once, false, NOW + 1)
+    const thrice = withStopsWork(twice, true, NOW + 2)
+    const orderOn = (changed: Item, shownSince: number, timesAway: Holds['timesAway'] = []) => {
+      const s = holding(first, changed)
+      const holds = { ...NO_HOLDS, shownSince, timesAway }
+      const view = sessionView(s, NOW + 3, SETTLED_MS, holds)
+
+      return [view.needsYou.questions.map(r => r.id), view.steps.needsYou?.asks.map(a => a.name)]
+    }
+    const stays = [
+      ['first', 'second'],
+      ['first', 'second'],
+    ]
+
+    const moves = [
+      ['second', 'first'],
+      ['second', 'first'],
+    ]
+
+    for (const changed of [once, twice, thrice]) expect(orderOn(changed, NOW - 1)).toEqual(stays)
+    expect(orderOn(thrice, NOW + 3)).toEqual(moves)
+    expect(orderOn(thrice, NOW - 9, [{ from: NOW - 5, to: NOW + 3 }])).toEqual(moves)
+    expect(orderOn(thrice, NOW - 9, [{ from: NOW - 5, to: NOW - 1 }])).toEqual(stays)
+    expect(orderOn(twice, NOW + 3)).toEqual(stays)
   })
 })
 

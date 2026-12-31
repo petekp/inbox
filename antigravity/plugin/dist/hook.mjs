@@ -3142,6 +3142,10 @@ var RECORD_SCHEMA = {
       type: "boolean",
       description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
     },
+    stops_work: {
+      type: "boolean",
+      description: "For a question: true when you have work left and all of it waits for the answer. If that becomes so later, record the question by its id with true."
+    },
     finding_kind: {
       type: "string",
       enum: ["issue", "opportunity"],
@@ -4112,6 +4116,10 @@ function isShownSince(at2, shownSince) {
 }
 function isSeenAt(at2, { shownSince, timesAway }) {
   return isShownSince(at2, shownSince) && !isUnseenAt(at2, timesAway);
+}
+function lastCameAt({ shownSince, timesAway = [] }) {
+  const last = timesAway.at(-1);
+  return last === void 0 ? shownSince : last.to;
 }
 function seenFrom(at2, sight) {
   if (sight.shownSince === null || !isSeenAt(at2, sight)) return null;
@@ -8454,6 +8462,25 @@ var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
 // ../core/domain/status-prs.ts
 var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
 
+// ../core/domain/ask-order.ts
+var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
+function saidItStops(item, cameAt) {
+  const changes = (item.stopsWorkChangedAt ?? []).filter((at2) => cameAt !== null && at2 >= cameAt);
+  return saysItStops(item) !== (changes.length % 2 === 1);
+}
+var compareSaidItStops = (a, b, cameAt) => Number(saidItStops(b, cameAt)) - Number(saidItStops(a, cameAt));
+var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
+function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
+  const inOrder2 = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
+  return inOrder2.flatMap((w) => w.rows);
+}
+function isAgentStill({ presence, ledger }, now) {
+  const isWorkLeft = presence.workLeftIn === presence.turnsStarted;
+  const isHelperRunning = ledger.overview?.children.some((c) => c.kind !== "delegate" && isChildRunning(c, now)) === true;
+  return !presence.isTurnRunning && !isWorkLeft && !isHelperRunning;
+}
+var stopsAgent = (item, s, now) => saysItStops(item) && isAgentStill(s, now);
+
 // ../core/view/choice-reply.ts
 var changeThis = (id) => ({
   press: { action: "type-choice", id },
@@ -8720,21 +8747,6 @@ function goalPage(o, items, isTurnRunning) {
   };
 }
 
-// ../core/domain/ask-order.ts
-var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
-var compareSaysItStops = (a, b) => Number(saysItStops(b)) - Number(saysItStops(a));
-var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
-function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
-  const inOrder2 = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
-  return inOrder2.flatMap((w) => w.rows);
-}
-function isAgentStill({ presence, ledger }, now) {
-  const isWorkLeft = presence.workLeftIn === presence.turnsStarted;
-  const isHelperRunning = ledger.overview?.children.some((c) => c.kind !== "delegate" && isChildRunning(c, now)) === true;
-  return !presence.isTurnRunning && !isWorkLeft && !isHelperRunning;
-}
-var stopsAgent = (item, s, now) => saysItStops(item) && isAgentStill(s, now);
-
 // ../core/view/other-machine-last.ts
 function lastThere(last, row) {
   const result = last?.result;
@@ -8929,14 +8941,14 @@ function pointLinesOf(item, last, sending) {
 }
 
 // ../core/view/view.ts
-function needsYouOrder(ledger) {
+function needsYouOrder(ledger, cameAt) {
   const questions = [];
   const tasks = [];
   for (const item of ledger.items) {
     if (item.kind === "question") questions.push(item);
     else if (item.kind === "task") tasks.push(item);
   }
-  const stoppingThenNewest = (a, b) => compareSaysItStops(a, b) || b.turn - a.turn;
+  const stoppingThenNewest = (a, b) => compareSaidItStops(a, b, cameAt) || b.turn - a.turn;
   return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) };
 }
 var withSentAt = (state, send) => {
@@ -9069,7 +9081,7 @@ function inboxView({
     ledger.closedFindings.filter((f) => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f])
   );
   const placed2 = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
-  const { questions, tasks } = needsYouOrder(placed2);
+  const { questions, tasks } = needsYouOrder(placed2, lastCameAt({ shownSince, timesAway }));
   const numbers = questionNumbers(ledger, ledger.turn + 1);
   const handOffState = (last, label) => ({
     is: "settled",
@@ -10515,9 +10527,10 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null;
   };
-  const comesFirst = (item) => team === null ? saysItStops(item) : team.ownLeads.has(item.id);
+  const cameAt = lastCameAt(holds);
+  const comesFirst = (item) => team === null ? saidItStops(item, cameAt) : team.ownLeads.has(item.id);
   const waitOf = (item) => ({ item, stops: comesFirst(item) });
-  const ownAsks = [...items].sort(compareSaysItStops);
+  const ownAsks = [...items].sort((a, b) => compareSaidItStops(a, b, cameAt));
   const steps2 = openSteps.map(
     ({ row, m }) => stepRow(
       row,
@@ -14551,6 +14564,45 @@ async function answerOutsideHost(stdin, dir, why) {
   return commandAnswer([], { isShown: false, text: `Couldn't open the inbox: ${why}.` });
 }
 
+// ../core/domain/server-command.ts
+var UNREADABLE = /["'`\\#$(){}]|<</;
+var STEP_BREAK = /&&|\|\||[;|&\n]/;
+var REDIRECT2 = /(?:\d*>>?&?|&>>?|<)\s*[^\s;|&]+/g;
+var PASSING = /^(?:cd \S+|export \w+=\S*|(?:source|\.) \S*bin\/activate|tee(?: -a)? \S+)$/;
+var LEAD = /^(?:(?:env|exec|nohup) |\w+=\S* )+/;
+var RUNNER2 = /^(?:npx|bunx|uvx|(?:npm|pnpm|yarn|bun) (?:exec|dlx|x)|(?:uv|poetry|pipenv) run|bundle exec)(?: (?:-y|--yes|--))* /;
+var TOOL_FOLDER = /^(?:\S*\/)?(?:node_modules\/\.bin|\.?venv\/bin)\//;
+var OPTION = String.raw`--?(?:p|port|H|host|hostname|b|bind|filter)(?:[ =][\w.:/@*-]+)?`;
+var FLAG2 = "--(?:open|reload|https|turbo|turbopack|strictPort)";
+var OPTIONS = String.raw`(?: (?:${OPTION}|${FLAG2}|--))*`;
+var NPM_FOLDER = String.raw`(?: (?:--prefix|--workspace|-C|-w)[ =]\S+)*`;
+var PACKAGE_FOLDER = String.raw`(?: (?:(?:--dir|--cwd|--filter|-C|-F)[ =]\S+|-w))*`;
+var SERVERS = [
+  String.raw`npm${NPM_FOLDER}(?: run)?${NPM_FOLDER} (?:dev|serve)`,
+  String.raw`(?:pnpm|yarn|bun)${PACKAGE_FOLDER}(?: run)?${PACKAGE_FOLDER} (?:dev|serve)`,
+  "vite(?: dev| serve| preview)?",
+  "(?:next|nuxt|nuxi|astro|remix|react-router|wrangler|storybook|turbo|turbo run) dev",
+  "(?:next|expo|react-scripts) start",
+  "(?:ng|webpack|vue-cli-service|jekyll|mkdocs) serve",
+  "(?:http-server|live-server|webpack-dev-server)",
+  "(?:hugo|rails|bin/rails) server",
+  String.raw`(?:uvicorn|gunicorn) [\w.]+:\w+`,
+  String.raw`flask(?: --app \S+)? run`,
+  String.raw`python3? -m http\.server(?: \d+)?`,
+  String.raw`python3? (?:\S*/)?manage\.py runserver(?: [\d.:]+)?`,
+  String.raw`php -S \S+`,
+  "php artisan serve"
+];
+var SERVER = new RegExp(`^(?:${SERVERS.join("|")})${OPTIONS}$`);
+var stepsOf4 = (command) => command.replace(REDIRECT2, " ").split(STEP_BREAK).map((step) => step.replace(/\s+/g, " ").trim()).filter((step) => step !== "");
+var isServerStep = (step) => SERVER.test(step.replace(LEAD, "").replace(RUNNER2, "").replace(TOOL_FOLDER, ""));
+function isServerCommand(command) {
+  if (UNREADABLE.test(command)) return false;
+  const steps2 = stepsOf4(command);
+  return steps2.some(isServerStep) && steps2.every((step) => isServerStep(step) || PASSING.test(step));
+}
+var leavesWork = (running) => running.some((command) => command === null || !isServerCommand(command));
+
 // src/texts.ts
 var INBOX_SERVER = "inbox_inbox";
 var inboxToolCall = (tool) => `call_mcp_tool (ServerName ${INBOX_SERVER}, ToolName ${tool})`;
@@ -14678,6 +14730,26 @@ function lastReply(steps2, turnStartStep = 0) {
     if (step.status !== "ERROR" && step.status !== "CANCELED") texts.push(step.content);
   }
   return turnReply(texts);
+}
+var TASK_STARTED = /background task with task id: \S+\/(task-\d+)\nTask Description: ([\s\S]*?)(?:\nTask logs are available|$)/;
+var TASK_ENDED = /Task id "\S+\/(task-\d+)"/g;
+var TASKS_STOPPED = "background tasks have been stopped";
+function runningCommands(steps2) {
+  const running = /* @__PURE__ */ new Map();
+  let hasUnnamedStep = false;
+  for (const { type, status, content } of steps2) {
+    const isRunning2 = type === "GENERIC" && status === "RUNNING";
+    const started = isRunning2 ? TASK_STARTED.exec(content) : null;
+    if (started?.[1] !== void 0) running.set(started[1], started[2] ?? "");
+    else if (isRunning2) hasUnnamedStep = true;
+    if (type !== "SYSTEM_MESSAGE") continue;
+    if (content.includes(TASKS_STOPPED)) running.clear();
+    for (const [, task] of content.matchAll(TASK_ENDED)) if (task !== void 0) running.delete(task);
+  }
+  const isStepMissing = steps2.some((step, i) => step.index !== i);
+  const hadSubagent = steps2.some((step) => step.toolCalls.some((call) => call.name === "invoke_subagent"));
+  const isUnnamed = isStepMissing || hadSubagent || hasUnnamedStep || running.size === 0;
+  return isUnnamed ? [null, ...running.values()] : [...running.values()];
 }
 function agyToolActivity(name, args) {
   switch (name) {
@@ -14836,6 +14908,7 @@ function applyTurnEvent(s, e, {
   now,
   isOpen: isOpen2,
   reply,
+  running = [null],
   tab = null,
   compaction = null,
   delegate = null,
@@ -14980,9 +15053,8 @@ function applyTurnEvent(s, e, {
       const isRunning2 = stepped.presence.isTurnRunning;
       const isLateForCutOff = stepped.turn.cutOff !== void 0;
       if (isRunning2 || isLateForCutOff) {
-        const ended = endTurn(host, withWorkLeft(turnEnded(stepped, now, now), !e.fullyIdle), reply, isOpen2, now, {
-          tab
-        });
+        const isWorkLeft = !e.fullyIdle && leavesWork(running);
+        const ended = endTurn(host, withWorkLeft(turnEnded(stepped, now, now), isWorkLeft), reply, isOpen2, now, { tab });
         const { ledgerState } = ended.presence;
         const presence = isRunning2 ? ended.presence : { ...ended.presence, ledgerState: ledgerState === "failed" ? "failed" : "behind" };
         const next = {
@@ -15118,6 +15190,7 @@ async function handleHook(stdin, deps) {
   const options = {
     isOpen: isOpen2,
     reply,
+    ...isEnd && steps2 ? { running: runningCommands(steps2) } : {},
     tab: effectiveTab,
     compaction,
     delegate,

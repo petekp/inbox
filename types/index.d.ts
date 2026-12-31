@@ -351,6 +351,8 @@ export type Item = {
    * the agent did not say.
    */
   stopsWork?: boolean
+  /** When the agent changed whether it stops for this question while it was open, oldest first. Absent when it never did. */
+  stopsWorkChangedAt?: number[]
   /** When the agent last recorded it again while it was open, as it does to report a comparison. */
   reportedAt?: number
   /**
@@ -955,7 +957,7 @@ export type Presence = {
   activeTurn?: ActiveTurn | null
   /** How the last turn ended. Absent in a session an earlier build saved. */
   lastTurnEnd?: TurnEnd | null
-  /** The turn that left the work still running at the last turn's end, such as a command. */
+  /** The turn that left the work still running at the last turn's end, such as a test run. A development server is none. */
   workLeftIn?: number | null
   /** The person's last message or press here. Absent in a session an earlier build saved. */
   lastHere?: LastHere | null
@@ -1576,6 +1578,7 @@ declare module 'claude-code' {
       why?: string
       steps?: string[]
       design_choice?: boolean
+      stops_work?: boolean
       finding_kind?: 'issue' | 'opportunity'
       title?: string
       detail?: string

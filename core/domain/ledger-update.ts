@@ -1,20 +1,20 @@
 import type { Closed, ClosedFinding, Exchange, Finding, Item, Ledger, Press, PressKind } from '../../types'
 import {
-  dismissedFindingOf,
   isQuestionBack,
   matchOpen,
   raisesOnly,
   recommendedOption,
   repeatsClosed,
-  repeatsSettled,
   repeatedBelow,
   repeatsSubject,
   restates,
   sameAsk,
+  settledRepeatOf,
 } from './ask-match'
 import type { AskBelow } from './ask-match'
 import { pointedAtBelow } from './ask-pointer'
 import { namesSubject } from './ask-subject'
+import { withStopsWork } from './ask-order'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
@@ -22,7 +22,6 @@ import { withOfferCaughtUp, withOfferRead, withOfferRows, withoutOfferRows } fro
 import { plainUpdate } from './plain-rows'
 import { plainText } from './plain-text'
 import { hasUnansweredPoint } from './point-answers'
-import { choicesOf } from './question-points'
 import { changesDialogQuestion, withOptions } from './record-update'
 import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
 import type { Update } from './reply-parse'
@@ -328,7 +327,16 @@ export function addFinding(
 
 type AgentEntry = Pick<
   Item,
-  'kind' | 'ask' | 'options' | 'points' | 'rec' | 'recReason' | 'helps' | 'isDesignChoice' | 'isFromDialog'
+  | 'kind'
+  | 'ask'
+  | 'options'
+  | 'points'
+  | 'rec'
+  | 'recReason'
+  | 'helps'
+  | 'isDesignChoice'
+  | 'stopsWork'
+  | 'isFromDialog'
 >
 
 type NewItemResult = { ledger: Ledger; is: 'added'; id: string }
@@ -341,6 +349,7 @@ type OpenItemResult = {
   /** Whether the record gave its options to an open task that had none. */
   isNewOptions: boolean
   isNewlyMarked: boolean
+  isNewStopsWork: boolean
   newRec: string | null
   isNewReason: boolean
 }
@@ -349,38 +358,6 @@ type AgentItemResult =
   | OpenItemResult
   /** `record` is the closed item it repeats, or the dismissed finding it raises again. */
   | { ledger: Ledger; is: 'closed'; record: Closed | ClosedFinding }
-
-function optionsKey(options: readonly string[]): string {
-  return options
-    .map(o => o.trim().toLowerCase())
-    .toSorted()
-    .join('\n')
-}
-
-/**
- * The closed item or dismissed finding that `candidate` asks again, which a new record may not do. The user brings a
- * dismissed one back by asking for it, and the agent then records it by its id. An item that expired or that the agent closed may be asked again. So may one the inbox closed when
- * `candidate` gives other options or points and the outcome picked none of the old or new ones, as when the user put off a
- * placeholder question until a concrete one came.
- */
-export function settledRepeatOf(
-  ledger: Pick<Ledger, 'closed' | 'closedFindings'>,
-  candidate: Update['added'][number] & Pick<Item, 'points'>,
-): Closed | ClosedFinding | undefined {
-  const isPutOff = (c: Closed) => {
-    const before = c.item ? choicesOf(c.item) : []
-    const now = choicesOf(candidate)
-    const isOtherChoice = now.length > 0 && optionsKey(now) !== optionsKey(before)
-
-    return isOtherChoice && recommendedOption([...before, ...now], c.outcome) === null
-  }
-  const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude' || (c.how === 'update' && isPutOff(c))
-
-  return (
-    ledger.closed.findLast(c => !isAskable(c) && repeatsSettled(c, candidate)) ??
-    dismissedFindingOf(ledger.closedFindings, candidate.ask)
-  )
-}
 
 /** The open items the agent recorded this turn. One the inbox took from a dialog can be recorded again in other words. */
 function recordedThisTurn(ledger: Ledger): ReadonlySet<string> {
@@ -419,7 +396,8 @@ export function restatedItem(ledger: Ledger, openItem: Item, entry: AgentEntry, 
   const reason = entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : undefined
   const isNewOptions = openItem.kind === 'task' && openItem.options.length === 0 && entry.options.length > 0
   const options = isNewOptions ? entry.options : openItem.options
-  const reported = { ...withRec(openItem, rec, reason), options, helps, isDesignChoice, reportedAt: now }
+  const said = withStopsWork(openItem, entry.stopsWork, now)
+  const reported = { ...withRec(said, rec, reason), options, helps, isDesignChoice, reportedAt: now }
   const items = ledger.items.map(i => (i === openItem ? reported : i))
 
   return {
@@ -429,6 +407,7 @@ export function restatedItem(ledger: Ledger, openItem: Item, entry: AgentEntry, 
     addedSteps: helps.length - openItem.helps.length,
     isNewOptions,
     isNewlyMarked: isDesignChoice && openItem.isDesignChoice !== true,
+    isNewStopsWork: said.stopsWork !== openItem.stopsWork,
     newRec: rec !== openItem.rec ? rec : null,
     isNewReason: reason !== undefined && reason !== openItem.recReason,
   }

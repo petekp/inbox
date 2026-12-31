@@ -441,6 +441,10 @@ var RECORD_SCHEMA = {
       type: "boolean",
       description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
     },
+    stops_work: {
+      type: "boolean",
+      description: "For a question: true when you have work left and all of it waits for the answer. If that becomes so later, record the question by its id with true."
+    },
     finding_kind: {
       type: "string",
       enum: ["issue", "opportunity"],

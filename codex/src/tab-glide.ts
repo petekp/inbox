@@ -1,7 +1,7 @@
 import { ENTER_FADE_MS, enterDelayMs, slideOffset } from '../../core/view/row-motion'
 import { FRAME_MS, springFrames, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
-import { tabState, animations } from './tab-state'
+import { tabState, animations, root } from './tab-state'
 
 export const FADE_EASING = 'ease-out'
 
@@ -32,6 +32,9 @@ export type Glide = {
 
 export const glides = new WeakMap<HTMLElement, Glide>()
 
+/** Every animation `play` made, with the element it moves. */
+const played = new WeakMap<Animation, HTMLElement>()
+
 /** Size moves under way. Each clips its element while it plays, so the moving edge cuts its content cleanly. */
 const sizeMoves = new WeakSet<Animation>()
 
@@ -43,6 +46,7 @@ function play(el: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOpti
   if (isSize) el.style.overflow = 'clip'
   const a = el.animate(frames, timing)
   animations.add(a)
+  played.set(a, el)
   if (isSize) sizeMoves.add(a)
   const done = () => {
     animations.delete(a)
@@ -53,6 +57,20 @@ function play(el: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOpti
   a.oncancel = done
 
   return a
+}
+
+/**
+ * Ends every move and lets go of what one holds once it is over, such as the title a closing row hides, so each element
+ * shows as its style draws it. The list of a fold that shuts (`data-closing`) goes on, since a timer takes it away.
+ */
+export function endMoves() {
+  for (const a of root.getAnimations({ subtree: true })) {
+    const el = played.get(a)
+    if (!el || el.closest('[data-closing]')) continue
+    a.cancel()
+    el.style.maskImage = ''
+    if (slides.has(el)) el.style.pointerEvents = ''
+  }
 }
 
 export const isRunning = (a: Animation | undefined) => a?.playState === 'running'

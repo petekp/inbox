@@ -126,6 +126,13 @@ export function isSeenAt(at: number, { shownSince, timesAway }: Sight): boolean 
   return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway)
 }
 
+/** When the person last came to the tab the look shows, or null while they cannot see it. */
+export function lastCameAt({ shownSince, timesAway = [] }: Sight): number | null {
+  const last = timesAway.at(-1)
+
+  return last === undefined ? shownSince : last.to
+}
+
 /** From when the person could see the look's tab without a break up to `at`, or null when they could not see it then. */
 export function seenFrom(at: number, sight: Sight): number | null {
   if (sight.shownSince === null || !isSeenAt(at, sight)) return null
