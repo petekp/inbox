@@ -191,10 +191,15 @@ export function statusPage(
   const goalParts = goalPage(o, s.ledger.items, isTurnRunning)
   const finishedMilestones = (goalParts.goal?.milestones ?? []).filter(isFinishedMilestone)
   const openMilestones = (goalParts.goal?.milestones ?? []).filter(m => !isFinishedMilestone(m))
+  const openMilestoneIds = new Set(openMilestones.map(m => m.id))
+  const finishedMilestoneIds = new Set(finishedMilestones.map(m => m.id))
   const servedBy = (x: Subject) => (o?.goal ? o.serves[x.id] : undefined)
   /** The open milestone the page draws `x` under. */
-  const milestoneOf = (x: Subject): string | null => openMilestones.find(m => m.id === servedBy(x))?.id ?? null
-  const servesFinished = (x: Subject) => finishedMilestones.some(m => m.id === servedBy(x))
+  const milestoneOf = (x: Subject): string | null => {
+    const id = servedBy(x)
+    return id !== undefined && openMilestoneIds.has(id) ? id : null
+  }
+  const servesFinished = (x: Subject) => finishedMilestoneIds.has(servedBy(x) ?? '')
   const isGoalOpen = goalParts.goal !== null && !goalParts.goal.isMet
   /** Whether finished work of `holder`, or linked to none, belongs to the goal, whose finished work folds into one line. */
   const isGoalWork = (holder: Subject | undefined) =>

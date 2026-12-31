@@ -1,11 +1,11 @@
 import type { Decision, SessionStatus } from '../../types'
 import { shortHash } from './short-hash'
-import { DECIDED_KEPT, DECIDED_SAVED, hasSameWords } from './status-limits'
+import { DECIDED_KEPT, DECIDED_SAVED, sameWordsKey } from './status-limits'
 
 /** The id of a choice the agent made alone, which a reply to it names. It holds no space, which would make it a PR row's. */
 export const choiceId = ({ at, what }: Pick<Decision, 'at' | 'what'>): string => `choice-${shortHash(`${at} ${what}`)}`
 
-export const isChoiceId = (id: string): boolean => /^choice-[0-9a-f]{1,14}$/.test(id)
+export const isChoiceId = (id: string): boolean => id.startsWith('choice-') && /^choice-[0-9a-f]{1,14}$/.test(id)
 
 /** The choice `id` names, or null once the Status no longer keeps it. */
 export const choiceOf = (o: Pick<SessionStatus, 'decided'> | null | undefined, id: string): Decision | null =>
@@ -13,9 +13,10 @@ export const choiceOf = (o: Pick<SessionStatus, 'decided'> | null | undefined, i
 
 /** The choices that stand: the newest `DECIDED_KEPT`, without each one that a later one says again or turns around. */
 export function standingChoices(decided: readonly Decision[]): Decision[] {
-  const isSaidLater = (d: Decision, n: number) => decided.slice(n + 1).some(later => hasSameWords(later.what, d.what))
+  const lastOf = new Map(decided.map(d => [sameWordsKey(d.what), d]))
+  const last = new Set(lastOf.values())
 
-  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT)
+  return decided.filter(d => last.has(d)).slice(-DECIDED_KEPT)
 }
 
 /**

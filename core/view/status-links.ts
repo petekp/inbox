@@ -135,8 +135,8 @@ export function subjectLinksOf(
   waitsOn: readonly string[],
 ): StatusLink[] {
   const isWaiting = x.status === 'waits-on-other' || isHeld
-  const drafts = new Set(targets.prs.filter(pr => pr.isDraft).map(pr => pr.ref.toLowerCase()))
-  const holding = isWaiting ? waitsOn : waitsOn.filter(ref => !drafts.has(ref.toLowerCase()))
+  const isDraft = (ref: string) => targets.prs.some(pr => pr.isDraft && pr.ref.toLowerCase() === ref.toLowerCase())
+  const holding = isWaiting ? waitsOn : waitsOn.filter(ref => !isDraft(ref))
 
   return linksOf(x, targets, holding)
 }

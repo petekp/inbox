@@ -17,6 +17,7 @@ import type { PageWork } from './paint-page'
 import { screenOf, undrawableReadView } from './screen'
 import { paneFit } from './paint-theme'
 import { withReadShown } from './shown-press'
+import type { ViewCache } from './view-cache'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
@@ -34,6 +35,7 @@ type Look = {
     queue: Pick<PressQueue, 'outs' | 'lines' | 'copies' | 'shown'>
     unreachable: Unreachable | null
     machine: string | null
+    viewCache?: Pick<ViewCache, 'stepsKeeper'>
   }
 }
 
@@ -66,6 +68,7 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
     under: look.under,
     projects: look.projects,
     named: look.named,
+    keepSteps: (sessionView && look.page.viewCache?.stepsKeeper(sessionView, now)) ?? null,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
   const shownUi = look.isCursorElsewhere ? { ...lookUi, selected: null } : lookUi
