@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T04:05:43.688Z. 1364751 characters follow.
+// Built at 2026-12-31T04:35:55.391Z. 1365717 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2184,6 +2184,10 @@ var RECORD_SCHEMA = {
       type: "boolean",
       description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
     },
+    stops_work: {
+      type: "boolean",
+      description: "For a question: true when you have work left and all of it waits for the answer. If that becomes so later, record the question by its id with true."
+    },
     finding_kind: {
       type: "string",
       enum: ["issue", "opportunity"],
@@ -2285,6 +2289,10 @@ var TOOL_FIELDS = {
 // ../core/domain/record-input.ts
 var MAX_STEPS = 3;
 var READ_STEPS = MAX_STEPS + 3;
+var YES_OR_NO = new Map([
+  ["true", true],
+  ["false", false]
+]);
 var NO_FOUND_PATHS = new Set;
 function fieldList(changed) {
   return changed.length < 2 ? changed.join("") : `${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
@@ -3856,6 +3864,10 @@ function isShownSince(at, shownSince) {
 }
 function isSeenAt(at, { shownSince, timesAway }) {
   return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway);
+}
+function lastCameAt({ shownSince, timesAway = [] }) {
+  const last = timesAway.at(-1);
+  return last === undefined ? shownSince : last.to;
 }
 function seenFrom(at, sight) {
   if (sight.shownSince === null || !isSeenAt(at, sight))
@@ -5721,7 +5733,11 @@ function askUrgencyTier(ask) {
   return 2;
 }
 var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
-var compareSaysItStops = (a, b) => Number(saysItStops(b)) - Number(saysItStops(a));
+function saidItStops(item, cameAt) {
+  const changes = (item.stopsWorkChangedAt ?? []).filter((at) => cameAt !== null && at >= cameAt);
+  return saysItStops(item) !== (changes.length % 2 === 1);
+}
+var compareSaidItStops = (a, b, cameAt) => Number(saidItStops(b, cameAt)) - Number(saidItStops(a, cameAt));
 var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
 function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
   const inOrder = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
@@ -6221,7 +6237,7 @@ function pointLinesOf(item, last, sending) {
 }
 
 // ../core/view/view.ts
-function needsYouOrder(ledger) {
+function needsYouOrder(ledger, cameAt) {
   const questions = [];
   const tasks = [];
   for (const item of ledger.items) {
@@ -6230,7 +6246,7 @@ function needsYouOrder(ledger) {
     else if (item.kind === "task")
       tasks.push(item);
   }
-  const stoppingThenNewest = (a, b) => compareSaysItStops(a, b) || b.turn - a.turn;
+  const stoppingThenNewest = (a, b) => compareSaidItStops(a, b, cameAt) || b.turn - a.turn;
   return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) };
 }
 var withSentAt = (state, send) => {
@@ -6357,7 +6373,7 @@ function inboxView({
   };
   const placedFindings = new Map(ledger.closedFindings.filter((f) => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f]));
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
-  const { questions, tasks } = needsYouOrder(placed);
+  const { questions, tasks } = needsYouOrder(placed, lastCameAt({ shownSince, timesAway }));
   const numbers = questionNumbers(ledger, ledger.turn + 1);
   const handOffState = (last, label) => ({
     is: "settled",
@@ -10588,9 +10604,10 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null;
   };
-  const comesFirst = (item) => team === null ? saysItStops(item) : team.ownLeads.has(item.id);
+  const cameAt = lastCameAt(holds);
+  const comesFirst = (item) => team === null ? saidItStops(item, cameAt) : team.ownLeads.has(item.id);
   const waitOf = (item) => ({ item, stops: comesFirst(item) });
-  const ownAsks = [...items].sort(compareSaysItStops);
+  const ownAsks = [...items].sort((a, b) => compareSaidItStops(a, b, cameAt));
   const steps = openSteps.map(({ row, m }) => stepRow(row, m, {
     asks: ownAsks.filter((i) => stepOfAsk.get(i.id) === m.id).map(waitOf),
     needs: needs.filter((n) => stepOfNeed(n) === m.id),
@@ -22800,8 +22817,10 @@ function noteEndTimes(s, now) {
 function viewInputsKey({ holds, notes: rowNotes }, times, s) {
   const { shownSince, timesAway, listInput, ...whole } = holds;
   const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null];
+  const cameAt = lastCameAt(holds);
+  const wordChanges = s.ledger.items.flatMap((i) => i.stopsWorkChangedAt ?? []).filter((at) => isShownSince(at, cameAt));
   if (shownSince === null)
-    return JSON.stringify([whole, notes, false]);
+    return JSON.stringify([whole, notes, false, wordChanges]);
   let isCancelShown = false;
   let firstSeen = null;
   const unseen = [];
@@ -22815,9 +22834,9 @@ function viewInputsKey({ holds, notes: rowNotes }, times, s) {
       firstSeen = at;
   }
   if (firstSeen === null)
-    return JSON.stringify([whole, notes, isCancelShown]);
+    return JSON.stringify([whole, notes, isCancelShown, wordChanges]);
   const laterUnseen = unseen.filter((at) => at > firstSeen);
-  return JSON.stringify([whole, notes, isCancelShown, firstSeen, laterUnseen, listInput]);
+  return JSON.stringify([whole, notes, isCancelShown, wordChanges, firstSeen, laterUnseen, listInput]);
 }
 
 // src/view-cache.ts
