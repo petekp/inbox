@@ -21,6 +21,7 @@ import { inboxView, perTurnStatus } from './view'
 import { NO_SYNC_INPUTS, viewSync } from './sync-state'
 import type { GhSync, SyncInputs, ViewSync } from './sync-state'
 import { isRowTab } from './tabs'
+import { askedPrs } from './needs-you'
 import { drawnVersions, type DrawnVersions } from './press-preconditions'
 import { allRows } from './rows'
 import { GOAL_KEYS_ID } from './status-keys'
@@ -44,7 +45,7 @@ export const PRESS_TIMEOUT_MS = 60_000
 type PrTab = {
   drawn: DrawnPr[]
   branchRef: string | null
-  /** How many open PRs wait on the person. */
+  /** How many open PRs wait on the person with no row in Asks. */
   count: number
   /** Names the linked PRs too old for the tab to show, or null. */
   olderText: string | null
@@ -155,6 +156,7 @@ export function undrawableView(
     notes,
     turns: s.presence,
     sessionPrs: linked,
+    prViews: s.prViews.views,
     settleWindowMs,
     status: perTurnStatus(sync.ledger),
     now,
@@ -240,11 +242,12 @@ function prTabOf(
   }
   const drawn = drawnPrs(s.prViews, s.ledger, lastActions, placing, ownPrTest(s))
   const isSent = threadSentIn(lastActions)
+  const asked = askedPrs(s.ledger)
 
   return {
     drawn,
     branchRef: s.prViews.branchRef,
-    count: drawn.filter(d => d.state.is === 'open' && prNeedsYou(d.pr, isSent)).length,
+    count: drawn.filter(d => d.state.is === 'open' && prNeedsYou(d.pr, isSent) && !asked.has(d.pr.ref)).length,
     olderText: olderPrsText(s.prViews, s.ledger),
     order: prOrderView(
       s.ledger.prOrder,

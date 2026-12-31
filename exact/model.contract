@@ -34,7 +34,17 @@ shape OptionLine
   body: InlineSpan[]
   reason: InlineSpan[]
 
+// A comment under its pull request's row. `feedback` says how its own press went, and the row says how one that sent them all went.
+shape CommentLine
+  id: string
+  mark: string
+  color: string
+  running: bool
+  feedback: string
+  failed: bool
+
 shape Row
+  comments: CommentLine[]
   latestUndo: bool
   next: string
   previous: string

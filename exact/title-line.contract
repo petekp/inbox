@@ -1,7 +1,7 @@
 use ClampedInlineText from "./inline-text.contract"
 use rowExit from "./motion.contract"
 use InlineSpan from "./model.contract"
-use TitleText from "./row-panel.contract"
+use TitleText from "./title-text.contract"
 
 // The one-line text under a closed row's title. It is drawn over the space it takes, under a copy of the closed title that
 // stays while the row moves, so a line that fades out keeps its place when the title changes height. `OpenLine` does the

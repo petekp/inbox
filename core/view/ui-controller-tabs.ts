@@ -17,7 +17,8 @@ import {
 import { feedbackOf, isMessageUnderWay, statusPlaces } from './feedback'
 import { isPrRowId } from '../domain/presses'
 import { isAnswered } from '../domain/responses'
-import { allRows, isWaitingRow } from './rows'
+import { needsYouRows } from './needs-you'
+import { allRows, isWaitingRow, type RowView } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
 import { isDrawnInPlace, isSeenAt, TAB_KEPT_MS, writingOn } from './timing'
@@ -40,7 +41,7 @@ const asRecord = (rows: NewRows) => Object.fromEntries(rows)
 /** Whether the shown row tab draws only its empty text. */
 function isShownEmpty(ui: UiState, view: SessionView, tab: Tab): boolean {
   if (tab === 'prs') return isPrsTabEmpty(view.prs.drawn.length, ui.host.isFetchingPrs)
-  const rows = tab === 'needsYou' ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows
+  const rows = tab === 'needsYou' ? needsYouRows(view) : view.findings.rows
 
   const hasBlocker = tab === 'needsYou' && ui.host.hasAsksBlocker
 
@@ -243,11 +244,14 @@ export function recordTabs(ui: UiState, view: SessionView, host: HostFacts, now:
   }
 }
 
-/** Whether a question or task waits for the person's answer. One they answered or whose message is under way does not. */
-export const hasWaitingAsk = ({ needsYou, lastActions }: Pick<SessionView, 'needsYou' | 'lastActions'>): boolean =>
-  [...needsYou.questions, ...needsYou.tasks].some(
-    row => isWaitingRow(row) && !isMessageUnderWay(row.feedback) && !isAnswered(lastActions[row.id], row.item),
-  )
+/**
+ * Whether a row of Asks waits for the person. A question or task they answered does not, nor does a row whose message is
+ * under way. A pull request's row says by its own state whether the agent has it.
+ */
+export const hasWaitingAsk = (view: Pick<SessionView, 'needsYou' | 'lastActions'>): boolean => {
+  const hasAnswer = (row: RowView) => row.type !== 'pr' && isAnswered(view.lastActions[row.id], row.item)
+  return needsYouRows(view).some(row => isWaitingRow(row) && !isMessageUnderWay(row.feedback) && !hasAnswer(row))
+}
 
 const hasAsksWaiting = (ui: UiState, view: SessionView): boolean => ui.host.runAsks === 'waiting' || hasWaitingAsk(view)
 

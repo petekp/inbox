@@ -10,9 +10,9 @@ import { releaseRows } from '../../core/runtime/held-sends'
 import { hookPrRead } from '../../core/runtime/hook-pr-read'
 import { givePressedBefore, queuedBefore } from '../../core/runtime/pressed-before-typed'
 import type { SendOutcome } from '../../core/runtime/session-presses'
-import { checkedPressOf, prPressRefusal } from '../../core/view/held-pr-press'
 import { lockedCommandStore } from '../../node-host/session-state'
 import type { TypedTime } from '../../types'
+import { refuseChangedPrs } from './changed-prs'
 import { isPersonTrigger } from './core'
 import type { HookInput } from './hook-input'
 import {
@@ -21,7 +21,6 @@ import {
   hasWaiting,
   keepIfWaiting,
   readyBesideTyped,
-  refuseKept,
   rowsAnsweredAgain,
   sentToCodexQueue,
   withEarlierLine,
@@ -116,7 +115,7 @@ export async function giveBesidePrompt(
   if (input.agent_id || !input.turn_id || !typed) return null
   const { turn_id: turnId, prompt = '' } = input
   await joinAnsweredAgain(host, typed)
-  await refuseChangedPrs(host, prompt, typed)
+  await refuseChangedPrs(host, s => keptBefore(s, prompt, typed, host.now()))
   const s = await host.read()
   const typedBefore = s.presence.lastTypedMessageAt ?? 0
   const queued = queuedBefore({ ...s, sent: sentToCodexQueue(s) }, prompt, typed)
@@ -155,25 +154,6 @@ function keptBefore(s: SessionState, prompt: string, typed: TypedTime, now: numb
   const isFromPress = s.sent.some(x => x.text.trim() === prompt.trim())
 
   return isFromPress ? [] : readyBesideTyped(s, now).filter(x => isPressedBefore(typed, x.pressedAt ?? x.at))
-}
-
-/**
- * Reads the PRs again when a press on one would go beside `prompt`, and refuses each that no longer applies. A held
- * press has the same check in `releaseRows`, which a press kept under a later one on its row does not reach.
- */
-async function refuseChangedPrs(host: HeldHost, prompt: string, typed: TypedTime): Promise<void> {
-  const isChecked = (s: SessionState, x: KeptSend) => checkedPressOf(s, x) !== null
-  const before = await host.read()
-  if (!keptBefore(before, prompt, typed, host.now()).some(x => isChecked(before, x))) return
-  const readSince = host.now()
-  await host.refreshPrs().catch(() => undefined)
-  const s = await host.read()
-  const going = new Set(keptBefore(s, prompt, typed, host.now()).map(x => x.deliveryId))
-  await refuseKept(host, s, x => {
-    const press = going.has(x.deliveryId) ? checkedPressOf(s, x) : null
-
-    return press && prPressRefusal(s, press, readSince)
-  })
 }
 
 type TakenBeside = { turnId: string; prompt: string; typed: TypedTime; typedBefore: number; room: number }

@@ -44,7 +44,7 @@ function scopedGroupKey(
   return { id: rootKey ? `root:${rootKey}` : `root:${label.toLowerCase()}`, label, direct: false, sessionKey }
 }
 
-export const askKindRank = (kind: ScopedAskRow['ask']['kind']): number => (kind === 'task' ? 1 : 0)
+export const askKindRank = (kind: ScopedAskRow['ask']['kind']): number => (kind === 'pr' ? 2 : kind === 'task' ? 1 : 0)
 
 function compareAskRecency(a: ScopedAskRow, b: ScopedAskRow): number {
   const aUnknown = a.ask.at <= 0
@@ -59,7 +59,7 @@ export const isStopping = ({ ask }: ScopedAskRow): boolean => ask.stopsAgent ===
 
 const compareStopping = (a: ScopedAskRow, b: ScopedAskRow): number => Number(isStopping(b)) - Number(isStopping(a))
 
-/** Questions before tasks, then the more urgent, then the newer. */
+/** Questions before tasks, tasks before pull requests, then the more urgent, then the newer. */
 export function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind)
   if (kindDiff !== 0) return kindDiff

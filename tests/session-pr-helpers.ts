@@ -1,7 +1,7 @@
 import { feedbackOf, feedbackText } from '../core/view/feedback'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { checkRowId, prMarkId } from '../core/view/pr-rows'
-import { withFetchedPrs } from '../core/runtime/session-presses'
+import { withFetchedPrs } from '../core/runtime/fetched-prs'
 import { applied, endTurn, notePrompt, turnEnded, turnStarted } from '../core/runtime/session-turns'
 import type { PrView, Session } from '../types'
 import { fakeHost } from './session-fake-host'

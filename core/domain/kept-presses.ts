@@ -62,6 +62,16 @@ export function pressesToKeep(
 export const keptOn = (presses: LastAction[]): Pick<LastAction, 'earlierPresses'> =>
   presses.length > 0 ? { earlierPresses: presses } : {}
 
+/** `last` without a press that sent its row with the rest of the pull request, whose own row says how that press went. */
+export const withoutPrSends = (last: LastAction | undefined): LastAction | undefined =>
+  pressesOf(last).some(press => press.isWithPr)
+    ? lastOfKept(
+        pressesOf(last)
+          .filter(press => !press.isWithPr)
+          .toReversed(),
+      )
+    : last
+
 /** The row's last action once its latest press is taken back: the newest message among `presses`, over the others. */
 export function lastOfKept(presses: LastAction[] = []): LastAction | undefined {
   const newest = presses.findLast(isMessagePress) ?? presses.at(-1)

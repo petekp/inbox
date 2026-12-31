@@ -2,6 +2,7 @@ import type { UiPressArgument } from 'claude-code'
 import { DESKTOP_CHARS_PER_CELL, DESKTOP_CLIP_CHARS_PER_CELL, desktopTextPt } from './desktop-metrics'
 import { mutedMarkSvg, RUNNING_SVG_CELLS, runningSvg, svgColorsOf, toneSvg } from './desktop-svg'
 import { paneResultText } from './pane-result-text'
+import { withoutPrSends } from '../../core/domain/kept-presses'
 import { textMark } from '../../core/view/marks'
 import { toneColors, type ToneName } from '../../core/view/tones'
 import { WORKING } from './palettes'
@@ -53,7 +54,7 @@ import { resultGlyph, runningMark } from '../../core/view/timing'
 /** A press result inside a longer line, and the color its tint gives it now. */
 type TintedText = { text: string; color: string }
 
-const holdsUpLineOf = (r: RowView | undefined) => r?.holdsUpLine ?? null
+const noteLineOf = (r: RowView | undefined) => r?.noteLine ?? null
 
 export const childPos = (n: number, count: number): TreePos => (n === count - 1 ? 'last' : 'mid')
 
@@ -96,8 +97,11 @@ export function paneRowLines({
     | 'Button'
   >) {
   const doneTint = doneResultTint({ look, pal, now, ui })
-  const savedStatus = (id: string, row?: Row) =>
-    row?.view ? row.view.feedback : feedbackOf(id, lastActions[id], notes[id], turns, now)
+  const savedStatus = (id: string, row?: Row) => {
+    const last = row?.isNested ? withoutPrSends(lastActions[id]) : lastActions[id]
+
+    return row?.view ? row.view.feedback : feedbackOf(id, last, notes[id], turns, now)
+  }
   /** What a row says of its presses in one place: all of it, or `f`, the part `statusPlaces` gives that place. */
   const feedbackLabel = (id: string, row?: Row, f = savedStatus(id, row)) => {
     const error = rowError(id)
@@ -313,7 +317,7 @@ export function paneRowLines({
     { titleColor, isCursorMarked }: { titleColor: string | undefined; isCursorMarked: boolean },
   ) => {
     const line = closedLine(row)
-    const holdsUpLine = holdsUpLineOf(row.view)
+    const noteLine = noteLineOf(row.view)
     const afterColor = (line.afterTone && pal.tone[line.afterTone]) ?? pal.muted
     const side = isAgeInSide ? TERMINAL_SIDE_CELLS : 0
     if (look === 'terminal') {
@@ -335,7 +339,7 @@ export function paneRowLines({
         afterColor,
         done: line.afterDone,
         under,
-        holdsUp: holdsUpLine ? `${' '.repeat(before)}${clipToCells(holdsUpLine, width)}` : null,
+        holdsUp: noteLine ? `${' '.repeat(before)}${clipToCells(noteLine, width)}` : null,
       })
     }
 
@@ -366,9 +370,9 @@ export function paneRowLines({
             </Text>
           ) : null}
         </Box>
-        {holdsUpLine ? (
+        {noteLine ? (
           <Box paddingLeft={before}>
-            <Text color={pal.muted}>{clipLabel(holdsUpLine, Math.max(12, columns - before))}</Text>
+            <Text color={pal.muted}>{clipLabel(noteLine, Math.max(12, columns - before))}</Text>
           </Box>
         ) : null}
       </Box>
@@ -428,7 +432,7 @@ export function paneRowLines({
       after: after?.text ?? '',
       isAfterUnder: after?.isUnder ?? false,
       afterLead: responseLeadCells(status),
-      note: holdsUpLineOf(row.view) ?? '',
+      note: noteLineOf(row.view) ?? '',
       side: sideAge(row),
       padY: DESKTOP_ROW_PAD,
       charsPerCell: DESKTOP_CLIP_CHARS_PER_CELL,

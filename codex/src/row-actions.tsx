@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type { ActionEmphasis, ActionIcon, RowView } from '../../core/view/rows'
 import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
+import type { PrPress } from '../../core/view/pr-press'
 import type { PressKind } from '../../types'
 import type { InputKind } from '../../core/view/ui-controller-types'
 import { actionLabel, ROW_COPY } from '../../core/view/rows'
@@ -71,7 +72,7 @@ export function ledgerActions(
   allOptions: boolean,
   pressing: string | null,
   on: {
-    press: (press: RowPress, kind: PressKind, by: InputKind) => void
+    press: (press: RowPress | PrPress, kind: PressKind, by: InputKind) => void
     reply: () => void
     discard: () => void
     showOptions: () => void
@@ -91,7 +92,8 @@ export function ledgerActions(
   const draw = (k: Drawn): LedgerAction => {
     if (k.slot === 'retry')
       return { label: k.label, emphasis: k.emphasis, icon: k.icon, run: by => on.press(k.press, k.kind, by) }
-    if (k.slot === 'allOptions') return { label: k.label, emphasis: k.emphasis, run: on.showOptions }
+    if (k.slot === 'allOptions')
+      return { label: k.label, emphasis: k.emphasis, ...(k.hotkey ? { hotkey: k.hotkey } : {}), run: on.showOptions }
     const a = k.action
     const isOut = a.isOut || actionId(a.press) === pressing
     return {

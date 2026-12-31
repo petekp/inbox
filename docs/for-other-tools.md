@@ -31,10 +31,11 @@ running session with Inbox, in `$XDG_STATE_HOME/inbox/summaries`, else
 | `counts.needsYou` | number | How many entries `asks` has. |
 | `counts.findings` | number | How many entries `findings` has. |
 | `asks[].id` | string | Names the entry within its session. |
-| `asks[].kind` | `"stop"`, `"permission"`, `"dialog"`, `"question"` or `"task"` | What waits on the person. `stop` is a session that stopped, such as at a usage limit. `permission` and `dialog` are open in the agent's own app. |
+| `asks[].kind` | `"stop"`, `"permission"`, `"dialog"`, `"question"`, `"task"` or `"pr"` | What waits on the person. `stop` is a session that stopped, such as at a usage limit. `permission` and `dialog` are open in the agent's own app. `pr` is a pull request, or several with a merge order, that the person can hand to the agent or merge. |
 | `asks[].title` | string | What waits, in one line, cut at 200 characters. Inbox takes no longer question or task from `record`. |
 | `asks[].at` | number | When it was added, in milliseconds since 1970, or 0 when not known. For an entry saved without a time, it is the time of the last reply. |
 | `asks[].rowVersion` | string or null | Changes when the entry changes. Compare it only with another `rowVersion` of the same entry. |
+| `asks[].pr.refs[]` | string | Only on a `pr` entry: each pull request it covers, as `owner/repo#12`, in the order to merge. |
 | `asks[].steps[]` | string | The `id` of each unfinished step that a question or task holds up. |
 | `findings[].title` | string | The finding in one line, cut at 140 characters. |
 | `findings[].at` | number | When it was added, in milliseconds since 1970. |
@@ -56,7 +57,8 @@ questions, tasks and findings that wait on the agent instead:
 
 Every question, task and finding that has not closed is in exactly one of the
 three lists. One whose message could not be sent is back in `asks` or
-`findings`.
+`findings`. A `pr` entry is only ever in `asks`: it leaves once the agent has it,
+and comes back when the pull request needs the person again.
 
 An older Inbox writes no `handedOff`, `settled`, `repo` or `steps`. Take a summary without
 one of them as not known, never as empty.
@@ -70,9 +72,9 @@ nothing to say is not set.
 |---|---|---|
 | `inbox.session` | text | The `sessionId` of the terminal's session. |
 | `inbox.status` | text | What waits on the person, or else what the session works on, in one line. |
-| `inbox.needs-you` | whole number | How many questions and tasks wait. It leaves out an open permission or dialog, which `inbox.status` shows. Not set while `inbox.stop` is. |
+| `inbox.needs-you` | whole number | How many questions, tasks and pull requests with an entry in `asks` wait. It leaves out an open permission or dialog, which `inbox.status` shows. Not set while `inbox.stop` is. |
 | `inbox.findings` | whole number | How many findings are open. Not set while `inbox.stop` is. |
-| `inbox.prs` | whole number | How many pull requests wait on the person. Not set while `inbox.stop` is. |
+| `inbox.prs` | whole number | How many pull requests wait on the person and have no entry in `asks`. Not set while `inbox.stop` is. |
 | `inbox.stop` | text | Why the session stopped, such as at a usage limit. A session whose process ended has a `stop` entry in `asks` and no label. |
 | `inbox.panel` | text | The id of the Herdr pane that showed Inbox beside this terminal. The pane may have closed since. |
 

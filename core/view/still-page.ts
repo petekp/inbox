@@ -1,7 +1,7 @@
-import { everyUnder } from './scoped-cards'
+import { everyUnder, isOpenRow } from './scoped-cards'
 import { scopedAskId } from './scoped-plan'
-import { isWaiting, type Project, type ProjectGoal, type ProjectRow } from './projects-page'
-import type { ScopedAskRow, ScopedPrRow, ScopedStatusNode, ScopedView } from './scoped-view'
+import type { Project, ProjectGoal, ProjectRow } from './projects-page'
+import type { ScopedAskRow, ScopedStatusNode, ScopedView } from './scoped-view'
 
 /**
  * What a press of the person did to its row. A row whose press `closes` it goes once its agent has closed it. One whose
@@ -17,13 +17,11 @@ const OVER: PressedRow = { then: 'over' }
 
 const isActive = (press: PressedRow | undefined): boolean => press !== undefined && press.then !== 'over'
 
-const prId = (row: ScopedPrRow): string => `scoped:${row.key}`
-
 const said = new WeakMap<ScopedAskRow['ask'], string>()
 
 /**
  * What an ask says, without its buttons, what a press checks or brings, the time its age counts from, what it holds
- * up, and whether its agent has stopped.
+ * up, and whether its agent has stopped. The buttons of a pull request's row count, since they name what it needs.
  */
 export function saidBy({ ask }: ScopedAskRow): string {
   const known = said.get(ask)
@@ -38,9 +36,11 @@ export function saidBy({ ask }: ScopedAskRow): string {
     steps: _s,
     actions: _b,
     stopsAgent: _p,
+    pr,
     ...words
   } = ask
-  const text = JSON.stringify(words)
+  const moves = pr?.moves.map(({ press, label }) => [press, label])
+  const text = JSON.stringify({ ...words, moves })
   said.set(ask, text)
 
   return text
@@ -53,9 +53,6 @@ const offersResume = ({ ask }: ScopedAskRow): boolean => ask.actions.includes('R
 /** Whether two copies of a row ask the same and offer Resume alike. */
 export const saysTheSame = (a: ScopedAskRow, b: ScopedAskRow): boolean =>
   asksTheSame(a, b) && offersResume(a) === offersResume(b)
-
-const saysTheSamePr = ({ pr: a }: ScopedPrRow, { pr: b }: ScopedPrRow): boolean =>
-  a === b || (a.title === b.title && a.status === b.status && a.tone === b.tone && a.needsYou === b.needsYou)
 
 type Live = {
   view: ScopedView
@@ -95,15 +92,8 @@ function stillRows<T>(
   return [...kept, ...cameBack]
 }
 
-const waitingIn = (view: ScopedView): Map<string, ScopedAskRow | ScopedPrRow> =>
-  new Map<string, ScopedAskRow | ScopedPrRow>([
-    ...view.asks.map(row => [scopedAskId(row), row] as const),
-    ...view.prs.map(row => [prId(row), row] as const),
-  ])
-
-/** Whether a row waits for the same as before. A Resume its own press took away leaves it so. */
-const saysAsBefore = (was: ScopedAskRow | ScopedPrRow, now: ScopedAskRow | ScopedPrRow): boolean =>
-  'ask' in was ? 'ask' in now && asksTheSame(was, now) : 'pr' in now && saysTheSamePr(was, now)
+const waitingIn = (view: ScopedView): Map<string, ScopedAskRow> =>
+  new Map(view.asks.map(row => [scopedAskId(row), row]))
 
 /** `pressed` after a draw of `live` over `shown`. A row that a press settled can still come back, so its press goes on. */
 function pressesAfter(shown: ScopedView, { view: live, pressed, isOut }: Live): PressedRows {
@@ -114,7 +104,7 @@ function pressesAfter(shown: ScopedView, { view: live, pressed, isOut }: Live): 
     const before = was.get(id)
     const after = now.get(id)
     if (isOut(id) || settled.has(id)) return false
-    return after === undefined || (before !== undefined && !saysAsBefore(before, after))
+    return after === undefined || (before !== undefined && !asksTheSame(before, after))
   }
 
   return new Map([...pressed].map(([id, press]) => [id, isActive(press) && isDone(id) ? OVER : press]))
@@ -143,14 +133,10 @@ export function stillView(shown: ScopedView, live: Live): StillView {
       base.rowVersion === row.ask.rowVersion &&
       base.hasResponse === row.ask.hasResponse &&
       feedback === row.ask.feedback &&
-      lastResume === row.ask.lastResume
+      lastResume === row.ask.lastResume &&
+      JSON.stringify(base.pr) === JSON.stringify(row.ask.pr)
 
     return isUnchanged ? row : { ...row, ask: { ...base, at, holdsUp, steps, stopsAgent, feedback, lastResume } }
-  }
-  const heldPr = (row: ScopedPrRow, liveRow: ScopedPrRow): ScopedPrRow => {
-    if (saysTheSamePr(row, liveRow)) return liveRow
-    held.add(prId(row))
-    return row
   }
   const asksOf = (rows: readonly ScopedAskRow[], nowRows: readonly ScopedAskRow[]) =>
     stillRows(rows, nowRows, pressed, scopedAskId, heldAsk)
@@ -172,30 +158,11 @@ export function stillView(shown: ScopedView, live: Live): StillView {
   const view = {
     ...shown,
     asks,
-    prs: stillRows(shown.prs, now.prs, pressed, prId, heldPr),
     settled: { ...shown.settled, asks: now.settled.asks.filter(isSettledHere) },
     status: { nodes: shown.status.nodes.map(nodeOf) },
   }
 
   return { view, held, pressed: pressesAfter(shown, live) }
-}
-
-/**
- * `live` with each PR of `shown` under the session it is shown under, while that session still lists it. A PR that two
- * sessions list can go from one to the other on a fetch, and it stays the same row of the page.
- */
-export function withShownPrOwners(shown: ScopedView, live: ScopedView): ScopedView {
-  const shownByRef = new Map(shown.prs.map(row => [row.pr.ref.toLowerCase(), row]))
-  const prs = live.prs.map((row): ScopedPrRow => {
-    const was = shownByRef.get(row.pr.ref.toLowerCase())
-    if (was === undefined || was.key === row.key) return row
-    const isListedThere = row.alsoMentionedIn.includes(was.owningSessionKey)
-    if (!isListedThere) return row
-    const { key, owningSessionKey, owningSessionName, owningHost, alsoMentionedIn, alsoMentionedNames } = was
-    return { key, owningSessionKey, owningSessionName, owningHost, alsoMentionedIn, alsoMentionedNames, pr: row.pr }
-  })
-
-  return { ...live, prs }
 }
 
 const rowsIn = (projects: readonly Project[]): ProjectRow[] =>
@@ -224,11 +191,11 @@ export function waitingFor(
   const waitingIds = (projects: readonly Project[]) =>
     new Set(
       rowsIn(projects)
-        .filter(isWaiting)
+        .filter(isOpenRow)
         .map(r => r.id),
     )
   const shown = waitingIds(still)
-  const isNew = (r: ProjectRow) => isWaiting(r) && (!shown.has(r.id) || held.has(r.id))
+  const isNew = (r: ProjectRow) => isOpenRow(r) && (!shown.has(r.id) || held.has(r.id))
   const onPage = new Set(still.flatMap(p => [p.id, ...p.goals.flatMap(g => g.rows.map(r => r.id))]))
   const names: string[] = []
   let first: Pick<NewRows, 'firstId' | 'afterId'> | null = null

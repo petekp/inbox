@@ -42,6 +42,7 @@ const ADDRESS_ALL: PrPress = { action: 'pr-address-all', ref: FIX_REF }
 const ADDRESS: PrPress = { action: 'thread-address', ref: FIX_REF, thread: 't1' }
 const DISCUSS: PrPress = { action: 'thread-discuss', ref: FIX_REF, thread: 't1' }
 const FIX: PrPress = { action: 'check-fix', ref: FIX_REF, check: 'test' }
+const FIX_ALL: PrPress = { action: 'pr-fix-all', ref: FIX_REF }
 const CONFLICTS: PrPress = { action: 'pr-conflicts', ref: FIX_REF }
 
 const MARK = prMarkId(FIX_REF)
@@ -126,6 +127,35 @@ test('Dismiss on a PR takes back the Address all held on it and on its comments'
 
   expect(delivered).toEqual([])
   expect(await reasonOf(THREAD)).toBe('PR #12 is no longer tracked in this session.')
+})
+
+for (const row of [THREAD, MARK])
+  test(`Cancel on ${row === MARK ? 'the PR' : 'one comment'} takes back the whole Address all`, async () => {
+    const { host, delivered } = await heldOn(COMMENTED, ADDRESS_ALL)
+    await press(host, { action: 'undo', id: row }, false, NO_HOLDS)
+    const typed = typedAt('go on', (await host.now()) + 1)
+    const given = await givePressedBefore(CLAUDE_CODE, host, 'go on', typed)
+    await wakeAfterSettle(host)
+
+    expect(given).toBeNull()
+    expect(delivered).toEqual([])
+    const { lastActions } = await host.read()
+    expect([MARK, ...THREADS].filter(id => lastActions[id])).toEqual([])
+  })
+
+test('Address all goes with the next typed message after its Dismiss is undone', async () => {
+  const { host, deliveryOf } = await heldOn(COMMENTED, ADDRESS_ALL)
+  await host.update(s => ({ ...s, prViews: { ...s.prViews, branchRef: null } }))
+  await press(host, { action: 'pr-dismiss', ref: FIX_REF }, false, NO_HOLDS)
+  const typing = async (text: string) =>
+    givePressedBefore(CLAUDE_CODE, host, text, typedAt(text, (await host.now()) + 1))
+
+  expect(await typing('wait')).toBeNull()
+  await press(host, { action: 'pr-undo', ref: FIX_REF }, false, NO_HOLDS)
+  expect((await typing('go on'))?.note).toContain('Address these 3 review comments')
+  expect(await Promise.all([MARK, ...THREADS].map(async id => (await deliveryOf(id))?.state))).toEqual(
+    [MARK, ...THREADS].map(() => 'queued'),
+  )
 })
 
 test('a press made while the PR is read keeps its own hold', async () => {
@@ -264,6 +294,22 @@ for (const c of [
     later: { threads: resolved },
     row: MARK,
     why: 'The comments on PR #12 no longer wait for you.',
+  },
+  {
+    name: 'Fix all while GitHub works the conflicts out',
+    start: { ...FAILING, mergeable: 'CONFLICTING' },
+    press: FIX_ALL,
+    later: { mergeable: 'UNKNOWN', checks: [{ name: 'test', bucket: 'pending', url: null }] },
+    row: MARK,
+    why: 'GitHub is still checking PR #12 for conflicts.',
+  },
+  {
+    name: 'Fix all while the failed check runs again',
+    start: { ...FAILING, mergeable: 'CONFLICTING' },
+    press: FIX_ALL,
+    later: { mergeable: 'MERGEABLE', checks: [{ name: 'test', bucket: 'pending', url: null }] },
+    row: MARK,
+    why: 'The failed checks are running again on PR #12.',
   },
 ] satisfies { name: string; start: PrView; press: PrPress; later: Partial<PrView>; row: string; why: string }[]) {
   test(`${c.name} is not sent, and its row says why`, async () => {

@@ -1,7 +1,8 @@
 import type { PrView, Session } from '../../types'
 import { refusal, rowVersion, rowVersions, type Precondition } from '../domain/preconditions'
+import type { SummaryPrAsk } from '../domain/pr-ask'
 import type { RowPress } from '../domain/presses'
-import { isPrPress, type PrPress } from './pr-press'
+import { isPrPress, pressRowId, type PrPress } from './pr-press'
 import { isHeldSend } from './pressed'
 
 /** What a press from a view is checked against: each drawn row's version by row id, and each drawn PR's head commit by ref. */
@@ -19,31 +20,41 @@ export function drawnVersions(
   }
 }
 
+const isOrderPress = (p: RowPress | PrPress): boolean => p.action === 'pr-merge-order' || p.action === 'pr-merge-first'
+
 /**
- * What a press checks when the host applies it, from the view the person pressed it in: a row press, that its row is
- * as drawn, and Merge, that the PR's head is the one drawn. Other PR presses check nothing.
+ * What a press checks when the host applies it, from the view the person pressed it in: a row press and one that merges
+ * from the order's row, that its row is as drawn, and Merge, that the PR's head is the one drawn. Other PR presses check
+ * nothing.
  */
 export function drawnPreconditions(view: { drawnVersions: DrawnVersions }, p: RowPress | PrPress): Precondition[] {
-  if (isPrPress(p)) {
+  if (isPrPress(p) && !isOrderPress(p)) {
     const sha = 'ref' in p && p.action === 'pr-merge' ? view.drawnVersions.prHeads[p.ref] : undefined
 
     return 'ref' in p && sha !== undefined ? [{ kind: 'pr-head-sha', ref: p.ref, sha }] : []
   }
-  const version = view.drawnVersions.rows[p.id]
+  const row = pressRowId(p)
+  const version = view.drawnVersions.rows[row]
 
-  return version === undefined ? [] : [{ kind: 'row-version', row: p.id, version }]
+  return version === undefined ? [] : [{ kind: 'row-version', row, version }]
 }
+
+/** What Merge checks besides its row when pressed on a page of several sessions: that the PR's head is the one drawn. */
+export const askHeadCheck = (p: RowPress | PrPress, pr: SummaryPrAsk | undefined): Precondition[] =>
+  p.action === 'pr-merge' && pr?.headSha ? [{ kind: 'pr-head-sha', ref: p.ref, sha: pr.headSha }] : []
 
 /**
  * Why a press must not run, as its row reads it, or null when `when` has the check its action needs:
- * an answer or a reply needs its row's version, and Merge needs its PR's head commit.
+ * an answer, a reply or a merge from the order's row needs its row's version, and Merge needs its PR's head commit.
  */
 export function missingCheck(p: RowPress | PrPress, when: readonly Precondition[]): string | null {
   switch (p.action) {
     case 'answer':
     case 'answer-points':
     case 'type':
-      return when.some(c => c.kind === 'row-version' && c.row === p.id)
+    case 'pr-merge-order':
+    case 'pr-merge-first':
+      return when.some(c => c.kind === 'row-version' && c.row === pressRowId(p))
         ? null
         : 'This press does not name the version of its row. Nothing was sent. Update the inbox you pressed in, then press again.'
     case 'pr-merge':

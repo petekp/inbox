@@ -24,7 +24,9 @@ import {
 import { isDismissed, openPrViews } from '../../core/view/pr-views'
 import { OTHER_PRS_TEXT, otherPrsStart } from '../../core/view/pr-order'
 import type { PrRowMark } from '../../core/view/pr-rows'
-import type { PrCheck, PrThread } from '../../types'
+import type { PrCheck, PrThread, PrView } from '../../types'
+import { shownComments } from '../../core/view/pr-ask-row'
+import type { RowView } from '../../core/view/rows'
 import type { PrOrderView } from '../../core/view/pr-order'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { commentParts } from '../../core/domain/prs'
@@ -134,23 +136,56 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
   })
   if (empty) return emptyEntries(empty, now)
 
-  return [...stops, ...shownGroups(groups, g => g.rows.length).flatMap(g => groupEntries(g, ui))]
+  const folds = { optionsShown: ui.optionsShown, collapsed: view.collapsed }
+  const commentsUnder = (row: RowView) =>
+    shownComments(row, view.prs.drawn, folds, (pr, t) => threadEntryOf(screen, pr, t, now, true))
+
+  return [...stops, ...shownGroups(groups, g => g.rows.length).flatMap(g => groupEntries(g, ui, commentsUnder))]
+}
+
+const markLead = (mark: PrRowMark, now: number): Lead => ({
+  text: mark.isRunning ? runningMark(now) : mark.text,
+  tone: mark.tone ?? (mark.isRunning || !mark.text ? 'sep' : 'dim'),
+  isDone: mark.isDone,
+})
+
+/** Whether the comment or check `id` waits on the person, and whether they responded to it. */
+function waitOf({ view }: PanelScreen, id: string): Pick<Line, 'isWaiting' | 'hasResponse'> {
+  const wait = prRowWaits(openPrViews(view.prs.drawn), view.lastActions).find(w => w.id === id)
+
+  return { isWaiting: wait?.isWaiting === true, hasResponse: wait?.hasResponse === true }
+}
+
+/** A review comment's row, on the PRs tab or under its PR's row in Asks. */
+function threadEntryOf(screen: PanelScreen, pr: PrView, t: PrThread, now: number, isUnderAsk = false): Entry {
+  const { lastActions, turns } = screen.view
+  const id = prThreadId(pr, t)
+  const text = threadRowText(pr, t, lastActions, now, isUnderAsk)
+  const feedback = pressFeedback(screen, id, now, text.mark.isDone, text)
+
+  return {
+    kind: 'row',
+    line: {
+      ...blankLine(id),
+      depth: 1,
+      lead: markLead(text.mark, now),
+      title: text.title,
+      isDim: text.fold !== null,
+      body: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS) || null,
+      detail: [text.meta, text.fold?.note].filter(Boolean).join(' · ') || null,
+      age: doneAt(feedback) ?? t.at,
+      feedback,
+      buttons: prButtons(threadActions(pr, t, { lastActions, turns, now }, null, isUnderAsk).actions),
+      ...waitOf(screen, id),
+      isFolded: text.fold !== null,
+    },
+  }
 }
 
 function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   const { prs, lastActions, turns } = screen.view
   const isSent = threadSentIn(lastActions)
   const presses = { lastActions, turns, now }
-  const waits = prRowWaits(openPrViews(prs.drawn), lastActions)
-  const waitOf = (id: string) => {
-    const wait = waits.find(w => w.id === id)
-    return { isWaiting: wait?.isWaiting === true, hasResponse: wait?.hasResponse === true }
-  }
-  const markLead = (mark: PrRowMark): Lead => ({
-    text: mark.isRunning ? runningMark(now) : mark.text,
-    tone: mark.tone ?? (mark.isRunning || !mark.text ? 'sep' : 'dim'),
-    isDone: mark.isDone,
-  })
   const out: Entry[] = []
   const empty = emptyTab(screen.view, {
     tab: 'prs',
@@ -231,28 +266,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
         isWaiting: false,
       },
     })
-    const threadEntry = (t: PrThread): Entry => {
-      const id = prThreadId(pr, t)
-      const text = threadRowText(pr, t, lastActions, now)
-      const feedback = pressFeedback(screen, id, now, text.mark.isDone)
-      return {
-        kind: 'row',
-        line: {
-          ...blankLine(id),
-          depth: 1,
-          lead: markLead(text.mark),
-          title: text.title,
-          isDim: text.fold !== null,
-          body: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS) || null,
-          detail: [text.meta, text.fold?.note].filter(Boolean).join(' · ') || null,
-          age: doneAt(feedback) ?? t.at,
-          feedback,
-          buttons: prButtons(threadActions(pr, t, presses).actions),
-          ...waitOf(id),
-          isFolded: text.fold !== null,
-        },
-      }
-    }
+    const threadEntry = (t: PrThread): Entry => threadEntryOf(screen, pr, t, now)
     const checkEntry = (c: PrCheck): Entry => {
       const id = prCheckId(pr, c)
       const { actions } = checkActions(pr, c, presses)
@@ -263,7 +277,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
         line: {
           ...blankLine(id),
           depth: 1,
-          lead: markLead(text.mark),
+          lead: markLead(text.mark, now),
           title: text.lead ? `${text.lead} / ${text.title}` : text.title,
           isDim: text.fold !== null,
           isFolded: text.fold !== null,
@@ -271,7 +285,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           age: doneAt(feedback) ?? c.finishedAt ?? null,
           feedback,
           buttons: prButtons(actions),
-          ...waitOf(id),
+          ...waitOf(screen, id),
         },
       }
     }

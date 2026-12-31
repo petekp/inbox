@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { pressRowId } from '../../core/view/pr-press'
 import { toneColor } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
+import { pressLine } from './press-line'
 import { prBlockActions, threadActions, checkActions } from '../../core/view/pr-tab'
 import type { PrAction } from '../../core/view/pr-press'
 import type { Effect } from '../../core/view/press-reducer'
@@ -31,7 +32,7 @@ import {
 } from '../../core/view/pr-rows'
 import { readiness, commentParts, readableComment, threadWhere } from '../../core/domain/prs'
 import { otherPrsStart, OTHER_PRS_TEXT, rankAgainPlan } from '../../core/view/pr-order'
-import { feedbackOf, feedbackText, hasAge, isFailure } from '../../core/view/feedback'
+import { feedbackText } from '../../core/view/feedback'
 import { prStoppedWarningOf, stoppedWarningOf } from '../../core/view/stopped-warning'
 import { settledLabel, shortAgo, type OutsideSession } from '../../core/view/rows'
 import { clipLabel } from '../../core/domain/text'
@@ -142,13 +143,8 @@ export function projectPrs(
     controls: [],
     ...values,
   })
-  const feedback = (id: string, shown = true): Pick<Line, 'feedback' | 'failed'> => {
-    const value = shown ? feedbackOf(id, view.lastActions[id], undefined, view.turns, now) : null
-    return {
-      feedback: value ? feedbackText(value, 'codex') + (hasAge(value) ? ` · ${shortAgo(now - value.at)}` : '') : '',
-      failed: isFailure(value),
-    }
-  }
+  const feedback = (id: string, shown = true): Pick<Line, 'feedback' | 'failed'> =>
+    pressLine(id, shown ? view.lastActions[id] : undefined, view.turns, now)
   const undo = latestUndo(
     view.prs.drawn.flatMap(drawn =>
       drawn.state.is === 'settled' && drawn.state.canUndo ? [{ ref: drawn.pr.ref, at: drawn.state.at }] : [],

@@ -2,7 +2,7 @@ import type { LastAction, PrCheck, PrFetchFailure, PrStatus, PrThread, PrView } 
 import { forgeName, forgeOfRef } from '../domain/forge'
 import { timedOutText } from '../domain/pr-fetch'
 import { baseName } from '../domain/open-targets'
-import { handOffPressOf, pressesOf } from '../domain/kept-presses'
+import { handOffPressOf, pressesOf, withoutPrSends } from '../domain/kept-presses'
 import { isFoldingPress } from '../domain/last-actions'
 import { respondedAt } from '../domain/responses'
 import { clipLabel, clockTime } from '../domain/text'
@@ -46,6 +46,9 @@ export function checkRowId(ref: string, check: string): string {
 export function prMarkId(ref: string): string {
   return `pr:${ref}`
 }
+
+/** The id of the row that asks for several merges in the agent's order. */
+export const MERGE_ORDER_ID = 'pr:merge-order'
 
 const PR_ROW = /^pr:(\S+[#!]\d+)$/
 const PART_ROW = /^(\S+[#!]\d+) (thread|check) (.+)$/s
@@ -183,12 +186,14 @@ export type PrRowMark = {
 
 /** What a review thread's row says, for each look to draw in its own controls. */
 type ThreadRowText = {
-  /** ◆ while the thread waits on the person, running while its message is sending, ○ while it is queued, then ✓. Blank while unconfirmed. */
+  /** ◆ while the thread waits on the person, or ○ under a row in Asks, whose own mark asks for it. Running while its message is sending, ○ while it is queued, then ✓. Blank while unconfirmed. */
   mark: PrRowMark
   /** Set when the row folds to one line: the agent has the thread, or its lines changed since the comment. */
   fold: { note?: string } | null
   title: string
   meta: string
+  /** The presses whose state the row shows. Under a row in Asks, one that sent the whole pull request shows on that row alone. */
+  last: LastAction | undefined
 }
 
 export function threadRowText(
@@ -196,12 +201,18 @@ export function threadRowText(
   t: PrThread,
   lastActions: Record<string, LastAction>,
   now: number,
+  isUnderAsk = false,
 ): ThreadRowText {
   const isSent = threadSentIn(lastActions)(pr, t)
   const isChanged = !isSent && t.isLinesChanged
+  const saved = lastActions[prThreadId(pr, t)]
+  const last = isUnderAsk ? withoutPrSends(saved) : saved
+  const handOff = handOffPressOf(last)
+  const isResting = isUnderAsk && (!isSent || handOff === undefined)
 
   return {
-    mark: threadMark(isSent, handOffPressOf(lastActions[prThreadId(pr, t)]), now),
+    mark: isResting ? { ...PR_MARKS.queued, isDone: false, isRunning: false } : threadMark(isSent, handOff, now),
+    last,
     fold:
       isSent || isChanged
         ? t.isLinesChanged

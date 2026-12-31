@@ -192,7 +192,7 @@ export function waitsFor(s: SessionState, message: string, deliveryId?: string):
   return s.presence.isTurnRunning || isBehindAnother(s, deliveryId) ? 'turn' : null
 }
 
-type KeptHost = {
+export type KeptHost = {
   now: () => number
   read: () => Promise<SessionState>
   update: (change: (s: SessionState) => SessionState | Promise<SessionState>) => Promise<SessionState>

@@ -49,6 +49,13 @@ export type LastAction = {
    * and on a press saved before the inbox kept them.
    */
   earlierPresses?: LastAction[]
+  /**
+   * What a press on a whole pull request handed the agent, as `core/domain/pr-ask.ts` names each need. Missing on any other
+   * press, and on one saved before the inbox kept it.
+   */
+  needs?: string[]
+  /** The press of the whole pull request sent this comment or check with the rest. Missing when it was pressed by itself. */
+  isWithPr?: true
   /** Whether the press's message reached the agent. Missing on a press that sent nothing, and on one saved before the mod kept it, which reads as arrived. */
   delivery?: Delivery
   /** A reply to a choice the agent made alone: the person looked at the Status after it went out, so the choice can leave the page. */

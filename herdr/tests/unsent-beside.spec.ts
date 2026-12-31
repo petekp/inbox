@@ -146,12 +146,14 @@ test('the row of a Resolve conflicts that Herdr stopped shows on the All page, p
   await drawFrames(panel)
   const lineOf = () => {
     panel.paint()
-    const pr = panel.panel.blocks.find(b => b.kind === 'pr' && b.id.endsWith('pr:acme/visor#31'))
+    const pr = panel.panel.blocks.find(b => b.id === 'scoped:herdr:local:s1/pr:acme/visor#31')
     return JSON.stringify(pr)
   }
   expect(lineOf()).toContain(`Not sent: ${NEVER_STARTED}`)
 
-  panel.click(nodeIn(panel.paint(), n => n.id === 'button herdr:local:s1/pr:acme/visor#31 pr-open', 'Open PR'))
+  const row = 'scoped:herdr:local:s1/pr:acme/visor#31'
+  panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, 'the PR'))
+  panel.click(buttonIn(panel.paint(), row, 'Open PR'))
   await panel.settle()
   expect(lineOf()).toContain('✓ Opened PR #31')
 })

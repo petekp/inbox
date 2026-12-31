@@ -1,12 +1,13 @@
 import { stoppingFirst } from '../../core/domain/ask-order'
 import type { RowPress } from '../../core/domain/presses'
+import { isPrPress } from '../../core/view/pr-press'
+import type { PrPress } from '../../core/view/pr-press'
 import type { RowView } from '../../core/view/rows'
 import {
   ROW_COPY,
   actionLabel,
   fieldExit,
   replyHint,
-  isWaitingRow,
   rowMark,
   rowTitle,
   shortAgo,
@@ -14,7 +15,6 @@ import {
 } from '../../core/view/rows'
 import { rowKeyPlan, rowPlanWarning } from '../../core/view/action-plan'
 import type { PlannedKey, RowKeyPlan } from '../../core/view/action-plan'
-import type { RowWait } from '../../core/view/open-row'
 import { withGoThere } from '../../core/view/go-there'
 import { localEffects } from '../../core/domain/help-steps'
 import { bannerOf, tabBarBanners } from '../../core/view/banners'
@@ -35,7 +35,6 @@ import type { StepsHolds } from '../../core/view/steps-left'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
-import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import { pointsButton, pointsLabel } from '../../core/view/points-page'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -44,13 +43,11 @@ import type { Item, PressKind, Session } from '../../types'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
 import { button, commandLine, emptyBlock, sessionButtons } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
-import { outsideOf, prTabBlocks } from './draw-prs'
+import { commentBlocks, outsideOf, askPrDoes, prTabBlocks } from './draw-prs'
+import { groupsOf, type Group } from './tab-rows'
 import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
 import { withProjects, type ProjectRows } from './draw-project-list'
-import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
-import type { GroupKind } from './row-groups'
-import { prRowWaits } from '../../core/view/pr-rows'
-import { openPrViews } from '../../core/view/pr-views'
+import { groupHeading, openCount } from './row-groups'
 import { markOf, settledRowBlock } from './draw-settled'
 import { rowStatus } from './row-status'
 import { prEffectsOf } from './draw-status-pr'
@@ -124,8 +121,11 @@ export type LookScreen = {
   named?: NamedElsewhere
 }
 
+type DoesScreen = Pick<LookScreen, 'agent' | 'view'>
+
 /** What a row's press does. A Local step lists its opens and copies, which the look runs itself. */
-function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string): Does {
+function rowDoes(row: RowView, press: RowPress | PrPress, kind: PressKind, { agent, view }: DoesScreen): Does {
+  if (isPrPress(press)) return askPrDoes(view, press, kind)
   if (press.action === 'type') return { is: 'type', rowId: row.id, text: '', hint: replyHint(row, agent) }
   if (press.action === 'discard') return { is: 'leave', rowId: row.id, isDiscard: true }
   const effects = kind === 'local' ? localEffects(row, press) : []
@@ -137,14 +137,14 @@ function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string):
  * The row's buttons in the plan's order: its options or its results, which the connector leads to, then its keys, then
  * its follow-ups.
  */
-function rowButtons(row: RowView, plan: RowKeyPlan, agent: string, points: Button | null = null): Button[] {
+function rowButtons(row: RowView, plan: RowKeyPlan, screen: DoesScreen, points: Button | null = null): Button[] {
   const { options, results, keys, more, sessionKey } = plan
   const answers = options.map((o, n): Button => ({
     ...button(
       `${row.id} ${n}`,
       actionLabel(o.action),
       o.action.emphasis,
-      rowDoes(row, o.action.press, o.action.kind, agent),
+      rowDoes(row, o.action.press, o.action.kind, screen),
       o.hotkey ?? null,
     ),
     isOut: o.action.isOut,
@@ -154,10 +154,11 @@ function rowButtons(row: RowView, plan: RowKeyPlan, agent: string, points: Butto
 
   const keyButton = (k: PlannedKey, n: number): Button => {
     const id = `${row.id} ${options.length + n}`
-    if (k.slot === 'allOptions') return button(id, k.label, k.emphasis, { is: 'view', change: { showOptions: row.id } })
-    if (k.slot === 'retry') return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, agent))
+    if (k.slot === 'allOptions')
+      return button(id, k.label, k.emphasis, { is: 'view', change: { showOptions: row.id } }, k.hotkey ?? null)
+    if (k.slot === 'retry') return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, screen))
     const { action } = k
-    const does = rowDoes(row, action.press, action.kind, agent)
+    const does = rowDoes(row, action.press, action.kind, screen)
 
     return {
       ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
@@ -207,11 +208,12 @@ function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send
 }
 
 function rowBody(row: RowView, answers: BodyLine[]): BodyLine[] {
+  const detail = row.detail ?? (row.type === 'pr' ? row.pointLines : null) ?? ''
   const lines: BodyLine[] = [
     ...(row.commandLine ? [commandLine(row.commandLine)] : []),
-    { part: 'holdsUp', text: row.holdsUpLine ?? '', tone: 'muted' },
+    { part: 'holdsUp', text: (row.type === 'pr' ? null : row.noteLine) ?? '', tone: 'muted' },
     { part: 'context', text: row.contextLine ?? '', tone: 'muted' },
-    { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },
+    { part: 'detail', text: detail, ...spansOf(detail), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
     ...answers,
   ]
@@ -234,7 +236,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     const age = row.openAgeAt === null ? null : shortAgo(screen.now - row.openAgeAt)
     const settled = settledRowBlock(row, state, { id: row.id, undoId: `${row.id} undo`, age })
     const plan = rowKeyPlan(row, isAllShown, outsideOf(screen))
-    const buttons = [...rowButtons(row, plan, screen.agent), ...settled.buttons]
+    const buttons = [...rowButtons(row, plan, screen), ...settled.buttons]
     return { ...settled, ...(isCollapsed && { isCollapsed }), buttons }
   }
   const text = rowFeedbackText(row, LOOK)
@@ -243,7 +245,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   const isTyping = ui.typing === row.id
   const named = isOpen && row.item ? (screen.named?.(row.item) ?? null) : null
   const plan = isOpen ? withGoThere(rowKeyPlan(row, isAllShown, outsideOf(screen)), named) : null
-  const buttons = plan ? rowButtons(row, plan, screen.agent, pointsButtonOf(row, ui, screen.view)) : []
+  const buttons = plan ? rowButtons(row, plan, screen, pointsButtonOf(row, ui, screen.view)) : []
   const answers = plan?.options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note })) ?? []
   const warning = plan ? rowPlanWarning(plan, screen.isSendHeld, text) : null
 
@@ -253,6 +255,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     depth: 0,
     mark: markOf(rowMark(row)),
     title: rowTitle(row, LOOK),
+    ...(row.type === 'pr' && row.noteLine ? { source: row.noteLine, isPlainSource: true as const } : {}),
     age: rowAge(row, screen.now),
     feedback: f && rowStatus(f, part => rowFeedbackText(row, LOOK, part)),
     settled: null,
@@ -269,7 +272,9 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   }
 }
 
-type Group = { kind: GroupKind; title: string; rows: RowView[] }
+/** A PR's row with the comments open under it, or the row alone. */
+const withComments = (row: RowBlock, comments: RowBlock[]): RowBlock[] =>
+  comments.length === 0 ? [row] : [{ ...row, tree: [{ depth: 0, is: 'down' }] }, ...comments]
 
 /** A group: its heading with the count that waits, its rows, then those of the sessions it runs, as `stoppingFirst` puts them. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {
@@ -282,7 +287,7 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
         ...g.rows.map(r => ({
           holds: r.type === 'dialog',
           stops: r.item !== null && screen.under?.page.ownLeads.has(r.item.id) === true,
-          rows: [rowBlock(r, ui, selected, screen)],
+          rows: withComments(rowBlock(r, ui, selected, screen), commentBlocks(screen, r, ui)),
         })),
         ...runRows.map(b => ({ holds: false, stops: screen.under?.page.leads.has(b.id) === true, rows: [b] })),
       ],
@@ -302,42 +307,6 @@ const readingNote = (unread: number): Block => ({
   isStrong: false,
   depth: 0,
 })
-
-function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: number): Group[] {
-  if (tab === 'needsYou')
-    return ASK_GROUPS.map(g => ({ ...g, rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)) }))
-
-  return FIND_GROUPS.map(g => ({
-    ...g,
-    rows: view.findings.rows.filter(r => r.finding?.kind === g.kind && isDrawnInPlace(r, shownSince)),
-  }))
-}
-
-/** Whether `tab` has nothing of the page's own session, so the list of projects can fill it. */
-export const isOwnTabEmpty = (
-  view: SessionView,
-  tab: 'needsYou' | 'findings',
-  shownSince: number,
-  stop: StopScreen | null,
-): boolean => !(tab === 'needsYou' && stop !== null) && groupsOf(view, tab, shownSince).every(g => g.rows.length === 0)
-
-const waitsOf = (groups: Group[], collapsed: string[]): RowWait[] =>
-  groups
-    .flatMap(g => g.rows)
-    .map(r => ({
-      id: r.id,
-      isWaiting: isWaitingRow(r),
-      isCollapsed: collapsed.includes(r.id),
-      hasResponse: r.hasResponse,
-    }))
-
-/** The rows a tab lists, in order, whether each waits on the person, and whether the person collapsed it. */
-export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
-  const { view, shownSince } = screen
-  if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed)
-
-  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince), view.collapsed)
-}
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
   const groups = groupsOf(screen.view, tab, screen.shownSince)

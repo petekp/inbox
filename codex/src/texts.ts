@@ -3,7 +3,7 @@ import { AGENT_NAMES } from '../../core/domain/client-features'
 import type { Host } from '../../core/domain/model-text'
 import type { InboxView } from '../../core/view/view'
 import type { RowView } from '../../core/view/rows'
-import { rowHandle } from '../../core/view/rows'
+import { rowHandle, waitingCount } from '../../core/view/rows'
 
 export const CODEX: Host = {
   agent: AGENT_NAMES.codex,
@@ -85,7 +85,7 @@ export function inboxToolText(v: InboxView): string {
     ['Tasks:', v.needsYou.tasks.filter(isOpen)],
     ['Findings:', v.findings.rows.filter(isOpen)],
   ]
-  const needs = v.needsYou.count
+  const needs = waitingCount([...v.needsYou.questions, ...v.needsYou.tasks])
   const findings = v.findings.count
   if (needs === 0 && findings === 0) return 'Nothing waits on the user.'
   const counts = [

@@ -1,9 +1,10 @@
 import type { NamedSession } from '../domain/named-session'
-import type { SummaryRowFeedback } from '../domain/session-tree'
+import { prPageOf } from '../domain/forge'
+import type { SummaryAsk, SummaryRowFeedback } from '../domain/session-tree'
 import type { RowPress } from '../domain/presses'
 import { ACTION_KEYS, ANSWER_POINTS, CHOICE_KEYS, answerRowOf, isOptionFolded, type AnswerRow } from './action-plan'
 import { connectorOf, type Connector } from './row-parts'
-import { QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
+import { PR_MARKS, QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
 import { openPrLabel, type PrPress } from './pr-press'
 import { fixLabel } from './feedback'
 import { ROW_COPY, actionLabel, allRows, answerDescriptionOf, optionNote, type ActionIcon, type RowView } from './rows'
@@ -26,6 +27,7 @@ export const TERMINAL_WAIT_MARK = {
 export function scopedAskMark({ ask }: ScopedAskRow) {
   if (ask.kind === 'stop') return { text: '!', tone: 'error', isRunning: false } as const
   if (ask.kind === 'permission' || ask.kind === 'dialog') return TERMINAL_WAIT_MARK
+  if (ask.kind === 'pr') return { ...PR_MARKS.waiting, isRunning: false } as const
   if (ask.kind === 'task') return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false } as const
   return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false } as const
 }
@@ -89,6 +91,49 @@ function stepButtons(own: RowView | null, lettersUsed: number): ScopedPlanButton
   })
 }
 
+/** The page Open PR opens from a pull request's row, on its own host, as `prPageOf` says. Empty for a merge order. */
+export function prAskPage({ pr }: Pick<SummaryAsk, 'pr'>, schemes?: readonly string[]): string {
+  const [ref] = pr?.refs ?? []
+  return ref === undefined || pr?.url === undefined ? '' : prPageOf(pr.url, ref, schemes)
+}
+
+/** The buttons of a pull request's row, or of a merge order's, in the order its own session draws them. */
+function prAskButtons({ ask }: ScopedAskRow): ScopedPlanButton<RowPress | PrPress>[] {
+  const { id, pr } = ask
+  const [ref] = pr?.refs ?? []
+
+  return [
+    ...(pr?.moves ?? []).map(({ press, label, emphasis, hotkey, isOut }) => ({
+      is: 'press' as const,
+      press,
+      label,
+      emphasis,
+      hotkey,
+      kind: 'handoff' as const,
+      pending: isOut === true,
+    })),
+    ...(ref !== undefined && prAskPage(ask) ? [openPrButton(ref, 'o')] : []),
+    dismissButton(id),
+  ]
+}
+
+const dismissButton = (id: string): ScopedPlanButton => ({
+  is: 'press',
+  press: { action: 'dismiss', id },
+  label: 'Dismiss',
+  emphasis: 'quiet',
+  hotkey: ACTION_KEYS.dismiss ?? null,
+})
+
+const openPrButton = (ref: string, hotkey: string | null) => ({
+  is: 'press' as const,
+  press: { action: 'pr-open' as const, ref },
+  label: openPrLabel(ref),
+  emphasis: 'normal' as const,
+  hotkey,
+  icon: 'open' as const,
+})
+
 /**
  * The buttons of a scoped ask, in the order every look draws them: its answers, with the recommended one first, or
  * Done for a task, then the way to the page of its points, Reply, Explain where supported, Go to session and Dismiss. A stopped session offers Resume and Go to session. A dialog or
@@ -108,8 +153,9 @@ export function scopedAskButtons(
   isAllShown = true,
   own: RowView | null = null,
   hasPointsPage = false,
-): ScopedPlanButton[] {
+): ScopedPlanButton<RowPress | PrPress>[] {
   const { ask } = row
+  if (ask.kind === 'pr') return prAskButtons(row)
   const goToSession: ScopedPlanButton[] = canGoToSession ? [GO_TO_SESSION] : []
   if (ask.kind === 'stop') {
     const resume: ScopedPlanButton[] = ask.actions.includes('Resume')
@@ -167,13 +213,7 @@ export function scopedAskButtons(
     },
     ...explainButtons(ask.id, row.remoteActions, ask.feedback),
     ...goToSession,
-    {
-      is: 'press',
-      press: { action: 'dismiss', id: ask.id },
-      label: 'Dismiss',
-      emphasis: 'quiet',
-      hotkey: ACTION_KEYS.dismiss ?? null,
-    },
+    dismissButton(ask.id),
   ]
 }
 
@@ -233,13 +273,7 @@ export function scopedFindingButtons(row: ScopedFindingRow): ScopedPlanButton[] 
     },
     { is: 'reply', label: 'Reply', emphasis: 'quiet', hotkey: ACTION_KEYS.type ?? null },
     ...explainButtons(id, row.remoteActions, row.finding.feedback),
-    {
-      is: 'press',
-      press: { action: 'dismiss', id },
-      label: 'Dismiss',
-      emphasis: 'quiet',
-      hotkey: ACTION_KEYS.dismiss ?? null,
-    },
+    dismissButton(id),
   ]
 }
 
@@ -251,17 +285,7 @@ export function scopedFindingButtons(row: ScopedFindingRow): ScopedPlanButton[] 
 export function scopedPrButtons(row: ScopedPrRow, hasPage: boolean): ScopedPlanButton<PrPress>[] {
   const { ref } = row.pr
   return [
-    ...(hasPage
-      ? [
-          {
-            is: 'press' as const,
-            press: { action: 'pr-open' as const, ref },
-            label: openPrLabel(ref),
-            emphasis: 'normal' as const,
-            hotkey: null,
-          },
-        ]
-      : []),
+    ...(hasPage ? [openPrButton(ref, null)] : []),
     ...(row.pr.isBranchOwner
       ? []
       : [

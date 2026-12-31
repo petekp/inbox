@@ -69,6 +69,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [The ledger, sessions and model-read texts](looks/owners-ledger-and-sessions.md)
 - [Asks in a fleet: a delegate's, and a repeat of one a session below has open](looks/owners-fleet-asks.md)
 - [PRs](looks/owners-prs.md)
+- [A pull request's row in Asks](looks/owners-pr-asks.md)
 - [GitLab merge requests](looks/owners-gitlab.md)
 - [The PR order and Rank again](looks/owners-pr-order.md)
 - [Which PRs a session links](looks/owners-pr-links.md)

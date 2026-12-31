@@ -14,13 +14,7 @@ import {
 } from './scoped-cards'
 import { compareAsksOwnFirst, isStopping } from './scoped-groups'
 import { scopedAskId } from './scoped-plan'
-import {
-  scopedRowOrigin,
-  type LiveTerminal,
-  type ScopedPrRow,
-  type ScopedStatusNode,
-  type ScopedView,
-} from './scoped-view'
+import { scopedRowOrigin, type LiveTerminal, type ScopedStatusNode, type ScopedView } from './scoped-view'
 import { helperBySession, helperOfAgent, isAboutWork } from './steps-team'
 
 /** How many rows a goal shows before the rest go behind one line. */
@@ -48,7 +42,7 @@ export const PROJECTS_COPY = {
  * One thing under a goal that needs the person. `under` is the line under its title, as "Holds up: Take deposits", and
  * `holds` the ids of the steps that line names.
  */
-export type ProjectRow = (CardRow | { is: 'pr'; id: string; row: ScopedPrRow }) & {
+export type ProjectRow = CardRow & {
   under: string | null
   holds: readonly string[]
 }
@@ -189,18 +183,15 @@ function heldStepsOf({ node, helperOf }: Owner, r: CardRow): readonly string[] {
 const RANKS = { held: 0, stopping: 1, question: 2, task: 3, pr: 4, working: 5, quiet: 6 } as const
 
 function rankOf(r: ProjectRow): number {
-  if (r.is === 'pr') return RANKS.pr
   if (r.is === 'agent' || holdsUp(r.row)) return RANKS.held
   if (isStopping(r.row)) return RANKS.stopping
 
-  return r.row.ask.kind === 'task' ? RANKS.task : RANKS.question
+  const { kind } = r.row.ask
+  return kind === 'pr' ? RANKS.pr : kind === 'task' ? RANKS.task : RANKS.question
 }
 
 const atOf = (r: ProjectRow): number => (r.is === 'ask' ? r.row.ask.at : 0)
-/** Whether a row still waits on the person, unlike one a press settled that shows its result. */
-export const isWaiting = (r: ProjectRow): boolean => r.is === 'pr' || isOpenRow(r)
-
-function goalRows(owner: Owner, agents: readonly BlockedAgent[], view: ScopedView): (CardRow | ProjectRow)[] {
+function goalRows(owner: Owner, agents: readonly BlockedAgent[], view: ScopedView): CardRow[] {
   const keys = new Set(owner.held.map(n => n.sessionKey))
   const compareAsks = compareAsksOwnFirst(owner.node.sessionKey)
   const settled = view.settled.asks.filter(r => keys.has(r.sessionKey))
@@ -210,9 +201,6 @@ function goalRows(owner: Owner, agents: readonly BlockedAgent[], view: ScopedVie
   return [
     ...agents.filter(a => keys.has(a.opens)).map(agent => ({ is: 'agent' as const, id: agent.id, agent })),
     ...inOrder.map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
-    ...view.prs
-      .filter(row => row.pr.needsYou === true && keys.has(row.owningSessionKey))
-      .map(row => ({ is: 'pr' as const, id: `scoped:${row.key}`, row, under: null, holds: [] })),
   ]
 }
 
@@ -298,7 +286,6 @@ export function projectsPage(
     const name = sessionDisplayName(node.sessionName)
     const holding = new Map<string, ProjectRow[]>()
     const listed = goalRows(owner, agents, view).map((r): ProjectRow => {
-      if (r.is === 'pr') return { ...r, under: null, holds: [] }
       const steps = heldStepsOf(owner, r).filter(id => stepNames.has(id))
       const isNamed = hasSeveralSessions && r.is === 'ask' && r.row.ask.kind === 'stop'
       const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null]
@@ -310,13 +297,13 @@ export function projectsPage(
     })
     const sorted = inShownOrder(listed, r => r.id)
     const isLineOpen = isMoreShown(node.sessionKey)
-    const showsPastLimit = (r: ProjectRow) => !isLineOpen && (!isWaiting(r) || alwaysShown.has(r.id))
+    const showsPastLimit = (r: ProjectRow) => !isLineOpen && (!isOpenRow(r) || alwaysShown.has(r.id))
     const isShown = (r: ProjectRow, i: number) => {
       const wasAbove = shownBefore.has(FORM.row(r))
       const isUnderOpenLine = isLineOpen && shownBefore.has(r.id)
       return wasAbove || (!isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit(r)))
     }
-    const waiting = listed.filter(isWaiting)
+    const waiting = listed.filter(isOpenRow)
     const isWorking = held.some(n => n.isWorking)
     const helped = new Set(node.delegates.filter(d => d.status !== 'finished').map(d => d.step))
     const underWay = node.steps

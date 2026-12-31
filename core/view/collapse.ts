@@ -13,7 +13,7 @@ const latest = (...times: (number | null | undefined)[]): number =>
 
 /**
  * The newest thing on each row a tab can list, by row id. A press on the row counts, since only the person makes one.
- * So does a question or task the agent recorded again, a finding a question gave back, a review thread's new comment,
+ * So does a question or task the agent recorded again, a new need of a pull request on its row in Asks, a finding a question gave back, a review thread's new comment,
  * and a check's new failed run.
  */
 function newsByRow({ ledger, prViews, lastActions }: CollapseSource): Map<string, News> {

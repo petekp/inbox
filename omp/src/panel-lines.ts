@@ -148,7 +148,8 @@ export type Entry =
   | { kind: 'heading'; text: string; count?: number; aside?: string; at?: number }
   /** A note stops at 3 lines. One with `isWhole`, such as an empty page's hint, is the page's content and wraps in full. */
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
-  | { kind: 'row'; line: Line; at?: number }
+  /** `isTrunkBeside` runs the group's trunk in the cells left of a nested row. */
+  | { kind: 'row'; line: Line; at?: number; isTrunkBeside?: boolean }
   /**
    * A part of the Status page. `ids` names the Status targets whose buttons or fold it draws, one for each PR on a step,
    * and `selectedId` is the one of them the keys work on. `seen` lists the steps and work a look counts as seen while its
@@ -208,7 +209,7 @@ function rowButtons(row: RowView, { options, results, keys, more }: RowKeyPlan):
       return [
         {
           label: k.label,
-          key: null,
+          key: k.hotkey ?? null,
           press: { action: 'all-options', id: row.id },
           isRecommended: false,
           isFollowUp: false,
@@ -314,15 +315,35 @@ export function onTree(entries: Entry[]): Entry[] {
   )
 }
 
-export function groupEntries(g: Group, { optionsShown }: Pick<PanelUi, 'optionsShown'>): Entry[] {
+/** Where a row nested under another draws, so its arm hangs from the mark of the row above it. */
+const NESTED_AT = 3
+
+/** A group's heading and rows, with the entries `under` gives nested below their row. */
+export function groupEntries(
+  g: Group,
+  { optionsShown }: Pick<PanelUi, 'optionsShown'>,
+  under: (row: RowView) => Entry[],
+): Entry[] {
+  const rows = onTree(
+    g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) })),
+  )
+  const nestedIn = (row: RowView | undefined, isTrunkBeside: boolean): Entry[] =>
+    onTree(row ? under(row) : []).map(e => (e.kind === 'row' ? { ...e, at: NESTED_AT, isTrunkBeside } : e))
+
   return [
     { kind: 'heading', text: g.title, count: waitingCount(g.rows) },
-    ...onTree(g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) }))),
+    ...rows.flatMap((e, n) => [e, ...nestedIn(g.rows[n], n < rows.length - 1)]),
   ]
 }
 
-export function pressFeedback(screen: PanelScreen, id: string, now: number, isMarkDone = false): Line['feedback'] {
-  const f = feedbackOf(id, screen.view.lastActions[id], undefined, screen.view.turns, now)
+export function pressFeedback(
+  screen: PanelScreen,
+  id: string,
+  now: number,
+  isMarkDone = false,
+  { last } = { last: screen.view.lastActions[id] },
+): Line['feedback'] {
+  const f = feedbackOf(id, last, undefined, screen.view.turns, now)
 
   return f ? { text: markedFeedbackText(f, isMarkDone, AGENT), tone: feedbackToneOf(f), source: f } : null
 }

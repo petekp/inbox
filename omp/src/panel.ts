@@ -279,9 +279,10 @@ export function drawPanel(
             style,
           ),
         )
-      else if (e.at)
-        body.push(...drawLine(e.line, isSelected, { ...d, width: width - e.at }).map(l => ' '.repeat(e.at ?? 0) + l))
-      else body.push(...drawLine(e.line, isSelected, d))
+      else if (e.at) {
+        const before = e.isTrunkBeside ? ` ${style.dim('│')}${' '.repeat(e.at - 2)}` : ' '.repeat(e.at)
+        body.push(...drawLine(e.line, isSelected, { ...d, width: width - e.at }).map(l => before + l))
+      } else body.push(...drawLine(e.line, isSelected, d))
       if (isSelected) selectedAt = [start, body.length - 1]
       const showsUndo = e.line.isSending || e.line.feedback?.tone === 'error'
       if (e.line.id === ui.rowScroll.undoId && e.line.settled && showsUndo)

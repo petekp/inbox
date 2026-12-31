@@ -58,7 +58,7 @@ function dialogRow(dialog: OpenDialog, agent: string): RowView {
     actions: [],
     optionDescriptions: [],
     commandLine: dialog.command ? drawableText(dialog.command) : null,
-    holdsUpLine: null,
+    noteLine: null,
     contextLine: `Answer in ${agent}'s dialog.`,
     pointLines: null,
   }

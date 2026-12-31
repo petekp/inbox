@@ -11,7 +11,6 @@ import {
   stillView,
   waitingFor,
   withLiveMarks,
-  withShownPrOwners,
   type NewRows,
   type PressedRows,
 } from '../../core/view/still-page'
@@ -125,7 +124,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
   }
   if (still === null || o.isOpening || o.placing !== null) return arranged()
 
-  const live = withShownPrOwners(still.view, o.live)
+  const { live } = o
   const isSame = (shown: ScopedAskRow, now: ScopedAskRow) => {
     const { id } = shown.ask
     const was = still.drawnFrom.get(scopedAskId(shown))

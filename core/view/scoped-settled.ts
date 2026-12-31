@@ -15,10 +15,10 @@ export const settledRowsOf = (view: SessionView): SettledRow[] =>
     return [{ row, state, undoWhen: drawnPreconditions(view, { action: 'undo', id: row.id }) }]
   })
 
-/** A settled question or task as an ask, for the places a page sorts and names its rows by. */
+/** A settled question, task or pull request's row as an ask, for the places a page sorts and names its rows by. */
 export const settledAsk = ({ id, type, title, at }: RowView): SummaryAsk => ({
   id,
-  kind: type === 'task' ? 'task' : 'question',
+  kind: type === 'task' || type === 'pr' ? type : 'question',
   title,
   context: null,
   options: [],

@@ -164,7 +164,10 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       press = resolved.press
       isRemote = target.isRemote
       expectedDigest = target.expectedDigest
-      when = target.rowVersion ? [{ kind: 'row-version', row: target.rowId, version: target.rowVersion }] : []
+      when = [
+        ...(target.rowVersion ? [{ kind: 'row-version' as const, row: target.rowId, version: target.rowVersion }] : []),
+        ...(target.checks ?? []),
+      ]
       if (press.action === 'resume') resumedSession = target.sessionKey
 
       if (target.catalogId === localCatalogId(target.sessionKey)) {
@@ -177,6 +180,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
           rowId: target.rowId,
           rowVersion: target.rowVersion,
           drawnAt: target.drawnAt,
+          checks: target.checks,
           press,
         })
         if ('refused' in applied) return refuse('refused', applied.refused)

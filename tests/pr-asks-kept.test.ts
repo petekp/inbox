@@ -1,0 +1,122 @@
+import { expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import type { PrView } from '../types'
+import { cleanPr, comment, DAY, failing, MINUTE, prAsksWorld, question } from './pr-asks-world'
+
+const REF = 'acme/app#12'
+const ID = `pr:${REF}`
+const ORDER_ID = 'pr:merge-order'
+const ORDER = [REF, 'acme/app#13']
+const conflicted = (change: Partial<PrView> = {}) => cleanPr(12, { mergeable: 'CONFLICTING', ...change })
+const checked = (bucket: 'fail' | 'pending', change: Partial<PrView> = {}) =>
+  cleanPr(12, { checks: [{ ...failing, bucket }], ...change })
+
+const showing = (pr: PrView) => {
+  const w = prAsksWorld({ made: [REF] })
+  w.turn()
+  w.fetch([pr])
+  return w
+}
+
+const setOrder = (w: ReturnType<typeof prAsksWorld>) =>
+  w.set(s => ({
+    ...s,
+    ledger: {
+      ...s.ledger,
+      prOrder: { refs: ORDER, label: 'Merge', why: '', statuses: {}, dismissed: [], by: 'Claude', at: w.now() },
+    },
+  }))
+
+const ordered = () => {
+  const w = prAsksWorld({ made: ORDER })
+  setOrder(w)
+  w.turn()
+  w.fetch([cleanPr(12), cleanPr(13)])
+  w.wait(DAY)
+  expect(w.rows()).toHaveLength(1)
+  return w
+}
+
+test('the row of the PR of a branch leaves once the session is on another branch', () => {
+  const w = prAsksWorld()
+  w.turn()
+  w.fetch([checked('fail')], REF)
+  expect(w.rows()).toHaveLength(1)
+  w.fetch([cleanPr(50)], 'acme/app#50')
+  expect(w.rows()).toEqual([])
+})
+
+test('Undo puts a question back after the ones the agent asked earlier, below the row of a PR', async () => {
+  const w = showing(checked('fail'))
+  w.record(question('i2', 'Which color?'))
+  w.record(question('i3', 'Which font?'))
+  await w.press({ id: 'i3', action: 'dismiss' })
+  await w.press({ id: 'i3', action: 'undo' })
+  const asked = w.read().ledger.items.flatMap(i => (i.prAsk ? [] : [i.id]))
+  expect(asked).toEqual(['i2', 'i3'])
+})
+
+test('a No to the merges of an order, or a dismissed question about them, stands for the order', async () => {
+  for (const press of [
+    { id: 'i1', action: 'answer', option: 'No' } as const,
+    { id: 'i1', action: 'dismiss' } as const,
+  ]) {
+    const w = ordered()
+    w.record(question('i1', 'Merge #12 and then #13 now?'))
+    expect(w.rows()).toEqual([])
+    await w.press(press)
+    w.wait(MINUTE)
+    expect(w.rows()).toEqual([])
+  }
+})
+
+test('an open task about a PR of the order takes the place of the row', () => {
+  const w = ordered()
+  w.record(question('i1', 'Merge #12, then #13', { kind: 'task', options: [] }))
+  expect(w.rows()).toEqual([])
+})
+
+test('a dismissed question about the merge stands for that commit', async () => {
+  const w = showing(cleanPr(12))
+  w.wait(DAY)
+  w.record(question('i1', 'Merge #12 now?'))
+  await w.press({ id: 'i1', action: 'dismiss' })
+  w.wait(MINUTE)
+  expect(w.rows()).toEqual([])
+})
+
+test('a dismissed check that runs again while a comment keeps the row open stays dismissed', async () => {
+  const w = showing(checked('fail'))
+  await w.press({ id: ID, action: 'dismiss' })
+  const threads = [comment('r1', { at: 9 })]
+  w.fetch([checked('fail', { threads })])
+  expect(w.rows()).toHaveLength(1)
+  w.fetch([checked('pending', { threads })])
+  w.fetch([checked('fail', { threads })])
+  w.fetch([checked('fail')])
+  expect(w.rows()).toEqual([])
+})
+
+test('a dismissed merge order stays away when the agent sets the same order again', async () => {
+  const w = ordered()
+  await w.press({ id: ORDER_ID, action: 'dismiss' })
+  w.wait(MINUTE)
+  setOrder(w)
+  expect(w.rows()).toEqual([])
+})
+
+test('a conflict GitHub works out again keeps its row, and leaves it once the agent had it', async () => {
+  const w = showing(conflicted())
+  const before = w.read().ledger.items
+  w.fetch([conflicted({ mergeable: 'UNKNOWN' })])
+  expect(w.read().ledger.items).toEqual(before)
+  w.fetch([conflicted()])
+  await w.press({ action: 'pr-conflicts', ref: REF })
+  w.wait(MINUTE)
+  await w.sent()
+  w.start(w.delivered[0])
+  w.end()
+  w.fetch([conflicted({ mergeable: 'UNKNOWN' })])
+  expect(w.rows()).toEqual([])
+})

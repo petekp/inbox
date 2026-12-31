@@ -108,7 +108,10 @@ async function matchesRow(s: Session, command: RemoteCommand): Promise<boolean> 
  */
 function headCheck(s: Session, press: RowPress | PrPress): { when: Precondition[] } | { missing: string } {
   if (!isPrPress(press)) return { when: rowUnchanged(s, press) }
-  const when = drawnPreconditions({ drawnVersions: drawnVersions(s, [], Object.values(s.prViews.views)) }, press)
+  const when = drawnPreconditions(
+    { drawnVersions: drawnVersions(s, [pressRowId(press)], Object.values(s.prViews.views)) },
+    press,
+  )
   const missing = missingCheck(press, when)
 
   return missing === null ? { when } : { missing }

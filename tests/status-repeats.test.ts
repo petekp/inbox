@@ -178,7 +178,7 @@ test('a question or task held through finished work stays actionable on the open
     const items = [{ ...askItem('i1'), kind }]
     const session = emptySession()
     const view = sessionView({ ...session, ledger: { ...session.ledger, overview: held, items } }, 40, 0, NO_HOLDS)
-    expect(allRows(view).find(row => row.id === 'i1')?.holdsUpLine).toBe('Holds up Demo script')
+    expect(allRows(view).find(row => row.id === 'i1')?.noteLine).toBe('Holds up Demo script')
     const p = page(held, 40, {}, items)
     const milestone = p.goal?.milestones.find(m => m.id === 'm3')
     expect(milestone).toMatchObject({ mark: '◐', tone, subject: null })
@@ -216,7 +216,7 @@ test('an ask linked through finished work uses an existing owner elsewhere or th
     const overview = after(linked, lines, 40, askIds)
     const session = emptySession()
     const view = sessionView({ ...session, ledger: { ...session.ledger, overview, items: [ask] } }, 45, 0, NO_HOLDS)
-    expect(allRows(view).find(row => row.id === ask.id)?.holdsUpLine).toBe(`Holds up ${name}`)
+    expect(allRows(view).find(row => row.id === ask.id)?.noteLine).toBe(`Holds up ${name}`)
     const p = page(overview, 45, {}, [ask])
     expect(p.goal?.milestones.find(m => m.id === 'm3')?.tone).toBe('needsYou')
     const drawn = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === ask.id)

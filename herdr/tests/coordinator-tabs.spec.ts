@@ -6,8 +6,9 @@ import { buildScopedView } from '../../core/view/scoped-view'
 import { emptySession } from '../../core/view/session-files'
 import { ask, keyOf, session, terminal } from '../../tests/scoped-sessions'
 import { after } from '../../tests/status-helpers'
-import { tabBlocks } from '../src/draw'
-import { messagePageBlocks, type CoordinatorRows } from '../src/draw-coordinator'
+import { tabBlocks, tabCells } from '../src/draw'
+import { drawCoordinatorRows, messagePageBlocks, type CoordinatorRows } from '../src/draw-coordinator'
+import { RowClock } from '../src/row-clock'
 import { NOW, demoScreen, uiOn } from './fixtures'
 
 const SESSIONS = [
@@ -80,4 +81,40 @@ test('a coordinator’s Asks says it is reading sessions while a section it leav
   expect(idsWith({ ...screen.view, needsYou }, 2).at(-1)).toBe('reading sessions')
   expect(idsWith({ ...screen.view, needsYou }, 0)).not.toContain('reading sessions')
   expect(idsWith(screen.view, 2)).not.toContain('reading sessions')
+})
+
+test('a pull request two sessions list counts once on a coordinator’s tabs, in Asks when it has a row there', () => {
+  const pr = {
+    ref: 'acme/app#7',
+    number: 7,
+    title: 'Sew the sails',
+    status: '1 comment',
+    updatedAt: 40,
+    needsYou: true,
+  }
+  const prs = [{ ...pr, tone: 'warning' as const, actions: [], isBranchOwner: false, headSha: null }]
+  const row = { refs: [pr.ref], url: 'https://github.com/acme/app/pull/7', headSha: 'abc123', moves: [] }
+  const asks = [{ ...ask(`pr:${pr.ref}`, 30, 'pr'), pr: row }]
+  const badgesWith = (owner: Partial<SessionSummary>) => {
+    const summaries = [
+      session('Harbor', null),
+      session('Anchors', 'Harbor', { prs }),
+      session('Sails', 'Harbor', owner),
+    ]
+    const root = keyOf('Harbor')
+    const view = buildScopedView({ summaries, scope: { kind: 'fleet', rootKey: root } })
+    const screen = {
+      view,
+      selectedKey: null,
+      expandedFolds: new Set<string>(),
+      clock: new RowClock(NOW),
+      lookup: () => undefined,
+    }
+    const cells = tabCells(null, drawCoordinatorRows(screen, root, 'needsYou').under ?? null, 'needsYou')
+
+    return cells.flatMap(c => (c.id === 'needsYou' || c.id === 'prs' ? [c.badge] : []))
+  }
+
+  expect(badgesWith({ asks })).toEqual(['1', null])
+  expect(badgesWith({})).toEqual([null, '1'])
 })

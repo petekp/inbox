@@ -63,7 +63,8 @@ export const isCoordinator = (node: ScopedStatusNode): boolean =>
   runsOthers(node) || (node.hasCoordinatorLabel === true && node.state !== 'ended')
 
 /** Whether the ask holds its session up until the person acts, as a stopped turn or an open dialog does. */
-export const holdsUp = ({ ask }: ScopedAskRow): boolean => ask.kind !== 'question' && ask.kind !== 'task'
+export const holdsUp = ({ ask }: ScopedAskRow): boolean =>
+  ask.kind !== 'question' && ask.kind !== 'task' && ask.kind !== 'pr'
 
 /** What a session does now, in one sentence. */
 export function sessionSentence({ head, goal }: Pick<ScopedStatusNode, 'head' | 'goal'>): string | null {

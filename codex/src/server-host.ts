@@ -48,6 +48,7 @@ import type { SessionState } from './state'
 import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
 import { newestTurnEvent, rolloutEnd, turnIn, withCurrentRollout } from './transcript'
 import { settleHandovers } from './handover'
+import { refuseChangedPrsWhenIdle } from './changed-prs'
 import { holdKept, isStopKept, keepIfWaiting, queueKept, waitsFor } from './kept'
 import { queueMessage } from './message-queue'
 import { reconcileUpdateStatus } from './update'
@@ -246,6 +247,7 @@ export function makeSessionHost(
     const session = await syncTurn(id, isTimedLook)
     const host = hostFor(id)
     await wakeSessionAfterSettle(host, session)
+    await refuseChangedPrsWhenIdle({ ...host, now })
     await queueKept({ ...host, now, queue: sendMessage })
   }
 

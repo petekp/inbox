@@ -44,7 +44,7 @@ const pr = (number: number, needsYou: boolean): SummaryPr => ({
   needsYou,
 })
 
-const wordOf = (r: ProjectRow) => (r.is === 'ask' ? r.row.ask.id : r.is === 'pr' ? r.row.pr.title : r.agent.title)
+const wordOf = (r: ProjectRow) => (r.is === 'ask' ? r.row.ask.id : r.agent.title)
 const projectIn = (projects: readonly Project[], name: string) => {
   const project = projects.find(p => p.name === name)
   if (!project) throw new Error('No project named ' + name)
@@ -239,17 +239,17 @@ describe('projects-page', () => {
     expect(typingWhile(true).more.map(wordOf)).toEqual(['d', 'e'])
   })
 
-  test('puts what stops a session first, then questions, then tasks, then PRs that need the person', () => {
+  test('puts what stops a session first, then questions, then tasks, then the rows of pull requests', () => {
     const { projects } = pageOf([
       session('Harbor', null, {
         repo: HARBOR,
-        asks: [ask('form', 40, 'task'), ask('name', 30), ask('allow', 1, 'permission')],
+        asks: [ask('pr 1', 50, 'pr'), ask('form', 40, 'task'), ask('name', 30), ask('allow', 1, 'permission')],
         prs: [pr(1, true), pr(2, false)],
       }),
     ])
     const goal = goalIn(projectIn(projects, 'harbor'), 'Harbor')
 
-    expect([...goal.rows, ...goal.more].map(wordOf)).toEqual(['allow', 'name', 'form', 'PR 1'])
+    expect([...goal.rows, ...goal.more].map(wordOf)).toEqual(['allow', 'name', 'form', 'pr 1'])
   })
 
   test('sorts by need as the person comes, holds that order while they stay, and keeps an answered project open', () => {

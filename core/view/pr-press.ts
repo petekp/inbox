@@ -1,13 +1,22 @@
 import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { Effect } from './press-reducer'
+import type { WholePrAction } from '../domain/pr-ask'
 import type { PrActionId, RowPress } from '../domain/presses'
-import { WORKING_LABELS } from './feedback'
+import { workingLabel } from './press-words'
 import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
 import type { ActionEmphasis, SessionKey } from './rows'
 import type { Feedback, PressState } from './feedback'
 import { rowPresses } from './row-presses'
 import type { RowPresses } from './row-presses'
-import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
+import {
+  CLEAR_FINISHED_ID,
+  checkRowId,
+  MERGE_ORDER_ID,
+  prMarkId,
+  PR_REFRESH_ID,
+  RANK_AGAIN_ID,
+  threadRowId,
+} from './pr-rows'
 import { failedSibling, isSameRun, runOf } from '../domain/pr-checks'
 import { checkKey } from '../domain/prs'
 import {
@@ -30,6 +39,8 @@ export type PrPress =
       action: 'pr-conflicts' | 'pr-ask-review' | 'pr-address-all' | 'pr-merge' | 'pr-open' | 'pr-dismiss' | 'pr-undo'
       ref: string
     }
+  /** The presses of an Asks row: all that a PR needs, or the merges of the agent's order, whose first PR is `ref`. */
+  | { action: 'pr-fix-all' | 'pr-merge-order' | 'pr-merge-first'; ref: string }
   /** `check` is the check's `checkKey`. */
   | { action: 'check-fix' | 'check-rerun' | 'log'; ref: string; check: string }
   /** The tab's own presses, on its lines above the PR blocks. */
@@ -113,7 +124,8 @@ export function openPrLabel(ref: string): string {
 }
 
 /** A PR press that hands off a fix. */
-type PrFixPress = { action: 'pr-conflicts'; ref: string } | { action: 'check-fix'; ref: string; check: string }
+type PrFixPress =
+  { action: 'pr-conflicts' | 'pr-fix-all'; ref: string } | { action: 'check-fix'; ref: string; check: string }
 
 /**
  * A PR press that reads the PR from GitHub first: a fix press, Re-run and Ask again. The saved view can predate a push,
@@ -125,12 +137,14 @@ export type PrReadFirstPress =
 /** The labels of the buttons that hand a PR's fix to the agent. */
 export const PR_FIX_LABELS: Record<PrFixPress['action'], string> = {
   'pr-conflicts': 'Resolve conflicts',
+  'pr-fix-all': 'Fix',
   'check-fix': 'Fix',
 }
 
 /** A hand-off press that reads the PR first only while the saved view predates the reply to its earlier press. */
 export type PrStaleReadPress =
-  { action: 'pr-address-all' | 'pr-merge'; ref: string } | { action: 'thread-address'; ref: string; thread: string }
+  | { action: 'pr-address-all' | 'pr-merge' | 'pr-merge-order' | 'pr-merge-first'; ref: string }
+  | { action: 'thread-address'; ref: string; thread: string }
 
 /** The labels of the buttons whose press reads the PR first, always or while its view predates the reply. */
 export const PR_READ_FIRST_LABELS: Record<PrReadFirstPress['action'] | PrStaleReadPress['action'], string> = {
@@ -139,6 +153,8 @@ export const PR_READ_FIRST_LABELS: Record<PrReadFirstPress['action'] | PrStaleRe
   'pr-ask-review': 'Ask again',
   'pr-address-all': 'Address all',
   'pr-merge': 'Merge',
+  'pr-merge-order': 'Merge',
+  'pr-merge-first': 'Merge',
   'thread-address': 'Address',
 }
 
@@ -149,16 +165,22 @@ export const PR_READ_FIRST_LABELS: Record<PrReadFirstPress['action'] | PrStaleRe
 export function pressOutLabel(action: PrPress['action'], label: string, f: Feedback | null = null): string {
   if (f?.is === 'queued') return f.label
 
-  return action === 'check-rerun' ? 'Starting a re-run…' : (WORKING_LABELS[action] ?? label)
+  return action === 'check-rerun' ? 'Starting a re-run…' : (workingLabel(action, label) ?? label)
 }
 
+export type MergePress = { action: 'pr-merge' | 'pr-merge-order' | 'pr-merge-first'; ref: string }
+
+const isMergePress = (p: PrPress): p is MergePress =>
+  p.action === 'pr-merge' || p.action === 'pr-merge-order' || p.action === 'pr-merge-first'
+
 export function isPrStaleReadPress(p: PrPress): p is PrStaleReadPress {
-  return p.action === 'pr-address-all' || p.action === 'pr-merge' || p.action === 'thread-address'
+  return p.action === 'pr-address-all' || p.action === 'thread-address' || isMergePress(p)
 }
 
 export function isPrReadFirstPress(p: PrPress): p is PrReadFirstPress {
   return (
     p.action === 'pr-conflicts' ||
+    p.action === 'pr-fix-all' ||
     p.action === 'check-fix' ||
     p.action === 'check-rerun' ||
     p.action === 'pr-ask-review'
@@ -199,6 +221,7 @@ function prRowId(p: PrPress): string {
   if (p.action === 'pr-rank-again') return RANK_AGAIN_ID
   if (p.action === 'pr-refresh') return PR_REFRESH_ID
   if (p.action === 'pr-clear-finished') return CLEAR_FINISHED_ID
+  if (p.action === 'pr-merge-order' || p.action === 'pr-merge-first') return MERGE_ORDER_ID
   if ('check' in p) return checkRowId(p.ref, p.check)
   if ('thread' in p) return threadRowId(p.ref, p.thread)
 
@@ -208,6 +231,18 @@ function prRowId(p: PrPress): string {
 export function pressRowId(p: RowPress | PrPress): string {
   return isPrPress(p) ? prRowId(p) : p.id
 }
+
+const WHOLE_PR_SENDS: ReadonlySet<string> = new Set<WholePrAction>([
+  'pr-conflicts',
+  'pr-address-all',
+  'pr-fix-all',
+  'pr-merge',
+  'pr-merge-order',
+  'pr-merge-first',
+])
+
+/** Whether `action` hands the agent work on a whole pull request, as its row in Asks does. */
+export const isWholePrSend = (action: string): action is WholePrAction => WHOLE_PR_SENDS.has(action)
 
 export function prRetryOf(
   last: LastAction | undefined,
@@ -220,8 +255,7 @@ export function prRetryOf(
   if (check !== null) return a === 'check-fix' ? { press: { action: a, ref, check }, kind: last.kind } : null
   if (thread !== null && (a === 'thread-address' || a === 'thread-draft' || a === 'thread-discuss'))
     return { press: { action: a, ref, thread }, kind: last.kind }
-  if (thread === null && (a === 'pr-conflicts' || a === 'pr-address-all' || a === 'pr-merge'))
-    return { press: { action: a, ref }, kind: last.kind }
+  if (thread === null && isWholePrSend(a)) return { press: { action: a, ref }, kind: last.kind }
 
   return null
 }

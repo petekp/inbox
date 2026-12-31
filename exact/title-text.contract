@@ -1,0 +1,14 @@
+use InlineSpan from "./model.contract"
+use SelectableText from "./inline-text.contract"
+
+component TitleText
+  props
+    parts: InlineSpan[]
+    part: string
+    isFirst: bool
+    color: string
+    onSelection: action
+  view
+    if parts.length > 0
+      column color=color padding-top=(isFirst ? 0 : 8)
+        SelectableText(para=part, parts=parts, onSelection=onSelection)

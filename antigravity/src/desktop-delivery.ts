@@ -1,4 +1,5 @@
 import type { SendOutcome } from '../../core/runtime/session-presses'
+import { checkedPressOf } from '../../core/view/held-pr-press'
 import type { PendingMessage } from '../../core/view/mcp-tab'
 import type { Session } from '../../types'
 import { LEFT_REASON } from './deliver'
@@ -20,6 +21,7 @@ type QueuedEntry = {
   seenInSaved: boolean
   dispatchedAt: number | null
   wasDispatched: boolean
+  check: 'none' | 'due' | 'running'
 }
 
 type DesktopDeliveryOptions<S extends DesktopHolding> = {
@@ -29,6 +31,8 @@ type DesktopDeliveryOptions<S extends DesktopHolding> = {
   isTabOpen?: (s: S, now: number) => boolean
   /** How long a never-dispatched message waits after the last pane poll before refusing it. */
   closedAfterMs?: number
+  /** Why a press on a PR that waited for a turn must not go any more, or null when it still applies. */
+  refusalOf?: (message: { deliveryId: string; text: string }) => Promise<string | null>
 }
 
 /**
@@ -130,6 +134,7 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
         seenInSaved: s.sent.some(x => x.deliveryId === deliveryId),
         dispatchedAt: null,
         wasDispatched: false,
+        check: s.presence.isTurnRunning || queue.length > 0 ? 'due' : 'none',
       })
     scheduleExpiry()
     for (const listener of enqueueListeners) listener(deliveryId)
@@ -179,11 +184,25 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     if (isTabOpen && !isTabOpen(s, now())) refuseUndispatched()
   }
 
+  const checkInBackground = async (entry: QueuedEntry): Promise<void> => {
+    entry.check = 'running'
+    try {
+      const reason = (await opts.refusalOf?.(entry)) ?? null
+      if (reason !== null) settle(entry.deliveryId, { state: 'rejected', reason })
+      else if (entry.check === 'running') entry.check = 'none'
+    } catch {
+      entry.check = 'due'
+    }
+  }
+
   /** The next ready message for the iframe to send via `ui/message`, offered at most once in FIFO order. */
   const pendingFor = (s: S, at: number): PendingMessage[] => {
     if (isStopped || s.endedAt !== null) return []
     onSaved(s)
-    if (s.presence.isTurnRunning) return []
+    if (s.presence.isTurnRunning) {
+      for (const e of queue) if (!e.wasDispatched) e.check = 'due'
+      return []
+    }
     const awaiting = awaitingArrival
     if (awaiting) {
       const stillInSent = s.sent.some(x => x.deliveryId === awaiting.deliveryId)
@@ -195,6 +214,11 @@ export function desktopDelivery<S extends DesktopHolding>(opts: DesktopDeliveryO
     if (head.wasDispatched) {
       if (head.dispatchedAt !== null && at - head.dispatchedAt >= DISPATCH_TIMEOUT_MS)
         settle(head.deliveryId, { state: 'unconfirmed', reason: UNCONFIRMED_REASON })
+      return []
+    }
+    const isPrPressUnchecked = head.check !== 'none' && checkedPressOf(s, head) !== null
+    if (opts.refusalOf && isPrPressUnchecked) {
+      if (head.check === 'due') void checkInBackground(head)
       return []
     }
     head.dispatchedAt = at

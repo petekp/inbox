@@ -10,7 +10,8 @@ import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
 import type { Block } from '../src/blocks'
 import { HERDR_LOOK, applyEvents, lookUiOf } from '../src/controller'
-import { rowWaits, tabBlocks } from '../src/draw'
+import { tabBlocks } from '../src/draw'
+import { rowWaits } from '../src/tab-rows'
 import { paintPage, paintUntil, paintUpdate } from './agents'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, withDismissedAsk } from './fixtures'
 import {
@@ -249,7 +250,7 @@ test('closing the open row opens the next row that waits after it, keeps it once
 
 test('a selected row that did not wait, such as a handed-off one, stays open', () => {
   const { view } = demoScreen()
-  expect(rowWaits(demoScreen(), 'needsYou').find(r => r.id === 'd18')?.isWaiting).toBe(false)
+  expect(rowWaits(demoScreen(), { tab: 'needsYou', optionsShown: [] }).find(r => r.id === 'd18')?.isWaiting).toBe(false)
   const ui = readOn(pickedOn('d18'), view, NOW)
   expect(selectedIn(tabBlocks(demoScreen(), lookUiOf(ui, view)))).toBe('d18')
 })

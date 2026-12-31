@@ -87,7 +87,7 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'list-input',
 ])
 
-const addOnce = <T>(list: readonly T[], x: T): T[] => (list.includes(x) ? [...list] : [...list, x])
+const turned = <T>(list: readonly T[], x: T): T[] => (list.includes(x) ? list.filter(y => y !== x) : [...list, x])
 
 /** The demo switched on or off: the look starts over as it opens, and keeps drafts, discards and folds. */
 function resetUi(ui: UiState, now: number): UiState {
@@ -249,7 +249,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'status-fold':
       return foldStatus(ui, view, e.id, e.isOpen, now)
     case 'show-options':
-      return withCommands({ ...ui, optionsShown: addOnce(ui.optionsShown, e.id) })
+      return withCommands({ ...ui, optionsShown: turned(ui.optionsShown, e.id) })
     case 'fold-all':
       return foldAll(ui, view, e.isOpening, now)
     case 'open-field':

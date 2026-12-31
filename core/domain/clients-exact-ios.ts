@@ -156,5 +156,9 @@ export const EXACT_IOS: LookTable = {
         "The suggestions' buttons take taps only, and the goal field opens above the page, where the iPhone app opens it for every goal.",
     },
     'stopping-questions-first': { kind: 'full' },
+    'pr-asks': {
+      kind: 'different',
+      reason: 'Each comment under a pull request’s row opens by its own tap, and stays open beside the others.',
+    },
   },
 }

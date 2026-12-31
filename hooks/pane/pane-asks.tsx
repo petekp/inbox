@@ -1,4 +1,4 @@
-import { rowsIn } from '../../core/view/action-plan'
+import { entryId, rowsIn } from '../../core/view/action-plan'
 import { asksStop, bannerOf, isResumable, READING_TEXT, resumeOf, stopBanner } from '../../core/view/banners'
 import { DESKTOP_CHARS_PER_CELL } from './desktop-metrics'
 import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
@@ -10,6 +10,7 @@ import { READ_FAILED_TEXT } from '../mod/mod-sessions'
 import { resumeNoteHere, sessionState } from '../mod/mod-state'
 import type { PaneBase, PaneHandlers, Row } from './pane-context'
 import type { PaneFrame } from './pane-frame'
+import { NO_APP_MARGIN, type PaneNestedRows, withNested } from './pane-nested-rows'
 import { partSpace } from './pane-part-space'
 import { childPos, type PaneRowLines } from './pane-row-lines'
 import type { PaneRowParts } from './pane-row-parts'
@@ -68,7 +69,7 @@ export function paneAskRows(
       branches: () => rowKeyActions(r, optionsShown.includes(r.id)),
       keys: () => rowKeyActions(r, optionsShown.includes(r.id)).keys,
       moreKeys: () => rowKeyActions(r, optionsShown.includes(r.id)).more,
-      typeHint: replyHint(r, 'Claude'),
+      ...(r.type === 'pr' ? {} : { typeHint: replyHint(r, 'Claude') }),
     }
   }
   const findingBody = (detail: string, path: string | null, fitted?: TerminalSpan[][]) => (
@@ -142,6 +143,7 @@ export function paneAskTabs(
     sections,
     banner,
     runningDot,
+    nestedRows,
   }: Pick<
     PaneBase,
     | 'listColumns'
@@ -164,7 +166,7 @@ export function paneAskTabs(
     Pick<PaneRowLines, 'divided' | 'runningDot'> &
     Pick<PaneRows, 'listRow'> &
     Pick<PaneRowParts, 'settledRow' | 'section' | 'groupTitle' | 'titleGap' | 'sections'> &
-    Pick<PaneFrame, 'banner'>,
+    Pick<PaneFrame, 'banner'> & { nestedRows: PaneNestedRows },
   { readAgain, resume }: Pick<PaneHandlers, 'readAgain' | 'resume'>,
 ) {
   /** A tab's empty state from `emptyTab`, centred in the docked pane, with `below`, its drawn `under`, under it. */
@@ -234,10 +236,23 @@ export function paneAskTabs(
     const groups = shown.flatMap(g => {
       const { entries } = g
       if (isUnread) return []
+      const blocks = withNested(entries)
       const open = divided(
-        entries.map((x, n) =>
-          'row' in x ? listRow(x.row, childPos(n, entries.length)) : settledRow(x, childPos(n, entries.length)),
-        ),
+        blocks.map(({ entry, nested }, n) => {
+          const pos = childPos(n, blocks.length)
+          const drawn = 'row' in entry ? listRow(entry.row, pos) : settledRow(entry, pos)
+
+          return nested.length === 0 ? (
+            drawn
+          ) : (
+            <Box key={`with-nested-${entryId(entry)}`} flexDirection="column">
+              <Box key="parent" flexDirection="column" {...(look === 'desktop' ? NO_APP_MARGIN : {})}>
+                {drawn}
+              </Box>
+              {nestedRows(nested, pos, entryId(entry))}
+            </Box>
+          )
+        }),
         g.kind,
         ROW_COLUMNS.tree.handleAt,
       )

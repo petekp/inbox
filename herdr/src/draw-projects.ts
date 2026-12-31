@@ -1,6 +1,4 @@
-import { sessionDisplayName } from '../../core/domain/session-tree'
 import {
-  isWaiting,
   PROJECTS_COPY,
   stepsLeftText,
   type Project,
@@ -12,7 +10,7 @@ import { button, type Block, type Button, type TreeStroke } from './blocks'
 import { addReplyTarget } from './draw-ask-groups'
 import { blockedAgentBlock } from './draw-blocked-agent'
 import { askRowBlock } from './draw-scoped-ask'
-import { prRowBlock, type PageRows } from './draw-scoped-rows'
+import type { PageRows } from './draw-scoped-rows'
 import { scopedSettledBlock } from './draw-scoped-settled'
 import type { WorkBlock } from './project-block'
 
@@ -94,11 +92,6 @@ const sessionItem = (g: ProjectGoal, at?: { depth: number; tree: TreeStroke[] })
 function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
   const { under } = r
   if (r.is === 'agent') return { ...blockedAgentBlock(r.agent, g.sessionKey, under, o), isTitleWhole: true }
-  if (r.is === 'pr') {
-    const isOwn = r.row.owningSessionKey === g.sessionKey
-    const unlisted = isOwn ? [] : [sessionDisplayName(r.row.owningSessionName)]
-    return { ...prRowBlock(r.row, o, unlisted), isInTextColumn: true }
-  }
   const { row } = r
   if (row.settled) return scopedSettledBlock(row, row.settled, o, under === null ? {} : { source: under })
   const entry = o.lookup(row.sessionKey)
@@ -120,7 +113,7 @@ function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
 
 const rowItem = (r: ProjectRow, g: ProjectGoal): ProjectItem => ({
   id: r.id,
-  stop: r.is !== 'pr' && isOpenRow(r) ? 'row' : null,
+  stop: isOpenRow(r) ? 'row' : null,
   block: o => rowBlock(r, g, o),
 })
 
@@ -169,7 +162,7 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
     ...(folds.has(leftId) && !isOnlyOne ? [goalSessionItem(g)] : []),
     ...g.rows.map(r => rowItem(r, g)),
     ...(g.more.length > 0
-      ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isWaiting).length, g.more.length), isMoreShown)]
+      ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isOpenRow).length, g.more.length), isMoreShown)]
       : []),
     ...(isMoreShown ? g.more.map(r => rowItem(r, g)) : []),
     ...g.underWay.map(step => workItem({ id: step.id, isWorking: step.isRunning, text: step.name })),
