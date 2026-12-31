@@ -255,5 +255,5 @@ export function emptyStatusBlock(view: SessionView, goalField: Field | null, isO
     field: setGoal.isFieldOpen ? goalField : null,
   }
 
-  return emptyBlock('overview', empty, parts, isOverList ? 'over list' : 'middle')
+  return emptyBlock('overview', empty, parts, isOverList)
 }

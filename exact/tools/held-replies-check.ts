@@ -19,8 +19,8 @@ const withScopedId = (view: Inbox, { id }: Ask): Inbox =>
 
 const withAskOfOther = (view: Inbox, title: string) => {
   const line: Inbox['projects'][number] = {
-    ...{ id: 'elsewhere', name: 'Elsewhere', owner: '', label: 'Elsewhere', words: '', mark: '', markColor: '' },
-    ...{ line: [], isQuiet: false, startsGroup: false, isOneLine: false, opens: '' },
+    ...{ id: 'elsewhere', name: 'Elsewhere', label: 'Elsewhere', words: '', mark: '', markColor: '' },
+    ...{ isOver: false, opens: '' },
     rows: view.asks.filter(row => row.title === title),
   }
 

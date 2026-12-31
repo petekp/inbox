@@ -1,38 +1,23 @@
-import type { SessionKey, SummaryStep } from '../domain/session-tree'
-import { PROJECTS_COPY, projectsPage, type Project } from './projects-page'
+import type { SessionKey } from '../domain/session-tree'
+import { projectsPage, type Project } from './projects-page'
 import { isPutAway, sessionOf, type PutAway } from './put-away'
-import { everyUnder, holdsUp, isCoordinator, isOpenRow, type CardRow } from './scoped-cards'
+import { everyUnder, holdsUp, isOpenRow, type CardRow } from './scoped-cards'
 import { isStopping } from './scoped-groups'
-import type { ScopedStatusNode, ScopedView } from './scoped-view'
+import type { ScopedView } from './scoped-view'
 
-/** How a project stands. The list shows the projects in this order, with a gap before the `idle` ones. */
-const PROJECT_STATES = ['asks', 'stopped', 'working', 'idle', 'done'] as const
-type ProjectState = (typeof PROJECT_STATES)[number]
-
-/** The line at the end of a project's row: one part for each step of its goal, or one closed part once the goal `isReached`. */
-export type ProjectLine = { steps: readonly SummaryStep['state'][]; isReached: boolean }
-
-/** One project as an empty tab lists it. */
+/** One project that needs the person, as an empty tab lists it. */
 export type ListedProject = {
   id: string
+  /** Its name, after the rest of its repository's path where another project has the same name. */
   name: string
   /** What a screen reader says of it. */
   label: string
-  /** The rest of its repository's path, where another project in the list has the same name. */
-  owner: string | null
-  state: ProjectState
-  /** Under its name: the question, why its agent stopped, the step it is on, what it did last, or that it ended. */
+  /** Beside its name: the question, what its agent waits for or why it stopped, or that nothing waits any more. */
   words: string
-  /** Null for a project with no goal or no steps. */
-  line: ProjectLine | null
-  /** Whether it is among the projects after the gap, which were quiet as the person came. */
-  isQuiet: boolean
-  /** Whether it shows only its name. */
-  isOneLine: boolean
-  /** The session whose page a press opens, or null once its last session ended. */
-  opens: SessionKey | null
-  /** What waits on the person in it, which a press opens in place instead of the page. */
-  row: CardRow | null
+  /** What waits on the person in it, which a press opens in place, or once `isOver`, what waited last. */
+  row: CardRow
+  /** Whether what waited was settled elsewhere, so the project only keeps its place while the person looks. */
+  isOver: boolean
 }
 
 export type ProjectList = {
@@ -41,20 +26,11 @@ export type ProjectList = {
   gone: readonly string[]
 }
 
-/** Said of a project whose last session ended while the person looks. */
-const ENDED = 'Ended'
+/** Said of a project that needed the person until something settled it elsewhere. */
+const OVER = 'Nothing needed now'
 
-/** How many ended projects the list keeps before it sorts afresh, since a pane can stay in sight for days. */
-const MAX_ENDED = 10
-
-/** How `label` names each state. */
-const SPOKEN: Record<ProjectState, string> = {
-  asks: 'asks',
-  stopped: 'stopped',
-  working: 'working',
-  idle: 'quiet',
-  done: 'finished',
-}
+/** How many projects with nothing left to do the list keeps before it sorts afresh, since a pane can stay in sight for days. */
+const MAX_OVER = 10
 
 const isStop = (r: CardRow): boolean => r.is === 'ask' && r.row.ask.kind === 'stop'
 
@@ -69,54 +45,26 @@ function firstOnceStopped(rows: readonly CardRow[]): CardRow | null {
   return stopping === undefined ? null : (asks.find(r => holdsUp(r.row)) ?? stopping)
 }
 
-/**
- * The session whose goal a project's line shows: its coordinator that has a goal, else the session that worked last. Of
- * two that both work or both rest, the one that `wasLead` stays, so a save in the other does not swap them.
- */
-function leadOf(
-  nodes: readonly ScopedStatusNode[],
-  wasLead: (n: ScopedStatusNode) => boolean,
-): ScopedStatusNode | undefined {
-  const latest = [...nodes].sort(
-    (a, b) =>
-      Number(b.isWorking) - Number(a.isWorking) || Number(wasLead(b)) - Number(wasLead(a)) || b.writtenAt - a.writtenAt,
-  )
+/** Whether a press of the person settled `row` or put it away, or is on its way to its agent. */
+function isPressed(row: CardRow, putAway: readonly PutAway[]): boolean {
+  const feedback = row.is === 'ask' ? row.row.ask.feedback : null
+  const isAnswered = feedback != null && !feedback.isExplaining && !feedback.explained
 
-  return latest.find(n => isCoordinator(n) && n.steps.length > 0) ?? latest[0]
-}
-
-function lineOf({ steps }: ScopedStatusNode): ProjectLine | null {
-  if (steps.length === 0) return null
-
-  return { steps: steps.map(s => s.state), isReached: steps.every(s => s.state === 'done') }
-}
-
-const stepOn = ({ steps }: ScopedStatusNode): SummaryStep | undefined => {
-  const underWay = steps.filter(s => s.state === 'under-way')
-  return underWay.find(s => s.isRunning) ?? underWay[0]
+  return !isOpenRow(row) || isPutAway(row, putAway) || isAnswered
 }
 
 /**
- * The step that a session at work in the project is on: that of `lead` when it works. Of the others the first by key,
- * so a save in one does not swap them.
- */
-function stepUnderWay(sessions: readonly ScopedStatusNode[], lead: ScopedStatusNode): SummaryStep | undefined {
-  const others = sessions.filter(n => n !== lead).sort((a, b) => (a.sessionKey < b.sessionKey ? -1 : 1))
-
-  return [lead, ...others].flatMap(n => (n.isWorking ? (stepOn(n) ?? []) : []))[0]
-}
-
-/**
- * Every project of the person, for a tab with nothing of its own to show: those with something that waits, those whose
- * agent stopped, those under way, then the quiet and the finished. `last` is what the last draw showed. Each project in
- * it keeps its place, its form and its row, also once its last session ended, and a new one comes after them all, until
- * `isSorting` sorts the list afresh, as more than `MAX_ENDED` ended ones do while no row is in use. A row in `putAway`
+ * The projects that need the person, for a tab of session `pageKey` with nothing of its own to show, leaving out what
+ * that session asks: those where something waits, then those whose agent stopped. `last` is what the last draw showed.
+ * Each project in it keeps its place and its row, also once the row was settled elsewhere (`isOver`), and a new one comes
+ * after them all, until `isSorting` sorts the list afresh, as more than `MAX_OVER` such projects do while no row is in
+ * use. With only such projects left, the list is empty. A project whose row the person settled goes. A row in `putAway`
  * counts as none until it asks something else. One in `inUse`, which the person has open or has just pressed, stays also
- * when its session can't be read. The list is empty while the page's own project is the only one and nothing waits in it.
+ * when its session can't be read.
  */
 export function projectList(
   view: ScopedView,
-  pageKey: SessionKey,
+  pageKey: SessionKey | null,
   {
     last = [],
     isSorting = false,
@@ -129,8 +77,8 @@ export function projectList(
     putAway?: readonly PutAway[]
   } = {},
 ): ProjectList {
-  const kept = new Map((isSorting ? [] : last).map((p, place) => [p.id, { ...p, place }]))
-  const rowsBefore = new Set(last.map(p => p.row?.id))
+  const kept = isSorting ? [] : last
+  const rowsBefore = new Set(last.map(p => p.row.id))
   const nodes = new Map(view.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
   const unreadable = new Set([
     ...view.degradedSources.flatMap(d => d.affectedSessionKeys),
@@ -138,13 +86,13 @@ export function projectList(
   ])
   const all = projectsPage(view, []).projects
   const ids = new Set(all.map(p => p.id))
-  const movedFrom = ({ sessions }: Project) =>
-    [...kept.values()].find(p => !ids.has(p.id) && p.opens !== null && sessions.includes(p.opens))
-  const before = new Map(all.map(p => [p.id, kept.get(p.id) ?? movedFrom(p)]))
+  const keptAs = ({ id, sessions }: Project) =>
+    kept.find(p => p.id === id) ?? kept.find(p => !ids.has(p.id) && sessions.includes(sessionOf(p.row)))
   const rowsOf = ({ goals, quiet }: Project): CardRow[] => [...goals, ...quiet].flatMap(g => [...g.rows, ...g.more])
 
   const waitingIn = (project: Project): CardRow | null => {
     const offered = rowsOf(project)
+      .filter(r => sessionOf(r) !== pageKey)
       .filter(r => inUse.has(r.id) || (!unreadable.has(sessionOf(r)) && !isPutAway(r, putAway)))
       .sort((a, b) => waitRank(a) - waitRank(b))
     const staying = (r: CardRow) => inUse.has(r.id) || (rowsBefore.has(r.id) && (!isSorting || !isOpenRow(r)))
@@ -153,58 +101,34 @@ export function projectList(
 
     return offered.find(staying) ?? firstOnceStopped(open) ?? open[0] ?? null
   }
+  const overAs = (was: ListedProject, words = OVER): ListedProject[] =>
+    isPressed(was.row, putAway) ? [] : [{ ...was, words, label: `${was.name}, ${words}`, isOver: true }]
+
+  const placed = new Map<string, number>()
   const listed = all.flatMap((project): ListedProject[] => {
-    const { id, name, owner, goals, quiet, now } = project
-    const was = before.get(id)
-    const lead = leadOf(
-      [...goals, ...quiet].flatMap(g => nodes.get(g.sessionKey) ?? []),
-      n => n.sessionKey === was?.opens,
-    )
-    if (!lead) return []
+    const { id, owner, now } = project
+    const was = keptAs(project)
+    if (was) placed.set(id, kept.indexOf(was))
+    const name = owner === null ? project.name : `${owner}/${project.name}`
     const row = waitingIn(project)
-    const line = lineOf(lead)
-    const isWorking = [...goals, ...quiet].some(g => g.isWorking)
-    const restingState = isWorking ? 'working' : line?.isReached ? 'done' : 'idle'
-    const state = row === null ? restingState : isStop(row) ? 'stopped' : 'asks'
-    const isAtRest = state === 'idle' || state === 'done'
-    const isAllSaidByName = isAtRest && now.unread === null
-    const isOpened = row !== null && inUse.has(row.id)
-    const sessions = project.sessions.flatMap(key => nodes.get(key) ?? [])
-    const working = stepUnderWay(sessions, lead)?.name ?? now.unread ?? PROJECTS_COPY.working
-    const resting = isWorking ? working : (now.unread ?? now.text ?? PROJECTS_COPY.idle)
-    const asked = row && (row.is === 'agent' ? row.agent.title : row.row.ask.title)
-    const words = asked ?? resting
+    if (row === null) return was ? overAs({ ...was, id, name }, now.unread ?? undefined) : []
+    const words = row.is === 'agent' ? row.agent.title : row.row.ask.title
 
-    return [
-      {
-        id,
-        name,
-        label: `${name}, ${SPOKEN[state]}${state === 'done' ? '' : `: ${words}`}`,
-        owner,
-        state,
-        words,
-        line,
-        isQuiet: was?.isQuiet ?? isAtRest,
-        isOneLine: !isOpened && (was?.isOneLine ?? isAllSaidByName),
-        opens: lead.sessionKey,
-        row,
-      },
-    ]
+    return [{ id, name, label: `${name}, ${isStop(row) ? 'stopped' : 'asks'}: ${words}`, words, row, isOver: false }]
   })
-  const sessionsListed = new Set(all.flatMap(p => p.sessions))
-  const isListed = new Set(listed.map(p => p.id))
-  const ended = [...kept.values()].flatMap(({ place: _, ...was }): ListedProject[] =>
-    isListed.has(was.id) || (was.opens !== null && sessionsListed.has(was.opens))
-      ? []
-      : [{ ...was, state: 'idle', words: ENDED, label: `${was.name}, ended`, opens: null, row: null }],
-  )
-  const hasTooManyEnded = ended.length > MAX_ENDED && inUse.size === 0
-  if (hasTooManyEnded) return projectList(view, pageKey, { last, isSorting: true, putAway })
+  const placesTaken = new Set(placed.values())
+  const left = kept.flatMap((was, place) => {
+    if (placesTaken.has(place)) return []
+    placed.set(was.id, place)
 
-  const projects = [...listed, ...ended]
-  const own = all.find(p => p.sessions.includes(pageKey))
-  const isOnlyOwn = projects.every(p => p.id === own?.id && p.row === null)
-  const placeOf = (p: ListedProject) => (kept.get(p.id) ?? before.get(p.id))?.place ?? kept.size
+    return overAs(was)
+  })
+  const projects = [...listed, ...left]
+  const isTooLong = projects.filter(p => p.isOver).length > MAX_OVER && inUse.size === 0
+  if (isTooLong) return projectList(view, pageKey, { last, isSorting: true, putAway })
+
+  const isAnyWaiting = projects.some(p => !p.isOver)
+  const placeOf = (p: ListedProject) => placed.get(p.id) ?? kept.length
   const everyId = new Set(all.flatMap(rowsOf).map(r => r.id))
   const isRead = (key: SessionKey) => {
     const node = nodes.get(key)
@@ -212,11 +136,9 @@ export function projectList(
   }
 
   return {
-    projects: isOnlyOwn
-      ? []
-      : projects.sort(
-          (a, b) => placeOf(a) - placeOf(b) || PROJECT_STATES.indexOf(a.state) - PROJECT_STATES.indexOf(b.state),
-        ),
+    projects: isAnyWaiting
+      ? projects.sort((a, b) => placeOf(a) - placeOf(b) || Number(isStop(a.row)) - Number(isStop(b.row)))
+      : [],
     gone: putAway.filter(p => isRead(p.sessionKey) && !everyId.has(p.id)).map(p => p.id),
   }
 }

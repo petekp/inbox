@@ -53,7 +53,7 @@ import {
 import { ownPressEl } from './paint-guard'
 import { bodyLineEl } from './paint-body-line'
 import { fromLineEl } from './paint-from-line'
-import { leadEl } from './paint-listed'
+import { leadEl } from './paint-lead'
 import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import { widthCopyEl } from './paint-width-copy'
@@ -113,6 +113,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .pr(p.edge - fill.right)
     .py(padOf(r))
     .rounded(fill.radius)
+    .when(isPressable && !isOpen && r.lead !== undefined, e => e.accessibility_label(r.lead?.label ?? ''))
     .when(isPressable, e =>
       e
         .when(!r.isSelected, h => h.hover(s => s.bg(hoverFillOf(t))))
@@ -122,7 +123,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
           if (p.takesClick(e, r.id)) p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx)
         }),
     )
-    .children(r.lead ? [leadEl(r.id, r.lead, shownMark, false, p)] : [])
+    .children(r.lead ? [leadEl(r, r.lead, shownMark, p)] : [])
     .child(titleEl(r, p, line))
     .child(
       sizeEl(

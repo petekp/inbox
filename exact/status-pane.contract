@@ -1,8 +1,6 @@
 use Inbox, StatusSince from "./model.contract"
 use RowPoints from "./points-model.contract"
 use VisualPr from "./visual.contract"
-use ActionPill from "./action-button.contract"
-use isEmptyStatus from "./project-list.contract"
 use StatusBlock from "./status-blocks.contract"
 use StatusGoal from "./status-goal.contract"
 
@@ -57,17 +55,6 @@ component StatusPane
   // The press goes with the page it was made on, so what leaves does not brighten first.
   derive drawnBlocks = blocks.map((b, bi) => StatusBlock(b, isPending=pending, isReadOnly=readOnly, isSaving=showsSaving and bi == 0))
   view
-    if isEmptyStatus(inbox)
-      column padding="36px 24px" gap=8 align-items="center"
-        if inbox.statusError != ""
-          text inbox.statusError color="tone.needsYou" text-align="center" max-width=360
-        text inbox.statusTitle font-weight=600 color="ink.primary" text-align="center" testId="empty-status"
-        text inbox.statusDetail color="ink.muted" text-align="center" max-width=360
-        if inbox.statusHeadingActions.length > 0
-          row gap=8 padding-top=4
-            for a in inbox.statusHeadingActions key=a.action
-              ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and readOnly)), held=pending, dimmed=false, testId=`status-empty-${a.action}`, onPress=onItem(a))
-    else
-      column gap=0 padding-top=2
-        for b, bi in drawnBlocks key=b.id
-          StatusGoal(block=b, isFirst=(bi == 0), opens=opens, note=note, onNoteHover=onNoteHover, compact=compact, prefix=prefix, reduced=reduced, onAction=onAction, onItem=onItem, holds=holds, openAsk=openAsk, opening=opening, waits=waits, replyArriving=replyArriving, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isBarShown=isBarShown, isContinueOut=isContinueOut, tintedRows=tintedRows, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+    column gap=0 padding-top=2
+      for b, bi in drawnBlocks key=b.id
+        StatusGoal(block=b, isFirst=(bi == 0), opens=opens, note=note, onNoteHover=onNoteHover, compact=compact, prefix=prefix, reduced=reduced, onAction=onAction, onItem=onItem, holds=holds, openAsk=openAsk, opening=opening, waits=waits, replyArriving=replyArriving, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isBarShown=isBarShown, isContinueOut=isContinueOut, tintedRows=tintedRows, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)

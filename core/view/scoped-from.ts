@@ -10,15 +10,19 @@ export type RowFrom = { name: string | null; origin: string | null }
 
 export const FROM = 'From'
 
-/** Where `row` came from. It leaves out the name of a session that the heading of the row's `group`, or its page, names. */
+/**
+ * Where `row` came from. It leaves out the name of a session that the heading of the row's `group`, its page, or the
+ * project's name `nameAbove` already gives.
+ */
 export function rowFrom(
   row: Pick<ScopedAskRow | ScopedFindingRow, 'sessionKey' | 'shortName' | 'host' | 'shownAgent'>,
-  { group, localHost }: { group?: ScopedGroup; localHost?: string | null } = {},
+  { group, nameAbove, localHost }: { group?: ScopedGroup; nameAbove?: string; localHost?: string | null } = {},
 ): RowFrom {
-  const isNamedAbove = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey)
+  const isNamedByGroup = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey)
+  const isNamedByProject = nameAbove === row.shortName || nameAbove?.endsWith(`/${row.shortName}`) === true
 
   return {
-    name: isNamedAbove ? null : row.shortName,
+    name: isNamedByGroup || isNamedByProject ? null : row.shortName,
     origin: scopedRowOrigin(row.host, row.shownAgent, localHost),
   }
 }

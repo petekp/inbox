@@ -60,15 +60,12 @@ component InboxRows
     leadGroupChanges: bool
     // A part that arrives now waits for one that leaves.
     partsWait: bool
-    hasLeft: bool
     reduced: bool
     compact: bool
     localActive: bool
     session: string
     onLocal: action
     optionsShown: string[]
-    emptyTitle: string
-    emptyHint: string
     findings: bool
     waiting: bool
     selected: string
@@ -105,11 +102,6 @@ component InboxRows
     if waiting and not findings and groups.length == 0
       column padding="32px 16px" align-items="center"
         text "Open this session in Herdr to handle its pending input." color="ink.muted" text-align="center"
-    else if emptyTitle != "" and groups.length == 0
-      column padding="36px 24px" gap=6 align-items="center" animation=rowSettledEntry(reduced, hasLeft)
-        text emptyTitle font-weight=600 color="ink.primary" text-align="center" testId=`empty-${findings ? "findings" : "asks"}`
-        if emptyHint != ""
-          text emptyHint color="ink.muted" text-align="center" max-width=360
     else
       column gap=0 -exact-exit-animation=rowExit(reduced)
         for g, gi in groups key=g.id
