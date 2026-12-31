@@ -19,7 +19,7 @@ style Glass
   padding-left=16
   padding-right=16
   white-space="nowrap"
-  background-color="#0000008c"
+  background-color="#101012d0"
   color="#ffffff"
   font-weight=600
   font-size="min(-exact-subheadline, 20px)"
@@ -76,7 +76,7 @@ component PicturePage
   derive wordsRight = isSideways ? view.safeAreaRight + 18 : side
   derive said = match points.at(at) { case some(p) => pointWords(p, at), case none => "" }
   view
-    column hatch="stage" testId="points" data-label=shown.title position="absolute" top=0 left=0 right=0 z-index=39 height=`${height}px` color-scheme="dark" status-bar-style="light-content" system-bars-hidden=isBare status-bar-animation="fade" font="-exact-body" line-height="normal" color="#ffffff"
+    column hatch="stage" testId="points" data-label=shown.title position="absolute" top=0 left=0 right=0 z-index=39 height=`${height}px` color-scheme="dark" status-bar-style=(leaving == "" or view.prefersColorScheme == "dark" ? "light-content" : "dark-content") system-bars-hidden=(isBare and leaving == "") status-bar-animation="fade" font="-exact-body" line-height="normal" color="#ffffff"
       picture-deck testId="deck" position="absolute" inset=0 message=onDeck names=lines(points.map(p => p.name)) pictures=lines(points.map(p => pictureNamed(pictures, p.picture).src)) befores=lines(points.map(p => pictureNamed(pictures, p.beforePicture).src)) marks=lines(points.map(p => p.mark)) spots=lines(points.map(p => p.spot)) okays=lines(points.map(p => p.canOk ? "true" : "")) at=`${at}` side=(shown.isBefore ? "before" : "after") typing=(typing ? "true" : "false") sideways=(isSideways ? "true" : "false") leaving=leaving row=row
       view hatch="chrome" testId="chrome" position="absolute" inset=0 pointer-events="none"
         for p, i in points key=p.name
@@ -95,7 +95,7 @@ component PicturePage
                 text shown.sendLabel
         if shown.note != ""
           text shown.note role="alert" testId="points-note" position="absolute" left=side right=side top=(view.safeAreaTop + 68) padding="10px 14px" border-radius=14 background-color="#000000a8" color="#ffb4ab" font-size="min(-exact-subheadline, 24px)" animation="fadeIn 180ms ease-out both"
-        column hatch="dock" testId="dock" data-typing=(typing ? "true" : "false") position="absolute" left=(isSideways and not typing ? wordsLeft - 18 : 0) right=(isSideways and not typing ? view.safeAreaRight : 0) bottom=0 padding-bottom=foot box-sizing="border-box" align-items="center" pointer-events=(typing ? "auto" : "none") border-radius=(typing ? "26px 26px 0 0" : "0") background-color=(typing ? "#232428" : "transparent") translate=`0px ${0 - keyboard}px`
+        column hatch="dock" testId="dock" data-typing=(typing ? "true" : "false") position="absolute" left=(isSideways and not typing ? wordsLeft - 18 : 0) right=(isSideways and not typing ? view.safeAreaRight : 0) bottom=0 padding-bottom=foot box-sizing="border-box" align-items="center" pointer-events=(typing ? "auto" : "none") border-radius=(typing ? "26px 26px 0 0" : "0") background-color=(typing ? "#232428" : "#23242800") transition="background-color 160ms ease-out" translate=`0px ${0 - keyboard}px`
           match points.at(at)
             case some(p)
               if typing

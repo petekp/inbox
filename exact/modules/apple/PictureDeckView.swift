@@ -193,6 +193,7 @@ final class DeckView: UIView, UIScrollViewDelegate {
         }
         holdWords()
         if laidOut != bounds.size {
+            if laidOut != .zero, phase == .open, !facts.isTyping { hideWhileRotating() }
             laidOut = bounds.size
             veil.frame = bounds
             pager.frame = CGRect(x: 0, y: 0, width: pageWidth, height: bounds.height)
@@ -215,6 +216,13 @@ final class DeckView: UIView, UIScrollViewDelegate {
         scrolled()
         if phase == .opening { aimAtPage() }
         if facts.isTyping { makeRoom(for: 0.2, curve: 7) }
+    }
+
+    /// Exact breaks the words into their new lines at once, so they stay out of sight until the phone has turned.
+    private func hideWhileRotating() {
+        let time = max(0.3, UIView.inheritedAnimationDuration)
+        UIView.animate(withDuration: 0.08, delay: 0, options: [.overrideInheritedDuration, .overrideInheritedCurve, .beginFromCurrentState]) { self.calm.alpha = 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + time) { [weak self] in self?.showCalm() }
     }
 
     private func holdWords() {

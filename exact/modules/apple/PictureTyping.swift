@@ -21,7 +21,7 @@ extension DeckView {
         showCalm()
         tellBare()
         // The buttons go down over the words' place with the keyboard, and the words come after them.
-        UIView.animate(withDuration: 0.16, delay: facts.isTyping ? 0 : 0.2, options: [.beginFromCurrentState, .allowUserInteraction]) { self.scrolled() }
+        UIView.animate(withDuration: facts.isTyping ? 0.1 : 0.16, delay: facts.isTyping ? 0 : 0.27, options: [.beginFromCurrentState, .allowUserInteraction]) { self.scrolled() }
         if !facts.isTyping { makeRoom(for: 0.25, curve: 7) }
     }
 

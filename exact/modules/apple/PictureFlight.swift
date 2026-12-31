@@ -41,7 +41,8 @@ extension DeckView {
                 UIView.animate(withDuration: 0.2) { self.alpha = 1 }
             }
             aimAtPage()
-            flightClock.start()
+            // Exact draws the words first, which takes longer than a frame and would hold the dimming half way.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.flightClock.start() }
         }
         UIAccessibility.post(notification: .screenChanged, argument: self)
     }
@@ -79,7 +80,7 @@ extension DeckView {
             UIView.animate(withDuration: 0.14) { pin.alpha = 0 } completion: { _ in pin.removeFromSuperview() }
         }
         leaf.alpha = 0
-        flight.rest(at: values(.whole(from), shade: Double(veil.alpha * Self.veilEnds), calm: calmShare, seen: 1))
+        flight.rest(at: values(.whole(from), shade: shadeShare, calm: calmShare, seen: 1))
     }
 
     private func lift(_ name: String, _ shape: PictureShape) {
@@ -107,12 +108,12 @@ extension DeckView {
             return
         }
         if isFromPage {
-            flight.rest(at: values(.whole(leaf?.rest ?? bounds), shade: Double(veil.alpha * Self.veilEnds), calm: calmShare, seen: 1))
+            flight.rest(at: values(.whole(leaf?.rest ?? bounds), shade: shadeShare, calm: calmShare, seen: 1))
             liftLeaf()
         }
         flight.stiffness = 300
         flight.damping = 33
-        flight.pull = [1, 1, 1, 1, 1, 1.3, 5, 1]
+        flight.pull = [1, 1, 1, 1, 1, 1, 1.3, 1]
         aimAtStack()
         flightClock.start()
     }
@@ -165,6 +166,7 @@ extension DeckView {
     private static let calmStarts: CGFloat = 0.7
     private static let veilEnds: CGFloat = 0.8
 
+    private var shadeShare: Double { veil.alpha < 1 ? Double(veil.alpha * Self.veilEnds) : 1 }
     private var calmShare: Double { calm.alpha > 0 ? Double(Self.calmStarts + (1 - Self.calmStarts) * calm.alpha) : 0 }
 
     /// The longest step a flight takes in one frame. A late frame then holds the picture for a moment, and it never jumps.
