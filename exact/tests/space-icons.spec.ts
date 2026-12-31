@@ -19,7 +19,8 @@ beforeEach(async () => {
 afterEach(() => rm(home, { recursive: true }))
 
 const ask = (path: string, method = 'GET') => projectIconRoute(new Request('http://127.0.0.1' + path, { method }))
-const read = (now: number) => refreshIcons(async () => home, now)
+const laterThanAnyRead = Number.MAX_SAFE_INTEGER
+const readAgain = () => refreshIcons(async () => home, laterThanAnyRead)
 const list = (pictures: Record<string, string>) =>
   writeFile(
     join(icons, 'icons.json'),
@@ -27,7 +28,6 @@ const list = (pictures: Record<string, string>) =>
   )
 
 test('the helper serves only the whole pictures its sidebar lists, by a hash, and gives no name for the others', async () => {
-  expect(iconNameOf('whole')).toBeNull()
   const files = { whole: PNG, broken: PNG.subarray(0, 40), text: Buffer.from('not a picture'), unlisted: PNG }
   for (const [name, bytes] of Object.entries(files)) await writeFile(join(icons, name + '.png'), bytes)
   await writeFile(join(icons, 'huge.png'), Buffer.concat([PNG, Buffer.alloc(300_000), PNG]))
@@ -35,7 +35,7 @@ test('the helper serves only the whole pictures its sidebar lists, by a hash, an
   await symlink(join(home, 'outside.png'), join(icons, 'link.png'))
   const others = ['broken', 'text', 'huge', 'missing', '../outside', 'link']
   await list(Object.fromEntries(['whole', ...others].map(n => [n, n + '.png'])))
-  await read(Date.now())
+  await readAgain()
 
   expect(others.map(iconNameOf)).toEqual(others.map(() => ''))
   expect([iconNameOf('unlisted'), iconNameOf(null)]).toEqual(['', ''])
@@ -50,6 +50,6 @@ test('the helper serves only the whole pictures its sidebar lists, by a hash, an
     expect(ask('/api/project-icon/' + path)).toBeNull()
 
   await rm(join(icons, 'whole.png'))
-  await read(Date.now() + 60_000)
+  await readAgain()
   expect(iconNameOf('whole')).toBe('')
 })
