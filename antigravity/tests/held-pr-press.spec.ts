@@ -59,19 +59,22 @@ async function desktopWithPr() {
     await s.fireDue()
   }
 
+  const delivery = async () => (await agyStore.readState(s.dir, CONV_A)).lastActions[prMarkId(REF)]?.delivery
+
   return {
     github,
     look,
+    delivery,
     turnEnded: () => setTurn(false),
     offered: async () => {
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 100; i++) {
         const [message] = (await look()).pendingMessages
         if (message) return message.text
-        await Bun.sleep(5)
+        if ((await delivery())?.state === 'failed') return null
+        await s.fireDue()
       }
-      return null
+      throw new Error('The press was neither offered nor refused')
     },
-    delivery: async () => (await agyStore.readState(s.dir, CONV_A)).lastActions[prMarkId(REF)]?.delivery,
   }
 }
 
