@@ -15,7 +15,8 @@ import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
 import { prepareClient } from './prepare-client'
 import { rewriteWebStyles } from './web-styles'
 
-const REPLY = 'Use a pinch, "not" a flick: 2 taps < 1 & it\'s quicker.'
+const REPLY =
+  'Use a pinch, "not" a flick: 2 taps < 1 & it\'s quicker. People know it from their phones, so show the flick only once.'
 const QUICK_REPLY = 'ok'
 const WAITING_REPLY = 'Hold it'
 const ADDED_WORDS = ' until noon'

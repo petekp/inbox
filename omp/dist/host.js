@@ -8197,6 +8197,10 @@ function hasResponded(last, entry) {
   return last.asked === undefined || entry === null || last.asked === askedOf(entry);
 }
 var ASKS_ABOUT_ROW = new Set(["explain", "compare", "discuss"]);
+function isAskedAbout(last) {
+  const press = pressesOf(last).find(isMessagePress);
+  return press !== undefined && ASKS_ABOUT_ROW.has(press.action);
+}
 function isAnswered(last, entry) {
   const press = pressesOf(last).find(isMessagePress);
   if (press === undefined || !hasResponded(last, entry))
@@ -12204,6 +12208,12 @@ function prTabHoldSince(f) {
 }
 var isWaiting = (f) => f.is === "working" || f.is === "sending" || f.is === "queued";
 var isMessageUnderWay = (f) => f !== null && (isWaiting(f) || f.is === "local" && f.talkOutSince !== undefined);
+function isWithAgent(row, lastActions) {
+  if (row.type === "pr")
+    return isMessageUnderWay(row.feedback);
+  const last = lastActions[row.id];
+  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered(last, row.item));
+}
 function shownOf(statuses) {
   const [newest] = statuses;
   if (newest === undefined || newest.f.is === "local")
@@ -19610,11 +19620,7 @@ function recordTabs(ui, view, host, now) {
     added: recorded.added
   };
 }
-var hasWaitingAsk = (view) => {
-  const hasAnswer = (row) => row.type !== "pr" && isAnswered(view.lastActions[row.id], row.item);
-  const rows = needsYouRows(view).filter((row) => !isMessageUnderWay(row.feedback) && !hasAnswer(row));
-  return waitingCount(rows) > 0;
-};
+var hasWaitingAsk = (view) => waitingCount(needsYouRows(view).filter((row) => !isWithAgent(row, view.lastActions))) > 0;
 var hasAsksWaiting = (ui, view) => ui.host.runAsks === "waiting" || hasWaitingAsk(view);
 function openingMove(ui, view, now) {
   const settled = { ...ui, isOpening: false, opensOnAsks: false };
@@ -28534,11 +28540,14 @@ function isRemotePrPress(value) {
     return false;
   if (tab)
     return true;
-  if (typeof p.ref !== "string" || p.ref.length > 256 || !(GITHUB_REF.test(p.ref) || GITLAB_REF.test(p.ref)))
+  if (!isRemoteRef(p.ref))
     return false;
   const target = thread ? p.thread : check ? p.check : null;
   return target === null || typeof target === "string" && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target);
 }
+var isRemoteRef = (ref) => typeof ref === "string" && ref.length <= 256 && (GITHUB_REF.test(ref) || GITLAB_REF.test(ref));
+var isPrAskId = (id) => id === MERGE_ORDER_ID || id.startsWith(prMarkId("")) && isRemoteRef(id.slice(prMarkId("").length));
+var isPrAskDismissal = ({ action, id }) => typeof id === "string" && isPrAskId(id) && (action === "dismiss" || action === "undo");
 var hasOnly = (value, fields) => Object.keys(value).every((k) => fields.includes(k));
 var MAX_ANSWERS = 2 * MAX_POINTS;
 function isRemoteAnswers(press) {
@@ -28582,7 +28591,8 @@ function isRemoteCommandPress(value) {
   if (p.action === "resume" && !resume)
     return false;
   const choice = isChoiceId(p.id) && (p.action === "type" || p.action === "undo");
-  if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id))
+  const prAsk = isPrAskDismissal({ action: p.action, id: p.id });
+  if (!goal && !resume && !choice && !prAsk && !/^[if]\d{1,16}$/.test(p.id))
     return false;
   const hasText = p.action === "type" || p.action === "start-goal";
   const isGoalEdit = p.id === "goal" && p.action === "type" && "from" in p;
@@ -28622,7 +28632,13 @@ var REMOTE_ACTIONS = [
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
 var REPLY_TO_CHOICE = "reply-to-choice";
-var RESUMING_REMOTE_ACTIONS = [...REMOTE_ACTIONS, RESUME_LOST_TURN, REPLY_TO_CHOICE];
+var DISMISS_PR_ASK = "dismiss-pr-ask";
+var RESUMING_REMOTE_ACTIONS = [
+  ...REMOTE_ACTIONS,
+  RESUME_LOST_TURN,
+  REPLY_TO_CHOICE,
+  DISMISS_PR_ASK
+];
 function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
@@ -28725,6 +28741,7 @@ function toSummaryAsk(s, row, view, openDialog, links, now) {
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {},
     ...row.hasResponse ? { hasResponse: true } : {},
+    ...isWithAgent(row, view.lastActions) ? { isWithAgent: true } : {},
     ...pr ? { pr } : {}
   };
 }

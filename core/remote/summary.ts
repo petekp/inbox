@@ -23,7 +23,7 @@ import { clipLabel, drawableText } from '../domain/text'
 import { resumeOf, stopText } from '../view/banners'
 import { takesRemoteResume } from './remote-actions'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
-import { feedbackText, feedbackTone } from '../view/feedback'
+import { feedbackText, feedbackTone, isWithAgent } from '../view/feedback'
 import { askedPrs, needsYouRows } from '../view/needs-you'
 import { isWholePrSend } from '../view/pr-press'
 import { threadSentIn } from '../view/pr-rows'
@@ -181,6 +181,7 @@ function toSummaryAsk(
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...(feedback ? { feedback } : {}),
     ...(row.hasResponse ? { hasResponse: true } : {}),
+    ...(isWithAgent(row, view.lastActions) ? { isWithAgent: true } : {}),
     ...(pr ? { pr } : {}),
   }
 }

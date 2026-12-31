@@ -10,7 +10,7 @@ import type { Result } from '../app.contract'
 import { VIEW_SCHEMA } from '../wire-schema'
 import { clientSnapshot } from '../bridge/client-schema'
 import { NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
-import { projectInbox } from '../bridge/inbox-projection'
+import { finalizeSessionSnapshot, projectInbox } from '../bridge/inbox-projection'
 import { projectPrs } from '../bridge/pr-view'
 import { projectRowGroups } from '../bridge/row-view'
 import type { AllowedAction } from '../bridge/row-view'
@@ -61,6 +61,7 @@ async function makeFullSnapshot(now: number) {
     key: 'fixture-key',
     readOnly: false,
     rowVersion: 'v1',
+    prVersion: 'v1',
   }
   return { state, projected, full }
 }
@@ -201,6 +202,13 @@ describe('schema=5 view projections', () => {
     const settledBlock = blocks.find(b => b.id === `pr:${firstPr.ref}`)!
     expect(settledBlock.controls).toHaveLength(1)
     expect(settledBlock.controls[0]).toMatchObject({ label: 'Undo', emphasis: 'normal', out: false })
+    expect(settledBlock).toMatchObject({ detail: 'Dismissed', feedback: '', color: '-exact-secondary-label' })
+
+    const versionAt = async (at: number) => {
+      const { snapshot } = await projectFrom(state, state, at)
+      return finalizeSessionSnapshot(snapshot, 'fixture', 'active', false).prVersion
+    }
+    expect(await versionAt(now + 60_000)).not.toBe(await versionAt(now))
 
     const heldExpiredState = {
       ...state,

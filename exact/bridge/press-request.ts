@@ -6,7 +6,8 @@ import { MAX_REPLY_LENGTH } from '../submission-id'
 import { isScopeId } from '../view-limits'
 import { kindOf } from '../../core/domain/point-opens'
 import { pointFilePath } from './point-pictures'
-import { MAX_ANSWERS } from '../../core/remote/remote-press'
+import { pressFile } from '../../core/remote/herdr-press-file'
+import { isRemoteCommandPress, MAX_ANSWERS } from '../../core/remote/remote-press'
 
 export type PressRequest = {
   operation?: string
@@ -73,6 +74,17 @@ function answersIn(text: string): Record<string, PointAnswer> | null {
   }
 
   return given
+}
+
+/** The most bytes a host reads of one press. */
+const MAX_COMMAND_BYTES = 64 * 1024
+
+/** Why no host would take `command`, which holds `press`, or null when one would. */
+export function commandProblem(command: string, press: RowPress | PrPress): string | null {
+  if (Buffer.byteLength(command, 'utf8') > MAX_COMMAND_BYTES)
+    return 'This action is too large to send. Your reply is kept.'
+  if (!isRemoteCommandPress(press)) return 'This app cannot send this action. Press it in the agent’s own Inbox.'
+  return pressFile(command).ok ? null : 'This changed before your press. Refresh and try again.'
 }
 
 /** `press` with the words or answers of a request in it, or why it cannot be sent. */

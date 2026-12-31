@@ -2,6 +2,7 @@ import type { LocalResult, RowNote, LastAction, Turns, Finding, PressKind } from
 import { isAwaitingReply, isFoldingPress } from '../domain/last-actions'
 import { isPrRowId, isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
+import { isAnswered, isAskedAbout } from '../domain/responses'
 import { isFailedPress, isMessagePress, pressesOf } from '../domain/kept-presses'
 import { retryOf } from './pressed'
 import { noteText } from './press-reducer'
@@ -9,6 +10,7 @@ import { SETTLED_MS, pendingDeliveryAt, COMPARE_LIMIT_MS, queuedSentAt } from '.
 import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, responseLabel } from './rows'
 import type { Look, RowView, RowState, SendStep } from './rows'
 import { responseWords } from './response'
+import type { SessionView } from './session-view'
 import type { ViewInput } from './view'
 import { DONE_LABELS, workingLabel } from './press-words'
 
@@ -89,8 +91,20 @@ const isWaiting = (f: Feedback): f is Extract<Feedback, { is: 'working' | 'sendi
   f.is === 'working' || f.is === 'sending' || f.is === 'queued'
 
 /** Whether the row's message is still on its way to the agent, or the agent's reply to it is. */
-export const isMessageUnderWay = (f: Feedback | null): boolean =>
+const isMessageUnderWay = (f: Feedback | null): boolean =>
   f !== null && (isWaiting(f) || (f.is === 'local' && f.talkOutSince !== undefined))
+
+/**
+ * Whether `row` of Asks needs nothing from the person for now. A question or task they answered does not, nor does a
+ * row whose message is under way, unless that message only asks about it, as Explain does. A pull request's row says by
+ * its own state whether the agent has it.
+ */
+export function isWithAgent(row: RowView, lastActions: SessionView['lastActions']): boolean {
+  if (row.type === 'pr') return isMessageUnderWay(row.feedback)
+  const last = lastActions[row.id]
+
+  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered(last, row.item))
+}
 
 /**
  * The status a row shows of its presses' own, newest first. The latest open, copy or re-run comes before a message. Then

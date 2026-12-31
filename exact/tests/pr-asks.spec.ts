@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
-import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { sessionKeyOf, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
+import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { sessionView } from '../../core/view/session-view'
 import type { LastAction } from '../../types'
-import { projectRowGroups, type AllowedAction } from '../bridge/row-view'
+import { DISMISS_THERE, projectRowGroups, type AllowedAction } from '../bridge/row-view'
+import { localCatalogId } from '../bridge/local-sessions'
 import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-targets'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { fixtureSession } from '../tools/fixture-state'
@@ -39,7 +40,7 @@ test("a PR's row in Asks holds its comments, opens its page on this device, and 
   const s = fixtureSession(1_000_000)
   const view = sessionView(s, 1_000_000, 1000)
   const allowed = new Map<string, AllowedAction>()
-  const rows = projectRowGroups(binding, view, new Map(), allowed, REMOTE_ACTIONS, 1_000_000)
+  const rows = projectRowGroups(binding, view, new Map(), allowed, RESUMING_REMOTE_ACTIONS, 1_000_000)
     .askGroups.flatMap(g => g.rows)
     .filter(r => r.id.startsWith('pr:'))
   const [row] = rows
@@ -86,4 +87,17 @@ test('Merge in All sessions names the commit it was drawn for, and Open PR opens
 
   expect(targetOf('Merge')?.checks).toEqual([{ kind: 'pr-head-sha', ref: 'acme/app#7', sha: 'abc123' }])
   expect(targetOf('Open PR')?.localEffects).toMatchObject([{ kind: 'open', target: PAGE }])
+})
+
+test('Dismiss in All sessions says where to press it when its session runs an older Inbox', () => {
+  const dismissIn = (remoteActions: readonly string[], idOfSessionKey: (key: SessionKey) => string) => {
+    const summary = { ...READY, capabilities: { canFocus: false, remoteActions } }
+    const { view } = projectScopedSnapshot({ scopeId: SCOPE_ALL_ID, summaries: [summary], now: 2_000, idOfSessionKey })
+    const { disabled, reason } = view.asks.flatMap(a => a.actions).find(b => b.label === 'Dismiss') ?? {}
+    return { disabled, reason }
+  }
+
+  expect(dismissIn(RESUMING_REMOTE_ACTIONS, () => 'in-herdr')).toEqual({ disabled: false, reason: '' })
+  expect(dismissIn(REMOTE_ACTIONS, () => 'in-herdr')).toEqual({ disabled: true, reason: DISMISS_THERE })
+  expect(dismissIn(REMOTE_ACTIONS, localCatalogId)).toEqual({ disabled: false, reason: '' })
 })

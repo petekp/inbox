@@ -89,6 +89,20 @@ test('the page glides when its own last row leaves and the projects take its pla
   expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', next])
 })
 
+test('a project whose question was settled elsewhere leaves with the other projects once the page has a question of its own', async () => {
+  const panel = await onEmptyPage([
+    [WORKER, { asks: ['d11'] }],
+    [LEAD, { asks: ['d12'] }],
+  ])
+  buttonOf(panel, scopedRow(WORKER, 'd11'), 'Flick')
+  panel.press('t')
+  panel.paint()
+  save(WORKER)
+  save(HERE, { asks: ['d12'] })
+  await reread(panel)
+  expect(textOf(panel.paint())).not.toContain('Nothing needed now')
+})
+
 test('a quick second key press does not answer the row that opens after another session’s', async () => {
   const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
   buttonOf(panel, scopedRow(WORKER, 'd11'), 'Flick')

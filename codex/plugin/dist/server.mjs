@@ -763,6 +763,12 @@ var COMPARE_LIMIT_MS = 30 * 6e4;
 var RUNNING_FRAME_MS = 300;
 var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 
+// ../core/view/pr-rows.ts
+function prMarkId(ref) {
+  return `pr:${ref}`;
+}
+var MERGE_ORDER_ID = "pr:merge-order";
+
 // ../core/view/session-files.ts
 var SESSION_FILE = /^[\w-]{1,100}\.json$/;
 var isSessionFile = (name) => SESSION_FILE.test(name);
@@ -800,11 +806,13 @@ function isRemotePrPress(value) {
   const fields = tab ? ["action"] : thread ? ["action", "ref", "thread"] : check ? ["action", "ref", "check"] : ["action", "ref"];
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key))) return false;
   if (tab) return true;
-  if (typeof p.ref !== "string" || p.ref.length > 256 || !(GITHUB_REF.test(p.ref) || GITLAB_REF.test(p.ref)))
-    return false;
+  if (!isRemoteRef(p.ref)) return false;
   const target = thread ? p.thread : check ? p.check : null;
   return target === null || typeof target === "string" && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target);
 }
+var isRemoteRef = (ref) => typeof ref === "string" && ref.length <= 256 && (GITHUB_REF.test(ref) || GITLAB_REF.test(ref));
+var isPrAskId = (id) => id === MERGE_ORDER_ID || id.startsWith(prMarkId("")) && isRemoteRef(id.slice(prMarkId("").length));
+var isPrAskDismissal = ({ action, id }) => typeof id === "string" && isPrAskId(id) && (action === "dismiss" || action === "undo");
 var hasOnly = (value, fields) => Object.keys(value).every((k) => fields.includes(k));
 var MAX_ANSWERS = 2 * MAX_POINTS;
 function isRemoteAnswers(press) {
@@ -842,7 +850,8 @@ function isRemoteCommandPress(value) {
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume) return false;
   const choice = isChoiceId(p.id) && (p.action === "type" || p.action === "undo");
-  if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id)) return false;
+  const prAsk = isPrAskDismissal({ action: p.action, id: p.id });
+  if (!goal && !resume && !choice && !prAsk && !/^[if]\d{1,16}$/.test(p.id)) return false;
   const hasText = p.action === "type" || p.action === "start-goal";
   const isGoalEdit = p.id === "goal" && p.action === "type" && "from" in p;
   const fields = isGoalEdit ? ["action", "id", "text", "from"] : hasText ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];

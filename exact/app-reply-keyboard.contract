@@ -61,3 +61,6 @@ members App
   action glideToReplyButtons
     isReplyUnseen = false
     bringIntoView(replyPane, not drawsAtRest)
+  // The reason a reply was refused makes the pane taller, so its last line can stand under the list's fade.
+  task refusalShown when replyRefusal != ""
+    after(320, glideToReplyButtons)

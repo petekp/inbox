@@ -105,6 +105,7 @@ test('projected session and scoped Inbox snapshots have exact model.contract key
     key: 'fixture-key',
     readOnly: false,
     rowVersion: 'v1',
+    prVersion: 'v1',
   }
   assertMatchesShape(shapes, 'Inbox', clientSnapshot(full, VIEW_SCHEMA), 'session.Inbox')
 
