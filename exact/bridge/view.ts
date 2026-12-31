@@ -26,7 +26,7 @@ import { isHooksTrust } from '../../core/view/hooks-trust'
 import { listTerminals } from './core'
 import { terminalNamer } from './terminal-name'
 
-type Snapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion'>
+type Snapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion' | 'prVersion'>
 type AllowedPress = AllowedAction
 export type CurrentView = {
   binding: HostBinding
@@ -140,7 +140,7 @@ async function readView(
   }
 }
 
-export function emptySnapshot(message = 'No agent session is connected.'): Snapshot {
+export function emptySnapshot(message = 'No agent session is connected.'): Snapshot & { prVersion: string } {
   return {
     points: NO_POINTS,
     banners: [],

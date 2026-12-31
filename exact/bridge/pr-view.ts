@@ -193,7 +193,7 @@ export function projectPrs(
     const ready = shown ?? readiness(pr, sent, agent)
     const settled = state.is !== 'open'
     const blockPlan = settled ? null : prBlockActions(pr, sent, view.prs.branchRef, presses, sync, outside)
-    const blockFeedback = feedback(prMarkId(pr.ref), isBlockPressShown(pr, view.lastActions))
+    const blockFeedback = feedback(prMarkId(pr.ref), !settled && isBlockPressShown(pr, view.lastActions))
     const blockWarning = blockPlan
       ? prStoppedWarningOf(isSendHeld, blockPlan.actions, blockFeedback.feedback || null)
       : null
@@ -204,7 +204,7 @@ export function projectPrs(
         isFirstBlock: drawn === view.prs.drawn[0],
         latestUndo: undo?.ref === pr.ref,
         href: prPageOf(pr.url, pr.ref, ['https:']),
-        color: toneColor(PR_TONES[ready.status]),
+        color: toneColor(settled ? null : PR_TONES[ready.status]),
         detail: settled ? settledLabel(state) : (shown?.head ?? ''),
         unlisted: settled ? '' : (shown?.unlisted.join(' · ') ?? ''),
         controls: settled ? undoControls(pr.ref, state) : controls(blockPlan?.actions ?? [], prPageEffect(pr)),

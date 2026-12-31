@@ -30,7 +30,7 @@ import { keyedPrLines } from './pr-line-keys'
 import type { ProjectSource } from './project-list'
 import { resumePress } from './resume-press'
 import { projectStatus } from './status-view'
-import { sessionRowsVersion } from './render-version'
+import { renderVersion, sessionRowsVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
 import type { Result } from '../app.contract'
 
@@ -194,7 +194,6 @@ export async function projectInbox(
         source.hooksTrust ?? null,
         source.isTrimmed === true,
       ),
-      prVersion,
       foldPlans,
       foldVersion,
       sendLabel: ROW_COPY.send,
@@ -275,7 +274,7 @@ export async function projectInbox(
   }
 }
 
-type ProjectedSnapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion'>
+type ProjectedSnapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion' | 'prVersion'>
 
 function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
   const gate = (action: ProjectedSnapshot['asks'][number]['actions'][number]) => ({
@@ -346,5 +345,6 @@ export function finalizeSessionSnapshot(
     connectionState,
     readOnly,
     rowVersion: sessionRowsVersion(projection, readOnly),
+    prVersion: renderVersion(projection.prLines),
   }
 }
