@@ -41,8 +41,8 @@ component EmptyTab
         if error != ""
           text error color="tone.needsYou" text-align="center" max-width=360
         if isEmpty
-          row role="heading" aria-level=2 justify-content="center" max-width="100%" font-size=emptyTitleSize() font-weight=emptyTitleWeight() line-height=emptyTitleLine() color="ink.primary" testId=`empty-${tab}`
-            column min-width=0 -exact-layout-transition=rowLayout(reduced, holds)
+          row role="heading" aria-level=2 max-width="100%" font-size=emptyTitleSize() font-weight=emptyTitleWeight() line-height=emptyTitleLine() color="ink.primary" testId=`empty-${tab}` -exact-layout-transition=rowLayout(reduced, holds)
+            column min-width=0
               text title text-align="center" white-space="pre-line"
             for end in titleEnds key=end
               text end white-space="pre" -exact-exit-animation=rowExit(reduced)

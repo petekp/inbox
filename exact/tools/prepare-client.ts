@@ -25,6 +25,7 @@ import {
   PROJECT_ICON_PT,
   PROJECT_ICON_RADIUS_PT,
   PROJECT_TEXT_PT,
+  ROW_PAD_PT,
   RESPONSE_GAP_PT,
   RESPONSE_ICON_PT,
   SECTION_GAP_PT,
@@ -242,6 +243,7 @@ export async function prepareClient(): Promise<void> {
     `fn projectIcon(): number = ${PROJECT_ICON_PT}`,
     `fn projectIconRadius(): number = ${PROJECT_ICON_RADIUS_PT}`,
     `fn projectText(): number = ${PROJECT_TEXT_PT}`,
+    `fn projectPad(): number = ${ROW_PAD_PT}`,
     `fn controlGap(): number = ${CONTROL_GAP_PT}`,
     // The button is taller than the line above it, so it waits until the rows below have made its room.
     `fn undoEntry(still: bool, settling: bool): string = still or not settling ? "none" : "settledEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + SPACE_OPEN_MS}ms both"`,

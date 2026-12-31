@@ -20,7 +20,7 @@ import { joinedPoints } from './points-view'
 import type { ScopedRow } from './scoped-actions'
 import { drawnAskRow, settledOn } from './scoped-settled'
 import { registerScopedActions, type ScopedActionTarget } from './scoped-targets'
-import { latestSessions, ownKeyIn, type SessionsRead } from './sessions-read'
+import { latestSessions, ownKeyIn, readAfterPress, type SessionsRead } from './sessions-read'
 import { iconNameOf, refreshIcons, sidebarHome } from './space-icons'
 import { spentUndoButton } from './spent-undo'
 
@@ -247,6 +247,8 @@ export async function projectsForSession(
   page: ListPage,
   listed: () => Promise<ListedSessions>,
 ): Promise<ProjectSource> {
+  const isListShown = shownBefore(page, Date.now()) !== null
+  if (isListShown) await readAfterPress(listed)
   const away = await bridgePutAway.read()
   const list = () => {
     const read = latestSessions(listed)

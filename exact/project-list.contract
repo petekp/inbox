@@ -8,7 +8,7 @@ use RowFill from "./row-fill.contract"
 use RowPanel from "./row-panel.contract"
 use RowTitle from "./row-title.contract"
 use emptyTitle from "./empty-tab.contract"
-use partStep, projectText, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry, rowSettledEntry, textPillInset, undoGap, undoRoom, resultWords from "./motion.contract"
+use partStep, projectIcon, projectPad, projectText, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry, rowSettledEntry, textPillInset, undoGap, undoRoom, resultWords from "./motion.contract"
 
 // Whether `tab` has nothing of its own, so the person's projects follow its text.
 fn listsProjects(inbox: Inbox, tab: string): bool = inbox.projects.length > 0 and emptyTitle(inbox, tab) != ""
@@ -72,7 +72,7 @@ component ListedProject
   derive isOpening = isOpen and opening
   derive isClosing = not isOpen and p.rows.filter(r => closingRows.includes(r.id)).length > 0
   derive presses = projectPress(p)
-  derive edge = compact ? 4 : 12
+  derive edge = compact ? projectPad() : 12
   derive resultRows = p.rows.filter(r => r.state == "settled" or pointsSendingOn(rowPoints, r.id) != "" or (r.feedback != "" and (isOpen or r.feedbackTone == "error")))
   action noteSelection(para: string, selection: Selection)
     if selection.text != ""
@@ -96,7 +96,7 @@ component ListedProject
         background-color=(isOpen ? "surface.selected-pressed" : "transparent")
       if isOpen
         RowFill(isOpening=isOpening, reduced=reduced)
-      button id=`${prefix}-listed-select-${p.id}` press=pressLead aria-label=p.label aria-expanded=isOpen disabled=(presses.length == 0) pointer-events=(isOpen or presses.length == 0 ? "none" : "auto") appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`${edge}px ${16 - textPillInset(1)}px ${isOpen ? 6 : edge}px` width=`calc(100% - ${32 - textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 color="ink.primary" opacity=1 min-height=((compact ? 28 : 44) - 2 * edge) testId=`listed-${p.name}`
+      button id=`${prefix}-listed-select-${p.id}` press=pressLead aria-label=p.label aria-expanded=isOpen disabled=(presses.length == 0) pointer-events=(isOpen or presses.length == 0 ? "none" : "auto") appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`${edge}px ${16 - textPillInset(1)}px ${isOpen ? 6 : edge}px` width=`calc(100% - ${32 - textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 color="ink.primary" opacity=1 min-height=(compact ? projectIcon() : 44 - 2 * edge) testId=`listed-${p.name}`
         :hover
           background-color="transparent"
         :active
@@ -116,13 +116,15 @@ component ListedProject
           // The panel starts its text a mark's column in, where an icon is wider.
           column padding=`0 16px 6px ${16 + projectText() - 24}px` position="relative" -exact-exit-animation=rowExit(reduced)
             RowPanel(panel=panelOf(r, replyRow), opening=isOpening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
-      for r in resultRows key=`result ${r.id}`
-        column padding=`0 16px 6px ${16 + projectText()}px` min-height=20 box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
-          column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
-            ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
-          if r.state == "settled" and r.shownActions.length > 0
-            column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree) padding-left=resultWords(r.feedback) padding-top=undoGap() padding-bottom=undoRoom()
-              RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+      // This box holds a leaving result in place when the question above it opens.
+      column position="relative" -exact-layout-transition=(isOpen ? rowLayout(reduced, holds) : "none")
+        for r in resultRows key=`result ${r.id}`
+          column padding=`0 16px 6px ${16 + projectText()}px` min-height=20 box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
+            column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
+              ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
+            if r.state == "settled" and r.shownActions.length > 0
+              column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree) padding-left=resultWords(r.feedback) padding-top=undoGap() padding-bottom=undoRoom()
+                RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
   action pressLead(event: MouseEvent)
     match first(presses)
       case some(item)
