@@ -246,7 +246,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
         /Tag the release/,
         'a row under the pointer folded',
       )
-      assert.ok(root.querySelector('.key.undo') === null, 'Undo is still offered')
+      assert.ok(root.querySelector('.key.undo:not(.spent)') === null, 'Undo is still offered')
+      assert.ok(root.querySelector('.key.undo.spent') !== null, 'the space of Undo closed under the pointer')
       await pause(FOLD_QUIET_MS + 400)
       assert.ok(root.querySelector('.row.settled') === null, 'a settled row is still drawn')
       assert.equal(state.ledger.closed.length, 2)

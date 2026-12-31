@@ -8,18 +8,20 @@ import { askedBy, PUT_AWAY_COPY, sessionOf, type PutAway } from '../../core/view
 import type { CardRow } from '../../core/view/scoped-cards'
 import { scopedAskMark } from '../../core/view/scoped-plan'
 import { buildScopedView, type ScopedAskRow } from '../../core/view/scoped-view'
-import { SETTLED_MS } from '../../core/view/timing'
+import { SETTLED_MS, waitsForQuiet } from '../../core/view/timing'
 import type { Result } from '../app.contract'
 import type { ListedSessions } from './federation'
 import { atomicWrite, publicReceipt, type Receipt, type SavedReceipt } from './receipt-store'
 import { bridgePutAway, type PutAwayPress } from './put-away'
 import { stopFeedbackOf } from './resume-all'
 import { NO_VIEWER_FILE } from './device-effects'
+import { LEFT_MS, listInputOn } from './page-visits'
 import { joinedPoints } from './points-view'
 import { toneColor } from './row-view'
 import { askRowToInboxRow, type ScopedRow } from './scoped-actions'
 import { registerScopedActions, type ScopedActionTarget } from './scoped-targets'
 import { latestSessions, ownKeyIn, type SessionsRead } from './sessions-read'
+import { spentUndoButton } from './spent-undo'
 
 type Line = Result<'loadInbox'>['projects'][number]
 type Button = ScopedRow['actions'][number]
@@ -48,9 +50,6 @@ type ListPage = {
   /** The listed row the person has open there, or ''. */
   openRow: string
 }
-
-/** A device that has not read its page for this long has left it, so its next read lists the projects afresh. */
-export const LEFT_MS = 60_000
 
 /** How long a list is sorted again as the first reads of sessions end, before it holds its order without the rest. */
 const FIRST_READS_MS = 3_000
@@ -160,15 +159,18 @@ function listedOn(
     unreadSessionKeys: read.unreadSessionKeys,
     readFailedKeys: read.readFailedKeys,
   })
-  const isSettling = (r: PutAway) => now - r.at < SETTLED_MS && putAwayOn.get(r.id) === page.viewer
-  const settling = new Set(away.filter(isSettling).map(r => r.id))
+  const isUndoOver = (at: number) => now >= at + SETTLED_MS
+  const listUse = { listInput: listInputOn(page), pressOutSince: null, now }
+  const isSettling = ({ id, at }: PutAway) =>
+    putAwayOn.get(id) === page.viewer && (!isUndoOver(at) || waitsForQuiet(at + SETTLED_MS, listUse))
+  const settling = new Map(away.filter(isSettling).map(r => [r.id, r.at]))
   const shown = shownBefore(page, now)
   const since = shown?.since ?? now
   const isSorting = shown === null || (!shown.isHeld && now - since < FIRST_READS_MS)
   const { projects, gone } = projectList(view, pageKey, {
     last: shown?.projects,
     isSorting,
-    inUse: new Set([...settling, ...(page.openRow ? [page.openRow] : [])]),
+    inUse: new Set([...settling.keys(), ...(page.openRow ? [page.openRow] : [])]),
     putAway: away,
   })
   const hasReadAll = read.startedAt >= since && read.unreadSessionKeys.length === 0
@@ -202,12 +204,15 @@ function listedOn(
   const lines = projects.map((project): Line => {
     const { id, name, label, words, row, isOver } = project
     const mark = markOf(project)
-    const isPutAwayNow = settling.has(row.id)
+    const putAwayAt = settling.get(row.id)
     const rowShown = () => {
       if (row.is === 'agent' || isOver) return []
       const shown = rowOf(row.row)
-      const button = putAwayButton(isPutAwayNow ? 'undo' : 'not-now', row, page, now)
-      return [isPutAwayNow ? settledRow(shown, button) : withNotNow(shown, button)]
+      if (putAwayAt === undefined) return [withNotNow(shown, putAwayButton('not-now', row, page, now))]
+      const undo = isUndoOver(putAwayAt)
+        ? spentUndoButton(`spent ${row.id}`, PUT_AWAY_COPY.undo)
+        : putAwayButton('undo', row, page, now)
+      return [settledRow(shown, undo)]
     }
 
     return {

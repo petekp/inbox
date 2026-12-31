@@ -4,6 +4,7 @@ import { BranchLines } from './tab-branches'
 import { partAttrs } from './tab-part-gap'
 import { DOT, fieldExit, shortAgo } from '../../core/view/rows'
 import { entryId } from '../../core/view/action-plan'
+import { earliestOf } from '../../core/view/timing'
 import { isRowTab } from '../../core/view/tabs'
 import { isFailure, rowAgeAt } from '../../core/view/feedback'
 import { dropHeldAfter, heldAfterIds, holdAfter, type DrawnAfter } from './tab-held-after'
@@ -21,7 +22,7 @@ import { tabState, copies, entering, drawnRows, formHolds } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
 import { drawsAtRest } from './tab-sight'
 import { dispatch, drawnTab, isRowGuarded, openRowId } from './tab-ui'
-import { isPressedRow, isUndoing, outOn } from './tab-press'
+import { isPressedRow, isUndoing, outOn, sendingSince } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
 import { isByControl, isOnControl } from './tab-row-click'
 import { drawnFindingGroups, stepGroups } from './tab-group-steps'
@@ -84,6 +85,7 @@ export function stepLists(v: View): {
     const entries = withLeaving(listed, lastDrawn, entryId, last => drawnRows.has(entryId(last)))
     const lastOf = new Map(lastDrawn.map(last => [entryId(last), last]))
     const drawn: Entry[] = []
+    const pressOutSince = earliestOf([v[TAB_OF[group]].pressOutSince, sendingSince()])
     for (const x of entries) {
       const id = entryId(x)
       const before = drawnRows.get(id)
@@ -116,7 +118,7 @@ export function stepLists(v: View): {
       const lastEntry = lastOf.get(id)
       const wasSettled = lastEntry !== undefined && 'settled' in lastEntry
       if (target === 'gone') keepUndoLine(id, kept)
-      else if (settled) stepUndoLine(id, settled, wasSettled, now, changed, kept)
+      else if (settled) stepUndoLine(id, settled, wasSettled, pressOutSince, now, changed, kept)
       const ownRow = drawsPanel(track) && 'row' in x ? x.row : null
       if (!ownRow && !outOn(id)) dropHeldAfter(id)
       keepLeftPanelLines(id, ownRow !== null && left !== undefined && 'row' in left)

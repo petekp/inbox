@@ -14,7 +14,7 @@ import { terminalUndoText, undoText } from './terminal-text'
 /** Undo's fill under the pointer, and held down. One alpha serves both of the app's themes. */
 export const UNDO_FILL = { hover: 'rgba(128, 128, 128, 0.12)', pressed: 'rgba(128, 128, 128, 0.16)' }
 
-/** Draws the button that takes a press back, Undo or Cancel. */
+/** Draws the button that takes a press back, Undo or Cancel, and the space it leaves. */
 export function paneUndo(
   { hasClient, elements, look, Text, pal, Box, now, Button }: PaneRowPartsCtx,
   { runPress }: Pick<PaneHandlers, 'runPress'>,
@@ -66,5 +66,8 @@ export function paneUndo(
     )
   }
 
-  return undoButton
+  /** The button's space once it is gone, which `state.keepsUndoSpace` keeps while the person uses the list. */
+  const undoSpace = <Box key="undo-space" height={svgClientElements ? UNDO_HEIGHT_PT / DESKTOP_LINE_PT : 1} />
+
+  return { undoButton, undoSpace }
 }

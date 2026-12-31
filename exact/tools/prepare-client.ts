@@ -237,6 +237,7 @@ export async function prepareClient(): Promise<void> {
     `fn controlGap(): number = ${CONTROL_GAP_PT}`,
     // The button is taller than the line above it, so it waits until the rows below have made its room.
     `fn undoEntry(still: bool, settling: bool): string = still or not settling ? "none" : "settledEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + SPACE_OPEN_MS}ms both"`,
+    `fn spentUndo(): string = "inboxLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn undoGap(): number = ${partPt('result', 'undo')}`,
     `fn undoRoom(): number = ${LINE_LEADING_PT}`,
     `fn scrollFadeTop(): number = ${SCROLL_FADE_PT.top}`,

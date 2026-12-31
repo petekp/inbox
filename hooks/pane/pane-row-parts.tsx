@@ -198,7 +198,10 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         ROW_COLUMNS.tree.textAt,
       )
     )
-  const undoButton = paneUndo(ctx, { runPress })
+  const { undoButton, undoSpace } = paneUndo(ctx, { runPress })
+  /** What the button's line of a settled row holds: the button, or its space, or null for no line. */
+  const undoLine = (undo: RowPress | PrPress | null, state: SettledState) =>
+    undo ? undoButton(undo, state.undoLabel, state.at) : state.keepsUndoSpace ? undoSpace : null
   const spaceBetween = partSpace(look, isInline)
   /**
    * A terminal settled row, with the title and result its closed row draws. The button stands on its own line under
@@ -212,6 +215,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     const mark = `${resultGlyph(settledMark(state), now)} `
     const text = collapsedRowText(title, `${DOT}${mark}${settledLabel(state)}`, width)
     const [firstUnder, ...restUnder] = text.under.flatMap(line => resultRows(line, width))
+    const button = undoLine(undo, state)
     const markedResult = (line: string) => [
       <Text key="mark" color={markColor}>
         {line.slice(0, mark.length)}
@@ -246,7 +250,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
             {line}
           </Text>
         ))}
-        {undo ? <Box flexDirection="row">{undoButton(undo, state.undoLabel, state.at)}</Box> : null}
+        {button ? <Box flexDirection="row">{button}</Box> : null}
       </Box>
     )
   }
@@ -269,6 +273,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       .map(span => span.text)
       .join('')
     const after = statusAfterTitle(`${DOT}${settledLabel(state)}`, title, fits)
+    const button = undoLine(undo, state)
 
     return desktopFrame({
       key,
@@ -291,14 +296,14 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
           </Box>
         ),
         after.isUnder ? <Box key="result">{resultText(after.text, pal.muted)}</Box> : null,
-        undo ? (
+        button ? (
           <Box
             key="button"
             flexDirection="row"
             marginTop={spaceBetween('titleStatus', 'undo')}
             paddingBottom={desktopPad(LINE_LEADING_PT)}
           >
-            {undoButton(undo, state.undoLabel, state.at)}
+            {button}
           </Box>
         ) : null,
       ],

@@ -112,7 +112,7 @@ function putAwayBlock(project: ListedProject, { row: { at }, canUndo }: Settling
     mark: mark && { ...mark, tone: 'muted', isRunning: false },
     isAgeHidden: true,
     feedback: null,
-    settled: { label: PUT_AWAY_COPY.settled, markTint: null, at },
+    settled: { label: PUT_AWAY_COPY.settled, markTint: null, at, keepsUndoSpace: !canUndo },
     isDim: false,
     isSelectable: false,
     isSelected: false,

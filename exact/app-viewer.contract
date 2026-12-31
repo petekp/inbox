@@ -18,7 +18,7 @@ members App
     after(1, interacted)
   task quiet when recentInput key=interaction
     after(1000, quiet, wait=scrollend)
-  task moving when recentInput and not selectedSession.startsWith("scope:")
+  task moving when recentInput
     every(500, renewViewer)
   task statusVisibility when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown
     every(5000, sampleStatus, wait=idle)

@@ -230,7 +230,17 @@ describe('schema=5 view projections', () => {
       },
     )
     const expiredBlock = expiredPr.prLines.find(b => b.id === `pr:${firstPr.ref}`)!
-    expect(expiredBlock.controls).toEqual([])
+    expect(expiredBlock.controls).toHaveLength(1)
+    expect(expiredBlock.controls[0]).toMatchObject({ label: 'Undo', emphasis: 'spent', disabled: true })
+    const quietPr = projectPrs(
+      sessionView(state, now, 500, { ...NO_HOLDS, shownSince: now - 60_000 }),
+      state.prViews,
+      'Claude',
+      now,
+      () => '',
+      { binding, version: 'v1', versions: new Map(), allowed: new Map(), actions: REMOTE_ACTIONS },
+    )
+    expect(quietPr.prLines.find(b => b.id === `pr:${firstPr.ref}`)?.controls ?? []).toEqual([])
 
     const activePr = blocks.find(line => line.id === 'pr:acme/visor#31')
     if (!activePr) throw new Error('Missing the PR with conflicts')

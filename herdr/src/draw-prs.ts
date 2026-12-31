@@ -240,7 +240,12 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     title: pr.title,
     age: prNumberText(pr.ref, pr.number),
     feedback: null,
-    settled: { label: mark ? `${mark} ${label}` : label, markTint: null, at: state.at },
+    settled: {
+      label: mark ? `${mark} ${label}` : label,
+      markTint: null,
+      at: state.at,
+      keepsUndoSpace: state.keepsUndoSpace === true,
+    },
     isDim: false,
     isSelectable: false,
     isSelected: false,

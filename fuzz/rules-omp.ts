@@ -9,6 +9,9 @@ import { collapsedOf } from '../core/view/ui-controller-selection'
 
 const PLAN_WIDTH = 80
 
+/** How many letters of a row's title tell which line draws it, few enough for the first line of a narrow panel. */
+const TITLE_START = 16
+
 /** A row's planned labels as the panel draws them, all options only once "All N options" was pressed, as `plannedLabels` in `omp/tests/panel-harness.ts` lists them. */
 function drawnPlan(row: RowView, isAllShown: boolean): string[] {
   const { options, results, keys, more } = rowKeyPlan(row, isAllShown)
@@ -115,6 +118,52 @@ function pressShowsFailures(run: OmpRun): Failure[] {
   })
 }
 
+const listOf = (d: OmpDraw): RowView[] => {
+  if (!d.view) return []
+  if (d.ui?.tab === 'findings') return d.view.findings.rows
+
+  return d.ui?.tab === 'needsYou' ? [...d.view.needsYou.questions, ...d.view.needsYou.tasks] : []
+}
+
+/** What a row says of its press, which a send that arrives or is refused changes. */
+const wordsOf = (r: RowView): string =>
+  JSON.stringify([r.state.is, r.state.is === 'settled' && [r.state.label, r.state.delivery], r.feedback])
+
+/** The line that draws the start of `title`, or null when no line does or several do. */
+function lineOf(d: OmpDraw, title: string): number | null {
+  const start = [...title].slice(0, TITLE_START).join('').trim()
+  const at = d.lines.flatMap((l, i) => (start !== '' && l.includes(start) ? [i] : []))
+  return at.length === 1 ? (at[0] ?? null) : null
+}
+
+/**
+ * The `moves-in-use` rule, as in Herdr: while the person keeps using the list, a draw that time alone brought moves no
+ * open row. A draw where a row says something new of its press is left out, as when its message arrives.
+ */
+function movesInUseFailures(run: OmpRun): Failure[] {
+  return run.draws.flatMap((d, i): Failure[] => {
+    const before = run.draws[i - 1]
+    if (!run.browsed.has(i) || !before || d.ui?.tab !== before.ui?.tab) return []
+    const was = new Map(listOf(before).map(r => [r.id, wordsOf(r)]))
+    const rows = listOf(d)
+    if (rows.some(r => was.get(r.id) !== wordsOf(r))) return []
+    return rows.flatMap((r): Failure[] => {
+      const [from, to] = [lineOf(before, r.title), lineOf(d, r.title)]
+      if (r.state.is !== 'open' || from === null || to === null || from === to) return []
+      return [
+        {
+          look: LOOK,
+          rule: 'moves-in-use',
+          at: d.at,
+          after: d.after,
+          detail: `${r.id} moved from line ${from} to line ${to} while the person used the list`,
+          seen: [...before.lines, '--- then', ...d.lines].join('\n'),
+        },
+      ]
+    })
+  })
+}
+
 /** Every resting rule the omp panel broke in a run. Width is measured as omp's TUI measures a line before it cuts one. */
 export function ompFailures(run: OmpRun, input: string): Failure[] {
   if (run.error)
@@ -128,7 +177,7 @@ export function ompFailures(run: OmpRun, input: string): Failure[] {
         seen: run.error.message,
       },
     ]
-  const out: Failure[] = pressShowsFailures(run)
+  const out: Failure[] = [...pressShowsFailures(run), ...movesInUseFailures(run)]
   if (!run.draws.some(d => d.view && d.ui)) {
     const last = run.draws.at(-1)
     out.push({

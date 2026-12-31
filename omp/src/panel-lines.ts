@@ -99,6 +99,8 @@ export type Line = {
     markTint: 'done' | null
     undo: PanelPress | null
     undoLabel: UndoLabel
+    /** The button is gone, and its line stays empty while the person uses the list. */
+    keepsUndoSpace: boolean
     at: number
   } | null
   buttons: Button[]
@@ -286,6 +288,7 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
             markTint: closedMarkTone(state) === 'done' ? 'done' : null,
             undo: undo ? undo.press : null,
             undoLabel: state.undoLabel,
+            keepsUndoSpace: state.keepsUndoSpace === true,
             at: state.at,
           }
         : null,

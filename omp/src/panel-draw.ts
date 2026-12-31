@@ -270,7 +270,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const note = line.row && openNoteLine(line.row)
   const noteAt = (at: number) => (note ? [fit(`${' '.repeat(at)}${s.dim(note)}`, room)] : [])
   if (line.settled) {
-    const { undo, undoLabel, label } = line.settled
+    const { undo, undoLabel, keepsUndoSpace, label } = line.settled
     const at = visibleLength(head) - visibleLength(gutter)
     const space = titleRoom > 0 ? titleRoom : width
     const isBeside = cellWidth(line.title) + visibleLength(after) <= space
@@ -283,16 +283,14 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
     const under = [
       ...restOfTitle.map(l => ' '.repeat(at) + paintTitle(l)),
       ...(isBeside ? [] : wholeStatus(label, mark, at, room, s.dim)),
-      ...(undo ? [' '.repeat(buttonAt) + s.dim(button)] : []),
+      ...(undo ? [' '.repeat(buttonAt) + s.dim(button)] : keepsUndoSpace ? [''] : []),
     ]
     const result = room < cellWidth(button) ? under : under.map(l => gutter + l)
     if (line.feedback) {
       const paint = feedbackPaint(line.feedback.tone, s)
-      const limit = MIN_BODY_LINES - 1 - under.length
-      const cells = room - at - 1
-      const compact = cells < 10 || wrapResult(line.feedback.text, cells).length > limit
-      if (compact) result.push(...indented(line.feedback.text, 0, width, limit, paint))
-      else result.push(...indented(line.feedback.text, at, room, limit, paint).map(l => gutter + l))
+      const isNarrow = room - at - 1 < 10
+      if (isNarrow) result.push(...indented(line.feedback.text, 0, width, Infinity, paint))
+      else result.push(...indented(line.feedback.text, at, room, Infinity, paint).map(l => gutter + l))
     }
     if (age && titleRoom < 1) return [heading, ...result, age]
     return [age ? spread(heading, `${age} `, width) : heading, ...result]

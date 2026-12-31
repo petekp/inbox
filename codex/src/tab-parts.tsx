@@ -173,8 +173,17 @@ export function inlineHtml(text: string) {
   })
 }
 
-/** How a settled row's Undo or Cancel looks: `live` while it works, `undoing` while its press is out. */
-export type UndoLook = 'live' | 'undoing'
+/**
+ * How a settled row's Undo or Cancel looks: `live` while it works, `undoing` while its press is out, and `spent` once it
+ * works no more and only its space is left.
+ */
+export type UndoLook = 'live' | 'undoing' | 'spent'
+
+const UNDO_CLASSES: Record<UndoLook, string> = {
+  live: 'key undo',
+  undoing: 'key undo undoing',
+  spent: 'key undo spent',
+}
 
 /**
  * The button that takes a press back on a settled row or PR, Undo or Cancel as `undoLabel` says. Its time runs from
@@ -201,9 +210,9 @@ export function UndoButton({
   return (
     <button
       type="button"
-      class={isUndoing ? 'key undo undoing' : 'key undo'}
+      class={UNDO_CLASSES[look]}
       disabled={isUndoing}
-      inert={isGoing}
+      inert={isGoing || look === 'spent'}
       onClick={e => onUndo(inputOf(e))}
     >
       {/* The delay is set once, when it is drawn: the animation keeps its own time after that. */}

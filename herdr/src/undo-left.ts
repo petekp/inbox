@@ -8,10 +8,10 @@ import type { Sizes } from './heights'
 import { TIMED_H } from './paint-timer'
 
 /**
- * A row's Undo or Cancel that went while the row stays: the button as last drawn, and when it has faded out, so its
- * space starts to shut.
+ * A row's Undo or Cancel that went while the row stays: the button as last drawn, when it has faded out, and when its
+ * space starts to shut, or null while the row keeps the space (`RowBlock.settled.keepsUndoSpace`).
  */
-export type UndoLeft = { button: Button; shutsAt: number }
+export type UndoLeft = { button: Button; fadedAt: number; shutsAt: number | null }
 
 /** The space above a row's Undo or Cancel, under the row's result. */
 export const UNDO_GAP = partPt('titleStatus', 'undo')
@@ -23,12 +23,13 @@ export const UNDO_LINE_H = UNDO_GAP + TIMED_H + LINE_LEADING_PT
 export const undoOf = (r: RowBlock): Button | undefined =>
   r.settled === null ? undefined : r.buttons.find(b => b.runsOutAt !== undefined)
 
-const endsAt = (u: UndoLeft): number => u.shutsAt + HEIGHT_SETTLE_MS
+/** Whether the space of the button that left has begun to shut by `now`. */
+export const isUndoShut = (u: UndoLeft, now: number): boolean => u.shutsAt !== null && now >= u.shutsAt
 
 /**
- * The Undo or Cancel that left the row `b`, last drawn as `was`, while it fades out and its space shuts. A button
- * whose time ran out before the row's block dropped it has been fading since then. A row that changes form,
- * `isSwapping`, takes the button away with the form it leaves.
+ * The Undo or Cancel that left the row `b`, last drawn as `was`, while it fades out, its space stays and its space
+ * shuts. A button whose time ran out before the row's block dropped it has been fading since then. A row that changes
+ * form, `isSwapping`, takes the button away with the form it leaves.
  */
 export function stepUndoLeft(
   last: UndoLeft | null,
@@ -38,19 +39,25 @@ export function stepUndoLeft(
   isSwapping: boolean,
 ): UndoLeft | null {
   if (b.kind !== 'row' || isOpenRow(b) || undoOf(b) !== undefined || isSwapping) return null
-  if (last !== null) return now < endsAt(last) ? last : null
+  const isSpaceKept = b.settled?.keepsUndoSpace === true
+  if (last !== null) {
+    if (last.shutsAt === null) return isSpaceKept ? last : { ...last, shutsAt: Math.max(now, last.fadedAt) }
+    return now < last.shutsAt + HEIGHT_SETTLE_MS ? last : null
+  }
   const button = was?.kind === 'row' ? undoOf(was) : undefined
   if (button === undefined) return null
   const goneAt = button.isOut ? now : Math.min(now, button.runsOutAt ?? now)
+  const fadedAt = Math.max(now, goneAt + HOLD_MS)
 
-  return { button: { ...button, isSpent: true }, shutsAt: Math.max(now, goneAt + HOLD_MS) }
+  return { button: { ...button, isSpent: true }, fadedAt, shutsAt: isSpaceKept ? null : fadedAt }
 }
 
-export const undoLeftTimes = (u: UndoLeft | null): number[] => (u === null ? [] : [u.shutsAt, endsAt(u)])
+export const undoLeftTimes = (u: UndoLeft | null): number[] =>
+  u === null || u.shutsAt === null ? [] : [u.shutsAt, u.shutsAt + HEIGHT_SETTLE_MS]
 
 /** The key the line of a row's Undo or Cancel is measured under. */
 export const undoLineId = (id: string): string => `undo line ${id}`
 
 /** As `heldLineDrop`, for the line of the Undo or Cancel that left, while it shuts. */
 export const undoDrop = (id: string, left: UndoLeft | null, now: number, heights: Sizes): number =>
-  left !== null && now >= left.shutsAt ? (heights.get(undoLineId(id)) ?? 0) : 0
+  left !== null && isUndoShut(left, now) ? (heights.get(undoLineId(id)) ?? 0) : 0

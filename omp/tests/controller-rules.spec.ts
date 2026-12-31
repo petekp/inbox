@@ -303,6 +303,50 @@ test('a refused Undo shows its error on the dismissed row and a retry can reopen
   panel.dispose()
 })
 
+test('a refused Cancel shows the whole reply and its reason at every width', async () => {
+  const reply =
+    'Use the staging box for the first week, then move the whole queue over once the backfill has caught up by Friday.'
+  const { panel, source, runFor } = open()
+  await panel.start()
+  panel.handleInput('t')
+  for (const ch of reply) panel.handleInput(ch, ch)
+  panel.handleInput('enter')
+  await flush()
+  await runFor(PRESS_GUARD_MS)
+  source.press = async () => NOT_SENT
+  panel.handleInput('u')
+  await flush()
+  const words = (width: number) =>
+    panel
+      .render(width)
+      .join(' ')
+      .replace(/[│\s]+/g, ' ')
+  for (let width = 30; width <= 60; width++) {
+    expect(words(width)).toContain(reply)
+    expect(words(width)).toContain(NOT_SENT.error)
+  }
+  panel.dispose()
+})
+
+test('the line of a spent Undo stays under its row while the person uses the list, and closes once they stop', async () => {
+  const { panel, runFor } = open()
+  await panel.start()
+  const nextRowAt = () => panel.render(100).findIndex(l => l.includes('Bring a dismissed'))
+  panel.handleInput('t')
+  for (const ch of 'Pinch') panel.handleInput(ch, ch)
+  panel.handleInput('enter')
+  await flush()
+  const under = nextRowAt()
+  await runFor(SETTLED_MS - 100)
+  panel.handleInput('j')
+  await runFor(200)
+  expect(panel.render(100).join('\n')).not.toContain('u Cancel')
+  expect(nextRowAt()).toBe(under)
+  await runFor(FOLD_QUIET_MS)
+  expect(nextRowAt()).toBeLessThan(under)
+  panel.dispose()
+})
+
 test('a refusal does not restart the Undo window', async () => {
   const { panel, source, runFor } = open()
   await panel.start()

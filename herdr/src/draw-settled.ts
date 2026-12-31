@@ -46,6 +46,7 @@ export function settledRowBlock(row: RowView, state: SettledState, place: Settle
       label: settledLabel(state),
       markTint: markTone === 'muted' ? null : markTone,
       at: state.at,
+      keepsUndoSpace: state.keepsUndoSpace === true,
     },
     isDim: false,
     isSelectable: false,

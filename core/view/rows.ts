@@ -1,5 +1,4 @@
 import type { Item, Closed, PressKind, Finding } from '../../types'
-import { closedState } from '../domain/ledger-close'
 import type { ClosedState } from '../domain/ledger-close'
 import { ago, cutLine } from '../domain/text'
 import type { NamedSession } from '../domain/named-session'
@@ -7,7 +6,6 @@ import { capitalized } from '../domain/press-labels'
 import type { HelpStep } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import type { RowPress } from '../domain/presses'
-import { offersUndo } from './pressed'
 import {
   CLOSED_MARKS,
   FINDING_GROUPS,
@@ -18,7 +16,6 @@ import {
   WAITS_ON_YOU_MARK,
 } from './help'
 import { responseLine } from './response'
-import { canCancelHeld, canUndoClose } from './timing'
 import type { Feedback } from './feedback'
 import { needsYouRows } from './needs-you'
 import type { PrPress } from './pr-press'
@@ -55,6 +52,8 @@ export type RowState =
       canUndo: boolean
       /** Whether this kind of close offers Undo while Undo lasts. `canUndo` is whether Undo is on offer now. */
       offersUndo: boolean
+      /** Its Undo or Cancel is gone, and a look keeps the button's space empty while the person uses the list. */
+      keepsUndoSpace?: true
       /** What the button that takes the press back reads: Cancel for a message still held, else Undo. */
       undoLabel: UndoLabel
       delivery: ClosedDelivery
@@ -69,34 +68,6 @@ export type RowState =
 
 export type SettledState = Extract<RowState, { is: 'settled' }>
 export type UndoLabel = typeof ROW_COPY.undo | typeof ROW_COPY.cancel
-
-/**
- * The state of a row closed at `at`, drawn in place with its outcome. Its close sets whether it offers Undo. An
- * answer pressed in the inbox offers it too, while its message waits for the settle window to pass.
- */
-export function closedRowState(
-  closed: Pick<Closed, 'how' | 'outcome' | 'isSentToAgent'> & { askedAs?: string },
-  at: number,
-  now: number,
-  settleWindowMs: number,
-  delivery: ClosedDelivery,
-  isPressedAnswer = false,
-): SettledState {
-  const isResponse = closed.how === 'answered' && closed.askedAs === undefined
-  const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at, now, settleWindowMs)
-
-  return {
-    is: 'settled',
-    label: outcomeLabel(closed),
-    at,
-    canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
-    offersUndo: isPressedAnswer || offersUndo(closed),
-    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
-    closedAs: closedState(closed),
-    delivery,
-    ...(isResponse ? { isResponse } : {}),
-  }
-}
 
 export type Look = 'terminal' | 'desktop' | 'codex' | 'omp' | 'herdr'
 export type ModLook = Exclude<Look, 'codex' | 'omp' | 'herdr'>

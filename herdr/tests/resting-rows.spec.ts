@@ -34,7 +34,7 @@ const PAGES = (['needsYou', 'prs', 'overview', 'findings'] as const).flatMap(tab
 const ROW_CHANGES: ((r: RowBlock) => Partial<RowBlock>)[] = [
   r => ({ title: `${r.title} more words` }),
   r => ({ isSelected: !r.isSelected }),
-  r => ({ settled: r.settled ? null : { label: 'Closed', markTint: 'done', at: 1 } }),
+  r => ({ settled: r.settled ? null : { label: 'Closed', markTint: 'done', keepsUndoSpace: false, at: 1 } }),
   r => ({ feedback: r.feedback ? null : { text: 'Discussing…', tone: null, source: null } }),
   r => ({ field: r.field ? null : { rowId: r.id, buttons: [] } }),
   r => ({ depth: (r.depth + 1) % 3 }),

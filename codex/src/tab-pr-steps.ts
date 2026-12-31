@@ -1,11 +1,12 @@
 import { prMarkId } from '../../core/view/pr-rows'
 import type { PrAction } from '../../core/view/pr-press'
 import type { SettledState } from '../../core/view/rows'
+import { earliestOf } from '../../core/view/timing'
 import type { TabView as View } from './core'
 import { drawsFormLeft, drawsPanel, enteredByPress, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { tabState, drawnRows } from './tab-state'
-import { isPressedRow, isUndoing } from './tab-press'
+import { isPressedRow, isUndoing, sendingSince } from './tab-press'
 import type { Row } from './tab-state'
 import { drawsAtRest } from './tab-sight'
 import { openRowId } from './tab-ui'
@@ -140,7 +141,7 @@ export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<st
     if (target === 'gone') keepUndoLine(id, kept)
     else if (b.state.is === 'settled') {
       const wasSettled = last?.blocks.some(x => prMarkId(x.pr.ref) === id && x.state.is === 'settled') === true
-      stepUndoLine(id, b.state, wasSettled, now, changed, kept)
+      stepUndoLine(id, b.state, wasSettled, earliestOf([v.prs.pressOutSince, sendingSince()]), now, changed, kept)
     }
     const empty = { threads: null, checks: null, cancelled: null }
 

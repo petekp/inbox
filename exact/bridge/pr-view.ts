@@ -8,6 +8,7 @@ import { pressRowId } from '../../core/view/pr-press'
 import { toneColor } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import { pressLine } from './press-line'
+import { SPENT } from './spent-undo'
 import { prBlockActions, threadActions, checkActions } from '../../core/view/pr-tab'
 import type { PrAction } from '../../core/view/pr-press'
 import type { Effect } from '../../core/view/press-reducer'
@@ -34,7 +35,7 @@ import { readiness, commentParts, readableComment, threadWhere } from '../../cor
 import { otherPrsStart, OTHER_PRS_TEXT, rankAgainPlan } from '../../core/view/pr-order'
 import { feedbackText } from '../../core/view/feedback'
 import { prStoppedWarningOf, stoppedWarningOf } from '../../core/view/stopped-warning'
-import { settledLabel, shortAgo, type OutsideSession } from '../../core/view/rows'
+import { ROW_COPY, settledLabel, shortAgo, type OutsideSession, type SettledState } from '../../core/view/rows'
 import { clipLabel } from '../../core/domain/text'
 import { parseInline } from '../../core/domain/inline'
 import { emptyTab } from '../../core/view/empty-tab'
@@ -114,6 +115,13 @@ export function projectPrs(
         pendingText: localEffects ? feedbackText({ is: 'local', result: pendingResult(localEffects, 0) }, 'codex') : '',
       }
     })
+  const undoControls = (ref: string, { canUndo, keepsUndoSpace }: SettledState): Line['controls'] => {
+    if (!canUndo && !keepsUndoSpace) return []
+    const press = { action: 'pr-undo', ref } as const
+    const drawn = controls([{ label: ROW_COPY.undo, press, kind: 'mark', emphasis: 'normal', isOut: !canUndo }])
+
+    return canUndo ? drawn : drawn.map(control => ({ ...control, out: false, emphasis: SPENT }))
+  }
   const presses = { lastActions: view.lastActions, turns: view.turns, now: now }
   const line = (id: string, title: string, values: Partial<Line> = {}): Line => ({
     id,
@@ -199,19 +207,7 @@ export function projectPrs(
         color: toneColor(PR_TONES[ready.status]),
         detail: settled ? settledLabel(state) : (shown?.head ?? ''),
         unlisted: settled ? '' : (shown?.unlisted.join(' · ') ?? ''),
-        controls: settled
-          ? state.canUndo
-            ? controls([
-                {
-                  label: 'Undo',
-                  press: { action: 'pr-undo', ref: pr.ref },
-                  kind: 'mark',
-                  emphasis: 'normal',
-                  isOut: false,
-                },
-              ])
-            : []
-          : controls(blockPlan?.actions ?? [], prPageEffect(pr)),
+        controls: settled ? undoControls(pr.ref, state) : controls(blockPlan?.actions ?? [], prPageEffect(pr)),
         openDetail: blockWarning ?? '',
         ...blockFeedback,
       }),

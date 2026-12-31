@@ -71,6 +71,10 @@
 .key.undo.undoing {
   color: var(--muted);
 }
+.key.undo.spent {
+  opacity: 0;
+  transition: opacity var(--fade);
+}
 .key.undo.undoing .icon {
   animation: undo-turn 900ms linear infinite;
 }

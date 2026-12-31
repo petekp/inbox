@@ -258,6 +258,7 @@ for (const [holding, session] of [
   ['the choices counted as seen', withCountedChoices(pressedSession())],
   ['the choices and a note that ended', withCountedChoices(withEndedNote(pressedSession()))],
   ['an answer', withHeldAnswer(pressedSession(), NOW - 2 * SECOND)],
+  ['an answer still on its way after its Cancel', withHeldAnswer(pressedSession(), NOW - 6 * SECOND)],
   ['a note that ended', withEndedNote(pressedSession())],
   ['a note its reader left', withEndedNote(pressedSession(), 10 * 60 * SECOND)],
 ] as const)

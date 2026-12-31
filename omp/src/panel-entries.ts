@@ -236,6 +236,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
             markTint: null,
             undo: state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null,
             undoLabel: state.undoLabel,
+            keepsUndoSpace: state.keepsUndoSpace === true,
             at: state.at,
           },
         },

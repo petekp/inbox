@@ -196,9 +196,9 @@ export type RowBlock = {
   feedback: (PressLine & { source: Feedback | null; pendingReply?: string }) | null
   /**
    * Shown once the row has closed, until it folds. `markTint` is the tone its mark takes until it fades, or null for a
-   * mark that takes none, as a dismissed row's.
+   * mark that takes none, as a dismissed row's. `keepsUndoSpace` as `SettledState` says.
    */
-  settled: { label: string; markTint: 'done' | null; at: number } | null
+  settled: { label: string; markTint: 'done' | null; at: number; keepsUndoSpace: boolean } | null
   isDim: boolean
   /** Whether the person can select it to see its body and buttons. */
   isSelectable: boolean
