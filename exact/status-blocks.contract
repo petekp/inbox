@@ -1,4 +1,10 @@
-use Inbox, StatusLine, StatusSince, SuggestedGoals from "./model.contract"
+use Inbox, StatusLine, StatusSince, SuggestedGoals, isFold from "./model.contract"
+
+// Rows of a block that open and close together: the rows of an open fold, or any other row alone. Exact's web runtime
+// draws rows that leave together all at the place of the first, unless one box holds them and leaves in their stead.
+shape StatusRun
+  id: string
+  rows: StatusLine[]
 
 // A part of the Status page that moves as one: the suggestion it leads with, its goal, or the rows under both.
 shape StatusBlock
@@ -7,7 +13,7 @@ shape StatusBlock
   page: Inbox
   // `suggested`, `goal` or `rest`. A suggestion that becomes the goal keeps its block, and only the form changes.
   form: string
-  rows: StatusLine[]
+  runs: StatusRun[]
   // The rows that just came to this block, also from another one.
   newRows: string[]
   isChanged: bool
@@ -46,8 +52,15 @@ fn blockPart(id: string): string = `status block ${id}`
 fn formPart(id: string, form: string): string = `status form ${id} ${form}`
 fn namePart(id: string, name: string): string = `status name ${id} ${name}`
 fn barPart(id: string): string = `status bar ${id}`
-fn linePart(id: string, row: string): string = `status line ${id} ${row}`
-fn lineParts(id: string, rows: StatusLine[]): string[] = rows.map(r => linePart(id, r.id))
+fn endsFold(row: StatusLine): bool = isFold(row) or row.kind == "part" or row.id == "other-prs"
+fn foldEndAt(rows: StatusLine[]): number = rows.map(r => endsFold(r)).indexOf(true)
+fn untilFoldEnds(rows: StatusLine[]): StatusLine[] = foldEndAt(rows) < 0 ? rows : rows.slice(0, foldEndAt(rows))
+fn foldRun(rows: StatusLine[], fold: string): StatusRun = StatusRun(id=`in ${fold}`, rows=untilFoldEnds(rows.slice(rows.map(r => r.id).indexOf(fold) + 1)))
+fn foldRuns(rows: StatusLine[]): StatusRun[] = rows.filter(r => isFold(r) and r.foldOpen).map(r => foldRun(rows, r.id))
+fn runsAround(rows: StatusLine[], folds: StatusRun[], folded: string[]): StatusRun[] = rows.filter(r => not folded.includes(r.id)).map(r => [StatusRun(id=r.id, rows=[r])].concat(folds.filter(f => f.id == `in ${r.id}`))).flat()
+fn runsOf(rows: StatusLine[]): StatusRun[] = runsAround(rows, foldRuns(rows), foldRuns(rows).map(f => f.rows.map(r => r.id)).flat())
+fn linePart(id: string, run: string, row: string): string = `status line ${id} ${run} ${row}`
+fn lineParts(id: string, rows: StatusLine[]): string[] = runsOf(rows).map(run => run.rows.map(r => linePart(id, run.id, r.id))).flat()
 fn isBlockPart(part: string): bool = ["block", "form", "name", "bar", "line"].filter(k => part.startsWith(`status ${k} `)).length > 0
 fn goalForm(inbox: Inbox): string = inbox.statusLabel != "" ? "goal" : "headless"
 fn suggestedParts(inbox: Inbox): string[] = inbox.statusSuggested.text == "" ? [] : [blockPart(inbox.statusSuggested.id), formPart(inbox.statusSuggested.id, "suggested"), namePart(inbox.statusSuggested.id, inbox.statusSuggested.nameId)].concat(lineParts(inbox.statusSuggested.id, inbox.statusSuggested.steps))
@@ -57,6 +70,6 @@ fn statusBlockParts(inbox: Inbox, note: StatusSince, isBarShown: bool): string[]
 // A page that has just opened has no settled block, and nothing on it fades in.
 fn hasSettled(settled: string[]): bool = settled.filter(p => p.startsWith("status block ")).length > 0
 fn isArriving(part: string, settled: string[]): bool = hasSettled(settled) and not settled.includes(part)
-fn arrivingRows(id: string, rows: StatusLine[], settled: string[]): string[] = rows.map(r => r.id).filter(r => isArriving(linePart(id, r), settled))
-fn blockOf(page: Inbox, id: string, form: string, part: string, name: string, rows: StatusLine[], settled: string[]): StatusBlock = StatusBlock(id=id, page=page, form=form, rows=rows, newRows=arrivingRows(id, rows, settled), isChanged=isArriving(formPart(id, part), settled), isNameNew=isArriving(namePart(id, name), settled), isBarNew=settled.includes(formPart(id, part)) and not settled.includes(barPart(id)), isPending=false, isReadOnly=false, isSaving=false)
-fn statusBlocks(inbox: Inbox, note: StatusSince, settled: string[]): StatusBlock[] = (inbox.statusSuggested.text != "" ? [blockOf(inbox, inbox.statusSuggested.id, "suggested", "suggested", inbox.statusSuggested.nameId, inbox.statusSuggested.steps, settled)] : []).concat(hasGoalBlock(inbox, note) ? [blockOf(inbox, inbox.statusGoalId, "goal", goalForm(inbox), inbox.statusNameId, goalRows(inbox.statusRows), settled)] : []).concat([StatusBlock(id="rest", page=inbox, form="rest", rows=restRows(inbox.statusRows), newRows=arrivingRows("rest", restRows(inbox.statusRows), settled), isChanged=false, isNameNew=false, isBarNew=false, isPending=false, isReadOnly=false, isSaving=false)])
+fn arrivingRows(id: string, rows: StatusLine[], settled: string[]): string[] = runsOf(rows).map(run => run.rows.map(r => r.id).filter(r => isArriving(linePart(id, run.id, r), settled))).flat()
+fn blockOf(page: Inbox, id: string, form: string, part: string, name: string, rows: StatusLine[], settled: string[]): StatusBlock = StatusBlock(id=id, page=page, form=form, runs=runsOf(rows), newRows=arrivingRows(id, rows, settled), isChanged=isArriving(formPart(id, part), settled), isNameNew=isArriving(namePart(id, name), settled), isBarNew=settled.includes(formPart(id, part)) and not settled.includes(barPart(id)), isPending=false, isReadOnly=false, isSaving=false)
+fn statusBlocks(inbox: Inbox, note: StatusSince, settled: string[]): StatusBlock[] = (inbox.statusSuggested.text != "" ? [blockOf(inbox, inbox.statusSuggested.id, "suggested", "suggested", inbox.statusSuggested.nameId, inbox.statusSuggested.steps, settled)] : []).concat(hasGoalBlock(inbox, note) ? [blockOf(inbox, inbox.statusGoalId, "goal", goalForm(inbox), inbox.statusNameId, goalRows(inbox.statusRows), settled)] : []).concat([StatusBlock(id="rest", page=inbox, form="rest", runs=runsOf(restRows(inbox.statusRows)), newRows=arrivingRows("rest", restRows(inbox.statusRows), settled), isChanged=false, isNameNew=false, isBarNew=false, isPending=false, isReadOnly=false, isSaving=false)])
