@@ -324,7 +324,9 @@ var IN_ORDER = new RegExp(
 
 // ../core/domain/point-answers.ts
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === void 0 || typeof a.on.preview === "string");
+var isShare = (v) => typeof v === "number" && v >= 0 && v <= 1;
+var isPointSpot = (s) => isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === void 0 || s.isOnBefore === true);
+var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === void 0 || typeof a.on.preview === "string") && (a.spot === void 0 || isPointSpot(a.spot));
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === void 0 || isPointAnswer(a.replaced));
 var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
 

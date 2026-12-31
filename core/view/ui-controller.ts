@@ -81,6 +81,7 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'point-flip',
   'point-ok',
   'point-field',
+  'point-spot',
   'point-comment',
   'point-comment-done',
   'press',
@@ -265,6 +266,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'point-flip':
     case 'point-ok':
     case 'point-field':
+    case 'point-spot':
     case 'point-comment':
     case 'point-comment-done':
       return pointsStep(ui, view, e, now)

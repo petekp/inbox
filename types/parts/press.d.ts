@@ -163,7 +163,7 @@ export type PointsPageUi = {
   id: string
   at: string | null
   isBefore: boolean
-  field: { name: string; on: PointAnswer['on'] } | null
+  field: { name: string; on: PointAnswer['on']; spot?: PointSpot } | null
 }
 
 /** A sent reply whose draft waits for the view to say how the reply went. */

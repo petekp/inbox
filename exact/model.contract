@@ -248,7 +248,7 @@ shape HostBanner
   label: string
   disabled: bool
 
-// A project as an empty tab lists it. `opens` is the session whose own terminal has to answer, `rows` has what waits here, and `letter` shows without an `icon`.
+// A project on an empty tab. `opens` is the session whose terminal answers, `rows` has what waits, and `letter` shows with no `icon`.
 shape ProjectLine
   id: string
   name: string
@@ -422,6 +422,7 @@ shape Viewport
   height: number
   keyboardHeight: number
   pointer: string
+  prefersColorScheme: string
   prefersReducedMotion: bool
   accessibilityTextSize: bool
   safeAreaTop: number

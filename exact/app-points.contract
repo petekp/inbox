@@ -1,5 +1,6 @@
 use draftFor, Draft, Receipt from "./model.contract"
 use holdsScopedRow from "./model.contract"
+use pictureNamed from "./point-parts.contract"
 use PictureHere, PointsMove, PointsMoved, PointsPage, PointsPress, PointsReply, PointsRowNow, RowPoints, SavedPoints from "./points-model.contract"
 
 // The page of a question's points. The shared controller runs on this device, in `movePoints`, which answers at once.
@@ -26,7 +27,8 @@ members App
   // "All good" fades out with its last words, once each point has an answer.
   state keptAllGood = ""
   derive drawnPoints = isPointsOpen ? openPoints : match leavingPoints.at(0) { case some(p) => p, case none => openPoints }
-  derive rowPoints = inbox.points.rows.map(r => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => RowPoints(row=r.row, count=n.count, sending=n.sending))).flat()
+  // Only the iPhone draws a row's pictures as a stack yet.
+  derive rowPoints = inbox.points.rows.map(r => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => RowPoints(row=r.row, count=n.count, sending=n.sending, stack=(page.navigationType == "" ? n.stack.map(name => pictureNamed(pointPictures, name).src) : [])))).flat()
   derive draftedPoints = pointsRows.filter(n => n.isDrafted)
   derive heldPoints = pointsRows.filter(n => n.isDrafted or (isPointsOpen and n.session == openPoints.session and n.id == openPoints.id))
   // A page of several sessions has each session's questions under row ids of its own.

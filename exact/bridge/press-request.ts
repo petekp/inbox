@@ -66,11 +66,11 @@ function answersIn(text: string): Record<string, PointAnswer> | null {
   if (!arePointAnswers(answers)) throw new Error('The answers could not be read.')
 
   const given: Record<string, PointAnswer> = {}
-  for (const [name, { comment, on }] of Object.entries(answers)) {
+  for (const [name, { comment, on, spot }] of Object.entries(answers)) {
     const { text: words, preview } = on
     const path = !preview || kindOf(preview) === 'link' ? preview : pointFilePath(preview)
     if (path === null && comment === null) return null
-    given[name] = { comment, on: { text: words, ...(path ? { preview: path } : {}) } }
+    given[name] = { comment, on: { text: words, ...(path ? { preview: path } : {}) }, ...(spot ? { spot } : {}) }
   }
 
   return given

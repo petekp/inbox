@@ -1,5 +1,7 @@
+import { sameText } from '../../core/domain/ask-words'
 import { isPicture } from '../../core/domain/point-pictures'
 import { withPart } from '../../core/view/draft-parts'
+import { pointsPageAt } from '../../core/view/points-open'
 import { pointsButton, pointsPage } from '../../core/view/points-page'
 import type { PointsPage as Page, PointView } from '../../core/view/points-page'
 import { itemAsSent } from '../../core/view/ui-controller-sent-reply'
@@ -11,7 +13,7 @@ import { allRows } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import type { SessionView } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
-import type { Item, LookConfig, PointAnswer, UiState } from '../../types'
+import type { Item, LookConfig, PointAnswer, PointSpot, UiState } from '../../types'
 import type { Args, Result } from '../app.contract'
 import { sessionOf } from '../points-source'
 import type { PointsSource } from '../points-source'
@@ -83,6 +85,17 @@ function pressOf(ui: UiState, view: SessionView, move: Move): UiEvent | null {
   return press ? { type: 'press', press, by: 'click' } : null
 }
 
+/** A place on a picture as the page of the iPhone app writes it: its shares across and down, then "before" on the earlier picture. */
+const spotText = (spot: PointSpot | null) =>
+  spot === null ? '' : [spot.x, spot.y, ...(spot.isOnBefore ? ['before'] : [])].join(',')
+
+function spotIn(text: string): PointSpot | undefined {
+  const [x = '', y = '', picture] = text.split(',')
+  if (x === '' || y === '') return undefined
+
+  return { x: Number(x), y: Number(y), ...(picture === 'before' ? { isOnBefore: true } : {}) }
+}
+
 function eventOf(ui: UiState, view: SessionView, move: Move): UiEvent | null {
   switch (move.type) {
     case 'open-points':
@@ -93,8 +106,16 @@ function eventOf(ui: UiState, view: SessionView, move: Move): UiEvent | null {
     case 'point-show':
     case 'point-ok':
       return { type: move.type, name: move.name }
-    case 'point-field':
-      return { type: 'point-field', name: move.name === '' ? null : move.name }
+    case 'point-field': {
+      const spot = spotIn(move.text)
+
+      return { type: 'point-field', name: move.name === '' ? null : move.name, ...(spot ? { spot } : {}) }
+    }
+    case 'point-spot': {
+      const spot = spotIn(move.text)
+
+      return spot ? { type: 'point-spot', name: move.name, spot } : null
+    }
     case 'point-comment':
       return { type: 'point-comment', text: move.text }
     case 'point-flip':
@@ -236,6 +257,7 @@ function lineOf(p: PointView): Moved['page']['points'][number] {
     noPicture: p.noPicture ?? '',
     mark: p.mark ?? '',
     comment: p.comment ?? '',
+    spot: spotText(p.spot),
     isTyping: p.field !== null,
     field: p.field ?? '',
     hint: p.hint,
@@ -282,7 +304,21 @@ function picturesOf(item: Item | null, page: Page | null): string[] {
   return [...new Set(names)]
 }
 
-const NO_ROW = { count: '', sending: '', isDrafted: true, pictures: [] }
+/** The picture of each point of question `id` that has one, from the point its page opens on. */
+function stackOf(ui: UiState, view: SessionView, id: string): string[] {
+  const points = itemAsSent(view, id)?.points ?? []
+  const { at } = pointsPageAt(ui, view, id)
+  const first = Math.max(
+    0,
+    points.findIndex(p => at !== null && sameText(p.name, at)),
+  )
+
+  return [...points.slice(first), ...points.slice(0, first)].flatMap(({ preview }) =>
+    preview && isPicture(preview) ? [pictureName(preview)] : [],
+  )
+}
+
+const NO_ROW = { count: '', sending: '', isDrafted: true, pictures: [], stack: [] }
 
 /** The questions of a session that is not on the page whose answers the person has not sent. */
 const draftedElsewhere = ([session, ui]: [string, UiState]): Moved['rows'] =>
@@ -308,6 +344,7 @@ function rowsOf(at: Session, page: Page | null, now: number): Moved['rows'] {
         sending: sending === '' ? '' : `Sending: ${sending}`,
         isDrafted,
         pictures: picturesOf(row.item, page?.id === row.id ? page : null),
+        stack: stackOf(ui, view, row.id),
       },
     ]
   })

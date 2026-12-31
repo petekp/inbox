@@ -4607,12 +4607,14 @@ var CLIENTS = {
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
 var pointAsSeen = ({ text, preview }) => ({ text, ...preview ? { preview } : {} });
-var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
+var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore;
+var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on) && isSameSpot(a.spot, b.spot);
+var asGiven = ({ comment, on, spot }) => ({ comment, on, ...spot ? { spot } : {} });
 var isBlank = ({ comment }) => comment?.trim() === "";
 function givenAnswers(answers) {
   return Object.fromEntries(Object.entries(answers ?? {}).flatMap(([name, answer]) => {
     const given = isBlank(answer) ? answer.replaced : answer;
-    return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }]] : [];
+    return given ? [[name, asGiven({ ...given, comment: given.comment?.trim() ?? null })]] : [];
   }));
 }
 var withoutBlanks = (answers) => Object.fromEntries(Object.entries(answers).flatMap(([name, answer]) => {
@@ -4623,10 +4625,12 @@ var withoutBlanks = (answers) => Object.fromEntries(Object.entries(answers).flat
   return [[name, isOverOk ? own : answer]];
 }));
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string");
+var isShare = (v) => typeof v === "number" && v >= 0 && v <= 1;
+var isPointSpot = (s) => isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true);
+var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string") && (a.spot === undefined || isPointSpot(a.spot));
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === undefined || isPointAnswer(a.replaced));
 var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
-var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on }]) => [name, comment, on.text, on.preview ?? null]).sort(([a], [b]) => a < b ? -1 : 1));
+var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spot ?? null]).sort(([a], [b]) => a < b ? -1 : 1));
 var isSameAnswers = (a, b) => inOrder(a) === inOrder(b);
 var answerKey = (answers, name) => Object.keys(answers).find((key) => sameText(key, name));
 function pointStates(points, answers) {
@@ -4675,7 +4679,7 @@ function withAnswersSent(points, asked, answers, at, open) {
     if (!state?.isNew || state.answer === null)
       return point;
     const before = point.answer ? { before: keptBefore(point.answer, open) } : {};
-    return { ...point, answer: { comment: state.answer.comment, on: state.answer.on, at, ...before } };
+    return { ...point, answer: { ...asGiven(state.answer), at, ...before } };
   });
 }
 function withoutSendsIn(answer, ats) {
@@ -19806,9 +19810,25 @@ function okPressed(answers, point) {
   const comment = given && given.comment !== null ? given : replaced;
   return { ...answers, [key]: { comment: null, on: pointAsSeen(point), ...comment ? { replaced: comment } : {} } };
 }
-function typedOver(was, text, on) {
+function typedOver(was, text, { on, spot }) {
   const ok = was?.comment === null ? was : was?.replaced;
-  return { comment: text, on, ...ok ? { replaced: { comment: ok.comment, on: ok.on } } : {} };
+  return {
+    ...{ comment: text, on, ...spot ? { spot } : {} },
+    ...ok ? { replaced: { comment: ok.comment, on: ok.on } } : {}
+  };
+}
+function movedTo(page, point, spot) {
+  const { answers, field } = page;
+  const key = answerKey(answers, point.name) ?? point.name;
+  const given = answers[key] ?? point.answer;
+  const isTyped = field !== null && sameText(field.name, point.name);
+  const isComment = given !== undefined && given.comment !== null;
+  const { on, comment = null } = given ?? {};
+  return {
+    ...page,
+    field: isTyped ? { ...field, ...spot ? { spot } : {} } : field,
+    answers: isComment && on && spot ? { ...answers, [key]: { ...answers[key], comment, on, spot } } : answers
+  };
 }
 var showing = ({ answers }, name) => ({
   at: name,
@@ -19841,15 +19861,25 @@ function pointsAfter(page, item, e) {
       const shown = showing(page, e.name);
       const point = pointCalled(e.name);
       const key = answerKey(shown.answers, e.name);
-      const on = point ? pointAsSeen(point) : key === undefined ? undefined : shown.answers[key]?.on;
-      return { ...shown, isBefore: page.isBefore, field: on ? { name: point?.name ?? e.name, on } : null };
+      const given = key === undefined ? undefined : shown.answers[key];
+      const on = point ? pointAsSeen(point) : given?.on;
+      const had = given ?? point?.answer;
+      const isPlaceKept = !point || !had || isAnswerCurrent(point, had);
+      const spot = e.spot ?? (isPlaceKept ? had?.spot : undefined);
+      const field = on ? { name: point?.name ?? e.name, on, ...spot ? { spot } : {} } : null;
+      const opened = { ...shown, isBefore: page.isBefore, field };
+      return point && e.spot ? movedTo(opened, point, e.spot) : opened;
+    }
+    case "point-spot": {
+      const point = pointCalled(e.name);
+      return point ? movedTo(page, point, e.spot) : page;
     }
     case "point-comment": {
       const { field } = page;
       if (!field)
         return page;
       const key = answerKey(page.answers, field.name) ?? field.name;
-      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field.on) } };
+      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field) } };
     }
     case "point-comment-done":
       return page.field ? answered(page, points, page.field.name) : page;
@@ -20012,6 +20042,7 @@ var PERSON_EVENTS = new Set([
   "point-flip",
   "point-ok",
   "point-field",
+  "point-spot",
   "point-comment",
   "point-comment-done",
   "press",
@@ -20152,6 +20183,7 @@ function handle(ui, view, e, now) {
     case "point-flip":
     case "point-ok":
     case "point-field":
+    case "point-spot":
     case "point-comment":
     case "point-comment-done":
       return pointsStep(ui, view, e, now);

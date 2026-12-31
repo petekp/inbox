@@ -1649,18 +1649,20 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 // ../core/domain/point-answers.ts
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
-var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
+var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore;
+var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on) && isSameSpot(a.spot, b.spot);
+var asGiven = ({ comment, on, spot }) => ({ comment, on, ...spot ? { spot } : {} });
 var isBlank = ({ comment }) => comment?.trim() === "";
 function givenAnswers(answers2) {
   return Object.fromEntries(
     Object.entries(answers2 ?? {}).flatMap(([name, answer]) => {
       const given = isBlank(answer) ? answer.replaced : answer;
-      return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }]] : [];
+      return given ? [[name, asGiven({ ...given, comment: given.comment?.trim() ?? null })]] : [];
     })
   );
 }
 var inOrder = (answers2) => JSON.stringify(
-  Object.entries(answers2).map(([name, { comment, on }]) => [name, comment, on.text, on.preview ?? null]).sort(([a], [b]) => a < b ? -1 : 1)
+  Object.entries(answers2).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spot ?? null]).sort(([a], [b]) => a < b ? -1 : 1)
 );
 var isSameAnswers = (a, b) => inOrder(a) === inOrder(b);
 var answerKey2 = (answers2, name) => Object.keys(answers2).find((key) => sameText(key, name));

@@ -1,11 +1,9 @@
 import UIKit
 
-/// The bar at the page's foot: the strip or the comment field, over OK and Comment.
+/// The bar at the page's foot: OK and Comment, or the comment field.
 final class PointsDock {
     private weak var view: UIView?
     private var isTyping = false
-    /// The part below the strip or the field, which stays the same.
-    private static let buttons: CGFloat = 64
 
     init() {
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardLeaves), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -19,16 +17,23 @@ final class PointsDock {
         if isSame { fadeOld() }
     }
 
-    /// What the bar showed until now fades out over what replaces it.
+    /// What the bar showed until now fades out, and then what replaces it comes in, so that their words never cross.
     private func fadeOld() {
         guard let view, let window = view.window else { return }
         let shown = view.layer.presentation()?.bounds ?? view.bounds
-        let part = CGRect(x: 0, y: 0, width: shown.width, height: shown.height - Self.buttons - window.safeAreaInsets.bottom)
+        let part = CGRect(x: 0, y: 0, width: shown.width, height: shown.height)
         guard part.height > 0, let old = view.resizableSnapshotView(from: part, afterScreenUpdates: false, withCapInsets: .zero) else { return }
         old.isUserInteractionEnabled = false
         old.layer.zPosition = 1
         view.addSubview(old)
-        UIView.animate(withDuration: 0.1, delay: 0, options: [.curveEaseOut]) { old.alpha = 0 } completion: { _ in old.removeFromSuperview() }
+        UIView.animate(withDuration: 0.08, delay: 0, options: [.curveEaseOut]) { old.alpha = 0 } completion: { _ in old.removeFromSuperview() }
+        for part in view.subviews where part !== old {
+            let entry = CAKeyframeAnimation(keyPath: "opacity")
+            entry.values = [0, 0, 1]
+            entry.keyTimes = [0, 0.35, 1]
+            entry.duration = 0.2
+            part.layer.add(entry, forKey: "entry")
+        }
     }
 
     private struct Fall {
