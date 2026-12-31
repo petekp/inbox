@@ -10,7 +10,7 @@ import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, responseLabel } fr
 import type { Look, RowView, RowState, SendStep } from './rows'
 import { responseWords } from './response'
 import type { ViewInput } from './view'
-import { DONE_LABELS, WORKING_LABELS } from './press-words'
+import { DONE_LABELS, workingLabel } from './press-words'
 
 export type Feedback =
   | { is: 'done'; label: string; at: number; isHandedStep?: true; isStillWaiting?: true }
@@ -154,7 +154,7 @@ export function pressStatus(
   const isAwaiting = isAwaitingReply(last, turns)
   const isUnreported = last.action === 'compare' && !(reportedAt !== undefined && reportedAt >= last.at)
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS
-  const working = WORKING_LABELS[last.action]
+  const working = workingLabel(last.action, last.text)
   const isHandoffWorking = last.kind === 'handoff' && isPrRowId(id) && last.repliedAt === undefined
   const isWorking = last.kind === 'talk' || isHandoffWorking
   if (isWorking && working && (isAwaiting || (isUnreported && !isPastLimit)))

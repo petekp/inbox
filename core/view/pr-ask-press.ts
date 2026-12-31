@@ -143,17 +143,16 @@ export function fixAllSend(
 }
 
 /**
- * Hands the agent the merges of its order that it does not have yet, as one message that names each head commit. Null when
- * none is left or one can no longer merge.
+ * Hands the agent the merges of its order as one message that names each head commit. Null when none is left or one can no
+ * longer merge.
  */
 export function mergeOrderSend(
   press: MergePress,
   { ledger, views, lastActions }: { ledger: Ledger; views: PrViews['views']; lastActions: Record<string, LastAction> },
-  out: ReadonlySet<string>,
   record: RecordPress,
 ): Sending | null {
   const isSent = threadSentIn(lastActions)
-  const prs = mergesOf(press, ledger, views).filter(pr => !out.has(mergeNeed(pr)))
+  const prs = mergesOf(press, ledger, views)
   if (prs.length === 0 || prs.some(pr => !pr.headSha || !isReadyToMerge(pr, isSent))) return null
   const label = prs.length === 1 ? 'Merge' : `Merge ${prs.length}`
 

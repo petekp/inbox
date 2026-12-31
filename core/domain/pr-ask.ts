@@ -141,31 +141,35 @@ export function isAboutPr(item: Item, ref: string, repo: string | null, status: 
   return isSameWork || isNamedIn(item, ref, repo)
 }
 
-/** Matches the name `name` as a whole in a text. */
-const wholeName = (name: string): RegExp =>
-  new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i')
+/** A question that offers one piece of work on one pull request, and asks nothing else. */
+const OFFER =
+  /^(?:should I|shall I|can I|do you want me to|want me to|would you like me to) (?:fix|address|resolve) (.+?) (?:on|in|of) (?:(?:PR|MR|pull request|merge request) )?(\S+)\?$/i
 
-/** What the question `item` asks to do of the work `pr` needs. Nothing for one that asks for the merge or something else. */
-export function needsAskedIn(item: Item, pr: PrView): string[] {
-  const { ask } = item
-  const isMergeAsked = /^(?:\W*\w+){0,3}?\W*merge\b(?!\s+conflict)/i.test(ask)
-  if (isMergeAsked) return []
+/** The needs of `pr` that `work` names, such as "the failing checks", "the lint check" or "the comments". */
+function needsNamed(work: string, pr: PrView): string[] {
   const needs = workNeeds(pr, () => false)
-  const names = failingChecks(pr).map(c => c.name)
-  const isOfKind = {
-    conflicts: /\bconflict|\brebas/i.test(ask),
-    checks: /\bfail|\bchecks?\b|\bCI\b/i.test(ask) || names.some(name => wholeName(name).test(ask)),
-    comments: /\bcomment|\breview|\bfeedback\b|\bthreads?\b/i.test(ask),
-  }
-  const namesKind = Object.values(isOfKind).some(Boolean)
-  if (!namesKind) return /\b(?:fix|address|resolve|handle|clean)/i.test(ask) ? needs : []
+  const checks = needs.filter(need => need.startsWith(CHECK_NEED))
+  const comments = needs.filter(need => need.startsWith(COMMENT_NEED))
+  const only = (some: string[]) => (some.length === 1 ? some : [])
+  const words = work.toLowerCase().replace(/^(?:all )?(?:the )?/, '')
+  if (/^(?:merge )?conflicts?$/.test(words)) return needs.filter(need => need === CONFLICT_NEED)
+  if (/^(?:(?:failing|failed) )?checks$/.test(words)) return checks
+  if (/^(?:(?:failing|failed) )?check$/.test(words)) return only(checks)
+  if (/^(?:(?:open|review) )?comments$/.test(words)) return comments
+  if (/^(?:(?:open|review) )?comment$/.test(words)) return only(comments)
+  const isNamed = ({ name }: PrCheck) => words.replace(/^(?:failing|failed) /, '') === `${name.toLowerCase()} check`
 
-  return needs.filter(
-    need =>
-      (need === CONFLICT_NEED && isOfKind.conflicts) ||
-      (need.startsWith(CHECK_NEED) && isOfKind.checks) ||
-      (need.startsWith(COMMENT_NEED) && isOfKind.comments),
-  )
+  return failingChecks(pr).filter(isNamed).map(checkNeed)
+}
+
+/**
+ * The work on `pr` that the question `item` offers to do. Empty for any question but a plain offer for that one pull
+ * request, since a row the person dismisses costs less than a failed check they never see.
+ */
+export function needsOffered(item: Item, pr: PrView, repo: string | null): string[] {
+  const [, work = '', named = ''] = OFFER.exec(item.ask.trim()) ?? []
+
+  return namedPrs(named, [pr.ref], repo).includes(pr.ref) ? needsNamed(work, pr) : []
 }
 
 /** Whether the person answered or dismissed `closed`, a question about merging `pr`, since it was ready at its head commit. */

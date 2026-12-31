@@ -2,7 +2,7 @@ import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '.
 import type { Effect } from './press-reducer'
 import type { WholePrAction } from '../domain/pr-ask'
 import type { PrActionId, RowPress } from '../domain/presses'
-import { WORKING_LABELS } from './press-words'
+import { workingLabel } from './press-words'
 import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
 import type { ActionEmphasis, SessionKey } from './rows'
 import type { Feedback, PressState } from './feedback'
@@ -165,7 +165,7 @@ export const PR_READ_FIRST_LABELS: Record<PrReadFirstPress['action'] | PrStaleRe
 export function pressOutLabel(action: PrPress['action'], label: string, f: Feedback | null = null): string {
   if (f?.is === 'queued') return f.label
 
-  return action === 'check-rerun' ? 'Starting a re-run…' : (WORKING_LABELS[action] ?? label)
+  return action === 'check-rerun' ? 'Starting a re-run…' : (workingLabel(action, label) ?? label)
 }
 
 export type MergePress = { action: 'pr-merge' | 'pr-merge-order' | 'pr-merge-first'; ref: string }

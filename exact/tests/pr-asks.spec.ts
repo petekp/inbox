@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { sessionView } from '../../core/view/session-view'
+import type { LastAction } from '../../types'
 import { projectRowGroups, type AllowedAction } from '../bridge/row-view'
 import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-actions'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
@@ -53,6 +54,28 @@ test("a PR's row in Asks holds its comments, opens its page on this device, and 
     localEffects: [{ kind: 'open', target: pr.url }],
   })
   expect(pressed.filter(a => a.command === 'press').map(a => a.disabled)).not.toContain(true)
+})
+
+test("a comment's own press shows under the row beside a press on the row that sent every comment", () => {
+  const s = fixtureSession(1_000_000)
+  const pr = Object.values(s.prViews.views).find(x => x.threads.some(t => t.id === 'DT2'))
+  if (!pr) throw new Error('the sample has no PR with comment DT2')
+  const id = `${pr.ref} thread DT2`
+  const press = { at: 999_000, turnsStarted: s.presence.turnsStarted, delivery: { state: 'arrived' } } as const
+  const address = { ...press, kind: 'handoff', action: 'thread-address', text: 'Address', isWithPr: true } as const
+  const discuss = { ...press, kind: 'talk', action: 'thread-discuss', text: 'Discuss' } as const
+  const underRow = (last: LastAction) => {
+    const view = sessionView({ ...s, lastActions: { ...s.lastActions, [id]: last } }, 1_000_000, 1000)
+    const groups = projectRowGroups(binding, view, new Map(), new Map(), REMOTE_ACTIONS, 1_000_000).askGroups
+
+    return groups.flatMap(g => g.rows.flatMap(r => r.comments)).find(c => c.id === id)?.feedback
+  }
+  const alone = underRow(discuss)
+
+  expect(alone).toStartWith('Discuss')
+  expect(underRow({ ...discuss, earlierPresses: [address] })).toBe(alone)
+  expect(underRow({ ...address, at: 999_500, earlierPresses: [discuss] })).toBe(alone)
+  expect(underRow(address)).toBe('')
 })
 
 test('Merge in All sessions names the commit it was drawn for, and Open PR opens there', () => {

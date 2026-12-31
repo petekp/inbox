@@ -36,17 +36,22 @@ function needsOut(pr: PrView, presses: PressState): Needs {
 export const needsOutOf = (refs: readonly string[], views: PrViews['views'], presses: PressState): Needs =>
   new Set(refs.flatMap(ref => (views[ref] ? [...needsOut(views[ref], presses)] : [])))
 
-/** Whether the agent still has all of `needs`. */
-const isAllOut = (needs: readonly string[], out: Needs): boolean =>
-  needs.length > 0 && needs.every(need => out.has(need))
+/**
+ * Whether the agent still has what the press of `action` hands over. The merges of an order go in one message or not at
+ * all, so it has them once it has any: sent beside an earlier merge, the later ones could go when that one is refused.
+ */
+const isWorkOut = (action: string, needs: readonly string[], out: Needs): boolean =>
+  action === 'pr-merge-order'
+    ? needs.some(need => out.has(need))
+    : needs.length > 0 && needs.every(need => out.has(need))
 
-/** `row` with each action of `moves` out too while the agent has all it hands over from other presses. */
+/** `row` with each action of `moves` out too while the agent has its work from other presses. */
 export const withMovesOut = (
   row: RowPresses,
   moves: readonly { action: string; needs: readonly string[] }[],
   out: Needs,
 ): RowPresses => {
-  const added = moves.filter(m => !row.out.includes(m.action) && isAllOut(m.needs, out)).map(m => m.action)
+  const added = moves.filter(m => !row.out.includes(m.action) && isWorkOut(m.action, m.needs, out)).map(m => m.action)
 
   return added.length === 0 ? row : { ...row, out: [...row.out, ...added] }
 }
@@ -97,7 +102,7 @@ function needsOfPress(press: PrPress, ledger: Ledger, views: PrViews['views'], l
   }
 }
 
-/** Whether the agent still has all that `press` would hand over, from any press. */
+/** Whether the agent still has the work of `press`, from any press. */
 export function isHandedOver(
   press: PrPress,
   { ledger, prViews: { views } }: { ledger: Ledger; prViews: PrViews },
@@ -106,5 +111,7 @@ export function isHandedOver(
   const refs =
     'ref' in press ? [press.ref, ...(ledger.items.find(i => i.id === MERGE_ORDER_ID)?.prAsk?.refs ?? [])] : []
 
-  return isAllOut(needsOfPress(press, ledger, views, presses.lastActions), needsOutOf(refs, views, presses))
+  const needs = needsOfPress(press, ledger, views, presses.lastActions)
+
+  return isWorkOut(press.action, needs, needsOutOf(refs, views, presses))
 }

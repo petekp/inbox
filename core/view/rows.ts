@@ -340,16 +340,15 @@ const QUEUED_RESULT: ResultMark = { text: SUBJECT_MARKS.queued.mark, isRunning: 
 /**
  * A row's result mark: a settled row's, or a handed-off row's, which runs while its message is sending, is the still
  * queued mark while the message waits for the agent, and is ✓ once its press is done. It is blank otherwise, as while
- * the message is unconfirmed, and keeps its place, so the result does not move when its mark arrives. An open row's
- * runs while the agent works on its Talk press, as beside "Explaining…", so a long reply never looks like a stuck
- * press. Null on any other open row.
+ * the message is unconfirmed, and keeps its place, so the result does not move when its mark arrives. An open or
+ * handed-off row's runs while the agent works on its press, as beside "Explaining…". Null on any other open row.
  */
 export function rowResultMark(row: Pick<RowView, 'state' | 'feedback'>): ResultMark | null {
   if (row.state.is === 'settled') return settledMark(row.state)
   const f = row.feedback
   if (row.state.is === 'open' && f?.is === 'working') return RUNNING_RESULT
   if (row.state.is !== 'handedOff' || !f) return null
-  if (f.is === 'sending') return RUNNING_RESULT
+  if (f.is === 'sending' || f.is === 'working') return RUNNING_RESULT
   if (f.is === 'queued') return QUEUED_RESULT
   return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : '', isRunning: false }
 }

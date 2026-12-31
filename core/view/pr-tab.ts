@@ -10,7 +10,6 @@ import { parseRef } from '../domain/pr-refs'
 import type { IsThreadSent } from '../domain/prs'
 import type { PressState } from './feedback'
 import {
-  MERGE_ORDER_ID,
   prCheckId,
   prMarkId,
   PR_REFRESH_ID,
@@ -489,14 +488,13 @@ export function applyPrPress(
     case 'pr-merge-first': {
       const handOff = (id: string, action: PrActionId, text: string) => record(id, 'handoff', action, text)
       const { views } = prState
-      const refs = [p.ref, ...(ledger.items.find(i => i.id === MERGE_ORDER_ID)?.prAsk?.refs ?? [])]
       const out = ctx.turns
-        ? needsOutOf(refs, views, { lastActions, turns: ctx.turns, now: ctx.now })
+        ? needsOutOf([p.ref], views, { lastActions, turns: ctx.turns, now: ctx.now })
         : new Set<string>()
       const sending =
         p.action === 'pr-fix-all'
           ? fixAllSend(pr, threadSentIn(lastActions), out, handOff)
-          : mergeOrderSend({ action: p.action, ref: p.ref }, { ledger, views, lastActions }, out, handOff)
+          : mergeOrderSend({ action: p.action, ref: p.ref }, { ledger, views, lastActions }, handOff)
       return sending ? applied({ lasts: sending.lasts, effects: [send(sending.text)] }) : stale
     }
     case 'pr-open':

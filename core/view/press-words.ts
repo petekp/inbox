@@ -1,6 +1,6 @@
 // What a press reads while the agent works on it, and once its message has arrived, by the press's action.
 
-export const WORKING_LABELS: Record<string, string> = {
+const WORKING_LABELS: Record<string, string> = {
   explain: 'Explaining…',
   compare: 'Comparing…',
   discuss: 'Discussing…',
@@ -17,6 +17,10 @@ export const WORKING_LABELS: Record<string, string> = {
   'thread-address': 'Addressing…',
   'check-fix': 'Fixing…',
 }
+
+/** What the press of `action` reads while the agent works on it. `text` is the button's label. */
+export const workingLabel = (action: string, text: string): string | undefined =>
+  action === 'pr-fix-all' && text.startsWith('Address') ? 'Addressing…' : WORKING_LABELS[action]
 
 export const DONE_LABELS: Record<string, (text: string) => string> = {
   address: () => 'Handed off',

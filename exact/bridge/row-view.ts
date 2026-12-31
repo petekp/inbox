@@ -35,6 +35,7 @@ import { pendingResult } from '../../core/view/pressed'
 import { feedbackText } from '../../core/view/feedback'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionBinding } from './binding'
+import { pressLine } from './press-line'
 import { opensInViewer } from './preview-files'
 import type { Result } from '../app.contract'
 import { withGoThere } from '../../core/view/go-there'
@@ -151,12 +152,12 @@ function keyFor(
 const prEffects = (press: PrPress, prs: readonly DrawnPr[]): Effect[] =>
   prs.flatMap(({ pr }) => (press.action === 'pr-open' && pr.ref === press.ref ? [prPageEffect(pr)] : []))
 
-/** The comments that can open under the row of a pull request, each with the mark it has there. The PRs tab's lines hold the rest. */
-const commentsUnder = (row: RowView, { prs, lastActions }: SessionView, now: number): Row['comments'] =>
+/** The comments that can open under the row of a pull request, each with its mark and state there. The PRs tab's lines hold the rest. */
+const commentsUnder = (row: RowView, { prs, lastActions, turns }: SessionView, now: number): Row['comments'] =>
   shownComments(row, prs.drawn, { optionsShown: [row.id], collapsed: [] }, (pr, t) => {
     const id = prThreadId(pr, t)
     const { mark, last } = threadRowText(pr, t, lastActions, now, true)
-    return { id, mark: mark.text, color: toneColor(mark.tone), saidOnRow: last !== lastActions[id] }
+    return { id, mark: mark.text, color: toneColor(mark.tone), running: mark.isRunning, ...pressLine(id, last, turns, now) }
   })
 
 function projectActions(

@@ -506,8 +506,8 @@ export type Closed = {
   answerMessage?: { id: string }
   commandId?: string
   /**
-   * On a question the person said No to: what it was about of each pull request it named, by its ref, as
-   * `core/domain/pr-ask.ts` names each need. The pull request's row does not ask for them again.
+   * On a question the person said No to: what it offered to do on a pull request, by its ref, as `core/domain/pr-ask.ts`
+   * names each need. The pull request's row does not ask for them again.
    */
   declinedNeeds?: Record<string, string[]>
   /** When the person pressed the reply that was still on its way as the row closed. That reply is newer than `outcome`. */

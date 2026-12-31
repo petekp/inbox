@@ -6,7 +6,7 @@ import { closedAnswers } from '../domain/closed-answers'
 import { pressesOf } from '../domain/kept-presses'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { sessionPrs } from '../domain/pr-fetch'
-import { isAboutPr, mayStillStand, needsAskedIn } from '../domain/pr-ask'
+import { mayStillStand, needsOffered } from '../domain/pr-ask'
 import { isReplyAction } from '../domain/presses'
 
 type AskSession = Pick<Session, 'ledger' | 'lastActions' | 'sent' | 'presence' | 'prViews' | 'place'>
@@ -23,17 +23,19 @@ export function questionsOnTheirWay(s: AskSession): Item[] {
   return s.ledger.closed.flatMap(c => (c.item && isAgentQuestion(c) && isOnItsWay(c) ? [c.item] : []))
 }
 
-const NO =
-  /^\W*(?:no|nope|not|don['’]?t|do not|leave|skip|ignore|later|never)\b(?! (?:problem|worries|objection|preference))/i
+const PLAIN_NO = /^(?:no|nope)(?:,? (?:thanks|thank you))?[.!]?$/i
 
-/** `ledger` with what each No to a question about a pull request stands for, as far as it may still stand. */
+/**
+ * `ledger` with what each No to an offer to work on a pull request stands for, as far as it may still stand. It stands for
+ * the needs the inbox had read when the person answered, never for one it read later.
+ */
 export function withDeclinedNeeds(s: AskSession): Ledger {
   const { ledger, prViews } = s
   const views = Object.values(prViews.views)
   if (views.length === 0 || !ledger.closed.some(isAgentQuestion)) return ledger
   const { repo } = sessionPrs(s)
   const { replies } = closedAnswers(ledger.closed, s.lastActions)
-  const isNo = (c: Closed) => c.how === 'dismissed' || (c.how === 'answered' && NO.test(replies.get(c.id) ?? c.outcome))
+  const isNo = (c: Closed) => c.how === 'answered' && PLAIN_NO.test((replies.get(c.id) ?? c.outcome).trim())
   let isChanged = false
   const closed = ledger.closed.map(c => {
     const { item, declinedNeeds: before, ...rest } = c
@@ -48,10 +50,11 @@ export function withDeclinedNeeds(s: AskSession): Ledger {
       const needs = had?.filter(need => mayStillStand(pr, need))
       if (had && needs?.length === had.length) return []
       if (needs) return [[pr.ref, needs] as const]
-      const isReadSince = (pr.fetchedAt ?? 0) > (item.at ?? 0)
-      const isAbout = isReadSince && isAboutPr(item, pr.ref, repo, ledger.overview)
+      const answeredAt = Math.min(c.at, s.lastActions[c.id]?.at ?? c.at)
+      const wasReadThen = (pr.fetchedAt ?? Infinity) <= answeredAt
+      const offered = wasReadThen ? needsOffered(item, pr, repo) : []
 
-      return isAbout ? [[pr.ref, needsAskedIn(item, pr)] as const] : []
+      return offered.length > 0 ? [[pr.ref, offered] as const] : []
     })
     if (added.length === 0) return c
     isChanged = true
