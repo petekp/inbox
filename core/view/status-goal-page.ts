@@ -10,6 +10,8 @@ import { isWorkRunningFor, withStatusOfWork } from './status-milestone-mark'
 import { askRows, namedList, textBeyondName } from './status-page-parts'
 import { milestonePath, namesOnlyMilestoneUnderWay } from './status-path'
 import type { PathLine, PathPlace, PathStep } from './status-path'
+import { servingWork } from './work-index'
+import type { ServingWork } from './work-index'
 
 /** A milestone under the goal, in the goal's path. Its name draws bold until the milestone is done or dropped. */
 export type MilestoneRow = {
@@ -123,8 +125,8 @@ export const asksLinkedTo = (
  * Where an open milestone stands when the Status call has not said, while open work serves it: how many of the subjects
  * that serve it are done, as "1 of 3 done". Null otherwise.
  */
-function workCountText(m: Milestone, o: SessionStatus): string | null {
-  const work = o.subjects.filter(s => s.status !== 'dropped' && o.serves[s.id] === m.id)
+function workCountText(m: Milestone, serving: readonly Subject[]): string | null {
+  const work = serving.filter(s => s.status !== 'dropped')
   const done = work.filter(s => s.status === 'done').length
   const isUnsaid = isOpenStatus(m) && m.text.trim() === '' && done < work.length
 
@@ -139,8 +141,10 @@ export function heldWorkOf(o: SessionStatus | null, askId: string): (Subject | M
   const links = o?.askSubjects[askId]
   if (!o || !links?.length) return []
   const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones.filter(isOpenStatus) : []
-  const targets = [...o.subjects.filter(s => s.into === null && isOpenStatus(s)), ...milestones]
-  const direct = links.flatMap(id => targets.filter(work => work.id === id))
+  const direct = links.flatMap(id => [
+    ...o.subjects.filter(s => s.id === id && s.into === null && isOpenStatus(s)),
+    ...milestones.filter(m => m.id === id),
+  ])
   if (direct.length) return direct
   const owner = milestones.find(m => links.some(id => o.serves[id] === m.id))
   return owner ? [owner] : []
@@ -152,11 +156,12 @@ function milestoneRow(
   items: readonly Item[],
   heldWork: ReadonlyMap<string, (Subject | Milestone)[]>,
   isTurnRunning: boolean,
+  work: ServingWork,
 ): MilestoneRow {
   const m = step.milestone
+  const serving = work.get(m.id) ?? []
   const isOpen = isOpenStatus(m)
-  const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => (to === m.id ? [id] : [])))
-  const openServing = new Set(o.subjects.filter(s => servingIds.has(s.id) && isOpenStatus(s)).map(s => s.id))
+  const openServing = new Set(serving.filter(isOpenStatus).map(s => s.id))
   // Any open ask linked to the milestone or its (even finished) serving work holds the milestone's tone;
   // `ownHolds` below uses `heldWork` so the actionable ask row itself renders once on its resolved owner.
   const holds = items.filter(i => reachesMilestone(o, o.askSubjects[i.id] ?? [], m.id))
@@ -166,7 +171,7 @@ function milestoneRow(
     return owners.some(work => work.id === m.id) && !owners.some(work => openServing.has(work.id))
   })
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity)
-  const isIdle = m.status === 'working' && !isWorkRunningFor(m, o, items, isTurnRunning)
+  const isIdle = m.status === 'working' && !isWorkRunningFor(m, o, items, isTurnRunning, work)
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0)
 
   return {
@@ -179,7 +184,7 @@ function milestoneRow(
     startsLater: step.startsLater,
     isBold: isOpen,
     isMuted: step.place === 'later' || step.place === 'dropped' || step.place === 'done',
-    text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
+    text: textBeyondName(m.name, m.text) ?? workCountText(m, serving),
     was: isChanged ? m.was : null,
     rows: isHeld ? askRows(m.id, askSettingMark(ownHolds), items, 1, null) : [],
     subject: null,
@@ -194,7 +199,8 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[], isTurn
   const g = o?.goal ?? null
   if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null }
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt)
-  const drawn = o.milestones.map(m => withStatusOfWork(m, o))
+  const work = servingWork(o)
+  const drawn = o.milestones.map(m => withStatusOfWork(m, o, work))
   const kept = drawn.filter(m => m.status !== 'dropped')
   const isDropUnseen = (m: Milestone) => {
     const seenAt = workSeenAt(o, m.id)
@@ -208,7 +214,7 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[], isTurn
   const heldWork = new Map(items.map(i => [i.id, heldWorkOf(o, i.id)]))
   const milestones = g.isAwaitingMilestones
     ? []
-    : milestonePath(shown, isSetByAgent(o)).map(step => milestoneRow(step, o, items, heldWork, isTurnRunning))
+    : milestonePath(shown, isSetByAgent(o)).map(step => milestoneRow(step, o, items, heldWork, isTurnRunning, work))
 
   return {
     goal: {

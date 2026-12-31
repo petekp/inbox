@@ -8,10 +8,9 @@ import type { PrLine } from './pr-line'
 import { findingLinks, linkRowId, prLinesOf } from './status-links'
 import type { LinkTargets } from './status-links'
 import type { StatusRow } from './status-page'
-import { childRow, childrenOf, isChildWorking, partRows } from './status-page-parts'
+import { childRow, isChildWorking, partRows } from './status-page-parts'
 import type { ListContext } from './status-page-parts'
 import { textBesidePrs } from './step-text'
-import { linksOfWork } from './steps-holds'
 import type { Work } from './steps-holds'
 import type { StepsTeam } from './steps-team'
 
@@ -75,38 +74,41 @@ export function otherWork(
   const open = o.subjects
     .filter(x => x.into === null && isOpen(x) && !servesStep(x))
     .sort((x, y) => y.changedAt - x.changedAt)
-  const live = o.children.filter(c => isChildRunning(c, now) && c.delegateState !== 'finished')
-  const isRunning = (x: Subject) => x.status === 'working' || childrenOf(live, x).some(isChildWorking)
+  const isLive = (c: Child) => isChildRunning(c, now) && c.delegateState !== 'finished'
+  const hasWorkingChild = (x: Subject) => work.childrenOf(x).some(c => isChildWorking(c) && isLive(c))
+  const isRunning = (x: Subject) => x.status === 'working' || hasWorkingChild(x)
   const ctx: ListContext = {
     isNew: () => false,
     isHeld: () => false,
     holdKindsOf: () => [],
     askSettingMarkOf: () => null,
     items,
-    linksOf: x => findingLinks(linksOfWork(x, work)),
+    linksOf: x => findingLinks(work.linksOf(x)),
     milestoneLinksOf: () => [],
     running: [],
     isFinishedApart: true,
     isTurnRunning,
     now,
   }
-  const prsOf = (id: string) => open.filter(x => x.id === id).flatMap(x => prLinesOf(id, linksOfWork(x, work)))
+  const openById = new Map(open.map(x => [x.id, x]))
   const rowsOf = (subjects: Subject[]) =>
     partRows(subjects, ctx, 0).map(r => {
-      if (r.kind !== 'subject') return r
-      const prs = prsOf(r.id)
+      const x = r.kind === 'subject' ? openById.get(r.id) : undefined
+      if (r.kind !== 'subject' || x === undefined) return r
+      const prs = prLinesOf(r.id, work.linksOf(x))
 
       return {
         ...r,
-        isRunning: r.isRunning || live.some(c => c.subjectId === r.id && isChildWorking(c)),
+        isRunning: r.isRunning || hasWorkingChild(x),
         text: textBesidePrs(r.text, prs),
         prs,
       }
     })
   const holderOf = (c: Child) => o.subjects.find(x => x.id === c.subjectId)
-  const loose = live.filter(c => {
+  const loose = o.children.filter(c => {
+    if (!isChildWorking(c) || !isLive(c)) return false
     const holder = holderOf(c)
-    return isChildWorking(c) && (holder === undefined || (!isOpen(holder) && !servesStep(holder)))
+    return holder === undefined || (!isOpen(holder) && !servesStep(holder))
   })
   const running = open.filter(isRunning)
   const isShownByAsk = (x: Subject) => listedAsks.some(i => (o.askSubjects[i.id] ?? []).includes(x.id))

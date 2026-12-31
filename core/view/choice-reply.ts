@@ -49,11 +49,10 @@ export function repliedChoices(
   now: number,
   rows: Iterable<string>,
 ): Set<string> {
-  const replied = Object.entries(lastActions).flatMap(([id, last]) =>
-    isReplySent(last, now) && last.isResultSeen === true ? [] : [id],
-  )
+  const isSettled = (last: LastAction) => isReplySent(last, now) && last.isResultSeen === true
+  const replied = Object.entries(lastActions).flatMap(([id, last]) => (isChoiceId(id) && !isSettled(last) ? [id] : []))
 
-  return new Set([...rows, ...replied].filter(isChoiceId))
+  return new Set([...[...rows].filter(isChoiceId), ...replied])
 }
 
 export function choiceReply(

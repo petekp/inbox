@@ -49,6 +49,9 @@ const PR_WORD_BEFORE: Record<Forge, RegExp> = {
 /** What joins the PRs of a list after its first, as in "#12, #13 and #14" or "**#12** and **#13**". */
 const LIST_JOIN = /^[\s*_)\]]*,?[\s*_(\[]*(?:(?:and|or|then|&)[\s*_(\[]*)?$/i
 
+/** What every link and mention of a PR holds, so a text without it needs no closer reading. */
+const PR_SIGN = /[#!]|\/pull\/|\/merge_requests\//
+
 type Mention = { at: number; end: number; ref: string | null; isBare: boolean; number: string; forge: Forge }
 
 /**
@@ -103,6 +106,7 @@ function uniqueRefs(refs: string[]): string[] {
 }
 
 function mentionedPrs(text: string, known: string[], repo: string | null): { ref: string; isBare: boolean }[] {
+  if (!PR_SIGN.test(text)) return []
   const links: Mention[] = prLinks(text).map(l => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }))
   const linked = new Set(links.map(l => `${l.forge}:${l.number}`))
   const onForge = (forge: Forge) => known.filter(ref => forgeOfRef(ref) === forge)

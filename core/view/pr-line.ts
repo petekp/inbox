@@ -11,7 +11,7 @@ import type { PressState } from './feedback'
 import { again, lastPressOf, openPrLabel, PR_READ_FIRST_LABELS, pressOutLabel, pressRowId, prRetryOf } from './pr-press'
 import type { PrAction, PrPress } from './pr-press'
 import { prMarkPresses } from './pr-hand-overs'
-import { checkRowId, prMarkId, shownReadiness, threadRowId } from './pr-rows'
+import { checkRowId, prMarkId, prRowOf, shownReadiness, threadRowId } from './pr-rows'
 import { checkActions, prBlockActions, threadActions } from './pr-tab'
 import { REVIEWER_TEXT, reviewWaitOf } from './review-wait'
 import { actionStatus } from './row-presses'
@@ -43,7 +43,10 @@ export type PrLine = {
   key: StatusKey | null
 }
 
-type LineContext = { sync: PrSync; isSent: IsThreadSent; presses: PressState }
+/** The pressed rows of each PR by its ref: the PR's own row, and those of its threads and checks. */
+type PressedPrRows = ReadonlyMap<string, readonly (readonly [rowId: string, last: LastAction])[]>
+
+type LineContext = { sync: PrSync; isSent: IsThreadSent; presses: PressState; pressedRows: PressedPrRows }
 
 const HOTKEYS: Record<PrLinePress['action'], string> = {
   'pr-open': 'o',
@@ -150,9 +153,23 @@ function handOffOn(ref: string, rowId: string, action: string): HandOff | null {
   return move !== undefined && rowId === prMarkId(ref) ? { action: move, ref } : null
 }
 
+/** The PR rows among `lastActions`, in their order there. */
+export function pressedPrRows(lastActions: PressState['lastActions']): PressedPrRows {
+  const rowsOf = new Map<string, [string, LastAction][]>()
+  for (const [rowId, last] of Object.entries(lastActions)) {
+    const ref = prRowOf(rowId)?.ref
+    if (ref === undefined) continue
+    const rows = rowsOf.get(ref)
+    if (rows === undefined) rowsOf.set(ref, [[rowId, last]])
+    else rows.push([rowId, last])
+  }
+
+  return rowsOf
+}
+
 /** The last hand-off still out on `pr`, also when its thread or check is gone from the PR or the line names another problem. */
-function moveStillOut(pr: PrView, presses: PressState): PrAction | undefined {
-  const outs = Object.entries(presses.lastActions).flatMap(([rowId, last]) =>
+function moveStillOut(pr: PrView, { presses, pressedRows }: LineContext): PrAction | undefined {
+  const outs = (pressedRows.get(pr.ref) ?? []).flatMap(([rowId, last]) =>
     pressesOf(last).flatMap(({ action, at }) => {
       const press = handOffOn(pr.ref, rowId, action)
       const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action)
@@ -174,7 +191,7 @@ function moveOf(pr: PrView, on: LineContext): PrAction | undefined {
   const isFailed = ({ press }: PrAction) => isLinePress(press) && pressNote(pr, press, presses) !== null
   const isNew = ({ press }: PrAction) =>
     !pressesOf(presses.lastActions[pressRowId(press)]).some(p => p.action === press.action)
-  const out = moves.find(a => a.isOut) ?? moveStillOut(pr, presses)
+  const out = moves.find(a => a.isOut) ?? moveStillOut(pr, on)
 
   return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0]
 }

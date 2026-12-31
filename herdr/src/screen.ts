@@ -32,6 +32,7 @@ import { takesChoiceReply, takesRemoteResume } from '../../core/remote/remote-ac
 import { stopScreenOf } from './draw-stop'
 import { pressReadingOf } from './draw-press-reading'
 import { isHooksTrust } from '../../core/view/hooks-trust'
+import type { KeepSteps } from './kept-steps'
 import type { PressQueue } from './press-queue'
 import { withReadShown } from './shown-press'
 import { unreadableOf } from '../../core/remote/unreadable'
@@ -178,6 +179,7 @@ type LookPresses = {
   /** The list of the person's projects, or null on a tab that draws none. */
   projects?: ProjectRows | null
   named?: NamedElsewhere
+  keepSteps?: KeepSteps | null
 }
 
 /** The host's inbox build as Help names it, or null when its file says none. */
@@ -218,6 +220,7 @@ export function screenOf(
     under,
     projects: o.projects ?? null,
     named: o.named,
+    keepSteps: o.keepSteps ?? null,
   }
 
   const parts = chrome(screen, ui.tab)

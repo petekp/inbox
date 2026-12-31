@@ -54,6 +54,7 @@ import { prEffectsOf } from './draw-status-pr'
 import { prLineOut } from './pr-line-out'
 import type { PrPresses } from './pr-line-out'
 import { stepsBlocks } from './draw-steps'
+import type { KeepSteps } from './kept-steps'
 import { isChoiceId } from '../../core/domain/choices'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { openGoalDraft } from '../../core/view/suggested-goals'
@@ -119,6 +120,8 @@ export type LookScreen = {
   projects?: ProjectRows | null
   /** Finds the session a row's item sends the person to. */
   named?: NamedElsewhere
+  /** Keeps the step list of a coordinator between pages, or null when each page builds its own. */
+  keepSteps?: KeepSteps | null
 }
 
 type DoesScreen = Pick<LookScreen, 'agent' | 'view'>
@@ -372,11 +375,12 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
 }
 
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
-function withTeamSteps({ view, session, now, under }: LookScreen, holds: StepsHolds): SessionView {
+function withTeamSteps({ view, session, now, under, keepSteps }: LookScreen, holds: StepsHolds): SessionView {
   if (under === null) return view
   const team = teamUnder(under, session.ledger.overview?.children ?? [])
+  const build = () => coordinatorSteps(view, session, now, team, holds)
 
-  return { ...view, steps: coordinatorSteps(view, session, now, team, holds) }
+  return { ...view, steps: keepSteps?.(team, build) ?? build() }
 }
 
 /** The view the Status tab draws, with only the presses its host takes on a PR line, and the look's own presses on it. */

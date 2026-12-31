@@ -5,6 +5,8 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { hasAgeTurned } from './ages'
 import { HERDR_LOOK } from './controller'
+import { KeptSteps } from './kept-steps'
+import type { KeepSteps } from './kept-steps'
 import { CutTries } from './own-step'
 import { drawableReadView, undrawableReadView } from './screen'
 import { withReadShown } from './shown-press'
@@ -46,6 +48,7 @@ export class ViewCache {
   private kept: Kept | null = null
   private started: Started | null = null
   private readonly tries = new CutTries<Read>()
+  private readonly steps = new KeptSteps()
   /** Whether an age the kept view shows has turned. */
   private isAged = false
   /** Whether no page has begun to be worked out from the kept view. */
@@ -63,6 +66,14 @@ export class ViewCache {
     if (kept !== null && this.timer === null) this.wakeAt(kept.until, now, cx)
 
     return kept?.view ?? null
+  }
+
+  /** What keeps a coordinator's step list built from `view`, or null while a build waits, so `view` is an older one. */
+  stepsKeeper(view: SessionView, now: number): KeepSteps | null {
+    const s = this.shown()
+    const kept = s && this.current(s, now)
+
+    return kept?.view === view ? this.steps.keeperFor(view, kept.readShown.session, now) : null
   }
 
   /** The view kept for `s`, or null while its build waits. */

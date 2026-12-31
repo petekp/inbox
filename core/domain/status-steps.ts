@@ -179,12 +179,11 @@ function withNeedsOnWork(o: SessionStatus): SessionStatus {
 
 /** The finished work the person does not have yet, with what must still happen. A milestone whose own work says so is left out. */
 export function notInYet(o: SessionStatus): { id: string; name: string; stillNeeds: string }[] {
-  const subjects = o.subjects.filter(s => s.into === null)
-  const milestones = o.milestones.filter(m => !isNeedOnWork(o, m))
+  const isUnmet = (w: Subject | Milestone) => w.status === 'done' && Boolean(w.stillNeeds)
+  const subjects = o.subjects.filter(s => isUnmet(s) && s.into === null)
+  const milestones = o.milestones.filter(m => isUnmet(m) && !isNeedOnWork(o, m))
 
-  return [...subjects, ...milestones].flatMap(({ id, name, status, stillNeeds }) =>
-    status === 'done' && stillNeeds ? [{ id, name, stillNeeds }] : [],
-  )
+  return [...subjects, ...milestones].map(({ id, name, stillNeeds = '' }) => ({ id, name, stillNeeds }))
 }
 
 const inOrder = (text: string): string => [...words(text)].join(' ')
