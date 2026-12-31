@@ -126,7 +126,9 @@ test('a question the person answered does not wait, unless the answer failed or 
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'queued', message }))).toBe('overview')
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'arrived' }))).toBe('overview')
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'failed', reason: 'The agent left.' }))).toBe('needsYou')
-  expect(opensOn({ ...replyAction('', LATER - 1, { state: 'arrived' }), action: 'explain' })).toBe('needsYou')
+  const explain = { ...replyAction('', LATER - 1, { state: 'arrived' }), action: 'explain' }
+  expect(opensOn(explain)).toBe('needsYou')
+  expect(opensOn({ ...explain, turnsStarted: ASKED.presence.turnsStarted })).toBe('needsYou')
 })
 
 test('the agent’s own dialog does not count as a row that waits in Asks', () => {

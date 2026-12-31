@@ -2,7 +2,7 @@ import type { LocalResult, RowNote, LastAction, Turns, Finding, PressKind } from
 import { isAwaitingReply, isFoldingPress } from '../domain/last-actions'
 import { isPrRowId, isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
-import { isAnswered } from '../domain/responses'
+import { isAnswered, isAskedAbout } from '../domain/responses'
 import { isFailedPress, isMessagePress, pressesOf } from '../domain/kept-presses'
 import { retryOf } from './pressed'
 import { noteText } from './press-reducer'
@@ -96,10 +96,15 @@ const isMessageUnderWay = (f: Feedback | null): boolean =>
 
 /**
  * Whether `row` of Asks needs nothing from the person for now. A question or task they answered does not, nor does a
- * row whose message is under way. A pull request's row says by its own state whether the agent has it.
+ * row whose message is under way, unless that message only asks about it, as Explain does. A pull request's row says by
+ * its own state whether the agent has it.
  */
-export const isWithAgent = (row: RowView, lastActions: SessionView['lastActions']): boolean =>
-  isMessageUnderWay(row.feedback) || (row.type !== 'pr' && isAnswered(lastActions[row.id], row.item))
+export function isWithAgent(row: RowView, lastActions: SessionView['lastActions']): boolean {
+  if (row.type === 'pr') return isMessageUnderWay(row.feedback)
+  const last = lastActions[row.id]
+
+  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered(last, row.item))
+}
 
 /**
  * The status a row shows of its presses' own, newest first. The latest open, copy or re-run comes before a message. Then

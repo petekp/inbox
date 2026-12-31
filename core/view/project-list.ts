@@ -32,6 +32,9 @@ const OVER = 'Nothing needed now'
 /** How many projects with nothing left to do the list keeps before it sorts afresh, since a pane can stay in sight for days. */
 const MAX_OVER = 10
 
+/** Whether something settled what `project` needed, so it says so until it goes, also once its session can't be read. */
+const isSettled = (project: ListedProject): boolean => project.isOver && project.words === OVER
+
 const isStop = (r: CardRow): boolean => r.is === 'ask' && r.row.ask.kind === 'stop'
 
 /** A project shows one row, so what the person can answer here comes before an agent that waits in its own terminal. */
@@ -109,8 +112,12 @@ export function projectList(
 
     return offered.find(staying) ?? firstOnceStopped(open) ?? open[0] ?? null
   }
-  const overAs = (was: ListedProject, words = OVER): ListedProject[] =>
-    isPressed(was.row, putAway) ? [] : [{ ...was, words, label: `${was.name}, ${words}`, isOver: true }]
+  const overAs = (was: ListedProject, unread?: string): ListedProject[] => {
+    if (isPressed(was.row, putAway)) return []
+    const words = isSettled(was) ? OVER : (unread ?? OVER)
+
+    return [{ ...was, words, label: `${was.name}, ${words}`, isOver: true }]
+  }
 
   const placed = new Map<string, number>()
   const listed = all.flatMap((project): ListedProject[] => {
@@ -135,7 +142,7 @@ export function projectList(
   const isTooLong = projects.filter(p => p.isOver).length > MAX_OVER && inUse.size === 0
   if (isTooLong) return projectList(view, pageKey, { last, isSorting: true, putAway })
 
-  const isAnyLeft = projects.some(p => !p.isOver || unreadable.has(sessionOf(p.row)))
+  const isAnyLeft = projects.some(p => !isSettled(p))
   const placeOf = (p: ListedProject) => placed.get(p.id) ?? kept.length
   const everyId = new Set(all.flatMap(rowsOf).map(r => r.id))
   const isRead = (key: SessionKey) => {

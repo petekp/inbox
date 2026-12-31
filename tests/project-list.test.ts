@@ -150,6 +150,15 @@ describe('projectList', () => {
     expect(listOf([idle('asking')], { last: lost.projects }).projects).toEqual([])
   })
 
+  test('lets a settled project go when its session can no longer be read', () => {
+    const { projects } = listOf([asking, stopped])
+    const { projects: last } = listOf([idle('asking'), stopped], { last: projects })
+    const away = idle('asking', { state: 'unreachable' })
+
+    expect(projectIn(listOf([away, stopped], { last }), 'asking').words).toBe('Nothing needed now')
+    expect(listOf([away, idle('stopped')], { last }).projects).toEqual([])
+  })
+
   test('lists a helper with no session of its own that the page’s session started, and none of what it asks itself', () => {
     const page = idle('page', {
       delegates: [{ ...helper('Docs', 'working'), ref: 'docs' }],
