@@ -163,11 +163,17 @@ members App
     interaction = interaction + 1
     clearHeldReply(replyId)
     queuedReply = ""
-    let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
-    drafts = nextDrafts
-    send stored = saveDrafts(nextDrafts)
+    drafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
+    hasUnsavedWords = true
     if v.trim() == ""
       takeBackUnsent(activeDraft.row)
+  // One save at a time takes the newest words. Exact lets 64 sends of a queue wait and refuses the whole action of the next, so a save for each key loses words typed faster than the device saves them.
+  state hasUnsavedWords = false
+  task unsavedWords when hasUnsavedWords and not pending(stored)
+    after(1, saveWords)
+  action saveWords
+    hasUnsavedWords = false
+    send stored = saveDrafts(drafts)
   action takeBackUnsent(row: string)
     let key = takeBackKeyOf(inbox, row)
     if key != "" and matchingInbox and not pending(sent)
