@@ -169,21 +169,24 @@ const TASKS_STOPPED = 'background tasks have been stopped'
 
 /**
  * The command of each background task that still runs after `steps`, by the step that says it started and the message
- * that says it ended. Null stands for work they may hold and do not name: they miss a step, one started a subagent, or
- * none says what runs.
+ * that says it ended. Null stands for work they may hold and do not name: they miss a step, one started a subagent, one
+ * runs with no command, or none says what runs.
  */
 export function runningCommands(steps: readonly TranscriptStep[]): (string | null)[] {
   const running = new Map<string, string>()
+  let hasUnnamedStep = false
   for (const { type, status, content } of steps) {
-    const started = type === 'GENERIC' && status === 'RUNNING' ? TASK_STARTED.exec(content) : null
+    const isRunning = type === 'GENERIC' && status === 'RUNNING'
+    const started = isRunning ? TASK_STARTED.exec(content) : null
     if (started?.[1] !== undefined) running.set(started[1], started[2] ?? '')
+    else if (isRunning) hasUnnamedStep = true
     if (type !== 'SYSTEM_MESSAGE') continue
     if (content.includes(TASKS_STOPPED)) running.clear()
     for (const [, task] of content.matchAll(TASK_ENDED)) if (task !== undefined) running.delete(task)
   }
   const isStepMissing = steps.some((step, i) => step.index !== i)
   const hadSubagent = steps.some(step => step.toolCalls.some(call => call.name === 'invoke_subagent'))
-  const isUnnamed = isStepMissing || hadSubagent || running.size === 0
+  const isUnnamed = isStepMissing || hadSubagent || hasUnnamedStep || running.size === 0
 
   return isUnnamed ? [null, ...running.values()] : [...running.values()]
 }

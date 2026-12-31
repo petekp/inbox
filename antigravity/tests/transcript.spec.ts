@@ -413,5 +413,7 @@ test('runningCommands names the background commands with no end, and null for wo
     tool_calls: [{ name: 'invoke_subagent', args: { Role: 'reader' } }],
   }
   expect(read([request, subagent, started(2, 'npm run dev')])).toEqual([null, 'npm run dev'])
+  const unnamed = { source: 'MODEL', type: 'GENERIC', status: 'RUNNING', content: 'Step is still running' }
+  expect(read([request, unnamed, started(2, 'npm run dev')])).toEqual([null, 'npm run dev'])
   expect(read([request])).toEqual([null])
 })

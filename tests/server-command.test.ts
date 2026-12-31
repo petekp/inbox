@@ -16,6 +16,7 @@ const SERVERS = [
   'python manage.py runserver',
   'bin/rails server -p 3001',
   'pnpm --filter web dev --open',
+  'pnpm -w dev',
 ]
 
 const MAY_END = [
@@ -37,6 +38,7 @@ const MAY_END = [
   'MSG="now serve it" pytest',
   'npx storybook dev --smoke-test',
   'pnpm dev e2e',
+  'pnpm -w test dev',
   'turbo run dev typecheck',
   'npm run dev -- --run e2e',
   'npm run dev -- --help',

@@ -18,10 +18,12 @@ const TOOL_FOLDER = /^(?:\S*\/)?(?:node_modules\/\.bin|\.?venv\/bin)\//
 const OPTION = String.raw`--?(?:p|port|H|host|hostname|b|bind|filter)(?:[ =][\w.:/@*-]+)?`
 const FLAG = '--(?:open|reload|https|turbo|turbopack|strictPort)'
 const OPTIONS = String.raw`(?: (?:${OPTION}|${FLAG}|--))*`
-const PACKAGE_FOLDER = String.raw`(?: (?:--prefix|--dir|--cwd|--filter|--workspace|-C|-F|-w)[ =]\S+)*`
+const NPM_FOLDER = String.raw`(?: (?:--prefix|--workspace|-C|-w)[ =]\S+)*`
+const PACKAGE_FOLDER = String.raw`(?: (?:(?:--dir|--cwd|--filter|-C|-F)[ =]\S+|-w))*`
 
 const SERVERS = [
-  String.raw`(?:npm|pnpm|yarn|bun)${PACKAGE_FOLDER}(?: run)?${PACKAGE_FOLDER} (?:dev|serve)`,
+  String.raw`npm${NPM_FOLDER}(?: run)?${NPM_FOLDER} (?:dev|serve)`,
+  String.raw`(?:pnpm|yarn|bun)${PACKAGE_FOLDER}(?: run)?${PACKAGE_FOLDER} (?:dev|serve)`,
   'vite(?: dev| serve| preview)?',
   '(?:next|nuxt|nuxi|astro|remix|react-router|wrangler|storybook|turbo|turbo run) dev',
   '(?:next|expo|react-scripts) start',
