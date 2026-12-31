@@ -4,7 +4,7 @@ Part of [the look map](../looks.md#who-owns-each-rule). The first rows are in [R
 
 | Rule | Owner | Read by |
 | --- | --- | --- |
-| Done labels | `core/view/feedback.ts:DONE_LABELS` | All public looks |
+| Done labels | `core/view/press-words.ts:DONE_LABELS` | All public looks |
 | Settled-row outcome labels | `core/view/rows.ts:outcomeLabel`, set by `core/view/rows.ts:closedRowState` | All public looks |
 | Row content and reply intent | `core/view/rows.ts:RowView`, `core/view/rows.ts:rowTitle`, `core/view/rows.ts:replyHint`, `core/view/feedback.ts:rowFeedbackText` | All public looks |
 | Action order, emphasis and icon kind | `core/view/rows.ts:ActionView`, `core/view/action-plan.ts:actionsOf`, `core/view/action-plan.ts:rowKeyPlan` | All public looks |

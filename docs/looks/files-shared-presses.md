@@ -15,3 +15,5 @@ Part of [the look map](../looks.md#files).
 | `core/runtime/host-press-checks.ts` | Shared module. The PR read-first preflight check (`checkPrFirst`, `withoutCheck`) shared by `host-press.ts`. |
 | `core/runtime/held-messages.ts` | Shared module. `dueSends` groups the held messages that are due by the rows that share each. `orderedMessage` joins them into one text, each press's once, in the order pressed. |
 | `core/runtime/held-sends.ts` | Shared module. `releaseHeldSends` sends each held press once Cancel ends. `wakeForDone` tells the agent about completed tasks. Both use `sendDeferred` to confirm the saved message and record its delivery. |
+| `core/view/press-words.ts` | Shared module. The words a row says while a press is out (`WORKING_LABELS`) and once it is done (`DONE_LABELS`). |
+| `core/view/row-press-applied.ts` | Shared module. `applyRowPress` applies a press on a row, and its Cancel takes the held message back from every row it is on. |

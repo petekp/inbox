@@ -36,3 +36,10 @@ Part of [the look map](../looks.md#files).
 | `core/view/held-pr-press.ts` | Shared module. A PR press whose message is held: `pressesIn` finds every row that holds it, and `heldPrRefusal` says why it must not go once its PR has been read again. |
 | `core/runtime/hook-pr-read.ts` | Shared module. `hookPrRead` reads the session's PRs in a host's hook, which runs in a process of its own. The Codex and Antigravity hooks call it before they give a held PR press. |
 | `core/view/pr-press.ts` | Shared module. The PR press types, the open or refresh each press runs, the row each press records on, and the helpers the PR button plans share, which add "again" to a label, add Try again, and mark each button whose press is out. |
+| `core/domain/inbox-rows.ts` | Shared module. The rows of Asks that the inbox makes itself, such as a pull request's: `withoutInboxRows` leaves them out of what a model or a tool reads, and `withInboxRows` puts them back after it changed the ledger. |
+| `core/domain/pr-ask.ts` | Shared module. What a pull request needs from the person: the needs a row names, when it is ready to merge and since when, whether a question is about it, and the row's form in a summary. |
+| `core/view/pr-asks-settled.ts` | Shared module. `withPrAsksSettled`: when a pull request's row in Asks shows, changes, comes back and leaves. |
+| `core/view/pr-ask-row.ts` | Shared module. The words of that row, and the comments that open under it. |
+| `core/view/pr-ask-press.ts` | Shared module. The row's buttons, and the one message that hands the agent a whole pull request or the merges of an order. |
+| `core/view/needs-you.ts` | Shared module. The order of the rows in Asks, and `askedPrs`, the pull requests the PRs tab's number leaves out. |
+| `core/runtime/fetched-prs.ts` | Shared module. `withFetchedPrs` merges fetched PRs into the session, and `withoutNoPrs` unlinks a number GitHub has no PR for. |
