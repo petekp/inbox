@@ -813,6 +813,7 @@ function jpegSize(bytes) {
   }
   return { width: null, height: null };
 }
+var SVG_ROOT_WITHIN = 64 * 1024;
 function pictureHead(bytes) {
   if (asciiAt(bytes, 1, 3) === "PNG" && bytes[0] === 137)
     return { kind: "png", width: numberAt(bytes, 16, 4), height: numberAt(bytes, 20, 4) };
@@ -820,7 +821,7 @@ function pictureHead(bytes) {
     return { kind: "gif", width: numberAt(bytes, 6, 2, true), height: numberAt(bytes, 8, 2, true) };
   if (asciiAt(bytes, 0, 4) === "RIFF" && asciiAt(bytes, 8, 4) === "WEBP") return { kind: "webp", ...webpSize(bytes) };
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return { kind: "jpg", ...jpegSize(bytes) };
-  return isSvg(asciiAt(bytes, 0, bytes.length)) ? { kind: "svg", width: null, height: null } : null;
+  return isSvg(asciiAt(bytes, 0, Math.min(bytes.length, SVG_ROOT_WITHIN))) ? { kind: "svg", width: null, height: null } : null;
 }
 var BEFORE_ROOT = [
   ["<?", "?>"],
@@ -6768,6 +6769,7 @@ var REMOTE_PR_ACTIONS = [
 ];
 var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
 var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
+var MAX_ANSWERS = 2 * MAX_POINTS;
 
 // ../core/remote/remote-actions.ts
 var LEGACY_REMOTE_ACTIONS = [
@@ -6785,6 +6787,7 @@ var LEGACY_REMOTE_ACTIONS = [
 var REMOTE_ACTIONS = [
   ...LEGACY_REMOTE_ACTIONS,
   ...REMOTE_PR_ACTIONS,
+  "answer-points",
   "compare",
   "step",
   "remove-goal",

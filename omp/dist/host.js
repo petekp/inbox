@@ -2692,6 +2692,7 @@ function jpegSize(bytes) {
   }
   return { width: null, height: null };
 }
+var SVG_ROOT_WITHIN = 64 * 1024;
 function pictureHead(bytes) {
   if (asciiAt(bytes, 1, 3) === "PNG" && bytes[0] === 137)
     return { kind: "png", width: numberAt(bytes, 16, 4), height: numberAt(bytes, 20, 4) };
@@ -2701,7 +2702,7 @@ function pictureHead(bytes) {
     return { kind: "webp", ...webpSize(bytes) };
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
     return { kind: "jpg", ...jpegSize(bytes) };
-  return isSvg(asciiAt(bytes, 0, bytes.length)) ? { kind: "svg", width: null, height: null } : null;
+  return isSvg(asciiAt(bytes, 0, Math.min(bytes.length, SVG_ROOT_WITHIN))) ? { kind: "svg", width: null, height: null } : null;
 }
 var BEFORE_ROOT = [
   ["<?", "?>"],
@@ -27482,6 +27483,16 @@ function isRemotePrPress(value) {
   const target = thread ? p.thread : check ? p.check : null;
   return target === null || typeof target === "string" && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target);
 }
+var hasOnly = (value, fields) => Object.keys(value).every((k) => fields.includes(k));
+var MAX_ANSWERS = 2 * MAX_POINTS;
+function isRemoteAnswers(press) {
+  const { id, answers } = press;
+  const isRow = typeof id === "string" && /^i\d{1,16}$/.test(id);
+  if (!isRow || !hasOnly(press, ["action", "id", "answers"]) || !arePointAnswers(answers))
+    return false;
+  const given = Object.values(answers);
+  return given.length > 0 && given.length <= MAX_ANSWERS && given.every((a) => hasOnly(a, ["comment", "on"]) && hasOnly(a.on, ["text", "preview"]));
+}
 function isRemoteCommandPress(value) {
   if (isRemotePrPress(value))
     return true;
@@ -27506,6 +27517,8 @@ function isRemoteCommandPress(value) {
     "start-goal",
     "resume"
   ];
+  if (p.action === "answer-points")
+    return isRemoteAnswers(p);
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string")
     return false;
   const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "start-goal", "undo"].includes(p.action);
@@ -27543,6 +27556,7 @@ var LEGACY_REMOTE_ACTIONS = [
 var REMOTE_ACTIONS = [
   ...LEGACY_REMOTE_ACTIONS,
   ...REMOTE_PR_ACTIONS,
+  "answer-points",
   "compare",
   "step",
   "remove-goal",

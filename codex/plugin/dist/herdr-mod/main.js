@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T04:35:55.391Z. 1365717 characters follow.
+// Built at 2026-12-31T05:33:42.749Z. 1365899 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -351,6 +351,13 @@ var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
 var isPicture = (preview) => PICTURE_PATH.test(preview);
 var NO_POINT_PICTURES = new Map;
+var SVG_ROOT_WITHIN = 64 * 1024;
+function svgSize(text) {
+  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text);
+  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text);
+  const [, width, height] = (sides ?? box ?? []).map(Number);
+  return width && height ? { width, height } : null;
+}
 
 // ../core/domain/ask-match.ts
 var folded = (text) => text.normalize("NFKC").trim().toLowerCase();
@@ -13413,6 +13420,7 @@ var REMOTE_PR_ACTIONS = [
 ];
 var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
 var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
+var MAX_ANSWERS = 2 * MAX_POINTS;
 
 // ../core/remote/remote-actions.ts
 var LEGACY_REMOTE_ACTIONS = [
@@ -13430,6 +13438,7 @@ var LEGACY_REMOTE_ACTIONS = [
 var REMOTE_ACTIONS = [
   ...LEGACY_REMOTE_ACTIONS,
   ...REMOTE_PR_ACTIONS,
+  "answer-points",
   "compare",
   "step",
   "remove-goal",
@@ -31896,9 +31905,9 @@ var SHRINK = `umask 077; sips -Z ${SMALL_SIDE} -s format png "$1" --out "$2" >/d
 var script = (text, ...args) => ["sh", "-c", text, "sh", ...args];
 function describedSize(text) {
   const pixels = /(?:^|, )(\d+)(\+1)? ?x ?(\d+)(\+1)?(?:,|\s|$)/m.exec(text);
-  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text);
-  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text);
-  const size = pixels ? { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) } : { width: Number((sides ?? box)?.[1]), height: Number((sides ?? box)?.[2]) };
+  if (!pixels)
+    return svgSize(text);
+  const size = { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) };
   return size.width > 0 && size.height > 0 ? size : null;
 }
 function hashOf(text) {
