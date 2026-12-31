@@ -226,7 +226,6 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
       effects: [],
       kind: null,
     }),
-    ...(state.canUndo ? {} : { isSpent: true, does: { is: 'nothing' } }),
     runsOutAt: state.at + SETTLED_MS,
   }
   const mark = settledMark(state).text
@@ -246,7 +245,7 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     isSelectable: false,
     isSelected: false,
     body: [],
-    buttons: [undo],
+    buttons: state.canUndo ? [undo] : [],
     field: null,
   }
 }

@@ -2,15 +2,14 @@ import { inputOf, RowActions } from './row-actions'
 import type { RowPart } from '../../core/view/row-parts'
 import { BranchLines } from './tab-branches'
 import { partAttrs } from './tab-part-gap'
-import { closedMarkTone, DOT, settledMark, fieldExit, shortAgo } from '../../core/view/rows'
+import { DOT, fieldExit, shortAgo } from '../../core/view/rows'
 import { entryId } from '../../core/view/action-plan'
 import { isRowTab } from '../../core/view/tabs'
 import { isFailure, rowAgeAt } from '../../core/view/feedback'
 import { dropHeldAfter, heldAfterIds, holdAfter, type DrawnAfter } from './tab-held-after'
 import { isPressUnderWay } from '../../core/view/held-line'
-import type { RowView } from '../../core/view/rows'
 import { TAB_OF } from './arrivals'
-import { closedMarkClock, newRowIn } from '../../core/view/arrivals'
+import { newRowIn } from '../../core/view/arrivals'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { InputKind } from '../../core/view/ui-controller-types'
 import type { Group } from './arrivals'
@@ -21,7 +20,7 @@ import { SENDING } from '../../core/view/unshown-press'
 import { tabState, copies, entering, drawnRows, formHolds } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
 import { drawsAtRest } from './tab-sight'
-import { dispatch, drawnTab, errorOf, isRowGuarded, openRowId, pressRow } from './tab-ui'
+import { dispatch, drawnTab, isRowGuarded, openRowId } from './tab-ui'
 import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
 import { isByControl, isOnControl } from './tab-row-click'
@@ -35,11 +34,12 @@ import { countMotion } from './tab-count-motion'
 import type { CountLine } from './tab-count-motion'
 import { tabBanners, tabCountLines } from './tab-chrome'
 import type { DrawnStatus } from './tab-status-steps'
-import { markClassOf, MarkGlyph, pulseInStep, ResultMarkView } from './tab-parts'
+import { markClassOf, MarkGlyph, pulseInStep } from './tab-parts'
 import { ResultTint, TitleTint } from './tab-title-tint'
 import { ResultText } from './tab-response'
-import { SettledTitlePart, TitlePart } from './tab-title-cut'
-import { SettledLine, undoLook } from './tab-settled-line'
+import { TitlePart } from './tab-title-cut'
+import { dropGoneErrors, SettledView } from './tab-settled-row'
+import { keepUndoLine, stepUndoLine } from './tab-undo-line'
 import { StatusLines } from './tab-status-part'
 import {
   drawnPresses,
@@ -112,6 +112,11 @@ export function stepLists(v: View): {
       drawnRows.set(id, drawnRow)
       kept.add(id)
       drawn.push(x)
+      const settled = 'settled' in x && x.settled.state.is === 'settled' ? x.settled.state : null
+      const lastEntry = lastOf.get(id)
+      const wasSettled = lastEntry !== undefined && 'settled' in lastEntry
+      if (target === 'gone') keepUndoLine(id, kept)
+      else if (settled) stepUndoLine(id, settled, wasSettled, now, changed, kept)
       const ownRow = drawsPanel(track) && 'row' in x ? x.row : null
       if (!ownRow && !outOn(id)) dropHeldAfter(id)
       keepLeftPanelLines(id, ownRow !== null && left !== undefined && 'row' in left)
@@ -124,7 +129,7 @@ export function stepLists(v: View): {
   for (const id of [...drawnRows.keys()]) if (!kept.has(id)) drawnRows.delete(id)
   for (const id of formHolds.keys()) if (!drawnRows.has(id)) formHolds.delete(id)
   for (const id of [...drawnPresses.keys()]) if (!drawnRows.has(id)) drawnPresses.delete(id)
-  for (const id of [...drawnParts.keys()]) if (!drawnRows.has(id)) drawnParts.delete(id)
+  dropGoneErrors()
   for (const id of [...leftPanelLines.keys()]) if (!drawnRows.has(id)) leftPanelLines.delete(id)
   for (const id of heldAfterIds()) if (!drawnRows.has(id)) dropHeldAfter(id)
   return { lists, prs, status, banners, counts, changed, drawnAt: now }
@@ -147,8 +152,6 @@ const panelLinesOf = (row: Row): string =>
     [row.options, row.keys, row.more].map(keys => keys.map(k => k.label)),
     row.typing !== undefined,
   ])
-
-const undo = (r: RowView, by: InputKind) => pressRow({ action: 'undo', id: r.id }, by)
 
 /** The row's buttons, or none while its reply field is open. */
 export function rowActions(row: Row): { options: Key[]; keys: Key[]; more: Key[] } {
@@ -426,46 +429,6 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
           </button>
         </div>
       ) : null}
-    </div>
-  )
-}
-
-/** What each settled row last drew, kept while the row, or the form it leaves, fades. */
-const drawnParts = new Map<string, { error: string | null; start: number }>()
-
-function SettledView({
-  settled: r,
-  wasOpen,
-  isLeaving = false,
-  isLeft = false,
-}: {
-  settled: RowView
-  wasOpen: boolean
-  isLeaving?: boolean
-  isLeft?: boolean
-}) {
-  const { state } = r
-  if (state.is !== 'settled') return null
-  const now = Date.now()
-  const seen = new Map(Object.entries(tabState.ui.closedSeen))
-  const markClock = closedMarkTone(state) === 'muted' ? undefined : closedMarkClock(seen, r.id, state.at, now)
-  const last = drawnParts.get(r.id)
-  const start = tabState.ui.undoSeen[r.id] ?? last?.start ?? now
-  const isGoing = isLeaving || isLeft
-  const error = isLeft ? (last?.error ?? null) : errorOf(r.id)
-  if (!isLeft) drawnParts.set(r.id, { error, start })
-
-  return (
-    <div class={wasOpen ? 'row settled was-open' : 'row settled'}>
-      <ResultMarkView mark={settledMark(state)} tint={{ row: markClock, tone: 'done' }} />
-      <div class="content">
-        <SettledLine
-          title={<SettledTitlePart title={r.title} tint={newRowIn(newRowsOf(tabState.ui), r.id, drawnTab())} />}
-          state={state}
-          button={{ start, look: undoLook(r.id, state, start, isGoing), isGoing, onUndo: by => undo(r, by) }}
-          error={error}
-        />
-      </div>
     </div>
   )
 }

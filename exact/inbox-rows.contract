@@ -2,7 +2,7 @@ use RowActions from "./row-actions.contract"
 use RowAge from "./row-age.contract"
 use leftTitleInset, RowTitle from "./row-title.contract"
 use ClosedLine, KeptLine, OpenLine from "./title-line.contract"
-use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, titleLowerEntry, closedLineEntry, textPillInset, centeredMarkLeft from "./motion.contract"
+use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, titleLowerEntry, closedLineEntry, textPillInset, centeredMarkLeft, undoGap, undoRoom from "./motion.contract"
 use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
 use AskComments from "./ask-comments.contract"
@@ -20,11 +20,17 @@ use ActionPill from "./action-button.contract"
 // page during the tap.
 fn isRowOpen(row: VisualRow, replyRow: string): bool = row.row.state != "settled" and (row.target == "open" or replyRow == row.row.id)
 
+// A settled row draws no age and keeps the room for it, so its title wraps at the same words before and after.
+fn keepsAgeRoom(row: Row): bool = row.age != "" or row.state == "settled"
+
 fn isTitleOpening(row: VisualRow, replyRow: string): bool = isRowOpen(row, replyRow) and (row.phase == "opening" or row.target != "open")
 fn isTitleMoving(row: VisualRow, replyRow: string, still: bool): bool = not still and (isRowOpen(row, replyRow) ? isTitleOpening(row, replyRow) : row.phase == "closing" or row.phase == "settling")
 
 fn sendingLine(points: string): string = points != "" ? points : "Sending…"
-fn feedbackLine(row: VisualRow, points: string): string = row.localText != "" ? besideNotSent(row.row.feedback, row.localText) : (row.isSending or points != "") and row.row.state != "settled" ? sendingLine(points) : row.row.feedback
+fn isSendingLine(row: VisualRow, points: string): bool = row.localText == "" and (row.isSending or points != "") and row.row.state != "settled"
+fn feedbackLine(row: VisualRow, points: string): string = row.localText != "" ? besideNotSent(row.row.feedback, row.localText) : isSendingLine(row, points) ? sendingLine(points) : row.row.feedback
+// A result keeps its place and its words from the press until the row rests, and only "Sending…" gives way to it.
+fn feedbackForms(row: VisualRow, points: string): string[] = feedbackLine(row, points) == "" ? [] : isSendingLine(row, points) ? ["sending"] : ["result"]
 
 fn hasResultBox(row: VisualRow, points: string): bool = feedbackLine(row, points) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
 
@@ -143,10 +149,10 @@ component InboxRows
                       column flex=1 min-width=0 position="relative"
                         if isTitleMoving(r, replyRow, reduced) and r.row.holdsUpParts.length > 0 and r.phase != "settling" and not r.leavesSettled
                           KeptLine(title=r.row.titleParts, line=r.row.holdsUpParts)
-                        RowTitle(parts=r.row.titleParts, isOpen=isRowOpen(r, replyRow), isMoving=isTitleMoving(r, replyRow, reduced), fromWhole=r.fromWhole, fromAged=r.fromAged, hasAge=(r.row.age != ""), ageGap=16, waits=r.waits, reduced=reduced)
-                        OpenLine(title=r.row.titleParts, line=r.row.holdsUpParts, isOpen=isRowOpen(r, replyRow), isMoving=isTitleMoving(r, replyRow, reduced), inset=(isRowOpen(r, replyRow) ? 0 : leftTitleInset(r.fromAged, r.row.age != "", 16)), entry=titleLowerEntry(reduced, isTitleOpening(r, replyRow), r.fromWhole, r.waits), reduced=reduced, onSelection=noteSelection)
-                        ClosedLine(title=r.row.titleParts, line=r.row.holdsUpParts, color="ink.muted", isOpen=isRowOpen(r, replyRow), isMoving=isTitleMoving(r, replyRow, reduced), inset=(isRowOpen(r, replyRow) or r.row.holdsUpParts.length == 0 ? leftTitleInset(r.fromAged, r.row.age != "", 16) : 0), entry=closedLineEntry(reduced, (r.hasPanel or r.leavesSettled) and (r.phase == "closing" or r.phase == "settling"), r.fromWhole or not r.fromAged), reduced=reduced)
-                      RowAge(age=r.row.age, gap=16, entry=(r.fromAged ? "none" : r.phase == "opening" ? rowPanelEntry(reduced, true, r.waits) : rowSettledEntry(reduced, r.phase == "closing")), reduced=reduced)
+                        RowTitle(parts=r.row.titleParts, isOpen=isRowOpen(r, replyRow), isMoving=isTitleMoving(r, replyRow, reduced), fromWhole=r.fromWhole, fromAged=r.fromAged, hasAge=(keepsAgeRoom(r.row)), ageGap=16, waits=r.waits, reduced=reduced)
+                        OpenLine(title=r.row.titleParts, line=r.row.holdsUpParts, isOpen=isRowOpen(r, replyRow), isMoving=isTitleMoving(r, replyRow, reduced), inset=(isRowOpen(r, replyRow) ? 0 : leftTitleInset(r.fromAged, keepsAgeRoom(r.row), 16)), entry=titleLowerEntry(reduced, isTitleOpening(r, replyRow), r.fromWhole, r.waits), reduced=reduced, onSelection=noteSelection)
+                        ClosedLine(title=r.row.titleParts, line=r.row.holdsUpParts, color="ink.muted", isOpen=isRowOpen(r, replyRow), isMoving=isTitleMoving(r, replyRow, reduced), inset=(isRowOpen(r, replyRow) or r.row.holdsUpParts.length == 0 ? leftTitleInset(r.fromAged, keepsAgeRoom(r.row), 16) : 0), entry=closedLineEntry(reduced, (r.hasPanel or r.leavesSettled) and (r.phase == "closing" or r.phase == "settling"), r.fromWhole or not r.fromAged), reduced=reduced)
+                      RowAge(age=r.row.age, isKept=keepsAgeRoom(r.row), gap=16, entry=(r.fromAged and not r.leavesSettled ? "none" : r.phase == "opening" ? rowPanelEntry(reduced, true, r.waits) : rowSettledEntry(reduced, r.phase == "closing")), reduced=reduced)
                 // This box holds a leaving panel in place when the title above it changes height.
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
@@ -155,16 +161,13 @@ component InboxRows
                 // This box holds a leaving result in place while the panel above it comes or goes.
                 if hasResultBox(r, pointsSendingOn(rowPoints, r.row.id))
                   column position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
-                    if r.row.state == "settled"
-                      row gap=8 align-items="center" padding-left=24 padding-top=2 min-height=(compact ? 20 : 28) box-sizing="content-box" animation=rowSettledEntry(reduced, r.phase == "settling") -exact-exit-animation=rowExit(reduced)
-                        column flex=1 min-width=0 margin-left=partStep("titleStatus", r.row.hasTree)
-                          RowFeedback(row=r, points=pointsSendingOn(rowPoints, r.row.id))
-                        column flex-shrink=0 margin="-4px 0"
-                          RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
-                    else if feedbackLine(r, pointsSendingOn(rowPoints, r.row.id)) != ""
-                      row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(r.leavesSettled and (r.phase == "opening" or r.phase == "closing") ? rowSettledEntry(reduced, true) : rowPanelEntry(reduced, (r.isSending or pointsSendingOn(rowPoints, r.row.id) != "") and r.localText == "", false)) -exact-exit-animation=rowExit(reduced)
+                    for form in feedbackForms(r, pointsSendingOn(rowPoints, r.row.id)) key=form
+                      row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(r.row.state == "settled" ? rowSettledEntry(reduced, r.phase == "settling") : rowPanelEntry(reduced, form == "sending", false)) -exact-exit-animation=rowExit(reduced)
                         column flex=1 min-width=0 margin-left=partStep(isRowOpen(r, replyRow) ? "result" : "titleStatus", r.row.hasTree)
                           RowFeedback(row=r, points=pointsSendingOn(rowPoints, r.row.id))
+                    if r.row.state == "settled" and r.row.shownActions.length > 0
+                      column padding-left=24 padding-top=undoGap() padding-bottom=undoRoom() animation=rowSettledEntry(reduced, r.phase == "settling") -exact-exit-animation=rowExit(reduced)
+                        RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
                 if r.row.comments.length > 0 and optionsShown.includes(r.id) and (isRowOpen(r, replyRow) or r.row.state == "settled")
                   column position="relative" animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                     AskComments(comments=r.row.comments, prs=prs, opened=optionsShown, session=session, holds=holds, reduced=reduced, compact=compact, guarded=r.guarded, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)

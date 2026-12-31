@@ -248,7 +248,7 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
     const fades = strokeFades[i]
     if (!s || !look || !fades) throw new Error(`no look for block ${i}`)
     const b = s.block
-    if (b.kind === 'row' && part.is === 'block') workOutTitle(b, p.motion.get(b.id)?.swap?.from ?? null, p.heights)
+    if (b.kind === 'row' && part.is === 'block') workOutTitle(b, p.heights)
     const passes = passing[i] ?? []
     const fed = feeds[i] ?? []
     const f = workedOut(fades, b, passes, fed)

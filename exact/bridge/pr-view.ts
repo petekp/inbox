@@ -200,14 +200,14 @@ export function projectPrs(
         detail: settled ? settledLabel(state) : (shown?.head ?? ''),
         unlisted: settled ? '' : (shown?.unlisted.join(' · ') ?? ''),
         controls: settled
-          ? state.offersUndo
+          ? state.canUndo
             ? controls([
                 {
                   label: 'Undo',
                   press: { action: 'pr-undo', ref: pr.ref },
                   kind: 'mark',
                   emphasis: 'normal',
-                  isOut: !state.canUndo,
+                  isOut: false,
                 },
               ])
             : []

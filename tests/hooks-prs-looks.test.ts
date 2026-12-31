@@ -1,6 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { DESKTOP_MARK_CELLS, DESKTOP_SIDE_CELLS } from '../hooks/pane/pane-sizes'
+import { DESKTOP_MARK_CELLS } from '../hooks/pane/pane-sizes'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
@@ -322,7 +322,7 @@ for (const look of ['terminal', 'desktop'] as const) {
   })
 }
 
-test('in the desktop look, an open PR block’s title and status lines keep only the mark column beside their text at every docked width, so its buttons get the rest of the row, and a dismissed block keeps the side column for Undo', async ($, on) => {
+test('in the desktop look, an open PR block’s title and status lines keep only the mark column beside their text at every docked width, so its buttons get the rest of the row, and a dismissed block’s title and Undo do too', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.ghAnswers.push(
@@ -398,9 +398,9 @@ test('in the desktop look, an open PR block’s title and status lines keep only
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'dismiss-pr-acme/greet#12' })
   await clock.settle()
-  const settled = await pane.find({ key: 'settled-pr:acme/greet#12' })
-  const side = within(settled).find(n => n.type === 'Box' && n.props.minWidth === DESKTOP_SIDE_CELLS)
-  expect(within(side).some(n => n.props.key === 'undo-pr:acme/greet#12')).toBe(true)
+  const settled = (await pane.find({ key: 'settled-pr:acme/greet#12' })) as Drawn | undefined
+  expect(cellsBesideText(settled)).toBe(DESKTOP_MARK_CELLS)
+  expect(await pane.find({ key: 'undo-pr:acme/greet#12' })).toBeDefined()
 })
 
 test('in the terminal, a PR heading’s status that does not fit on one line breaks between its parts, and no line starts or ends with a dot', async ($, on) => {

@@ -9,7 +9,6 @@ export function paneRowFrame({ space, Box }: Pick<PaneBase, 'space' | 'Box'>) {
     fill,
     padY = space.rowPad,
     padBelow = padY,
-    isSideCentered = false,
     indent = 0,
     isMarkHung = true,
     markCells = DESKTOP_MARK_CELLS,
@@ -33,8 +32,6 @@ export function paneRowFrame({ space, Box }: Pick<PaneBase, 'space' | 'Box'>) {
     padY?: number
     /** The padding under its text, where it differs from `padY` above. */
     padBelow?: number
-    /** Centers the side and the mark with its text on each other, for a side taller than a line of text, as Undo is. */
-    isSideCentered?: boolean
     indent?: number
     isMarkHung?: boolean
     markCells?: number
@@ -60,15 +57,7 @@ export function paneRowFrame({ space, Box }: Pick<PaneBase, 'space' | 'Box'>) {
         {children}
       </Box>
     )
-    const alignItems = isSideCentered ? 'center' : tree ? 'stretch' : 'flex-start'
-    const main = isSideCentered ? (
-      <Box flexDirection="row" alignItems="flex-start" flexShrink={1} flexGrow={1} minWidth={0}>
-        {markColumn}
-        {textColumn}
-      </Box>
-    ) : (
-      [markColumn, textColumn]
-    )
+    const alignItems = tree ? 'stretch' : 'flex-start'
     const sideColumn = hasSide ? (
       <Box
         minWidth={DESKTOP_SIDE_CELLS}
@@ -91,7 +80,8 @@ export function paneRowFrame({ space, Box }: Pick<PaneBase, 'space' | 'Box'>) {
     return below ? (
       <Box key={key} flexDirection="column" {...frame}>
         <Box key="line" flexDirection="row" alignItems={alignItems}>
-          {main}
+          {markColumn}
+          {textColumn}
           {sideColumn}
         </Box>
         <Box key="below" flexDirection="column" paddingLeft={markWidth}>
@@ -100,7 +90,8 @@ export function paneRowFrame({ space, Box }: Pick<PaneBase, 'space' | 'Box'>) {
       </Box>
     ) : (
       <Box key={key} flexDirection="row" alignItems={alignItems} {...frame}>
-        {main}
+        {markColumn}
+        {textColumn}
         {sideColumn}
       </Box>
     )

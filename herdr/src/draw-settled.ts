@@ -12,21 +12,17 @@ export const markOf = (m: ResultMark | null): Mark | null =>
 type SettledPlace = { id: string; undoId: string; age: string | null }
 
 /**
- * A settled row's Undo, as the plan's `undo` action gives it while Undo lasts. Once Undo ends, the button is spent: it
- * fades out, and its place stays empty until the row folds.
+ * A settled row's Undo or Cancel, as the plan's `undo` action gives it while it works.
  */
 function undoButtons(row: RowView, state: SettledState, undoId: string): Button[] {
   const runsOutAt = state.delivery === 'waiting' ? Infinity : state.at + SETTLED_MS
   const undo = row.actions.find(a => a.press.action === 'undo')
-  if (undo) {
-    const { press, kind, emphasis, isOut } = undo
-    return [
-      { ...button(undoId, actionLabel(undo), emphasis, { is: 'press', press, effects: [], kind }), isOut, runsOutAt },
-    ]
-  }
-  if (!state.offersUndo) return []
+  if (undo === undefined) return []
+  const { press, kind, emphasis, isOut } = undo
 
-  return [{ ...button(undoId, state.undoLabel, 'normal'), isSpent: true, runsOutAt }]
+  return [
+    { ...button(undoId, actionLabel(undo), emphasis, { is: 'press', press, effects: [], kind }), isOut, runsOutAt },
+  ]
 }
 
 /**

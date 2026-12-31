@@ -91,7 +91,7 @@ export type Button = {
    * draws none, for a Cancel that has no end.
    */
   runsOutAt?: number
-  /** A spent Undo. It takes no press and fades out, and its place stays empty, so the row does not change shape. */
+  /** An Undo or Cancel that no longer works. It takes no press and fades out, then its space shuts (`UndoLeft`). */
   isSpent?: true
   /**
    * Every label the button shows, as Resume and Resuming…. It keeps the width of the widest, so a press that changes

@@ -166,8 +166,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     assert.match(root.querySelector('.row.settled')?.textContent ?? '', /Sending: Waiting for access/)
     assert.equal(root.querySelector('.row.settled .response-arrow')?.getAttribute('aria-label'), 'Your reply')
     deliver('queued')
-    await until(() => root.querySelector('.row .line') !== null)
-    root.querySelector<HTMLElement>('.row .line')!.click()
+    await until(() => root.querySelector('.row:not(.settled) .line') !== null)
+    root.querySelector<HTMLElement>('.row:not(.settled) .line')!.click()
     await pause(PRESS_GUARD_MS + 50)
     named(root, 'Reply').click()
     const unconfirmed = root.querySelector('textarea')!
@@ -176,8 +176,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     named(root, 'Send').click()
     await until(() => pressesAnswered === 3 && root.querySelector('textarea') === null)
     deliver('unconfirmed')
-    await until(() => root.querySelector('.row .line') !== null)
-    const title = root.querySelector<HTMLElement>('.row .line')
+    await until(() => root.querySelector('.row:not(.settled) .line') !== null)
+    const title = root.querySelector<HTMLElement>('.row:not(.settled) .line')
     assert.ok(title !== null)
     title.click()
     await pause(PRESS_GUARD_MS + 50)
@@ -246,7 +246,7 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
         /Tag the release/,
         'a row under the pointer folded',
       )
-      assert.ok(root.querySelector('.key.undo:not(.spent)') === null, 'Undo is still offered')
+      assert.ok(root.querySelector('.key.undo') === null, 'Undo is still offered')
       await pause(FOLD_QUIET_MS + 400)
       assert.ok(root.querySelector('.row.settled') === null, 'a settled row is still drawn')
       assert.equal(state.ledger.closed.length, 2)

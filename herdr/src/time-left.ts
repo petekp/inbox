@@ -19,7 +19,7 @@ export const TIME_LEFT_STEP_MS = 250
 export type TimeLeft = { is: 'emptying' } | { is: 'paused'; share: number }
 
 function timeLeftOf(b: Button, drawn: ReadonlyMap<string, TimeLeft>, now: number): TimeLeft | null {
-  if (b.runsOutAt === undefined || b.isSpent) return null
+  if (b.runsOutAt === undefined) return null
   const was = drawn.get(b.id)
   if (b.isOut) return { is: 'paused', share: was?.is === 'paused' ? was.share : timeLeftShare(b.runsOutAt, now) }
   if (b.runsOutAt === Infinity) return null
@@ -31,7 +31,7 @@ const timedButtons = (blocks: Block[]): Button[] =>
 
 /** When the time of a running button of `block` ends, if it has one. */
 export const timeEndsAt = (block: Block | undefined): number | undefined =>
-  timedButtons(block ? [block] : []).find(b => !b.isOut && !b.isSpent && b.runsOutAt !== Infinity)?.runsOutAt
+  timedButtons(block ? [block] : []).find(b => !b.isOut && b.runsOutAt !== Infinity)?.runsOutAt
 
 /** The time left of each drawn timed button that shows one, from what the last draw showed. */
 export function timeLeftDraws(
@@ -53,7 +53,7 @@ export function timeLeftDraws(
  */
 export function timeLeftNextAt(blocks: Block[], now: number): number | null {
   const timed = timedButtons(blocks)
-  const running = timed.filter(b => !b.isOut && !b.isSpent && (b.runsOutAt ?? 0) > now && b.runsOutAt !== Infinity)
+  const running = timed.filter(b => !b.isOut && (b.runsOutAt ?? 0) > now && b.runsOutAt !== Infinity)
   const ends = running.map(b => Math.min(b.runsOutAt ?? 0, now + TIME_LEFT_STEP_MS))
 
   return ends.length > 0 ? Math.min(...ends) : null

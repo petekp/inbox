@@ -33,6 +33,7 @@ test('a reopened page draws a held answer at its first read, with the time Cance
     await after(SETTLED_MS - 1_500 + 20)
     await read()
     await settle()
-    assert.equal(timeLeft(), 0)
+    assert.equal(document.querySelector('.undo')?.closest('[inert]') !== null, true, 'Cancel still takes presses')
+    assert.equal(timeLeft(), SETTLED_MS - 1_500)
   }, context)
 })

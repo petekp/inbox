@@ -14,7 +14,7 @@ test('an answer refused after its old form shows faint goes on showing the title
         tab.fades.findLast(f => f.el === el),
         at,
       ) ?? 1
-    const titles = [...row().querySelectorAll<HTMLElement>('.title-part, .what')]
+    const titles = [...row().querySelectorAll<HTMLElement>('.title-part')]
     assert.ok(titles.length > 1, 'the row draws the title of only one form')
     let checks = 0
     for (let at = turnedAt; at <= turnedAt + LEAVE_FADE_MS; at += 5, checks++) {
@@ -22,10 +22,14 @@ test('an answer refused after its old form shows faint goes on showing the title
       assert.ok(1 - hidden > 0.8, `the title shows at ${1 - hidden}, ${at - turnedAt} ms after the turn`)
     }
     assert.ok(checks > 0)
-    const settledFade = tab.fades.findLast(f => f.el.matches('.what') && f.startsAt < turnedAt && f.to === 1)
+    const settledFade = tab.fades.findLast(
+      f => f.el.matches('.settled-line .title-part') && f.startsAt < turnedAt && f.to === 1,
+    )
     if (!settledFade) throw new Error('the settled title never faded in')
     const settledShown = opacityNow(settledFade, turnedAt) ?? 1
-    const leftFades = tab.fades.filter(f => f.el.matches('.form-left .what') && f.to === 0 && f.startsAt >= turnedAt)
+    const leftFades = tab.fades.filter(
+      f => f.el.matches('.form-left .settled-line .title-part') && f.to === 0 && f.startsAt >= turnedAt,
+    )
     assert.ok(leftFades.length > 0, 'the settled title does not fade out')
     for (const f of leftFades)
       assert.ok(

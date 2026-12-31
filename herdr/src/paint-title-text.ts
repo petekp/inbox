@@ -8,7 +8,7 @@ import type { RowMotion } from './motion'
 import { panelFadeOf } from './paint-panel-fade'
 import { fadeEl } from './paint-parts'
 import type { Paint } from './paint-theme'
-import { clippedHeightOf, cutTitleOf, oneLineTitleOf, shortTitleOf, titleCopiesOf, wrappedTitleOf } from './title-cut'
+import { clippedHeightOf, shortTitleOf, titleCopiesOf, wrappedTitleOf } from './title-cut'
 import type { ShortTitle } from './title-cut'
 import type { TitleMotion } from './title-motion'
 
@@ -17,11 +17,8 @@ import type { TitleMotion } from './title-motion'
  * copies that measure it. While its title moves, the title draws in two parts, so no draw shows two forms of the same
  * words. The tall form's lines under the short form fade, in flow, so the title measures its tall height. The lines the
  * short form covers take their other form in one draw: the tall form's as the lower lines come and until they show under
- * `FAINT_OPACITY` as they go, else the short form's. In a row that Undo brings back, they keep the tall form's until the
- * lower lines have gone, since the one line the row settled to is itself about to go.
+ * `FAINT_OPACITY` as they go, else the short form's.
  * The title of a project's row shows only while the row is open, so its short form has no lines and all of it fades.
- * A move between the open and the closed row has the whole title as its tall form. One between a settled row's one line
- * and a collapsed row's cut has the cut.
  */
 export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
   const m = p.motion.get(r.id)
@@ -33,23 +30,19 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
     .text_color(color)
     .children(titleCopiesOf(r, p.heights).map(c => copyEl(c.key, c.text, p)))
   const whole = () => div().child(wrappedTitleOf(r, p.heights))
-  const closed = () => shortTitleEl(shortTitleOf(r, m?.swap?.from ?? null, p.heights), r)
+  const closed = () => shortTitleEl(shortTitleOf(r, p.heights), r)
   const isUnderLead = r.lead !== undefined
   if (g === null) return isOpenRow(r) ? text.child(whole()) : isUnderLead ? text : text.child(closed())
-  const tall = () => (g.tallForm === 'cut' ? shortTitleEl(cutTitleOf(r, p.heights), r) : whole())
-  const short = () => (g.isShortOneLine ? shortTitleEl(oneLineTitleOf(r, p.heights), r) : closed())
   const lowerId = `lower ${r.id}`
   const fade = lowerFadeOf(r, m, g, p)
   const lower = fadeEl(v_flex().id(lowerId).pt(g.low), lowerId, fade.opacity, fade, p).child(
-    v_flex().overflow_hidden().child(div().mt(-g.low).child(tall())),
+    v_flex().overflow_hidden().child(div().mt(-g.low).child(whole())),
   )
   const isLowerShown = fade.opacity > 0 && p.fades.handedOf(lowerId) === fade.opacity
-  const leftForm = m?.swap?.from ?? null
-  const isOneLineLeaving = r.settled === null && leftForm !== null && leftForm.settled !== null
-  const isLowerSeen = isLowerShown || p.fades.isSeen(lowerId, p.now, isOneLineLeaving ? 0 : FAINT_OPACITY)
+  const isLowerSeen = isLowerShown || p.fades.isSeen(lowerId, p.now, FAINT_OPACITY)
   const upper = isLowerSeen
-    ? div().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(tall())
-    : div().id(`short ${r.id}`).child(short())
+    ? div().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(whole())
+    : div().id(`short ${r.id}`).child(closed())
 
   if (isUnderLead) return text.child(lower)
 
@@ -62,7 +55,7 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
  * nearly open (`turnBackFades`). They always go over `LEAVE_FADE_MS`, also when a press takes the panel to faint at once.
  */
 function lowerFadeOf(r: RowBlock, m: RowMotion | undefined, g: TitleMotion, p: Paint) {
-  const comesWithPanel = g.isTaller && g.tallForm === 'whole' && (m?.swap ?? null) === null
+  const comesWithPanel = g.isTaller && (m?.swap ?? null) === null
   const panelFade = comesWithPanel ? panelFadeOf(r, m, p) : null
   const isTurnedBack = (m?.panelFadeMs ?? null) !== null
   if (panelFade !== null)

@@ -117,7 +117,7 @@ function putAwayBlock(project: ListedProject, { row: { at }, canUndo }: Settling
     isSelectable: false,
     isSelected: false,
     body: [],
-    buttons: [canUndo ? undo : { ...undo, isSpent: true }],
+    buttons: canUndo ? [undo] : [],
     field: null,
   }
 }

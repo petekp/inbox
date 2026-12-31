@@ -14,6 +14,7 @@ import type { PrBlockPlan } from './tab-rows'
 import { prLastLine } from './tab-pr-lines'
 import type { PressLine } from './tab-pr-lines'
 import { keepPanelLines, stepPanelLines } from './tab-panel-lines'
+import { keepUndoLine, stepUndoLine } from './tab-undo-line'
 
 export const PR_GROUPS = ['threads', 'checks', 'cancelled'] as const
 export type PrGroup = (typeof PR_GROUPS)[number]
@@ -135,6 +136,11 @@ export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<st
     if (track.hasOpenForm && wasOpen) {
       drawnRows.set(motion, { track, openBlock: wasOpen })
       for (const r of PR_GROUPS.flatMap(g => wasOpen.block.drawn[g] ?? [])) keepPanelLines(r.id, kept)
+    }
+    if (target === 'gone') keepUndoLine(id, kept)
+    else if (b.state.is === 'settled') {
+      const wasSettled = last?.blocks.some(x => prMarkId(x.pr.ref) === id && x.state.is === 'settled') === true
+      stepUndoLine(id, b.state, wasSettled, now, changed, kept)
     }
     const empty = { threads: null, checks: null, cancelled: null }
 

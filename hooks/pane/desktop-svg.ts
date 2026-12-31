@@ -134,8 +134,6 @@ export function mutedMarkSvg(mark: string, light: string, dark: string): { sourc
   const cells = mark === CLOSED_MARKS.lapsed ? 1 : RUNNING_SVG_CELLS
   return { source: markSvg(mark, shape, light, dark, cells), cells }
 }
-/** A result mark and the space after it, as wide as a running mark's Svg on desktop. */
-export const RESULT_MARK_CELLS = RUNNING_SVG_CELLS
 /**
  * A running mark on desktop: a dot that fades and returns. SMIL runs it, since a pane redraw loop stops clicks there.
  * Each pane redraw starts the animation again, so it begins at the clock's point in the pulse.

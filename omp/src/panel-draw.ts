@@ -10,7 +10,6 @@ import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
 import { COLLAPSED_TITLE_LINES, openNoteLine } from '../../core/view/row-parts'
 import type { ResultMark } from '../../core/view/rows'
-import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
 import { answerBranches, askTextLines, connectorLines, type Branch } from './panel-ask-tree'
 import { AGENT, LEAD_AT, LEAD_CELLS, focusOf, isShut } from './panel-lines'
 import type { ButtonFace, Lead, Line } from './panel-lines'
@@ -187,39 +186,6 @@ function wholeStatus(
 /** The room of a line's age: as many cells as the widest age, so a title wraps at the same words as its age ticks. */
 const AGE_CELLS = Math.max(...['just now', '10m ago', SENDING].map(cellWidth))
 
-/** The cells a settled row keeps for its Undo or Cancel, so the one that gives way to the other keeps its place. */
-const SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1
-/** The columns between a settled row's result and its button. */
-const SETTLED_LINE_GAP = 2
-
-/**
- * The lines under a settled row's title, at its column `indent`: its result, with its button at the right edge of the
- * ages column, or under it as `settledLine` places it. The button's cells stay empty once it ends.
- */
-function settledResultLines(
-  settled: NonNullable<Line['settled']>,
-  { mark, indent, room, s }: { mark: string; indent: number; room: number; s: Style },
-): string[] {
-  const at = indent + visibleLength(mark)
-  const lineRoom = room - at - 1
-  const { isButtonUnder, resultRoom } = settled.offersUndo
-    ? settledLine(lineRoom, {
-        button: SETTLED_BUTTON_CELLS,
-        gap: SETTLED_LINE_GAP,
-        minResult: SETTLED_RESULT_MIN_CELLS,
-      })
-    : { isButtonUnder: false, resultRoom: lineRoom }
-  const mostLines = isButtonUnder && resultRoom > 1 ? 2 : 1
-  const cut = cutLine(settled.label, text => wrapResult(text, resultRoom).length <= mostLines)
-  const [first = '', ...rest] = wrapResult(cut, resultRoom)
-  const result = `${' '.repeat(indent)}${mark}${s.dim(first)}`
-  const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : ''
-  if (!isButtonUnder) return [button ? spread(result, `${button} `, room) : result]
-
-  const buttonAt = Math.max(0, Math.min(at, room - SETTLED_BUTTON_CELLS))
-  return [result, ...rest.map(l => ' '.repeat(at) + s.dim(l)), `${' '.repeat(buttonAt)}${button}`]
-}
-
 type LineStatus = NonNullable<Line['feedback']>
 
 /** What a line says at its title and under its buttons, as `statusPlaces` places it. A line with no buttons is its own, so its open's result goes at the title. */
@@ -286,8 +252,10 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       ? s.dim(ago(now - line.age))
       : ''
   const ageCells = Math.max(AGE_CELLS, visibleLength(age)) + 3
-  const besideAge = age ? width - ageCells : width
-  const after = atTitle && !line.settled ? `  ${mark}${paintOf(atTitle)(atTitle.text)}` : ''
+  const isAgeKept = age !== '' || (line.settled !== null && line.row !== null)
+  const besideAge = isAgeKept ? width - ageCells : width
+  const result = line.settled ? s.dim(line.settled.label) : atTitle ? paintOf(atTitle)(atTitle.text) : null
+  const after = result === null ? '' : `  ${mark}${result}`
   const paintTitle = (text: string) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text
     return newRowTint ? s.tint(newRowTint.tone, newRowTint.share, own) : own
@@ -302,14 +270,22 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const note = line.row && openNoteLine(line.row)
   const noteAt = (at: number) => (note ? [fit(`${' '.repeat(at)}${s.dim(note)}`, room)] : [])
   if (line.settled) {
-    const openAgeAt = line.row?.openAgeAt ?? null
-    const heldCells = openAgeAt === null ? 0 : Math.max(AGE_CELLS, cellWidth(ago(now - openAgeAt))) + 3
-    const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - heldCells)
-    const title = cutLine(line.title, text => cellWidth(text) <= space)
-    const heading = head + paintTitle(title)
+    const { undo, undoLabel, label } = line.settled
     const at = visibleLength(head) - visibleLength(gutter)
-    const under = settledResultLines(line.settled, { mark, indent: at, room, s })
-    const result = room < SETTLED_BUTTON_CELLS ? under : under.map(l => gutter + l)
+    const space = titleRoom > 0 ? titleRoom : width
+    const isBeside = cellWidth(line.title) + visibleLength(after) <= space
+    const [title = '', ...restOfTitle] = isRowLine
+      ? titleLines(line.title, space, Math.max(1, room - at - 1), COLLAPSED_TITLE_LINES)
+      : [cutLine(line.title, text => cellWidth(text) <= space)]
+    const heading = head + paintTitle(title) + (isBeside ? after : '')
+    const button = `${UNDO_KEY} ${undoLabel}`
+    const buttonAt = Math.max(0, Math.min(at, room - cellWidth(button)))
+    const under = [
+      ...restOfTitle.map(l => ' '.repeat(at) + paintTitle(l)),
+      ...(isBeside ? [] : wholeStatus(label, mark, at, room, s.dim)),
+      ...(undo ? [' '.repeat(buttonAt) + s.dim(button)] : []),
+    ]
+    const result = room < cellWidth(button) ? under : under.map(l => gutter + l)
     if (line.feedback) {
       const paint = feedbackPaint(line.feedback.tone, s)
       const limit = MIN_BODY_LINES - 1 - under.length

@@ -165,7 +165,7 @@ test('in a theme without tone colors, a replied question’s ✓ and its label t
   expect(await doneMark()).toBe('suggestion')
 })
 
-test('in the terminal, a settled row’s long result label is cut at a word with an ellipsis, not in the middle of one', async ($, on) => {
+test('in the terminal, a settled row’s long result shows whole, over as many lines as it takes', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -183,12 +183,9 @@ test('in the terminal, a settled row’s long result label is cut at a word with
   const reason = 'Deno, and then call the binary greet so the whole team can find it later'
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', reason } as never)
   await clock.settle()
-  const shown = /Closed by Claude: (.*…)/.exec((await pane.find({ key: 'settled-i1' }))?.text ?? '')?.[1] ?? ''
-  const kept = shown.slice(0, -1)
+  const settled = (await pane.find({ key: 'settled-i1' }))?.text ?? ''
 
-  expect(shown).not.toBe('')
-  expect(reason.startsWith(kept)).toBe(true)
-  expect(reason.charAt(kept.length)).toBe(' ')
+  expect(settled.replace(/\s/g, '')).toContain(`Closed by Claude: ${reason}`.replace(/\s/g, ''))
 })
 
 for (const surface of ['terminal', 'desktop'] as const)

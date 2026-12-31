@@ -92,12 +92,11 @@ export type Line = {
   feedback: { text: string; tone: Tone | null; source: Feedback | null } | null
   /**
    * Set once the row has closed and its result shows until it leaves. `markTint` is the tone its mark takes while the tint
-   * lasts, or null for none. `offersUndo` keeps the button's place on the result line after `undo` has ended.
+   * lasts, or null for none.
    */
   settled: {
     label: string
     markTint: 'done' | null
-    offersUndo: boolean
     undo: PanelPress | null
     undoLabel: UndoLabel
     at: number
@@ -285,7 +284,6 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
         ? {
             label: settledLabel(state),
             markTint: closedMarkTone(state) === 'done' ? 'done' : null,
-            offersUndo: state.offersUndo,
             undo: undo ? undo.press : null,
             undoLabel: state.undoLabel,
             at: state.at,

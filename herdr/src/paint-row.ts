@@ -12,7 +12,7 @@ import { HELD_STEP_LINES } from '../../core/view/projects-page'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
-import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { BodyLine, Field, RowBlock } from './blocks'
 import {
@@ -39,7 +39,8 @@ import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
 import { markTintOf, resultTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
 import { shortTitleOf } from './title-cut'
-import { addedLinesEls, isOnSettledLine, settledLineEl, titleLineEls } from './paint-row-lines'
+import { addedLinesEls, titleLineEls, undoLineEls } from './paint-row-lines'
+import { undoOf } from './undo-left'
 import { withDropped } from './body-lines'
 import {
   branchEls,
@@ -97,7 +98,6 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     (l, n, fade = el => el) => {
       const above = partPt(n === 0 ? 'title' : 'titleStatus', 'titleStatus')
       const el = fade(bodyLineEl({ ...l, part: 'titleStatus' }, above, p, x, r.isSelected))
-      if (l.settled) return settledLineEl(el, l.settled, above, p, isInert || l.settled !== r)
       return l.isHidden ? el.opacity(0) : el
     },
     el => panelFadeEl(r, m, p, el),
@@ -135,7 +135,9 @@ export function rowEl(r: RowBlock, p: Paint): Element {
             v_flex()
               .id(`form ${r.id}`)
               .when(swap !== null, e => swapFadeEl(swap, e))
-              .children(lines)
+              .children(lines.slice(0, 1))
+              .children(undoLineEls(shown, m, p, x, isInert || shown !== r))
+              .children(lines.slice(1))
               .children(over)
               .children(panelEl(r, shown, m, p, x, isInert, titleEnd)),
           ),
@@ -177,17 +179,22 @@ function ageFitOf(
   p: Paint,
 ): 'beside' | 'under' | 'measuring' | null {
   if (shown.age === null) return null
-  const swapFrom = p.motion.get(r.id)?.swap?.from ?? null
   const word = p.heights.widthOf(widestWordKey(r.id))
-  const isOneLine = !isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine
+  const isOneLine = !isOpenRow(r) && shortTitleOf(r, p.heights).isOneLine
   if (word === undefined || widestAge === undefined) return isOneLine ? null : 'measuring'
   const titleRoom = contentWidth(r, p) - rowColumns(r, p).text
 
   return word > titleRoom - INSET - widestAge + 0.5 ? 'under' : 'beside'
 }
 
-/** `el` fading with the row's form when its age or source changes (`isAgeSwapped`). */
-const ageSwappedEl = (swap: SwapMotion | null, el: Element): Element => (swap?.isAgeSwapped ? swapFadeEl(swap, el) : el)
+/**
+ * `el` fading with the row's form when its age or source changes (`isAgeSwapped`). An age that was hidden and shows in a
+ * row that keeps its form fades in.
+ */
+const ageSwappedEl = (swap: SwapMotion | null, el: Element): Element =>
+  swap?.isAgeSwapped
+    ? swapFadeEl(swap, el)
+    : el.opacity(1).transition('opacity', { duration: ENTER_FADE_MS, easing: 'ease-out' })
 
 /**
  * The source of a row, muted, on the line under its title. A session's name keeps to one line. A step it
@@ -355,7 +362,7 @@ function panelEl(
   const color = connectorColor(p.t, r.isSelected)
   const controlsTrunkTop = from.body.some(l => l.optionIds) ? 0 : OPEN_TRUNK_TOP_PT
   const isInert = isLeaving || from !== r
-  const actions = from.buttons.filter(b => !b.isOption && !(from.settled && isOnSettledLine(b)))
+  const actions = from.buttons.filter(b => !b.isOption && b !== undoOf(from))
   const warn = (gap: number, gapBelow: number, isOverAnswers: boolean) => {
     if (!isWarningDrawn(from, m, p)) return null
     const line = (text: string) =>

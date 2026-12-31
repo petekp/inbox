@@ -46,7 +46,7 @@ import {
   type TreePos,
   treeText,
   wrapped,
-  wrappedResult,
+  resultRows,
 } from './terminal-text'
 import { ago, cellWidth, clipLabel } from '../../core/domain/text'
 import { resultGlyph, runningMark } from '../../core/view/timing'
@@ -281,11 +281,7 @@ export function paneRowLines({
       return (cellWidth(end) < room ? end : '').padStart(room)
     }
     const filled = (line: string, color: string | undefined) =>
-      (cellWidth(line) <= b.width ? [line] : wrappedResult(line, b.width)).flatMap(l => [
-        '\n',
-        <Text color={color}>{l}</Text>,
-        toEdge(cellWidth(l)),
-      ])
+      resultRows(line, b.width).flatMap(l => ['\n', <Text color={color}>{l}</Text>, toEdge(cellWidth(l))])
     const age = side > 0 ? sideAge(row) : ''
 
     return (

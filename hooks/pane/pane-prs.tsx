@@ -29,7 +29,7 @@ import { prBlockActions } from '../../core/view/pr-tab'
 import { type DrawnPr, isDismissed } from '../../core/view/pr-views'
 import { DOT, type SettledState } from '../../core/view/rows'
 import { desktopTextPt } from './desktop-metrics'
-import { glued, partedLines, terminalSettledTitle } from './terminal-text'
+import { glued, partedLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import type { PanePrRows } from './pane-pr-rows'
 
@@ -102,21 +102,23 @@ export function panePrBlocks({
     const title = `${number}\u2002${pr.title}`
     const undo: PrPress | null = state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null
     const key = `settled-pr:${pr.ref}`
-    const drawTitle = (shown: string) => [
-      <Text key="number" color={prNumberColor}>
-        {shown.slice(0, number.length)}
-      </Text>,
-      shown.slice(number.length),
-    ]
+    const drawTitle = (shown: string, n: number) =>
+      n > 0
+        ? shown
+        : [
+            <Text key="number" color={prNumberColor}>
+              {number}
+            </Text>,
+            `\u2002${shown.slice(number.length + 1)}`,
+          ]
     if (look === 'desktop')
-      return section(desktopSettled({ id: prMarkId(pr.ref), title, state, undo }, { key, padY: 0 }, drawTitle))
-    const textCells = listColumns - 2
+      return section(
+        desktopSettled({ id: prMarkId(pr.ref), title, state, undo }, { key, padY: 0, hasSide: false }, drawTitle),
+      )
 
     return section(
       <Box key={key} paddingLeft={1}>
-        {settledContent(prMarkId(pr.ref), drawTitle(terminalSettledTitle(title, textCells)), state, undo, {
-          textCells,
-        })}
+        {settledContent({ title, state, undo }, { width: listColumns - 2 }, drawTitle)}
       </Box>,
     )
   }

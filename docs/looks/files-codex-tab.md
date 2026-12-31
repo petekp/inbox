@@ -26,8 +26,10 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-title-forms.ts` | Codex adapter. Which form of its title a row draws, where the lines only one form has start, and whether two forms draw the same words in the same places. |
 | `codex/src/tab-page-variables.ts` | Codex adapter. The shared spacing scale and motion lengths, set as the CSS variables the tab's styles read. |
 | `codex/src/tab-fold-all.ts` | Codex adapter. `toggleStatusFold` opens or shuts a Status fold, with `foldMotion`, its list's motion key. `foldAllHere` applies a fold-all to the tab's folds through each fold's own toggle, so each animates and saves as a single click would, and `clickFold` turns an Option-click on a fold into a fold-all. |
-| `codex/src/tab-title-cut.tsx` | Codex adapter. A row's title part, whose clamped form cuts the title at a word (`cutLine`), measured in a hidden copy at the part's width, and a settled row's title part, cut at a word to one line. |
-| `codex/src/tab-settled-line.tsx` | Codex adapter. A settled row's or PR's line: its title, then its result with Cancel or Undo at the end, beside the title when all three fit and on a line of their own when they do not. |
+| `codex/src/tab-title-cut.tsx` | Codex adapter. A row's title part, whose clamped form cuts the title at a word (`cutLine`), measured in a hidden copy at the part's width. |
+| `codex/src/tab-settled-line.tsx` | Codex adapter. A settled row's or PR's title, with its result beside it when both fit on one line, else under it. |
+| `codex/src/tab-settled-row.tsx` | Codex adapter. A row a press settled: its mark, its title and result, and the line of its Undo or Cancel. |
+| `codex/src/tab-undo-line.tsx` | Codex adapter. The line of a settled row's or PR's Cancel or Undo under its result, which fades out and then shuts once the button stops working on a row that stays. |
 | `codex/src/tab-title-tint.tsx` | Codex adapter. A row's title in a span whose tint a Web Animation fades from the clock's point, so a row drawn again mid-fade does not start over. |
 | `codex/src/tab-response.tsx` | Codex adapter. The arrow before what the person sent, as an icon a screen reader names, and a press's result whose words wrap after it. |
 | `codex/src/tab-motion-keys.ts` | Codex adapter. The motion keys of the Status page's rows, and which row draws the same line in the other list. |

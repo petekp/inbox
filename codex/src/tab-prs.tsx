@@ -1,7 +1,9 @@
 import { prNumberText } from '../../core/domain/forge'
 import { settledMark } from '../../core/view/rows'
 import { Sep } from './tab-parted'
-import { SettledLine, undoLook } from './tab-settled-line'
+import { SettledLine } from './tab-settled-line'
+import { TitlePart } from './tab-title-cut'
+import { UndoLine } from './tab-undo-line'
 import { bannerOf } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SettledState } from '../../core/view/rows'
@@ -25,7 +27,7 @@ import type { PrAction } from '../../core/view/pr-press'
 import type { PrView } from '../../types'
 import type { TabView as View } from './core'
 import { TAB_CONFIG } from './tab-config'
-import { tabState, drawnRows } from './tab-state'
+import { drawnRows } from './tab-state'
 import { errorOf, pressRow } from './tab-ui'
 import { isPrPressOut } from './tab-press'
 import type { Key, Row } from './tab-state'
@@ -62,9 +64,18 @@ function tabKey(rowId: string, a: PrAction): Key {
   }
 }
 
-function SettledPr({ pr, state, isGoing }: { pr: PrView; state: SettledState; isGoing: boolean }) {
+function SettledPr({
+  pr,
+  state,
+  isGoing,
+  isLeft = false,
+}: {
+  pr: PrView
+  state: SettledState
+  isGoing: boolean
+  isLeft?: boolean
+}) {
   const id = prMarkId(pr.ref)
-  const start = tabState.ui.undoSeen[id] ?? Date.now()
   const error = errorOf(id)
 
   return (
@@ -73,18 +84,23 @@ function SettledPr({ pr, state, isGoing }: { pr: PrView; state: SettledState; is
       <div class="content">
         <SettledLine
           title={
-            <span class="part what">
-              <span class="tone-prs">{prNumberText(pr.ref, pr.number)}</span> {pr.title}
-            </span>
+            <TitlePart
+              lead={prNumberText(pr.ref, pr.number)}
+              leadTone="prs"
+              title={pr.title}
+              tint={undefined}
+              isClamped
+            />
           }
           state={state}
-          button={{
-            start,
-            look: undoLook(id, state, start, isGoing),
-            isGoing,
-            onUndo: by => pressRow({ action: 'pr-undo', ref: pr.ref }, by),
-          }}
           error={error}
+        />
+        <UndoLine
+          id={id}
+          state={state}
+          isGoing={isGoing}
+          isLeft={isLeft}
+          onUndo={by => pressRow({ action: 'pr-undo', ref: pr.ref }, by)}
         />
       </div>
     </div>
@@ -189,7 +205,7 @@ function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; 
       </div>
       {b.leftSettled ? (
         <div class="pr-form-left" inert>
-          <SettledPr pr={b.pr} state={b.leftSettled} isGoing />
+          <SettledPr pr={b.pr} state={b.leftSettled} isGoing isLeft />
         </div>
       ) : null}
     </section>

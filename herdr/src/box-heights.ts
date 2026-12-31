@@ -11,6 +11,7 @@ import { padOf } from './paint-gaps'
 import type { Paint } from './paint-theme'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
 import { shortTitleOf } from './title-cut'
+import { undoDrop } from './undo-left'
 import { underId } from './under-line'
 import { warningBoxId, warningRise } from './warning-line'
 
@@ -21,7 +22,7 @@ import { warningBoxId, warningRise } from './warning-line'
  */
 export const titleHeightOf = (r: RowBlock, p: Paint): number | undefined => {
   const m = p.motion.get(r.id)
-  const rest = shortTitleOf(r, m?.swap?.from ?? null, p.heights).height
+  const rest = shortTitleOf(r, p.heights).height
   const measured = p.heights.get(titleId(r.id))
   if (!isOpenRow(r) && m?.isHeightHeld !== true) return p.heights.wasForming ? (measured ?? rest) : rest
 
@@ -63,7 +64,10 @@ export function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number 
 
   const rise = lineRise(b, p.now, p.heights) + addedRise(b, p.now, p.heights) + warningRise(b, m, p)
 
-  const drop = heldLineDrop(b, p.now, p.heights) + droppedDrop(b, p.now, p.heights)
+  const drop =
+    heldLineDrop(b, p.now, p.heights) +
+    droppedDrop(b, p.now, p.heights) +
+    undoDrop(id, m?.undoLeft ?? null, p.now, p.heights)
 
   const lead = b.lead ? LINE_PT : 0
 

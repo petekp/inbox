@@ -230,7 +230,7 @@ describe('schema=5 view projections', () => {
       },
     )
     const expiredBlock = expiredPr.prLines.find(b => b.id === `pr:${firstPr.ref}`)!
-    expect(expiredBlock.controls[0]).toMatchObject({ label: 'Undo', emphasis: 'normal', out: true, disabled: true })
+    expect(expiredBlock.controls).toEqual([])
 
     const activePr = blocks.find(line => line.id === 'pr:acme/visor#31')
     if (!activePr) throw new Error('Missing the PR with conflicts')
