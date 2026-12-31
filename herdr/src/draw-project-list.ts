@@ -192,7 +192,8 @@ export function drawProjectList(
   const away: readonly PutAway[] = putAway.rows
   const isSorting = isOpening || isReading
   const list = projectList(view, pageKey, { last: last.projects, isSorting, inUse, putAway: away })
-  const projects = isKeptOnly ? list.projects.filter(p => inUse.has(p.row.id)) : list.projects
+  const isStillUsed = (p: ListedProject) => !p.isOver && inUse.has(p.row.id)
+  const projects = isKeptOnly ? list.projects.filter(isStillUsed) : list.projects
   const blocks = projects.map(p => listedBlock(p, p.isOver ? overBlock(p) : rowOf(p, putAway, rows)))
   const waiting = projects.map(({ row }) => ({ id: row.id, sessionKey: sessionOf(row) }))
 
