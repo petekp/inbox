@@ -1,0 +1,52 @@
+use isMeasured, isReadable, statusSampleVersion, ViewerAck from "./model.contract"
+
+members App
+  state visibleStatus: string[] = []
+  state statusSample = ""
+  derive statusSampleKey = statusSampleVersion(inbox, selectedSession, listRoute)
+  state interaction = 0
+  state recentInput = false
+  mutation viewerAck as shape ViewerAck queue
+  state heartbeatQueued = false
+  task flushHeartbeat when heartbeatQueued and not pending(viewerAck)
+    after(1, renewViewer)
+  task heartbeat when connView.heartbeatActive
+    every(15000, renewViewer)
+  task viewerChanged when selectedSession != "" key=`${selectedSession}:${inSessions}:${disconnected}:${isVisible}:${isOnline}:${helpShown}:${nav.tab}:${heldReplies.join(",")}:${draftedReplies.join(",")}:${visibleStatus.join(",")}:${statusSample}`
+    after(1, renewViewer)
+  task activity when interaction > 0 key=interaction
+    after(1, interacted)
+  task quiet when recentInput key=interaction
+    after(1000, quiet, wait=scrollend)
+  task moving when recentInput and not selectedSession.startsWith("scope:")
+    every(500, renewViewer)
+  task statusVisibility when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown
+    every(5000, sampleStatus, wait=idle)
+  task statusChanged when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown and statusSample != statusSampleKey key=statusSampleKey
+    after(500, sampleStatus, wait=scrollend)
+  task statusMoved when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown and interaction > 0 key=`${interaction}:${viewport.width}`
+    after(500, sampleStatus, wait=scrollend)
+  action interacted
+    let startingInput = not recentInput
+    recentInput = true
+    if startingInput
+      sendHeartbeat(true)
+  action quiet
+    recentInput = false
+  action renewViewer
+    sendHeartbeat(recentInput)
+  action sendHeartbeat(listActive: bool)
+    if pending(viewerAck)
+      heartbeatQueued = true
+    else
+      heartbeatQueued = false
+      send viewerAck = heartbeat(selectedSession, isVisible and isOnline and not inSessions and not helpShown, nav.tab, heldReplies, draftedReplies, (nav.tab == "status" and matchingInbox and statusSample == statusSampleKey ? visibleStatus : []), inbox.updatedAt, time.epochAtZero + performanceNow(), listActive)
+  action sampleStatus
+    statusSample = statusSampleKey
+    let list = frame(`content-${listRoute}`)
+    let clear = frame(`clear-${listRoute}`)
+    let rows = frame(`content-${listRoute}-page`)
+    let first = max(list.y, clear.y)
+    let last = min(list.y + list.height, clear.y + clear.height)
+    let canRead = isMeasured(list) and isMeasured(clear) and isMeasured(rows)
+    visibleStatus = canRead ? inbox.statusRows.filter(s => isReadable(frame(`content-${listRoute}-status-${s.id}`), rows, first, last)).map(s => s.seen).flat() : []

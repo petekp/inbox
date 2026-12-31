@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto'
 import { HELPER_HEADER } from '../wire-schema'
 import { isCodeKnown, MAX_DEVICES, PAIR_CODE, tradeCode, type Trade } from './access-codes'
-import { enteredPage, notSavedPage, openAgainPage, pairPage, unreadablePage } from './access-pages'
+import { ENTER_SCRIPT, enteredPage, notSavedPage, openAgainPage, pairPage, unreadablePage } from './access-pages'
 import {
   checkSender,
   COOKIE,
@@ -32,13 +33,15 @@ export const json = (body: unknown, status = 200, extraHeaders: Record<string, s
     },
   })
 
+const PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+const ENTER_SCRIPT_HASH = createHash('sha256').update(ENTER_SCRIPT).digest('base64')
+
 const html = (body: string, status: number, headers: Record<string, string> = {}) =>
   new Response(body, {
     status,
     headers: {
       'cache-control': 'no-store',
-      'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+      'content-security-policy': PAGE_POLICY,
       'content-type': 'text/html; charset=utf-8',
       'referrer-policy': 'same-origin',
       'x-content-type-options': 'nosniff',
@@ -78,6 +81,7 @@ const isSecure = (entrance: Entrance) => entrance === 'private' && origin.starts
 
 const enterWith = (key: string, entrance: Entrance) =>
   html(enteredPage(), 200, {
+    'content-security-policy': `${PAGE_POLICY}; script-src 'sha256-${ENTER_SCRIPT_HASH}'`,
     'set-cookie': `${COOKIE}=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_SECONDS}${isSecure(entrance) ? '; Secure' : ''}`,
   })
 

@@ -1,5 +1,9 @@
 // The parts of the page that `app.ts` cannot reach, since Exact hides `document` and `navigator` from it.
 
+import { pointsPart, pointsPartEnded } from './points.js'
+import { pictureNear } from './points-edge.js'
+import { rowPressed } from './points-stage.js'
+
 /** The title or fold button that opens and closes what a click landed on, also for a click on the body of an open row. */
 const foldAt = (control, target) => {
   if (control) return control.hasAttribute('aria-expanded') ? control : null
@@ -14,7 +18,9 @@ const ignoreMovedClick = event => {
   if (!event.target?.closest) return
   const control = event.target.closest('button, a')
   const fold = foldAt(control, event.target)
-  const isLaterClick = event.detail > 1
+  // Quick presses on the page of a question's points are each meant for it.
+  const isOnPointsPage = event.target.closest('[data-testid="points"]') !== null
+  const isLaterClick = event.detail > 1 && !isOnPointsPage
   if (!isLaterClick) runBeganOn = fold
   const isSameFold = fold !== null && fold === runBeganOn
   const pressesNothing = !control && !fold
@@ -26,11 +32,18 @@ const ignoreMovedClick = event => {
 export function app() {
   // The browser adds the same listener once, however often Exact calls this.
   document.addEventListener('click', ignoreMovedClick, true)
+  document.addEventListener('click', rowPressed, true)
+  document.addEventListener('load', pictureNear, true)
 }
 
 export function appEnded() {
+  document.removeEventListener('load', pictureNear, true)
+  document.removeEventListener('click', rowPressed, true)
   document.removeEventListener('click', ignoreMovedClick, true)
 }
+
+export const element = pointsPart
+export const elementEnded = pointsPartEnded
 
 let isAgent = false
 export function connect({ agent }) {

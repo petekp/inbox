@@ -19,8 +19,21 @@
   "start_url": "/sessions",
   "display": "standalone",
   "env": ["API_BASE_URL"],
-  "data": ["helper"],
-  "hatches": { "preview": ["ios"] },
+  "data": ["helper", "at", "count", "turning", "typing", "leaving", "from", "label"],
+  "hatches": {
+    "preview": ["ios"],
+    "stage": ["web", "ios"],
+    "scrim": ["web", "ios"],
+    "card": ["web", "ios"],
+    "middle": ["web", "ios"],
+    "top": ["web", "ios"],
+    "foot": ["web", "ios"],
+    "pager": ["web", "ios"],
+    "dock": ["web", "ios"],
+    "flights": ["web", "ios"],
+    "back": ["web", "ios"],
+    "gone": ["web", "ios"]
+  },
   "app": {
     "id": "dev.inbox.prototype",
     "name": "Inbox"

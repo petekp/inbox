@@ -46,9 +46,19 @@ export const openAgainPage = () => page('This link has ended', `<p>It works once
 export const notSavedPage = () =>
   page('Inbox could not save this browser’s access', '<p>The helper’s log on this Mac says why.</p>')
 
+/**
+ * A script moves on, since Safari counts a page that a `refresh` replaced as one still behind Inbox. Exact reads that
+ * count, and would then undo its own Back without end.
+ */
+export const ENTER_SCRIPT = "location.replace('/')"
+
 /** What a browser shows for a moment once it has its key. */
 export const enteredPage = () =>
-  page('Opening Inbox', '<p><a href="/">Open Inbox</a></p>', '<meta http-equiv="refresh" content="0;url=/">')
+  page(
+    'Opening Inbox',
+    `<p><a href="/">Open Inbox</a></p><script>${ENTER_SCRIPT}</script>`,
+    '<noscript><meta http-equiv="refresh" content="0;url=/"></noscript>',
+  )
 
 /** The page `bun run open` saves and opens, which posts `code` to the helper at `helper`. */
 export const openingPage = (helper: string, code: string) =>

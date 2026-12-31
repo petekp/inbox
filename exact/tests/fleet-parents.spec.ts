@@ -397,7 +397,7 @@ test('All names a live Herdr session whose published inbox says its host is not 
   const published = {
     ...{ binding, projectFolder: 'inbox', canPublish: true, session: read.session, envelope: read.envelope },
     ...{ view: sessionView(read.session, 10_000, 0), versions: new Map(), allowed: new Map() },
-    snapshot: { asks: [], findings: [] },
+    snapshot: { points: { sessions: [], rows: [] }, asks: [], findings: [] },
   }
   publishedView = published as unknown as CurrentView
 

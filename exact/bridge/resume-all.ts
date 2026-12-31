@@ -13,8 +13,9 @@ import {
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
 import { atomicWrite, publicReceipt, type Receipt, type SavedReceipt } from './receipt-store'
-import { NO_VIEWER_FILE, toneColor } from './row-view'
-import type { ScopedActionTarget } from './scoped-actions'
+import { NO_VIEWER_FILE } from './device-effects'
+import { toneColor } from './row-view'
+import type { ScopedActionTarget } from './scoped-targets'
 
 type Group = Result<'loadInbox'>['askGroups'][number]
 type Row = Group['rows'][number]

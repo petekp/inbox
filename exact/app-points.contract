@@ -1,0 +1,189 @@
+use draftFor, Draft, Receipt from "./model.contract"
+use holdsScopedRow from "./model.contract"
+use PictureHere, PointsMove, PointsMoved, PointsPage, PointsPress, PointsReply, PointsRowNow, RowPoints, SavedPoints from "./points-model.contract"
+
+// The page of a question's points. The shared controller runs on this device, in `movePoints`, which answers at once.
+members App
+  resource savedPoints = loadPoints() as shape SavedPoints else empty()
+  mutation pointsMoved as shape PointsMoved queue
+  mutation pointsStored as shape Receipt queue
+  // The helper's time less this device's, since the times that the shared controller reads come from the helper.
+  state pointsSkew = 0
+  // The helper's time that `pointsSkew` was last set from.
+  state pointsServerNow = 0
+  state isPointsRestored = false
+  state pointsAsked = ""
+  state savedPointsBook = ""
+  derive pointsBook = match pointsMoved { case some(r) => r.book, case none => savedPoints.book }
+  derive pointsRows = match pointsMoved { case some(r) => r.rows, case none => [] }
+  derive pointsReplies = match pointsMoved { case some(r) => r.replies, case none => [] }
+  derive pointsWait = match pointsMoved { case some(r) => r.isWaiting, case none => false }
+  derive openPoints = match pointsMoved { case some(r) => r.page, case none => PointsPage(session="", id="", title="", points=[], at=0, isBefore=false, sendLabel="", canSend=false, allGoodLabel="", canSendAllGood=false, note="") }
+  derive isPointsOpen = openPoints.id != ""
+  // A page that closes still draws what it showed last.
+  state leavingPoints: PointsPage[] = []
+  state isPointsGone = true
+  // "All good" fades out with its last words, once each point has an answer.
+  state keptAllGood = ""
+  derive drawnPoints = isPointsOpen ? openPoints : match leavingPoints.at(0) { case some(p) => p, case none => openPoints }
+  derive rowPoints = inbox.points.rows.map(r => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => RowPoints(row=r.row, count=n.count, sending=n.sending))).flat()
+  derive draftedPoints = pointsRows.filter(n => n.isDrafted)
+  derive heldPoints = pointsRows.filter(n => n.isDrafted or (isPointsOpen and n.session == openPoints.session and n.id == openPoints.id))
+  // A page of several sessions has each session's questions under row ids of its own.
+  derive scopedPointsRows = matchingInbox ? inbox.points.rows.filter(r => holdsScopedRow(inbox, r.row)) : []
+  derive pointsHeld = heldPoints.filter(n => n.session == selectedSession).map(n => n.id).concat(scopedPointsRows.filter(r => heldPoints.filter(n => n.session == r.session and n.id == r.id).length > 0).map(r => r.row))
+  derive pointsDrafted = draftedPoints.filter(n => n.session == selectedSession).map(n => n.id).concat(scopedPointsRows.filter(r => draftedPoints.filter(n => n.session == r.session and n.id == r.id).length > 0).map(r => r.row))
+
+  // The pictures of the question whose page is open, else of the one that is open in the list, so they are here by then.
+  derive pointsNear = inbox.points.rows.filter(r => isPointsOpen ? r.session == openPoints.session and r.id == openPoints.id : r.row == selected or r.row == statusOpenAsk or r.row == openListed)
+  derive rowPictureNames = match first(pointsNear) { case some(r) => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => n.pictures).flat(), case none => [] }
+  // A question closed elsewhere leaves the lists before its page has closed, and the page still draws its pictures.
+  derive pagePictureNames = isPointsOpen or not isPointsGone ? drawnPoints.points.map(p => [p.picture, p.beforePicture]).flat().filter(n => n != "") : []
+  derive pointPictureNames = rowPictureNames.concat(pagePictureNames.filter(n => not rowPictureNames.includes(n)))
+  resource pointPictures = loadPointPicture(name) for name in pointPictureNames as shape PictureHere
+
+  action movePointsBy(move: PointsMove)
+    if isPointsOpen
+      leavingPoints = [openPoints]
+      isPointsGone = false
+      if openPoints.allGoodLabel != ""
+        keptAllGood = openPoints.allGoodLabel
+    send pointsMoved = movePoints(inbox.points.sessions, move, time.epochAtZero + performanceNow() + pointsSkew)
+  action movePage(type: string, name: string, text: string, isOn: bool)
+    movePointsBy(PointsMove(type=type, session=openPoints.session, id=openPoints.id, name=name, text=text, isOn=isOn, pressId=0))
+
+  // Set apart from the moves that read it, since a move reads the clock as it was before its own changes.
+  derive isPointsClockDue = matchingInbox and inbox.serverNow != pointsServerNow and (inbox.connected or pointsServerNow == 0)
+  task pointsClock when isPointsClockDue key=`${inbox.serverNow}`
+    after(1, setPointsClock)
+  action setPointsClock
+    if isPointsClockDue
+      pointsServerNow = inbox.serverNow
+      pointsSkew = inbox.serverNow - time.epochAtZero - performanceNow()
+  derive isPointsRestoreDue = not isPointsRestored and pointsServerNow > 0 and matchingInbox and (current(savedPoints) or failed(savedPoints)) and not pending(savedPoints)
+  task pointsRestored when isPointsRestoreDue
+    after(1, restorePoints)
+  action restorePoints
+    if isPointsRestoreDue
+      isPointsRestored = true
+      savedPointsBook = savedPoints.book
+      movePointsBy(PointsMove(type="restore", session="", id="", name="", text=savedPoints.book, isOn=false, pressId=0))
+  derive pointsVersion = inbox.points.sessions.map(s => `${s.session}:${s.version}`).join(" ")
+  task pointsRead when isPointsRestored and matchingInbox key=`${selectedSession} ${pointsVersion}`
+    after(1, readPoints)
+  task pointsWaited when isPointsRestored and matchingInbox and pointsWait
+    every(1000, readPoints)
+  action readPoints
+    if isPointsRestored and matchingInbox
+      movePointsBy(PointsMove(type="read", session="", id="", name="", text="", isOn=false, pressId=0))
+      if failed(pointPictures)
+        refresh pointPictures
+  task pointsChanged when isPointsRestored and pointsBook != savedPointsBook key=pointsBook
+    after(250, storePoints)
+  action storePoints
+    savedPointsBook = pointsBook
+    send pointsStored = savePoints(pointsBook)
+  task pointsUnsaved when failed(pointsStored)
+    every(5000, storePoints)
+
+  // A press on the button of a question's row, before the saved answers are read or after.
+  action openPointsOf(row: string)
+    match first(inbox.points.rows.filter(r => r.row == row))
+      case some(r)
+        if isPointsRestored
+          pointsAsked = ""
+          isPointsGone = false
+          startPointsPage()
+          movePointsBy(PointsMove(type="open-points", session=r.session, id=r.id, name="", text="", isOn=false, pressId=0))
+          refresh pointPictures
+        else
+          pointsAsked = row
+      case none
+        pointsAsked = ""
+  task pointsReady when isPointsRestored and pointsAsked != ""
+    after(1, openAskedPoints)
+  action openAskedPoints
+    openPointsOf(pointsAsked)
+
+  // The presses that send answers or take them back go through the one slot of every other press.
+  state pointsSent: string[] = []
+  state pointsOut: PointsPress[] = []
+  derive isPointsCancelOut = pointsOut.filter(p => p.action == "undo").length > 0
+  state pointsOutKey = ""
+  state pointsUndoKey = ""
+  // The keys of the sends that another press took the slot from. The reason one of them was refused shows until the next press.
+  state pointsLeft: string[] = []
+  state pointsError = ""
+  state pointsErrorSession = ""
+  derive pointsDue = (match pointsMoved { case some(r) => r.presses, case none => [] }).filter(p => not pointsSent.includes(`${p.session}:${p.id}`))
+  task pointsSend when pointsDue.length > 0 and not isPressOut key=pointsDue.map(p => `${p.session}:${p.id}`).join(" ")
+    after(1, sendPointsPress)
+  action sendPointsPress
+    match first(pointsDue)
+      case some(p)
+        let rows = inbox.points.rows.filter(r => r.session == p.session and r.id == p.row)
+        let isUndo = p.action == "undo"
+        let key = isUndo ? pointsUndoKey : rows.map(r => r.key).filter(k => k != "").slice(0, 1).join("")
+        let row = rows.map(r => r.row).slice(0, 1).join("")
+        pointsSent = pointsSent.slice(-20).concat([`${p.session}:${p.id}`])
+        if disconnected
+          settlePoints(p, "Reconnect to send. Your reply is kept.", false)
+        else if key == ""
+          settlePoints(p, "This item changed. Your draft is kept.", false)
+        else if not isPressOut
+          releasePointsPress()
+          pointsOut = [p]
+          pointsOutKey = key
+          startPress(key, row)
+          send sent = press(selectedSession, key, p.text, row, "", "", isUndo, 0)
+      case none
+        pointsUndoKey = ""
+  action settlePoints(p: PointsPress, error: string, isUnconfirmed: bool)
+    movePointsBy(PointsMove(type="press-settled", session=p.session, id=p.row, name="", text=error, isOn=isUnconfirmed, pressId=p.id))
+  // Another press took the slot while this one still waits, so the row says how the answers ended.
+  derive isPointsSlotTaken = pointsOut.length > 0 and submittedKey != pointsOutKey
+  task pointsSlotTaken when isPointsSlotTaken
+    after(1, releasePointsPress)
+  action releasePointsPress
+    match first(pointsOut)
+      case some(p)
+        pointsOut = []
+        pointsLeft = pointsLeft.slice(-20).concat([pointsOutKey])
+        settlePoints(p, "", true)
+      case none
+        pointsOut = []
+  // Runs when the press in the slot ends, whichever it was.
+  action endPointsPress(error: string, isUnconfirmed: bool)
+    match first(pointsOut)
+      case some(p)
+        pointsOut = []
+        settlePoints(p, error, isUnconfirmed)
+      case none
+        pointsUndoKey = ""
+        if error != "" and pointsLeft.includes(submittedKey)
+          pointsError = error
+          pointsErrorSession = submittedSession
+  // Takes back the answers of a question's row, whose page then opens again where it was.
+  action takeBackPoints(key: string, row: string)
+    match first(inbox.points.rows.filter(r => r.row == row))
+      case some(r)
+        pointsUndoKey = key
+        movePointsBy(PointsMove(type="undo", session=r.session, id=r.id, name="", text="", isOn=false, pressId=0))
+      case none
+        pointsUndoKey = ""
+
+  // A question that lost its points takes the comments as the words of its reply.
+  task pointsRepliesKept when pointsReplies.length > 0 and draftsLoaded key=pointsReplies.map(r => `${r.session}:${r.id}`).join(" ")
+    after(1, keepPointsReply)
+  action keepPointsReply
+    match first(pointsReplies)
+      case some(r)
+        let id = `${r.session}:${r.id}`
+        let kept = draftFor(drafts, id)
+        let text = [kept.text, r.text].filter(t => t.trim() != "").join("\n")
+        let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision + 1, id=id, row=r.id, session=r.session, title=r.title, key="", version="", start="", text=text)])
+        drafts = nextDrafts
+        send stored = saveDrafts(nextDrafts)
+        movePointsBy(PointsMove(type="reply-kept", session=r.session, id=r.id, name="", text="", isOn=false, pressId=0))
+      case none
+        pointsAsked = pointsAsked

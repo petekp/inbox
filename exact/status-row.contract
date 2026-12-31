@@ -2,6 +2,7 @@ use ActionPill from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use ClampedInlineText from "./inline-text.contract"
 use Row, StatusAction, StatusLine from "./model.contract"
+use RowPoints from "./points-model.contract"
 use VisualPr from "./visual.contract"
 use PrNumber from "./pr-number.contract"
 use RowPanel from "./row-panel.contract"
@@ -74,6 +75,7 @@ component StatusRowView
     session: string
     disconnected: bool
     localActive: bool
+    rowPoints: RowPoints[]
     submittedKey: string
     isSendingRow: bool
     onChoose: action
@@ -123,7 +125,7 @@ component StatusRowView
   derive stepLayout = isLooseStep ? rowLayout(reduced, holds) : "none"
   derive nameColor = s.kind == "ask" ? s.color : s.level == "faint" ? "ink.faint" : s.isMutedName ? "ink.muted" : "ink.primary"
   view
-    column id=`${prefix}-status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) overflow=(s.ask != "" ? "hidden" : "visible")
+    column id=`${prefix}-status-${s.id}` testId=`status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) overflow=(s.ask != "" ? "hidden" : "visible")
       :hover
         box-shadow="none"
       :active
@@ -200,4 +202,4 @@ component StatusRowView
                       ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and (readOnly or (isSendingRow and a.key == submittedKey)))), held=pending, dimmed=false, testId="", onPress=onItem(a))
               for panel in asks.filter(r => open and r.state != "settled") key=panel.id
                 column margin-left=-24 -exact-exit-animation=rowExit(reduced)
-                  RowPanel(panel=panel, opening=opening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == panel.id), replyArriving=replyArriving, replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+                  RowPanel(panel=panel, opening=opening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == panel.id), replyArriving=replyArriving, replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
