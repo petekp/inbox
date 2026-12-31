@@ -172,7 +172,7 @@ export type RowBlock = {
   /** The nesting connectors beside the row, as a Status line's `tree`. */
   tree?: TreeStroke[]
   mark: Mark | null
-  /** On an empty tab, the project it waits in, whose line takes the row's first line, with the mark. Its title shows under it while the row is open. */
+  /** On an empty tab, the icon of the project it waits in, in the mark's place. */
   icon?: ProjectIcon
   gapAbove?: number
   /** A dismissed PR's form: no mark column, so its title, lines and buttons start where the open PR's title does. */
