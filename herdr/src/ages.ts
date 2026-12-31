@@ -1,4 +1,5 @@
 import { AWAY_CALL_EVERY_MS, AWAY_CALL_LIMIT_MS } from '../../core/domain/away-note'
+import { pressesOf } from '../../core/domain/kept-presses'
 import { AWAY_MS, leftAtOf } from '../../core/domain/presence'
 import { ago } from '../../core/domain/text'
 import { rowAgeAt } from '../../core/view/feedback'
@@ -52,15 +53,22 @@ export const hasRowAgeTurned = (times: readonly number[], since: number, now: nu
 /** When a text of the Status page changes on the clock alone by `end`, beside its ages and the times `readWakeAt` gives. */
 function limitsOf(s: Session, end: number): number[] {
   const { back, awayNote } = s.presence
-  const { children = [], look = null } = s.ledger.overview ?? {}
+  const { children = [], subjects = [], milestones = [], look = null } = s.ledger.overview ?? {}
   const leftAt = leftAtOf(s)?.at
   const calls = [back?.note?.call, awayNote?.call].flatMap(call => call?.askedAt ?? [])
   const cameBackAts = [back?.endedAt, look?.startedAt].flatMap(at => at ?? [])
+  const presses = Object.values(s.lastActions).flatMap(pressesOf)
+  // The clock of the machine that saved the session can be ahead of this one, so a saved time can be still to come.
+  const savedAts = [...presses.map(p => p.at), ...[...subjects, ...milestones].map(x => x.changedAt)]
+  const cancelEndsAts = presses.flatMap(({ delivery }) => (delivery?.state === 'held' ? delivery.until : []))
 
   return [
     startOfDay(end),
+    ...cancelEndsAts,
+    ...savedAts,
+    ...cameBackAts,
     ...children.flatMap(c => [c.startedAt, c.endedAt ?? []].flat()),
-    ...(leftAt === undefined ? [] : [leftAt + AWAY_MS]),
+    ...(leftAt === undefined ? [] : [leftAt, leftAt + AWAY_MS]),
     ...[...calls, ...cameBackAts].map(at => at + AWAY_CALL_LIMIT_MS),
     ...calls.map(at => at + AWAY_CALL_EVERY_MS),
   ]

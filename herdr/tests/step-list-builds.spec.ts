@@ -1,5 +1,8 @@
 import { beforeEach, expect, mock, test } from 'bun:test'
-import { allOf } from './gpui-stand-in'
+import { choiceId } from '../../core/domain/choices'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { ROW_COPY } from '../../core/view/rows'
+import { allOf, sessionFiles } from './gpui-stand-in'
 
 const sessionView = await import('../../core/view/session-view')
 const screen = await import('../src/screen')
@@ -23,11 +26,12 @@ mock.module('../src/screen', () => ({
   },
 }))
 
-const { LEAD, later, openedOn, paintPage, reread, startedAfresh, toTab } = await import('./agents')
+const { LEAD, fileOf, later, now, openedOn, paintPage, pathOf, reread, startedAfresh, toTab } = await import('./agents')
 type Panel = Awaited<ReturnType<typeof openedOn>>
 
 const MOVE_MS = 1_200
 const FRAME_MS = 100
+const HELD_MS = 4_000
 
 beforeEach(startedAfresh)
 
@@ -67,6 +71,36 @@ test("a fold on a coordinator's Status builds its view and step list at most onc
 
   expect(steps).toBeLessThanOrEqual(1)
   expect(views).toBeLessThanOrEqual(1)
+})
+
+test("a coordinator's kept Status drops Cancel once the reply to a choice is due to go", async () => {
+  const panel = await statusOfLead()
+  const file = JSON.parse(fileOf(LEAD, now()))
+  const choice = { at: now(), what: 'Photos stay out', why: '' }
+  file.remoteActions = RESUMING_REMOTE_ACTIONS
+  file.session.ledger.overview.decided = [choice]
+  file.session.lastActions[choiceId(choice)] = {
+    kind: 'talk',
+    action: 'type',
+    text: 'Reply',
+    reply: 'Keep them',
+    at: now(),
+    delivery: { state: 'held', message: 'Keep them', until: now() + HELD_MS, by: null },
+  }
+  sessionFiles.set(pathOf(LEAD), JSON.stringify(file))
+  await reread(panel)
+  const cancels = () => {
+    paintPage(panel)
+    return panel.panel.blocks.flatMap(b =>
+      b.kind === 'since' ? b.decided.flatMap(c => c.buttons.filter(k => k.label === ROW_COPY.cancel)) : [],
+    )
+  }
+  drawFor(panel, MOVE_MS)
+  const held = cancels().length
+  later(HELD_MS - MOVE_MS)
+
+  expect(held).toBeGreaterThan(0)
+  expect(cancels()).toEqual([])
 })
 
 test('a page that loads an unchanged file builds no view', async () => {

@@ -28,12 +28,12 @@ export type Work = WorkSource & {
 }
 
 /** `linksOf` with each answer kept, for one page. */
-function keptById<T extends { id: string }, L>(linksOf: (one: T) => L): (one: T) => L {
-  const kept = new Map<string, L>()
+function keptForEach<T, L>(linksOf: (one: T) => L): (one: T) => L {
+  const kept = new Map<T, L>()
 
   return one => {
-    const links = kept.get(one.id) ?? linksOf(one)
-    kept.set(one.id, links)
+    const links = kept.get(one) ?? linksOf(one)
+    kept.set(one, links)
     return links
   }
 }
@@ -43,7 +43,7 @@ export function workOf(source: WorkSource): Work {
   const serving = byKey(o.subjects, x => (x.into === null ? o.serves[x.id] : null))
   const children = byKey(o.children, c => c.subjectId)
   const servingOf = (m: Milestone) => serving.get(m.id) ?? []
-  const linksOfWork = keptById((x: Subject) =>
+  const linksOfWork = keptForEach((x: Subject) =>
     subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id)),
   )
   const openPrs = { ...targets, endedPrs: [], findings: [] }
@@ -51,7 +51,7 @@ export function workOf(source: WorkSource): Work {
     const holding = prsHolding(o, x.id)
     return holding.length === 0 ? [] : linksOf({ name: '', text: '' }, openPrs, holding)
   }
-  const stepLinksOf = keptById((m: Milestone) => {
+  const stepLinksOf = keptForEach((m: Milestone) => {
     const work = servingOf(m)
     const all = [
       ...linksOf(m, targets, prsHolding(o, m.id)),
