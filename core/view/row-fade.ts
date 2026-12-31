@@ -106,13 +106,14 @@ export type FadeStep = { to: number; ms: number; isEasedIn?: true; name?: typeof
 const spaceRestMs = (height: number, from: SpringState): number => (springFrames(from, height).length - 1) * FRAME_MS
 
 /**
- * How a row's panel fades back in when the row opens again while it closes: in one fade from the `opacity` it shows, which
- * starts at once and never holds. While its space, opening to `height` px from `from`, is short of open, the fade ends
+ * How a row's panel fades back in when the row opens again while it closes, from the `opacity` it shows and starting at
+ * once. It takes one fade, or two when it draws with a long title's lower lines. While its space, opening to `height` px from `from`, is short of open, the fade ends
  * as the space comes to rest, and lasts at least `ENTER_FADE_MS`. A panel that shows under `CUT_OPACITY` then eases in,
  * so it stays faint while the growing edge cuts its lowest lines for as much of that time as the curve allows. A panel in
  * a space already open fades to full over `ENTER_FADE_MS`. `titleOpensMs` is how long the box of a title whose lower
  * lines fade with the panel takes to be nearly open. When that one fade would pass `CUT_OPACITY` sooner, the panel
- * eases in to `FAINT_OPACITY` until both spaces are nearly open, then fades to full, so neither edge cuts a line.
+ * eases in to `FAINT_OPACITY`, or stays at what it shows if that is more, until both spaces are nearly open. It then
+ * fades to full, so neither edge cuts a line.
  */
 export function turnBackFades(height: number, from: SpringState, opacity: number, titleOpensMs = 0): FadeStep[] {
   const opensMs = enterDelayMs(height, from)
