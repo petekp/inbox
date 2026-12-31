@@ -385,7 +385,8 @@ export async function selectedView(
 ): Promise<Result<'loadInbox'>> {
   const targetId = id || (await sessionDirectory()).defaultId
   const page = { id: targetId, viewer, openRow }
-  const visit = visitTo(page, Date.now())
+  const folds = JSON.stringify([preferences.folds, preferences.collapsed, openRow])
+  const visit = visitTo({ ...page, folds }, Date.now())
   const listed = async () => {
     if (!discoveredOnce) await sessionDirectory().catch(() => undefined)
     return { herdrEntries: entries, metaById, terminals: latestTerminals }

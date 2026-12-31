@@ -3,20 +3,52 @@ import { LEFT_MS } from './project-list'
 
 type Tab = 'asks' | 'findings'
 
-/** What a device showed on a page of several sessions since it came there. */
-export type PageVisit = { pageId: string; orders: Map<Tab, ShownOrder>; at: number }
+/**
+ * What a device showed on a page of several sessions since it came there. `at` is its last read. `touchedAt` is when
+ * the person last used the page or had a reply open there, as far as the helper hears of it, or when the visit began.
+ */
+export type PageVisit = {
+  pageId: string
+  orders: Map<Tab, ShownOrder>
+  at: number
+  touchedAt: number
+  folds: string | undefined
+}
+
+/** A page left on screen reads on, so a visit without a touch for this long gives way to a new one. */
+const UNTOUCHED_MS = 600_000
 
 const visits = new Map<string, PageVisit>()
 
-/** The visit of device `viewer` to page `id`: the one under way, or a new one when it was on another page or had left. */
-export function visitTo({ id, viewer }: { id: string; viewer: string }, now: number): PageVisit {
-  for (const [key, { at }] of visits) if (now - at > LEFT_MS) visits.delete(key)
+/**
+ * The visit of device `viewer` to page `id`: the one under way, or a new one when it was on another page, had left or
+ * was not touched for long. `folds` is what the person has folded and opened there, when the read gives it.
+ */
+export function visitTo({ id, viewer, folds }: { id: string; viewer: string; folds?: string }, now: number): PageVisit {
   const last = visits.get(viewer)
-  const visit = last?.pageId === id ? last : { pageId: id, orders: new Map(), at: now }
+  const isTouched = last?.folds !== undefined && folds !== undefined && last.folds !== folds
+  if (last && isTouched) last.touchedAt = now
+  for (const [key, { at, touchedAt }] of visits)
+    if (now - at > LEFT_MS || now - touchedAt > UNTOUCHED_MS) visits.delete(key)
+  const kept = visits.get(viewer)
+  const isSamePage = kept?.pageId === id
+  const visit = isSamePage ? kept : { pageId: id, orders: new Map(), at: now, touchedAt: now, folds }
   visit.at = now
+  visit.folds = folds ?? visit.folds
   if (viewer !== '') visits.set(viewer, visit)
 
   return visit
+}
+
+/** Notes that the person at device `viewer` uses page `id`, or has a reply open or unsent there. */
+export function usedBy({ id, viewer }: { id: string; viewer: string }, now: number): void {
+  const visit = visits.get(viewer)
+  if (visit?.pageId === id) visit.touchedAt = now
+}
+
+/** Notes a press on page `id`. It may not say which device made it, so it counts for each one there. */
+export function pressedOn(id: string, now: number): void {
+  for (const visit of visits.values()) if (visit.pageId === id) visit.touchedAt = now
 }
 
 /**

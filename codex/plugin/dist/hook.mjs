@@ -470,6 +470,17 @@ var isMessagePress = (press) => press.kind !== "local";
 var messagePressOf = (last, action) => pressesOf(last).find((press) => press.action === action && isMessagePress(press));
 var handOffPressOf = (last) => pressesOf(last).find((press) => press.kind === "handoff");
 var isFailedPress = ({ delivery, result }) => delivery?.state === "failed" || result?.state === "failed";
+function byItself(press) {
+  const { explanation: _shown, reviewAskedAt: _asked, earlierSends: _sends, priorReply: _reply, ...own } = press;
+  return own;
+}
+function pressesToKeep(previous, { kind, action }) {
+  const isNewLocal = kind === "local";
+  const isReplaced = (press) => press.action === action && (!isNewLocal || press.kind === "local");
+  const isOver = (press) => isFailedPress(press) && (!isNewLocal || press.kind === "local");
+  const canStay = (press) => press.kind !== "mark" && !isReplyAction(press.action);
+  return pressesOf(previous).filter((press) => canStay(press) && !isReplaced(press) && !isOver(press)).map(byItself).toReversed();
+}
 var keptOn = (presses) => presses.length > 0 ? { earlierPresses: presses } : {};
 function lastOfKept(presses = []) {
   const newest2 = presses.findLast(isMessagePress) ?? presses.at(-1);
@@ -2205,6 +2216,7 @@ async function sshHostnameIn(run2, folder, alias) {
 }
 
 // ../core/domain/gh.ts
+var candidatesOf = (name) => [name, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`];
 var GH_TIMEOUT_MS = 2e4;
 var UNSTARTABLE_CODE = -1;
 var TIMED_OUT_CODE = -2;
@@ -2283,6 +2295,42 @@ function gitlabRepoOf(url, known) {
   const bare = remote.host.replace(/:\d+$/, "");
   const host = known.hosts.has(bare) ? remote.host : remote.isSsh ? known.ssh.get(bare) : void 0;
   return host ? `${host}/${remote.path}` : null;
+}
+function ghFinder(exec, name = "gh") {
+  let found = null;
+  return {
+    find: async () => {
+      if (found) return found;
+      for (const candidate of candidatesOf(name)) {
+        const r = await exec([candidate, "--version"], { cwd: "/", timeoutMs: 5e3 });
+        if (r.code !== UNSTARTABLE_CODE) {
+          found = candidate;
+          return found;
+        }
+      }
+      return null;
+    },
+    forget: () => {
+      found = null;
+    }
+  };
+}
+function ghIn(exec, bin, cwd, onUnstartable) {
+  return async (args) => {
+    const r = await exec([bin, ...args], { cwd: cwd || "/", timeoutMs: GH_TIMEOUT_MS });
+    if (r.code === UNSTARTABLE_CODE) onUnstartable();
+    return { exitCode: r.code, stdout: r.stdout, stderr: r.stderr };
+  };
+}
+var DETACHING_STATE = ["rebase-merge", "rebase-apply", "BISECT_LOG"];
+async function isDetachedOnPurpose(program) {
+  const dir = await program("git")(["rev-parse", "--absolute-git-dir"]);
+  const gitDir = dir.exitCode === 0 ? dir.stdout.trim() : "";
+  if (gitDir === "") return null;
+  const listed = await program("ls")(["-a", gitDir]);
+  if (listed.exitCode !== 0) return null;
+  const names = new Set(listed.stdout.split("\n").map((name) => name.trim()));
+  return DETACHING_STATE.some((name) => names.has(name));
 }
 
 // ../core/domain/pr-refs.ts
@@ -2398,6 +2446,7 @@ function parseRef(ref) {
 }
 
 // ../core/domain/mr-query.ts
+var MRS_PER_QUERY = 2;
 var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
   id resolvable resolved
   notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
@@ -2415,6 +2464,351 @@ var MR_FIELDS = `fragment MrFields on MergeRequest {
   discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
 }
 ${DISCUSSION_FIELDS}`;
+var repoAlias = (n) => `r${n}`;
+var mrAlias = (n) => `p${n}`;
+function mrsQuery(refs) {
+  const projects = /* @__PURE__ */ new Map();
+  for (const ref of refs) {
+    const { repo } = parseRef(ref);
+    projects.set(repo, [...projects.get(repo) ?? [], ref]);
+  }
+  const fields = [...projects.entries()].map(([repo, projectRefs], n) => {
+    const mrs = projectRefs.map(
+      (ref) => `${mrAlias(refs.indexOf(ref))}: mergeRequest(iid: ${JSON.stringify(parseRef(ref).number)}) { ...MrFields }`
+    );
+    return `${repoAlias(n)}: project(fullPath: ${JSON.stringify(gitlabParts(repo).path)}) { ${mrs.join(" ")} }`;
+  });
+  return `query { viewer: currentUser { username } ${fields.join(" ")} }
+${MR_FIELDS}`;
+}
+var msOf = (iso) => {
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(ms) && ms > 0 ? ms : void 0;
+};
+var STATES2 = { opened: "OPEN", locked: "OPEN", merged: "MERGED", closed: "CLOSED" };
+function bucket(job) {
+  const status = (job.status ?? "").toUpperCase();
+  if (status === "SUCCESS") return "pass";
+  if (status === "FAILED") return job.allowFailure ? "pass" : "fail";
+  if (status === "CANCELED" || status === "CANCELING") return job.allowFailure ? "skip" : "cancelled";
+  if (status === "SKIPPED" || status === "MANUAL") return "skip";
+  return "pending";
+}
+var pipelineNumber = (id) => /(\d+)$/.exec(id ?? "")?.[1];
+function checksOf(node, host) {
+  const run2 = pipelineNumber(node.headPipeline?.id);
+  const origin = /^https?:\/\/[^/]+/.exec(node.webUrl ?? "")?.[0] ?? `https://${host}`;
+  return (node.headPipeline?.jobs?.nodes ?? []).map((job) => {
+    const startedAt = msOf(job.startedAt);
+    const finishedAt = msOf(job.finishedAt);
+    return {
+      name: job.name ?? "job",
+      bucket: bucket(job),
+      url: job.webPath ? `${origin}${job.webPath}` : null,
+      ...run2 ? { run: run2 } : {},
+      ...startedAt ? { startedAt } : {},
+      ...finishedAt ? { finishedAt } : {}
+    };
+  });
+}
+function threadsOf2(node, viewer) {
+  const headAt = Date.parse(node.commits?.nodes?.[0]?.committedDate ?? "") || null;
+  return (node.discussions?.nodes ?? []).filter((d) => d.resolvable && !d.resolved && d.notes.nodes[0]?.system !== true).map((d) => {
+    const first = d.notes.nodes[0];
+    const last = d.notes.count > 1 ? d.last.nodes[0] : void 0;
+    const reply = last ? {
+      author: last.author?.username ?? "ghost",
+      body: last.body.trim(),
+      url: last.url ?? "",
+      at: Date.parse(last.createdAt ?? "") || null
+    } : null;
+    const position = first?.position ?? null;
+    const isOutdated = position !== null && !!node.diffHeadSha && position.diffRefs?.headSha !== node.diffHeadSha;
+    const isAnsweredSince = reply !== null && reply.author !== viewer && (headAt === null || reply.at === null || reply.at > headAt);
+    return {
+      id: d.id,
+      author: first?.author?.username ?? "ghost",
+      reply,
+      isWaiting: (reply?.author ?? first?.author?.username) !== viewer,
+      isOutdated,
+      isLinesChanged: isOutdated && !isAnsweredSince,
+      path: position?.filePath ?? "",
+      line: position ? position.newLine ?? position.oldLine : null,
+      body: (first?.body ?? "").trim(),
+      url: first?.url ?? "",
+      at: Date.parse(first?.createdAt ?? "") || null
+    };
+  });
+}
+function reviewDecisionOf(node) {
+  const reviewStates = (node.reviewers?.nodes ?? []).map((r) => r?.mergeRequestInteraction?.reviewState);
+  const isChangesRequested = node.detailedMergeStatus === "REQUESTED_CHANGES" || reviewStates.includes("REQUESTED_CHANGES");
+  if (isChangesRequested) return "CHANGES_REQUESTED";
+  if (node.detailedMergeStatus === "NOT_APPROVED") return "REVIEW_REQUIRED";
+  return (node.approvedBy?.nodes ?? []).length > 0 ? "APPROVED" : "";
+}
+function mergeableOf(node) {
+  if (node.conflicts || node.detailedMergeStatus === "CONFLICT") return "CONFLICTING";
+  return node.detailedMergeStatus === "CHECKING" || node.detailedMergeStatus === "PREPARING" ? "UNKNOWN" : "MERGEABLE";
+}
+var BLOCKER_WORDS = {
+  DISCUSSIONS_NOT_RESOLVED: "threads to resolve",
+  NEED_REBASE: "needs a rebase",
+  BLOCKED_STATUS: "waits on the merge requests it depends on",
+  EXTERNAL_STATUS_CHECKS: "status checks must pass",
+  JIRA_ASSOCIATION: "needs a Jira issue in its title or description",
+  MERGE_TIME: "outside its merge time window",
+  SECURITY_POLICIES_VIOLATIONS: "security policies not met",
+  LOCKED_PATHS: "changes locked paths",
+  LOCKED_LFS_FILES: "changes locked LFS files",
+  TITLE_NOT_MATCHING: "title does not match the required pattern",
+  COMMITS_STATUS: "source branch is missing or has no commits",
+  APPROVALS_SYNCING: "GitLab is syncing approvals",
+  CI_MUST_PASS: "pipeline must pass",
+  CI_STILL_RUNNING: "pipeline still running"
+};
+var STATUSES_ON_PERSON = /* @__PURE__ */ new Set([
+  "DISCUSSIONS_NOT_RESOLVED",
+  "NEED_REBASE",
+  "JIRA_ASSOCIATION",
+  "SECURITY_POLICIES_VIOLATIONS",
+  "TITLE_NOT_MATCHING",
+  "COMMITS_STATUS",
+  "CI_MUST_PASS"
+]);
+function mergeBlockerOf(node, checks, threads) {
+  const status = node.detailedMergeStatus ?? "";
+  const isShownElsewhere = node.draft === true || node.conflicts === true || checks.some((c) => c.bucket === "fail" || c.bucket === "pending") || threads.some((t) => t.isWaiting);
+  const isUncheckedAndStopped = status === "UNCHECKED" && node.mergeable !== true && !isShownElsewhere;
+  if (isUncheckedAndStopped) return { text: "GitLab is still checking whether it can merge", isOnPerson: false };
+  const isPipeline = status === "CI_MUST_PASS" || status === "CI_STILL_RUNNING";
+  if (isPipeline && checks.some((c) => c.bucket === "fail" || c.bucket === "pending")) return null;
+  if (status === "DISCUSSIONS_NOT_RESOLVED" && threads.some((t) => t.isWaiting)) return null;
+  const text3 = BLOCKER_WORDS[status];
+  return text3 ? { text: text3, isOnPerson: STATUSES_ON_PERSON.has(status) } : null;
+}
+function readMrNode(ref, node, viewer) {
+  const { host } = gitlabParts(parseRef(ref).repo);
+  const checks = checksOf(node, host);
+  const threads = threadsOf2(node, viewer);
+  const mergeBlocker = mergeBlockerOf(node, checks, threads);
+  return {
+    ref,
+    number: Number(node.iid),
+    title: String(node.title ?? ""),
+    url: String(node.webUrl ?? ""),
+    isDraft: node.draft === true,
+    state: STATES2[node.state ?? ""] ?? "OPEN",
+    base: String(node.targetBranch ?? ""),
+    mergeable: mergeableOf(node),
+    reviewDecision: reviewDecisionOf(node),
+    ...node.diffHeadSha ? { headSha: node.diffHeadSha } : {},
+    checks,
+    threads,
+    ...mergeBlocker ? { mergeBlocker } : {},
+    isYours: viewer === void 0 || node.author === void 0 ? null : node.author?.username === viewer,
+    error: null
+  };
+}
+function readMrsAnswer(json, refs) {
+  let answer;
+  try {
+    answer = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  const data = answer.data;
+  if (!data || typeof data !== "object") return null;
+  const repos = [...new Set(refs.map((ref) => parseRef(ref).repo))];
+  const mrs = {};
+  refs.forEach((ref, n) => {
+    const { repo } = parseRef(ref);
+    const node = data[repoAlias(repos.indexOf(repo))]?.[mrAlias(n)] ?? null;
+    const own = (answer.errors ?? []).find((e) => e.path?.[0] === repoAlias(repos.indexOf(repo)));
+    const words3 = own?.message?.trim() || `not found on GitLab, or no access to ${gitlabParts(repo).path}`;
+    mrs[ref] = { node, error: node ? null : words3 };
+  });
+  return { viewer: data.viewer?.username ?? null, mrs };
+}
+var LIMITED = /\bHTTP 429\b|rate limited|too many requests/i;
+var RETRY_AFTER = /retry after (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i;
+var UNREACHABLE = /error connecting to|dial tcp|no such host|connection refused|network is unreachable|TLS handshake|i\/o timeout|lookup .* failed/i;
+function resetOf(stderr, at2) {
+  const m = RETRY_AFTER.exec(stderr);
+  if (!m || m[0].trim() === "retry after") return null;
+  const [hours, minutes, seconds] = [m[1], m[2], m[3]].map((x) => Number(x ?? 0));
+  return at2 + ((hours * 60 + minutes) * 60 + seconds) * 1e3;
+}
+function glabFailureOf(r, timedOutCode, at2) {
+  if (r.exitCode === timedOutCode) return { kind: "timed-out", at: at2, forge: "gitlab" };
+  if (/"data"\s*:\s*\{/.test(r.stdout)) return null;
+  if (LIMITED.test(r.stderr)) return { kind: "limit", at: at2, resetsAt: resetOf(r.stderr, at2), forge: "gitlab" };
+  if (UNREACHABLE.test(r.stderr)) return { kind: "unreachable", at: at2, forge: "gitlab" };
+  const line = r.stderr.trim().split("\n")[0]?.replace(/^glab:\s*/, "").trim();
+  const text3 = line || (r.exitCode === 0 ? "GitLab's answer could not be read" : `glab exited with ${r.exitCode}`);
+  return { kind: "error", at: at2, text: text3, forge: "gitlab" };
+}
+function glabAsksForSignIn(r) {
+  return r.exitCode !== 0 && /\b401\b|unauthorized|glab auth login|not authenticated/i.test(r.stderr);
+}
+
+// ../core/domain/mr-pages.ts
+var PAGE_INFO = "pageInfo { hasNextPage endCursor }";
+function listField(list, cursor) {
+  const after = `first: ${PAGE_SIZE}, after: ${JSON.stringify(cursor)}`;
+  return list === "discussions" ? `discussions(${after}) { ${PAGE_INFO} nodes { ...DiscussionFields } }` : `headPipeline { id jobs(${after}, retried: false) { ${PAGE_INFO} nodes { ${JOB_FIELDS} } } }`;
+}
+function morePageQuery(ref, list, cursor) {
+  const { repo, number } = parseRef(ref);
+  const mr = `mergeRequest(iid: ${JSON.stringify(number)}) { ${listField(list, cursor)} }`;
+  const query = `query { project(fullPath: ${JSON.stringify(gitlabParts(repo).path)}) { ${mr} } }`;
+  return list === "discussions" ? `${query}
+${DISCUSSION_FIELDS}` : query;
+}
+var pageOf = (node, list) => list === "discussions" ? node.discussions : node.headPipeline?.jobs;
+function nextCursor(node, list) {
+  const info = pageOf(node, list)?.pageInfo;
+  return info?.hasNextPage && info.endCursor ? info.endCursor : null;
+}
+function withPage(node, list, json) {
+  let mr;
+  try {
+    mr = JSON.parse(json).data?.project?.mergeRequest;
+  } catch {
+    return null;
+  }
+  if (list === "discussions") {
+    const page2 = mr?.discussions;
+    if (!page2?.nodes) return null;
+    const nodes2 = [...node.discussions?.nodes ?? [], ...page2.nodes];
+    return { ...node, discussions: { pageInfo: page2.pageInfo, nodes: nodes2 } };
+  }
+  const pipeline = node.headPipeline;
+  const page = mr?.headPipeline?.jobs;
+  const isSamePipeline = pipeline !== null && pipeline !== void 0 && mr?.headPipeline?.id === pipeline.id;
+  if (!isSamePipeline || !page?.nodes) return null;
+  const nodes = [...pipeline.jobs?.nodes ?? [], ...page.nodes];
+  return { ...node, headPipeline: { ...pipeline, jobs: { pageInfo: page.pageInfo, nodes } } };
+}
+
+// ../core/domain/mr-fetch.ts
+function mrChunks(refs) {
+  const byHost = /* @__PURE__ */ new Map();
+  for (const ref of refs) {
+    const { host } = gitlabParts(parseRef(ref).repo);
+    byHost.set(host, [...byHost.get(host) ?? [], ref]);
+  }
+  return [...byHost.entries()].flatMap(
+    ([host, hostRefs]) => Array.from({ length: Math.ceil(hostRefs.length / MRS_PER_QUERY) }, (_, n) => ({
+      host,
+      refs: hostRefs.slice(n * MRS_PER_QUERY, (n + 1) * MRS_PER_QUERY)
+    }))
+  );
+}
+async function readMrChunk(glab, chunk, now) {
+  const r = await glab([
+    "api",
+    "graphql",
+    "--hostname",
+    glabHostname(chunk.host),
+    "-f",
+    `query=${mrsQuery(chunk.refs)}`
+  ]);
+  const fetchedAt = await now();
+  const failure2 = glabFailureOf(r, TIMED_OUT_CODE, fetchedAt);
+  const answer = failure2 ? null : readMrsAnswer(r.stdout, chunk.refs);
+  if (!answer)
+    return {
+      failure: failure2 ?? { kind: "error", at: fetchedAt, text: "GitLab's answer could not be read", forge: "gitlab" }
+    };
+  const viewer = answer.viewer ?? void 0;
+  const prs = Object.fromEntries(
+    await Promise.all(
+      chunk.refs.map(async (ref) => {
+        const { node, error } = answer.mrs[ref] ?? { node: null, error: null };
+        const whole = node ? await withAllPages(glab, chunk.host, ref, node) : null;
+        return [ref, { view: whole ? { ...readMrNode(ref, whole, viewer), fetchedAt } : null, error }];
+      })
+    )
+  );
+  return { prs, isSignedOut: answer.viewer === null };
+}
+var MAX_PAGES = 10;
+var PAGED_LISTS = ["discussions", "jobs"];
+async function withAllPages(glab, host, ref, node) {
+  let whole = node;
+  for (const list of PAGED_LISTS) {
+    for (let page = 1; page < MAX_PAGES; page++) {
+      const cursor = nextCursor(whole, list);
+      if (!cursor) break;
+      const query = morePageQuery(ref, list, cursor);
+      const r = await glab(["api", "graphql", "--hostname", glabHostname(host), "-f", `query=${query}`]);
+      const next = r.exitCode === 0 ? withPage(whole, list, r.stdout) : null;
+      if (!next) break;
+      whole = next;
+    }
+  }
+  return whole;
+}
+var NO_MRS = /^\s*\[\s*\]\s*$/;
+var NOT_ON_A_BRANCH = /could not determine current branch|not on any branch/i;
+var NO_PROJECT_TO_LOOK_UP = /not a git repository|no git remotes found|none of the git remotes configured for this repository (?:point to a known GitLab host|correspond)/i;
+async function branchMrRef(glab, known, at2, onFailure, detachedRef) {
+  const r = await glab([
+    "api",
+    "-X",
+    "GET",
+    "projects/:fullpath/merge_requests",
+    "-F",
+    "source_branch=:branch",
+    "-F",
+    "per_page=1"
+  ]);
+  if (r.exitCode === UNSTARTABLE_CODE) return known;
+  if (r.exitCode === 0 && NO_MRS.test(r.stdout)) return null;
+  if (r.exitCode === 0) return firstMrRef(r.stdout) ?? known;
+  if (NOT_ON_A_BRANCH.test(r.stderr)) return detachedRef();
+  if (NO_PROJECT_TO_LOOK_UP.test(r.stderr)) return known;
+  const why = glabAsksForSignIn(r) ? null : glabFailureOf(r, TIMED_OUT_CODE, at2);
+  if (why) onFailure(why);
+  return known;
+}
+function firstMrRef(json) {
+  try {
+    const [first] = JSON.parse(json);
+    return prRefs(String(first?.web_url ?? ""))[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// ../core/domain/mr-hosts.ts
+var DEFAULT_HOST = "gitlab.com";
+var hostOf = (repo) => glabHostname(gitlabParts(repo).host).toLowerCase();
+function refusalOf(repo, known) {
+  const host = hostOf(repo);
+  if (host === DEFAULT_HOST || known?.hosts.has(host)) return null;
+  return known?.isRead === false ? { text: "glab's hosts could not be read", isUnsure: true } : { text: `glab is not set up for ${gitlabParts(repo).host}`, isUnsure: false };
+}
+var onlyDefaultHost = async (repo) => refusalOf(repo, null);
+function mrHostReader(sh) {
+  let known = null;
+  return async (repo) => {
+    if (hostOf(repo) === DEFAULT_HOST) return null;
+    known ??= glabHostsIn(async ([, ...args]) => {
+      const { exitCode, stdout, stderr } = await sh(args);
+      return { code: exitCode, stdout, stderr };
+    }, "/");
+    return refusalOf(repo, await known);
+  };
+}
+async function mrsByHost(refs, refusal2 = onlyDefaultHost) {
+  const asked = await Promise.all(refs.map(async (ref) => ({ ref, why: await refusal2(parseRef(ref).repo) })));
+  return {
+    onKnownHosts: asked.flatMap(({ ref, why }) => why ? [] : [ref]),
+    elsewhere: asked.flatMap(({ ref, why }) => why ? [{ ref, ...why }] : [])
+  };
+}
 
 // ../core/domain/pr-checks.ts
 function failingChecks(pr) {
@@ -2563,6 +2957,258 @@ function commentParts(body) {
   const head = commentLine(first).trim();
   return { head, rest: head.length > THREAD_TITLE_CHARS ? text3 : more.join("\n").trim() };
 }
+var headNamedIn = (message2) => / head commit was (\w+)\.\n/.exec(message2)?.[1];
+
+// ../core/domain/pr-query.ts
+var PRS_PER_QUERY = 50;
+var PR_FIELDS = `fragment PrFields on PullRequest {
+  number title url isDraft state baseRefName mergeable reviewDecision headRefOid
+  author { login }
+  commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
+    __typename
+    ... on CheckRun { name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { workflow { name } } } }
+    ... on StatusContext { context state targetUrl createdAt }
+  } } } } } }
+  reviewThreads(first: 100) { nodes {
+    id isResolved isOutdated path line originalLine
+    comments(first: 1) { totalCount nodes { author { login } body url createdAt } }
+    last: comments(last: 1) { nodes { author { login } body url createdAt } }
+  } }
+  reviewRequests(first: 20) { nodes { requestedReviewer { ...ReviewerFields } } }
+  timelineItems(last: 20, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent {
+    createdAt requestedReviewer { ...ReviewerFields }
+  } } }
+}
+fragment ReviewerFields on RequestedReviewer { __typename ... on User { login } }`;
+var repoAlias2 = (n) => `r${n}`;
+var prAlias = (n) => `p${n}`;
+function prsQuery(refs) {
+  const repos = /* @__PURE__ */ new Map();
+  for (const ref of refs) {
+    const { repo } = parseRef(ref);
+    repos.set(repo, [...repos.get(repo) ?? [], ref]);
+  }
+  const fields = [...repos.values()].map((repoRefs, n) => {
+    const { owner, name } = parseRef(repoRefs[0] ?? "");
+    const prs = repoRefs.map(
+      (ref) => `${prAlias(refs.indexOf(ref))}: pullRequest(number: ${parseRef(ref).number}) { ...PrFields }`
+    );
+    return `${repoAlias2(n)}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${prs.join(" ")} }`;
+  });
+  return `query { viewer { login } ${fields.join(" ")} }
+${PR_FIELDS}`;
+}
+function msOf2(iso) {
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(ms) && ms > 0 ? ms : void 0;
+}
+function bucket2(e) {
+  const result = (e.conclusion || e.state || "").toUpperCase();
+  if (e.status && e.status.toUpperCase() !== "COMPLETED") return "pending";
+  if (["SUCCESS", "NEUTRAL"].includes(result)) return "pass";
+  if (["SKIPPED", "STALE"].includes(result)) return "skip";
+  if (result === "CANCELLED") return "cancelled";
+  if (["PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", ""].includes(result)) return "pending";
+  return "fail";
+}
+function runStart(e) {
+  const isWaiting3 = !!e.status && e.status.toUpperCase() !== "COMPLETED";
+  return msOf2(e.startedAt ?? e.createdAt) ?? (isWaiting3 ? Infinity : void 0);
+}
+var workflowOf = (e) => e.checkSuite?.workflowRun?.workflow?.name;
+function latestRuns(rollup) {
+  const latest2 = /* @__PURE__ */ new Map();
+  for (const e of rollup) {
+    const key = checkKey({ name: e.name ?? e.context ?? "", workflow: workflowOf(e) });
+    const kept2 = latest2.get(key);
+    const keptStart = kept2 && runStart(kept2);
+    const start = runStart(e);
+    const isOlder = start !== void 0 && keptStart !== void 0 && start < keptStart;
+    if (!isOlder) latest2.set(key, e);
+  }
+  return [...latest2.values()];
+}
+function checksOf2(node) {
+  const rollup = node.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
+  return latestRuns(rollup).map((e) => {
+    const workflow = workflowOf(e);
+    const startedAt = runStart(e);
+    const finishedAt = msOf2(e.completedAt);
+    return {
+      name: e.name ?? e.context ?? "check",
+      bucket: bucket2(e),
+      url: e.detailsUrl ?? e.targetUrl ?? null,
+      ...workflow ? { workflow } : {},
+      ...startedAt !== void 0 && Number.isFinite(startedAt) ? { startedAt } : {},
+      ...finishedAt ? { finishedAt } : {}
+    };
+  });
+}
+function threadsOf3(node, viewer) {
+  const headAt = Date.parse(node.commits?.nodes?.[0]?.commit?.committedDate ?? "") || null;
+  return (node.reviewThreads?.nodes ?? []).filter((t) => !t.isResolved).map((t) => {
+    const first = t.comments.nodes[0];
+    const last = t.comments.totalCount > 1 ? t.last.nodes[0] : void 0;
+    const reply = last ? {
+      author: last.author?.login ?? "ghost",
+      body: last.body.trim(),
+      url: last.url,
+      at: Date.parse(last.createdAt ?? "") || null
+    } : null;
+    const isAnsweredSince = reply !== null && reply.author !== viewer && (headAt === null || reply.at === null || reply.at > headAt);
+    return {
+      id: t.id,
+      author: first?.author?.login ?? "ghost",
+      reply,
+      isWaiting: (reply?.author ?? first?.author?.login) !== viewer,
+      isOutdated: t.isOutdated,
+      isLinesChanged: t.isOutdated && !isAnsweredSince,
+      path: t.path,
+      line: t.line ?? t.originalLine,
+      body: (first?.body ?? "").trim(),
+      url: first?.url ?? "",
+      at: Date.parse(first?.createdAt ?? "") || null
+    };
+  });
+}
+var reviewerKey = (r) => `${r?.__typename ?? "Team"} ${r?.login ?? ""}`.toLowerCase();
+function reviewRequestedAt(node, viewer) {
+  const open3 = (node.reviewRequests?.nodes ?? []).flatMap((r) => r ? [r.requestedReviewer] : []);
+  const isViewerAsked = viewer !== void 0 && open3.some((r) => r?.__typename === "User" && r.login?.toLowerCase() === viewer.toLowerCase());
+  if (isViewerAsked) return void 0;
+  const asked = new Set(open3.filter((r) => r?.__typename !== "Bot").map(reviewerKey));
+  const times = (node.timelineItems?.nodes ?? []).flatMap((e) => {
+    const at2 = e && asked.has(reviewerKey(e.requestedReviewer)) ? msOf2(e.createdAt) : void 0;
+    return at2 === void 0 ? [] : [at2];
+  });
+  return times.length === 0 ? void 0 : Math.max(...times);
+}
+function readPrNode(ref, node, viewer, previous, threadsError) {
+  const requestedAt = reviewRequestedAt(node, viewer);
+  return {
+    ref,
+    number: node.number,
+    title: String(node.title ?? ""),
+    url: String(node.url),
+    isDraft: node.isDraft === true,
+    state: String(node.state ?? "OPEN"),
+    base: String(node.baseRefName ?? ""),
+    mergeable: String(node.mergeable ?? "UNKNOWN"),
+    reviewDecision: String(node.reviewDecision ?? ""),
+    ...typeof node.headRefOid === "string" && { headSha: node.headRefOid },
+    checks: checksOf2(node),
+    threads: threadsError === null ? threadsOf3(node, viewer) : previous?.threads ?? [],
+    isYours: viewer === void 0 || node.author === void 0 ? null : node.author?.login === viewer,
+    ...requestedAt !== void 0 && { reviewRequestedAt: requestedAt },
+    error: threadsError
+  };
+}
+function errorWords(e, repo) {
+  if (e.type === "NOT_FOUND") return `not found on GitHub, or no access to ${repo}`;
+  return (e.message ?? e.type ?? "GitHub could not read it").trim();
+}
+function readPrsAnswer(json, refs) {
+  let answer;
+  try {
+    answer = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  const data = answer.data;
+  if (!data || typeof data !== "object") return null;
+  const repos = [...new Set(refs.map((ref) => parseRef(ref).repo))];
+  const prs = {};
+  refs.forEach((ref, n) => {
+    const { repo } = parseRef(ref);
+    const repoField = data[repoAlias2(repos.indexOf(repo))];
+    const node = repoField?.[prAlias(n)] ?? null;
+    const errors = (answer.errors ?? []).filter((e) => {
+      const [r, p, field] = e.path ?? [];
+      if (r !== repoAlias2(repos.indexOf(repo))) return false;
+      return p === void 0 || p === prAlias(n) && (field === void 0 || field === "reviewThreads");
+    });
+    const own = errors.find((e) => e.path?.length === 2 || e.path?.length === 1);
+    const threads = errors.find((e) => e.path?.[2] === "reviewThreads");
+    prs[ref] = {
+      node,
+      error: node ? null : own ? errorWords(own, repo) : "GitHub did not answer for it",
+      threadsError: node && threads ? `could not read its review threads: ${errorWords(threads, repo)}` : null,
+      isNoPr: node === null && Boolean(repoField) && own?.type === "NOT_FOUND" && own.path?.length === 2
+    };
+  });
+  return { viewer: data.viewer?.login, prs };
+}
+var GH_SIGN_IN_CODE = 4;
+function asksForSignIn(r) {
+  return r.exitCode === GH_SIGN_IN_CODE || r.exitCode !== 0 && /\bHTTP 401\b/.test(r.stderr);
+}
+var LIMIT = /rate limit/i;
+var UNREACHABLE2 = /error connecting to|dial tcp|no such host|connection refused|network is unreachable|TLS handshake|i\/o timeout|lookup .* failed/i;
+function errorsOf(stdout) {
+  try {
+    const errors = JSON.parse(stdout).errors;
+    return Array.isArray(errors) ? errors : [];
+  } catch {
+    return [];
+  }
+}
+var LIMIT_KIND = /rate_?limit/i;
+function isLimitError(error) {
+  const { type, code } = error ?? {};
+  return [type, code].some((kind) => typeof kind === "string" && LIMIT_KIND.test(kind));
+}
+function runFailureOf(r, timedOutCode, at2) {
+  if (r.exitCode === timedOutCode) return { kind: "timed-out", at: at2 };
+  const errors = errorsOf(r.stdout);
+  const limit = { kind: "limit", at: at2, resetsAt: null };
+  if (errors.some(isLimitError)) return limit;
+  if (/"data"\s*:\s*\{/.test(r.stdout)) return null;
+  if (LIMIT.test(r.stderr) || LIMIT.test(JSON.stringify(errors))) return limit;
+  if (UNREACHABLE2.test(r.stderr)) return { kind: "unreachable", at: at2 };
+  const line = r.stderr.trim().split("\n")[0]?.replace(/^gh:\s*/, "").replace(/\s*\(https?:\/\/\S+\)\s*$/, "").trim();
+  const text3 = line || (r.exitCode === 0 ? "GitHub's answer could not be read" : `gh exited with ${r.exitCode}`);
+  return { kind: "error", at: at2, text: text3 };
+}
+function limitResetOf(json) {
+  try {
+    const graphql = JSON.parse(json).resources?.graphql;
+    const reset = graphql?.reset;
+    const isUsedUp = graphql?.remaining === void 0 || graphql.remaining === 0;
+    return typeof reset === "number" && reset > 0 && isUsedUp ? reset * 1e3 : null;
+  } catch {
+    return null;
+  }
+}
+
+// ../core/domain/branch-pr.ts
+var BRANCH_HAS_NO_PR = /no pull requests found/i;
+var NOT_ON_A_BRANCH2 = /not on any branch/i;
+var NO_BRANCH_TO_LOOK_UP = /not a git repository|no git remotes found|none of the git remotes configured for this repository point to a known github host/i;
+var NO_GITHUB_REMOTE = /none of the git remotes configured for this repository point to a known github host/i;
+async function branchRefOf({ gh, glab, detachedRef }, placeForge, known, at2, onFailure) {
+  if (placeForge === "gitlab") return glab ? branchMrRef(glab, known, at2, onFailure, detachedRef) : known;
+  const looked = gh ? await branchPrRef(gh, known, at2, onFailure, detachedRef) : null;
+  const isGitlabNext = glab !== null && placeForge !== "github" && (looked === null || looked.triesGlab);
+  return isGitlabNext ? branchMrRef(glab, known, at2, onFailure, detachedRef) : looked ? looked.ref : known;
+}
+async function branchPrRef(gh, known, at2, onFailure, detachedRef) {
+  const r = await gh(["pr", "view", "--json", "url"]);
+  if (r.exitCode === 0) return { ref: urlRef(r.stdout) ?? known, triesGlab: false };
+  if (r.exitCode === UNSTARTABLE_CODE) return { ref: known, triesGlab: true };
+  if (BRANCH_HAS_NO_PR.test(r.stderr)) return { ref: null, triesGlab: false };
+  if (NOT_ON_A_BRANCH2.test(r.stderr)) return { ref: await detachedRef(), triesGlab: false };
+  if (NO_BRANCH_TO_LOOK_UP.test(r.stderr)) return { ref: known, triesGlab: NO_GITHUB_REMOTE.test(r.stderr) };
+  const why = asksForSignIn(r) ? null : runFailureOf(r, TIMED_OUT_CODE, at2);
+  if (why) onFailure(why);
+  return { ref: known, triesGlab: false };
+}
+function urlRef(json) {
+  try {
+    return prRefs(String(JSON.parse(json).url ?? ""))[0] ?? null;
+  } catch {
+    return null;
+  }
+}
 
 // ../core/domain/pr-fetch.ts
 var MAX_PRS = 12;
@@ -2572,6 +3218,7 @@ var PRS_REFRESH_MS = 12e4;
 var PR_POLL_MS = 15e3;
 var CLOSED_PR_REFRESH_MS = 60 * 6e4;
 var LIMIT_RETRY_MS = 5 * 6e4;
+var NO_PR_SHARED = { views: {}, limit: null };
 function linkedPrs(prs, refs) {
   return [...prs.filter((r) => !refs.includes(r)), ...refs];
 }
@@ -2610,6 +3257,137 @@ function olderPrsText(prState, links) {
   const numbers = older.map((ref) => prNumberText(ref)).reverse();
   return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
 }
+function isLimitInForce(limit, now) {
+  if (!limit) return false;
+  return now < (limit.resetsAt ?? limit.at + LIMIT_RETRY_MS);
+}
+function isSettledView(view, ask, now) {
+  if (!view || view.error !== null) return false;
+  if (view.state === "MERGED") return true;
+  return view.state !== "OPEN" && !ask.isPress && now - (view.fetchedAt ?? 0) < CLOSED_PR_REFRESH_MS;
+}
+function isSharedFresh(view, previous, ask, now) {
+  if (view === void 0 || ask.isPress) return false;
+  const readAt = view.fetchedAt ?? 0;
+  return now - readAt < PR_SHARED_MS && readAt > (previous?.fetchedAt ?? 0);
+}
+var missingWords = (forge) => `${cliName(forge)} was not found`;
+async function readPrChunk(gh, refs, previous, now) {
+  const r = await gh(["api", "graphql", "-f", `query=${prsQuery(refs)}`]);
+  const fetchedAt = await now();
+  const failure2 = runFailureOf(r, TIMED_OUT_CODE, fetchedAt);
+  const answer = failure2 ? null : readPrsAnswer(r.stdout, refs);
+  if (!answer)
+    return { failure: failure2 ?? { kind: "error", at: fetchedAt, text: "GitHub's answer could not be read" } };
+  const prs = Object.fromEntries(
+    refs.map((ref) => {
+      const { node, error, threadsError, isNoPr } = answer.prs[ref];
+      const view = node ? { ...readPrNode(ref, node, answer.viewer, previous[ref], threadsError), fetchedAt } : null;
+      return [ref, { view, error, isNoPr }];
+    })
+  );
+  return { prs, isSignedOut: false };
+}
+async function fetchTracked(runs, state, links, ask, now, shared = {}) {
+  let isGhSignedOut = null;
+  let isGlabSignedOut = null;
+  let failure2 = null;
+  let lookupFailure = null;
+  let isGithubAnswered = false;
+  const answered = (r) => r.exitCode !== UNSTARTABLE_CODE && r.exitCode !== TIMED_OUT_CODE;
+  const ghRun = runs.gh;
+  const glabRun = runs.glab;
+  const gh = ghRun ? async (args) => {
+    const r = await ghRun(args);
+    if (answered(r)) isGhSignedOut = isGhSignedOut === true || asksForSignIn(r);
+    if (r.exitCode === 0) isGithubAnswered = true;
+    return r;
+  } : null;
+  const glab = glabRun ? async (args) => {
+    const r = await glabRun(args);
+    if (answered(r)) isGlabSignedOut = isGlabSignedOut === true || glabAsksForSignIn(r);
+    return r;
+  } : null;
+  const { tracked: tracked2 } = splitLinked(state, links);
+  const at2 = await now();
+  const onLookupFailure = (f) => lookupFailure = f;
+  const detachedRef = async () => runs.program && await isDetachedOnPurpose(runs.program) === false ? null : state.branchRef;
+  const foundRef = ask.findsBranchPr ? await branchRefOf({ gh, glab, detachedRef }, ask.placeForge, state.branchRef, at2, onLookupFailure) : state.branchRef;
+  const refs = [...new Set(foundRef ? [...tracked2, foundRef] : tracked2)];
+  const views = {};
+  const toRead = [];
+  for (const ref of refs) {
+    const previous = state.views[ref];
+    const fresh = shared[ref];
+    if (isSettledView(previous, ask, at2)) continue;
+    if (isSharedFresh(fresh, previous, ask, at2)) views[ref] = withSeen(fresh, previous);
+    else toRead.push(ref);
+  }
+  const github = toRead.filter((ref) => forgeOfRef(ref) === "github");
+  const { onKnownHosts, elsewhere } = await mrsByHost(
+    toRead.filter((ref) => forgeOfRef(ref) === "gitlab"),
+    runs.mrHostRefusal
+  );
+  const chunks = [
+    ...Array.from({ length: Math.ceil(github.length / PRS_PER_QUERY) }, (_, n) => ({
+      forge: "github",
+      host: "",
+      refs: github.slice(n * PRS_PER_QUERY, (n + 1) * PRS_PER_QUERY)
+    })),
+    ...mrChunks(onKnownHosts).map((c) => ({ forge: "gitlab", ...c }))
+  ];
+  const read = [];
+  const unread = {};
+  const staysOnTab = (ref) => !links.prs.includes(ref) || links.madePrs?.includes(ref) || links.prOrder?.refs.includes(ref);
+  const noPrs = [];
+  for (const { ref, text: text3, isUnsure } of elsewhere) {
+    if (isUnsure || staysOnTab(ref)) unread[ref] = text3;
+    else noPrs.push(ref);
+  }
+  const skipped = /* @__PURE__ */ new Map();
+  let isAnswered = false;
+  for (const chunk of chunks) {
+    const run2 = chunk.forge === "gitlab" ? glab : gh;
+    const limit = chunk.forge === "github" ? runs.ghLimit ?? null : null;
+    if (!run2 || limit) {
+      if (limit) failure2 ??= limit;
+      for (const ref of chunk.refs) skipped.set(ref, run2 || limit ? null : missingWords(chunk.forge));
+      continue;
+    }
+    const result = chunk.forge === "gitlab" ? await readMrChunk(run2, chunk, now) : await readPrChunk(run2, chunk.refs, state.views, now);
+    if ("failure" in result) {
+      failure2 ??= result.failure;
+      for (const ref of chunk.refs) skipped.set(ref, null);
+      continue;
+    }
+    isAnswered = true;
+    if (chunk.forge === "gitlab" && result.isSignedOut) isGlabSignedOut = true;
+    for (const ref of chunk.refs) {
+      const previous = state.views[ref];
+      const { view, error, isNoPr } = result.prs[ref] ?? { view: null, error: null };
+      if (view) {
+        read.push(ref);
+        views[ref] = withSeen(view, previous);
+      } else if (previous) views[ref] = { ...previous, error };
+      else if (isNoPr && !links.madePrs?.includes(ref)) noPrs.push(ref);
+      else if (error) unread[ref] = error;
+    }
+  }
+  if (failure2 === null && !isAnswered && lookupFailure) failure2 = lookupFailure;
+  if (failure2?.kind === "limit" && failure2.resetsAt === null && !failure2.forge && gh) {
+    const limits = await gh(["api", "rate_limit"]);
+    failure2 = { ...failure2, resetsAt: limits.exitCode === 0 ? limitResetOf(limits.stdout) : null };
+  }
+  for (const [ref, why] of skipped) {
+    const words3 = why ?? (failure2 ? fetchFailureWords(failure2) : null);
+    if (!state.views[ref] && words3) unread[ref] = words3;
+  }
+  const branchView = foundRef ? views[foundRef] ?? state.views[foundRef] : void 0;
+  const isUnreadNew = foundRef !== state.branchRef && branchView === void 0;
+  const isOthers = branchView?.isYours === false && !links.madePrs?.includes(foundRef ?? "");
+  const branchRef = isUnreadNew || isOthers ? null : foundRef;
+  return { views, branchRef, isGhSignedOut, isGlabSignedOut, failure: failure2, read, unread, noPrs, isGithubAnswered };
+}
 function fetchFailureWords(f) {
   const forge = forgeName(f.forge ?? "github");
   switch (f.kind) {
@@ -2622,6 +3400,9 @@ function fetchFailureWords(f) {
     case "error":
       return f.text;
   }
+}
+function withSeen(view, previous) {
+  return { ...view, wasSeenOpen: view.state === "OPEN" || previous?.wasSeenOpen === true };
 }
 function timedOutText(forge) {
   return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
@@ -3811,6 +4592,22 @@ function pendingResult(effects, at2, pressId) {
     ...pressId ? { pressId } : {}
   };
 }
+function keptFrom(previous, press, sending = []) {
+  const explanation = explanationKept(previous?.explanation, press);
+  const askedAt = reviewAskedAt(previous);
+  const earlierSends = sendsToKeep(previous, sending);
+  return {
+    ...explanation ? { explanation } : {},
+    ...askedAt === null ? {} : { reviewAskedAt: askedAt },
+    ...earlierSends.length > 0 ? { earlierSends, ...askedIn(previous) } : {},
+    ...keptOn(pressesToKeep(previous, press))
+  };
+}
+function explanationKept(explanation, press) {
+  if (press.action !== "explain") return explanation;
+  return explanation?.replyId ? { replyId: explanation.replyId } : void 0;
+}
+var askedIn = (last) => last?.asked === void 0 ? {} : { asked: last.asked };
 function retryOf(id, last) {
   if (!/^[if]\d+$/.test(id)) return null;
   const step = /^step-(\d+)$/.exec(last.action);
@@ -3829,6 +4626,23 @@ function retryOf(id, last) {
     default:
       return null;
   }
+}
+function isRepeatOf(last, action) {
+  const press = messagePressOf(last, action);
+  return press !== void 0 && !isFailedPress(press);
+}
+function recordPress(kind, action, text3, ctx, previous) {
+  const priorReply = isReplyAction(previous?.action) && previous?.delivery?.state === "unconfirmed" && previous.delivery.id ? { id: previous.delivery.id, arrived: false } : previous?.priorReply;
+  return {
+    kind,
+    action,
+    text: text3,
+    at: ctx.now,
+    ...!isReplyAction(action) && priorReply && { priorReply },
+    turnsStarted: ctx.turnsStarted,
+    ...isRepeatOf(previous, action) ? { isRepeat: true } : {},
+    ...keptFrom(previous, { kind, action }, ctx.sending)
+  };
 }
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
@@ -4721,6 +5535,14 @@ function checkRowId(ref, check) {
 }
 function prMarkId(ref) {
   return `pr:${ref}`;
+}
+var PR_ROW = /^pr:(\S+[#!]\d+)$/;
+var PART_ROW = /^(\S+[#!]\d+) (thread|check) (.+)$/s;
+function prRowOf(id) {
+  const own = PR_ROW.exec(id)?.[1];
+  if (own !== void 0) return { ref: own };
+  const [, ref, part, key] = PART_ROW.exec(id) ?? [];
+  return ref !== void 0 && (part === "thread" || part === "check") ? { ref, part, key } : null;
 }
 function prSyncOf(sync, ref) {
   return sync.prs[ref] ?? { is: "unavailable", why: "dropped" };
@@ -8220,6 +9042,17 @@ function rankedStatusOf(pr) {
     failing: blockingChecks(pr).map(checkKey)
   };
 }
+function withOrderStatuses(links, views) {
+  const order = links.prOrder;
+  const statuses = order?.statuses;
+  if (!order || !statuses) return links;
+  const added = order.refs.flatMap((ref) => {
+    const view = views[ref];
+    return statuses[ref] || view?.state !== "OPEN" ? [] : [[ref, rankedStatusOf(view)]];
+  });
+  if (added.length === 0) return links;
+  return { ...links, prOrder: { ...order, statuses: { ...statuses, ...Object.fromEntries(added) } } };
+}
 function hasChanged(was, is) {
   return is.status !== was.status || is.threads.some((id) => !was.threads.includes(id)) || is.failing.some((name) => !was.failing.includes(name));
 }
@@ -8388,6 +9221,24 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = nu
   ]);
   return prPlan(row, actions, outside);
 }
+function withDismissed(ledger, refs) {
+  const order = ledger.prOrder;
+  const ranked = refs.filter((ref) => order?.refs.includes(ref) && !order.dismissed.includes(ref));
+  return {
+    ...ledger,
+    prs: ledger.prs.filter((r) => !refs.includes(r)),
+    prOrder: order && ranked.length > 0 ? { ...order, dismissed: [...order.dismissed, ...ranked] } : order
+  };
+}
+function dismissPress(ledger, ref, view, ctx, previous) {
+  const hasEnded = view !== void 0 && view.state !== "OPEN";
+  const label = !hasEnded ? PR_DISMISSED_LABEL : view.state === "MERGED" ? PR_MERGED_LABEL : PR_CLOSED_LABEL;
+  const last = {
+    ...recordPress("mark", "pr-dismiss", label, ctx, previous),
+    ...view?.title ? { prTitle: view.title } : {}
+  };
+  return ledger.prs.includes(ref) ? last : { ...last, isUnlinked: true };
+}
 function finishedTabPrs(prState, links) {
   return splitLinked(prState, links).tracked.filter((ref) => {
     const view = prState.views[ref];
@@ -8406,6 +9257,28 @@ function prClearActions(prState, links) {
       isOut: false
     }
   ];
+}
+function withFinishedPrsSettled(s, fetched, branchRef, ctx) {
+  const firstFoundFinished = Object.values(fetched).filter(
+    (pr) => pr.state !== "OPEN" && s.prViews.views[pr.ref]?.state === "OPEN" && pr.ref !== s.prViews.branchRef && tabPrs(s.ledger).includes(pr.ref)
+  );
+  const views = { ...s.prViews.views, ...fetched };
+  const oldBranchRef = s.prViews.branchRef !== branchRef ? s.prViews.branchRef : null;
+  const oldBranchPr = oldBranchRef === null ? void 0 : views[oldBranchRef];
+  const isOldBranchPrFinished = oldBranchPr !== void 0 && oldBranchPr.state !== "OPEN" && splitLinked({ views }, s.ledger).tracked.includes(oldBranchPr.ref);
+  const finished = isOldBranchPrFinished ? [...firstFoundFinished, oldBranchPr] : firstFoundFinished;
+  if (finished.length === 0) return { ledger: s.ledger, lastActions: s.lastActions };
+  const lasts = finished.map((pr) => {
+    const id = prMarkId(pr.ref);
+    return [id, dismissPress(s.ledger, pr.ref, pr, ctx, s.lastActions[id])];
+  });
+  return {
+    ledger: withDismissed(
+      s.ledger,
+      finished.map((pr) => pr.ref)
+    ),
+    lastActions: { ...s.lastActions, ...Object.fromEntries(lasts) }
+  };
 }
 
 // ../core/domain/session-repos.ts
@@ -8436,6 +9309,10 @@ function withPlaceLeft(ledger, left, next) {
     ledger,
     pathsOfPlace(left).filter((path) => !kept2.includes(path))
   );
+}
+function withBranchPrRepo(ledger, place, branchRef) {
+  const isNew = branchRef !== null && !pathsOfPlace(place).includes(pathOfRef(branchRef));
+  return isNew ? withWorkPaths(ledger, [pathOfRef(branchRef)]) : ledger;
 }
 function workRepoTest({ ledger, prViews, place }) {
   const paths = /* @__PURE__ */ new Set([
@@ -9930,7 +10807,7 @@ var NAMED = String.raw`(?:${NUMBERED_NAME}(?:(?:${JOINT})${NUMBERED_NAME})*|${PR
 var LINK_VERB = String.raw`(?:is|are|was|has|have|remains?|stays?|sits?|still|now|currently|been)`;
 var CHECKS = String.raw`(?:checks?|CI|tests?|builds?)`;
 var checksThat = (are) => String.raw`(?:\d+|an?|some|two|three)?\s*(?:${are})\s+${CHECKS}|(?:\d+\s+|the\s+|its\s+|all\s+)?${CHECKS}\s+(?:${LINK_VERB}\s+)?(?:${are})`;
-var STATES2 = [
+var STATES3 = [
   { said: String.raw`(?:in\s+|as\s+)?(?:an?\s+)?drafts?`, line: /\bdraft\b/i },
   { said: String.raw`(?:an?\s+)?open(?:\s+PR)?|up`, line: null },
   {
@@ -9951,7 +10828,7 @@ var STATES2 = [
   { said: checksThat("running|pending"), line: /\bchecks? running\b/i },
   { said: String.raw`(?:merge\s+)?conflicts?(?:\s+with\s+\S+)?`, line: /\bconflicts\b/i }
 ];
-var RULES = STATES2.map(({ said, line }) => ({ line, only: new RegExp(`^(?:${LINK_VERB}\\s+)*(?:${said})$`, "i") }));
+var RULES = STATES3.map(({ said, line }) => ({ line, only: new RegExp(`^(?:${LINK_VERB}\\s+)*(?:${said})$`, "i") }));
 var DRAFT = /\bdraft\b/i;
 var LEADING_NAME = new RegExp(`^${NAMED}(?:\\s*:\\s*|\\s+|$)`, "i");
 var STARTS_NUMBERED = new RegExp(`^${NUMBERED_NAME}\\b`, "i");
@@ -11202,6 +12079,36 @@ function pruned(s, now = Date.now(), viewers = {}) {
   };
   return settledCollapses(withMilestoneOfferSettled(kept2));
 }
+function withoutNoPrs(s, noPrs) {
+  if (!s.ledger.prs.some((ref) => noPrs.includes(ref))) return s;
+  return { ...s, ledger: { ...s.ledger, prs: s.ledger.prs.filter((ref) => !noPrs.includes(ref)) } };
+}
+function withFetchedPrs(s, fetched, branchRef, isGhSignedOut, now, failure2 = null, unread = {}, glab = null) {
+  const isSignedOut = isGhSignedOut ?? s.prViews.isGhSignedOut === true;
+  const isGlabSignedOut = glab?.isSignedOut ?? s.prViews.isGlabSignedOut === true;
+  const isGlabMissing = glab ? glab.isMissing : s.prViews.isGlabMissing === true;
+  const views = { ...s.prViews.views, ...fetched };
+  const { ledger, lastActions } = withFinishedPrsSettled(s, fetched, branchRef, {
+    now,
+    turnsStarted: s.presence.turnsStarted
+  });
+  const stillUnread = Object.fromEntries(Object.entries(unread).filter(([ref]) => !(ref in views)));
+  return {
+    ...s,
+    lastActions,
+    ledger: withBranchPrRepo(withOrderStatuses(ledger, views), s.place, branchRef),
+    prViews: {
+      views,
+      branchRef,
+      isFetching: s.prViews.isFetching,
+      ...isSignedOut ? { isGhSignedOut: true } : {},
+      ...isGlabSignedOut ? { isGlabSignedOut: true } : {},
+      ...isGlabMissing ? { isGlabMissing: true } : {},
+      ...failure2 ? { failure: failure2 } : {},
+      ...Object.keys(stillUnread).length > 0 ? { unread: stillUnread } : {}
+    }
+  };
+}
 
 // ../core/domain/model-text.ts
 function guidanceText(host) {
@@ -11396,9 +12303,9 @@ function withNoteRead(before, after, startedAt, endedAt) {
 function lookCounted(before, after, look) {
   const { startedAt, endedAt, choicesMadeBy, listInput } = look;
   if (endedAt - startedAt < LOOK_MIN_MS) return after;
-  const keptFrom = (shownSince) => noteSubject(before, endedAt - LOOK_MIN_MS, { shownSince, listInput }).keptSince ?? Infinity;
+  const keptFrom2 = (shownSince) => noteSubject(before, endedAt - LOOK_MIN_MS, { shownSince, listInput }).keptSince ?? Infinity;
   const useBegan = Math.min(startedAt, listInput?.since ?? startedAt);
-  const drawnMadeBy = Math.min(choicesMadeBy, keptFrom(startedAt), keptFrom(useBegan));
+  const drawnMadeBy = Math.min(choicesMadeBy, keptFrom2(startedAt), keptFrom2(useBegan));
   const seen = repliesShown(choicesShown(after, endedAt, drawnMadeBy), endedAt, choicesMadeBy);
   return withNoteRead(before, seen, startedAt, endedAt);
 }
@@ -12613,6 +13520,255 @@ function withDrawnPrData(s) {
 
 // ../core/runtime/host-prs.ts
 var PRS_HIDDEN_REFRESH_MS = 10 * 6e4;
+function untriedPrs(s) {
+  const { views, unread = {} } = s.prViews;
+  return splitLinked(s.prViews, s.ledger).tracked.filter((ref) => !(ref in views) && !(ref in unread));
+}
+async function fetchPrs(host, findsBranchPr, isPress = false) {
+  const s = await host.read();
+  const shared = await host.gh.shared?.read() ?? NO_PR_SHARED;
+  const now = await host.now();
+  const mrHostRefusal = mrHostReader(host.gh.run(s, "sh", () => void 0));
+  const need = await toolsNeeded(s, mrHostRefusal);
+  const ghLimit = !isPress && shared.limit && isLimitInForce(shared.limit, now) ? shared.limit : null;
+  if (ghLimit && !need.hasMrs) {
+    const limit = ghLimit;
+    await host.update((cur) => {
+      const skipped = untriedPrs(cur);
+      if (cur.prViews.failure?.at === limit.at && skipped.length === 0) return cur;
+      const unread2 = {
+        ...cur.prViews.unread,
+        ...Object.fromEntries(skipped.map((ref) => [ref, fetchFailureWords(limit)]))
+      };
+      return { ...cur, prViews: { ...cur.prViews, failure: limit, ...skipped.length > 0 ? { unread: unread2 } : {} } };
+    });
+    return;
+  }
+  const unstartable = /* @__PURE__ */ new Set();
+  const runOf2 = (tool, bin) => bin === null ? null : host.gh.run(s, bin, () => unstartable.add(tool));
+  const find = async () => ({
+    gh: need.gh ? await host.gh.find() : null,
+    glab: need.glab ? await host.glab.find() : null
+  });
+  const lazyRun = (tool, findBin) => {
+    let found = null;
+    return async (args) => {
+      found ??= findBin().then((bin) => runOf2(tool, bin));
+      const run2 = await found;
+      return run2 ? run2(args) : { exitCode: UNSTARTABLE_CODE, stdout: "", stderr: `${tool} was not found` };
+    };
+  };
+  const runsOf = (b) => ({
+    gh: ghLimit ? null : b.gh !== null ? runOf2("gh", b.gh) : need.mayUseGh ? lazyRun("gh", () => host.gh.find()) : null,
+    glab: b.glab !== null ? runOf2("glab", b.glab) : need.mayUseGlab ? lazyRun("glab", () => host.glab.find()) : null,
+    ghLimit,
+    program: (bin) => host.gh.run(s, bin, () => void 0),
+    mrHostRefusal
+  });
+  let bins = await find();
+  const isAllMissing = (b) => (need.gh || need.glab) && (!need.gh || b.gh === null) && (!need.glab || b.glab === null);
+  const noteMissing = async (b) => {
+    host.gh.noteMissing(need.gh && b.gh === null);
+    const isGlabMissing = need.glab && b.glab === null;
+    await host.update(
+      (cur) => cur.prViews.isGlabMissing === isGlabMissing || !isGlabMissing && cur.prViews.isGlabMissing === void 0 ? cur : { ...cur, prViews: { ...cur.prViews, isGlabMissing } }
+    );
+  };
+  if (isAllMissing(bins)) return noteMissing(bins);
+  const fetchWith = (b) => fetchTracked(
+    runsOf(b),
+    s.prViews,
+    s.ledger,
+    { findsBranchPr, isPress, placeForge: need.placeForge },
+    () => host.now(),
+    shared.views
+  );
+  let fetch = await fetchWith(bins);
+  if (unstartable.size > 0) {
+    if (unstartable.has("gh")) host.gh.forget();
+    if (unstartable.has("glab")) host.glab.forget();
+    const refound = await find();
+    if (isAllMissing(refound)) return noteMissing(refound);
+    const isChanged = refound.gh !== bins.gh || refound.glab !== bins.glab;
+    bins = refound;
+    if (isChanged) fetch = await fetchWith(bins);
+  }
+  const {
+    views: fetched,
+    branchRef,
+    isGhSignedOut,
+    isGlabSignedOut,
+    failure: failure2,
+    read,
+    unread,
+    noPrs,
+    isGithubAnswered
+  } = fetch;
+  const at2 = await host.now();
+  const isGithubLimit = failure2?.kind === "limit" && !failure2.forge;
+  await host.gh.shared?.write((cur) => ({
+    views: Object.fromEntries(
+      [
+        ...Object.entries(cur.views),
+        ...read.flatMap((ref) => fetched[ref] ? [[ref, fetched[ref]]] : [])
+      ].filter(([, view]) => at2 - (view.fetchedAt ?? 0) < PR_SHARED_MS)
+    ),
+    limit: isGithubLimit ? failure2 : isGithubAnswered ? null : cur.limit
+  }));
+  host.gh.noteMissing(need.gh && bins.gh === null);
+  const glab = { isSignedOut: isGlabSignedOut, isMissing: need.glab && bins.glab === null };
+  await host.update(
+    (cur) => withoutNoPrs(withFetchedPrs(cur, fetched, branchRef, isGhSignedOut, at2, failure2, unread, glab), noPrs)
+  );
+}
+async function toolsNeeded(s, mrHostRefusal) {
+  const placeForge = s.place?.repo ? forgeOfRepo(s.place.repo) : null;
+  const refs = [...splitLinked(s.prViews, s.ledger).tracked, ...s.prViews.branchRef ? [s.prViews.branchRef] : []];
+  const hasGithub = refs.some((ref) => forgeOfRef(ref) === "github");
+  const mrs = refs.filter((ref) => forgeOfRef(ref) === "gitlab");
+  const hasMrs = mrs.length > 0;
+  const { onKnownHosts } = await mrsByHost(mrs, mrHostRefusal);
+  return {
+    gh: hasGithub || placeForge === "github" || placeForge === null && !hasMrs,
+    glab: onKnownHosts.length > 0 || placeForge === "gitlab",
+    hasMrs,
+    mayUseGh: placeForge !== "gitlab",
+    mayUseGlab: placeForge !== "github",
+    placeForge
+  };
+}
+
+// ../core/view/held-pr-press.ts
+function rowsOfPress(lastActions, id) {
+  const last = lastActions[id];
+  const ref = prRowOf(id)?.ref;
+  if (ref === void 0 || last?.delivery?.state !== "held") return [id];
+  const { message: message2 } = last.delivery;
+  const rows = Object.entries(lastActions).flatMap(([other, { at: at2, delivery }]) => {
+    const isSamePress = at2 === last.at && delivery?.state === "held" && delivery.message === message2;
+    return isSamePress && prRowOf(other)?.ref === ref ? [other] : [];
+  });
+  return prRowFirst(rows);
+}
+function prRowFirst(rows) {
+  const isPrRow = (row) => prRowOf(row)?.part === void 0;
+  return [...rows.filter(isPrRow), ...rows.filter((row) => !isPrRow(row))];
+}
+function pressesIn(lastActions, ids) {
+  const seen = /* @__PURE__ */ new Set();
+  return ids.flatMap((id) => {
+    if (seen.has(id)) return [];
+    const rows = rowsOfPress(lastActions, id);
+    rows.forEach((row) => seen.add(row));
+    return [rows];
+  });
+}
+var READS_PR = /* @__PURE__ */ new Set([
+  "pr-merge",
+  "pr-conflicts",
+  "pr-ask-review",
+  "pr-address-all",
+  "thread-address",
+  "check-fix"
+]);
+var needsPrRead = (id, last) => last !== void 0 && prRowOf(id) !== null && READS_PR.has(last.action);
+function checkedPressOf({ lastActions }, sent) {
+  const pressOn2 = (row) => pressesOf(lastActions[row]).find(({ delivery }) => delivery && "id" in delivery && delivery.id === sent.deliveryId);
+  const rows = prRowFirst(Object.keys(lastActions).filter((row) => prRowOf(row) !== null && pressOn2(row) !== void 0));
+  const [lead = ""] = rows;
+  const ref = prRowOf(lead)?.ref;
+  const action = pressOn2(lead)?.action;
+  if (ref === void 0 || action === void 0 || !READS_PR.has(action)) return null;
+  return { ref, action, rows, message: sent.text };
+}
+function heldPrRefusal(s, rows, readSince) {
+  const [lead = ""] = rows;
+  const last = s.lastActions[lead];
+  const row = prRowOf(lead);
+  if (!last || !row || !needsPrRead(lead, last)) return null;
+  const message2 = last.delivery?.state === "held" ? last.delivery.message : "";
+  return prPressRefusal(s, { ref: row.ref, action: last.action, rows, message: message2 }, readSince);
+}
+function prPressRefusal(s, press, readSince) {
+  const pr = s.prViews.views[press.ref];
+  const name = capitalized(prName(press.ref, pr?.number));
+  if (pr?.state === "MERGED") return `${name} was merged.`;
+  if (pr && pr.state !== "OPEN") return `${name} was closed.`;
+  if (!trackedPrRefs(s.prViews, s.ledger).has(press.ref)) return `${name} is no longer tracked in this session.`;
+  const isRead = pr?.fetchedAt !== void 0 && pr.fetchedAt >= readSince && !pr.error;
+  if (!isRead) return `${name} could not be read${pr?.error ? `: ${pr.error.replace(/\.$/, "")}` : ""}.`;
+  return changeSincePress(s, pr, press, name);
+}
+function changeSincePress(s, pr, { action, rows, message: message2 }, name) {
+  const isSent = threadSentIn(s.lastActions);
+  switch (action) {
+    case "pr-merge": {
+      const head = headNamedIn(message2);
+      if (head !== pr.headSha)
+        return head && pr.headSha ? `${name} has new commits since you pressed.` : `${name} could not be checked for new commits.`;
+      const shown = readiness(pr, isSent);
+      return shown.status === "ready" ? null : `${name} now reads "${shown.text}".`;
+    }
+    case "pr-conflicts":
+      if (pr.mergeable === "UNKNOWN") return `${forgeName(forgeOfRef(pr.ref))} is still checking ${name} for conflicts.`;
+      return pr.mergeable === "CONFLICTING" ? null : `${name} no longer has conflicts.`;
+    case "pr-ask-review":
+      return waitsForApproval(pr, isSent) ? null : `${name} no longer waits for a review.`;
+    case "check-fix": {
+      const keys = new Set(rows.map((id) => prRowOf(id)?.key));
+      const buckets = new Set(pr.checks.filter((c) => keys.has(checkKey(c))).map((c) => c.bucket));
+      if (buckets.has("fail")) return null;
+      return buckets.has("pending") ? `This check is running again on ${name}.` : `This check no longer fails on ${name}.`;
+    }
+    default: {
+      const waiting = new Set(pr.threads.filter((t) => t.isWaiting).map((t) => t.id));
+      const threads = rows.flatMap((id) => prRowOf(id)?.key ?? []);
+      if (threads.some((id) => waiting.has(id))) return null;
+      return threads.length === 1 ? `The comment on ${name} no longer waits for you.` : `The comments on ${name} no longer wait for you.`;
+    }
+  }
+}
+
+// ../core/runtime/held-messages.ts
+function isJoinableAnswer(s, id, last) {
+  if (last.kind !== "mark" || last.delivery?.state !== "held" || last.delivery.by?.action !== "answer") return false;
+  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
+  return closed?.how === "answered" && !closed.item?.dialog;
+}
+function canGoBeside(s, id, last) {
+  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
+  return last.delivery?.state === "held" && !closed?.item?.dialog;
+}
+function orderedMessage(s, rows, typedBefore) {
+  const typed = s.presence.typedTime;
+  const isBeforeLast = (at2) => typedBefore === null ? !!typed && isPressedBefore(typed, at2) : at2 < typedBefore;
+  const isEarlier = ({ id, last }) => isBeforeLast(last.at) && canGoBeside(s, id, last);
+  const lastOf = Object.fromEntries(rows.map(({ id, last }) => [id, last]));
+  const leads = new Set(pressesIn(lastOf, Object.keys(lastOf)).map(([lead]) => lead));
+  const messages2 = rows.filter((row) => leads.has(row.id));
+  const earlier = messages2.filter(isEarlier);
+  const later = messages2.filter((row) => !isEarlier(row));
+  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : [];
+  return [...earlier.map((row) => row.held.message), ...line, ...later.map((row) => row.held.message)].join("\n");
+}
+function dueSends(s, now, applied2, waitOf) {
+  const waitsFor2 = (a, what) => a.delivery?.state === "held" && waitOf(a.delivery) === what;
+  const held = Object.entries(s.lastActions).filter(
+    ([, a]) => isHeldSend(a) && !waitsFor2(a, "message") && (!a.commandId || applied2.has(a.commandId))
+  );
+  const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
+  const answers2 = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
+  const joined2 = new Set(answers2);
+  const others = pressesIn(
+    s.lastActions,
+    held.filter((row) => !joined2.has(row) && isDue(row[1])).map(([id]) => id)
+  );
+  const areAnswersDue = answers2.length > 0 && answers2.every(([, a]) => isDue(a));
+  const due = areAnswersDue ? [...others, answers2.map(([id]) => id)] : others;
+  if (!held.some(([, a]) => waitsFor2(a, "turn"))) return due;
+  const pressedAt = ([lead = ""]) => s.lastActions[lead]?.at ?? 0;
+  return pressesIn(s.lastActions, due.flat()).sort((a, b) => pressedAt(a) - pressedAt(b));
+}
 
 // ../core/runtime/held-waits.ts
 async function withWaitsMarked(host, current) {
@@ -12633,39 +13789,6 @@ async function withWaitsMarked(host, current) {
 // ../core/runtime/held-sends.ts
 async function appliedIn(host, s) {
   return hasCommandRows(s) ? appliedCommands(host.commands, s) : /* @__PURE__ */ new Set();
-}
-function isJoinableAnswer(s, id, last) {
-  if (last.kind !== "mark" || last.delivery?.state !== "held" || last.delivery.by?.action !== "answer") return false;
-  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
-  return closed?.how === "answered" && !closed.item?.dialog;
-}
-function canGoBeside(s, id, last) {
-  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
-  return last.delivery?.state === "held" && !closed?.item?.dialog;
-}
-function orderedMessage(s, rows, typedBefore) {
-  const typed = s.presence.typedTime;
-  const isBeforeLast = (at2) => typedBefore === null ? !!typed && isPressedBefore(typed, at2) : at2 < typedBefore;
-  const isEarlier = ({ id, last }) => isBeforeLast(last.at) && canGoBeside(s, id, last);
-  const earlier = rows.filter(isEarlier);
-  const later = rows.filter((row) => !isEarlier(row));
-  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : [];
-  return [...earlier.map((row) => row.held.message), ...line, ...later.map((row) => row.held.message)].join("\n");
-}
-function dueSends(s, now, applied2, waitOf) {
-  const waitsFor2 = (a, what) => a.delivery?.state === "held" && waitOf(a.delivery) === what;
-  const held = Object.entries(s.lastActions).filter(
-    ([, a]) => isHeldSend(a) && !waitsFor2(a, "message") && (!a.commandId || applied2.has(a.commandId))
-  );
-  const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
-  const answers2 = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
-  const joined2 = new Set(answers2);
-  const others = held.filter((row) => !joined2.has(row) && isDue(row[1])).map(([id]) => [id]);
-  const areAnswersDue = answers2.length > 0 && answers2.every(([, a]) => isDue(a));
-  const due = areAnswersDue ? [...others, answers2.map(([id]) => id)] : others;
-  if (!held.some(([, a]) => waitsFor2(a, "turn"))) return due;
-  const pressedAt = (id) => s.lastActions[id]?.at ?? 0;
-  return due.flat().sort((a, b) => pressedAt(a) - pressedAt(b)).map((id) => [id]);
 }
 var releasing = /* @__PURE__ */ new Map();
 function tracked(release) {
@@ -12724,24 +13847,46 @@ function releaseRows(host, ids, isEarly, typedBefore = null) {
 async function releaseTracked(host, ids, { isEarly, typedBefore }, track, delivering) {
   let attempt = null;
   const attemptId = host.newId();
-  const applied2 = await appliedIn(host, await host.read());
-  const started = await host.update(async (s) => {
+  const before = await host.read();
+  const applied2 = await appliedIn(host, before);
+  const isPrRead = ids.some((id) => isHeldSend(before.lastActions[id]) && needsPrRead(id, before.lastActions[id]));
+  const readSince = isPrRead ? await host.now() : null;
+  if (isPrRead) await host.refreshPrs().catch(() => void 0);
+  const started = await host.update(async (saved) => {
     attempt = null;
     track(null);
     const now = await host.now();
-    const rows = ids.flatMap((id) => {
-      const last = s.lastActions[id];
-      const held = last?.delivery;
-      if (!last || held?.state !== "held" || held.until > now && !isEarly) return [];
-      if (last.commandId && !applied2.has(last.commandId)) return [];
-      return [{ id, last, held }];
+    const presses = pressesIn(saved.lastActions, ids).flatMap((press) => {
+      const rows2 = press.flatMap((id) => {
+        const last = saved.lastActions[id];
+        const held = last?.delivery;
+        if (!last || held?.state !== "held" || held.until > now && !isEarly) return [];
+        if (last.commandId && !applied2.has(last.commandId)) return [];
+        const isPressedSince = last.at !== before.lastActions[id]?.at;
+        if (isPressedSince) return [];
+        return [{ id, last, held }];
+      });
+      return rows2.length > 0 ? [rows2] : [];
     });
+    const refusals = presses.map(
+      (press) => heldPrRefusal(
+        saved,
+        press.map((row) => row.id),
+        readSince ?? now
+      )
+    );
+    const s = presses.reduce((x, press, n) => {
+      const why = refusals[n];
+      return typeof why === "string" ? press.reduce((y, row) => refusedHeld(y, row.id, why), x) : x;
+    }, saved);
+    const going = presses.filter((_, n) => refusals[n] === null);
+    const rows = going.flat();
     const first = rows[0];
     if (!first) return s;
     await host.prepare?.(s);
     const text3 = orderedMessage(s, rows, typedBefore);
-    const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
-    const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
+    const commandIds = [...new Set(rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []))];
+    const deliveryId = going.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
     const pressedRows = rows.map((row) => ({ id: row.id, at: row.last.at }));
     attempt = { kind: "held", rows: pressedRows, deliveryId, text: text3 };
     track(deliveryId);
@@ -12776,7 +13921,9 @@ async function releaseTracked(host, ids, { isEarly, typedBefore }, track, delive
     };
   }).catch(async (err) => {
     const reason = err instanceof Error ? err.message : String(err);
-    await host.update((s) => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s));
+    await host.update(
+      (s) => pressesIn(s.lastActions, ids).flat().reduce((refused, id) => refusedHeld(refused, id, reason), s)
+    );
     return null;
   });
   if (started) await sendDeferred(host, started, attempt, delivering);
@@ -14401,6 +15548,18 @@ var withoutShellLine = (s, callId) => {
 // src/beside-prompt.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
 
+// ../core/runtime/hook-pr-read.ts
+var HOOK_READ_MS = 5e3;
+function hookPrRead(host, exec) {
+  const run2 = (args, options) => exec(args, { ...options, timeoutMs: Math.min(options.timeoutMs, HOOK_READ_MS) });
+  const gh = {
+    ...ghFinder(run2),
+    run: (s, bin, onUnstartable) => ghIn(run2, bin, s.root ?? "", onUnstartable),
+    noteMissing: () => void 0
+  };
+  return () => fetchPrs({ ...host, gh, glab: ghFinder(run2, "glab") }, false, true);
+}
+
 // ../core/runtime/pressed-before-typed.ts
 async function givePressedBefore(names, host, text3, typed, { typedBefore = 0, roomBytes = Infinity, earlier = [] } = {}) {
   const s = await host.read();
@@ -14626,19 +15785,27 @@ var notConfirmed = (host, deliveryId, reason) => recordDelivery(host, deliveryId
 function withKeptHeld(s) {
   const back = s.sent.flatMap((x) => {
     if (!isKept(s, x) || !canBeGiven(x.text)) return [];
-    const [send, ...others] = sendsWithId(s.lastActions, x.deliveryId);
-    const last = send && s.lastActions[send.row];
-    const isRowsOwn = last?.delivery?.state === "queued" && last.delivery.id === x.deliveryId;
-    if (!send || others.length > 0 || !isRowsOwn) return [];
-    const previous = x.held?.find(({ row }) => row === send.row)?.delivery.previous;
-    const delivery = {
-      state: "held",
-      message: x.text,
-      until: x.at,
-      by: x.press,
-      ...previous && { previous }
-    };
-    return [{ deliveryId: x.deliveryId, held: [{ row: send.row, delivery }] }];
+    const rows = sendsWithId(s.lastActions, x.deliveryId).map(({ row }) => row);
+    const isRowsOwn = rows.every((row) => {
+      const delivery = s.lastActions[row]?.delivery;
+      return delivery?.state === "queued" && delivery.id === x.deliveryId;
+    });
+    const isOnePress = rows.length === 1 || rows.length > 1 && rows.every((row) => prRowOf(row) !== null);
+    if (!isOnePress || !isRowsOwn) return [];
+    const held = rows.map((row) => {
+      const previous = x.held?.find((h) => h.row === row)?.delivery.previous;
+      return {
+        row,
+        delivery: {
+          state: "held",
+          message: x.text,
+          until: x.at,
+          by: x.press,
+          ...previous && { previous }
+        }
+      };
+    });
+    return [{ deliveryId: x.deliveryId, held }];
   });
   const waiting = back.reduce(
     (acc, { deliveryId, held }) => withMessageWaiting(acc, deliveryId, STOPPED_BEFORE_READ, held),
@@ -14650,23 +15817,24 @@ function withKeptHeld(s) {
 async function holdKept(host) {
   await dropReplaced(host);
   const s = await host.update((x) => x.stopped && !hasMissedPrompt(x.heard) ? withKeptHeld(x) : x);
-  if (s.stopped) await refuseKept(host, s, (x) => waitsFor(s, x.text) === null);
+  if (s.stopped) await refuseKept(host, s, (x) => waitsFor(s, x.text) === null ? STOPPED_BEFORE_READ : null);
 }
-var refuseLong = async (host) => refuseKept(host, await host.read(), (x) => !canBeGiven(x.text));
-async function refuseKept(host, s, isRefused) {
-  const refused = s.sent.filter((x) => isKept(s, x) && isRefused(x));
-  for (const { deliveryId } of refused) {
-    if (deliveryId === null) continue;
-    await pressedBeforeRefused(host, deliveryId, STOPPED_BEFORE_READ);
-    await host.update((x) => withoutKept(x, [deliveryId]));
+var refuseLong = async (host) => refuseKept(host, await host.read(), (x) => canBeGiven(x.text) ? null : STOPPED_BEFORE_READ);
+async function refuseKept(host, s, whyNot) {
+  for (const x of s.sent.filter((sent) => isKept(s, sent))) {
+    const reason = whyNot(x);
+    if (reason === null) continue;
+    await pressedBeforeRefused(host, x.deliveryId, reason);
+    await host.update((saved) => withoutKept(saved, [x.deliveryId]));
   }
 }
 
 // src/beside-prompt.ts
 var CONTEXT_BYTES = 9e3;
-var heldHost = (store2, dir, id, now) => ({
+var heldHost = (store2, dir, id, now, run2) => ({
   ...store2,
   now,
+  refreshPrs: hookPrRead({ ...store2, now }, run2),
   commands: lockedCommandStore(dir, id, now),
   newId: randomUUID3,
   settleWindowMs: SETTLE_WINDOW_MS
@@ -14706,6 +15874,7 @@ async function giveBesidePrompt(host, input, typed, notes) {
   if (input.agent_id || !input.turn_id || !typed) return null;
   const { turn_id: turnId, prompt = "" } = input;
   await joinAnsweredAgain(host, typed);
+  await refuseChangedPrs(host, prompt, typed);
   const s = await host.read();
   const typedBefore = s.presence.lastTypedMessageAt ?? 0;
   const queued = queuedBefore({ ...s, sent: sentToCodexQueue(s) }, prompt, typed);
@@ -14731,12 +15900,30 @@ async function joinAnsweredAgain(host, typed) {
   const deliver = async (_s, message2, deliveryId) => await keepIfWaiting(host, message2, deliveryId) ?? { state: "rejected", reason: "nothing it could go with waits." };
   for (const row of rows) await releaseRows({ ...host, isDeliveryHeldUntilRun: true, deliver }, [row], true, 0).done;
 }
+function keptBefore(s, prompt, typed, now) {
+  const isFromPress = s.sent.some((x) => x.text.trim() === prompt.trim());
+  return isFromPress ? [] : readyBesideTyped(s, now).filter((x) => isPressedBefore(typed, x.pressedAt ?? x.at));
+}
+async function refuseChangedPrs(host, prompt, typed) {
+  const isChecked = (s2, x) => checkedPressOf(s2, x) !== null;
+  const before = await host.read();
+  if (!keptBefore(before, prompt, typed, host.now()).some((x) => isChecked(before, x))) return;
+  const readSince = host.now();
+  await host.refreshPrs().catch(() => void 0);
+  const s = await host.read();
+  const going = new Set(keptBefore(s, prompt, typed, host.now()).map((x) => x.deliveryId));
+  await refuseKept(host, s, (x) => {
+    const press = going.has(x.deliveryId) ? checkedPressOf(s, x) : null;
+    return press && prPressRefusal(s, press, readSince);
+  });
+}
 async function takeKept(host, { turnId, prompt, typed, typedBefore, room }) {
   const next = (s) => {
-    const isFromPress = s.sent.some((x) => x.text.trim() === prompt.trim());
     const isEarlier = (x) => (x.pressedAt ?? x.at) < typedBefore;
-    const pressedBefore = readyBesideTyped(s, host.now()).filter((x) => isPressedBefore(typed, x.pressedAt ?? x.at)).map((x) => isEarlier(x) ? { ...x, text: withEarlierLine(x.text) } : x);
-    const given = isFromPress ? [] : givableMessages(pressedBefore, room);
+    const pressedBefore = keptBefore(s, prompt, typed, host.now()).map(
+      (x) => isEarlier(x) ? { ...x, text: withEarlierLine(x.text) } : x
+    );
+    const given = givableMessages(pressedBefore, room);
     return { given, isCut: given.length < pressedBefore.length };
   };
   const seen = next(await host.read());
@@ -15101,7 +16288,7 @@ async function handleHook(input, deps) {
   const rolloutPath = input.agent_id ? null : input.transcript_path;
   const withRollout = (s) => rolloutPath !== null && s.transcriptPath !== rolloutPath ? { ...s, transcriptPath: rolloutPath } : s;
   const withHost = (s) => withRollout(withCli(s));
-  const held = heldHost(store2, dir, id, now);
+  const held = heldHost(store2, dir, id, now, deps.run);
   let isMarkedBehind = false;
   const readHistoryAhead = async (readBefore, tail) => {
     if (rolloutPath === null) return async (s) => s;

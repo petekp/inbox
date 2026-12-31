@@ -1158,6 +1158,7 @@ var named = (pr) => `${prName(pr.ref, pr.number)} (${pr.url})`;
 function headGuard(pr, sha) {
   return forgeOfRef(pr.ref) === "gitlab" ? `Pass \`--sha ${sha}\` to \`glab mr merge\`, so GitLab refuses a newer head. Also pass \`--auto-merge=false\`, so it merges now rather than when its pipeline passes.` : `Pass \`--match-head-commit ${sha}\` to \`gh pr merge\`, so GitHub refuses a newer head.`;
 }
+var headNamedIn = (message) => / head commit was (\w+)\.\n/.exec(message)?.[1];
 var prompts = {
   resolve: (pr) => [
     `${named(pr)} conflicts with ${pr.base}. Update its branch from ${pr.base}, resolve the conflicts, and verify.`,
@@ -9812,6 +9813,15 @@ function checkRowId(ref, check) {
 }
 function prMarkId(ref) {
   return `pr:${ref}`;
+}
+var PR_ROW = /^pr:(\S+[#!]\d+)$/;
+var PART_ROW = /^(\S+[#!]\d+) (thread|check) (.+)$/s;
+function prRowOf(id) {
+  const own = PR_ROW.exec(id)?.[1];
+  if (own !== undefined)
+    return { ref: own };
+  const [, ref, part, key] = PART_ROW.exec(id) ?? [];
+  return ref !== undefined && (part === "thread" || part === "check") ? { ref, part, key } : null;
 }
 function isBlockPressShown(pr, lastActions) {
   const result = lastActions[prMarkId(pr.ref)]?.result;
@@ -29361,6 +29371,137 @@ function pressFile(text) {
   return { ok: true, file: { ...read, holds: { ...read.holds, listInput: listInputOf(read.holds.listInput) } } };
 }
 
+// ../core/view/held-pr-press.ts
+function rowsOfPress(lastActions, id) {
+  const last = lastActions[id];
+  const ref = prRowOf(id)?.ref;
+  if (ref === undefined || last?.delivery?.state !== "held")
+    return [id];
+  const { message } = last.delivery;
+  const rows = Object.entries(lastActions).flatMap(([other, { at, delivery }]) => {
+    const isSamePress = at === last.at && delivery?.state === "held" && delivery.message === message;
+    return isSamePress && prRowOf(other)?.ref === ref ? [other] : [];
+  });
+  return prRowFirst(rows);
+}
+function prRowFirst(rows) {
+  const isPrRow = (row) => prRowOf(row)?.part === undefined;
+  return [...rows.filter(isPrRow), ...rows.filter((row) => !isPrRow(row))];
+}
+function pressesIn(lastActions, ids) {
+  const seen = new Set;
+  return ids.flatMap((id) => {
+    if (seen.has(id))
+      return [];
+    const rows = rowsOfPress(lastActions, id);
+    rows.forEach((row) => seen.add(row));
+    return [rows];
+  });
+}
+var READS_PR = new Set([
+  "pr-merge",
+  "pr-conflicts",
+  "pr-ask-review",
+  "pr-address-all",
+  "thread-address",
+  "check-fix"
+]);
+var needsPrRead = (id, last) => last !== undefined && prRowOf(id) !== null && READS_PR.has(last.action);
+function heldPrRefusal(s, rows, readSince) {
+  const [lead = ""] = rows;
+  const last = s.lastActions[lead];
+  const row = prRowOf(lead);
+  if (!last || !row || !needsPrRead(lead, last))
+    return null;
+  const message = last.delivery?.state === "held" ? last.delivery.message : "";
+  return prPressRefusal(s, { ref: row.ref, action: last.action, rows, message }, readSince);
+}
+function prPressRefusal(s, press, readSince) {
+  const pr = s.prViews.views[press.ref];
+  const name = capitalized(prName(press.ref, pr?.number));
+  if (pr?.state === "MERGED")
+    return `${name} was merged.`;
+  if (pr && pr.state !== "OPEN")
+    return `${name} was closed.`;
+  if (!trackedPrRefs(s.prViews, s.ledger).has(press.ref))
+    return `${name} is no longer tracked in this session.`;
+  const isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= readSince && !pr.error;
+  if (!isRead)
+    return `${name} could not be read${pr?.error ? `: ${pr.error.replace(/\.$/, "")}` : ""}.`;
+  return changeSincePress(s, pr, press, name);
+}
+function changeSincePress(s, pr, { action, rows, message }, name) {
+  const isSent = threadSentIn(s.lastActions);
+  switch (action) {
+    case "pr-merge": {
+      const head = headNamedIn(message);
+      if (head !== pr.headSha)
+        return head && pr.headSha ? `${name} has new commits since you pressed.` : `${name} could not be checked for new commits.`;
+      const shown = readiness(pr, isSent);
+      return shown.status === "ready" ? null : `${name} now reads "${shown.text}".`;
+    }
+    case "pr-conflicts":
+      if (pr.mergeable === "UNKNOWN")
+        return `${forgeName(forgeOfRef(pr.ref))} is still checking ${name} for conflicts.`;
+      return pr.mergeable === "CONFLICTING" ? null : `${name} no longer has conflicts.`;
+    case "pr-ask-review":
+      return waitsForApproval(pr, isSent) ? null : `${name} no longer waits for a review.`;
+    case "check-fix": {
+      const keys = new Set(rows.map((id) => prRowOf(id)?.key));
+      const buckets = new Set(pr.checks.filter((c) => keys.has(checkKey(c))).map((c) => c.bucket));
+      if (buckets.has("fail"))
+        return null;
+      return buckets.has("pending") ? `This check is running again on ${name}.` : `This check no longer fails on ${name}.`;
+    }
+    default: {
+      const waiting = new Set(pr.threads.filter((t) => t.isWaiting).map((t) => t.id));
+      const threads = rows.flatMap((id) => prRowOf(id)?.key ?? []);
+      if (threads.some((id) => waiting.has(id)))
+        return null;
+      return threads.length === 1 ? `The comment on ${name} no longer waits for you.` : `The comments on ${name} no longer wait for you.`;
+    }
+  }
+}
+
+// ../core/runtime/held-messages.ts
+function isJoinableAnswer(s, id, last) {
+  if (last.kind !== "mark" || last.delivery?.state !== "held" || last.delivery.by?.action !== "answer")
+    return false;
+  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
+  return closed?.how === "answered" && !closed.item?.dialog;
+}
+function canGoBeside(s, id, last) {
+  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
+  return last.delivery?.state === "held" && !closed?.item?.dialog;
+}
+function orderedMessage(s, rows, typedBefore) {
+  const typed = s.presence.typedTime;
+  const isBeforeLast = (at) => typedBefore === null ? !!typed && isPressedBefore(typed, at) : at < typedBefore;
+  const isEarlier = ({ id, last }) => isBeforeLast(last.at) && canGoBeside(s, id, last);
+  const lastOf = Object.fromEntries(rows.map(({ id, last }) => [id, last]));
+  const leads = new Set(pressesIn(lastOf, Object.keys(lastOf)).map(([lead]) => lead));
+  const messages = rows.filter((row) => leads.has(row.id));
+  const earlier = messages.filter(isEarlier);
+  const later = messages.filter((row) => !isEarlier(row));
+  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : [];
+  return [...earlier.map((row) => row.held.message), ...line, ...later.map((row) => row.held.message)].join(`
+`);
+}
+function dueSends(s, now, applied, waitOf) {
+  const waitsFor = (a, what) => a.delivery?.state === "held" && waitOf(a.delivery) === what;
+  const held = Object.entries(s.lastActions).filter(([, a]) => isHeldSend(a) && !waitsFor(a, "message") && (!a.commandId || applied.has(a.commandId)));
+  const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
+  const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
+  const joined = new Set(answers);
+  const others = pressesIn(s.lastActions, held.filter((row) => !joined.has(row) && isDue(row[1])).map(([id]) => id));
+  const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a));
+  const due = areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
+  if (!held.some(([, a]) => waitsFor(a, "turn")))
+    return due;
+  const pressedAt = ([lead = ""]) => s.lastActions[lead]?.at ?? 0;
+  return pressesIn(s.lastActions, due.flat()).sort((a, b) => pressedAt(a) - pressedAt(b));
+}
+
 // ../core/runtime/held-waits.ts
 function withWaitsEnded(s) {
   const ended = Object.entries(s.lastActions).flatMap(([id, last]) => {
@@ -29392,40 +29533,6 @@ async function withWaitsMarked(host, current) {
 // ../core/runtime/held-sends.ts
 async function appliedIn(host, s) {
   return hasCommandRows(s) ? appliedCommands(host.commands, s) : new Set;
-}
-function isJoinableAnswer(s, id, last) {
-  if (last.kind !== "mark" || last.delivery?.state !== "held" || last.delivery.by?.action !== "answer")
-    return false;
-  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
-  return closed?.how === "answered" && !closed.item?.dialog;
-}
-function canGoBeside(s, id, last) {
-  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
-  return last.delivery?.state === "held" && !closed?.item?.dialog;
-}
-function orderedMessage(s, rows, typedBefore) {
-  const typed = s.presence.typedTime;
-  const isBeforeLast = (at) => typedBefore === null ? !!typed && isPressedBefore(typed, at) : at < typedBefore;
-  const isEarlier = ({ id, last }) => isBeforeLast(last.at) && canGoBeside(s, id, last);
-  const earlier = rows.filter(isEarlier);
-  const later = rows.filter((row) => !isEarlier(row));
-  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : [];
-  return [...earlier.map((row) => row.held.message), ...line, ...later.map((row) => row.held.message)].join(`
-`);
-}
-function dueSends(s, now, applied, waitOf) {
-  const waitsFor = (a, what) => a.delivery?.state === "held" && waitOf(a.delivery) === what;
-  const held = Object.entries(s.lastActions).filter(([, a]) => isHeldSend(a) && !waitsFor(a, "message") && (!a.commandId || applied.has(a.commandId)));
-  const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
-  const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
-  const joined = new Set(answers);
-  const others = held.filter((row) => !joined.has(row) && isDue(row[1])).map(([id]) => [id]);
-  const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a));
-  const due = areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
-  if (!held.some(([, a]) => waitsFor(a, "turn")))
-    return due;
-  const pressedAt = (id) => s.lastActions[id]?.at ?? 0;
-  return due.flat().sort((a, b) => pressedAt(a) - pressedAt(b)).map((id) => [id]);
 }
 var releasing = new Map;
 var deliveryIdOf = (last) => last?.delivery && ("id" in last.delivery) ? last.delivery.id : undefined;
@@ -29525,27 +29632,47 @@ function releaseRows(host, ids, isEarly, typedBefore = null) {
 async function releaseTracked(host, ids, { isEarly, typedBefore }, track, delivering) {
   let attempt = null;
   const attemptId = host.newId();
-  const applied = await appliedIn(host, await host.read());
-  const started = await host.update(async (s) => {
+  const before = await host.read();
+  const applied = await appliedIn(host, before);
+  const isPrRead = ids.some((id) => isHeldSend(before.lastActions[id]) && needsPrRead(id, before.lastActions[id]));
+  const readSince = isPrRead ? await host.now() : null;
+  if (isPrRead)
+    await host.refreshPrs().catch(() => {
+      return;
+    });
+  const started = await host.update(async (saved) => {
     attempt = null;
     track(null);
     const now = await host.now();
-    const rows = ids.flatMap((id) => {
-      const last = s.lastActions[id];
-      const held = last?.delivery;
-      if (!last || held?.state !== "held" || held.until > now && !isEarly)
-        return [];
-      if (last.commandId && !applied.has(last.commandId))
-        return [];
-      return [{ id, last, held }];
+    const presses = pressesIn(saved.lastActions, ids).flatMap((press) => {
+      const rows = press.flatMap((id) => {
+        const last = saved.lastActions[id];
+        const held = last?.delivery;
+        if (!last || held?.state !== "held" || held.until > now && !isEarly)
+          return [];
+        if (last.commandId && !applied.has(last.commandId))
+          return [];
+        const isPressedSince = last.at !== before.lastActions[id]?.at;
+        if (isPressedSince)
+          return [];
+        return [{ id, last, held }];
+      });
+      return rows.length > 0 ? [rows] : [];
     });
+    const refusals = presses.map((press) => heldPrRefusal(saved, press.map((row) => row.id), readSince ?? now));
+    const s = presses.reduce((x, press, n) => {
+      const why = refusals[n];
+      return typeof why === "string" ? press.reduce((y, row) => refusedHeld(y, row.id, why), x) : x;
+    }, saved);
+    const going = presses.filter((_, n) => refusals[n] === null);
+    const rows = going.flat();
     const first = rows[0];
     if (!first)
       return s;
     await host.prepare?.(s);
     const text = orderedMessage(s, rows, typedBefore);
-    const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
-    const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
+    const commandIds = [...new Set(rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []))];
+    const deliveryId = going.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
     const pressedRows = rows.map((row) => ({ id: row.id, at: row.last.at }));
     attempt = { kind: "held", rows: pressedRows, deliveryId, text };
     track(deliveryId);
@@ -29580,7 +29707,7 @@ async function releaseTracked(host, ids, { isEarly, typedBefore }, track, delive
     };
   }).catch(async (err) => {
     const reason = err instanceof Error ? err.message : String(err);
-    await host.update((s) => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s));
+    await host.update((s) => pressesIn(s.lastActions, ids).flat().reduce((refused, id) => refusedHeld(refused, id, reason), s));
     return null;
   });
   if (started)
@@ -29741,6 +29868,12 @@ async function wakeAfterSettle(host, current) {
   const released = await releaseHeldSends(host, recovered);
   await wakeForDone(host, released);
 }
+function replacedRows(applied, before) {
+  if ("stale" in applied)
+    return [];
+  const changed = Object.entries(applied.lasts).filter(([id, last]) => last.kind !== "mark" && last.delivery !== before[id]?.delivery);
+  return [...changed.map(([id]) => id), ...applied.drop];
+}
 var refusedPress = (why) => ({
   effects: null,
   finish: async () => ({
@@ -29844,6 +29977,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     };
   const releaseFirst = Symbol("release held message");
   let waitingFor;
+  const isWaitingSend = (last) => isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun);
   const apply = async (saved) => {
     note = isStale ? "stale" : null;
     Object.assign(pressed, { r: undefined, at: undefined, deliveryId: undefined, undone: undefined });
@@ -29855,10 +29989,16 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     if (error)
       return s;
     const last = s.lastActions[rowId];
-    const waitsForSend = isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun);
-    const isStillHeld = waitingFor !== undefined && isHeldSend(last) && last?.commandId === waitingFor;
-    if (replacesRow && isStillHeld) {
+    const waited = waitingFor && s.lastActions[waitingFor.id];
+    const isSameCommand = waited?.commandId !== undefined && waited.commandId === waitingFor?.last?.commandId;
+    const isStillHeld = isHeldSend(waited) && (isSameCommand || waited?.at === waitingFor?.last?.at);
+    if (isStillHeld) {
       note = "stale";
+      return s;
+    }
+    const isSamePress = waited !== undefined && (isSameCommand || waited.at === waitingFor?.last?.at);
+    if (isPrPress(p) && isSamePress && waited.delivery?.state === "failed") {
+      error = `Not sent: ${waited.delivery.reason}`;
       return s;
     }
     const at = typeof pressedAt === "number" && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now;
@@ -29870,8 +30010,9 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       return s;
     }
     const leavesHeld = isHeldSend(last) && isDoneByLook;
-    if (replacesRow && waitsForSend && !leavesHeld) {
-      waitingFor = last?.commandId;
+    const replacedId = isPrPress(p) ? replacedRows(r, here.lastActions).find((id) => isWaitingSend(here.lastActions[id])) : replacesRow && isWaitingSend(last) && !leavesHeld ? rowId : undefined;
+    if (replacedId !== undefined) {
+      waitingFor = { id: replacedId, last: s.lastActions[replacedId] };
       throw releaseFirst;
     }
     if ("stale" in r) {
@@ -29927,8 +30068,8 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       await host.update(apply);
       break;
     } catch (err) {
-      if (err === releaseFirst) {
-        await releaseHeldSendEarly(host, rowId);
+      if (err === releaseFirst && waitingFor) {
+        await releaseHeldSendEarly(host, waitingFor.id);
         continue;
       }
       pressed.r = undefined;

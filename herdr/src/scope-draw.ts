@@ -93,7 +93,6 @@ function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsRead, inputs: Row
 }
 
 const NO_SCOPED_ROWS = (): ScopedDrawResult => ({
-  tabs: [],
   banners: [],
   blocks: [],
   actions: new Map(),

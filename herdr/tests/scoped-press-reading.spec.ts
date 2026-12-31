@@ -4,7 +4,7 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { emptySession } from '../../core/view/session-files'
-import { drawScopedScreen } from '../src/draw-scoped'
+import { drawAllScreen } from '../src/draw-all'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { RowClock } from '../src/row-clock'
@@ -66,10 +66,10 @@ test('a coordinator’s page and All name each session, child sessions included,
   await provider.refresh(NO_WAIT, false, now)
   const view = buildScopedView({ summaries: provider.list(now).summaries, scope: { kind: 'all' } })
   expect(view.status.nodes.map(n => n.sessionKey)).toEqual(['herdr:local:lead'])
-  const draw = drawScopedScreen({
+  const draw = drawAllScreen({
     view,
-    tab: 'needsYou',
     selectedKey: null,
+    expandedFolds: new Set(),
     clock: new RowClock(now),
     lookup: k => provider.entryOf(k),
   })
@@ -89,10 +89,10 @@ test('a coordinator’s page and All name each session, child sessions included,
   await provider.refresh(NO_WAIT, false, later, { changed: () => (redraws += 1) })
   expect(redraws).toBeGreaterThan(0)
   const laterView = buildScopedView({ summaries: provider.list(later).summaries, scope: { kind: 'all' } })
-  const laterDraw = drawScopedScreen({
+  const laterDraw = drawAllScreen({
     view: laterView,
-    tab: 'needsYou',
     selectedKey: null,
+    expandedFolds: new Set(),
     clock: new RowClock(later),
     lookup: k => provider.entryOf(k),
   })

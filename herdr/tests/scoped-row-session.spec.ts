@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { buildScopedView } from '../../core/view/scoped-view'
 import type { RowBlock } from '../src/blocks'
-import { drawScopedScreen } from '../src/draw-scoped'
+import { drawCoordinatorRows } from '../src/draw-coordinator'
 import { RowClock } from '../src/row-clock'
 
 test('an open Herdr row names the session it came from above its answers, cut at its end, with no press', async () => {
@@ -80,15 +80,13 @@ test('an open Herdr row names the session it came from above its answers, cut at
     },
   ]
 
-  const allView = buildScopedView({ summaries, scope: { kind: 'all' } })
+  const view = buildScopedView({ summaries, scope: { kind: 'fleet', rootKey: metaKey } })
   const domAskId = `scoped:${domKey}/q-dom`
-  const domDraw = drawScopedScreen({
-    view: allView,
-    tab: 'needsYou',
-    selectedKey: domAskId,
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
+  const domDraw = drawCoordinatorRows(
+    { view: view, selectedKey: domAskId, expandedFolds: new Set(), clock: new RowClock(now), lookup: () => undefined },
+    metaKey,
+    'needsYou',
+  )
   const domRow = domDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === domAskId)
   if (!domRow) throw new Error('Missing domRow')
   expect(domRow.source).toBeUndefined()
@@ -96,16 +94,20 @@ test('an open Herdr row names the session it came from above its answers, cut at
 
   const wrkAskId = `scoped:${wrkKey}/q-wrk`
   const rowOn = (selectedKey: string, terminal: string | undefined) => {
-    const drawn = drawScopedScreen({
-      view: allView,
-      tab: 'needsYou',
-      selectedKey,
-      clock: new RowClock(now),
-      lookup: () =>
-        terminal === undefined
-          ? undefined
-          : ({ terminal, held: { read: null }, queue: { outs: [], lines: {} } } as never),
-    })
+    const drawn = drawCoordinatorRows(
+      {
+        view: view,
+        selectedKey,
+        expandedFolds: new Set(),
+        clock: new RowClock(now),
+        lookup: () =>
+          terminal === undefined
+            ? undefined
+            : ({ terminal, held: { read: null }, queue: { outs: [], lines: {} } } as never),
+      },
+      metaKey,
+      'needsYou',
+    )
     const row = drawn.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === wrkAskId)
     if (!row) throw new Error('Missing the worker’s row')
     return row
