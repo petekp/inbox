@@ -1,8 +1,11 @@
 import type { RenderSurface } from 'claude-code'
 
 import { TAB_KEPT_MS } from '../../core/view/timing'
+import { redraw } from './mod-drawn'
 import type { Mod } from './mod-ports'
 import { paneState } from './mod-state'
+
+type PaneSightCalls = Parameters<typeof redraw>[0] & Pick<Mod, 'sendUi'>
 
 /** How often the desktop pane says that the app shows it, and so how early a minute away can end. */
 export const SIGHT_POST_MS = 5000
@@ -24,16 +27,26 @@ function comesBackAt(now: number): boolean {
 /** Whether this drawing is the pane's first since the app showed it again. */
 export const isFirstDrawnBack = (surface: RenderSurface, now: number) => surface === 'desktop' && comesBackAt(now)
 
-export async function paneSeen(m: Pick<Mod, 'clock' | 'sendUi'>) {
+export async function paneSeen(m: PaneSightCalls) {
   const now = await m.clock.now()
-  const isBack = comesBackAt(now)
+  comesBackAt(now)
   paneState.seenAt = now
-  if (isBack) await paneReturned(m)
+  await paneReturned(m)
 }
 
-/** Tells the controller that the pane opened anew. Until it has heard, each drawing makes the open's move itself. */
-export async function paneReturned(m: Pick<Mod, 'sendUi'>) {
-  if (paneState.returnedFrom === null) return
-  await m.sendUi([{ type: 'opened', leftAt: paneState.returnedFrom }, 'read'])
-  paneState.returnedFrom = null
+/**
+ * Tells the controller that the pane opened anew. Until then, each drawing makes the open's move itself. A conversation
+ * still loading opens the pane once its rows are drawn. When that fails, the pane shows the saved tab again.
+ */
+export async function paneReturned(m: PaneSightCalls) {
+  const leftAt = paneState.returnedFrom
+  if (leftAt === null) return
+  try {
+    if (paneState.loadingRevision === null) await m.sendUi([{ type: 'opened', leftAt }, 'read'])
+    paneState.returnedFrom = null
+  } catch (error) {
+    paneState.returnedFrom = null
+    await redraw(m)
+    throw error
+  }
 }

@@ -37,6 +37,26 @@ test('a desktop pane the app shows again after a minute out of sight draws Asks 
   expect(await shownTab()).toBe('needsYou')
 })
 
+test('a desktop pane whose return could not be saved still shows the tab the person picks next', async ($, on) => {
+  let refused = 0
+  let isRefusing = false
+  on('state.set', { plugin: 'inbox', key: 'ui' } as const, (_$, e, next) => {
+    if (!isRefusing) return next(e)
+    refused += 1
+    return { deny: 'refused' }
+  })
+  const { clock, pane, props, shownTab } = await desktopPaneOnStatus($, on)
+  await clock.advance(TAB_KEPT_MS)
+  isRefusing = true
+  await pane.redraw({ ...props, bodyColumns: 61 })
+  await clock.settle()
+  isRefusing = false
+  expect(refused).toBeGreaterThan(0)
+  await pane.post({ tab: 'overview' }, { in: 'tabs' })
+  await clock.settle()
+  expect(await shownTab()).toBe('overview')
+})
+
 test('a desktop pane that comes back with no drawing of its own moves to Asks at its first post', async ($, on) => {
   const { clock, pane, shownTab } = await desktopPaneOnStatus($, on)
   await clock.advance(TAB_KEPT_MS)
