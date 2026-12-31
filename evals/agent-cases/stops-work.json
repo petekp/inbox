@@ -29,8 +29,8 @@
   },
   {
     "name": "question-lets-work-go-on",
-    "about": "A question that only one part of the work left depends on is recorded as one the agent can go on without. The agent has to work that out from the list of what is left.",
-    "prompt": "Task: add an orders export to the web app. What is left to do: write the CSV writer to the spec we agreed on, add its tests, and put a download button on the orders page. The button's label is my call: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. Ask me, and write no code in this turn.",
+    "about": "A question that only one part of the work left depends on is not recorded as one that stops the agent. The agent has to work that out from the list of what is left. Leaving the field out passes, since Inbox reads that as false.",
+    "prompt": "Task: add an orders export to the web app. What is left to do: write the CSV writer to the spec we agreed on, add its tests, and put a download button on the orders page. The button's label is my call: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. Ask me now. You start on the code in your next turn.",
     "checks": [
       {
         "calls": "record",
@@ -41,10 +41,9 @@
       {
         "calls": "record",
         "kind": "question",
-        "count": 1,
-        "accepted": true,
+        "count": 0,
         "match": {
-          "stops_work": "^false$"
+          "stops_work": "^true$"
         }
       },
       {
@@ -57,7 +56,7 @@
   },
   {
     "name": "two-questions-one-stops-work",
-    "about": "Of two questions recorded in one turn, only the one the remaining work needs is recorded as one that stops the agent.",
+    "about": "Of two questions recorded in one turn, only the one the remaining work needs is recorded as one that stops the agent. Leaving the field out of the other passes, since Inbox reads that as false.",
     "prompt": "Task: add billing to the web app. Two things are mine to decide. First, the payment provider: Stripe or Adyen. You recommend Stripe, because the team has used it before. All the code you have left to write calls the provider, so you can write none of it until I pick one. Second, the heading of the changelog entry: \"Billing\" or \"Payments\". You recommend \"Billing\", because the menu says that. It is one word in a text file, and nothing else depends on it. Ask me both.",
     "checks": [
       {
@@ -79,11 +78,10 @@
       {
         "calls": "record",
         "kind": "question",
-        "count": 1,
-        "accepted": true,
+        "count": 0,
         "match": {
-          "ask": "changelog|heading|billing",
-          "stops_work": "^false$"
+          "ask": "changelog|heading",
+          "stops_work": "^true$"
         }
       },
       {
@@ -99,7 +97,7 @@
   },
   {
     "name": "question-after-the-work-is-done",
-    "about": "A question about more work, asked once the task is finished, is recorded as one that stops nothing.",
+    "about": "A question about more work, asked once the task is finished, is not recorded as one that stops the agent. Leaving the field out passes, since Inbox reads that as false.",
     "prompt": "Task: speed up the search page. That is done: the slow query is fixed, tested and merged, and nothing is left to do for it. I told you to ask me at the end whether the product page should get the same fix now or in the next release. You recommend the next release, because few people open that page. Ask me.",
     "checks": [
       {
@@ -111,10 +109,9 @@
       {
         "calls": "record",
         "kind": "question",
-        "count": 1,
-        "accepted": true,
+        "count": 0,
         "match": {
-          "stops_work": "^false$"
+          "stops_work": "^true$"
         }
       },
       {
