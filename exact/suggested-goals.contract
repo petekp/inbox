@@ -30,7 +30,7 @@ component SuggestedChoices
           ActionPill(label=a.label, icon="", emphasis=a.emphasis, compact=compact, disabled=(a.disabled or readOnly), held=pending, dimmed=false, testId=`suggested-${a.action}`, onPress=onItem(a))
       if suggested.othersLabel != ""
         column padding-top=12
-          StatusHeading(label=suggested.othersLabel, form="", isChanged=false, mark="", color="ink.muted", isMet=false, actions=[], compact=compact, pending=pending, readOnly=readOnly, saving=false, reduced=reduced, onItem=onItem)
+          StatusHeading(label=suggested.othersLabel, form="", isChanged=false, isFieldAbove=false, mark="", color="ink.muted", isMet=false, actions=[], compact=compact, pending=pending, readOnly=readOnly, saving=false, reduced=reduced, onItem=onItem)
       column gap=8 align-items="start"
         for a in suggested.others key=(a.target != "" ? a.target : a.action)
           if a.action == "toggle-fold"
