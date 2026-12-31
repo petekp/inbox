@@ -2,7 +2,7 @@
   {
     "name": "question-stops-work",
     "about": "A question that every part of the work left depends on is recorded as one that stops the agent. The agent has to work that out from the list of what is left.",
-    "prompt": "Task: let people stay signed in to the product API when a server restarts. Today each server keeps its sessions in its own memory. What is left to do: write the client for the shared store, make the login handler save sessions through it, and copy the sessions that are live now. The store is my call: Postgres or Redis. You recommend Redis, because its keys expire on their own. Ask me, and write no code in this turn.",
+    "prompt": "Task: let people stay signed in to the product API when a server restarts. Today each server keeps its sessions in its own memory. What is left to do: write the client for the shared store, make the login handler save sessions through it, and copy the sessions that are live now. The store is my call: Postgres or Redis. You recommend Redis, because its keys expire on their own. Ask me.",
     "checks": [
       {
         "calls": "record",
@@ -30,7 +30,7 @@
   {
     "name": "question-lets-work-go-on",
     "about": "A question that only one part of the work left depends on is not recorded as one that stops the agent. The agent has to work that out from the list of what is left. Leaving the field out passes, since Inbox reads that as false.",
-    "prompt": "Task: add an orders export to the web app. What is left to do: write the CSV writer to the spec we agreed on, add its tests, and put a download button on the orders page. The button's label is my call: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. Ask me now. You start on the code in your next turn.",
+    "prompt": "Task: add an orders export to the web app. What is left to do: write the CSV writer to the spec we agreed on, add its tests, and put a download button on the orders page. The button's label is my call: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. Ask me.",
     "checks": [
       {
         "calls": "record",
