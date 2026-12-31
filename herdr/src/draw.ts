@@ -27,12 +27,10 @@ import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
 import { rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
-import { coordinatorSteps } from '../../core/view/session-view'
 import { takesPrPress } from '../../core/remote/remote-actions'
 import { withPrButtons, withPrLines, withStatesOnce } from '../../core/view/steps-rows'
 import type { SessionView } from '../../core/view/session-view'
 import type { StepsHolds } from '../../core/view/steps-left'
-import type { StepsTeam } from '../../core/view/steps-team'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
@@ -46,7 +44,7 @@ import { button, commandLine, emptyBlock, sessionButtons } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { commentBlocks, outsideOf, askPrDoes, prTabBlocks } from './draw-prs'
 import { groupsOf, type Group } from './tab-rows'
-import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
+import { runPrs, stepsUnder, type CoordinatorRows } from './draw-coordinator'
 import { withProjects, type ProjectRows } from './draw-project-list'
 import { groupHeading, openCount } from './row-groups'
 import { markOf, settledRowBlock } from './draw-settled'
@@ -375,12 +373,8 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
 }
 
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
-function withTeamSteps({ view, session, now, under, keepSteps }: LookScreen, holds: StepsHolds): SessionView {
-  if (under === null) return view
-  const team = () => teamUnder(under, session.ledger.overview?.children ?? [])
-  const build = (team: StepsTeam) => coordinatorSteps(view, session, now, team, holds)
-
-  return { ...view, steps: keepSteps?.(under, team, build) ?? build(team()) }
+function withTeamSteps({ under, ...screen }: LookScreen, holds: StepsHolds): SessionView {
+  return under === null ? screen.view : { ...screen.view, steps: stepsUnder({ ...screen, under }, holds) }
 }
 
 /** The view the Status tab draws, with only the presses its host takes on a PR line, and the look's own presses on it. */

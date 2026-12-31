@@ -10,10 +10,11 @@ import { prMarkId } from '../../core/view/pr-rows'
 import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { LiveTerminal, ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
-import { teamParts } from '../../core/view/steps-left'
+import { coordinatorSteps, type SessionView } from '../../core/view/session-view'
+import { teamParts, type StepsHolds, type StepsPage } from '../../core/view/steps-left'
 import { teamOf, type StepsTeam } from '../../core/view/steps-team'
 import type { ShownTab } from '../../core/view/tabs'
-import type { Child } from '../../types'
+import type { Child, Session } from '../../types'
 import type { Block } from './blocks'
 import type { Message } from './screen'
 import type { ListScreen } from './draw-all'
@@ -26,9 +27,12 @@ import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
 import { scopedSettledBlock } from './draw-scoped-settled'
 import { bannerBlocks, degradedBanners, onlyOfItsKind } from './draw-scoped-tree'
 import { partBlocks } from './draw-steps'
+import type { KeepSteps } from './kept-steps'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
 import { scopedWaits } from './scoped-waits'
+
+type StepsSource = { view: SessionView; session: Session; now: number; keepSteps?: KeepSteps | null }
 
 /** What the sessions under a coordinator add to each tab of its page, drawn. */
 export type CoordinatorRows = {
@@ -202,8 +206,19 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
 }
 
 /** What the sessions under the coordinator add to its Status, which lists the helpers in `children`. */
-export const teamUnder = (under: CoordinatorRows, children: readonly Child[]): StepsTeam =>
+const teamUnder = (under: CoordinatorRows, children: readonly Child[]): StepsTeam =>
   teamOf(under.page, children, under.host, under.terminals, under.isMissingSome)
+
+/** The step list of the coordinator's Status, with what the sessions it runs hold. `holds` is as `stepsPage` takes it. */
+export function stepsUnder(
+  { view, session, now, under, keepSteps }: StepsSource & { under: CoordinatorRows },
+  holds: StepsHolds,
+): StepsPage {
+  const team = () => teamUnder(under, session.ledger.overview?.children ?? [])
+  const build = (team: StepsTeam) => coordinatorSteps(view, session, now, team, holds)
+
+  return keepSteps?.(under, team, build) ?? build(team())
+}
 
 /** The PRs the page lists after the coordinator's own, which draw in full whichever other session has them too. */
 export function runPrs(under: CoordinatorRows | null, ownRefs: readonly string[]): CoordinatorRows['prs'] {

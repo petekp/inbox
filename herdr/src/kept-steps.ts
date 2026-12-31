@@ -27,6 +27,12 @@ const keyOf = (team: StepsTeam): string =>
 export class KeptSteps {
   private kept: Kept | null = null
 
+  /** The sessions the last list was built for, when a page of `view` at `now` needs a new one, or null. */
+  dueUnder(view: SessionView, now: number): CoordinatorRows | null {
+    const { kept } = this
+    return kept !== null && (kept.view !== view || now >= kept.until) ? kept.under : null
+  }
+
   keeperFor({ view, readShown, currentUntil: viewUntil }: Viewed, now: number): KeepSteps {
     return (under, teamOf, build) => {
       const kept = this.kept?.view === view && now < this.kept.until ? this.kept : null
