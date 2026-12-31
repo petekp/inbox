@@ -40,7 +40,7 @@ export function paneUndo(
               module="./press-client.tsx"
               width={UNDO_CELLS}
               height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
-              props={{ pressKey: key, ...UNDO_FILL } satisfies PressAreaProps}
+              props={{ pressKey: key, rows: UNDO_HEIGHT_PT / DESKTOP_LINE_PT, ...UNDO_FILL } satisfies PressAreaProps}
             />
           </Box>
         </Box>
