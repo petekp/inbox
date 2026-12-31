@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T01:03:13.452Z. 1363369 characters follow.
+// Built at 2026-12-31T03:48:01.204Z. 1364222 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -9220,7 +9220,29 @@ function matchesAcross(tree, notRead) {
     return isTooEarly ? [] : [{ ...match, isCertain }];
   });
 }
-var heldIn = (same) => new Set(same.flatMap(({ upper, lower }) => [refKey(upper), refKey(lower)]));
+
+class Holds {
+  #times = new Map;
+  constructor(pairs) {
+    for (const pair of pairs)
+      this.add(pair);
+  }
+  of(ref) {
+    return this.#times.get(refKey(ref)) ?? 0;
+  }
+  add(pair, change = 1) {
+    for (const ref of [pair.upper, pair.lower])
+      this.#times.set(refKey(ref), this.of(ref) + change);
+  }
+}
+function replacedBy(match, pairs, holds) {
+  if (holds.of(match.upper) !== 0 || holds.of(match.lower) !== 1)
+    return null;
+  const lower = refKey(match.lower);
+  const earlier = [...pairs].find((pair) => refKey(pair.lower) === lower);
+  const isRecordedAgain = earlier?.isCertain && earlier.isHandled && earlier.upper.at < match.upper.at;
+  return isRecordedAgain ? earlier : null;
+}
 function sameFindingsAfter(known, sessions, now) {
   const { tree } = sessions;
   const notRead = new Set([...sessions.unread, ...sessions.uncertain]);
@@ -9238,30 +9260,35 @@ function sameFindingsAfter(known, sessions, now) {
     return [seenAt === pair.seenAt ? pair : { ...pair, seenAt }];
   });
   const knownPairs = new Set(kept.map(pairKey));
-  const held = heldIn(kept);
+  const holds = new Holds(kept);
+  const replaced = new Set;
   const named = new Set(kept.flatMap(({ upper, lower }) => [upper.sessionKey, lower.sessionKey]));
   const neverSaved = new Set(sessions.withoutInbox?.filter((key) => !named.has(key)));
   const waitedFor = new Set([...notRead].filter((key) => !neverSaved.has(key)));
   const found = matchesAcross(tree, waitedFor).filter((match) => !knownPairs.has(pairKey(match))).map((match) => {
-    const isCertain = match.isCertain && !held.has(refKey(match.upper)) && !held.has(refKey(match.lower));
+    const earlier = match.isCertain ? replacedBy(match, kept, holds) : null;
+    if (earlier)
+      replaced.add(earlier);
+    const isFree = holds.of(match.upper) === 0 && holds.of(match.lower) === 0;
+    const isCertain = match.isCertain && (isFree || earlier !== null);
     return { ...match, isCertain, foundAt: now, isHandled: false, changedAt: now, seenAt: now };
   });
   const isUnchanged = found.length === 0 && kept.length === known.length && kept.every((pair, i) => pair === known[i]);
-  return isUnchanged ? known : [...kept, ...found];
+  return isUnchanged ? known : [...kept.filter((pair) => !replaced.has(pair)), ...found];
 }
 function mergedSameFindings(mine, others) {
   const pairs = new Map(mine.map((pair) => [pairKey(pair), pair]));
-  const timesHeld = new Map;
-  const hold = (pair) => {
-    for (const key of [refKey(pair.upper), refKey(pair.lower)])
-      timesHeld.set(key, (timesHeld.get(key) ?? 0) + 1);
-  };
-  mine.forEach(hold);
+  const holds = new Holds(mine);
   let isChanged = false;
   for (const other of others) {
     const own = pairs.get(pairKey(other));
     const timesInOwn = own === undefined ? 0 : 1;
-    const isHeldWithThird = [other.upper, other.lower].some((ref) => (timesHeld.get(refKey(ref)) ?? 0) > timesInOwn);
+    const earlier = own === undefined && other.isCertain ? replacedBy(other, pairs.values(), holds) : null;
+    if (earlier) {
+      pairs.delete(pairKey(earlier));
+      holds.add(earlier, -1);
+    }
+    const isHeldWithThird = [other.upper, other.lower].some((ref) => holds.of(ref) > timesInOwn);
     if (own === undefined && other.isCertain && isHeldWithThird)
       continue;
     const { isHandled, changedAt } = own !== undefined && own.changedAt >= other.changedAt ? own : other;
@@ -9274,7 +9301,7 @@ function mergedSameFindings(mine, others) {
       continue;
     pairs.set(pairKey(other), { ...other, isCertain, foundAt, isHandled, changedAt, seenAt });
     if (own === undefined)
-      hold(other);
+      holds.add(other);
     isChanged = true;
   }
   return isChanged ? [...pairs.values()] : mine;
