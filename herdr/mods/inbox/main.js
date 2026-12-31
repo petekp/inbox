@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T05:33:42.749Z. 1365899 characters follow.
+// Built at 2026-12-31T05:54:02.294Z. 1366081 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -20193,6 +20193,7 @@ function closeFadeMs(t, height, now) {
 }
 var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
 var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
+var waitsForTitle = (steps) => steps?.[0]?.isEasedIn === true && steps.length > 1;
 function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
   if (!isInput)
     return null;
@@ -20200,7 +20201,8 @@ function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
     return track.since === now && isShown && closing && addsTitleLine(closing, b) ? "close" : null;
   const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b);
   const isTurnedBack = last?.track.state === "closing";
-  return track.state === "opening" && isUnderNew && !isShown && !isTurnedBack && last?.isPanelPressed !== true ? "open" : null;
+  const isHeldForTitle = last?.swap === null && waitsForTitle(last.panelSteps);
+  return track.state === "opening" && isUnderNew && !isShown && !isTurnedBack && !isHeldForTitle && last?.isPanelPressed !== true ? "open" : null;
 }
 function pressedSteps(now, press, heldUntil, track, height) {
   const outAt = now + NEXT_FRAME_MS;
