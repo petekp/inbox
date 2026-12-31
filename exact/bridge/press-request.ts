@@ -6,6 +6,7 @@ import { MAX_REPLY_LENGTH } from '../submission-id'
 import { isScopeId } from '../view-limits'
 import { kindOf } from '../../core/domain/point-opens'
 import { pointFilePath } from './point-pictures'
+import { MAX_ANSWERS } from '../../core/remote/remote-press'
 
 export type PressRequest = {
   operation?: string
@@ -87,7 +88,11 @@ export function applyPressText(
   if (press.action === 'answer-points') {
     const answers = answersIn(text)
     if (answers === null) return { refused: 'This changed before your press. Refresh and try again.' }
-    if (Object.keys(answers).length === 0) return { refused: 'Answer a point first.' }
+    const given = Object.values(answers)
+    if (given.length === 0) return { refused: 'Answer a point first.' }
+    if (given.length > MAX_ANSWERS) return { refused: `Send at most ${MAX_ANSWERS} answers at once.` }
+    if (given.some(({ comment }) => (comment?.length ?? 0) > MAX_REPLY_LENGTH))
+      return { refused: 'A comment must be at most 8,000 characters.' }
     return { press: { ...press, answers } }
   }
   if (text !== '') throw new Error('This action does not accept reply text.')

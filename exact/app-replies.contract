@@ -158,6 +158,7 @@ members App
     closedGoalDraft = ""
     submittedRevision = 0
     pressError = ""
+    pointsError = ""
   action edit(v: string)
     interaction = interaction + 1
     clearHeldReply(replyId)
@@ -194,6 +195,7 @@ members App
       submittedText = draft
       submittedRevision = activeDraft.revision
       pressError = ""
+      pointsError = ""
       send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
     clearHeldReply(replyId)

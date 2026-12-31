@@ -1,4 +1,5 @@
 use draftFor, Draft, Receipt from "./model.contract"
+use holdsScopedRow from "./model.contract"
 use PictureHere, PointsMove, PointsMoved, PointsPage, PointsPress, PointsReply, PointsRowNow, RowPoints, SavedPoints from "./points-model.contract"
 
 // The page of a question's points. The shared controller runs on this device, in `movePoints`, which answers at once.
@@ -26,8 +27,12 @@ members App
   state keptAllGood = ""
   derive drawnPoints = isPointsOpen ? openPoints : match leavingPoints.at(0) { case some(p) => p, case none => openPoints }
   derive rowPoints = inbox.points.rows.map(r => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => RowPoints(row=r.row, count=n.count, sending=n.sending))).flat()
-  derive pointsHeld = pointsRows.filter(n => n.session == selectedSession and (n.isDrafted or (isPointsOpen and n.id == openPoints.id))).map(n => n.id)
-  derive pointsDrafted = pointsRows.filter(n => n.session == selectedSession and n.isDrafted).map(n => n.id)
+  derive draftedPoints = pointsRows.filter(n => n.isDrafted)
+  derive heldPoints = pointsRows.filter(n => n.isDrafted or (isPointsOpen and n.session == openPoints.session and n.id == openPoints.id))
+  // A page of several sessions has each session's questions under row ids of its own.
+  derive scopedPointsRows = matchingInbox ? inbox.points.rows.filter(r => holdsScopedRow(inbox, r.row)) : []
+  derive pointsHeld = heldPoints.filter(n => n.session == selectedSession).map(n => n.id).concat(scopedPointsRows.filter(r => heldPoints.filter(n => n.session == r.session and n.id == r.id).length > 0).map(r => r.row))
+  derive pointsDrafted = draftedPoints.filter(n => n.session == selectedSession).map(n => n.id).concat(scopedPointsRows.filter(r => draftedPoints.filter(n => n.session == r.session and n.id == r.id).length > 0).map(r => r.row))
 
   // The pictures of the question whose page is open, else of the one that is open in the list, so they are here by then.
   derive pointsNear = inbox.points.rows.filter(r => isPointsOpen ? r.session == openPoints.session and r.id == openPoints.id : r.row == selected or r.row == statusOpenAsk or r.row == openListed)
@@ -106,6 +111,10 @@ members App
   derive isPointsCancelOut = pointsOut.filter(p => p.action == "undo").length > 0
   state pointsOutKey = ""
   state pointsUndoKey = ""
+  // The keys of the sends that another press took the slot from. The reason one of them was refused shows until the next press.
+  state pointsLeft: string[] = []
+  state pointsError = ""
+  state pointsErrorSession = ""
   derive pointsDue = (match pointsMoved { case some(r) => r.presses, case none => [] }).filter(p => not pointsSent.includes(`${p.session}:${p.id}`))
   task pointsSend when pointsDue.length > 0 and not isPressOut key=pointsDue.map(p => `${p.session}:${p.id}`).join(" ")
     after(1, sendPointsPress)
@@ -122,6 +131,7 @@ members App
         else if key == ""
           settlePoints(p, "This item changed. Your draft is kept.", false)
         else if not isPressOut
+          releasePointsPress()
           pointsOut = [p]
           pointsOutKey = key
           startPress(key, row)
@@ -138,6 +148,7 @@ members App
     match first(pointsOut)
       case some(p)
         pointsOut = []
+        pointsLeft = pointsLeft.slice(-20).concat([pointsOutKey])
         settlePoints(p, "", true)
       case none
         pointsOut = []
@@ -149,6 +160,9 @@ members App
         settlePoints(p, error, isUnconfirmed)
       case none
         pointsUndoKey = ""
+        if error != "" and pointsLeft.includes(submittedKey)
+          pointsError = error
+          pointsErrorSession = submittedSession
   // Takes back the answers of a question's row, whose page then opens again where it was.
   action takeBackPoints(key: string, row: string)
     match first(inbox.points.rows.filter(r => r.row == row))

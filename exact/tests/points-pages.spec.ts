@@ -120,6 +120,58 @@ test('a Send after an earlier one arrived has an id of its own', () => {
   expect(second?.id).toBeGreaterThan(first.id)
 })
 
+const LOST = { isOn: true, text: 'Delivery is not confirmed. Your reply is kept.' }
+
+function cancelHeldAnswers() {
+  const session = sessionWith(pointsOf(2))
+  const page = pageOf(session)
+  const { move, publish } = page
+  move('open-points')
+  move('point-ok', { name: 'Rule 1' })
+  move('point-field', { name: 'Rule 2' })
+  move('point-comment', { text: 'Use blue' })
+  const [sent] = move('send').presses
+  if (!sent) throw new Error('Send made no press.')
+  const points = JSON.parse(sent.text) as Record<string, PointAnswer>
+  const last = { kind: 'handoff', action: 'answer-points', text: 'Send', reply: 'Send', points, at: NOW } as const
+  const publishHeld = () => {
+    const delivery = { state: 'held', message: 'Use blue', until: NOW + 60_000, by: null } as const
+    publish({ ...session, lastActions: { q1: { ...last, delivery } } })
+    move('read')
+  }
+  const cancel = () => {
+    const undo = move('undo').presses.at(-1)
+    if (undo?.action !== 'undo') throw new Error('Cancel made no press.')
+
+    return undo.id
+  }
+
+  return { ...page, publishHeld, publishBack: () => publish(session), sendId: sent.id, cancel }
+}
+
+const answersOn = (moved: Moved) => moved.page.points.map(p => p.comment || p.mark)
+
+test('answers taken back stay on a page opened again before Send and Cancel have ended', () => {
+  const { move, publishHeld, publishBack, cancel } = cancelHeldAnswers()
+  publishHeld()
+  const pressId = cancel()
+  publishBack()
+  expect(answersOn(move('read'))).toEqual(['ok', 'Use blue'])
+
+  move('leave-points')
+  expect(answersOn(move('open-points'))).toEqual(['ok', 'Use blue'])
+  expect(answersOn(move('press-settled', { pressId }))).toEqual(['ok', 'Use blue'])
+})
+
+test.each([1, 2])('answers come back when the ends of Send and of each Cancel are lost, with %i pressed', presses => {
+  const { move, publishHeld, publishBack, sendId, cancel } = cancelHeldAnswers()
+  move('press-settled', { pressId: sendId, ...LOST })
+  publishHeld()
+  for (let i = 0; i < presses; i += 1) move('press-settled', { pressId: cancel(), ...LOST })
+  publishBack()
+  expect(answersOn(move('read'))).toEqual(['ok', 'Use blue'])
+})
+
 test('a file the helper does not know stops an OK, and a comment on it still goes', () => {
   const press = { action: 'answer-points' as const, id: 'q1', answers: {} }
   const on = { text: 'Words', preview: `/${'b'.repeat(64)}.png` }
@@ -128,6 +180,19 @@ test('a file the helper does not know stops an OK, and a comment on it still goe
   expect(applied('Too long')).toEqual({
     press: { ...press, answers: { Rule: { comment: 'Too long', on: { text: 'Words' } } } },
   })
+})
+
+test('the helper refuses more answers and longer comments than one message holds', () => {
+  const press = { action: 'answer-points' as const, id: 'q1', answers: {} }
+  const applied = (count: number, length: number) => {
+    const answer = { comment: 'x'.repeat(length), on: { text: 'Words' } }
+    const answers = Array.from({ length: count }, (_, i) => [`Rule ${i}`, answer])
+
+    return applyPressText(press, JSON.stringify(Object.fromEntries(answers)))
+  }
+  expect(applied(24, 8_000)).toHaveProperty('press')
+  expect(applied(25, 1)).toEqual({ refused: 'Send at most 24 answers at once.' })
+  expect(applied(1, 8_001)).toEqual({ refused: 'A comment must be at most 8,000 characters.' })
 })
 
 test('a question the agent asks again without points hands its comments to the reply field', () => {

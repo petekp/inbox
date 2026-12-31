@@ -1,4 +1,5 @@
 import { isPicture } from '../../core/domain/point-pictures'
+import { withPart } from '../../core/view/draft-parts'
 import { pointsButton, pointsPage } from '../../core/view/points-page'
 import type { PointsPage as Page, PointView } from '../../core/view/points-page'
 import { itemAsSent } from '../../core/view/ui-controller-sent-reply'
@@ -10,7 +11,7 @@ import { allRows } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import type { SessionView } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
-import type { Item, LookConfig, UiState } from '../../types'
+import type { Item, LookConfig, PointAnswer, UiState } from '../../types'
 import type { Args, Result } from '../app.contract'
 import { sessionOf } from '../points-source'
 import type { PointsSource } from '../points-source'
@@ -118,11 +119,11 @@ function eventOf(ui: UiState, view: SessionView, move: Move): UiEvent | null {
 
 type Press = Moved['presses'][number]
 
-/** `at` after `move`, with the press its host sends for it. */
-function stepped(at: Session, move: Move, now: number): { at: Session; press: Press | null } {
+/** `at` after `first`, with the press its host sends for it. */
+function stepped(at: Session, first: UiEvent | null, now: number): { at: Session; press: Press | null } {
   let { ui } = at
   let press: Press | null = null
-  let event = eventOf(ui, viewOf(at, now), move)
+  let event = first
   for (let reads = 0; event !== null && reads <= MOST_READS; reads += 1) {
     const step = reduceUi(ui, viewOf({ ...at, ui }, now), event, now)
     ui = step.ui
@@ -144,6 +145,82 @@ function stepped(at: Session, move: Move, now: number): { at: Session; press: Pr
   }
 
   return { at: { ...at, ui }, press }
+}
+
+/**
+ * A Cancel of the answers `points` sent at `heldAt`. `end` is what the client said as it ended, "" for no error, or
+ * null before.
+ */
+type Cancel = { points: Record<string, PointAnswer>; heldAt: number | undefined; end: string | null }
+
+/** The Cancels out, by `cancelKey`. */
+const cancels = new Map<string, Cancel>()
+const cancelKey = (at: Session, pressId: number) => `${at.known.sent.session}:${pressId}`
+
+/** Whether the answers to question `id` sent at `heldAt` were taken back, or null while their message is still held. */
+function isTakenBack(view: SessionView, id: string, heldAt: number | undefined): boolean | null {
+  const last = view.lastActions[id]
+  if (last?.at === heldAt) return last?.delivery?.state === 'held' ? null : false
+
+  return !last?.earlierSends?.some(send => send.at === heldAt)
+}
+
+const settled = (at: Session, pressId: number, error: string | null, isUnconfirmed: boolean, now: number): Session =>
+  stepped(at, { type: 'press-settled', pressId, outcome: { error, note: null, isUnconfirmed } }, now).at
+
+/**
+ * `at` with each Cancel ended that the session shows the end of. The client can lose the answer to a Cancel that worked,
+ * and hear of one before the session shows it, so only the session says whether the answers came back. Until then
+ * they stay ready to come back, also when a Cancel on another row went out since.
+ */
+function withCancelsEnded(before: Session, now: number): Session {
+  let at = before
+  for (const { pressId, rowId } of Object.values(before.ui.pressesOut)) {
+    const cancel = cancels.get(cancelKey(at, pressId))
+    if (!cancel) continue
+    const { restoring } = at.ui
+    const isRestoring = restoring?.id === rowId
+    const hasWorked = isTakenBack(viewOf(at, now), rowId, cancel.heldAt)
+    if (hasWorked === null) {
+      if (isRestoring) at = { ...at, ui: { ...at.ui, restoring: { ...restoring, at: now } } }
+      continue
+    }
+    cancels.delete(cancelKey(at, pressId))
+    if (hasWorked && !isRestoring) {
+      const draft = withPart(at.ui.drafts[rowId], { text: '', points: cancel.points }, now)
+      at = { ...at, ui: { ...at.ui, drafts: { ...at.ui.drafts, [rowId]: draft } } }
+    }
+    at = settled(at, pressId, hasWorked ? null : cancel.end || null, !hasWorked, now)
+  }
+
+  return at
+}
+
+/** `at` as the person presses Cancel on row `id`: one there that the client has heard the end of makes way. */
+function withEndedCancelOver(at: Session, id: string, now: number): Session {
+  const out = Object.values(at.ui.pressesOut).find(
+    o => o.rowId === id && (cancels.get(cancelKey(at, o.pressId))?.end ?? null) !== null,
+  )
+
+  return out ? settled(at, out.pressId, null, true, now) : at
+}
+
+/** `before` after `move`, with the press its host sends for it. */
+function moveOn(before: Session, move: Move, now: number): { at: Session; press: Press | null } {
+  const cancel = move.type === 'press-settled' ? cancels.get(cancelKey(before, move.pressId)) : undefined
+  if (cancel) {
+    cancel.end = move.text
+
+    return { at: withCancelsEnded(before, now), press: null }
+  }
+  const ended = withCancelsEnded(before, now)
+  const at = move.type === 'undo' ? withEndedCancelOver(ended, move.id, now) : ended
+  const step = stepped(at, eventOf(at.ui, viewOf(at, now), move), now)
+  const { restoring } = step.at.ui
+  if (step.press?.action === 'undo' && restoring?.points)
+    cancels.set(cancelKey(at, step.press.id), { points: restoring.points, heldAt: restoring.heldAt, end: null })
+
+  return step
 }
 
 function lineOf(p: PointView): Moved['page']['points'][number] {
@@ -278,7 +355,7 @@ export function movePoints([sent, move, now]: Args<'movePoints'>): Moved {
     const isMoved = isForAll ? book[session] !== undefined : session === move.session
     if (!isMoved) return { ui, known }
     if (move.type === 'reply-kept') return { ui: withoutDraft(ui, move.id), known }
-    const step = stepped({ ui, known }, move, now)
+    const step = moveOn({ ui, known }, move, now)
     if (step.press) {
       pressesOut.push(step.press)
       lastPressId = Math.max(lastPressId, step.press.id)
@@ -303,7 +380,8 @@ export function movePoints([sent, move, now]: Args<'movePoints'>): Moved {
   book = Object.fromEntries(all)
   const open = sessions.find(({ ui }) => ui.pointsPage != null)
   const page = open ? pointsPage(open.ui, viewOf(open, now), 'codex') : null
-  pressesOut = pressesOut.filter(({ session, id }) => book[session]?.pressesOut[id] !== undefined)
+  const isOut = ({ session, id }: Press) => book[session]?.pressesOut[id] !== undefined
+  pressesOut = pressesOut.filter(isOut)
 
   return {
     book: all.length === 0 ? '' : JSON.stringify(book),

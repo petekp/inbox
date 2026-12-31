@@ -17,7 +17,7 @@ The page shows one point at a time. It opens out of the question's row and close
 | `exact/bridge/points-view.ts` | Exact helper host. Gives the app a question's points without the paths of their files, and the row's Answer each point button. |
 | `exact/bridge/scoped-points.ts` | Exact helper host. The same for a question in All sessions, a group or a coordinator's page. |
 | `exact/bridge/point-pictures.ts` | Exact helper host. Serves a picture by a key that only a view it has sent can name, with its size, and says why one cannot be drawn. |
-| `exact/tools/points-rules.ts` | The page's moves and words on the device. Runs the shared controller, which `exact/tools/prepare-client.ts` puts in the app's code, and answers with the page to draw and the presses to send. |
+| `exact/tools/points-rules.ts` | The page's moves and words on the device. Runs the shared controller, which `exact/tools/prepare-client.ts` puts in the app's code, and answers with the page to draw and the presses to send. The session, not the answer to the press, says whether a Cancel brought the answers back. |
 | `exact/modules/web/points.js` | Exact web module. Finds the parts of the page as they come and go. |
 | `exact/modules/web/points-stage.js` | Exact web module. Opens the page out of its row, closes it back, and follows a finger that drags it down or from the left edge. |
 | `exact/modules/web/points-pager.js` | Exact web module. Turns the page after a press, and hands it to a finger that catches it. |
