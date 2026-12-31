@@ -1,17 +1,14 @@
 import { expect, test } from 'bun:test'
 
 import { rowKeyPlan } from '../../core/view/action-plan'
-import type { PlannedKey } from '../../core/view/action-plan'
 import { CLEAR_FINISHED_ID, prMarkId, prThreadId, RANK_AGAIN_ID } from '../../core/view/pr-rows'
-import { pointsButton } from '../../core/view/points-page'
 import { rankAgainPlan } from '../../core/view/pr-order'
-import { actionLabel, STOPPED_REASON } from '../../core/view/rows'
+import { STOPPED_REASON } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import { demoSession } from '../../core/view/demo'
 import { closeItem } from '../../core/domain/ledger-close'
 import { reopenRefusedDone } from '../../core/view/press-reducer'
 import { sessionView } from '../../core/view/session-view'
-import type { SessionView } from '../../core/view/session-view'
 import { goalKeyPlan, statusKeyPlan } from '../../core/view/status-keys'
 import { rowsOutsideFolds, stepsFolds } from '../../core/view/steps-rows'
 import { shownTabs } from '../../core/view/tabs'
@@ -26,20 +23,7 @@ import { helpVersionOf } from '../src/screen'
 import { freshUi } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK, lookUiOf } from '../src/controller'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, finishedScreen, uiOn } from './fixtures'
-
-const labelOf = (k: PlannedKey) => (k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action))
-
-const plannedLabels = (view: SessionView, row: RowView, isAllShown: boolean) => {
-  const points = pointsButton(uiOn('needsYou'), view, row)
-  const { options, results, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, { isSendHeld: false })
-  return [
-    ...(points ? [points.label] : []),
-    ...options.map(o => actionLabel(o.action)),
-    ...results.map(labelOf),
-    ...(sessionKey ? [sessionKey.label] : []),
-    ...[...keys, ...more].map(labelOf),
-  ]
-}
+import { plannedLabels } from './planned-labels'
 
 const rowsOf = (blocks: Block[]) => blocks.filter((b): b is RowBlock => b.kind === 'row')
 
@@ -57,7 +41,7 @@ test('a selected row draws its buttons in the shared key plan order', () => {
         optionsShown: isAllShown ? [row.id] : [],
       })
       const drawn = rowsOf(tabBlocks(screen, ui)).find(b => b.id === row.id)!
-      expect(drawn.buttons.map(b => b.label)).toEqual(plannedLabels(view, row, isAllShown))
+      expect(drawn.buttons.map(b => b.label)).toEqual(plannedLabels(ui, view, row))
     }
 })
 

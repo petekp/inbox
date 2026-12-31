@@ -14551,6 +14551,45 @@ async function answerOutsideHost(stdin, dir, why) {
   return commandAnswer([], { isShown: false, text: `Couldn't open the inbox: ${why}.` });
 }
 
+// ../core/domain/server-command.ts
+var UNREADABLE = /["'`\\#$(){}]|<</;
+var STEP_BREAK = /&&|\|\||[;|&\n]/;
+var REDIRECT2 = /(?:\d*>>?&?|&>>?|<)\s*[^\s;|&]+/g;
+var PASSING = /^(?:cd \S+|export \w+=\S*|(?:source|\.) \S*bin\/activate|tee(?: -a)? \S+)$/;
+var LEAD = /^(?:(?:env|exec|nohup) |\w+=\S* )+/;
+var RUNNER2 = /^(?:npx|bunx|uvx|(?:npm|pnpm|yarn|bun) (?:exec|dlx|x)|(?:uv|poetry|pipenv) run|bundle exec)(?: (?:-y|--yes|--))* /;
+var TOOL_FOLDER = /^(?:\S*\/)?(?:node_modules\/\.bin|\.?venv\/bin)\//;
+var OPTION = String.raw`--?(?:p|port|H|host|hostname|b|bind|filter)(?:[ =][\w.:/@*-]+)?`;
+var FLAG2 = "--(?:open|reload|https|turbo|turbopack|strictPort)";
+var OPTIONS = String.raw`(?: (?:${OPTION}|${FLAG2}|--))*`;
+var NPM_FOLDER = String.raw`(?: (?:--prefix|--workspace|-C|-w)[ =]\S+)*`;
+var PACKAGE_FOLDER = String.raw`(?: (?:(?:--dir|--cwd|--filter|-C|-F)[ =]\S+|-w))*`;
+var SERVERS = [
+  String.raw`npm${NPM_FOLDER}(?: run)?${NPM_FOLDER} (?:dev|serve)`,
+  String.raw`(?:pnpm|yarn|bun)${PACKAGE_FOLDER}(?: run)?${PACKAGE_FOLDER} (?:dev|serve)`,
+  "vite(?: dev| serve| preview)?",
+  "(?:next|nuxt|nuxi|astro|remix|react-router|wrangler|storybook|turbo|turbo run) dev",
+  "(?:next|expo|react-scripts) start",
+  "(?:ng|webpack|vue-cli-service|jekyll|mkdocs) serve",
+  "(?:http-server|live-server|webpack-dev-server)",
+  "(?:hugo|rails|bin/rails) server",
+  String.raw`(?:uvicorn|gunicorn) [\w.]+:\w+`,
+  String.raw`flask(?: --app \S+)? run`,
+  String.raw`python3? -m http\.server(?: \d+)?`,
+  String.raw`python3? (?:\S*/)?manage\.py runserver(?: [\d.:]+)?`,
+  String.raw`php -S \S+`,
+  "php artisan serve"
+];
+var SERVER = new RegExp(`^(?:${SERVERS.join("|")})${OPTIONS}$`);
+var stepsOf4 = (command) => command.replace(REDIRECT2, " ").split(STEP_BREAK).map((step) => step.replace(/\s+/g, " ").trim()).filter((step) => step !== "");
+var isServerStep = (step) => SERVER.test(step.replace(LEAD, "").replace(RUNNER2, "").replace(TOOL_FOLDER, ""));
+function isServerCommand(command) {
+  if (UNREADABLE.test(command)) return false;
+  const steps2 = stepsOf4(command);
+  return steps2.some(isServerStep) && steps2.every((step) => isServerStep(step) || PASSING.test(step));
+}
+var leavesWork = (running) => running.some((command) => command === null || !isServerCommand(command));
+
 // src/texts.ts
 var INBOX_SERVER = "inbox_inbox";
 var inboxToolCall = (tool) => `call_mcp_tool (ServerName ${INBOX_SERVER}, ToolName ${tool})`;
@@ -14678,6 +14717,26 @@ function lastReply(steps2, turnStartStep = 0) {
     if (step.status !== "ERROR" && step.status !== "CANCELED") texts.push(step.content);
   }
   return turnReply(texts);
+}
+var TASK_STARTED = /background task with task id: \S+\/(task-\d+)\nTask Description: ([\s\S]*?)(?:\nTask logs are available|$)/;
+var TASK_ENDED = /Task id "\S+\/(task-\d+)"/g;
+var TASKS_STOPPED = "background tasks have been stopped";
+function runningCommands(steps2) {
+  const running = /* @__PURE__ */ new Map();
+  let hasUnnamedStep = false;
+  for (const { type, status, content } of steps2) {
+    const isRunning2 = type === "GENERIC" && status === "RUNNING";
+    const started = isRunning2 ? TASK_STARTED.exec(content) : null;
+    if (started?.[1] !== void 0) running.set(started[1], started[2] ?? "");
+    else if (isRunning2) hasUnnamedStep = true;
+    if (type !== "SYSTEM_MESSAGE") continue;
+    if (content.includes(TASKS_STOPPED)) running.clear();
+    for (const [, task] of content.matchAll(TASK_ENDED)) if (task !== void 0) running.delete(task);
+  }
+  const isStepMissing = steps2.some((step, i) => step.index !== i);
+  const hadSubagent = steps2.some((step) => step.toolCalls.some((call) => call.name === "invoke_subagent"));
+  const isUnnamed = isStepMissing || hadSubagent || hasUnnamedStep || running.size === 0;
+  return isUnnamed ? [null, ...running.values()] : [...running.values()];
 }
 function agyToolActivity(name, args) {
   switch (name) {
@@ -14836,6 +14895,7 @@ function applyTurnEvent(s, e, {
   now,
   isOpen: isOpen2,
   reply,
+  running = [null],
   tab = null,
   compaction = null,
   delegate = null,
@@ -14980,9 +15040,8 @@ function applyTurnEvent(s, e, {
       const isRunning2 = stepped.presence.isTurnRunning;
       const isLateForCutOff = stepped.turn.cutOff !== void 0;
       if (isRunning2 || isLateForCutOff) {
-        const ended = endTurn(host, withWorkLeft(turnEnded(stepped, now, now), !e.fullyIdle), reply, isOpen2, now, {
-          tab
-        });
+        const isWorkLeft = !e.fullyIdle && leavesWork(running);
+        const ended = endTurn(host, withWorkLeft(turnEnded(stepped, now, now), isWorkLeft), reply, isOpen2, now, { tab });
         const { ledgerState } = ended.presence;
         const presence = isRunning2 ? ended.presence : { ...ended.presence, ledgerState: ledgerState === "failed" ? "failed" : "behind" };
         const next = {
@@ -15118,6 +15177,7 @@ async function handleHook(stdin, deps) {
   const options = {
     isOpen: isOpen2,
     reply,
+    ...isEnd && steps2 ? { running: runningCommands(steps2) } : {},
     tab: effectiveTab,
     compaction,
     delegate,

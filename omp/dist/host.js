@@ -28826,6 +28826,13 @@ function actionOf2(tool, input, serverTool) {
 var ompAsk = (tool, input, serverTool = null) => permissionAsk(OMP2.agent, actionOf2(tool, input, serverTool));
 
 // src/host-context.ts
+function runningCommands(ctx, lastingJobs) {
+  const jobs = ctx.getAsyncJobSnapshot?.();
+  const isResultComing = jobs?.delivery.queued !== 0 || jobs.delivery.delivering;
+  if (!jobs || isResultComing || jobs.running.length === 0)
+    return [null];
+  return jobs.running.map((job) => lastingJobs.has(job.id) ? job.command ?? null : null);
+}
 var isSubagent = (ctx) => ctx.agent?.kind === "sub";
 var isUnattended = (ctx) => isSubagent(ctx) || !ctx.hasUI;
 var sessionIdOf2 = (ctx) => ctx.sessionManager.getSessionId();
@@ -29088,10 +29095,21 @@ function activityHandlers(context, sessions) {
       context.openDialogs.delete(id);
     notifyChanged(id);
   }
+  const noteJob = (details) => {
+    const started = details;
+    const jobId = started?.async?.jobId;
+    if (jobId === undefined)
+      return;
+    if (started?.timeoutDisabled)
+      context.lastingJobs.add(jobId);
+    else
+      context.lastingJobs.delete(jobId);
+  };
   const onToolResult = async (event, ctx) => {
     if (isUnattended(ctx))
       return;
     waits.delete(event.toolCallId);
+    noteJob(event.details);
     const { id, isCurrent } = sessionOwner(ctx, memory);
     const activity = activityOf(event.toolName, event.input);
     const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command : null;
@@ -32367,6 +32385,46 @@ function toolAnswerer(context, calls) {
   };
 }
 
+// ../core/domain/server-command.ts
+var UNREADABLE = /["'`\\#$(){}]|<</;
+var STEP_BREAK = /&&|\|\||[;|&\n]/;
+var REDIRECT2 = /(?:\d*>>?&?|&>>?|<)\s*[^\s;|&]+/g;
+var PASSING = /^(?:cd \S+|export \w+=\S*|(?:source|\.) \S*bin\/activate|tee(?: -a)? \S+)$/;
+var LEAD3 = /^(?:(?:env|exec|nohup) |\w+=\S* )+/;
+var RUNNER2 = /^(?:npx|bunx|uvx|(?:npm|pnpm|yarn|bun) (?:exec|dlx|x)|(?:uv|poetry|pipenv) run|bundle exec)(?: (?:-y|--yes|--))* /;
+var TOOL_FOLDER = /^(?:\S*\/)?(?:node_modules\/\.bin|\.?venv\/bin)\//;
+var OPTION = String.raw`--?(?:p|port|H|host|hostname|b|bind|filter)(?:[ =][\w.:/@*-]+)?`;
+var FLAG2 = "--(?:open|reload|https|turbo|turbopack|strictPort)";
+var OPTIONS = String.raw`(?: (?:${OPTION}|${FLAG2}|--))*`;
+var NPM_FOLDER = String.raw`(?: (?:--prefix|--workspace|-C|-w)[ =]\S+)*`;
+var PACKAGE_FOLDER = String.raw`(?: (?:(?:--dir|--cwd|--filter|-C|-F)[ =]\S+|-w))*`;
+var SERVERS = [
+  String.raw`npm${NPM_FOLDER}(?: run)?${NPM_FOLDER} (?:dev|serve)`,
+  String.raw`(?:pnpm|yarn|bun)${PACKAGE_FOLDER}(?: run)?${PACKAGE_FOLDER} (?:dev|serve)`,
+  "vite(?: dev| serve| preview)?",
+  "(?:next|nuxt|nuxi|astro|remix|react-router|wrangler|storybook|turbo|turbo run) dev",
+  "(?:next|expo|react-scripts) start",
+  "(?:ng|webpack|vue-cli-service|jekyll|mkdocs) serve",
+  "(?:http-server|live-server|webpack-dev-server)",
+  "(?:hugo|rails|bin/rails) server",
+  String.raw`(?:uvicorn|gunicorn) [\w.]+:\w+`,
+  String.raw`flask(?: --app \S+)? run`,
+  String.raw`python3? -m http\.server(?: \d+)?`,
+  String.raw`python3? (?:\S*/)?manage\.py runserver(?: [\d.:]+)?`,
+  String.raw`php -S \S+`,
+  "php artisan serve"
+];
+var SERVER = new RegExp(`^(?:${SERVERS.join("|")})${OPTIONS}$`);
+var stepsOf3 = (command) => command.replace(REDIRECT2, " ").split(STEP_BREAK).map((step) => step.replace(/\s+/g, " ").trim()).filter((step) => step !== "");
+var isServerStep = (step) => SERVER.test(step.replace(LEAD3, "").replace(RUNNER2, "").replace(TOOL_FOLDER, ""));
+function isServerCommand(command) {
+  if (UNREADABLE.test(command))
+    return false;
+  const steps = stepsOf3(command);
+  return steps.some(isServerStep) && steps.every((step) => isServerStep(step) || PASSING.test(step));
+}
+var leavesWork = (running) => running.some((command) => command === null || !isServerCommand(command));
+
 // src/turn-recovery.ts
 function queueRecovery(saved) {
   const needsRecovery = saved.shownSince !== null || saved.ledger.overview?.look || saved.sent.some((x) => x.phase === "attempting") || Object.values(saved.lastActions).some((a) => sendsOf2(a).some((sent) => sent.delivery?.state === "queued"));
@@ -32982,6 +33040,7 @@ function turnHandlers(context, sessions, releasePanel) {
     const updateHost = updateHostFor(ctx);
     const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch());
     const cwd = ctx.cwd;
+    const isWorkLeft = event.awaitingAsyncWork === true && leavesWork(runningCommands(ctx, context.lastingJobs));
     const clearsAtEnd = clears.get(id) ?? 0;
     const last = lastAssistant(event.messages);
     const editor = last?.stopReason === "aborted" ? ctx : null;
@@ -33009,7 +33068,7 @@ function turnHandlers(context, sessions, releasePanel) {
         hostTasks,
         queuesEmptyReply: isDialogDismissed,
         how,
-        isWorkLeft: event.awaitingAsyncWork
+        isWorkLeft
       });
       addsPr = addsTabPr(s, ended);
       return { ...ended, stop };
@@ -33198,6 +33257,7 @@ function createInbox(pi, deps = defaultDeps) {
     dir,
     openPanels: new Map,
     openDialogs: new Map,
+    lastingJobs: new Set,
     uiStates: new Map,
     prepared: new Set,
     prFetches: prFetchTracker(deps.now, (id) => sessions.notifyChanged(id)),

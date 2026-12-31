@@ -43,7 +43,7 @@ import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
-import { compactionOf, isTurnStartedByAgy, lastReply, textArg } from './transcript'
+import { compactionOf, isTurnStartedByAgy, lastReply, runningCommands, textArg } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
 
@@ -170,6 +170,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const options = {
     isOpen,
     reply,
+    ...(isEnd && steps ? { running: runningCommands(steps) } : {}),
     tab: effectiveTab,
     compaction,
     delegate,

@@ -978,7 +978,7 @@ export type Presence = {
   activeTurn?: ActiveTurn | null
   /** How the last turn ended. Absent in a session an earlier build saved. */
   lastTurnEnd?: TurnEnd | null
-  /** The turn that left the work still running at the last turn's end, such as a command. */
+  /** The turn that left the work still running at the last turn's end, such as a test run. A development server is none. */
   workLeftIn?: number | null
   /** The person's last message or press here. Absent in a session an earlier build saved. */
   lastHere?: LastHere | null
