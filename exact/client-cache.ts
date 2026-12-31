@@ -122,6 +122,7 @@ async function save(storage: Storage, state: Cache, update: (saved: Saved) => vo
           view.key,
           view.name,
           view.rowVersion,
+          view.points,
           view.prVersion,
           view.statusVersion,
           view.foldVersion,

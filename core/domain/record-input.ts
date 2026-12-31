@@ -21,6 +21,12 @@ const REC_NAMES = ['recommended', 'recommendation']
 const LABEL_FIELDS = ['label', 'text', 'value', 'option', 'name']
 const NOTE_FIELDS = ['description', 'note', 'option_note']
 
+/** A yes or no given as text. */
+const YES_OR_NO: ReadonlyMap<string, boolean> = new Map([
+  ['true', true],
+  ['false', false],
+])
+
 /** The open question, task or finding a record names by its id, or null for a new one. */
 type RecordTarget = {
   id: string
@@ -274,6 +280,8 @@ export function readRecordInput(
   const input: Record<string, unknown> = { ...raw }
   if (!fields.record.includes('points')) delete input.points
   if (Array.isArray(input.points)) input.points = input.points.map(text)
+  const stopsWork = YES_OR_NO.get(text(input.stops_work).toLowerCase())
+  if (stopsWork !== undefined) input.stops_work = stopsWork
   const recName = REC_NAMES.find(name => raw[name] !== undefined)
   if (input.rec === undefined && recName) input.rec = raw[recName]
   const known = [...TOOL_FIELDS.record, ...fields.record, ...REC_NAMES]
@@ -313,6 +321,8 @@ function readAsk(
   const { points, isAskedByPoint, problems } = readRecordPoints(input, kind, target?.points)
   input.points = points ?? undefined
   if (target === null && text(input.ask) === '') problems.push(`a ${kind} needs an ask.`)
+  const isStopsWorkRead = [undefined, null, true, false].includes(input.stops_work as boolean | null | undefined)
+  if (kind === 'question' && !isStopsWorkRead) problems.push('stops_work must be true or false.')
   const isOptionsGiven = Array.isArray(raw.options)
   const read = readOptions(isOptionsGiven ? (raw.options as unknown[]) : [])
   const options = isOptionsGiven ? read.labels : isAskedByPoint ? [] : [...(target?.options ?? [])]

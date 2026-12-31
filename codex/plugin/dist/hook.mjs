@@ -812,6 +812,7 @@ var MILESTONES_LIMITS = { goal: 120, name: 60 };
 var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
 var isPicture = (preview) => PICTURE_PATH.test(preview);
+var SVG_ROOT_WITHIN = 64 * 1024;
 
 // ../core/domain/question-points.ts
 function choicesOf(item) {
@@ -3884,6 +3885,10 @@ var RECORD_SCHEMA = {
       type: "boolean",
       description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
     },
+    stops_work: {
+      type: "boolean",
+      description: "For a question: true when you have work left and all of it waits for the answer. If that becomes so later, record the question by its id with true."
+    },
     finding_kind: {
       type: "string",
       enum: ["issue", "opportunity"],
@@ -4687,6 +4692,10 @@ function isShownSince(at2, shownSince) {
 }
 function isSeenAt(at2, { shownSince, timesAway }) {
   return isShownSince(at2, shownSince) && !isUnseenAt(at2, timesAway);
+}
+function lastCameAt({ shownSince, timesAway = [] }) {
+  const last = timesAway.at(-1);
+  return last === void 0 ? shownSince : last.to;
 }
 function seenFrom(at2, sight) {
   if (sight.shownSince === null || !isSeenAt(at2, sight)) return null;
@@ -6821,6 +6830,7 @@ var REMOTE_PR_ACTIONS = [
 ];
 var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
 var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
+var MAX_ANSWERS = 2 * MAX_POINTS;
 
 // ../core/remote/remote-actions.ts
 var LEGACY_REMOTE_ACTIONS = [
@@ -6838,6 +6848,7 @@ var LEGACY_REMOTE_ACTIONS = [
 var REMOTE_ACTIONS = [
   ...LEGACY_REMOTE_ACTIONS,
   ...REMOTE_PR_ACTIONS,
+  "answer-points",
   "compare",
   "step",
   "remove-goal",
@@ -6854,7 +6865,17 @@ function takesRemoteResume(s, remoteActions = []) {
 
 // ../core/domain/ask-order.ts
 var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
-var compareSaysItStops = (a, b) => Number(saysItStops(b)) - Number(saysItStops(a));
+function withStopsWork(item, stopsWork, now) {
+  if (stopsWork === void 0) return item;
+  const said = { ...item, stopsWork };
+  const isChanged = saysItStops(said) !== saysItStops(item);
+  return isChanged ? { ...said, stopsWorkChangedAt: [...item.stopsWorkChangedAt ?? [], now] } : said;
+}
+function saidItStops(item, cameAt) {
+  const changes = (item.stopsWorkChangedAt ?? []).filter((at2) => cameAt !== null && at2 >= cameAt);
+  return saysItStops(item) !== (changes.length % 2 === 1);
+}
+var compareSaidItStops = (a, b, cameAt) => Number(saidItStops(b, cameAt)) - Number(saidItStops(a, cameAt));
 var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
 function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
   const inOrder2 = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
@@ -9638,7 +9659,8 @@ function restatedItem(ledger, openItem, entry, now) {
   const reason = entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : void 0;
   const isNewOptions = openItem.kind === "task" && openItem.options.length === 0 && entry.options.length > 0;
   const options = isNewOptions ? entry.options : openItem.options;
-  const reported = { ...withRec(openItem, rec, reason), options, helps, isDesignChoice, reportedAt: now };
+  const said = withStopsWork(openItem, entry.stopsWork, now);
+  const reported = { ...withRec(said, rec, reason), options, helps, isDesignChoice, reportedAt: now };
   const items = ledger.items.map((i) => i === openItem ? reported : i);
   return {
     ledger: { ...ledger, items },
@@ -9647,6 +9669,7 @@ function restatedItem(ledger, openItem, entry, now) {
     addedSteps: helps.length - openItem.helps.length,
     isNewOptions,
     isNewlyMarked: isDesignChoice && openItem.isDesignChoice !== true,
+    isNewStopsWork: said.stopsWork !== openItem.stopsWork,
     newRec: rec !== openItem.rec ? rec : null,
     isNewReason: reason !== void 0 && reason !== openItem.recReason
   };
@@ -10031,14 +10054,14 @@ function pointLinesOf(item, last, sending) {
 }
 
 // ../core/view/view.ts
-function needsYouOrder(ledger) {
+function needsYouOrder(ledger, cameAt) {
   const questions = [];
   const tasks = [];
   for (const item of ledger.items) {
     if (item.kind === "question") questions.push(item);
     else if (item.kind === "task") tasks.push(item);
   }
-  const stoppingThenNewest = (a, b) => compareSaysItStops(a, b) || b.turn - a.turn;
+  const stoppingThenNewest = (a, b) => compareSaidItStops(a, b, cameAt) || b.turn - a.turn;
   return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) };
 }
 var withSentAt = (state, send) => {
@@ -10171,7 +10194,7 @@ function inboxView({
     ledger.closedFindings.filter((f) => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f])
   );
   const placed2 = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
-  const { questions, tasks } = needsYouOrder(placed2);
+  const { questions, tasks } = needsYouOrder(placed2, lastCameAt({ shownSince, timesAway }));
   const numbers = questionNumbers(ledger, ledger.turn + 1);
   const handOffState = (last, label) => ({
     is: "settled",
@@ -11572,9 +11595,10 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null;
   };
-  const comesFirst = (item) => team === null ? saysItStops(item) : team.ownLeads.has(item.id);
+  const cameAt = lastCameAt(holds);
+  const comesFirst = (item) => team === null ? saidItStops(item, cameAt) : team.ownLeads.has(item.id);
   const waitOf = (item) => ({ item, stops: comesFirst(item) });
-  const ownAsks = [...items].sort(compareSaysItStops);
+  const ownAsks = [...items].sort((a, b) => compareSaidItStops(a, b, cameAt));
   const steps2 = openSteps.map(
     ({ row, m }) => stepRow(
       row,

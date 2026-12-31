@@ -5,6 +5,8 @@ export declare function advanceSelection(args: Args<'advanceSelection'>): Result
 
 export declare function advanceMotion(args: Args<'advanceMotion'>): Result<'advanceMotion'>
 
+export declare function movePoints(args: Args<'movePoints'>): Result<'movePoints'>
+
 export declare function helpLegend(): Result<'loadHelp'>
 
 export declare function loadKeys(): Result<'loadKeys'>

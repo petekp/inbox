@@ -2692,6 +2692,7 @@ function jpegSize(bytes) {
   }
   return { width: null, height: null };
 }
+var SVG_ROOT_WITHIN = 64 * 1024;
 function pictureHead(bytes) {
   if (asciiAt(bytes, 1, 3) === "PNG" && bytes[0] === 137)
     return { kind: "png", width: numberAt(bytes, 16, 4), height: numberAt(bytes, 20, 4) };
@@ -2701,7 +2702,7 @@ function pictureHead(bytes) {
     return { kind: "webp", ...webpSize(bytes) };
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
     return { kind: "jpg", ...jpegSize(bytes) };
-  return isSvg(asciiAt(bytes, 0, bytes.length)) ? { kind: "svg", width: null, height: null } : null;
+  return isSvg(asciiAt(bytes, 0, Math.min(bytes.length, SVG_ROOT_WITHIN))) ? { kind: "svg", width: null, height: null } : null;
 }
 var BEFORE_ROOT = [
   ["<?", "?>"],
@@ -2967,6 +2968,20 @@ function repeatsSettled(c, a) {
   if (c.how === "answered")
     return false;
   return c.how === "dismissed" ? repeatsDismissed(c, a) : c.kind === a.kind && repeatsSubject(c.ask, a.ask);
+}
+function optionsKey(options) {
+  return options.map((o) => o.trim().toLowerCase()).toSorted().join(`
+`);
+}
+function settledRepeatOf(ledger, candidate) {
+  const isPutOff = (c) => {
+    const before = c.item ? choicesOf(c.item) : [];
+    const now = choicesOf(candidate);
+    const isOtherChoice = now.length > 0 && optionsKey(now) !== optionsKey(before);
+    return isOtherChoice && recommendedOption([...before, ...now], c.outcome) === null;
+  };
+  const isAskable = (c) => c.how === "expired" || c.how === "claude" || c.how === "update" && isPutOff(c);
+  return ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, candidate.ask);
 }
 
 // ../core/domain/ledger-close.ts
@@ -3942,7 +3957,7 @@ var CODEX = {
     },
     "stopping-questions-first": {
       kind: "different",
-      reason: "Codex's hooks do not say whether a command still runs. A session that left one running counts as stopped once its turn ends."
+      reason: "Codex's hooks do not say whether a command still runs. A session that left one running counts as stopped once its turn ends. A question taken from Codex's own dialog never counts, since the dialog cannot say whether it stops the agent."
     }
   }
 };
@@ -5040,12 +5055,12 @@ var OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[\u2014\u2013-])\s+/i;
 function optionKey(option) {
   return plainText(option).replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
 }
-function optionsKey(options) {
+function optionsKey2(options) {
   return options.map(optionKey).sort().join(`
 `);
 }
 function hasSameOptions(item, q) {
-  return item.options.length > 0 && optionsKey(item.options) === optionsKey(q.options);
+  return item.options.length > 0 && optionsKey2(item.options) === optionsKey2(q.options);
 }
 function copyOf(q, items, questions) {
   const byOptions = items.filter((i) => hasSameOptions(i, q));
@@ -6772,6 +6787,10 @@ var RECORD_SCHEMA = {
       type: "boolean",
       description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
     },
+    stops_work: {
+      type: "boolean",
+      description: "For a question: true when you have work left and all of it waits for the answer. If that becomes so later, record the question by its id with true."
+    },
     finding_kind: {
       type: "string",
       enum: ["issue", "opportunity"],
@@ -6876,6 +6895,10 @@ var READ_STEPS = MAX_STEPS + 3;
 var REC_NAMES = ["recommended", "recommendation"];
 var LABEL_FIELDS = ["label", "text", "value", "option", "name"];
 var NOTE_FIELDS = ["description", "note", "option_note"];
+var YES_OR_NO = new Map([
+  ["true", true],
+  ["false", false]
+]);
 function text(value) {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -7019,6 +7042,9 @@ function readRecordInput(given, target = null, foundPaths = NO_FOUND_PATHS, fiel
     delete input.points;
   if (Array.isArray(input.points))
     input.points = input.points.map(text);
+  const stopsWork = YES_OR_NO.get(text(input.stops_work).toLowerCase());
+  if (stopsWork !== undefined)
+    input.stops_work = stopsWork;
   const recName = REC_NAMES.find((name) => raw[name] !== undefined);
   if (input.rec === undefined && recName)
     input.rec = raw[recName];
@@ -7051,6 +7077,9 @@ function readAsk(raw, input, kind, target, ignored, foundPaths) {
   input.points = points ?? undefined;
   if (target === null && text(input.ask) === "")
     problems.push(`a ${kind} needs an ask.`);
+  const isStopsWorkRead = [undefined, null, true, false].includes(input.stops_work);
+  if (kind === "question" && !isStopsWorkRead)
+    problems.push("stops_work must be true or false.");
   const isOptionsGiven = Array.isArray(raw.options);
   const read = readOptions(isOptionsGiven ? raw.options : []);
   const options = isOptionsGiven ? read.labels : isAskedByPoint ? [] : [...target?.options ?? []];
@@ -8645,6 +8674,10 @@ function isShownSince(at, shownSince) {
 }
 function isSeenAt(at, { shownSince, timesAway }) {
   return isShownSince(at, shownSince) && !isUnseenAt(at, timesAway);
+}
+function lastCameAt({ shownSince, timesAway = [] }) {
+  const last = timesAway.at(-1);
+  return last === undefined ? shownSince : last.to;
 }
 function seenFrom(at, sight) {
   if (sight.shownSince === null || !isSeenAt(at, sight))
@@ -14487,31 +14520,49 @@ function setMilestones(host, ledger, input, now, prViews) {
   };
 }
 
-// ../core/domain/ask-pointer.ts
-var POINTER = /^(?:answer|reply to|respond to) (?:the (.+) (?:tab|session|terminal|agent)|(.+))['\u2019]s questions?(?: (?:about|on|regarding) (.+?))?\.?$/iu;
-var TOPIC_OPENING = /^(?:how to|how|which|what|whether|when|where|why|who)\b/i;
-var CARRIES_MORE2 = /\b(?:and|then|also|plus|before|after|once|unless|until|so|with|without|if|when|while|but|only|not|never|by|today|tomorrow)\b|[^\p{L}\p{N}\s'\u2019#-]|\s-/iu;
-var stemOf = (word) => meaningOf(word.replace(/ies$/, "y"));
-function fits(topic, ask) {
-  const theirs = new Set(words2(ask).map(stemOf));
-  const hasOtherNumber = words2(topic).some((w) => /\p{N}/u.test(w) && !theirs.has(stemOf(w)));
-  const isShared = [...keyWords(topic)].some((w) => !GENERIC.has(w) && theirs.has(stemOf(w)));
-  return isShared && !hasOtherNumber && !CARRIES_MORE2.test(topic.replace(TOPIC_OPENING, ""));
+// ../core/domain/ask-order.ts
+var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
+function withStopsWork(item, stopsWork, now) {
+  if (stopsWork === undefined)
+    return item;
+  const said = { ...item, stopsWork };
+  const isChanged = saysItStops(said) !== saysItStops(item);
+  return isChanged ? { ...said, stopsWorkChangedAt: [...item.stopsWorkChangedAt ?? [], now] } : said;
 }
-function pointedAtBelow(below, ask) {
-  const [, place, owner, topic] = POINTER.exec(ask.trim().replace(/\s+/g, " ")) ?? [];
-  const named = below.filter((b) => place ? b.tab.toLowerCase() === place.toLowerCase() : b.tab === owner);
-  if (new Set(named.map((b) => b.terminal)).size !== 1)
-    return;
-  return named.find((b) => b.kind === "question" && !b.mayHaveEnded && (topic === undefined || fits(topic, b.ask)));
+function saidItStops(item, cameAt) {
+  const changes = (item.stopsWorkChangedAt ?? []).filter((at) => cameAt !== null && at >= cameAt);
+  return saysItStops(item) !== (changes.length % 2 === 1);
 }
+var compareSaidItStops = (a, b, cameAt) => Number(saidItStops(b, cameAt)) - Number(saidItStops(a, cameAt));
+var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
+function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
+  const inOrder = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
+  return inOrder.flatMap((w) => w.rows);
+}
+function isAgentStill({ presence, ledger }, now) {
+  const isWorkLeft = presence.workLeftIn === presence.turnsStarted;
+  const isHelperRunning = ledger.overview?.children.some((c) => c.kind !== "delegate" && isChildRunning(c, now)) === true;
+  return !presence.isTurnRunning && !isWorkLeft && !isHelperRunning;
+}
+var stopsAgent = (item, s, now) => saysItStops(item) && isAgentStill(s, now);
 
 // ../core/domain/record-update.ts
 function withKind(item, kind) {
   if (kind === item.kind)
     return item;
   if (kind === "task") {
-    const { recReason, context, optionDescriptions, optionPreviews, previewPage, isDesignChoice, points, ...rest } = item;
+    const {
+      recReason,
+      context,
+      optionDescriptions,
+      optionPreviews,
+      previewPage,
+      isDesignChoice,
+      stopsWork,
+      stopsWorkChangedAt,
+      points,
+      ...rest
+    } = item;
     return { ...rest, kind, rec: null };
   }
   const { instructions, ...rest } = item;
@@ -14559,18 +14610,20 @@ function changesDialogQuestion(before, after) {
 `);
   return before.dialog !== undefined && (after.ask !== before.ask || key(after.options) !== key(before.options));
 }
-function withRecord2(item, input) {
+function withRecord2(item, input, now) {
   const rec = typeof input.rec === "string" ? input.rec : item.rec;
   const why = text4(input.why).replace(/^because\s+/i, "");
   const { recReason, ...rest } = item;
   const reason = why || (rec === item.rec ? recReason : undefined);
   const isDesignChoice = typeof input.design_choice === "boolean" ? input.design_choice : item.isDesignChoice;
-  return {
+  const stopsWork = typeof input.stops_work === "boolean" ? input.stops_work : undefined;
+  const recorded = {
     ...rest,
     rec,
     ...rec && reason ? { recReason: reason } : {},
     ...isDesignChoice !== undefined ? { isDesignChoice } : {}
   };
+  return withStopsWork(recorded, stopsWork, now);
 }
 function withInstructions(item, instructions) {
   return instructions ? { ...item, instructions } : item;
@@ -14596,14 +14649,15 @@ var BODY_FIELDS = [
   ["rec", "rec"],
   ["recReason", "why"],
   ["helps", "steps"],
-  ["isDesignChoice", "design_choice"]
+  ["isDesignChoice", "design_choice"],
+  ["stopsWork", "stops_work"]
 ];
 function updatedItem(item, input, steps, now, pictures, links) {
   const kind = input.kind === "question" || input.kind === "task" ? input.kind : item.kind;
   const ask = text4(input.ask) || item.ask;
   const options = Array.isArray(input.options) ? input.options : item.options;
   const reworded = withOptions({ ...withKind(item, kind), ask }, options);
-  const recorded = kind === "question" ? withRecord2(reworded, input) : reworded;
+  const recorded = kind === "question" ? withRecord2(reworded, input, now) : reworded;
   const withOwnSteps = steps ? withSteps(recorded, steps) : recorded;
   const stepped = { ...withOwnSteps, helps: withRecordedHelps(withOwnSteps.helps, links) };
   const value = kind === "question" ? withPoints(withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)), input, pictures) : stepped;
@@ -14641,6 +14695,25 @@ function updatedFinding(finding, input) {
     ...value.kind !== finding.kind ? ["finding_kind"] : []
   ];
   return { value, changed };
+}
+
+// ../core/domain/ask-pointer.ts
+var POINTER = /^(?:answer|reply to|respond to) (?:the (.+) (?:tab|session|terminal|agent)|(.+))['\u2019]s questions?(?: (?:about|on|regarding) (.+?))?\.?$/iu;
+var TOPIC_OPENING = /^(?:how to|how|which|what|whether|when|where|why|who)\b/i;
+var CARRIES_MORE2 = /\b(?:and|then|also|plus|before|after|once|unless|until|so|with|without|if|when|while|but|only|not|never|by|today|tomorrow)\b|[^\p{L}\p{N}\s'\u2019#-]|\s-/iu;
+var stemOf = (word) => meaningOf(word.replace(/ies$/, "y"));
+function fits(topic, ask) {
+  const theirs = new Set(words2(ask).map(stemOf));
+  const hasOtherNumber = words2(topic).some((w) => /\p{N}/u.test(w) && !theirs.has(stemOf(w)));
+  const isShared = [...keyWords(topic)].some((w) => !GENERIC.has(w) && theirs.has(stemOf(w)));
+  return isShared && !hasOtherNumber && !CARRIES_MORE2.test(topic.replace(TOPIC_OPENING, ""));
+}
+function pointedAtBelow(below, ask) {
+  const [, place, owner, topic] = POINTER.exec(ask.trim().replace(/\s+/g, " ")) ?? [];
+  const named = below.filter((b) => place ? b.tab.toLowerCase() === place.toLowerCase() : b.tab === owner);
+  if (new Set(named.map((b) => b.terminal)).size !== 1)
+    return;
+  return named.find((b) => b.kind === "question" && !b.mayHaveEnded && (topic === undefined || fits(topic, b.ask)));
 }
 
 // ../core/domain/ledger-update.ts
@@ -14819,20 +14892,6 @@ function addFinding(ledger, finding) {
     dismissed: null
   };
 }
-function optionsKey2(options) {
-  return options.map((o) => o.trim().toLowerCase()).toSorted().join(`
-`);
-}
-function settledRepeatOf(ledger, candidate) {
-  const isPutOff = (c) => {
-    const before = c.item ? choicesOf(c.item) : [];
-    const now = choicesOf(candidate);
-    const isOtherChoice = now.length > 0 && optionsKey2(now) !== optionsKey2(before);
-    return isOtherChoice && recommendedOption([...before, ...now], c.outcome) === null;
-  };
-  const isAskable = (c) => c.how === "expired" || c.how === "claude" || c.how === "update" && isPutOff(c);
-  return ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, candidate.ask);
-}
 function recordedThisTurn(ledger) {
   return new Set(ledger.items.filter((i) => i.turn === ledger.turn && !i.isFromDialog).map((i) => i.id));
 }
@@ -14854,7 +14913,8 @@ function restatedItem(ledger, openItem, entry, now) {
   const reason = entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : undefined;
   const isNewOptions = openItem.kind === "task" && openItem.options.length === 0 && entry.options.length > 0;
   const options = isNewOptions ? entry.options : openItem.options;
-  const reported = { ...withRec(openItem, rec, reason), options, helps, isDesignChoice, reportedAt: now };
+  const said = withStopsWork(openItem, entry.stopsWork, now);
+  const reported = { ...withRec(said, rec, reason), options, helps, isDesignChoice, reportedAt: now };
   const items = ledger.items.map((i) => i === openItem ? reported : i);
   return {
     ledger: { ...ledger, items },
@@ -14863,6 +14923,7 @@ function restatedItem(ledger, openItem, entry, now) {
     addedSteps: helps.length - openItem.helps.length,
     isNewOptions,
     isNewlyMarked: isDesignChoice && openItem.isDesignChoice !== true,
+    isNewStopsWork: said.stopsWork !== openItem.stopsWork,
     newRec: rec !== openItem.rec ? rec : null,
     isNewReason: reason !== undefined && reason !== openItem.recReason
   };
@@ -14982,7 +15043,8 @@ function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, 
     helps,
     isDesignChoice,
     ...recReason ? { recReason } : {},
-    ...points ? { points } : {}
+    ...points ? { points } : {},
+    ...kind === "question" && typeof input.stops_work === "boolean" ? { stopsWork: input.stops_work } : {}
   };
   const body = kind === "question" ? questionBody(input, options) : {};
   const instructions = kind === "task" ? instructionsText(read.steps) : "";
@@ -15009,6 +15071,7 @@ function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, 
       ...r.addedSteps - previewSteps > 0 ? ["added its new steps"] : [],
       ...r.isNewOptions ? ["gave it your options"] : [],
       ...r.isNewlyMarked && !after?.points ? ["marked it as a design choice"] : [],
+      ...r.isNewStopsWork ? ["changed its stops_work"] : [],
       ...r.newRec ? [`changed its recommendation to ${r.newRec}`] : [],
       ...r.isNewReason ? ["gave its recommendation your reason"] : [],
       ...before && after ? bodyChanges(before, after) : [],
@@ -15965,21 +16028,6 @@ function goalPage(o, items, isTurnRunning) {
   };
 }
 
-// ../core/domain/ask-order.ts
-var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
-var compareSaysItStops = (a, b) => Number(saysItStops(b)) - Number(saysItStops(a));
-var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
-function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
-  const inOrder = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
-  return inOrder.flatMap((w) => w.rows);
-}
-function isAgentStill({ presence, ledger }, now) {
-  const isWorkLeft = presence.workLeftIn === presence.turnsStarted;
-  const isHelperRunning = ledger.overview?.children.some((c) => c.kind !== "delegate" && isChildRunning(c, now)) === true;
-  return !presence.isTurnRunning && !isWorkLeft && !isHelperRunning;
-}
-var stopsAgent = (item, s, now) => saysItStops(item) && isAgentStill(s, now);
-
 // ../core/view/other-machine-last.ts
 function lastThere(last, row) {
   const result = last?.result;
@@ -16347,7 +16395,7 @@ function pointLinesOf(item, last, sending) {
 }
 
 // ../core/view/view.ts
-function needsYouOrder(ledger) {
+function needsYouOrder(ledger, cameAt) {
   const questions = [];
   const tasks = [];
   for (const item of ledger.items) {
@@ -16356,7 +16404,7 @@ function needsYouOrder(ledger) {
     else if (item.kind === "task")
       tasks.push(item);
   }
-  const stoppingThenNewest = (a, b) => compareSaysItStops(a, b) || b.turn - a.turn;
+  const stoppingThenNewest = (a, b) => compareSaidItStops(a, b, cameAt) || b.turn - a.turn;
   return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) };
 }
 var withSentAt = (state, send) => {
@@ -16483,7 +16531,7 @@ function inboxView({
   };
   const placedFindings = new Map(ledger.closedFindings.filter((f) => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f]));
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
-  const { questions, tasks } = needsYouOrder(placed);
+  const { questions, tasks } = needsYouOrder(placed, lastCameAt({ shownSince, timesAway }));
   const numbers = questionNumbers(ledger, ledger.turn + 1);
   const handOffState = (last, label) => ({
     is: "settled",
@@ -18183,9 +18231,10 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
     return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null;
   };
-  const comesFirst = (item) => team === null ? saysItStops(item) : team.ownLeads.has(item.id);
+  const cameAt = lastCameAt(holds);
+  const comesFirst = (item) => team === null ? saidItStops(item, cameAt) : team.ownLeads.has(item.id);
   const waitOf = (item) => ({ item, stops: comesFirst(item) });
-  const ownAsks = [...items].sort(compareSaysItStops);
+  const ownAsks = [...items].sort((a, b) => compareSaidItStops(a, b, cameAt));
   const steps = openSteps.map(({ row, m }) => stepRow(row, m, {
     asks: ownAsks.filter((i) => stepOfAsk.get(i.id) === m.id).map(waitOf),
     needs: needs.filter((n) => stepOfNeed(n) === m.id),
@@ -27434,6 +27483,16 @@ function isRemotePrPress(value) {
   const target = thread ? p.thread : check ? p.check : null;
   return target === null || typeof target === "string" && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target);
 }
+var hasOnly = (value, fields) => Object.keys(value).every((k) => fields.includes(k));
+var MAX_ANSWERS = 2 * MAX_POINTS;
+function isRemoteAnswers(press) {
+  const { id, answers } = press;
+  const isRow = typeof id === "string" && /^i\d{1,16}$/.test(id);
+  if (!isRow || !hasOnly(press, ["action", "id", "answers"]) || !arePointAnswers(answers))
+    return false;
+  const given = Object.values(answers);
+  return given.length > 0 && given.length <= MAX_ANSWERS && given.every((a) => hasOnly(a, ["comment", "on"]) && hasOnly(a.on, ["text", "preview"]));
+}
 function isRemoteCommandPress(value) {
   if (isRemotePrPress(value))
     return true;
@@ -27458,6 +27517,8 @@ function isRemoteCommandPress(value) {
     "start-goal",
     "resume"
   ];
+  if (p.action === "answer-points")
+    return isRemoteAnswers(p);
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string")
     return false;
   const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "start-goal", "undo"].includes(p.action);
@@ -27495,6 +27556,7 @@ var LEGACY_REMOTE_ACTIONS = [
 var REMOTE_ACTIONS = [
   ...LEGACY_REMOTE_ACTIONS,
   ...REMOTE_PR_ACTIONS,
+  "answer-points",
   "compare",
   "step",
   "remove-goal",
@@ -28826,6 +28888,13 @@ function actionOf2(tool, input, serverTool) {
 var ompAsk = (tool, input, serverTool = null) => permissionAsk(OMP2.agent, actionOf2(tool, input, serverTool));
 
 // src/host-context.ts
+function runningCommands(ctx, lastingJobs) {
+  const jobs = ctx.getAsyncJobSnapshot?.();
+  const isResultComing = jobs?.delivery.queued !== 0 || jobs.delivery.delivering;
+  if (!jobs || isResultComing || jobs.running.length === 0)
+    return [null];
+  return jobs.running.map((job) => lastingJobs.has(job.id) ? job.command ?? null : null);
+}
 var isSubagent = (ctx) => ctx.agent?.kind === "sub";
 var isUnattended = (ctx) => isSubagent(ctx) || !ctx.hasUI;
 var sessionIdOf2 = (ctx) => ctx.sessionManager.getSessionId();
@@ -29088,10 +29157,21 @@ function activityHandlers(context, sessions) {
       context.openDialogs.delete(id);
     notifyChanged(id);
   }
+  const noteJob = (details) => {
+    const started = details;
+    const jobId = started?.async?.jobId;
+    if (jobId === undefined)
+      return;
+    if (started?.timeoutDisabled)
+      context.lastingJobs.add(jobId);
+    else
+      context.lastingJobs.delete(jobId);
+  };
   const onToolResult = async (event, ctx) => {
     if (isUnattended(ctx))
       return;
     waits.delete(event.toolCallId);
+    noteJob(event.details);
     const { id, isCurrent } = sessionOwner(ctx, memory);
     const activity = activityOf(event.toolName, event.input);
     const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command : null;
@@ -32367,6 +32447,46 @@ function toolAnswerer(context, calls) {
   };
 }
 
+// ../core/domain/server-command.ts
+var UNREADABLE = /["'`\\#$(){}]|<</;
+var STEP_BREAK = /&&|\|\||[;|&\n]/;
+var REDIRECT2 = /(?:\d*>>?&?|&>>?|<)\s*[^\s;|&]+/g;
+var PASSING = /^(?:cd \S+|export \w+=\S*|(?:source|\.) \S*bin\/activate|tee(?: -a)? \S+)$/;
+var LEAD3 = /^(?:(?:env|exec|nohup) |\w+=\S* )+/;
+var RUNNER2 = /^(?:npx|bunx|uvx|(?:npm|pnpm|yarn|bun) (?:exec|dlx|x)|(?:uv|poetry|pipenv) run|bundle exec)(?: (?:-y|--yes|--))* /;
+var TOOL_FOLDER = /^(?:\S*\/)?(?:node_modules\/\.bin|\.?venv\/bin)\//;
+var OPTION = String.raw`--?(?:p|port|H|host|hostname|b|bind|filter)(?:[ =][\w.:/@*-]+)?`;
+var FLAG2 = "--(?:open|reload|https|turbo|turbopack|strictPort)";
+var OPTIONS = String.raw`(?: (?:${OPTION}|${FLAG2}|--))*`;
+var NPM_FOLDER = String.raw`(?: (?:--prefix|--workspace|-C|-w)[ =]\S+)*`;
+var PACKAGE_FOLDER = String.raw`(?: (?:(?:--dir|--cwd|--filter|-C|-F)[ =]\S+|-w))*`;
+var SERVERS = [
+  String.raw`npm${NPM_FOLDER}(?: run)?${NPM_FOLDER} (?:dev|serve)`,
+  String.raw`(?:pnpm|yarn|bun)${PACKAGE_FOLDER}(?: run)?${PACKAGE_FOLDER} (?:dev|serve)`,
+  "vite(?: dev| serve| preview)?",
+  "(?:next|nuxt|nuxi|astro|remix|react-router|wrangler|storybook|turbo|turbo run) dev",
+  "(?:next|expo|react-scripts) start",
+  "(?:ng|webpack|vue-cli-service|jekyll|mkdocs) serve",
+  "(?:http-server|live-server|webpack-dev-server)",
+  "(?:hugo|rails|bin/rails) server",
+  String.raw`(?:uvicorn|gunicorn) [\w.]+:\w+`,
+  String.raw`flask(?: --app \S+)? run`,
+  String.raw`python3? -m http\.server(?: \d+)?`,
+  String.raw`python3? (?:\S*/)?manage\.py runserver(?: [\d.:]+)?`,
+  String.raw`php -S \S+`,
+  "php artisan serve"
+];
+var SERVER = new RegExp(`^(?:${SERVERS.join("|")})${OPTIONS}$`);
+var stepsOf3 = (command) => command.replace(REDIRECT2, " ").split(STEP_BREAK).map((step) => step.replace(/\s+/g, " ").trim()).filter((step) => step !== "");
+var isServerStep = (step) => SERVER.test(step.replace(LEAD3, "").replace(RUNNER2, "").replace(TOOL_FOLDER, ""));
+function isServerCommand(command) {
+  if (UNREADABLE.test(command))
+    return false;
+  const steps = stepsOf3(command);
+  return steps.some(isServerStep) && steps.every((step) => isServerStep(step) || PASSING.test(step));
+}
+var leavesWork = (running) => running.some((command) => command === null || !isServerCommand(command));
+
 // src/turn-recovery.ts
 function queueRecovery(saved) {
   const needsRecovery = saved.shownSince !== null || saved.ledger.overview?.look || saved.sent.some((x) => x.phase === "attempting") || Object.values(saved.lastActions).some((a) => sendsOf2(a).some((sent) => sent.delivery?.state === "queued"));
@@ -32982,6 +33102,7 @@ function turnHandlers(context, sessions, releasePanel) {
     const updateHost = updateHostFor(ctx);
     const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch());
     const cwd = ctx.cwd;
+    const isWorkLeft = event.awaitingAsyncWork === true && leavesWork(runningCommands(ctx, context.lastingJobs));
     const clearsAtEnd = clears.get(id) ?? 0;
     const last = lastAssistant(event.messages);
     const editor = last?.stopReason === "aborted" ? ctx : null;
@@ -33009,7 +33130,7 @@ function turnHandlers(context, sessions, releasePanel) {
         hostTasks,
         queuesEmptyReply: isDialogDismissed,
         how,
-        isWorkLeft: event.awaitingAsyncWork
+        isWorkLeft
       });
       addsPr = addsTabPr(s, ended);
       return { ...ended, stop };
@@ -33198,6 +33319,7 @@ function createInbox(pi, deps = defaultDeps) {
     dir,
     openPanels: new Map,
     openDialogs: new Map,
+    lastingJobs: new Set,
     uiStates: new Map,
     prepared: new Set,
     prFetches: prFetchTracker(deps.now, (id) => sessions.notifyChanged(id)),

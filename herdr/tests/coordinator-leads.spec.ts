@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test'
 
+import { withStopsWork } from '../../core/domain/ask-order'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { emptySession } from '../../core/view/session-files'
@@ -13,6 +14,7 @@ import {
   type Panel,
   found,
   goTo,
+  later,
   now,
   openedOn,
   pageRow,
@@ -175,6 +177,19 @@ test('while the coordinator’s turn runs, its own question comes after one that
 
   expect(orderOn(panel)).toEqual([STOPS, SECOND, FIRST])
   expect(openOn(panel)).toEqual([STOPS])
+})
+
+test('a question the agent stops for later keeps its place until the next visit', async () => {
+  const [first, second] = [question('o1'), question('o2')]
+  const panel = await visit([first, second], [])
+  later(1_000)
+  save(LEAD, [first, withStopsWork(second, true, now())])
+  await reread(panel)
+  expect(orderOn(panel)).toEqual(OWN)
+
+  later(1_000)
+  await comeBack(panel)
+  expect(orderOn(panel)).toEqual([SECOND, FIRST])
 })
 
 test('the coordinator’s open dialog comes before a question that stopped a session', async () => {

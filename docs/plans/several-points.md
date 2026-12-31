@@ -1,6 +1,6 @@
 # Answering a question with several points
 
-Status: building. The first three pull requests below are built. "One at a time" was picked on 2026-12-28. It takes the place of a page that listed every point with a small picture.
+Status: building. Pull requests 1 to 3 and 7 below are built. "One at a time" was picked on 2026-12-28. It takes the place of a page that listed every point with a small picture.
 
 An agent sometimes asks for one decision on several things at once, such as seven design rules to approve. Today the person reads them in the chat or in a browser page, and types one long reply. This plan lets the agent hand over the points with the question. Inbox then shows one point at a time, with its picture as large as the window allows. Each has OK and Comment, and a strip shows all of them with their marks. One Send answers all of them.
 
@@ -94,7 +94,7 @@ No line repeats what a mark or a button's label shows. The count is only in Send
 | Claude desktop app | The same page, by clicks. Its keys do nothing there, and Enter in a field reaches Inbox, which saves the comment. | Open picture ↗. The app draws SVG only, and a photo inside an SVG is unchecked. |
 | Codex tab, and Antigravity's app | Covers the tab. | In the page, as data the page holds. Antigravity's app is unchecked, and falls back to Open picture ↗. |
 | omp | Takes the tab's place, by keys. | Open picture ↗. |
-| iPhone and web (Exact) | A screen of its own on the app's navigation stack, so the list keeps its place under it, and Back and the edge swipe return to it. The comment field and Send stay above the keyboard and the tab bar. | From the Mac, through the bridge that serves previews today. |
+| iPhone and web (Exact) | A page over the list, which keeps its place under it. It opens out of the question's row, and Back, an edge swipe or a drag down closes it. On the web, so does the browser's Back. The comment field stays above the keyboard. | From the Mac, through the bridge that serves previews today. |
 
 A look with no page yet lists the points as lines under the question, with Reply. See `point-lines.ts`.
 
@@ -152,7 +152,7 @@ The agent gets the field last. Until then the shared demo session, from pull req
 4. The Claude Code terminal and desktop page. Waits for 2.
 5. The Codex tab's page, which Antigravity's app also shows. Waits for 2.
 6. omp's page. Waits for 2.
-7. The iPhone and web page, with a higher `VIEW_SCHEMA` and the new press in the bridge's list of keys. Waits for 2.
+7. Built. The iPhone and web page, with a higher `VIEW_SCHEMA` and the new press in the bridge's list of keys.
 8. The field in the `record` schema and in the agent's text, and the paid test. Waits for 3 to 7.
 
 4 to 7 can go in any order or at the same time. Each turns its client on and removes that client's row. A question with points counts as one open question on the Status page and on All sessions.

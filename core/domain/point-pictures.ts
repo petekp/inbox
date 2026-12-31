@@ -106,6 +106,9 @@ function jpegSize(bytes: Uint8Array): Pick<PictureHead, 'width' | 'height'> {
   return { width: null, height: null }
 }
 
+/** How far into a file its first element is looked for, so that a large file of another kind takes no time to refuse. */
+const SVG_ROOT_WITHIN = 64 * 1024
+
 /** What the first bytes of a file say it is, or null when it is none of the kinds a look draws. */
 export function pictureHead(bytes: Uint8Array): PictureHead | null {
   if (asciiAt(bytes, 1, 3) === 'PNG' && bytes[0] === 0x89)
@@ -115,7 +118,18 @@ export function pictureHead(bytes: Uint8Array): PictureHead | null {
   if (asciiAt(bytes, 0, 4) === 'RIFF' && asciiAt(bytes, 8, 4) === 'WEBP') return { kind: 'webp', ...webpSize(bytes) }
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { kind: 'jpg', ...jpegSize(bytes) }
 
-  return isSvg(asciiAt(bytes, 0, bytes.length)) ? { kind: 'svg', width: null, height: null } : null
+  return isSvg(asciiAt(bytes, 0, Math.min(bytes.length, SVG_ROOT_WITHIN)))
+    ? { kind: 'svg', width: null, height: null }
+    : null
+}
+
+/** The size an SVG that starts with `text` gives itself, by its sides or else its view box, or null when it gives none. */
+export function svgSize(text: string): { width: number; height: number } | null {
+  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text)
+  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text)
+  const [, width, height] = (sides ?? box ?? []).map(Number)
+
+  return width && height ? { width, height } : null
 }
 
 /** What may stand before the first element of an SVG: its XML line, comments and document type, each with its end. */

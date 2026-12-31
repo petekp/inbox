@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { localCatalogId } from '../bridge/local-sessions'
-import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-actions'
+import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-targets'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { fleetScopeId } from '../view-limits'
@@ -331,7 +331,9 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
 })
 
 test('projectScopedSnapshot matches exact model.contract shapes with zero excess or missing keys', () => {
-  const contract = readFileSync(resolve(import.meta.dir, '../model.contract'), 'utf8')
+  const contract = ['../points-model.contract', '../model.contract']
+    .map(path => readFileSync(resolve(import.meta.dir, path), 'utf8'))
+    .join('\n')
   const shapes = new Map<string, Set<string>>()
   let currentShape: string | null = null
   for (const line of contract.split('\n')) {

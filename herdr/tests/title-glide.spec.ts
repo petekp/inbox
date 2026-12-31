@@ -10,8 +10,10 @@ const fixtures = await import('./fixtures')
 const { tabBlocks } = await import('../src/draw')
 const { ALL } = fixtures
 const LONG_TITLE = 'Dismiss a glance with a pinch, a flick of the wrist, or a nod of the head while you walk?'
-const withLongTitle = (blocks: import('../src/blocks').Block[]) =>
-  blocks.map(b => (b.kind === 'row' && b.id === 'd11' ? { ...b, title: LONG_TITLE } : b))
+const FIVE_LINE_TITLE =
+  'Dismiss a glance with a pinch, a flick of the wrist, or a nod of the head while you walk, and bring it back with the same move done twice, or leave it to go on its own after a few seconds of looking away?'
+const withLongTitle = (blocks: import('../src/blocks').Block[], title = LONG_TITLE) =>
+  blocks.map(b => (b.kind === 'row' && b.id === 'd11' ? { ...b, title } : b))
 const asks = (...args: Parameters<typeof fixtures.asks>) => withLongTitle(fixtures.asks(...args))
 
 test('when the selection moves between rows whose titles wrap open, the rows close and open on their springs', () => {
@@ -54,7 +56,7 @@ function titleOf(steps: Step[]) {
     pops: popsIn(all).map(t => t.at),
     offPanel: d11.filter(t => Math.abs(t.lower - (panelAt.get(t.at) ?? t.lower)) > 0.02).map(t => t.at),
     boxShrinksAt: d11.find(t => t.box < tallHeight - 0.5)?.at ?? null,
-    titleCuts: cuts.filter(c => c.text === LONG_TITLE),
+    titleCuts: cuts.filter(c => c.text.startsWith('Dismiss a glance')),
   }
 }
 
@@ -166,6 +168,28 @@ test('a row whose close or open turns back moves its title from where it is and 
       offPanel: [],
       titleCuts: [],
     })
+  }
+})
+
+test('a row with a five-line title closed and opened again keeps its box from cutting the title, whose lower lines fade in with the panel', () => {
+  const open = withLongTitle(fixtures.asks(ALL, 'd11'), FIVE_LINE_TITLE)
+  const shut = withLongTitle(fixtures.asks(ALL, 'd11', null, ['d11']), FIVE_LINE_TITLE)
+  for (const at of [160, 200, 240, 300]) {
+    const reopens = titleOf([
+      [0, open],
+      [0, shut, 'input'],
+      [at, open, 'input'],
+    ])
+    expect({ at, ...reopens }).toMatchObject({
+      at,
+      jumps: [],
+      lowerAtEnd: 1,
+      framesWithoutOneForm: [],
+      pops: [],
+      offPanel: [],
+      titleCuts: [],
+    })
+    expect(reopens.boxAtEnd).toBeGreaterThanOrEqual(5 * LINE_HEIGHT)
   }
 })
 
