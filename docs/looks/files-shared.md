@@ -70,7 +70,7 @@ Part of [the look map](../looks.md#files).
 | `core/runtime/record-by-id.ts` | Shared module. The answer to a `record` call that names a question, task or finding by its `id`: it changes the fields the call gives, and opens a row the person dismissed again. |
 | `core/runtime/tool-answer.ts` | Shared module. `ToolAnswer`, the answer to an agent tool call, and the helpers the tools share to read an argument and answer with no change. Each host answers through `toolCallText`, which never answers empty. |
 | `core/runtime/order-prs-tool.ts` | Shared module. The `order_prs` tool's description and the answer that sets, replaces or clears the PRs tab's order. |
-| `core/domain/tool-schemas.ts` | Shared module. The input schemas of the inbox tools, with the description of each argument the agent reads. Their tool fields: this build's in `TOOL_FIELDS`, 0.3.0's in `V0_3_TOOL_FIELDS`, and a session's in `sessionToolFields`. |
+| `core/domain/tool-schemas.ts` | Shared module. The input schemas of the inbox tools, with the description of each argument the agent reads. Their tool fields: this build's in `TOOL_FIELDS`, 0.3.0's in `V0_3_TOOL_FIELDS`, and a session's in `sessionToolFields`, to which `withSentFields` adds the ones a call gives. |
 | `core/view/demo.ts` | Shared module. Sample data for `/inbox demo` and the Codex demo. |
 | `core/view/demo-prs.ts` | Shared module. Sample PR views for the shared demo session. |
 | `core/domain/demo-delegates.ts` | Shared module. Builds the finished delegate the demo session holds. |

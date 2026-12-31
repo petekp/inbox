@@ -8,6 +8,7 @@ import type { RunningSession } from '../../core/domain/named-asks'
 import { withPointsTold } from '../../core/domain/point-sends'
 import { noteText } from '../../core/view/press-reducer'
 import { preconditionsOf } from '../../core/domain/preconditions'
+import { withSentFields } from '../../core/domain/tool-schemas'
 import { recorded, withHolds } from '../../core/runtime/session-presses'
 import { isMcpPress, MCP_TAB_ICONS } from '../../core/view/mcp-tab'
 import type { McpPressReply } from '../../core/view/mcp-tab'
@@ -200,7 +201,8 @@ export function makeServer(given: ServerDeps): Server {
           ])
           const place = deps.previewPages?.placeOf(id) ?? null
           const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
-            const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier, below, files)
+            const fields = withSentFields(listedToolFields(), name, args)
+            const r = recorded(CODEX, s, name, args, now(), fields, delegate, earlier, below, files)
             result = r.result
             if (addsTabPr(s, r.state)) added = r.state
             return withPreviewPages(heard(r.state), place)

@@ -2,7 +2,7 @@
 
 Part of [Claude Code mods](../claude-code-mods.md).
 
-This part holds rows 63-135. They mostly concern MCP, Claude mode, sessions, the SDK, IDE extensions, admin policy and costs. [Engine and API](unknowns-engine.md) holds rows 1-62.
+This part holds rows 63-136. They mostly concern MCP, Claude mode, sessions, the SDK, IDE extensions, admin policy and costs. [Engine and API](unknowns-engine.md) holds rows 1-62.
 
 | # | Question | Live check |
 |---|---|---|
@@ -79,3 +79,4 @@ This part holds rows 63-135. They mostly concern MCP, Claude mode, sessions, the
 | 133 | Does the inbox turn on in a `claude --bg` session later opened with `claude attach`, or in one opened with `--desktop` or `--remote-control`? | Start each way with a logging copy and check whether the band draws. |
 | 134 | Does a desktop Code-mode session reload the mod on save without `CLAUDE_CODE_PLUGIN_DIR_WATCH=1`? | Edit a file in the working copy during a Code-mode session and watch for the reload line. |
 | 135 | Can `plugin.json` declare a minimum engine version? | Neither the mods reference "Files" table nor `claude plugin validate --help` names one. Ask the platform team, or search the manifest schema. |
+| 136 | When does Claude Code replace the tool schemas a conversation recorded: at a compaction, a resume or an update? | Change a mod tool's schema in a session on a local stand-in for the Messages API. Log the tools of each request after `/compact`, after `--resume` and after a new version of Claude Code. |
