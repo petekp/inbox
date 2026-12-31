@@ -76,7 +76,7 @@ component PicturePage
   derive wordsRight = isSideways ? view.safeAreaRight + 18 : side
   derive said = match points.at(at) { case some(p) => pointWords(p, at), case none => "" }
   view
-    column hatch="stage" testId="points" data-label=shown.title position="absolute" top=0 left=0 right=0 z-index=39 height=`${height}px` color-scheme="dark" status-bar-style=(leaving == "" or view.prefersColorScheme == "dark" ? "light-content" : "dark-content") system-bars-hidden=(isBare and leaving == "") status-bar-animation="fade" font="-exact-body" line-height="normal" color="#ffffff"
+    column hatch="stage" testId="points" data-label=shown.title position="absolute" top=0 left=0 right=0 z-index=39 height=`${height}px` color-scheme="dark" status-bar-style=(leaving == "" or view.prefersColorScheme == "dark" ? "light-content" : "dark-content") system-bars-hidden=(isBare and leaving == "") status-bar-animation=(leaving == "" ? "fade" : "none") font="-exact-body" line-height="normal" color="#ffffff"
       picture-deck testId="deck" position="absolute" inset=0 message=onDeck names=lines(points.map(p => p.name)) pictures=lines(points.map(p => pictureNamed(pictures, p.picture).src)) befores=lines(points.map(p => pictureNamed(pictures, p.beforePicture).src)) marks=lines(points.map(p => p.mark)) spots=lines(points.map(p => p.spot)) okays=lines(points.map(p => p.canOk ? "true" : "")) at=`${at}` side=(shown.isBefore ? "before" : "after") typing=(typing ? "true" : "false") sideways=(isSideways ? "true" : "false") leaving=leaving row=row
       view hatch="chrome" testId="chrome" position="absolute" inset=0 pointer-events="none"
         for p, i in points key=p.name

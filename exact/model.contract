@@ -421,6 +421,7 @@ shape Viewport
   height: number
   keyboardHeight: number
   pointer: string
+  prefersColorScheme: string
   prefersReducedMotion: bool
   accessibilityTextSize: bool
   safeAreaTop: number
