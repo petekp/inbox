@@ -1,4 +1,5 @@
 import { ENTER_FADE_MS } from '../../core/view/row-motion'
+import { play } from './tab-glide'
 
 type Shown = { all: string; name: string | null }
 
@@ -29,7 +30,8 @@ export function fadeGoalTextIn(els: HTMLElement[], waitMs: number) {
   if (!el || !last || !shown || shown.all === last.all || waitMs <= 0) return
   const name = shown.name !== null && shown.name === last.name ? nameIn(el) : null
   const isKept = (part: Element) => name !== null && part.contains(name)
-  const parts = name === null ? [el] : Array.from(name.parentElement?.children ?? []).filter(part => !isKept(part))
+  const siblings = Array.from(name?.parentElement?.querySelectorAll<HTMLElement>(':scope > *') ?? [])
+  const parts = name === null ? [el] : siblings.filter(part => !isKept(part))
   for (const part of parts)
-    part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, delay: waitMs, fill: 'backwards' })
+    play(part, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, delay: waitMs, fill: 'backwards' })
 }

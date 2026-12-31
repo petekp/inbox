@@ -6,6 +6,7 @@ import { FADE_EASING, opacityOf } from './tab-glide'
 import {
   atRest,
   clearRows,
+  dropHolds,
   finishFades,
   holdCleared,
   holdSlidingRows,
@@ -67,13 +68,19 @@ export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, wait
     move.end(false)
   }
   startLineMoves(els, changed, waitMs, turned)
-  if (moves.size === 0 && state.holds === 0) restoreRows()
+  if (moves.size === 0 && state.holds.size === 0) restoreRows()
   else if (moves.size === 0) restoreLanded()
-  if (moves.size > 0 || state.holds > 0) holdCleared()
-  if ((moves.size > 0 || state.holds > 0) && !state.hasGlideStarted) {
+  if (moves.size > 0 || state.holds.size > 0) holdCleared()
+  if ((moves.size > 0 || state.holds.size > 0) && !state.hasGlideStarted) {
     clearRows(els.filter(el => drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'))
   }
   holdSlidingRows(els, changed, waitMs)
+}
+
+/** Ends every glide and every hold at once, so each line shows in its own row, where it rests. */
+export function endLineMoves() {
+  for (const move of [...moves]) move.end(false)
+  dropHolds()
 }
 
 const drawnOf = (el: HTMLElement): Drawn => {
@@ -233,7 +240,7 @@ function moveLine(to: End, from: End, start: Drawn, rest: Rest, startedAt: numbe
       from.el.style.visibility = ''
       if (moves.size === 0) state.hasGlideStarted = false
       if (!shouldRestore) return
-      if (moves.size === 0 && state.holds === 0) restoreRows()
+      if (moves.size === 0 && state.holds.size === 0) restoreRows()
       else if (moves.size === 0) restoreLanded()
     },
   }
