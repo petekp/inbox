@@ -1,4 +1,4 @@
-import { loadSavedNavigation, storeNavigation } from '../client-navigation'
+import { loadSavedNavigation, storeLeftAt, storeNavigation } from '../client-navigation'
 import { pruneExpiredReceipts } from '../bridge/commands'
 import { legacySubmissionId } from '../submission-id'
 import { VIEW_SCHEMA } from '../wire-schema'
@@ -162,6 +162,31 @@ test('an upgrade leaves the removed demo for the previous real session without l
   expect(await loadSavedNavigation(storage)).toEqual(restored)
   await writeFile(path, JSON.stringify({ ...saved, places: [sample] }))
   expect(await loadSavedNavigation(storage)).toMatchObject({ selected: '', tab: 'sessions', places: [] })
+})
+
+test('a place saved before it had a time reads as left long ago, and saving its time changes nothing else', async () => {
+  const place = {
+    ...{ id: session, name: 'Release', tab: 'status', asksExpanded: '', findsExpanded: '', prsExpanded: '', reply: '' },
+    ...{ asksTop: 0, findsTop: 0, statusTop: 0, prsTop: 0, folds: [], options: [], collapsed: [], collapses: [] },
+  }
+  const saved = { selected: session, search: '', tab: 'status', listTop: 0 }
+  let text = JSON.stringify({ ...saved, places: [place] })
+  const storage = {
+    fs: {
+      readFile: async () => new TextEncoder().encode(text).buffer,
+      atomicWriteFile: async (_uri: string, bytes: Uint8Array) => {
+        text = new TextDecoder().decode(bytes)
+      },
+    },
+  } as unknown as Storage
+  const old = await loadSavedNavigation(storage)
+  expect(old.places).toMatchObject([{ tab: 'status', leftAt: 0 }])
+  await storeLeftAt(storage, session, 1_700_000_000_000)
+  await storeLeftAt(storage, 'another', 1)
+  expect(await loadSavedNavigation(storage)).toEqual({
+    ...old,
+    places: old.places.map(p => ({ ...p, leftAt: 1_700_000_000_000 })),
+  })
 })
 
 test('recovering an unknown Resume all operation leaves every stop in place', async () => {

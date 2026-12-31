@@ -53,6 +53,7 @@ export async function loadSavedNavigation(storage: Storage): Promise<Result<'loa
         findsTop: p.findsTop,
         statusTop: p.statusTop,
         prsTop: typeof p.prsTop === 'number' && Number.isFinite(p.prsTop) ? p.prsTop : 0,
+        leftAt: typeof p.leftAt === 'number' && Number.isFinite(p.leftAt) ? p.leftAt : 0,
         reply: p.reply,
         collapses: (p.collapses ?? []).map((entry: { id: string; value: string }) => ({
           id: entry.id,
@@ -76,6 +77,15 @@ export async function loadSavedNavigation(storage: Storage): Promise<Result<'loa
       return { selected: '', search: '', places: [], tab: 'sessions', listTop: 0 }
     throw error
   }
+}
+
+/** Saves that the person was in `session` at `at`, beside whatever else was saved meanwhile. */
+export async function storeLeftAt(storage: Storage, session: string, at: number): Promise<void> {
+  const saved = await loadSavedNavigation(storage)
+  await storeNavigation(storage, {
+    ...saved,
+    places: saved.places.map(p => (p.id === session ? { ...p, leftAt: at } : p)),
+  })
 }
 
 export async function storeNavigation(storage: Storage, value: Result<'loadNavigation'>): Promise<void> {

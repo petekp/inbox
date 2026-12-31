@@ -19,6 +19,7 @@ import type { TypedWords } from '../../types'
 import { earliestOf } from '../../core/view/timing'
 import { keptUiStates, restoredUi, withoutDemo } from '../../core/view/ui-controller'
 import { nextWakeAt } from '../../core/view/ui-controller-clock'
+import { leftAtOf } from '../../core/view/ui-controller-tabs'
 import { freshUi, type UiCommand, type UiEvent, type UiState } from '../../core/view/ui-controller-types'
 
 type UiLoopCalls = Pick<
@@ -146,7 +147,8 @@ async function runUiCommand(m: UiLoopCalls, c: UiCommand, surface?: UiPressArgum
 export function leaveUi(m: UiLoopCalls, id: string) {
   return inUiQueue(async () => {
     const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
-    paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui: withoutDemo(ui), shownAt: now } }, null)
+    const left = { ...withoutDemo(ui), leftAt: leftAtOf(ui, now), shownSince: null }
+    paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui: left, shownAt: now } }, null, now)
     paneState.listInput = null
     forgetPaneBuilds()
     await m.atoms.ui.update(() => freshUi(ui.config, ui.tab))
@@ -177,15 +179,17 @@ export function changeUiWithRows(
 
 /**
  * Takes the state kept for conversation `id`, else goes on from the current one with the words `typed` its session
- * saved. No press's answer survives a load. The pane opens on the conversation once the load ends.
+ * saved. No press's answer survives a load. The pane opens on the conversation once the load ends. A pane that stayed
+ * open while the mod loaded again was in view until now, so it keeps its tab.
  */
 export function enterUi(m: UiLoopCalls, id: string, typed: TypedWords | null | undefined) {
   return inUiQueue(async () => {
     const { [id]: kept, ...others } = paneState.keptUi
     paneState.keptUi = others
-    const ui = restoredUi(kept?.ui ?? withTypedWords(await readUi(m), typed))
+    const [current, now] = await Promise.all([readUi(m), m.clock.now()])
+    const ui = restoredUi(kept?.ui ?? withTypedWords(current, typed))
     paneState.nextPressId = Math.max(paneState.nextPressId, ui.nextPressId)
     openFields.clear()
-    await m.atoms.ui.update(() => ({ ...ui, shownSince: null }))
+    await m.atoms.ui.update(() => ({ ...ui, leftAt: leftAtOf(ui, now), shownSince: null }))
   })
 }

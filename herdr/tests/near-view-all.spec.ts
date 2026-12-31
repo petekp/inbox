@@ -247,6 +247,7 @@ test('rows that open out of sight on All glide in empty boxes, and show their wo
 
 test('rows that open out of sight on a coordinator’s page keep the connectors to their step in empty boxes', async () => {
   const panel = await openedOn(LEAD)
+  panel.run([{ type: 'show-tab', tab: 'overview' }])
   await writeAsks(panel, LEAD, false)
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)

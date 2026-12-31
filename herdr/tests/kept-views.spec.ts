@@ -1,5 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
+import { buildSessionTree } from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { readSession } from '../../core/remote/herdr-read'
 import { choiceId } from '../../core/domain/choices'
@@ -351,6 +352,8 @@ test('the reread between draws only checks the file', () => {
     drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
+    shownNext: { sessions: { tree: buildSessionTree([]) }, page: { key: null } },
+    read() {},
     checkTab: () => {},
     checkLook: async () => {},
     scroll: null,
@@ -413,6 +416,8 @@ test.each(['needsYou', 'findings'] as const)(
         viewCache: { prepare() {}, turnAges() {} },
       },
       isOnScreen: () => true,
+      shownNext: { sessions: { tree: buildSessionTree([]) }, page: { key: null } },
+      read() {},
       scopes: controller,
       drawn: { runTimes: [] as readonly number[] },
       checkTab: () => {},

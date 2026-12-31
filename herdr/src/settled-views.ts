@@ -57,7 +57,7 @@ export class SettledViews {
   /** The list left the screen. */
   leave(): void {
     if (this.ui.shownSince === null) return
-    this.ui = { ...closed(this.ui), isVisible: true }
+    this.ui = { ...closed(this.ui, Date.now()), isVisible: true }
     this.broughtBack = new Set()
     for (const key of [...this.kept.keys()]) this.drop(key)
   }

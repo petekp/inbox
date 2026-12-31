@@ -1,5 +1,6 @@
 import { mock } from 'claude-code/testing'
 import type { Engine, Mounted, MountPointerEvent } from 'claude-code/testing'
+import { SIGHT_POST_MS } from '../hooks/mod/mod-pane-sight'
 import { reportedTokens } from './session-script'
 import { w } from './hooks-world'
 
@@ -50,6 +51,17 @@ export async function click(
   await pane.resize({ columns: CLICK_REGION_COLUMNS, rows: Math.ceil(at.y) + 1, ...(at.in ? { in: at.in } : {}) })
   await pane.pointer({ ...at, type: 'down', button: 'left' })
   await pane.pointer({ ...at, type: 'up', button: 'left' })
+}
+
+export async function watchFor(
+  pane: Pick<Mounted<'desktop'>, 'post'>,
+  clock: Pick<ReturnType<typeof mock.clock>, 'advance'>,
+  ms: number,
+) {
+  for (let left = ms; left > 0; left -= SIGHT_POST_MS) {
+    await clock.advance(Math.min(left, SIGHT_POST_MS))
+    await pane.post({ isInSight: true }, { in: 'sight' })
+  }
 }
 
 export async function openTitle(pane: Pick<Mounted, 'findAll'>) {

@@ -308,6 +308,7 @@ export const openedByLook: string[] = []
 export const copiedByLook: string[] = []
 const fileAt = (path: string, on: string | null | undefined) => sessionFiles.get(`${on ?? 'here'} ${path}`)
 export const takenFiles = new Set<string>()
+export const folderWatches: ((files: string[]) => void)[] = []
 
 const pathBuilder: Record<string, () => unknown> = new Proxy({}, { get: () => () => pathBuilder })
 
@@ -372,7 +373,7 @@ export const appModules = {
       ),
     writeTextFile: (path: string, text: string) =>
       tasks.call(async () => (writtenFiles.push({ path, text, on: 'here' }), null)),
-    watchFolder: () => tasks.call(() => new Promise(() => {})),
+    watchFolder: () => tasks.call(() => new Promise(resolve => folderWatches.push(resolve))),
     exec: (command: string, args: readonly string[], options?: HostCall) =>
       tasks.call(async () => {
         const [path = '', last = ''] = [args.at(-2), args.at(-1)]
@@ -411,6 +412,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   focusTerminal('t1')
   extraTerminals = []
   tasks = new HostTasks()
+  folderWatches.length = 0
   sessionFiles.clear()
   overlays.clear()
   Object.assign(copyPlace, {

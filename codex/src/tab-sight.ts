@@ -1,4 +1,5 @@
 import { root, tabState } from './tab-state'
+import { cancelTimer, later } from './tab-host'
 
 export const isMotionReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -17,8 +18,16 @@ function markAtRest(isAtRest: boolean) {
   document.documentElement.classList.toggle('at-rest', isAtRest)
 }
 
+/** How long after the page shows its first read can still move it to Asks. By then the person reads the tab they see. */
+const RETURN_CHOICE_MS = 1000
+let choiceEnds: number | undefined
+
 /** Takes the page as hidden or shown. Call it before the read a shown page starts. */
 export function noteSight() {
+  cancelTimer(choiceEnds)
+  choiceEnds = later(() => {
+    tabState.ui = { ...tabState.ui, opensOnAsks: false }
+  }, RETURN_CHOICE_MS)
   returnRead = tabState.requested + 1
   markAtRest(true)
 }

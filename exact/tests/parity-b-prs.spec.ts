@@ -199,6 +199,7 @@ describe('Parity PR B — the PRs tab', () => {
       findsTop: 0,
       statusTop: 0,
       prsTop: 0,
+      leftAt: 0,
       reply: '',
       options: [],
       folds: [],
