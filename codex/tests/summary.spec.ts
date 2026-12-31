@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import fs, { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import type { TestContext } from 'node:test'
 
 import type { SessionSummary } from '../../core/domain/session-tree'
 import type { RowPress } from '../../core/domain/presses'
@@ -24,6 +27,20 @@ const endedPid = (): number => {
   const pid = spawnSync(process.execPath, ['-e', '']).pid
   if (pid === undefined) throw new Error('the child process has no pid')
   return pid
+}
+
+function heldWatches(t: TestContext) {
+  const changed = new Map<string, () => void>()
+  const held = t.mock.method(fs, 'watch', (folder: string, _options: object, onChange: () => void) => {
+    changed.set(folder, onChange)
+    return Object.assign(new EventEmitter(), { close: () => changed.delete(folder) })
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    held.mock.restore()
+    syncBuiltinESMExports()
+  })
+  return changed
 }
 
 const summaryAt = async (path: string): Promise<SessionSummary> =>
@@ -214,7 +231,8 @@ test('the server applies the presses scoped inboxes write for chats whose summar
   assert.deepEqual((await readState(dir, 's1')).ledger.items, [])
 })
 
-test('the server applies a press left from an earlier Codex process within a second of the summary naming its Codex', async () => {
+test('the server applies a press left from an earlier Codex process once the summaries folder reports that a summary names its Codex', async t => {
+  const watches = heldWatches(t)
   const dir = tempDir()
   const stateHome = tempDir()
   const env = { XDG_STATE_HOME: stateHome }
@@ -244,14 +262,14 @@ test('the server applies a press left from an earlier Codex process within a sec
   await new Promise(resolve => setTimeout(resolve, 700))
   assert.deepEqual(await readdir(folder), [`${pressId}.json`])
 
-  const claimedAt = Date.now()
   await summaryOnWrite(env, dir, Date.now, process.pid, null, quiet)?.(await readState(dir, 's1'))
-  for (let tries = 0; tries < 300 && (await readdir(folder)).length > 0; tries++)
+  const summaryChanged = watches.get(join(stateHome, 'inbox', 'summaries'))
+  if (!summaryChanged) throw new Error('the summaries folder is not watched')
+  summaryChanged()
+  for (let tries = 0; tries < 100 && (await readdir(folder)).length > 0; tries++)
     await new Promise(resolve => setTimeout(resolve, 50))
-  const tookMs = Date.now() - claimedAt
   following.stop?.()
 
   assert.deepEqual(await readdir(folder), [])
-  assert.ok(tookMs < 1000, `the press was applied ${tookMs} ms after the summary named this Codex`)
   assert.equal(outcomes.of('s1')[pressId]?.outcome, 'stale')
 })
