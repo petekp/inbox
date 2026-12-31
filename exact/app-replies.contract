@@ -1,10 +1,9 @@
-use hasText, listedRows, rowsIn, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf, containsAction from "./model.contract"
+use hasText, holdsScopedRow, listedRows, rowsIn, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf, containsAction from "./model.contract"
 use showsGoalBar from "./motion.contract"
 use isUndoAction from "./undo-action.contract"
 
 members App
-  // A session takes only its own rows: a listed row of another has an id that names that session. A scope page takes all.
-  derive ownDrafts = drafts.filter(d => d.session == selectedSession and (selectedSession.startsWith("scope:") or not d.row.startsWith("scoped")))
+  derive ownDrafts = drafts.filter(d => d.session == selectedSession and (not d.row.startsWith("scoped") or (matchingInbox and holdsScopedRow(inbox, d.row))))
   derive heldReplies = ownDrafts.filter(d => hasText(d) or d.id == replyId).map(d => d.row)
   derive draftedReplies = ownDrafts.filter(d => hasText(d)).map(d => d.row)
   state savesGoal = false
