@@ -47,6 +47,14 @@ function mergeMoves({ is, refs, ready = [] }: PrAsk): MainMove[] {
   ]
 }
 
+/** What the buttons of row `id`, which asks `prAsk`, read of its presses. */
+export const prAskPresses = (
+  id: string,
+  { refs: [ref] }: PrAsk,
+  presses: PressState,
+  views: PrViews['views'],
+): RowPresses => lastPressOf(presses, id, ref === undefined ? undefined : views[ref]?.fetchedAt)
+
 const openMove = (ref: string): PlannedPrAction => ({
   press: { action: 'pr-open', ref },
   label: openPrLabel(ref),

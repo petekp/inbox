@@ -244,7 +244,7 @@ export const CODEX: Client = {
     'stopping-questions-first': {
       kind: 'different',
       reason:
-        "Codex's hooks do not say whether a command still runs. A session that left one running counts as stopped once its turn ends.",
+        "Codex's hooks do not say whether a command still runs. A session that left one running counts as stopped once its turn ends. A question taken from Codex's own dialog never counts, since the dialog cannot say whether it stops the agent.",
     },
     'pr-asks': {
       kind: 'different',

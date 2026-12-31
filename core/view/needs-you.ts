@@ -1,12 +1,18 @@
 // The lists of the Asks tab: the agent's questions, its tasks, and the pull requests that need the person.
 
 import type { Item, Ledger } from '../../types'
-import { compareSaysItStops } from '../domain/ask-order'
+import { compareSaidItStops } from '../domain/ask-order'
 import type { RowView } from './rows'
 
-/** Each list's items in drawn order. A pull request that needs the person later goes under those before it. */
-export function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[]; prs: Item[] } {
-  const stoppingThenNewest = (a: Item, b: Item) => compareSaysItStops(a, b) || b.turn - a.turn
+/**
+ * Each list's items in drawn order, as the agent said at `cameAt` which questions stop it. A pull request that needs the
+ * person later goes under those before it.
+ */
+export function needsYouOrder(
+  ledger: Ledger,
+  cameAt: number | null,
+): { questions: Item[]; tasks: Item[]; prs: Item[] } {
+  const stoppingThenNewest = (a: Item, b: Item) => compareSaidItStops(a, b, cameAt) || b.turn - a.turn
   const oldest = (a: Item, b: Item) => (a.at ?? 0) - (b.at ?? 0) || a.id.localeCompare(b.id)
   const asks = ledger.items.filter(i => i.prAsk === undefined)
 

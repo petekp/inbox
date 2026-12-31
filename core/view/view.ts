@@ -26,7 +26,15 @@ import { hasResponded } from '../domain/responses'
 import { isHeldHandoff, isHeldSend } from './pressed'
 import { rowPresses } from './row-presses'
 import { FINDING_GROUPS } from './help'
-import { canCancelHeld, isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
+import {
+  canCancelHeld,
+  isSettledInPlace,
+  canUndoClose,
+  isUndoLeft,
+  pendingDeliveryAt,
+  earliestOf,
+  lastCameAt,
+} from './timing'
 import type { ListInput, TimeAway } from './timing'
 import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, holdsUpLineOf, ROW_COPY } from './rows'
 import type { RowView, RowState, SettledState } from './rows'
@@ -37,6 +45,7 @@ import type { LedgerSync } from './sync-state'
 import { actionsOf } from './action-plan'
 import { needsYouOrder } from './needs-you'
 import { pointLinesOf } from './point-lines'
+import { prAskPresses } from './pr-ask-press'
 import { isWorkOut, prAskLines } from './pr-ask-row'
 import { isWholePrSend } from './pr-press'
 import { sendingIds } from '../domain/point-sends'
@@ -275,7 +284,7 @@ export function inboxView({
       .map(f => [f.id, f] as const),
   )
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
-  const { questions, tasks, prs } = needsYouOrder(placed)
+  const { questions, tasks, prs } = needsYouOrder(placed, lastCameAt({ shownSince, timesAway }))
   const numbers = questionNumbers(ledger, ledger.turn + 1)
   const handOffState = (last: LastAction, label: string): SettledState => ({
     is: 'settled',
@@ -325,13 +334,7 @@ export function inboxView({
 
     return isOut ? { is: 'handedOff' } : { is: 'open' }
   }
-  const prPressesOf = (id: string, { refs: [ref] }: PrAsk) =>
-    rowPresses(
-      id,
-      lastActions[id],
-      { turns, now },
-      { fetchedAt: ref === undefined ? undefined : prViews[ref]?.fetchedAt },
-    )
+  const prPressesOf = (id: string, prAsk: PrAsk) => prAskPresses(id, prAsk, { lastActions, turns, now }, prViews)
   const sendingAnswers = sendingIds(sent)
   const rowOf = (
     row: Omit<

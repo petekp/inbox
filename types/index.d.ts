@@ -351,6 +351,8 @@ export type Item = {
    * the agent did not say.
    */
   stopsWork?: boolean
+  /** When the agent changed whether it stops for this question while it was open, oldest first. Absent when it never did. */
+  stopsWorkChangedAt?: number[]
   /**
    * When the agent last recorded it again while it was open, as it does to report a comparison, or when the pull request
    * of its row last needed something new.
@@ -1599,6 +1601,7 @@ declare module 'claude-code' {
       why?: string
       steps?: string[]
       design_choice?: boolean
+      stops_work?: boolean
       finding_kind?: 'issue' | 'opportunity'
       title?: string
       detail?: string

@@ -54,7 +54,8 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
 
 /**
  * The fade of a moving title's lower lines. They come once the title's box is nearly open, and as the row opens no
- * sooner than its panel. In a row that turns back open they come with the panel at once. They always go over `LEAVE_FADE_MS`, also when a press takes the panel to faint at once.
+ * sooner than its panel. In a row that turns back open they take the panel's fade, which stays faint until the box is
+ * nearly open (`turnBackFades`). They always go over `LEAVE_FADE_MS`, also when a press takes the panel to faint at once.
  */
 function lowerFadeOf(r: RowBlock, m: RowMotion | undefined, g: TitleMotion, p: Paint) {
   const comesWithPanel = g.isTaller && g.tallForm === 'whole' && (m?.swap ?? null) === null

@@ -85,6 +85,7 @@ export function recordArgs(rng: Rng): Record<string, unknown> {
     ...(rng.chance(0.3) ? { option_notes: options.map(() => fitting(rng, RECORD_LIMITS.option_notes)) } : {}),
     ...(steps.length ? { steps } : {}),
     ...(rng.chance(0.15) ? { design_choice: true } : {}),
+    ...(rng.chance(0.5) ? { stops_work: rng.chance(0.5) } : {}),
   }
 }
 
