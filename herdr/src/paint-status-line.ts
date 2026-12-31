@@ -171,8 +171,10 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const stallWords = s.stall?.isPhrase ? s.stall.text.split(' ') : s.stall ? [s.stall.text] : []
   const [firstStallWord] = stallWords
   const lastNameEl = nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`)
+  const isLabelOfNumbers = (s.numbers?.length ?? 0) > 1
   const wordsEl = h_flex()
-    .flex_1()
+    .when(isLabelOfNumbers, e => e.flex_initial())
+    .when(!isLabelOfNumbers, e => e.flex_1())
     .min_w(0)
     .flex_wrap()
     .items_start()
