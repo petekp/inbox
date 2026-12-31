@@ -1,7 +1,7 @@
 import { ENTER_FADE_MS, enterDelayMs, slideOffset } from '../../core/view/row-motion'
 import { FRAME_MS, springFrames, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
-import { tabState, animations, root } from './tab-state'
+import { tabState, animations } from './tab-state'
 
 export const FADE_EASING = 'ease-out'
 
@@ -42,7 +42,7 @@ const sizeMoves = new WeakSet<Animation>()
  * Plays an animation on `el`. A size move clips the element while it plays. A fade does not, so strokes drawn past
  * the element's box, such as a tree's lines left of a row's panel, fade with it rather than vanish.
  */
-function play(el: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOptions, isSize = false): Animation {
+export function play(el: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOptions, isSize = false): Animation {
   if (isSize) el.style.overflow = 'clip'
   const a = el.animate(frames, timing)
   animations.add(a)
@@ -64,7 +64,7 @@ function play(el: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOpti
  * shows as its style draws it. The list of a fold that shuts (`data-closing`) goes on, since a timer takes it away.
  */
 export function endMoves() {
-  for (const a of root.getAnimations({ subtree: true })) {
+  for (const a of document.body.getAnimations({ subtree: true })) {
     const el = played.get(a)
     if (!el || el.closest('[data-closing]')) continue
     a.cancel()

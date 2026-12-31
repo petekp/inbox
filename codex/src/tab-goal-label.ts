@@ -1,5 +1,5 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
-import { FADE_EASING } from './tab-glide'
+import { FADE_EASING, play } from './tab-glide'
 import { drawsAtRest } from './tab-sight'
 import { root } from './tab-state'
 
@@ -55,9 +55,11 @@ function fadeOutCopies(copies: HTMLElement[]) {
   layer.appendChild(heading)
   document.body.appendChild(layer)
   const remove = () => layer.remove()
-  layer
-    .animate([{ opacity: 1 }, { opacity: 0 }], { duration: LEAVE_FADE_MS, easing: FADE_EASING, fill: 'forwards' })
-    .finished.then(remove, remove)
+  play(layer, [{ opacity: 1 }, { opacity: 0 }], {
+    duration: LEAVE_FADE_MS,
+    easing: FADE_EASING,
+    fill: 'forwards',
+  }).finished.then(remove, remove)
 }
 
 /**
@@ -69,11 +71,14 @@ export function fadeGoalLabel(was: GoalLabel | null) {
   const changed = PARTS.filter(part => was.get(part)?.key !== keyOf(partOf(part)))
   if (changed.length === 0) return
   fadeOutCopies(changed.flatMap(part => was.get(part)?.copy ?? []))
-  for (const part of changed)
-    partOf(part)?.animate([{ opacity: 0 }, { opacity: 1 }], {
+  for (const part of changed) {
+    const el = partOf(part)
+    if (!el) continue
+    play(el, [{ opacity: 0 }, { opacity: 1 }], {
       duration: ENTER_FADE_MS,
       delay: LEAVE_FADE_MS,
       easing: FADE_EASING,
       fill: 'backwards',
     })
+  }
 }

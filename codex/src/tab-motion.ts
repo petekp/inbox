@@ -39,7 +39,7 @@ import { collapse, naturalHeight, retargetClose, topIn } from './tab-collapse'
 import { showConnectors } from './tab-connectors'
 import { drawnKeys, showNewKeys } from './tab-new-keys'
 import { isCountMoving, moveCounts } from './tab-count-motion'
-import { moveLines } from './tab-line-move'
+import { endLineMoves, moveLines } from './tab-line-move'
 
 /**
  * An element's height before a draw, its line's, and the top of the part it draws open, a row's panel or a PR block's
@@ -183,6 +183,7 @@ function fadeAway(el: HTMLElement, from: SpringState, slide: boolean, to = 0) {
 export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepAt: number) {
   drawnAt = stepAt
   if (drawsAtRest()) {
+    endLineMoves()
     endMoves()
     entering.clear()
     return

@@ -27,6 +27,11 @@ export function letGo(el: HTMLElement) {
   el.style.translate = ''
 }
 
+/** Lets every kept row go back. */
+export function letAllGo() {
+  for (const el of kept.keys()) letGo(el)
+}
+
 /**
  * Keeps each row where it is drawn, so a row that fades out while the layout carries it, such as the lower list's head
  * while the goal's space opens above it, fades where it is. Each frame its `translate` takes back the distance the

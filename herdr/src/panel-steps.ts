@@ -26,8 +26,7 @@ import type { UnderLine } from './under-line'
 
 /**
  * One step of a panel's fade as its row turns back, closes while faint or takes a press, with when it starts and the
- * opacity it starts from. A step
- * of no length still lasts a frame, so the look draws it before the next step starts.
+ * opacity it starts from. A step of no length still lasts a frame, so the look draws it before the next step starts.
  */
 export type PanelStep = FadeStep & { at: number; from: number }
 
@@ -254,12 +253,15 @@ export const bringsStatusUnder = (was: Block | undefined, b: Block): boolean =>
   isStatusUnder(b) &&
   (was?.kind !== 'row' || was.feedback?.text !== b.feedback.text)
 
+/** Whether a turned-back panel holds faint for its title (`turnBackFades`). */
+const waitsForTitle = (steps: PanelStep[] | null): boolean => steps?.[0]?.isEasedIn === true && steps.length > 1
+
 /**
  * The press that steps a row's panel to faint in this draw, from the row as last drawn, `last`, the open form a
  * closing row keeps, `closing`, the block, its status under the buttons, `under`, whether the draw follows the
  * person's input to it, and whether its panel shows whole, `isShown`. A panel that does not yet show whole fades as
- * `stepPanel` says without a press, as does the panel of a row that turns back from closing, or one a press already
- * stepped.
+ * `stepPanel` says without a press, as does the panel of a row that turns back from closing, one that then waits for
+ * its title, or one a press already stepped.
  */
 export function panelPressOf(
   track: RowTrack,
@@ -276,8 +278,14 @@ export function panelPressOf(
     return track.since === now && isShown && closing && addsTitleLine(closing, b) ? 'close' : null
   const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b)
   const isTurnedBack = last?.track.state === 'closing'
+  const isHeldForTitle = last?.swap === null && waitsForTitle(last.panelSteps)
 
-  return track.state === 'opening' && isUnderNew && !isShown && !isTurnedBack && last?.isPanelPressed !== true
+  return track.state === 'opening' &&
+    isUnderNew &&
+    !isShown &&
+    !isTurnedBack &&
+    !isHeldForTitle &&
+    last?.isPanelPressed !== true
     ? 'open'
     : null
 }

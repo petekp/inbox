@@ -1,8 +1,8 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, LINE_MOVE_MS } from '../../core/view/row-motion'
 import { drawnRows, root } from './tab-state'
-import { later } from './tab-host'
-import { FADE_EASING, opacityOf } from './tab-glide'
-import { isKeptInPlace, keepInPlace, keptOffset, letGo } from './tab-leave-in-place'
+import { cancelTimer, later } from './tab-host'
+import { FADE_EASING, opacityOf, play } from './tab-glide'
+import { isKeptInPlace, keepInPlace, keptOffset, letAllGo, letGo } from './tab-leave-in-place'
 
 /** Where a line is drawn: its top on the page, its height, its depth and its opacity. */
 export type Drawn = { top: number; height: number; depth: number; opacity: number }
@@ -29,7 +29,8 @@ type LineMoveState = {
   heldLines: Set<HeldLine>
   glideStartAt: symbol | null
   hasGlideStarted: boolean
-  holds: number
+  /** The timers of the holds under way, each of which ends one. */
+  holds: Set<number>
 }
 
 export const lineMoveState: LineMoveState = {
@@ -39,10 +40,10 @@ export const lineMoveState: LineMoveState = {
   heldLines: new Set<HeldLine>(),
   glideStartAt: null,
   hasGlideStarted: false,
-  holds: 0,
+  holds: new Set<number>(),
 }
 
-const { moves, gliders, cleared, heldLines } = lineMoveState
+const { moves, gliders, cleared, heldLines, holds } = lineMoveState
 
 /** Runs `read` with every running animation at its end, so a layout it reads is the one the draw settles to. */
 export function atRest<T>(read: () => T): T {
@@ -108,11 +109,11 @@ export function holdSlidingRows(els: HTMLElement[], changed: ReadonlySet<string>
   const held = moving.filter(el => stateOf(el) !== 'leaving' && (sliding.includes(el) || isKeptInPlace(el)))
   if (held.length === 0) return
   clearRows(held)
-  lineMoveState.holds++
-  later(() => {
-    lineMoveState.holds--
-    if (moves.size === 0 && lineMoveState.holds === 0) restoreRows()
+  const hold = later(() => {
+    holds.delete(hold)
+    if (moves.size === 0 && holds.size === 0) restoreRows()
   }, waitMs + LINE_MOVE_MS)
+  holds.add(hold)
 }
 
 const CLEAR_TIMING: KeyframeAnimationOptions = { duration: LEAVE_FADE_MS, easing: FADE_EASING, fill: 'forwards' }
@@ -133,7 +134,7 @@ export function clearRows(rows: Iterable<HTMLElement>) {
     const keyframes = isEntering ? [{ opacity: 0 }] : [{ opacity: from }, { opacity: 0 }]
     cleared.set(el, {
       keyframes,
-      out: el.animate(keyframes, CLEAR_TIMING),
+      out: play(el, keyframes, CLEAR_TIMING),
       startedAt: document.timeline.currentTime,
     })
   }
@@ -154,7 +155,7 @@ export const isHeldLine = (el: HTMLElement) => [...heldLines].some(line => line.
  */
 export function holdLine(el: HTMLElement, pseudo: '::before' | '::after', isUntilLanded = false, from = 0): Animation {
   const keyframes = [{ opacity: from }, { opacity: 0 }]
-  const hold = el.animate(keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards', pseudoElement: pseudo })
+  const hold = play(el, keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards', pseudoElement: pseudo })
   heldLines.add({ el, pseudo, hold, isUntilLanded })
   return hold
 }
@@ -167,7 +168,7 @@ export function holdCleared() {
   for (const [el, { keyframes, out, startedAt }] of cleared) {
     const startTime = out.startTime ?? startedAt
     out.cancel()
-    const again = el.animate(keyframes, CLEAR_TIMING)
+    const again = play(el, keyframes, CLEAR_TIMING)
     if (startTime !== null) again.startTime = startTime
     cleared.set(el, { keyframes, out: again, startedAt })
   }
@@ -185,10 +186,21 @@ export function restoreRows() {
     if (!el.isConnected || state === 'leaving') continue
     const isEntering = state === 'entering'
     if (isEntering) for (const anim of el.getAnimations()) if (isOpacityFade(anim)) anim.cancel()
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS })
+    play(el, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS })
   }
   cleared.clear()
   for (const line of heldLines) if (!line.isUntilLanded || moves.size === 0) restoreLine(line)
+}
+
+/** Ends every hold at once, with no fade, so each row and tree line shows where it rests. */
+export function dropHolds() {
+  for (const hold of holds) cancelTimer(hold)
+  holds.clear()
+  for (const { out } of cleared.values()) out.cancel()
+  cleared.clear()
+  for (const { hold } of heldLines) hold.cancel()
+  heldLines.clear()
+  letAllGo()
 }
 
 /** Fades in the tree lines that waited for the glides to end, once none is under way. */
@@ -201,6 +213,6 @@ function restoreLine(line: HeldLine) {
   heldLines.delete(line)
   line.hold.cancel()
   if (line.el.isConnected && !line.el.matches('.connector-leaving')) {
-    line.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, pseudoElement: line.pseudo })
+    play(line.el, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, pseudoElement: line.pseudo })
   }
 }
