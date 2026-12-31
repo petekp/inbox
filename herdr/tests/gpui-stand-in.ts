@@ -412,6 +412,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   focusTerminal('t1')
   extraTerminals = []
   tasks = new HostTasks()
+  folderWatches.length = 0
   sessionFiles.clear()
   overlays.clear()
   Object.assign(copyPlace, {
