@@ -2224,6 +2224,231 @@ function versionLabel(version, isNextBuild) {
 var NOTHING_NEEDED_TEXT = "Nothing needed";
 var MAYBE_STALE_TEXT = "May be out of date";
 
+// ../core/view/tabs.ts
+var TAB_NAMES = [
+  { id: "overview", label: "Status", symbol: "\uD83E\uDDED" },
+  { id: "needsYou", label: "Asks", symbol: "\uD83D\uDE4B" },
+  { id: "findings", label: "Finds", symbol: "\uD83D\uDD0D" },
+  { id: "prs", label: "PRs", symbol: "\uD83D\uDD00" }
+];
+var numbered = (tabs) => tabs.map((t, n) => ({ ...t, hotkey: String(n + 1) }));
+var SHOWN_TABS = numbered(TAB_NAMES);
+function shownTabs() {
+  return SHOWN_TABS;
+}
+var INBOX_COMMAND_TEXT = "Show where this session stands and what waits on you";
+var TAB_NAMINGS = ["words", "symbols"];
+function tabName(tab, naming) {
+  return naming === "words" ? tab.label : tab.symbol;
+}
+function fitTabs(layouts, fits) {
+  for (const naming of TAB_NAMINGS)
+    for (const layout of layouts)
+      if (fits(naming, layout))
+        return { naming, layout };
+  return { naming: "symbols", layout: layouts.at(-1) };
+}
+function tabBadge(id, counts) {
+  return isRowTab(id) && counts[id] > 0 ? String(counts[id]) : null;
+}
+function isRowTab(tab) {
+  return tab !== "overview";
+}
+function screenTabOf(tab) {
+  return { label: TAB_NAMES.find((t) => t.id === tab)?.label ?? tab, isPage: !isRowTab(tab) };
+}
+var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
+
+// ../core/view/help.ts
+var FINDING_GROUPS = {
+  issue: { title: "Issues", mark: "\u25B2", tone: "issue" },
+  opportunity: { title: "Opportunities", mark: "\u2726", tone: "opportunity" }
+};
+var QUESTION_MARK = { mark: "?", tone: "needsYou" };
+var SUBJECT_MARKS = {
+  working: { mark: "\u25CF", tone: "working" },
+  queued: { mark: "\u25CB", tone: null },
+  "waits-on-other": { mark: "\u25CC", tone: null },
+  done: { mark: "\u2713", tone: null },
+  dropped: { mark: "\u2717", tone: null }
+};
+var WAITS_ON_YOU_MARK = { mark: "\u25C6", tone: "needsYou" };
+var TASK_MARK = { mark: "\u25A1", tone: "tasks" };
+var askMarkOf = (kind) => kind === "task" ? TASK_MARK : QUESTION_MARK;
+var heldToneOf = (kinds) => kinds.some((k) => k === "question") ? QUESTION_MARK.tone : TASK_MARK.tone;
+var RUNNING_FRAMES = ["\u25CF", "\u25C9", "\u25CE", "\u25C9"];
+var RUNNING_MARK = RUNNING_FRAMES[0];
+var IDLE_MARK = { mark: "\u25D0", tone: "working" };
+var CLOSED_MARKS = {
+  handled: SUBJECT_MARKS.done.mark,
+  dismissed: "\u2715",
+  lapsed: SUBJECT_MARKS.dropped.mark
+};
+var PR_MARKS = {
+  waiting: { text: WAITS_ON_YOU_MARK.mark, tone: "needsYou" },
+  sent: { text: SUBJECT_MARKS.done.mark, tone: null },
+  queued: { text: SUBJECT_MARKS.queued.mark, tone: null },
+  failing: { text: FINDING_GROUPS.issue.mark, tone: "error" },
+  cancelled: { text: "\u2298", tone: null }
+};
+var stoppedWords = (what) => `Stopped before it finished: ${what}`;
+var MARK_LEGEND = [
+  {
+    mark: RUNNING_MARK,
+    tone: "working",
+    isRunning: true,
+    words: "Working. It moves while the work runs or your message is being sent."
+  },
+  { mark: IDLE_MARK.mark, tone: IDLE_MARK.tone, isRunning: false, words: "Working, with nothing running right now" },
+  {
+    mark: SUBJECT_MARKS.queued.mark,
+    tone: null,
+    isRunning: false,
+    words: "Queued: not started yet, or your message waits for the agent"
+  },
+  {
+    mark: SUBJECT_MARKS["waits-on-other"].mark,
+    tone: null,
+    isRunning: false,
+    words: "Waits on something other than you, such as a build or a review"
+  },
+  {
+    mark: QUESTION_MARK.mark,
+    tone: QUESTION_MARK.tone,
+    isRunning: false,
+    words: "A question for you. The work it holds up takes its color."
+  },
+  {
+    mark: TASK_MARK.mark,
+    tone: TASK_MARK.tone,
+    isRunning: false,
+    words: "A step only you can do. The work it holds up takes its color."
+  },
+  {
+    mark: WAITS_ON_YOU_MARK.mark,
+    tone: WAITS_ON_YOU_MARK.tone,
+    isRunning: false,
+    words: "Waits on your answer or approval: a delegate, a permission or a review thread"
+  },
+  { mark: SUBJECT_MARKS.done.mark, tone: null, isRunning: false, words: "Done, or handed to the agent" },
+  { mark: SUBJECT_MARKS.dropped.mark, tone: null, isRunning: false, words: stoppedWords("dropped work") },
+  { mark: CLOSED_MARKS.dismissed, tone: null, isRunning: false, words: "Dismissed by you" },
+  {
+    mark: FINDING_GROUPS.issue.mark,
+    tone: FINDING_GROUPS.issue.tone,
+    isRunning: false,
+    words: "Something is wrong: an issue or a failing check"
+  },
+  {
+    mark: PR_MARKS.cancelled.text,
+    tone: PR_MARKS.cancelled.tone,
+    isRunning: false,
+    words: stoppedWords("a cancelled check, which needs another run")
+  },
+  {
+    mark: FINDING_GROUPS.opportunity.mark,
+    tone: FINDING_GROUPS.opportunity.tone,
+    isRunning: false,
+    words: "Opportunity: something that could be better"
+  }
+];
+var HELP_COPY = {
+  name: "Help",
+  icon: "?",
+  keys: "Keys",
+  indicators: "Indicators",
+  version: "Inbox"
+};
+var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionLabel(version, isNextBuild)}`;
+var UNDO_KEY = "u";
+var NOT_NOW_KEY = "n";
+var COLLAPSE_KEY = "z";
+var FOLD_ALL_KEY = "w";
+var HERE_KEY = ".";
+var PR_TAB_HELP_KEYS = [
+  { keys: "g", does: "On PRs, rank the PRs again, once a ranked PR changed" },
+  { keys: "m", does: "On PRs, clear the merged and closed PRs" }
+];
+function helpKeys(look) {
+  const tabKeys = shownTabs().map((t) => t.hotkey).join(" ");
+  const switchTabs = { keys: tabKeys, does: "Switch tabs" };
+  const undoKey = { keys: UNDO_KEY, does: "Undo the last close, or cancel the last send" };
+  const collapseKey = { keys: COLLAPSE_KEY, does: "Collapse or expand the selected row" };
+  const foldAllKey = { keys: FOLD_ALL_KEY, does: "Fold every fold on the tab, or open them all" };
+  switch (look) {
+    case "desktop":
+      return [];
+    case "terminal":
+      return [
+        switchTabs,
+        { keys: "j k", does: "Select the next or previous row" },
+        collapseKey,
+        foldAllKey,
+        undoKey,
+        ...PR_TAB_HELP_KEYS,
+        { keys: "ctrl+x tab", does: "Move focus to the line above the prompt, then the pane, then the prompt" }
+      ];
+    case "codex":
+      return [
+        switchTabs,
+        { keys: "j k \u2191 \u2193", does: "Select the next or previous row" },
+        collapseKey,
+        foldAllKey,
+        undoKey,
+        ...PR_TAB_HELP_KEYS,
+        { keys: "?", does: "Open or close help" },
+        { keys: "esc", does: "Close help, or leave a reply field" }
+      ];
+    case "omp":
+      return [
+        { keys: `tab ${tabKeys}`, does: "Switch tabs" },
+        { keys: "\u2191 \u2193 j k", does: "Move between rows, or scroll a page" },
+        { keys: "\u2191 \u2193", does: "Scroll a row taller than the panel, before moving on" },
+        { keys: "\u2190 \u2192", does: "Pick a button" },
+        { keys: "\u21B5", does: "Press the picked button" },
+        { keys: "t", does: "Reply to the selected row" },
+        collapseKey,
+        foldAllKey,
+        undoKey,
+        ...PR_TAB_HELP_KEYS,
+        { keys: "?", does: "Open or close help" },
+        { keys: "esc", does: "Close help, then the panel" }
+      ];
+    case "herdr":
+      return [
+        { keys: "\u2190 \u2192", does: "Switch tabs" },
+        { keys: "j k", does: "Select the next or previous row" },
+        { keys: "\u21B5", does: "Open the session the selected row names" },
+        { keys: "\u232B", does: "Go back to the page above" },
+        { keys: HERE_KEY, does: "On All sessions, open the inbox of the terminal you are in" },
+        collapseKey,
+        foldAllKey,
+        undoKey,
+        { keys: NOT_NOW_KEY, does: "Put away another project's open question on an empty tab" },
+        ...PR_TAB_HELP_KEYS,
+        { keys: "?", does: "Open or close help" },
+        { keys: "esc", does: "Close help, or move focus back to the agent's terminal" }
+      ];
+  }
+}
+
+// ../core/view/response.ts
+var RESPONSE_MARK = "\u21B3";
+var RESPONSE_ARROW = {
+  stem: { from: [2, 1.5], to: [2, 5.3], control: [2, 7.3], corner: [4, 7.3], tip: [10, 7.3] },
+  head: { from: [7.4, 4.6], tip: [10.1, 7.3], to: [7.4, 10] },
+  stroke: 1.2
+};
+var at = ([x, y]) => `${x} ${y}`;
+var RESPONSE_ARROW_D = (({ stem, head }) => `M${at(stem.from)}L${at(stem.to)}Q${at(stem.control)} ${at(stem.corner)}L${at(stem.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(RESPONSE_ARROW);
+var responseLine = (words) => `${RESPONSE_MARK} ${words}`;
+function responseLeadCells(line) {
+  return /^(?:\S\s)?\u21B3\s/.exec(line)?.[0].length ?? 0;
+}
+function responseWords(line) {
+  return /^\u21B3\s(.*)$/s.exec(line)?.[1] ?? null;
+}
+
 // ../core/domain/status-limits.ts
 var NAME_WORDS = 3;
 var TEXT_WORDS = 4;
@@ -2384,6 +2609,558 @@ function findSubject(subjects, ref) {
 }
 function isUnderWay(s) {
   return s.status === "working" || s.status === "waits-on-other";
+}
+
+// ../core/domain/status-children.ts
+var NOT_SEEN = "not seen yet";
+function isChildRunning(c, now) {
+  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
+}
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
+function isFinishedAfter(c, at) {
+  return c.delegateState === "finished" && isEndedAfter(c, at);
+}
+function isChildShown(c, now, seenAt) {
+  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
+}
+function withChild(last, c, now, isSameWork = false) {
+  const o = last ?? EMPTY_SESSION_STATUS;
+  const kept = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
+  const known = kept.find((x) => x.ref === c.ref);
+  if (known) {
+    const isGivenNewWork = !isSameWork && known.endedAt !== null && c.endedAt === null;
+    const isSubjectWorking = o.subjects.some((s) => s.id === known.subjectId && s.status === "working");
+    const subjectId = isGivenNewWork && !isSubjectWorking ? null : known.subjectId;
+    return { ...o, children: kept.map((x) => x === known ? { ...x, ...c, subjectId } : x) };
+  }
+  return {
+    ...o,
+    nextChildId: o.nextChildId + 1,
+    children: [...kept, { delegateState: null, ...c, id: `c${o.nextChildId}`, subjectId: null }].slice(-CHILDREN_KEPT)
+  };
+}
+function changedChild(o, ref, change) {
+  const known = o?.children.find((c) => c.ref === ref);
+  if (!o || !known)
+    return o;
+  return { ...o, children: o.children.map((c) => c === known ? { ...c, ...change(c) } : c) };
+}
+function childEnded(o, ref, at) {
+  return changedChild(o, ref, (c) => ({ endedAt: c.endedAt ?? at }));
+}
+function subjectTouched(o, id, at) {
+  const touched = (s) => isSubjectSeen(o, s) ? { ...s, was: null, merged: null, changedAt: at } : { ...s, changedAt: at };
+  return id === null ? o : { ...o, subjects: o.subjects.map((s) => s.id === id ? touched(s) : s) };
+}
+function childActive(o, ref, at) {
+  return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at, at) }));
+}
+function subjectsText(o, now) {
+  const subjects = o?.subjects ?? [];
+  const serves = (id) => o?.goal ? ` | ${servesText(o, id)}` : "";
+  const open = subjects.filter(isOpen).map((s) => `${s.id} | ${s.status} | ${s.name} | ${s.text || "-"} | ${ago(now - s.changedAt)}${serves(s.id)}`);
+  const finished = subjects.filter((s) => !isOpen(s)).slice(-FINISHED_READ).map((s) => `${s.id} | ${s.status} | ${s.name}${o !== null && isSubjectSeen(o, s) ? "" : ` | ${NOT_SEEN}`}`);
+  return { open: open.join(NL4) || "(none yet)", finished: finished.join(NL4) };
+}
+function idleSubjects(o, asks, now) {
+  const held = new Set(asks.flatMap((a) => o?.askSubjects[a.id] ?? []));
+  const isWorkedOn = (s) => (o?.children ?? []).some((c) => c.subjectId === s.id && isChildRunning(c, now));
+  return (o?.subjects ?? []).filter((s) => isUnderWay(s) && now - Math.max(s.changedAt, s.keptAt ?? 0) >= IDLE_AFTER_MS && !held.has(s.id) && !isWorkedOn(s));
+}
+function idleText(o, asks, now) {
+  return idleSubjects(o, asks, now).map((s) => `${s.id} | ${s.status} | ${s.name} | ${duration(now - s.changedAt)}`).join(NL4);
+}
+function servesText(o, subjectId) {
+  const to = o.serves[subjectId];
+  return to === undefined ? "?" : to === "none" ? "-" : to;
+}
+function asksText(o, asks) {
+  return asks.map((a) => {
+    const held = `${a.id} | ${clipWords(a.ask, ASK_READ_WORDS)} | ${o?.askSubjects[a.id]?.join(", ") || "-"}`;
+    const why = a.context ? clipWords(a.context.replaceAll("|", "/"), ASK_READ_WORDS) : "";
+    return why === "" ? held : `${held} | ${why}`;
+  }).join(NL4);
+}
+function runningText(o, now) {
+  const isSubjectOpen = (id) => id === null || (o?.subjects.some((s) => s.id === id && isOpen(s)) ?? false);
+  const isFinishNew = (c) => isFinishedAfter(c, o?.lastCallReadAt ?? null) && isSubjectOpen(c.subjectId);
+  const state = (c) => !isChildRunning(c, now) ? "finished" : c.delegateState === "blocked" ? "blocked" : "running";
+  return (o?.children ?? []).filter((c) => isChildRunning(c, now) || isFinishNew(c)).map((c) => `${c.id} | ${c.kind} | ${c.name} | ${c.subjectId ?? "-"} | ${state(c)}`).join(NL4);
+}
+function lookStarted(o, now) {
+  return o === null || o.look !== null ? o : { ...o, look: { startedAt: now } };
+}
+var LOOK_MIN_MS = 5000;
+function workSeenAt(o, id) {
+  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
+}
+function isSubjectSeen(o, s) {
+  const seenAt = workSeenAt(o, s.id);
+  return seenAt !== null && s.changedAt <= seenAt;
+}
+function seeableWork(o) {
+  const subjects = o.subjects.filter((s) => s.into === null).map((s) => ({ id: s.id, changedAt: s.changedAt }));
+  const finished = o.children.flatMap((c) => c.delegateState === "finished" && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt }] : []);
+  const milestones = o.milestones.filter((m) => m.status === "done" || m.status === "dropped").map((m) => ({ id: m.id, changedAt: m.changedAt }));
+  return [...subjects, ...finished, ...milestones];
+}
+var isShownIn = (shown, w) => (shown[w.id] ?? -Infinity) >= w.changedAt;
+function lookEnded(o, at, shown, seenUpTo = at) {
+  if (o === null || o.look === null)
+    return o;
+  const isLongEnough = at - o.look.startedAt >= LOOK_MIN_MS;
+  if (!isLongEnough)
+    return { ...o, look: null };
+  const missed = seeableWork(o).filter((w) => shown !== "all" && !isShownIn(shown, w)).map((w) => [w.id, workSeenAt(o, w.id)]);
+  return { ...o, lastLookAt: seenUpTo, missedInLastLook: Object.fromEntries(missed), look: null };
+}
+function lookReported(o, look) {
+  if (o === null)
+    return o;
+  const { startedAt, endedAt, shown } = look;
+  const seenUpTo = Math.min(endedAt, look.drawnWrittenAt);
+  const isLate = o.lastLookAt !== null && seenUpTo <= o.lastLookAt;
+  if (!isLate) {
+    const ended = lookEnded({ ...o, look: { startedAt } }, endedAt, shown, seenUpTo);
+    return ended && { ...ended, look: o.look };
+  }
+  if (endedAt - startedAt < LOOK_MIN_MS)
+    return o;
+  const isMissed = (id) => (id in o.missedInLastLook) && (o.missedInLastLook[id] ?? -Infinity) < seenUpTo;
+  const raised = seeableWork(o).filter((w) => isMissed(w.id) && isShownIn(shown, w));
+  if (raised.length === 0)
+    return o;
+  return { ...o, missedInLastLook: { ...o.missedInLastLook, ...Object.fromEntries(raised.map((w) => [w.id, seenUpTo])) } };
+}
+
+// ../core/domain/ask-order.ts
+var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
+function withStopsWork(item, stopsWork, now) {
+  if (stopsWork === undefined)
+    return item;
+  const said = { ...item, stopsWork };
+  const isChanged = saysItStops(said) !== saysItStops(item);
+  return isChanged ? { ...said, stopsWorkChangedAt: [...item.stopsWorkChangedAt ?? [], now] } : said;
+}
+function saidItStops(item, cameAt) {
+  const changes = (item.stopsWorkChangedAt ?? []).filter((at) => cameAt !== null && at >= cameAt);
+  return saysItStops(item) !== (changes.length % 2 === 1);
+}
+var compareSaidItStops = (a, b, cameAt) => Number(saidItStops(b, cameAt)) - Number(saidItStops(a, cameAt));
+var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
+function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
+  const inOrder = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
+  return inOrder.flatMap((w) => w.rows);
+}
+function isAgentStill({ presence, ledger }, now) {
+  const isWorkLeft = presence.workLeftIn === presence.turnsStarted;
+  const isHelperRunning = ledger.overview?.children.some((c) => c.kind !== "delegate" && isChildRunning(c, now)) === true;
+  return !presence.isTurnRunning && !isWorkLeft && !isHelperRunning;
+}
+var stopsAgent = (item, s, now) => saysItStops(item) && isAgentStill(s, now);
+
+// ../core/view/needs-you.ts
+function needsYouOrder(ledger, cameAt) {
+  const stoppingThenNewest = (a, b) => compareSaidItStops(a, b, cameAt) || b.turn - a.turn;
+  const oldest = (a, b) => (a.at ?? 0) - (b.at ?? 0) || a.id.localeCompare(b.id);
+  const asks = ledger.items.filter((i) => i.prAsk === undefined);
+  return {
+    questions: asks.filter((i) => i.kind === "question").sort(stoppingThenNewest),
+    tasks: asks.filter((i) => i.kind === "task").sort(stoppingThenNewest),
+    prs: ledger.items.filter((i) => i.prAsk).sort(oldest)
+  };
+}
+var askedPrs = ({ items }) => new Set(items.flatMap((i) => i.prAsk?.refs ?? []));
+var needsYouRows = ({
+  needsYou
+}) => [...needsYou.questions, ...needsYou.tasks, ...needsYou.prs];
+
+// ../core/view/rows.ts
+var OPTIONS_FOLD_AT = 5;
+var DOT = "\u2007\xB7\u2002";
+var NEEDS_YOU_GROUPS = [
+  { kind: "question", title: "Questions", list: "questions" },
+  { kind: "task", title: "Tasks", list: "tasks" },
+  { kind: "pr", title: "PRs", list: "prs" }
+];
+var isTerminalLike = (look) => look === "terminal" || look === "omp";
+var ROW_COPY = {
+  retry: "Try again",
+  goToSession: "Go to session",
+  send: "Send",
+  cancel: "Cancel",
+  newLine: "new line",
+  discard: "Discard",
+  draftKept: "Your draft is kept",
+  clickField: "Click the field to type",
+  fieldLost: "Your reply field closed. Press esc to use the keys.",
+  relevantFile: "Relevant file: ",
+  allOptions: (count) => `All ${count} options`,
+  undo: "Undo"
+};
+var STOPPED_REASON = "you stopped this session. It takes inbox messages again after you write to it.";
+function sessionKeyOf(reason, outside) {
+  return outside && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: "normal" } : null;
+}
+function isRetryRefused(reason, outside) {
+  return outside?.isSendHeld === true && reason === STOPPED_REASON;
+}
+function resumeLabel(isSending) {
+  return isSending ? "Resuming\u2026" : "Resume";
+}
+function answerDescriptionOf(ask, option) {
+  const { optionDescriptions: descriptions } = ask;
+  const description = descriptions && Object.hasOwn(descriptions, option) ? descriptions[option] ?? null : null;
+  const reason = ask.rec === option && ask.recReason ? ask.recReason : null;
+  return description === null && reason === null ? null : { option, description, reason };
+}
+function optionDescriptionsOf(item, actions) {
+  return actions.flatMap((a) => {
+    if (item === null || a.press.action !== "answer")
+      return [];
+    const described = answerDescriptionOf(item, a.press.option);
+    return described ? [{ ...described, isFolded: a.isFolded }] : [];
+  });
+}
+function optionBody(o) {
+  if (o.description === null)
+    return null;
+  if (o.reason === null)
+    return o.description;
+  return `${o.description}${/[.!?]$/.test(o.description) ? "" : "."} ${recommendedLine(o.reason)}`;
+}
+function optionReasonLine(o) {
+  return o.description === null && o.reason !== null ? recommendedLine(o.reason) : null;
+}
+var recommendedLine = (reason) => `Recommended: ${reason}`;
+function optionNote(o) {
+  return o ? optionBody(o) ?? optionReasonLine(o) : null;
+}
+function rowHandle(row) {
+  return row.number === null ? "\u2022" : `${row.number})`;
+}
+var holdsUpLineOf = (names) => names.length > 0 ? `Holds up ${names.join(", ")}` : null;
+function rowTitle(row, look) {
+  return isTerminalLike(look) && row.number !== null ? `${rowHandle(row)} ${row.title}` : row.title;
+}
+function replyHint(row, agent) {
+  return row.replyKind === "answer" ? "Your answer" : `Your reply to ${agent}`;
+}
+function actionLabel(action, fits) {
+  if (!action.isPrimary || action.isOut === true)
+    return action.label;
+  const marked = `${action.label} (recommended)`;
+  return fits && !fits(marked) ? action.label : marked;
+}
+function fieldExit(row) {
+  return row.state.is === "held" ? "discard" : "cancel";
+}
+function isWaitingRow(row) {
+  return row.state.is === "open";
+}
+function waitingCount(rows) {
+  return rows.filter((r) => r !== undefined && isWaitingRow(r) && r.type !== "dialog").length;
+}
+function isHandedOffDone(row) {
+  const f = row.feedback;
+  return row.state.is === "handedOff" && (f?.is === "done" || f?.is === "local" && f.result.state === "done");
+}
+var RUNNING_RESULT = { text: RUNNING_MARK, isRunning: true };
+var QUEUED_RESULT = { text: SUBJECT_MARKS.queued.mark, isRunning: false };
+function rowResultMark(row) {
+  if (row.state.is === "settled")
+    return settledMark(row.state);
+  const f = row.feedback;
+  if (row.state.is === "open" && f?.is === "working")
+    return RUNNING_RESULT;
+  if (row.state.is !== "handedOff" || !f)
+    return null;
+  if (f.is === "sending" || f.is === "working")
+    return RUNNING_RESULT;
+  if (f.is === "queued")
+    return QUEUED_RESULT;
+  return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : "", isRunning: false };
+}
+function openMark(row) {
+  const asksMark = row.type === "question" ? QUESTION_MARK : WAITS_ON_YOU_MARK;
+  const waitsMark = row.type === "task" ? TASK_MARK : asksMark;
+  const m = row.finding ? FINDING_GROUPS[row.finding.kind] : waitsMark;
+  return { text: m.mark, isRunning: false, tone: m.tone };
+}
+function allRows(v) {
+  return [...needsYouRows(v), ...v.findings.rows];
+}
+function sendStepOf(delivery) {
+  if (delivery === "held")
+    return "sending";
+  return delivery ?? "arrived";
+}
+function replyLine(words) {
+  return words.replace(/\s+/g, " ").trim();
+}
+function deliveryLabel(step, label) {
+  switch (step) {
+    case "sending":
+      return `Sending: ${label}`;
+    case "waiting":
+      return `Not sent until you write: ${label}`;
+    case "queued":
+      return `Queued: ${label}`;
+    case "unconfirmed":
+      return `Not confirmed: ${label}`;
+    default:
+      return label;
+  }
+}
+function responseLabel(step, words) {
+  return responseLine(deliveryLabel(step, replyLine(words)));
+}
+function settledMark({ closedAs, delivery }) {
+  if (sendStepOf(delivery) === "sending")
+    return RUNNING_RESULT;
+  if (delivery === "queued" || delivery === "waiting")
+    return QUEUED_RESULT;
+  return { text: delivery === null ? CLOSED_MARKS[closedAs] : "", isRunning: false };
+}
+function closedMarkTone(state) {
+  return state.closedAs === "handled" ? "done" : "muted";
+}
+function settledLabel(state) {
+  const step = sendStepOf(state.delivery);
+  const sent = state.reply ?? (state.isResponse ? state.label : undefined);
+  return sent === undefined ? deliveryLabel(step, state.label) : responseLabel(step, sent);
+}
+var MAX_OUTCOME_CHARS = 120;
+function shortOutcome(outcome) {
+  return cutLine(outcome, (t) => t.length <= MAX_OUTCOME_CHARS);
+}
+function outcomeLabel(c) {
+  const isReplaced = c.askedAs !== undefined && c.how !== "dismissed";
+  return isReplaced ? "Now a question in Asks" : capitalized(shortOutcome(c.outcome));
+}
+
+// ../core/domain/clipboard-steps.ts
+var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
+var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
+var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
+var TEXT_FORMS = [
+  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
+  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
+];
+var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
+var READ_OTHERWISE = /^-|[\\%]/;
+var LABEL_CHARS = 40;
+var wordIn = (command, forms) => forms.map((form) => form.exec(command)?.[1]).find((word) => word !== undefined) ?? null;
+var isReadAsWritten = (word) => /^['"]/.test(word) || !/~|^=/.test(word);
+var unquoted2 = (word) => /^['"]/.test(word) ? word.slice(1, -1) : word.replace(/\\(.)/g, "$1");
+function fileCopy(word) {
+  const path = unquoted2(word);
+  const isOption = path.startsWith("-");
+  const isQuotedTilde = path.startsWith("~") && !word.startsWith("~/");
+  const isExact = isReadAsWritten(word.replace(/^~\//, ""));
+  return isOption || isQuotedTilde || !isExact ? null : { kind: "copy-file", path };
+}
+function clipboardStep(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
+  if (!isCommandHere)
+    return null;
+  const command = help.command.trim();
+  const file = wordIn(command, FILE_FORMS);
+  if (file !== null)
+    return fileCopy(file);
+  const echoed = wordIn(command, [ECHO_FORM]);
+  const isEchoedAsWritten = echoed !== null && !READ_OTHERWISE.test(unquoted2(echoed));
+  const word = wordIn(command, TEXT_FORMS) ?? (isEchoedAsWritten ? echoed : null);
+  if (word === null || !isReadAsWritten(word))
+    return null;
+  const text = unquoted2(word);
+  const shown = clipLabel(text.trim().replace(/\s+/g, " "), LABEL_CHARS);
+  return { kind: "copy", text, name: `the text \u201C${shown}\u201D` };
+}
+
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("["))
+    return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4)
+    return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
+
+// ../core/domain/step-forms.ts
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== undefined || scheme.includes("."));
+}
+var APP_NAMES = new Map([["x-apple.systempreferences", "System Settings"]]);
+function linkName(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  const { protocol, host } = parsed;
+  if (/^https?:$/.test(protocol))
+    return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
+}
+function fileLinkPath(text) {
+  if (!/^file:\/\//i.test(text))
+    return null;
+  try {
+    const url = new URL(text);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+function linkTarget(link) {
+  const path = fileLinkPath(link);
+  if (path !== null)
+    return { kind: "open", path };
+  const isAppStep = isAppLink(link);
+  if (!isAppStep && !/^https?:\/\//i.test(link))
+    return null;
+  try {
+    const url = new URL(link);
+    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
+function promptCommandHelp(text) {
+  const command = text.trim();
+  return isPromptCommand(command) ? { kind: "copy", text: command, name: clipLabel(command, 64) } : null;
+}
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
+function commandStepForm(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
+  if (!isCommandHere)
+    return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
+  if (!isAppLink(help.command))
+    return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
+}
+
+// ../core/domain/open-targets.ts
+function baseName(path) {
+  return path.replace(/\/+$/, "").split("/").pop() ?? path;
+}
+function localPath(raw, root, home) {
+  if (raw.startsWith("~/"))
+    return home + raw.slice(1);
+  if (isAbsolutePathOn(root, raw))
+    return raw;
+  return joinPath(root, raw.replace(/^\.\//, ""));
+}
+var types = (names) => new Set(names.trim().split(/\s+/));
+var SHOWN_TYPES = types(`
+  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
+  properties lock diff patch tex bib srt vtt plist
+  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
+  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
+`);
+var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+function typeOf(path) {
+  const name = baseName(path);
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? null : name.slice(dot + 1).toLowerCase();
+}
+var KINDS = ["file", "program", "own-app", "folder"];
+function openCommands({ path, kind }) {
+  const inFinder = { argv: ["open", "-R", path], fallback: null };
+  const inEditor = ["open", "-t", path];
+  if (kind !== "file")
+    return inFinder;
+  const type = typeOf(path);
+  if (type !== null && SHOWN_TYPES.has(type))
+    return { argv: ["open", path], fallback: inEditor };
+  const isHiddenFile = baseName(path).startsWith(".");
+  return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? { argv: inEditor, fallback: null } : inFinder;
+}
+var GONE_CODE = 3;
+var FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
+if [ ! -f "$real" ]; then kind=folder
+elif [ -x "$real" ]; then kind=program
+elif is_set_in_finder "$real"; then kind=own-app
+else kind=file
+fi
+printf '%s\\n%s\\nend' "$kind" "$real"
+`;
+var OPEN_TIMEOUT_MS = 1e4;
+async function openTarget(run, target, root, home) {
+  const start = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
+  const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
+  if (/^https?:\/\//.test(target) || isAppLink(target)) {
+    const r = await start(["open", target]);
+    return r.code === 0 ? null : failure(r);
+  }
+  const path = localPath(target, root || "/", home);
+  const looked = await start(["sh", "-c", FIND, "sh", path]);
+  if (looked.code === GONE_CODE)
+    return "it no longer exists";
+  const found = looked.code === 0 ? readFound(looked.stdout) : null;
+  if (!found)
+    return looked.stderr.trim() || "the inbox could not check it";
+  const { argv, fallback } = openCommands(found);
+  const r = await start(argv);
+  const retry = r.code !== 0 && fallback ? await start(fallback) : r;
+  return retry.code === 0 ? null : failure(retry);
+}
+function readFound(printed) {
+  const [, name, path = ""] = /^(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? [];
+  const kind = KINDS.find((k) => k === name);
+  return kind ? { path, kind } : null;
 }
 
 // ../core/domain/ask-words.ts
@@ -2985,387 +3762,6 @@ function settledRepeatOf(ledger, candidate) {
   };
   const isAskable = (c) => c.how === "expired" || c.how === "claude" || c.how === "update" && isPutOff(c);
   return ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, candidate.ask);
-}
-
-// ../core/domain/ledger-close.ts
-var MAX_CLOSED = 12;
-function closedRecord(item, closing, now) {
-  const { id, kind, ask, label } = item;
-  return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
-}
-function closedFindingRecord(finding, closing, now, askedAs) {
-  const { askedAs: _earlier, ...rest } = finding;
-  return { ...rest, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
-}
-function closeByAgent(host, ledger, id, how, now) {
-  const text = "answer" in how ? how.answer : how.reason;
-  const isAnswer = "answer" in how && !isWorkOutcome(how.answer);
-  const closing = isAnswer ? { how: "answered", outcome: text } : { how: "claude", outcome: `closed by ${host.agent}: ${text}` };
-  const item = ledger.items.find((i) => i.id === id);
-  if (item)
-    return { ledger: closeItem(ledger, id, { ...closing, closedBy: "agent" }, now), closed: { item } };
-  const finding = ledger.findings.find((f) => f.id === id);
-  if (finding)
-    return { ledger: closeFinding(ledger, id, closing, now), closed: { finding } };
-  return { ledger, closed: null };
-}
-function agentClosedAsk(ledger, id) {
-  const closed = ledger.closed.findLast((c) => c.id === id);
-  return closed?.how === "claude" ? closed : null;
-}
-function answerAgentClose(ledger, id, answer, now) {
-  const closed = agentClosedAsk(ledger, id);
-  if (!closed || isWorkOutcome(answer))
-    return null;
-  const { replyOnItsWayAt: _replyOnItsWayAt, ...rest } = closed;
-  const answered = { ...rest, how: "answered", outcome: answer, at: now };
-  const closedList = [...ledger.closed.filter((c) => c !== closed), answered];
-  const findings = ledger.findings.map((f) => f.reopenedBy === id && f.reopenedAt === closed.at ? { ...f, reopenedAt: now } : f);
-  return { ledger: reopenAskedFindings({ ...ledger, findings, closed: closedList }, [answered]), closed: answered };
-}
-function closeItem(ledger, id, closing, now) {
-  const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
-  return reopenAskedFindings({ ...ledger, items: ledger.items.filter((i) => i.id !== id), closed: [...ledger.closed, ...records] }, records);
-}
-function closeFinding(ledger, id, closing, now, askedAs) {
-  const finding = ledger.findings.find((f) => f.id === id);
-  if (!finding)
-    return ledger;
-  return {
-    ...ledger,
-    findings: ledger.findings.filter((f) => f.id !== id),
-    closedFindings: [...ledger.closedFindings, closedFindingRecord(finding, closing, now, askedAs)]
-  };
-}
-var SHARED_TITLE_WORDS = 2;
-var PUT_OFF = /\b(?:not (?:now|yet)|for later|put (?:it |this )?off|postpone|defer)/i;
-var LATER = /^\W*(?:[\w'\u2019]+\W+){0,2}later\W*$/i;
-var NOT_PUT_OFF = /\b(?:do not|don['\u2019]?t|never)\s+(?:defer\w*|postpone\w*|put (?:it |this )?off)/gi;
-function putsOff(outcome) {
-  const rest = outcome.replace(NOT_PUT_OFF, "");
-  return PUT_OFF.test(rest) || LATER.test(rest);
-}
-function leavesWorkOpen(c) {
-  return c.how !== "done" && (isLapsed(c) || putsOff(c.outcome));
-}
-function reopenAskedFindings(ledger, closes) {
-  return closes.filter(leavesWorkOpen).reduce((l, c) => {
-    const replaced = new Set(l.closedFindings.filter((f) => f.askedAs === c.id && f.how !== "dismissed").map((f) => f.id));
-    const reopened = [...replaced].reduce(reopenFinding, l);
-    return {
-      ...reopened,
-      findings: reopened.findings.map((f) => {
-        if (!replaced.has(f.id))
-          return f;
-        const { askedAs: _askedAs, ...rest } = f;
-        return { ...rest, reopenedAt: c.at, reopenedBy: c.id };
-      })
-    };
-  }, ledger);
-}
-function prNumbers(text) {
-  return new Set([...text.matchAll(/(?:#|\bPR\s*#?|\/pull\/)(\d+)/gi)].map((m) => m[1]));
-}
-function asksAbout(item, finding, isClaimed = false) {
-  if (item.label === finding.id)
-    return true;
-  if (restates(finding.title, item.ask) || restates(finding.detail, item.ask))
-    return true;
-  if (isClaimed) {
-    const known = keyWords(finding.title);
-    if ([...keyWords(item.ask)].filter((w) => known.has(w)).length >= SHARED_TITLE_WORDS)
-      return true;
-  }
-  const itemPrs = prNumbers(`${item.label ?? ""} ${item.ask}`);
-  return [...prNumbers(`${finding.title} ${finding.detail}`)].some((n) => itemPrs.has(n));
-}
-function pruneClosed(ledger, keep) {
-  const pruned = (records, linked) => {
-    if (records.length <= MAX_CLOSED)
-      return records;
-    return records.filter((r, n) => n >= records.length - MAX_CLOSED || keep.has(r.id) || r.how === "dismissed" || Object.values(r.declinedNeeds ?? {}).some((needs) => needs.length > 0) || r.askedAs !== undefined && linked?.has(r.askedAs));
-  };
-  const isPrRow = (c) => c.item?.prAsk !== undefined;
-  const agentCloses = ledger.closed.filter((c) => !isPrRow(c));
-  const keptCloses = new Set([...pruned(agentCloses), ...pruned(ledger.closed.filter(isPrRow))]);
-  const closed = keptCloses.size === ledger.closed.length ? ledger.closed : ledger.closed.filter((c) => keptCloses.has(c));
-  const linked = ledger.closedFindings.length > MAX_CLOSED ? new Set([...ledger.items, ...closed].map((item) => item.id)) : undefined;
-  const closedFindings = pruned(ledger.closedFindings, linked);
-  return closed === ledger.closed && closedFindings === ledger.closedFindings ? ledger : { ...ledger, closed, closedFindings };
-}
-function idNumber(id) {
-  return Number(id.match(/^[a-z]+(\d+)$/i)?.[1] ?? Number.NaN);
-}
-function inIdOrder(open, entry) {
-  const at = open.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
-  return at < 0 ? [...open, entry] : [...open.slice(0, at), entry, ...open.slice(at)];
-}
-function reopenItem(ledger, id) {
-  const record = ledger.closed.findLast((c) => c.id === id);
-  const item = record?.item;
-  if (!record || !item || ledger.items.some((i) => i.id === id))
-    return ledger;
-  const restored = (f) => f.reopenedBy === id && f.reopenedAt === record.at;
-  const reopened = {
-    ...ledger,
-    items: inIdOrder(ledger.items, item),
-    closed: ledger.closed.filter((c) => c.id !== id),
-    closedFindings: ledger.closedFindings.map((f) => f.how === "dismissed" && restored(f) ? { ...f, askedAs: id } : f)
-  };
-  return reopened.findings.filter(restored).reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: "update" }, record.at, id), reopened);
-}
-function reopenFinding(ledger, id) {
-  const record = ledger.closedFindings.findLast((f) => f.id === id);
-  if (!record || ledger.findings.some((f) => f.id === id))
-    return ledger;
-  const { how: _how, outcome: _outcome, closedAt: _closedAt, ...finding } = record;
-  return {
-    ...ledger,
-    findings: inIdOrder(ledger.findings, finding),
-    closedFindings: ledger.closedFindings.filter((f) => f.id !== id)
-  };
-}
-var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
-var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
-var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
-function isWorkOutcome(outcome) {
-  return WORK_OUTCOME.test(outcome);
-}
-function closedState(d) {
-  if (d.how === "dismissed")
-    return "dismissed";
-  if (d.how === "expired")
-    return "lapsed";
-  const isOvertaken = OVERTAKEN.test(d.outcome);
-  return (d.how === "claude" || d.how === "update") && isOvertaken ? "lapsed" : "handled";
-}
-function closedAt(c) {
-  return "closedAt" in c ? c.closedAt : c.at;
-}
-function isLapsed(d) {
-  return closedState(d) !== "handled";
-}
-
-// ../core/domain/clipboard-steps.ts
-var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
-var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
-var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
-var TEXT_FORMS = [
-  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
-  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
-];
-var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
-var READ_OTHERWISE = /^-|[\\%]/;
-var LABEL_CHARS = 40;
-var wordIn = (command, forms) => forms.map((form) => form.exec(command)?.[1]).find((word) => word !== undefined) ?? null;
-var isReadAsWritten = (word) => /^['"]/.test(word) || !/~|^=/.test(word);
-var unquoted2 = (word) => /^['"]/.test(word) ? word.slice(1, -1) : word.replace(/\\(.)/g, "$1");
-function fileCopy(word) {
-  const path = unquoted2(word);
-  const isOption = path.startsWith("-");
-  const isQuotedTilde = path.startsWith("~") && !word.startsWith("~/");
-  const isExact = isReadAsWritten(word.replace(/^~\//, ""));
-  return isOption || isQuotedTilde || !isExact ? null : { kind: "copy-file", path };
-}
-function clipboardStep(help) {
-  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
-  if (!isCommandHere)
-    return null;
-  const command = help.command.trim();
-  const file = wordIn(command, FILE_FORMS);
-  if (file !== null)
-    return fileCopy(file);
-  const echoed = wordIn(command, [ECHO_FORM]);
-  const isEchoedAsWritten = echoed !== null && !READ_OTHERWISE.test(unquoted2(echoed));
-  const word = wordIn(command, TEXT_FORMS) ?? (isEchoedAsWritten ? echoed : null);
-  if (word === null || !isReadAsWritten(word))
-    return null;
-  const text = unquoted2(word);
-  const shown = clipLabel(text.trim().replace(/\s+/g, " "), LABEL_CHARS);
-  return { kind: "copy", text, name: `the text \u201C${shown}\u201D` };
-}
-
-// ../core/domain/private-host.ts
-function ipv4Of(host) {
-  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  return parts ? parts.slice(1).map(Number) : null;
-}
-function isPrivateIpv4([a = 0, b = 0]) {
-  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
-}
-function isPrivateIpv6(address) {
-  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
-}
-function isPrivateHost(host) {
-  const name = host.toLowerCase();
-  if (name.startsWith("["))
-    return isPrivateIpv6(name.slice(1, -1));
-  const ipv4 = ipv4Of(name);
-  if (ipv4)
-    return isPrivateIpv4(ipv4);
-  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
-}
-function isUsableLink(url) {
-  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
-  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
-}
-
-// ../core/domain/step-forms.ts
-var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
-var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
-function isAppLink(text) {
-  const [, scheme = "", slashes] = APP_LINK.exec(text) ?? [];
-  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
-  return isOtherScheme && (slashes !== undefined || scheme.includes("."));
-}
-var APP_NAMES = new Map([["x-apple.systempreferences", "System Settings"]]);
-function linkName(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  const { protocol, host } = parsed;
-  if (/^https?:$/.test(protocol))
-    return host;
-  const scheme = protocol.slice(0, -1);
-  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
-}
-function fileLinkPath(text) {
-  if (!/^file:\/\//i.test(text))
-    return null;
-  try {
-    const url = new URL(text);
-    const isThisComputer = url.host === "" || url.host === "localhost";
-    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
-  } catch {
-    return null;
-  }
-}
-function linkTarget(link) {
-  const path = fileLinkPath(link);
-  if (path !== null)
-    return { kind: "open", path };
-  const isAppStep = isAppLink(link);
-  if (!isAppStep && !/^https?:\/\//i.test(link))
-    return null;
-  try {
-    const url = new URL(link);
-    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
-  } catch {
-    return "refused";
-  }
-}
-var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
-var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
-function promptCommandHelp(text) {
-  const command = text.trim();
-  return isPromptCommand(command) ? { kind: "copy", text: command, name: clipLabel(command, 64) } : null;
-}
-var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
-function onComputer(step) {
-  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
-  return computer && rest ? { computer: computer.trim(), step: rest } : null;
-}
-function commandStepForm(help) {
-  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
-  if (!isCommandHere)
-    return help;
-  const elsewhere = onComputer(help.command);
-  if (elsewhere !== null)
-    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
-  if (!isAppLink(help.command))
-    return help;
-  try {
-    return { kind: "link", url: new URL(help.command).href, name: help.name };
-  } catch {
-    return help;
-  }
-}
-
-// ../core/domain/open-targets.ts
-function baseName(path) {
-  return path.replace(/\/+$/, "").split("/").pop() ?? path;
-}
-function localPath(raw, root, home) {
-  if (raw.startsWith("~/"))
-    return home + raw.slice(1);
-  if (isAbsolutePathOn(root, raw))
-    return raw;
-  return joinPath(root, raw.replace(/^\.\//, ""));
-}
-var types = (names) => new Set(names.trim().split(/\s+/));
-var SHOWN_TYPES = types(`
-  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
-  properties lock diff patch tex bib srt vtt plist
-  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
-  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
-  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
-  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
-`);
-var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
-function typeOf(path) {
-  const name = baseName(path);
-  const dot = name.lastIndexOf(".");
-  return dot <= 0 ? null : name.slice(dot + 1).toLowerCase();
-}
-var KINDS = ["file", "program", "own-app", "folder"];
-function openCommands({ path, kind }) {
-  const inFinder = { argv: ["open", "-R", path], fallback: null };
-  const inEditor = ["open", "-t", path];
-  if (kind !== "file")
-    return inFinder;
-  const type = typeOf(path);
-  if (type !== null && SHOWN_TYPES.has(type))
-    return { argv: ["open", path], fallback: inEditor };
-  const isHiddenFile = baseName(path).startsWith(".");
-  return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? { argv: inEditor, fallback: null } : inFinder;
-}
-var GONE_CODE = 3;
-var FIND = `
-is_set_in_finder() {
-  [ -x /usr/bin/xattr ] || return 1
-  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
-  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
-  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
-  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
-  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
-}
-real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
-real=\${real%end}
-[ -e "$real" ] || exit ${GONE_CODE}
-if [ ! -f "$real" ]; then kind=folder
-elif [ -x "$real" ]; then kind=program
-elif is_set_in_finder "$real"; then kind=own-app
-else kind=file
-fi
-printf '%s\\n%s\\nend' "$kind" "$real"
-`;
-var OPEN_TIMEOUT_MS = 1e4;
-async function openTarget(run, target, root, home) {
-  const start = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
-  const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
-  if (/^https?:\/\//.test(target) || isAppLink(target)) {
-    const r = await start(["open", target]);
-    return r.code === 0 ? null : failure(r);
-  }
-  const path = localPath(target, root || "/", home);
-  const looked = await start(["sh", "-c", FIND, "sh", path]);
-  if (looked.code === GONE_CODE)
-    return "it no longer exists";
-  const found = looked.code === 0 ? readFound(looked.stdout) : null;
-  if (!found)
-    return looked.stderr.trim() || "the inbox could not check it";
-  const { argv, fallback } = openCommands(found);
-  const r = await start(argv);
-  const retry = r.code !== 0 && fallback ? await start(fallback) : r;
-  return retry.code === 0 ? null : failure(retry);
-}
-function readFound(printed) {
-  const [, name, path = ""] = /^(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? [];
-  const kind = KINDS.find((k) => k === name);
-  return kind ? { path, kind } : null;
 }
 
 // ../core/domain/clients-antigravity.ts
@@ -4258,6 +4654,165 @@ function withAnswersTakenBack(ledger, id, at) {
   return { ...ledger, items: ledger.items.map(takenBack), closed };
 }
 var hasUnansweredPoint = (item) => pointStates(item.points ?? [], {}).some((s) => !s.isAnswered);
+
+// ../core/domain/ledger-close.ts
+var MAX_CLOSED = 12;
+function closedRecord(item, closing, now) {
+  const { id, kind, ask, label } = item;
+  return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
+}
+function closedFindingRecord(finding, closing, now, askedAs) {
+  const { askedAs: _earlier, ...rest } = finding;
+  return { ...rest, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
+}
+function closeByAgent(host, ledger, id, how, now) {
+  const text = "answer" in how ? how.answer : how.reason;
+  const isAnswer = "answer" in how && !isWorkOutcome(how.answer);
+  const closing = isAnswer ? { how: "answered", outcome: text } : { how: "claude", outcome: `closed by ${host.agent}: ${text}` };
+  const item = ledger.items.find((i) => i.id === id);
+  if (item)
+    return { ledger: closeItem(ledger, id, { ...closing, closedBy: "agent" }, now), closed: { item } };
+  const finding = ledger.findings.find((f) => f.id === id);
+  if (finding)
+    return { ledger: closeFinding(ledger, id, closing, now), closed: { finding } };
+  return { ledger, closed: null };
+}
+function agentClosedAsk(ledger, id) {
+  const closed = ledger.closed.findLast((c) => c.id === id);
+  return closed?.how === "claude" ? closed : null;
+}
+function answerAgentClose(ledger, id, answer, now) {
+  const closed = agentClosedAsk(ledger, id);
+  if (!closed || isWorkOutcome(answer))
+    return null;
+  const { replyOnItsWayAt: _replyOnItsWayAt, ...rest } = closed;
+  const answered = { ...rest, how: "answered", outcome: answer, at: now };
+  const closedList = [...ledger.closed.filter((c) => c !== closed), answered];
+  const findings = ledger.findings.map((f) => f.reopenedBy === id && f.reopenedAt === closed.at ? { ...f, reopenedAt: now } : f);
+  return { ledger: reopenAskedFindings({ ...ledger, findings, closed: closedList }, [answered]), closed: answered };
+}
+function closeItem(ledger, id, closing, now) {
+  const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
+  return reopenAskedFindings({ ...ledger, items: ledger.items.filter((i) => i.id !== id), closed: [...ledger.closed, ...records] }, records);
+}
+function closeFinding(ledger, id, closing, now, askedAs) {
+  const finding = ledger.findings.find((f) => f.id === id);
+  if (!finding)
+    return ledger;
+  return {
+    ...ledger,
+    findings: ledger.findings.filter((f) => f.id !== id),
+    closedFindings: [...ledger.closedFindings, closedFindingRecord(finding, closing, now, askedAs)]
+  };
+}
+var SHARED_TITLE_WORDS = 2;
+var PUT_OFF = /\b(?:not (?:now|yet)|for later|put (?:it |this )?off|postpone|defer)/i;
+var LATER = /^\W*(?:[\w'\u2019]+\W+){0,2}later\W*$/i;
+var NOT_PUT_OFF = /\b(?:do not|don['\u2019]?t|never)\s+(?:defer\w*|postpone\w*|put (?:it |this )?off)/gi;
+function putsOff(outcome) {
+  const rest = outcome.replace(NOT_PUT_OFF, "");
+  return PUT_OFF.test(rest) || LATER.test(rest);
+}
+function leavesWorkOpen(c) {
+  return c.how !== "done" && (isLapsed(c) || putsOff(c.outcome));
+}
+function reopenAskedFindings(ledger, closes) {
+  return closes.filter(leavesWorkOpen).reduce((l, c) => {
+    const replaced = new Set(l.closedFindings.filter((f) => f.askedAs === c.id && f.how !== "dismissed").map((f) => f.id));
+    const reopened = [...replaced].reduce(reopenFinding, l);
+    return {
+      ...reopened,
+      findings: reopened.findings.map((f) => {
+        if (!replaced.has(f.id))
+          return f;
+        const { askedAs: _askedAs, ...rest } = f;
+        return { ...rest, reopenedAt: c.at, reopenedBy: c.id };
+      })
+    };
+  }, ledger);
+}
+function prNumbers(text) {
+  return new Set([...text.matchAll(/(?:#|\bPR\s*#?|\/pull\/)(\d+)/gi)].map((m) => m[1]));
+}
+function asksAbout(item, finding, isClaimed = false) {
+  if (item.label === finding.id)
+    return true;
+  if (restates(finding.title, item.ask) || restates(finding.detail, item.ask))
+    return true;
+  if (isClaimed) {
+    const known = keyWords(finding.title);
+    if ([...keyWords(item.ask)].filter((w) => known.has(w)).length >= SHARED_TITLE_WORDS)
+      return true;
+  }
+  const itemPrs = prNumbers(`${item.label ?? ""} ${item.ask}`);
+  return [...prNumbers(`${finding.title} ${finding.detail}`)].some((n) => itemPrs.has(n));
+}
+function pruneClosed(ledger, keep) {
+  const pruned = (records, linked) => {
+    if (records.length <= MAX_CLOSED)
+      return records;
+    return records.filter((r, n) => n >= records.length - MAX_CLOSED || keep.has(r.id) || r.how === "dismissed" || Object.values(r.declinedNeeds ?? {}).some((needs) => needs.length > 0) || r.askedAs !== undefined && linked?.has(r.askedAs));
+  };
+  const isPrRow = (c) => c.item?.prAsk !== undefined;
+  const agentCloses = ledger.closed.filter((c) => !isPrRow(c));
+  const keptCloses = new Set([...pruned(agentCloses), ...pruned(ledger.closed.filter(isPrRow))]);
+  const closed = keptCloses.size === ledger.closed.length ? ledger.closed : ledger.closed.filter((c) => keptCloses.has(c));
+  const linked = ledger.closedFindings.length > MAX_CLOSED ? new Set([...ledger.items, ...closed].map((item) => item.id)) : undefined;
+  const closedFindings = pruned(ledger.closedFindings, linked);
+  return closed === ledger.closed && closedFindings === ledger.closedFindings ? ledger : { ...ledger, closed, closedFindings };
+}
+function idNumber(id) {
+  return Number(id.match(/^[a-z]+(\d+)$/i)?.[1] ?? Number.NaN);
+}
+function inIdOrder(open, entry) {
+  const at = open.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
+  return at < 0 ? [...open, entry] : [...open.slice(0, at), entry, ...open.slice(at)];
+}
+function reopenItem(ledger, id) {
+  const record = ledger.closed.findLast((c) => c.id === id);
+  const item = record?.item;
+  if (!record || !item || ledger.items.some((i) => i.id === id))
+    return ledger;
+  const restored = (f) => f.reopenedBy === id && f.reopenedAt === record.at;
+  const reopened = {
+    ...ledger,
+    items: inIdOrder(ledger.items, item),
+    closed: ledger.closed.filter((c) => c.id !== id),
+    closedFindings: ledger.closedFindings.map((f) => f.how === "dismissed" && restored(f) ? { ...f, askedAs: id } : f)
+  };
+  return reopened.findings.filter(restored).reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: "update" }, record.at, id), reopened);
+}
+function reopenFinding(ledger, id) {
+  const record = ledger.closedFindings.findLast((f) => f.id === id);
+  if (!record || ledger.findings.some((f) => f.id === id))
+    return ledger;
+  const { how: _how, outcome: _outcome, closedAt: _closedAt, ...finding } = record;
+  return {
+    ...ledger,
+    findings: inIdOrder(ledger.findings, finding),
+    closedFindings: ledger.closedFindings.filter((f) => f.id !== id)
+  };
+}
+var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
+var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
+var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+function isWorkOutcome(outcome) {
+  return WORK_OUTCOME.test(outcome);
+}
+function closedState(d) {
+  if (d.how === "dismissed")
+    return "dismissed";
+  if (d.how === "expired")
+    return "lapsed";
+  const isOvertaken = OVERTAKEN.test(d.outcome);
+  return (d.how === "claude" || d.how === "update") && isOvertaken ? "lapsed" : "handled";
+}
+function closedAt(c) {
+  return "closedAt" in c ? c.closedAt : c.at;
+}
+function isLapsed(d) {
+  return closedState(d) !== "handled";
+}
 
 // ../core/domain/ledger-expiry.ts
 var MAX_OPEN = 20;
@@ -5324,130 +5879,6 @@ function plainItem(item) {
 function plainFinding(finding) {
   const { title, detail } = plainFindingTexts(finding.title, finding.detail ?? "");
   return { ...finding, title, detail: detail ?? finding.detail };
-}
-
-// ../core/domain/status-children.ts
-var NOT_SEEN = "not seen yet";
-function isChildRunning(c, now) {
-  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
-}
-function isEndedAfter(c, at) {
-  return c.endedAt !== null && (at === null || c.endedAt > at);
-}
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && isEndedAfter(c, at);
-}
-function isChildShown(c, now, seenAt) {
-  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
-}
-function withChild(last, c, now, isSameWork = false) {
-  const o = last ?? EMPTY_SESSION_STATUS;
-  const kept = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
-  const known = kept.find((x) => x.ref === c.ref);
-  if (known) {
-    const isGivenNewWork = !isSameWork && known.endedAt !== null && c.endedAt === null;
-    const isSubjectWorking = o.subjects.some((s) => s.id === known.subjectId && s.status === "working");
-    const subjectId = isGivenNewWork && !isSubjectWorking ? null : known.subjectId;
-    return { ...o, children: kept.map((x) => x === known ? { ...x, ...c, subjectId } : x) };
-  }
-  return {
-    ...o,
-    nextChildId: o.nextChildId + 1,
-    children: [...kept, { delegateState: null, ...c, id: `c${o.nextChildId}`, subjectId: null }].slice(-CHILDREN_KEPT)
-  };
-}
-function changedChild(o, ref, change) {
-  const known = o?.children.find((c) => c.ref === ref);
-  if (!o || !known)
-    return o;
-  return { ...o, children: o.children.map((c) => c === known ? { ...c, ...change(c) } : c) };
-}
-function childEnded(o, ref, at) {
-  return changedChild(o, ref, (c) => ({ endedAt: c.endedAt ?? at }));
-}
-function subjectTouched(o, id, at) {
-  const touched = (s) => isSubjectSeen(o, s) ? { ...s, was: null, merged: null, changedAt: at } : { ...s, changedAt: at };
-  return id === null ? o : { ...o, subjects: o.subjects.map((s) => s.id === id ? touched(s) : s) };
-}
-function childActive(o, ref, at) {
-  return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at, at) }));
-}
-function subjectsText(o, now) {
-  const subjects = o?.subjects ?? [];
-  const serves = (id) => o?.goal ? ` | ${servesText(o, id)}` : "";
-  const open = subjects.filter(isOpen).map((s) => `${s.id} | ${s.status} | ${s.name} | ${s.text || "-"} | ${ago(now - s.changedAt)}${serves(s.id)}`);
-  const finished = subjects.filter((s) => !isOpen(s)).slice(-FINISHED_READ).map((s) => `${s.id} | ${s.status} | ${s.name}${o !== null && isSubjectSeen(o, s) ? "" : ` | ${NOT_SEEN}`}`);
-  return { open: open.join(NL4) || "(none yet)", finished: finished.join(NL4) };
-}
-function idleSubjects(o, asks, now) {
-  const held = new Set(asks.flatMap((a) => o?.askSubjects[a.id] ?? []));
-  const isWorkedOn = (s) => (o?.children ?? []).some((c) => c.subjectId === s.id && isChildRunning(c, now));
-  return (o?.subjects ?? []).filter((s) => isUnderWay(s) && now - Math.max(s.changedAt, s.keptAt ?? 0) >= IDLE_AFTER_MS && !held.has(s.id) && !isWorkedOn(s));
-}
-function idleText(o, asks, now) {
-  return idleSubjects(o, asks, now).map((s) => `${s.id} | ${s.status} | ${s.name} | ${duration(now - s.changedAt)}`).join(NL4);
-}
-function servesText(o, subjectId) {
-  const to = o.serves[subjectId];
-  return to === undefined ? "?" : to === "none" ? "-" : to;
-}
-function asksText(o, asks) {
-  return asks.map((a) => {
-    const held = `${a.id} | ${clipWords(a.ask, ASK_READ_WORDS)} | ${o?.askSubjects[a.id]?.join(", ") || "-"}`;
-    const why = a.context ? clipWords(a.context.replaceAll("|", "/"), ASK_READ_WORDS) : "";
-    return why === "" ? held : `${held} | ${why}`;
-  }).join(NL4);
-}
-function runningText(o, now) {
-  const isSubjectOpen = (id) => id === null || (o?.subjects.some((s) => s.id === id && isOpen(s)) ?? false);
-  const isFinishNew = (c) => isFinishedAfter(c, o?.lastCallReadAt ?? null) && isSubjectOpen(c.subjectId);
-  const state = (c) => !isChildRunning(c, now) ? "finished" : c.delegateState === "blocked" ? "blocked" : "running";
-  return (o?.children ?? []).filter((c) => isChildRunning(c, now) || isFinishNew(c)).map((c) => `${c.id} | ${c.kind} | ${c.name} | ${c.subjectId ?? "-"} | ${state(c)}`).join(NL4);
-}
-function lookStarted(o, now) {
-  return o === null || o.look !== null ? o : { ...o, look: { startedAt: now } };
-}
-var LOOK_MIN_MS = 5000;
-function workSeenAt(o, id) {
-  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
-}
-function isSubjectSeen(o, s) {
-  const seenAt = workSeenAt(o, s.id);
-  return seenAt !== null && s.changedAt <= seenAt;
-}
-function seeableWork(o) {
-  const subjects = o.subjects.filter((s) => s.into === null).map((s) => ({ id: s.id, changedAt: s.changedAt }));
-  const finished = o.children.flatMap((c) => c.delegateState === "finished" && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt }] : []);
-  const milestones = o.milestones.filter((m) => m.status === "done" || m.status === "dropped").map((m) => ({ id: m.id, changedAt: m.changedAt }));
-  return [...subjects, ...finished, ...milestones];
-}
-var isShownIn = (shown, w) => (shown[w.id] ?? -Infinity) >= w.changedAt;
-function lookEnded(o, at, shown, seenUpTo = at) {
-  if (o === null || o.look === null)
-    return o;
-  const isLongEnough = at - o.look.startedAt >= LOOK_MIN_MS;
-  if (!isLongEnough)
-    return { ...o, look: null };
-  const missed = seeableWork(o).filter((w) => shown !== "all" && !isShownIn(shown, w)).map((w) => [w.id, workSeenAt(o, w.id)]);
-  return { ...o, lastLookAt: seenUpTo, missedInLastLook: Object.fromEntries(missed), look: null };
-}
-function lookReported(o, look) {
-  if (o === null)
-    return o;
-  const { startedAt, endedAt, shown } = look;
-  const seenUpTo = Math.min(endedAt, look.drawnWrittenAt);
-  const isLate = o.lastLookAt !== null && seenUpTo <= o.lastLookAt;
-  if (!isLate) {
-    const ended = lookEnded({ ...o, look: { startedAt } }, endedAt, shown, seenUpTo);
-    return ended && { ...ended, look: o.look };
-  }
-  if (endedAt - startedAt < LOOK_MIN_MS)
-    return o;
-  const isMissed = (id) => (id in o.missedInLastLook) && (o.missedInLastLook[id] ?? -Infinity) < seenUpTo;
-  const raised = seeableWork(o).filter((w) => isMissed(w.id) && isShownIn(shown, w));
-  if (raised.length === 0)
-    return o;
-  return { ...o, missedInLastLook: { ...o.missedInLastLook, ...Object.fromEntries(raised.map((w) => [w.id, seenUpTo])) } };
 }
 
 // ../core/domain/status-work-links.ts
@@ -7976,214 +8407,6 @@ function goalStartPressed(ledger, p, record, now, last, hold, takeBack) {
   };
 }
 
-// ../core/view/tabs.ts
-var TAB_NAMES = [
-  { id: "overview", label: "Status", symbol: "\uD83E\uDDED" },
-  { id: "needsYou", label: "Asks", symbol: "\uD83D\uDE4B" },
-  { id: "findings", label: "Finds", symbol: "\uD83D\uDD0D" },
-  { id: "prs", label: "PRs", symbol: "\uD83D\uDD00" }
-];
-var numbered = (tabs) => tabs.map((t, n) => ({ ...t, hotkey: String(n + 1) }));
-var SHOWN_TABS = numbered(TAB_NAMES);
-function shownTabs() {
-  return SHOWN_TABS;
-}
-var INBOX_COMMAND_TEXT = "Show where this session stands and what waits on you";
-var TAB_NAMINGS = ["words", "symbols"];
-function tabName(tab, naming) {
-  return naming === "words" ? tab.label : tab.symbol;
-}
-function fitTabs(layouts, fits) {
-  for (const naming of TAB_NAMINGS)
-    for (const layout of layouts)
-      if (fits(naming, layout))
-        return { naming, layout };
-  return { naming: "symbols", layout: layouts.at(-1) };
-}
-function tabBadge(id, counts) {
-  return isRowTab(id) && counts[id] > 0 ? String(counts[id]) : null;
-}
-function isRowTab(tab) {
-  return tab !== "overview";
-}
-function screenTabOf(tab) {
-  return { label: TAB_NAMES.find((t) => t.id === tab)?.label ?? tab, isPage: !isRowTab(tab) };
-}
-var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
-
-// ../core/view/help.ts
-var FINDING_GROUPS = {
-  issue: { title: "Issues", mark: "\u25B2", tone: "issue" },
-  opportunity: { title: "Opportunities", mark: "\u2726", tone: "opportunity" }
-};
-var QUESTION_MARK = { mark: "?", tone: "needsYou" };
-var SUBJECT_MARKS = {
-  working: { mark: "\u25CF", tone: "working" },
-  queued: { mark: "\u25CB", tone: null },
-  "waits-on-other": { mark: "\u25CC", tone: null },
-  done: { mark: "\u2713", tone: null },
-  dropped: { mark: "\u2717", tone: null }
-};
-var WAITS_ON_YOU_MARK = { mark: "\u25C6", tone: "needsYou" };
-var TASK_MARK = { mark: "\u25A1", tone: "tasks" };
-var askMarkOf = (kind) => kind === "task" ? TASK_MARK : QUESTION_MARK;
-var heldToneOf = (kinds) => kinds.some((k) => k === "question") ? QUESTION_MARK.tone : TASK_MARK.tone;
-var RUNNING_FRAMES = ["\u25CF", "\u25C9", "\u25CE", "\u25C9"];
-var RUNNING_MARK = RUNNING_FRAMES[0];
-var IDLE_MARK = { mark: "\u25D0", tone: "working" };
-var CLOSED_MARKS = {
-  handled: SUBJECT_MARKS.done.mark,
-  dismissed: "\u2715",
-  lapsed: SUBJECT_MARKS.dropped.mark
-};
-var PR_MARKS = {
-  waiting: { text: WAITS_ON_YOU_MARK.mark, tone: "needsYou" },
-  sent: { text: SUBJECT_MARKS.done.mark, tone: null },
-  queued: { text: SUBJECT_MARKS.queued.mark, tone: null },
-  failing: { text: FINDING_GROUPS.issue.mark, tone: "error" },
-  cancelled: { text: "\u2298", tone: null }
-};
-var stoppedWords = (what) => `Stopped before it finished: ${what}`;
-var MARK_LEGEND = [
-  {
-    mark: RUNNING_MARK,
-    tone: "working",
-    isRunning: true,
-    words: "Working. It moves while the work runs or your message is being sent."
-  },
-  { mark: IDLE_MARK.mark, tone: IDLE_MARK.tone, isRunning: false, words: "Working, with nothing running right now" },
-  {
-    mark: SUBJECT_MARKS.queued.mark,
-    tone: null,
-    isRunning: false,
-    words: "Queued: not started yet, or your message waits for the agent"
-  },
-  {
-    mark: SUBJECT_MARKS["waits-on-other"].mark,
-    tone: null,
-    isRunning: false,
-    words: "Waits on something other than you, such as a build or a review"
-  },
-  {
-    mark: QUESTION_MARK.mark,
-    tone: QUESTION_MARK.tone,
-    isRunning: false,
-    words: "A question for you. The work it holds up takes its color."
-  },
-  {
-    mark: TASK_MARK.mark,
-    tone: TASK_MARK.tone,
-    isRunning: false,
-    words: "A step only you can do. The work it holds up takes its color."
-  },
-  {
-    mark: WAITS_ON_YOU_MARK.mark,
-    tone: WAITS_ON_YOU_MARK.tone,
-    isRunning: false,
-    words: "Waits on your answer or approval: a delegate, a permission or a review thread"
-  },
-  { mark: SUBJECT_MARKS.done.mark, tone: null, isRunning: false, words: "Done, or handed to the agent" },
-  { mark: SUBJECT_MARKS.dropped.mark, tone: null, isRunning: false, words: stoppedWords("dropped work") },
-  { mark: CLOSED_MARKS.dismissed, tone: null, isRunning: false, words: "Dismissed by you" },
-  {
-    mark: FINDING_GROUPS.issue.mark,
-    tone: FINDING_GROUPS.issue.tone,
-    isRunning: false,
-    words: "Something is wrong: an issue or a failing check"
-  },
-  {
-    mark: PR_MARKS.cancelled.text,
-    tone: PR_MARKS.cancelled.tone,
-    isRunning: false,
-    words: stoppedWords("a cancelled check, which needs another run")
-  },
-  {
-    mark: FINDING_GROUPS.opportunity.mark,
-    tone: FINDING_GROUPS.opportunity.tone,
-    isRunning: false,
-    words: "Opportunity: something that could be better"
-  }
-];
-var HELP_COPY = {
-  name: "Help",
-  icon: "?",
-  keys: "Keys",
-  indicators: "Indicators",
-  version: "Inbox"
-};
-var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionLabel(version, isNextBuild)}`;
-var UNDO_KEY = "u";
-var NOT_NOW_KEY = "n";
-var COLLAPSE_KEY = "z";
-var FOLD_ALL_KEY = "w";
-var HERE_KEY = ".";
-var PR_TAB_HELP_KEYS = [
-  { keys: "g", does: "On PRs, rank the PRs again, once a ranked PR changed" },
-  { keys: "m", does: "On PRs, clear the merged and closed PRs" }
-];
-function helpKeys(look) {
-  const tabKeys = shownTabs().map((t) => t.hotkey).join(" ");
-  const switchTabs = { keys: tabKeys, does: "Switch tabs" };
-  const undoKey = { keys: UNDO_KEY, does: "Undo the last close, or cancel the last send" };
-  const collapseKey = { keys: COLLAPSE_KEY, does: "Collapse or expand the selected row" };
-  const foldAllKey = { keys: FOLD_ALL_KEY, does: "Fold every fold on the tab, or open them all" };
-  switch (look) {
-    case "desktop":
-      return [];
-    case "terminal":
-      return [
-        switchTabs,
-        { keys: "j k", does: "Select the next or previous row" },
-        collapseKey,
-        foldAllKey,
-        undoKey,
-        ...PR_TAB_HELP_KEYS,
-        { keys: "ctrl+x tab", does: "Move focus to the line above the prompt, then the pane, then the prompt" }
-      ];
-    case "codex":
-      return [
-        switchTabs,
-        { keys: "j k \u2191 \u2193", does: "Select the next or previous row" },
-        collapseKey,
-        foldAllKey,
-        undoKey,
-        ...PR_TAB_HELP_KEYS,
-        { keys: "?", does: "Open or close help" },
-        { keys: "esc", does: "Close help, or leave a reply field" }
-      ];
-    case "omp":
-      return [
-        { keys: `tab ${tabKeys}`, does: "Switch tabs" },
-        { keys: "\u2191 \u2193 j k", does: "Move between rows, or scroll a page" },
-        { keys: "\u2191 \u2193", does: "Scroll a row taller than the panel, before moving on" },
-        { keys: "\u2190 \u2192", does: "Pick a button" },
-        { keys: "\u21B5", does: "Press the picked button" },
-        { keys: "t", does: "Reply to the selected row" },
-        collapseKey,
-        foldAllKey,
-        undoKey,
-        ...PR_TAB_HELP_KEYS,
-        { keys: "?", does: "Open or close help" },
-        { keys: "esc", does: "Close help, then the panel" }
-      ];
-    case "herdr":
-      return [
-        { keys: "\u2190 \u2192", does: "Switch tabs" },
-        { keys: "j k", does: "Select the next or previous row" },
-        { keys: "\u21B5", does: "Open the session the selected row names" },
-        { keys: "\u232B", does: "Go back to the page above" },
-        { keys: HERE_KEY, does: "On All sessions, open the inbox of the terminal you are in" },
-        collapseKey,
-        foldAllKey,
-        undoKey,
-        { keys: NOT_NOW_KEY, does: "Put away another project's open question on an empty tab" },
-        ...PR_TAB_HELP_KEYS,
-        { keys: "?", does: "Open or close help" },
-        { keys: "esc", does: "Close help, or move focus back to the agent's terminal" }
-      ];
-  }
-}
-
 // ../core/view/status-keys.ts
 var isPrLinePress = (press) => ("ref" in press);
 var GOAL_KEYS_ID = "goal";
@@ -8600,23 +8823,6 @@ function replyToClosed(ledger, p, answerMessage) {
   return record ? messages.finding(record, "typed", words) : null;
 }
 
-// ../core/view/response.ts
-var RESPONSE_MARK = "\u21B3";
-var RESPONSE_ARROW = {
-  stem: { from: [2, 1.5], to: [2, 5.3], control: [2, 7.3], corner: [4, 7.3], tip: [10, 7.3] },
-  head: { from: [7.4, 4.6], tip: [10.1, 7.3], to: [7.4, 10] },
-  stroke: 1.2
-};
-var at = ([x, y]) => `${x} ${y}`;
-var RESPONSE_ARROW_D = (({ stem, head }) => `M${at(stem.from)}L${at(stem.to)}Q${at(stem.control)} ${at(stem.corner)}L${at(stem.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(RESPONSE_ARROW);
-var responseLine = (words) => `${RESPONSE_MARK} ${words}`;
-function responseLeadCells(line) {
-  return /^(?:\S\s)?\u21B3\s/.exec(line)?.[0].length ?? 0;
-}
-function responseWords(line) {
-  return /^\u21B3\s(.*)$/s.exec(line)?.[1] ?? null;
-}
-
 // ../core/view/marks.ts
 var OPENS_MARK = "\u2197";
 var OPENED_MARK = "\u2713";
@@ -8665,6 +8871,10 @@ function withListInput(input, at) {
   const isSameRun = input !== null && (input.isOnNote || at - input.last < FOLD_QUIET_MS);
   return isSameRun ? { ...input, last: Math.max(at, input.last) } : { since: at, last: at };
 }
+var REPORT_LATE_MS = 500;
+function withReportedInput(input, at) {
+  return { ...withListInput(input, at), last: at + REPORT_LATE_MS };
+}
 function withPointerOnNote(input, isOnNote, at) {
   const { since, last } = withListInput(input, at);
   return isOnNote ? { since, last, isOnNote } : { since, last };
@@ -8692,13 +8902,16 @@ function seenFrom(at, sight) {
   const returns = (sight.timesAway ?? []).flatMap(({ to }) => to !== null && to <= at ? [to] : []);
   return Math.max(sight.shownSince, ...returns);
 }
-function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
-  const windowEndsAt = state.at + settleWindowMs;
-  const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > state.at;
-  return isTypedSince && !state.canUndo ? Math.min(lastTypedMessageAt, windowEndsAt) : windowEndsAt;
+function foldDueAt({ at, offersUndo }, lastTypedMessageAt, settleWindowMs) {
+  const windowEndsAt = at + settleWindowMs;
+  const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > at;
+  return isTypedSince && !offersUndo ? Math.min(lastTypedMessageAt, windowEndsAt) : windowEndsAt;
 }
 function isPressOutSince(pressOutSince, at) {
   return pressOutSince !== null && pressOutSince <= at;
+}
+function waitsForQuiet(dueAt, { pressOutSince, listInput, now }) {
+  return isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
 }
 function earliestOf(times) {
   const known = times.filter((t) => t !== null);
@@ -8711,8 +8924,13 @@ function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, li
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
   const isUndoShown = id !== undefined && (undoShown ?? []).includes(id);
   const isWaitingOnItsMessage = isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt;
-  const isWaiting = now < dueAt || isUndoShown || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
+  const isWaiting = now < dueAt || isUndoShown || waitsForQuiet(dueAt, { pressOutSince, listInput, now });
   return isWaitingOnItsMessage || isSeenAt(state.at, { shownSince, timesAway }) && isWaiting;
+}
+function keepsUndoSpace(state, { lastTypedMessageAt, listInput, now, settleWindowMs, pressOutSince }) {
+  const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
+  const isWaiting = now < dueAt || waitsForQuiet(dueAt, { pressOutSince, listInput, now });
+  return state.offersUndo && !state.canUndo && isWaiting;
 }
 function nextFoldAt(settled, {
   lastTypedMessageAt,
@@ -8726,7 +8944,8 @@ function nextFoldAt(settled, {
       return [dueAt];
     const quietAt = listInput === null ? null : listInput.last + FOLD_QUIET_MS;
     const isQuietLater = quietAt !== null && quietAt > now;
-    return !isSendOnItsWay(state.delivery) && isQuietLater ? [quietAt] : [];
+    const hasUndoSpace = state.offersUndo && isListInUseSince(listInput, dueAt, now);
+    return isQuietLater && (hasUndoSpace || !isSendOnItsWay(state.delivery)) ? [quietAt] : [];
   });
   return times.length > 0 ? Math.min(...times) : null;
 }
@@ -8763,227 +8982,6 @@ function runningMark(now) {
 }
 function resultGlyph(mark, now) {
   return mark.isRunning ? runningMark(now) : textMark(mark.text) || " ";
-}
-
-// ../core/domain/ask-order.ts
-var saysItStops = ({ kind, stopsWork }) => kind === "question" && stopsWork === true;
-function withStopsWork(item, stopsWork, now) {
-  if (stopsWork === undefined)
-    return item;
-  const said = { ...item, stopsWork };
-  const isChanged = saysItStops(said) !== saysItStops(item);
-  return isChanged ? { ...said, stopsWorkChangedAt: [...item.stopsWorkChangedAt ?? [], now] } : said;
-}
-function saidItStops(item, cameAt) {
-  const changes = (item.stopsWorkChangedAt ?? []).filter((at) => cameAt !== null && at >= cameAt);
-  return saysItStops(item) !== (changes.length % 2 === 1);
-}
-var compareSaidItStops = (a, b, cameAt) => Number(saidItStops(b, cameAt)) - Number(saidItStops(a, cameAt));
-var waitRank = ({ holds, stops }) => holds ? 0 : stops ? 1 : 2;
-function stoppingFirst(waits, hasStopping = waits.some((w) => w.stops)) {
-  const inOrder = hasStopping ? [...waits].sort((a, b) => waitRank(a) - waitRank(b)) : waits;
-  return inOrder.flatMap((w) => w.rows);
-}
-function isAgentStill({ presence, ledger }, now) {
-  const isWorkLeft = presence.workLeftIn === presence.turnsStarted;
-  const isHelperRunning = ledger.overview?.children.some((c) => c.kind !== "delegate" && isChildRunning(c, now)) === true;
-  return !presence.isTurnRunning && !isWorkLeft && !isHelperRunning;
-}
-var stopsAgent = (item, s, now) => saysItStops(item) && isAgentStill(s, now);
-
-// ../core/view/needs-you.ts
-function needsYouOrder(ledger, cameAt) {
-  const stoppingThenNewest = (a, b) => compareSaidItStops(a, b, cameAt) || b.turn - a.turn;
-  const oldest = (a, b) => (a.at ?? 0) - (b.at ?? 0) || a.id.localeCompare(b.id);
-  const asks = ledger.items.filter((i) => i.prAsk === undefined);
-  return {
-    questions: asks.filter((i) => i.kind === "question").sort(stoppingThenNewest),
-    tasks: asks.filter((i) => i.kind === "task").sort(stoppingThenNewest),
-    prs: ledger.items.filter((i) => i.prAsk).sort(oldest)
-  };
-}
-var askedPrs = ({ items }) => new Set(items.flatMap((i) => i.prAsk?.refs ?? []));
-var needsYouRows = ({
-  needsYou
-}) => [...needsYou.questions, ...needsYou.tasks, ...needsYou.prs];
-
-// ../core/view/rows.ts
-var OPTIONS_FOLD_AT = 5;
-var DOT = "\u2007\xB7\u2002";
-var NEEDS_YOU_GROUPS = [
-  { kind: "question", title: "Questions", list: "questions" },
-  { kind: "task", title: "Tasks", list: "tasks" },
-  { kind: "pr", title: "PRs", list: "prs" }
-];
-function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
-  const isResponse = closed.how === "answered" && closed.askedAs === undefined;
-  const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at, now, settleWindowMs);
-  return {
-    is: "settled",
-    label: outcomeLabel(closed),
-    at,
-    canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
-    offersUndo: isPressedAnswer || offersUndo(closed),
-    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
-    closedAs: closedState(closed),
-    delivery,
-    ...isResponse ? { isResponse } : {}
-  };
-}
-var isTerminalLike = (look) => look === "terminal" || look === "omp";
-var ROW_COPY = {
-  retry: "Try again",
-  goToSession: "Go to session",
-  send: "Send",
-  cancel: "Cancel",
-  newLine: "new line",
-  discard: "Discard",
-  draftKept: "Your draft is kept",
-  clickField: "Click the field to type",
-  fieldLost: "Your reply field closed. Press esc to use the keys.",
-  relevantFile: "Relevant file: ",
-  allOptions: (count) => `All ${count} options`,
-  undo: "Undo"
-};
-var STOPPED_REASON = "you stopped this session. It takes inbox messages again after you write to it.";
-function sessionKeyOf(reason, outside) {
-  return outside && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: "normal" } : null;
-}
-function isRetryRefused(reason, outside) {
-  return outside?.isSendHeld === true && reason === STOPPED_REASON;
-}
-function resumeLabel(isSending) {
-  return isSending ? "Resuming\u2026" : "Resume";
-}
-function answerDescriptionOf(ask, option) {
-  const { optionDescriptions: descriptions } = ask;
-  const description = descriptions && Object.hasOwn(descriptions, option) ? descriptions[option] ?? null : null;
-  const reason = ask.rec === option && ask.recReason ? ask.recReason : null;
-  return description === null && reason === null ? null : { option, description, reason };
-}
-function optionDescriptionsOf(item, actions) {
-  return actions.flatMap((a) => {
-    if (item === null || a.press.action !== "answer")
-      return [];
-    const described = answerDescriptionOf(item, a.press.option);
-    return described ? [{ ...described, isFolded: a.isFolded }] : [];
-  });
-}
-function optionBody(o) {
-  if (o.description === null)
-    return null;
-  if (o.reason === null)
-    return o.description;
-  return `${o.description}${/[.!?]$/.test(o.description) ? "" : "."} ${recommendedLine(o.reason)}`;
-}
-function optionReasonLine(o) {
-  return o.description === null && o.reason !== null ? recommendedLine(o.reason) : null;
-}
-var recommendedLine = (reason) => `Recommended: ${reason}`;
-function optionNote(o) {
-  return o ? optionBody(o) ?? optionReasonLine(o) : null;
-}
-function rowHandle(row) {
-  return row.number === null ? "\u2022" : `${row.number})`;
-}
-var holdsUpLineOf = (names) => names.length > 0 ? `Holds up ${names.join(", ")}` : null;
-function rowTitle(row, look) {
-  return isTerminalLike(look) && row.number !== null ? `${rowHandle(row)} ${row.title}` : row.title;
-}
-function replyHint(row, agent) {
-  return row.replyKind === "answer" ? "Your answer" : `Your reply to ${agent}`;
-}
-function actionLabel(action, fits) {
-  if (!action.isPrimary || action.isOut === true)
-    return action.label;
-  const marked = `${action.label} (recommended)`;
-  return fits && !fits(marked) ? action.label : marked;
-}
-function fieldExit(row) {
-  return row.state.is === "held" ? "discard" : "cancel";
-}
-function isWaitingRow(row) {
-  return row.state.is === "open";
-}
-function waitingCount(rows) {
-  return rows.filter((r) => r !== undefined && isWaitingRow(r) && r.type !== "dialog").length;
-}
-function isHandedOffDone(row) {
-  const f = row.feedback;
-  return row.state.is === "handedOff" && (f?.is === "done" || f?.is === "local" && f.result.state === "done");
-}
-var RUNNING_RESULT = { text: RUNNING_MARK, isRunning: true };
-var QUEUED_RESULT = { text: SUBJECT_MARKS.queued.mark, isRunning: false };
-function rowResultMark(row) {
-  if (row.state.is === "settled")
-    return settledMark(row.state);
-  const f = row.feedback;
-  if (row.state.is === "open" && f?.is === "working")
-    return RUNNING_RESULT;
-  if (row.state.is !== "handedOff" || !f)
-    return null;
-  if (f.is === "sending" || f.is === "working")
-    return RUNNING_RESULT;
-  if (f.is === "queued")
-    return QUEUED_RESULT;
-  return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : "", isRunning: false };
-}
-function openMark(row) {
-  const asksMark = row.type === "question" ? QUESTION_MARK : WAITS_ON_YOU_MARK;
-  const waitsMark = row.type === "task" ? TASK_MARK : asksMark;
-  const m = row.finding ? FINDING_GROUPS[row.finding.kind] : waitsMark;
-  return { text: m.mark, isRunning: false, tone: m.tone };
-}
-function allRows(v) {
-  return [...needsYouRows(v), ...v.findings.rows];
-}
-function sendStepOf(delivery) {
-  if (delivery === "held")
-    return "sending";
-  return delivery ?? "arrived";
-}
-function replyLine(words) {
-  return words.replace(/\s+/g, " ").trim();
-}
-function deliveryLabel(step, label) {
-  switch (step) {
-    case "sending":
-      return `Sending: ${label}`;
-    case "waiting":
-      return `Not sent until you write: ${label}`;
-    case "queued":
-      return `Queued: ${label}`;
-    case "unconfirmed":
-      return `Not confirmed: ${label}`;
-    default:
-      return label;
-  }
-}
-function responseLabel(step, words) {
-  return responseLine(deliveryLabel(step, replyLine(words)));
-}
-function settledMark({ closedAs, delivery }) {
-  if (sendStepOf(delivery) === "sending")
-    return RUNNING_RESULT;
-  if (delivery === "queued" || delivery === "waiting")
-    return QUEUED_RESULT;
-  return { text: delivery === null ? CLOSED_MARKS[closedAs] : "", isRunning: false };
-}
-function closedMarkTone(state) {
-  return state.closedAs === "handled" ? "done" : "muted";
-}
-function settledLabel(state) {
-  const step = sendStepOf(state.delivery);
-  const sent = state.reply ?? (state.isResponse ? state.label : undefined);
-  return sent === undefined ? deliveryLabel(step, state.label) : responseLabel(step, sent);
-}
-var MAX_OUTCOME_CHARS = 120;
-function shortOutcome(outcome) {
-  return cutLine(outcome, (t) => t.length <= MAX_OUTCOME_CHARS);
-}
-function outcomeLabel(c) {
-  const isReplaced = c.askedAs !== undefined && c.how !== "dismissed";
-  return isReplaced ? "Now a question in Asks" : capitalized(shortOutcome(c.outcome));
 }
 
 // ../core/view/band.ts
@@ -12684,6 +12682,39 @@ function withReplyLinks(s, links) {
   return { ...ledger, prs: linkedPrs(ledger.prs, linked.filter(isOnTab)), ...hasOthers ? { otherPrs: others } : {} };
 }
 
+// ../core/view/settled-state.ts
+function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
+  const isResponse = closed.how === "answered" && closed.askedAs === undefined;
+  const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at, now, settleWindowMs);
+  return {
+    is: "settled",
+    label: outcomeLabel(closed),
+    at,
+    canUndo: canUndoAnswer || canUndoClose(closed, at, now, settleWindowMs),
+    offersUndo: isPressedAnswer || offersUndo(closed),
+    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
+    closedAs: closedState(closed),
+    delivery,
+    ...isResponse ? { isResponse } : {}
+  };
+}
+var handOffState = (last, label, delivery, { now, settleWindowMs }) => ({
+  is: "settled",
+  label,
+  at: last.at,
+  canUndo: canCancelHeld(delivery, last.at, now, settleWindowMs),
+  offersUndo: true,
+  undoLabel: ROW_COPY.cancel,
+  delivery,
+  closedAs: "handled",
+  ...last.reply !== undefined ? { reply: last.reply } : {}
+});
+var withSentAt = (state, send) => {
+  const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : undefined;
+  return sentAt !== undefined ? { ...state, sentAt } : state;
+};
+var withUndoSpace = (state, placing) => keepsUndoSpace(state, placing) ? { ...state, keepsUndoSpace: true } : state;
+
 // ../core/view/pr-views.ts
 var PR_DISMISSED_LABEL = "Dismissed";
 var PR_MERGED_LABEL = "Merged";
@@ -12763,7 +12794,7 @@ function drawnPrs(prState, links, lastActions, placing, isOwn) {
     if (mark === null)
       return [];
     const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
-    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
+    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state: withUndoSpace(state, placing) }] : [];
   });
   return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
 }
@@ -15919,7 +15950,8 @@ var TITLE_LEVEL_PARTS = [
   "detail",
   "file",
   "prText",
-  "from"
+  "from",
+  "undo"
 ];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
@@ -16237,10 +16269,6 @@ function pointLinesOf(item, last, sending) {
 }
 
 // ../core/view/view.ts
-var withSentAt = (state, send) => {
-  const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : undefined;
-  return sentAt !== undefined ? { ...state, sentAt } : state;
-};
 function inboxView({
   ledger,
   lastActions,
@@ -16318,7 +16346,7 @@ function inboxView({
     findings: placingOn(earliestOf(findingPresses))
   };
   const deliveryOf = (last) => last && isUnconfirmedSendRunning(last, sent) ? "sending" : pendingDeliveryAt(last, now);
-  const isInPlace = (id, at, canUndo, last, sentAt) => isSettledInPlace({ at, canUndo, delivery: deliveryOf(last), ...sentAt !== undefined && { sentAt } }, findingIds.has(id) ? placingFor.findings : placingFor.needsYou, id);
+  const isInPlace = (id, at, offersUndo, last, sentAt) => isSettledInPlace({ at, offersUndo, delivery: deliveryOf(last), ...sentAt !== undefined && { sentAt } }, findingIds.has(id) ? placingFor.findings : placingFor.needsYou, id);
   const pressedSend = (c) => {
     const last = lastActions[c.id];
     return (c.how === "answered" || c.how === "done") && last?.kind === "mark" && last.at === closedAt(c) ? last : undefined;
@@ -16334,11 +16362,10 @@ function inboxView({
   };
   const replyAfter = (c) => {
     const last = lastActions[c.id];
-    return last !== undefined && isReplyAfter(c, last) && last.delivery?.state !== "failed" && !(unconfirmedReply(c) && isHeld(c)) && isInPlace(c.id, last.at, false, last) ? last : null;
+    return last !== undefined && isReplyAfter(c, last) && last.delivery?.state !== "failed" && !(unconfirmedReply(c) && isHeld(c)) && isInPlace(c.id, last.at, true, last) ? last : null;
   };
   const isPressedAnswer = (c) => c.how === "answered" && lastActions[c.id]?.kind === "mark" && lastActions[c.id]?.at === closedAt(c);
   const isOwnClose = (c) => c.how === "done" || c.how === "dismissed" || isPressedAnswer(c);
-  const isAnswerHeld = (c) => isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs);
   const isHeld = (c) => {
     const since = replies[c.id];
     const last = lastActions[c.id];
@@ -16352,52 +16379,32 @@ function inboxView({
   };
   const isPlaced = (c) => {
     const at = closedAt(c);
-    return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(c.id, at, isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs), pressedSend(c), doneSentAt(c)));
+    return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(c.id, at, isPressedAnswer(c) || offersUndo(c), pressedSend(c), doneSentAt(c)));
   };
   const placedItems = new Map(ledger.closed.filter((d) => d.item && !openIds.has(d.id) && isPlaced(d)).map((d) => [d.id, d]));
   const isFixSettled = (id) => {
     const last = lastActions[id];
     const hasLeft = isFixSent(last, sent) && !isHeldSend(last);
-    return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
+    return hasLeft && !isInPlace(id, last.at, true, last);
   };
   const placedFindings = new Map(ledger.closedFindings.filter((f) => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f]));
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
   const { questions, tasks, prs } = needsYouOrder(placed, lastCameAt({ shownSince, timesAway }));
   const numbers = questionNumbers(ledger, ledger.turn + 1);
-  const handOffState = (last, label) => ({
-    is: "settled",
-    label,
-    at: last.at,
-    canUndo: canCancelHeld(deliveryOf(last), last.at, now, settleWindowMs),
-    offersUndo: true,
-    undoLabel: ROW_COPY.cancel,
-    delivery: deliveryOf(last),
-    closedAs: "handled",
-    ...last.reply !== undefined ? { reply: last.reply } : {}
-  });
+  const handedOffState = (last, label) => handOffState(last, label, deliveryOf(last), placingFor.needsYou);
   const stateOf = (id, prAsk) => {
     const last = lastActions[id];
     const finding = last?.action === "address" ? placed.findings.find((f) => f.id === id) : undefined;
     const pressedLabel = finding ? fixLabel(finding) : last?.text;
     const isRowsOwn = !prAsk || last !== undefined && isWholePrSend(last.action);
     if (last && pressedLabel !== undefined && isRowsOwn && isHeldHandoff(last))
-      return handOffState(last, pressedLabel);
+      return handedOffState(last, pressedLabel);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
       const at = closedAt(closed);
       const reply = replyAfter(closed);
       if (reply)
-        return {
-          is: "settled",
-          label: doneLabel(reply),
-          at: reply.at,
-          canUndo: false,
-          offersUndo: true,
-          undoLabel: ROW_COPY.cancel,
-          delivery: deliveryOf(reply),
-          closedAs: closedState(closed),
-          ...reply.reply !== undefined ? { reply: reply.reply } : {}
-        };
+        return { ...handedOffState(reply, doneLabel(reply)), canUndo: false, closedAs: closedState(closed) };
       if (isHeld(closed))
         return { is: "held", label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at };
       const send = pressedSend(closed);
@@ -16405,7 +16412,7 @@ function inboxView({
       return withSentAt(state, send);
     }
     if (finding && isFixSent(last, sent))
-      return withSentAt(handOffState(last, fixLabel(finding)), last);
+      return withSentAt(handedOffState(last, fixLabel(finding)), last);
     const isOut = prAsk ? isWorkOut2(prPressesOf(id, prAsk)) : isHandedOff(last, turns);
     return isOut ? { is: "handedOff" } : { is: "open" };
   };
@@ -16413,7 +16420,9 @@ function inboxView({
   const sendingAnswers = sendingIds(sent);
   const rowOf = (row) => {
     const prAsk = row.item?.prAsk;
-    const state = stateOf(row.id, prAsk);
+    const base = stateOf(row.id, prAsk);
+    const placing = row.finding ? placingFor.findings : placingFor.needsYou;
+    const state = base.is === "settled" ? withUndoSpace(base, placing) : base;
     const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions = actionsOf(row, prAsk ? prPressesOf(row.id, prAsk) : rowPresses(row.id, last, { turns, now }, { reportedAt: row.item?.reportedAt }), state, undoOut.includes(row.id), canScrollConversation);
@@ -20545,14 +20554,6 @@ function unshownPressFeedback(kind, effects, at) {
   return sendingFeedback(at);
 }
 
-// ../core/view/settled-line.ts
-var SETTLED_RESULT_MIN_CELLS = 24;
-function settledLine(room, { button, gap, minResult }) {
-  const roomBeside = room - gap - button;
-  const isButtonUnder = roomBeside < minResult;
-  return { isButtonUnder, resultRoom: isButtonUnder ? room : roomBeside };
-}
-
 // ../core/view/span-lines.ts
 function spanLines(spans, width, limit, ellipsisAfter, measure = (text) => text.length) {
   if (spans.every((s) => !s.text) || limit < 1)
@@ -20936,9 +20937,9 @@ function lineOfRow(row, isAllShown) {
     settled: state.is === "settled" ? {
       label: settledLabel(state),
       markTint: closedMarkTone(state) === "done" ? "done" : null,
-      offersUndo: state.offersUndo,
       undo: undo ? undo.press : null,
       undoLabel: state.undoLabel,
+      keepsUndoSpace: state.keepsUndoSpace === true,
       at: state.at
     } : null,
     buttons: state.is === "settled" ? [] : rowButtons(row, plan),
@@ -21119,26 +21120,6 @@ function wholeStatus(text, mark, indent, room, paint) {
   return wrapResult(text, Math.max(10, room - indent - markCells - 1)).map((l, n) => " ".repeat(indent) + (n === 0 ? mark : " ".repeat(markCells)) + paint(l));
 }
 var AGE_CELLS = Math.max(...["just now", "10m ago", SENDING].map(cellWidth));
-var SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1;
-var SETTLED_LINE_GAP = 2;
-function settledResultLines(settled, { mark, indent, room, s }) {
-  const at = indent + visibleLength(mark);
-  const lineRoom = room - at - 1;
-  const { isButtonUnder, resultRoom } = settled.offersUndo ? settledLine(lineRoom, {
-    button: SETTLED_BUTTON_CELLS,
-    gap: SETTLED_LINE_GAP,
-    minResult: SETTLED_RESULT_MIN_CELLS
-  }) : { isButtonUnder: false, resultRoom: lineRoom };
-  const mostLines = isButtonUnder && resultRoom > 1 ? 2 : 1;
-  const cut = cutLine(settled.label, (text) => wrapResult(text, resultRoom).length <= mostLines);
-  const [first = "", ...rest] = wrapResult(cut, resultRoom);
-  const result = `${" ".repeat(indent)}${mark}${s.dim(first)}`;
-  const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : "";
-  if (!isButtonUnder)
-    return [button ? spread(result, `${button} `, room) : result];
-  const buttonAt = Math.max(0, Math.min(at, room - SETTLED_BUTTON_CELLS));
-  return [result, ...rest.map((l) => " ".repeat(at) + s.dim(l)), `${" ".repeat(buttonAt)}${button}`];
-}
 function placedStatus(line, isOpen) {
   const own = line.feedback;
   const source = own?.source ?? null;
@@ -21184,8 +21165,10 @@ function drawLine(line, isSelected, d) {
   const head = isOnTree ? `${cursor}${s.dim(line.tree === "mid" ? "\u251C\u2500" : "\u2514\u2500")} ${lead}` : ` ${" ".repeat(pad)}${cursor} ${lead}`;
   const age = line.isSending ? s.dim(SENDING) : line.age !== null && line.settled === null ? s.dim(ago(now - line.age)) : "";
   const ageCells = Math.max(AGE_CELLS, visibleLength(age)) + 3;
-  const besideAge = age ? width - ageCells : width;
-  const after = atTitle && !line.settled ? `  ${mark}${paintOf(atTitle)(atTitle.text)}` : "";
+  const isAgeKept = age !== "" || line.settled !== null && line.row !== null;
+  const besideAge = isAgeKept ? width - ageCells : width;
+  const result = line.settled ? s.dim(line.settled.label) : atTitle ? paintOf(atTitle)(atTitle.text) : null;
+  const after = result === null ? "" : `  ${mark}${result}`;
   const paintTitle = (text) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text;
     return newRowTint ? s.tint(newRowTint.tone, newRowTint.share, own) : own;
@@ -21199,23 +21182,27 @@ function drawLine(line, isSelected, d) {
   const note = line.row && openNoteLine(line.row);
   const noteAt = (at) => note ? [fit(`${" ".repeat(at)}${s.dim(note)}`, room)] : [];
   if (line.settled) {
-    const openAgeAt = line.row?.openAgeAt ?? null;
-    const heldCells = openAgeAt === null ? 0 : Math.max(AGE_CELLS, cellWidth(ago(now - openAgeAt))) + 3;
-    const space = Math.min(titleRoom > 0 ? titleRoom : width, width - visibleLength(head) - heldCells);
-    const title = cutLine(line.title, (text) => cellWidth(text) <= space);
-    const heading = head + paintTitle(title);
+    const { undo, undoLabel, keepsUndoSpace, label } = line.settled;
     const at = visibleLength(head) - visibleLength(gutter);
-    const under = settledResultLines(line.settled, { mark, indent: at, room, s });
-    const result = room < SETTLED_BUTTON_CELLS ? under : under.map((l) => gutter + l);
+    const space = titleRoom > 0 ? titleRoom : width;
+    const isBeside = cellWidth(line.title) + visibleLength(after) <= space;
+    const [title = "", ...restOfTitle] = isRowLine ? titleLines(line.title, space, Math.max(1, room - at - 1), COLLAPSED_TITLE_LINES) : [cutLine(line.title, (text) => cellWidth(text) <= space)];
+    const heading = head + paintTitle(title) + (isBeside ? after : "");
+    const button = `${UNDO_KEY} ${undoLabel}`;
+    const buttonAt = Math.max(0, Math.min(at, room - cellWidth(button)));
+    const under = [
+      ...restOfTitle.map((l) => " ".repeat(at) + paintTitle(l)),
+      ...isBeside ? [] : wholeStatus(label, mark, at, room, s.dim),
+      ...undo ? [" ".repeat(buttonAt) + s.dim(button)] : keepsUndoSpace ? [""] : []
+    ];
+    const result = room < cellWidth(button) ? under : under.map((l) => gutter + l);
     if (line.feedback) {
       const paint = feedbackPaint(line.feedback.tone, s);
-      const limit = MIN_BODY_LINES - 1 - under.length;
-      const cells = room - at - 1;
-      const compact = cells < 10 || wrapResult(line.feedback.text, cells).length > limit;
-      if (compact)
-        result.push(...indented(line.feedback.text, 0, width, limit, paint));
+      const isNarrow = room - at - 1 < 10;
+      if (isNarrow)
+        result.push(...indented(line.feedback.text, 0, width, Infinity, paint));
       else
-        result.push(...indented(line.feedback.text, at, room, limit, paint).map((l) => gutter + l));
+        result.push(...indented(line.feedback.text, at, room, Infinity, paint).map((l) => gutter + l));
     }
     if (age && titleRoom < 1)
       return [heading, ...result, age];
@@ -22025,9 +22012,9 @@ function prEntries(screen, ui, now) {
           settled: {
             label: settledLabel(state),
             markTint: null,
-            offersUndo: state.offersUndo,
             undo: state.canUndo ? { action: "pr-undo", ref: pr.ref } : null,
             undoLabel: state.undoLabel,
+            keepsUndoSpace: state.keepsUndoSpace === true,
             at: state.at
           }
         }
@@ -23820,7 +23807,7 @@ function updateRemoteViewer(leases, update, now) {
   const seenAt = Math.min(now, update.seenAt ?? 0);
   const seen = active ? { ...sameView ? previous?.shownRows : {}, ...Object.fromEntries(update.shownRows.map((id) => [id, seenAt])) } : {};
   const shownRows = Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 256));
-  const listInput = active && update.listActive ? withListInput(sameGeneration ? previous?.listInput ?? null : null, now) : sameGeneration ? previous?.listInput ?? null : null;
+  const listInput = active && update.listActive ? withReportedInput(sameGeneration ? previous?.listInput ?? null : null, now) : sameGeneration ? previous?.listInput ?? null : null;
   const viewer = {
     generation: update.generation,
     sequence: update.sequence,
