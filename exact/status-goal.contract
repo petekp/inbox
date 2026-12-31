@@ -1,0 +1,103 @@
+use StatusSince from "./model.contract"
+use RowPoints from "./points-model.contract"
+use VisualPr from "./visual.contract"
+use GoalBarView from "./goal-bar.contract"
+use ShownDetails, ShownName, ShownSuggestion, StatusBlock, hasGoalBlock from "./status-blocks.contract"
+use StatusHeading from "./status-heading.contract"
+use StatusRowView from "./status-row.contract"
+use StatusSummary from "./status-summary.contract"
+use SuggestedChoices from "./suggested-goals.contract"
+use rowEntry, rowExit, rowLayout, rowPanelEntry, rowSettledEntry from "./motion.contract"
+
+// One block of the Status page. The name and the steps are the same elements in both forms, so a suggestion that is started,
+// and a goal that is undone, leave them in place while the parts of one form fade out and those of the other fade in.
+component StatusGoal
+  props
+    block: StatusBlock
+    isFirst: bool
+    opens: VisualPr[]
+    note: StatusSince
+    onNoteHover: action
+    compact: bool
+    prefix: string
+    reduced: bool
+    onAction: action
+    onItem: action
+    holds: bool
+    openAsk: string
+    opening: bool
+    waits: bool
+    replyArriving: bool
+    optionsShown: string[]
+    guarded: bool
+    isListGliding: bool
+    session: string
+    disconnected: bool
+    localActive: bool
+    rowPoints: RowPoints[]
+    submittedKey: string
+    isSendingRow: bool
+    isBarShown: bool
+    isContinueOut: bool
+    tintedRows: string[]
+    onChoose: action
+    onLocal: action
+    replyRow: string
+    sendLabel: string
+    discardLabel: string
+    replyText: string
+    canSend: bool
+    replyMessage: string
+    onEdit: action
+    onDiscard: action
+    onCancel: action
+    onFieldLeft: action
+    onSend: action
+  derive page = block.page
+  derive pending = block.isPending
+  derive readOnly = block.isReadOnly
+  derive isSuggested = block.form == "suggested"
+  derive isGoal = block.form == "goal"
+  derive label = isSuggested ? page.statusSuggested.label : isGoal ? page.statusLabel : ""
+  derive name = isSuggested ? page.statusSuggested.text : isGoal ? page.statusTitle : ""
+  derive isNameBold = isSuggested or page.statusHasGoal
+  derive headingActions = isGoal or page.statusLabel == "" ? page.statusHeadingActions : []
+  derive showsBar = page.statusSegments.length > 0 and isBarShown
+  derive hasSummary = page.statusSummary != "" or page.statusStop.key != "" or page.statusStop.note != "" or note.title != ""
+  derive hasGoalDetails = isGoal and (showsBar or page.statusNotes.length > 0 or page.statusDetail != "" or hasSummary)
+  derive suggestions = isSuggested ? [ShownSuggestion(goals=page.statusSuggested, isPending=pending, isReadOnly=readOnly, isNew=block.isChanged)] : []
+  derive details = hasGoalDetails ? [ShownDetails(page=page, note=note, showsBar=showsBar, isNew=block.isChanged)] : []
+  derive names = name != "" ? [ShownName(id=(isSuggested ? page.statusSuggested.nameId : page.statusNameId), text=name, isBold=isNameBold, isNew=block.isNameNew)] : []
+  derive spaceBelow = isSuggested and not hasGoalBlock(page, note) ? 6 : 0
+  derive spaceAbove = isFirst ? 4 : page.statusLabel != "" ? 22 : 6
+  view
+    column gap=0 padding-bottom=spaceBelow -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+      if isSuggested or isGoal
+        column padding=`${spaceAbove}px 16px 0 16px` gap=6
+          if label != ""
+            StatusHeading(label=label, form=block.form, isChanged=block.isChanged, mark=(isGoal ? page.statusMark : ""), color=(isGoal ? page.statusMarkColor : "ink.muted"), isMet=(isGoal and page.statusIsMet), actions=headingActions, compact=compact, pending=pending, readOnly=readOnly, saving=block.isSaving, reduced=reduced, onItem=onItem)
+          column padding-left=(isGoal and page.statusMark != "" ? 24 : 0) gap=0
+            if isGoal and page.statusError != ""
+              text page.statusError padding-bottom=4 color="tone.needsYou" -exact-layout-transition=rowLayout(reduced, holds)
+            for n in names key=n.id
+              text n.text font-size=15 line-height="24px" font-weight=(n.isBold ? 600 : 400) color=(n.isBold ? "ink.primary" : "ink.muted") testId=(isSuggested ? "suggested-goal" : "") animation=rowSettledEntry(reduced, n.isNew) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+            // What leaves takes its place from its parent, so each part that comes and goes has one that stays.
+            column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
+              for shown in suggestions key="suggested"
+                text shown.goals.evidence padding-top=4 color="ink.muted" testId="suggested-evidence" animation=rowPanelEntry(reduced, shown.isNew, waits) -exact-exit-animation=rowExit(reduced)
+              for shown in details key="details"
+                column gap=4 padding-top=(names.length > 0 ? 4 : 0) animation=rowPanelEntry(reduced, shown.isNew, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                  if shown.showsBar
+                    column animation=rowEntry(reduced, block.isBarNew, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                      GoalBarView(segments=shown.page.statusSegments, label=shown.page.statusBarLabel, reduced=reduced)
+                  for n in shown.page.statusNotes key=n.kind
+                    text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced, holds)
+                  if shown.page.statusDetail != ""
+                    text shown.page.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced, holds)
+                  StatusSummary(summary=shown.page.statusSummary, stop=shown.page.statusStop, note=shown.note, isNoteHeld=(shown.page.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+      column gap=0 animation=rowPanelEntry(reduced, block.isNew, waits) -exact-layout-transition=rowLayout(reduced, holds)
+        for s in block.rows key=s.id
+          StatusRowView(s=s, opens=opens, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : page.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+      column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
+        for shown in suggestions key="suggested"
+          SuggestedChoices(suggested=shown.goals, isNew=shown.isNew, waits=waits, compact=compact, pending=shown.isPending, readOnly=shown.isReadOnly, reduced=reduced, onAction=onAction, onItem=onItem)

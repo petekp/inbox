@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { startSuggestion } from '../../core/domain/goal-suggestions'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { isRemoteCommandPress } from '../../core/remote/remote-press'
 import { isMcpPress } from '../../core/view/mcp-tab'
@@ -56,9 +57,9 @@ test('with no goal the snapshot leads with the best suggestion and hides the emp
   expect(snapshot.statusSuggested).toMatchObject({
     label: 'Suggested next',
     text: RESTART,
-    steps: ['Layout saved', 'Layout restored'],
     othersLabel: 'Or',
   })
+  expect(snapshot.statusSuggested.steps.map(s => s.title)).toEqual(['Layout saved', 'Layout restored'])
   expect(snapshot.statusSuggested.actions.map(a => [a.label, a.disabled])).toEqual([
     ['Start this', false],
     ['Edit', false],
@@ -119,4 +120,21 @@ test('Edit sets the goal with the suggestion it came from, and Something else…
   expect(isRemoteCommandPress({ ...edit, text: 'Glances come back' })).toBe(true)
   expect(isMcpPress({ ...edit, text: 'Glances come back' })).toBe(true)
   expect(isRemoteCommandPress({ action: 'type', id: 'i1', text: 'Yes', from: RESTART })).toBe(false)
+})
+
+test('Undo of a goal that was started again is a new press', async () => {
+  const undoOf = async (startedAt: number) => {
+    const state = withNoGoal(1)
+    const { overview } = state.ledger
+    const suggestion = overview?.suggestions?.[0]
+    if (!overview || !suggestion) throw new Error('the fixture session has no suggestion')
+    state.ledger.overview = startSuggestion(overview, suggestion, startedAt)
+    const { snapshot } = await project(state)
+    return snapshot.statusHeadingActions.find(a => a.label === 'Undo')?.key ?? ''
+  }
+
+  const first = await undoOf(NOW - 2000)
+  expect(first).not.toBe('')
+  expect(await undoOf(NOW - 2000)).toBe(first)
+  expect(await undoOf(NOW - 1000)).not.toBe(first)
 })

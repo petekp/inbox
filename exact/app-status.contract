@@ -147,31 +147,6 @@ members App
     if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${listRoute}` and not frame(target).unavailable and not frame(target).provisional
       bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
-  derive isGoalFieldUnedited = replyVisible and replyIsGoal and not replyWaiting and draft == activeDraft.start
-  // The host confirms a typed goal before this page shows it. The field stays until it does, or for a second at most.
-  state hasGoalWaited = false
-  derive isGoalUnshown = savesGoal and hasConfirmedReceipt and hostHasNotApplied and inbox.statusTitle != submittedText and not hasGoalWaited
-  task goalUnshown when isGoalUnshown key=receipt.id
-    after(1, readSavedGoal)
-  task goalWaited when isGoalUnshown key=receipt.id
-    after(1000, stopGoalWait)
-  action readSavedGoal
-    refresh inbox
-  action stopGoalWait
-    hasGoalWaited = true
-  // A goal press closes a goal field that nobody has edited.
-  action pressOverGoalField(key: string)
-    let nextDrafts = drafts.filter(d => d.id != replyId)
-    interaction = interaction + 1
-    foldError = ""
-    clearHeldReply(replyId)
-    queuedReply = ""
-    drafts = nextDrafts
-    send stored = discardDraft(replyId, nextDrafts)
-    replyId = ""
-    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
-    navigationRevision = navigationRevision + 1
-    pressOnRow(key, "goal")
   action statusAction(item: StatusAction)
     let row = item.action == "type-choice" ? item.target : "goal"
     let canPressStatus = not disconnected and not inbox.readOnly and not item.disabled and item.key != ""
@@ -182,7 +157,9 @@ members App
       let id = `${inbox.key}:${row}`
       let kept = draftFor(drafts, id)
       let isEdited = kept.text != kept.start
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=(row == "goal" ? "Goal" : choiceTitle(inbox, row)), key=(row == "goal" ? inbox.statusGoalKey : item.key), version="", start=item.text, text=isEdited ? kept.text : item.text)])
+      // Words that are on their way are done with once they arrive, unless the field that holds them is a newer one.
+      let isSentGoal = submittedDraft == id or recovery.typedGoals.filter(q => q.draft == id).length > 0
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=(isSentGoal ? kept.revision + 1 : kept.revision), id=id, row=row, session=inbox.key, title=(row == "goal" ? "Goal" : choiceTitle(inbox, row)), key=(row == "goal" ? inbox.statusGoalKey : item.key), version="", start=item.text, text=isEdited ? kept.text : item.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id

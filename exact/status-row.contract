@@ -121,6 +121,8 @@ component StatusRowView
   derive openFailure = match first(opens.filter(v => v.localFailed and s.numbers.map(n => n.row).includes(v.id))) { case some(v) => v.localText, case none => "" }
   derive parentX = (s.depth - 1) * 24 + 7
   derive armY = s.padTop + 10
+  derive isLooseStep = s.kind == "step" and s.branch == "" and not s.hasChildren and s.jointBeside == ""
+  derive stepLayout = isLooseStep ? rowLayout(reduced, holds) : "none"
   derive nameColor = s.kind == "ask" ? s.color : s.level == "faint" ? "ink.faint" : s.isMutedName ? "ink.muted" : "ink.primary"
   view
     column id=`${prefix}-status-${s.id}` testId=`status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) overflow=(s.ask != "" ? "hidden" : "visible")
@@ -131,7 +133,7 @@ component StatusRowView
       if s.spaceAbove > 0
         box height=s.spaceAbove
       if s.kind == "part"
-        row padding-top=s.padTop padding-bottom=s.padBottom gap=8 align-items="center"
+        row position="relative" padding-top=s.padTop padding-bottom=s.padBottom gap=8 align-items="center" -exact-layout-transition=rowLayout(reduced, holds)
           if s.title != ""
             text s.title font-weight=(s.bold ? 600 : 400) color="ink.primary"
           box flex=1 height=1 background-color="surface.soft"
@@ -150,7 +152,7 @@ component StatusRowView
             case none
               text s.title color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.muted")
       else
-        row position="relative" padding-top=s.padTop padding-bottom=s.padBottom
+        row position="relative" padding-top=s.padTop padding-bottom=s.padBottom -exact-layout-transition=stepLayout
           if s.hasChildren
             box position="absolute" left=(indent + 7) top=(armY + trunkClear()) bottom=0 border-left="1px solid tree.status"
           if s.branch == "mid" or s.branch == "last"
@@ -170,7 +172,7 @@ component StatusRowView
           if s.jointBeside.includes(",4,")
             box position="absolute" left=103 top=0 bottom=0 border-left="1px solid tree.status"
 
-          row margin-left=indent gap=8 align-items="start" flex=1 min-width=0
+          row margin-left=indent gap=8 align-items="start" flex=1 min-width=0 -exact-layout-transition=stepLayout
             column width=16 padding-top=(s.mark == "□" ? 4 : s.mark == "?" or s.mark == "!" ? 2 : 6) align-items="center"
               if s.mark != "" or s.running
                 MarkGlyph(mark=s.mark, color=s.color, running=s.running, reduced=reduced, size=(s.mark == "□" ? 13 : 8))

@@ -305,6 +305,8 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
       sendLabel: 'Send',
       discardLabel: 'Discard',
       statusGoalHint: '',
+      statusGoalId: 'goal',
+      statusNameId: 'name',
       statusGoalKey: '',
       statusSubmitLabel: '',
       statusLabel: '',

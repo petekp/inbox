@@ -1,19 +1,15 @@
 use Inbox, StatusSince from "./model.contract"
 use RowPoints from "./points-model.contract"
 use VisualPr from "./visual.contract"
-use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
-use GoalBarView from "./goal-bar.contract"
-use StatusRowView from "./status-row.contract"
 use isEmptyStatus from "./project-list.contract"
-use StatusHeading from "./status-heading.contract"
-use StatusSummary from "./status-summary.contract"
-use SuggestedGoalsView from "./suggested-goals.contract"
-use rowEntry, rowExit, rowLayout from "./motion.contract"
+use StatusBlock from "./status-blocks.contract"
+use StatusGoal from "./status-goal.contract"
 
 component StatusPane
   props
     inbox: Inbox
+    blocks: StatusBlock[]
     opens: VisualPr[]
     note: StatusSince
     onNoteHover: action
@@ -40,7 +36,6 @@ component StatusPane
     isGoalSending: bool
     isGoalSettling: bool
     isBarShown: bool
-    isBarArriving: bool
     isContinueOut: bool
     tintedRows: string[]
     onChoose: action
@@ -59,6 +54,8 @@ component StatusPane
   derive readOnly = inbox.readOnly or not inbox.connected or isGoalSending
   // The goal's field says itself that its text is being sent, until it closes.
   derive showsSaving = isGoalSending and not isGoalSettling and replyRow != "goal"
+  // The press goes with the page it was made on, so what leaves does not brighten first.
+  derive drawnBlocks = blocks.map((b, bi) => StatusBlock(b, isPending=pending, isReadOnly=readOnly, isSaving=showsSaving and bi == 0))
   view
     if isEmptyStatus(inbox)
       column padding="36px 24px" gap=8 align-items="center"
@@ -72,25 +69,5 @@ component StatusPane
               ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and readOnly)), held=pending, dimmed=false, testId=`status-empty-${a.action}`, onPress=onItem(a))
     else
       column gap=0 padding-top=2
-        column padding="4px 16px 0 16px" gap=6
-          if inbox.statusSuggested.label != ""
-            column padding-bottom=(inbox.statusLabel != "" ? 16 : 0)
-              SuggestedGoalsView(suggested=inbox.statusSuggested, headingActions=(inbox.statusLabel != "" ? [] : inbox.statusHeadingActions), compact=compact, pending=pending, readOnly=readOnly, saving=showsSaving, reduced=reduced, holds=holds, onAction=onAction, onItem=onItem)
-          if inbox.statusLabel != ""
-            StatusHeading(label=inbox.statusLabel, mark=inbox.statusMark, color=inbox.statusMarkColor, isMet=inbox.statusIsMet, actions=inbox.statusHeadingActions, compact=compact, pending=pending, readOnly=readOnly, saving=(showsSaving and inbox.statusSuggested.label == ""), reduced=reduced, onItem=onItem)
-          column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
-            if inbox.statusError != ""
-              text inbox.statusError color="tone.needsYou" -exact-layout-transition=rowLayout(reduced, holds)
-            if inbox.statusTitle != ""
-              text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted") -exact-layout-transition=rowLayout(reduced, holds)
-            if inbox.statusSegments.length > 0 and isBarShown
-              column animation=rowEntry(reduced, isBarArriving, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
-                GoalBarView(segments=inbox.statusSegments, label=inbox.statusBarLabel, reduced=reduced)
-            for n in inbox.statusNotes key=n.kind
-              text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced, holds)
-            if inbox.statusDetail != ""
-              text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced, holds)
-            StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, note=note, isNoteHeld=(inbox.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
-        column gap=0 -exact-layout-transition=rowLayout(reduced, holds)
-          for s in inbox.statusRows key=s.id
-            StatusRowView(s=s, opens=opens, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+        for b, bi in drawnBlocks key=b.id
+          StatusGoal(block=b, isFirst=(bi == 0), opens=opens, note=note, onNoteHover=onNoteHover, compact=compact, prefix=prefix, reduced=reduced, onAction=onAction, onItem=onItem, holds=holds, openAsk=openAsk, opening=opening, waits=waits, replyArriving=replyArriving, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isBarShown=isBarShown, isContinueOut=isContinueOut, tintedRows=tintedRows, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)

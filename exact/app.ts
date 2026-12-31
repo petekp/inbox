@@ -31,6 +31,7 @@ import {
   changeFolds,
   planConnection,
 } from './client-shared.js'
+import { withDrawnGoals } from './client-goal-blocks'
 import { expectPdf, localEffects, previewPathOf, showFile } from './client-local-work'
 import { loadPointPicture, loadPoints, savePoints } from './client-points'
 import { knownProjects, knownVersions, withKnownProjects } from './client-projects'
@@ -349,7 +350,7 @@ const sources: Sources = {
     if (value.connected) helperNow = value.serverNow
     if (value.connected && visit.since === 0) visit.since = value.serverNow
     expectPdf(native, [...value.asks, ...value.findings, ...value.projects.flatMap(p => p.rows)])
-    return value
+    return withDrawnGoals(session, value)
   },
   press: async ([session, key, text, row, draft, previousId, undo, revision], _store, storage) => {
     let prepared: Awaited<ReturnType<typeof prepareSubmission>>

@@ -494,6 +494,8 @@ export function projectScopedSnapshot(input: {
     prsBadge: tabBadge('prs', tabCounts) ?? '',
     foldPlans: [{ tab: 'status', statusFolds: scopedStatusFolds(statusTree), openAtFirst: [], rows: [], records: [] }],
     statusGoalHint: '',
+    statusGoalId: 'goal',
+    statusNameId: 'name',
     statusGoalKey: '',
     statusSubmitLabel: '',
     statusLabel: scopeName,

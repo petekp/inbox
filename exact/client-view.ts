@@ -130,11 +130,42 @@ function isStatusAction(value: unknown): boolean {
     typeof value.disabled === 'boolean'
   )
 }
+function isStatusLine(row: unknown): boolean {
+  return (
+    record(row) &&
+    strings(row, [
+      'id',
+      'title',
+      'detail',
+      'mark',
+      'kind',
+      'color',
+      'was',
+      'merged',
+      'stall',
+      'stallColor',
+      'level',
+      'branch',
+      'jointBeside',
+      'owner',
+      'ownerColor',
+      'failure',
+    ]) &&
+    ['depth', 'padTop', 'padBottom', 'spaceAbove', 'changedAt', 'nameRoom'].every(k => typeof row[k] === 'number') &&
+    ['bold', 'running', 'isMutedName', 'hasChildren', 'foldOpen'].every(k => typeof row[k] === 'boolean') &&
+    list(row.seen, id => typeof id === 'string') &&
+    list(row.actions, isStatusAction) &&
+    list(
+      row.numbers,
+      n => record(n) && strings(n, ['text', 'title', 'row', 'key', 'version', 'pendingText', 'opening']),
+    )
+  )
+}
 function isSuggestedGoals(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['label', 'text', 'evidence', 'stepMark', 'othersLabel']) &&
-    list(value.steps, step => typeof step === 'string') &&
+    strings(value, ['id', 'nameId', 'label', 'text', 'evidence', 'othersLabel']) &&
+    list(value.steps, isStatusLine) &&
     list(value.actions, isStatusAction) &&
     list(value.others, isStatusAction)
   )
@@ -170,6 +201,8 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'sendLabel',
       'discardLabel',
       'statusGoalHint',
+      'statusGoalId',
+      'statusNameId',
       'statusGoalKey',
       'statusSubmitLabel',
       'statusBarLabel',
@@ -280,39 +313,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     list(value.findings, isRow) &&
     list(value.askGroups, isGroup) &&
     list(value.findingGroups, isGroup) &&
-    list(
-      value.statusRows,
-      row =>
-        record(row) &&
-        strings(row, [
-          'id',
-          'title',
-          'detail',
-          'mark',
-          'kind',
-          'color',
-          'was',
-          'merged',
-          'stall',
-          'stallColor',
-          'level',
-          'branch',
-          'jointBeside',
-          'owner',
-          'ownerColor',
-          'failure',
-        ]) &&
-        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'changedAt', 'nameRoom'].every(
-          k => typeof row[k] === 'number',
-        ) &&
-        ['bold', 'running', 'isMutedName', 'hasChildren', 'foldOpen'].every(k => typeof row[k] === 'boolean') &&
-        list(row.seen, id => typeof id === 'string') &&
-        list(row.actions, isStatusAction) &&
-        list(
-          row.numbers,
-          n => record(n) && strings(n, ['text', 'title', 'row', 'key', 'version', 'pendingText', 'opening']),
-        ),
-    )
+    list(value.statusRows, isStatusLine)
   )
 }
 export function isReceipt(value: unknown): value is Result<'press'> {
