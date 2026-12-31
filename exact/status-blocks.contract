@@ -48,6 +48,7 @@ fn namePart(id: string, name: string): string = `status name ${id} ${name}`
 fn barPart(id: string): string = `status bar ${id}`
 fn linePart(id: string, row: string): string = `status line ${id} ${row}`
 fn lineParts(id: string, rows: StatusLine[]): string[] = rows.map(r => linePart(id, r.id))
+fn isBlockPart(part: string): bool = ["block", "form", "name", "bar", "line"].filter(k => part.startsWith(`status ${k} `)).length > 0
 fn goalForm(inbox: Inbox): string = inbox.statusLabel != "" ? "goal" : "headless"
 fn suggestedParts(inbox: Inbox): string[] = inbox.statusSuggested.text == "" ? [] : [blockPart(inbox.statusSuggested.id), formPart(inbox.statusSuggested.id, "suggested"), namePart(inbox.statusSuggested.id, inbox.statusSuggested.nameId)].concat(lineParts(inbox.statusSuggested.id, inbox.statusSuggested.steps))
 fn goalParts(inbox: Inbox, note: StatusSince): string[] = not hasGoalBlock(inbox, note) ? [] : [blockPart(inbox.statusGoalId), formPart(inbox.statusGoalId, goalForm(inbox)), namePart(inbox.statusGoalId, inbox.statusNameId)].concat(lineParts(inbox.statusGoalId, goalRows(inbox.statusRows)))

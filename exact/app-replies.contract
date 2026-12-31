@@ -209,7 +209,6 @@ members App
       submittedRow = row
       savesGoal = false
       closedGoalDraft = ""
-      refusedGoalDraft = ""
       submittedRevision = 0
       pressError = ""
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)

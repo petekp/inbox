@@ -246,7 +246,7 @@ export async function projectInbox(
             binding,
             version: versions.get('goal') ?? '',
             goalSetAt: [overview?.goal?.setAt ?? null, overview?.undoneGoals?.at(-1)?.setAt ?? null],
-            goalPressedAt: state.lastActions.goal?.at ?? null,
+            goalPressedAt: [state.lastActions.goal?.at ?? null, overview?.goalRemoved?.removedAt ?? null],
             allowed,
             actions: remoteActions,
           },

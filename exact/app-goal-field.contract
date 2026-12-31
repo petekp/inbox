@@ -1,4 +1,4 @@
-use Draft, Place from "./model.contract"
+use Draft, Place, draftFor from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 // The goal's field from its press until the page shows the goal, and the goal's bar, which the field takes the place of.
@@ -27,11 +27,20 @@ members App
       replyId = ""
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
       navigationRevision = navigationRevision + 1
-  // The person has read that the goal changed, so Save then replaces the goal the page shows.
+  // A typed goal the host refused because the goal had changed. The refusal says so, so Save then replaces the goal that the page shows next, and only that one.
   state refusedGoalDraft = ""
-  derive isGoalReplaceable = activeDraft.key == inbox.statusGoalKey or activeDraft.id == refusedGoalDraft
+  derive refusedGoal = draftFor(drafts, refusedGoalDraft)
+  derive isNewGoalShown = matchingInbox and refusedGoal.session == selectedSession and inbox.statusGoalKey != "" and refusedGoal.key != inbox.statusGoalKey
+  task goalRefusalRead when refusedGoalDraft != "" and (refusedGoal.id == "" or isNewGoalShown)
+    after(1, readGoalRefusal)
+  action readGoalRefusal
+    if refusedGoal.id != "" and isNewGoalShown
+      let nextDrafts = drafts.map(d => d.id == refusedGoalDraft ? Draft(d, key=inbox.statusGoalKey) : d)
+      drafts = nextDrafts
+      send stored = saveDrafts(nextDrafts)
+    refusedGoalDraft = ""
   action goalSendFailed
-    refusedGoalDraft = savesGoal ? submittedDraft : ""
+    refusedGoalDraft = savesGoal and receipt.state == "stale" ? submittedDraft : ""
     if isGoalFieldClosed and submittedSession == selectedSession and replyId == ""
       replyId = submittedDraft
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=submittedDraft)])

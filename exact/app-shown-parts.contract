@@ -1,9 +1,11 @@
 use idsKey, terminalReceipt from "./model.contract"
-use hasSettled, statusBlockParts, statusBlocks from "./status-blocks.contract"
+use hasSettled, isBlockPart, statusBlockParts, statusBlocks from "./status-blocks.contract"
 
 // A part's name starts with its session and the tab that draws it, or `any` when every tab does.
 fn isOnPage(part: string, session: string, tab: string): bool = part.startsWith(`${session} any `) or part.startsWith(`${session} ${tab} `)
 fn isElsewhere(part: string, session: string, tab: string): bool = part.startsWith(`${session} `) and not isOnPage(part, session, tab)
+// A part of another tab stays settled while it is out of sight. The Status page's blocks are read on every tab, so one that is gone is known to be gone.
+fn staysSettled(part: string, session: string, tab: string, isRead: bool): bool = isElsewhere(part, session, tab) and not (isRead and isBlockPart(part.slice(session.length + 1)))
 
 // The parts of a page that open and close apart from the motion frame's rows. A part that leaves holds the boxes under it
 // in place until it has faded out, and a part that arrives waits for its space.
@@ -57,9 +59,9 @@ members App
     hasHeld = holds
     drawnParts = shownParts
     // A Status page that has just opened is settled at once, so what a press then brings waits for its space.
-    settledParts = settledParts.filter(p => shownParts.includes(p) or isElsewhere(p, selectedSession, nav.tab)).concat(hasSettledStatus ? [] : blockParts.map(p => `${selectedSession} ${p}`))
+    settledParts = settledParts.filter(p => shownParts.includes(p) or staysSettled(p, selectedSession, nav.tab, matchingInbox)).concat(hasSettledStatus ? [] : blockParts.map(p => `${selectedSession} ${p}`))
   task partsSettled when hasHeld or arrivingParts.length > 0 key=partsKey
     after(600, noteSettledParts)
   action noteSettledParts
     hasHeld = false
-    settledParts = settledParts.filter(p => isElsewhere(p, selectedSession, nav.tab) and not shownParts.includes(p)).concat(shownParts)
+    settledParts = settledParts.filter(p => staysSettled(p, selectedSession, nav.tab, matchingInbox) and not shownParts.includes(p)).concat(shownParts)
