@@ -30,8 +30,9 @@ const endedPid = (): number => {
 }
 
 function heldWatches(t: TestContext) {
-  const changed = new Map<string, () => void>()
-  const held = t.mock.method(fs, 'watch', (folder: string, _options: object, onChange: () => void) => {
+  type OnChange = (event: 'rename' | 'change', file: string) => void
+  const changed = new Map<string, OnChange>()
+  const held = t.mock.method(fs, 'watch', (folder: string, _options: object, onChange: OnChange) => {
     changed.set(folder, onChange)
     return Object.assign(new EventEmitter(), { close: () => changed.delete(folder) })
   })
@@ -265,7 +266,7 @@ test('the server applies a press left from an earlier Codex process once the sum
   await summaryOnWrite(env, dir, Date.now, process.pid, null, quiet)?.(await readState(dir, 's1'))
   const summaryChanged = watches.get(join(stateHome, 'inbox', 'summaries'))
   if (!summaryChanged) throw new Error('the summaries folder is not watched')
-  summaryChanged()
+  summaryChanged('rename', 'codex-s1.json')
   for (let tries = 0; tries < 100 && (await readdir(folder)).length > 0; tries++)
     await new Promise(resolve => setTimeout(resolve, 50))
   following.stop?.()

@@ -4,6 +4,7 @@ import { pointsButton, pointsLabel } from '../../core/view/points-page'
 import { actionLabel } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
+import { sessionButtons } from '../src/blocks'
 import type { LookUi } from '../src/draw'
 
 const labelOf = (k: PlannedKey) => (k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action))
@@ -22,7 +23,7 @@ export function plannedLabels(ui: LookUi, view: SessionView, row: RowView): stri
   return [
     ...options.map(o => actionLabel(o.action)),
     ...results.map(labelOf),
-    ...(sessionKey ? [sessionKey.label] : []),
+    ...sessionButtons(row.id, sessionKey).map(b => b.label),
     ...[...keys, ...more].flatMap(keyLabels),
   ]
 }
