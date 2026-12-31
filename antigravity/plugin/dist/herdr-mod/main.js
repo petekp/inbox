@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-30T22:27:13.264Z. 1375547 characters follow.
+// Built at 2026-12-31T01:03:13.452Z. 1363369 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -9666,35 +9666,6 @@ function scopedRowOrigin(host, shownAgent, localHost) {
     parts.push(host.trim());
   return parts.length > 0 ? parts.join(" · ") : null;
 }
-function scopedNodeTitle(node, scope, localHost) {
-  const name = sessionDisplayName(node.sessionName);
-  if (scope?.kind === "session")
-    return name;
-  const origin = scopedRowOrigin(node.host, node.shownAgent, localHost);
-  return origin ? `${name} (${origin})` : name;
-}
-function isQuietStatusNode(node) {
-  if (node.isUnread || node.state === "running" || node.state === "waiting" || node.state === "unreachable") {
-    return false;
-  }
-  if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {
-    return false;
-  }
-  if (node.delegates.some((d) => d.status !== "finished"))
-    return false;
-  return node.children.every(isQuietStatusNode);
-}
-function partitionStatusNodes(nodes) {
-  const active = [];
-  const quiet = [];
-  for (const node of nodes) {
-    if (isQuietStatusNode(node))
-      quiet.push(node);
-    else
-      active.push(node);
-  }
-  return { active, quiet };
-}
 
 // ../core/view/scoped-plan.ts
 var scopedAskId = (row) => `scoped:${row.key}`;
@@ -10202,46 +10173,6 @@ function groupScopedAsks(asks, scope, showsResumeResult = false) {
   }
   return groups;
 }
-function groupScopedFindings(findings, scope) {
-  const byDomain = new Map;
-  for (const row of findings) {
-    const { id, label, direct, sessionKey } = scopedGroupKey(row, scope, "Findings");
-    let entry = byDomain.get(id);
-    if (!entry) {
-      entry = { label, direct, sessionKey, hasIssue: false, latestIssueAt: 0, latestAt: 0, rows: [] };
-      byDomain.set(id, entry);
-    }
-    if (row.finding.kind === "issue") {
-      entry.hasIssue = true;
-      if (row.finding.at > entry.latestIssueAt)
-        entry.latestIssueAt = row.finding.at;
-    }
-    if (row.finding.at > entry.latestAt)
-      entry.latestAt = row.finding.at;
-    entry.rows.push(row);
-  }
-  const sorted = [...byDomain.entries()].sort(([, a], [, b]) => {
-    if (a.direct !== b.direct)
-      return a.direct ? -1 : 1;
-    if (a.hasIssue !== b.hasIssue)
-      return a.hasIssue ? -1 : 1;
-    const recencyDiff = (b.hasIssue ? b.latestIssueAt : b.latestAt) - (a.hasIssue ? a.latestIssueAt : a.latestAt);
-    if (recencyDiff !== 0)
-      return recencyDiff;
-    return a.label.localeCompare(b.label);
-  });
-  const singleSession = scope?.kind === "session" && sorted.length === 1;
-  return sorted.map(([id, entry]) => {
-    const direct = singleSession || entry.direct;
-    return {
-      id,
-      title: singleSession ? "Findings" : entry.label,
-      direct,
-      ...!direct && entry.sessionKey ? { sessionKey: entry.sessionKey } : {},
-      rows: [...entry.rows].sort(compareGroupedFindings)
-    };
-  });
-}
 
 // ../core/view/scoped-status.ts
 function sessionMark(node) {
@@ -10252,72 +10183,6 @@ function sessionMark(node) {
   if (node.state === "running")
     return { text: "●", tone: "working", isRunning: true };
   return { text: "○", tone: "muted", isRunning: false };
-}
-function delegateMark({ status }) {
-  if (status === "working")
-    return { text: "●", tone: "working", isRunning: true };
-  if (status === "blocked")
-    return { text: "!", tone: "needsYou", isRunning: false };
-  return { text: "✓", tone: "done", isRunning: false };
-}
-var SCOPED_QUIET_FOLD_ID = "scoped-quiet";
-function scopedTreeRows(nodes, inlineAsks) {
-  const rows = [];
-  function visit(node, branch, ancestorHasMore) {
-    const { depth, delegates, children } = node;
-    const asks = inlineAsks ? node.asks : [];
-    const childCount = asks.length + delegates.length + children.length;
-    rows.push({
-      kind: "session",
-      id: `scoped-node ${node.sessionKey}`,
-      node,
-      mark: sessionMark(node),
-      bold: node.role === "coordinator" || depth === 0,
-      depth,
-      branch,
-      ancestorHasMore,
-      childCount
-    });
-    const ancestors = branch === null ? ancestorHasMore : [...ancestorHasMore, branch === "mid"];
-    let remaining = childCount;
-    const nextBranch = () => {
-      remaining -= 1;
-      return remaining === 0 ? "last" : "mid";
-    };
-    for (const askRow of asks) {
-      rows.push({ kind: "ask", askRow, depth: depth + 1, branch: nextBranch(), ancestorHasMore: ancestors });
-    }
-    for (const [i, delegate] of delegates.entries()) {
-      const id = `scoped-del ${node.sessionKey} ${delegate.name} ${i}`;
-      rows.push({
-        kind: "delegate",
-        id,
-        delegate,
-        mark: delegateMark(delegate),
-        depth: depth + 1,
-        branch: nextBranch(),
-        ancestorHasMore: ancestors
-      });
-    }
-    for (const child of children)
-      visit(child, nextBranch(), ancestors);
-  }
-  for (const node of nodes)
-    visit(node, null, []);
-  return rows;
-}
-function scopedStatusRows(view, quietOpen) {
-  const { nodes } = view.status;
-  if (view.scope.kind === "session")
-    return scopedTreeRows(nodes, true);
-  const { active, quiet } = partitionStatusNodes(nodes);
-  const rows = scopedTreeRows(active, true);
-  const foldQuiet = quiet.length > 0 && (active.length > 0 || quiet.length > 1);
-  if (foldQuiet)
-    rows.push({ kind: "quiet", count: quiet.length, open: quietOpen });
-  if (!foldQuiet || quietOpen)
-    rows.push(...scopedTreeRows(quiet, true));
-  return rows;
 }
 
 // ../core/view/coordinator-page.ts
@@ -14389,8 +14254,7 @@ function askRowBlock(row, o) {
   return {
     kind: "row",
     id: blockId,
-    depth: o.depth ?? 0,
-    ...o.tree ? { tree: o.tree } : {},
+    depth: 0,
     mark: scopedAskMark(row),
     title: row.ask.title,
     age: o.age,
@@ -14660,6 +14524,12 @@ function askGroupBlocks(groups, o, {
   return { blocks: drawn.flatMap((d) => d.blocks), resumeAll: drawn.find((d) => d.resume !== undefined)?.resume };
 }
 
+// src/draw-scoped.ts
+function drawStopGroups(stops, scope, rows, resume) {
+  const isResultDue = isResumeResultDue(resume.resumeAll, rows.clock);
+  return askGroupBlocks(groupScopedAsks(stops, scope, isResultDue), rows, resume);
+}
+
 // src/styled-words.ts
 var NO_BREAK_SPACE2 = " ";
 var SURE_TO_FIT = 12;
@@ -14710,7 +14580,7 @@ function spansOf(text) {
 }
 
 // src/draw-scoped-rows.ts
-function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSelected, group) {
+function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSelected) {
   if (row.settled)
     return scopedSettledBlock(row, row.settled, { ui, actions, replyTargets, lookup, clock });
   const { drafts, typing } = ui;
@@ -14742,7 +14612,7 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
   const { detail } = row.finding;
   const body = isOpen ? [
     ...detail ? [{ part: "detail", text: detail, ...spansOf(detail), tone: null }] : [],
-    ...fromLines(rowFrom(row, { group }))
+    ...fromLines(rowFrom(row))
   ] : [];
   return {
     kind: "row",
@@ -14797,7 +14667,6 @@ function prRowBlock(row, { ui, actions, lookup }, unlisted) {
 }
 
 // src/draw-scoped-tree.ts
-var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
 var bannerBlocks = (banners) => banners.map((banner) => ({
   kind: "banner",
   id: `page-banner-${banner.id}`,
@@ -14817,267 +14686,18 @@ function emptyScopedSessionView(view, now) {
     sync: {
       ...base.sync,
       ledger: view.degradedSources.length > 0 ? { is: "unavailable", why: "read-failed" } : base.sync.ledger
-    },
-    statusPage: {
-      ...base.statusPage,
-      isEmpty: view.status.nodes.length === 0
     }
   };
 }
-function emptyTabBlock(view, tab, now) {
-  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? {
-    tab: "prs",
-    place: "scope",
-    drawn: view.prs.length,
-    isFetchingPrs: false,
-    unreadSessions: view.unreadSessions
-  } : {
-    tab,
+function emptyAsksBlock(view, now) {
+  const empty = emptyTab(emptyScopedSessionView(view, now), {
+    tab: "needsYou",
     agent: null,
-    drawn: tab === "needsYou" ? view.asks.length : view.findings.length,
+    drawn: view.asks.length,
     hasBlocker: false,
     unreadSessions: view.unreadSessions
-  };
-  const empty = emptyTab(emptyScopedSessionView(view, now), look);
-  if (!empty)
-    return null;
-  return emptyBlock(tab, empty);
-}
-function drawScopedStatus(view, showQuietStatus, asks) {
-  const rows = scopedStatusRows(view, showQuietStatus);
-  return rows.map((row) => {
-    if (row.kind === "quiet") {
-      return {
-        kind: "heading",
-        id: SCOPED_QUIET_FOLD_ID,
-        text: "Quiet",
-        count: row.count,
-        mark: null,
-        buttons: [
-          button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
-            is: "view",
-            change: { toggleFold: SCOPED_QUIET_FOLD_ID }
-          })
-        ],
-        isLabel: true
-      };
-    }
-    const { depth, branch, ancestorHasMore } = row;
-    const tree = pastStrokes(ancestorHasMore);
-    if (branch !== null)
-      tree.push({ depth: depth - 1, is: branch });
-    if (row.kind === "ask") {
-      const { askRow } = row;
-      return askRowBlock(askRow, {
-        ui: asks.ui,
-        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
-        actions: asks.actions,
-        entry: asks.lookup(askRow.sessionKey),
-        age: asks.clock.ageOf(askRow.ask.at),
-        context: null,
-        depth,
-        tree
-      });
-    }
-    if (row.kind === "delegate") {
-      const { delegate } = row;
-      return {
-        kind: "status",
-        id: row.id,
-        depth,
-        mark: row.mark,
-        name: delegate.name,
-        isBold: false,
-        nameLevel: "muted",
-        stall: null,
-        under: delegate.summary ? [{ text: delegate.summary, level: "muted" }] : [],
-        buttons: [],
-        tree
-      };
-    }
-    const { node } = row;
-    if (row.childCount > 0)
-      tree.push({ depth, is: "down" });
-    const under = [];
-    if (node.orphanedUnder) {
-      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
-    }
-    if (node.goal)
-      under.push({ text: node.goal, level: "muted" });
-    else if (node.head?.title)
-      under.push({ text: node.head.title, level: "muted" });
-    return {
-      kind: "status",
-      id: row.id,
-      depth: node.depth,
-      mark: row.mark,
-      name: scopedNodeTitle(node, view.scope),
-      isBold: row.bold,
-      nameLevel: node.state === "ended" ? "faint" : "plain",
-      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
-      under,
-      buttons: [],
-      ...tree.length > 0 ? { tree } : {}
-    };
   });
-}
-
-// src/asked-now.ts
-function askedNow({ view, readable }, rowId) {
-  if (rowId === "session")
-    return readable?.session.stop?.at.toString() ?? null;
-  return view ? askedIn2(view, rowId) ?? null : null;
-}
-
-// src/scoped-waits.ts
-function hasUnsavedResponse(rowId, session, isRefused) {
-  if (session === undefined)
-    return false;
-  const { outs, lines } = session.queue;
-  const line = lines[rowId];
-  const isOut = outs.some((o) => o.rowId === rowId && o.kind !== "local" && isResponse(o.action));
-  const isFailed = isRefused || line !== undefined && isUndelivered(line);
-  const hasResponded = session.askedAtResponse[rowId] !== undefined || line?.isEarlierReply === true;
-  return isOut || isFailed && hasResponded;
-}
-function isScopedUnsent({ view, lookup, pressErrors }) {
-  const isUnsent = (row) => {
-    const { id, feedback } = "ask" in row ? row.ask : row.finding;
-    const line = lookup(row.sessionKey)?.queue.lines[id];
-    return line !== undefined ? isUndelivered(line) : feedback?.tone === "error";
-  };
-  const unsent = new Set([
-    ...view.asks.filter(isUnsent).map(scopedAskId),
-    ...view.findings.filter(isUnsent).map(scopedFindingId),
-    ...pressErrors?.keys() ?? []
-  ]);
-  return (id) => unsent.has(id);
-}
-function isRewritten(rowId, drawn, session) {
-  if (session === undefined)
-    return false;
-  const before = session.askedAtResponse[rowId] ?? null;
-  const now = askedNow(session, rowId);
-  const isDrawn = !drawn || drawn === session.view?.drawnVersions.rows[rowId];
-  return isDrawn && before !== null && now !== null && now !== before;
-}
-function scopedWaits(ids, o) {
-  const { view, lookup, collapsedRows, pressErrors } = o;
-  const responded = new Set(pressErrors?.keys());
-  const note = (id, row, sessionKey, isSaved) => {
-    const session = lookup(sessionKey);
-    const isUnsaved = hasUnsavedResponse(row.id, session, pressErrors?.has(id) ?? false);
-    if (isSaved || isUnsaved && !isRewritten(row.id, row.rowVersion, session))
-      responded.add(id);
-    else
-      responded.delete(id);
-  };
-  for (const row of view.asks)
-    note(scopedAskId(row), row.ask, row.sessionKey, hasAskResponse(row.ask));
-  for (const row of view.findings)
-    note(scopedFindingId(row), row.finding, row.sessionKey, row.finding.hasResponse === true);
-  return ids.map((id) => ({
-    id,
-    isWaiting: true,
-    isCollapsed: collapsedRows?.has(id) ?? false,
-    hasResponse: responded.has(id)
-  }));
-}
-
-// src/draw-scoped.ts
-function drawScopedScreen(o) {
-  const { view, tab, selectedKey, clock, lookup } = o;
-  const collapsedRows = o.collapsedRows ?? new Set;
-  const optionsShown = o.optionsShown ?? new Set;
-  const showQuietStatus = o.showQuietStatus ?? false;
-  const pressErrors = o.pressErrors ?? new Map;
-  const localResults = o.localResults ?? new Map;
-  const typing = o.typing ?? null;
-  const drafts = o.drafts;
-  const rowUi = {
-    selectedKey,
-    collapsedRows,
-    optionsShown,
-    typing,
-    drafts,
-    pressErrors,
-    localResults,
-    namedBy: o.namedBy
-  };
-  const actions = o.section?.actions ?? new Map;
-  const replyTargets = o.section?.replyTargets ?? new Map;
-  const rows = { ui: rowUi, actions, replyTargets, lookup, clock };
-  const registerAskReply = (row) => addReplyTarget(replyTargets, row, lookup(row.sessionKey));
-  const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs };
-  const tabs = shownTabs().map((t) => ({
-    id: t.id,
-    label: t.label,
-    symbol: t.symbol,
-    badge: tabBadge(t.id, counts),
-    isSelected: t.id === tab
-  }));
-  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
-  if (tab === "overview") {
-    for (const row of view.asks)
-      registerAskReply(row);
-    if (view.status.nodes.length === 0) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, clock });
-    const isSelectedDrawn = blocks.some((b) => b.kind === "row" && b.isSelected);
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
-  }
-  if (tab === "needsYou") {
-    const isResultDue = isResumeResultDue(o.resumeAll, clock);
-    if (view.asks.length === 0 && !isResultDue) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const groups = groupScopedAsks(view.asks, view.scope, isResultDue);
-    const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
-    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : firstWaiting(scopedWaits(rowIds, o));
-    const { apiErrorStops } = o;
-    const asks = { ...rows, ui: { ...rowUi, selectedKey: effectiveSelected } };
-    const drawn = askGroupBlocks(groups, asks, { resumeAll: o.resumeAll, apiErrorStops });
-    return { tabs, banners, ...drawn, actions, replyTargets, selectedKey: effectiveSelected };
-  }
-  if (tab === "findings") {
-    if (view.findings.length === 0) {
-      const block = emptyTabBlock(view, tab, clock.now());
-      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-    }
-    const groups = groupScopedFindings(view.findings, view.scope);
-    const rowIds = groups.flatMap((g) => g.rows.filter((r) => !r.settled).map((r) => `scoped:${r.key}`));
-    const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : firstWaiting(scopedWaits(rowIds, o));
-    const blocks = [];
-    for (const group of groups) {
-      blocks.push({
-        kind: "heading",
-        id: `scoped-finding-group-${group.id}`,
-        text: group.title,
-        count: group.rows.filter((r) => !r.settled).length || null,
-        mark: null,
-        buttons: [],
-        ...group.sessionKey ? { opens: group.sessionKey } : {},
-        isLabel: true,
-        isNameCut: true
-      });
-      for (const row of group.rows) {
-        blocks.push(findingRowBlock(row, rows, `scoped:${row.key}` === effectiveSelected, group));
-      }
-    }
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
-  }
-  if (view.prs.length === 0) {
-    const block = emptyTabBlock(view, tab, clock.now());
-    return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
-  }
-  const blocks = view.prs.map((row) => prRowBlock(row, rows, [
-    sessionDisplayName(row.owningSessionName),
-    ...row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.map((n) => sessionDisplayName(n)).join(", ")}`] : []
-  ]));
-  return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
+  return empty ? emptyBlock("needsYou", empty) : null;
 }
 
 // ../core/view/pr-line-parts.ts
@@ -15924,6 +15544,68 @@ var groupHeading = ({ kind, title }, count) => ({
   isLabel: false
 });
 
+// src/asked-now.ts
+function askedNow({ view, readable }, rowId) {
+  if (rowId === "session")
+    return readable?.session.stop?.at.toString() ?? null;
+  return view ? askedIn2(view, rowId) ?? null : null;
+}
+
+// src/scoped-waits.ts
+function hasUnsavedResponse(rowId, session, isRefused) {
+  if (session === undefined)
+    return false;
+  const { outs, lines } = session.queue;
+  const line = lines[rowId];
+  const isOut = outs.some((o) => o.rowId === rowId && o.kind !== "local" && isResponse(o.action));
+  const isFailed = isRefused || line !== undefined && isUndelivered(line);
+  const hasResponded = session.askedAtResponse[rowId] !== undefined || line?.isEarlierReply === true;
+  return isOut || isFailed && hasResponded;
+}
+function isScopedUnsent({ view, lookup, pressErrors }) {
+  const isUnsent = (row) => {
+    const { id, feedback } = "ask" in row ? row.ask : row.finding;
+    const line = lookup(row.sessionKey)?.queue.lines[id];
+    return line !== undefined ? isUndelivered(line) : feedback?.tone === "error";
+  };
+  const unsent = new Set([
+    ...view.asks.filter(isUnsent).map(scopedAskId),
+    ...view.findings.filter(isUnsent).map(scopedFindingId),
+    ...pressErrors?.keys() ?? []
+  ]);
+  return (id) => unsent.has(id);
+}
+function isRewritten(rowId, drawn, session) {
+  if (session === undefined)
+    return false;
+  const before = session.askedAtResponse[rowId] ?? null;
+  const now = askedNow(session, rowId);
+  const isDrawn = !drawn || drawn === session.view?.drawnVersions.rows[rowId];
+  return isDrawn && before !== null && now !== null && now !== before;
+}
+function scopedWaits(ids, o) {
+  const { view, lookup, collapsedRows, pressErrors } = o;
+  const responded = new Set(pressErrors?.keys());
+  const note = (id, row, sessionKey, isSaved) => {
+    const session = lookup(sessionKey);
+    const isUnsaved = hasUnsavedResponse(row.id, session, pressErrors?.has(id) ?? false);
+    if (isSaved || isUnsaved && !isRewritten(row.id, row.rowVersion, session))
+      responded.add(id);
+    else
+      responded.delete(id);
+  };
+  for (const row of view.asks)
+    note(scopedAskId(row), row.ask, row.sessionKey, hasAskResponse(row.ask));
+  for (const row of view.findings)
+    note(scopedFindingId(row), row.finding, row.sessionKey, row.finding.hasResponse === true);
+  return ids.map((id) => ({
+    id,
+    isWaiting: true,
+    isCollapsed: collapsedRows?.has(id) ?? false,
+    hasResponse: responded.has(id)
+  }));
+}
+
 // src/draw-coordinator.ts
 var idsIn = (block) => [
   block.id,
@@ -15997,24 +15679,14 @@ function drawCoordinatorRows(o, rootKey, tab) {
     });
   };
   const findingBlock = (row) => findingRowBlock(row, rows, scopedFindingId(row) === selected);
-  const areStopsShown = page.stops.length > 0 || isResumeResultDue(resumeAll, clock);
-  const stops = areStopsShown ? drawScopedScreen({
-    ...ui,
-    view: { ...view, asks: page.stops },
-    apiErrorStops: page.apiErrorStops,
-    tab: "needsYou",
-    clock,
-    lookup,
-    section: { actions, replyTargets },
-    resumeAll
-  }) : null;
+  const stops = drawStopGroups(page.stops, view.scope, rows, { resumeAll, apiErrorStops: page.apiErrorStops });
   const sources = view.degradedSources.filter((d) => d.affectedSessionKeys.some((key) => key !== rootKey));
   const runNodes = view.status.nodes.flatMap((n) => n.children);
   const banners = [
     ...degradedBanners({ ...view, degradedSources: sources }),
     ...notTakingPressesBanners(runNodes, lookup).map(onlyOfItsKind)
   ];
-  const top = withBlockedAgents(stops?.blocks ?? [], page.blockedAgents.map((a) => blockedAgentBlock(a, rootKey, null, rows)));
+  const top = withBlockedAgents(stops.blocks, page.blockedAgents.map((a) => blockedAgentBlock(a, rootKey, null, rows)));
   const groups = {
     ...tab === "needsYou" && { question: page.questions.map(askBlock), task: page.tasks.map(askBlock) },
     ...tab === "findings" && {
@@ -16048,13 +15720,12 @@ function drawCoordinatorRows(o, rootKey, tab) {
     terminals: view.terminals
   };
   return {
-    tabs: [],
     banners,
     blocks,
     actions,
     replyTargets,
     selectedKey: selected,
-    resumeAll: stops?.resumeAll,
+    resumeAll: stops.resumeAll,
     under
   };
 }
@@ -30176,7 +29847,6 @@ var mutedLine = (id, text) => ({
 });
 var NO_WORDS2 = String.fromCharCode(160);
 var readingScreen = (unreadSessions) => ({
-  tabs: [],
   banners: [],
   blocks: [mutedLine("all-reading", PROJECTS_COPY.readingFirst(unreadSessions))],
   actions: new Map,
@@ -30212,8 +29882,8 @@ function drawAllScreen(o) {
   const { banners } = page.still;
   const kept = { still: page.still, pressedRows: page.pressed, newRows };
   if (projects.length === 0) {
-    const empty = emptyTabBlock(view, "needsYou", clock.now());
-    return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [], ...kept };
+    const empty = emptyAsksBlock(view, clock.now());
+    return { banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [], ...kept };
   }
   const items = projectsItems(projects, expandedFolds);
   const isShown = items.some((i) => i.stop !== null && i.id === selectedKey);
@@ -30236,7 +29906,6 @@ function drawAllScreen(o) {
   const { unreadSessions } = live;
   const readingLine = unreadSessions > 0 ? PROJECTS_COPY.reading(unreadSessions) : NO_WORDS2;
   return {
-    tabs: [],
     banners,
     blocks: [
       ...resumeLine ? [resumeLine.block] : [],
@@ -30313,7 +29982,6 @@ function isBuiltFrom({ inputs: was, next, isCursorOnRow }, inputs) {
   return ROW_INPUTS.isSame(was, inputs) && (isCursorOnRow || was.lastRowIds === inputs.lastRowIds);
 }
 var NO_SCOPED_ROWS = () => ({
-  tabs: [],
   banners: [],
   blocks: [],
   actions: new Map,
