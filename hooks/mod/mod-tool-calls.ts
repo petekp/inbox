@@ -223,7 +223,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
     if (!isCurrent(owner)) return ran
     void linkPrs(m, found.prRefs)
     const taskId = toolRecord('Bash', ran.result)?.backgroundTaskId
-    if (taskId) sessionState.turnCommands.add(taskId)
+    if (taskId) sessionState.turnCommands.set(taskId, e.command)
     const waitsOn = steps.filter(step => step.isWaitForEnd && !step.hasTimeLimit).map(step => step.name)
     if (taskId && isDelegateCommand) {
       for (const name of waitsOn) for (const id of [taskId, e.tool_use_id]) if (id) delegateWaits.set(id, name)

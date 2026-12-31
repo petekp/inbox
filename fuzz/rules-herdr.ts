@@ -1,11 +1,11 @@
-import { listWaits, rowKeyPlan } from '../core/view/action-plan'
+import { listWaits } from '../core/view/action-plan'
 import { CUT_OPACITY } from '../core/view/row-motion'
 import { TURN_BACK_CUT_FRAMES, TURN_BACK_CUT_OPACITY } from '../core/view/turn-back-cut'
-import { actionLabel } from '../core/view/rows'
 import type { RowView } from '../core/view/rows'
 import type { SessionView } from '../core/view/session-view'
 import { allOf } from '../herdr/tests/gpui-stand-in'
 import { SHOWN_OPACITY } from '../herdr/tests/frame-grid'
+import { plannedLabels } from '../herdr/tests/planned-labels'
 import { type Step, framesOf } from '../herdr/tests/frames'
 import type { RowBlock } from '../herdr/src/blocks'
 import type { Failure } from './failure'
@@ -23,16 +23,6 @@ import { swapFailures } from './rules-herdr-swap'
 
 const LOOK = 'herdr'
 const STILL_PX = 0.5
-
-const plannedLabels = (row: RowView, isAllShown: boolean) => {
-  const { options, results, keys, more } = rowKeyPlan(row, isAllShown)
-  return [
-    ...options.map(o => actionLabel(o.action)),
-    ...[...results, ...keys, ...more].map(k =>
-      k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action),
-    ),
-  ]
-}
 
 const rowViews = (v: SessionView): RowView[] => [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]
 
@@ -61,7 +51,7 @@ function restingFailures(d: HerdrDraw, input: string): Failure[] {
     const isTyping = d.ui.typing === b.id
     if (row?.state.is !== 'open' || isTyping) continue
     const drawn = (b as RowBlock).buttons.map(x => x.label)
-    const planned = plannedLabels(row, d.ui.optionsShown.includes(b.id))
+    const planned = plannedLabels(d.ui, view, row)
     if (drawn.join('|') !== planned.join('|'))
       out.push({
         ...at,
