@@ -208,6 +208,13 @@ export const V0_3_TOOL_FIELDS: ToolFields = {
   order_prs: ['repo', 'numbers', 'label', 'why'],
 }
 
+/** `fields` with those of this build that `input`, a call of `tool`, gives, since the agent's tool has each field it sends. */
+export function withSentFields(fields: ToolFields, tool: keyof ToolFields, input: Record<string, unknown>): ToolFields {
+  const listed = fields[tool] ?? []
+  const added = (TOOL_FIELDS[tool] ?? []).filter(field => field in input && !listed.includes(field))
+  return added.length === 0 ? fields : { ...fields, [tool]: [...listed, ...added] }
+}
+
 /** The fields of the inbox tools the session's agent has: those it saved, or 0.3.0's when it saved none. */
 export function sessionToolFields(s: Pick<Session, 'toolFields'>): ToolFields {
   return s.toolFields ?? V0_3_TOOL_FIELDS

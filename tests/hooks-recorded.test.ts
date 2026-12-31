@@ -57,6 +57,30 @@ test("Claude is asked for a question's context, notes and reason in a new conver
   expect(await recordAsk('Which log store should we use?')).toBe(fullAsk('i2'))
 })
 
+test('a conversation an earlier build saved records a question with points once its agent sends them, and is asked for the fields it sent from then on', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.stored.set('s:session-2', JSON.stringify(SAVED_SESSION))
+  const ask = async (input: Record<string, unknown>) =>
+    (await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ...input } as never)).result
+  const queue = { ask: 'Which queue should jobs use?', options: ['Redis', 'SQS'], rec: 'SQS' }
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.session.end({ reason: 'resume', sessionId: 'session-1', resume: { id: 'session-1' } })
+  await promptIn($, 'session-2')
+  const byPoint = await ask({
+    ask: 'Are these gesture rules right?',
+    context: 'The tutorial teaches both.',
+    points: ['Pinch dismisses\nOne pinch clears a glance.', 'Look brings back\nA look up shows it again.'],
+  })
+  await clock.settle()
+
+  expect(byPoint).toContain('Recorded.')
+  expect(await ask(queue)).toContain('It has no context')
+  const saved = JSON.parse(w.stored.get('s:session-2') ?? '{}')
+  expect(saved.ledger.items.map((i: { points?: unknown[] }) => i.points?.length ?? 0)).toContain(2)
+})
+
 test('a conversation /clear begins is asked for everything while the turn count still names the last conversation', async ($, on) => {
   mock.clock(on, { now: 1_000_000 })
   world($, on, [])

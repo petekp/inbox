@@ -1,7 +1,7 @@
 import type { Away, DemoCopy, LastAction, Session } from '../../types'
 import { emptySession, upgradeSession, type SavedSession } from '../../core/view/session-files'
 import { pressesOf } from '../../core/domain/kept-presses'
-import { sessionToolFields, TOOL_FIELDS } from '../../core/domain/tool-schemas'
+import { sessionToolFields, TOOL_FIELDS, withSentFields } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
 import { withQueueNotConfirmed } from '../../core/runtime/message-moves'
 import { withProcessGone } from '../../core/runtime/session-turns'
@@ -105,7 +105,10 @@ export function withoutRowActions(lastActions: Record<string, LastAction>): Reco
   return Object.fromEntries(kept.map(([k, { namedTurns: _namedTurns, ...action }]) => [k, action]))
 }
 
-/** The mod's answer to an inbox tool call in `s`, which asks only for fields the conversation's agent has. */
+/**
+ * The mod's answer to an inbox tool call in `s`, which asks only for fields the conversation's agent has. A field the
+ * call gives counts as one of them from then on.
+ */
 export function answerToolCall(
   s: Session,
   tool: AgentTool,
@@ -116,7 +119,11 @@ export function answerToolCall(
   below: readonly AskBelow[] = [],
   files: RecordFiles = NO_RECORD_FILES,
 ) {
-  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier, below, files)
+  const saved = sessionToolFields(s)
+  const fields = withSentFields(saved, tool, input)
+  const known = fields === saved ? s : { ...s, toolFields: fields }
+
+  return recorded(CLAUDE_CODE, known, tool, input, now, fields, delegate, earlier, below, files)
 }
 
 /** How the mod came to load a conversation: as the mod started, or after /clear, /resume or a fork in the session. */
