@@ -27,11 +27,13 @@ members App
       replyId = ""
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
       navigationRevision = navigationRevision + 1
-  // A typed goal the host refused because the goal had changed. The refusal says so, so Save then replaces the goal that the page shows next, and only that one.
+  // A typed goal whose send failed. Its words come back beside the goal the page shows by then, so Save replaces that goal, and no later one.
   state refusedGoalDraft = ""
+  // The host refused it because the goal had changed, which this page may not show yet.
+  state awaitsChangedGoal = false
   derive refusedGoal = draftFor(drafts, refusedGoalDraft)
   derive isNewGoalShown = matchingInbox and refusedGoal.session == selectedSession and inbox.statusGoalKey != "" and refusedGoal.key != inbox.statusGoalKey
-  task goalRefusalRead when refusedGoalDraft != "" and (refusedGoal.id == "" or isNewGoalShown)
+  task goalRefusalRead when refusedGoalDraft != "" and (refusedGoal.id == "" or isNewGoalShown or not awaitsChangedGoal)
     after(1, readGoalRefusal)
   action readGoalRefusal
     if refusedGoal.id != "" and isNewGoalShown
@@ -40,7 +42,8 @@ members App
       send stored = saveDrafts(nextDrafts)
     refusedGoalDraft = ""
   action goalSendFailed
-    refusedGoalDraft = savesGoal and receipt.state == "stale" ? submittedDraft : ""
+    refusedGoalDraft = savesGoal ? submittedDraft : ""
+    awaitsChangedGoal = receipt.state == "stale"
     if isGoalFieldClosed and submittedSession == selectedSession and replyId == ""
       replyId = submittedDraft
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=submittedDraft)])
