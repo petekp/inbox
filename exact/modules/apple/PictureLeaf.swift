@@ -44,7 +44,6 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
         pin.isHidden = true
         sheet.addSubview(pin)
         sheet.pin = pin
-        sheet.isAccessibilityElement = true
         sheet.accessibilityTraits = [.image, .adjustable]
         sheet.turned = { [weak self] step in
             guard let self, self.deck?.here == self.index else { return }
@@ -165,6 +164,7 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
 
     /// Gives the picture its size for the room. A zoomed one keeps its width and its middle on the screen.
     private func fit(keeping seen: Seen?) {
+        sheet.isAccessibilityElement = hasPicture
         let main = after.image ?? before.image
         let size = fitted(main, in: room.size)
         guard size.width > 0 else { return }

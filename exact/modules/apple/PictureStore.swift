@@ -145,6 +145,7 @@ final class PictureStore {
     private static let cardSide = 480.0
     private static let mostPixels = 24_000_000.0
     private static let glowSide = 160.0
+    private static let sampleSide = 64
     private static let brush = CIContext()
 
     private static func read(_ file: URL, _ size: Size) -> Found? {
@@ -163,13 +164,37 @@ final class PictureStore {
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: max(1, Int(side.rounded(.up))),
         ]
-        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              !(isCutShort(file) && isBlack(thumbnail)) else { return nil }
         let image = onGround(thumbnail)
         // A photo taken on its side has its width and height the other way around in the file.
         let isOnSide = (wide > tall) != (image.width > image.height)
         let pixels = isOnSide ? CGSize(width: tall, height: wide) : CGSize(width: wide, height: tall)
         let shown = UIImage(cgImage: image)
         return Found(image: size == .glow ? glow(of: image) ?? shown : shown.preparingForDisplay() ?? shown, pixels: pixels)
+    }
+
+    /// Whether `file` is a PNG with no end. iOS draws one it cannot read as plain black, and says nothing.
+    private static func isCutShort(_ file: URL) -> Bool {
+        guard let bytes = try? Data(contentsOf: file, options: .mappedIfSafe), bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return false }
+        return bytes.suffix(64).range(of: Data("IEND".utf8)) == nil
+    }
+
+    private static func isBlack(_ image: CGImage) -> Bool {
+        guard let bytes = sample(of: image) else { return false }
+        return !bytes.indices.contains { $0 % 4 != 3 && bytes[$0] > 0 }
+    }
+
+    /// The colors of `image` in 64 by 64 places, as red, green, blue and alpha.
+    private static func sample(of image: CGImage) -> [UInt8]? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: sampleSide * sampleSide * 4)
+        let isRead = bytes.withUnsafeMutableBytes { room in
+            guard let small = CGContext(data: room.baseAddress, width: sampleSide, height: sampleSide, bitsPerComponent: 8, bytesPerRow: sampleSide * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            small.draw(image, in: CGRect(x: 0, y: 0, width: sampleSide, height: sampleSide))
+            return true
+        }
+        return isRead ? bytes : nil
     }
 
     /// A picture that one can see through stands on a light ground, as in a browser, or its dark ink is lost on the page.
@@ -185,22 +210,14 @@ final class PictureStore {
     }
 
     private static func ground(for image: CGImage) -> CGFloat? {
-        guard ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        let side = 64
-        var bytes = [UInt8](repeating: 0, count: side * side * 4)
-        let isRead = bytes.withUnsafeMutableBytes { room in
-            guard let small = CGContext(data: room.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            small.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-            return true
-        }
-        guard isRead else { return nil }
+        guard ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo), let bytes = sample(of: image) else { return nil }
         var (clear, ink, light) = (0, 0.0, 0.0)
         for i in stride(from: 0, to: bytes.count, by: 4) {
             if bytes[i + 3] < 128 { clear += 1 }
             ink += Double(bytes[i + 3])
             light += 0.2126 * Double(bytes[i]) + 0.7152 * Double(bytes[i + 1]) + 0.0722 * Double(bytes[i + 2])
         }
-        guard clear * 50 > side * side else { return nil }
+        guard clear * 50 > sampleSide * sampleSide else { return nil }
         return ink > 0 && light / ink > 0.6 ? 0.11 : 0.96
     }
 
