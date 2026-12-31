@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import net from 'node:net'
-import { chmod, lstat, mkdir, readFile, unlink, realpath } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readFile, realpath, rename, rm, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tryWithLock } from '../../node-host/lock'
 import { isSessionFile } from '../../core/view/session-files'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import type { CompanionHandler, CompanionRequest, CompanionSession } from '../../core/remote/companion-protocol'
@@ -61,58 +62,46 @@ function parse(value: unknown): CompanionRequest {
   throw new Error('Invalid companion operation.')
 }
 
-async function liveSocket(path: string): Promise<boolean> {
-  return new Promise(resolve => {
-    const client = net.createConnection(path)
-    const finish = (live: boolean) => {
-      client.destroy()
-      resolve(live)
-    }
-    client.once('connect', () => finish(true))
-    client.once('error', () => finish(false))
-    client.setTimeout(500, () => finish(true))
-  })
-}
+/** How often a server checks who holds the socket: a waiting one, to take it over, and the holder, to see it kept it. */
+const HOLDER_CHECK_MS = 2000
 
-export async function startCompanion(
-  dir: string,
-  handler: () => Promise<CompanionHandler>,
-  log: (text: string) => void,
-): Promise<() => Promise<void>> {
-  try {
-    await scope(dir)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-      log(error instanceof Error ? error.message : 'Companion configuration failed.')
-    return async () => {}
-  }
-  const profile = createHash('sha256')
-    .update(await realpath(dir))
-    .digest('hex')
-  const folder = join(dir, 'companion')
-  await mkdir(folder, { mode: 0o700 }).catch(error => {
-    if (error.code !== 'EEXIST') throw error
-  })
-  const folderInfo = await lstat(folder)
-  if (
-    !folderInfo.isDirectory() ||
-    folderInfo.isSymbolicLink() ||
-    folderInfo.uid !== process.getuid?.() ||
-    (folderInfo.mode & 0o077) !== 0
-  )
-    throw new Error('The companion socket folder must be private.')
-  const path = join(folder, 'bridge.sock')
-  if (Buffer.byteLength(path) > 103) throw new Error('The companion socket path is too long.')
-  const existing = await lstat(path).catch(error => {
+const socketAt = (path: string) =>
+  lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null
     throw error
   })
-  if (existing) {
-    if (!existing.isSocket() || existing.uid !== process.getuid?.() || (await liveSocket(path))) return async () => {}
-    const current = await lstat(path)
-    if (current.ino !== existing.ino) return async () => {}
-    await unlink(path)
-  }
+
+/** Whether nothing answers at `path`: no file, or a socket of this user whose server ended. */
+async function isUnanswered(path: string): Promise<boolean> {
+  const existing = await socketAt(path)
+  if (!existing) return true
+  if (!existing.isSocket() || existing.uid !== process.getuid?.()) return false
+  return new Promise(resolve => {
+    const client = net.createConnection(path)
+    const finish = (isDead: boolean) => {
+      client.destroy()
+      resolve(isDead)
+    }
+    client.once('connect', () => finish(false))
+    client.once('error', (error: NodeJS.ErrnoException) =>
+      finish(['ECONNREFUSED', 'ENOENT'].includes(error.code ?? '')),
+    )
+    client.setTimeout(500, () => finish(false))
+  })
+}
+
+type Bridge = { isHeld: () => Promise<boolean>; close: () => Promise<void> }
+
+/**
+ * Listens at `path`, in place of any socket there. Closing a Node server deletes the path it was bound to, whoever's
+ * socket is there by then. So it binds a name of its own and moves that to `path`.
+ */
+async function listenAt(
+  path: string,
+  folder: string,
+  answer: (input: Buffer, end: number) => Promise<string>,
+  log: (text: string) => void,
+): Promise<Bridge> {
   const clients = new Set<net.Socket>()
   const maxRequest = 65536
   let active = 0
@@ -159,56 +148,146 @@ export async function startCompanion(
         return
       }
       active++
-      void (async () => {
-        try {
-          if (
-            input
-              .subarray(end + 1)
-              .toString()
-              .trim() !== ''
-          )
-            throw new Error('Use one request per connection.')
-          const request = parse(JSON.parse(input.subarray(0, end).toString('utf8')))
-          const sessions = await scope(dir)
-          if ('session' in request && !sessions.some(s => s.id === request.session))
-            throw new Error('This chat is not shared with the companion.')
-          const result = await (await handler())(request, sessions)
-          const response = JSON.stringify({ ok: true, profile, result })
-          if (Buffer.byteLength(response) > 4 * 1024 * 1024) throw new Error('The companion response is too large.')
-          client.end(response + '\n')
-        } catch (error) {
-          client.end(
-            JSON.stringify({ ok: false, error: error instanceof Error ? error.message : 'Companion request failed.' }) +
-              '\n',
-          )
-        } finally {
+      void answer(input, end)
+        .then(response => client.end(response + '\n'))
+        .finally(() => {
           active--
-        }
-      })()
+        })
     })
   })
+  const bound = join(folder, `${process.pid}.s`)
+  await rm(bound, { force: true })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(path, () => {
+    server.listen(bound, () => {
       server.off('error', reject)
       resolve()
     })
   })
   server.on('error', error => log(error.message))
-  const close = async () => {
+  const stop = async () => {
     for (const client of clients) client.destroy()
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
   try {
-    await chmod(path, 0o600)
-    const owned = await lstat(path)
-    return async () => {
-      await close()
-      const current = await lstat(path).catch(() => null)
-      if (current?.ino === owned.ino) await unlink(path)
+    await chmod(bound, 0o600)
+    const { ino } = await lstat(bound)
+    await rename(bound, path)
+    const isHeld = async () => (await socketAt(path))?.ino === ino
+    return {
+      isHeld,
+      close: async () => {
+        await stop()
+        if (await isHeld()) await unlink(path)
+      },
     }
   } catch (error) {
-    await close()
+    await stop()
     throw error
   }
+}
+
+/**
+ * Answers the companion's requests from one of the servers Codex runs, for as long as this one runs. The server that
+ * listens holds a lock until it stops. The others wait, and one takes over within seconds once it ends, however it
+ * ended.
+ */
+export async function startCompanion(
+  dir: string,
+  handler: () => Promise<CompanionHandler>,
+  log: (text: string) => void,
+): Promise<() => Promise<void>> {
+  try {
+    await scope(dir)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+      log(error instanceof Error ? error.message : 'Companion configuration failed.')
+    return async () => {}
+  }
+  const profile = createHash('sha256')
+    .update(await realpath(dir))
+    .digest('hex')
+  const folder = join(dir, 'companion')
+  await mkdir(folder, { mode: 0o700 }).catch(error => {
+    if (error.code !== 'EEXIST') throw error
+  })
+  const folderInfo = await lstat(folder)
+  if (
+    !folderInfo.isDirectory() ||
+    folderInfo.isSymbolicLink() ||
+    folderInfo.uid !== process.getuid?.() ||
+    (folderInfo.mode & 0o077) !== 0
+  )
+    throw new Error('The companion socket folder must be private.')
+  const path = join(folder, 'bridge.sock')
+  if (Buffer.byteLength(path) > 103) throw new Error('The companion socket path is too long.')
+
+  const answer = async (input: Buffer, end: number) => {
+    try {
+      if (
+        input
+          .subarray(end + 1)
+          .toString()
+          .trim() !== ''
+      )
+        throw new Error('Use one request per connection.')
+      const request = parse(JSON.parse(input.subarray(0, end).toString('utf8')))
+      const sessions = await scope(dir)
+      if ('session' in request && !sessions.some(s => s.id === request.session))
+        throw new Error('This chat is not shared with the companion.')
+      const result = await (await handler())(request, sessions)
+      const response = JSON.stringify({ ok: true, profile, result })
+      if (Buffer.byteLength(response) > 4 * 1024 * 1024) throw new Error('The companion response is too large.')
+      return response
+    } catch (error) {
+      return JSON.stringify({ ok: false, error: error instanceof Error ? error.message : 'Companion request failed.' })
+    }
+  }
+
+  let isStopped = false
+  let endPause = () => {}
+  const pause = () =>
+    new Promise<void>(resolve => {
+      if (isStopped) return resolve()
+      const timer = setTimeout(resolve, HOLDER_CHECK_MS)
+      timer.unref()
+      endPause = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+
+  return new Promise(started => {
+    let lastFailure = ''
+    const hold = async () => {
+      if (isStopped || !(await isUnanswered(path))) return
+      const bridge = await listenAt(path, folder, answer, log)
+      lastFailure = ''
+      started(stop)
+      try {
+        while (!isStopped && (await bridge.isHeld())) await pause()
+      } finally {
+        await bridge.close()
+      }
+    }
+    const follow = async () => {
+      while (!isStopped) {
+        try {
+          if (await isUnanswered(path)) await tryWithLock(join(folder, 'holder'), hold)
+        } catch (error) {
+          const failure = error instanceof Error ? error.message : 'Companion could not start.'
+          if (failure !== lastFailure) log(failure)
+          lastFailure = failure
+        }
+        started(stop)
+        await pause()
+      }
+    }
+    const following = follow()
+    const stop = async () => {
+      isStopped = true
+      endPause()
+      await following
+    }
+  })
 }
