@@ -17,8 +17,9 @@ import type { RowView } from './rows'
  * - `field`: the reply field with its Send and Cancel, in place of the buttons.
  * - `result`: a press's status under the buttons that were pressed.
  * - `copy`: the Codex tab's box to copy from when the clipboard failed.
- * A PR row's lines under its title, such as a comment and its reply, are `prText`, and the line that names the session
- * a row came from is `from`. `rowParts` lists neither.
+ * A PR row's lines under its title, such as a comment and its reply, are `prText`, the line that names the session
+ * a row came from is `from`, and the line of a settled row's Cancel or Undo, under its result, is `undo`. `rowParts`
+ * lists none of them.
  */
 export const ROW_PARTS = [
   'title',
@@ -39,7 +40,7 @@ export const ROW_PARTS = [
   'copy',
 ] as const
 
-export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'from'
+export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'from' | 'undo'
 
 /**
  * The parts of an open row that draw at the supporting text level of `core/view/tones.ts`: a dialog's command, the
@@ -62,6 +63,7 @@ const TITLE_LEVEL_PARTS: readonly RowPart[] = [
   'file',
   'prText',
   'from',
+  'undo',
 ]
 
 /**
@@ -134,6 +136,7 @@ const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> 
   field: above => (above === 'status' ? gap('list') : UNDER_TEXT),
   result: () => gap('list'),
   copy: () => gap('control'),
+  undo: () => gap('list'),
 }
 
 /** The gap between two neighboring parts, `above` drawn directly over `below`. */

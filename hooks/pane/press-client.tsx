@@ -6,6 +6,8 @@ import type { ClientModule } from 'claude-code'
  */
 export type PressAreaProps = {
   pressKey: string
+  /** The region's height in lines. `surface.rows` leaves out the part of a line at its end. */
+  rows: number
   hover: string
   pressed: string
 }
@@ -17,10 +19,10 @@ const PressArea: ClientModule<PressAreaProps, State> = (props, surface) => {
   const { Box } = surface.elements
   const hover = surface.state?.hover ?? false
   const isDown = surface.state?.isDown ?? false
+  const rows = Math.max(1, surface.rows, Math.ceil(props.rows))
   // Set on every call, so the listener reads this call's props.
   surface.onPointer(e => {
-    const inside =
-      e.type !== 'leave' && e.x >= 0 && e.x < surface.columns && e.y >= 0 && e.y < Math.max(1, surface.rows)
+    const inside = e.type !== 'leave' && e.x >= 0 && e.x < surface.columns && e.y >= 0 && e.y < rows
     const wasDown = surface.state?.isDown ?? false
     // A button goes down only inside the region. Moves past its edge arrive only while a button is held.
     const isStillDown = (e.type === 'down' && e.button === 'left') || (wasDown && e.type !== 'up' && e.type !== 'leave')

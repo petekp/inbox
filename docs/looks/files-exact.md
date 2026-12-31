@@ -68,6 +68,7 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/bridge/fold-view.ts` | Exact helper host. Builds `foldPlans` and collapse captures per tab from `tabFolds` (`projectFolds`). |
 | `exact/bridge/banner-view.ts` | Exact helper host. Projects shared stop and failure banners plus authorized `Resume` actions (`projectBanners`). Resume's version hashes the session as its host published it. |
 | `exact/bridge/row-view.ts` | Exact helper host. Projects Asks and Finds groups, inline spans, trees, option descriptions, settled rows and ordered `RowActions` (`projectRowGroups`). It adds an Open file button to an open finding that names a file, or Open link for an https link. |
+| `exact/bridge/spent-undo.ts` | Exact helper host. `spentUndoButton` is the disabled button that keeps the space of an Undo or Cancel whose time ran out. The client draws it clear. |
 | `exact/bridge/status-view.ts` | Exact helper host. Projects the goal, its bar and its buttons, and adds the rows from `steps-view.ts` (`projectStatus`). |
 | `exact/bridge/pr-line-keys.ts` | Exact helper host. Gives each PR number and PR button on the Status page its action key, and leaves out the buttons whose press the session's host does not take. |
 | `exact/bridge/go-there.ts` | Exact helper host. `goThereButton` builds Go to session on a row that names another session. |

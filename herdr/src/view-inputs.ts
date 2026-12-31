@@ -6,7 +6,7 @@ import { isSeenAt, isShownSince, lastCameAt, type Holds } from '../../core/view/
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
-import type { RowNote, Session } from '../../types'
+import type { LastAction, RowNote, Session } from '../../types'
 
 /** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */
 export const LIST_INPUT_STEP_MS = 250
@@ -16,13 +16,23 @@ export type ViewInputs = { holds: Holds; notes: Record<string, RowNote> }
 
 export const viewInputsOf = (ui: UiState, now: number): ViewInputs => ({ holds: holdsOf(ui, now), notes: notesOf(ui) })
 
-/** When a close or press was made, and whether its message is held, so Cancel can keep its row on a tab shown since. */
-export type PlacingTime = { at: number; isHeld: boolean }
+/**
+ * When a close or press was made, whether its message is held, so Cancel can keep its row on a tab shown since, and
+ * whether its message may be on its way, so its row and the space of its Cancel can stay on such a tab.
+ */
+export type PlacingTime = { at: number; isHeld: boolean; mayBeOnItsWay: boolean }
+
+const mayBeOnItsWay = ({ delivery }: LastAction): boolean =>
+  delivery?.state === 'held' || delivery?.state === 'queued' || delivery?.state === 'unconfirmed'
 
 /** The times of `s` a view compares `shownSince` with. */
 export const placingTimes = ({ ledger, lastActions }: Session): PlacingTime[] => [
-  ...[...ledger.closed, ...ledger.closedFindings].map(c => ({ at: closedAt(c), isHeld: false })),
-  ...Object.values(lastActions).map(last => ({ at: last.at, isHeld: isHeldSend(last) })),
+  ...[...ledger.closed, ...ledger.closedFindings].map(c => ({ at: closedAt(c), isHeld: false, mayBeOnItsWay: false })),
+  ...Object.values(lastActions).map(last => ({
+    at: last.at,
+    isHeld: isHeldSend(last),
+    mayBeOnItsWay: mayBeOnItsWay(last),
+  })),
 ]
 
 /**
@@ -42,7 +52,7 @@ export function noteEndTimes(s: Session, now: number): PlacingTime[] {
   ]
   const known = choices.filter(at => at !== undefined)
 
-  return [...new Set([...ends, ...moves, ...known])].map(at => ({ at, isHeld: false }))
+  return [...new Set([...ends, ...moves, ...known])].map(at => ({ at, isHeld: false, mayBeOnItsWay: false }))
 }
 
 /**
@@ -50,8 +60,8 @@ export function noteEndTimes(s: Session, now: number): PlacingTime[] {
  * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass, and whether the first is null
  * while a message is held. It also reads which changes of `stopsWork` came after the person did.
  * `listInput` keeps a row closed at a time they saw in place, or a note that ended then, and a choice made then off the
- * page, so with none a view reads none of it. The key also holds when the person moved on from the note of `s` under the
- * look.
+ * page. It also keeps the space of the Cancel of a message on its way. With none of these a view reads none of it. The
+ * key also holds when the person moved on from the note of `s` under the look.
  */
 export function viewInputsKey(
   { holds, notes: rowNotes }: ViewInputs,
@@ -62,7 +72,8 @@ export function viewInputsKey(
   const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null]
   const cameAt = lastCameAt(holds)
   const wordChanges = s.ledger.items.flatMap(i => i.stopsWorkChangedAt ?? []).filter(at => isShownSince(at, cameAt))
-  if (shownSince === null) return JSON.stringify([whole, notes, false, wordChanges])
+  const sendInput = times.some(t => t.mayBeOnItsWay) ? [listInput] : []
+  if (shownSince === null) return JSON.stringify([whole, notes, false, wordChanges, ...sendInput])
 
   let isCancelShown = false
   let firstSeen: number | null = null
@@ -73,7 +84,7 @@ export function viewInputsKey(
     if (!isSeenAt(at, holds)) unseen.push(at)
     else if (firstSeen === null || at < firstSeen) firstSeen = at
   }
-  if (firstSeen === null) return JSON.stringify([whole, notes, isCancelShown, wordChanges])
+  if (firstSeen === null) return JSON.stringify([whole, notes, isCancelShown, wordChanges, ...sendInput])
   const laterUnseen = unseen.filter(at => at > firstSeen)
 
   return JSON.stringify([whole, notes, isCancelShown, wordChanges, firstSeen, laterUnseen, listInput])

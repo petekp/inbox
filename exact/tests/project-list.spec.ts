@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../../core/domain/session-tree'
 import { localStateFolder, localSummaryPath, writeLocalSummary } from '../../core/remote/local-provider'
-import { SETTLED_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, SETTLED_MS } from '../../core/view/timing'
 import { nodePublishFiles } from '../../node-host/atomic-write'
 import { submitPress } from '../bridge/commands'
 import { localCatalogId } from '../bridge/local-sessions'
@@ -13,6 +13,7 @@ import { projectsForSession, projectsOnPage } from '../bridge/project-list'
 import { bridgePutAway } from '../bridge/put-away'
 import { sentProjects } from '../bridge/sent-projects'
 import { latestSessions } from '../bridge/sessions-read'
+import { heartbeat } from '../bridge/viewers'
 import { knownProjects, knownVersions, withKnownProjects } from '../client-projects'
 import { SCOPE_ALL_ID } from '../view-limits'
 
@@ -109,6 +110,25 @@ test('Not now leaves the question in place with Undo, which brings it back, and 
   await press(back, 'Not now')
   setSystemTime(Date.now() + SETTLED_MS)
   expect((await all(VIEWER)).projects).toEqual([])
+})
+
+test('a question put away keeps its place, with the space of its Undo, while the device uses the list', async () => {
+  await publish('ferry', { asks: [question('Which pier?')] })
+  const start = Date.now()
+  setSystemTime(start)
+  await press(lineOf((await all('device-using-the-list')).projects, 'ferry'), 'Not now', 'device-using-the-list')
+  const useAt = async (at: number) => {
+    setSystemTime(at)
+    await heartbeat({ session: SCOPE_ALL_ID, id: 'device-using-the-list', listActive: true })
+  }
+  await useAt(start + SETTLED_MS - 100)
+  setSystemTime(start + SETTLED_MS + 1000)
+  expect((await all('device-using-the-list')).projects.length).toBe(1)
+  await useAt(start + SETTLED_MS + 1100)
+  const held = rowOf(lineOf((await all('device-using-the-list')).projects, 'ferry'))
+  expect(held.actions).toMatchObject([{ label: 'Undo', emphasis: 'spent', disabled: true }])
+  setSystemTime(start + SETTLED_MS + 1100 + 2 * FOLD_QUIET_MS)
+  expect((await all('device-using-the-list')).projects).toEqual([])
 })
 
 test('a project keeps its place on a device that is looking, and leads on one that opens the page', async () => {

@@ -1,7 +1,7 @@
 import { RESPONSE_ARROW, RESPONSE_ARROW_D, RESPONSE_NAME, responseWords } from '../../core/view/response'
 
 /** The arrow before what the person sent, in the color of its line. */
-export const ResponseArrow = () => (
+const ResponseArrow = () => (
   <svg class="response-arrow" viewBox="0 0 12 12" role="img" aria-label={RESPONSE_NAME}>
     <path d={RESPONSE_ARROW_D} stroke-width={RESPONSE_ARROW.stroke} />
   </svg>

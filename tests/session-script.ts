@@ -204,7 +204,11 @@ export async function runSessionScript<S extends Session>(makeHost: MakeHost<S>,
       null,
     ),
   )
-  equal((await snapshot()).rows, ['Try the CLI by hand: settled'], 'after a typed message, while Undo lasts')
+  equal(
+    (await snapshot()).rows,
+    ['Use Node or Python?: settled', 'Try the CLI by hand: settled'],
+    'after a typed message, while Undo lasts',
+  )
   equal((await snapshot(SETTLE_WINDOW_MS)).rows, [], 'after a typed message, once Undo ends')
 }
 

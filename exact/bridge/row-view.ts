@@ -47,6 +47,7 @@ import type { NamedSession } from '../../core/domain/named-session'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { Item } from '../../types'
 import { goThereButton, OPENS_SESSION, type NamedSessions } from './go-there'
+import { spentUndoButton } from './spent-undo'
 
 export type ViewIdentity = SessionBinding | string
 
@@ -241,6 +242,10 @@ function projectActions(
       hotkey: 'hotkey' in p ? (p.hotkey ?? '') : '',
     }
   })
+  if (row.state.is === 'settled' && row.state.keepsUndoSpace && row.actions.length === 0) {
+    const key = keyFor(binding, version, row, { action: 'undo', id: row.id }, `${all ? 'all' : 'folded'}-spent`)
+    buttons.push(spentUndoButton(key, row.state.undoLabel))
+  }
   const goThere = plan.sessionKey?.to ? { ...plan.sessionKey, to: plan.sessionKey.to } : null
   if (goThere && namedFrom)
     buttons.splice(plan.options.length + plan.results.length, 0, goThereButton(goThere, namedFrom.idOf))

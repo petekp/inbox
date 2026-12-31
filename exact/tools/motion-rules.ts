@@ -36,7 +36,7 @@ export const panelWaitMs = (waits: boolean) => SPACE_OPEN_MS + (waits ? LEAVE_FA
 const isOpenFormUnseen = (before: TitleMove, now: number) =>
   before.phase === 'opening' && !before.fromWhole && now - before.since < panelWaitMs(before.waits)
 
-type TitleMove = Drawn & { waits: boolean; fromWhole: boolean; fromAged: boolean; row: { age: string } }
+type TitleMove = Drawn & { waits: boolean; fromWhole: boolean; fromAged: boolean; row: { age: string; state?: string } }
 
 /** Whether a moving row's title still draws the form it leaves (`titleChange`). */
 function drawsTitleLeft({ phase, since, waits }: TitleMove, now: number): boolean {
@@ -46,10 +46,13 @@ function drawsTitleLeft({ phase, since, waits }: TitleMove, now: number): boolea
   return isMovingTitle && now - since < titleChange(isOpening, panelWaitMs(waits)).upperAt
 }
 
+/** Whether a row keeps the room of an age beside its title. A settled row keeps it and draws no age. */
+const hasAgeRoom = (row: { age: string; state?: string }) => row.age !== '' || row.state === 'settled'
+
 /** The form a row's title draws now: whole or closed, and at the width beside an age or without one. */
 const titleShown = (row: TitleMove, now: number) => ({
   fromWhole: drawsTitleLeft(row, now) ? row.fromWhole : row.target === 'open',
-  fromAged: drawsTitleLeft(row, now) ? row.fromAged : row.row.age !== '',
+  fromAged: drawsTitleLeft(row, now) ? row.fromAged : hasAgeRoom(row.row),
 })
 
 const isSettledForm = (target: string) => target === 'settled' || target === 'undoing'
@@ -57,6 +60,10 @@ const isSettledForm = (target: string) => target === 'settled' || target === 'un
 /** Whether a row stops drawing its open or its settled form, which then fades out in place. */
 const leavesForm = (before: Drawn, target: RowTarget) =>
   (before.target === 'open' && target !== 'open') || (isSettledForm(before.target) && !isSettledForm(target))
+
+/** Whether a settled row that stays stops offering Undo, whose line then fades out before its space closes. */
+const losesUndo = (before: Visual['row'], row: Visual['row']) =>
+  before.state === 'settled' && row.state === 'settled' && before.shownActions.length > 0 && !row.shownActions.length
 
 /** Each line with the pull request it is drawn under, whose own line comes first. */
 const linesByPr = (lines: { row: PrLine; form: string }[]) => {
@@ -84,7 +91,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
     feedbacks.find(entry => entry.row === id && entry.version === version)
   const sameSession = before.session === inbox.key
   let isLeaving = false
-  const stepEntry = <T extends { id: string; version: string; age: string }, V extends TitleMove>(
+  const stepEntry = <T extends { id: string; version: string; age: string; state?: string }, V extends TitleMove>(
     row: T,
     prior: V | undefined,
     target: Exclude<RowTarget, 'gone'>,
@@ -99,7 +106,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
       ? { fromWhole: prior.fromWhole, fromAged: prior.fromAged }
       : prior
         ? titleShown(prior, now)
-        : { fromWhole: false, fromAged: row.age !== '' }
+        : { fromWhole: false, fromAged: hasAgeRoom(row) }
     return {
       guarded: !reduced && isMoving(track.state) && isGuarded(track.since, now),
       id: row.id,
@@ -148,6 +155,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
         )
         const wasSettled = prior?.target === 'settled' || prior?.target === 'undoing'
         const leavesSettled = prior?.since === stepped?.since ? prior?.leavesSettled === true : wasSettled
+        if (prior && losesUndo(prior.row, row)) isLeaving = true
         if (stepped) rows.push({ ...stepped, leavesSettled, place: (prior?.place ?? 0) + (isCrossing ? 1 : 0) })
       }
       const { id, title, mark, tone, color, count, actions, result } = group

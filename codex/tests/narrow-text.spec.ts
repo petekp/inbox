@@ -99,7 +99,6 @@ const FITTED_BOXES = `
   <div class="banner banner-ask"><div class="banner-text"></div></div>
   <div class="body"><div class="tree"><p class="branch"><span class="branch-note"></span></p></div></div>
   <div class="pr-head"></div>
-  <div class="settled-line parted"></div>
   <button class="link"></button>
   <div class="field-keys"></div>
   <main class="status-page">
@@ -118,7 +117,7 @@ test('each Codex box keeps whole words, and one that sizes to its content stays 
       return getComputedStyle(el)
     }
 
-    for (const selector of ['.notice', '.banner', '.body', '.pr-head', '.settled-line', '.status-head'])
+    for (const selector of ['.notice', '.banner', '.body', '.pr-head', '.status-head'])
       assert.equal(styleOf(selector).overflowWrap, 'break-word', selector)
     for (const selector of ['.banner-text', '.branch-note']) assert.equal(styleOf(selector).maxWidth, '100%', selector)
     assert.match(styleOf('.link').maxWidth, /^calc\(100% \+ 2 \* /)

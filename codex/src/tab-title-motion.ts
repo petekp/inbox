@@ -33,9 +33,9 @@ export const LINE = '.line'
 
 /**
  * A row's own line, and not the lines of the rows inside it, as in a PR block, nor the line of the form a row leaves,
- * drawn over the form it takes.
+ * drawn over the form it takes. A settled row's line has one form and no motion of its own.
  */
-const OWN_LINE = ':scope > .row > .content > .line'
+const OWN_LINE = ':scope > .row:not(.settled) > .content > .line'
 
 const fullOf = (line: HTMLElement) => line.querySelector<HTMLElement>(':scope > .text:not(.short)')
 

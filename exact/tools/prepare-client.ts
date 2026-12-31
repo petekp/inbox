@@ -1,5 +1,5 @@
 import { isGoalBarShown } from '../../core/view/goal-bar'
-import { isSteppedIn, ROW_PARTS } from '../../core/view/row-parts'
+import { isSteppedIn, partPt, ROW_PARTS } from '../../core/view/row-parts'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX, titleChange } from '../../core/view/row-motion'
 import { FIRST_LINE_END_PT, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import { NEW_HOLD_MS, TINT_MS, TITLE_TINT } from '../../core/view/arrivals'
@@ -15,6 +15,7 @@ import {
   FILL_RADIUS_PT,
   ITEM_GAP_PT,
   LEAD_NAME_SHARE,
+  LINE_LEADING_PT,
   LINE_PT,
   MARK_PT,
   OPEN_ARM_GAP_PT,
@@ -137,7 +138,7 @@ export function buildForma(): string {
   ].join('\n')
 }
 
-const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
+const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from', 'undo'] as const)
   .filter(part => !isSteppedIn(part, 'answers'))
   .map(part => `part == "${part}"`)
   .join(' or ')
@@ -234,6 +235,11 @@ export async function prepareClient(): Promise<void> {
     `fn emptyArea(room: number, above: number, isOverList: bool): number = max(${EMPTY_AREA.leastPt}, isOverList ? room * ${EMPTY_AREA.share} : room - above - ${SCROLL_FADE_PT.bottom})`,
     `fn leadNameShare(): string = "${LEAD_NAME_SHARE * 100}%"`,
     `fn controlGap(): number = ${CONTROL_GAP_PT}`,
+    // The button is taller than the line above it, so it waits until the rows below have made its room.
+    `fn undoEntry(still: bool, settling: bool): string = still or not settling ? "none" : "settledEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + SPACE_OPEN_MS}ms both"`,
+    `fn spentUndo(): string = "inboxLeave ${LEAVE_FADE_MS}ms ease-out both"`,
+    `fn undoGap(): number = ${partPt('result', 'undo')}`,
+    `fn undoRoom(): number = ${LINE_LEADING_PT}`,
     `fn scrollFadeTop(): number = ${SCROLL_FADE_PT.top}`,
     `fn scrollFadeBottom(): number = ${SCROLL_FADE_PT.bottom}`,
     `fn firstLineEnd(): number = ${FIRST_LINE_END_PT}`,

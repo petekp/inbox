@@ -299,19 +299,22 @@ test('a collapsed row shows a title of one or two lines whole and cuts a longer 
   ])
 })
 
-test("a row fades its title's lower lines as it settles and as Undo brings it back, from its cut or its whole title, without a jump or a cut", () => {
+test("a row fades its title's lines past its cut as it settles from its whole title and as Undo brings it back open, and a row that settles closed keeps its title's lines, without a jump or a cut", () => {
   const { NOW, demoScreen, uiOn, withDismissedAsk } = fixtures
   const dismissed = withLongTitle(tabBlocks(withDismissedAsk('d11', NOW), uiOn('needsYou', { selected: 'd12' })))
   const collapsed = withLongTitle(tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd12' })))
   const openBefore = withLongTitle(tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd11' })))
-  const moves: [string, Step[], number][] = [
+  type Ends = [number | undefined, number | undefined]
+  const noMove: Ends = [undefined, undefined]
+  const moves: [string, Step[], number, Ends][] = [
     [
       'settle',
       [
         [0, collapsed],
         [0, dismissed],
       ],
-      LINE_HEIGHT,
+      2,
+      noMove,
     ],
     [
       'undo',
@@ -319,7 +322,8 @@ test("a row fades its title's lower lines as it settles and as Undo brings it ba
         [0, dismissed],
         [0, collapsed],
       ],
-      2 * LINE_HEIGHT,
+      2,
+      noMove,
     ],
     [
       'settle while open',
@@ -327,7 +331,8 @@ test("a row fades its title's lower lines as it settles and as Undo brings it ba
         [0, openBefore],
         [0, dismissed, 'input'],
       ],
-      LINE_HEIGHT,
+      2,
+      [1, 0],
     ],
     [
       'undo to open',
@@ -335,19 +340,21 @@ test("a row fades its title's lower lines as it settles and as Undo brings it ba
         [0, dismissed],
         [0, openBefore, 'input'],
       ],
-      3 * LINE_HEIGHT,
+      3,
+      [0, 1],
     ],
-    ...[128, 160, 208].map((leftAt): [string, Step[], number] => [
+    ...[128, 160, 208].map((leftAt): [string, Step[], number, Ends] => [
       `undo to open, then left after ${leftAt} ms`,
       [
         [0, dismissed],
         [0, openBefore, 'input'],
         [leftAt, collapsed, 'input'],
       ],
-      2 * LINE_HEIGHT,
+      2,
+      leftAt < 160 ? noMove : [0, 0],
     ]),
   ]
-  for (const [name, steps, box] of moves) {
+  for (const [name, steps, lines, endsAt] of moves) {
     const { jumps, cuts, titles } = framesOf(steps, 900)
     const titleCuts = cuts.filter(c => c.at >= 0 && c.text.startsWith('Dismiss a glance'))
     const moved = titles.filter(t => t.id === 'd11' && t.at >= 0)
@@ -361,8 +368,8 @@ test("a row fades its title's lower lines as it settles and as Undo brings it ba
       titleCuts: [],
       showsOne: true,
       pops: [],
-      ends: box === LINE_HEIGHT ? [1, 0] : [0, 1],
-      box,
+      ends: endsAt,
+      box: lines * LINE_HEIGHT,
     })
   }
 })

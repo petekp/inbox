@@ -110,7 +110,7 @@ test('a row’s follow-ups stay on its buttons’ last line only when all of the
 })
 
 const AT = 1_000_000
-const settled = { at: AT, canUndo: false, delivery: null } as const
+const settled = { at: AT, offersUndo: false, delivery: null } as const
 const placing = (now: number, more: Partial<Placing> = {}): Placing => ({
   shownSince: AT - 1,
   lastTypedMessageAt: null,
@@ -136,12 +136,14 @@ test('a row that comes due while the person keeps using the list waits until the
   expect(isSettledInPlace(settled, placing(due + FOLD_QUIET_MS + 1, { listInput: later }))).toBe(false)
 })
 
-test('a row whose message is on its way stays past the settle window, an unconfirmed one folds then, and a message typed after its Undo ended folds a row before the window', () => {
+test('a row whose message is on its way stays past the settle window, an unconfirmed one folds then, and a message typed since folds a row that never offered Undo before the window', () => {
   expect(isSettledInPlace({ ...settled, delivery: 'queued' }, placing(AT + 10 * SETTLED_MS))).toBe(true)
   expect(isSettledInPlace({ ...settled, delivery: 'held' }, placing(AT + SETTLED_MS))).toBe(true)
   expect(isSettledInPlace({ ...settled, delivery: 'unconfirmed' }, placing(AT + SETTLED_MS))).toBe(false)
   expect(isSettledInPlace(settled, placing(AT + 20, { lastTypedMessageAt: AT + 10 }))).toBe(false)
-  expect(isSettledInPlace({ ...settled, canUndo: true }, placing(AT + 20, { lastTypedMessageAt: AT + 10 }))).toBe(true)
+  expect(isSettledInPlace({ ...settled, offersUndo: true }, placing(AT + 20, { lastTypedMessageAt: AT + 10 }))).toBe(
+    true,
+  )
 })
 
 test('the next fold time is a row’s due time, then the end of the person’s use of the list, and none for a row whose message is on its way', () => {

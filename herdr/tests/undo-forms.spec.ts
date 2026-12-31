@@ -38,13 +38,15 @@ test.each(undoTimings)(
     const shownAt = shown.find(s => s.opacity > 0.01)?.at ?? Infinity
     const fullAt = shown.find(s => s.opacity > 0.99)?.at ?? Infinity
     const formFullAt = form.findLast(f => f.opacity < 0.99)?.at ?? -Infinity
+    const settledGoneAt =
+      texts.findLast(s => s.block === id && s.text === 'Dismissed' && s.opacity > 0.01)?.at ?? -Infinity
     const movedAt =
       FIRST_FRAME_AT + FRAME_MS * heights.findLastIndex((h, i) => Math.abs(h - (heights[i - 1] ?? h)) > 0.5)
     const closes = [100, 250].map(ms =>
       ownCuts(framesOf([...steps, [backAt + ms, closed, 'input']], backAt + 1200, lag).cuts),
     )
     expect({
-      isShownBeforeRest: shownAt <= Math.max(movedAt, backAt + 2 * FRAME_MS),
+      isShownBeforeRest: shownAt <= Math.max(movedAt, settledGoneAt + 3 * FRAME_MS + lag, backAt + 2 * FRAME_MS),
       isFullWithLines: fullAt <= formFullAt + FRAME_MS,
       rises: shown.every((s, i) => s.opacity >= (shown[i - 1]?.opacity ?? 0) - 0.01),
       cuts: ownCuts(cuts),
@@ -129,7 +131,7 @@ test.each([0, FRAME_MS].flatMap(lag => [150, 300, 450].map(undoAt => [lag, undoA
   },
 )
 
-test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ starting the Dismissed line under it and Undo ending that line', async () => {
+test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ starting the Dismissed line under it and Undo on the line under that', async () => {
   const { layoutAtRest } = await import('./frames')
   const { dismissedPr } = await import('./fixtures')
   const { TEXT_PILL_PAD_X } = await import('../src/paint-theme')
@@ -145,10 +147,10 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
   const open = [...layoutAtRest(tabBlocks(demoScreen(), uiOn('prs'))).placed.keys()]
   const { placed } = layoutAtRest(dismissedPr('acme/visor#29').blocks)
   const dismissed = [...placed.keys()]
-  const middleOf = (n: Painted): number => {
+  const boxOf = (n: Painted) => {
     const box = placed.get(n)
     if (!box) throw new Error('Missing a box in the dismissed PR')
-    return box.top + box.height / 2
+    return box
   }
   const openTitle = open.find(n => n.text === title)
   const dismissedTitle = dismissed.find(n => n.text === title)
@@ -183,26 +185,26 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
     title: leftOf(dismissedTitle),
     line: leftOf(dismissedLine),
     text: dismissedLine.text,
-    undoMiddle: middleOf(undo),
+    undo: leftOf(undo) + (undo.style.pl ?? 0),
+    isUndoUnder: boxOf(undo).top >= boxOf(dismissedLine).top + boxOf(dismissedLine).height,
     fillEdges,
   }).toEqual({
     title: leftOf(openTitle),
     line: leftOf(openTitle),
     text: '✕ Dismissed',
-    undoMiddle: middleOf(dismissedLine),
+    undo: leftOf(openTitle),
+    isUndoUnder: true,
     fillEdges: { leftOfLabel: TEXT_PILL_PAD_X, left: 0, width: '100%', rightPastLabel: TEXT_PILL_PAD_X },
   })
 })
 
 const RUNS_OUT_AT = 400
-const askWithUndo = tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' })).map(b =>
-  b.kind === 'row' && b.id === 'd13'
-    ? { ...b, buttons: b.buttons.map(x => ({ ...x, runsOutAt: NOW + RUNS_OUT_AT })) }
-    : b,
-)
-const askWithSpentUndo = askWithUndo.map(b =>
-  b.kind === 'row' && b.id === 'd13' ? { ...b, buttons: b.buttons.map(x => ({ ...x, isSpent: true as const })) } : b,
-)
+const withUndoUntil = (ms: number) =>
+  tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' })).map(b =>
+    b.kind === 'row' && b.id === 'd13' ? { ...b, buttons: b.buttons.map(x => ({ ...x, runsOutAt: NOW + ms })) } : b,
+  )
+const askWithUndo = withUndoUntil(RUNS_OUT_AT)
+const askWithoutUndo = askWithUndo.map(b => (b.kind === 'row' && b.id === 'd13' ? { ...b, buttons: [] } : b))
 const shownAsItEnds = (last: Step) => {
   const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
   const { shown } = framesOf([[0, open], [0, askWithUndo, 'input'], last], RUNS_OUT_AT + 300, 0, undefined, NOW)
@@ -212,8 +214,8 @@ const shownAsItEnds = (last: Step) => {
   return { undo: opacitiesOf('Undo'), result: opacitiesOf('Dismissed') }
 }
 
-test('Undo fades out over a leave’s fade once its time ends, while the result beside it stays', () => {
-  const { undo, result } = shownAsItEnds([RUNS_OUT_AT, askWithSpentUndo])
+test('Undo fades out over a leave’s fade once its time ends, while the result above it stays', () => {
+  const { undo, result } = shownAsItEnds([RUNS_OUT_AT, askWithoutUndo])
   const partway = undo.filter(o => o > 0.01 && o < 0.99)
   expect(partway.length).toBeGreaterThanOrEqual(Math.floor(LEAVE_FADE_MS / FRAME_MS) - 1)
   expect(partway).toEqual([...partway].sort((a, b) => b - a))
@@ -221,10 +223,34 @@ test('Undo fades out over a leave’s fade once its time ends, while the result 
   expect(new Set(result)).toEqual(new Set([1]))
 })
 
+test('the space of an Undo whose time ends closes in one move once it has faded, and the row’s words hold their place', async () => {
+  const { UNDO_LINE_H } = await import('../src/undo-left')
+  const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
+  const endsAt = 1200
+  const steps: Step[] = [
+    [0, open],
+    [0, withUndoUntil(endsAt), 'input'],
+    [endsAt, askWithoutUndo],
+  ]
+  const { heights, shown, cuts, jumps } = framesOf(steps, endsAt + 900, 0, undefined, NOW)
+  const from = Math.ceil((endsAt - FIRST_FRAME_AT) / FRAME_MS)
+  const after = heights.slice(from)
+  const undoGoneAt = shown.findLast(s => s.block === 'd13' && s.text === 'Undo' && s.opacity > FAINT_OPACITY)?.at ?? 0
+  const movesAt = FIRST_FRAME_AT + FRAME_MS * (from + after.findIndex(h => h < (after[0] ?? 0) - 0.5))
+
+  expect({
+    closed: (after[0] ?? 0) - (after.at(-1) ?? 0),
+    isOneMove: after.every((h, i) => h <= (after[i - 1] ?? h) + 0.01),
+    isAfterFade: movesAt > undoGoneAt,
+    cuts: cuts.filter(c => c.at >= endsAt && c.text !== 'Undo'),
+    jumps,
+  }).toEqual({ closed: UNDO_LINE_H, isOneMove: true, isAfterFade: true, cuts: [], jumps: [] })
+})
+
 test.each<[string, Step]>([
   ['its row leaves', [RUNS_OUT_AT, askWithUndo.filter(b => b.id !== 'd13')]],
   ['Undo opens its row', [RUNS_OUT_AT, tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' })), 'input']],
-])('Undo fades with the result beside it when %s as its time ends', (_, last) => {
+])('Undo fades with the result above it when %s as its time ends', (_, last) => {
   const { undo, result } = shownAsItEnds(last)
   expect(undo.some(o => o > 0.01 && o < 0.99)).toBe(true)
   expect(undo).toEqual(result)

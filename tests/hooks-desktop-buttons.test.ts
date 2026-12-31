@@ -8,7 +8,7 @@ import { LEDGER_REPLY, w, arrive, world } from './hooks-world'
 import { click, PANE } from './hooks-helpers'
 import { sendDraft } from '../hooks/mod/mod-pane-input'
 
-test('the desktop task keeps help before Done, keeps a step’s label whole in the narrowest dock, puts Try again first when its send fails, and keeps Undo’s place after Done once Undo ends while its message is on its way', async ($, on) => {
+test('the desktop task keeps help before Done, keeps a step’s label whole in the narrowest dock, puts Try again first when its send fails, and drops Undo’s line after Done once Undo ends while its message is on its way', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -39,19 +39,12 @@ test('the desktop task keeps help before Done, keeps a step’s label whole in t
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'done-i1' })
   await clock.settle()
-  const undoPlace = async () => {
-    const place = await pane.find({ key: 'undo-place-i1' })
-    return place && { width: place.props.width, height: place.props.height }
-  }
-  const whileUndoLasts = await undoPlace()
-  expect(whileUndoLasts).toBeDefined()
   expect(await pane.find({ key: 'undo-i1' })).toBeDefined()
   w.submitAnswer = 'hold'
   await clock.advance(SETTLED_MS)
   await clock.advance(QUEUED_AFTER_MS)
   expect(await pane.find({ key: 'settled-i1' })).toBeDefined()
   expect(await pane.find({ key: 'undo-i1' })).toBeUndefined()
-  expect(await undoPlace()).toEqual(whileUndoLasts)
   await arrive($)
 })
 

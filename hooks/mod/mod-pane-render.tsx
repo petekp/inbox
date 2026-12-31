@@ -313,7 +313,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const rowCtx = { ...base, ...lineFns, ...keyFns, ...frameFns }
   const rowFns = paneRows(rowCtx, handlers)
   const { banner, tabs, rail, statusBlock, isTabRowFit, desktopTabLines } = paneFrame(base, handlers)
-  const partFns = paneRowParts({ ...base, ...lineFns, ...frameFns }, handlers)
+  const partFns = paneRowParts({ ...base, ...lineFns, ...keyFns, ...frameFns }, handlers)
   const { emptyState, needsYouView, findingsView } = paneAskTabs(
     { ...base, ...lineFns, ...rowFns, ...partFns, banner, nestedRows: paneNestedRows(rowCtx, handlers) },
     handlers,

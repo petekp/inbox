@@ -67,6 +67,10 @@ function partsOf(row: Element, skip: string | null): HTMLElement[] {
   return parts
 }
 
+/** Whether a part of each of a row's two forms draws the same words in the same places, as a result both forms show. */
+const isSameText = (a: HTMLElement, b: HTMLElement): boolean =>
+  a.textContent !== '' && a.textContent === b.textContent && isDrawnAlike(a, b)
+
 /** A change of a row's form under way: whether it goes on from one a moment ago, `sinceMs` after that one started. */
 type FormChange = { drawn: TitleDrawn; isGoingOn: boolean; sinceMs: number }
 
@@ -140,8 +144,14 @@ export function fadeForms(
   const isGoingOn = partsOf(left, null).some(part => fadeShown(part) !== null)
   const leftParts = partsOf(left, null)
   const isSameParts = partsShown.length === leftParts.length
-  for (const [i, part] of (isGoingOn ? [] : leftParts).entries())
-    fade(part, part.matches(PANEL) ? panelShown : isSameParts ? (partsShown[i] ?? 1) : 1, 0, LEAVE_FADE_MS, true)
+  const parts = partsOf(taken, OWN_FADES)
+  const kept = isGoingOn ? [] : parts.filter(part => leftParts.some(l => isSameText(l, part)))
+  const { taken: comes, left: goes } = sameWordsFades(false)
+  for (const [i, part] of (isGoingOn ? [] : leftParts).entries()) {
+    const shown = part.matches(PANEL) ? panelShown : isSameParts ? (partsShown[i] ?? 1) : 1
+    if (kept.some(k => isSameText(part, k))) fade(part, shown, 0, goes.ms, true, false, goes.delayMs)
+    else fade(part, shown, 0, LEAVE_FADE_MS, true)
+  }
   const isTitleKnown = isGoingOn || (isSameParts && partsShown.length > 0)
   const shownOf = (part: HTMLElement) => (isGoingOn ? (fadeShown(part) ?? 0) : 0)
   const g = glides.get(el)
@@ -155,9 +165,10 @@ export function fadeForms(
   const holdsFaint = isFaint && isGliding
   const drawn = isTitleKnown ? titleWas : titleDrawn(left)
   changeTitle(left, taken, { drawn, isGoingOn, sinceMs }, showsAt)
-  const parts = partsOf(taken, OWN_FADES)
-  const faintParts = holdsFaint ? parts.filter(isBelowHeld) : []
-  for (const part of parts)
+  for (const part of kept) fade(part, 0, 1, LEAVE_FADE_MS, false, false, showsAt(part, comes.delayMs))
+  const newParts = parts.filter(part => !kept.includes(part))
+  const faintParts = holdsFaint ? newParts.filter(isBelowHeld) : []
+  for (const part of newParts)
     if (!faintParts.includes(part)) fade(part, shownOf(part), 1, ENTER_FADE_MS, false, false, showsAt(part, movesAt))
   if (g && faintParts.length > 0)
     fadeFaintWhileGrowing(

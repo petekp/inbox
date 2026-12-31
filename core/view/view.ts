@@ -23,21 +23,14 @@ import type { OtherMachine } from '../domain/other-machine'
 import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff, isSendLost, isUnconfirmedSendRunning } from '../domain/last-actions'
 import { hasResponded } from '../domain/responses'
-import { isHeldHandoff, isHeldSend } from './pressed'
+import { isHeldHandoff, isHeldSend, offersUndo } from './pressed'
 import { rowPresses } from './row-presses'
 import { FINDING_GROUPS } from './help'
-import {
-  canCancelHeld,
-  isSettledInPlace,
-  canUndoClose,
-  isUndoLeft,
-  pendingDeliveryAt,
-  earliestOf,
-  lastCameAt,
-} from './timing'
+import { isSettledInPlace, pendingDeliveryAt, earliestOf, lastCameAt } from './timing'
 import type { ListInput, TimeAway } from './timing'
-import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, holdsUpLineOf, ROW_COPY } from './rows'
-import type { RowView, RowState, SettledState } from './rows'
+import { optionDescriptionsOf, isWaitingRow, shortOutcome, holdsUpLineOf, ROW_COPY } from './rows'
+import type { RowView, RowState } from './rows'
+import { closedRowState, handOffState, withSentAt, withUndoSpace } from './settled-state'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressLabel, pressUnderWaySince, rowAgeAt } from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
@@ -115,13 +108,6 @@ export type InboxView = {
   collapsed: string[]
 }
 
-/** A settled row's state with `sentAt`, when its message is queued and the host has recorded when it left. */
-const withSentAt = (state: SettledState, send: LastAction | undefined): SettledState => {
-  const sentAt = send?.delivery?.state === 'queued' ? send.delivery.sentAt : undefined
-
-  return sentAt !== undefined ? { ...state, sentAt } : state
-}
-
 export function inboxView({
   ledger,
   lastActions,
@@ -194,9 +180,9 @@ export function inboxView({
   /** A host that sends at once saves a message as unconfirmed while its send runs, and it is on its way until then. */
   const deliveryOf = (last: LastAction | undefined) =>
     last && isUnconfirmedSendRunning(last, sent) ? 'sending' : pendingDeliveryAt(last, now)
-  const isInPlace = (id: string, at: number, canUndo: boolean, last?: LastAction, sentAt?: number) =>
+  const isInPlace = (id: string, at: number, offersUndo: boolean, last?: LastAction, sentAt?: number) =>
     isSettledInPlace(
-      { at, canUndo, delivery: deliveryOf(last), ...(sentAt !== undefined && { sentAt }) },
+      { at, offersUndo, delivery: deliveryOf(last), ...(sentAt !== undefined && { sentAt }) },
       findingIds.has(id) ? placingFor.findings : placingFor.needsYou,
       id,
     )
@@ -227,15 +213,13 @@ export function inboxView({
       isReplyAfter(c, last) &&
       last.delivery?.state !== 'failed' &&
       !(unconfirmedReply(c) && isHeld(c)) &&
-      isInPlace(c.id, last.at, false, last)
+      isInPlace(c.id, last.at, true, last)
       ? last
       : null
   }
   const isPressedAnswer = (c: Closed | ClosedFinding) =>
     c.how === 'answered' && lastActions[c.id]?.kind === 'mark' && lastActions[c.id]?.at === closedAt(c)
   const isOwnClose = (c: Closed | ClosedFinding) => c.how === 'done' || c.how === 'dismissed' || isPressedAnswer(c)
-  const isAnswerHeld = (c: Closed | ClosedFinding) =>
-    isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs)
   /** Whether a row stays for the words typed on it: ones typed before it closed for another reason, or a reply since that was lost. */
   const isHeld = (c: Closed | ClosedFinding) => {
     const since = replies[c.id]
@@ -258,14 +242,7 @@ export function inboxView({
       isHeldPressPlaced(c.id) ||
       replyAfter(c) !== null ||
       (!isDiscarded(c) &&
-        (isHeld(c) ||
-          isInPlace(
-            c.id,
-            at,
-            isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs),
-            pressedSend(c),
-            doneSentAt(c),
-          )))
+        (isHeld(c) || isInPlace(c.id, at, isPressedAnswer(c) || offersUndo(c), pressedSend(c), doneSentAt(c))))
     )
   }
   const placedItems = new Map(
@@ -276,7 +253,7 @@ export function inboxView({
     const last = lastActions[id]
     const hasLeft = isFixSent(last, sent) && !isHeldSend(last)
 
-    return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
+    return hasLeft && !isInPlace(id, last.at, true, last)
   }
   const placedFindings = new Map(
     ledger.closedFindings
@@ -286,39 +263,20 @@ export function inboxView({
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
   const { questions, tasks, prs } = needsYouOrder(placed, lastCameAt({ shownSince, timesAway }))
   const numbers = questionNumbers(ledger, ledger.turn + 1)
-  const handOffState = (last: LastAction, label: string): SettledState => ({
-    is: 'settled',
-    label,
-    at: last.at,
-    canUndo: canCancelHeld(deliveryOf(last), last.at, now, settleWindowMs),
-    offersUndo: true,
-    undoLabel: ROW_COPY.cancel,
-    delivery: deliveryOf(last),
-    closedAs: 'handled',
-    ...(last.reply !== undefined ? { reply: last.reply } : {}),
-  })
+  const handedOffState = (last: LastAction, label: string) =>
+    handOffState(last, label, deliveryOf(last), placingFor.needsYou)
   const stateOf = (id: string, prAsk?: PrAsk): RowState => {
     const last = lastActions[id]
     const finding = last?.action === 'address' ? placed.findings.find(f => f.id === id) : undefined
     const pressedLabel = finding ? fixLabel(finding) : last?.text
     const isRowsOwn = !prAsk || (last !== undefined && isWholePrSend(last.action))
-    if (last && pressedLabel !== undefined && isRowsOwn && isHeldHandoff(last)) return handOffState(last, pressedLabel)
+    if (last && pressedLabel !== undefined && isRowsOwn && isHeldHandoff(last))
+      return handedOffState(last, pressedLabel)
     const closed = placedItems.get(id) ?? placedFindings.get(id)
     if (closed) {
       const at = closedAt(closed)
       const reply = replyAfter(closed)
-      if (reply)
-        return {
-          is: 'settled',
-          label: doneLabel(reply),
-          at: reply.at,
-          canUndo: false,
-          offersUndo: true,
-          undoLabel: ROW_COPY.cancel,
-          delivery: deliveryOf(reply),
-          closedAs: closedState(closed),
-          ...(reply.reply !== undefined ? { reply: reply.reply } : {}),
-        }
+      if (reply) return { ...handedOffState(reply, doneLabel(reply)), canUndo: false, closedAs: closedState(closed) }
       if (isHeld(closed))
         return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at }
 
@@ -328,7 +286,7 @@ export function inboxView({
       return withSentAt(state, send)
     }
 
-    if (finding && isFixSent(last, sent)) return withSentAt(handOffState(last, fixLabel(finding)), last)
+    if (finding && isFixSent(last, sent)) return withSentAt(handedOffState(last, fixLabel(finding)), last)
 
     const isOut = prAsk ? isWorkOut(prPressesOf(id, prAsk)) : isHandedOff(last, turns)
 
@@ -352,7 +310,9 @@ export function inboxView({
     >,
   ): RowView => {
     const prAsk = row.item?.prAsk
-    const state = stateOf(row.id, prAsk)
+    const base = stateOf(row.id, prAsk)
+    const placing = row.finding ? placingFor.findings : placingFor.needsYou
+    const state = base.is === 'settled' ? withUndoSpace(base, placing) : base
     const last = lastThere(lastActions[row.id], row)
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt)
     // A button must keep its width while its press is out, or the buttons after it can move to another line.

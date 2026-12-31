@@ -387,6 +387,13 @@ export const isFadingOut = (el: HTMLElement) => {
   return f !== undefined && f.to === 0 && (isRunning(f.anim) || isHeld)
 }
 
+/** Whether a fade brings the element in now, to full or to the faint opacity it holds until its space is nearly open. */
+export const isComingIn = (el: HTMLElement) => {
+  const f = fades.get(el)
+
+  return f !== undefined && f.to > 0 && isRunning(f.anim)
+}
+
 export const isFadingIn = (el: HTMLElement) => {
   const f = fades.get(el)
 
