@@ -168,7 +168,7 @@ for (const [when, ms] of [
         all.every(key => lastShown(page.row(key)) !== 0 && page.row(key).style.visibility === ''),
         'a row is still held',
       )
-    assert.equal(page.copy(), null)
+    assert.ok(page.copy() === null, 'a copy of the line still shows')
     isResting()
     page.after(LEAVE_FADE_MS + LINE_MOVE_MS + 200)
     isResting()
