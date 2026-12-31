@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test'
 
-import { PRESS_GUARD_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, PRESS_GUARD_MS } from '../../core/view/timing'
 import {
   HERE,
   LEAD,
@@ -29,6 +29,7 @@ import {
 import { AGENT } from './fixtures'
 import { allOf, copyPlace, hostTasks, openPanel, sessionFiles, setExtraTerminals, typeIn } from './gpui-stand-in'
 import {
+  ALL_EMPTY,
   HERE_EMPTY,
   MINUTE,
   labelled,
@@ -51,12 +52,12 @@ test('an empty Asks tab lists only the projects that need the person, and a ques
   const panel = await onEmptyPage([[WORKER, { asks: ['d11', 'd12'] }]])
   const [first, second] = [scopedRow(WORKER, 'd11'), scopedRow(WORKER, 'd12')]
   const ownName = titleOf(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', first])
+  expect(shown(panel)).toEqual([HERE_EMPTY, first])
   expect(rowOn(panel, first).isSelected).toBe(false)
 
   panel.click(buttonOf(panel, first, 'Flick'))
   expect(titleOf(panel)).toBe(ownName)
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', first])
+  expect(shown(panel)).toEqual([HERE_EMPTY, first])
   expect(rowOn(panel, first).settled?.label).toBe('↳ Sending: Flick')
   await panel.settle()
   sentOnlyTo(WORKER, 'd11')
@@ -66,7 +67,7 @@ test('an empty Asks tab lists only the projects that need the person, and a ques
   settled(panel)
   later(10_000)
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', second])
+  expect(shown(panel)).toEqual([HERE_EMPTY, second])
   expect(rowOn(panel, second).isSelected).toBe(false)
 })
 
@@ -86,7 +87,7 @@ test('the page glides when its own last row leaves and the projects take its pla
   const ids = allOf(panel.paint()).map(n => n.id)
   expect(ids).toContain(own)
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', next])
+  expect(shown(panel)).toEqual([HERE_EMPTY, next])
 })
 
 test('a project whose question was settled elsewhere leaves with the other projects once the page has a question of its own', async () => {
@@ -100,7 +101,7 @@ test('a project whose question was settled elsewhere leaves with the other proje
   save(WORKER)
   save(HERE, { asks: ['d12'] })
   await reread(panel)
-  expect(textOf(panel.paint())).not.toContain('Nothing needed now')
+  expect(textOf(panel.paint())).not.toContain('row ' + scopedRow(LEAD, 'd12'))
 })
 
 test('a quick second key press does not answer the row that opens after another session’s', async () => {
@@ -172,7 +173,7 @@ test('a session at a permission prompt shows as a row that says, once it is open
   if (!row) throw new Error('no row is drawn')
   const saysWhere = () => textOf(panel.paint()).split(`Answer in ${AGENT}'s dialog.`).length - 1
   expect(textOf(panel.paint())).toContain('Allow npm test?')
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', `row ${row.id}`])
+  expect(shown(panel)).toEqual([HERE_EMPTY, `row ${row.id}`])
   expect(saysWhere()).toBe(0)
 
   panel.click(found(panel.paint(), `row ${row.id}`))
@@ -289,7 +290,7 @@ test('every empty tab lists the same projects, and a change of tab moves nothing
     drawn: textOf(found(panel.paint(), 'row scoped:' + keyOf(WORKER) + '/d11')),
   })
   const onAsks = list()
-  expect(onAsks.blocks).toEqual(['rule', scopedRow(WORKER, 'd11')])
+  expect(onAsks.blocks).toEqual([scopedRow(WORKER, 'd11')])
 
   for (const tab of ['findings', 'prs', 'overview'] as const) {
     toTab(panel, tab)
@@ -326,21 +327,22 @@ test('the keys move from one project to the next, and opening one closes the oth
   expect(rowOn(panel, second).isSelected).toBe(true)
 })
 
-test('a closed project shows its name and question on one line, and an open one the whole question under its name', async () => {
+test('a closed project shows its icon and its question, and names itself only to a screen reader until it opens', async () => {
   const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
   const row = scopedRow(WORKER, 'd11')
-  const { title, lead } = rowOn(panel, row)
-  const timesDrawn = () => textOf(found(panel.paint(), row)).split(title).length - 1
-  expect(lead).toMatchObject({ name: 't7', words: title, label: `t7, asks: ${title}` })
-  expect(allOf(panel.paint()).some(n => n.label === lead?.label)).toBe(true)
-  const closed = timesDrawn()
+  const { title, icon } = rowOn(panel, row)
+  const isLabelled = () => allOf(panel.paint()).some(n => n.label === `t7, asks: ${title}`)
+  const namesProject = () => rowOn(panel, row).body.some(line => line.part === 'context' && line.text === 't7')
+  expect(icon).toMatchObject({ name: 't7', letter: 'T', picture: null })
+  expect(isLabelled()).toBe(true)
+  expect(namesProject()).toBe(false)
 
   openRow(panel, row)
-  expect(allOf(panel.paint()).some(n => n.label === lead?.label)).toBe(false)
+  expect(isLabelled()).toBe(false)
+  expect(namesProject()).toBe(true)
   expect(rowOn(panel, row).body.some(line => line.part === 'from')).toBe(false)
-  expect(timesDrawn()).toBeGreaterThan(0)
   openRow(panel, row)
-  expect(timesDrawn()).toBe(closed)
+  expect(namesProject()).toBe(false)
 })
 
 test('a question that arrives in another project goes under the others until the pane comes back in sight', async () => {
@@ -349,29 +351,34 @@ test('a question that arrives in another project goes under the others until the
   save(SAME_ID, { asks: ['d12'], at: now() - 60 * MINUTE })
   await reread(panel)
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', row, arrived])
+  expect(shown(panel)).toEqual([HERE_EMPTY, row, arrived])
 
   await changedWhileHidden(panel, () => save(WORKER))
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', arrived])
+  expect(shown(panel)).toEqual([HERE_EMPTY, arrived])
 })
 
-test('a question settled elsewhere keeps its place with nothing to press, and with none left only the message shows', async () => {
+test('a question settled elsewhere keeps its line while the person uses the list, and with none left only the message shows', async () => {
   const panel = await onEmptyPage([
     [WORKER, { asks: ['d11'] }],
     [LEAD, { asks: ['d12'] }],
   ])
   const before = shown(panel)
+  const { title } = rowOn(panel, scopedRow(WORKER, 'd11'))
   save(WORKER)
+  panel.press('j')
   await reread(panel)
-  settled(panel)
+  panel.paint()
   expect(shown(panel)).toEqual(before)
-  expect(rowOn(panel, scopedRow(WORKER, 'd11'))).toMatchObject({ title: 'Nothing needed now', isSelectable: false })
+  expect(rowOn(panel, scopedRow(WORKER, 'd11'))).toMatchObject({ title, isSelectable: false })
+  later(FOLD_QUIET_MS)
+  settled(panel)
+  expect(shown(panel)).toEqual([HERE_EMPTY, scopedRow(LEAD, 'd12')])
 
   save(LEAD)
   await reread(panel)
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY])
+  expect(shown(panel)).toEqual([ALL_EMPTY])
 })
 
 test('the list is sorted again as the first reads end, and holds still after 3 seconds also while one never does', async () => {
@@ -391,12 +398,12 @@ test('the list is sorted again as the first reads end, and holds still after 3 s
   }
   settled(panel)
   expect(scopes.provider.list(now()).unread).toEqual([keyOf(SAME_ID)])
-  expect(shown(panel)).toEqual([HERE_EMPTY])
-  expect(await saveAndRead(LEAD, 'd11')).toEqual(['rule', scopedRow(LEAD, 'd11')])
+  expect(shown(panel)).toEqual([ALL_EMPTY])
+  expect(await saveAndRead(LEAD, 'd11')).toEqual([scopedRow(LEAD, 'd11')])
 
   later(3_000)
   settled(panel)
-  expect(await saveAndRead(WORKER, 'd12')).toEqual(['rule', scopedRow(LEAD, 'd11'), scopedRow(WORKER, 'd12')])
+  expect(await saveAndRead(WORKER, 'd12')).toEqual([scopedRow(LEAD, 'd11'), scopedRow(WORKER, 'd12')])
 })
 
 test('a pane out of sight keeps its list as it was, and shows what changed as it comes back', async () => {
@@ -420,7 +427,7 @@ test('a pane out of sight keeps its list as it was, and shows what changed as it
     expect(steps.page?.memory.blocks.map(b => b.id)).toEqual(ids)
   })
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', scopedRow(WORKER, 'd11')])
+  expect(shown(panel)).toEqual([HERE_EMPTY, scopedRow(WORKER, 'd11')])
 })
 
 test('Not now puts an open question away with an Undo and sends nothing, and its project then leaves the list', async () => {
@@ -439,7 +446,7 @@ test('Not now puts an open question away with an Undo and sends nothing, and its
   panel.click(labelled(panel, 'Not now'))
   later(20_000)
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY])
+  expect(shown(panel)).toEqual([ALL_EMPTY])
   await panel.settle()
   expect(pressesSent()).toEqual([])
 })
@@ -461,7 +468,7 @@ test('a question put away stays away after Herdr restarts, and still waits on Al
   await reread(other)
   toTab(other, 'needsYou')
   settled(other)
-  expect(shown(other)).toEqual([HERE_EMPTY])
+  expect(shown(other)).toEqual([ALL_EMPTY])
   toAll(other)
   buttonOf(other, row, 'Flick')
 })
@@ -520,7 +527,7 @@ test('a coordinator’s empty tab lists the project of a session it runs that wa
   await reread(panel)
   toTab(panel, 'findings')
   settled(panel)
-  expect(shown(panel).slice(0, 2)).toEqual([['Nothing found\nin this session', null], 'rule'])
+  expect(shown(panel).slice(0, 2)).toEqual([['Nothing spotted yet', null], ...rowsIn(panel).slice(0, 1)])
   expect(rowOn(panel, rowsIn(panel)[0] ?? '').title).toContain('npm test')
 })
 

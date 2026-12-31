@@ -85,7 +85,7 @@ test('Claude closes an item or finding that no longer applies, by the id it read
 
   await pane.press({ key: 'tab-findings' })
   expect(await pane.find({ key: 'row-f3' })).toBeUndefined()
-  expect(await pane.find({ text: 'No findings yet' })).toBeDefined()
+  expect(await pane.find({ text: 'Nothing spotted yet' })).toBeDefined()
   await arrive($)
 })
 

@@ -1,4 +1,3 @@
-import { askKindRank, findingKindRank, groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { createHash } from 'node:crypto'
 import type { Scope, SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
@@ -9,16 +8,8 @@ import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import { ITEM_GAP_PT } from '../../core/view/layout'
 import { ROW_COPY } from '../../core/view/rows'
 import type { SameFindings } from '../../core/view/same-findings'
-import {
-  buildScopedView,
-  scopedNodeTitle,
-  type ScopedAskRow,
-  type ScopedFindingRow,
-  type ScopedView,
-} from '../../core/view/scoped-view'
-import { scopedFindingId } from '../../core/view/coordinator-page'
+import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
-import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
 import { textLevelOf } from '../../core/view/status-page-parts'
 import { degradedNotices, type DegradedSource } from '../../core/view/degraded'
@@ -27,24 +18,17 @@ import { tabBadge } from '../../core/view/tabs'
 import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion, scopedRowsVersion } from './render-version'
-import { inVisitOrder, type PageVisit } from './page-visits'
-import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
 import type { ProjectSource } from './project-list'
-import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
+import { rowsWithNeighbors, toneColor } from './row-view'
 import { NO_STEPS } from './steps-view'
 import { NO_SUGGESTED } from './suggested-view'
 import { namedIn } from '../../core/view/go-there'
-import {
-  ancestorRailsOf,
-  askRowToInboxRow,
-  findingRowToInboxRow,
-  makeStatusLine,
-  type OwnRow,
-  type ScopedRow,
-} from './scoped-actions'
+import { ancestorRailsOf, makeStatusLine } from './scoped-actions'
+import { openRows, scopedRowGroups, type ScopedRowsInput } from './scoped-groups'
 import { projectScopedPrs } from './scoped-prs'
 import { joinedPoints, NO_POINTS } from './points-view'
 import type { OwnPoints } from './scoped-points'
+import type { SettledBySession } from './scoped-settled'
 import type { ScopedActionTarget } from './scoped-targets'
 
 type Inbox = Result<'loadInbox'>
@@ -66,24 +50,6 @@ function emptyScopedSession(scoped: ScopedView): EmptyTabView {
     steps: { summary: null, note: null, needsYou: null, notIn: null, other: null },
     prs: { gh: { is: 'fresh' }, refresh: null },
     lastActions: {},
-  }
-}
-
-function makeScopedRowGroup(
-  id: string,
-  title: string,
-  rows: ScopedRow[],
-  heading: { actions: ScopedRow['actions']; result: { text: string; color: string }[] } = { actions: [], result: [] },
-) {
-  const isCountInHeading = heading.actions.length > 0 || heading.result.length > 0
-  return {
-    id,
-    title,
-    ...NO_GROUP_MARK,
-    count: isCountInHeading ? 0 : rows.length,
-    empty: '',
-    rows,
-    ...heading,
   }
 }
 
@@ -257,29 +223,27 @@ export function buildScopeEntries(
  * Projection from `buildScopedView` into an Exact `Result<'loadInbox'>` snapshot
  * plus an action-routing table mapping 64-hex keys to owning sessions. Only `visit` changes: it keeps the order shown.
  */
-export function projectScopedSnapshot(input: {
-  scopeId: string
-  summaries: readonly SessionSummary[]
-  degraded?: readonly DegradedSource[]
-  unreadSessionKeys?: readonly SessionKey[]
-  sameFindings?: SameFindings
-  readFailedKeys?: readonly SessionKey[]
-  rootKey?: SessionKey | null
-  folds?: readonly string[]
-  localHost?: string | null
-  mode?: 'mobile' | 'desktop'
-  now?: number
-  idOfSessionKey?: (key: SessionKey) => string
-  isReadOnlySession?: (summary: SessionSummary) => boolean
-  isNotTakingPresses?: (key: SessionKey) => boolean
-  expectedDigestOf?: (key: SessionKey, rowId: string) => string | undefined
-  ownRowOf?: (key: SessionKey, rowId: string) => OwnRow | undefined
-  ownPointsIn?: (key: SessionKey) => OwnPoints['session'] | undefined
-  /** The person's projects, which the page's empty tabs list. */
-  others?: ProjectSource | null
-  /** The device's visit to the page. Without one, the rows are sorted afresh. */
-  visit?: PageVisit
-}): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
+export function projectScopedSnapshot(
+  input: ScopedRowsInput & {
+    summaries: readonly SessionSummary[]
+    degraded?: readonly DegradedSource[]
+    unreadSessionKeys?: readonly SessionKey[]
+    sameFindings?: SameFindings
+    readFailedKeys?: readonly SessionKey[]
+    rootKey?: SessionKey | null
+    folds?: readonly string[]
+    mode?: 'mobile' | 'desktop'
+    now?: number
+    idOfSessionKey?: (key: SessionKey) => string
+    isReadOnlySession?: (summary: SessionSummary) => boolean
+    isNotTakingPresses?: (key: SessionKey) => boolean
+    /** The rows a press settled that keep their place on the page for now. */
+    settled?: SettledBySession
+    ownPointsIn?: (key: SessionKey) => OwnPoints['session'] | undefined
+    /** The person's projects, which the page's empty tabs list. */
+    others?: ProjectSource | null
+  },
+): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
   const now = input.now ?? Date.now()
   const idOf = input.idOfSessionKey ?? ((k: SessionKey) => createHash('sha256').update(k).digest('hex'))
   const readOnlyKeys = new Set(
@@ -316,6 +280,7 @@ export function projectScopedSnapshot(input: {
     unreadSessionKeys: input.unreadSessionKeys ?? [],
     sameFindings: input.sameFindings,
     readFailedKeys: input.readFailedKeys,
+    settled: input.settled,
     mode: input.mode ?? 'desktop',
   })
 
@@ -331,65 +296,10 @@ export function projectScopedSnapshot(input: {
     return own ? [{ ...own, session: idOf(sessionKey) }] : []
   })
   const points: Inbox['points'] = { sessions: inScope, rows: [] }
-  const { visit } = input
-  const { unreadSessions } = scoped
-  const sortedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
-  const askOrder = { idOf: scopedAskId, kindOf: (r: ScopedAskRow) => askKindRank(r.ask.kind), unreadSessions }
-  const groupedAsks = visit ? inVisitOrder(visit, 'asks', sortedAsks, askOrder) : sortedAsks
-  const askGroups = groupedAsks.map(group => {
-    const rows = group.rows.map(row => {
-      const shown = askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
-        scopeId: input.scopeId,
-        readOnly: isReadOnly(row.sessionKey),
-        expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
-        own: input.ownRowOf?.(row.sessionKey, row.ask.id),
-        sessions,
-        points,
-        group,
-        localHost: input.localHost,
-      })
-      if (row.ask.kind !== 'stop') return shown
-      const out = (buttons: typeof shown.actions) =>
-        withResumesOut(input.scopeId, group.rows, row, buttons, actions, now, isLive)
-      return {
-        ...shown,
-        actions: out(shown.actions),
-        shownActions: out(shown.shownActions),
-        allActions: out(shown.allActions),
-        ...stopFeedbackOf(input.scopeId, row),
-      }
-    })
-    const heading =
-      group.id === API_ERROR_STOPS.id
-        ? resumeAllGroupFields(input.scopeId, group.rows, actions, now, isLive)
-        : undefined
-    return makeScopedRowGroup(group.id, group.title, rows, heading)
+  const { askGroups, findingGroups } = scopedRowGroups(scoped, {
+    ...{ input, scope, actions, now, sessions, points, isReadOnly, isLive },
   })
   const asks = rowsWithNeighbors(askGroups)
-
-  const sortedFindings = groupScopedFindings(scoped.findings, scope)
-  const findingOrder = {
-    idOf: scopedFindingId,
-    kindOf: (r: ScopedFindingRow) => findingKindRank(r.finding.kind),
-    unreadSessions,
-  }
-  const groupedFindings = visit ? inVisitOrder(visit, 'findings', sortedFindings, findingOrder) : sortedFindings
-  const findingGroups = groupedFindings.map(group =>
-    makeScopedRowGroup(
-      group.id,
-      group.title,
-      group.rows.map(f =>
-        findingRowToInboxRow(f, idOf(f.sessionKey), actions, now, {
-          scopeId: input.scopeId,
-          readOnly: isReadOnly(f.sessionKey),
-          expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
-          own: input.ownRowOf?.(f.sessionKey, f.finding.id),
-          group,
-          localHost: input.localHost,
-        }),
-      ),
-    ),
-  )
   const findings = rowsWithNeighbors(findingGroups)
 
   const quietOpen = input.folds?.includes(SCOPED_QUIET_FOLD_ID) ?? false
@@ -418,12 +328,12 @@ export function projectScopedSnapshot(input: {
     ),
   ]
 
-  const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
+  const tabCounts = { needsYou: openRows(asks).length, findings: openRows(findings).length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
-  const hasEmptyTab = Object.values(tabCounts).includes(0)
+  const hasEmptyTab = [asks, findings, prLines].some(rows => rows.length === 0)
   const others = (hasEmptyTab || input.others?.hasOpenRow ? input.others?.list() : null) ?? null
   const projects = others?.projects ?? []
-  const listsProjects = input.others?.isOfSession === true
+  const listedProjects = input.others?.isOfSession ? projects.length : undefined
   const isListed = projects.length > 0
   const asksEmpty = emptyTab(emptySource, {
     tab: 'needsYou',
@@ -431,7 +341,7 @@ export function projectScopedSnapshot(input: {
     drawn: asks.length,
     hasBlocker: false,
     unreadSessions: scoped.unreadSessions,
-    listsProjects,
+    listedProjects,
   })
   const findsEmpty = emptyTab(emptySource, {
     tab: 'findings',
@@ -439,7 +349,7 @@ export function projectScopedSnapshot(input: {
     drawn: findings.length,
     hasBlocker: false,
     unreadSessions: scoped.unreadSessions,
-    listsProjects,
+    listedProjects,
   })
   const prsEmpty = emptyTab(emptySource, {
     tab: 'prs',
@@ -447,7 +357,7 @@ export function projectScopedSnapshot(input: {
     drawn: prLines.length,
     isFetchingPrs: false,
     unreadSessions: scoped.unreadSessions,
-    listsProjects,
+    listedProjects,
   })
   const base: Omit<Inbox, 'key'> = {
     rowVersion: scopedRowsVersion(asks, findings, askGroups),
@@ -475,6 +385,7 @@ export function projectScopedSnapshot(input: {
     askGroups,
     findingGroups,
     asksEmptyTitle: asksEmpty?.title ?? '',
+    asksEmptyTitleEnd: asksEmpty?.titleEnd ?? '',
     asksEmptyHint: isListed
       ? ''
       : (asksEmpty?.hint ??
@@ -515,7 +426,7 @@ export function projectScopedSnapshot(input: {
     statusActions: [],
     statusRows,
     statusVersion: renderVersion(statusRows),
-    questionCount: asks.length,
+    questionCount: tabCounts.needsYou,
     taskCount: 0,
     banners,
   }

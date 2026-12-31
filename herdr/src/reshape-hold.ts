@@ -20,9 +20,14 @@ export const isReshaped = (was: Block, b: Block): boolean =>
 export const reshapedAs = (was: Block, b: Block): Block =>
   isReshaped(was, b) && isTreeKind(was) && isTreeKind(b) ? ({ ...was, depth: b.depth, tree: treeOf(b) } as Block) : was
 
+/** Whether an empty tab's words move to the middle of the list, since the last project under them goes. */
+const losesList = (was: Block, b: Block): boolean =>
+  was.kind === 'empty' && b.kind === 'empty' && was.isOverList === true && b.isOverList !== true
+
 /**
- * Whether a block in the Status tree keeps its last form, `was`, in this draw, in place of `b`: while a block that
- * leaves holds its space (`isHolding`), a block whose place in the tree changes waits, so its connectors move once the
- * leaving lines fade.
+ * Whether a block keeps its last form, `was`, in this draw, in place of `b`, while a block that leaves holds its space
+ * (`isHolding`): one whose place in the Status tree changes, so its connectors move once the leaving lines fade, and an
+ * empty tab's words as they move to the middle, so they don't push the last project down as it fades.
  */
-export const holdsShape = (was: Block, b: Block, isHolding: boolean): boolean => isHolding && isReshaped(was, b)
+export const holdsShape = (was: Block, b: Block, isHolding: boolean): boolean =>
+  isHolding && (isReshaped(was, b) || losesList(was, b))

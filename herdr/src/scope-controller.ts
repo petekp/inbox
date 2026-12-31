@@ -14,6 +14,7 @@ import type { SessionStore } from './session-store'
 import type { SessionPage } from './session-page'
 import type { ListHost } from './list-host'
 import { ScopedList } from './scoped-list'
+import { SpaceIcons, type IconIo } from './space-icons'
 import { TypedSaves } from './typed-saves'
 
 const SCOPED_REFRESH_MS = 3_000
@@ -35,6 +36,8 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
   store?: SessionStore
   /** The app's values that every pane shares. */
   app?: SharedValues
+  /** How the look reads the pictures of the projects. */
+  iconIo?: IconIo
   /** The session pages the pane keeps. */
   pages?(): Iterable<SessionPage>
 }
@@ -44,6 +47,7 @@ export class ScopeController implements ListHost {
   readonly provider: HerdrProvider
   readonly presses = { nextId: 1 }
   readonly putAway: PutAwayRows
+  readonly icons: SpaceIcons
   readonly goToAsk: GoToAsk
   readonly all = new ScopedList(this)
   private readonly runs = new Map<SessionKey, ScopedList>()
@@ -58,6 +62,7 @@ export class ScopeController implements ListHost {
   ) {
     this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store)
     this.putAway = new PutAwayRows(hooks.app ?? {})
+    this.icons = new SpaceIcons(hooks.app ?? {}, hooks.iconIo ?? null)
     this.goToAsk = new GoToAsk(hooks.app ?? {})
     const pane = {
       provider: this.provider,
@@ -149,7 +154,9 @@ export class ScopeController implements ListHost {
     followed: string | null = null,
   ): void {
     const dirty = this.provider.syncTerminals(rawTerminals, now, followed)
-    if (dirty.length > 0 && !isChecking) this.refresh(cx)
+    if (isChecking) return
+    if (dirty.length > 0) this.refresh(cx)
+    this.icons.check(cx, now)
   }
 
   /** Herdr can refuse a task. A later tick can retry the same read. */

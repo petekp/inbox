@@ -39,6 +39,7 @@ import { checkKey, commentParts, readableComment, threadWhere } from '../../core
 import { bannerOf } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { runPrs, withPrSessions } from './draw-coordinator'
+import { listedCount } from './draw-project-list'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
 import type { OutsideSession } from '../../core/view/rows'
@@ -434,7 +435,7 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected'>): B
     drawn: shownCount,
     isFetchingPrs: screen.isFetchingPrs,
     unreadSessions: under?.page.unreadSessions ?? 0,
-    listsProjects: true,
+    listedProjects: listedCount(screen.projects),
   })
   if (empty) {
     const refresh = empty.under?.is === 'pr-refresh' ? refreshParts(screen, empty.under.refresh) : null

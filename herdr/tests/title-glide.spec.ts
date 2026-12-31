@@ -374,11 +374,10 @@ test("a row fades its title's lines past its cut as it settles from its whole ti
   }
 })
 
-test("a project's question fades between its line and its place under the name, and shows in one of them at a time", () => {
+test("a project's question goes between its one line and its whole form with no jump and no cut", () => {
+  const icon = { picture: null, isReading: false, letter: 'G', color: null, name: 'glances', label: 'glances' }
   const listed = (...args: Parameters<typeof fixtures.asks>) =>
-    asks(...args).map(b =>
-      b.kind === 'row' ? { ...b, age: null, lead: { name: `project ${b.id}`, words: 'In the line', label: b.id } } : b,
-    )
+    asks(...args).map(b => (b.kind === 'row' ? { ...b, age: null, icon } : b))
   const [closed, open] = [listed(ALL, 'd11', null, ['d11']), listed(ALL, 'd11')]
   const moves: Step[][] = [
     [
@@ -395,15 +394,18 @@ test("a project's question fades between its line and its place under the name, 
       [120, closed, 'input'],
     ],
   ]
-  for (const steps of moves) {
-    const { jumps, cuts, shown } = framesOf(steps, 900)
-    const isOf = (text: string) => (s: (typeof shown)[number]) => s.block === 'd11' && s.text.startsWith(text)
-    const seenAt = (text: string) =>
-      new Set(shown.filter(s => isOf(text)(s) && s.opacity > FAINT_OPACITY && s.share > 0).map(s => s.at))
-    const underName = seenAt('Dismiss a glance')
+  const ends = moves.map(steps => {
+    const { jumps, titleCuts, framesWithoutOneForm, pops, boxAtEnd } = titleOf(steps)
 
-    expect([jumps, cuts]).toEqual([[], []])
-    expect([...seenAt('In the line')].filter(at => underName.has(at))).toEqual([])
-    expect(new Set(shown.filter(isOf('project d11')).map(s => `${s.top} ${s.opacity}`)).size).toBe(1)
-  }
+    expect({ jumps, titleCuts, framesWithoutOneForm, pops }).toEqual({
+      jumps: [],
+      titleCuts: [],
+      framesWithoutOneForm: [],
+      pops: [],
+    })
+
+    return boxAtEnd
+  })
+
+  expect(ends).toEqual([3 * LINE_HEIGHT, LINE_HEIGHT, LINE_HEIGHT])
 })

@@ -1,4 +1,3 @@
-import { LINE_PT } from '../../core/view/layout'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import type { BlockSwapMotion } from './block-swap'
@@ -71,9 +70,7 @@ export function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number 
     droppedDrop(b, p.now, p.heights) +
     undoDrop(id, m?.undoLeft ?? null, p.now, p.heights)
 
-  const lead = b.lead ? LINE_PT : 0
-
-  return 2 * padOf(b) + lead + title + rest - panel - drop + rise
+  return 2 * padOf(b) + title + rest - panel - drop + rise
 }
 
 /** The name of the box block `id`'s content sits in, whose height springs. */

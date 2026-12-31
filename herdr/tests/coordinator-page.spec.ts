@@ -294,7 +294,7 @@ test('a coordinator’s page never says that nothing is needed while a session i
   for (const tab of ['needsYou', 'findings', 'prs', 'overview'] as const) {
     toTab(panel, tab)
     expect(idsOn(panel).some(id => id.includes('page-banner-'))).toBe(true)
-    expect(textOn(panel).join(' ')).not.toContain('Nothing needed')
+    expect(textOn(panel).join(' ')).not.toContain('All caught up')
   }
 })
 

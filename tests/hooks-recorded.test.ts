@@ -117,7 +117,7 @@ test('a finding Claude records while the pane shows an empty tab brings the pane
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'inbox', args: '' } as never)
   const pane = await $.ui.mount(PANE)
-  expect(await pane.find({ text: /^Nothing needed$/ })).toBeDefined()
+  expect(await pane.find({ text: /^All caught up$/ })).toBeDefined()
   const r = await $.tool.call({
     tool: 'mcp__inbox__record',
     kind: 'finding',

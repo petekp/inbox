@@ -28,7 +28,7 @@ type PrCalls = Pick<
 
 /**
  * Call it before the tab draws: it marks the fetch first, so the tab opens on
- * "Checking for PRs…" and not on "No PRs".
+ * "Checking for PRs…" and not on "No pull requests yet".
  */
 export async function findPrs(m: PrCalls) {
   if (await m.atoms.demo.read()) return

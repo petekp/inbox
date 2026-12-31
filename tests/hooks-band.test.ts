@@ -382,7 +382,7 @@ test('while an update has failed, the band, the empty Asks tab and the sidebar l
 
   await reply('go on', 't2')
   expect(await band.find({ text: /May be out of date/ })).toBeUndefined()
-  expect(await pane.find({ text: /Nothing needed/ })).toBeDefined()
+  expect(await pane.find({ text: /All caught up/ })).toBeDefined()
   expect(await pane.find({ text: /May be out of date/ })).toBeUndefined()
   expect(sidebarLines().at(-1)).toBe('')
 })

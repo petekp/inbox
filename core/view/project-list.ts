@@ -10,14 +10,20 @@ export type ListedProject = {
   id: string
   /** Its name, after the rest of its repository's path where another project has the same name. */
   name: string
+  /** What its icon shows where it has no picture: the first letter of its name. */
+  letter: string
+  /** The id of its Space in Herdr, which has its picture and its color, or null where no terminal of it names one. */
+  space: string | null
   /** What a screen reader says of it. */
   label: string
-  /** Beside its name: the question, what its agent waits for or why it stopped, or that nothing waits any more. */
+  /** Its line: the question, what its agent waits for or why it stopped, or that its session can't be reached. */
   words: string
-  /** What waits on the person in it, which a press opens in place, or once `isOver`, what waited last. */
+  /** What waits on the person in it, which a press opens in place, or what waited last. */
   row: CardRow
-  /** Whether what waited was settled elsewhere, so the project only keeps its place while the person looks. */
-  isOver: boolean
+  /** Whether the session of what waited can't be read, which `words` says. */
+  isUnread: boolean
+  /** Whether nothing waits in it any more, so it goes once the person stops using the list. */
+  hasLeft: boolean
 }
 
 export type ProjectList = {
@@ -26,14 +32,8 @@ export type ProjectList = {
   gone: readonly string[]
 }
 
-/** Said of a project that needed the person until something settled it elsewhere. */
-const OVER = 'Nothing needed now'
-
-/** How many projects with nothing left to do the list keeps before it sorts afresh, since a pane can stay in sight for days. */
-const MAX_OVER = 10
-
-/** Whether something settled what `project` needed, so it says so until it goes, also once its session can't be read. */
-const isSettled = (project: ListedProject): boolean => project.isOver && project.words === OVER
+/** The first letter or digit of `name`, as a capital. */
+const letterOf = (name: string): string => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? '').toUpperCase()
 
 const isStop = (r: CardRow): boolean => r.is === 'ask' && r.row.ask.kind === 'stop'
 
@@ -66,11 +66,11 @@ const isAskedBy = (row: CardRow, key: SessionKey | null): boolean =>
 /**
  * The projects that need the person, for a tab of session `pageKey` with nothing of its own to show, leaving out what
  * that session asks: those where something waits, then those whose agent stopped. `last` is what the last draw showed.
- * Each project in it keeps its place and its row, also once the row was settled elsewhere (`isOver`), and a new one comes
- * after them all, until `isSorting` sorts the list afresh, as more than `MAX_OVER` such projects do while no row is in
- * use. With only such projects left, the list is empty, unless the session of one can't be read. A project whose row the
- * person settled goes. A row that is with its agent counts as none, and one in `putAway` until it asks something else.
- * One in `inUse`, which the person has open or has just pressed, stays also when its session can't be read.
+ * Each project in it keeps its place and its row, and a new one comes after them all, until `isSorting` sorts the list
+ * afresh. A project whose row the person settled goes. One whose row went another way keeps its line as it was while
+ * `isListInUse` says that the person uses the list (`hasLeft`). A row that is with its agent counts as none, and one in
+ * `putAway` until it asks something else. One in `inUse`, which the person has open or has just pressed, stays also when
+ * its session can't be read. `spaceOf` gives the Herdr Space of a session.
  */
 export function projectList(
   view: ScopedView,
@@ -79,12 +79,16 @@ export function projectList(
     last = [],
     isSorting = false,
     inUse = new Set(),
+    isListInUse = false,
     putAway = [],
+    spaceOf = () => null,
   }: {
     last?: readonly ListedProject[]
     isSorting?: boolean
     inUse?: ReadonlySet<string>
+    isListInUse?: boolean
     putAway?: readonly PutAway[]
+    spaceOf?: (session: SessionKey) => string | null
   } = {},
 ): ProjectList {
   const kept = isSorting ? [] : last
@@ -112,11 +116,12 @@ export function projectList(
 
     return offered.find(staying) ?? firstOnceStopped(open) ?? open[0] ?? null
   }
-  const overAs = (was: ListedProject, unread?: string): ListedProject[] => {
+  const withNoneWaiting = (was: ListedProject, unread: string | null): ListedProject[] => {
     if (isPressed(was.row, putAway)) return []
-    const words = isSettled(was) ? OVER : (unread ?? OVER)
+    if (unread !== null && !was.hasLeft)
+      return [{ ...was, words: unread, label: `${was.name}, ${unread}`, isUnread: true }]
 
-    return [{ ...was, words, label: `${was.name}, ${words}`, isOver: true }]
+    return isListInUse ? [{ ...was, hasLeft: true }] : []
   }
 
   const placed = new Map<string, number>()
@@ -126,23 +131,22 @@ export function projectList(
     if (was) placed.set(id, kept.indexOf(was))
     const name = owner === null ? project.name : `${owner}/${project.name}`
     const row = waitingIn(project)
-    if (row === null) return was ? overAs({ ...was, id, name }, now.unread ?? undefined) : []
+    if (row === null) return was ? withNoneWaiting({ ...was, id, name }, now.unread) : []
     const words = row.is === 'agent' ? row.agent.title : row.row.ask.title
+    const space = [sessionOf(row), ...project.sessions].map(spaceOf).find(s => s !== null) ?? null
+    const label = `${name}, ${isStop(row) ? 'stopped' : 'asks'}: ${words}`
+    const letter = letterOf(project.name)
 
-    return [{ id, name, label: `${name}, ${isStop(row) ? 'stopped' : 'asks'}: ${words}`, words, row, isOver: false }]
+    return [{ id, name, letter, space, label, words, row, isUnread: false, hasLeft: false }]
   })
   const placesTaken = new Set(placed.values())
   const left = kept.flatMap((was, place) => {
     if (placesTaken.has(place)) return []
     placed.set(was.id, place)
 
-    return overAs(was, unreadable.has(sessionOf(was.row)) ? UNREAD_NOTES[1] : undefined)
+    return withNoneWaiting(was, unreadable.has(sessionOf(was.row)) ? UNREAD_NOTES[1] : null)
   })
   const projects = [...listed, ...left]
-  const isTooLong = projects.filter(p => p.isOver).length > MAX_OVER && inUse.size === 0
-  if (isTooLong) return projectList(view, pageKey, { last, isSorting: true, putAway })
-
-  const isAnyLeft = projects.some(p => !isSettled(p))
   const placeOf = (p: ListedProject) => placed.get(p.id) ?? kept.length
   const everyId = new Set(all.flatMap(rowsOf).map(r => r.id))
   const isRead = (key: SessionKey) => {
@@ -151,9 +155,7 @@ export function projectList(
   }
 
   return {
-    projects: isAnyLeft
-      ? projects.sort((a, b) => placeOf(a) - placeOf(b) || Number(isStop(a.row)) - Number(isStop(b.row)))
-      : [],
+    projects: projects.sort((a, b) => placeOf(a) - placeOf(b) || Number(isStop(a.row)) - Number(isStop(b.row))),
     gone: putAway.filter(p => isRead(p.sessionKey) && !everyId.has(p.id)).map(p => p.id),
   }
 }

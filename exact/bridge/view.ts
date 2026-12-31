@@ -1,5 +1,5 @@
 import { desktopView } from './desktop'
-import { projectInbox, type OtherSessions } from './inbox-projection'
+import { projectInbox, type OtherSessions, type ViewAt } from './inbox-projection'
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 import { agentClock } from './remote-clock'
@@ -32,10 +32,13 @@ export type CurrentView = {
   binding: HostBinding
   projectFolder: string | null
   canPublish: boolean
+  /** Whether the clock of the session's computer could be read. Without it, `serverNow` is the session's last write. */
+  isClockKnown: boolean
   snapshot: Snapshot
   session: Session
   openDialog?: OpenDialog | null
   view: SessionView
+  viewAt: ViewAt
   envelope: Omit<ReadEnvelope, 'terminal' | 'format' | 'session'> & { terminal?: string }
   versions: Map<string, string>
   allowed: Map<string, AllowedPress>
@@ -134,6 +137,7 @@ async function readView(
     binding,
     projectFolder: read.projectFolder,
     canPublish: clock.reliable && clock.privateFiles,
+    isClockKnown: clock.reliable,
     session: read.session,
     openDialog: read.openDialog,
     envelope: read.envelope,
@@ -167,6 +171,7 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     askGroups: [],
     findingGroups: [],
     asksEmptyTitle: '',
+    asksEmptyTitleEnd: '',
     asksEmptyHint: '',
     findsEmptyTitle: '',
     findsEmptyHint: '',

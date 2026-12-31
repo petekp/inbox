@@ -248,15 +248,15 @@ shape HostBanner
   label: string
   disabled: bool
 
-// A project as an empty tab lists it. `opens` is the session whose own terminal has to answer, `rows` has what waits here, and `isOver` says that nothing waits any more.
+// A project on an empty tab. `opens` is the session whose terminal answers, `rows` has what waits, and `letter` shows with no `icon`.
 shape ProjectLine
   id: string
   name: string
   label: string
-  words: string
-  mark: string
-  markColor: string
-  isOver: bool
+  words: InlineSpan[]
+  isUnread: bool
+  letter: string
+  icon: string
   opens: string
   rows: Row[]
 
@@ -300,6 +300,7 @@ shape Inbox
   askGroups: RowGroup[]
   findingGroups: RowGroup[]
   asksEmptyTitle: string
+  asksEmptyTitleEnd: string
   asksEmptyHint: string
   findsEmptyTitle: string
   findsEmptyHint: string

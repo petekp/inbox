@@ -1,4 +1,4 @@
-import { openRowColumns } from '../../core/view/layout'
+import { openRowColumns, PROJECT_TEXT_PT } from '../../core/view/layout'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import { isSteppedIn } from '../../core/view/row-parts'
 import type { RowBlock } from './blocks'
@@ -25,7 +25,8 @@ export const rowStep = (r: RowBlock, p: Paint) => (r.tree ? p.step : MARK_W)
 export const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p))
 
 export function rowColumns(r: RowBlock, p: Paint): RowColumns {
-  const text = r.isAtEdge ? 0 : MARK_W
+  const markRoom = r.icon ? PROJECT_TEXT_PT : MARK_W
+  const text = r.isAtEdge ? 0 : markRoom
   const textRoom = contentWidth(r, p) - text
   const { step, trunk, armEnd } = openRowColumns(textRoom)
 

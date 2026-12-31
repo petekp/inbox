@@ -131,11 +131,10 @@ function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
 
 /**
  * The form a row's title rests in when the row is not open, settled or not, so its words keep their lines as the row
- * settles and as its result goes on. A project's row shows its title in the project's own line (`lead`) until it opens,
- * so its title takes no height.
+ * settles and as its result goes on. A project's row keeps to one line, cut at its end.
  */
 export const shortTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
-  r.lead ? { text: '', isOneLine: true, isClipped: false, height: 0 } : cutTitleOf(r, sizes)
+  r.icon ? { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT } : cutTitleOf(r, sizes)
 
 /** What a row's title glide reads of a block in a draw: whether it is open, and its resting height. */
 export type TitleRest = { isOpen: boolean; height: number }
@@ -165,7 +164,7 @@ function copyTitle(r: RowBlock, sizes: Sizes): TitleCopy[] {
   const bare = bareOf(r.title)
   const isBareDrawn = mayWrap && bare !== r.title && !isBareMeasured(r, sizes)
   const bareCopy = isBareDrawn ? [{ key: bareId(r.id, bare), text: bare }] : []
-  const isCutDrawn = whole !== undefined && whole > LINE_ROOM && !isCutMeasured(r, sizes)
+  const isCutDrawn = !r.icon && whole !== undefined && whole > LINE_ROOM && !isCutMeasured(r, sizes)
   const cuts = isCutDrawn ? wordCuts(r.title).map(cut => ({ key: cutId(r.id, cut), text: cut })) : []
 
   return [{ key: wholeId(r.id), text: r.title }, ...bareCopy, ...cuts]

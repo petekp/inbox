@@ -22,7 +22,7 @@ test('the selected tab draws inverse and the others draw their counts', () => {
 
 test('an empty Asks tab explains itself', () => {
   const empty = { ...screenOf(), view: sessionView(emptyState('s'), NOW, SETTLED_MS) }
-  expect(text(empty, INITIAL_UI)).toContain('Nothing needed')
+  expect(text(empty, INITIAL_UI)).toContain('All caught up')
 })
 
 test('an open issue starts with ▲ and an open opportunity with ✦', () => {

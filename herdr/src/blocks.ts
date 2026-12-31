@@ -17,7 +17,7 @@ import type { Connector, RowPart } from '../../core/view/row-parts'
 import { withWholeFlags } from '../../core/domain/text'
 import type { LineBlock, NoteBlock } from './note-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
-import type { GoalBlock, ProjectBlock, ProjectLead, WorkBlock } from './project-block'
+import type { GoalBlock, ProjectBlock, ProjectIcon, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
 import type { PrNumber } from './pr-number'
@@ -172,8 +172,8 @@ export type RowBlock = {
   /** The nesting connectors beside the row, as a Status line's `tree`. */
   tree?: TreeStroke[]
   mark: Mark | null
-  /** On an empty tab, the project it waits in, whose line takes the row's first line, with the mark. Its title shows under it while the row is open. */
-  lead?: ProjectLead
+  /** On an empty tab, the icon of the project it waits in, in the mark's place. */
+  icon?: ProjectIcon
   gapAbove?: number
   /** A dismissed PR's form: no mark column, so its title, lines and buttons start where the open PR's title does. */
   isAtEdge?: true
@@ -364,6 +364,7 @@ export function emptyBlock(
     id: `empty ${tab}`,
     empty: { title: empty.title, hint: empty.hint },
     titleMark: empty.titleMark,
+    titleEnd: empty.titleEnd,
     ...(isOverList ? { isOverList: true as const } : {}),
     under: parts,
   }
@@ -400,6 +401,7 @@ export type Block =
       id: string
       empty: EmptyText
       titleMark: EmptyTab['titleMark']
+      titleEnd: string
       /** Whether the list of projects follows, so it takes only a part of the list's height. */
       isOverList?: true
       under: EmptyUnderParts | null

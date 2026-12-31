@@ -3,7 +3,9 @@ import { sessionKeyOf } from '../../core/domain/session-tree'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
+import { SPACE_LABEL, spaceOn } from '../../core/remote/herdr-labels'
 import type { DegradedSource, ScopedUnavailableCause } from '../../core/view/degraded'
+import { settledRowsOf } from '../../core/view/scoped-settled'
 import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
 import type { HostBinding, SessionBinding } from './binding'
@@ -13,10 +15,11 @@ import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { onePerSession } from './one-per-session'
 import { ownRowsOf, type OwnRow } from './scoped-actions'
 import type { OwnPoints } from './scoped-points'
+import type { SettledSource } from './scoped-settled'
 import { withParents, type HerdrMember } from './session-parents'
 import { MissingInbox, UnreadableInbox } from './read-inbox'
 import { HostUnreachableError } from './remote'
-import { currentView } from './view'
+import { currentView, type CurrentView } from './view'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 type HerdrMeta = ParentClaims
@@ -150,7 +153,12 @@ export async function readSessions(opts: ListedSessions, now: number) {
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
   const ownRows = new Map<SessionKey, Map<string, OwnRow>>()
   const ownPoints = new Map<SessionKey, OwnPoints['session']>()
-  const keepOwn = (key: SessionKey, current: Parameters<typeof ownRowsOf>[0]) => {
+  /** Leaves out a session whose clock is unknown, since nothing then says how long ago a row of it settled. */
+  const settledSources = new Map<SessionKey, SettledSource>()
+  const keepOwn = (key: SessionKey, current: CurrentView) => {
+    const { view, viewAt, snapshot, isClockKnown } = current
+    const aheadBy = snapshot.serverNow - Date.now()
+    if (isClockKnown) settledSources.set(key, { hasSettled: settledRowsOf(view).length > 0, viewAt, aheadBy })
     ownRows.set(key, ownRowsOf(current))
     const [points] = current.snapshot.points.sessions
     if (points) ownPoints.set(key, points)
@@ -449,6 +457,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
   const placed = withParents(summaries, key => herdrMembers.get(key), opts.terminals)
 
   const degraded = [...degradedBySource.values()]
+  const labelsOf = new Map(opts.terminals.map(t => [t.address, t.labels]))
 
   return {
     /** When the read began, so nothing later is known to be missing from it. */
@@ -465,5 +474,12 @@ export async function readSessions(opts: ListedSessions, now: number) {
     expectedDigestOf: (key: SessionKey, rowId: string) => expectedDigests.get(key)?.get(rowId),
     ownRowOf: (key: SessionKey, rowId: string) => ownRows.get(key)?.get(rowId),
     ownPointsIn: (key: SessionKey) => ownPoints.get(key),
+    settledSources,
+    /** The Space of the sidebar that a session's terminal is in, or null. */
+    spaceOf: (key: SessionKey) => {
+      const { binding } = herdrMembers.get(key) ?? {}
+      const space = binding && labelsOf.get(binding.terminal)?.[SPACE_LABEL]
+      return space ? spaceOn(binding.machine ?? null, space) : null
+    },
   }
 }

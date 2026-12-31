@@ -45,7 +45,7 @@ import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { commentBlocks, outsideOf, askPrDoes, prTabBlocks } from './draw-prs'
 import { groupsOf, type Group } from './tab-rows'
 import { runPrs, stepsUnder, type CoordinatorRows } from './draw-coordinator'
-import { withProjects, type ProjectRows } from './draw-project-list'
+import { listedCount, withProjects, type ProjectRows } from './draw-project-list'
 import { groupHeading, openCount } from './row-groups'
 import { markOf, settledRowBlock } from './draw-settled'
 import { rowStatus } from './row-status'
@@ -322,7 +322,7 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
     drawn: shown.length,
     hasBlocker: top.length > 0 || under?.isMissingSome === true,
     unreadSessions,
-    listsProjects: true,
+    listedProjects: listedCount(projects),
   })
   if (empty) return [emptyBlock(tab, empty, null, projects?.isWhole)]
   const mayGetGroup = unreadSessions > 0 && shown.length < groups.length

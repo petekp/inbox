@@ -221,7 +221,7 @@ test('a PR that arrives with a failing check while the Asks tab is empty moves t
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'inbox', args: '' } as never)
   const pane = await $.ui.mount(PANE)
-  expect(await pane.find({ text: 'Nothing needed' })).toBeDefined()
+  expect(await pane.find({ text: 'All caught up' })).toBeDefined()
   await $.prompt.submit({ text: 'open the PR', wait: false, origin: { kind: 'composer' } })
   await $.turn.complete({
     answer: 'Opened https://github.com/acme/greet/pull/12.',
@@ -232,13 +232,13 @@ test('a PR that arrives with a failing check while the Asks tab is empty moves t
   })
   await clock.settle()
   expect(isFetching).toBe(true)
-  expect(await pane.find({ text: 'Nothing needed' })).toBeDefined()
+  expect(await pane.find({ text: 'All caught up' })).toBeDefined()
 
   const fetched = new Promise<void>(r => (onFetched = r))
   release()
   await fetched
   await clock.settle()
-  expect(await pane.find({ text: 'Nothing needed' })).toBeUndefined()
+  expect(await pane.find({ text: 'All caught up' })).toBeUndefined()
   expect(await pane.find({ text: /Add a greeting CLI/ })).toBeDefined()
 })
 
@@ -293,7 +293,7 @@ test('an empty Asks tab’s title keeps its place at the centre when its running
   const titleRow = async (mount: typeof PANE | typeof inline | typeof desktop) => {
     const pane = await $.ui.mount(mount)
     const boxes = await pane.findAll({ type: 'Box' })
-    const isTitle = (k: Kid) => k.type === 'Text' && textOf(k) === 'Nothing needed'
+    const isTitle = (k: Kid) => k.type === 'Text' && textOf(k) === 'All caught up'
     const row = boxes.find(b => b.props.flexDirection === 'row' && (b.children as Kid[]).some(isTitle))
     const kids = (row?.children ?? []) as Kid[]
     const at = kids.findIndex(isTitle)

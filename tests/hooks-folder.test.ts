@@ -62,7 +62,7 @@ test('a desktop session the Claude app moves out of its spare folder fetches its
   expect(ghRunsIn(PROJECT).length).toBeGreaterThan(0)
   expect(w.ranIn.filter(r => r.cwd === SPARE)).toEqual([])
   expect(await pane.find({ text: /could not find gh/ })).toBeUndefined()
-  expect(await pane.find({ text: /No PRs/ })).toBeDefined()
+  expect(await pane.find({ text: /No pull requests/ })).toBeDefined()
 })
 
 test('a session whose folder is gone starts no command in it, and the PRs tab does not say gh is missing', async ($, on) => {
