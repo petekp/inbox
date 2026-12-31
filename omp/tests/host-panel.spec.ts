@@ -262,7 +262,7 @@ test('in a Herdr app terminal, /inbox opens the Herdr panel beside the terminal 
   split = { code: 1, stdout: '{"error":"unknown mod inbox"}' }
   const opened = w.commands.get('inbox').handler('', ctx)
   await until(() => components.length > 0)
-  await until(() => components[0].render(80).join('\n').includes('Nothing needed'))
+  await until(() => components[0].render(80).join('\n').includes('All caught up'))
   expect(w.notices.at(-1)).toBe('Opened the inbox here, since Herdr did not split the pane: unknown mod inbox.')
   components[0].handleInput('\x1b')
   await opened
@@ -272,7 +272,7 @@ test('in a Herdr app terminal, /inbox opens the Herdr panel beside the terminal 
   const openedHere = w.commands.get('inbox').handler('here', ctx)
   await until(() => components.length > 1)
   expect(w.execCalls.filter(c => c.command === 'herdr-app')).toEqual([])
-  await until(() => components[1].render(80).join('\n').includes('Nothing needed'))
+  await until(() => components[1].render(80).join('\n').includes('All caught up'))
   components[1].handleInput('\x1b')
   await openedHere
   components[1].dispose()

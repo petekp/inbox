@@ -86,7 +86,7 @@ export function settled(panel: Panel) {
 export const shown = (panel: Panel) => {
   panel.paint()
   return panel.panel.blocks.map(b => {
-    if (b.kind === 'empty') return [b.empty.title, b.empty.hint]
+    if (b.kind === 'empty') return [b.empty.title + b.titleEnd, b.empty.hint]
     return b.kind === 'row' ? `row ${b.id}` : b.kind
   })
 }
@@ -103,7 +103,8 @@ export const labelled = (panel: Panel, label: string) => {
   if (!node) throw new Error(`${label} is not drawn`)
   return node
 }
-export const HERE_EMPTY = ['Nothing needed\nin this session', null]
+export const HERE_EMPTY = ['All caught up here', null]
+export const ALL_EMPTY = ['All caught up', null]
 export const openRow = (panel: Panel, row: string) => {
   panel.click(found(panel.paint(), row))
   settled(panel)

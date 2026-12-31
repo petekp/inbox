@@ -144,6 +144,8 @@ const INPUT_CHANGES: Changes<Compared> = {
     stops: [ROW],
   }),
   putAway: putAway => ({ ...putAway, canSave: !putAway.canSave }),
+  listUse: use => ({ ...use, quietAt: NOW + 1 }),
+  icons: icons => ({ ...icons, hasSidebar: !icons.hasSidebar }),
   still: () => null,
   pressedRows: rows => new Map([...rows, [ROW, { then: 'closes' }]]),
   placing: () => ROW,

@@ -70,13 +70,13 @@ test('a saved session the store cannot read shows as unreadable, not empty, unti
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
   await promptIn($, 'session-2')
   await clock.settle()
-  expect(await pane.find({ text: /Nothing needed/ })).toBeDefined()
+  expect(await pane.find({ text: /All caught up/ })).toBeDefined()
   w.storeRefusal = 'the store is busy'
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
   await promptIn($, 'session-1')
   await clock.settle()
   expect(await pane.find({ text: 'Could not read the inbox.' })).toBeDefined()
-  expect(await pane.find({ text: /Nothing needed/ })).toBeUndefined()
+  expect(await pane.find({ text: /All caught up/ })).toBeUndefined()
 
   let readDone = () => {}
   w.storeHold = () => new Promise<void>(r => (readDone = r))

@@ -1,26 +1,20 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { EMPTY_AREA, EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
-import { enterDelayMs } from '../../core/view/row-motion'
+import { TITLE_END } from '../../core/view/empty-tab'
+import { EMPTY_AREA, EMPTY_STATE_MAX_WIDTH_PT, EMPTY_TITLE } from '../../core/view/layout'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
+import { HEIGHT_SPRING } from '../../core/view/springs'
 import { underId } from './under-line'
 import type { Block } from './blocks'
-import {
-  CONTROL_GAP,
-  END_SPACE,
-  HEAD_LINE,
-  HEAD_TEXT,
-  INSIDE_GAP,
-  MARK_W,
-  TEXT_PILL_PAD_X,
-  colorOf,
-} from './paint-theme'
+import { CONTROL_GAP, END_SPACE, INSIDE_GAP, MARK_W, TEXT, TEXT_PILL_PAD_X, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
 import { resultTintOf } from './paint-title-tint'
 import { controlsOpening, fieldEl } from './paint-field'
 import { fitEl, sizeEl, springBox } from './paint-space'
+import { widthCopyEl } from './paint-width-copy'
 
 /**
  * An empty tab's block, with its content in the middle of its area: the list's room, or over the projects a share of it
@@ -110,18 +104,47 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
 }
 
 /**
+ * The title, whose `titleEnd` fades as it goes while its room closes, so the words before it glide to the new centre with
+ * the area they stand in.
+ */
+function titleEl({ id, empty, titleEnd }: Extract<Block, { kind: 'empty' }>, p: Paint): Element {
+  const key = `title end ${id}`
+  const width = p.heights.widthOf(key)
+  const isShown = titleEnd !== ''
+  const title = div().min_w(0).text_center().whitespace_normal().child(empty.title)
+  if (!isShown && width === undefined) return title
+  const fade = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: p.now }
+
+  return h_flex()
+    .min_w(0)
+    .relative()
+    .child(title)
+    .child(widthCopyEl(`${key} copy`, key, TITLE_END, p))
+    .child(
+      div()
+        .id(`${key} box`)
+        .flex_none()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .spring('width', HEIGHT_SPRING)
+        .when(width !== undefined, e => e.w(isShown ? (width ?? 0) : 0))
+        .child(fadeEl(div().id(key).child(TITLE_END), key, isShown ? 1 : 0, fade, p)),
+    )
+}
+
+/**
  * The title with the running mark after it while the inbox checks the asks. Equal growing room on each side keeps the
  * title at the centre, and the room after it never narrows below the mark. Where the pane is too narrow for both, the
  * room before the title gives way first, so the title moves left before it wraps and the mark stays in view. The gap
  * before the mark sits inside its room, since padding on a growing box would widen that side.
  */
-function titleWithMarkEl(title: string, isRunning: boolean, p: Paint): Element {
+function titleWithMarkEl(title: Element, isRunning: boolean, p: Paint): Element {
   const mark = { text: isRunning ? RUNNING_MARK : '', tone: null, isRunning }
 
   return h_flex()
     .w_full()
     .child(div().flex_1().min_w(0))
-    .child(div().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).child(title))
+    .child(title)
     .child(
       div()
         .flex_1()
@@ -133,6 +156,7 @@ function titleWithMarkEl(title: string, isRunning: boolean, p: Paint): Element {
 function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { empty, under } = b
+  const title = titleEl(b, p)
   const centred = (text: string, color = t.foreground) =>
     div().text_center().whitespace_normal().text_color(color).child(text)
 
@@ -143,9 +167,11 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
     .child(
       div()
         .w_full()
-        .text_size(HEAD_TEXT)
-        .line_height(HEAD_LINE)
-        .child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title)),
+        .text_size(Math.round(TEXT * EMPTY_TITLE.scale))
+        .line_height(`${EMPTY_TITLE.linePt}px`)
+        .font_weight(500)
+        .text_color(t.foreground)
+        .child(b.titleMark ? titleWithMarkEl(title, b.titleMark.isRunning, p) : h_flex().justify_center().child(title)),
     )
     .when(empty.hint !== null, e => e.child(centred(empty.hint ?? '', t.muted)))
     .when(under?.text != null, e => e.child(centred(under?.text ?? '').pt(CONTROL_GAP)))

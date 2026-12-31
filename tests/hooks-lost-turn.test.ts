@@ -71,7 +71,7 @@ test('a turn whose Claude Code process ended reads as stopped at the time it was
   const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   for (const look of [pane, band]) {
     expect(await look.find({ text: /closed before it finished/ })).toBeDefined()
-    expect(await look.find({ text: /Nothing needed/ })).toBeUndefined()
+    expect(await look.find({ text: /Nothing needed|All caught up/ })).toBeUndefined()
     expect((await look.find({ key: 'resume' }))?.props.label).toBe('Resume')
   }
 

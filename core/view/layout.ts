@@ -269,8 +269,13 @@ export const EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT } as const
 /** One step of the bar beside a goal on All, with the space after it. */
 export const SMALL_SEGMENT_PT = 4 * SPACE_UNIT
 
-/** The most of its line a project's name takes on an empty tab, while what waits in the project follows it. */
-export const LEAD_NAME_SHARE = 0.5
+/** The text of an empty tab: how many times the body text's size it is, and its line. */
+export const EMPTY_TITLE = { scale: 1.38, linePt: 7 * SPACE_UNIT } as const
+
+/** A project's icon on an empty tab, how round its corners are, and where the project's text starts after it. */
+export const PROJECT_ICON_PT = LINE_PT
+export const PROJECT_ICON_RADIUS_PT = Math.round(PROJECT_ICON_PT * 0.24)
+export const PROJECT_TEXT_PT = PROJECT_ICON_PT + ITEM_GAP_PT
 
 /** Between the name of a project or session on one line and what it does now. */
 export const NAME_TO_TEXT_PT = 2 * SPACE_UNIT

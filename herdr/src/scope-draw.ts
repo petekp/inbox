@@ -112,7 +112,7 @@ function drawPageRows(
   inputs: RowInputs,
   every: () => ScopedView,
 ): ScopedDrawResult {
-  const { tab, hasRuns, projectsUse, lastProjects: last, isOpening, putAway } = inputs
+  const { tab, hasRuns, projectsUse, lastProjects: last, isOpening, putAway, listUse, icons } = inputs
   const { selectedKey, clock, lookup } = screen
   const { firstReadsUntil } = inputs
   const isOnProject = selectedKey !== null && last.stops.includes(selectedKey)
@@ -139,7 +139,7 @@ function drawPageRows(
   const { actions, replyTargets } = runs
   const isReading = firstReadsUntil !== null && clock.of(now => now < firstReadsUntil)
   const projects = drawProjectList(
-    { view: every(), pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway },
+    { view: every(), pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway, listUse, icons },
     { ui, actions, replyTargets, lookup, clock },
   )
   const isCursorOnOne = selectedKey !== null && projects.drawn.stops.includes(selectedKey)
@@ -252,7 +252,10 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const readsWakeAt = result.isReading || result.projects?.isReading ? inputs.firstReadsUntil : null
-  const wakes = [resumeWakeAt, readsWakeAt, ...inputs.putAway.settling.map(s => s.wakeAt)].filter(at => at !== null)
+  const leavesAt = result.projects?.drawn.projects.some(p => p.hasLeft) ? inputs.listUse.quietAt : null
+  const wakes = [resumeWakeAt, readsWakeAt, leavesAt, ...inputs.putAway.settling.map(s => s.wakeAt)].filter(
+    at => at !== null,
+  )
   const wakeAt = wakes.length > 0 ? Math.min(...wakes) : null
   const hasPageOrder = (result.under?.page.order ?? []).length > 0
   const drawn = {

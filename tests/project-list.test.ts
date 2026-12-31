@@ -79,18 +79,28 @@ describe('projectList', () => {
     )
   })
 
-  test('keeps the place of a project whose question was settled elsewhere, with nothing to press, until it asks again', () => {
+  test('keeps a project where nothing waits any more as it was while the person uses the list, then lets it go', () => {
     const { projects: last } = listOf([asking, stopped])
-    const settled = listOf([idle('asking'), stopped], { last })
-    const without = listOf([stopped], { last: settled.projects })
-    const again = listOf([idle('asking', { asks: [ask('Which color?', 90)] }), stopped], { last: without.projects })
+    const settled = listOf([idle('asking'), stopped], { last, isListInUse: true })
+    const without = listOf([stopped], { last: settled.projects, isListInUse: true })
+    const asksAgain = [idle('asking', { asks: [ask('Which color?', 90)] }), stopped]
+    const again = listOf(asksAgain, { last: without.projects, isListInUse: true })
 
     for (const list of [settled, without]) {
       expect(namesOf(list)).toEqual(['asking', 'stopped'])
-      expect(projectIn(list, 'asking')).toMatchObject({ words: 'Nothing needed now', isOver: true })
+      expect(projectIn(list, 'asking')).toMatchObject({ words: 'Which port?', hasLeft: true })
     }
-    expect(projectIn(again, 'asking')).toMatchObject({ words: 'Which color?', isOver: false })
-    expect(namesOf(listOf([idle('asking'), stopped], { last, isSorting: true }))).toEqual(['stopped'])
+    expect(projectIn(again, 'asking')).toMatchObject({ words: 'Which color?', hasLeft: false })
+    expect(namesOf(listOf([idle('asking'), stopped], { last: settled.projects }))).toEqual(['stopped'])
+  })
+
+  test('gives each project the Space of the session that asks, or of another one of its sessions', () => {
+    const spaceOf = (key: string) => (key === keyOf('stopped') ? 'space-1' : null)
+
+    expect(listOf([asking, stopped], { spaceOf }).projects).toMatchObject([
+      { letter: 'A', space: null },
+      { letter: 'S', space: 'space-1' },
+    ])
   })
 
   test('drops a project whose question the person put away', () => {
@@ -105,18 +115,6 @@ describe('projectList', () => {
 
     expect(listOf([idle('asking')], { last }).projects).toEqual([])
     expect(listOf([idle('quiet')]).projects).toEqual([])
-  })
-
-  test('sorts afresh once more than ten projects need nothing any more, unless a row is in use', () => {
-    const listWith = (count: number, inUse?: ReadonlySet<string>) => {
-      const over = Array.from({ length: count }, (_, n) => idle(`over-${n}`, { asks: [ask('Which port?', n)] }))
-      const { projects: last } = listOf([stopped, ...over])
-      return namesOf(listOf([stopped, asking], { last, inUse }))
-    }
-
-    expect(listWith(10)).toHaveLength(12)
-    expect(listWith(11)).toEqual(['asking', 'stopped'])
-    expect(listWith(11, new Set(['a-row']))).toHaveLength(13)
   })
 
   test('puts a session whose repository is known only later in the place it had', () => {
@@ -144,19 +142,20 @@ describe('projectList', () => {
     const lost = listOf([{ ...asking, state: 'unreachable' }], { last })
     const unread = listOf([asking], { last, unread: ['asking'] })
 
-    expect(lost.projects).toMatchObject([{ name: 'asking', words: 'unreachable', isOver: true }])
-    expect(unread.projects).toMatchObject([{ name: 'asking', words: "can't be read", isOver: true }])
-    expect(listOf([asking], { last: lost.projects }).projects).toMatchObject([{ words: 'Which port?', isOver: false }])
+    expect(lost.projects).toMatchObject([{ name: 'asking', words: 'unreachable', isUnread: true }])
+    expect(unread.projects).toMatchObject([{ name: 'asking', words: "can't be read", isUnread: true }])
+    expect(listOf([asking], { last: lost.projects }).projects).toMatchObject([
+      { words: 'Which port?', isUnread: false },
+    ])
     expect(listOf([idle('asking')], { last: lost.projects }).projects).toEqual([])
   })
 
   test('lets a settled project go when its session can no longer be read', () => {
     const { projects } = listOf([asking, stopped])
-    const { projects: last } = listOf([idle('asking'), stopped], { last: projects })
+    const { projects: last } = listOf([idle('asking'), stopped], { last: projects, isListInUse: true })
     const away = idle('asking', { state: 'unreachable' })
 
-    expect(projectIn(listOf([away, stopped], { last }), 'asking').words).toBe('Nothing needed now')
-    expect(listOf([away, idle('stopped')], { last }).projects).toEqual([])
+    expect(namesOf(listOf([away, stopped], { last }))).toEqual(['stopped'])
   })
 
   test('lists a helper with no session of its own that the page’s session started, and none of what it asks itself', () => {
@@ -167,7 +166,7 @@ describe('projectList', () => {
     const terminals = [terminal('docs', null, true)]
 
     expect(listOf([], { page, terminals }).projects).toMatchObject([
-      { name: 'page', words: 'Docs waits in its terminal', isOver: false },
+      { name: 'page', words: 'Docs waits in its terminal' },
     ])
   })
 
@@ -177,9 +176,9 @@ describe('projectList', () => {
     const answered = idle('asking', { asks: [{ ...ask('Which port?', 50), isWithAgent: true }] })
 
     expect(namesOf(listOf([answered, stopped]))).toEqual(['stopped'])
-    expect(projectIn(listOf([answered, stopped], { last }), 'asking').isOver).toBe(true)
+    expect(namesOf(listOf([answered, stopped], { last }))).toEqual(['stopped'])
     const used = listOf([answered, stopped], { last, inUse: new Set([id]) })
-    expect(projectIn(used, 'asking').isOver).toBe(false)
+    expect(namesOf(used)).toEqual(['asking', 'stopped'])
     expect(namesOf(listOf([answered, stopped], { last: used.projects }))).toEqual(['stopped'])
   })
 

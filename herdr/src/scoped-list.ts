@@ -10,6 +10,7 @@ import type { ScopedActionTarget } from './draw-scoped'
 import { scopedFoldAll } from './fold-all'
 import { providerHomeMismatch, type ListHost } from './list-host'
 import { ListSends } from './list-sends'
+import { listUseOf } from './draw-project-list'
 import type { PutAwayPress } from './put-away'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
@@ -401,6 +402,8 @@ export class ScopedList {
       lastRowIds: this.drawn.rowIds,
       lastProjects,
       putAway: this.host.putAway.drawInput({ lastProjects, typing }, this.settled.ui, now),
+      listUse: listUseOf(this.settled.ui.listInput, lastProjects, now),
+      icons: this.host.icons.drawInput(),
       ...still,
     }
   }

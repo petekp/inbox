@@ -18,7 +18,6 @@ import type { TitleMotion } from './title-motion'
  * words. The tall form's lines under the short form fade, in flow, so the title measures its tall height. The lines the
  * short form covers take their other form in one draw: the tall form's as the lower lines come and until they show under
  * `FAINT_OPACITY` as they go, else the short form's.
- * The title of a project's row shows only while the row is open, so its short form has no lines and all of it fades.
  */
 export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
   const m = p.motion.get(r.id)
@@ -31,8 +30,7 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
     .children(titleCopiesOf(r, p.heights).map(c => copyEl(c.key, c.text, p)))
   const whole = () => div().child(wrappedTitleOf(r, p.heights))
   const closed = () => shortTitleEl(shortTitleOf(r, p.heights), r)
-  const isUnderLead = r.lead !== undefined
-  if (g === null) return isOpenRow(r) ? text.child(whole()) : isUnderLead ? text : text.child(closed())
+  if (g === null) return text.child(isOpenRow(r) ? whole() : closed())
   const lowerId = `lower ${r.id}`
   const fade = lowerFadeOf(r, m, g, p)
   const lower = fadeEl(v_flex().id(lowerId).pt(g.low), lowerId, fade.opacity, fade, p).child(
@@ -43,8 +41,6 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
   const upper = isLowerSeen
     ? div().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(whole())
     : div().id(`short ${r.id}`).child(closed())
-
-  if (isUnderLead) return text.child(lower)
 
   return text.child(lower).child(upper.absolute().top(0).left(0).w_full())
 }
