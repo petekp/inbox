@@ -82,15 +82,16 @@ type ToolCallNext = Parameters<Hook<'tool.call'>>[2]
 /**
  * Answers a call of one of the inbox tools and saves what it changed in the loaded conversation, loading the one the
  * engine names first when a reload left none. The person sees the call's line under it, marked when the change was not
- * saved, as `shownPersonLine` says.
+ * saved, as `shownPersonLine` says. `from` is the engine's event of the call, whose `agentId` names a subagent.
  */
 export async function runTool(
   m: Mod,
   tool: AgentTool,
   input: Record<string, unknown>,
-  toolUseId: string | undefined,
+  from: { readonly tool_use_id?: string; readonly agentId?: string },
 ): Promise<string> {
-  const call: ToolCall = { personLine: null, saved: 'not confirmed' }
+  const toolUseId = from.tool_use_id
+  const call: ToolCall = { personLine: null, saved: 'not confirmed', isSubagents: Boolean(from.agentId) }
   const text = await toolCallText(tool, () => answerTool(m, tool, input, call))
   const personLine = shownPersonLine(call.personLine, call.saved)
   if (personLine !== null && toolUseId)
@@ -101,7 +102,7 @@ export async function runTool(
   return text
 }
 
-type ToolCall = { personLine: string | null; saved: ChangeSaved }
+type ToolCall = { personLine: string | null; saved: ChangeSaved; readonly isSubagents: boolean }
 
 async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown>, call: ToolCall): Promise<string> {
   const owner = await loadedOwner(m)
@@ -117,7 +118,7 @@ async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
   let addsPr = false
   const { session: saved, unsaved } = await m.commit(owner, s => {
-    const r = answerToolCall(s, tool, input, now, delegate, earlier, below, files)
+    const r = answerToolCall(s, tool, input, call.isSubagents, now, delegate, earlier, below, files)
     answer = r
     call.personLine = r.personLine
     addsPr = addsTabPr(s, r.state)

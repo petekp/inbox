@@ -75,7 +75,7 @@ test('two chats served by one server process each keep their own inbox, whicheve
   ])
 })
 
-test("a question Codex records before this build lists the tools is asked only for what 0.3.0's record takes, and after the list for its context, notes and reason", async () => {
+test("a question Codex records before this build lists the tools keeps its points and is asked only for what 0.3.0's record takes, and after the list for its context, notes and reason", async () => {
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('inbox.listedToolFields')]
   const { handle, call } = await setup(0)
   const meta = { 'x-codex-turn-metadata': { session_id: 's1', thread_id: 's1' } }
@@ -85,6 +85,9 @@ test("a question Codex records before this build lists the tools is asked only f
     before.result.content[0]?.text ?? '',
     /^Recorded\. The user sees it in [^.]+\. Its close id is i\d+\. A close id is only for the inbox tools\. Never write one in a reply\.$/,
   )
+  const points = ['Keep retries\nThe API retries twice.', 'Drop the cache\nReads go to the database.']
+  const byPoint = await call('record', { kind: 'question', ask: 'Are these two changes right?', points }, meta)
+  assert.match(byPoint.result.content[0]?.text ?? '', /^Recorded\./)
   await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
   const after = await call('record', { ...question, ask: 'Which queue should jobs use?' }, meta)
   assert.match(after.result.content[0]?.text ?? '', /It has no context or option_notes: .* It has no why: /)

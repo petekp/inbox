@@ -78,8 +78,8 @@ The list can be older than the build: Claude Code keeps a conversation's first
 tool schemas when the conversation resumes on a later build, so the mod saves
 the list as `Session.toolFields`. Only a conversation the mod saw start gets
 this build's list. A fork gets its parent's, and any other conversation with no
-saved list gets 0.3.0's. Codex takes the list from the server's last
-`tools/list` answer. omp and agy use this build's tool fields.
+saved list gets 0.3.0's. A field of this build that the agent sends joins the
+list. Codex takes the list from the server's last `tools/list` answer. omp and agy use this build's tool fields.
 `core/domain/tool-schemas.ts:TOOL_FIELDS`, `V0_3_TOOL_FIELDS`.
 
 The engine has two terms of its own. Its `surface` is where Claude Code runs,

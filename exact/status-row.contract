@@ -6,7 +6,7 @@ use RowPoints from "./points-model.contract"
 use VisualPr from "./visual.contract"
 use PrNumber from "./pr-number.contract"
 use RowPanel from "./row-panel.contract"
-use changedTint, nameBasis, rowBgFade, rowExit, rowLayout, rowLeave, textPillInset, trunkClear from "./motion.contract"
+use changedTint, nameBasis, rowBgFade, rowExit, rowLayout, rowLeave, rowPanelEntry, textPillInset, trunkClear from "./motion.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
@@ -54,6 +54,8 @@ component StatusTitle
 component StatusRowView
   props
     s: StatusLine
+    // It just came to its section, so it waits for its space.
+    isNew: bool
     // The PRs whose open this client ran, with how it went.
     opens: VisualPr[]
     tinted: bool
@@ -114,6 +116,10 @@ component StatusRowView
           onAction(ta, event)
       case none
         hadSelection = false
+  // A `disabled` button is drawn at half strength, and a press would flash it.
+  action pressFold(fa: StatusAction, event: MouseEvent)
+    if not (fa.disabled or pending)
+      onAction(fa, event)
   derive foldActions = s.actions.filter(a => a.action == "toggle-fold")
   derive askToggles = s.actions.filter(a => a.action == "toggle-ask")
   derive keyActions = s.actions.filter(a => a.action != "toggle-fold" and a.action != "toggle-ask")
@@ -125,7 +131,7 @@ component StatusRowView
   derive stepLayout = isLooseStep ? rowLayout(reduced, holds) : "none"
   derive nameColor = s.kind == "ask" ? s.color : s.level == "faint" ? "ink.faint" : s.isMutedName ? "ink.muted" : "ink.primary"
   view
-    column id=`${prefix}-status-${s.id}` testId=`status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) overflow=(s.ask != "" ? "hidden" : "visible")
+    column id=`${prefix}-status-${s.id}` testId=`status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) animation=rowPanelEntry(reduced, isNew, waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) overflow=(s.ask != "" ? "hidden" : "visible")
       :hover
         box-shadow="none"
       :active
@@ -141,7 +147,7 @@ component StatusRowView
         row padding-left=(indent + 24) padding-top=s.padTop padding-bottom=s.padBottom
           match first(foldActions)
             case some(fa)
-              button press=onAction(fa) disabled=(fa.disabled or pending) aria-expanded=s.foldOpen appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5
+              button press=pressFold(fa) aria-disabled=(fa.disabled or pending) aria-expanded=s.foldOpen appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5
                 :hover
                   background-color="transparent"
                 :active

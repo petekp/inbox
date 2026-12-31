@@ -1394,7 +1394,8 @@ export type Session = {
   /**
    * The input fields of each inbox tool the agent has in this conversation, which a tool's answer may ask it to send.
    * Only the mod saves them, since Claude Code keeps a conversation's first tools when the conversation resumes on a
-   * later build. Null when the session does not know them, as in a session saved before they were kept.
+   * later build. A field of this build that the agent sends joins them. Null when the session does not know them, as in
+   * a session saved before they were kept.
    */
   toolFields: ToolFields | null
 }

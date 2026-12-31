@@ -39,6 +39,10 @@ component StatusSummary
     onFieldLeft: action
     onSend: action
   derive isContinued = stop.isSent or isContinueOut
+  // A `disabled` button is drawn at half strength, and a press would flash it.
+  action pressNote(event: MouseEvent)
+    if not pending
+      onAction(StatusAction(key="", action="toggle-fold", tab="", target=note.fold, label=note.title, text="", emphasis="quiet", disabled=false), event)
   view
     if summary != ""
       text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced, holds)
@@ -53,7 +57,7 @@ component StatusSummary
           if note.isEmpty
             text note.title color="ink.muted" padding=`8px ${fillPad()}px` testId="status-since"
           else
-            button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=note.fold, label=note.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=note.isOpen testId="status-since"
+            button press=pressNote aria-disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=note.isOpen testId="status-since"
               :hover
                 background-color="transparent"
               :active
