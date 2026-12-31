@@ -14,6 +14,13 @@ export const isAnswerCurrent = (point: Point, answer: PointAnswer): boolean => i
 /** The point as an answer given to it now quotes it. */
 export const pointAsSeen = ({ text, preview }: Point): PointAnswer['on'] => ({ text, ...(preview ? { preview } : {}) })
 
+/** Where `spot` is, for the agent, such as "78% from the left and 70% from the top of its picture". */
+export function spotWords({ x, y, isOnBefore }: PointSpot): string {
+  const percent = (share: number) => `${Math.round(share * 100)}%`
+
+  return `${percent(x)} from the left and ${percent(y)} from the top of its ${isOnBefore ? 'earlier ' : ''}picture`
+}
+
 const isSameSpot = (a: PointSpot | undefined, b: PointSpot | undefined) =>
   a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore
 
