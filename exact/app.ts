@@ -248,10 +248,10 @@ const sources: Sources = {
     await savePoints(storage, book)
     return { ok: true, id: '', state: 'stored', error: '' }
   },
-  loadPointPicture: async ([name], _store, storage, native) => {
+  loadPointPicture: async ([name], _store, storage) => {
     const origin = await resolveApi()
     const headers = deviceKeyHeader(deviceStore, origin)
-    return loadPointPicture(storage, native, { name, origin, headers, now: helperNow })
+    return loadPointPicture(storage, { name, origin, headers, now: helperNow })
   },
   loadRecovery: async ([session, active], _store, storage) =>
     nextRecovery(storage, session, active, async pending => {

@@ -5,6 +5,7 @@ use InboxBody from "./inbox-body.contract"
 use ClearArea, ScrollFade from "./scroll-fade.contract"
 use TabBar from "./tab-bar.contract"
 use PairScreen from "./pair-screen.contract"
+use PicturePage from "./picture-page.contract"
 use PointsScreen from "./points-page.contract"
 use SessionList from "./session-list.contract"
 use ScopePill, ScopeSheet from "./scope-sheet.contract"
@@ -223,6 +224,8 @@ component App
       if not wideWeb
         ScopeSheet(open=(inSessions and not needsPairing), entries=matches, search=search, selected=selectedSession, error=(pageReportsOutage and selectedSession != "" ? "" : dirError), unread=connView.isSessionListUnread, canRetry=connView.canRetry, onRetry=reconnectNow, loading=(not current(directory) and dirError == ""), restoreTop=listRestore, onScrollEnd=keepListPlace, onSearch=searchSessions, onSelect=chooseSession, onClose=closeSessions)
         TabBar(hidden=needsPairing, isCovered=isListCovered, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=chosenTab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=false, onPick=pick)
-      if isPointsDrawn
+      if isPointsDrawn and page.navigationType == ""
+        PicturePage(shown=drawnPoints, isBare=isPictureBare, pictures=pointPictures.filter(p => p.key != ""), row=pointsRowId, leaving=(not isPointsLeaving ? "" : isPointsSent ? "sent" : "back"), typing=isPointTyping, downs=pointsDowns, height=pointsHeight, opened=pointsOpened, isOpenFailed=isPointsOpenFailed, onDeck=deckSaid, onDown=pointsDown, onOk=okPoint, onFlip=flipPoint, onComment=commentPoint, onField=typePoint, onFieldKey=pointsFieldKeyed, onAllGood=sendAllGood, onOpen=openPointFile, onBack=leavePoints, onSend=sendPoints)
+      if isPointsDrawn and page.navigationType != ""
         PointsScreen(shown=drawnPoints, pictures=pointPictures.filter(p => p.key != ""), from=pointsFrom, leaving=isPointsLeaving, turning=isPointsTurning, stillAt=pointsStillAt, typing=isPointTyping, downs=pointsDowns, height=pointsHeight, keptAllGood=keptAllGood, opened=pointsOpened, isOpenFailed=isPointsOpenFailed, still=viewport.prefersReducedMotion, onTurn=turnPointsTo, onScroll=pointsScrolled, onCaught=pointsCaught, onDrag=pointsDragged, onRest=pointsRested, onDown=pointsDown, onOk=okPoint, onFlip=flipPoint, onComment=commentPoint, onCommentDown=pointsCommentDown, onField=typePoint, onFieldKey=pointsFieldKeyed, onFieldLeft=pointsFieldLeft, onScrub=scrubPoints, onAllGood=sendAllGood, onOpen=openPointFile, onBack=leavePoints, onGone=pointsGone, onSend=sendPoints)
       PreviewPane(address=previewAddress, title=previewTitle, from=previewFrom, onClose=closePreview)

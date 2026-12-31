@@ -1,4 +1,4 @@
-import type { Item, PointAnswer } from '../../types'
+import type { Item, PointAnswer, PointSpot } from '../../types'
 import {
   ALL_GOOD_LABEL,
   answeredText,
@@ -44,6 +44,8 @@ export type PointView = {
   mark: 'ok' | 'comment' | 'changed' | null
   isSent: boolean
   comment: string | null
+  /** The place on its picture that the comment, or the open field, is about. */
+  spot: PointSpot | null
   /** The words in the point's comment field, while it is the open one. */
   field: string | null
   /** The comment field's placeholder. */
@@ -75,9 +77,10 @@ const pictureIn = (preview: string | undefined) => (preview && isPicture(preview
 
 const asWas = (on: PointAnswer['on']) => ({ text: on.text, picture: pictureIn(on.preview) })
 
-type OpenField = { name: string; words: string } | null
+type OpenField = { name: string; words: string; spot: PointSpot | null } | null
 
-const wordsIn = (field: OpenField, name: string) => (field && sameText(field.name, name) ? field.words : null)
+const fieldOf = (field: OpenField, name: string) => (field && sameText(field.name, name) ? field : null)
+const wordsIn = (field: OpenField, name: string) => fieldOf(field, name)?.words ?? null
 
 /** What a press that opens point `name` did. The page shows the name over it, so the line leaves it out. */
 export function pointOpenedLine(f: Feedback, name: string, look: Look, there: string | null) {
@@ -115,6 +118,7 @@ function pointView(s: PointState, field: OpenField, row: RowView, look: Look): P
   const comment = answer?.comment ?? null
   const isOutdated = answer !== null && !s.isCurrent
   const open = wordsIn(field, name)
+  const spot = open === null ? comment !== null && s.isCurrent && answer?.spot : fieldOf(field, name)?.spot
   const earlier = pictureIn(beforePreview)
   const agentsBefore = earlier === null ? null : { text, picture: earlier }
 
@@ -129,6 +133,7 @@ function pointView(s: PointState, field: OpenField, row: RowView, look: Look): P
     mark: markOf(s, isOutdated),
     isSent: answer !== null && !s.isNew,
     comment,
+    spot: spot || null,
     field: open,
     hint: `Comment on point ${s.number}`,
     change: isOutdated ? (comment === null ? 'Changed after your OK' : 'Changed after your comment') : null,
@@ -152,6 +157,7 @@ function removedView(r: { name: string; comment: string; on: PointAnswer['on'] }
     mark: 'comment',
     isSent: false,
     comment: r.comment,
+    spot: null,
     field: open,
     hint: 'Comment',
     change: 'Removed by the agent',
@@ -202,11 +208,11 @@ function failedSendText(ui: UiState, row: RowView, look: Look): string | null {
 
 /** The words in the open field: the comment not sent, else the one sent before. */
 function openField(ui: UiState, views: { name: string; comment: string | null }[], unsent: PointAnswers): OpenField {
-  const name = ui.pointsPage?.field?.name
+  const { name, spot = null } = ui.pointsPage?.field ?? {}
   if (name === undefined) return null
   const typed = Object.entries(unsent).find(([n]) => sameText(n, name))?.[1].comment
 
-  return { name, words: typed ?? views.find(v => sameText(v.name, name))?.comment ?? '' }
+  return { name, words: typed ?? views.find(v => sameText(v.name, name))?.comment ?? '', spot }
 }
 
 /** The page of the question whose points are open in `look`, or null while none are. */

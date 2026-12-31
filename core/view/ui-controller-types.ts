@@ -4,7 +4,7 @@ import type { Precondition } from '../domain/preconditions'
 import type { ShownTab } from './tabs'
 import type { Holds } from './timing'
 import { SETTLED_MS } from './timing'
-import type { HostFacts, InputKind, LookConfig, Tab, UiCursor, UiState } from '../../types'
+import type { HostFacts, InputKind, LookConfig, PointSpot, Tab, UiCursor, UiState } from '../../types'
 
 export type { HostFacts, InputKind, LookConfig, PressOut, UiCursor, UiState } from '../../types'
 
@@ -41,7 +41,9 @@ export type PointsEvent =
   | { type: 'point-show'; name: string }
   | { type: 'point-flip'; isBefore: boolean }
   | { type: 'point-ok'; name: string }
-  | { type: 'point-field'; name: string | null }
+  /** `spot` is the place on the point's picture that the comment is about, else the place it had. */
+  | { type: 'point-field'; name: string | null; spot?: PointSpot }
+  | { type: 'point-spot'; name: string; spot: PointSpot }
   | { type: 'point-comment'; text: string }
   | { type: 'point-comment-done' }
 

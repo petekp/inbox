@@ -85,6 +85,8 @@ An open field keeps its words and its caret, and the point being typed in stays 
 
 Every app shows one point at a time. The picture takes all the room it can, and never moves while a comment is typed. The color of its border fills what is left around it. The point's name and words, the strip and the buttons sit under it, each in a place of its own. Longer words scroll there. A thumbnail without a picture reads the first words of the point's name. A point without a picture sets its words large in its place, and one whose picture is missing says so. The next pictures load ahead, and one fades in over the last.
 
+On the iPhone the words and buttons lie over the picture instead, so that it can be as wide as the screen. A dark copy of the picture fills the rest.
+
 No line repeats what a mark or a button's label shows. The count is only in Send's label.
 
 | App | The page | Pictures |
@@ -94,7 +96,8 @@ No line repeats what a mark or a button's label shows. The count is only in Send
 | Claude desktop app | The same page, by clicks. Its keys do nothing there, and Enter in a field reaches Inbox, which saves the comment. | Open picture ↗. The app draws SVG only, and a photo inside an SVG is unchecked. |
 | Codex tab, and Antigravity's app | Covers the tab. | In the page, as data the page holds. Antigravity's app is unchecked, and falls back to Open picture ↗. |
 | omp | Takes the tab's place, by keys. | Open picture ↗. |
-| iPhone and web (Exact) | A page over the list, which keeps its place under it. It opens out of the question's row, and Back, an edge swipe or a drag down closes it. On the web, so does the browser's Back. The comment field stays above the keyboard. | From the Mac, through the bridge that serves previews today. |
+| Web (Exact) | A page over the list, which keeps its place under it. It opens out of the question's row, and Back, the browser's Back, an edge swipe or a drag down closes it. The comment field stays above the keyboard. | From the Mac, through the bridge that serves previews today. |
+| iPhone (Exact) | The pictures, edge to edge. The row shows up to three of them as a stack, and the page opens out of it and closes back into it. A swipe turns the page and a pinch zooms. A tap hides the words and buttons. A double tap is OK. A hold puts a pin where the finger is and opens the comment. | As on the web, kept at three sizes: a card, the screen, and the picture's own pixels while zoomed. |
 
 A look with no page yet lists the points as lines under the question, with Reply. See `point-lines.ts`.
 
@@ -104,18 +107,21 @@ The page works in Herdr 0.1.21, in a test VM with seven and with twelve points. 
 
 Herdr drew PNG, JPEG, WebP, GIF, SVG, BMP and TIFF. It drew nothing, and showed no message, for AVIF, a broken file, a missing file, a path outside its app home, a PNG 17,000 pixels wide and a PNG of 30 MB. A PNG of 14 MB and one 9,000 pixels wide did draw. A file that arrives after the page is drawn may stay blank, so the copy is made first.
 
-The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with iOS 27.2. A throwaway page listed seven points, with boxes in place of pictures. The page now shows one point, so the checks of its field and of the list's place still hold, and those of its length do not.
+Safari passes on an iPhone simulator with iOS 27.2 and a throwaway page of seven fields. The field and Send stay above the keyboard, and the list keeps its place after Back. Safari lost letters there: "one two three" became "one o hree". The page uses the app's own reply field, which lost none.
 
-| Check | iPhone app | Safari on the iPhone |
+### Haptics on the iPhone
+
+One act plays one haptic, on the frame it is about.
+
+| Act | Haptic | Why |
 | --- | --- | --- |
-| The keyboard over fields 1, 4 and 7 | The field stays visible. After field 7, Send is behind the keyboard's top bar until the page scrolls. | The field and Send stay visible. |
-| From one field to the next | A tap moves with no jump. The keyboard has no next button. | The keyboard's next arrow moves from 1 to 2. It was grey on field 4, unexplained. |
-| Closing the keyboard | The page stays, except at its end, where it drops and Send goes under the tab bar. | The page stays, except near its end. |
-| The page over the list | The list row was at the same place after Back and after the edge swipe. | The same after Back. The edge swipe is unproven. |
-
-- Safari lost letters in the throwaway page: "one two three" became "one o hree". The app's own reply field kept every letter in the same browser. The cause is unknown, so the page uses that reply field, and pull request 7 tests fast typing there.
-- In a browser 1,280 pixels wide, a new screen appeared at once with no slide, and the list kept its place after Back. A column drawn over the list did slide, but the browser's own Back button lost the list's place. Adding that slide to a new screen is untried.
-- The slide on the iPhone was not captured, and no real picture was drawn there.
+| A page settles after a turn by hand | Selection tick | Says that the page holds, as a picker does. A turn that follows an OK or a comment is silent. |
+| A pinch reaches the smallest or largest size | Rigid, 0.6 | The finger feels where it gives way. |
+| A pin lands | Medium | Says that the hold has worked. |
+| OK | Light | The most frequent act, so the smallest. Taking an OK back is silent. |
+| The OK that answers the last point | Success, in the place of the OK's | Only Send is left. |
+| Send or All good | Success | The answers are on their way. |
+| A drag passes the point where letting go closes | Light, 0.7 | Tells it before the finger lifts. |
 
 ## Who owns each rule
 

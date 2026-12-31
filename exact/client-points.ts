@@ -1,4 +1,4 @@
-import type { NativeModule, Result, Storage } from './app.contract'
+import type { Result, Storage } from './app.contract'
 import { record } from './client-view'
 import { PICTURE_SIZE_HEADER } from './wire-schema'
 
@@ -48,25 +48,13 @@ function tallOf(size: string | null): number {
   return width && height ? height / width : 0
 }
 
-/** The color of the edge of the picture at `src`, which the page draws around it. "" on the web, which reads it as it draws. */
-async function edgeOf(native: NativeModule | null | undefined, src: string): Promise<string> {
-  if (!native?.available) return ''
-  const answer = await native.later({ edgeOf: src.slice(PICTURES.length + 1) }).catch(() => null)
-
-  return typeof answer?.edge === 'string' ? answer.edge : ''
-}
-
 type Asked = { name: string; origin: string; headers: Record<string, string>; now: number }
 
 /**
  * The picture `name`, a key and its file's extension, as a file on this device. Asked again, it loads the file again
  * only when it changed on the agent's computer, and the page keeps the old one until then.
  */
-export async function loadPointPicture(
-  storage: Storage,
-  native: NativeModule | null | undefined,
-  { name, origin, headers, now }: Asked,
-): Promise<Picture> {
+export async function loadPointPicture(storage: Storage, { name, origin, headers, now }: Asked): Promise<Picture> {
   const [key = '', extension = ''] = name.split('.')
   const held = here.get(name)
   folder ??= readyFolder(storage, now).catch(error => {
@@ -90,11 +78,8 @@ export async function loadPointPicture(
     throw new Error('The picture could not be loaded.')
   }
   const picture: Picture = isProblem
-    ? { key: name, src: '', tall: 0, edge: '', error: `No picture: ${value.error}` }
-    : {
-        ...{ key: name, src, tall: tallOf(response.headers.get(PICTURE_SIZE_HEADER)) },
-        ...{ edge: await edgeOf(native, src), error: '' },
-      }
+    ? { key: name, src: '', tall: 0, error: `No picture: ${value.error}` }
+    : { key: name, src, tall: tallOf(response.headers.get(PICTURE_SIZE_HEADER)), error: '' }
   here.set(name, { tag: response.headers.get('etag') ?? '', picture })
   if (held && held.picture.src !== '') void storage.fs.rm(held.picture.src).catch(() => undefined)
 

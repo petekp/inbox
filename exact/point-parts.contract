@@ -1,7 +1,7 @@
 use fadeIn from "./motion.contract"
 use PictureHere, PointLine from "./points-model.contract"
 
-fn pictureNamed(pictures: PictureHere[], name: string): PictureHere = match first(pictures.filter(p => p.key == name)) { case some(p) => p, case none => PictureHere(key="", src="", tall=0, edge="", error="") }
+fn pictureNamed(pictures: PictureHere[], name: string): PictureHere = match first(pictures.filter(p => p.key == name)) { case some(p) => p, case none => PictureHere(key="", src="", tall=0, error="") }
 
 // The picture of a point, over its Before picture's place. The space around it has the color of its own edge.
 component PointArt
@@ -28,9 +28,9 @@ component PointArt
       column width="100%" height=tall
         column testId=`sheet-${n}` position="relative" width="100%" height=tall flex-shrink=0 align-items="center" justify-content="center" background-color=(after.src == "" ? "surface.raised" : "transparent")
           if after.src != ""
-            image after.src id=`art-${n}` testId=`art-${n}` aria-label=point.name aria-hidden=showsBefore position="absolute" inset=0 width="100%" height="100%" object-fit="contain" background-color=(after.edge == "" ? "transparent" : after.edge)
+            image after.src id=`art-${n}` testId=`art-${n}` aria-label=point.name aria-hidden=showsBefore position="absolute" inset=0 width="100%" height="100%" object-fit="contain"
           if before.src != ""
-            image before.src testId=`before-${n}` aria-label=`${point.name}, before` aria-hidden=(not showsBefore) position="absolute" inset=0 width="100%" height="100%" object-fit="contain" background-color=(before.edge == "" ? "transparent" : before.edge) opacity=(showsBefore ? 1 : 0)
+            image before.src testId=`before-${n}` aria-label=`${point.name}, before` aria-hidden=(not showsBefore) position="absolute" inset=0 width="100%" height="100%" object-fit="contain" opacity=(showsBefore ? 1 : 0)
           if error != ""
             text error padding="0 24px" text-align="center" font-size="min(-exact-callout, 28px)" color="ink.muted"
 

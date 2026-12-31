@@ -1,6 +1,6 @@
 // The answers a person gives to a question's points: which count, what a press sends, and what its host saves.
 
-import type { DraftPointAnswer, Item, Ledger, Point, PointAnswer, SentPointAnswer } from '../../types'
+import type { DraftPointAnswer, Item, Ledger, Point, PointAnswer, PointSpot, SentPointAnswer } from '../../types'
 import { sameText } from './ask-words'
 
 export type PointAnswers = Readonly<Record<string, PointAnswer>>
@@ -14,7 +14,14 @@ export const isAnswerCurrent = (point: Point, answer: PointAnswer): boolean => i
 /** The point as an answer given to it now quotes it. */
 export const pointAsSeen = ({ text, preview }: Point): PointAnswer['on'] => ({ text, ...(preview ? { preview } : {}) })
 
-export const isSameAnswer = (a: PointAnswer, b: PointAnswer): boolean => a.comment === b.comment && isSameOn(a.on, b.on)
+const isSameSpot = (a: PointSpot | undefined, b: PointSpot | undefined) =>
+  a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore
+
+export const isSameAnswer = (a: PointAnswer, b: PointAnswer): boolean =>
+  a.comment === b.comment && isSameOn(a.on, b.on) && isSameSpot(a.spot, b.spot)
+
+/** The parts of an answer that a press sends. */
+const asGiven = ({ comment, on, spot }: PointAnswer): PointAnswer => ({ comment, on, ...(spot ? { spot } : {}) })
 
 const isBlank = ({ comment }: PointAnswer): boolean => comment?.trim() === ''
 
@@ -24,7 +31,7 @@ export function givenAnswers(answers: DraftPointAnswers | undefined): Record<str
     Object.entries(answers ?? {}).flatMap(([name, answer]) => {
       const given = isBlank(answer) ? answer.replaced : answer
 
-      return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }] as const] : []
+      return given ? [[name, asGiven({ ...given, comment: given.comment?.trim() ?? null })] as const] : []
     }),
   )
 }
@@ -43,12 +50,18 @@ export const withoutBlanks = (answers: DraftPointAnswers): Record<string, DraftP
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+const isShare = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 1
+
+export const isPointSpot = (s: unknown): s is PointSpot =>
+  isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true)
+
 const isPointAnswer = (a: unknown): a is PointAnswer =>
   isRecord(a) &&
   (a.comment === null || typeof a.comment === 'string') &&
   isRecord(a.on) &&
   typeof a.on.text === 'string' &&
-  (a.on.preview === undefined || typeof a.on.preview === 'string')
+  (a.on.preview === undefined || typeof a.on.preview === 'string') &&
+  (a.spot === undefined || isPointSpot(a.spot))
 
 const isDraftAnswer = (a: unknown): a is DraftPointAnswer =>
   isPointAnswer(a) && (!('replaced' in a) || a.replaced === undefined || isPointAnswer(a.replaced))
@@ -60,7 +73,7 @@ export const arePointAnswers = (answers: unknown): answers is Record<string, Dra
 const inOrder = (answers: PointAnswers) =>
   JSON.stringify(
     Object.entries(answers)
-      .map(([name, { comment, on }]) => [name, comment, on.text, on.preview ?? null] as const)
+      .map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spot ?? null] as const)
       .sort(([a], [b]) => (a < b ? -1 : 1)),
   )
 
@@ -176,7 +189,7 @@ export function withAnswersSent(
     if (!state?.isNew || state.answer === null) return point
     const before = point.answer ? { before: keptBefore(point.answer, open) } : {}
 
-    return { ...point, answer: { comment: state.answer.comment, on: state.answer.on, at, ...before } }
+    return { ...point, answer: { ...asGiven(state.answer), at, ...before } }
   })
 }
 

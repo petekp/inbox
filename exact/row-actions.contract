@@ -35,6 +35,7 @@ component RowActions
   derive others = buttons.filter(button => not answerKeys.includes(button.key))
   derive keys = others.filter(button => not isFollowUp(button))
   derive followUps = others.filter(button => isFollowUp(button))
+  derive stack = rowPoints.filter(p => p.row == item.id).map(p => p.stack).flat()
   derive isStacked = item.kind != "task"
   derive answerGap = controlGap()
   derive othersGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
@@ -69,8 +70,12 @@ component RowActions
             Trunk(top=(answers.length == 0 ? openTrunkTop() : 0))
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
             for a, ai in keys key=a.key
-              Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
-                RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+              if a.command == "points" and stack.length > 0
+                Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=false)
+                  RowPictures(a=a, item=item, stack=stack, onChoose=onChoose)
+              else
+                Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
+                  RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
               for p in rowPoints.filter(p => a.command == "points" and p.row == item.id and p.count != "" and p.sending == "") key=p.row
                 text p.count color="ink.muted" font-variant-numeric="tabular-nums" testId=`points-count-${item.id}`
             if followUps.length > 0
@@ -145,3 +150,15 @@ component RowActionButton
       ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, held=isHeld, dimmed=isOutState, testId=`action-${a.key}`, onPress=onLocal(a, session, item.id, item.version))
     else
       ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, held=isHeld, dimmed=isOutState, testId=`action-${a.key}`, onPress=onChoose(a.key, a.input, item.id, item.title))
+
+// A question's pictures as a small stack, in the place of the button that opens its page.
+component RowPictures
+  props
+    a: Button
+    item: Row
+    stack: string[]
+    onChoose: action
+  action opened(said: string)
+    onChoose(a.key, a.input, item.id, item.title)
+  view
+    picture-stack testId=`action-${a.key}` role="button" aria-label=(stack.length == 1 ? "Look at 1 picture" : `Look through ${stack.length} pictures`) message=opened pictures=stack.join("\n") cards=`${stack.length}` row=item.id margin="4px 0 4px 4px"

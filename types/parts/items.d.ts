@@ -126,7 +126,13 @@ export type Point = {
  * What the person said about a point. `comment` is null for an OK. `on` is the point as they saw it, so an answer to
  * one the agent changed since can be told apart.
  */
-export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'preview'> }
+export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'preview'>; spot?: PointSpot }
+
+/**
+ * The place on a point's picture that a comment is about, as shares of its width and height from its top left corner.
+ * `isOnBefore` is a place on the picture of the point as it was.
+ */
+export type PointSpot = { x: number; y: number; isOnBefore?: true }
 
 /** An answer sent by the press at `at`. `before` is the one it took the place of, which its Cancel or refusal puts back. */
 export type SentPointAnswer = PointAnswer & { at: number; before?: SentPointAnswer }

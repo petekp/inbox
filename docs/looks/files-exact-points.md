@@ -2,13 +2,14 @@
 
 Part of [the look map](../looks.md#files). The rest of the Exact app is in [its own list](files-exact.md), and the rules of the page are in [their own list of owners](owners-question-points.md).
 
-The page shows one point at a time. It opens out of the question's row and closes back into it. On the iPhone it is drawn over the list. On the web it has a route of its own, so the browser's Back closes it. The contract decides what the page shows. A Swift module on the iPhone and a script on the web move it, since both have to follow a finger in every frame.
+The page shows one point at a time. On the iPhone the row shows a small stack of the question's pictures. The page opens out of the stack over the list, with each picture as large as the screen allows, and closes back into it. On the web the page opens out of the row and has a route of its own, so the browser's Back closes it. The contract decides what the page shows. A Swift module on the iPhone and a script on the web move it, since both have to follow a finger in every frame.
 
 | File | Role |
 | --- | --- |
-| `exact/points-page.contract` | The page: the top bar, one page of the pager for each point, and the size of each picture. The `hatch` names are the parts the modules move. |
+| `exact/picture-page.contract` | The iPhone's page: the pictures' own view, and the words, close button, All good, Send, OK and Comment over it. |
+| `exact/points-page.contract` | The web's page: the top bar, one page of the pager for each point, and the size of each picture. The `hatch` names are the parts the modules move. |
 | `exact/point-parts.contract` | A point's picture, its words, Before and After, and the button that opens what the picture shows. |
-| `exact/points-dock.contract` | The foot of the page: the strip of small pictures or the comment's field, and OK and Comment. |
+| `exact/points-dock.contract` | The foot of the web's page: the strip of small pictures or the comment's field, and OK and Comment. |
 | `exact/points-model.contract` | The wire shapes of the page, its presses and the pictures. |
 | `exact/app-points.contract` | Part of the app: runs the shared page's moves, keeps the answers on the device, and loads the pictures of the points nearest the one on screen first. |
 | `exact/app-points-page.contract` | Part of the app: the fingers, keys and pointer on the open page, its route on the web, and the row it opens from. |
@@ -24,11 +25,16 @@ The page shows one point at a time. It opens out of the question's row and close
 | `exact/modules/web/points-keyboard.js` | Exact web module. Lifts the foot with the keyboard, and keeps Safari from moving the page to the field. |
 | `exact/modules/web/points-edge.js` | Exact web module. Reads the color of a picture's own edge, which fills the space around it. Has the browser decode the pictures before the page opens, and hides each one until it has loaded. |
 | `exact/modules/web/spring.js` | Exact web module. The spring and the frame clock that move the page. |
-| `exact/modules/apple/PointsScreen.swift` | Exact iOS module. Holds the parts of the page and gives each to the file that moves it. |
-| `exact/modules/apple/PointsStage.swift` | Exact iOS module. The moves of `points-stage.js`. It also keeps VoiceOver and a tap on the status bar on the page while it is open. |
-| `exact/modules/apple/PointsCard.swift` | Exact iOS module. Draws the page at any size between its row and the whole screen. |
-| `exact/modules/apple/PointsRow.swift` | Exact iOS module. Finds the page's row in the list and takes a picture of its words. |
-| `exact/modules/apple/PointsPager.swift` | Exact iOS module. The moves of `points-pager.js`. It keeps the point on screen through a rotation, and hides Before and After while the picture is zoomed. |
-| `exact/modules/apple/PointsDock.swift` | Exact iOS module. Lifts the foot with the keyboard, on the keyboard's own curve. |
-| `exact/modules/apple/PictureEdge.swift` | Exact iOS module. The rule of `points-edge.js`, for a file on the iPhone. |
+| `exact/modules/apple/PicturePages.swift` | Exact iOS module. Holds the parts of the page that the contract draws, reads what the contract says of it, and joins it to the stacks in the list. |
+| `exact/modules/apple/PictureDeckView.swift` | Exact iOS module. The page: one picture for each point, side by side, with the words and buttons that stand over them. It tells the contract of a turn once the picture rests, since a redraw during a swipe takes longer than a frame. |
+| `exact/modules/apple/PictureLeaf.swift` | Exact iOS module. One point's picture: its zoom, its sharpest copy, Before and After, and the swipe that goes on past its edge to the next picture. |
+| `exact/modules/apple/PictureHand.swift` | Exact iOS module. What each touch does: a turn, a tap, a double tap for OK, a hold for a pin, and a drag that closes the page. |
+| `exact/modules/apple/PictureTyping.swift` | Exact iOS module. Makes room above the keyboard for the picture, the place a pin is on, or large words. |
+| `exact/modules/apple/PictureFlight.swift` | Exact iOS module. The picture's way from the row's stack to the page and back, which a finger can stop. |
+| `exact/modules/apple/PictureStack.swift` | Exact iOS module. The stack of up to three pictures in the row. |
+| `exact/modules/apple/PictureCard.swift` | Exact iOS module. One picture cut to any size between a card of the stack and the whole picture. |
+| `exact/modules/apple/PictureMarks.swift` | Exact iOS module. The pin, the mark of an OK, the segments at the top and the dark backdrop. |
+| `exact/modules/apple/PictureStore.swift` | Exact iOS module. Reads the pictures off the main thread at the size each place needs. |
+| `exact/modules/apple/PictureTicks.swift` | Exact iOS module. The haptics, as [the plan](../plans/several-points.md#haptics-on-the-iphone) lists them. |
+| `exact/modules/apple/PointsDock.swift` | Exact iOS module. Lifts OK, Comment and the comment's field with the keyboard, on the keyboard's own curve. |
 | `exact/modules/apple/Spring.swift` | Exact iOS module. The spring and the frame clock that move the page. |
