@@ -5,7 +5,8 @@ import { KEPT_PERSON_TURNS } from '../domain/ledger-expiry'
 import { sessionPrs } from '../domain/pr-fetch'
 import { namedPrs, proseOf } from '../domain/pr-refs'
 import { prMarkId } from './pr-rows'
-import { pressBeforeDismiss, withUndismissed } from './pr-undo'
+import { withLasts } from './pressed'
+import { rowsBeforeDismiss, withUndismissed } from './pr-undo'
 import { dismissal, prCloseOf } from './pr-views'
 
 type PrSession = Pick<Session, 'ledger' | 'prViews' | 'place' | 'lastActions'>
@@ -56,17 +57,16 @@ export function withPrsAskedBack<S extends PrSession>(s: S, reply: string): S {
   )
   const back = namedAmong(s, asked, reply)
   if (back.length === 0) return s
-  const marks = new Set(back.map(prMarkId))
 
   return {
     ...s,
     ledger: back.reduce((ledger, ref) => withUndismissed(ledger, ref, true), s.ledger),
-    lastActions: Object.fromEntries(
-      Object.entries(s.lastActions).flatMap(([id, last]) => {
-        const kept = marks.has(id) ? pressBeforeDismiss(last) : last
+    lastActions: back.reduce((lastActions, ref) => {
+      const dismissed = dismissal(lastActions, ref)
+      if (!dismissed) return lastActions
+      const { lasts, drop } = rowsBeforeDismiss(lastActions, ref, dismissed)
 
-        return kept ? [[id, kept]] : []
-      }),
-    ),
+      return withLasts(lastActions, lasts, drop)
+    }, s.lastActions),
   }
 }

@@ -5,7 +5,7 @@ import type { RowPress } from '../domain/presses'
 import { withMilestoneOfferSettled } from './milestone-offer-settled'
 import { isPrPress } from './pr-press'
 import type { PrPress } from './pr-press'
-import { applyPress } from './press-reducer'
+import { applyRowPress } from './row-press-applied'
 import { withLasts } from './pressed'
 import { GOAL_KEYS_ID } from './status-keys'
 import type { PressKind, Session } from '../../types'
@@ -41,14 +41,13 @@ export const isShownAtPress = (press: RowPress | PrPress, kind: PressKind | null
 export function withPressesShown<S extends Session>(s: S, shown: readonly ShownPress[], host: ShownPressHost): S {
   return shown.reduce((acc, { press, at }) => {
     const ctx = { ...NO_COMPARE, ...host, now: at, turnsStarted: acc.presence.turnsStarted }
-    const r = applyPress(acc.ledger, acc.lastActions[press.id], press, { ...ctx, sessionPrs: sessionPrs(acc) })
+    const r = applyRowPress(acc, press, { ...ctx, sessionPrs: sessionPrs(acc) })
     if ('stale' in r) return acc
-    const lasts = r.last ? { [press.id]: r.last } : {}
 
     return withMilestoneOfferSettled({
       ...acc,
       ledger: r.ledger,
-      lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []),
+      lastActions: withLasts(acc.lastActions, r.lasts, r.drop),
     })
   }, s)
 }

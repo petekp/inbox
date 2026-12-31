@@ -102,7 +102,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     [
       ...page.stops.map(scopedAskId),
       ...page.blockedAgents.map(a => a.id),
-      ...openRows([...page.questions, ...page.tasks]).map(scopedAskId),
+      ...openRows([...page.questions, ...page.tasks, ...page.prAsks]).map(scopedAskId),
     ],
     openRows([...page.issues, ...page.opportunities]).map(scopedFindingId),
   ]
@@ -151,23 +151,31 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     page.blockedAgents.map(a => blockedAgentBlock(a, rootKey, null, rows)),
   )
   const groups: CoordinatorRows['groups'] = {
-    ...(tab === 'needsYou' && { question: page.questions.map(askBlock), task: page.tasks.map(askBlock) }),
+    ...(tab === 'needsYou' && {
+      question: page.questions.map(askBlock),
+      task: page.tasks.map(askBlock),
+      pr: page.prAsks.map(askBlock),
+    }),
     ...(tab === 'findings' && {
       issue: page.issues.map(findingBlock),
       opportunity: page.opportunities.map(findingBlock),
     }),
   }
+  const asked = new Set(page.prAsks.flatMap(row => row.ask.pr?.refs ?? []))
   const prs = page.prs.flatMap(row => {
     const names = prSessionNames(row, rootKey)
     if (names.length === 0) return []
     const block = tab === 'prs' ? prRowBlock(row, rows, names) : null
-    return [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }]
+    const needsYou = row.pr.needsYou === true && !asked.has(row.pr.ref)
+    return [{ ref: row.pr.ref.toLowerCase(), names, needsYou, block }]
   })
   const blocks = [...top, ...Object.values(groups).flat(), ...prs.flatMap(pr => pr.block ?? [])]
   const under: CoordinatorRows = {
     selectedKey: selected,
     times: [
-      ...(tab === 'needsYou' ? openRows([...page.stops, ...page.questions, ...page.tasks]).map(r => r.ask.at) : []),
+      ...(tab === 'needsYou'
+        ? openRows([...page.stops, ...page.questions, ...page.tasks, ...page.prAsks]).map(r => r.ask.at)
+        : []),
       ...(tab === 'findings' ? openRows([...page.issues, ...page.opportunities]).map(r => r.finding.at) : []),
     ],
     rowIdsByTab,

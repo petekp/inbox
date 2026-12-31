@@ -10,7 +10,8 @@ import { emptyState } from '../src/state'
 import { drawn, ESC, keys, NOW, screenOf, strip, text } from './panel-harness'
 
 test('the selected tab draws inverse and the others draw their counts', () => {
-  const screen = screenOf()
+  const base = screenOf()
+  const screen = { ...base, view: { ...base.view, prs: { ...base.view.prs, count: 2 } } }
   const bar = drawn(screen, keys(screen, INITIAL_UI, '3'))[1]!
   expect(bar).toContain(`${ESC}7m${ESC}1m [3] Finds ${screen.view.findings.count} `)
   expect(strip(bar)).toContain('[1] Status')

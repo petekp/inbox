@@ -50,6 +50,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-desktop-card.tsx` | Mod only. The selected card of an open question or task on desktop when it has answers: the text, answer and button frames, inside one Box that draws the border, fill and padding. |
 | `hooks/pane/pane-desktop-tree.tsx` | Mod only. A desktop tree line drawn from 1 pt pieces in a frame's mark column, for the Status tree and an open question's tree. |
 | `hooks/pane/pane-rows.tsx` | Mod only. `listRow`, which draws one list row, selected or not, in both looks. |
+| `hooks/pane/pane-nested-rows.tsx` | Mod only. The rows that hang under another on a connector, such as the comments under a pull request's row. |
 | `hooks/pane/pane-title-tint.ts` | Mod only. `newTitleTint` and `closedMarkTint`, the color a new row's title or a closed row's mark takes for a time. |
 | `hooks/pane/title-client.tsx` | Mod only. The desktop pane's open row title, as a Client, so a click anywhere on the title collapses the row. It draws its own pressed colors, and no hover. |
 | `hooks/pane/pane-row-lines.tsx` | Mod only. The parts a row's lines are drawn from: marks, tree lines, ages, feedback labels, an unselected row's line, and the props of the desktop row Client. |

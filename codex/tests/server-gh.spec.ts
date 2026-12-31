@@ -25,7 +25,7 @@ test('a view starts a fetch of the session’s PRs through gh in its folder, and
     prs.drawn.map(d => [d.pr.ref, d.pr.threads.length]),
     [['acme/app#7', 1]],
   )
-  assert.equal(prs.count, 1)
+  assert.equal(prs.count, 0)
   assert.ok(calls.some(c => c[0] === 'gh' && c[1] === 'pr'))
   assert.equal((await readState(dir, 's1')).prViews.branchRef, 'acme/app#7')
 })
@@ -198,23 +198,31 @@ test('a fetch GitHub answers with an error keeps the PRs, says so once at the to
   assert.equal(r.result.structuredContent.view.prs.refresh, null)
 })
 
-test('a view polls the PRs again after 2 minutes while the PRs tab is shown, and after 10 minutes while another tab is', async () => {
+test('a view polls the PRs again after 2 minutes while the PRs tab is shown or a PR has a row in Asks, and after 10 minutes otherwise', async () => {
   let at = 100
-  const { call, calls } = await prServer(ghAnswer, () => at)
+  const { dir, call, calls } = await prServer(ghAnswer, () => at)
   const queries = () => calls.filter(c => c[0] === 'gh' && c[2] === 'graphql').length
+  const viewAsks = async () => {
+    await call('inbox_view', { tab: 'needsYou' })
+    await call.settled()
+  }
   await viewAfterFetch(call)
   assert.equal(queries(), 1)
+  const row = (await readState(dir, 's1')).ledger.items.find(i => i.prAsk)
+  assert.ok(row)
   at += PRS_STALE_MS
-  await call('inbox_view', { tab: 'needsYou' })
-  await call.settled()
-  assert.equal(queries(), 1)
-  at += PRS_HIDDEN_REFRESH_MS - PRS_STALE_MS
-  await call('inbox_view', { tab: 'needsYou' })
-  await call.settled()
+  await viewAsks()
   assert.equal(queries(), 2)
+  await call('inbox_press', { press: { action: 'dismiss', id: row.id }, thread: 's1' })
+  at += PRS_STALE_MS
+  await viewAsks()
+  assert.equal(queries(), 2)
+  at += PRS_HIDDEN_REFRESH_MS - PRS_STALE_MS
+  await viewAsks()
+  assert.equal(queries(), 3)
   at += PRS_STALE_MS
   await viewAfterFetch(call)
-  assert.equal(queries(), 3)
+  assert.equal(queries(), 4)
 })
 
 test('while gh is missing, a PR the session tracks but never read sends the PRs tab looking for gh at most 6 times in 10 minutes of views every 3 seconds', async () => {

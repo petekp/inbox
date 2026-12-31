@@ -270,7 +270,7 @@ export async function projectInbox(
         },
       ),
       questionCount: waitingCount(view.needsYou.questions),
-      taskCount: waitingCount(view.needsYou.tasks),
+      taskCount: waitingCount([...view.needsYou.tasks, ...view.needsYou.prs]),
     },
   }
 }

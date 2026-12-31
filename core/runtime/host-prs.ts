@@ -16,11 +16,11 @@ import { prRefs } from '../domain/pr-refs'
 import { type MrHostRefusal, mrHostReader, mrsByHost } from '../domain/mr-hosts'
 import { rerunArgs } from '../view/pr-press'
 import type { Effect } from '../view/press-reducer'
-import { withFetchedPrs, withoutNoPrs } from './session-presses'
+import { withFetchedPrs, withoutNoPrs } from './fetched-prs'
 import type { Session } from '../../types'
 import type { SessionHost } from './session-host'
 
-/** How old the PRs may get while the PRs tab is not shown, where they only feed the counts. */
+/** How old the PRs may get while no tab shows one, where they only feed the counts. */
 export const PRS_HIDDEN_REFRESH_MS = 10 * 60_000
 const NEW_PR_FETCH_MS = 15_000
 
@@ -57,14 +57,15 @@ export function addsTabPr(before: Pick<Session, 'ledger'>, after: Pick<Session, 
  * True when the PRs are due for a fetch: none was fetched yet, the last is old, or, once `NEW_PR_FETCH_MS` has passed
  * since the last, a tracked PR no fetch has tried waits for its first read or the agent replied since, as after a push
  * that fixed a PR. A PR a fetch could not read is in `unread`, so it waits for the PRs to be old, and so does every GitHub
- * PR while the mod's `isGhMissing` is set, and every GitLab merge request while `isGlabMissing` is. The last is old after `PRS_REFRESH_MS` while the PRs tab is shown, and after
- * `PRS_HIDDEN_REFRESH_MS` while it is not, since every session spends from one GitHub budget and a hidden tab's PRs
- * only feed the counts.
+ * PR while the mod's `isGhMissing` is set, and every GitLab merge request while `isGlabMissing` is. The last is old after `PRS_REFRESH_MS` while the PRs tab is shown or a PR
+ * has a row in Asks, and after `PRS_HIDDEN_REFRESH_MS` otherwise, since every session spends from one GitHub budget and a
+ * hidden tab's PRs only feed the counts.
  */
 export function isPrFetchDue(s: Session, lastFetchedAt: number | undefined, now: number, isTabShown: boolean): boolean {
   if (lastFetchedAt === undefined) return true
   const elapsed = now - lastFetchedAt
-  if (elapsed >= (isTabShown ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS)) return true
+  const isAsked = s.ledger.items.some(i => i.prAsk)
+  if (elapsed >= (isTabShown || isAsked ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS)) return true
   if (elapsed < NEW_PR_FETCH_MS) return false
   if ((s.presence.lastReplyAt ?? 0) > lastFetchedAt) return true
 

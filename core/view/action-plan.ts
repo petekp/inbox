@@ -5,7 +5,9 @@ import { canOpenPreviews, previewsLabel } from '../domain/option-previews'
 import type { HelpStep } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import type { RowPress } from '../domain/presses'
-import type { PrPress } from './pr-press'
+import { prAskActions } from './pr-ask-press'
+import { commentCount, commentRowIds, commentsLabel } from './pr-ask-row'
+import type { PrAction, PrPress } from './pr-press'
 import type { DrawnPr } from './pr-views'
 import { FINDING_GROUPS } from './help'
 import { connectorOf, type Connector } from './row-parts'
@@ -61,6 +63,9 @@ export const ACTION_KEYS: Partial<Record<RowPress['action'], string>> = {
   discard: 'x',
 }
 
+/** Shows and hides the comments under a PR's row. */
+const COMMENTS_KEY = 'c'
+
 /** The button that opens the page of a question's points, before the row's Reply. */
 export const ANSWER_POINTS = { label: 'Answer each point', hotkey: 'a' } as const
 
@@ -73,10 +78,10 @@ export function latestUndo<U extends { at: number }>(undos: readonly U[]): U | n
 
 /** The Undos a row tab draws: one on each settled row or PR that still offers it. */
 export function tabUndos(tab: Tab, lists: DrawnLists<unknown>, prs: readonly DrawnPr[]): ShownUndo[] {
-  return tab === 'prs'
-    ? prUndos(prs)
-    : listUndos(tab === 'needsYou' ? [...lists.questions, ...lists.tasks] : lists.findings)
+  return tab === 'prs' ? prUndos(prs) : listUndos(tab === 'needsYou' ? askEntries(lists) : lists.findings)
 }
+
+const askEntries = <R>({ questions, tasks, prs }: DrawnLists<R>): DrawnEntry<R>[] => [...questions, ...tasks, ...prs]
 
 function listUndos(entries: readonly DrawnEntry<unknown>[]): ShownUndo[] {
   return entries.flatMap(x => {
@@ -93,14 +98,22 @@ function prUndos(prs: readonly DrawnPr[]): ShownUndo[] {
   )
 }
 
+const prActionView = ({ isRetry: _isRetry, ...a }: PrAction): ActionView => ({
+  isFollowUp: false,
+  ...a,
+  isPrimary: false,
+  isFolded: false,
+})
+
 export function actionsOf(
   row: { id: string; item: Item | null; finding: Finding | null; steps: HelpStep[]; otherMachine: OtherMachine | null },
-  { last, pressing, out, again }: RowPresses,
+  presses: RowPresses,
   state: RowState,
   isUndoOut = false,
   canScrollConversation = false,
 ): ActionView[] {
   const { id, item, steps } = row
+  const { last, pressing, out, again } = presses
   const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing.includes('explain')
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== undefined && !isFirstExplanationOut
   const iconOf = (press: RowPress): ActionIcon | undefined => {
@@ -150,6 +163,11 @@ export function actionsOf(
     return [
       action({ action: 'type', id, text: '' }, 'Reply', 'handoff'),
       action({ action: 'discard', id }, ROW_COPY.discard, 'view'),
+    ]
+  if (item?.prAsk)
+    return [
+      ...prAskActions(item.prAsk, presses).map(prActionView),
+      action({ action: 'dismiss', id }, 'Dismiss', 'mark'),
     ]
   const stepActions = steps.map((s, n) =>
     action({ action: 'step', id, step: n, label: s.hostLabel ?? s.label }, s.label, stepKind(s)),
@@ -205,24 +223,29 @@ export type DrawnEntry<R> = { row: R } | { settled: RowView; state: SettledState
 export type DrawnLists<R> = {
   questions: DrawnEntry<R>[]
   tasks: DrawnEntry<R>[]
+  /** The PRs that need the person, each with the comments open under it. */
+  prs: DrawnEntry<R>[]
   findings: DrawnEntry<R>[]
   findingGroups: { kind: Finding['kind']; title: string; entries: DrawnEntry<R>[] }[]
   byTab: { needsYou: R[]; findings: R[] }
 }
 
+/** `commentsUnder` gives the comments a look draws open under the row of a PR, as rows of their own. */
 export function drawnLists<R>(
   v: InboxView,
   isSettledDrawn: (id: string) => boolean,
   toRow: (r: RowView) => R | null,
+  commentsUnder: (r: RowView) => R[] = () => [],
 ): DrawnLists<R> {
   const entries = (rows: RowView[]) =>
     rows.flatMap((r): DrawnEntry<R>[] => {
       if (r.state.is === 'settled') return isSettledDrawn(r.id) ? [{ settled: r, state: r.state }] : []
       const row = toRow(r)
-      return row === null ? [] : [{ row }]
+      return row === null ? [] : [row, ...commentsUnder(r)].map(x => ({ row: x }))
     })
   const questions = entries(v.needsYou.questions)
   const tasks = entries(v.needsYou.tasks)
+  const prs = entries(v.needsYou.prs)
   const findingGroups = (Object.keys(FINDING_GROUPS) as Finding['kind'][]).map(kind => ({
     kind,
     title: FINDING_GROUPS[kind].title,
@@ -233,9 +256,10 @@ export function drawnLists<R>(
   return {
     questions,
     tasks,
+    prs,
     findings,
     findingGroups,
-    byTab: { needsYou: [...rowsIn(questions), ...rowsIn(tasks)], findings: rowsIn(findings) },
+    byTab: { needsYou: rowsIn([...questions, ...tasks, ...prs]), findings: rowsIn(findings) },
   }
 }
 
@@ -251,19 +275,22 @@ export function listWaits(v: InboxView): { needsYou: RowWait[]; findings: RowWai
   )
   const collapsed = new Set(v.collapsed)
   const waits = (entries: DrawnEntry<RowView>[]) =>
-    entries.map(x =>
+    entries.flatMap((x): RowWait[] =>
       'row' in x
-        ? {
-            id: x.row.id,
-            isWaiting: isWaitingRow(x.row),
-            isCollapsed: collapsed.has(x.row.id),
-            hasResponse: x.row.hasResponse,
-            isHeld: x.row.state.is === 'held',
-          }
-        : { id: x.settled.id, isWaiting: false },
+        ? [
+            {
+              id: x.row.id,
+              isWaiting: isWaitingRow(x.row),
+              isCollapsed: collapsed.has(x.row.id),
+              hasResponse: x.row.hasResponse,
+              isHeld: x.row.state.is === 'held',
+            },
+            ...commentRowIds(x.row.item).map(id => ({ id, isWaiting: false, isCollapsed: collapsed.has(id) })),
+          ]
+        : [{ id: x.settled.id, isWaiting: false }],
     )
 
-  return { needsYou: waits([...lists.questions, ...lists.tasks]), findings: waits(lists.findings) }
+  return { needsYou: waits(askEntries(lists)), findings: waits(lists.findings) }
 }
 
 /**
@@ -287,14 +314,15 @@ export const isOptionFolded = (n: number, count: number): boolean => count > OPT
 type ActionKey = { slot: 'action'; action: ActionView; hotkey: string }
 
 export type PlannedKey =
-  | { slot: 'retry'; press: RowPress; kind: PressKind; label: string; emphasis: 'normal'; icon: 'retry' }
+  | { slot: 'retry'; press: RowPress | PrPress; kind: PressKind; label: string; emphasis: 'normal'; icon: 'retry' }
   /** A step, or a task's result, which takes the place of Done. */
   | {
       slot: 'choice'
       action: ActionView & { press: Extract<RowPress, { action: 'step' | 'answer' }> }
       hotkey?: string
     }
-  | { slot: 'allOptions'; count: number; label: string; emphasis: 'quiet' }
+  /** Shows the answers folded behind it, or shows and hides the comments under a PR's row. */
+  | { slot: 'allOptions'; count: number; label: string; emphasis: 'quiet'; hotkey?: string }
   | ActionKey
 
 /** An answer option: its button, drawn where the option sits in a question's tree, and the note drawn under it. */
@@ -341,7 +369,8 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
   const refused = notSentOf(r.feedback)
   const unsent = r.feedback?.is === 'unconfirmed' ? r.feedback : refused
   const refusal = refused?.reason ?? null
-  const retry = isRetryRefused(refusal, outside) ? null : unsent?.retry
+  const prRetry = actions.find(a => a.icon === 'retry')
+  const retry = isRetryRefused(refusal, outside) ? null : (unsent?.retry ?? prRetry?.press)
   if (retry) {
     const retryId = actionId(retry)
     const kind = actions.find(a => actionId(a.press) === retryId)?.kind ?? 'talk'
@@ -371,6 +400,15 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
       })
   }
 
+  const comments = commentCount(r)
+  if (comments > 0)
+    keys.push({
+      slot: 'allOptions',
+      count: comments,
+      label: commentsLabel(comments, isAllShown),
+      emphasis: 'quiet',
+      hotkey: COMMENTS_KEY,
+    })
   const sessionKey = sessionKeyOf(refusal, outside)
 
   return { options, results, keys, more, answerRow: answerRowOf(described), sessionKey, connector }

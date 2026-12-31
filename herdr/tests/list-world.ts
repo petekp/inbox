@@ -142,7 +142,7 @@ export async function world(isGroup: boolean) {
     return button
   }
   const prRow = (): string => {
-    const pr = draw().blocks.find(b => b.kind === 'pr')
+    const pr = draw().blocks.find(b => b.kind === 'pr' || (b.kind === 'row' && b.id.includes('/pr:')))
     if (!pr) throw new Error('expected a PR')
     return pr.id
   }

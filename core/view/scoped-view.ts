@@ -397,6 +397,8 @@ export function buildScopedView(
     })
     .sort((a, b) => b.pr.updatedAt - a.pr.updatedAt || a.pr.ref.localeCompare(b.pr.ref))
 
+  const asked = new Set(asks.flatMap(row => row.ask.pr?.refs ?? []))
+
   const scopeSessionKey = input.scope.kind === 'session' ? input.scope.sessionKey : null
   const relevantExplicitDegraded = (input.degradedSources ?? []).filter(d => {
     if (input.scope.kind === 'all') return true
@@ -473,7 +475,7 @@ export function buildScopedView(
     counts: {
       asks: asks.length,
       findings: findings.length,
-      prs: prs.length,
+      prs: prs.filter(row => !asked.has(row.pr.ref)).length,
       sessions: activeSessions,
       running,
       waiting,

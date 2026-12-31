@@ -1,6 +1,6 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import type { SessionSummary, SummaryAsk, SummaryPr } from '../core/domain/session-tree'
+import type { SessionSummary, SummaryAsk } from '../core/domain/session-tree'
 import { projectsPage, type ProjectRow } from '../core/view/projects-page'
 import { buildScopedView, type ScopedView } from '../core/view/scoped-view'
 import {
@@ -9,7 +9,6 @@ import {
   stillView,
   waitingFor,
   withLiveMarks,
-  withShownPrOwners,
   type PressedRows,
 } from '../core/view/still-page'
 import { ask, keyOf, session } from './scoped-sessions'
@@ -29,18 +28,15 @@ const waiting = (shown: ScopedView, live: ScopedView, pressed?: PressedRows) => 
   const { view, held } = drawn(shown, live, pressed)
   return waitingFor(projectsIn(view), projectsIn(live), held)
 }
-const PR: SummaryPr = {
-  ref: 'acme/harbor#7',
-  number: 7,
-  title: 'Add tides',
-  status: 'checks failed',
-  tone: 'error',
-  isBranchOwner: true,
-  updatedAt: 1,
-  actions: [],
-  headSha: null,
-  needsYou: true,
-}
+const prAsk = (label: string, headSha: string): SummaryAsk => ({
+  ...ask('pr:acme/harbor#7', 10, 'pr'),
+  context: '#7 · 1 comment',
+  pr: {
+    refs: ['acme/harbor#7'],
+    headSha,
+    moves: [{ press: { action: 'pr-fix-all', ref: 'acme/harbor#7' }, label, emphasis: 'primary', hotkey: null }],
+  },
+})
 const rowsOf = (view: ScopedView): ProjectRow[] =>
   projectsIn(view).flatMap(p => p.goals.flatMap(g => [...g.rows, ...g.more]))
 
@@ -117,18 +113,14 @@ describe('still-page', () => {
     expect(idsIn(drawn(done.view, open, done.pressed).view)).toEqual([])
   })
 
-  test('holds a PR whose status changed, and says when it no longer waits', () => {
-    const withPr = (status: string) =>
-      viewOf([session('Harbor', null, { asks: [ask('i1', 10)], prs: [{ ...PR, status }] })])
-    const shown = withPr('checks failed')
-    const id =
-      projectsIn(shown)
-        .flatMap(p => p.goals.flatMap(g => g.rows))
-        .find(r => r.is === 'pr')?.id ?? ''
+  test('holds the row of a PR whose main button changed, and takes the commit of one that reads the same', () => {
+    const shown = at([prAsk('Fix', 'a1')])
+    const [now] = still(shown, at([prAsk('Address all', 'b2')])).asks
+    const [same] = still(shown, at([prAsk('Fix', 'b2')])).asks
 
-    expect(still(shown, withPr('needs review')).prs.map(r => r.pr.status)).toEqual(['checks failed'])
-    expect(waiting(shown, withPr('needs review')).newRows?.firstId).toBe(id)
-    expect([...waiting(shown, at([ask('i1', 10)])).closed]).toEqual([id])
+    expect(now?.ask.pr?.moves.map(m => m.label)).toEqual(['Fix'])
+    expect(waiting(shown, at([prAsk('Address all', 'b2')])).newRows?.firstId).toBe(rowId('Harbor', 'pr:acme/harbor#7'))
+    expect(same?.ask.pr?.headSha).toBe('b2')
   })
 
   test('lets go of a stop the person resumed, also when its Resume went before the stop did', () => {
@@ -138,21 +130,6 @@ describe('still-page', () => {
 
     expect(idsIn(sent.view)).toEqual(['session'])
     expect(idsIn(drawn(sent.view, at([]), sent.pressed).view)).toEqual([])
-  })
-
-  test('keeps a PR of two sessions in its row when a fetch gives it to the other', () => {
-    const listedBy = (owner: 'Harbor' | 'Tides', title = PR.title) => {
-      const prsOf = (name: string) => [{ ...PR, title, updatedAt: name === owner ? 2 : 1 }]
-      return viewOf(['Harbor', 'Tides'].map(name => session(name, null, { asks: [], prs: prsOf(name) })))
-    }
-    const shown = listedBy('Harbor')
-    const moved = withShownPrOwners(shown, listedBy('Tides'))
-    const renamed = withShownPrOwners(shown, listedBy('Tides', 'Add tides and moons'))
-    const gone = withShownPrOwners(shown, viewOf([session('Tides', null, { asks: [], prs: [PR] })]))
-
-    expect(waiting(shown, moved)).toEqual({ newRows: null, closed: new Set() })
-    expect(waiting(shown, renamed)).toMatchObject({ newRows: { names: ['Harbor'] }, closed: new Set() })
-    expect(gone.prs.map(r => r.owningSessionName)).toEqual(['Tides'])
   })
 
   test('says which projects work now', () => {

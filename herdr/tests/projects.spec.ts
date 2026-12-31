@@ -93,7 +93,7 @@ test('a goal shows three things that wait, and a press shows the rest in place',
   expect(foldText(panel, more)).toBe('7 more open')
   panel.click(found(panel.paint(), `fold press ${more}`))
   panel.paint()
-  expect(rowsOf(panel, HERE)).toHaveLength(9)
+  expect(rowsOf(panel, HERE)).toHaveLength(10)
   expect(panel.panel.pages.top.is).toBe('all')
 })
 

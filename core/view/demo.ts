@@ -1,6 +1,8 @@
-import type { DemoCopy, Item, Session, Subject } from '../../types'
+import type { DemoCopy, Item, LastAction, PrView, Session, Subject } from '../../types'
 import { finishedDelegate } from '../domain/demo-delegates'
+import { workNeeds } from '../domain/pr-ask'
 import { demoPrViews } from './demo-prs'
+import { prMarkId, threadSentIn } from './pr-rows'
 import { emptySession } from './session-files'
 
 const MIN = 60_000
@@ -108,8 +110,45 @@ function gestureRules(at: number): Item {
   }
 }
 
+/** The row that asks for the work `pr` needs, as the inbox makes it. */
+function prAskOf(pr: PrView, lastActions: Record<string, LastAction>, at: number): Item {
+  return {
+    id: prMarkId(pr.ref),
+    kind: 'task',
+    label: null,
+    from: 'update',
+    ask: pr.title,
+    options: [],
+    rec: null,
+    helps: [],
+    turn: 14,
+    at,
+    prAsk: { is: 'work', refs: [pr.ref], needs: workNeeds(pr, threadSentIn(lastActions)) },
+  }
+}
+
 /** The sample. `agent` names the agent that closed its closed items, as a real close does. */
 export function demoView(now: number, agent: string): DemoCopy {
+  const prViews = demoPrViews(now)
+  const lastActions: Record<string, LastAction> = {
+    d18: {
+      kind: 'handoff',
+      action: 'step-0',
+      text: 'Run gesture tests',
+      at: now - 1 * MIN,
+      turnsStarted: 14,
+    },
+    'acme/visor#31 thread DT1': {
+      kind: 'handoff',
+      action: 'thread-address',
+      text: 'Address',
+      at: now - 2 * MIN,
+      turnsStarted: 14,
+      repliedAt: now - 1 * MIN,
+    },
+  }
+  const gesturePr = prViews.views['acme/visor#31']
+
   return {
     ledger: {
       overview: {
@@ -369,6 +408,7 @@ export function demoView(now: number, agent: string): DemoCopy {
           turn: 12,
           at: now - 25 * MIN,
         },
+        ...(gesturePr ? [prAskOf(gesturePr, lastActions, now - 9 * MIN)] : []),
       ],
       closed: [
         {
@@ -516,24 +556,8 @@ export function demoView(now: number, agent: string): DemoCopy {
       updates: 14,
     },
     stop: null,
-    prViews: demoPrViews(now),
-    lastActions: {
-      d18: {
-        kind: 'handoff',
-        action: 'step-0',
-        text: 'Run gesture tests',
-        at: now - 1 * MIN,
-        turnsStarted: 14,
-      },
-      'acme/visor#31 thread DT1': {
-        kind: 'handoff',
-        action: 'thread-address',
-        text: 'Address',
-        at: now - 2 * MIN,
-        turnsStarted: 14,
-        repliedAt: now - 1 * MIN,
-      },
-    },
+    prViews,
+    lastActions,
     notes: {},
     turns: { turnsStarted: 14, turnsApplied: 14 },
   }

@@ -90,8 +90,8 @@ export function sessionPrs(s: Pick<Session, 'ledger' | 'prViews' | 'place'>): Se
 
 /**
  * A linked PR the tab leaves out for good, by `isKeptPr`: its view says someone else wrote it and it is not one of
- * `made`, the PRs the session made, or that it was merged or closed before a fetch found it open. A fetch skips it, and
- * a task naming it keeps its Open PR step.
+ * `made`, the PRs the session made, or that it was merged or closed before a fetch found it open. A fetch skips it
+ * unless the agent's order ranks it, and a task naming it keeps its Open PR step.
  */
 export function isLeftOut(prState: Pick<PrViews, 'views'>, ref: string, made: readonly string[] = []): boolean {
   const view = prState.views[ref]
@@ -221,12 +221,13 @@ async function readPrChunk(
 }
 
 /**
- * Reads the PRs the session tracks: GitHub PRs through gh, in one GraphQL query for every `PRS_PER_QUERY` of them,
+ * Reads the PRs the session tracks, and those the agent's order ranks off the tab, since each holds back the merges after
+ * it until it has merged: GitHub PRs through gh, in one GraphQL query for every `PRS_PER_QUERY` of them,
  * and GitLab merge requests through glab, by `mrChunks`. Only `findsBranchPr` looks up the branch's PR, with one
  * more run: through glab when the folder's repository is on GitLab, else through gh, and then through glab when gh is
  * missing or finds no GitHub remote. Otherwise the last one found is read by its ref. A newly found branch PR counts
  * once a view says who wrote it, and only when that is not someone else, unless the session made it. A merged PR is
- * not read again, a closed one only now and then, and a view in `shared` that another session read lately, and since this session last
+ * not read again, a closed one only now and then unless the agent's order ranks it, and a view in `shared` that another session read lately, and since this session last
  * read the PR, stands in for a read, unless a press asked. A PR that could not be read keeps its last view: with the
  * reason on it when the cause is its own, and with none when its whole query failed, since `failure` then says why
  * once. A PR with no view goes in `unread` with the reason, its own or the whole query's. A merge request on a host glab
@@ -272,13 +273,15 @@ export async function fetchTracked(
   const foundRef = ask.findsBranchPr
     ? await branchRefOf({ gh, glab, detachedRef }, ask.placeForge, state.branchRef, at, onLookupFailure)
     : state.branchRef
-  const refs = [...new Set(foundRef ? [...tracked, foundRef] : tracked)]
+  const ranked = links.prOrder?.refs ?? []
+  const refs = [...new Set([...tracked, ...ranked, ...(foundRef ? [foundRef] : [])])]
   const views: Record<string, PrView> = {}
   const toRead: string[] = []
   for (const ref of refs) {
     const previous = state.views[ref]
     const fresh = shared[ref]
-    if (isSettledView(previous, ask, at)) continue
+    const mayReturnToOrder = ranked.includes(ref) && previous?.state === 'CLOSED'
+    if (isSettledView(previous, ask, at) && !mayReturnToOrder) continue
     if (isSharedFresh(fresh, previous, ask, at)) views[ref] = withSeen(fresh, previous)
     else toRead.push(ref)
   }

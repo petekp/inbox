@@ -3,8 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { Run } from '../../core/domain/gh'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { pressOn, recorded } from '../../core/runtime/session-presses'
+import { prMarkId } from '../../core/view/pr-rows'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { handleHook } from '../src/hook'
 import { agyStore } from '../src/state'
@@ -18,7 +20,7 @@ afterEach(async () => {
   for (const dir of folders.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
-async function answered() {
+async function answered(run: Run = async () => ({ code: 1, stdout: '', stderr: '' })) {
   const dir = await mkdtemp(join(tmpdir(), 'agy-typed-'))
   folders.push(dir)
   let clock = NOW
@@ -28,7 +30,7 @@ async function answered() {
       {
         dir,
         now: () => clock,
-        run: async () => ({ code: 1, stdout: '', stderr: '' }),
+        run,
         activation: async () => ({
           isHost: true,
           mode: 'herdr',
@@ -70,7 +72,7 @@ async function answered() {
     return JSON.stringify(out)
   }
 
-  return { store, delivery, typed }
+  return { store, hook, delivery, typed }
 }
 
 test('an answer still waiting for Cancel goes beside the message typed after it, and reads as arrived', async () => {
@@ -114,4 +116,41 @@ test('an answer pressed before the last turn ended stays out of the message agy 
 
   expect(await typed()).not.toContain('The prompt is newer.')
   expect(await delivery()).toBe('held')
+})
+
+test('a slow read of a PR holds back no other hook', async () => {
+  const ref = 'acme/app#12'
+  let answerGh = () => {}
+  const isAnswered = new Promise<void>(resolve => (answerGh = resolve))
+  let startGh = () => {}
+  const isStarted = new Promise<void>(resolve => (startGh = resolve))
+  const { store, hook, typed } = await answered(async args => {
+    if (!args.join(' ').includes('gh')) return { code: 1, stdout: '', stderr: '' }
+    startGh()
+    await isAnswered
+    return { code: 1, stdout: '', stderr: 'gh timed out' }
+  })
+  await store.update(s => ({
+    ...s,
+    ledger: { ...s.ledger, prs: [ref] },
+    lastActions: {
+      ...s.lastActions,
+      [prMarkId(ref)]: {
+        kind: 'handoff',
+        action: 'pr-conflicts',
+        text: 'Resolve conflicts',
+        at: NOW,
+        turnsStarted: 0,
+        delivery: { state: 'held', message: 'Resolve the conflicts', until: NOW, by: null, waitsForMessage: true },
+      },
+    },
+  }))
+
+  const prompt = typed()
+  await isStarted
+  await hook({ hookEventName: 'PreInvocation', invocationNum: 1, initialNumSteps: 2 })
+  answerGh()
+
+  expect(await prompt).not.toContain('Resolve the conflicts')
+  expect((await store.read()).lastActions[prMarkId(ref)]?.delivery).toMatchObject({ state: 'failed' })
 })

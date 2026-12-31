@@ -11,7 +11,7 @@ import { recordDelivery } from './session-presses'
 
 type GiveHost<S extends Session> = Pick<
   WakeHost<S>,
-  'now' | 'read' | 'readDurable' | 'commands' | 'update' | 'refreshPrs' | 'newId' | 'settleWindowMs'
+  'now' | 'read' | 'readDurable' | 'commands' | 'update' | 'refreshPrs' | 'prsReadAt' | 'newId' | 'settleWindowMs'
 >
 
 /** The messages given beside a typed one: the note for the agent, and the delivery id on their rows. */

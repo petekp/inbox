@@ -159,5 +159,9 @@ export const EXACT_WEB: LookTable = {
         "The suggestions' buttons take clicks only, and the goal field opens above the page, where the web app opens it for every goal.",
     },
     'stopping-questions-first': { kind: 'full' },
+    'pr-asks': {
+      kind: 'different',
+      reason: 'The comments under a pull request’s row take a click or Tab, not J and K.',
+    },
   },
 }

@@ -1,4 +1,5 @@
 import { listWaits } from './action-plan'
+import { needsYouRows } from './needs-you'
 import { openPrViews } from './pr-views'
 import { prRowWaits } from './pr-rows'
 import type { SessionView } from './session-view'
@@ -47,9 +48,7 @@ export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
     }
   }
   const live = new Set(
-    (tab === 'needsYou' ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows)
-      .filter(r => r.state.is !== 'settled')
-      .map(r => r.id),
+    (tab === 'needsYou' ? needsYouRows(view) : view.findings.rows).filter(r => r.state.is !== 'settled').map(r => r.id),
   )
 
   return {

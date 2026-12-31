@@ -14,6 +14,7 @@ import type { SentPart } from '../../core/view/draft-parts'
 import type { RowPress } from '../../core/domain/presses'
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import type { SessionView } from '../../core/view/session-view'
+import { allRows } from '../../core/view/rows'
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { LocalResult, PressKind } from '../../types'
@@ -117,7 +118,7 @@ export const againKeyOf = (p: RowPress | PrPress): string =>
 
 /** What the host's publishes can change for a press on a row: its last press, its state, and the goal's text. */
 export function rowSignature(view: SessionView, rowId: string): string {
-  const rows = [...view.needsYou.questions, ...view.needsYou.tasks, ...view.findings.rows]
+  const rows = allRows(view)
   const state = rows.find(r => r.id === rowId)?.state.is ?? null
   const goal = rowId === GOAL_KEYS_ID ? (view.statusPage.goal?.text ?? null) : null
 

@@ -70,7 +70,7 @@ export function panePrRows(
       keys: () => actions.map(a => prKeyAction(a, `${pr.ref}-${checkKey(c)}`)),
     }
   }
-  const threadRow = (pr: PrView, t: PrThread): Row => {
+  const threadRow = (pr: PrView, t: PrThread, isNested = false): Row => {
     const id = prThreadId(pr, t)
     const { rest } = commentParts(t.body)
     /** The thread's file and line, then its author, on the same line when both `fits` one line. */
@@ -134,11 +134,12 @@ export function panePrRows(
         </Box>
       )
     }
-    const text = threadRowText(pr, t, lastActions, now)
-    const actions = splitFollowUps(threadActions(pr, t, presses).actions)
+    const text = threadRowText(pr, t, lastActions, now, isNested)
+    const actions = splitFollowUps(threadActions(pr, t, presses, null, isNested).actions)
 
     return {
       id,
+      ...(isNested ? { isNested: true as const } : {}),
       handle: text.mark.isRunning && look !== 'desktop' ? runningMark(now) : text.mark.text,
       handleTone: text.mark.tone ?? undefined,
       ...(text.mark.isRunning ? { isHandleRunning: true } : {}),

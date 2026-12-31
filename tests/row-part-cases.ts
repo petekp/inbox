@@ -95,7 +95,7 @@ export function caseRow(c: RowCase, base: RowView, now: number): RowView {
   return {
     ...base,
     commandLine: c.command ? 'git push origin main' : null,
-    holdsUpLine: c.holdsUp ? 'Holds up Pinch to dismiss' : null,
+    noteLine: c.holdsUp ? 'Holds up Pinch to dismiss' : null,
     contextLine: c.context ? 'Testers asked whether a glance they cleared should come back.' : null,
     detail: c.kind === 'finding' ? (base.detail ?? 'The retry loop never backs off.') : null,
     fileName: c.file ? 'retry.ts' : null,

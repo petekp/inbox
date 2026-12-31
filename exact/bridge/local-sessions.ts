@@ -207,6 +207,7 @@ export async function applyLocalScopedPress(o: {
   rowId: string
   rowVersion: string | null
   drawnAt?: number
+  checks?: readonly Precondition[]
   press: RowPress | PrPress
   now?: number
   provider?: BridgeLocalProvider
@@ -225,7 +226,7 @@ export async function applyLocalScopedPress(o: {
   }
   const localNow = o.now ?? Date.now()
   const preconditions: Precondition[] = withRemoteExpiry(
-    rowVersion ? [{ kind: 'row-version', row: o.rowId, version: rowVersion }] : [],
+    [...(rowVersion ? [{ kind: 'row-version' as const, row: o.rowId, version: rowVersion }] : []), ...(o.checks ?? [])],
     localNow,
   )
   const pending = (pressId: string): LocalPressSaved => ({

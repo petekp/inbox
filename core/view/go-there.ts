@@ -1,7 +1,9 @@
 import { namedSession, type NameableSession, type NamedSession } from '../domain/named-session'
 import type { SessionKey, SessionTree } from '../domain/session-tree'
 import type { Item } from '../../types'
+import type { RowPress } from '../domain/presses'
 import type { PlannedKey, RowKeyPlan } from './action-plan'
+import type { PrPress } from './pr-press'
 import { ROW_COPY } from './rows'
 import type { ScopedPlanButton } from './scoped-plan'
 
@@ -10,7 +12,7 @@ export type NamedBy = (ownKey: SessionKey, item: Item) => NamedSession<SessionKe
 
 /**
  * Finds the session an item names among those of `tree`, by the name of its tab or the title of its Status. An item
- * with a step of its own names none, since that step is the way there. A session whose machine does not answer can't be
+ * with a step of its own names none, since that step is the way there, and neither does a pull request's title. A session whose machine does not answer can't be
  * brought to the front, and still counts as one of two that share a name.
  */
 export function namedIn(tree: SessionTree): NamedBy {
@@ -21,7 +23,7 @@ export function namedIn(tree: SessionTree): NamedBy {
     )
 
   return (ownKey, item) => {
-    if (item.helps.length > 0) return null
+    if (item.helps.length > 0 || item.prAsk) return null
     sessions ??= nameable()
     const named = namedSession(item.ask, sessions)
     const isElsewhere = named !== null && named.key !== ownKey
@@ -52,23 +54,25 @@ export function withGoThere(plan: RowKeyPlan, named: NamedSession<SessionKey> | 
   }
 }
 
-const isAnswer = (b: ScopedPlanButton): boolean =>
+type AskButton = ScopedPlanButton<RowPress | PrPress>
+
+const isAnswer = (b: AskButton): boolean =>
   b.is === 'all-options' || (b.is === 'press' && (b.isResult === true || b.press.action === 'answer'))
 
 /** The buttons of another session's row, with the way to session `named` where `withGoThere` puts it. */
 export function scopedWithGoThere(
-  buttons: readonly ScopedPlanButton[],
+  buttons: readonly AskButton[],
   named: NamedSession<SessionKey> | null,
-): readonly ScopedPlanButton[] {
+): readonly AskButton[] {
   if (named === null) return buttons
   const answers = buttons.filter(isAnswer)
   const others = buttons.filter(b => !isAnswer(b) && b.is !== 'go-to-session')
   const emphasis = answers.some(b => b.emphasis === 'primary') ? 'normal' : 'primary'
-  const goThere: ScopedPlanButton = { is: 'go-to-ask', label: ROW_COPY.goToSession, emphasis, hotkey: null, to: named }
+  const goThere: AskButton = { is: 'go-to-ask', label: ROW_COPY.goToSession, emphasis, hotkey: null, to: named }
 
   return [
     ...answers,
     goThere,
-    ...others.map(b => (b.emphasis === 'primary' ? ({ ...b, emphasis: 'normal' } as ScopedPlanButton) : b)),
+    ...others.map(b => (b.emphasis === 'primary' ? ({ ...b, emphasis: 'normal' } as AskButton) : b)),
   ]
 }

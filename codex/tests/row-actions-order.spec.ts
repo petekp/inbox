@@ -6,6 +6,7 @@ import { EMPTY } from '../../core/domain/ledger'
 import type { Ledger } from '../../types'
 import { applyPress } from '../../core/view/press-reducer'
 import type { PressResult } from '../../core/view/press-reducer'
+import { isPrPress } from '../../core/view/pr-press'
 import { inboxView } from '../../core/view/view'
 import { ActionButton, ledgerActions, RowActions } from '../src/row-actions'
 import { recordItem } from '../../core/runtime/record-tool'
@@ -31,6 +32,7 @@ test('the Codex renderer preserves retry, folded-option and finding action order
     null,
     {
       press: p => {
+        assert.ok(!isPrPress(p))
         const result = applyPress(state, undefined, p, {
           now: 20,
           turnsStarted: 1,
@@ -97,6 +99,7 @@ test('the Codex renderer preserves retry, folded-option and finding action order
   const drawQuestion = () => {
     const choices = ledgerActions(question, allOptions, null, {
       press: p => {
+        assert.ok(!isPrPress(p))
         answer = applyPress(questionLedger, undefined, p, {
           now: 20,
           turnsStarted: 1,
@@ -160,6 +163,7 @@ test('the Codex renderer preserves retry, folded-option and finding action order
   let discussion: PressResult | null = null
   const followUps = ledgerActions(finding, false, null, {
     press: p => {
+      assert.ok(!isPrPress(p))
       discussion = applyPress(findingLedger, undefined, p, {
         now: 20,
         turnsStarted: 1,

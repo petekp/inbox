@@ -16,6 +16,7 @@ import {
 } from './arrivals'
 import { feedbackOf, statusPlaces } from './feedback'
 import { isPrRowId } from '../domain/presses'
+import { needsYouRows } from './needs-you'
 import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
@@ -39,7 +40,7 @@ const asRecord = (rows: NewRows) => Object.fromEntries(rows)
 /** Whether the shown row tab draws only its empty text. */
 function isShownEmpty(ui: UiState, view: SessionView, tab: Tab): boolean {
   if (tab === 'prs') return isPrsTabEmpty(view.prs.drawn.length, ui.host.isFetchingPrs)
-  const rows = tab === 'needsYou' ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows
+  const rows = tab === 'needsYou' ? needsYouRows(view) : view.findings.rows
 
   const hasBlocker = tab === 'needsYou' && ui.host.hasAsksBlocker
 

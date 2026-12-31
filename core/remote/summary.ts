@@ -14,6 +14,8 @@ import type {
   SummaryRowFeedback,
 } from '../domain/session-tree'
 import { isAskedForChoices } from '../domain/ask-match'
+import { prPageOf } from '../domain/forge'
+import type { SummaryPrAsk, SummaryPrMove } from '../domain/pr-ask'
 import { stopsAgent } from '../domain/ask-order'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { lostTurn } from '../domain/presence'
@@ -22,16 +24,18 @@ import { resumeOf, stopText } from '../view/banners'
 import { takesRemoteResume } from './remote-actions'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone } from '../view/feedback'
+import { askedPrs, needsYouRows } from '../view/needs-you'
+import { isWholePrSend } from '../view/pr-press'
 import { threadSentIn } from '../view/pr-rows'
 import { closedState, MAX_CLOSED } from '../domain/ledger-close'
 import { isRowOpen, reopenOnFailure } from '../domain/ledger-reopen'
 import { isDoneNoticeDue } from '../view/press-reducer'
 import { rowPresses } from '../view/row-presses'
-import { DOT, type RowView } from '../view/rows'
+import { DOT, type ActionView, type RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
 import { heldWorkOf } from '../view/status-goal-page'
 import { stepLinksOf, type StepLinks } from './summary-steps'
-import type { Closed, ClosedFinding, Session } from '../../types'
+import type { Closed, ClosedFinding, PrAsk, Session } from '../../types'
 
 type SummaryInput = {
   sessionKey: SessionKey
@@ -103,6 +107,27 @@ function toOptionDescriptions(
   return noted.length > 0 ? Object.fromEntries(noted) : null
 }
 
+function toSummaryPrAsk(
+  { is, refs }: PrAsk,
+  actions: readonly ActionView[],
+  views: Session['prViews']['views'],
+): SummaryPrAsk | null {
+  const [ref] = refs
+  if (ref === undefined) return null
+  const { url, headSha } = views[ref] ?? {}
+  const moves = actions.flatMap(({ press, label, emphasis, hotkey = null, isOut }): SummaryPrMove[] =>
+    isWholePrSend(press.action) && 'ref' in press
+      ? [{ press: { action: press.action, ref: press.ref }, label, emphasis, hotkey, ...(isOut ? { isOut } : {}) }]
+      : [],
+  )
+
+  return {
+    refs,
+    ...(is === 'order' ? {} : { url: prPageOf(url, ref), ...(headSha ? { headSha } : {}) }),
+    moves,
+  }
+}
+
 function toSummaryAsk(
   s: Session,
   row: RowView,
@@ -113,15 +138,18 @@ function toSummaryAsk(
 ): SummaryAsk {
   const item = row.item
   const isDialog = row.type === 'dialog'
-  const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null)
+  const underAsk =
+    row.type === 'pr' ? row.noteLine : (item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null))
   const isPermission = isDialog && (openDialog?.kind === 'permission' || row.id.startsWith('dialog:permission:'))
   const kind: SummaryAsk['kind'] = isPermission
     ? 'permission'
     : isDialog
       ? 'dialog'
-      : row.type === 'task'
-        ? 'task'
-        : 'question'
+      : row.type === 'question'
+        ? 'question'
+        : row.type === 'pr'
+          ? 'pr'
+          : 'task'
   const desktopOnly =
     kind === 'task' &&
     (item?.options.length ?? 0) === 0 &&
@@ -130,6 +158,7 @@ function toSummaryAsk(
   const feedback = toSummaryRowFeedback(row, view, s, now)
   const options = (item?.options ?? []).slice(0, MAX_OPTIONS)
   const optionDescriptions = toOptionDescriptions(options, item?.optionDescriptions ?? {})
+  const pr = item?.prAsk ? toSummaryPrAsk(item.prAsk, row.actions, s.prViews.views) : null
 
   return {
     id: row.id,
@@ -152,6 +181,7 @@ function toSummaryAsk(
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...(feedback ? { feedback } : {}),
     ...(row.hasResponse ? { hasResponse: true } : {}),
+    ...(pr ? { pr } : {}),
   }
 }
 
@@ -210,10 +240,10 @@ function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHan
   const canReopen = (c: Closed | ClosedFinding) => isUnconfirmed(s, c)
   const byId = new Map([
     ...closed
-      .filter(c => canReopen(c) || isDoneNoticeDue(c, s))
+      .filter(c => !c.item?.prAsk && (canReopen(c) || isDoneNoticeDue(c, s)))
       .map(c => [c.id, askOf(c.kind, c.ask, c.item?.at)] as const),
     ...closedFindings.filter(canReopen).map(f => [f.id, findingOf(f.title, f.at)] as const),
-    ...items.map(i => [i.id, askOf(i.kind, i.ask, i.at)] as const),
+    ...items.filter(i => !i.prAsk).map(i => [i.id, askOf(i.kind, i.ask, i.at)] as const),
     ...findings.map(f => [f.id, findingOf(f.title, f.at)] as const),
   ])
 
@@ -236,7 +266,7 @@ function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionVie
     actions: [],
     headSha: d.pr.headSha ?? null,
     ...(d.pr.url ? { url: d.pr.url } : {}),
-    needsYou: prNeedsYou(d.pr, isSent),
+    needsYou: prNeedsYou(d.pr, isSent) && !askedPrs(s.ledger).has(d.pr.ref),
   }
 }
 
@@ -281,8 +311,7 @@ function withOpenDialog(view: SessionView, openDialog: OpenDialog | null, agent:
   return openDialog && !hasDialogRow ? withDialogRow(view, openDialog, agent) : view
 }
 
-const openAskRows = (view: SessionView): RowView[] =>
-  [...view.needsYou.questions, ...view.needsYou.tasks].filter(r => r.state.is === 'open')
+const openAskRows = (view: SessionView): RowView[] => needsYouRows(view).filter(r => r.state.is === 'open')
 
 /** What stopped session `s`, as a summary lists it: the stop its host reported, or a turn whose process ended. */
 function summaryStop(s: Session): { at: number; title: string; reason: string; kind?: SummaryAsk['stopKind'] } | null {
@@ -352,6 +381,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
 
   const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, input.agent, d))
 
+  const asked = askedPrs(s.ledger)
+
   const delegates = toSummaryDelegates(s, links)
   const inferredRole: SessionRole =
     input.role ?? (delegates.length > 0 ? 'coordinator' : input.nativeParentKey ? 'delegate' : 'standalone')
@@ -394,7 +425,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     counts: {
       needsYou: asks.length,
       findings: findings.length,
-      prs: prs.length,
+      prs: prs.filter(pr => !asked.has(pr.ref)).length,
     },
     asks,
     findings,

@@ -3,7 +3,8 @@ import { waitingThreads } from '../domain/prs'
 import { prCheckId, prMarkId, prThreadId } from './pr-rows'
 import type { DrawnPr } from './pr-views'
 import { isDoneResult, type DoneResult, type Feedback } from './feedback'
-import { closedMarkTone, rowResultMark } from './rows'
+import { needsYouRows } from './needs-you'
+import { allRows, closedMarkTone, rowResultMark } from './rows'
 import { ROW_TABS } from './tabs'
 import type { InboxView } from './view'
 import type { RowView } from './rows'
@@ -41,7 +42,7 @@ export const ARRIVAL_TABS: readonly Tab[] = ROW_TABS.map(t => t.id)
 /** Each tab's row ids in a view, settled rows included, so a row Undo brings back is not new. */
 export function listedRowIds(v: InboxView): Record<ListedTab, string[]> {
   return {
-    needsYou: [...v.needsYou.questions, ...v.needsYou.tasks].map(r => r.id),
+    needsYou: needsYouRows(v).map(r => r.id),
     findings: v.findings.rows.map(r => r.id),
   }
 }
@@ -50,12 +51,12 @@ export function listedRowIds(v: InboxView): Record<ListedTab, string[]> {
 export function openRowIds(v: InboxView): Record<ListedTab, string[]> {
   const open = (rows: RowView[]) => rows.filter(r => r.state.is !== 'settled').map(r => r.id)
 
-  return { needsYou: open([...v.needsYou.questions, ...v.needsYou.tasks]), findings: open(v.findings.rows) }
+  return { needsYou: open(needsYouRows(v)), findings: open(v.findings.rows) }
 }
 
 /** Whether a row tab draws a running mark: a row whose answer is on its way or whose Talk press the agent works on. */
 export function isRowTabRunning(v: InboxView, tab: ListedTab): boolean {
-  const rows = tab === 'needsYou' ? [...v.needsYou.questions, ...v.needsYou.tasks] : v.findings.rows
+  const rows = tab === 'needsYou' ? needsYouRows(v) : v.findings.rows
 
   return rows.some(r => rowResultMark(r)?.isRunning)
 }
@@ -293,7 +294,7 @@ export function titleTintEndsAt(rows: NewRows, v: InboxView, seen: ClosedSeen, n
     ...[...rows.values()].flatMap(r => (r.shownAt === null ? [] : [r.shownAt + TINT_MS])),
     ...[...seen].flatMap(([key, at]) => (key.startsWith(RESULT_KEY) || key.startsWith(STEP_KEY) ? [at + TINT_MS] : [])),
   ]
-  for (const r of [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]) {
+  for (const r of allRows(v)) {
     if (r.state.is !== 'settled' || closedMarkTone(r.state) === 'muted') continue
     const shownAt = seen.get(`${r.id}:${r.state.at}`) ?? (now - r.state.at < TINT_MS ? now : undefined)
     if (shownAt !== undefined) ends.push(shownAt + TINT_MS)

@@ -10,6 +10,7 @@ import { feedbackText, feedbackTone, isFailure, pressStatus } from './feedback'
 import type { PressState } from './feedback'
 import { again, lastPressOf, openPrLabel, PR_READ_FIRST_LABELS, pressOutLabel, pressRowId, prRetryOf } from './pr-press'
 import type { PrAction, PrPress } from './pr-press'
+import { prMarkPresses } from './pr-hand-overs'
 import { checkRowId, prMarkId, shownReadiness, threadRowId } from './pr-rows'
 import { checkActions, prBlockActions, threadActions } from './pr-tab'
 import { REVIEWER_TEXT, reviewWaitOf } from './review-wait'
@@ -91,7 +92,7 @@ function standsText(pr: PrView, { sync, isSent }: LineContext): string | null {
 
 /** The PRs tab's button for the PR's own hand-off `action`, whose press is out or was not sent. */
 function pressedMove(pr: PrView, action: PrRowMove, presses: PressState): PrAction | undefined {
-  const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
+  const row = prMarkPresses(pr, presses)
   const isOut = row.out.includes(action)
   if (!isOut && prRetryOf(row.sent, pr.ref, null)?.press.action !== action) return undefined
 

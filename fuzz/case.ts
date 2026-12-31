@@ -25,7 +25,11 @@ export type Ev =
   | { is: 'status'; lines: string[] }
   | { is: 'turn'; to: 'start' | 'end' }
   /** A PR fetch that finds the n-th PR changed. */
-  | { is: 'prs'; n: number; change: 'clean' | 'conflict' | 'merged' | 'closed' | 'threads-done' | 'checks-pass' }
+  | {
+      is: 'prs'
+      n: number
+      change: 'clean' | 'conflict' | 'merged' | 'closed' | 'threads-done' | 'comment' | 'checks-pass' | 'checks-fail'
+    }
   /** The session ends: the terminal goes back to its shell. */
   | { is: 'end' }
 

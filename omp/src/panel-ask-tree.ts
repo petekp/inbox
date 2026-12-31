@@ -15,7 +15,7 @@ export function askTextLines({ row }: Line, partAt: PartAt, width: number, s: St
     return wrapText(withLongWordsBroken(t, room), room).map(l => ' '.repeat(partAt(part)) + s.dim(l))
   }
 
-  return [...text('holdsUp', row.holdsUpLine), ...text('context', row.contextLine), ...text('detail', row.pointLines)]
+  return [...text('holdsUp', row.noteLine), ...text('context', row.contextLine), ...text('detail', row.pointLines)]
 }
 
 /** The lines one branch of a row's connector leads to, as they draw from the end of its arm. */

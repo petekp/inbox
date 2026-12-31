@@ -90,7 +90,7 @@ export function findingRowBlock(
 }
 
 /** What the last press on a PR's row says on it. */
-export const prFeedbackOf = (
+const prFeedbackOf = (
   row: ScopedPrRow,
   lookup: PageRows['lookup'],
   pressErrors: ReadonlyMap<string, string>,

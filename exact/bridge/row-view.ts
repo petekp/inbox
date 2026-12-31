@@ -1,6 +1,9 @@
 import { UNDO_KEY } from '../../core/view/help'
 import type { PlannedKey, PlannedOption } from '../../core/view/action-plan'
-import type { PrPress } from '../../core/view/pr-press'
+import { shownComments } from '../../core/view/pr-ask-row'
+import { isPrPress, prPageEffect, type PrPress } from '../../core/view/pr-press'
+import { prThreadId, threadRowText } from '../../core/view/pr-rows'
+import type { DrawnPr } from '../../core/view/pr-views'
 import { latestUndo, rowKeyPlan, rowPlanWarning, steppedIndex } from '../../core/view/action-plan'
 import { createHash } from 'node:crypto'
 import { opensByItself } from '../../core/view/open-row'
@@ -28,6 +31,7 @@ import { shownGroups } from '../../core/view/shown-groups'
 import { localEffects as rowLocalEffects } from '../../core/domain/help-steps'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionBinding } from './binding'
+import { pressLine } from './press-line'
 import {
   deviceButton,
   deviceEffectsOf,
@@ -139,6 +143,24 @@ function keyFor(
     .digest('hex')
 }
 
+/** What a Local press on the row of a pull request opens. */
+const prEffects = (press: PrPress, prs: readonly DrawnPr[]): DeviceEffect[] =>
+  prs.flatMap(({ pr }) => (press.action === 'pr-open' && pr.ref === press.ref ? [prPageEffect(pr)] : []))
+
+/** The comments that can open under the row of a pull request, each with its mark and state there. The PRs tab's lines hold the rest. */
+const commentsUnder = (row: RowView, { prs, lastActions, turns }: SessionView, now: number): Row['comments'] =>
+  shownComments(row, prs.drawn, { optionsShown: [row.id], collapsed: [] }, (pr, t) => {
+    const id = prThreadId(pr, t)
+    const { mark, last } = threadRowText(pr, t, lastActions, now, true)
+    return {
+      id,
+      mark: mark.text,
+      color: toneColor(mark.tone),
+      running: mark.isRunning,
+      ...pressLine(id, last, turns, now),
+    }
+  })
+
 function projectActions(
   binding: ViewIdentity,
   version: string,
@@ -148,6 +170,7 @@ function projectActions(
   remoteActions: readonly string[],
   outside: OutsideSession | null = null,
   namedFrom: NamedFrom | null = null,
+  prs: readonly DrawnPr[] = [],
 ) {
   const isOpen = row.state.is === 'open'
   const named = isOpen && row.item ? (namedFrom?.named(row.item) ?? null) : null
@@ -180,12 +203,13 @@ function projectActions(
         reason: '',
         command: 'options',
         icon: '',
-        hotkey: '',
+        hotkey: p.hotkey ?? '',
         pendingText: '',
       }
     const a = p.slot === 'retry' ? { ...p, isOut: false, isPrimary: false } : p.action
     const isLocal = a.kind === 'local'
-    const localEffects = isLocal ? deviceEffectsOf(rowLocalEffects(row, a.press)) : null
+    const effects = isPrPress(a.press) ? prEffects(a.press, prs) : rowLocalEffects(row, a.press)
+    const localEffects = isLocal ? deviceEffectsOf(effects) : null
     const canRunLocally = localEffects !== null
     const unsupported = !isLocal && !remoteActions.includes(a.press.action)
     const key = keyFor(binding, version, row, a.press, `${all ? 'all' : 'folded'}-${p.slot}-${index}`)
@@ -310,12 +334,23 @@ function projectRow(
   now: number,
   remoteActions: readonly string[],
   agent: string,
+  view: SessionView,
   isSendHeld = false,
   namedFrom: NamedFrom | null = null,
 ): Row {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
-  const shown = projectActions(binding, version, row, false, allowed, remoteActions, outside, namedFrom)
-  const expanded = projectActions(binding, version, row, true, allowed, remoteActions, outside, namedFrom)
+  const shown = projectActions(binding, version, row, false, allowed, remoteActions, outside, namedFrom, view.prs.drawn)
+  const expanded = projectActions(
+    binding,
+    version,
+    row,
+    true,
+    allowed,
+    remoteActions,
+    outside,
+    namedFrom,
+    view.prs.drawn,
+  )
   const { plan, buttons: shownActions, options } = shown
   const { buttons: allActions, options: allOptions } = expanded
   const settled = row.state.is === 'settled' ? row.state : null
@@ -358,7 +393,8 @@ function projectRow(
     titleParts: inlineParts(row.title),
     detailParts: inlineParts(detail ?? ''),
     contextParts: row.commandLine ? commandParts(row.commandLine) : inlineParts(context ?? ''),
-    holdsUpParts: inlineParts(row.holdsUpLine ?? ''),
+    holdsUpParts: inlineParts(row.noteLine ?? ''),
+    comments: commentsUnder(row, view, now),
     options,
     allOptions,
     replyHint: replyHint(row, agent),
@@ -414,6 +450,7 @@ export function projectRowGroups(
           now,
           remoteActions,
           agent,
+          view,
           isSendHeld,
           namedFrom,
         ),

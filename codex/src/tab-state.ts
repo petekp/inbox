@@ -64,6 +64,8 @@ export type Row = {
   options: Key[]
   keys: Key[]
   more: Key[]
+  /** The row hangs from the row over it, as a PR's comments do in Asks. `end` is the last to hang there. */
+  under?: 'mid' | 'end'
   /** Missing on a PR's row, which has none. */
   connector?: Connector
   fold?: { note?: string }

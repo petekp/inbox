@@ -3,7 +3,6 @@
 // when the row shows.
 
 import type { Exchange, Item, Ledger, Milestone, SessionStatus } from '../../types'
-import { closedAt, inIdOrder } from './ledger-close'
 import { plainText } from './plain-text'
 import type { Update } from './reply-parse'
 import { hasAgentPlan } from './status-agent-plan'
@@ -46,32 +45,6 @@ export function readOffer(value: string): OfferLine | null {
     .filter(step => step !== '' && !NO_OTHER_STEP.test(step))
 
   return { id, steps: [...new Set(steps)].slice(0, MAX_OTHER_STEPS) }
-}
-
-/** `ledger` as a model or an agent reads it: without the offer's row, open or closed, which the inbox alone made and keeps. */
-export function withoutOfferRows(ledger: Ledger): Ledger {
-  const items = ledger.items.filter(i => i.startsMilestone === undefined)
-  const closed = ledger.closed.filter(c => c.item?.startsMilestone === undefined)
-  const hasNone = items.length === ledger.items.length && closed.length === ledger.closed.length
-
-  return hasNone ? ledger : { ...ledger, items, closed }
-}
-
-/** `ledger` with the offer's rows of `before` put back, once a tool or a model changed it without them. */
-export function withOfferRows(ledger: Ledger, before: Ledger): Ledger {
-  const isMissing = (rows: { id: string }[], id: string) => !rows.some(row => row.id === id)
-  const open = before.items.filter(i => i.startsMilestone !== undefined && isMissing(ledger.items, i.id))
-  const closed = before.closed.filter(c => c.item?.startsMilestone !== undefined && isMissing(ledger.closed, c.id))
-  if (open.length === 0 && closed.length === 0) return ledger
-
-  return {
-    ...ledger,
-    items: open.reduce(inIdOrder, ledger.items),
-    closed: closed.reduce((records, c) => {
-      const later = records.findIndex(x => closedAt(x) > closedAt(c))
-      return later < 0 ? [...records, c] : records.toSpliced(later, 0, c)
-    }, ledger.closed),
-  }
 }
 
 /** The answer the person gave the offer's row with a press, while its close record is kept. */

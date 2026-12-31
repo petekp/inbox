@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { Effect } from '../../core/view/press-reducer'
@@ -19,6 +20,8 @@ export type ScopedActionTarget = {
   rowId: string
   version: string
   rowVersion: string | null
+  /** What the press checks besides its row's version. */
+  checks?: Precondition[]
   /** The drawn row's time, as its summary gives it: a stop's, an ask's or a finding's. */
   drawnAt?: number
   expectedDigest?: string

@@ -178,5 +178,6 @@ export const CLAUDE_CODE: Client = {
     'milestone-offer': { kind: 'full' },
     'suggested-goals': { kind: 'full' },
     'stopping-questions-first': { kind: 'full' },
+    'pr-asks': { kind: 'full' },
   },
 }

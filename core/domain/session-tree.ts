@@ -1,3 +1,4 @@
+import type { SummaryPrAsk } from './pr-ask'
 import { drawableText } from './text'
 
 /** Globally unique session identifier across hosts and providers. */
@@ -18,7 +19,7 @@ export type SummaryRowFeedback = {
 
 export type SummaryAsk = {
   id: string
-  kind: 'stop' | 'permission' | 'dialog' | 'question' | 'task'
+  kind: 'stop' | 'permission' | 'dialog' | 'question' | 'task' | 'pr'
   title: string
   /** The command a permission is for, when the title does not quote it. Absent on other asks and from an older summary. */
   command?: string
@@ -33,6 +34,8 @@ export type SummaryAsk = {
   isDesignChoice: boolean
   /** Whether its agent has stopped until the person answers. Absent when not, and from an older summary. */
   stopsAgent?: true
+  /** Set on a `pr` ask. */
+  pr?: SummaryPrAsk
   desktopOnly: boolean
   at: number
   holdsUp: readonly string[]

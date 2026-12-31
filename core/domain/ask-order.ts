@@ -57,7 +57,7 @@ export function stoppingFirst<T>(waits: readonly Wait<T>[], hasStopping = waits.
  * Whether the agent of `s` does nothing now: no turn runs, its last turn left no work running, and no helper inside
  * the session works. A delegate has a session of its own, so its work does not count.
  */
-function isAgentStill({ presence, ledger }: Session, now: number): boolean {
+export function isAgentStill({ presence, ledger }: Session, now: number): boolean {
   const isWorkLeft = presence.workLeftIn === presence.turnsStarted
   const isHelperRunning = ledger.overview?.children.some(c => c.kind !== 'delegate' && isChildRunning(c, now)) === true
 

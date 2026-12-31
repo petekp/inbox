@@ -1,7 +1,8 @@
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { parseStatus } from '../core/domain/status'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { recorded, withFetchedPrs } from '../core/runtime/session-presses'
+import { recorded } from '../core/runtime/session-presses'
+import { withFetchedPrs } from '../core/runtime/fetched-prs'
 import { appliedStatus } from '../core/runtime/session-status'
 import { turnEnded, turnStarted } from '../core/runtime/session-turns'
 import type { PrView, Session } from '../types'
@@ -23,8 +24,11 @@ function changedPr(v: PrView, change: Extract<Ev, { is: 'prs' }>['change']): PrV
   if (change === 'conflict') return { ...v, mergeable: 'CONFLICTING' }
   if (change === 'merged') return { ...v, state: 'MERGED' }
   if (change === 'closed') return { ...v, state: 'CLOSED' }
-  if (change === 'threads-done') return { ...v, threads: v.threads.map(t => ({ ...t, isResolved: true })) }
-  return { ...v, checks: v.checks.map(c => ({ ...c, conclusion: 'SUCCESS', status: 'COMPLETED' })) }
+  if (change === 'threads-done') return { ...v, threads: v.threads.map(t => ({ ...t, isWaiting: false })) }
+  if (change === 'comment') return { ...v, threads: v.threads.map(t => ({ ...t, isWaiting: true, at: Date.now() })) }
+  if (change === 'checks-fail') return { ...v, checks: v.checks.map(c => ({ ...c, bucket: 'fail' as const })) }
+
+  return { ...v, checks: v.checks.map(c => ({ ...c, bucket: 'pass' as const })) }
 }
 
 /** Runs one of the agent's or the host's events through the shared code the hosts run, at the process clock. */

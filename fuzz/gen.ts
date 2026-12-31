@@ -131,7 +131,16 @@ function eventOf(rng: Rng, look: Look): Ev {
     return {
       is: 'prs',
       n: rng.int(0, 5),
-      change: rng.pick(['clean', 'conflict', 'merged', 'closed', 'threads-done', 'checks-pass'] as const),
+      change: rng.pick([
+        'clean',
+        'conflict',
+        'merged',
+        'closed',
+        'threads-done',
+        'comment',
+        'checks-pass',
+        'checks-fail',
+      ] as const),
     }
   if (r < 0.98)
     return {

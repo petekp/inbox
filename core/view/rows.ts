@@ -20,6 +20,8 @@ import {
 import { responseLine } from './response'
 import { canCancelHeld, canUndoClose } from './timing'
 import type { Feedback } from './feedback'
+import { needsYouRows } from './needs-you'
+import type { PrPress } from './pr-press'
 import type { InboxView } from './view'
 
 export const OPTIONS_FOLD_AT = 5
@@ -30,12 +32,13 @@ export const OPTIONS_FOLD_AT = 5
 export const DOT = '\u2007·\u2002'
 
 export const NEEDS_YOU_GROUPS: {
-  kind: Item['kind']
+  kind: Item['kind'] | 'pr'
   title: string
-  list: 'questions' | 'tasks'
+  list: 'questions' | 'tasks' | 'prs'
 }[] = [
   { kind: 'question', title: 'Questions', list: 'questions' },
   { kind: 'task', title: 'Tasks', list: 'tasks' },
+  { kind: 'pr', title: 'PRs', list: 'prs' },
 ]
 
 /** `waiting` is a held message that goes beside the person's next message, since they stopped the agent. */
@@ -159,7 +162,7 @@ export function resumeLabel(isSending: boolean): string {
 }
 
 export type ActionView = {
-  press: RowPress
+  press: RowPress | PrPress
   label: string
   kind: PressKind
   emphasis: ActionEmphasis
@@ -174,8 +177,8 @@ export type ActionView = {
 
 export type RowView = {
   id: string
-  /** `dialog`: the agent's own dialog, from `core/view/dialog-row.ts:withDialogRow`. */
-  type: 'question' | 'task' | 'finding' | 'dialog'
+  /** `dialog`: the agent's own dialog, from `core/view/dialog-row.ts:withDialogRow`. `pr`: a PR that needs the person. */
+  type: 'question' | 'task' | 'finding' | 'dialog' | 'pr'
   /** The question's number in the batch the person can answer by number, as the agent's message numbers it. */
   number: number | null
   title: string
@@ -199,10 +202,8 @@ export type RowView = {
   optionDescriptions: OptionDescription[]
   /** The command the agent's own dialog asks about, when the title does not quote it. */
   commandLine: string | null
-  /**
-   * "Holds up" and the names of the open subjects an open ask holds up, comma-separated, as the Status call linked them.
-   */
-  holdsUpLine: string | null
+  /** The subjects an open ask holds up, as "Holds up Demo script", or what a PR needs, as "#42 · 2 comments". */
+  noteLine: string | null
   /**
    * Why the agent asked, on an open question whose record gave a context. A look draws it whole, first under the
    * title, on the selected row only.
@@ -339,23 +340,23 @@ const QUEUED_RESULT: ResultMark = { text: SUBJECT_MARKS.queued.mark, isRunning: 
 /**
  * A row's result mark: a settled row's, or a handed-off row's, which runs while its message is sending, is the still
  * queued mark while the message waits for the agent, and is ✓ once its press is done. It is blank otherwise, as while
- * the message is unconfirmed, and keeps its place, so the result does not move when its mark arrives. An open row's
- * runs while the agent works on its Talk press, as beside "Explaining…", so a long reply never looks like a stuck
- * press. Null on any other open row.
+ * the message is unconfirmed, and keeps its place, so the result does not move when its mark arrives. An open or
+ * handed-off row's runs while the agent works on its press, as beside "Explaining…". Null on any other open row.
  */
 export function rowResultMark(row: Pick<RowView, 'state' | 'feedback'>): ResultMark | null {
   if (row.state.is === 'settled') return settledMark(row.state)
   const f = row.feedback
   if (row.state.is === 'open' && f?.is === 'working') return RUNNING_RESULT
   if (row.state.is !== 'handedOff' || !f) return null
-  if (f.is === 'sending') return RUNNING_RESULT
+  if (f.is === 'sending' || f.is === 'working') return RUNNING_RESULT
   if (f.is === 'queued') return QUEUED_RESULT
   return { text: isHandedOffDone(row) ? SUBJECT_MARKS.done.mark : '', isRunning: false }
 }
 
-/** An open row's icon, which says its kind: ? on a question, □ on a task, ◆ on a dialog, ▲ on an issue, ✦ on an opportunity. */
+/** An open row's icon, which says its kind: ? on a question, □ a task, ◆ a dialog or a PR, ▲ an issue, ✦ an opportunity. */
 export function openMark(row: Pick<RowView, 'type' | 'finding'>): ResultMark {
-  const waitsMark = row.type === 'task' ? TASK_MARK : row.type === 'dialog' ? WAITS_ON_YOU_MARK : QUESTION_MARK
+  const asksMark = row.type === 'question' ? QUESTION_MARK : WAITS_ON_YOU_MARK
+  const waitsMark = row.type === 'task' ? TASK_MARK : asksMark
   const m = row.finding ? FINDING_GROUPS[row.finding.kind] : waitsMark
 
   return { text: m.mark, isRunning: false, tone: m.tone }
@@ -370,7 +371,7 @@ export function rowMark(row: Pick<RowView, 'state' | 'feedback' | 'type' | 'find
 }
 
 export function allRows(v: InboxView): RowView[] {
-  return [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]
+  return [...needsYouRows(v), ...v.findings.rows]
 }
 
 export function shortAgo(ms: number): string {

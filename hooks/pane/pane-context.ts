@@ -71,6 +71,8 @@ export type Row = {
   moreKeys?: () => KeyAction[]
   typeHint?: string
   fold?: { note?: string }
+  /** A comment under the row of its PR in Asks. */
+  isNested?: true
 }
 export type Entry = DrawnEntry<Row>
 

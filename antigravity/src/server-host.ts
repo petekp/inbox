@@ -21,6 +21,7 @@ import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import type { HerdrFileHost, StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startLocalPress } from '../../core/remote/local-press'
+import { changedPrRefusal } from '../../core/runtime/changed-prs'
 import { closeNamedAsks, newNamedAsksLook } from '../../core/runtime/close-named-asks'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
@@ -199,6 +200,7 @@ export function agySessions(
     const made = agyDelivery<AgyState>({
       exec: (args, signal) => run(args, { cwd: '/', timeoutMs: 0, signal }),
       serialize: attempt => sends.run('send', attempt),
+      refusalOf: message => changedPrRefusal(hostFor(id, 'existing'), message),
       readPrompt: program => readAgyPrompt(run, program, target.terminal, deps.agyPid),
       log: deps.log,
       hc: target.hc,

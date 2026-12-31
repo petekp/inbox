@@ -161,10 +161,11 @@ export function asksAbout(item: Pick<Item, 'ask' | 'label'>, finding: Finding, i
 /**
  * Cuts each closed list to its newest MAX_CLOSED records. It keeps every older record whose id is in `keep`, and every
  * record the person dismissed, so the agent cannot record a dismissed row as a new one, and can open it again by its id.
- * closeItem, closeFinding and applyUpdate do not cut, so each host runs this on every ledger it commits.
+ * closeItem, closeFinding and applyUpdate do not cut, so each host runs this on every ledger it commits. The pull
+ * request rows, which the agent is not told of, count by themselves, so they push out no record it reads.
  */
 export function pruneClosed(ledger: Ledger, keep: ReadonlySet<string>): Ledger {
-  const pruned = <T extends { id: string; how: Closed['how']; askedAs?: string }>(
+  const pruned = <T extends Pick<Closed, 'id' | 'how' | 'declinedNeeds'> & { askedAs?: string }>(
     records: T[],
     linked?: ReadonlySet<string>,
   ) => {
@@ -174,10 +175,14 @@ export function pruneClosed(ledger: Ledger, keep: ReadonlySet<string>): Ledger {
         n >= records.length - MAX_CLOSED ||
         keep.has(r.id) ||
         r.how === 'dismissed' ||
+        Object.values(r.declinedNeeds ?? {}).some(needs => needs.length > 0) ||
         (r.askedAs !== undefined && linked?.has(r.askedAs)),
     )
   }
-  const closed = pruned(ledger.closed)
+  const isPrRow = (c: Closed) => c.item?.prAsk !== undefined
+  const agentCloses = ledger.closed.filter(c => !isPrRow(c))
+  const keptCloses = new Set([...pruned(agentCloses), ...pruned(ledger.closed.filter(isPrRow))])
+  const closed = keptCloses.size === ledger.closed.length ? ledger.closed : ledger.closed.filter(c => keptCloses.has(c))
   const linked =
     ledger.closedFindings.length > MAX_CLOSED ? new Set([...ledger.items, ...closed].map(item => item.id)) : undefined
   const closedFindings = pruned(ledger.closedFindings, linked)
@@ -187,9 +192,9 @@ export function pruneClosed(ledger: Ledger, keep: ReadonlySet<string>): Ledger {
     : { ...ledger, closed, closedFindings }
 }
 
-/** The number in an id, which goes up with each new record. */
+/** The number in an agent's id, such as "i12", which goes up with each new record. A pull request's row has none. */
 function idNumber(id: string): number {
-  return Number(id.match(/\d+/)?.[0] ?? Number.NaN)
+  return Number(id.match(/^[a-z]+(\d+)$/i)?.[1] ?? Number.NaN)
 }
 
 /**

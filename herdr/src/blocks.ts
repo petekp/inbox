@@ -325,8 +325,6 @@ export type StatusLine = {
 export type PrBlock = {
   kind: 'pr'
   id: string
-  /** Whether it starts where the text of the rows around it does, as among a goal's rows on All. */
-  isInTextColumn?: true
   number: string
   title: string
   /** Null while the PR reads ready from a view that is not fresh: `shownReadiness`. */

@@ -22,6 +22,24 @@ export function trackedPrRefs(prState: PrViews, links: PrLinks): ReadonlySet<str
   return refs
 }
 
+/**
+ * The session's own open pull requests, drafts too: the one of its branch, unless GitHub says another person wrote it,
+ * and those the session made.
+ */
+export function ownOpenPrs({ prViews, ledger }: Pick<Session, 'prViews' | 'ledger'>): Map<string, PrView> {
+  const { branchRef, views } = prViews
+  const made = ledger.madePrs ?? []
+  const own = [...trackedPrRefs(prViews, ledger)].flatMap(ref => {
+    const pr = views[ref]
+    const isMade = made.includes(ref)
+    const isOwn = isMade || (ref === branchRef && pr?.isYours !== false)
+
+    return pr && isOwn && pr.state === 'OPEN' ? [[ref, pr] as const] : []
+  })
+
+  return new Map(own)
+}
+
 /** The PR's Dismiss, by the person or by a fetch that found it finished, or null when its last press did not dismiss it. */
 export function dismissal(lastActions: Record<string, LastAction>, ref: string): LastAction | null {
   const mark = lastActions[prMarkId(ref)]
@@ -52,8 +70,9 @@ export function keptPrViews(
   if (entries.length === 0) return prViews
   const tracked = trackedPrRefs(prViews, ledger)
   const linked = new Set(tabPrs(ledger))
+  const ranked = new Set(ledger.prOrder?.refs)
   const isViewKept = (ref: string) => {
-    if (tracked.has(ref)) return true
+    if (tracked.has(ref) || ranked.has(ref)) return true
     // Keeping a linked PR's excluded view prevents the next fetch from reading it again.
     if (linked.has(ref) && isLeftOut(prViews, ref, ledger.madePrs)) return true
     const at = dismissedAt(lastActions, ref)

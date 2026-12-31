@@ -5,6 +5,7 @@ import { scopedWithGoThere, type NamedBy } from '../../core/view/go-there'
 import { ROW_COPY } from '../../core/view/rows'
 import {
   ownRowOf,
+  prAskPage,
   scopedAnswerTree,
   scopedAskButtons,
   scopedAskId,
@@ -105,7 +106,7 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
  * its answers, each with its note, and its buttons, and pressing it again collapses it. `context` is that session's
  * goal. A row on All, and a project's question on an empty tab, has `card`: `source` is the line under its title, which
  * stays while the row is open when it `isPlainSource`, and `isOwn` leaves out the "From" line of a row whose session
- * the page names above it.
+ * the page names above it. A pull request's row has what it needs as its `source`, open or closed.
  */
 export function askRowBlock(
   row: ScopedAskRow,
@@ -136,7 +137,8 @@ export function askRowBlock(
   const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
   const isNamedByFromLine = isOpen && card?.isOwn === false && !card.isPlainSource
-  const source = isNamedByFromLine ? null : (card?.source ?? null)
+  const { pr } = row.ask
+  const source = pr ? row.ask.context : isNamedByFromLine ? null : (card?.source ?? null)
   const contextLine = (text: string | null): BodyLine[] => (text ? [{ part: 'context', text, tone: 'muted' }] : [])
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const buttons = isOpen
@@ -152,6 +154,8 @@ export function askRowBlock(
         own,
         local,
         connector,
+        openUrl: prAskPage(row.ask),
+        ...(pr ? { prAsk: pr } : {}),
       }).filter(b => !isTyping || b.isOption)
     : []
   const reasonLines: BodyLine[] =
@@ -160,7 +164,7 @@ export function askRowBlock(
     ? [
         ...(row.ask.command ? [commandLine(row.ask.command)] : []),
         ...contextLine(o.context),
-        ...contextLine(row.ask.context),
+        ...contextLine(pr ? null : row.ask.context),
         ...(connector === 'results' ? [] : reasonLines),
         ...(card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group }))),
         ...(connector === 'results' ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)),
@@ -175,7 +179,7 @@ export function askRowBlock(
     title: row.ask.title,
     age: o.age,
     ...(source ? { source } : {}),
-    ...(card?.isPlainSource ? { isPlainSource: true as const } : {}),
+    ...(pr || card?.isPlainSource ? { isPlainSource: true as const } : {}),
     ...(o.opens ? { opens: o.opens } : {}),
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, local, row.ask.feedback) ?? stopLineOf(row),
     settled: null,

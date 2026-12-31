@@ -81,6 +81,7 @@ export function agyDelivery<S extends Holding>({
   lockSettleMs = LOCK_SETTLE_MS,
   readPrompt,
   serialize = attempt => attempt(),
+  refusalOf,
   recheckMs = PROMPT_RECHECK_MS,
   unrecognizedPromptMs = UNRECOGNIZED_PROMPT_MS,
 }: {
@@ -100,6 +101,8 @@ export function agyDelivery<S extends Holding>({
   lockSettleMs?: number
   readPrompt?: (program: string) => Promise<PromptReading>
   serialize?: (attempt: () => Promise<boolean>) => Promise<boolean>
+  /** Why a message that had to wait must not go any more, or null when it still applies. */
+  refusalOf?: (message: { deliveryId: string; text: string }) => Promise<string | null>
   recheckMs?: number
   unrecognizedPromptMs?: number
 }) {
@@ -109,6 +112,7 @@ export function agyDelivery<S extends Holding>({
   let isStopped = false
   let sending: { deliveryId: string; abort: AbortController } | null = null
   const joining = new Set<string>()
+  const toCheck = new Set<string>()
   let arriving: { deliveryId: string; timer: ReturnType<typeof setTimeout> } | null = null
 
   const settle = (deliveryId: string, outcome: SendOutcome) => {
@@ -172,6 +176,7 @@ export function agyDelivery<S extends Holding>({
     else unrecognizedSince ??= Date.now()
     const isRefused = unrecognizedSince !== null && Date.now() - unrecognizedSince >= unrecognizedPromptMs
     if (prompt.is !== 'unrecognized' || !isRefused) {
+      toCheck.add(first.deliveryId)
       checkLater()
       return false
     }
@@ -201,6 +206,7 @@ export function agyDelivery<S extends Holding>({
     // The unrecognized-prompt window counts unbroken reads only, so a turn or a lock wait restarts it.
     if (busy(s, first)) {
       unrecognizedSince = null
+      for (const h of s.held) toCheck.add(h.deliveryId)
       return false
     }
     noteIdle(s)
@@ -267,6 +273,16 @@ export function agyDelivery<S extends Holding>({
       unwatch?.()
       checkLater(lockSettleMs)
       return false
+    }
+    if (refusalOf && toCheck.has(first.deliveryId)) {
+      unwatch?.()
+      const reason = await refusalOf(first)
+      toCheck.delete(first.deliveryId)
+      if (reason !== null) {
+        await unhold(first.deliveryId)
+        settle(first.deliveryId, { state: 'rejected', reason })
+      }
+      return true
     }
     const current = await read().catch(err => {
       unwatch?.()

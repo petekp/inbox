@@ -54,7 +54,7 @@ import {
 } from './tab-panel-lines'
 import { Sep } from './tab-parted'
 
-const LIST_OF = { question: 'questions', task: 'tasks', finding: 'findings' } as const
+const LIST_OF = { question: 'questions', task: 'tasks', pr: 'prs', finding: 'findings' } as const
 
 export function stepLists(v: View): {
   lists: Lists
@@ -139,7 +139,7 @@ const panelLinesOf = (row: Row): string =>
       row.view.steps,
       row.view.optionDescriptions,
       row.view.commandLine,
-      row.view.holdsUpLine,
+      row.view.noteLine,
       row.view.contextLine,
       row.view.pointLines,
     ],
@@ -482,7 +482,12 @@ export function Entries({ entries, now }: { entries: Entry[]; now: number }) {
         const { track, left } = drawn
 
         return (
-          <div class={left ? 'entry swaps-form' : 'entry'} key={id} data-motion={id}>
+          <div
+            class={left ? 'entry swaps-form' : 'entry'}
+            key={id}
+            data-motion={id}
+            data-under={'row' in x ? x.row.under : undefined}
+          >
             {'row' in x ? (
               <ListRow row={x.row} track={track} now={now} onSelect={(isAll, by) => pressTitle(x.row.id, isAll, by)} />
             ) : (

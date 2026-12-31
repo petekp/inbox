@@ -136,6 +136,7 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
       ...view.needsYou,
       questions: view.needsYou.questions.map(sending),
       tasks: view.needsYou.tasks.map(sending),
+      prs: view.needsYou.prs.map(sending),
     },
     findings: { ...view.findings, rows: view.findings.rows.map(sending) },
     ...(steps && {
