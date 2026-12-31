@@ -418,8 +418,8 @@ async function checkSend(): Promise<void> {
             await page.goto(fixture.origin)
             await page.getByTestId(`rail-${id}`).click()
           },
-          type: async title => {
-            await openReply(page, /^row-/, title)
+          type: async (rowIds, title) => {
+            await openReply(page, rowIds, title)
             await page.getByTestId('reply-asks').fill(QUICK_REPLY)
           },
         },

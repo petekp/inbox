@@ -17,19 +17,18 @@ const withoutAsk = (view: Inbox, title: string): Inbox => ({
 const withScopedId = (view: Inbox, { id }: Ask): Inbox =>
   JSON.parse(JSON.stringify(view).replaceAll(`"${id}"`, `"scoped:${id}"`))
 
-const withAskOfOther = (view: Inbox, title: string): Inbox => ({
-  ...withoutAsk(view, title),
-  projects: [
-    {
-      ...{ id: 'elsewhere', name: 'Elsewhere', owner: '', label: 'Elsewhere', words: '', mark: '', markColor: '' },
-      ...{ line: [], isQuiet: false, startsGroup: false, isOneLine: false, opens: '' },
-      rows: view.asks.filter(row => row.title === title),
-    },
-  ],
-})
+const withAskOfOther = (view: Inbox, title: string) => {
+  const line: Inbox['projects'][number] = {
+    ...{ id: 'elsewhere', name: 'Elsewhere', owner: '', label: 'Elsewhere', words: '', mark: '', markColor: '' },
+    ...{ line: [], isQuiet: false, startsGroup: false, isOneLine: false, opens: '' },
+    rows: view.asks.filter(row => row.title === title),
+  }
 
-/** Opens the page of an id, and types a reply on the row with a title there. */
-type Acts = { open: (id: string) => Promise<unknown>; type: (title: string) => Promise<unknown> }
+  return { ...withoutAsk(view, title), projects: [{ version: 'elsewhere', line }] }
+}
+
+/** Opens the page of an id, and types a reply there on the row with a title, among those whose test id matches. */
+type Acts = { open: (id: string) => Promise<unknown>; type: (rowIds: RegExp, title: string) => Promise<unknown> }
 
 /**
  * Checks which replies the page posts to `/api/viewer`: those on the rows it lists. A session in Herdr gets none on
@@ -42,15 +41,16 @@ export async function checkHeldReplies(
   { open, type }: Acts,
 ): Promise<void> {
   const posts: ViewerPost[] = []
-  let shown = (view: Inbox): Inbox => view
+  let shown = (view: Inbox): Omit<Inbox, 'projects'> => view
   let read: Inbox | null = null
   await context.route('**/api/viewer', route => {
     posts.push(route.request().postDataJSON() as ViewerPost)
     return route.continue()
   })
   await context.route('**/api/view', async route => {
-    read = (await (await route.fetch()).json()) as Inbox
-    return route.fulfill({ json: shown(read) })
+    const response = await route.fetch()
+    read = (await response.json()) as Inbox
+    return route.fulfill({ response, json: shown(read) })
   })
   const idOnPage = ({ title }: Ask): string => read?.asks.find(row => row.title === title)?.id ?? title
   const waitForPost = async (page: string, id: string, has: () => string[], lacks = ''): Promise<string[]> => {
@@ -65,7 +65,7 @@ export async function checkHeldReplies(
   }
 
   await open(SCOPE_ALL_ID)
-  await type(own.title)
+  await type(/^row-scoped/, own.title)
   const onAll = await waitForPost('All sessions', SCOPE_ALL_ID, () => [idOnPage(own)])
   const ownOnAll = idOnPage(own)
   const rest = onAll.filter(id => id !== ownOnAll)
@@ -79,8 +79,8 @@ export async function checkHeldReplies(
   const scopedOther = `scoped:${other.id}`
   shown = view => withScopedId(view, other)
   await open(session)
-  await type(own.title)
-  await type(other.title)
+  await type(/^row-i/, own.title)
+  await type(/^row-scoped:i/, other.title)
   await waitForPost('A session outside Herdr', session, () => [own.id, scopedOther])
   shown = view => withAskOfOther(withScopedId(view, other), other.title)
   await waitForPost('A session in Herdr', session, () => [own.id], scopedOther)
