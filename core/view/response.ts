@@ -1,3 +1,5 @@
+import { RESPONSE_LEAD_PT } from './layout'
+
 /** The arrow before a line that shows what the person sent, a typed reply or a picked answer, as omp and the terminal draw it. */
 const RESPONSE_MARK = '↳'
 
@@ -32,6 +34,17 @@ export const responseLine = (words: string): string => `${RESPONSE_MARK} ${words
 export function responseLeadCells(line: string): number {
   return /^(?:\S\s)?↳\s/.exec(line)?.[0].length ?? 0
 }
+
+/**
+ * How far in the words of a settled row's result start: past `mark`, an icon the line draws first, and past the arrow of
+ * what the person sent. The words and the Undo or Cancel under them both start there. A result beside its title starts
+ * no line, so its button starts at the title's edge. `resultWordsCells` is the same for a look drawn in cells, whose
+ * mark and its space take `markCells`.
+ */
+export const resultWordsPt = (label: string, mark = ''): number =>
+  (mark === '' ? 0 : RESPONSE_LEAD_PT) + (responseWords(label) === null ? 0 : RESPONSE_LEAD_PT)
+
+export const resultWordsCells = (label: string, markCells: number): number => markCells + responseLeadCells(label)
 
 /** The words of a line `responseLine` made, or null for any other line. Its space may have been made a no-break one. */
 export function responseWords(line: string): string | null {

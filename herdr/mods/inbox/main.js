@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T17:45:50.626Z. 1390636 characters follow.
+// Built at 2026-12-31T19:41:30.841Z. 1390653 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -685,6 +685,74 @@ function helpKeys(look) {
   }
 }
 
+// ../core/view/layout.ts
+var SPACE_UNIT = 4;
+var LINE_PT = 5 * SPACE_UNIT;
+var INSIDE_GAP_PT = 0;
+var LIST_GAP_PT = SPACE_UNIT;
+var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var GOAL_GAP_PT = 5 * SPACE_UNIT;
+var CHILD_GAP_PT = 2 * SPACE_UNIT;
+var HEAD_GAP_PT = 2 * SPACE_UNIT;
+var LIST_MARGIN_PT = SPACE_UNIT;
+var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
+var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
+var BUTTON_BORDER_PT = 1;
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_PAD_X_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
+var SECTION_GAP_PT = 6 * SPACE_UNIT;
+var EDGE_PT = 4 * SPACE_UNIT;
+var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
+var WIDEST_AGES = ["now", "00m"];
+var MARK_PT = 6 * SPACE_UNIT;
+var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
+var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
+var MIN_STEP_PT = 3 * SPACE_UNIT;
+var RESPONSE_ICON_PT = 3 * SPACE_UNIT;
+var RESPONSE_GAP_PT = 1.5 * SPACE_UNIT;
+var RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT;
+var STATUS_DEEPEST_DEPTH = 2;
+var STATUS_INDENT_PT = {
+  edge: EDGE_PT,
+  mark: MARK_PT,
+  minStep: MIN_STEP_PT,
+  minText: MIN_TEXT_COLUMN_PT,
+  deepest: STATUS_DEEPEST_DEPTH
+};
+function indentStep(width, s, inset = 0) {
+  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
+  return Math.min(s.mark, Math.max(s.minStep, room));
+}
+function actionsOutdent(step, s) {
+  return s.mark * (s.mark - step) / (s.mark - s.minStep);
+}
+var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
+var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
+var OPEN_TRUNK_TOP_PT = 3;
+var OPEN_ARM_GAP_PT = SPACE_UNIT;
+function openRowColumns(textRoom) {
+  const sizes = { ...STATUS_INDENT_PT, minText: OPEN_MIN_TEXT_PT, deepest: 1 };
+  const step = indentStep(textRoom + 2 * EDGE_PT + MARK_PT, sizes, BUTTON_BORDER_PT + BUTTON_PAD_X_PT);
+  return { step, trunk: Math.round(step * OPEN_TRUNK_X_PT / MARK_PT), armEnd: step - OPEN_ARM_GAP_PT };
+}
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
+var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var LINE_LEADING_PT = 5;
+var BOX_BORDER_PT = 1;
+var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
+var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var LEAD_NAME_SHARE = 0.5;
+var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
+var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
+var BANNER_GAP_PT = CONTROL_GAP_PT;
+var REPLY_FIELD_LINES = 6;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
+
 // ../core/view/response.ts
 var RESPONSE_MARK = "↳";
 var RESPONSE_NAME = "Your reply";
@@ -696,6 +764,7 @@ var RESPONSE_ARROW = {
 var at = ([x, y]) => `${x} ${y}`;
 var RESPONSE_ARROW_D = (({ stem, head }) => `M${at(stem.from)}L${at(stem.to)}Q${at(stem.control)} ${at(stem.corner)}L${at(stem.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(RESPONSE_ARROW);
 var responseLine = (words) => `${RESPONSE_MARK} ${words}`;
+var resultWordsPt = (label, mark = "") => (mark === "" ? 0 : RESPONSE_LEAD_PT) + (responseWords(label) === null ? 0 : RESPONSE_LEAD_PT);
 function responseWords(line) {
   return /^↳\s(.*)$/s.exec(line)?.[1] ?? null;
 }
@@ -6126,74 +6195,6 @@ function shownComments(row, drawn, { optionsShown, collapsed }, draw) {
   return threads.map((t, n) => draw(pr, t, n === threads.length - 1));
 }
 
-// ../core/view/layout.ts
-var SPACE_UNIT = 4;
-var LINE_PT = 5 * SPACE_UNIT;
-var INSIDE_GAP_PT = 0;
-var LIST_GAP_PT = SPACE_UNIT;
-var ITEM_GAP_PT = 3 * SPACE_UNIT;
-var GOAL_GAP_PT = 5 * SPACE_UNIT;
-var CHILD_GAP_PT = 2 * SPACE_UNIT;
-var HEAD_GAP_PT = 2 * SPACE_UNIT;
-var LIST_MARGIN_PT = SPACE_UNIT;
-var CONTROL_GAP_PT = 2 * SPACE_UNIT;
-var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
-var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
-var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
-var BUTTON_BORDER_PT = 1;
-var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
-var FILL_INSET_PT = 2 * SPACE_UNIT;
-var FILL_PAD_X_PT = 2 * SPACE_UNIT;
-var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
-var SECTION_GAP_PT = 6 * SPACE_UNIT;
-var EDGE_PT = 4 * SPACE_UNIT;
-var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
-var WIDEST_AGES = ["now", "00m"];
-var MARK_PT = 6 * SPACE_UNIT;
-var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
-var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
-var MIN_STEP_PT = 3 * SPACE_UNIT;
-var RESPONSE_ICON_PT = 3 * SPACE_UNIT;
-var RESPONSE_GAP_PT = 1.5 * SPACE_UNIT;
-var RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT;
-var STATUS_DEEPEST_DEPTH = 2;
-var STATUS_INDENT_PT = {
-  edge: EDGE_PT,
-  mark: MARK_PT,
-  minStep: MIN_STEP_PT,
-  minText: MIN_TEXT_COLUMN_PT,
-  deepest: STATUS_DEEPEST_DEPTH
-};
-function indentStep(width, s, inset = 0) {
-  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
-  return Math.min(s.mark, Math.max(s.minStep, room));
-}
-function actionsOutdent(step, s) {
-  return s.mark * (s.mark - step) / (s.mark - s.minStep);
-}
-var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
-var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
-var OPEN_TRUNK_TOP_PT = 3;
-var OPEN_ARM_GAP_PT = SPACE_UNIT;
-function openRowColumns(textRoom) {
-  const sizes = { ...STATUS_INDENT_PT, minText: OPEN_MIN_TEXT_PT, deepest: 1 };
-  const step = indentStep(textRoom + 2 * EDGE_PT + MARK_PT, sizes, BUTTON_BORDER_PT + BUTTON_PAD_X_PT);
-  return { step, trunk: Math.round(step * OPEN_TRUNK_X_PT / MARK_PT), armEnd: step - OPEN_ARM_GAP_PT };
-}
-var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
-var ROW_PAD_PT = ITEM_GAP_PT / 2;
-var LINE_LEADING_PT = 5;
-var BOX_BORDER_PT = 1;
-var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
-var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
-var LEAD_NAME_SHARE = 0.5;
-var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
-var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
-var BANNER_GAP_PT = CONTROL_GAP_PT;
-var REPLY_FIELD_LINES = 6;
-var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
-
 // ../core/view/row-parts.ts
 var SUPPORTING_PARTS = ["command", "holdsUp", "context", "detail", "note", "reason"];
 var isSupportingPart = (part) => SUPPORTING_PARTS.includes(part);
@@ -6206,8 +6207,7 @@ var TITLE_LEVEL_PARTS = [
   "detail",
   "file",
   "prText",
-  "from",
-  "undo"
+  "from"
 ];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
@@ -16376,7 +16376,7 @@ function settledPr(d) {
   const { pr, state } = d;
   const id = prMarkId(pr.ref);
   const undo = {
-    ...button(`${id} undo`, ROW_COPY.undo, "quiet", {
+    ...button(`${id} undo`, ROW_COPY.undo, "normal", {
       is: "press",
       press: { action: "pr-undo", ref: pr.ref },
       effects: [],
@@ -16384,8 +16384,6 @@ function settledPr(d) {
     }),
     runsOutAt: state.at + SETTLED_MS
   };
-  const mark = settledMark(state).text;
-  const label = settledLabel(state);
   return {
     kind: "row",
     id,
@@ -16396,7 +16394,8 @@ function settledPr(d) {
     age: prNumberText(pr.ref, pr.number),
     feedback: null,
     settled: {
-      label: mark ? `${mark} ${label}` : label,
+      label: settledLabel(state),
+      labelMark: settledMark(state).text,
       markTint: null,
       at: state.at,
       keepsUndoSpace: state.keepsUndoSpace === true
@@ -19085,25 +19084,19 @@ function timeLeftNextAt(blocks, now) {
 }
 
 // src/paint-timer.ts
-var TIMED_W = 64;
-var TIMED_H = LINE_HEIGHT;
-var BORDER_PT = 1;
-var FILL_W = TIMED_W - 2 * BORDER_PT;
-var FILL_H = TIMED_H - 2 * BORDER_PT;
+var FILL_H = BUTTON_H - 2 * BUTTON_BORDER_PT;
+var timedWidthKey = (buttonId) => `timed width ${buttonId}`;
 function withShare(fill, widthOf, left, runsOutAt, now) {
   if (left.is === "paused")
     return fill.w(widthOf(left.share));
   const step = Math.min(TIME_LEFT_STEP_MS, Math.max(0, runsOutAt - now));
   return fill.w(widthOf(timeLeftShare(runsOutAt, now + step))).transition("width", { duration: step, easing: "linear" });
 }
-function timeLeftEl(id, left, runsOutAt, now, t) {
-  const cut = div4().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div4().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
-  return withShare(cut, (share) => share * FILL_W, left, runsOutAt, now);
-}
-var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
-function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
-  const fill = div4().id(`time left ${id}`).absolute().top(0).left(0).h(TIMED_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
-  return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
+function timeLeftEl(id, left, runsOutAt, now, t, buttonW) {
+  const fillW = buttonW === undefined ? undefined : buttonW - 2 * BUTTON_BORDER_PT;
+  const pill = div4().h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t));
+  const cut = div4().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(fillW === undefined ? pill.w_full() : pill.w(fillW));
+  return withShare(cut, (share) => fillW === undefined ? `${share * 100}%` : share * fillW, left, runsOutAt, now);
 }
 
 // src/paint-parts.ts
@@ -19119,18 +19112,9 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
   const isWrapping = canWrap && runsOutAt === undefined;
   const labelColor = b.isOut ? t.muted : b.emphasis === "primary" ? t.solid_foreground : isPill ? t.foreground : quietLabelOf(t, under);
   const box = h_flex3().id(`button ${b.id}`);
-  const sized = isWrapping ? box.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y) : b.labelEnd === undefined ? box.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H) : box.flex_shrink_1().min_w(0).h(BUTTON_H);
-  const base = sized.items_center().font_weight(BUTTON_LABEL.weight).when(isPill, (e) => e.justify_center()).when(!b.isSpent, (e) => e.accessibility_label(b.label)).when(runsOutAt !== undefined, (e) => {
-    if (isPill)
-      return e.relative().w(TIMED_W);
-    return b.isSpent ? e.relative() : e.relative().on_size_change(p.sizeReport(quietTimedKey(b.id), true));
-  }).when(left !== undefined, (e) => {
-    if (!left)
-      return e;
-    const at = runsOutAt ?? 0;
-    return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
-  }).child(isWrapping ? div5().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label })).when(b.isOpening === true, (e) => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)));
-  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(TIMED_H / 2).border_1();
+  const sized = isWrapping ? box.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y) : b.labelEnd === undefined ? box.flex_none().h(BUTTON_H) : box.flex_shrink_1().min_w(0).h(BUTTON_H);
+  const base = sized.items_center().font_weight(BUTTON_LABEL.weight).when(isPill, (e) => e.justify_center()).when(!b.isSpent, (e) => e.accessibility_label(b.label)).when(runsOutAt !== undefined, (e) => b.isSpent ? e.relative() : e.relative().on_size_change(p.sizeReport(timedWidthKey(b.id), true))).when(left !== undefined, (e) => left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t, p.heights.widthOf(timedWidthKey(b.id)))) : e).child(isWrapping ? div5().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label })).when(b.isOpening === true, (e) => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)));
+  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1();
   const fadesFrom = { fades: p.fades, now: isTimeOver ? Math.max(p.now, drawnAt) : p.now };
   const timedEl = (el, opacity, duration) => runsOutAt === undefined ? el.opacity(opacity) : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom);
   if (b.isOut && under)
@@ -19700,8 +19684,9 @@ function workOutTitle(r, sizes) {
 
 // src/undo-left.ts
 var UNDO_GAP = partPt("titleStatus", "undo");
-var UNDO_LINE_H = UNDO_GAP + TIMED_H + LINE_LEADING_PT;
+var UNDO_LINE_H = UNDO_GAP + BUTTON_H + LINE_LEADING_PT;
 var undoOf = (r) => r.settled === null ? undefined : r.buttons.find((b) => b.runsOutAt !== undefined);
+var undoWordsAt = (r) => r.settled === null ? 0 : resultWordsPt(r.settled.label, r.settled.labelMark);
 var isUndoShut = (u, now) => u.shutsAt !== null && now >= u.shutsAt;
 function stepUndoLeft(last, was, b, now, isSwapping) {
   if (b.kind !== "row" || isOpenRow2(b) || undoOf(b) !== undefined || isSwapping)
@@ -19712,12 +19697,19 @@ function stepUndoLeft(last, was, b, now, isSwapping) {
       return isSpaceKept ? last : { ...last, shutsAt: Math.max(now, last.fadedAt) };
     return now < last.shutsAt + HEIGHT_SETTLE_MS ? last : null;
   }
-  const button = was?.kind === "row" ? undoOf(was) : undefined;
+  if (was?.kind !== "row")
+    return null;
+  const button = undoOf(was);
   if (button === undefined)
     return null;
   const goneAt = button.isOut ? now : Math.min(now, button.runsOutAt ?? now);
   const fadedAt = Math.max(now, goneAt + HOLD_MS);
-  return { button: { ...button, isSpent: true }, fadedAt, shutsAt: isSpaceKept ? null : fadedAt };
+  return {
+    button: { ...button, isSpent: true },
+    wordsAt: undoWordsAt(was),
+    fadedAt,
+    shutsAt: isSpaceKept ? null : fadedAt
+  };
 }
 var undoLeftTimes = (u) => u === null || u.shutsAt === null ? [] : [u.shutsAt, u.shutsAt + HEIGHT_SETTLE_MS];
 var undoLineId = (id) => `undo line ${id}`;
@@ -26885,7 +26877,7 @@ var partX = (part, x) => isSteppedIn(part, x.connector) ? x.controls : x.text;
 
 // src/paint-row-lines.ts
 var linesOf2 = (r, p) => [
-  ...r.settled ? [{ text: r.settled.label, tone: "muted", color: null }] : [],
+  ...r.settled ? [{ text: r.settled.label, labelMark: r.settled.labelMark, tone: "muted", color: null }] : [],
   ...r.feedback && !isStatusUnder(r) && !r.isLineWaiting ? [
     {
       ...r.feedback,
@@ -26913,8 +26905,9 @@ function undoLineEls(shown, m, p, x, isInert) {
   if (button === undefined)
     return [];
   const id = undoLineId(shown.id);
+  const wordsAt = left?.wordsAt ?? undoWordsAt(shown);
   const isShut = left !== null && isUndoShut(left, p.now);
-  const line = springBox(`fit ${id}`, isShut ? 0 : UNDO_LINE_H).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(buttonsEl([button], p, partX("undo", x), isInert, UNDO_GAP)).child(div30().h(LINE_LEADING_PT));
+  const line = springBox(`fit ${id}`, isShut ? 0 : UNDO_LINE_H).child(buttonsEl([button], p, partX("titleStatus", x) + wordsAt, isInert, UNDO_GAP)).child(div30().h(LINE_LEADING_PT));
   return [sizeEl(id, p, line)];
 }
 function titleLineEls(r, shown, m, p, lineEl, withPanel) {
@@ -27157,12 +27150,13 @@ function styledTextEl(words, color, mono, t) {
   return h_flex16().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
 }
 var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div33().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
-function resultEl(text, color, indent, t) {
+var labelMarkEl = (mark, color) => lineEl(mark, color, 0).flex_none().w(RESPONSE_LEAD_PT);
+function resultEl(text, color, indent, t, mark = "") {
   const words = responseWords(text);
   const el = partedTextEl(words ?? text, color, 0, t);
-  if (words === null)
+  if (words === null && mark === "")
     return el.pl(indent);
-  return h_flex16().items_start().min_w(0).pl(indent).child(responseArrowEl(color)).child(div33().flex_1().min_w(0).child(el));
+  return h_flex16().items_start().min_w(0).pl(indent).children(mark === "" ? [] : [labelMarkEl(mark, color)]).children(words === null ? [] : [responseArrowEl(color)]).child(div33().flex_1().min_w(0).child(el));
 }
 function feedbackEl(id, f, p) {
   const { t } = p;
@@ -27185,7 +27179,7 @@ var bodyLineEl = (l, above, p, x, isSelected) => {
   const textColor = l.color ?? bodyTextColor(t, l, isSelected ? selectedFillOf(t) : t.background);
   const textX = partX(l.part, x) + (l.isOptionNote ? BUTTON_LABEL_X : 0);
   const isResult = l.part === "result" || l.part === "titleStatus";
-  const line = l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex17().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
+  const line = l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex17().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t, l.labelMark).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
   return line.relative().children(l.trunk ? [l.trunk] : []);
 };
 

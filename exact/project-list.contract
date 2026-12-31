@@ -8,7 +8,7 @@ use RowActions from "./row-actions.contract"
 use RowFill from "./row-fill.contract"
 use RowPanel from "./row-panel.contract"
 use emptyTitle from "./empty-tab.contract"
-use leadNameShare, partStep, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry, rowSettledEntry, textPillInset, undoGap, undoRoom from "./motion.contract"
+use leadNameShare, partStep, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry, rowSettledEntry, textPillInset, undoGap, undoRoom, resultWords from "./motion.contract"
 
 // Whether `tab` has nothing of its own, so the person's projects follow its text.
 fn listsProjects(inbox: Inbox, tab: string): bool = inbox.projects.length > 0 and emptyTitle(inbox, tab) != ""
@@ -119,7 +119,7 @@ component ListedProject
           column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
             ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
           if r.state == "settled" and r.shownActions.length > 0
-            column padding-top=undoGap() padding-bottom=undoRoom()
+            column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree) padding-left=resultWords(r.feedback) padding-top=undoGap() padding-bottom=undoRoom()
               RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
   action pressLead(event: MouseEvent)
     firstWords = ""

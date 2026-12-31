@@ -132,9 +132,8 @@ export function wrapped(text: string, width: number): string[] {
   return lines
 }
 
-/** `text` wrapped as `wrapped` does, with the lines of what the person sent lined up after its arrow. */
-export function wrappedResult(text: string, width: number): string[] {
-  const lead = responseLeadCells(text)
+/** `text` wrapped as `wrapped` does, with its lines lined up after its first `lead` cells, by default its arrow's. */
+export function wrappedResult(text: string, width: number, lead = responseLeadCells(text)): string[] {
   if (lead === 0) return wrapped(text, width)
 
   return wrapped(text.slice(lead), width - lead).map(
@@ -143,8 +142,8 @@ export function wrappedResult(text: string, width: number): string[] {
 }
 
 /** A result's line as the rows it takes in `width` cells. */
-export const resultRows = (line: string, width: number): string[] =>
-  cellWidth(line) <= width ? [line] : wrappedResult(line, width)
+export const resultRows = (line: string, width: number, lead?: number): string[] =>
+  cellWidth(line) <= width ? [line] : wrappedResult(line, width, lead)
 
 export const glued = (after: string) => after.replace(/(?<=.)[ \u2002]/gs, c => (c === ' ' ? '\u00a0' : '\u2007'))
 
