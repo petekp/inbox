@@ -1208,6 +1208,7 @@ function withAnswersTakenBack(ledger, id, at2) {
   const closed = ledger.closed.map((c) => c.item ? { ...c, item: takenBack(c.item) } : c);
   return { ...ledger, items: ledger.items.map(takenBack), closed };
 }
+var hasUnansweredPoint = (item) => pointStates(item.points ?? [], {}).some((s) => !s.isAnswered);
 
 // ../core/domain/ledger-close.ts
 var MAX_CLOSED = 12;
@@ -3116,7 +3117,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
     else noPrs.push(ref);
   }
   const skipped = /* @__PURE__ */ new Map();
-  let isAnswered = false;
+  let isAnswered2 = false;
   for (const chunk of chunks) {
     const run2 = chunk.forge === "gitlab" ? glab : gh;
     const limit = chunk.forge === "github" ? runs.ghLimit ?? null : null;
@@ -3131,7 +3132,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
       for (const ref of chunk.refs) skipped.set(ref, null);
       continue;
     }
-    isAnswered = true;
+    isAnswered2 = true;
     if (chunk.forge === "gitlab" && result.isSignedOut) isGlabSignedOut = true;
     for (const ref of chunk.refs) {
       const previous = state.views[ref];
@@ -3144,7 +3145,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
       else if (error) unread[ref] = error;
     }
   }
-  if (failure2 === null && !isAnswered && lookupFailure) failure2 = lookupFailure;
+  if (failure2 === null && !isAnswered2 && lookupFailure) failure2 = lookupFailure;
   if (failure2?.kind === "limit" && failure2.resetsAt === null && !failure2.forge && gh) {
     const limits = await gh(["api", "rate_limit"]);
     failure2 = { ...failure2, resetsAt: limits.exitCode === 0 ? limitResetOf(limits.stdout) : null };
@@ -3943,8 +3944,8 @@ function isAwaitingReply(last, turns) {
 function repliedAtTurnEnd(lastActions, turns, endedAt, how) {
   const cutOff2 = how === "cancelled" || how === "failed" ? { isTurnCutOff: true } : {};
   const answered = (press) => {
-    const isAnswered = press.kind === "handoff" && press.repliedAt === void 0 && press.turnsStarted !== void 0 && press.turnsStarted < turns.turnsStarted && isAwaitingReply(press, turns);
-    return isAnswered ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff2 } : press;
+    const isAnswered2 = press.kind === "handoff" && press.repliedAt === void 0 && press.turnsStarted !== void 0 && press.turnsStarted < turns.turnsStarted && isAwaitingReply(press, turns);
+    return isAnswered2 ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff2 } : press;
   };
   return Object.fromEntries(
     Object.entries(lastActions).map(([id, last]) => [id, isPrRowId(id) ? withEachPress(last, answered) : last])
@@ -4100,6 +4101,19 @@ function hasResponded(last, entry) {
   if (last === void 0 || respondedAt(last) === null) return false;
   return last.asked === void 0 || entry === null || last.asked === askedOf(entry);
 }
+var ASKS_ABOUT_ROW = /* @__PURE__ */ new Set(["explain", "compare", "discuss"]);
+function isAskedAbout(last) {
+  const press = pressesOf(last).find(isMessagePress);
+  return press !== void 0 && ASKS_ABOUT_ROW.has(press.action);
+}
+function isAnswered(last, entry) {
+  const press = pressesOf(last).find(isMessagePress);
+  if (press === void 0 || !hasResponded(last, entry)) return false;
+  const state = press.delivery?.state ?? "arrived";
+  if (state === "held" || state === "queued") return true;
+  const hasMoreToAnswer = entry !== null && hasUnansweredPoint(entry);
+  return state === "arrived" && !ASKS_ABOUT_ROW.has(press.action) && !hasMoreToAnswer;
+}
 
 // ../core/domain/point-sends.ts
 var sendsOf = (last) => [
@@ -4158,8 +4172,8 @@ function answersNotArrived(item, last, sending) {
   const points = withArrivedAnswers(item, last).points ?? [];
   return Object.entries(latestAnswers(last, sending)).flatMap(([name, { answer, went }]) => {
     const point = points.find((p) => sameText(p.name, name));
-    const isWithAgent = went === "arrived" || point?.answer !== void 0 && isSameAnswer(point.answer, answer);
-    return point && !isWithAgent ? [{ name: point.name, went }] : [];
+    const isWithAgent2 = went === "arrived" || point?.answer !== void 0 && isSameAnswer(point.answer, answer);
+    return point && !isWithAgent2 ? [{ name: point.name, went }] : [];
   });
 }
 function itemTold(item, last, sending) {
@@ -5010,9 +5024,9 @@ function screenText(host, isOpen2, tab) {
 function latestBatch(ledger) {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn && !isInboxRow(i));
 }
-function pointText({ number, point, answer, isAnswered }) {
+function pointText({ number, point, answer, isAnswered: isAnswered2 }) {
   const comment = answer?.comment?.replace(/\s+/g, " ");
-  const given = isAnswered ? comment ? `comment: ${comment}` : "OK" : "not answered";
+  const given = isAnswered2 ? comment ? `comment: ${comment}` : "OK" : "not answered";
   const said = point.isAnswerComing ? "their answer is on its way to you" : given;
   return `${number} ${point.name} (${said})`;
 }
@@ -7144,6 +7158,12 @@ function prTabHoldSince(f) {
   return f?.is === "working" && f.isHandoff === true ? null : pressUnderWaySince(f);
 }
 var isWaiting = (f) => f.is === "working" || f.is === "sending" || f.is === "queued";
+var isMessageUnderWay = (f) => f !== null && (isWaiting(f) || f.is === "local" && f.talkOutSince !== void 0);
+function isWithAgent(row, lastActions) {
+  if (row.type === "pr") return isMessageUnderWay(row.feedback);
+  const last = lastActions[row.id];
+  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered(last, row.item));
+}
 function shownOf(statuses) {
   const [newest2] = statuses;
   if (newest2 === void 0 || newest2.f.is === "local") return newest2?.f ?? null;
@@ -7679,8 +7699,8 @@ function withMessageReadBeside(s, id) {
   return { ...arrived, told: { ...arrived.told, closed: [.../* @__PURE__ */ new Set([...arrived.told.closed, ...given])] } };
 }
 function questionsReopened(s, lost, ids) {
-  const isAnswered = (row) => s.ledger.closed.some((c) => c.id === row && c.how === "answered");
-  const rows = lost.filter(({ row }) => isAnswered(row));
+  const isAnswered2 = (row) => s.ledger.closed.some((c) => c.id === row && c.how === "answered");
+  const rows = lost.filter(({ row }) => isAnswered2(row));
   const reopened = ids.reduce(
     reopenAnswersLostIn,
     rows.reduce((l, { row, at: at2 }) => reopenOnLoss(l, row, at2), s.ledger)
@@ -12357,7 +12377,13 @@ var REMOTE_ACTIONS = [
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
 var REPLY_TO_CHOICE = "reply-to-choice";
-var RESUMING_REMOTE_ACTIONS = [...REMOTE_ACTIONS, RESUME_LOST_TURN, REPLY_TO_CHOICE];
+var DISMISS_PR_ASK = "dismiss-pr-ask";
+var RESUMING_REMOTE_ACTIONS = [
+  ...REMOTE_ACTIONS,
+  RESUME_LOST_TURN,
+  REPLY_TO_CHOICE,
+  DISMISS_PR_ASK
+];
 function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
@@ -14172,6 +14198,7 @@ function toSummaryAsk(s, row, view, openDialog, links, now) {
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {},
     ...row.hasResponse ? { hasResponse: true } : {},
+    ...isWithAgent(row, view.lastActions) ? { isWithAgent: true } : {},
     ...pr ? { pr } : {}
   };
 }

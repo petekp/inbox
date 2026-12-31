@@ -3779,8 +3779,8 @@ function withoutOutdatedSteps(o, last, now) {
 var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
 function withoutAnsweredSteps(o, links, openAsks) {
   const isOpenAsk = (ask) => openAsks.has(ask);
-  const isAnswered = (m) => m.step?.who[0] === "person" && isHeldByAsk(o, m, links, (ask) => !isOpenAsk(ask)) && !isHeldByAsk(o, m, o.askSubjects, isOpenAsk);
-  return withoutStepsOf(o, isAnswered);
+  const isAnswered2 = (m) => m.step?.who[0] === "person" && isHeldByAsk(o, m, links, (ask) => !isOpenAsk(ask)) && !isHeldByAsk(o, m, o.askSubjects, isOpenAsk);
+  return withoutStepsOf(o, isAnswered2);
 }
 function writeStillNeeds(w, needs = "") {
   const before = w.stillNeeds ?? "";
@@ -4631,6 +4631,19 @@ function hasResponded(last, entry) {
   if (last === void 0 || respondedAt(last) === null) return false;
   return last.asked === void 0 || entry === null || last.asked === askedOf(entry);
 }
+var ASKS_ABOUT_ROW = /* @__PURE__ */ new Set(["explain", "compare", "discuss"]);
+function isAskedAbout(last) {
+  const press = pressesOf(last).find(isMessagePress);
+  return press !== void 0 && ASKS_ABOUT_ROW.has(press.action);
+}
+function isAnswered(last, entry) {
+  const press = pressesOf(last).find(isMessagePress);
+  if (press === void 0 || !hasResponded(last, entry)) return false;
+  const state = press.delivery?.state ?? "arrived";
+  if (state === "held" || state === "queued") return true;
+  const hasMoreToAnswer = entry !== null && hasUnansweredPoint(entry);
+  return state === "arrived" && !ASKS_ABOUT_ROW.has(press.action) && !hasMoreToAnswer;
+}
 
 // ../core/domain/point-sends.ts
 var sendsOf = (last) => [
@@ -4685,8 +4698,8 @@ function answersNotArrived(item, last, sending) {
   const points = withArrivedAnswers(item, last).points ?? [];
   return Object.entries(latestAnswers(last, sending)).flatMap(([name, { answer, went }]) => {
     const point = points.find((p) => sameText(p.name, name));
-    const isWithAgent = went === "arrived" || point?.answer !== void 0 && isSameAnswer(point.answer, answer);
-    return point && !isWithAgent ? [{ name: point.name, went }] : [];
+    const isWithAgent2 = went === "arrived" || point?.answer !== void 0 && isSameAnswer(point.answer, answer);
+    return point && !isWithAgent2 ? [{ name: point.name, went }] : [];
   });
 }
 var isAskingIn = (s) => (item) => {
@@ -6897,7 +6910,13 @@ var REMOTE_ACTIONS = [
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
 var REPLY_TO_CHOICE = "reply-to-choice";
-var RESUMING_REMOTE_ACTIONS = [...REMOTE_ACTIONS, RESUME_LOST_TURN, REPLY_TO_CHOICE];
+var DISMISS_PR_ASK = "dismiss-pr-ask";
+var RESUMING_REMOTE_ACTIONS = [
+  ...REMOTE_ACTIONS,
+  RESUME_LOST_TURN,
+  REPLY_TO_CHOICE,
+  DISMISS_PR_ASK
+];
 function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
@@ -6965,6 +6984,12 @@ function prTabHoldSince(f) {
   return f?.is === "working" && f.isHandoff === true ? null : pressUnderWaySince(f);
 }
 var isWaiting = (f) => f.is === "working" || f.is === "sending" || f.is === "queued";
+var isMessageUnderWay = (f) => f !== null && (isWaiting(f) || f.is === "local" && f.talkOutSince !== void 0);
+function isWithAgent(row, lastActions) {
+  if (row.type === "pr") return isMessageUnderWay(row.feedback);
+  const last = lastActions[row.id];
+  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered(last, row.item));
+}
 function shownOf(statuses) {
   const [newest2] = statuses;
   if (newest2 === void 0 || newest2.f.is === "local") return newest2?.f ?? null;
@@ -7916,6 +7941,7 @@ function toSummaryAsk(s, row, view, openDialog, links, now) {
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {},
     ...row.hasResponse ? { hasResponse: true } : {},
+    ...isWithAgent(row, view.lastActions) ? { isWithAgent: true } : {},
     ...pr ? { pr } : {}
   };
 }
@@ -13861,7 +13887,7 @@ function statusRetry(input, prompt, reads) {
     const askIds = new Set(input.asks.map((a) => a.id));
     const prs = { ...NO_PRS2, open: input.prs ?? [], ended: new Set(input.endedPrs?.map((pr) => pr.ref)) };
     const applied2 = (a) => applyStatus(input.last, a, input.now, askIds, void 0, void 0, prs);
-    const isAnswered = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
+    const isAnswered2 = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
     const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some((op) => op.kind === "no-goal" || op.kind === "suggest");
     const judged = isUnaskedNoGoal ? { kind: "ops", ops: ops.filter((op) => op.kind !== "no-goal" && op.kind !== "suggest") } : answer;
     const after = applied2(judged);
@@ -13878,7 +13904,7 @@ function statusRetry(input, prompt, reads) {
     const named2 = leftOut === null && unserved.length === 0 ? subjectNamedMilestones(input.last, after) : [];
     const finishedFor = finishedForWithNoLine(input, after, firstOps);
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter(
-      (s) => !isAnswered(s) && !finishedFor.some((w) => w.id === s.id)
+      (s) => !isAnswered2(s) && !finishedFor.some((w) => w.id === s.id)
     );
     const activity = activityRows(input.last, after, input.now);
     const hasActivity = hasActivityRows(activity);
@@ -14688,10 +14714,10 @@ function dialogAnswersOf(text3) {
 
 // src/dialogs.ts
 function dialogLines(d, isDismissed2 = false) {
-  const isAnswered = (index) => d.answers[index] !== void 0;
-  const answered2 = d.questions.filter((_, index) => isAnswered(index));
-  const open4 = d.questions.filter((_, index) => !isAnswered(index));
-  const pairs = d.questions.flatMap((q, index) => isAnswered(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
+  const isAnswered2 = (index) => d.answers[index] !== void 0;
+  const answered2 = d.questions.filter((_, index) => isAnswered2(index));
+  const open4 = d.questions.filter((_, index) => !isAnswered2(index));
+  const pairs = d.questions.flatMap((q, index) => isAnswered2(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
   return [
     ...answered2.length > 0 ? [dialogActivity(answered2, { kind: "answered", answer: pairs.join(", ") })] : [],
     ...open4.length > 0 ? [dialogActivity(open4, { kind: isDismissed2 ? "dismissed" : "open" })] : []
@@ -14889,7 +14915,8 @@ var { readState, updateState, saveTyped, pruneSessions, useQuestionHistory, reco
 // src/summary.ts
 var CODEX_REMOTE_ACTIONS = [
   ...REMOTE_ACTIONS.filter((action) => action !== "resume"),
-  REPLY_TO_CHOICE
+  REPLY_TO_CHOICE,
+  DISMISS_PR_ASK
 ];
 function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)) {
   return summaryPublisher(
