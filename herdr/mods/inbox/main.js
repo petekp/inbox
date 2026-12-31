@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T07:02:37.683Z. 1382195 characters follow.
+// Built at 2026-12-31T11:23:20.573Z. 1382334 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -26272,7 +26272,7 @@ function numberEl({ text, title, opening, open }, p, isInert) {
       p.press(open, cx, e.modifiers.alt);
   });
 }
-var numbersEl = (numbers, p, isInert) => h_flex10().items_start().ml(INSET).when(numbers.length === 1, (e) => e.flex_none()).when(numbers.length > 1, (e) => e.min_w(0).flex_wrap().justify_end().gap_x(2 * FILL_PAD)).children(numbers.map((n) => numberEl(n, p, isInert)));
+var numbersEl = (numbers, p, isInert) => h_flex10().items_start().ml(INSET).when(numbers.length === 1, (e) => e.flex_none()).when(numbers.length > 1, (e) => e.flex_1().flex_wrap().justify_end().gap_x(2 * FILL_PAD)).children(numbers.map((n) => numberEl(n, p, isInert)));
 
 // src/paint-help-line.ts
 import { div as div26 } from "gpui-kit";
@@ -26355,7 +26355,8 @@ function statusEl(s, p, isInert) {
   const stallWords = s.stall?.isPhrase ? s.stall.text.split(" ") : s.stall ? [s.stall.text] : [];
   const [firstStallWord] = stallWords;
   const lastNameEl = nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`);
-  const wordsEl = h_flex12().flex_1().min_w(0).flex_wrap().items_start().when(s.owner !== undefined, (e) => e.gap_x(CONTROL_GAP)).child(partEl("name", h_flex12().relative().flex_1().min_w(0).when(s.owner !== undefined, (e) => e.flex_basis(leastNameRoom(s.name, systemTextPt))).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE2}`))).children(firstStallWord === undefined || stallWords.length === 1 ? [lastWordEl(lastNameEl, stallWords.map(stallWordEl))] : [
+  const isLabelOfNumbers = (s.numbers?.length ?? 0) > 1;
+  const wordsEl = h_flex12().when(isLabelOfNumbers, (e) => e.flex_initial()).when(!isLabelOfNumbers, (e) => e.flex_1()).min_w(0).flex_wrap().items_start().when(s.owner !== undefined, (e) => e.gap_x(CONTROL_GAP)).child(partEl("name", h_flex12().relative().flex_1().min_w(0).when(s.owner !== undefined, (e) => e.flex_basis(leastNameRoom(s.name, systemTextPt))).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE2}`))).children(firstStallWord === undefined || stallWords.length === 1 ? [lastWordEl(lastNameEl, stallWords.map(stallWordEl))] : [
     lastWordEl(lastNameEl, [stallWordEl(`${firstStallWord}${NO_BREAK_SPACE2}`)]),
     ...stallWords.slice(1, -1).map((word) => stallWordEl(`${word}${NO_BREAK_SPACE2}`)),
     stallWordEl(stallWords.at(-1) ?? "")
