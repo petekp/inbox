@@ -3,7 +3,7 @@ import UIKit
 /// Holding a spot of a picture for a pin, and the pin under a finger.
 extension DeckView {
     /// Off until the message to the agent says where a pin is.
-    static let takesPins = false
+    static let takesPins = true
 
     func takeHold() {
         guard Self.takesPins else { return }
