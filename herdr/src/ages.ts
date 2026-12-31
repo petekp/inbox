@@ -49,8 +49,8 @@ export const hasAgeTurned = (s: Session, view: SessionView, since: number, now: 
 export const hasRowAgeTurned = (times: readonly number[], since: number, now: number): boolean =>
   times.some(at => ago(now - at) !== ago(since - at))
 
-/** When a text of the Status page changes on the clock alone, beside its ages and the times `readWakeAt` gives. */
-function limitsOf(s: Session, now: number): number[] {
+/** When a text of the Status page changes on the clock alone by `end`, beside its ages and the times `readWakeAt` gives. */
+function limitsOf(s: Session, end: number): number[] {
   const { back, awayNote } = s.presence
   const { children = [], look = null } = s.ledger.overview ?? {}
   const leftAt = leftAtOf(s)?.at
@@ -58,7 +58,7 @@ function limitsOf(s: Session, now: number): number[] {
   const cameBackAts = [back?.endedAt, look?.startedAt].flatMap(at => at ?? [])
 
   return [
-    startOfDay(now),
+    startOfDay(end),
     ...children.flatMap(c => [c.startedAt, c.endedAt ?? []].flat()),
     ...(leftAt === undefined ? [] : [leftAt + AWAY_MS]),
     ...[...calls, ...cameBackAts].map(at => at + AWAY_CALL_LIMIT_MS),
@@ -66,8 +66,27 @@ function limitsOf(s: Session, now: number): number[] {
   ]
 }
 
-/** Whether what was built for `view` of `s` at `builtAt` still says what a build at `now` would, until `readWakeAt`. */
-export const isStillCurrent = (s: Session, view: SessionView, builtAt: number, now: number): boolean =>
-  now - builtAt < CURRENT_MS &&
-  !limitsOf(s, now).some(at => builtAt < at && at <= now) &&
-  !hasAgeTurned(s, view, builtAt, now)
+/** When `read` first gives the age of `at` differently than at `since`, or `end` when it does not before then. */
+function turnsAt(read: (ms: number) => unknown, at: number, since: number, end: number): number {
+  const isTurned = (now: number) => read(now - at) !== read(since - at)
+  if (!isTurned(end)) return end
+  let held = since
+  let turned = end
+  while (turned - held > 1) {
+    const middle = Math.floor((held + turned) / 2)
+    if (isTurned(middle)) turned = middle
+    else held = middle
+  }
+
+  return turned
+}
+
+/** Until when what was built for `view` of `s` at `builtAt` says what a new build would, if `readWakeAt` is not sooner. */
+export function currentUntil(s: Session, view: SessionView, builtAt: number): number {
+  const latest = builtAt + CURRENT_MS
+  let until = Math.min(latest, ...limitsOf(s, latest).filter(at => at > builtAt))
+  for (const [read, times] of agesOf(s, view))
+    for (const at of times) if (at != null) until = turnsAt(read, at, builtAt, until)
+
+  return until
+}

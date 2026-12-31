@@ -2,10 +2,20 @@ import type { SessionView } from '../../core/view/session-view'
 import type { StepsPage } from '../../core/view/steps-left'
 import type { StepsTeam } from '../../core/view/steps-team'
 import type { Session } from '../../types'
-import { isStillCurrent } from './ages'
+import { currentUntil } from './ages'
+import type { CoordinatorRows } from './draw-coordinator'
 
-/** Gives the step list for `team`: the one kept, or the one `build` makes. */
-export type KeepSteps = (team: StepsTeam, build: () => StepsPage) => StepsPage
+/** The view a page shows, the read it was built from, and until when the clock changes no text drawn from that. */
+type Viewed = { view: SessionView; readShown: { session: Session }; currentUntil: number }
+
+/** Gives the step list for the sessions in `under`, whose team `teamOf` reads: the one kept, or the one `build` makes. */
+export type KeepSteps = (
+  under: CoordinatorRows,
+  teamOf: () => StepsTeam,
+  build: (team: StepsTeam) => StepsPage,
+) => StepsPage
+
+type Kept = { view: SessionView; until: number; under: CoordinatorRows; team: string; steps: StepsPage }
 
 const keyOf = (team: StepsTeam): string =>
   JSON.stringify([{ ...team, names: [...team.names], ownLeads: [...team.ownLeads] }])
@@ -15,16 +25,19 @@ const keyOf = (team: StepsTeam): string =>
  * the sessions the coordinator runs hold the same and the clock has changed none of its texts.
  */
 export class KeptSteps {
-  private kept: { view: SessionView; team: string; builtAt: number; steps: StepsPage } | null = null
+  private kept: Kept | null = null
 
-  keeperFor(view: SessionView, session: Session, now: number): KeepSteps {
-    return (team, build) => {
+  keeperFor({ view, readShown, currentUntil: viewUntil }: Viewed, now: number): KeepSteps {
+    return (under, teamOf, build) => {
+      const kept = this.kept?.view === view && now < this.kept.until ? this.kept : null
+      if (kept?.under === under) return kept.steps
+      const team = teamOf()
       const key = keyOf(team)
-      const { kept } = this
-      const isKeptFor = kept !== null && kept.view === view && kept.team === key
-      if (isKeptFor && isStillCurrent(session, view, kept.builtAt, now)) return kept.steps
-      const steps = build()
-      this.kept = { view, team: key, builtAt: now, steps }
+      const isTeamSame = kept?.team === key
+      const steps = isTeamSame ? kept.steps : build(team)
+      const untilNow = () => (now < viewUntil ? viewUntil : currentUntil(readShown.session, view, now))
+      const until = isTeamSame ? kept.until : untilNow()
+      this.kept = { view, until, under, team: key, steps }
 
       return steps
     }

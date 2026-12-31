@@ -3,7 +3,7 @@ import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import { hasAgeTurned } from './ages'
+import { currentUntil, hasAgeTurned } from './ages'
 import { HERDR_LOOK } from './controller'
 import { KeptSteps } from './kept-steps'
 import type { KeepSteps } from './kept-steps'
@@ -24,7 +24,8 @@ export type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[]; mac
  * is its key for the state the view was built for.
  */
 type BuiltFor = NonNullable<Shown> & { times: PlacingTime[]; readShown: Read; inputsKey: string }
-type Kept = BuiltFor & { view: SessionView; until: number }
+/** `currentUntil` is when the clock alone next changes a text drawn from the session, and `until` when it changes `view`. */
+type Kept = BuiltFor & { view: SessionView; until: number; currentUntil: number }
 
 /** A build whose first part has ended. */
 type Started = BuiltFor & { now: number; undrawable: UndrawableView }
@@ -73,7 +74,7 @@ export class ViewCache {
     const s = this.shown()
     const kept = s && this.current(s, now)
 
-    return kept?.view === view ? this.steps.keeperFor(view, kept.readShown.session, now) : null
+    return kept?.view === view ? this.steps.keeperFor(kept, now) : null
   }
 
   /** The view kept for `s`, or null while its build waits. */
@@ -198,6 +199,7 @@ export class ViewCache {
       inputsKey,
       view,
       until: readWakeAt(ui, view, now) ?? Infinity,
+      currentUntil: currentUntil(readShown.session, view, now),
     }
     this.started = null
     this.isAged = false

@@ -3,7 +3,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
-import { isStillCurrent } from './ages'
+import { currentUntil } from './ages'
 import { HERDR_LOOK } from './controller'
 import { CutTries, ownStep } from './own-step'
 import { fileNameOf, UNCHANGED, type PlaceRead, type ReadClock } from './place'
@@ -100,7 +100,7 @@ export class StoredSession {
     if (file === null || readable === null || view === null || fileNameOf(readable) !== file) return false
     const isViewOver = viewEndsAt !== null && viewEndsAt <= now
 
-    return !isViewOver && isStillCurrent(readable.session, view, viewedAt, now)
+    return !isViewOver && now < currentUntil(readable.session, view, viewedAt)
   }
 
   /**
