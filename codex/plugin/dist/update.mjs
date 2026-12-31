@@ -4990,13 +4990,16 @@ function seenFrom(at2, sight) {
   const returns = (sight.timesAway ?? []).flatMap(({ to }) => to !== null && to <= at2 ? [to] : []);
   return Math.max(sight.shownSince, ...returns);
 }
-function foldDueAt(state, lastTypedMessageAt, settleWindowMs) {
-  const windowEndsAt = state.at + settleWindowMs;
-  const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > state.at;
-  return isTypedSince && !state.canUndo ? Math.min(lastTypedMessageAt, windowEndsAt) : windowEndsAt;
+function foldDueAt({ at: at2, offersUndo: offersUndo2 }, lastTypedMessageAt, settleWindowMs) {
+  const windowEndsAt = at2 + settleWindowMs;
+  const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > at2;
+  return isTypedSince && !offersUndo2 ? Math.min(lastTypedMessageAt, windowEndsAt) : windowEndsAt;
 }
 function isPressOutSince(pressOutSince, at2) {
   return pressOutSince !== null && pressOutSince <= at2;
+}
+function waitsForQuiet(dueAt, { pressOutSince, listInput, now }) {
+  return isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
 }
 function earliestOf(times) {
   const known = times.filter((t) => t !== null);
@@ -5009,8 +5012,13 @@ function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, li
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
   const isUndoShown = id !== void 0 && (undoShown ?? []).includes(id);
   const isWaitingOnItsMessage = isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt;
-  const isWaiting2 = now < dueAt || isUndoShown || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now);
+  const isWaiting2 = now < dueAt || isUndoShown || waitsForQuiet(dueAt, { pressOutSince, listInput, now });
   return isWaitingOnItsMessage || isSeenAt(state.at, { shownSince, timesAway }) && isWaiting2;
+}
+function keepsUndoSpace(state, { lastTypedMessageAt, listInput, now, settleWindowMs, pressOutSince }) {
+  const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
+  const isWaiting2 = now < dueAt || waitsForQuiet(dueAt, { pressOutSince, listInput, now });
+  return state.offersUndo && !state.canUndo && isWaiting2;
 }
 var hasAnswers = (d) => Object.keys(givenAnswers(d.points)).length > 0;
 var hasWords = (d) => d.text.trim() !== "" || hasAnswers(d);
@@ -5600,21 +5608,6 @@ var needsYouRows = ({
 // ../core/view/rows.ts
 var OPTIONS_FOLD_AT = 5;
 var DOT = "\u2007\xB7\u2002";
-function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAnswer = false) {
-  const isResponse2 = closed.how === "answered" && closed.askedAs === void 0;
-  const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at2, now, settleWindowMs);
-  return {
-    is: "settled",
-    label: outcomeLabel(closed),
-    at: at2,
-    canUndo: canUndoAnswer || canUndoClose(closed, at2, now, settleWindowMs),
-    offersUndo: isPressedAnswer || offersUndo(closed),
-    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
-    closedAs: closedState(closed),
-    delivery,
-    ...isResponse2 ? { isResponse: isResponse2 } : {}
-  };
-}
 var isTerminalLike = (look) => look === "terminal" || look === "omp";
 var ROW_COPY = {
   retry: "Try again",
@@ -9017,6 +9010,39 @@ function prRefreshActions(row) {
   ]);
 }
 
+// ../core/view/settled-state.ts
+function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAnswer = false) {
+  const isResponse2 = closed.how === "answered" && closed.askedAs === void 0;
+  const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at2, now, settleWindowMs);
+  return {
+    is: "settled",
+    label: outcomeLabel(closed),
+    at: at2,
+    canUndo: canUndoAnswer || canUndoClose(closed, at2, now, settleWindowMs),
+    offersUndo: isPressedAnswer || offersUndo(closed),
+    undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
+    closedAs: closedState(closed),
+    delivery,
+    ...isResponse2 ? { isResponse: isResponse2 } : {}
+  };
+}
+var handOffState = (last, label, delivery, { now, settleWindowMs }) => ({
+  is: "settled",
+  label,
+  at: last.at,
+  canUndo: canCancelHeld(delivery, last.at, now, settleWindowMs),
+  offersUndo: true,
+  undoLabel: ROW_COPY.cancel,
+  delivery,
+  closedAs: "handled",
+  ...last.reply !== void 0 ? { reply: last.reply } : {}
+});
+var withSentAt = (state, send) => {
+  const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : void 0;
+  return sentAt !== void 0 ? { ...state, sentAt } : state;
+};
+var withUndoSpace = (state, placing) => keepsUndoSpace(state, placing) ? { ...state, keepsUndoSpace: true } : state;
+
 // ../core/view/pr-views.ts
 var PR_DISMISSED_LABEL = "Dismissed";
 var PR_MERGED_LABEL = "Merged";
@@ -9084,7 +9110,7 @@ function drawnPrs(prState, links, lastActions, placing, isOwn) {
     const mark = dismissal(lastActions, pr.ref);
     if (mark === null) return [];
     const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
-    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
+    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state: withUndoSpace(state, placing) }] : [];
   });
   return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
 }
@@ -10443,10 +10469,6 @@ function pointLinesOf(item, last, sending) {
 }
 
 // ../core/view/view.ts
-var withSentAt = (state, send) => {
-  const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : void 0;
-  return sentAt !== void 0 ? { ...state, sentAt } : state;
-};
 function inboxView({
   ledger,
   lastActions,
@@ -10516,8 +10538,8 @@ function inboxView({
     findings: placingOn(earliestOf(findingPresses))
   };
   const deliveryOf = (last) => last && isUnconfirmedSendRunning(last, sent) ? "sending" : pendingDeliveryAt(last, now);
-  const isInPlace = (id, at2, canUndo, last, sentAt) => isSettledInPlace(
-    { at: at2, canUndo, delivery: deliveryOf(last), ...sentAt !== void 0 && { sentAt } },
+  const isInPlace = (id, at2, offersUndo2, last, sentAt) => isSettledInPlace(
+    { at: at2, offersUndo: offersUndo2, delivery: deliveryOf(last), ...sentAt !== void 0 && { sentAt } },
     findingIds.has(id) ? placingFor.findings : placingFor.needsYou,
     id
   );
@@ -10536,11 +10558,10 @@ function inboxView({
   };
   const replyAfter = (c) => {
     const last = lastActions[c.id];
-    return last !== void 0 && isReplyAfter(c, last) && last.delivery?.state !== "failed" && !(unconfirmedReply(c) && isHeld(c)) && isInPlace(c.id, last.at, false, last) ? last : null;
+    return last !== void 0 && isReplyAfter(c, last) && last.delivery?.state !== "failed" && !(unconfirmedReply(c) && isHeld(c)) && isInPlace(c.id, last.at, true, last) ? last : null;
   };
   const isPressedAnswer = (c) => c.how === "answered" && lastActions[c.id]?.kind === "mark" && lastActions[c.id]?.at === closedAt(c);
   const isOwnClose = (c) => c.how === "done" || c.how === "dismissed" || isPressedAnswer(c);
-  const isAnswerHeld = (c) => isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs);
   const isHeld = (c) => {
     const since = replies[c.id];
     const last = lastActions[c.id];
@@ -10554,13 +10575,7 @@ function inboxView({
   };
   const isPlaced = (c) => {
     const at2 = closedAt(c);
-    return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(
-      c.id,
-      at2,
-      isAnswerHeld(c) || canUndoClose(c, at2, now, settleWindowMs),
-      pressedSend(c),
-      doneSentAt(c)
-    ));
+    return isHeldPressPlaced(c.id) || replyAfter(c) !== null || !isDiscarded(c) && (isHeld(c) || isInPlace(c.id, at2, isPressedAnswer(c) || offersUndo(c), pressedSend(c), doneSentAt(c)));
   };
   const placedItems = new Map(
     ledger.closed.filter((d) => d.item && !openIds.has(d.id) && isPlaced(d)).map((d) => [d.id, d])
@@ -10568,7 +10583,7 @@ function inboxView({
   const isFixSettled = (id) => {
     const last = lastActions[id];
     const hasLeft2 = isFixSent(last, sent) && !isHeldSend(last);
-    return hasLeft2 && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last);
+    return hasLeft2 && !isInPlace(id, last.at, true, last);
   };
   const placedFindings = new Map(
     ledger.closedFindings.filter((f) => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f)).map((f) => [f.id, f])
@@ -10576,46 +10591,26 @@ function inboxView({
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger));
   const { questions, tasks, prs } = needsYouOrder(placed, lastCameAt({ shownSince, timesAway }));
   const numbers = questionNumbers(ledger, ledger.turn + 1);
-  const handOffState = (last, label) => ({
-    is: "settled",
-    label,
-    at: last.at,
-    canUndo: canCancelHeld(deliveryOf(last), last.at, now, settleWindowMs),
-    offersUndo: true,
-    undoLabel: ROW_COPY.cancel,
-    delivery: deliveryOf(last),
-    closedAs: "handled",
-    ...last.reply !== void 0 ? { reply: last.reply } : {}
-  });
+  const handedOffState = (last, label) => handOffState(last, label, deliveryOf(last), placingFor.needsYou);
   const stateOf = (id, prAsk) => {
     const last = lastActions[id];
     const finding = last?.action === "address" ? placed.findings.find((f) => f.id === id) : void 0;
     const pressedLabel = finding ? fixLabel(finding) : last?.text;
     const isRowsOwn = !prAsk || last !== void 0 && isWholePrSend(last.action);
-    if (last && pressedLabel !== void 0 && isRowsOwn && isHeldHandoff(last)) return handOffState(last, pressedLabel);
+    if (last && pressedLabel !== void 0 && isRowsOwn && isHeldHandoff(last))
+      return handedOffState(last, pressedLabel);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
       const at2 = closedAt(closed);
       const reply = replyAfter(closed);
-      if (reply)
-        return {
-          is: "settled",
-          label: doneLabel(reply),
-          at: reply.at,
-          canUndo: false,
-          offersUndo: true,
-          undoLabel: ROW_COPY.cancel,
-          delivery: deliveryOf(reply),
-          closedAs: closedState(closed),
-          ...reply.reply !== void 0 ? { reply: reply.reply } : {}
-        };
+      if (reply) return { ...handedOffState(reply, doneLabel(reply)), canUndo: false, closedAs: closedState(closed) };
       if (isHeld(closed))
         return { is: "held", label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at: at2 };
       const send = pressedSend(closed);
       const state = closedRowState(closed, at2, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed));
       return withSentAt(state, send);
     }
-    if (finding && isFixSent(last, sent)) return withSentAt(handOffState(last, fixLabel(finding)), last);
+    if (finding && isFixSent(last, sent)) return withSentAt(handedOffState(last, fixLabel(finding)), last);
     const isOut = prAsk ? isWorkOut2(prPressesOf(id, prAsk)) : isHandedOff(last, turns);
     return isOut ? { is: "handedOff" } : { is: "open" };
   };
@@ -10623,7 +10618,9 @@ function inboxView({
   const sendingAnswers = sendingIds(sent);
   const rowOf = (row) => {
     const prAsk = row.item?.prAsk;
-    const state = stateOf(row.id, prAsk);
+    const base = stateOf(row.id, prAsk);
+    const placing = row.finding ? placingFor.findings : placingFor.needsYou;
+    const state = base.is === "settled" ? withUndoSpace(base, placing) : base;
     const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions2 = actionsOf(

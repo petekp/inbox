@@ -75,9 +75,10 @@ export class PutAwayRows {
     const isShown = (row: PutAway) => lastProjects.rows.some(r => r.id === row.id)
     const use = { shownSince, timesAway, listInput, now, lastTypedMessageAt: null, settleWindowMs: SETTLED_MS }
     const settling = rows.filter(isShown).flatMap((row): SettlingAway[] => {
-      const state = { at: row.at, canUndo: now - row.at < SETTLED_MS, delivery: null }
+      const canUndo = now - row.at < SETTLED_MS
+      const state = { at: row.at, offersUndo: true, delivery: null }
       if (!isSettledInPlace(state, { ...use, pressOutSince: null })) return []
-      return [{ row, canUndo: state.canUndo, wakeAt: nextFoldAt([state], use) }]
+      return [{ row, canUndo, wakeAt: nextFoldAt([state], use) }]
     })
 
     return { canSave, rows: rows.filter(r => !settling.some(s => s.row === r)), settling }

@@ -82,6 +82,17 @@ export function withListInput(input: ListInput | null, at: number): ListInput {
   return isSameRun ? { ...input, last: Math.max(at, input.last) } : { since: at, last: at }
 }
 
+/**
+ * How long a report of input from another device counts past its time. The device reports twice a second while the person
+ * uses its list, and over a slow link two reports can come more than `FOLD_QUIET_MS` apart.
+ */
+const REPORT_LATE_MS = 500
+
+/** `input` with one more report, at `at`, that the person uses the list on another device. */
+export function withReportedInput(input: ListInput | null, at: number): ListInput {
+  return { ...withListInput(input, at), last: at + REPORT_LATE_MS }
+}
+
 /** `input` as the pointer moves onto the Status page's note, or off it, at `at`. */
 export function withPointerOnNote(input: ListInput | null, isOnNote: boolean, at: number): ListInput {
   const { since, last } = withListInput(input, at)
@@ -144,25 +155,36 @@ export function seenFrom(at: number, sight: Sight): number | null {
   return Math.max(sight.shownSince, ...returns)
 }
 
-/**
- * When a settled row comes due to fold: `settleWindowMs` after it settled, or sooner, at a message the person typed
- * after it once Undo no longer lasts. A message typed later never moves it, so a hold that began after the row folded
- * cannot bring it back.
- */
-function foldDueAt(
-  state: Pick<SettledState, 'at' | 'canUndo'>,
-  lastTypedMessageAt: number | null,
-  settleWindowMs: number,
-): number {
-  const windowEndsAt = state.at + settleWindowMs
-  const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > state.at
+/** What says when a settled row comes due. */
+type Due = Pick<SettledState, 'at' | 'offersUndo'>
 
-  return isTypedSince && !state.canUndo ? Math.min(lastTypedMessageAt, windowEndsAt) : windowEndsAt
+/**
+ * When a settled row comes due to fold: `settleWindowMs` after it settled. One that never offered Undo or Cancel comes
+ * due sooner, at a message the person typed after it. What happens later never moves it, so a hold that began after the
+ * row folded cannot bring it back.
+ */
+function foldDueAt({ at, offersUndo }: Due, lastTypedMessageAt: number | null, settleWindowMs: number): number {
+  const windowEndsAt = at + settleWindowMs
+  const isTypedSince = lastTypedMessageAt !== null && lastTypedMessageAt > at
+
+  return isTypedSince && !offersUndo ? Math.min(lastTypedMessageAt, windowEndsAt) : windowEndsAt
 }
 
 /** Whether a press still under way, begun at `pressOutSince`, had begun by `at`, so a row due then waits for it to end. */
-export function isPressOutSince(pressOutSince: number | null, at: number): boolean {
+function isPressOutSince(pressOutSince: number | null, at: number): boolean {
   return pressOutSince !== null && pressOutSince <= at
+}
+
+/** What keeps the list from moving: the oldest press still under way on the row's tab, and the person's input. */
+type ListUse = Pick<ViewInput, 'listInput' | 'now'> & { pressOutSince: number | null }
+
+/**
+ * Whether what came due at `dueAt` waits before it moves the list: while a press begun by then is still out on the tab,
+ * and while the person has been using the list since before then, until they stop for FOLD_QUIET_MS. What begins after
+ * `dueAt` holds nothing.
+ */
+export function waitsForQuiet(dueAt: number, { pressOutSince, listInput, now }: ListUse): boolean {
+  return isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now)
 }
 
 /** The earliest of `times`, or null when none is known. */
@@ -204,26 +226,40 @@ export function isSendOnItsWay(delivery: ClosedDelivery): boolean {
  * again.
  */
 export function isSettledInPlace(
-  state: Pick<SettledState, 'at' | 'canUndo' | 'delivery'> & { sentAt?: number },
+  state: Due & Pick<SettledState, 'delivery' | 'sentAt'>,
   { shownSince, timesAway, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }: Placing,
   id?: string,
 ): boolean {
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs)
   const isUndoShown = id !== undefined && (undoShown ?? []).includes(id)
   const isWaitingOnItsMessage = isSendOnItsWay(state.delivery) && (state.sentAt ?? state.at) <= dueAt
-  const isWaiting =
-    now < dueAt || isUndoShown || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(listInput, dueAt, now)
+  const isWaiting = now < dueAt || isUndoShown || waitsForQuiet(dueAt, { pressOutSince, listInput, now })
 
   return isWaitingOnItsMessage || (isSeenAt(state.at, { shownSince, timesAway }) && isWaiting)
 }
 
 /**
- * When the next of `settled` can fold, so a look redraws then: a row's due time, or the end of the person's use of the
- * list. A row that waits on its message or on a press folds when that changes, which redraws anyway. Null when no
- * fold comes due on the clock.
+ * Whether the space of a settled row's Undo or Cancel stays although the button is gone, so no row moves under the
+ * person while they use the list. The space closes by the rule that folds the row, so when both go they go in one move.
+ */
+export function keepsUndoSpace(
+  state: Due & Pick<SettledState, 'canUndo'>,
+  { lastTypedMessageAt, listInput, now, settleWindowMs, pressOutSince }: Omit<Placing, 'shownSince'>,
+): boolean {
+  const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs)
+
+  const isWaiting = now < dueAt || waitsForQuiet(dueAt, { pressOutSince, listInput, now })
+
+  return state.offersUndo && !state.canUndo && isWaiting
+}
+
+/**
+ * When the next of `settled` can fold, or close the space of its Undo or Cancel, so a look redraws then: a row's due
+ * time, or the end of the person's use of the list. A row that waits on its message or on a press folds when that
+ * changes, which redraws anyway. Null when nothing comes due on the clock.
  */
 export function nextFoldAt(
-  settled: Pick<SettledState, 'at' | 'canUndo' | 'delivery'>[],
+  settled: (Due & Pick<SettledState, 'delivery'>)[],
   {
     lastTypedMessageAt,
     listInput,
@@ -236,8 +272,9 @@ export function nextFoldAt(
     if (dueAt > now) return [dueAt]
     const quietAt = listInput === null ? null : listInput.last + FOLD_QUIET_MS
     const isQuietLater = quietAt !== null && quietAt > now
+    const hasUndoSpace = state.offersUndo && isListInUseSince(listInput, dueAt, now)
 
-    return !isSendOnItsWay(state.delivery) && isQuietLater ? [quietAt] : []
+    return isQuietLater && (hasUndoSpace || !isSendOnItsWay(state.delivery)) ? [quietAt] : []
   })
 
   return times.length > 0 ? Math.min(...times) : null

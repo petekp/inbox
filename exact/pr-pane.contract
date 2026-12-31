@@ -1,5 +1,5 @@
-use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, closedLineEntry, controlReach from "./motion.contract"
-use InlineSpan, Inbox, isPrRow from "./model.contract"
+use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, closedLineEntry, controlReach, undoRoom from "./motion.contract"
+use InlineSpan, Inbox, isPrRow, PrLine from "./model.contract"
 use VisualPr from "./visual.contract"
 use SelectableText from "./inline-text.contract"
 use RowAge from "./row-age.contract"
@@ -13,6 +13,8 @@ use PressGuard from "./press-guard.contract"
 use ResultText from "./result-text.contract"
 use ErrorBanner from "./inbox-header.contract"
 use besideNotSent, isNotSent from "./not-sent.contract"
+
+fn isTakenBack(row: PrLine): bool = row.controls.filter(c => c.command == "undo").length > 0
 
 fn isPrOpen(v: VisualPr): bool = isPrRow(v.row) and v.target == "open"
 
@@ -94,7 +96,7 @@ component PrPane
                   column color="ink.primary"
                     RowTitle(parts=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), fromWhole=v.fromWhole, fromAged=v.fromAged, hasAge=(v.row.age != ""), ageGap=8, waits=v.waits, reduced=reduced)
                   ClosedLine(title=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], line=(v.row.detail == "" ? [] : [InlineSpan(id="detail", text=v.row.detail, bold=false, italic=false, code=false, strike=false, href="")]), color="ink.age", isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), inset=(isPrOpen(v) ? leftTitleInset(v.fromAged, v.row.age != "", 8) : 0), entry=closedLineEntry(reduced, v.phase == "closing", v.fromWhole), reduced=reduced)
-                RowAge(age=v.row.age, gap=8, entry="none", reduced=reduced)
+                RowAge(age=v.row.age, isKept=false, gap=8, entry="none", reduced=reduced)
           else if v.row.kind == "block"
             text
               text `${v.row.number} ` font-weight=400 color="ink.muted"
@@ -122,7 +124,7 @@ component PrPane
                     column white-space="pre-line" color="ink.primary"
                       SelectableText(para=`${v.row.id}-reply`, parts=v.row.reply, onSelection=noteSelection)
                   if v.row.controls.length > 0
-                    row appearance="none" gap=8 flex-wrap="wrap" align-items="center" padding-top=2
+                    row appearance="none" gap=8 flex-wrap="wrap" align-items="center" padding-top=2 padding-bottom=(isTakenBack(v.row) ? undoRoom() : 0)
                       for control in v.row.controls key=control.key
                         PressGuard(answer=false, isText=(control.emphasis == "quiet"))
                           ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected or (sending and submittedKey == control.key)), held=(busy or (control.scope == "row" and (guarded or v.guarded)) or (control.command == "local" and localActive)), dimmed=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))

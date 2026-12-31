@@ -156,18 +156,17 @@ test('a held row’s close label has no ✓, so it draws muted, not in the done 
   expect(line).toContain(`${ESC}2mClosed by omp: answered in chat · Your draft is kept${ESC}22m`)
 })
 
-test('a settled row’s long label is cut at a word with an ellipsis, not in the middle of one', () => {
+test('a settled row’s long result shows whole over its lines, broken between words', () => {
   const state = demoState(NOW)
   const reason = 'Use the staging box for a week, then move the queue once alerts stay quiet'
   state.ledger = closeItem(state.ledger, 'd14', { how: 'claude', outcome: reason }, NOW)
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
   const screen = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
-  const shown = /Put on the glasses and pair them [^\n]*\n.*✓ (.*…)/.exec(text(screen, INITIAL_UI, 60))?.[1]
-  expect(shown).toBeDefined()
-  const words = (shown ?? '').slice(0, -1)
-  expect(reason.startsWith(words)).toBe(true)
-  expect(reason.charAt(words.length)).toBe(' ')
-  expect(words.length).toBeGreaterThan(20)
+  const lines = text(screen, INITIAL_UI, 60).split('\n')
+  const first = lines.findIndex(l => l.includes('✓ Use the staging box'))
+  const [head = '', next = ''] = lines.slice(first, first + 2).map(l => l.replace(/^[^A-Za-z]+/, '').trim())
+  expect(next).not.toBe('')
+  expect(`${head} ${next}`).toBe(reason)
 })
 
 test('a title whole on a closed row stays whole as the row settles, with an arrival time and without', () => {
@@ -227,9 +226,9 @@ test('Done shows Undo until the row leaves, and u undoes it', async () => {
   const demo = await afterPresses({ action: 'done', id: 'd14' })
   const screen = await demo.screen()
   const out = text(screen, INITIAL_UI)
-  expect(out).toMatch(/Put on the glasses and pair them with this Mac\n.*✓ Done +u Undo $/m)
-  expect(text(screen, INITIAL_UI, 46)).toMatch(/Put on the.*…\n.*✓ Done +u Undo $/m)
-  expect(text(screen, INITIAL_UI, 30)).toMatch(/Put on the.*…\n.*✓ Done\n.*u Undo/)
+  expect(out).toMatch(/Put on the glasses and pair them with this Mac  ✓ Done *\n.* u Undo *$/m)
+  for (const width of [46, 30])
+    expect(text(screen, INITIAL_UI, width)).toMatch(/Put on the.*\n.*\n.*✓ Done *\n.* u Undo *$/m)
   expect(keyed(screen, INITIAL_UI, 'u', NOW).press).toEqual({ action: 'undo', id: 'd14' })
   const later = text(await demo.advance(), INITIAL_UI)
   expect(later).toContain('Questions')
@@ -256,15 +255,17 @@ test('an answer keeps its title, color and position after Cancel ends', async ()
     const at = lines.findIndex(l => strip(l).includes('Dismiss a glance with a pinch'))
 
     if (at < 0) throw new Error('No title')
-    return { title: lines[at] ?? '', result: lines[at + 1] ?? '' }
+    const buttonAt = lines.findIndex(l => /^ │ +u Cancel$/.test(strip(l).trimEnd()))
+    const end = buttonAt < 0 ? lines.findIndex((l, n) => n > at && strip(l).includes('├─')) : buttonAt
+    return { title: lines[at] ?? '', result: lines.slice(at + 1, end), buttonAt }
   }
   const held = linesAt(NOW)
   const ended = linesAt(NOW + SETTLED_MS)
-  expect(strip(held.result)).toMatch(/… +u Cancel $/)
-  expect(strip(held.result).length).toBe(60)
+  expect(held.result.join(' ')).toContain('Sending: ')
+  expect(ended.buttonAt).toBe(-1)
   expect(ended.title).toBe(held.title)
   expect(ended.title).not.toContain(`${ESC}2mDismiss`)
-  expect(ended.result.trimEnd()).toBe(held.result.replace(/ +\x1b\[2mu Cancel\x1b\[22m $/, ''))
+  expect(ended.result).toEqual(held.result)
 })
 
 test('Down moves the cursor off a settled row', async () => {
@@ -349,8 +350,7 @@ test('a reply shows Cancel and selects the next waiting row', async () => {
   const lines = text(screen, onRow(row)).split('\n')
   const at = lines.findIndex(l => l.includes(row.title))
   expect(at).toBeGreaterThanOrEqual(0)
-  expect(lines[at + 1]).toMatch(/[●◉◎] ↳ Sending: go with B +u Cancel $/)
-  expect(lines[at + 2]).toMatch(/^[^↵]+$/)
+  expect(lines[at + 1]).toMatch(/^ │ +u Cancel *$/)
 
   const read = {
     type: 'read',
@@ -376,7 +376,7 @@ test('a dismissed PR shows its label dim, as a dismissed row does, with Undo, an
   const demo = await afterPresses({ action: 'pr-dismiss', ref: 'acme/visor#29' })
   const screen = await demo.screen()
   const ui = { ...INITIAL_UI, tab: 'prs' as const }
-  expect(text(screen, ui)).toMatch(/#29 Show the battery level as a glance\n.*✕ Dismissed +u Undo $/m)
+  expect(text(screen, ui)).toMatch(/#29 Show the battery level as a glance  ✕ Dismissed *\n +u Undo *$/m)
   expect(drawn(screen, ui).join('\n')).toContain(`${ESC}2mDismissed${ESC}22m`)
   expect(keyed(screen, ui, 'u', NOW).press).toEqual({ action: 'pr-undo', ref: 'acme/visor#29' })
 })

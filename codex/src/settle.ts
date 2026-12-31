@@ -1,13 +1,6 @@
 import { allRows } from '../../core/view/rows'
 import type { SettledState } from '../../core/view/rows'
-import {
-  earliestOf,
-  isDrawnInPlace,
-  isListInUseSince,
-  isPressOutSince,
-  isSendOnItsWay,
-  SETTLED_MS,
-} from '../../core/view/timing'
+import { earliestOf, isDrawnInPlace, isSendOnItsWay, SETTLED_MS, waitsForQuiet } from '../../core/view/timing'
 import type { ListInput, TimeAway } from '../../core/view/timing'
 import type { InboxView } from '../../core/view/view'
 
@@ -28,13 +21,13 @@ type TabPlacing = {
 
 /**
  * Whether a settled row the tab first listed at `seenAt` has not outlasted its fold time: `SETTLED_MS`, as long as Undo
- * lasts, and then while a press begun before that is still out or the person has been using the list since before it,
- * as `core/view/timing.ts:isSettledInPlace` says. A press or input begun after it folded leaves it folded.
+ * lasts, and then as long as `core/view/timing.ts:waitsForQuiet` says. A press or input begun after it folded leaves it
+ * folded.
  */
 function isSeenInPlace(seenAt: number, { input, now, pressOutSince }: TabPlacing): boolean {
   const dueAt = seenAt + SETTLED_MS
 
-  return now < dueAt || isPressOutSince(pressOutSince, dueAt) || isListInUseSince(input, dueAt, now)
+  return now < dueAt || waitsForQuiet(dueAt, { listInput: input, now, pressOutSince })
 }
 
 /**

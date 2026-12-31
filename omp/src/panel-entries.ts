@@ -234,9 +234,9 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           settled: {
             label: settledLabel(state),
             markTint: null,
-            offersUndo: state.offersUndo,
             undo: state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null,
             undoLabel: state.undoLabel,
+            keepsUndoSpace: state.keepsUndoSpace === true,
             at: state.at,
           },
         },

@@ -83,7 +83,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: Point; past?: 
     name: 'Undo',
     module: Press as Module,
     at: { x: 2, y: 0 },
-    props: { pressKey: 'undo-i1', hover: HOVER, pressed: PRESSED },
+    props: { pressKey: 'undo-i1', rows: 1.15, hover: HOVER, pressed: PRESSED },
   },
   {
     name: 'follow-up links',
@@ -170,6 +170,13 @@ function boxesFilled(tree: unknown, color: string): DrawnBox[] {
 }
 
 const OFF = { x: COLUMNS + 5, y: 4 }
+
+test('an Undo press on the part of a line at its bottom acts', () => {
+  const c = mount(Press as Module, { pressKey: 'undo-i1', rows: 1.15, hover: HOVER, pressed: PRESSED })
+  c.send({ type: 'down', x: 2, y: 1, button: 'left' })
+  c.send({ type: 'up', x: 2, y: 1, button: 'left' })
+  expect(c.presses()).toEqual([{ key: 'undo-i1' }])
+})
 
 for (const { name, module, props, at, past } of CLIENTS) {
   test(`a ${name} press acts when the button comes up over it, and its held fill shows only while the pointer is on it`, () => {

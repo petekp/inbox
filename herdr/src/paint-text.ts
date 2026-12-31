@@ -90,22 +90,10 @@ export const partedTextEl = (text: string, color: Color, indent: number, t: Them
         )
     : lineEl(text, color, indent)
 
-/**
- * A press's result, `indent` in from its row's edge. The words of what the person sent wrap after its arrow, or take one
- * line, cut with an ellipsis, when it `isOneLine`.
- */
-export function resultEl(text: string, color: Color, indent: number, t: Theme, isOneLine = false): Element {
+/** A press's result, `indent` in from its row's edge. The words of what the person sent wrap after its arrow. */
+export function resultEl(text: string, color: Color, indent: number, t: Theme): Element {
   const words = responseWords(text)
-  const el = isOneLine
-    ? div()
-        .min_w(0)
-        .text_color(color)
-        .child(
-          div()
-            .truncate()
-            .child(words ?? text),
-        )
-    : partedTextEl(words ?? text, color, 0, t)
+  const el = partedTextEl(words ?? text, color, 0, t)
   if (words === null) return el.pl(indent)
 
   return h_flex()

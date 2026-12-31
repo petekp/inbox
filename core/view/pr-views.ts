@@ -1,6 +1,6 @@
 import type { Closed, LastAction, PrView, PrViews, Session } from '../../types'
 import { inPrOrder, rankOf } from '../domain/prs'
-import { closedRowState } from './rows'
+import { closedRowState, withUndoSpace } from './settled-state'
 import { isSettledInPlace, isShownSince, isUndoLeft } from './timing'
 import type { SettledState } from './rows'
 import type { Placing } from './timing'
@@ -137,7 +137,7 @@ export function drawnPrs(
     if (mark === null) return []
     const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)))
 
-    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : []
+    return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state: withUndoSpace(state, placing) }] : []
   })
 
   return drawn.map(d => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }))

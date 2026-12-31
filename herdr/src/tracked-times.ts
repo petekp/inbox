@@ -7,6 +7,7 @@ import { prTailTimes } from './pr-status'
 import { titleTimes } from './title-motion'
 import type { Tracked } from './tracks'
 import { underTimes } from './under-line'
+import { undoLeftTimes } from './undo-left'
 
 /**
  * When a tracked block next changes how it draws: its move ends, its box opens, shuts or comes to rest, a line of it
@@ -25,6 +26,7 @@ export const trackedTimes = (t: Tracked): number[] => [
   ...fieldTimes(t.fieldWait),
   ...blockSwapTimes(t.blockSwap),
   ...countLeftTimes(t.countLeft),
+  ...undoLeftTimes(t.undoLeft),
   t.panelHeldUntil,
   ...(t.panelSteps ?? []).flatMap(step => [step.at, step.at + step.ms]),
 ]

@@ -18,7 +18,7 @@ const shorter = (t: string): string[] =>
       )
 
 function simplerEvents(e: Ev): Ev[] {
-  if (e.is === 'wait')
+  if (e.is === 'wait' || e.is === 'browse')
     return [...new Set([0, 16, 100, Math.round(e.ms / 2), Math.round(e.ms / 100) * 100])]
       .filter(ms => ms < e.ms)
       .map(ms => ({ ...e, ms }))

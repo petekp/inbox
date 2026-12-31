@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cutForEllipsis, cutLine } from '../../core/domain/text'
 import type { NewRow } from '../../core/view/arrivals'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
-import { SENDING } from '../../core/view/unshown-press'
 import { TitleTint } from './tab-title-tint'
 
 /**
@@ -37,85 +36,22 @@ function cutTitleOf(el: HTMLElement, title: string): string | null {
   return result === title ? null : result
 }
 
-/**
- * The title cut at a word to fit one line `width` px wide (`cutLine`), or null when it fits whole. It tries each cut in
- * a hidden copy of `el` beside it, so the copy takes the same rules, and drops the copy after.
- */
-function oneLineCutOf(el: HTMLElement, title: string, width: number): string | null {
-  const copy = el.cloneNode(true) as HTMLElement
-  copy.style.cssText = `position: absolute; visibility: hidden; margin-left: 0; padding-left: 0; text-indent: 0; max-width: none; overflow: hidden; width: ${width}px`
-  el.after(copy)
-  const cut = cutLine(title, shown => {
-    copy.textContent = shown
-
-    return copy.scrollWidth <= copy.clientWidth + 0.5
-  })
-  copy.remove()
-
-  return cut === title ? null : cut
-}
-
-/** The width a row's side column takes beside `line`, read from a hidden copy of the column, since a settled row draws none. */
-function sideRoomOf(line: HTMLElement): number {
-  const side = document.createElement('span')
-  side.className = 'side'
-  side.dataset.room = SENDING
-  side.style.cssText = 'position: absolute; visibility: hidden'
-  line.after(side)
-  const room = side.getBoundingClientRect().width + parseFloat(getComputedStyle(side).marginLeft)
-  side.remove()
-
-  return room
-}
+const LEAD_CLASSES = { muted: 'lead', prs: 'tone-prs' }
 
 /**
- * A settled row's title part, cut at a word to one line, as every look cuts it. The room is its `.parted`
- * line's width less the first part's separator space and the side column, so the title has the width it has on a row
- * that shows its age. It is read from the line, not the part, since a cut title narrows the part. Until the first
- * measure, CSS truncates the title. `tint` is a new row's, which its title keeps as the row settles.
- */
-export function SettledTitlePart({ title, tint }: { title: string; tint?: NewRow | undefined }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const [cut, setCut] = useState<string | null>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    const line = el?.parentElement
-    if (!el || !line) return
-    let width = -1
-    const fit = () => {
-      const now = line.getBoundingClientRect().width - parseFloat(getComputedStyle(el).marginLeft)
-      if (Math.abs(now - width) < 0.5) return
-      width = now
-      setCut(oneLineCutOf(el, title, now - sideRoomOf(line)))
-    }
-    fit()
-    const watch = new ResizeObserver(fit)
-    watch.observe(line)
-
-    return () => watch.disconnect()
-  }, [title])
-
-  return (
-    <span ref={ref} class="part what">
-      <TitleTint row={tint} tone="key">
-        {cut ?? title}
-      </TitleTint>
-    </span>
-  )
-}
-
-/**
- * A row's title part: its lead and its tinted title. Where `isClamped`, the closed row's form, a title longer than the
- * clamp's lines is cut at a word at the end of its last line, as every look cuts it, and cut again when the part's
- * width changes. Until the first measure, the clamp cuts it.
+ * A row's title part: its lead, in `leadTone`, and its tinted title. Where `isClamped`, the closed
+ * row's form, a title longer than the clamp's lines is cut at a word at the end of its last line, as every look cuts it,
+ * and cut again when the part's width changes. Until the first measure, the clamp cuts it.
  */
 export function TitlePart({
   lead,
+  leadTone = 'muted',
   title,
   tint,
   isClamped,
 }: {
   lead: string | undefined
+  leadTone?: keyof typeof LEAD_CLASSES
   title: string
   tint: NewRow | undefined
   isClamped: boolean
@@ -143,7 +79,7 @@ export function TitlePart({
     <span ref={ref} class="part title-part">
       {lead ? (
         <>
-          <span class="lead">{lead}</span>{' '}
+          <span class={LEAD_CLASSES[leadTone]}>{lead}</span>{' '}
         </>
       ) : null}
       <TitleTint row={tint} tone="key">

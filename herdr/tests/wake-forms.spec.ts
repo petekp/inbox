@@ -10,8 +10,11 @@ const { WAIT_OPACITY } = await import('../src/form-swap')
 const { NOW, demoScreen, outOn, uiOn, withDismissedAsk, withQuestion } = await import('./fixtures')
 
 const settleOf = (id: string) => {
-  const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: id }))
-  const dismissed = tabBlocks(withDismissedAsk(id, NOW), uiOn('needsYou', { selected: id }))
+  const session = withQuestion(id, {
+    ask: 'Which gesture should dismiss a glance while the person who wears the glasses walks, drives or carries something in both hands, so that no glance stays over what they need to see?',
+  })
+  const open = tabBlocks(demoScreen(session), uiOn('needsYou', { selected: id }))
+  const dismissed = tabBlocks(withDismissedAsk(id, NOW, session), uiOn('needsYou', { selected: id }))
   const steps: Step[] = [
     [0, open],
     [0, outOn(open, id, 'dismiss', 'Dismiss', 'mark'), 'input'],

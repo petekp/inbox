@@ -4,9 +4,13 @@ use ageRoom, ageSize, rowExit from "./motion.contract"
 component RowAge
   props
     age: string
+    // Whether the row keeps this room while it shows no age.
+    isKept: bool
     gap: number
     entry: string
     reduced: bool
   view
     if age != ""
       text age font-size=ageSize() color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" text-align="right" min-width=ageRoom() margin-left=gap animation=entry -exact-exit-animation=rowExit(reduced)
+    else if isKept
+      box width=ageRoom() margin-left=gap flex-shrink=0

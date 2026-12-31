@@ -185,7 +185,11 @@ export type PaneHandlers = {
 export type StatusTarget = NonNullable<PaneBase['statusKeyRow']>
 
 /** Shared context passed from `mod-pane-render` into `paneRowParts`. */
-export type PaneRowPartsCtx = PaneClient & PaneBase & PaneRowFrame & PaneRowLines
+export type PaneRowPartsCtx = PaneClient &
+  PaneBase &
+  PaneRowFrame &
+  PaneRowLines &
+  Pick<PaneRowKeys, 'desktopRowTextPt'>
 
 /** Shared context passed from `mod-pane-render` into `paneRows`. */
 export type PaneRowsCtx = PaneRowPartsCtx & PaneRowKeys

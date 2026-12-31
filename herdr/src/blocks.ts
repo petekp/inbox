@@ -91,7 +91,7 @@ export type Button = {
    * draws none, for a Cancel that has no end.
    */
   runsOutAt?: number
-  /** A spent Undo. It takes no press and fades out, and its place stays empty, so the row does not change shape. */
+  /** An Undo or Cancel that no longer works. It takes no press and fades out, then its space shuts (`UndoLeft`). */
   isSpent?: true
   /**
    * Every label the button shows, as Resume and Resuming…. It keeps the width of the widest, so a press that changes
@@ -196,9 +196,9 @@ export type RowBlock = {
   feedback: (PressLine & { source: Feedback | null; pendingReply?: string }) | null
   /**
    * Shown once the row has closed, until it folds. `markTint` is the tone its mark takes until it fades, or null for a
-   * mark that takes none, as a dismissed row's.
+   * mark that takes none, as a dismissed row's. `keepsUndoSpace` as `SettledState` says.
    */
-  settled: { label: string; markTint: 'done' | null; at: number } | null
+  settled: { label: string; markTint: 'done' | null; at: number; keepsUndoSpace: boolean } | null
   isDim: boolean
   /** Whether the person can select it to see its body and buttons. */
   isSelectable: boolean

@@ -8,6 +8,7 @@ import type { CountLeft } from './count-left'
 import type { PrLine, PrTailMotion } from './pr-status'
 import type { TitleMotion } from './title-motion'
 import type { UnderMotion } from './under-line'
+import type { UndoLeft } from './undo-left'
 
 /**
  * How a block moves in this draw. `isStart` marks the draw a move began. A block that enters or leaves draws in a box
@@ -36,7 +37,8 @@ import type { UnderMotion } from './under-line'
  * as a PR's block does when it is dismissed, so its box keeps that form's height until the new form measures, and
  * `blockSwap` how its content fades from the one form to the other, as a Status line's parts do as they change. `field`
  * is how the buttons of a row's reply field draw while the field comes, null at rest, and `countLeft` a count that
- * went, a group heading's or a Status line's fold count. `reshapedFrom` is a Status line at rest as it was drawn before
+ * went, a group heading's or a Status line's fold count. `undoLeft` is the Undo or Cancel that left the row while it
+ * stays. `reshapedFrom` is a Status line at rest as it was drawn before
  * its depth, tree or path changed, kept while any box on the page still glides, and null once none does, the block
  * moves, or a later draw starts a move.
  * `reshapesTo` is the form a Status line takes once a leaving block stops holding its space, while the line keeps its
@@ -76,4 +78,5 @@ export type RowMotion = {
   swap: SwapMotion | null
   field: FieldOpening | null
   countLeft: CountLeft | null
+  undoLeft: UndoLeft | null
 }

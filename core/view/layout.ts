@@ -255,7 +255,7 @@ export const PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT
 export const ROW_PAD_PT = ITEM_GAP_PT / 2
 
 /**
- * About the empty space a line of text holds above its capitals. A pill or field that ends an open row takes this much
+ * About the empty space a line of text holds above its capitals. A pill or field that ends a row takes this much
  * under it, past the row's padding, so it sits as far from the fill's edge as the letters of the first line do.
  */
 export const LINE_LEADING_PT = 5

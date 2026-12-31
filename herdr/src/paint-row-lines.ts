@@ -1,8 +1,8 @@
 import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import type { Color, Element } from 'gpui-kit'
 import { div } from 'gpui-kit'
-import { h_flex, v_flex } from 'gpui-base'
-import type { BodyLine, Button, RowBlock, Tone } from './blocks'
+import { v_flex } from 'gpui-base'
+import type { BodyLine, RowBlock, Tone } from './blocks'
 import { HOLD_MS } from './block-glide'
 import { isStatusUnder } from './held-line'
 import { addedAt, bodyKey } from './body-lines'
@@ -22,12 +22,14 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
 import { sizeEl, springBox } from './paint-space'
 import type { RowMotion } from './motion'
 import { boxOpensAt, buttonsEl, fadedLabel, fadeEl } from './paint-parts'
-import { MIN_TEXT_COLUMN_PT } from '../../core/view/layout'
-import { settledLine } from '../../core/view/settled-line'
-import { TIMED_W } from './paint-timer'
-import { INSET, TEXT_PILL_PAD_X } from './paint-theme'
+import { partX } from './row-columns'
+import type { RowColumns } from './row-columns'
+import { LINE_LEADING_PT } from '../../core/view/layout'
+import { settledLabelBoxId, settledLabelHeight, settledLabelId } from './settled-label'
+import type { UnderMotion } from './under-line'
+import { isUndoShut, UNDO_GAP, UNDO_LINE_H, undoLineId, undoOf } from './undo-left'
+import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { rowColumns } from './row-columns'
 import { resultTintOf } from './paint-title-tint'
 
 /**
@@ -44,29 +46,11 @@ type TitleLine = {
   isAgain?: boolean
   isSwapped?: boolean
   isStatus?: true
-  /** The settled form whose label this is. Its Undo or Cancel ends the line. */
-  settled?: RowBlock
-  /** The text takes one line, cut with an ellipsis. */
-  isOneLine?: boolean
 }
-
-/** Where a settled row's Undo or Cancel goes, by the rule every look shares. */
-const settledLineOf = (p: Paint) =>
-  settledLine(p.rowTextRoom, { button: TIMED_W, gap: INSET, minResult: MIN_TEXT_COLUMN_PT })
 
 /** The lines a row's form draws between its title and its panel: its settled label, a status after the title, its held line. */
 const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
-  ...(r.settled
-    ? [
-        {
-          text: r.settled.label,
-          tone: 'muted' as const,
-          color: null,
-          settled: r,
-          isOneLine: true,
-        },
-      ]
-    : []),
+  ...(r.settled ? [{ text: r.settled.label, tone: 'muted' as const, color: null }] : []),
   ...(r.feedback && !isStatusUnder(r) && !r.isLineWaiting
     ? [
         {
@@ -93,30 +77,24 @@ const linesOf = (r: RowBlock, p: Paint): TitleLine[] => [
     : []),
 ]
 
-/** Whether a settled row draws `b` with its label, as its Undo or Cancel, and not in its panel. */
-export const isOnSettledLine = (b: Button): boolean => b.runsOutAt !== undefined
-
 /**
- * A settled label's line, `el`, with its row's Undo or Cancel at the line's end, where the ages end, or under the label
- * where `settledLine` puts it. The button is as tall as a line, so it adds no height beside the label. A quiet button's
- * label ends where a pill would, with its padding past it.
+ * The line of a row's Undo or Cancel, right under the row's result, at its title's edge. Once the button leaves a row
+ * that stays, the line keeps its height while the button fades out and while the person uses the list, then shuts
+ * (`stepUndoLeft`).
  */
-export function settledLineEl(el: Element, r: RowBlock, above: number, p: Paint, isInert: boolean): Element {
-  const buttons = r.buttons.filter(isOnSettledLine)
-  if (buttons.length > 0 && settledLineOf(p).isButtonUnder)
-    return v_flex()
-      .child(el)
-      .child(buttonsEl(buttons, p, rowColumns(r, p).text, isInert, 0))
-  const line = h_flex().items_start().child(div().flex_1().min_w(0).child(el))
-  if (buttons.length === 0) return line
+export function undoLineEls(shown: RowBlock, m: RowMotion | undefined, p: Paint, x: RowColumns, isInert: boolean) {
+  const left = m?.undoLeft ?? null
+  const button = undoOf(shown) ?? left?.button
+  if (button === undefined) return []
+  const id = undoLineId(shown.id)
+  const isShut = left !== null && isUndoShut(left, p.now)
+  const line = springBox(`fit ${id}`, isShut ? 0 : UNDO_LINE_H)
+    .mx(-TEXT_PILL_PAD_X)
+    .px(TEXT_PILL_PAD_X)
+    .child(buttonsEl([button], p, partX('undo', x), isInert, UNDO_GAP))
+    .child(div().h(LINE_LEADING_PT))
 
-  return line.child(
-    div()
-      .flex_none()
-      .ml(INSET)
-      .when(buttons.at(-1)?.emphasis === 'quiet', e => e.mr(-2 * TEXT_PILL_PAD_X))
-      .child(buttonsEl(buttons, p, 0, isInert, above)),
-  )
+  return [sizeEl(id, p, line)]
 }
 
 /**
@@ -142,15 +120,14 @@ export function titleLineEls(
   withPanel: (el: Element) => Element,
 ): { lines: Element[]; over: Element[] } {
   const drawn = (l: TitleLine, n: number, isFadeStopped = false) => {
-    const label = n === 0 && shown === r && r.settled ? m?.label : null
-    const fade = label ? (el: Element) => fadedLabel(div().child(el), `settled label ${r.id}`, label, p) : undefined
-    const el = lineEl(label ? { ...l, text: label.line } : l, n, fade).id(statusLineId(r.id, n))
+    if (n === 0 && shown === r && r.settled) return settledLabelEl(r, l, m?.label ?? null, p, lineEl)
+    const el = lineEl(l, n).id(statusLineId(r.id, n))
     return leavingEl(r, l, el, n, p, isFadeStopped)
   }
   const closing = m?.closing ?? null
   const lines = linesOf(shown, p)
   const isFormLeaving = m?.swap?.from != null
-  if (closing === null) return { lines: lines.map((l, n) => drawn(l, n, isFormLeaving)), over: [] }
+  if (closing === null || isFormLeaving) return { lines: lines.map((l, n) => drawn(l, n, isFormLeaving)), over: [] }
   const kept = linesOf(closing, p)
   const isAdded = (l: TitleLine) => !kept.some(k => k.text === l.text)
   const isDropped = (l: TitleLine) => !lines.some(s => s.text === l.text)
@@ -170,6 +147,29 @@ export function titleLineEls(
   })
 
   return { lines: comes, over: [] }
+}
+
+/**
+ * A settled row's result, `l`, in a box whose height springs, so what is under it glides when its words change to
+ * fewer or more lines. While they change, `label` gives the words to draw and their fade. Words that come fade in once
+ * the box is nearly open.
+ */
+function settledLabelEl(
+  r: RowBlock,
+  l: TitleLine,
+  label: UnderMotion<string> | null,
+  p: Paint,
+  lineEl: (l: TitleLine, n: number, fade?: (el: Element) => Element) => Element,
+): Element {
+  const name = settledLabelId(r.id)
+  const height = settledLabelHeight(r.id, p)
+  const opensAt = () => boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0))
+  const fade = label
+    ? (el: Element) => fadedLabel(el, name, { ...label, startsAt: label.startsAt ?? opensAt() }, p)
+    : undefined
+  const el = lineEl(label ? { ...l, text: label.line } : l, 0, fade).id(statusLineId(r.id, 0))
+
+  return sizeEl(settledLabelBoxId(r.id), p, springBox(`fit ${name}`, height).child(sizeEl(name, p, el)))
 }
 
 /**

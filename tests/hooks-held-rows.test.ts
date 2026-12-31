@@ -1,6 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
 import { BAND, PANE, openTitle, selectRow, replyField, replyKey } from './hooks-helpers'
 
@@ -46,6 +46,35 @@ test('a question Claude closes while the person types an answer stays in place w
   expect(w.sent.at(-1)).toBe('Re "Name the command greet?": Call it hello')
   expect(await pane.find({ key: 'row-i2' })).toBeUndefined()
   expect(await pane.find({ key: 'settled-i2' })).toBeUndefined()
+})
+
+test('the line of a spent Cancel stays while the person uses the list, and closes with its row once they stop', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  w.paneState = { isShown: true, isFocused: true }
+  const pane = await $.ui.mount(PANE)
+  await pane.press({ key: 'answer-i1-0' })
+  await clock.settle()
+  expect(await pane.find({ key: 'undo-i1' })).toBeDefined()
+  await clock.advance(SETTLED_MS - 100)
+  await pane.press({ key: 'collapse-i2' })
+  await clock.advance(200)
+  expect(await pane.find({ key: 'undo-i1' })).toBeUndefined()
+  expect(await pane.find({ key: 'undo-space' })).toBeDefined()
+  await clock.advance(FOLD_QUIET_MS)
+  expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
+  expect(await pane.find({ key: 'undo-space' })).toBeUndefined()
 })
 
 test('a held row and the rows that closed while the tab shows stay in place, and the reply still sends, after more items close than the ledger keeps', async ($, on) => {

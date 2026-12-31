@@ -1,5 +1,6 @@
 import { demoSession } from '../core/view/demo'
 import { emptySession } from '../core/view/session-files'
+import { SETTLED_MS } from '../core/view/timing'
 import type { Session } from '../types'
 import type { Case, Ev, Look } from './case'
 import { outcomesOf } from './host'
@@ -12,6 +13,8 @@ export const START = Date.UTC(2026, 10, 10, 12)
 const KEYS = ['j', 'k', 'enter', 'left', 'right', 'up', 'down', 'tab', 'u', 'z', 'w', '?', 'escape', 'backspace']
 const LETTERS = [...'abcdefghilmnorsxy123']
 const NAMES = ['Sync retries', 'Settings page', 'Release notes', 'Flaky test']
+/** The shortest a person keeps using the list, past the end of any settle window that was running as they began. */
+const BROWSE_MS = SETTLED_MS + 1000
 const OPEN = ['working', 'queued', 'waits-on-other']
 
 function words(rng: Rng, n: number, max: number): string[] {
@@ -115,6 +118,7 @@ function waitMs(rng: Rng): number {
 
 function eventOf(rng: Rng, look: Look): Ev {
   const r = rng.next()
+  if (r < 0.06) return { is: 'browse', ms: BROWSE_MS + waitMs(rng) }
   if (r < 0.3) return { is: 'wait', ms: waitMs(rng) }
   if (r < 0.5) return rng.chance(0.6) ? { is: 'key', key: rng.pick(KEYS) } : { is: 'key', key: rng.pick(LETTERS) }
   if (r < 0.68 && look === 'herdr')

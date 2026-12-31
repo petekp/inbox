@@ -90,8 +90,8 @@ A row drawn in place with its result after the person pressed it or the agent
 closed it, such as "Done" or "Closed by Claude: fixed". It stays for
 `SETTLED_MS` after the close, then leaves the list. For that time it offers
 Undo where its press allows it, or Cancel where its press sends. It leaves sooner
-when the person switches tab, closes the inbox, or sends a message they typed
-once that button is gone. A press's message does not take it off.
+when the person switches tab, closes the inbox, or, if it offered neither, sends
+a message they typed. A press's message does not take it off.
 While its message is on its way to the agent it stays, whichever tab shows. It
 stays past that time while a press is under way on a row of its tab. It waits while the person uses
 the list, until `FOLD_QUIET_MS` after their last press, key, scroll or

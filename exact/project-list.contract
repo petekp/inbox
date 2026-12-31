@@ -8,7 +8,7 @@ use RowActions from "./row-actions.contract"
 use RowFill from "./row-fill.contract"
 use RowPanel from "./row-panel.contract"
 use emptyTitle from "./empty-tab.contract"
-use leadNameShare, partStep, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry, rowSettledEntry, textPillInset from "./motion.contract"
+use leadNameShare, partStep, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry, rowSettledEntry, textPillInset, undoGap, undoRoom from "./motion.contract"
 
 // Whether `tab` has nothing of its own, so the person's projects follow its text.
 fn listsProjects(inbox: Inbox, tab: string): bool = inbox.projects.length > 0 and emptyTitle(inbox, tab) != ""
@@ -115,11 +115,11 @@ component ListedProject
           column padding="0 16px 6px 16px" position="relative" -exact-exit-animation=rowExit(reduced)
             RowPanel(panel=panelOf(r, replyRow), opening=isOpening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
       for r in resultRows key=`result ${r.id}`
-        row gap=8 align-items="center" padding="0 16px 6px 40px" min-height=(compact ? 20 : 28) box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
-          column flex=1 min-width=0 margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
+        column padding="0 16px 6px 40px" min-height=20 box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
+          column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
             ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
-          if r.state == "settled"
-            column flex-shrink=0 margin="-4px 0"
+          if r.state == "settled" and r.shownActions.length > 0
+            column padding-top=undoGap() padding-bottom=undoRoom()
               RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
   action pressLead(event: MouseEvent)
     firstWords = ""
