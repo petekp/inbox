@@ -106,13 +106,15 @@ export function withoutRowActions(lastActions: Record<string, LastAction>): Reco
 }
 
 /**
- * The mod's answer to an inbox tool call in `s`, which asks only for fields the conversation's agent has. A field the
- * call gives counts as one of them from then on.
+ * The mod's answer to an inbox tool call in `s`, which asks only for fields the calling agent has. A field the main
+ * agent's call gives counts as one of the conversation's from then on. A subagent gets its tools when it starts, which
+ * can be a newer build's, so the fields it gives count for its own call.
  */
 export function answerToolCall(
   s: Session,
   tool: AgentTool,
   input: Record<string, unknown>,
+  isSubagents: boolean,
   now: number,
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[],
@@ -121,7 +123,7 @@ export function answerToolCall(
 ) {
   const saved = sessionToolFields(s)
   const fields = withSentFields(saved, tool, input)
-  const known = fields === saved ? s : { ...s, toolFields: fields }
+  const known = isSubagents || fields === saved ? s : { ...s, toolFields: fields }
 
   return recorded(CLAUDE_CODE, known, tool, input, now, fields, delegate, earlier, below, files)
 }

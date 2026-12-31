@@ -57,7 +57,7 @@ test("Claude is asked for a question's context, notes and reason in a new conver
   expect(await recordAsk('Which log store should we use?')).toBe(fullAsk('i2'))
 })
 
-test('a conversation an earlier build saved records a question with points once its agent sends them, and is asked for the fields it sent from then on', async ($, on) => {
+test('a conversation an earlier build saved records a question with points once its agent sends them, and is asked for the fields it sent from then on, but not for those only a subagent sent', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.stored.set('s:session-2', JSON.stringify(SAVED_SESSION))
@@ -68,6 +68,9 @@ test('a conversation an earlier build saved records a question with points once 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.session.end({ reason: 'resume', sessionId: 'session-1', resume: { id: 'session-1' } })
   await promptIn($, 'session-2')
+  const cache = { ask: 'Which cache should the API use?', options: ['Redis', 'Memcached'], rec: 'Redis' }
+  expect(await ask({ ...cache, context: 'Reads are slow.', agentId: 'a1' })).toContain('Recorded.')
+  expect(await ask({ ...queue, ask: 'Which log store should we use?' })).not.toContain('It has no context')
   const byPoint = await ask({
     ask: 'Are these gesture rules right?',
     context: 'The tutorial teaches both.',
