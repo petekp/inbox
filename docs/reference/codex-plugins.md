@@ -44,6 +44,7 @@ citation prefixes are defined in "How to read the citations".
 6. A tab's `ui/message` arrives as untrusted input, so presses go through `codex queue` and the undocumented, `#[experimental]` `thread/queue/add` [live] (docs/plans/codex-plugin/step-0-and-results.md:66; GH/codex-rs/app-server-protocol/src/protocol/common.rs:630-664). While a turn runs, the PostToolUse hook takes a queued press out of the queue and gives the agent its text ([sessions-and-presses.md](codex-plugins/sessions-and-presses.md)).
 7. Codex calls both the transcript format and app-server unstable, and the inbox depends on both (L/hooks#common-input-fields; L/mcp-server).
 8. `default_tools_approval_mode` in the plugin's `.mcp.json` works live but is documented only in user `config.toml` (docs/plans/codex-plugin/step-0-and-results.md:132; D/build/plugins#bundled-mcp-servers-and-lifecycle-hooks).
+9. Codex removes every field description from a tool whose input schema takes more than 5,000 bytes, and reports nothing ([checked-0.180.md](codex-plugins/checked-0.180.md)) [live].
 
 ## How to read the citations
 
@@ -104,6 +105,7 @@ Each fact also carries one of these labels when its kind is not obvious:
 - [Checked against Codex 0.167.0](codex-plugins/checked-0.167.md)
 - [Checked against Codex 0.171.0](codex-plugins/checked-0.171.md)
 - [Checked against Codex 0.172.0](codex-plugins/checked-0.172.md)
+- [Checked against Codex 0.180.0](codex-plugins/checked-0.180.md)
 - [Where sources disagree](codex-plugins/disagreements.md)
 - [Subagents, guardians and hooks](codex-plugins/subagents.md)
 - [Unknown, and how to check](codex-plugins/unknowns.md)

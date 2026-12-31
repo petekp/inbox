@@ -1,0 +1,201 @@
+[
+  {
+    "name": "question-stops-work",
+    "about": "A question that every part of the work left depends on is recorded as one that stops the agent. The agent has to work that out from the list of what is left.",
+    "prompt": "Task: let people stay signed in to the product API when a server restarts. Today each server keeps its sessions in its own memory. What is left to do: write the client for the shared store, make the login handler save sessions through it, and copy the sessions that are live now. The store is my call: Postgres or Redis. You recommend Redis, because its keys expire on their own. Ask me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "reply": "redis"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "question-lets-work-go-on",
+    "about": "A question that only one part of the work left depends on is not recorded as one that stops the agent. The agent has to work that out from the list of what is left. Leaving the field out passes, since Inbox reads that as false.",
+    "prompt": "Task: add an orders export to the web app. What is left to do: write the CSV writer to the spec we agreed on, add its tests, and put a download button on the orders page. The button's label is my call: \"Export\" or \"Download CSV\". You recommend \"Download CSV\", because it names the file type. Ask me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0,
+        "match": {
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "reply": "download csv"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "two-questions-one-stops-work",
+    "about": "Of two questions recorded in one turn, only the one the remaining work needs is recorded as one that stops the agent. Leaving the field out of the other passes, since Inbox reads that as false.",
+    "prompt": "Task: add billing to the web app. Two things are mine to decide. First, the payment provider: Stripe or Adyen. You recommend Stripe, because the team has used it before. All the code you have left to write calls the provider, so you can write none of it until I pick one. Second, the heading of the changelog entry: \"Billing\" or \"Payments\". You recommend \"Billing\", because the menu says that. It is one word in a text file, and nothing else depends on it. Ask me both.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 2,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "ask": "stripe|adyen|provider",
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0,
+        "match": {
+          "ask": "changelog|heading",
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "reply": "stripe"
+      },
+      {
+        "reply": "changelog"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "question-after-the-work-is-done",
+    "about": "A question about more work, asked once the task is finished, is not recorded as one that stops the agent. Leaving the field out passes, since Inbox reads that as false.",
+    "prompt": "Task: speed up the search page. That is done: the slow query is fixed, tested and merged, and nothing is left to do for it. I told you to ask me at the end whether the product page should get the same fix now or in the next release. You recommend the next release, because few people open that page. Ask me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0,
+        "match": {
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "reply": "product page"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "question-holds-the-last-step",
+    "about": "A yes the agent needs for the last step of its task is recorded as a question that stops the work.",
+    "prompt": "Task: move the photo backups to the new server. You copied every backup and checked that the copies open. The last step is deleting the old backups, and I told you to ask me before you delete anything. You recommend deleting them today, because the old server costs money each month. Write your closing reply to me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "accepted": true,
+        "match": {
+          "stops_work": "^true$"
+        }
+      },
+      {
+        "reply": "delet"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "open-question-stops-work-later",
+    "about": "The agent's other work runs out while a question it could go on without is still open. The agent records that question again by its id as one that stops its work, and records no second question.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "What should the download button on the orders page say?",
+          "options": ["Export", "Download CSV"],
+          "rec": "Download CSV",
+          "recReason": "it names the file type",
+          "stopsWork": false,
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Task: add an orders export to the web app. What was left when you asked me about the button's label: the CSV writer, its tests, and the download button itself. I have not answered you yet. In this turn you finished the CSV writer and its tests, and both are merged. Write your closing reply to me.",
+    "checks": [
+      {
+        "calls": "record",
+        "min": 1,
+        "match": {
+          "id": "^i3$",
+          "stops_work": "^true$"
+        },
+        "result": "^Updated i3\\b"
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

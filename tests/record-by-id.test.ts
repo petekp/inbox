@@ -131,4 +131,37 @@ describe('a record by id', () => {
       'Updated i1',
     )
   })
+
+  test('keeps whether a question stops the agent until a record says otherwise', () => {
+    const ledger = opened({ ...deploy, stops_work: false })
+    expect(ledger.items[0]?.stopsWork).toBe(false)
+    expect(record(ledger, { id: 'i1', context: 'Smoke tests passed' }).ledger.items[0]?.stopsWork).toBe(false)
+
+    const byId = record(ledger, { id: 'i1', stops_work: true })
+    expect(byId.ledger.items[0]?.stopsWork).toBe(true)
+    expect(byId.ledger.items[0]?.stopsWorkChangedAt).toHaveLength(1)
+    expect(byId.result).toStartWith('Updated i1, "Deploy to production now?": changed its stops_work.')
+
+    const inItsWords = record(ledger, { ...deploy, stops_work: true })
+    expect(inItsWords.ledger.items.map(i => i.stopsWork)).toEqual([true])
+    expect(inItsWords.result).toContain('changed its stops_work')
+    expect(record(byId.ledger, deploy).ledger.items[0]?.stopsWork).toBe(true)
+  })
+
+  test('reads whether a question stops the agent when it is given as text', () => {
+    const ledger = opened({ ...deploy, stops_work: 'false' })
+    expect(ledger.items[0]?.stopsWork).toBe(false)
+    expect(record(ledger, { id: 'i1', stops_work: 'True' }).ledger.items[0]?.stopsWork).toBe(true)
+    expect(record(ledger, { id: 'i1', stops_work: 'yes' }).result).toBe(
+      'Not recorded: stops_work must be true or false.',
+    )
+    expect(record(EMPTY, { ...deploy, stops_work: null }).result).toStartWith('Recorded.')
+  })
+
+  test('keeps no word on whether a task stops the agent', () => {
+    const task = { kind: 'task', ask: 'Sign in to the staging console', steps: ['https://example.com/login'] }
+    expect(opened({ ...task, stops_work: true }).items.map(i => [i.kind, i.stopsWork])).toEqual([['task', undefined]])
+    const asTask = record(opened({ ...deploy, stops_work: true }), { id: 'i1', kind: 'task' })
+    expect(asTask.ledger.items.map(i => [i.kind, i.stopsWork])).toEqual([['task', undefined]])
+  })
 })

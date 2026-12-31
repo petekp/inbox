@@ -172,6 +172,7 @@ export function recordItem(
     isDesignChoice,
     ...(recReason ? { recReason } : {}),
     ...(points ? { points } : {}),
+    ...(kind === 'question' && typeof input.stops_work === 'boolean' ? { stopsWork: input.stops_work } : {}),
   }
   const body = kind === 'question' ? questionBody(input, options) : {}
   const instructions = kind === 'task' ? instructionsText(read.steps) : ''
@@ -200,6 +201,7 @@ export function recordItem(
       ...(r.addedSteps - previewSteps > 0 ? ['added its new steps'] : []),
       ...(r.isNewOptions ? ['gave it your options'] : []),
       ...(r.isNewlyMarked && !after?.points ? ['marked it as a design choice'] : []),
+      ...(r.isNewStopsWork ? ['changed its stops_work'] : []),
       ...(r.newRec ? [`changed its recommendation to ${r.newRec}`] : []),
       ...(r.isNewReason ? ['gave its recommendation your reason'] : []),
       ...(before && after ? bodyChanges(before, after) : []),
