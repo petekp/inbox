@@ -1,7 +1,7 @@
 import type { ModLook } from '../../core/view/rows'
 import { desktopPad } from './pane-sizes'
 import { partPt, partRows } from '../../core/view/row-parts'
-import type { RowPart } from '../../core/view/row-parts'
+import type { LowerPart, RowPart } from '../../core/view/row-parts'
 
 /**
  * The space between two neighboring parts of an open row, in a Box's units: on desktop `partPt` written as the pane's
@@ -9,5 +9,5 @@ import type { RowPart } from '../../core/view/row-parts'
  */
 export const partSpace =
   (look: ModLook, isInline: boolean) =>
-  (above: RowPart, below: Exclude<RowPart, 'title'>): number =>
+  (above: RowPart, below: LowerPart): number =>
     look === 'desktop' ? desktopPad(partPt(above, below)) : partRows(above, below, !isInline)

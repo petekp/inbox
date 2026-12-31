@@ -5,6 +5,7 @@ import { isDoneResult } from '../../core/view/feedback'
 import type { DrawnSpan } from '../../core/domain/inline'
 import { DOT } from '../../core/view/rows'
 import type { PressLine } from './press-line'
+import { RESPONSE_LEAD_PT } from '../../core/view/layout'
 import { responseWords } from '../../core/view/response'
 import { responseArrowEl } from './paint-chevron'
 import { partedEl } from './paint-parted'
@@ -90,17 +91,24 @@ export const partedTextEl = (text: string, color: Color, indent: number, t: Them
         )
     : lineEl(text, color, indent)
 
-/** A press's result, `indent` in from its row's edge. The words of what the person sent wrap after its arrow. */
-export function resultEl(text: string, color: Color, indent: number, t: Theme): Element {
+/** `mark` before a result's words, in the room the arrow takes before them. */
+const labelMarkEl = (mark: string, color: Color): Element => lineEl(mark, color, 0).flex_none().w(RESPONSE_LEAD_PT)
+
+/**
+ * A press's result, `indent` in from its row's edge, after `mark` if it has one. Its words wrap after the mark and after
+ * the arrow of what the person sent, where `core/view/response.ts:resultWordsPt` says they start.
+ */
+export function resultEl(text: string, color: Color, indent: number, t: Theme, mark = ''): Element {
   const words = responseWords(text)
   const el = partedTextEl(words ?? text, color, 0, t)
-  if (words === null) return el.pl(indent)
+  if (words === null && mark === '') return el.pl(indent)
 
   return h_flex()
     .items_start()
     .min_w(0)
     .pl(indent)
-    .child(responseArrowEl(color))
+    .children(mark === '' ? [] : [labelMarkEl(mark, color)])
+    .children(words === null ? [] : [responseArrowEl(color)])
     .child(div().flex_1().min_w(0).child(el))
 }
 

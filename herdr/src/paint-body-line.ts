@@ -11,6 +11,8 @@ import type { RowColumns } from './row-columns'
 type DrawnLine = Omit<BodyLine, 'part'> & {
   part: RowPart
   color?: Color | null
+  /** An icon before a result's words. */
+  labelMark?: string | undefined
   /** The row's connector past the line, from `trunkEl`. */
   trunk?: Element | null
 }
@@ -33,7 +35,7 @@ export const bodyLineEl = (l: DrawnLine, above: number, p: Paint, x: RowColumns,
           .pt(above)
           .children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)])
       : isResult
-        ? resultEl(l.text, textColor, textX, t).pt(above)
+        ? resultEl(l.text, textColor, textX, t, l.labelMark).pt(above)
         : partedTextEl(l.text, textColor, textX, t).pt(above)
 
   return line.relative().children(l.trunk ? [l.trunk] : [])

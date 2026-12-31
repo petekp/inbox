@@ -228,8 +228,6 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     }),
     runsOutAt: state.at + SETTLED_MS,
   }
-  const mark = settledMark(state).text
-  const label = settledLabel(state)
 
   return {
     kind: 'row',
@@ -241,7 +239,8 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     age: prNumberText(pr.ref, pr.number),
     feedback: null,
     settled: {
-      label: mark ? `${mark} ${label}` : label,
+      label: settledLabel(state),
+      labelMark: settledMark(state).text,
       markTint: null,
       at: state.at,
       keepsUndoSpace: state.keepsUndoSpace === true,

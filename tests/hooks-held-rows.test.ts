@@ -77,6 +77,38 @@ test('the line of a spent Cancel stays while the person uses the list, and close
   expect(await pane.find({ key: 'undo-space' })).toBeUndefined()
 })
 
+test('in the terminal, Cancel starts under the first word of a result on its own line, and at the title when the result is beside it', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  w.paneState = { isShown: true, isFocused: true }
+  const pane = await $.ui.mount(PANE)
+  await pane.press({ key: 'answer-i1-0' })
+  await clock.settle()
+  type Drawn = { props?: Record<string, unknown>; children?: unknown[] }
+  const lineCells = async () => {
+    const settled = (await pane.find({ key: 'settled-i1' })) as Drawn | undefined
+    const boxes = (n: unknown): Drawn[] =>
+      typeof n === 'object' && n !== null ? [n as Drawn, ...((n as Drawn).children ?? []).flatMap(boxes)] : []
+    const line = boxes(settled).findLast(b => b.props?.flexDirection === 'row' && b.props.marginLeft !== undefined)
+
+    return line?.props?.marginLeft
+  }
+  expect(await lineCells()).toBe(0)
+  await pane.redraw({ ...PANE.props, bodyColumns: 40 })
+  expect(await lineCells()).toBe('◌ ↳ '.length)
+})
+
 test('a held row and the rows that closed while the tab shows stay in place, and the reply still sends, after more items close than the ledger keeps', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])

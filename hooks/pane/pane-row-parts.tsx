@@ -26,8 +26,17 @@ import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { DOT, rowTitle, type RowView, settledLabel, settledMark, type SettledState } from '../../core/view/rows'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
+import { resultWordsCells, resultWordsPt } from '../../core/view/response'
 import { resultGlyph } from '../../core/view/timing'
-import { collapsedRowText, desktopSpanLines, resultRows, statusAfterTitle, type TreePos } from './terminal-text'
+import { cellWidth } from '../../core/domain/text'
+import {
+  collapsedRowText,
+  desktopSpanLines,
+  resultRows,
+  statusAfterTitle,
+  terminalUndoText,
+  type TreePos,
+} from './terminal-text'
 import { paneUndo } from './pane-undo'
 
 /** Draws line `n` of a settled row's title. */
@@ -205,7 +214,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
   const spaceBetween = partSpace(look, isInline)
   /**
    * A terminal settled row, with the title and result its closed row draws. The button stands on its own line under
-   * them, at the title's left edge, and its line goes with it.
+   * them, where the words of a result under the title start, and its line goes with it.
    */
   const settledContent = (
     { title, state, undo }: { title: string; state: SettledState; undo: RowPress | PrPress | null },
@@ -213,8 +222,13 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     drawTitle: DrawTitle = shown => shown,
   ) => {
     const mark = `${resultGlyph(settledMark(state), now)} `
-    const text = collapsedRowText(title, `${DOT}${mark}${settledLabel(state)}`, width)
-    const [firstUnder, ...restUnder] = text.under.flatMap(line => resultRows(line, width))
+    const label = settledLabel(state)
+    const text = collapsedRowText(title, `${DOT}${mark}${label}`, width)
+    const wordsAt = text.beside ? 0 : resultWordsCells(label, cellWidth(mark))
+    const [firstUnder, ...restUnder] = text.under.flatMap((line, n) =>
+      resultRows(n === 0 ? line : `${' '.repeat(wordsAt)}${line}`, width, wordsAt),
+    )
+    const buttonAt = Math.max(0, Math.min(wordsAt, width - cellWidth(terminalUndoText(state.undoLabel))))
     const button = undoLine(undo, state)
     const markedResult = (line: string) => [
       <Text key="mark" color={markColor}>
@@ -250,7 +264,11 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
             {line}
           </Text>
         ))}
-        {button ? <Box flexDirection="row">{button}</Box> : null}
+        {button ? (
+          <Box flexDirection="row" marginLeft={buttonAt}>
+            {button}
+          </Box>
+        ) : null}
       </Box>
     )
   }
@@ -272,7 +290,9 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     })
       .map(span => span.text)
       .join('')
-    const after = statusAfterTitle(`${DOT}${settledLabel(state)}`, title, fits)
+    const label = settledLabel(state)
+    const after = statusAfterTitle(`${DOT}${label}`, title, fits)
+    const wordsAt = after.isUnder ? resultWordsPt(label) : 0
     const button = undoLine(undo, state)
 
     return desktopFrame({
@@ -303,6 +323,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
             marginTop={spaceBetween('titleStatus', 'undo')}
             paddingBottom={desktopPad(LINE_LEADING_PT)}
           >
+            <Box key="before-button" width={wordsAt / DESKTOP_CELL_PT} flexShrink={0} />
             {button}
           </Box>
         ) : null,

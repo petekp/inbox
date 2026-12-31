@@ -37,7 +37,7 @@ function partOf(b: Block | undefined, text: string, shown: Set<string>): string 
   const isUnder = isStatusUnder(b) && b.buttons.some(x => shown.has(x.label))
   if (b.feedback?.text === text && isUnder) return 'the status under the buttons'
   if (b.feedback?.text === text || b.heldLine?.text === text) return 'the status'
-  if (b.settled?.label === text) return 'the settled label'
+  if (b.settled?.label === text || b.settled?.labelMark === text) return 'the settled label'
   if (b.buttons.some(x => x.label === text)) return 'the button'
   return b.title.startsWith(stem(text)) ? 'the title' : 'the line'
 }

@@ -28,7 +28,7 @@ import {
   TEXT_PILL_PAD_X_PT,
   WIDEST_AGES,
 } from '../../core/view/layout'
-import { RESPONSE_ARROW, RESPONSE_ARROW_D, RESPONSE_NAME, responseLine } from '../../core/view/response'
+import { RESPONSE_ARROW, RESPONSE_ARROW_D, RESPONSE_NAME, responseLine, resultWordsPt } from '../../core/view/response'
 import {
   BUTTON_LABEL,
   DARK_TONES,
@@ -138,7 +138,7 @@ export function buildForma(): string {
   ].join('\n')
 }
 
-const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from', 'undo'] as const)
+const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
   .filter(part => !isSteppedIn(part, 'answers'))
   .map(part => `part == "${part}"`)
   .join(' or ')
@@ -249,6 +249,7 @@ export async function prepareClient(): Promise<void> {
     `fn buttonWeight(): number = ${BUTTON_LABEL.weight}`,
     `fn quietLabelInk(): string = "ink.${BUTTON_LABEL.quietLevel}"`,
     `fn responseLead(): string = ${JSON.stringify(responseLine(''))}`,
+    `fn resultWords(line: string): number = line.startsWith(responseLead()) ? ${resultWordsPt(responseLine(''))} : ${resultWordsPt('')}`,
     `fn responseName(): string = ${JSON.stringify(RESPONSE_NAME)}`,
     `fn responseArrow(): string = ${JSON.stringify(RESPONSE_ARROW_D)}`,
     `fn responseStroke(): number = ${RESPONSE_ARROW.stroke}`,

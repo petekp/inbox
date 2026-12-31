@@ -1,5 +1,5 @@
 import { isSteppedIn, partPt } from '../../core/view/row-parts'
-import type { Connector, RowPart } from '../../core/view/row-parts'
+import type { Connector, LowerPart, RowPart } from '../../core/view/row-parts'
 
 /**
  * The attributes of a part of an open row drawn `partGap` under the part `above`: its name, and that gap as its top
@@ -7,12 +7,12 @@ import type { Connector, RowPart } from '../../core/view/row-parts'
  * row's height grows smoothly when the panel mounts. It is inline, so no rule in the tab's CSS outranks it. A part that
  * `isSteppedIn` names on a row with `connector` also takes `data-stepped-in`.
  */
-export const partAttrs = (above: RowPart, part: Exclude<RowPart, 'title'>, connector: Connector = null) => {
+export const partAttrs = (above: RowPart, part: LowerPart, connector: Connector = null) => {
   const gap = `${partPt(above, part)}px`
 
   return {
     'data-part': part,
-    ...(isSteppedIn(part, connector) ? { 'data-stepped-in': '' } : {}),
+    ...(part !== 'undo' && isSteppedIn(part, connector) ? { 'data-stepped-in': '' } : {}),
     style: { '--above': gap, paddingTop: gap },
   }
 }
