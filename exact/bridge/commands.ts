@@ -11,6 +11,7 @@ import {
   reconcileLocalPressReceipt,
 } from './local-sessions'
 import { resolveScopedAction } from './scoped-actions'
+import { pressedOn } from './page-visits'
 import { publishPutAway, resolvePutAway } from './project-list'
 import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from './resume-all'
 import { noteSessionPress } from './sessions-read'
@@ -364,6 +365,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
 export function submitPress(input: unknown): Promise<Receipt> {
   const request = readPressRequest(input)
   const session = request.session
+  if (session) pressedOn(session, Date.now())
   const target = session ? resolveScopedAction(request.key, session) : undefined
   const publishNoted = () => publish(request).finally(noteSessionPress)
   if (target) return publications.run(target.catalogId, publishNoted)

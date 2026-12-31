@@ -7,6 +7,8 @@ import type { Result } from '../app.contract'
 import type { SavedReceipt } from '../bridge/receipt-store'
 import { isFinalState } from '../client-view'
 import { startFixture, type FixtureFetch } from '../tests/fixture-server'
+import type { BrowserContext, Locator, Page } from './browser-page'
+import { checkHeldReplies } from './held-replies-check'
 import { missingCompilerTool } from './missing-tools'
 import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
 import { prepareClient } from './prepare-client'
@@ -20,6 +22,7 @@ const WAITING_NOTE = 'This sends once your last press goes through.'
 const UNSENT_NOTE = 'Your reply wasn’t sent.'
 const NOTE_LIMIT_MS = 5_000
 const UNASKED_SEND_WAIT_MS = 2_000
+const WIDE_WINDOW = { width: 1280, height: 800 }
 const LOW_WINDOW = { width: 390, height: 320 }
 const SCROLL_WAIT_MS = 1_000
 const REST = { stillMs: 300, limitMs: 10_000 }
@@ -28,37 +31,7 @@ const BUILD_LIMIT_MS = 10 * 60_000
 const PAGE_LIMIT_MS = 120_000
 const RECEIPT_LIMIT_MS = 45_000
 
-type Locator = {
-  click: () => Promise<void>
-  evaluate: <Given, Result>(work: (element: Element, given: Given) => Promise<Result>, given: Given) => Promise<Result>
-  filter: (options: { hasText: string }) => Locator
-  getAttribute: (name: string) => Promise<string | null>
-  getByRole: (role: string, options: { name: string; exact: boolean }) => Locator
-  getByTestId: (id: RegExp) => Locator
-  inputValue: () => Promise<string>
-  press: (key: string) => Promise<void>
-  pressSequentially: (text: string) => Promise<void>
-}
 type Press = 'click' | 'Enter'
-type Page = {
-  getByTestId: (id: string | RegExp) => Locator
-  goto: (url: string) => Promise<unknown>
-  locator: (selector: string) => { innerText: () => Promise<string> }
-  on: (event: 'pageerror', listener: (error: Error) => void) => void
-  setDefaultTimeout: (ms: number) => void
-  setViewportSize: (size: typeof LOW_WINDOW) => Promise<void>
-}
-type Route = {
-  request: () => { url: () => string }
-  abort: () => Promise<void>
-  continue: () => Promise<void>
-  fulfill: (answer: { json: Result<'press'> }) => Promise<void>
-}
-type BrowserContext = {
-  addCookies: (cookies: { name: string; value: string; url: string }[]) => Promise<void>
-  newPage: () => Promise<Page>
-  route: (pattern: string, handler: (route: Route) => Promise<void>) => Promise<void>
-}
 type Browser = {
   browser: { close: () => Promise<void> }
   newContext: (options: { serviceWorkers: 'block' }) => Promise<BrowserContext>
@@ -220,15 +193,20 @@ async function clickAtRest(target: Locator): Promise<void> {
 async function typeReply(page: Page, origin: string, rowTitle: string, text: string): Promise<Locator> {
   await page.goto(origin)
   await page.getByTestId('tab-asks').click()
-  const row = page.getByTestId(/^row-/).filter({ hasText: rowTitle })
-  const title = row.getByTestId(/^select-/)
-  if ((await title.getAttribute('aria-expanded')) !== 'true') await title.click()
-  await clickAtRest(row.getByRole('button', { name: 'Reply', exact: true }))
+  const row = await openReply(page, /^row-/, rowTitle)
   const field = page.getByTestId('reply-asks')
   await field.pressSequentially(text)
   const typed = await field.inputValue()
   if (typed !== text)
     throw new Error(`The reply field holds ${JSON.stringify(typed)} after ${JSON.stringify(text)} was typed.`)
+  return row
+}
+
+async function openReply(page: Page, rowIds: RegExp, rowTitle: string): Promise<Locator> {
+  const row = page.getByTestId(rowIds).filter({ hasText: rowTitle })
+  const title = row.getByTestId(/^select-/)
+  if ((await title.getAttribute('aria-expanded')) !== 'true') await title.click()
+  await clickAtRest(row.getByRole('button', { name: 'Reply', exact: true }))
   return row
 }
 
@@ -371,11 +349,11 @@ async function checkSend(): Promise<void> {
     ask.actions.some(action => action.input && action.label === 'Reply'),
   )
   if (!row || !quickRow) throw new Error('The made-up session has fewer than two rows with a Reply button.')
-  const [editedRow, sentRow, unconfirmedRow, cancelledRow] = otherRows.filter(ask =>
+  const [editedRow, sentRow, unconfirmedRow, cancelledRow, ownRow, renamedRow] = otherRows.filter(ask =>
     ask.actions.some(action => action.label === 'Explain'),
   )
-  if (!editedRow || !sentRow || !unconfirmedRow || !cancelledRow)
-    throw new Error('The made-up session has fewer than four more rows with a Reply and an Explain button.')
+  if (!editedRow || !sentRow || !unconfirmedRow || !cancelledRow || !ownRow || !renamedRow)
+    throw new Error('The made-up session has fewer than six more rows with a Reply and an Explain button.')
 
   await buildFor(fixture.origin, dist, join(work, 'build.log'))
 
@@ -426,6 +404,17 @@ async function checkSend(): Promise<void> {
       PAGE_LIMIT_MS,
       'Keeping a reply behind a cancelled press',
       checkWaitingReplyStays(page, fixture.origin, cancelledRow, receipts, helper, 'cancelled'),
+    )
+    await within(
+      PAGE_LIMIT_MS,
+      'Telling the helper which replies are open',
+      checkHeldReplies(context, fixture, { own: ownRow, other: renamedRow }, async (id, rowIds, title) => {
+        await page.setViewportSize(WIDE_WINDOW)
+        await page.goto(fixture.origin)
+        await page.getByTestId(`rail-${id}`).click()
+        await openReply(page, rowIds, title)
+        await page.getByTestId('reply-asks').fill(QUICK_REPLY)
+      }),
     )
   } catch (error) {
     const shown = await within(5_000, 'Reading the page', page.locator('body').innerText()).catch(String)
