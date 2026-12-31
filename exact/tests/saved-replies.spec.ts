@@ -67,6 +67,12 @@ test('a goal opened and left as it was is not listed, and one typed back after a
   ).toEqual(['goal unsent: Ship A', 'goal sent: Ship B'])
 })
 
+test('a goal on its way is listed only when its delivery is stuck', () => {
+  const sentGoal = { drafts: [draft('goal', 'Ship A')], sent: [sentReply('goal', 'Ship A')] }
+  expect(linesOf(sentGoal)).toEqual([])
+  expect(linesOf({ ...sentGoal, isDeliveryStuck: true })).toEqual(['goal sent: Ship A'])
+})
+
 test('words on a row that settled stay listed, unless the row itself shows them as the reply that closed it', () => {
   const settled = [
     { id: 'q1', feedback: 'Closed by the agent' },

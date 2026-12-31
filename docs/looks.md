@@ -22,6 +22,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [Shared modules](looks/files-shared.md)
 - [Shared modules for the ledger](looks/files-shared-ledger.md)
 - [Shared modules for the Status](looks/files-shared-status.md)
+- [Shared modules for presses](looks/files-shared-presses.md)
 - [Shared modules for PRs](looks/files-shared-prs.md)
 - [Shared modules for Herdr](looks/files-shared-herdr.md)
 - [Shared modules for scoped inboxes](looks/files-shared-scoped.md)

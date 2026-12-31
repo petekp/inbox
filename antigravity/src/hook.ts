@@ -11,6 +11,7 @@ import { delegatesInHerdr } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
+import { hookPrRead } from '../../core/runtime/hook-pr-read'
 import { isTabOpen } from '../../core/runtime/mcp-tab'
 import { typedSinceTurn } from '../../core/domain/presence'
 import { givePressedBefore, pressedBeforeRead, queuedBefore } from '../../core/runtime/pressed-before-typed'
@@ -205,6 +206,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
       const store = agyStore.sessionStore(dir, root, now, async () => undefined)
       const held = {
         ...store,
+        refreshPrs: hookPrRead({ ...store, now }, deps.run),
         commands: lockedCommandStore(dir, root, now),
         newId: randomUUID,
         settleWindowMs: SETTLED_MS,

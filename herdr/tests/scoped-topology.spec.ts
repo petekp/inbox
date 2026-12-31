@@ -4,7 +4,7 @@ import { DOT } from '../../core/view/rows'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { buildSessionTree, sessionModeOf } from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { drawScopedScreen } from '../src/draw-scoped'
+import { drawCoordinatorRows } from '../src/draw-coordinator'
 import { HerdrProvider } from '../src/herdr-provider'
 import { RowClock } from '../src/row-clock'
 
@@ -221,13 +221,11 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
     summaries: [meta, dom, workerSummary],
     scope: { kind: 'fleet', rootKey: meta.sessionKey },
   })
-  const drawn = drawScopedScreen({
-    view,
-    tab: 'needsYou',
-    selectedKey: null,
-    clock: new RowClock(now),
-    lookup: k => provider.entryOf(k),
-  })
+  const drawn = drawCoordinatorRows(
+    { view, selectedKey: null, expandedFolds: new Set(), clock: new RowClock(now), lookup: k => provider.entryOf(k) },
+    meta.sessionKey,
+    'needsYou',
+  )
   const row = drawn.blocks.find(b => b.kind === 'row')
   expect(row?.kind === 'row' ? row.source : null).toBeUndefined()
   expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain(`From Worker${DOT}m2`)
@@ -358,25 +356,19 @@ test('an open row of another session names it on its From line, with no Go there
   }
 
   const view = buildScopedView({ summaries: [meta, dom, wrk], scope: { kind: 'fleet', rootKey: meta.sessionKey } })
-  const asksDraw = drawScopedScreen({
-    view,
-    tab: 'needsYou',
-    selectedKey: null,
-    clock: new RowClock(now),
-    lookup: k => provider.entryOf(k),
-  })
+  const drawOn = (tab: 'needsYou' | 'findings' | 'prs') =>
+    drawCoordinatorRows(
+      { view, selectedKey: null, expandedFolds: new Set(), clock: new RowClock(now), lookup: k => provider.entryOf(k) },
+      meta.sessionKey,
+      tab,
+    )
+  const asksDraw = drawOn('needsYou')
   const askRow = asksDraw.blocks.find(b => b.kind === 'row')
   expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Dismiss'])
   const askFrom = askRow?.kind === 'row' ? askRow.body.find(l => l.from)?.from : undefined
   expect([askFrom?.name, askFrom?.origin]).toEqual(['Worker', null])
 
-  const findsDraw = drawScopedScreen({
-    view,
-    tab: 'findings',
-    selectedKey: null,
-    clock: new RowClock(now),
-    lookup: k => provider.entryOf(k),
-  })
+  const findsDraw = drawOn('findings')
   const findRow = findsDraw.blocks.find(b => b.kind === 'row')
   expect(findRow?.kind === 'row' ? findRow.mark : null).toEqual({ text: '▲', tone: 'issue', isRunning: false })
   expect(findRow?.kind === 'row' ? findRow.source : null).toBeUndefined()
@@ -390,13 +382,7 @@ test('an open row of another session names it on its From line, with no Go there
     ['Dismiss', 'x'],
   ])
 
-  const prsDraw = drawScopedScreen({
-    view,
-    tab: 'prs',
-    selectedKey: null,
-    clock: new RowClock(now),
-    lookup: k => provider.entryOf(k),
-  })
+  const prsDraw = drawOn('prs')
   const prButtonsOf = (title: string) => {
     const block = prsDraw.blocks.find(b => b.kind === 'pr' && b.title === title)
     return block?.kind === 'pr' ? block.buttons.map(b => [b.label, b.hotkey ?? null]) : []

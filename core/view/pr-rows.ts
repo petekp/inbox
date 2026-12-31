@@ -47,6 +47,21 @@ export function prMarkId(ref: string): string {
   return `pr:${ref}`
 }
 
+const PR_ROW = /^pr:(\S+[#!]\d+)$/
+const PART_ROW = /^(\S+[#!]\d+) (thread|check) (.+)$/s
+
+/**
+ * The PR of a row id that `prMarkId`, `threadRowId` or `checkRowId` made, with the comment's id or the check's
+ * `checkKey` as `key`. Null for any other row, the tab's own rows included.
+ */
+export function prRowOf(id: string): { ref: string; part?: 'thread' | 'check'; key?: string } | null {
+  const own = PR_ROW.exec(id)?.[1]
+  if (own !== undefined) return { ref: own }
+  const [, ref, part, key] = PART_ROW.exec(id) ?? []
+
+  return ref !== undefined && (part === 'thread' || part === 'check') ? { ref, part, key } : null
+}
+
 /**
  * Whether a PR block draws its last press. Re-run records its result on the block as well as on the check's row, since
  * the fetch after a re-run drops the row once the run is running. While a check row of the block still holds that

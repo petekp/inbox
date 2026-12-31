@@ -253,12 +253,14 @@ shape ProjectLine
   opens: string
   rows: Row[]
 
+// `id` names the block that draws the suggestion. `drawGoals` in `exact/client-goal-blocks.ts` hands it on to the goal it becomes.
 shape SuggestedGoals
+  id: string
+  nameId: string
   label: string
   text: string
   evidence: string
-  stepMark: string
-  steps: string[]
+  steps: StatusLine[]
   actions: StatusAction[]
   othersLabel: string
   others: StatusAction[]
@@ -305,6 +307,8 @@ shape Inbox
   sendLabel: string
   discardLabel: string
   statusGoalHint: string
+  statusGoalId: string
+  statusNameId: string
   statusGoalKey: string
   statusSubmitLabel: string
   statusLabel: string
@@ -353,6 +357,8 @@ fn rowVersionOf(rows: Row[], id: string): string = match first(rows.filter(r => 
 fn rowTitleOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.title, case none => "" }
 fn listedRows(inbox: Inbox): Row[] = inbox.projects.map(p => p.rows).flat()
 fn rowsIn(inbox: Inbox): Row[] = inbox.asks.concat(inbox.findings).concat(listedRows(inbox))
+// A page of several sessions, or of one outside Herdr, gives its own rows scoped ids. Any other page has them only on listed rows of other sessions, which its agent never gets.
+fn holdsScopedRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings).filter(r => r.id.startsWith("scoped")).length > 0 and rowsIn(inbox).filter(r => r.id == id).length > 0
 fn replyKey(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.key, case none => replyAction(rowsIn(inbox), id) }
 fn replyAction(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => match first(r.actions.filter(a => a.input)) { case some(a) => a.key, case none => "" }, case none => "" }
 
@@ -522,9 +528,11 @@ shape ReplyPlan
   lines: SavedReplyLine[]
   sessions: string[]
 
+// `typedGoals` holds the typed goals whose send is not over, also once another press on the goal came after them.
 shape Recovery
   revision: number
   queued: QueuedReply[]
+  typedGoals: QueuedReply[]
   ready: bool
   hasOthers: bool
   id: string

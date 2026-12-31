@@ -349,10 +349,10 @@ async function checkSend(): Promise<void> {
     ask.actions.some(action => action.input && action.label === 'Reply'),
   )
   if (!row || !quickRow) throw new Error('The made-up session has fewer than two rows with a Reply button.')
-  const [editedRow, sentRow, unconfirmedRow, cancelledRow, ownRow, renamedRow] = otherRows.filter(ask =>
+  const [editedRow, sentRow, unconfirmedRow, cancelledRow, ownRow, otherRow] = otherRows.filter(ask =>
     ask.actions.some(action => action.label === 'Explain'),
   )
-  if (!editedRow || !sentRow || !unconfirmedRow || !cancelledRow || !ownRow || !renamedRow)
+  if (!editedRow || !sentRow || !unconfirmedRow || !cancelledRow || !ownRow || !otherRow)
     throw new Error('The made-up session has fewer than six more rows with a Reply and an Explain button.')
 
   await buildFor(fixture.origin, dist, join(work, 'build.log'))
@@ -408,13 +408,22 @@ async function checkSend(): Promise<void> {
     await within(
       PAGE_LIMIT_MS,
       'Telling the helper which replies are open',
-      checkHeldReplies(context, fixture, { own: ownRow, other: renamedRow }, async (id, rowIds, title) => {
-        await page.setViewportSize(WIDE_WINDOW)
-        await page.goto(fixture.origin)
-        await page.getByTestId(`rail-${id}`).click()
-        await openReply(page, rowIds, title)
-        await page.getByTestId('reply-asks').fill(QUICK_REPLY)
-      }),
+      checkHeldReplies(
+        context,
+        fixture,
+        { own: ownRow, other: otherRow },
+        {
+          open: async id => {
+            await page.setViewportSize(WIDE_WINDOW)
+            await page.goto(fixture.origin)
+            await page.getByTestId(`rail-${id}`).click()
+          },
+          type: async (rowIds, title) => {
+            await openReply(page, rowIds, title)
+            await page.getByTestId('reply-asks').fill(QUICK_REPLY)
+          },
+        },
+      ),
     )
   } catch (error) {
     const shown = await within(5_000, 'Reading the page', page.locator('body').innerText()).catch(String)

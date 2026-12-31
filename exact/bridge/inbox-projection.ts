@@ -133,6 +133,7 @@ export async function projectInbox(
     source.isSendHeld === true,
     namesAnother ? (source.others?.readNamed() ?? null) : null,
   )
+  const { overview } = state.ledger
   const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   const hasEmptyTab =
     statusEmpty !== null ||
@@ -241,7 +242,13 @@ export async function projectInbox(
         { statusPage: view.statusPage, steps: prLines.page },
         {
           folds: preferences.folds,
-          command: { binding, version: versions.get('goal') ?? '', allowed, actions: remoteActions },
+          command: {
+            binding,
+            version: versions.get('goal') ?? '',
+            goalSetAt: [overview?.goal?.setAt ?? null, overview?.undoneGoals?.at(-1)?.setAt ?? null],
+            allowed,
+            actions: remoteActions,
+          },
           resume,
           choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
           prKeys: prLines.keys,

@@ -17,7 +17,7 @@ import { rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { stopResumeLine } from '../../core/view/scoped-resume'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
-import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
+import type { BodyLine, Field, RowBlock } from './blocks'
 import { button, commandLine } from './blocks'
 import { answerButtonId, fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
@@ -101,11 +101,11 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 }
 
 /**
- * An ask's row as the Asks tab, the Status tree and All draw it: selecting it opens its command, its context, the
- * session it came from, its answers, each with its note, and its buttons, and pressing it again collapses it.
- * `context` is that session's goal, which the Status tree leaves to the session the row hangs under. A row on All, and
- * a project's question on an empty tab, has `card`: `source` is the line under its title, which stays while the row is
- * open when it `isPlainSource`, and `isOwn` leaves out the "From" line of a row whose session the page names above it.
+ * An ask's row as the Asks tab and All draw it: selecting it opens its command, its context, the session it came from,
+ * its answers, each with its note, and its buttons, and pressing it again collapses it. `context` is that session's
+ * goal. A row on All, and a project's question on an empty tab, has `card`: `source` is the line under its title, which
+ * stays while the row is open when it `isPlainSource`, and `isOwn` leaves out the "From" line of a row whose session
+ * the page names above it.
  */
 export function askRowBlock(
   row: ScopedAskRow,
@@ -120,8 +120,6 @@ export function askRowBlock(
     group?: ScopedGroup
     opens?: SessionKey
     context: string | null
-    depth?: number
-    tree?: TreeStroke[]
   },
 ): RowBlock {
   const { ui, isSelected, entry, card } = o
@@ -172,8 +170,7 @@ export function askRowBlock(
   return {
     kind: 'row',
     id: blockId,
-    depth: o.depth ?? 0,
-    ...(o.tree ? { tree: o.tree } : {}),
+    depth: 0,
     mark: scopedAskMark(row),
     title: row.ask.title,
     age: o.age,

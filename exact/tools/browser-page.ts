@@ -21,12 +21,16 @@ export type Page = {
   setDefaultTimeout: (ms: number) => void
   setViewportSize: (size: { width: number; height: number }) => Promise<void>
 }
+type Answer = { json: () => Promise<unknown> }
 type Route = {
   request: () => { url: () => string; postDataJSON: () => unknown }
-  fetch: () => Promise<{ json: () => Promise<unknown> }>
+  fetch: () => Promise<Answer>
   abort: () => Promise<void>
   continue: () => Promise<void>
-  fulfill: (answer: { json: Result<'press'> | Result<'loadInbox'> }) => Promise<void>
+  fulfill: (answer: {
+    response?: Answer
+    json: Result<'press'> | Omit<Result<'loadInbox'>, 'projects'>
+  }) => Promise<void>
 }
 export type BrowserContext = {
   addCookies: (cookies: { name: string; value: string; url: string }[]) => Promise<void>

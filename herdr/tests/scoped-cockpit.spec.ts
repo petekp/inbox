@@ -3,10 +3,8 @@ import { expect, test } from 'bun:test'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ScopedView } from '../../core/view/scoped-view'
 import { drawAllScreen } from '../src/draw-all'
-import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
 import { RowClock } from '../src/row-clock'
-import { openPanel } from './gpui-stand-in'
 
 const CLAUDE_CODE = { program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }
 
@@ -230,104 +228,4 @@ test('HerdrProvider resolves named single-session tab ahead of stale OSC title, 
   expect(provider.entryOf('herdr:local:s-beside-codex')?.name).toBe('Write the guide')
   expect(provider.entryOf('herdr:local:s-shared-1')?.name).toBe('Task One')
   expect(provider.entryOf('herdr:local:s-shared-2')?.name).toBe('Task Two')
-})
-
-test('Quiet status fold collapses idle sessions behind Quiet N and toggles via scoped-quiet-toggle', async () => {
-  const now = 1_700_000_000_000
-  const quietView: ScopedView = {
-    scope: { kind: 'all' },
-    isMultiSession: true,
-    marksChildStatusSeen: false,
-    canSayNothingNeeded: true,
-    degradedSources: [],
-    unreadSessions: 0,
-    terminals: [],
-    counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 1, waiting: 0 },
-    elsewhereAsks: 0,
-    settled: { asks: [], findings: [] },
-    status: {
-      nodes: [
-        {
-          sessionKey: 'herdr:local:active',
-          sessionName: '✳ Active coordinator session',
-          shownAgent: null,
-          host: 'local',
-          project: null,
-          repo: null,
-          steps: [],
-          writtenAt: now,
-          depth: 0,
-          role: 'coordinator',
-          hasCoordinatorLabel: true,
-          state: 'running',
-          isWorking: true,
-          goal: 'Ship UI polish',
-          head: null,
-          orphanedUnder: null,
-          isUnread: false,
-          delegates: [],
-          asks: [],
-          children: [],
-        },
-        {
-          sessionKey: 'herdr:local:quiet',
-          sessionName: 'Quiet session',
-          shownAgent: null,
-          host: 'local',
-          project: null,
-          repo: null,
-          steps: [],
-          writtenAt: now,
-          depth: 0,
-          role: 'standalone',
-          state: 'idle',
-          isWorking: false,
-          goal: null,
-          head: null,
-          orphanedUnder: null,
-          isUnread: false,
-          delegates: [],
-          asks: [],
-          children: [],
-        },
-      ],
-    },
-    asks: [],
-    findings: [],
-    prs: [],
-    chips: [],
-  }
-
-  const collapsedStatus = drawScopedScreen({
-    view: quietView,
-    tab: 'overview',
-    selectedKey: null,
-    showQuietStatus: false,
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
-  const activeNodeBlock = collapsedStatus.blocks.find(b => b.id === 'scoped-node herdr:local:active')
-  expect(activeNodeBlock?.kind === 'status' ? activeNodeBlock.name : '').toBe('Active')
-  expect(activeNodeBlock?.kind === 'status' ? activeNodeBlock.under.map(u => u.text) : []).toEqual(['Ship UI polish'])
-  const quietHeading = collapsedStatus.blocks.find(b => b.id === 'scoped-quiet')
-  expect(quietHeading?.kind === 'heading' ? [quietHeading.text, quietHeading.count] : []).toEqual(['Quiet', 1])
-  expect(collapsedStatus.blocks.some(b => b.id === 'scoped-node herdr:local:quiet')).toBe(false)
-
-  const expandedStatus = drawScopedScreen({
-    view: quietView,
-    tab: 'overview',
-    selectedKey: null,
-    showQuietStatus: true,
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
-  expect(expandedStatus.blocks.some(b => b.id === 'scoped-node herdr:local:quiet')).toBe(true)
-
-  const quietBtn = quietHeading?.kind === 'heading' ? quietHeading.buttons[0] : undefined
-  expect(quietBtn?.id).toBe('scoped-quiet-toggle')
-  const panel = await openPanel()
-  expect(panel.panel.scopes.all.expandedFolds.has('scoped-quiet')).toBe(false)
-  if (quietBtn === undefined) throw new Error('Missing the Quiet fold button')
-  panel.panel.scopes.all.handleButton(quietBtn, panel.panel.scopes.all.drawn, panel.cx as never)
-  expect(panel.panel.scopes.all.expandedFolds.has('scoped-quiet')).toBe(true)
 })

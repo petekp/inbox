@@ -5,45 +5,83 @@ import type { BrowserContext } from './browser-page'
 const POST_LIMIT_MS = 20_000
 
 type Ask = { id: string; title: string }
+type Inbox = Result<'loadInbox'>
 type ViewerPost = { session: string; replies: string[]; drafted: string[] }
 
+const withoutAsk = (view: Inbox, title: string): Inbox => ({
+  ...view,
+  asks: view.asks.filter(row => row.title !== title),
+  askGroups: view.askGroups.map(group => ({ ...group, rows: group.rows.filter(row => row.title !== title) })),
+})
+
+const withScopedId = (view: Inbox, { id }: Ask): Inbox =>
+  JSON.parse(JSON.stringify(view).replaceAll(`"${id}"`, `"scoped:${id}"`))
+
+const withAskOfOther = (view: Inbox, title: string) => {
+  const line: Inbox['projects'][number] = {
+    ...{ id: 'elsewhere', name: 'Elsewhere', owner: '', label: 'Elsewhere', words: '', mark: '', markColor: '' },
+    ...{ line: [], isQuiet: false, startsGroup: false, isOneLine: false, opens: '' },
+    rows: view.asks.filter(row => row.title === title),
+  }
+
+  return { ...withoutAsk(view, title), projects: [{ version: 'elsewhere', line }] }
+}
+
+/** Opens the page of an id, and types a reply there on the row with a title, among those whose test id matches. */
+type Acts = { open: (id: string) => Promise<unknown>; type: (rowIds: RegExp, title: string) => Promise<unknown> }
+
 /**
- * Checks which replies the page posts to `/api/viewer`. A page of several sessions posts those on its rows. A
- * session's own page posts the one on `own` and leaves out one on another session's row, whose id `other` gets here.
- * `type` opens the page of an id and types a reply on the row with a title, among those whose test id matches.
+ * Checks which replies the page posts to `/api/viewer`: those on the rows it lists. A session in Herdr gets none on
+ * another session's row.
  */
 export async function checkHeldReplies(
   context: BrowserContext,
   { session }: { session: string },
   { own, other }: { own: Ask; other: Ask },
-  type: (id: string, rowIds: RegExp, title: string) => Promise<unknown>,
+  { open, type }: Acts,
 ): Promise<void> {
-  let posts: ViewerPost[] = []
+  const posts: ViewerPost[] = []
+  let shown = (view: Inbox): Omit<Inbox, 'projects'> => view
+  let read: Inbox | null = null
   await context.route('**/api/viewer', route => {
     posts.push(route.request().postDataJSON() as ViewerPost)
     return route.continue()
   })
-  const heldAfterTyping = async (id: string, rowIds: RegExp, title: string): Promise<string[]> => {
-    await type(id, rowIds, title)
-    posts = []
+  await context.route('**/api/view', async route => {
+    const response = await route.fetch()
+    read = (await response.json()) as Inbox
+    return route.fulfill({ response, json: shown(read) })
+  })
+  const idOnPage = ({ title }: Ask): string => read?.asks.find(row => row.title === title)?.id ?? title
+  const waitForPost = async (page: string, id: string, has: () => string[], lacks = ''): Promise<string[]> => {
+    let held: string[] = []
     for (const end = Date.now() + POST_LIMIT_MS; Date.now() < end; await Bun.sleep(50)) {
-      const post = posts.find(p => p.session === id)
-      if (post) return [...post.replies, ...post.drafted]
+      const post = posts.findLast(p => p.session === id)
+      held = post ? [...post.replies, ...post.drafted] : []
+      if (has().every(row => held.includes(row)) && !held.includes(lacks)) return held
     }
-    throw new Error(`The page of ${id} posted nothing to /api/viewer in ${POST_LIMIT_MS / 1000} s.`)
+    const wanted = [`those on ${has().join(', ')}`, ...(lacks ? [`none on ${lacks}`] : [])].join(' and ')
+    throw new Error(`${page} should post its replies, ${wanted}. Its last post had ${held.join(', ')}.`)
   }
 
-  const onAll = await heldAfterTyping(SCOPE_ALL_ID, /^row-scoped/, own.title)
-  if (onAll.length === 0 || !onAll.every(id => id.startsWith('scoped')))
-    throw new Error(`All sessions has a reply open, and the page posted ${JSON.stringify(onAll)}.`)
+  await open(SCOPE_ALL_ID)
+  await type(/^row-scoped/, own.title)
+  const onAll = await waitForPost('All sessions', SCOPE_ALL_ID, () => [idOnPage(own)])
+  const ownOnAll = idOnPage(own)
+  const rest = onAll.filter(id => id !== ownOnAll)
+  if (rest.length === 0)
+    throw new Error('All sessions has no other unsent reply, so a closed row cannot be told apart.')
+  shown = view => withoutAsk(view, own.title)
+  await waitForPost('All sessions, with a row closed elsewhere,', SCOPE_ALL_ID, () => rest, ownOnAll)
+  shown = view => view
+  await waitForPost('All sessions, with the row back,', SCOPE_ALL_ID, () => [ownOnAll])
 
-  await heldAfterTyping(session, /^row-/, own.title)
-  await context.route('**/api/view', async route => {
-    const view = JSON.stringify(await (await route.fetch()).json())
-    const renamed = view.replaceAll(`"${other.id}"`, `"scoped:elsewhere:${other.id}"`)
-    return route.fulfill({ json: JSON.parse(renamed) as Result<'loadInbox'> })
-  })
-  const onOwn = await heldAfterTyping(session, /^row-scoped:elsewhere/, other.title)
-  if (onOwn.length === 0 || !onOwn.every(id => id === own.id))
-    throw new Error(`A session has a reply on ${own.id}, and its page posted ${JSON.stringify(onOwn)}.`)
+  const scopedOther = `scoped:${other.id}`
+  shown = view => withScopedId(view, other)
+  await open(session)
+  await type(/^row-i/, own.title)
+  await type(/^row-scoped:i/, other.title)
+  await waitForPost('A session outside Herdr', session, () => [own.id, scopedOther])
+  shown = view => withAskOfOther(withScopedId(view, other), other.title)
+  await waitForPost('A session in Herdr', session, () => [own.id], scopedOther)
 }

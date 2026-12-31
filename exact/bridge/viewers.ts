@@ -11,12 +11,11 @@ export async function heartbeat(input: unknown) {
   const v = input as Record<string, unknown>
   if (typeof v.session !== 'string' || (!/^[a-f0-9]{64}$/.test(v.session) && !isScopeId(v.session)))
     throw new Error('Invalid session.')
-  if (isScopeId(v.session)) {
-    const hasReply = [v.replies, v.drafted].some(rows => Array.isArray(rows) && rows.length > 0)
-    if (typeof v.id === 'string' && (v.listActive === true || hasReply))
-      usedBy({ id: v.session, viewer: v.id }, Date.now())
+  const hasReply = [v.replies, v.drafted].some(rows => Array.isArray(rows) && rows.length > 0)
+  const isUsed = v.listActive === true || hasReply
+  if (typeof v.id === 'string' && isUsed) usedBy({ id: v.session, viewer: v.id }, Date.now())
+  if (isScopeId(v.session))
     return { enabled: false, generation: -1, sequence: -1, expiresAt: 0, hostNow: 0, released: true }
-  }
   const binding = await selectedBinding(v.session)
   const current = await currentView(0, binding, true)
   if (!current || process.env.INBOX_EXPERIMENTAL_PROTOCOL !== '2' || current.envelope.remoteProtocol !== 2)

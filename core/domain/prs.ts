@@ -247,6 +247,9 @@ function headGuard(pr: PrView, sha: string): string {
     : `Pass \`--match-head-commit ${sha}\` to \`gh pr merge\`, so GitHub refuses a newer head.`
 }
 
+/** The head commit that a message `prompts.merge` built names, or undefined when it names none. */
+export const headNamedIn = (message: string): string | undefined => / head commit was (\w+)\.\n/.exec(message)?.[1]
+
 export const prompts = {
   resolve: (pr: PrView) =>
     [

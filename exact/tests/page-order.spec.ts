@@ -1,6 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from 'bun:test'
-import type { SummaryAsk } from '../../core/domain/session-tree'
-import { ask, session } from '../../tests/scoped-sessions'
+import type { SessionSummary, SummaryAsk } from '../../core/domain/session-tree'
+import { ask, keyOf, session } from '../../tests/scoped-sessions'
+import { localCatalogId } from '../bridge/local-sessions'
 import { pressedOn, visitTo } from '../bridge/page-visits'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { heartbeat } from '../bridge/viewers'
@@ -15,16 +16,25 @@ afterEach(() => {
   setSystemTime()
 })
 
-function shownTo(viewer: string, sails: SummaryAsk[], anchors: SummaryAsk[], now: number): string[] {
+function shownOn(pageId: string, viewer: string, summaries: SessionSummary[], now: number): string[] {
   const { view } = projectScopedSnapshot({
-    scopeId: SCOPE_ALL_ID,
-    summaries: [session('Sails', null, { asks: sails }), session('Anchors', null, { asks: anchors })],
-    visit: visitTo({ id: SCOPE_ALL_ID, viewer }, now),
+    scopeId: pageId,
+    summaries,
+    idOfSessionKey: localCatalogId,
+    visit: visitTo({ id: pageId, viewer }, now),
     now,
   })
 
   return view.asks.map(row => row.title)
 }
+
+const shownTo = (viewer: string, sails: SummaryAsk[], anchors: SummaryAsk[], now: number): string[] =>
+  shownOn(
+    SCOPE_ALL_ID,
+    viewer,
+    [session('Sails', null, { asks: sails }), session('Anchors', null, { asks: anchors })],
+    now,
+  )
 
 test('no row moves as an agent’s turn starts or a question arrives, until the person comes back', () => {
   const older = [ask('older', 10)]
@@ -75,18 +85,24 @@ test('a page left on screen gets a new order once nobody has touched it for 10 m
   expect(pressed).toEqual(['newer', 'newest', 'older'])
 })
 
-test('no row moves under a person who types or has a reply open, however long it takes', async () => {
+const PAGES = [
+  { page: 'a page of several sessions', id: SCOPE_ALL_ID },
+  { page: 'the page of one session outside Herdr', id: localCatalogId(keyOf('Sails')) },
+]
+
+test.each(PAGES)('no row moves on $page under a person who types or has a reply open', async ({ id }) => {
   const typing = { replies: ['scoped:older'], drafted: ['scoped:older'], listActive: true }
   const quiet = { replies: [], drafted: [], listActive: false }
   const shownAfter = async (viewer: string, minutes: number, use: Record<string, unknown>) => {
-    const older = [ask('older', 10)]
-    shownTo(viewer, older, [], NOW)
+    const shown = (asks: SummaryAsk[], at: number) => shownOn(id, viewer, [session('Sails', null, { asks })], at)
+    const older = ask('older', 10)
+    shown([older], NOW)
     for (let at = 0; at < minutes * MINUTE; at += 15 * SECOND) {
       setSystemTime(NOW + at)
-      await heartbeat({ session: SCOPE_ALL_ID, id: viewer, ...use })
-      shownTo(viewer, older, [stopping('newest', 90)], NOW + at)
+      await heartbeat({ session: id, id: viewer, ...use }).catch(() => null)
+      shown([stopping('newest', 90), older], NOW + at)
     }
-    return shownTo(viewer, older, [stopping('newest', 90)], NOW + minutes * MINUTE)
+    return shown([stopping('newest', 90), older], NOW + minutes * MINUTE)
   }
 
   expect(await shownAfter('types', 25, typing)).toEqual(['older', 'newest'])
