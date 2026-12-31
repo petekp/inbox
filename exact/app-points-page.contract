@@ -159,8 +159,7 @@ members App
         pointsPressed = ""
         movePage("point-show", name, "", false)
       else if word == "ok"
-        pointsPressed = name
-        okPoint()
+        okPointNamed(name)
       else if word == "leave-field" and isPointTyping
         blur("points-comment")
         movePage("point-field", "", "", false)
@@ -182,7 +181,8 @@ members App
   action endPointsDown
     pointsDowns = 0
   action okPoint
-    let name = pointsPressed != "" ? pointsPressed : pointHereName
+    okPointNamed(pointsPressed != "" ? pointsPressed : pointHereName)
+  action okPointNamed(name: string)
     pointsPressed = ""
     match first(drawnPoints.points.filter(p => p.name == name and p.canOk))
       case some(p)

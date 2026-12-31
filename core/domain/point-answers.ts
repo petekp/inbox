@@ -52,7 +52,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 const isShare = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 1
 
-export const isPointSpot = (s: unknown): s is PointSpot =>
+const isPointSpot = (s: unknown): s is PointSpot =>
   isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true)
 
 const isPointAnswer = (a: unknown): a is PointAnswer =>
