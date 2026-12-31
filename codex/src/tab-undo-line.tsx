@@ -1,5 +1,7 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { LINE_LEADING_PT } from '../../core/view/layout'
-import type { SettledState } from '../../core/view/rows'
+import { resultWordsPt } from '../../core/view/response'
+import { settledLabel, type SettledState } from '../../core/view/rows'
 import { waitsForQuiet } from '../../core/view/timing'
 import type { InputKind } from '../../core/view/ui-controller-types'
 import { isUndoLeft } from './settle'
@@ -50,6 +52,43 @@ export function keepUndoLine(id: string, kept: Set<string>) {
   if (drawnRows.has(undoMotion(id))) kept.add(undoMotion(id))
 }
 
+/** Whether the result over `undoLine` starts a line of its own under the title, where `.parted` puts one that does not fit beside it. */
+function isResultUnderTitle(undoLine: HTMLElement): boolean {
+  const line = undoLine.parentElement?.querySelector('.settled-line')
+  const [title, result] = Array.from(line?.querySelectorAll<HTMLElement>('.part') ?? [])
+  if (title === undefined || result === undefined) return false
+
+  return result.offsetTop > title.offsetTop + title.offsetHeight / 2
+}
+
+/**
+ * Where the button starts from the title's edge: where the words of a result under the title start, or 0 for a result
+ * beside the title. While the button shows, only a new width changes it, so a label that changes never moves the button
+ * sideways.
+ */
+function useUndoStart(state: SettledState, isShown: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [isUnder, setIsUnder] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || !isShown) return
+    let width = -1
+    const place = () => {
+      const now = el.getBoundingClientRect().width
+      if (Math.abs(now - width) < 0.5) return
+      width = now
+      setIsUnder(isResultUnderTitle(el))
+    }
+    place()
+    const watch = new ResizeObserver(place)
+    watch.observe(el)
+
+    return () => watch.disconnect()
+  }, [isShown])
+
+  return { ref, start: isUnder ? resultWordsPt(settledLabel(state)) : 0 }
+}
+
 /** The line of settled row or PR `id`'s Undo or Cancel, or null once it is gone. A form that `isLeft` draws a still copy. */
 export function UndoLine({
   id,
@@ -65,15 +104,17 @@ export function UndoLine({
   onUndo: (by: InputKind) => void
 }) {
   const line = undoLines.get(id)
+  const place = useUndoStart(state, line !== undefined && line.look !== 'spent')
   if (!line) return null
   const { look, start } = line
   const { style, ...part } = partAttrs('titleStatus', 'undo')
 
   return (
     <div
+      ref={place.ref}
       class="undo-line"
       {...part}
-      style={{ ...style, paddingBottom: `${LINE_LEADING_PT}px` }}
+      style={{ ...style, paddingLeft: `${place.start}px`, paddingBottom: `${LINE_LEADING_PT}px` }}
       {...(isLeft ? {} : lineMotion(undoMotion(id)))}
     >
       <UndoButton

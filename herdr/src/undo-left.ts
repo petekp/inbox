@@ -1,27 +1,32 @@
 import { LINE_LEADING_PT } from '../../core/view/layout'
+import { resultWordsPt } from '../../core/view/response'
 import { partPt } from '../../core/view/row-parts'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { HOLD_MS } from './block-glide'
 import { isOpenRow } from './blocks'
 import type { Block, Button, RowBlock } from './blocks'
 import type { Sizes } from './heights'
-import { TIMED_H } from './paint-timer'
+import { BUTTON_H } from './paint-theme'
 
 /**
- * A row's Undo or Cancel that went while the row stays: the button as last drawn, when it has faded out, and when its
- * space starts to shut, or null while the row keeps the space (`RowBlock.settled.keepsUndoSpace`).
+ * A row's Undo or Cancel that went while the row stays: the button as last drawn, how far in the result's words started
+ * then, when it has faded out, and when its space starts to shut, or null while the row keeps the space (`RowBlock.settled.keepsUndoSpace`).
  */
-export type UndoLeft = { button: Button; fadedAt: number; shutsAt: number | null }
+export type UndoLeft = { button: Button; wordsAt: number; fadedAt: number; shutsAt: number | null }
 
 /** The space above a row's Undo or Cancel, under the row's result. */
 export const UNDO_GAP = partPt('titleStatus', 'undo')
 
 /** The height of the line a row's Undo or Cancel takes, with the space above it and under it. */
-export const UNDO_LINE_H = UNDO_GAP + TIMED_H + LINE_LEADING_PT
+export const UNDO_LINE_H = UNDO_GAP + BUTTON_H + LINE_LEADING_PT
 
 /** The Undo or Cancel of a settled row, which has a line of its own under the row's result. */
 export const undoOf = (r: RowBlock): Button | undefined =>
   r.settled === null ? undefined : r.buttons.find(b => b.runsOutAt !== undefined)
+
+/** How far in from its row's text the words of `r`'s result start, and its Undo or Cancel with them. */
+export const undoWordsAt = (r: RowBlock): number =>
+  r.settled === null ? 0 : resultWordsPt(r.settled.label, r.settled.labelMark)
 
 /** Whether the space of the button that left has begun to shut by `now`. */
 export const isUndoShut = (u: UndoLeft, now: number): boolean => u.shutsAt !== null && now >= u.shutsAt
@@ -44,12 +49,18 @@ export function stepUndoLeft(
     if (last.shutsAt === null) return isSpaceKept ? last : { ...last, shutsAt: Math.max(now, last.fadedAt) }
     return now < last.shutsAt + HEIGHT_SETTLE_MS ? last : null
   }
-  const button = was?.kind === 'row' ? undoOf(was) : undefined
+  if (was?.kind !== 'row') return null
+  const button = undoOf(was)
   if (button === undefined) return null
   const goneAt = button.isOut ? now : Math.min(now, button.runsOutAt ?? now)
   const fadedAt = Math.max(now, goneAt + HOLD_MS)
 
-  return { button: { ...button, isSpent: true }, fadedAt, shutsAt: isSpaceKept ? null : fadedAt }
+  return {
+    button: { ...button, isSpent: true },
+    wordsAt: undoWordsAt(was),
+    fadedAt,
+    shutsAt: isSpaceKept ? null : fadedAt,
+  }
 }
 
 export const undoLeftTimes = (u: UndoLeft | null): number[] =>

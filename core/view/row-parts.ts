@@ -18,8 +18,8 @@ import type { RowView } from './rows'
  * - `result`: a press's status under the buttons that were pressed.
  * - `copy`: the Codex tab's box to copy from when the clipboard failed.
  * A PR row's lines under its title, such as a comment and its reply, are `prText`, the line that names the session
- * a row came from is `from`, and the line of a settled row's Cancel or Undo, under its result, is `undo`. `rowParts`
- * lists none of them.
+ * a row came from is `from`, and the line of a settled row's Cancel or Undo, under its result, is `undo`, which starts
+ * where `core/view/response.ts:resultWordsPt` says. `rowParts` lists none of them.
  */
 export const ROW_PARTS = [
   'title',
@@ -40,7 +40,9 @@ export const ROW_PARTS = [
   'copy',
 ] as const
 
-export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'from' | 'undo'
+export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'from'
+/** A part that draws under another: any but the title, and a settled row's `undo`. */
+export type LowerPart = Exclude<RowPart, 'title'> | 'undo'
 
 /**
  * The parts of an open row that draw at the supporting text level of `core/view/tones.ts`: a dialog's command, the
@@ -63,7 +65,6 @@ const TITLE_LEVEL_PARTS: readonly RowPart[] = [
   'file',
   'prText',
   'from',
-  'undo',
 ]
 
 /**
@@ -117,7 +118,7 @@ const UNDER_TITLE = gap('inside')
 const UNDER_TEXT = gap('control', 1)
 
 /** The gap above each part, given the part above it. The title is always first, so nothing sits above it. */
-const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> = {
+const GAP_ABOVE: Record<LowerPart, (above: RowPart) => PartGap> = {
   titleStatus: () => UNDER_TITLE,
   command: () => UNDER_TITLE,
   holdsUp: () => UNDER_TITLE,
@@ -140,17 +141,17 @@ const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> 
 }
 
 /** The gap between two neighboring parts, `above` drawn directly over `below`. */
-export function partGap(above: RowPart, below: Exclude<RowPart, 'title'>): PartGap {
+export function partGap(above: RowPart, below: LowerPart): PartGap {
   return GAP_ABOVE[below](above)
 }
 
 /** The points Herdr, the Codex tab and desktop draw between two neighboring parts: the step of their gap. */
-export function partPt(above: RowPart, below: Exclude<RowPart, 'title'>): number {
+export function partPt(above: RowPart, below: LowerPart): number {
   return STEP_PT[partGap(above, below).step]
 }
 
 /** The blank rows between two neighboring parts in a look drawn in whole rows: none but in the docked terminal. */
-export function partRows(above: RowPart, below: Exclude<RowPart, 'title'>, isDocked: boolean): number {
+export function partRows(above: RowPart, below: LowerPart, isDocked: boolean): number {
   return isDocked ? partGap(above, below).rows : 0
 }
 
