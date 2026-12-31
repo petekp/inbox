@@ -48,7 +48,7 @@ function numberEl({ text, title, opening, open }: PrNumber, p: Paint, isInert: b
     })
 }
 
-/** The numbers at the right end of a Status line. One never wraps, and several wrap among themselves. */
+/** The numbers at the right end of a Status line. One never wraps, and several wrap in the room their label leaves. */
 export const numbersEl = (numbers: readonly PrNumber[], p: Paint, isInert: boolean): Element =>
   h_flex()
     .items_start()
@@ -56,7 +56,7 @@ export const numbersEl = (numbers: readonly PrNumber[], p: Paint, isInert: boole
     .when(numbers.length === 1, e => e.flex_none())
     .when(numbers.length > 1, e =>
       e
-        .min_w(0)
+        .flex_1()
         .flex_wrap()
         .justify_end()
         .gap_x(2 * FILL_PAD),

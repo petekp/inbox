@@ -394,7 +394,7 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
   takeTyped(next, isFreshOpen)
   const isVisible = document.visibilityState === 'visible'
   const events: UiEvent[] = [
-    ...(isFreshOpen ? [{ type: 'opened', isFirst: true } as const] : []),
+    ...(isFreshOpen ? [{ type: 'opened' } as const] : []),
     ...(isVisible === tabState.ui.isVisible ? [] : [{ type: 'visible', isVisible } as const]),
     { type: 'read', host: hostFacts(next) },
     ...appliedAnswers,
@@ -520,7 +520,9 @@ document.addEventListener(
     if (!tabState.isActive) return
     noteSight()
     if (document.visibilityState === 'hidden') saveTyped()
+    const { tab } = tabState.ui
     dispatch([{ type: 'visible', isVisible: document.visibilityState === 'visible' }], { isDrawn: false })
+    if (tabState.ui.tab !== tab) tabState.draw()
     void read()
   },
   { signal: instanceAbort.signal },

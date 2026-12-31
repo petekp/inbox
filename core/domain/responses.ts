@@ -1,5 +1,6 @@
 import type { Finding, Item, LastAction } from '../../types'
 import { isMessagePress, pressesOf } from './kept-presses'
+import { hasUnansweredPoint } from './point-answers'
 import { canonical } from './preconditions'
 import type { SummaryAsk } from './session-tree'
 import { shortHash } from './short-hash'
@@ -49,6 +50,24 @@ export function hasResponded(last: LastAction | undefined, entry: Item | Finding
   if (last === undefined || respondedAt(last) === null) return false
 
   return last.asked === undefined || entry === null || last.asked === askedOf(entry)
+}
+
+/** The presses that ask the agent about a row and leave its question to answer. */
+const ASKS_ABOUT_ROW: ReadonlySet<string> = new Set(['explain', 'compare', 'discuss'])
+
+/**
+ * Whether question or task `entry` needs nothing from the person for now: they answered it as it reads now, or their
+ * message about it is still on its way. An answer that failed, or that nothing says arrived, leaves it waiting, as does
+ * one for only some of its points.
+ */
+export function isAnswered(last: LastAction | undefined, entry: Item | null): boolean {
+  const press = pressesOf(last).find(isMessagePress)
+  if (press === undefined || !hasResponded(last, entry)) return false
+  const state = press.delivery?.state ?? 'arrived'
+  if (state === 'held' || state === 'queued') return true
+  const hasMoreToAnswer = entry !== null && hasUnansweredPoint(entry)
+
+  return state === 'arrived' && !ASKS_ABOUT_ROW.has(press.action) && !hasMoreToAnswer
 }
 
 /** `hasResponded` for a question, task or stop as another session's summary gives it. Resume is a stop's response. */

@@ -24,14 +24,13 @@ import { latestSessions, ownKeyIn, type SessionsRead } from './sessions-read'
 type Line = Result<'loadInbox'>['projects'][number]
 type Button = ScopedRow['actions'][number]
 
-/**
- * The person's projects as the empty tabs of one page list them. `isOverList` says that the page is one session's, so
- * the text over the list speaks of that session.
- */
-type PageProjects = { projects: Line[]; points: Result<'loadInbox'>['points']; isOverList: boolean }
+/** The person's projects as the empty tabs of one page list them. */
+type PageProjects = { projects: Line[]; points: Result<'loadInbox'>['points'] }
 
 /** The projects of a page, which are listed only once a tab of it turns out to be empty. */
 export type ProjectSource = {
+  /** Whether the page is one session's, so the text over the list speaks of that session. */
+  isOfSession: boolean
   /** Whether the person has a listed row open there, which stays also over a tab's own rows. */
   hasOpenRow: boolean
   /** Null while the sessions are not read. */
@@ -131,21 +130,16 @@ const settledRow = (shown: ScopedRow, undoButton: Button): ScopedRow => {
   }
 }
 
-const RESTING_MARKS = {
-  working: { text: '●', tone: 'working' },
-  idle: { text: '', tone: null },
-  done: { text: '✓', tone: 'muted' },
-} as const
-
-function markOf({ row, state }: ListedProject): { text: string; tone: Parameters<typeof toneColor>[0] } {
-  if (row) return row.is === 'agent' ? row.agent.mark : scopedAskMark(row.row)
-  return RESTING_MARKS[state === 'working' || state === 'done' ? state : 'idle']
+function markOf({ row, isOver }: ListedProject): { text: string; tone: Parameters<typeof toneColor>[0] } {
+  if (isOver) return { text: '', tone: null }
+  return row.is === 'agent' ? row.agent.mark : scopedAskMark(row.row)
 }
 
 /** `listedOn` for page `page`, ready to run. `pageKey` is the session the page is of, or null for All. */
 export async function projectsOnPage(read: Read, pageKey: SessionKey | null, page: ListPage, now = Date.now()) {
   const away = await bridgePutAway.read()
   return {
+    isOfSession: pageKey !== null,
     hasOpenRow: page.openRow !== '',
     list: () => listedOn(read, pageKey, page, away, now),
   } satisfies ProjectSource
@@ -171,7 +165,7 @@ function listedOn(
   const shown = shownBefore(page, now)
   const since = shown?.since ?? now
   const isSorting = shown === null || (!shown.isHeld && now - since < FIRST_READS_MS)
-  const { projects, gone } = projectList(view, pageKey ?? '', {
+  const { projects, gone } = projectList(view, pageKey, {
     last: shown?.projects,
     isSorting,
     inUse: new Set([...settling, ...(page.openRow ? [page.openRow] : [])]),
@@ -205,15 +199,13 @@ function listedOn(
       ...stopFeedbackOf(page.id, row),
     }
   }
-  const idOf = (key: SessionKey | null) => (key === null ? '' : key === pageKey ? page.id : read.idOfSessionKey(key))
-  const lines = projects.map((project, n): Line => {
-    const { id, name, owner, label, words, line, isQuiet, isOneLine, opens, row } = project
-    const isEnded = opens === null
+  const lines = projects.map((project): Line => {
+    const { id, name, label, words, row, isOver } = project
     const mark = markOf(project)
-    const shown = row?.is === 'ask' ? rowOf(row.row) : null
-    const isPutAwayNow = row !== null && settling.has(row.id)
+    const isPutAwayNow = settling.has(row.id)
     const rowShown = () => {
-      if (!row || !shown) return []
+      if (row.is === 'agent' || isOver) return []
+      const shown = rowOf(row.row)
       const button = putAwayButton(isPutAwayNow ? 'undo' : 'not-now', row, page, now)
       return [isPutAwayNow ? settledRow(shown, button) : withNotNow(shown, button)]
     }
@@ -221,22 +213,18 @@ function listedOn(
     return {
       id,
       name,
-      owner: owner ?? '',
       label,
       words,
       mark: mark.text,
       markColor: toneColor(mark.tone),
-      line: line?.isReached ? ['reached'] : [...(line?.steps ?? [])],
-      isQuiet: isQuiet || isEnded,
-      startsGroup: n > 0 && projects[n - 1]?.isQuiet !== isQuiet,
-      isOneLine,
-      opens: idOf(row?.is === 'agent' ? sessionOf(row) : opens),
+      isOver,
+      opens: row.is === 'agent' && !isOver ? read.idOfSessionKey(sessionOf(row)) : '',
       rows: rowShown(),
     }
   })
   registerScopedActions(actions)
 
-  return { projects: lines, points: joinedPoints(points), isOverList: pageKey !== null && lines.length > 0 }
+  return { projects: lines, points: joinedPoints(points) }
 }
 
 /** The projects for the page of the session a client opens by `page.id`. Only listing them reads the other sessions. */
@@ -251,7 +239,7 @@ export async function projectsForSession(
     return read && ownKey !== null ? listedOn(read, ownKey, page, away, Date.now()) : null
   }
 
-  return { hasOpenRow: page.openRow !== '', list }
+  return { isOfSession: true, hasOpenRow: page.openRow !== '', list }
 }
 
 export function resolvePutAway(key: string, pageId: string | undefined): Offer | undefined {

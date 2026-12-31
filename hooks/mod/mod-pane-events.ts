@@ -4,6 +4,7 @@ import { pressFold, pressTitle, toggleHelp } from './mod-pane-input'
 import { redraw } from './mod-drawn'
 import { showTab } from './mod-pane-open'
 import { forgetPaneBuilds } from './mod-pane-reuse'
+import { forgetSight, paneSeen, tabPressed } from './mod-pane-sight'
 import { type Mod, PANE } from './mod-ports'
 import { cancelUndoScroll, paneState, suspendUndoReveal } from './mod-state'
 import { focusHintFor, followUpPresses, paneHasKeys } from '../pane/pane-keys'
@@ -62,8 +63,10 @@ export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
     isPointer?: unknown
     isHelp?: unknown
     isRunning?: unknown
+    isInSight?: unknown
     isOnNote?: unknown
   } | null
+  if (data?.isInSight === true) return paneSeen(m)
   if (data?.isRunning === true) {
     if (paneState.runningClients.has(e.element)) return
     paneState.runningClients.add(e.element)
@@ -74,6 +77,7 @@ export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
     await m.sendUi([{ type: 'note-pointer', isOnNote: data.isOnNote }])
     return
   }
+  if (e.element === 'tabs') await tabPressed(m)
   await m.sendUi([{ type: 'list-input' }])
   if (data?.isPointer === true) return
   const shown = isShownTab(data?.tab) ? data.tab : null
@@ -114,6 +118,7 @@ export async function paneClosed(m: PaneEventCalls) {
   paneState.runningClients.clear()
   paneState.drawsTerminal = false
   paneState.isOpenWaiting = false
+  forgetSight()
   void m.syncLook(false)
   await m.sendUi([{ type: 'closed' }])
 }

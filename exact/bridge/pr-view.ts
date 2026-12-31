@@ -77,7 +77,7 @@ export function projectPrs(
     actions: readonly string[]
   },
   isSendHeld = false,
-  isOverList = false,
+  listsProjects = false,
 ) {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
   const controls = (actions: PrAction[], effect: Effect | null = null): Line['controls'] =>
@@ -289,7 +289,7 @@ export function projectPrs(
     place: 'session',
     drawn: view.prs.drawn.length,
     isFetchingPrs: source.isFetching === true,
-    isOverList,
+    listsProjects,
   })
   const notice = ghNoticeOf(view.prs.gh)
   return {

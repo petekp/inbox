@@ -148,11 +148,17 @@ test('the inbox beside the session shows the ask the person came for, once', asy
 })
 
 test('a visit long after Go there opens the page as any visit does', async () => {
-  const panel = await onRowNaming(ONE)
-  panel.click(buttonOf(panel, pageRow(NAMING), 'Go there'))
-  later(GO_TO_MS)
-  await goTo(panel, WORKER)
-  expect(shownAsk(panel).open).not.toBe(FLICK)
+  const second = "Answer the Billing tab's question: bring a dismissed glance back when you look at it?"
+  const visited = async (after: number) => {
+    const panel = await onRowNaming(second)
+    panel.click(buttonOf(panel, pageRow(NAMING), 'Go there'))
+    later(after)
+    await goTo(panel, WORKER)
+    return shownAsk(panel).open
+  }
+  const named = await visited(0)
+  startedAfresh()
+  expect(await visited(GO_TO_MS)).not.toBe(named)
 })
 
 test('Go there opens the page of a session with no pane in this one', async () => {

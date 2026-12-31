@@ -1,4 +1,4 @@
-import { loadSavedNavigation, storeNavigation } from './client-navigation'
+import { loadSavedNavigation, storeLeftAt, storeNavigation } from './client-navigation'
 import { cachedGoal, loadCachedInbox, loadCachedDirectory } from './client-cache'
 import { planReplies } from './saved-reply-lines'
 import {
@@ -304,6 +304,10 @@ const sources: Sources = {
   loadNavigation: (_args, _store, storage) => loadSavedNavigation(storage),
   saveNavigation: async ([selected, search, places, tab, listTop], _store, storage) => {
     await storeNavigation(storage, { selected, search, places, tab, listTop })
+    return { ok: true, id: '', state: 'stored', error: '' }
+  },
+  saveLeftAt: async ([session, at], _store, storage) => {
+    await storeLeftAt(storage, session, at)
     return { ok: true, id: '', state: 'stored', error: '' }
   },
   loadReplies: async (_args, _store, storage) =>

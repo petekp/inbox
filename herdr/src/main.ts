@@ -388,7 +388,7 @@ export default class Inbox extends View implements PagePane {
   /** Shows the terminal's own session again when the person goes to another tab, whose terminals this pane does not follow. */
   checkTab(cx: PaneContext): void {
     this.steps.startHanded(cx)
-    lookAtPane(this, focused()?.tab ?? null, cx)
+    lookAtPane(this, { focusedTab: focused()?.tab ?? null, isWindowInUse: herdrWindow()?.active === true }, cx)
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */

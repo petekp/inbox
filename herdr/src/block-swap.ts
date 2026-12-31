@@ -4,19 +4,19 @@ import { NEXT_FRAME_MS } from './block-glide'
 import type { RowTrack } from '../../core/view/row-motion'
 import type { Glide } from './block-glide'
 import type { Block, StatusLine } from './blocks'
-import type { GoalBlock, ListedBlock, ProjectBlock, WorkBlock } from './project-block'
+import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 
-/** The parts of a Status line, of a label heading, of the note about an absence, of a project on an empty tab, or of a project, a goal or a line of work on All, that fade on their own as they change. */
+/** The parts of a Status line, of a label heading, of the note about an absence, or of a project, a goal or a line of work on All, that fade on their own as they change. */
 export type StatusPart = 'mark' | 'name' | 'owner' | 'numbers' | 'under' | 'was' | 'buttons'
 
 type LabelHeading = Extract<Block, { kind: 'heading' }>
 
 /**
  * A block whose parts fade on their own as they change: a Status line, a label heading, as the goal's with its buttons,
- * the note about an absence, a project on an empty tab, or a project's name, a goal or a line of work on All.
+ * the note about an absence, or a project's name, a goal or a line of work on All.
  */
-type Parted = StatusLine | LabelHeading | SinceBlock | ProjectBlock | GoalBlock | WorkBlock | ListedBlock
+type Parted = StatusLine | LabelHeading | SinceBlock | ProjectBlock | GoalBlock | WorkBlock
 
 const isParted = (b: Block): b is Parted =>
   b.kind === 'status' ||
@@ -24,7 +24,6 @@ const isParted = (b: Block): b is Parted =>
   b.kind === 'project' ||
   b.kind === 'goal' ||
   b.kind === 'work' ||
-  b.kind === 'listed' ||
   (b.kind === 'heading' && b.isLabel)
 
 const STATUS_PARTS: readonly StatusPart[] = ['mark', 'name', 'owner', 'numbers', 'under', 'was', 'buttons']
@@ -46,7 +45,6 @@ function partTextsOf(s: Parted): Partial<Record<StatusPart, string>> {
     }
   if (s.kind === 'project') return { name: s.name, owner: s.owner ?? '' }
   if (s.kind === 'goal') return { name: s.text, owner: s.origin ?? '' }
-  if (s.kind === 'listed') return { mark: markKeyOf(s.mark), name: s.name, owner: s.owner ?? '', under: s.words ?? '' }
   if (s.kind === 'work') return { mark: `${s.isWorking}`, name: s.name ?? '', owner: s.aside ?? '', under: s.text }
 
   return {
@@ -111,7 +109,7 @@ export const endsAt = (s: Pick<BlockSwap, 'inAt'>): number =>
   (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS
 
 /**
- * A note's, a rule's, a line's, a banner's or a top empty text's words, which change the whole block, or null for a block whose text has
+ * A note's, a rule's, a line's, a banner's or an empty tab's words, which change the whole block, or null for a block whose text has
  * motion of its own, as the goal's progress bar. A banner's `cause` stands in for its text, so a passing time in it changes in place. A rule's text
  * changes as the Status head does with no goal above it.
  */
@@ -122,7 +120,7 @@ const wordsOf = (b: Block): string | null =>
       ? `${b.text ?? ''}\n${b.under ?? ''}`
       : b.kind === 'banner'
         ? (b.cause ?? `${b.banner.lead}\n${b.banner.body ?? ''}`)
-        : b.kind === 'empty' && b.isAtTop
+        : b.kind === 'empty'
           ? `${b.empty.title}\n${b.empty.hint ?? ''}`
           : null
 
@@ -248,16 +246,6 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
       name: held('name') ? from.name : b.name,
       aside: held('owner') ? from.aside : b.aside,
       text: held('under') ? from.text : b.text,
-    }
-  }
-  if (b.kind === 'listed' || from.kind === 'listed') {
-    if (b.kind !== 'listed' || from.kind !== 'listed') return from
-    return {
-      ...b,
-      mark: held('mark') ? from.mark : b.mark,
-      name: held('name') ? from.name : b.name,
-      owner: held('owner') ? from.owner : b.owner,
-      words: held('under') ? from.words : b.words,
     }
   }
   if (b.kind === 'since' || from.kind === 'since') {

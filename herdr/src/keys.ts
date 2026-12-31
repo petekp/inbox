@@ -3,7 +3,6 @@ import { COLLAPSE_KEY, FOLD_ALL_KEY, HERE_KEY, UNDO_KEY } from '../../core/view/
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
-import type { ListedBlock } from './project-block'
 
 /** A tab as the keys see it. */
 export type KeyTab = { id: ShownTab; isSelected: boolean }
@@ -37,18 +36,9 @@ function stepTab(tabs: KeyTab[], by: 1 | -1): ShownTab | null {
 
 const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
 
-/** What enter does on a project of an empty tab, as a press on it does. */
-function projectMove({ id, does }: ListedBlock): KeyMove {
-  if (does === null) return null
-  if (does.is === 'status') return { is: 'tab', tab: 'overview' }
-  if (does.is === 'open') return { is: 'open', key: does.key, line: id }
-
-  return event({ type: 'collapse', id: does.id, isCollapsed: false })
-}
-
 /**
  * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, . presses All's button for
- * the terminal's inbox, enter opens the session of the selected row or header or the selected project, ? opens or closes Help, ← → and the number
+ * the terminal's inbox, enter opens the session of the selected row or header, ? opens or closes Help, ← → and the number
  * keys switch tabs, j k move between rows, z collapses or expands the selected row, w folds or opens every fold, u presses
  * the Undo of the row that closed last, a selected row's hotkeys press its buttons, the tab's own keys such as g press its
  * line's buttons, and escape leaves the look.
@@ -93,7 +83,6 @@ export function keyMove(
   if (key === 'enter') {
     const stop = blocks.find(b => isKeyStop(b) && b.isSelected)
     if (!stop || !isKeyStop(stop)) return null
-    if (stop.kind === 'listed') return onShown(stop, projectMove(stop))
     if (stop.kind === 'work' && stop.toggle) return onShown(stop, { is: 'press', button: stop.toggle, rowId: null })
     return stop.opens ? onShown(stop, { is: 'open', key: stop.opens, line: stop.id }) : null
   }

@@ -1,30 +1,14 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { GoalBar } from '../../core/view/goal-bar'
-import type { ProjectLine } from '../../core/view/project-list'
-import type { Button, Mark, TreeStroke } from './blocks'
+import type { Button, TreeStroke } from './blocks'
 
-/** The first line of a project's row on an empty tab: its name, and the line for its goal's steps at the right end. */
+/** The first line of a project's row on an empty tab: its name, then what waits in it until the row opens. */
 export type ProjectLead = {
   name: string
-  /** The rest of its repository's path, where another project in the list has the same name. */
-  owner: string | null
-  line: ProjectLine | null
-}
-
-/** A project on an empty tab with no question or stop open in it. One with an open question is a row with a `lead`. */
-export type ListedBlock = ProjectLead & {
-  kind: 'listed'
-  id: string
-  mark: Mark | null
-  /** What it does now, or null for one that shows only its name. */
-  words: string | null
-  isQuiet: boolean
-  /** What a press does: opens the page of a session, shows the Status of the page's own, or opens a waiting row in place, or null for nothing. */
-  does: { is: 'open'; key: SessionKey } | { is: 'status' } | { is: 'row'; id: string } | null
-  /** What a screen reader says of it. */
+  /** What waits in it, or that nothing does any more. */
+  words: string
+  /** What a screen reader says of the closed row. */
   label: string
-  isSelected: boolean
-  gapAbove?: number
 }
 
 /** A project's name on All, above its goals. */

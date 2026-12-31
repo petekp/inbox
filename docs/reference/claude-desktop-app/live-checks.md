@@ -142,3 +142,9 @@ On 2026-11-23, a second probe in the same VM, app 6.28899.6 with engine 2.1.330,
 - After a close and an open, `$.ui.scroll({ in, to: 'start' })` returned `{}` and raised no `ui.scroll`, so a `ui.scroll` hook could not move the new pane to the old offset that way.
 - With the inbox's fix, which asks for a redraw by writing `$.state`, Go to inbox on a shown pane got its render within 300 ms on the Asks, Status, Finds, help and PRs tabs, and the pane kept its scroll position.
 - `$.ui.scroll` to the key of a `Text` answered "no element of its own is drawn under that key", whether the pane showed or not.
+
+On 2026-12-31, the inbox drew a zero-height `Client` in the same VM that posted every 5 seconds, and treated a minute without posts as the pane having been out of sight. The pane was left on Status and filmed as it came back.
+
+- The posts stopped while another chat was open, as they do while the side panel is hidden.
+- Each return drew the pane anew: opening its chat again, and a close then an open after Hide Side Panel. After over a minute, the first drawing was already on Asks. After a few seconds, the pane came back on Status.
+- View > Show Side Panel was not tried.

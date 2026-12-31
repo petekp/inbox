@@ -25,14 +25,14 @@ component StatusTitle
   view
     if s.numbers.length > 0
       row column-gap=12 align-items="start"
-        row column-gap=8 flex=1 flex-wrap="wrap" align-items="start" min-width=0
+        row column-gap=8 flex-grow=(s.numbers.length > 1 ? 0 : 1) flex-shrink=1 flex-basis=(s.numbers.length > 1 ? "auto" : "0px") flex-wrap="wrap" align-items="start" min-width=0
           text flex-grow=1 flex-shrink=1 flex-basis=nameBasis(s.nameRoom, compact) min-width=0 animation=changedTint(reduced, tinted)
             text s.title color=(s.kind == "pr" ? s.color : nameColor)
             if s.stall != ""
               text ` · ${s.stall}` color="ink.muted"
           if s.owner != ""
             text s.owner flex-shrink=0 max-width="100%" color=s.ownerColor
-        row column-gap=12 flex-shrink=(s.numbers.length > 1 ? 1 : 0) flex-wrap=(s.numbers.length > 1 ? "wrap" : "nowrap") justify-content="flex-end"
+        row column-gap=12 flex-grow=(s.numbers.length > 1 ? 1 : 0) flex-shrink=(s.numbers.length > 1 ? 1 : 0) flex-basis=(s.numbers.length > 1 ? "0px" : "auto") flex-wrap=(s.numbers.length > 1 ? "wrap" : "nowrap") justify-content="flex-end"
           for n in s.numbers key=`${n.row} ${n.text}`
             PrNumber(n=n, opens=opens, session=session, held=held, onLocal=onLocal)
     else if s.kind == "step"

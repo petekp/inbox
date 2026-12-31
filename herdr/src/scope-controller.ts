@@ -71,9 +71,13 @@ export class ScopeController implements ListHost {
   init(isChecking: boolean, isVisible: () => boolean, cx: ScopeContext): void {
     if (isChecking || this.pollStarted) return
     this.pollStarted = true
+    let wasVisible = false
     cx.timer.every(SCOPED_REFRESH_MS, tickCx => {
-      if (isVisible()) this.refresh(tickCx)
-      else for (const list of this.lists) list.rest()
+      const isShown = isVisible()
+      // Once more after the pane is hidden, for what changed between the last read and then.
+      if (isShown || wasVisible) this.refresh(tickCx)
+      if (!isShown) for (const list of this.lists) list.rest()
+      wasVisible = isShown
     })
     cx.timer.every(TYPED_SAVE_MS, saveCx => {
       this.typed?.save(saveCx)

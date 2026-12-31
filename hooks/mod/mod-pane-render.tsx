@@ -11,6 +11,7 @@ import { noteStatusTop, paneHandlers, paneViewKeys, restoreDesktopFocus } from '
 import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open'
 import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
 import { keepBuild, paneInputs, paneVersions, placedAgain } from './mod-pane-reuse'
+import { isFirstDrawnBack, paneReturned } from './mod-pane-sight'
 import type { Mod } from './mod-ports'
 import { cancelUndoScroll, mod, paneState } from './mod-state'
 import { currentOwner } from './mod-sessions'
@@ -55,6 +56,7 @@ import { paneStatus } from '../pane/pane-status'
 import { paneStatusLines } from '../pane/pane-status-lines'
 import { isStatusEmpty } from '../../core/view/empty-tab'
 import { paneText } from '../pane/pane-text'
+import { sightClient } from '../pane/pane-sight'
 import { prBlockRows, threadSentIn } from '../../core/view/pr-rows'
 import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
 import { GOAL_KEYS_ID, goalEditOf } from '../../core/view/status-keys'
@@ -110,15 +112,19 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     m.clock.now(),
   ])
   const inputs = paneInputs(e, versions, reads[1])
-  const placed = placedAgain(e, inputs, askedAt)
+  const isBack = isFirstDrawnBack(e.surface, askedAt)
+  if (isBack) later(m, 0, () => paneReturned(m))
+  const placed = isBack ? null : placedAgain(e, inputs, askedAt)
   if (placed) return placed
   const drawn = drawnOf(reads, canScrollConversation)
   const { prViews: prState, lastActions, notes, turns, stop, isDemo, showsDemoNotices, isUnread, now } = drawn
   if (hasClient) startClientDrawing()
   paneState.paintedVersions = { owner: currentOwner(), versions: drawn.view.drawnVersions }
   // The pane can draw before the controller hears that it opened, so the first frame shows the tab the open moves to.
-  const opening: UiEvent[] = [{ type: 'opened' }, { type: 'read', host: hostFactsOf(drawn) }]
-  const isOpenUnheard = paneState.isOpenUnheard && drawn.ui.shownSince === null
+  const { returnedFrom } = paneState
+  const opened: UiEvent = returnedFrom === null ? { type: 'opened' } : { type: 'opened', leftAt: returnedFrom }
+  const opening: UiEvent[] = [opened, { type: 'read', host: hostFactsOf(drawn) }]
+  const isOpenUnheard = returnedFrom !== null || (paneState.isOpenUnheard && drawn.ui.shownSince === null)
   const heard = isOpenUnheard ? applyUiEvents(drawn.ui, drawn.view, opening, now).ui : drawn.ui
   // The pane can draw a session before the controller reads it, so the first frame that lists an Undo's row selects it.
   const ui = selectRestored(heard, drawn.view, now).ui
@@ -395,6 +401,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const hasListRoom = areTabsFixed && !isInline && isTabRowFit && !demoNotice && !statusBlock
   const tree = (scroll: SiteScroll) => (
     <Box flexDirection="column" minHeight={scroll.bodyRows} backgroundColor={pal.body}>
+      {sightClient(client)}
       {hasRail ? (
         <Box flexDirection="row" flexGrow={1}>
           {rail(scroll.offset)}

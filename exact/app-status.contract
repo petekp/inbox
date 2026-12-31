@@ -185,8 +185,6 @@ members App
       toggleStatusAsk(item.target)
     else if item.action == "toggle-listed"
       toggleListed(item.target)
-    else if item.action == "show-status"
-      pick("status")
     else if item.action == "select-session" and item.target != ""
       selectSession(item.target)
   action statusPressed(item: StatusAction, event: MouseEvent)

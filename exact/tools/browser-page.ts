@@ -14,6 +14,7 @@ export type Locator = {
 }
 
 export type Page = {
+  evaluate: <Given, Result>(work: (given: Given) => Result, given?: Given) => Promise<Result>
   getByTestId: (id: string | RegExp) => Locator
   goto: (url: string) => Promise<unknown>
   locator: (selector: string) => { innerText: () => Promise<string> }
@@ -34,6 +35,8 @@ type Route = {
 }
 export type BrowserContext = {
   addCookies: (cookies: { name: string; value: string; url: string }[]) => Promise<void>
+  addInitScript: (script: () => void) => Promise<void>
   newPage: () => Promise<Page>
   route: (pattern: string, handler: (route: Route) => Promise<void>) => Promise<void>
+  unrouteAll: (options: { behavior: 'ignoreErrors' }) => Promise<void>
 }

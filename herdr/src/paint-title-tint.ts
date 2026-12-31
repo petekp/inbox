@@ -1,11 +1,10 @@
 import type { Color } from 'gpui-kit'
 import { closedMarkClock, newRowIn, resultClock, stepClock, steppedTitleTint } from '../../core/view/arrivals'
 import { SUBJECT_MARKS } from '../../core/view/help'
-import { isOpenRow } from './blocks'
 import type { RowBlock, StatusLine } from './blocks'
 import { shownResultOf } from './press-line'
 import type { PressLine } from './press-line'
-import { colorOf, mixInto, supportingOf } from './paint-theme'
+import { colorOf, mixInto } from './paint-theme'
 import type { Paint } from './paint-theme'
 
 type RowTint = { tone: Color; share: number }
@@ -26,13 +25,16 @@ function settledMarkTint({ id, settled }: RowBlock, p: Paint): RowTint | null {
 }
 
 /**
- * A row's title color: the theme's own, the supporting level for a closed row under its project's name, or while a new row's tint lasts, the theme's blue mixed into it. GPUI glides no
+ * A row's title color: the theme's own, or while a new row's tint lasts, the theme's blue mixed into it. GPUI glides no
  * text color, so the tint takes a step at each draw, and the look draws again at each step. A row that settles while it is
  * new keeps the tint's clock, so its title does not change color as it folds.
  */
-export function titleColorOf(r: RowBlock, p: Paint) {
-  const isUnderName = r.lead !== undefined && !isOpenRow(r)
-  const own = r.isDim ? p.t.muted : isUnderName ? supportingOf(p.t) : p.t.foreground
+export const titleColorOf = (r: RowBlock, p: Paint): Color => newRowColor(r, r.isDim ? p.t.muted : p.t.foreground, p)
+
+/** The color of what waits in a project, after its name: muted, with a new row's tint as its title takes it. */
+export const leadWordsColorOf = (r: RowBlock, p: Paint): Color => newRowColor(r, p.t.muted, p)
+
+function newRowColor(r: RowBlock, own: Color, p: Paint): Color {
   const tint = newRowTint(r, p)
 
   return tint ? mixInto(tint.tone, own, tint.share) : own
