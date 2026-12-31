@@ -259,7 +259,7 @@ export const bringsStatusUnder = (was: Block | undefined, b: Block): boolean =>
  * closing row keeps, `closing`, the block, its status under the buttons, `under`, whether the draw follows the
  * person's input to it, and whether its panel shows whole, `isShown`. A panel that does not yet show whole fades as
  * `stepPanel` says without a press, as does the panel of a row that turns back from closing, or one a press already
- * stepped.
+ * stepped. One already in its fade back in, as after the row turned back, goes on with that fade.
  */
 export function panelPressOf(
   track: RowTrack,
@@ -276,8 +276,14 @@ export function panelPressOf(
     return track.since === now && isShown && closing && addsTitleLine(closing, b) ? 'close' : null
   const isUnderNew = under?.since === now && under.isInput && bringsStatusUnder(last?.block, b)
   const isTurnedBack = last?.track.state === 'closing'
+  const isFadingIn = last !== undefined && last.panelSteps !== null && last.swap === null
 
-  return track.state === 'opening' && isUnderNew && !isShown && !isTurnedBack && last?.isPanelPressed !== true
+  return track.state === 'opening' &&
+    isUnderNew &&
+    !isShown &&
+    !isTurnedBack &&
+    !isFadingIn &&
+    last?.isPanelPressed !== true
     ? 'open'
     : null
 }

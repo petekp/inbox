@@ -151,6 +151,49 @@ test('Undo fades back in the rows its glide crosses as the glide starts, and a r
   assert.equal(lastShown(page.row('folded-steps-done-s3')), 0)
 })
 
+for (const [when, ms] of [
+  ['before a glide starts', LEAVE_FADE_MS / 2],
+  ['while a line glides', LEAVE_FADE_MS + LINE_MOVE_MS / 3],
+] as const) {
+  test(`a draw at rest ${when} shows every row where it rests, and nothing moves after it`, async context => {
+    const page = await onPage(context, undo)
+    const { endLineMoves } = await import('../src/tab-line-move')
+    page.draw(all)
+    page.after(ms)
+    assert.ok(page.copy() !== null, 'the line does not glide')
+    endLineMoves()
+    const drawn = calls.length
+    const isResting = () =>
+      assert.ok(
+        all.every(key => lastShown(page.row(key)) !== 0 && page.row(key).style.visibility === ''),
+        'a row is still held',
+      )
+    assert.equal(page.copy(), null)
+    isResting()
+    page.after(LEAVE_FADE_MS + LINE_MOVE_MS + 200)
+    isResting()
+    assert.equal(calls.length, drawn)
+  })
+}
+
+test('rows held for a distant slide show at once in a draw at rest, and a later hold keeps its full time', async context => {
+  const page = await onPage(context, [
+    { key: 'status-a', state: 'entering', top: 400, restTop: 100 },
+    { key: 'status-b', state: null, top: 460, restTop: 160 },
+  ])
+  const { endLineMoves } = await import('../src/tab-line-move')
+  page.draw(['status-a'])
+  assert.equal(lastShown(page.row('status-a')), 0)
+  endLineMoves()
+  assert.equal(lastShown(page.row('status-a')), null)
+  page.after(LINE_MOVE_MS / 2)
+  page.draw(['status-a'])
+  page.after(LINE_MOVE_MS / 2 + 50)
+  assert.equal(lastShown(page.row('status-a')), 0)
+  page.after(LINE_MOVE_MS / 2)
+  assert.equal(lastShown(page.row('status-a')), 1)
+})
+
 const fadeOut = (el: HTMLElement) => {
   const fade = calls.findLast(c => c.el === el && c.anim.playState !== 'idle')
   if (!fade) throw new Error('Expected the milestone to be fading out')

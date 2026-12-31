@@ -193,6 +193,39 @@ test('a row with a five-line title closed and opened again keeps its box from cu
   }
 })
 
+test('a button pressed while the panel of a reopened row with a five-line title still shows faint leaves that panel to its fade and cuts no line', () => {
+  const open = withLongTitle(fixtures.asks(ALL, 'd11'), FIVE_LINE_TITLE)
+  const shut = withLongTitle(fixtures.asks(ALL, 'd11', null, ['d11']), FIVE_LINE_TITLE)
+  const pressed = open.map(b =>
+    b.kind === 'row' && b.id === 'd11'
+      ? {
+          ...b,
+          feedback: { text: '✓ Opened the log', tone: 'done' as const, source: null },
+          isStatusHeldUnder: true as const,
+        }
+      : b,
+  )
+  const reopenedAt = 160
+  const reopens: Step[] = [
+    [0, open],
+    [0, shut, 'input'],
+    [reopenedAt, open, 'input'],
+  ]
+  const panelOf = (steps: Step[]) => framesOf(steps, 900).fading.filter(f => f.id === 'panel d11' && f.at > reopenedAt)
+  const unpressed = panelOf(reopens)
+  for (const pressedAt of [176, 272, 304, 352]) {
+    const steps: Step[] = [...reopens, [pressedAt, pressed, 'input']]
+    const { cuts, jumps, rest } = framesOf(steps, 900)
+    expect({ pressedAt, cuts, jumps, opacities: panelOf(steps).map(f => f.opacity) }).toEqual({
+      pressedAt,
+      cuts: [],
+      jumps: [],
+      opacities: unpressed.map(f => f.opacity),
+    })
+    expect(rest.lines.find(l => l.text === '✓ Opened the log')?.opacity).toBe(1)
+  }
+})
+
 test('a row closed, opened and closed again a frame apart ends on its two-line cut and never cuts its title', () => {
   for (const gap of [FRAME_MS, 2 * FRAME_MS]) {
     const closesTwice = titleOf([
