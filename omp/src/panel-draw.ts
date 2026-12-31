@@ -8,7 +8,7 @@ import { closedMarkClock, newRowIn, resultClock, steppedTitleTint, type NewRow }
 import { UNDO_KEY } from '../../core/view/help'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
-import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
+import { COLLAPSED_TITLE_LINES, openNoteLine } from '../../core/view/row-parts'
 import type { ResultMark } from '../../core/view/rows'
 import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
 import { answerBranches, askTextLines, connectorLines, type Branch } from './panel-ask-tree'
@@ -299,6 +299,8 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const indent = leadAt + (line.lead === null ? 0 : LEAD_CELLS)
   const titleRoom = besideAge - visibleLength(head)
   const isRowLine = line.row !== null && status === ''
+  const note = line.row && openNoteLine(line.row)
+  const noteAt = (at: number) => (note ? [fit(`${' '.repeat(at)}${s.dim(note)}`, room)] : [])
   if (line.settled) {
     const openAgeAt = line.row?.openAgeAt ?? null
     const heldCells = openAgeAt === null ? 0 : Math.max(AGE_CELLS, cellWidth(ago(now - openAgeAt))) + 3
@@ -336,16 +338,15 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       ]
     : []
   const lines = (rest: string[]) => [first, ...[...underTitle, ...rest].map(l => gutter + l)]
-  if (isShut(line, ui)) return lines([])
+  if (isShut(line, ui)) return lines(noteAt(indent))
   const out: string[] = []
-  const holdsUp = line.row?.noteLine
   const focused = ui.typing === line.id ? -1 : focusOf(line, ui)
   const answerCell = (b: ButtonFace, n: number, cellRoom: number) =>
     buttonCellLines(b, n === focused, s, labelMark(b, Infinity, s), cellRoom)
   const { connector } = line
   const partAt = partsAt(indent, room - indent - 1, KEYED_LABEL_CELLS, connector)
   if (isOpen) out.push(...askTextLines(line, partAt, room, s))
-  else if (holdsUp) out.push(fit(`${' '.repeat(indent)}${s.dim(holdsUp)}`, room))
+  else out.push(...noteAt(indent))
   if (line.body && isOpen) out.push(...inlineIndented(line.body, partAt('prText'), room, BODY_LINES, t => t, s))
   const isAgentDetail = line.row !== null
   const detailAt = partAt(isAgentDetail ? 'detail' : 'prText')
