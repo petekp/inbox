@@ -113,7 +113,7 @@ test('All names each unreadable, unavailable, and unsupported cause with its tru
   expect(naming('Unsupported host')).toHaveLength(1)
   expect(naming('Unsupported host')[0]).toContain('remote host needs its own Inbox connection')
   expect(notices.filter(n => n.includes("Can't reach"))).toEqual(naming('buildbox'))
-  expect(all.asksEmptyTitle).not.toBe('Nothing needed')
+  expect(all.asksEmptyTitle).not.toBe('All caught up')
 })
 
 test('All warns about a session it cannot read only when an ask or a PR may wait there', async () => {
@@ -204,7 +204,7 @@ test('All keeps new unwritten sessions quiet as reading while flagging stale, pr
   expect(notices[0]).toContain('Stale missing')
   expect(notices[0]).toContain('Vanished file')
   expect(notices[0]).toContain('Wrong home')
-  expect(staleOrBroken.asksEmptyTitle).not.toBe('Nothing needed')
+  expect(staleOrBroken.asksEmptyTitle).not.toBe('All caught up')
   expect(staleOrBroken.statusDetail).toContain('3 sessions')
 })
 

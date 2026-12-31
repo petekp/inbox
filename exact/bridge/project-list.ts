@@ -6,7 +6,6 @@ import { NOT_NOW_KEY } from '../../core/view/help'
 import { projectList, type ListedProject } from '../../core/view/project-list'
 import { askedBy, PUT_AWAY_COPY, sessionOf, type PutAway } from '../../core/view/put-away'
 import type { CardRow } from '../../core/view/scoped-cards'
-import { scopedAskMark } from '../../core/view/scoped-plan'
 import { buildScopedView, type ScopedAskRow } from '../../core/view/scoped-view'
 import { SETTLED_MS, waitsForQuiet } from '../../core/view/timing'
 import type { Result } from '../app.contract'
@@ -14,13 +13,15 @@ import type { ListedSessions } from './federation'
 import { atomicWrite, publicReceipt, type Receipt, type SavedReceipt } from './receipt-store'
 import { bridgePutAway, type PutAwayPress } from './put-away'
 import { stopFeedbackOf } from './resume-all'
+import { inlineParts } from './row-view'
 import { NO_VIEWER_FILE } from './device-effects'
-import { LEFT_MS, listInputOn } from './page-visits'
+import { LEFT_MS, visitOn } from './page-visits'
 import { joinedPoints } from './points-view'
-import { toneColor } from './row-view'
-import { askRowToInboxRow, type ScopedRow } from './scoped-actions'
+import type { ScopedRow } from './scoped-actions'
+import { drawnAskRow, settledOn } from './scoped-settled'
 import { registerScopedActions, type ScopedActionTarget } from './scoped-targets'
-import { latestSessions, ownKeyIn, type SessionsRead } from './sessions-read'
+import { latestSessions, ownKeyIn, readAfterPress, type SessionsRead } from './sessions-read'
+import { iconNameOf, refreshIcons, sidebarHome } from './space-icons'
 import { spentUndoButton } from './spent-undo'
 
 type Line = Result<'loadInbox'>['projects'][number]
@@ -129,9 +130,11 @@ const settledRow = (shown: ScopedRow, undoButton: Button): ScopedRow => {
   }
 }
 
-function markOf({ row, isOver }: ListedProject): { text: string; tone: Parameters<typeof toneColor>[0] } {
-  if (isOver) return { text: '', tone: null }
-  return row.is === 'agent' ? row.agent.mark : scopedAskMark(row.row)
+/** What a device draws for a project: its picture, else its letter, or neither while the pictures are not read. */
+function iconOf({ space, letter }: ListedProject): Pick<Line, 'icon' | 'letter'> {
+  const icon = iconNameOf(space)
+
+  return icon === null ? { icon: '', letter: '' } : { icon, letter }
 }
 
 /** `listedOn` for page `page`, ready to run. `pageKey` is the session the page is of, or null for All. */
@@ -152,15 +155,19 @@ function listedOn(
   away: readonly PutAway[],
   now: number,
 ): PageProjects {
+  void refreshIcons(sidebarHome)
+  const visit = visitOn(page)
+  const listInput = visit?.listInput ?? null
   const view = buildScopedView({
     summaries: read.summaries,
+    settled: settledOn(read.settledSources, visit, now),
     scope: { kind: 'all' },
     degradedSources: read.degraded,
     unreadSessionKeys: read.unreadSessionKeys,
     readFailedKeys: read.readFailedKeys,
   })
   const isUndoOver = (at: number) => now >= at + SETTLED_MS
-  const listUse = { listInput: listInputOn(page), pressOutSince: null, now }
+  const listUse = { listInput, pressOutSince: null, now }
   const isSettling = ({ id, at }: PutAway) =>
     putAwayOn.get(id) === page.viewer && (!isUndoOver(at) || waitsForQuiet(at + SETTLED_MS, listUse))
   const settling = new Map(away.filter(isSettling).map(r => [r.id, r.at]))
@@ -171,7 +178,9 @@ function listedOn(
     last: shown?.projects,
     isSorting,
     inUse: new Set([...settling.keys(), ...(page.openRow ? [page.openRow] : [])]),
+    isListInUse: waitsForQuiet(now, listUse),
     putAway: away,
+    spaceOf: read.spaceOf,
   })
   const hasReadAll = read.startedAt >= since && read.unreadSessionKeys.length === 0
   shownBy.set(page.viewer, { pageId: page.id, projects, since, isHeld: !isSorting || hasReadAll, at: now })
@@ -189,7 +198,7 @@ function listedOn(
   const rowOf = (row: ScopedAskRow): ScopedRow => {
     const summary = summaryOf.get(row.sessionKey)
     return {
-      ...askRowToInboxRow(row, read.idOfSessionKey(row.sessionKey), actions, now, {
+      ...drawnAskRow(row, read.idOfSessionKey(row.sessionKey), actions, now, {
         scopeId: page.id,
         readOnly: summary !== undefined && read.isReadOnlySession(summary),
         expectedDigest: read.expectedDigestOf(row.sessionKey, row.ask.id),
@@ -202,13 +211,14 @@ function listedOn(
     }
   }
   const lines = projects.map((project): Line => {
-    const { id, name, label, words, row, isOver } = project
-    const opensElsewhere = row.is === 'agent' && !isOver && sessionOf(row) !== pageKey
-    const mark = markOf(project)
+    const { id, name, label, words, row, isUnread, hasLeft } = project
+    const isWaiting = !isUnread && !hasLeft
+    const opensElsewhere = row.is === 'agent' && isWaiting && sessionOf(row) !== pageKey
     const putAwayAt = settling.get(row.id)
     const rowShown = () => {
-      if (row.is === 'agent' || isOver) return []
+      if (row.is === 'agent' || !isWaiting) return []
       const shown = rowOf(row.row)
+      if (row.row.settled) return [shown]
       if (putAwayAt === undefined) return [withNotNow(shown, putAwayButton('not-now', row, page, now))]
       const undo = isUndoOver(putAwayAt)
         ? spentUndoButton(`spent ${row.id}`, PUT_AWAY_COPY.undo)
@@ -220,10 +230,9 @@ function listedOn(
       id,
       name,
       label,
-      words,
-      mark: mark.text,
-      markColor: toneColor(mark.tone),
-      isOver,
+      words: inlineParts(words),
+      isUnread,
+      ...iconOf(project),
       opens: opensElsewhere ? read.idOfSessionKey(sessionOf(row)) : '',
       rows: rowShown(),
     }
@@ -238,6 +247,8 @@ export async function projectsForSession(
   page: ListPage,
   listed: () => Promise<ListedSessions>,
 ): Promise<ProjectSource> {
+  const isListShown = shownBefore(page, Date.now()) !== null
+  if (isListShown) await readAfterPress(listed)
   const away = await bridgePutAway.read()
   const list = () => {
     const read = latestSessions(listed)

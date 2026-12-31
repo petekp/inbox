@@ -16,7 +16,7 @@ import { footerError } from '../../core/view/view'
 import { projectRowGroups, reachesAgent } from './row-view'
 import type { AllowedAction, NamedFrom, ViewIdentity } from './row-view'
 import { isSentElsewhere } from '../../core/domain/named-asks'
-import { sessionView } from '../../core/view/session-view'
+import { sessionView, type SessionView } from '../../core/view/session-view'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -68,6 +68,9 @@ type ProjectionSource = {
   published: Session
 }
 
+/** The session's view at a time of its own clock, with what a page holds in place. */
+export type ViewAt = (now: number, holds: Holds) => SessionView
+
 export async function projectInbox(
   binding: ViewIdentity,
   state: Session,
@@ -77,27 +80,29 @@ export async function projectInbox(
   preferences: ViewPreferences,
 ) {
   const collapsedView = collapseProjection(state, preferences, now)
-  const view = withDialogRow(
-    sessionView(
-      collapsedView.state,
-      now,
-      SETTLED_MS,
-      holds,
-      {},
-      false,
-      {
-        isReadFailed: source.isReadFailed === true,
-        isFetchingPrs: source.fetching,
-        turnReadFailedAt: source.turnReadFailedAt ?? null,
-        openDialog: source.openDialog?.kind ?? null,
-        isDemo: false,
-      },
-      source.otherMachine ?? null,
-      source.published,
-    ),
-    source.openDialog ?? null,
-    source.agent,
-  )
+  const viewAt: ViewAt = (at, held) =>
+    withDialogRow(
+      sessionView(
+        collapsedView.state,
+        at,
+        SETTLED_MS,
+        held,
+        {},
+        false,
+        {
+          isReadFailed: source.isReadFailed === true,
+          isFetchingPrs: source.fetching,
+          turnReadFailedAt: source.turnReadFailedAt ?? null,
+          openDialog: source.openDialog?.kind ?? null,
+          isDemo: false,
+        },
+        source.otherMachine ?? null,
+        source.published,
+      ),
+      source.openDialog ?? null,
+      source.agent,
+    )
+  const view = viewAt(now, holds)
   const allowed = new Map<string, AllowedAction>()
   const { items, findings, closed, closedFindings } = state.ledger
   const rowIds = new Set<string>()
@@ -151,6 +156,7 @@ export async function projectInbox(
     view.prs.drawn.length === 0 ||
     [groups.asks, groups.findings].some(rows => rows.length === 0)
   const others = hasEmptyTab || source.others?.hasOpenRow ? source.others?.list() : null
+  const listedProjects = source.others?.isOfSession ? (others?.projects.length ?? 0) : undefined
   const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
@@ -158,7 +164,7 @@ export async function projectInbox(
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
       hasBlocker: tab === 'needsYou' && (source.waiting || isCutOff),
-      listsProjects: source.others?.isOfSession,
+      listedProjects,
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)
@@ -177,6 +183,7 @@ export async function projectInbox(
   })
   return {
     view,
+    viewAt,
     versions,
     allowed,
     pointFiles,
@@ -233,7 +240,7 @@ export async function projectInbox(
           actions: sessionActions,
         },
         source.isSendHeld === true,
-        source.others?.isOfSession,
+        listedProjects,
       ),
       projects: others?.projects ?? [],
       points: joinedPoints(others?.points ?? NO_POINTS, points),
@@ -247,6 +254,7 @@ export async function projectInbox(
         tabBadge('prs', { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }) ?? '',
 
       asksEmptyTitle: asksEmpty?.title ?? '',
+      asksEmptyTitleEnd: asksEmpty?.titleEnd ?? '',
       asksEmptyHint: asksEmpty?.hint ?? '',
       findsEmptyTitle: findsEmpty?.title ?? '',
       findsEmptyHint: findsEmpty?.hint ?? '',

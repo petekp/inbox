@@ -6,7 +6,7 @@ import type { SettledRow } from '../../core/view/scoped-settled'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
-import type { DrawnProjects } from './draw-project-list'
+import type { DrawnProjects, ListUse } from './draw-project-list'
 import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
@@ -14,6 +14,7 @@ import type { PutAwayDraw } from './put-away'
 import type { ResumeAllDraw } from './resume-all'
 import type { Sessions } from './scope'
 import type { SettledBySession, SettledViews } from './settled-views'
+import type { SpaceIconsDraw } from './space-icons'
 import type { StillInputs } from './still-list'
 
 type Listed = ReturnType<HerdrProvider['list']>
@@ -100,6 +101,9 @@ export type RowInputs = TabRows &
     lastProjects: DrawnProjects
     /** The rows of other sessions the person put away from the empty tabs. */
     putAway: PutAwayDraw
+    /** Whether the person uses the list, which holds each project in place until they stop. */
+    listUse: ListUse
+    icons: SpaceIconsDraw
   }
 
 export function sessionInputs(
@@ -224,6 +228,13 @@ const INPUTS: Rules<RowInputs> = {
   lastRowIds: { isSame: () => true },
   lastProjects: byText,
   putAway: byText,
+  /** `quietAt` moves with each move of the pointer, and only a project that goes then reads it. */
+  listUse: {
+    isSame: (was, now) =>
+      was.holdsLeft === now.holdsLeft &&
+      (now.holdsLeft ? was.quietAt === now.quietAt : (was.quietAt === null) === (now.quietAt === null)),
+  },
+  icons: byText,
   still: replaced,
   pressedRows: mapOf<PressedRow>(replaced),
   placing: replaced,

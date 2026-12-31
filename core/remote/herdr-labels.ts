@@ -23,6 +23,13 @@ export function agentsPerTab<T extends { labels?: Readonly<Record<string, string
   return counts
 }
 
+/** The label Herdr sets to the id of the Space a terminal is in. */
+export const SPACE_LABEL = 'herdr.space'
+
+/** The id this computer's Herdr knows a Space of `machine` by, or of this computer for null. */
+export const spaceOn = (machine: string | null, space: string): string =>
+  machine === null ? space : `${machine}/${space}`
+
 /**
  * The terminal label that names the pane showing the Herdr look beside it. Herdr keeps a mod pane with its tab, so the
  * panel outlives the host that opened it, and every host in the terminal reads this label. The look reads it to find

@@ -23,21 +23,23 @@ const withLedger = (v: SessionView, ledger: LedgerSync): SessionView => ({ ...v,
 const withGh = (v: SessionView, gh: GhSync): SessionView => ({ ...v, prs: { ...v.prs, gh } })
 
 describe('emptyTab', () => {
-  test('an Asks tab with nothing drawn reads Nothing needed, with the agent named in its hint', () => {
+  test('an Asks tab with nothing drawn reads All caught up, with the agent named in its hint', () => {
     expect(emptyTab(VIEW, ASKS)).toEqual({
-      title: 'Nothing needed',
+      title: 'All caught up',
       hint: "Claude's questions and the tasks only you can do show up here.",
       under: null,
       titleMark: { isRunning: false },
+      titleEnd: '',
     })
   })
 
-  test('a Finds tab with nothing drawn reads No findings yet', () => {
+  test('a Finds tab with nothing drawn reads Nothing spotted yet', () => {
     expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', agent: 'Codex' })).toEqual({
-      title: 'No findings yet',
+      title: 'Nothing spotted yet',
       hint: 'Codex flags issues and opportunities it spots beyond your task.',
       under: null,
       titleMark: { isRunning: false },
+      titleEnd: '',
     })
   })
 
@@ -63,17 +65,15 @@ describe('emptyTab', () => {
     expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', drawn: 2 })).toBeNull()
   })
 
-  test('a tab that lists the other projects names this session on a second line, and explains nothing', () => {
-    const over = { listsProjects: true }
-    const textOf = (empty: ReturnType<typeof emptyTab>) => [empty?.title, empty?.hint]
+  test('a tab that lists projects explains nothing, and Asks says that all is caught up here while it lists one', () => {
+    const textOf = (empty: ReturnType<typeof emptyTab>) => [empty?.title, empty?.titleEnd, empty?.hint]
+    const [one, none] = [{ listedProjects: 1 }, { listedProjects: 0 }]
 
-    expect(textOf(emptyTab(VIEW, { ...ASKS, ...over }))).toEqual(['Nothing needed\nin this session', null])
-    expect(textOf(emptyTab(VIEW, { ...ASKS, tab: 'findings', ...over }))).toEqual([
-      'Nothing found\nin this session',
-      null,
-    ])
-    expect(textOf(emptyTab(VIEW, { ...PRS, ...over }))).toEqual(['No PRs\nin this session', null])
-    expect(textOf(emptyTab(VIEW, { ...ASKS, ...over, unreadSessions: 3 }))).toEqual(['Reading 3 sessions…', null])
+    expect(textOf(emptyTab(VIEW, { ...ASKS, ...one }))).toEqual(['All caught up', ' here', null])
+    expect(textOf(emptyTab(VIEW, { ...ASKS, ...none }))).toEqual(['All caught up', '', null])
+    expect(textOf(emptyTab(VIEW, { ...ASKS, tab: 'findings', ...one }))).toEqual(['Nothing spotted yet', '', null])
+    expect(textOf(emptyTab(VIEW, { ...PRS, ...one }))).toEqual(['No pull requests yet', '', null])
+    expect(textOf(emptyTab(VIEW, { ...ASKS, ...one, unreadSessions: 3 }))).toEqual(['Reading 3 sessions…', '', null])
   })
 
   test('a row tab that may be missing rows says so in its title and keeps its hint', () => {
@@ -88,9 +88,9 @@ describe('emptyTab', () => {
     })
   })
 
-  test('a row tab keeps Nothing needed while the inbox checks, with a running mark after it', () => {
+  test('a row tab keeps its title while the inbox checks, with a running mark after it', () => {
     expect(emptyTab(withLedger(VIEW, { is: 'checking' }), ASKS)).toMatchObject({
-      title: 'Nothing needed',
+      title: 'All caught up',
       titleMark: { isRunning: true },
     })
   })
@@ -108,6 +108,7 @@ describe('emptyTab', () => {
     expect(emptyTab(one, ASKS)).toMatchObject({
       title: 'Not sent until you write: Yes',
       titleMark: { isRunning: false },
+      titleEnd: '',
     })
     expect(emptyTab({ ...VIEW, lastActions: { f1: waiting('Reply', 'Fix it\nnow') } }, ASKS)?.title).toBe(
       'Not sent until you write: Fix it now',
@@ -118,27 +119,29 @@ describe('emptyTab', () => {
     const long = emptyTab({ ...VIEW, lastActions: { f1: waiting('Reply', 'word '.repeat(560)) } }, ASKS)?.title ?? ''
     expect(long).toMatch(/word…$/)
     expect(long.length).toBeLessThan(150)
-    expect(emptyTab(one, { ...ASKS, tab: 'findings' })?.title).toBe('No findings yet')
+    expect(emptyTab(one, { ...ASKS, tab: 'findings' })?.title).toBe('Nothing spotted yet')
   })
 
   test('the host’s own Asks text takes the place of the shared one, and not the Finds tab’s', () => {
     const hostText = { title: 'The inbox starts with your next message.', hint: null }
-    expect(emptyTab(VIEW, { ...ASKS, hostText })).toEqual({ ...hostText, under: null, titleMark: null })
-    expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', hostText })?.title).toBe('No findings yet')
+    expect(emptyTab(VIEW, { ...ASKS, hostText })).toEqual({ ...hostText, under: null, titleMark: null, titleEnd: '' })
+    expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', hostText })?.title).toBe('Nothing spotted yet')
   })
 
-  test('a PRs tab with no PR drawn reads No PRs, or Checking for PRs… while a fetch runs, with the host’s word in its hint', () => {
+  test('a PRs tab with no PR drawn reads No pull requests yet, or Checking for PRs… while a fetch runs, with the host’s word in its hint', () => {
     expect(emptyTab(VIEW, PRS)).toEqual({
-      title: 'No PRs',
+      title: 'No pull requests yet',
       hint: prsEmptyHint('session'),
       under: null,
       titleMark: null,
+      titleEnd: '',
     })
     expect(emptyTab(VIEW, { ...PRS, place: 'chat', isFetchingPrs: true })).toEqual({
       title: 'Checking for PRs…',
       hint: 'Your PRs show here when this chat opens or links one, or when your branch has one.',
       under: null,
       titleMark: null,
+      titleEnd: '',
     })
     expect(emptyTab(VIEW, { ...PRS, drawn: 1 })).toBeNull()
   })
@@ -160,6 +163,7 @@ describe('emptyTab', () => {
       ...EMPTY_STATUS_TEXT,
       under: { is: 'set-goal', keys, isFieldOpen: false },
       titleMark: null,
+      titleEnd: '',
     })
     expect(emptyTab(VIEW, { tab: 'overview', isGoalFieldOpen: true })?.under).toEqual({
       is: 'set-goal',

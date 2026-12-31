@@ -29,12 +29,8 @@ function settledMarkTint({ id, settled }: RowBlock, p: Paint): RowTint | null {
  * text color, so the tint takes a step at each draw, and the look draws again at each step. A row that settles while it is
  * new keeps the tint's clock, so its title does not change color as it folds.
  */
-export const titleColorOf = (r: RowBlock, p: Paint): Color => newRowColor(r, r.isDim ? p.t.muted : p.t.foreground, p)
-
-/** The color of what waits in a project, after its name: muted, with a new row's tint as its title takes it. */
-export const leadWordsColorOf = (r: RowBlock, p: Paint): Color => newRowColor(r, p.t.muted, p)
-
-function newRowColor(r: RowBlock, own: Color, p: Paint): Color {
+export function titleColorOf(r: RowBlock, p: Paint): Color {
+  const own = r.isDim ? p.t.muted : p.t.foreground
   const tint = newRowTint(r, p)
 
   return tint ? mixInto(tint.tone, own, tint.share) : own

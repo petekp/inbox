@@ -1,4 +1,5 @@
 use idsKey, terminalReceipt from "./model.contract"
+use listedTitle from "./project-list.contract"
 use hasSettled, isBlockPart, statusBlockParts, statusBlocks from "./status-blocks.contract"
 
 // A part's name starts with its session and the tab that draws it, or `any` when every tab does.
@@ -20,7 +21,8 @@ members App
   derive settledProjects = isListing ? inbox.projects.filter(p => p.rows.filter(r => r.state == "settled").length > 0).map(p => p.id) : []
   derive replyPart = `${replyIsDetached ? "any" : nav.tab} reply ${replyId}`
   derive blockParts = matchingInbox ? statusBlockParts(inbox, drawnNote, isGoalBarShown) : []
-  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(shownProjects.map(p => `any project ${p}`)).concat(settledProjects.map(p => `any settled ${p}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
+  derive openTitles = openListed == "" ? [] : inbox.projects.filter(p => p.rows.map(r => r.id).includes(openListed)).map(p => listedTitle(p))
+  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(shownProjects.map(p => `any project ${p}`)).concat(settledProjects.map(p => `any settled ${p}`)).concat(openTitles.map(t => `any title ${t}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
   derive partsKey = idsKey(shownParts)
   // Rows slide as one box only when a part above them comes or goes. That box holds every row, so sliding it is slow.
   derive hasPartAbove = shownBanners.length > 0 or connectionLabel != "Connected" or (matchingInbox and inbox.readOnly) or replyPlan.lines.length > 0 or (replyVisible and (replyIsDetached or replyIsGoal))
@@ -48,6 +50,7 @@ members App
   derive arrivingParts = shownParts.filter(p => not settledParts.includes(p))
   derive isReplyOpening = arrivingParts.includes(`${selectedSession} ${replyPart}`)
   derive isStatusAskOpening = arrivingParts.includes(`${selectedSession} status ask ${statusOpenAsk}`)
+  derive closingTitles = settledHere.filter(p => p.startsWith("any title ")).map(p => p.slice(10)).filter(t => not openTitles.includes(t))
   derive isListedOpening = arrivingParts.includes(`${selectedSession} any listed ${openListed}`)
   derive arrivingBanners = shownBanners.filter(b => arrivingParts.includes(`${selectedSession} any banner ${b}`))
   // A list that has just come fades in whole.

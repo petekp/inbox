@@ -1,4 +1,5 @@
 use Inbox, listedRows, Place from "./model.contract"
+use PictureHere from "./points-model.contract"
 use listsProjects from "./project-list.contract"
 
 // The open row as tab `tab` shows it: in the list of projects, or kept on the tab that showed it last.
@@ -11,17 +12,33 @@ members App
   // The empty tab that showed the open row last. It keeps the row once it has something of its own.
   state listedTab = ""
   derive heldListed = listedOn == selectedSession ? listedAsk : ""
+  derive listedIds = matchingInbox ? listedRows(inbox).map(r => r.id) : []
   derive openListedIds = matchingInbox ? listedRows(inbox).filter(r => r.state != "settled").map(r => r.id) : []
   derive isListing = matchingInbox and listsProjects(inbox, nav.tab)
   derive stillOpenListed = openListedIds.includes(heldListed) ? heldListed : ""
   derive openListed = listedRowOn(inbox, nav.tab, stillOpenListed, listedTab)
+  // The icons listed so far. A line that leaves still draws its own.
+  state seenIcons: string[] = []
+  derive listedIcons = seenIcons.concat(isListing or openListed != "" ? inbox.projects.map(p => p.icon).filter(n => n != "") : [])
+  derive iconNames = listedIcons.filter((n, i) => not listedIcons.slice(0, i).includes(n))
+  resource projectIcons = loadProjectIcon(name) for name in iconNames as shape PictureHere
+  derive iconsHere = projectIcons.filter(i => i.key != "")
+  derive isIconMissing = projectIcons.filter(i => i.error != "").length > 0
+  task iconsSeen when iconNames.length > seenIcons.length
+    after(1, noteIcons)
+  action noteIcons
+    seenIcons = iconNames
+  task iconsMissing when isIconMissing
+    every(30000, readIcons)
+  action readIcons
+    refresh projectIcons
   derive inlineAsk = openListed != "" ? openListed : statusOpenAsk
   task listedTabShown when openListed != "" and isListing and listedTab != nav.tab
     after(1, noteListedTab)
   action noteListedTab
     listedTab = nav.tab
-  // The project keeps its next question closed until a press opens it.
-  derive isListedGone = heldListed != "" and matchingInbox and inbox.projects.length > 0 and not openListedIds.includes(heldListed)
+  // An answered row stays the open one while it is listed, so Cancel or a failed send opens it again. The project's next question stays closed until a press opens it.
+  derive isListedGone = heldListed != "" and matchingInbox and inbox.projects.length > 0 and not listedIds.includes(heldListed)
   task listedGone when isListedGone
     after(1, dropListed)
   action dropListed

@@ -1,6 +1,6 @@
 import { delegateRef } from '../../core/domain/children'
 import { sessionKeyOf } from '../../core/domain/session-tree'
-import { SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { SESSION_LABEL, SPACE_LABEL, spaceOn } from '../../core/remote/herdr-labels'
 import { isBlockedState } from '../../core/remote/session-parent'
 import type { LiveTerminal } from '../../core/view/scoped-view'
 import type { HerdrTerminalRecord } from './herdr-provider'
@@ -49,12 +49,14 @@ export function terminalRecordsOf(
 export function liveTerminalOf(t: HerdrTerminalRecord): LiveTerminal {
   const machine = machineOf(t.address)
   const sessionId = t.labels?.[SESSION_LABEL]
+  const space = t.labels?.[SPACE_LABEL]
   const hasEnded = t.state !== 'live' || t.program?.shell === true
   return {
     address: t.address,
     host: machine ?? 'local',
     ref: delegateRef(t.name || t.address.slice(t.address.indexOf('/') + 1)),
     sessionKey: sessionId === undefined ? null : sessionKeyOf('herdr', hostOf(machine), sessionId),
+    space: space ? spaceOn(machine, space) : null,
     isBlocked: !hasEnded && isBlockedState(t.status),
     stateSince: t.statusSince ?? null,
   }

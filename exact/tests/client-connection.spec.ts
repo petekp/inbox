@@ -288,6 +288,7 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
       askGroups: [],
       findingGroups: [],
       asksEmptyTitle: '',
+      asksEmptyTitleEnd: '',
       asksEmptyHint: '',
       findsEmptyTitle: '',
       findsEmptyHint: '',

@@ -363,10 +363,10 @@ test('projectScopedSnapshot passes isSnapshot, orders mobile Tier 1->2->3, dedup
   expect(view.prLines[0]?.href).toBe('https://github.com/org/repo/pull/42')
   expect(view.prLines[0]?.detail).toContain('Also mentioned in Worker')
 
-  // Degraded host consolidated banner + suppressed "Nothing needed".
+  // Degraded host consolidated banner + suppressed "All caught up".
   expect(view.banners).toHaveLength(1)
   expect(view.banners[0]?.title).toContain('host-b')
-  expect(view.asksEmptyTitle.toLowerCase()).not.toContain('nothing needed')
+  expect(view.asksEmptyTitle.toLowerCase()).not.toContain('all caught up')
 })
 
 test('viewer heartbeat on scope:all returns disabled no-op, and drafts saved without a row version keep scope:all', async () => {

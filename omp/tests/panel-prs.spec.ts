@@ -401,7 +401,7 @@ test('the PRs tab says when gh is missing, when gh is not signed in, and when th
   const signedOut = (s: PanelScreen) => withGh(s, { is: 'unavailable', why: 'gh-signed-out' })
   expect(text(signedOut(screenOf()), ui)).toContain(GH_SIGNED_OUT_TEXT)
   const empty = { ...screenOf(), view: sessionView(emptyState('s'), NOW, SETTLED_MS) }
-  expect(text(empty, ui)).toContain('No PRs')
+  expect(text(empty, ui)).toContain('No pull requests')
   expect(text(empty, ui)).toContain(prsEmptyHint('session'))
   expect(text(signedOut(empty), ui)).toContain(GH_SIGNED_OUT_TEXT)
   expect(text({ ...empty, isFetchingPrs: true }, ui)).toContain('Checking for PRs…')

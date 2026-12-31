@@ -49,8 +49,8 @@ test('an empty Asks or Finds tab’s centred title has growing room on each side
   const textUnder = (n: Painted): string => (n.text ?? '') + n.kids.map(textUnder).join('')
   for (const tab of ['needsYou', 'findings'] as const) {
     const sides = (['fresh', 'checking'] as const).map(is => {
-      const text = { title: 'Nothing needed', hint: null }
-      const empty = { ...text, under: null, titleMark: { isRunning: is === 'checking' } }
+      const text = { title: 'All caught up', hint: null }
+      const empty = { ...text, under: null, titleMark: { isRunning: is === 'checking' }, titleEnd: '' }
       const { placed } = layoutAtRest([emptyBlock(tab, empty)])
       const title = [...placed.keys()].find(n => n.text === text.title)
       const [before, at, after, ...more] = title?.parent?.kids ?? []

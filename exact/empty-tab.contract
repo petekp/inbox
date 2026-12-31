@@ -1,6 +1,6 @@
 use Inbox from "./model.contract"
 use ActionPill from "./action-button.contract"
-use emptyArea, rowLayout, rowSettledEntry from "./motion.contract"
+use emptyArea, emptyTitleLine, emptyTitleSize, emptyTitleWeight, rowExit, rowLayout, rowSettledEntry from "./motion.contract"
 
 fn isEmptyStatus(inbox: Inbox): bool = not inbox.statusHasGoal and inbox.statusLabel == "" and inbox.statusRows.length == 0 and inbox.statusDetail != ""
 
@@ -28,6 +28,8 @@ component EmptyTab
     onItem: action
   slot
   derive title = emptyTitle(inbox, tab)
+  // The words that name this session go with the last project under them.
+  derive titleEnds = tab == "asks" and inbox.asksEmptyTitleEnd != "" ? [inbox.asksEmptyTitleEnd] : []
   derive hint = emptyHint(inbox, tab)
   derive isEmpty = title != ""
   derive error = isEmpty and tab == "status" ? inbox.statusError : ""
@@ -39,7 +41,11 @@ component EmptyTab
         if error != ""
           text error color="tone.needsYou" text-align="center" max-width=360
         if isEmpty
-          text title role="heading" aria-level=2 font-size="1.15em" font-weight=400 line-height=1.6 color="ink.primary" text-align="center" white-space="pre-line" testId=`empty-${tab}`
+          row role="heading" aria-level=2 max-width="100%" font-size=emptyTitleSize() font-weight=emptyTitleWeight() line-height=emptyTitleLine() color="ink.primary" testId=`empty-${tab}` -exact-layout-transition=rowLayout(reduced, holds)
+            column min-width=0
+              text title text-align="center" white-space="pre-line"
+            for end in titleEnds key=end
+              text end white-space="pre" -exact-exit-animation=rowExit(reduced)
         if isEmpty and hint != ""
           text hint color="ink.muted" text-align="center" max-width=360
         if actions.length > 0

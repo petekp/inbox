@@ -70,6 +70,7 @@ const rowOf = (line: Line) => {
   if (!row) throw new Error('Nothing waits in ' + line.name)
   return row
 }
+const wordsOf = (line: Line) => line.words.map(part => part.text).join('')
 const press = async (line: Line, label: string, viewer = VIEWER) => {
   const button = rowOf(line).actions.find(a => a.label === label)
   if (!button) throw new Error('No button named ' + label)
@@ -93,7 +94,8 @@ test('only the projects with something waiting are listed, each with its answers
   const { projects } = await all('reader')
 
   expect(projects.map(p => p.name)).toEqual(['ferry'])
-  expect(lineOf(projects, 'ferry')).toMatchObject({ words: 'Which pier?', mark: '?', isOver: false, opens: '' })
+  expect(lineOf(projects, 'ferry')).toMatchObject({ letter: 'F', icon: '', isUnread: false, opens: '' })
+  expect(wordsOf(lineOf(projects, 'ferry'))).toBe('Which pier?')
   expect(rowOf(lineOf(projects, 'ferry')).options.length).toBe(2)
 })
 
@@ -145,16 +147,20 @@ test('a project keeps its place on a device that is looking, and leads on one th
   expect((await all('opening')).projects.map(p => p.name)).toEqual([following, leading])
 })
 
-test('while a device looks, a new project comes last and one whose session ended stays, with nothing to open', async () => {
+test('while a device uses the list, a new project comes last and one whose session ended keeps its line, with nothing to open', async () => {
   await publish('ferry', { asks: [question('Which pier?')] })
   await publish('kiosk', { asks: [question('Which door?')] })
   const names = (await all('staying')).projects.map(p => p.name)
+  await heartbeat({ session: SCOPE_ALL_ID, id: 'staying', listActive: true })
   await publish('ferry', { state: 'ended' })
   await publish('dock', { asks: [question('Which crane?')] })
   const { projects } = await all('staying')
 
   expect(projects.map(p => p.name)).toEqual([...names, 'dock'])
-  expect(lineOf(projects, 'ferry')).toMatchObject({ isOver: true, mark: '', opens: '', rows: [] })
+  expect(lineOf(projects, 'ferry')).toMatchObject({ opens: '', rows: [] })
+  expect(wordsOf(lineOf(projects, 'ferry'))).toBe('Which pier?')
+  setSystemTime(Date.now() + 2 * FOLD_QUIET_MS)
+  expect((await all('staying')).projects.map(p => p.name)).toEqual(['kiosk', 'dock'])
 })
 
 test('a list is sorted again for 3 seconds while a session is unread, then holds its order without it', async () => {
@@ -170,7 +176,7 @@ test('a list is sorted again for 3 seconds while a session is unread, then holds
 
   expect(await drawn('waiting', start + 2_000)).toEqual(['kiosk'])
   await publish('ferry', { asks: [question('Which pier?')] })
-  await publish('kiosk')
+  await publish('kiosk', { asks: [{ ...question('Which door?'), at: 2 }] })
   expect(await drawn('waiting', start + 3_000)).toEqual(['kiosk', 'ferry'])
 })
 
@@ -198,8 +204,9 @@ test('a session’s own page lists its helper that stopped at a prompt, with not
     return lineOf(projects, 'kiosk')
   }
 
-  expect(await lineOn('kiosk')).toMatchObject({ words: 'Docs is blocked', isOver: false, opens: '' })
-  expect(await lineOn('ferry')).toMatchObject({ words: 'Docs is blocked', isOver: false, opens: idOf('kiosk') })
+  expect(wordsOf(await lineOn('kiosk'))).toBe('Docs is blocked')
+  expect((await lineOn('kiosk')).opens).toBe('')
+  expect((await lineOn('ferry')).opens).toBe(idOf('kiosk'))
 })
 
 test('a page opened on an older read sorts again once a read from after the visit began has ended', async () => {

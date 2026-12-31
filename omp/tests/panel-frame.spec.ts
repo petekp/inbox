@@ -126,7 +126,7 @@ test('a turn whose omp closed draws its stop on Asks and in the band, with Resum
   expect(shown).toContain('Stopped')
   expect(shown).toContain('The agent closed before it finished.')
   expect(shown).toContain('↵ Resume ')
-  expect(shown).not.toContain('Nothing needed')
+  expect(shown).not.toContain('All caught up')
   const band = bandLines(screen, 120, NOW, style).map(strip)
   expect(band).toHaveLength(1)
   expect(band[0]).toContain('the agent closed before it finished.')

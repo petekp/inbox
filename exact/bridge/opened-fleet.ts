@@ -4,6 +4,7 @@ import type { ListedSessions } from './federation'
 import { visitTo } from './page-visits'
 import { projectsOnPage } from './project-list'
 import { bridgeSameFinds } from './same-finds'
+import { settledOn } from './scoped-settled'
 import { registerScopedActions } from './scoped-targets'
 import { projectScopedSnapshot } from './scoped-view'
 import { readEverySession } from './sessions-read'
@@ -35,11 +36,13 @@ export async function federatedScopedView({
     now,
   )
   const root = read.summaries.find(s => fleetScopeId(read.idOfSessionKey(s.sessionKey)) === scopeId)
+  const visit = visitTo({ id: scopeId, viewer }, now)
   const { view, actions } = projectScopedSnapshot({
     ...read,
     others: await projectsOnPage(read, root?.sessionKey ?? null, { id: scopeId, viewer, openRow }, now),
     sameFindings,
-    visit: visitTo({ id: scopeId, viewer }, now),
+    visit,
+    settled: settledOn(read.settledSources, visit, now),
     scopeId,
     mode,
     folds,
