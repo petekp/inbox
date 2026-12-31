@@ -2,7 +2,7 @@ import type { Session } from '../../types'
 import { sessionPrs } from '../domain/pr-fetch'
 import { parseRef } from '../domain/pr-refs'
 import { endedLinkedPrs } from './pr-ended'
-import { endedPrLine, prLineOf } from './pr-line'
+import { endedPrLine, pressedPrRows, prLineOf } from './pr-line'
 import { prMarkId, prSyncOf, threadSentIn } from './pr-rows'
 import { openPrViews, PR_CLOSED_LABEL, PR_MERGED_LABEL } from './pr-views'
 import type { SessionView } from './session-view'
@@ -21,6 +21,7 @@ export function linkTargetsOf(
   const { tracked, repo } = sessionPrs(s)
   const isSent = threadSentIn(lastActions)
   const presses = { lastActions, turns, now }
+  const pressedRows = pressedPrRows(lastActions)
   const openPrs = openPrViews(prs.drawn)
 
   return {
@@ -32,7 +33,7 @@ export function linkTargetsOf(
         number: pr.number,
         title: pr.title,
         isDraft: pr.isDraft,
-        ...prLineOf(pr, { sync: prSyncOf(sync, pr.ref), isSent, presses }),
+        ...prLineOf(pr, { sync: prSyncOf(sync, pr.ref), isSent, presses, pressedRows }),
         isOnTab: true,
       })),
     endedPrs: endedLinkedPrs(s).map(pr => ({

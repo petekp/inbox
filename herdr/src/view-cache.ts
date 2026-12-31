@@ -1,10 +1,14 @@
 import type { SessionView, UndrawableView } from '../../core/view/session-view'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
+import { holdsOf } from '../../core/view/ui-controller-reply'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import { hasAgeTurned } from './ages'
+import { currentUntil, hasAgeTurned } from './ages'
 import { HERDR_LOOK } from './controller'
+import { stepsUnder } from './draw-coordinator'
+import { KeptSteps } from './kept-steps'
+import type { KeepSteps } from './kept-steps'
 import { CutTries } from './own-step'
 import { drawableReadView, undrawableReadView } from './screen'
 import { withReadShown } from './shown-press'
@@ -22,7 +26,8 @@ export type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[]; mac
  * is its key for the state the view was built for.
  */
 type BuiltFor = NonNullable<Shown> & { times: PlacingTime[]; readShown: Read; inputsKey: string }
-type Kept = BuiltFor & { view: SessionView; until: number }
+/** `currentUntil` is when the clock alone next changes a text drawn from the session, and `until` when it changes `view`. */
+type Kept = BuiltFor & { view: SessionView; until: number; currentUntil: number }
 
 /** A build whose first part has ended. */
 type Started = BuiltFor & { now: number; undrawable: UndrawableView }
@@ -39,13 +44,15 @@ type LookContext = { timer: { after(ms: number, fn: (cx: LookContext) => void): 
 /**
  * The session's view for one read, what it reads of the controller's state (`viewInputsOf`) and the presses the look
  * draws applied, built once and kept until the clock changes it (`readWakeAt`). Herdr cuts off a call past 500 ms, so
- * `buildPart` builds it in two parts before the step that works out a page. `CutTries` says when a part Herdr cut off is
- * due again, and the page shows the last view until then.
+ * `buildPart` builds it in two parts before the step that works out a page. A third builds a coordinator's step list,
+ * for the sessions its last page drew. `CutTries` says when a part Herdr cut off is due again, and the page shows the
+ * last view until then.
  */
 export class ViewCache {
   private kept: Kept | null = null
   private started: Started | null = null
   private readonly tries = new CutTries<Read>()
+  private readonly steps = new KeptSteps()
   /** Whether an age the kept view shows has turned. */
   private isAged = false
   /** Whether no page has begun to be worked out from the kept view. */
@@ -63,6 +70,14 @@ export class ViewCache {
     if (kept !== null && this.timer === null) this.wakeAt(kept.until, now, cx)
 
     return kept?.view ?? null
+  }
+
+  /** What keeps a coordinator's step list built from `view`, or null while a build waits, so `view` is an older one. */
+  stepsKeeper(view: SessionView, now: number): KeepSteps | null {
+    const s = this.shown()
+    const kept = s && this.current(s, now)
+
+    return kept?.view === view ? this.steps.keeperFor(kept, now) : null
   }
 
   /** The view kept for `s`, or null while its build waits. */
@@ -96,12 +111,20 @@ export class ViewCache {
   buildPart(cx: LookContext): boolean {
     const s = this.shown()
     const now = Date.now()
-    const isBuilt = s !== null && !this.isAged && this.current(s, now) !== null
-    if (s === null || isBuilt || !this.tries.isDue(s.read, now)) return false
+    if (s === null) return false
+    const built = this.isAged ? null : this.current(s, now)
+    const dueUnder = built !== null && s.ui.tab === 'overview' ? this.steps.dueUnder(built.view, now) : null
+    const isBuilt = built !== null && dueUnder === null
+    if (isBuilt || !this.tries.isDue(s.read, now)) return false
     this.tries.cutOff(s.read, now)
     this.wakeAt(this.tries.dueAt(s.read), now, cx)
     const { started } = this
-    if (started === null || !isFor(started, s, now)) this.started = start(s, now)
+    if (built !== null && dueUnder !== null) {
+      const { view, readShown, ui } = built
+      const keepSteps = this.steps.keeperFor(built, now)
+      stepsUnder({ view, session: readShown.session, now, under: dueUnder, keepSteps }, holdsOf(ui, now))
+      this.wakeAt(built.until, now, cx)
+    } else if (started === null || !isFor(started, s, now)) this.started = start(s, now)
     else {
       this.keep(started, drawableReadView(started.read, started.undrawable), started.now)
       this.wakeAt(this.kept?.until ?? Infinity, now, cx)
@@ -187,6 +210,7 @@ export class ViewCache {
       inputsKey,
       view,
       until: readWakeAt(ui, view, now) ?? Infinity,
+      currentUntil: currentUntil(readShown.session, view, now),
     }
     this.started = null
     this.isAged = false

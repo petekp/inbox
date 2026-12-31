@@ -58,6 +58,7 @@ const PART_ROW = /^(\S+[#!]\d+) (thread|check) (.+)$/s
  * `checkKey` as `key`. Null for any other row, the tab's own rows included.
  */
 export function prRowOf(id: string): { ref: string; part?: 'thread' | 'check'; key?: string } | null {
+  if (!id.includes('#') && !id.includes('!')) return null
   const own = PR_ROW.exec(id)?.[1]
   if (own !== undefined) return { ref: own }
   const [, ref, part, key] = PART_ROW.exec(id) ?? []

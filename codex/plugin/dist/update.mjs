@@ -219,11 +219,8 @@ function words(text3) {
   const matches = text3.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
   return new Set(matches.map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w !== "" && !STOP_WORDS.has(w)));
 }
-function hasSameWords(a, b) {
-  const x = words(a);
-  const y = words(b);
-  return x.size === y.size && [...x].every((w) => y.has(w));
-}
+var sameWordsKey = (text3) => [...words(text3)].sort().join(" ");
+var hasSameWords = (a, b) => sameWordsKey(a) === sameWordsKey(b);
 var NUMBER_KINDS = /* @__PURE__ */ new Set(["pr", "prs", "pull", "request", "issue", "issues", "ticket", "gh"]);
 function isNumberOnly(name) {
   const all = [...words(name)];
@@ -272,11 +269,12 @@ function isUnderWay(s) {
 
 // ../core/domain/choices.ts
 var choiceId = ({ at: at2, what }) => `choice-${shortHash(`${at2} ${what}`)}`;
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+var isChoiceId = (id) => id.startsWith("choice-") && /^choice-[0-9a-f]{1,14}$/.test(id);
 var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
 function standingChoices(decided) {
-  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
-  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
+  const lastOf = new Map(decided.map((d) => [sameWordsKey(d.what), d]));
+  const last = new Set(lastOf.values());
+  return decided.filter((d) => last.has(d)).slice(-DECIDED_KEPT);
 }
 function shownChoices(decided, held) {
   const standing = standingChoices(decided);
@@ -1519,11 +1517,11 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
     ];
   });
   const open4 = new Set(s.ledger.items.map((i) => keyOf({ id: i.id, askedAt: i.at })));
-  const byKey = new Map(saved);
+  const byKey2 = new Map(saved);
   for (const c of s.ledger.closed)
-    if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }));
-  for (const q of answered2) byKey.set(keyOf(q), q);
-  const questions = [...byKey.values()].filter((q) => !open4.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS).sort((a, b) => a.answeredAt - b.answeredAt);
+    if (inFlight.has(c.id)) byKey2.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }));
+  for (const q of answered2) byKey2.set(keyOf(q), q);
+  const questions = [...byKey2.values()].filter((q) => !open4.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS).sort((a, b) => a.answeredAt - b.answeredAt);
   const changed = changedAnswers(previous, questions, (q) => open4.has(keyOf(q)), now);
   return {
     version: HISTORY_VERSION,
@@ -2556,9 +2554,9 @@ function copyOf(q, items, questions) {
   return restated.length === 1 ? asked : null;
 }
 function descriptionsFor(options, descriptions) {
-  const byKey = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
+  const byKey2 = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
   const matched = options.flatMap((o) => {
-    const text3 = byKey.get(optionKey(o));
+    const text3 = byKey2.get(optionKey(o));
     return text3 === void 0 ? [] : [[o, text3]];
   });
   return matched.length > 0 ? Object.fromEntries(matched) : null;
@@ -2708,6 +2706,7 @@ var PR_WORD_BEFORE = {
   gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})${BEFORE_NUMBER}$`, "i")
 };
 var LIST_JOIN = /^[\s*_)\]]*,?[\s*_(\[]*(?:(?:and|or|then|&)[\s*_(\[]*)?$/i;
+var PR_SIGN = /[#!]|\/pull\/|\/merge_requests\//;
 function namedPrs(text3, known, repo) {
   return uniqueRefs(mentionedPrs(text3, known, repo).map((m) => m.ref));
 }
@@ -2715,6 +2714,7 @@ function uniqueRefs(refs) {
   return [...new Map(refs.map((ref) => [ref.toLowerCase(), ref])).values()];
 }
 function mentionedPrs(text3, known, repo) {
+  if (!PR_SIGN.test(text3)) return [];
   const links = prLinks(text3).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
   const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
   const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
@@ -3821,11 +3821,10 @@ function withNeedsOnWork(o) {
   };
 }
 function notInYet(o) {
-  const subjects = o.subjects.filter((s) => s.into === null);
-  const milestones = o.milestones.filter((m) => !isNeedOnWork(o, m));
-  return [...subjects, ...milestones].flatMap(
-    ({ id, name, status, stillNeeds: stillNeeds2 }) => status === "done" && stillNeeds2 ? [{ id, name, stillNeeds: stillNeeds2 }] : []
-  );
+  const isUnmet = (w) => w.status === "done" && Boolean(w.stillNeeds);
+  const subjects = o.subjects.filter((s) => isUnmet(s) && s.into === null);
+  const milestones = o.milestones.filter((m) => isUnmet(m) && !isNeedOnWork(o, m));
+  return [...subjects, ...milestones].map(({ id, name, stillNeeds: stillNeeds2 = "" }) => ({ id, name, stillNeeds: stillNeeds2 }));
 }
 var inOrder2 = (text3) => [...words(text3)].join(" ");
 function withDecision(kept2, op, now) {
@@ -5711,6 +5710,7 @@ var MERGE_ORDER_ID = "pr:merge-order";
 var PR_ROW = /^pr:(\S+[#!]\d+)$/;
 var PART_ROW = /^(\S+[#!]\d+) (thread|check) (.+)$/s;
 function prRowOf(id) {
+  if (!id.includes("#") && !id.includes("!")) return null;
   const own = PR_ROW.exec(id)?.[1];
   if (own !== void 0) return { ref: own };
   const [, ref, part, key] = PART_ROW.exec(id) ?? [];
@@ -7355,8 +7355,8 @@ function linksOf(work, targets, waitsOn2 = []) {
 }
 function subjectLinksOf(x, isHeld, targets, waitsOn2) {
   const isWaiting2 = x.status === "waits-on-other" || isHeld;
-  const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
-  const holding = isWaiting2 ? waitsOn2 : waitsOn2.filter((ref) => !drafts.has(ref.toLowerCase()));
+  const isDraft = (ref) => targets.prs.some((pr) => pr.isDraft && pr.ref.toLowerCase() === ref.toLowerCase());
+  const holding = isWaiting2 ? waitsOn2 : waitsOn2.filter((ref) => !isDraft(ref));
   return linksOf(x, targets, holding);
 }
 var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
@@ -7503,28 +7503,40 @@ function partRows(shown, c, depth) {
   return rows;
 }
 
+// ../core/view/work-index.ts
+function byKey(all, keyOf4) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const one of all) {
+    const key = keyOf4(one);
+    if (key == null) continue;
+    const group = groups.get(key);
+    if (group === void 0) groups.set(key, [one]);
+    else group.push(one);
+  }
+  return groups;
+}
+var servingWork = (o) => byKey(o.subjects, (x) => o.serves[x.id]);
+
 // ../core/view/status-milestone-mark.ts
-var servingOf = (m, o) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
-var isChildWorkingFor = (m, o) => {
-  const serving = servingOf(m, o);
-  return o.children.some((c) => isChildWorking(c) && serving.some((x) => x.id === c.subjectId));
-};
-function withStatusOfWork(m, o) {
+var servingOf = (m, work) => (work.get(m.id) ?? []).filter((x) => x.into === null);
+var isChildWorkingFor = (serving, o) => o.children.some((c) => isChildWorking(c) && serving.some((x) => x.id === c.subjectId));
+function withStatusOfWork(m, o, work = servingWork(o)) {
   if (!isOpen(m)) return m;
-  const openWork2 = servingOf(m, o).filter(isOpen);
+  const serving = servingOf(m, work);
+  const openWork2 = serving.filter(isOpen);
   const isWaiting2 = (x) => x.status === "waits-on-other";
-  const isAnyWorking = isChildWorkingFor(m, o) || openWork2.some((x) => x.status === "working");
+  const isAnyWorking = isChildWorkingFor(serving, o) || openWork2.some((x) => x.status === "working");
   const isEveryWaiting = openWork2.length > 0 && openWork2.every(isWaiting2);
   const hasStartedByWaiting = m.status === "queued" && openWork2.some(isWaiting2);
   if (isAnyWorking) return { ...m, status: "working" };
   return isEveryWaiting || hasStartedByWaiting ? { ...m, status: "waits-on-other" } : m;
 }
-function isWorkRunningFor(m, o, items, isTurnRunning) {
-  const serving = servingOf(m, o);
+function isWorkRunningFor(m, o, items, isTurnRunning, work) {
+  const serving = servingOf(m, work);
   const isHeld = (id) => items.some((i) => o.askSubjects[i.id]?.includes(id));
   const isWorkFree = serving.some((x) => x.status === "working" && !isHeld(x.id));
   const isOnlyMilestoneFree = !serving.some(isOpen) && ![m.id, ...serving.map((x) => x.id)].some(isHeld);
-  return isChildWorkingFor(m, o) || isTurnRunning && (isWorkFree || isOnlyMilestoneFree);
+  return isChildWorkingFor(serving, o) || isTurnRunning && (isWorkFree || isOnlyMilestoneFree);
 }
 
 // ../core/view/status-path.ts
@@ -7575,8 +7587,8 @@ function askSettingMark(holds) {
   return setter ? { id: setter.id, kind: setter.kind } : null;
 }
 var asksLinkedTo = (items, links, id) => items.filter((i) => links[i.id]?.includes(id));
-function workCountText(m, o) {
-  const work = o.subjects.filter((s) => s.status !== "dropped" && o.serves[s.id] === m.id);
+function workCountText(m, serving) {
+  const work = serving.filter((s) => s.status !== "dropped");
   const done = work.filter((s) => s.status === "done").length;
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
@@ -7586,25 +7598,27 @@ function heldWorkOf(o, askId) {
   const links = o?.askSubjects[askId];
   if (!o || !links?.length) return [];
   const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones.filter(isOpen) : [];
-  const targets = [...o.subjects.filter((s) => s.into === null && isOpen(s)), ...milestones];
-  const direct = links.flatMap((id) => targets.filter((work) => work.id === id));
+  const direct = links.flatMap((id) => [
+    ...o.subjects.filter((s) => s.id === id && s.into === null && isOpen(s)),
+    ...milestones.filter((m) => m.id === id)
+  ]);
   if (direct.length) return direct;
   const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
   return owner ? [owner] : [];
 }
-function milestoneRow(step, o, items, heldWork, isTurnRunning) {
+function milestoneRow(step, o, items, heldWork, isTurnRunning, work) {
   const m = step.milestone;
+  const serving = work.get(m.id) ?? [];
   const isOpen2 = isOpen(m);
-  const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
-  const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
+  const openServing = new Set(serving.filter(isOpen).map((s) => s.id));
   const holds = items.filter((i) => reachesMilestone(o, o.askSubjects[i.id] ?? [], m.id));
   const isHeld = isOpen2 && holds.length > 0;
   const ownHolds = holds.filter((i) => {
     const owners = heldWork.get(i.id) ?? [];
-    return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
+    return owners.some((work2) => work2.id === m.id) && !owners.some((work2) => openServing.has(work2.id));
   });
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
-  const isIdle = m.status === "working" && !isWorkRunningFor(m, o, items, isTurnRunning);
+  const isIdle = m.status === "working" && !isWorkRunningFor(m, o, items, isTurnRunning, work);
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
   return {
     id: m.id,
@@ -7616,7 +7630,7 @@ function milestoneRow(step, o, items, heldWork, isTurnRunning) {
     startsLater: step.startsLater,
     isBold: isOpen2,
     isMuted: step.place === "later" || step.place === "dropped" || step.place === "done",
-    text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
+    text: textBeyondName(m.name, m.text) ?? workCountText(m, serving),
     was: isChanged ? m.was : null,
     rows: isHeld ? askRows(m.id, askSettingMark(ownHolds), items, 1, null) : [],
     subject: null
@@ -7626,7 +7640,8 @@ function goalPage(o, items, isTurnRunning) {
   const g = o?.goal ?? null;
   if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
-  const drawn = o.milestones.map((m) => withStatusOfWork(m, o));
+  const work = servingWork(o);
+  const drawn = o.milestones.map((m) => withStatusOfWork(m, o, work));
   const kept2 = drawn.filter((m) => m.status !== "dropped");
   const isDropUnseen = (m) => {
     const seenAt = workSeenAt(o, m.id);
@@ -7638,7 +7653,7 @@ function goalPage(o, items, isTurnRunning) {
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept2);
   const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown, isSetByAgent(o)).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown, isSetByAgent(o)).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning, work));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -7708,37 +7723,66 @@ function endedPrsText(o, prs) {
 var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
 
 // ../core/view/steps-holds.ts
-var servingOf2 = (o, m) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
-var linksOfWork = (x, { o, items, targets }) => subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id));
-var openPrsOf = (x, { o, targets }) => linksOf({ name: "", text: "" }, { ...targets, endedPrs: [] }, prsHolding(o, x.id));
-function stepLinks(m, work) {
-  const { o, targets } = work;
-  const serving = servingOf2(o, m);
-  const all = [
-    ...linksOf(m, targets, prsHolding(o, m.id)),
-    ...serving.filter(isOpen).flatMap((x) => linksOfWork(x, work)),
-    ...serving.filter((x) => x.status === "done").flatMap((x) => openPrsOf(x, work))
-  ];
-  return all.filter((link2, n) => all.findIndex((other) => other.to.id === link2.to.id) === n);
+function keptForEach(linksOf2) {
+  const kept2 = /* @__PURE__ */ new Map();
+  return (one) => {
+    const links = kept2.get(one) ?? linksOf2(one);
+    kept2.set(one, links);
+    return links;
+  };
+}
+function workOf(source) {
+  const { o, items, targets } = source;
+  const serving = byKey(o.subjects, (x) => x.into === null ? o.serves[x.id] : null);
+  const children = byKey(o.children, (c) => c.subjectId);
+  const servingOf2 = (m) => serving.get(m.id) ?? [];
+  const linksOfWork = keptForEach(
+    (x) => subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id))
+  );
+  const openPrs = { ...targets, endedPrs: [], findings: [] };
+  const openPrsOf = (x) => {
+    const holding = prsHolding(o, x.id);
+    return holding.length === 0 ? [] : linksOf({ name: "", text: "" }, openPrs, holding);
+  };
+  const stepLinksOf2 = keptForEach((m) => {
+    const work = servingOf2(m);
+    const all = [
+      ...linksOf(m, targets, prsHolding(o, m.id)),
+      ...work.filter(isOpen).flatMap(linksOfWork),
+      ...work.filter((x) => x.status === "done").flatMap(openPrsOf)
+    ];
+    const byTarget = /* @__PURE__ */ new Map();
+    for (const link2 of all) if (!byTarget.has(link2.to.id)) byTarget.set(link2.to.id, link2);
+    return [...byTarget.values()];
+  });
+  return {
+    ...source,
+    servingOf: servingOf2,
+    childrenOf: (x) => children.get(x.id) ?? [],
+    linksOf: linksOfWork,
+    stepLinksOf: stepLinksOf2
+  };
 }
 function waitingWorkOf(m, work) {
   const { o, items } = work;
   const isPr = (link2) => link2.to.tab === "prs";
-  return servingOf2(o, m).filter((x) => {
+  return work.servingOf(m).filter((x) => {
     const isWaiting2 = isOpen(x) && x.status === "waits-on-other";
     const isSaidByAsk = asksLinkedTo(items, o.askSubjects, x.id).length > 0;
-    return isWaiting2 && !isSaidByAsk && !linksOfWork(x, work).some(isPr);
+    return isWaiting2 && !isSaidByAsk && !work.linksOf(x).some(isPr);
   });
 }
 var isAskJustClosed = (m, { o, items }) => isHeldByAsk(o, m, o.askSubjects, (ask) => !items.some((i) => i.id === ask));
 var stepName = (m) => stepOf(m)?.work ?? m.name;
 var isNamedLikeStep = (m, x) => textBeyondName(m.name, x.name) === null;
 function holdText(openSteps, work) {
+  const serving = servingWork(work.o);
   for (const m of openSteps) {
-    const hasPr = stepLinks(m, work).some((link2) => link2.to.tab === "prs");
+    const hasPr = work.stepLinksOf(m).some((link2) => link2.to.tab === "prs");
     const isWaitNamed = waitingWorkOf(m, work).some((x) => !isNamedLikeStep(m, x));
     if (hasPr || isWaitNamed) return null;
-    if (withStatusOfWork(m, work.o).status === "waits-on-other") return `\u201C${stepName(m)}\u201D waits on someone else.`;
+    if (withStatusOfWork(m, work.o, serving).status === "waits-on-other")
+      return `\u201C${stepName(m)}\u201D waits on someone else.`;
   }
   return null;
 }
@@ -10030,10 +10074,9 @@ var cancelReply = (id) => ({
 var oneLine4 = (words3) => words3.replace(/\s+/g, " ").trim();
 var isReplySent = (last, now) => last.delivery?.state !== "failed" && pendingDeliveryAt(last, now) === null;
 function repliedChoices(lastActions, now, rows) {
-  const replied = Object.entries(lastActions).flatMap(
-    ([id, last]) => isReplySent(last, now) && last.isResultSeen === true ? [] : [id]
-  );
-  return new Set([...rows, ...replied].filter(isChoiceId));
+  const isSettled = (last) => isReplySent(last, now) && last.isResultSeen === true;
+  const replied = Object.entries(lastActions).flatMap(([id, last]) => isChoiceId(id) && !isSettled(last) ? [id] : []);
+  return /* @__PURE__ */ new Set([...[...rows].filter(isChoiceId), ...replied]);
 }
 function choiceReply(id, { lastActions, sent }, now) {
   const last = lastActions[id];
@@ -10992,9 +11035,14 @@ function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
   const goalParts = goalPage(o, s.ledger.items, isTurnRunning);
   const finishedMilestones = (goalParts.goal?.milestones ?? []).filter(isFinishedMilestone);
   const openMilestones = (goalParts.goal?.milestones ?? []).filter((m) => !isFinishedMilestone(m));
+  const openMilestoneIds = new Set(openMilestones.map((m) => m.id));
+  const finishedMilestoneIds = new Set(finishedMilestones.map((m) => m.id));
   const servedBy = (x) => o?.goal ? o.serves[x.id] : void 0;
-  const milestoneOf2 = (x) => openMilestones.find((m) => m.id === servedBy(x))?.id ?? null;
-  const servesFinished = (x) => finishedMilestones.some((m) => m.id === servedBy(x));
+  const milestoneOf2 = (x) => {
+    const id = servedBy(x);
+    return id !== void 0 && openMilestoneIds.has(id) ? id : null;
+  };
+  const servesFinished = (x) => finishedMilestoneIds.has(servedBy(x) ?? "");
   const isGoalOpen = goalParts.goal !== null && !goalParts.goal.isMet;
   const isGoalWork = (holder) => isGoalOpen || holder !== void 0 && (milestoneOf2(holder) !== null || !isOpen(holder) && servesFinished(holder));
   const isOutsideGoal = (holder) => {
@@ -11320,36 +11368,39 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
   const stepIds = new Set(openSteps.map((m) => m.id));
   const servesStep = (x) => stepIds.has(o.serves[x.id] ?? "");
   const open4 = o.subjects.filter((x) => x.into === null && isOpen(x) && !servesStep(x)).sort((x, y) => y.changedAt - x.changedAt);
-  const live = o.children.filter((c) => isChildRunning(c, now) && c.delegateState !== "finished");
-  const isRunning2 = (x) => x.status === "working" || childrenOf(live, x).some(isChildWorking);
+  const isLive2 = (c) => isChildRunning(c, now) && c.delegateState !== "finished";
+  const hasWorkingChild = (x) => work.childrenOf(x).some((c) => isChildWorking(c) && isLive2(c));
+  const isRunning2 = (x) => x.status === "working" || hasWorkingChild(x);
   const ctx = {
     isNew: () => false,
     isHeld: () => false,
     holdKindsOf: () => [],
     askSettingMarkOf: () => null,
     items,
-    linksOf: (x) => findingLinks(linksOfWork(x, work)),
+    linksOf: (x) => findingLinks(work.linksOf(x)),
     milestoneLinksOf: () => [],
     running: [],
     isFinishedApart: true,
     isTurnRunning,
     now
   };
-  const prsOf = (id) => open4.filter((x) => x.id === id).flatMap((x) => prLinesOf(id, linksOfWork(x, work)));
+  const openById = new Map(open4.map((x) => [x.id, x]));
   const rowsOf = (subjects) => partRows(subjects, ctx, 0).map((r) => {
-    if (r.kind !== "subject") return r;
-    const prs = prsOf(r.id);
+    const x = r.kind === "subject" ? openById.get(r.id) : void 0;
+    if (r.kind !== "subject" || x === void 0) return r;
+    const prs = prLinesOf(r.id, work.linksOf(x));
     return {
       ...r,
-      isRunning: r.isRunning || live.some((c) => c.subjectId === r.id && isChildWorking(c)),
+      isRunning: r.isRunning || hasWorkingChild(x),
       text: textBesidePrs(r.text, prs),
       prs
     };
   });
   const holderOf = (c) => o.subjects.find((x) => x.id === c.subjectId);
-  const loose = live.filter((c) => {
+  const loose = o.children.filter((c) => {
+    if (!isChildWorking(c) || !isLive2(c)) return false;
     const holder = holderOf(c);
-    return isChildWorking(c) && (holder === void 0 || !isOpen(holder) && !servesStep(holder));
+    return holder === void 0 || !isOpen(holder) && !servesStep(holder);
   });
   const running = open4.filter(isRunning2);
   const isShownByAsk = (x) => listedAsks.some((i) => (o.askSubjects[i.id] ?? []).includes(x.id));
@@ -11756,9 +11807,11 @@ var NOT_IN_GOAL_TEXT = "Not part of this goal";
 var NOT_IN_TEXT = "Built, not in use yet";
 var oneLine6 = (text3) => text3.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
-  const byId = new Map(o.subjects.map((x) => [x.id, x]));
+  const merged = o.subjects.filter((x) => x.into !== null);
+  if (merged.length === 0) return o;
+  const intoOf = new Map(merged.map((x) => [x.id, x.into]));
   const keptOf = (id, passed = []) => {
-    const into = byId.get(id)?.into ?? null;
+    const into = intoOf.get(id) ?? null;
     return into === null || passed.includes(into) ? id : keptOf(into, [...passed, id]);
   };
   return { ...o, children: o.children.map((c) => c.subjectId === null ? c : { ...c, subjectId: keptOf(c.subjectId) }) };
@@ -11798,7 +11851,7 @@ function canStart(row, { milestones }) {
 function stepRow(row, m, waits, work, awaySince) {
   const { o, now } = work;
   const { asks, needs } = waits;
-  const children = servingOf2(o, m).flatMap((x) => childrenOf(o.children, x));
+  const children = work.servingOf(m).flatMap(work.childrenOf);
   const waiting = children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
   const waitingWork = waitingWorkOf(m, work);
   const namedLikeStep = waitingWork.find((x) => isNamedLikeStep(m, x));
@@ -11810,7 +11863,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const isHeld = asks.length + needs.length + waiting.length > 0;
   const line = stepOf(m);
   const name = stepName(m);
-  const links = stepLinks(m, work);
+  const links = work.stepLinksOf(m);
   const prs = prLinesOf(m.id, links);
   const text3 = textBeyondName(name, line?.next) ?? textBeyondName(name, row.text) ?? textBeyondName(name, namedLikeStep?.text);
   const owner = stepOwner(line?.who ?? [], {
@@ -11916,7 +11969,7 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   const isTurnRunning = s.presence.isTurnRunning && isTurnKnown;
   const { goal } = goalPage(saved, items, isTurnRunning);
   const isGoalOpen = goal !== null && !goal.isMet;
-  const work = { o, items, now, targets, isTurnRunning };
+  const work = workOf({ o, items, now, targets, isTurnRunning });
   const { lastActions, sent } = s;
   const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) };
   const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies);
@@ -12112,8 +12165,19 @@ function handOffOn(ref, rowId, action) {
   const move = PR_ROW_MOVES.find((m) => m === action);
   return move !== void 0 && rowId === prMarkId(ref) ? { action: move, ref } : null;
 }
-function moveStillOut(pr, presses) {
-  const outs = Object.entries(presses.lastActions).flatMap(
+function pressedPrRows(lastActions) {
+  const rowsOf = /* @__PURE__ */ new Map();
+  for (const [rowId, last] of Object.entries(lastActions)) {
+    const ref = prRowOf(rowId)?.ref;
+    if (ref === void 0) continue;
+    const rows = rowsOf.get(ref);
+    if (rows === void 0) rowsOf.set(ref, [[rowId, last]]);
+    else rows.push([rowId, last]);
+  }
+  return rowsOf;
+}
+function moveStillOut(pr, { presses, pressedRows }) {
+  const outs = (pressedRows.get(pr.ref) ?? []).flatMap(
     ([rowId, last]) => pressesOf(last).flatMap(({ action, at: at2 }) => {
       const press2 = handOffOn(pr.ref, rowId, action);
       const isOut = press2 !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action);
@@ -12130,7 +12194,7 @@ function moveOf(pr, on) {
   const moves = movesOf3(pr, on);
   const isFailed = ({ press }) => isLinePress(press) && pressNote(pr, press, presses) !== null;
   const isNew = ({ press }) => !pressesOf(presses.lastActions[pressRowId(press)]).some((p) => p.action === press.action);
-  const out = moves.find((a) => a.isOut) ?? moveStillOut(pr, presses);
+  const out = moves.find((a) => a.isOut) ?? moveStillOut(pr, on);
   return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0];
 }
 function keyOf3(move, presses) {
@@ -12212,6 +12276,7 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
   const { tracked, repo } = sessionPrs(s);
   const isSent = threadSentIn(lastActions);
   const presses = { lastActions, turns, now };
+  const pressedRows = pressedPrRows(lastActions);
   const openPrs = openPrViews(prs.drawn);
   return {
     prs: openPrs.filter((pr) => pr.state === "OPEN").map((pr) => ({
@@ -12220,7 +12285,7 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
       number: pr.number,
       title: pr.title,
       isDraft: pr.isDraft,
-      ...prLineOf(pr, { sync: prSyncOf(sync, pr.ref), isSent, presses }),
+      ...prLineOf(pr, { sync: prSyncOf(sync, pr.ref), isSent, presses, pressedRows }),
       isOnTab: true
     })),
     endedPrs: endedLinkedPrs(s).map((pr) => ({

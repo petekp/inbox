@@ -14,19 +14,11 @@ import type { PrLine } from './pr-line'
 import { findingLinks, linkRows, NO_LINK_TARGETS, prLinesOf } from './status-links'
 import type { LinkTargets } from './status-links'
 import type { StatusRow } from './status-page'
-import { askRows, childRow, childrenOf, isChildWorking, textBeyondName } from './status-page-parts'
+import { askRows, childRow, isChildWorking, textBeyondName } from './status-page-parts'
 import type { StatusAskRow } from './status-page-parts'
 import { emptySession } from './session-files'
 import { isFinishedMilestone } from './status-work-folds'
-import {
-  holdText,
-  isAskJustClosed,
-  isNamedLikeStep,
-  servingOf,
-  stepLinks,
-  stepName,
-  waitingWorkOf,
-} from './steps-holds'
+import { holdText, isAskJustClosed, isNamedLikeStep, stepName, waitingWorkOf, workOf } from './steps-holds'
 import type { Work } from './steps-holds'
 import { stepOwner } from './steps-owner'
 import { withStatesOnce } from './steps-rows'
@@ -104,9 +96,11 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 /** `o` with each helper of work that was merged into other work linked to that work. */
 function withMergedWork(o: SessionStatus): SessionStatus {
-  const byId = new Map(o.subjects.map(x => [x.id, x]))
+  const merged = o.subjects.filter(x => x.into !== null)
+  if (merged.length === 0) return o
+  const intoOf = new Map(merged.map(x => [x.id, x.into]))
   const keptOf = (id: string, passed: readonly string[] = []): string => {
-    const into = byId.get(id)?.into ?? null
+    const into = intoOf.get(id) ?? null
     return into === null || passed.includes(into) ? id : keptOf(into, [...passed, id])
   }
 
@@ -167,7 +161,7 @@ function canStart(row: MilestoneRow, { milestones }: SessionStatus): boolean {
 function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, awaySince: number | null): StepRow {
   const { o, now } = work
   const { asks, needs } = waits
-  const children = servingOf(o, m).flatMap(x => childrenOf(o.children, x))
+  const children = work.servingOf(m).flatMap(work.childrenOf)
   const waiting = children.filter(c => isBlockedAlone(c, needs) && isChildRunning(c, now))
   const waitingWork = waitingWorkOf(m, work)
   const namedLikeStep = waitingWork.find(x => isNamedLikeStep(m, x))
@@ -179,7 +173,7 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const isHeld = asks.length + needs.length + waiting.length > 0
   const line = stepOf(m)
   const name = stepName(m)
-  const links = stepLinks(m, work)
+  const links = work.stepLinksOf(m)
   const prs = prLinesOf(m.id, links)
   const text =
     textBeyondName(name, line?.next) ?? textBeyondName(name, row.text) ?? textBeyondName(name, namedLikeStep?.text)
@@ -317,7 +311,7 @@ export function stepsPage(
   const isTurnRunning = s.presence.isTurnRunning && isTurnKnown
   const { goal } = goalPage(saved, items, isTurnRunning)
   const isGoalOpen = goal !== null && !goal.isMet
-  const work: Work = { o, items, now, targets, isTurnRunning }
+  const work = workOf({ o, items, now, targets, isTurnRunning })
   const { lastActions, sent } = s
   const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) }
   const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies)

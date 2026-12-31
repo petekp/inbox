@@ -3,6 +3,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
+import { currentUntil } from './ages'
 import { HERDR_LOOK } from './controller'
 import { CutTries, ownStep } from './own-step'
 import { fileNameOf, UNCHANGED, type PlaceRead, type ReadClock } from './place'
@@ -12,9 +13,9 @@ import { drawableReadView, undrawableReadView } from './screen'
 import { SameFinds, type SameIo } from './same-finds'
 import { TypedFiles, type TypedIo } from './typed-files'
 
-type Viewed = Pick<StoredSession, 'readable' | 'view' | 'viewEndsAt'>
+type Viewed = Pick<StoredSession, 'readable' | 'view' | 'viewedAt' | 'viewEndsAt'>
 
-const NO_VIEW: Viewed = { readable: null, view: null, viewEndsAt: null }
+const NO_VIEW: Viewed = { readable: null, view: null, viewedAt: 0, viewEndsAt: null }
 
 /** One session's file under one app home, as last read, and what every pane draws from that read. */
 export class StoredSession {
@@ -23,6 +24,8 @@ export class StoredSession {
   readable: Read | null = null
   /** The view of `readable` as its host published it, which the clock can still change. */
   view: SessionView | null = null
+  /** The time `view` was built for. */
+  viewedAt = 0
   /** When the clock next changes `view`, or null when it has none to change. */
   viewEndsAt: number | null = null
   /** How often `held` changed, by which a pane tells whether it has heard of the last read. */
@@ -70,6 +73,7 @@ export class StoredSession {
     if (!isCurrent()) return
     if (got.is !== 'read') keep(got)
     else if (isHeldAlready()) keep(UNCHANGED)
+    else if (this.isViewCurrent(file)) keep(got, { readable: got })
     else
       await this.buildView(got, this.tries, clock, isCurrent, viewed =>
         isHeldAlready() ? keep(UNCHANGED) : keep(got, viewed),
@@ -87,6 +91,16 @@ export class StoredSession {
         this.revision++
       },
     )
+  }
+
+  /** Whether `view` is of `file` and a build now would give the same. */
+  private isViewCurrent(file: string | null): boolean {
+    const { readable, view, viewedAt, viewEndsAt } = this
+    const now = Date.now()
+    if (file === null || readable === null || view === null || fileNameOf(readable) !== file) return false
+    const isViewOver = viewEndsAt !== null && viewEndsAt <= now
+
+    return !isViewOver && now < currentUntil(readable.session, view, viewedAt)
   }
 
   /**
@@ -114,7 +128,7 @@ export class StoredSession {
         if (!isCurrent()) return
         const { now, undrawable } = started.value
         const view = drawableReadView(read, undrawable)
-        keep({ readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) })
+        keep({ readable: read, view, viewedAt: now, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) })
       }, clock))
     if (!isCurrent()) return
     if (finished === null) cut(Date.now())
@@ -143,6 +157,7 @@ export class StoredSession {
     this.held = other.held
     this.readable = other.readable
     this.view = other.view
+    this.viewedAt = other.viewedAt
     this.viewEndsAt = other.viewEndsAt
     this.revision++
     this.heldChanges++

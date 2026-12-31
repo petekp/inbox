@@ -171,13 +171,11 @@ export function words(text: string): Set<string> {
   return new Set(matches.map(w => w.replace(/^\.+|\.+$/g, '')).filter(w => w !== '' && !STOP_WORDS.has(w)))
 }
 
-/** Whether two texts have the same content words, in any order. */
-export function hasSameWords(a: string, b: string): boolean {
-  const x = words(a)
-  const y = words(b)
+/** The content words of `text` as one key, equal for two texts with the same words in any order. */
+export const sameWordsKey = (text: string): string => [...words(text)].sort().join(' ')
 
-  return x.size === y.size && [...x].every(w => y.has(w))
-}
+/** Whether two texts have the same content words, in any order. */
+export const hasSameWords = (a: string, b: string): boolean => sameWordsKey(a) === sameWordsKey(b)
 
 /** The words that only say what kind of number follows, as in "PR 3655" or "issue #12". */
 const NUMBER_KINDS = new Set(['pr', 'prs', 'pull', 'request', 'issue', 'issues', 'ticket', 'gh'])
