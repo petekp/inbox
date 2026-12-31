@@ -169,6 +169,36 @@ describe('the same fault in two sessions', () => {
     }
   })
 
+  test('stays hidden after two apps join their pairs, when it was recorded again before its first row closed', () => {
+    const again = { ...LEAD, id: 'f2', at: 2 }
+    const both = [lead([LEAD, again]), worker([COPY])]
+    const reopened = [lead([again]), worker([COPY])]
+    const closed = [lead([]), worker([COPY])]
+    const mine = after(FOUND, reopened, NOW + 2)
+
+    for (const theirs of [after(FOUND, both, NOW + 1), after([], both, NOW + 1)]) {
+      const joined = mergedSameFindings(mine, theirs)
+      expect(page(reopened, joined).ids).toEqual(['f2'])
+      expect(page(closed, after(joined, closed, NOW + 3)).ids).toEqual([])
+    }
+  })
+
+  test('shows when its fault was recorded again after its first row closed, and that session ended with it open', () => {
+    const closed = [lead([]), worker([COPY])]
+    const handled = after(FOUND, closed, NOW + 1)
+    const again = [
+      { ...LEAD, id: 'f2', at: 2 },
+      { ...LEAD, id: 'f3', at: 3 },
+    ]
+    const twice = [lead(again), worker([COPY])]
+    const ended = [lead(again, { state: 'ended' }), worker([COPY])]
+
+    for (const same of [handled, after(handled, twice, NOW + 2)]) {
+      expect(page(twice, same).ids).toEqual(['f2', 'f3'])
+      expect(page(ended, after(same, ended, NOW + 3), { kind: 'all' }).ids).toEqual(['f7'])
+    }
+  })
+
   test('stays on the page of its own session once the row above was handled', () => {
     const closed = [lead([]), worker([COPY])]
 
