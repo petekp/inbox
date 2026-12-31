@@ -1,8 +1,11 @@
 import { expect, test } from 'bun:test'
 import { startSuggestion } from '../../core/domain/goal-suggestions'
+import { NO_SESSION_PRS } from '../../core/domain/help-steps'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { isRemoteCommandPress } from '../../core/remote/remote-press'
 import { isMcpPress } from '../../core/view/mcp-tab'
+import { applyPress } from '../../core/view/press-reducer'
+import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import { suggestionId } from '../../core/view/suggested-goals'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Session } from '../../types'
@@ -12,6 +15,7 @@ import { NO_SUGGESTED } from '../bridge/suggested-view'
 import { fixtureSession } from '../tools/fixture-state'
 
 const NOW = 1_700_000_000_000
+const CTX = { turnsStarted: 0, holdMs: 0, sessionPrs: NO_SESSION_PRS, comparePage: '', compareInBackground: true }
 const RESTART = 'Glances survive a restart'
 const DIM_ROOM = 'Glances hold still in a dim room'
 
@@ -137,4 +141,25 @@ test('Undo of a goal that was started again is a new press', async () => {
   expect(first).not.toBe('')
   expect(await undoOf(NOW - 2000)).toBe(first)
   expect(await undoOf(NOW - 1000)).not.toBe(first)
+})
+
+test('Remove of a goal that was put back is a new press, and so is its Undo', async () => {
+  const state = structuredClone(fixtureSession(NOW))
+  const keyAfter = async (action: 'remove-goal' | 'restore-goal', now: number, label: string) => {
+    const press = { action, id: GOAL_KEYS_ID }
+    const result = applyPress(state.ledger, state.lastActions.goal, press, { ...CTX, now })
+    if ('stale' in result || !result.last) throw new Error(`${action} did nothing`)
+    state.ledger = result.ledger
+    state.lastActions = { ...state.lastActions, [GOAL_KEYS_ID]: result.last }
+    const { snapshot } = await project(state)
+    const key = snapshot.statusHeadingActions.find(a => a.label === label)?.key
+    if (!key) throw new Error(`the page has no ${label}`)
+    return key
+  }
+
+  const undo = await keyAfter('remove-goal', NOW - 4000, 'Undo')
+  const remove = await keyAfter('restore-goal', NOW - 3000, 'Remove')
+  const undoAgain = await keyAfter('remove-goal', NOW - 2000, 'Undo')
+  const removeAgain = await keyAfter('restore-goal', NOW - 1000, 'Remove')
+  expect(new Set([undo, remove, undoAgain, removeAgain]).size).toBe(4)
 })
