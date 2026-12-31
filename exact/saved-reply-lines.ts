@@ -21,8 +21,8 @@ export function planReplies([input]: Args<'planReplies'>): Result<'planReplies'>
       const line = { draft: d.id, title: d.title }
       const isSent = isUnconfirmed(d)
       const unsent = !isOpen && !isSent && hasUnsentText(d) ? [{ ...line, id: d.id, text: d.text, isSent: false }] : []
-      const isGoalInField = isOpen && isSent && d.row === 'goal'
-      if (isGoalInField || (isOpen && !isDeliveryStuck)) return unsent
+      const isGoalOnPage = isSent && d.row === 'goal' && (isOpen || !isDeliveryStuck)
+      if (isGoalOnPage || (isOpen && !isDeliveryStuck)) return unsent
       const isOnRow = (text: string) => feedback.includes(oneLine(text))
       const words = new Set(sent.flatMap(({ draft, text }) => (draft === d.id && !isOnRow(text) ? [text] : [])))
 

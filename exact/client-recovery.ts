@@ -129,6 +129,7 @@ export async function nextRecovery(
   const pending = (await readPending(storage)).filter(p => p.session === session)
   const selected = pending.find(p => p.id === active) ?? pending[0]
   const queued: Result<'loadRecovery'>['queued'] = []
+  const typedGoals: Result<'loadRecovery'>['typedGoals'] = []
   if (!selected)
     return {
       revision: 0,
@@ -141,14 +142,15 @@ export async function nextRecovery(
       ready: false,
       hasOthers: false,
       queued,
+      typedGoals,
     }
   let finished: Pending | undefined
   for (const action of pending) {
-    const isReply = isKeptReply(action) && action.row !== 'goal'
+    const isReply = isKeptReply(action)
     if (finished && !isReply) continue
     const state = await inspect(action).catch(() => '')
     if (isFinalState(state)) finished ??= action
-    if (isReply && state === 'submitted') queued.push(queuedReply(action))
+    if (isReply && state === 'submitted') (action.row === 'goal' ? typedGoals : queued).push(queuedReply(action))
   }
   const action = finished ?? selected
   return {
@@ -162,6 +164,7 @@ export async function nextRecovery(
     ready: finished !== undefined,
     hasOthers: pending.length > 1,
     queued,
+    typedGoals,
   }
 }
 
