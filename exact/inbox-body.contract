@@ -63,7 +63,7 @@ component InboxBody
     replyArriving: bool
     openAsk: string
     openListed: string
-    closingListed: string[]
+    closingTitles: string[]
     projectIcons: PictureHere[]
     arrivingProjects: string[]
     statusOpening: bool
@@ -156,5 +156,5 @@ component InboxBody
                     column align-self="stretch" margin-left=(isEmpty ? -36 : -24) margin-right=(isEmpty ? -12 : -24) -exact-layout-transition=rowLayout(reduced, holds)
                       ReplyPane(discardLabel=discardLabel, hint=(inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=true, detached=true, submitLabel=(goalSubmitLabel != "" ? goalSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, isPressOut=busy, isMoving=isListGliding, arriving=replyArriving, waits=partsWait, holds=holds, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=fieldLeft, onSend=onSend)
               if not helpShown and matching and not isReadingReplies
-                ProjectList(inbox=inbox, icons=projectIcons, tab=tab, isWhole=(isEmpty and inbox.projects.length > 0), hasLeft=(hasLeft or wasAlone), arrivingProjects=arrivingProjects, openRow=openListed, opening=statusOpening, closingRows=closingListed, guarded=statusGuarded, waits=partsWait, holds=holds, reduced=reduced, compact=compact, prefix=contentId, disconnected=disconnected, pending=busy, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, optionsShown=optionsShown, onItem=onStatus, onChoose=onChoose, onLocal=onLocal, replyRow=(replyOpen ? replyRow : ""), replyArriving=(replyArriving and not isReplyDetached), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=(isReplyDetached ? "" : replyMessage), onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=fieldLeft, onSend=onSend)
+                ProjectList(inbox=inbox, icons=projectIcons, tab=tab, isWhole=(isEmpty and inbox.projects.length > 0), hasLeft=(hasLeft or wasAlone), arrivingProjects=arrivingProjects, openRow=openListed, opening=statusOpening, closingTitles=closingTitles, guarded=statusGuarded, waits=partsWait, holds=holds, reduced=reduced, compact=compact, prefix=contentId, disconnected=disconnected, pending=busy, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, optionsShown=optionsShown, onItem=onStatus, onChoose=onChoose, onLocal=onLocal, replyRow=(replyOpen ? replyRow : ""), replyArriving=(replyArriving and not isReplyDetached), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=(isReplyDetached ? "" : replyMessage), onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=fieldLeft, onSend=onSend)
         box height=endRoom flex-shrink=0 transition=endRoomClose(reduced, endRoom > 0)

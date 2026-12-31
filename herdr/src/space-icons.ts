@@ -1,6 +1,14 @@
 import type { Run } from '../../core/domain/gh'
 import { joinPath } from '../../core/domain/local-paths'
-import { ICON_MAX_BYTES, ICON_RETRY_MS, iconFilesOf, ICONS_FOLDER } from '../../core/remote/space-icons'
+import {
+  ICON_END_BYTES,
+  ICON_MAX_BYTES,
+  ICON_READ_AGAIN_MS,
+  ICON_START_BYTES,
+  iconFilesOf,
+  ICONS_FOLDER,
+  isIcon,
+} from '../../core/remote/space-icons'
 import type { ProjectIcon } from './project-block'
 import type { SharedValues } from './put-away'
 import { ReadGate, type ReadContext } from './reads'
@@ -14,8 +22,26 @@ const UNSET_COLOR = 'ansi6'
 
 const READ_MS = 5_000
 
-/** Prints the names among the files `$2` on in folder `$1` that are whole PNGs of at most `ICON_MAX_BYTES`. */
-const WHOLE_PNGS = `cd "$1" || exit 0; shift; for f; do [ -f "$f" ] && [ "$(wc -c < "$f")" -le ${ICON_MAX_BYTES} ] && [ "$(head -c 8 "$f" | xxd -p)" = 89504e470d0a1a0a ] && [ "$(tail -c 8 "$f" | xxd -p)" = 49454e44ae426082 ] && printf '%s\\n' "$f"; done; exit 0`
+/**
+ * Prints the place among the files `$2` on of each plain file in folder `$1` of at most `ICON_MAX_BYTES`, with its first
+ * and last bytes in hex.
+ */
+const FILE_ENDS = `cd "$1" || exit 0; shift; n=0; for f; do f="./$f"; [ -f "$f" ] && [ ! -L "$f" ] && [ "$(wc -c < "$f")" -le ${ICON_MAX_BYTES} ] && echo "$n $({ head -c ${ICON_START_BYTES} "$f"; tail -c ${ICON_END_BYTES} "$f"; } | xxd -p -c ${ICON_START_BYTES + ICON_END_BYTES})"; n=$((n + 1)); done; exit 0`
+
+const bytesOf = (hex: string): Uint8Array => Uint8Array.from(hex.match(/../g) ?? [], byte => parseInt(byte, 16))
+
+/** The files among `files` that `printed`, the output of `FILE_ENDS`, shows to be pictures. */
+const picturesIn = (printed: string, files: readonly string[]): Set<string> =>
+  new Set(
+    printed.split('\n').flatMap(line => {
+      const [place = '', hex = ''] = line.split(' ')
+      const bytes = bytesOf(hex)
+      const file = files[Number(place)]
+      return file !== undefined && isIcon(bytes.subarray(0, ICON_START_BYTES), bytes.subarray(ICON_START_BYTES))
+        ? [file]
+        : []
+    }),
+  )
 
 /** What the look has of the sidebar's icons: each Space's picture, null while it is read, and each letter's color. */
 export type SpaceIconsDraw = {
@@ -45,24 +71,29 @@ export class SpaceIcons {
     return iconFilesOf(this.app.shared?.(ICONS_KEY))
   }
 
-  /** Reads the files it has not read yet, so a missing, broken or huge one gives the letter. */
+  /** Reads each file that is new or was read a while ago, so a missing, broken or huge one gives the letter. */
   check<C extends { notify(): void }>(cx: ReadContext<C>, now: number): void {
     const { io } = this
     if (io === null) return
     const isDue = (file: string) => {
       const read = this.files.get(file)
-      return read === undefined || (!read.isPicture && now - read.at >= ICON_RETRY_MS)
+      return read === undefined || now - read.at >= ICON_READ_AGAIN_MS
     }
     const due = [...new Set(this.named.map(([, file]) => file).filter(isDue))]
     if (due.length === 0) return
     this.reads.run(ICONS_FOLDER, true, cx, async readCx => {
       const folder = joinPath(io.home(), ICONS_FOLDER)
-      const { stdout } = await io
-        .run(['sh', '-c', WHOLE_PNGS, 'sh', folder, ...due], { cwd: '/', timeoutMs: READ_MS })
-        .catch(() => ({ stdout: '' }))
-      const whole = new Set(stdout.split('\n'))
-      for (const file of due) this.files.set(file, { isPicture: whole.has(file), at: Date.now() })
-      readCx.notify()
+      const pictures = await io
+        .run(['sh', '-c', FILE_ENDS, 'sh', folder, ...due], { cwd: '/', timeoutMs: READ_MS })
+        .then(({ code, stdout }) => (code === 0 ? picturesIn(stdout, due) : null))
+        .catch(() => null)
+      const changed = due.filter(file => {
+        const was = this.files.get(file)?.isPicture
+        const isPicture = pictures?.has(file) ?? was ?? false
+        this.files.set(file, { isPicture, at: Date.now() })
+        return isPicture !== was
+      })
+      if (changed.length > 0) readCx.notify()
     })
   }
 

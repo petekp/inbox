@@ -4,6 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { iconNameOf, projectIconRoute, refreshIcons } from '../bridge/space-icons'
 
+const wide = (png: Buffer) => {
+  const copy = Buffer.from(png)
+  copy.writeUInt32BE(40_000, 16)
+  return copy
+}
+
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
@@ -28,12 +34,18 @@ const list = (pictures: Record<string, string>) =>
   )
 
 test('the helper serves only the whole pictures its sidebar lists, by a hash, and gives no name for the others', async () => {
-  const files = { whole: PNG, broken: PNG.subarray(0, 40), text: Buffer.from('not a picture'), unlisted: PNG }
+  const files = {
+    whole: PNG,
+    broken: PNG.subarray(0, 40),
+    text: Buffer.from('not a picture'),
+    wide: wide(PNG),
+    unlisted: PNG,
+  }
   for (const [name, bytes] of Object.entries(files)) await writeFile(join(icons, name + '.png'), bytes)
   await writeFile(join(icons, 'huge.png'), Buffer.concat([PNG, Buffer.alloc(300_000), PNG]))
   await writeFile(join(home, 'outside.png'), PNG)
   await symlink(join(home, 'outside.png'), join(icons, 'link.png'))
-  const others = ['broken', 'text', 'huge', 'missing', '../outside', 'link']
+  const others = ['broken', 'text', 'wide', 'huge', 'missing', '../outside', 'link']
   await list(Object.fromEntries(['whole', ...others].map(n => [n, n + '.png'])))
   await readAgain()
 

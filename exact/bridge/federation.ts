@@ -153,11 +153,12 @@ export async function readSessions(opts: ListedSessions, now: number) {
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
   const ownRows = new Map<SessionKey, Map<string, OwnRow>>()
   const ownPoints = new Map<SessionKey, OwnPoints['session']>()
+  /** Leaves out a session whose clock is unknown, since nothing then says how long ago a row of it settled. */
   const settledSources = new Map<SessionKey, SettledSource>()
   const keepOwn = (key: SessionKey, current: CurrentView) => {
-    const { view, viewAt, snapshot } = current
+    const { view, viewAt, snapshot, isClockKnown } = current
     const aheadBy = snapshot.serverNow - Date.now()
-    settledSources.set(key, { hasSettled: settledRowsOf(view).length > 0, viewAt, aheadBy })
+    if (isClockKnown) settledSources.set(key, { hasSettled: settledRowsOf(view).length > 0, viewAt, aheadBy })
     ownRows.set(key, ownRowsOf(current))
     const [points] = current.snapshot.points.sessions
     if (points) ownPoints.set(key, points)

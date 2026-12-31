@@ -277,8 +277,8 @@ export function versionLabel(version: string, isNextBuild: boolean): string {
   return isNextBuild ? `v${version} · next` : `v${version}`
 }
 
-/** What the band and an empty Asks tab read when nothing waits on the person. */
+/** What the band reads when nothing waits on the person. */
 export const NOTHING_NEEDED_TEXT = 'Nothing needed'
 
-/** What the band, the Herdr line and an empty tab read in place of "Nothing needed" while rows may be missing. */
+/** What the band and the Herdr line read in place of "Nothing needed" while rows may be missing. */
 export const MAYBE_STALE_TEXT = 'May be out of date'

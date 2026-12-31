@@ -32,6 +32,8 @@ export type CurrentView = {
   binding: HostBinding
   projectFolder: string | null
   canPublish: boolean
+  /** Whether the clock of the session's computer could be read. Without it, `serverNow` is the session's last write. */
+  isClockKnown: boolean
   snapshot: Snapshot
   session: Session
   openDialog?: OpenDialog | null
@@ -135,6 +137,7 @@ async function readView(
     binding,
     projectFolder: read.projectFolder,
     canPublish: clock.reliable && clock.privateFiles,
+    isClockKnown: clock.reliable,
     session: read.session,
     openDialog: read.openDialog,
     envelope: read.envelope,

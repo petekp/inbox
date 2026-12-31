@@ -1,5 +1,9 @@
-import { expect, mock, test } from 'bun:test'
+import { expect, mock, setSystemTime, test } from 'bun:test'
 
+import { fixtureSession } from '../tools/fixture-state'
+import { closeItem } from '../../core/domain/ledger-close'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import type { ViewAt } from '../bridge/inbox-projection'
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { federatedScopedView } from '../bridge/opened-fleet'
 import { localCatalogId } from '../bridge/local-sessions'
@@ -410,6 +414,40 @@ test('All names a live Herdr session whose published inbox says its host is not 
       "s-lead isn't picking up what you press here.",
     ])
   } finally {
+    publishedView = null
+  }
+})
+
+test('All keeps a row just dismissed in its place, but none of a session whose clock is unknown', async () => {
+  const now = Date.now()
+  const lead = entry('s-lead', 'active')
+  const session = fixtureSession(now)
+  const [item] = session.ledger.items
+  if (!item) throw new Error('the fixture asks nothing')
+  const statesAt = async (clock: number, isClockKnown: boolean) => {
+    const asked = { ...session.ledger, items: [item], closed: [], closedFindings: [] }
+    const ledger = closeItem(asked, item.id, { how: 'dismissed', outcome: 'dismissed' }, clock)
+    const viewAt: ViewAt = (at, holds) => sessionView({ ...session, ledger }, at, SETTLED_MS, holds)
+    publishedView = {
+      ...{ binding: herdrBinding('s-lead'), projectFolder: 'inbox', canPublish: true, isClockKnown, session, viewAt },
+      ...{ view: viewAt(clock, { ...NO_HOLDS, shownSince: clock }), versions: new Map(), allowed: new Map() },
+      envelope: { host: 'claude-code', agent: 'Claude', sessionId: 's-lead', writtenAt: clock },
+      snapshot: { serverNow: clock, points: { sessions: [], rows: [] }, asks: [], findings: [] },
+    } as unknown as CurrentView
+    const all = await federatedScopedView({
+      ...{ scopeId: SCOPE_ALL_ID, mode: 'desktop', metaById: new Map(), terminals: [], now },
+      ...{ herdrEntries: herdrMap([lead]), viewer: `clock-${isClockKnown}` },
+    })
+    return all.asks.filter(r => r.state === 'settled').map(r => r.feedback)
+  }
+
+  setSystemTime(now)
+  try {
+    const threeHoursAgo = now - 3 * 3_600_000
+    expect(await statesAt(threeHoursAgo, true)).toEqual(['Dismissed'])
+    expect(await statesAt(threeHoursAgo, false)).toEqual([])
+  } finally {
+    setSystemTime()
     publishedView = null
   }
 })

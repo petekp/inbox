@@ -354,6 +354,7 @@ export async function desktopView(
     binding,
     projectFolder: read.projectFolder,
     canPublish: durable,
+    isClockKnown: true,
     session: read.session,
     openDialog: null,
     envelope: {

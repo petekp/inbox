@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Run } from '../../core/domain/gh'
@@ -16,6 +16,8 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 )
+const TOO_WIDE = Buffer.from(PNG)
+TOO_WIDE.writeUInt32BE(40_000, 16)
 const PROJECT = { letter: 'H', name: 'harbor', label: 'harbor, asks: Which port?' }
 
 let home = ''
@@ -40,11 +42,13 @@ const pictureIn = (icons: SpaceIcons, space: string) => {
 }
 
 test('a project shows its picture once it is read, and its letter for a missing, broken, huge or outside file', async () => {
-  const files = { whole: PNG, 'two words': PNG, broken: PNG.subarray(0, 40), text: Buffer.from('not a picture') }
+  const text = Buffer.from('not a picture')
+  const files = { whole: PNG, 'two words': PNG, broken: PNG.subarray(0, 40), text, wide: TOO_WIDE }
   for (const [name, bytes] of Object.entries(files)) await writeFile(join(home, 'project-icons', name + '.png'), bytes)
   await writeFile(join(home, 'project-icons', 'huge.png'), Buffer.concat([PNG, Buffer.alloc(300_000), PNG]))
   await writeFile(join(home, 'outside.png'), PNG)
-  const names = [...Object.keys(files), 'huge', 'missing', '../outside']
+  await symlink(join(home, 'outside.png'), join(home, 'project-icons', 'link.png'))
+  const names = [...Object.keys(files), 'link', 'huge', 'missing', '../outside']
   const icons = iconsWith({ 'space.icons': Object.fromEntries(names.map(n => [n, { picture: n + '.png' }])) })
   expect(pictureIn(icons, 'whole')).toBe('reading')
 
@@ -52,6 +56,8 @@ test('a project shows its picture once it is read, and its letter for a missing,
   expect(names.map(n => pictureIn(icons, n))).toEqual([
     'project-icons/whole.png',
     'project-icons/two words.png',
+    null,
+    null,
     null,
     null,
     null,
@@ -68,6 +74,17 @@ test('a picture that arrives later is read once the last try is 30 seconds old',
   expect(pictureIn(icons, 'late')).toBe(null)
   await checked(icons, Date.now() + 31_000)
   expect(pictureIn(icons, 'late')).toBe('project-icons/late.png')
+})
+
+test('a picture that breaks or goes later gives way to the letter once the last read is 30 seconds old', async () => {
+  const icons = iconsWith({ 'space.icons': { gone: { picture: 'gone.png' }, kept: { picture: 'kept.png' } } })
+  for (const name of ['gone', 'kept']) await writeFile(join(home, 'project-icons', name + '.png'), PNG)
+  await checked(icons, Date.now())
+  await rm(join(home, 'project-icons', 'gone.png'))
+  await checked(icons, Date.now() + 10_000)
+  expect(pictureIn(icons, 'gone')).toBe('project-icons/gone.png')
+  await checked(icons, Date.now() + 31_000)
+  expect(['gone', 'kept'].map(space => pictureIn(icons, space))).toEqual([null, 'project-icons/kept.png'])
 })
 
 test('a letter takes its Space’s color, the sidebar’s own where it has none, and none without that sidebar', () => {
