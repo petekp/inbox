@@ -63,7 +63,7 @@ export function pendingDeliveryAt(last: LastAction | undefined, now: number): Cl
   return isQueuedAt(last, now) ? 'queued' : 'sending'
 }
 
-/** How long the inbox opens on the tab the person left it on. After that it opens on Asks while a question or task waits there. */
+/** How long the inbox opens on the tab the person left it on. After that it opens on Asks while a row waits there. */
 export const TAB_KEPT_MS = 60_000
 
 /** How long the list stays in use after the person's last press, key, click or pointer move on it. */

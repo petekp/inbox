@@ -4,6 +4,7 @@ import { test } from './test-with-timeout'
 import { SETTLED_MS, TAB_KEPT_MS } from '../core/view/timing'
 import { freshUi, type UiState } from '../core/view/ui-controller-types'
 import type { LastAction, Session } from '../types'
+import { cleanPr, comment, prAsksWorld } from './pr-asks-world'
 import {
   FACTS,
   finding,
@@ -112,6 +113,21 @@ test('a question the person answered does not wait, unless the answer failed or 
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'arrived' }))).toBe('overview')
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'failed', reason: 'The agent left.' }))).toBe('needsYou')
   expect(opensOn({ ...replyAction('', LATER - 1, { state: 'arrived' }), action: 'explain' })).toBe('needsYou')
+})
+
+test('a pull request that needs the person waits as a question does, until the agent has all of it', async () => {
+  const w = prAsksWorld({ made: ['acme/app#12'] })
+  w.turn()
+  w.fetch([cleanPr(12, { threads: [comment('t1')] })])
+  expect(w.rows()).toHaveLength(1)
+  const opensOn = () => {
+    const left = closedOn('overview', w.read(), w.now() - TAB_KEPT_MS)
+    return openedAgain(left, w.read(), w.now()).ui.tab
+  }
+  expect(opensOn()).toBe('needsYou')
+  await w.press({ action: 'pr-address-all', ref: 'acme/app#12' })
+  await w.sent()
+  expect(opensOn()).toBe('overview')
 })
 
 test('a page whose other sessions are still being read waits for them before it settles its tab', () => {

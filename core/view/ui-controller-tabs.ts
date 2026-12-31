@@ -256,7 +256,7 @@ export const hasWaitingAsk = (view: Pick<SessionView, 'needsYou' | 'lastActions'
 const hasAsksWaiting = (ui: UiState, view: SessionView): boolean => ui.host.runAsks === 'waiting' || hasWaitingAsk(view)
 
 /**
- * The move an open makes: Asks when a question or task waits there, else away from an empty tab to one with open rows.
+ * The move an open makes: Asks when a row waits there, else away from an empty tab to one with open rows.
  * While a session the coordinator runs is not read, the look goes on waiting to know whether one waits.
  */
 function openingMove(ui: UiState, view: SessionView, now: number): UiStep {

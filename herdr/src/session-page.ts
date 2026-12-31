@@ -134,7 +134,7 @@ export class SessionPage {
     return this.isOpened || isMessage
   }
 
-  /** Has the controller move to Asks if a question or task waits there, once what the page opens with is known. */
+  /** Has the controller move to Asks if a row waits there, once what the page opens with is known. */
   chooseTab(cx: LookContext): void {
     const read = this.readSession
     const isDue = this.isOpened && this.comingRead === null && this.opening.isDue

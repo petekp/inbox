@@ -2,7 +2,7 @@
 
 Part of [the look map](../looks.md#files), beside [the look's pages](files-herdr-scope.md).
 
-These files draw All and hold it still while the person looks at it. `core/view/still-page.ts` has the rules.
+These files draw All and hold it still while the person looks at it. `core/view/still-page.ts` has the rules. The last file picks the tab a session's page opens on.
 
 | File | Role |
 | --- | --- |
@@ -14,3 +14,4 @@ These files draw All and hold it still while the person looks at it. `core/view/
 | `herdr/src/still-all.ts` | Herdr adapter. `arrangedPage`: All as a draw shows it, arranged anew or held still, with the button for the rows that wait. A row that holds still reads its session as it was when it was drawn. `closedElsewhere` draws a row or PR that closed elsewhere as done, with nothing to send. `newNoticeOf` gives the button for a notice that came since. |
 | `herdr/src/still-list.ts` | Herdr adapter. `StillList`: what holds All still between two visits, which are the page it was arranged from, the rows the person pressed and whether each press has brought its change, the new row or notice they asked for, and until when All, and the list of projects, wait for the first reads. |
 | `herdr/src/paint-new-rows.ts` | Herdr adapter. `newRowsEls` paints the button for the rows that wait, over the end of the list, with an arrow to where the first of them goes. It keeps one line and cuts a long project name. |
+| `herdr/src/opening-tab.ts` | Herdr adapter. `OpeningTab` picks the tab a session's page opens on, before the page draws one: Asks while a row waits there or in a session it runs, else Status for a session that runs others, else the tab the person left. It picks again while the pane is hidden for over a minute. |

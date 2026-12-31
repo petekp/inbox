@@ -61,9 +61,11 @@ machine. Run a Codex CLI session with `codex --no-daemon`.
   domain, while that session runs. When none runs, they show in its own inbox.
 - A coordinator keeps its own questions and tasks, even when another session
   started it. Its Status lists its running delegates.
-- A coordinator's page opens on **Status**, which ends with the sessions it
-  runs. Press one to open its page. **Asks**, **Finds** and **PRs** include
-  what every session under it has, and each such row names its session.
+- A coordinator's page opens on **Asks** while something there waits for you,
+  else on **Status**, which ends with the sessions it runs. Press one to open
+  its page. **Asks**, **Finds** and **PRs** include what every session under it
+  has, and each such row names its session. A page you come back to within a
+  minute stays on the tab you left.
 
 The pane shows one page at a time: **All sessions**, then a session, then a
 session it runs. All sessions lists what holds a session up first, then the

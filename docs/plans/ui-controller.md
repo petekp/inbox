@@ -35,7 +35,7 @@ Each PR deletes the look's own copy of the rules, listed in [Owners: rules writt
 
 The panel runs on the controller. It keeps its line layout, button focus and page scroll. Its per-session drafts become a map of the controller's state, saved through `OmpState` and converted in `upgraded` in `omp/src/state.ts`. Its `LookConfig`: running marks as frames, the title tint in steps, Undo from the session's close. What changes for the person:
 
-- It opens on the tab it was last on. A row tab gives way to Asks when a row waits there. The Status page stays even then.
+- It opens on the tab it was last on. Any tab, Status too, gives way to Asks when a row waits there. Within a minute of closing it, the tab stays.
 - It does not follow rows that arrive while Help shows or while keys came within `FOLD_QUIET_MS`.
 - Each tab keeps its own cursor, so switching back returns to the same row.
 - A cursor whose row left lands on the first waiting row from its place, not from the top.
@@ -68,7 +68,7 @@ The look runs on the controller. It keeps its press queue and per-row refusal, i
 
 Row motion and the leaving-row wait stay in the look. `Kept` goes to version 3 and saves `restoredUi(ui)` across a page swap. An older page reads only version 1, so the page writes version 3 with the version 1 fields and reads all three. Its `LookConfig`: running marks pulsed, the title tint animated by the page, Undo from the first read. What changes:
 
-- It opens on Asks only when a row waits there, on page load or when the page shows again, and otherwise keeps the Status page.
+- It opens on Asks only when a row waits there, on page load or when the page shows again after a minute, and otherwise keeps the Status page.
 - A page shown again only reconsiders Asks. Its fold timing and new-row tint go on.
 - It does not follow rows that arrive while Help shows or while the list is in use.
 - A resting pointer holds folds, arrivals and an agent's close only until `FOLD_QUIET_MS` after it last moved.

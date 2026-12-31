@@ -28,7 +28,7 @@ export type HostFacts = {
   lastTypedMessageAt: number | null
   /** Rows that arrive move the person to no other tab, as on a coordinator's page, whose tabs hold other sessions' rows too. */
   keepsTab?: boolean
-  /** Whether a question or task of a session the coordinator runs waits, or `unread` when one not read yet may have one. */
+  /** Whether a row of a session the coordinator runs waits, or `unread` when one not read yet may have one. */
   runAsks?: 'waiting' | 'unread' | 'none'
 }
 
@@ -81,7 +81,7 @@ export type UiState = {
   timesAway: { from: number; to: number | null }[]
   isVisible: boolean
   isOpening: boolean
-  /** The next read moves to Asks if a question or task waits there. */
+  /** The next read moves to Asks if a row waits there. */
   opensOnAsks: boolean
   /** When the person last left the look, or null when they never did. */
   leftAt: number | null

@@ -6,7 +6,7 @@ Status: built. Herdr and Exact draw scopes across sessions. Claude Code, Codex a
 
 - **All** lists sessions available to the look. Herdr reads published sessions. Exact also reads local summaries and shared Codex desktop sessions.
 - A coordinator's page in Herdr and **Fleet** in Exact show a session and its descendants.
-- Herdr shows one page at a time, as [its navigation stack](herdr-navigation-stack.md) says. A coordinator's page opens on its Status. On All, the pane stays there as the focus changes.
+- Herdr shows one page at a time, as [its navigation stack](herdr-navigation-stack.md) says. A coordinator's page opens on Asks while something there waits, else on its Status. On All, the pane stays there as the focus changes.
 
 ## What appears in each scope
 

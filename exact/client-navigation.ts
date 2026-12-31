@@ -53,6 +53,7 @@ export async function loadSavedNavigation(storage: Storage): Promise<Result<'loa
         findsTop: p.findsTop,
         statusTop: p.statusTop,
         prsTop: typeof p.prsTop === 'number' && Number.isFinite(p.prsTop) ? p.prsTop : 0,
+        leftAt: typeof p.leftAt === 'number' && Number.isFinite(p.leftAt) ? p.leftAt : 0,
         reply: p.reply,
         collapses: (p.collapses ?? []).map((entry: { id: string; value: string }) => ({
           id: entry.id,

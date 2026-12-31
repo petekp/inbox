@@ -106,7 +106,7 @@ Write every label, row, question and explanation in plain, short, spoken words, 
 - **Native look, shared behavior.** The host owns the look; the inbox owns the words, order and states.
 - **Agent first, person when needed.** The agent does what it can. The person sees only what only they can do or decide, with a recommendation. Don't be overly cautious: when the agent is allowed to run a step, it runs it instead of making a task.
 - **Agent-managed, person in control.** The inbox model infers the goal and keeps it current without asking. The person can edit or remove it at any time, and their choice wins.
-- **Each session owns its inbox.** In Herdr a coordinator's page opens on its Status, and its Asks, Finds and PRs include those of the sessions under it, each named once its row opens. All sessions is the page above, and includes unrelated sessions. Pressing a session's name in a list opens its inbox, and back leaves it. An open row names its session in plain text, since the person answers it there. Viewing several sessions keeps their ledgers separate and leaves each child's Status unread.
+- **Each session owns its inbox.** In Herdr a coordinator's page opens on Asks while something there waits for the person, else on its Status. Its Asks, Finds and PRs include those of the sessions under it, each named once its row opens. All sessions is the page above, and includes unrelated sessions. Pressing a session's name in a list opens its inbox, and back leaves it. An open row names its session in plain text, since the person answers it there. Viewing several sessions keeps their ledgers separate and leaves each child's Status unread.
 
 ## What we reject
 

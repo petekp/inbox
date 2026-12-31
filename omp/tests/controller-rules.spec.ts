@@ -25,7 +25,7 @@ async function openedOn(tab: ShownTab, isAsksEmpty = false, leftAt: number | nul
     screen: async (holds, notes) => {
       const screen = await demo.screen(holds, notes)
       if (!isAsksEmpty) return screen
-      const needsYou = { ...screen.view.needsYou, questions: [], tasks: [], count: 0 }
+      const needsYou = { ...screen.view.needsYou, questions: [], tasks: [], prs: [], count: 0 }
       return { ...screen, view: { ...screen.view, needsYou } }
     },
   })

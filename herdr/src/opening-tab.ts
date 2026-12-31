@@ -26,7 +26,7 @@ const liveUnder = (node: TreeNode): SessionKey[] =>
 const shownViewOf = ({ pressed, readable, view }: CachedSession): SessionView | null =>
   pressed !== null && pressed.read === readable ? pressed.view : view
 
-/** Whether a question or task waits in the sessions that session `key` runs. */
+/** Whether a row waits in Asks of the sessions that session `key` runs. */
 function runAsksOf(
   key: SessionKey,
   { tree, unread }: Sessions,
@@ -74,7 +74,7 @@ export const seenAt = (key: SessionKey | null, sessions: Sessions, pane: Pane, n
 })
 
 /**
- * Chooses the tab a session's page opens on: Asks when a question or task waits there, else Status for a session that
+ * Chooses the tab a session's page opens on: Asks when a row waits there, else Status for a session that
  * runs others, else the controller's tab. The choice is made before the page draws a tab, and again while nobody sees
  * the page. Nothing changes it while the person looks.
  */
