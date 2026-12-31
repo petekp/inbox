@@ -161,7 +161,7 @@ function threadEntryOf(screen: PanelScreen, pr: PrView, t: PrThread, now: number
   const { lastActions, turns } = screen.view
   const id = prThreadId(pr, t)
   const text = threadRowText(pr, t, lastActions, now, isUnderAsk)
-  const feedback = pressFeedback(screen, id, now, text.mark.isDone)
+  const feedback = pressFeedback(screen, id, now, text.mark.isDone, text)
 
   return {
     kind: 'row',
@@ -175,7 +175,7 @@ function threadEntryOf(screen: PanelScreen, pr: PrView, t: PrThread, now: number
       detail: [text.meta, text.fold?.note].filter(Boolean).join(' · ') || null,
       age: doneAt(feedback) ?? t.at,
       feedback,
-      buttons: prButtons(threadActions(pr, t, { lastActions, turns, now }).actions),
+      buttons: prButtons(threadActions(pr, t, { lastActions, turns, now }, null, isUnderAsk).actions),
       ...waitOf(screen, id),
       isFolded: text.fold !== null,
     },

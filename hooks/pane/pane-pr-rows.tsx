@@ -135,7 +135,7 @@ export function panePrRows(
       )
     }
     const text = threadRowText(pr, t, lastActions, now, isNested)
-    const actions = splitFollowUps(threadActions(pr, t, presses).actions)
+    const actions = splitFollowUps(threadActions(pr, t, presses, null, isNested).actions)
 
     return {
       id,

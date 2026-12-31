@@ -90,9 +90,13 @@ function prButton(pr: PrView | null, a: PrAction, id: string): Button {
 }
 
 /** The press status of a PR row, block or tab line, with its age when it has one. */
-function prFeedback(screen: PrScreen, id: string): RowBlock['feedback'] {
+function prFeedback(
+  screen: PrScreen,
+  id: string,
+  { last } = { last: screen.view.lastActions[id] },
+): RowBlock['feedback'] {
   const { view, now } = screen
-  const f = feedbackOf(id, view.lastActions[id], undefined, view.turns, now)
+  const f = feedbackOf(id, last, undefined, view.turns, now)
   if (!f) return null
   const tone = feedbackTone(f)
   if (!hasAge(f)) return { text: feedbackText(f, LOOK), tone, source: f }
@@ -138,11 +142,11 @@ function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressStat
   const id = prThreadId(pr, t)
   const text = threadRowText(pr, t, screen.view.lastActions, screen.now, isUnderAsk)
   const { rest } = commentParts(t.body)
-  const plan = threadActions(pr, t, presses, outsideOf(screen))
+  const plan = threadActions(pr, t, presses, outsideOf(screen), isUnderAsk)
   const { keys, more } = splitFollowUps(plan.actions)
   const reply = t.reply ? `@${t.reply.author}: ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : null
   const quote = rest ? clipLabel(rest, PR_QUOTE_CHARS) : ''
-  const feedback = prFeedback(screen, id)
+  const feedback = prFeedback(screen, id, text)
 
   return {
     kind: 'row',

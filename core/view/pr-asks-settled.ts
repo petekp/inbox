@@ -20,6 +20,7 @@ import {
   workNeeds,
 } from '../domain/pr-ask'
 import type { IsThreadSent } from '../domain/prs'
+import { declinedOf, questionsOnTheirWay, withDeclinedNeeds } from './pr-asks-answered'
 import { MERGE_ORDER_ID, prCheckId, prMarkId, prRowOf, prThreadId, threadSentIn } from './pr-rows'
 import { isWholePrSend } from './pr-press'
 import { trackedPrRefs } from './pr-views'
@@ -61,8 +62,9 @@ type Facts = {
   /** When the agent last ended a turn. A pull request read before then may miss what the turn did. */
   turnEndedAt: number
   isSent: IsThreadSent
-  /** The agent's questions and tasks, without the inbox's own rows. */
+  /** The agent's open questions, without the inbox's own rows, and those whose answer has not reached it. */
   questions: Item[]
+  /** The agent's open tasks. */
   tasks: Item[]
 }
 
@@ -96,7 +98,7 @@ function factsOf(s: Session, now: number): Facts {
     isStill: isAgentStill(s, now),
     turnEndedAt: Math.max(lastTurnEnd?.at ?? 0, lastReplyAt ?? 0),
     isSent: threadSentIn(s.lastActions),
-    questions: agentAsks.filter(i => i.kind === 'question'),
+    questions: [...agentAsks.filter(i => i.kind === 'question'), ...questionsOnTheirWay(s)],
     tasks: agentAsks.filter(i => i.kind === 'task'),
   }
 }
@@ -117,8 +119,9 @@ function isHandOffOut({ s }: Facts, pr: PrView): boolean {
 const isCurrent = (f: Facts, pr: PrView): boolean =>
   f.isStill && pr.error === null && (pr.fetchedAt ?? 0) > f.turnEndedAt && !isHandOffOut(f, pr)
 
-const isMergeDue = ({ now }: Facts, pr: PrView): boolean =>
-  pr.readySince !== undefined && now - pr.readySince >= MERGE_ASKED_AFTER_MS
+/** Whether `pr` may raise a row that asks for its merge: it was ready for long enough, and nothing of the agent runs. */
+const isMergeDue = (f: Facts, pr: PrView): boolean =>
+  isCurrent(f, pr) && pr.readySince !== undefined && f.now - pr.readySince >= MERGE_ASKED_AFTER_MS
 
 const isAsked = (f: Facts, asks: readonly Item[], pr: PrView): boolean =>
   asks.some(item => isAboutPr(item, pr.ref, f.repo, f.s.ledger.overview))
@@ -192,7 +195,8 @@ function orderVerdict(f: Facts, order: MergeOrder): Verdict {
   if (order.prs.some(pr => isAsked(f, f.questions, pr))) return REPLACED
   const isOut = ['pr-merge-order', 'pr-merge-first'].some(action => isMerging(f, MERGE_ORDER_ID, action))
   if (open && isOut) return STAY
-  const isWanted = isReadyToMerge(first, f.isSent) && (open !== undefined || isMergeDue(f, first))
+  const isAnyHandedOver = order.prs.some(pr => isHandOffOut(f, pr))
+  const isWanted = isReadyToMerge(first, f.isSent) && (open !== undefined || (isMergeDue(f, first) && !isAnyHandedOver))
   const isAskedElsewhere = isMergeAnswered(f, first) || order.prs.some(pr => isAsked(f, f.tasks, pr))
   if (!isWanted || isAskedElsewhere) return OVER
   const refs = order.prs.map(pr => pr.ref)
@@ -227,6 +231,15 @@ function dismissedIn(closed: Closed | undefined, views: Views): string[] {
   return stillStanding(dismissed, prAsk.refs, views)
 }
 
+/** The needs the person said no to in a question since they last handed over all of the row `id`, which asks `prAsk`. */
+function declinedIn(ledger: Ledger, id: string, prAsk: PrAsk, s: Session): string[] {
+  const [ref] = prAsk.refs
+  const handedOver = pressesOf(s.lastActions[id]).find(press => isWholePrSend(press.action))
+  if (ref === undefined || prAsk.is !== 'work') return []
+
+  return declinedOf(ledger, ref, handedOver?.at ?? 0)
+}
+
 /**
  * `ledger` with the row `id` as its verdict says. Unchanged when it already is. Once the person handed over all a row
  * names, what the agent left of it counts again, dismissed before or not.
@@ -241,7 +254,7 @@ function withVerdict(ledger: Ledger, id: string, verdict: Verdict, { s, now }: F
   const isAllHandedOver = s.lastActions[id]?.action === 'pr-fix-all'
   const dismissed = open
     ? stillStanding(isAllHandedOver ? [] : (open.prAsk?.dismissed ?? []), verdict.prAsk.refs, views)
-    : dismissedIn(closed, views)
+    : [...new Set([...dismissedIn(closed, views), ...declinedIn(ledger, id, verdict.prAsk, s)])]
   const prAsk: PrAsk = { ...verdict.prAsk, ...(dismissed.length > 0 ? { dismissed } : {}) }
   const isAllDismissed = prAsk.needs.every(need => dismissed.includes(need))
   if (open && isAllDismissed) {
@@ -297,13 +310,15 @@ function withDismissalsCurrent(ledger: Ledger, { s }: Facts): Ledger {
  * `s` with one row for each of its own pull requests that needs the person, and one for the agent's merge order. A
  * conflict, a failed check or a comment raises a row once the agent has stopped and a fetch has read the pull request
  * since. A pull request that has been ready to merge for `MERGE_ASKED_AFTER_MS` raises one that asks for the merge. A
- * question about the same work takes the row's place. A row leaves once nothing is left to do, and one the person
- * dismissed comes back only for something new.
+ * question about the same work takes the row's place until its answer has reached the agent. A row leaves once nothing is
+ * left to do. One the person dismissed comes back only for something new, and so does one whose work they said No to in
+ * a question.
  */
 export function withPrAsksSettled<S extends Session>(s: S, now: number): S {
   const rows = s.ledger.items.filter(i => i.prAsk)
   if (rows.length === 0 && Object.keys(s.prViews.views).length === 0) return s
   const f = factsOf(s, now)
+  const answered = withDeclinedNeeds(s)
   const order = mergeOrder(f)
   const refs = new Set([...rows.flatMap(i => prRowOf(i.id)?.ref ?? []), ...f.own.keys()])
   const verdicts: [string, Verdict][] = [
@@ -312,7 +327,7 @@ export function withPrAsksSettled<S extends Session>(s: S, now: number): S {
   ]
   const ledger = verdicts.reduce(
     (l, [id, verdict]) => withVerdict(l, id, verdict, f),
-    withDismissalsCurrent(s.ledger, f),
+    withDismissalsCurrent(answered, f),
   )
 
   return ledger === s.ledger ? s : { ...s, ledger }

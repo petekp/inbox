@@ -191,7 +191,7 @@ function prThreadRow(v: View, pr: PrView, t: PrThread, isUnderAsk = false): Row 
       pressRow({ action, ref: pr.ref, thread: t.id }, inputOf(e), { pending, kind: null })
   const where = threadWhere(t)
   const { rest } = commentParts(t.body)
-  const actions = splitFollowUps(threadActions(pr, t, pressesOf(v)).actions)
+  const actions = splitFollowUps(threadActions(pr, t, pressesOf(v), null, isUnderAsk).actions)
   const openEffect = prPressEffect(pr, { action: 'thread-open', ref: pr.ref, thread: t.id })
 
   return {
@@ -227,7 +227,7 @@ function prThreadRow(v: View, pr: PrView, t: PrThread, isUnderAsk = false): Row 
     options: [],
     keys: actions.keys.map(a => prKey(id, pr, a)),
     more: actions.more.map(a => prKey(id, pr, a)),
-    feedback: feedbackOf(id, v.lastActions[id], undefined, v.turns, v.at),
+    feedback: feedbackOf(id, text.last, undefined, v.turns, v.at),
   }
 }
 

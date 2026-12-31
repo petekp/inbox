@@ -165,7 +165,7 @@ export function asksAbout(item: Pick<Item, 'ask' | 'label'>, finding: Finding, i
  * request rows, which the agent is not told of, count by themselves, so they push out no record it reads.
  */
 export function pruneClosed(ledger: Ledger, keep: ReadonlySet<string>): Ledger {
-  const pruned = <T extends { id: string; how: Closed['how']; askedAs?: string }>(
+  const pruned = <T extends Pick<Closed, 'id' | 'how' | 'declinedNeeds'> & { askedAs?: string }>(
     records: T[],
     linked?: ReadonlySet<string>,
   ) => {
@@ -175,6 +175,7 @@ export function pruneClosed(ledger: Ledger, keep: ReadonlySet<string>): Ledger {
         n >= records.length - MAX_CLOSED ||
         keep.has(r.id) ||
         r.how === 'dismissed' ||
+        Object.values(r.declinedNeeds ?? {}).some(needs => needs.length > 0) ||
         (r.askedAs !== undefined && linked?.has(r.askedAs)),
     )
   }

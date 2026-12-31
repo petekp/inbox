@@ -37,6 +37,8 @@ shape CommentLine
   id: string
   mark: string
   color: string
+  // Whether the row of its pull request alone says how the press went that sent this comment.
+  saidOnRow: bool
 
 shape Row
   comments: CommentLine[]

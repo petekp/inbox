@@ -2,7 +2,7 @@ import type { LastAction, PrCheck, PrFetchFailure, PrStatus, PrThread, PrView } 
 import { forgeName, forgeOfRef } from '../domain/forge'
 import { timedOutText } from '../domain/pr-fetch'
 import { baseName } from '../domain/open-targets'
-import { handOffPressOf, pressesOf } from '../domain/kept-presses'
+import { handOffPressOf, pressesOf, withoutPrSends } from '../domain/kept-presses'
 import { isFoldingPress } from '../domain/last-actions'
 import { respondedAt } from '../domain/responses'
 import { clipLabel, clockTime } from '../domain/text'
@@ -192,6 +192,8 @@ type ThreadRowText = {
   fold: { note?: string } | null
   title: string
   meta: string
+  /** The presses whose state the row shows. Under a row in Asks, one that sent the whole pull request shows on that row alone. */
+  last: LastAction | undefined
 }
 
 export function threadRowText(
@@ -203,12 +205,14 @@ export function threadRowText(
 ): ThreadRowText {
   const isSent = threadSentIn(lastActions)(pr, t)
   const isChanged = !isSent && t.isLinesChanged
+  const saved = lastActions[prThreadId(pr, t)]
+  const last = isUnderAsk ? withoutPrSends(saved) : saved
+  const handOff = handOffPressOf(last)
+  const isResting = isUnderAsk && (!isSent || handOff === undefined)
 
   return {
-    mark:
-      isUnderAsk && !isSent
-        ? { ...PR_MARKS.queued, isDone: false, isRunning: false }
-        : threadMark(isSent, handOffPressOf(lastActions[prThreadId(pr, t)]), now),
+    mark: isResting ? { ...PR_MARKS.queued, isDone: false, isRunning: false } : threadMark(isSent, handOff, now),
+    last,
     fold:
       isSent || isChanged
         ? t.isLinesChanged

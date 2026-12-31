@@ -2,6 +2,7 @@ import type { UiPressArgument } from 'claude-code'
 import { DESKTOP_CHARS_PER_CELL, DESKTOP_CLIP_CHARS_PER_CELL, desktopTextPt } from './desktop-metrics'
 import { mutedMarkSvg, RUNNING_SVG_CELLS, runningSvg, svgColorsOf, toneSvg } from './desktop-svg'
 import { paneResultText } from './pane-result-text'
+import { withoutPrSends } from '../../core/domain/kept-presses'
 import { textMark } from '../../core/view/marks'
 import { toneColors, type ToneName } from '../../core/view/tones'
 import { WORKING } from './palettes'
@@ -96,8 +97,11 @@ export function paneRowLines({
     | 'Button'
   >) {
   const doneTint = doneResultTint({ look, pal, now, ui })
-  const savedStatus = (id: string, row?: Row) =>
-    row?.view ? row.view.feedback : feedbackOf(id, lastActions[id], notes[id], turns, now)
+  const savedStatus = (id: string, row?: Row) => {
+    const last = row?.isNested ? withoutPrSends(lastActions[id]) : lastActions[id]
+
+    return row?.view ? row.view.feedback : feedbackOf(id, last, notes[id], turns, now)
+  }
   /** What a row says of its presses in one place: all of it, or `f`, the part `statusPlaces` gives that place. */
   const feedbackLabel = (id: string, row?: Row, f = savedStatus(id, row)) => {
     const error = rowError(id)

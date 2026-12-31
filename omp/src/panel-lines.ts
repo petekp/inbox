@@ -336,8 +336,14 @@ export function groupEntries(
   ]
 }
 
-export function pressFeedback(screen: PanelScreen, id: string, now: number, isMarkDone = false): Line['feedback'] {
-  const f = feedbackOf(id, screen.view.lastActions[id], undefined, screen.view.turns, now)
+export function pressFeedback(
+  screen: PanelScreen,
+  id: string,
+  now: number,
+  isMarkDone = false,
+  { last } = { last: screen.view.lastActions[id] },
+): Line['feedback'] {
+  const f = feedbackOf(id, last, undefined, screen.view.turns, now)
 
   return f ? { text: markedFeedbackText(f, isMarkDone, AGENT), tone: feedbackToneOf(f), source: f } : null
 }

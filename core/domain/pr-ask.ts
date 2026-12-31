@@ -34,14 +34,14 @@ export type WholePrAction =
 /** How long a pull request is ready to merge before its row asks for the merge. */
 export const MERGE_ASKED_AFTER_MS = 24 * 60 * 60_000
 
-const CONFLICT_NEED = 'conflict'
+export const CONFLICT_NEED = 'conflict'
 const CHECK_NEED = 'check:'
 const COMMENT_NEED = 'comment:'
 
 /** A comment thread's key. A later reply in the thread makes a new one. */
-const commentNeed = (t: PrThread): string => `${COMMENT_NEED}${t.id}@${(t.reply ?? t).at ?? 0}`
+export const commentNeed = (t: PrThread): string => `${COMMENT_NEED}${t.id}@${(t.reply ?? t).at ?? 0}`
 
-const checkNeed = (c: PrCheck): string => `${CHECK_NEED}${checkKey(c)}`
+export const checkNeed = (c: PrCheck): string => `${CHECK_NEED}${checkKey(c)}`
 
 /** What the agent can take over on `pr`: a conflict, each failed check, and each comment that waits and was not sent. */
 export function workNeeds(pr: PrView, isSent: IsThreadSent): string[] {
@@ -73,7 +73,7 @@ export function needCounts(needs: readonly string[]): { conflicts: number; check
   return { conflicts: count(CONFLICT_NEED), checks: count(CHECK_NEED), comments: count(COMMENT_NEED) }
 }
 
-export const mergeNeed = (pr: PrView): string => `merge:${pr.ref}@${pr.headSha ?? ''}`
+export const mergeNeed = ({ ref, headSha = '' }: Pick<PrView, 'ref' | 'headSha'>): string => `merge:${ref}@${headSha}`
 
 /** The yes to merge `refs` in that order, of which `first` is the next to merge. */
 export const orderNeed = (refs: readonly string[], first: PrView): string =>
@@ -139,6 +139,33 @@ export function isAboutPr(item: Item, ref: string, repo: string | null, status: 
   const isSameWork = status?.subjects.some(s => heldUp.includes(s.id) && linked.includes(s.id)) === true
 
   return isSameWork || isNamedIn(item, ref, repo)
+}
+
+/** Matches the name `name` as a whole in a text. */
+const wholeName = (name: string): RegExp =>
+  new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i')
+
+/** What the question `item` asks to do of the work `pr` needs. Nothing for one that asks for the merge or something else. */
+export function needsAskedIn(item: Item, pr: PrView): string[] {
+  const { ask } = item
+  const isMergeAsked = /^(?:\W*\w+){0,3}?\W*merge\b(?!\s+conflict)/i.test(ask)
+  if (isMergeAsked) return []
+  const needs = workNeeds(pr, () => false)
+  const names = failingChecks(pr).map(c => c.name)
+  const isOfKind = {
+    conflicts: /\bconflict|\brebas/i.test(ask),
+    checks: /\bfail|\bchecks?\b|\bCI\b/i.test(ask) || names.some(name => wholeName(name).test(ask)),
+    comments: /\bcomment|\breview|\bfeedback\b|\bthreads?\b/i.test(ask),
+  }
+  const namesKind = Object.values(isOfKind).some(Boolean)
+  if (!namesKind) return /\b(?:fix|address|resolve|handle|clean)/i.test(ask) ? needs : []
+
+  return needs.filter(
+    need =>
+      (need === CONFLICT_NEED && isOfKind.conflicts) ||
+      (need.startsWith(CHECK_NEED) && isOfKind.checks) ||
+      (need.startsWith(COMMENT_NEED) && isOfKind.comments),
+  )
 }
 
 /** Whether the person answered or dismissed `closed`, a question about merging `pr`, since it was ready at its head commit. */

@@ -154,8 +154,9 @@ const prEffects = (press: PrPress, prs: readonly DrawnPr[]): Effect[] =>
 /** The comments that can open under the row of a pull request, each with the mark it has there. The PRs tab's lines hold the rest. */
 const commentsUnder = (row: RowView, { prs, lastActions }: SessionView, now: number): Row['comments'] =>
   shownComments(row, prs.drawn, { optionsShown: [row.id], collapsed: [] }, (pr, t) => {
-    const { mark } = threadRowText(pr, t, lastActions, now, true)
-    return { id: prThreadId(pr, t), mark: mark.text, color: toneColor(mark.tone) }
+    const id = prThreadId(pr, t)
+    const { mark, last } = threadRowText(pr, t, lastActions, now, true)
+    return { id, mark: mark.text, color: toneColor(mark.tone), saidOnRow: last !== lastActions[id] }
   })
 
 function projectActions(

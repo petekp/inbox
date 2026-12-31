@@ -16,6 +16,7 @@ import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { applyPrPress } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
+import { isHandedOver } from '../view/pr-hand-overs'
 import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
 import { withOwnPrsNewest } from '../domain/session-repos'
@@ -59,8 +60,8 @@ export type Pressed = Exclude<Applied, { stale: true }>
 type DrawnWith = { settleWindowMs: number; holds: Holds }
 
 /**
- * A press of an action whose button the look draws as out, since its earlier press is still out. It changes nothing,
- * so a second press sends nothing.
+ * A press of an action whose button the look draws as out, since its earlier press is still out or another press handed
+ * the agent the same work of a pull request. It changes nothing, so a second press sends nothing.
  */
 export function isRepeatWhileOut(s: Session, p: RowPress | PrPress, at: number, drawn: DrawnWith): boolean {
   const rowId = pressRowId(p)
@@ -70,7 +71,7 @@ export function isRepeatWhileOut(s: Session, p: RowPress | PrPress, at: number, 
     const fetchedAt = 'ref' in p ? s.prViews.views[p.ref]?.fetchedAt : undefined
     const presses = { lastActions: view.lastActions, turns: s.presence, now: at }
 
-    return lastPressOf(presses, rowId, fetchedAt).out.includes(actionId(p))
+    return lastPressOf(presses, rowId, fetchedAt).out.includes(actionId(p)) || isHandedOver(p, s, presses)
   }
   if (row?.state.is === 'settled' || row?.state.is === 'held') return false
   if (isGoalStartOffered(s.ledger, p, at)) return false

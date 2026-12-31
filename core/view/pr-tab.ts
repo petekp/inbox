@@ -5,11 +5,12 @@ import { localLast, pendingResult, recordPress } from './pressed'
 import { pressesOf } from '../domain/kept-presses'
 import type { PrActionId } from '../domain/presses'
 import { checkKey, inPrOrder, prompts, rankOf, threadsOnYou } from '../domain/prs'
-import { isReadyToMerge, readyText } from '../domain/pr-ask'
+import { commentNeed, CONFLICT_NEED, isReadyToMerge, mergeNeed, readyText } from '../domain/pr-ask'
 import { parseRef } from '../domain/pr-refs'
 import type { IsThreadSent } from '../domain/prs'
 import type { PressState } from './feedback'
 import {
+  MERGE_ORDER_ID,
   prCheckId,
   prMarkId,
   PR_REFRESH_ID,
@@ -28,6 +29,7 @@ import { splitLinked, tabPrs } from '../domain/pr-fetch'
 import type { PrLinks } from '../domain/pr-fetch'
 import { changedRankedPrs, RANK_AGAIN_LABEL } from './pr-order'
 import { fixAllSend, mergeOrderSend } from './pr-ask-press'
+import { needsOutOf, prMarkPresses } from './pr-hand-overs'
 import {
   again,
   commentEffect,
@@ -54,11 +56,13 @@ export function threadActions(
   t: PrThread,
   presses: PressState,
   outside: OutsideSession | null = null,
+  isUnderAsk = false,
 ): PrPlan {
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt)
+  const isRetryOnRow = isUnderAsk && row.sent?.isWithPr === true
   const on = { ref: pr.ref, thread: t.id }
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.sent, pr.ref, t.id)),
+    ...retryAction(isRetryOnRow ? null : prRetryOf(row.sent, pr.ref, t.id)),
     {
       press: { action: 'thread-address', ...on },
       label: again(row, 'thread-address', 'Address'),
@@ -164,7 +168,7 @@ export function prBlockActions(
   sync: PrSync,
   outside: OutsideSession | null = null,
 ): PrPlan {
-  const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
+  const row = prMarkPresses(pr, presses)
   const isReadyShown = shownReadiness(pr, sync, isThreadSent, 'Claude')?.status === 'ready'
   const waitingOn = threadsOnYou(pr, isThreadSent).length
   const moves: Omit<PlannedPrAction, 'emphasis'>[] = [
@@ -436,7 +440,9 @@ export function applyPrPress(
     case 'pr-conflicts':
       if (pr.state !== 'OPEN' || pr.mergeable !== 'CONFLICTING') return stale
       return applied({
-        lasts: { [markId]: record(markId, 'handoff', p.action, PR_FIX_LABELS[p.action]) },
+        lasts: {
+          [markId]: { ...record(markId, 'handoff', p.action, PR_FIX_LABELS[p.action]), needs: [CONFLICT_NEED] },
+        },
         effects: [send(prompts.resolve(pr))],
       })
     case 'pr-ask-review': {
@@ -452,16 +458,19 @@ export function applyPrPress(
       if (waiting.length === 0) return stale
       const threads = waiting.map(t => {
         const id = prThreadId(pr, t)
-        return [id, record(id, 'handoff', 'thread-address', 'Address')]
+        return [id, { ...record(id, 'handoff', 'thread-address', 'Address'), isWithPr: true as const }]
       })
       return applied({
         lasts: {
-          [markId]: record(
-            markId,
-            'handoff',
-            p.action,
-            waiting.length === 1 ? 'Address' : `Address all ${waiting.length} threads`,
-          ),
+          [markId]: {
+            ...record(
+              markId,
+              'handoff',
+              p.action,
+              waiting.length === 1 ? 'Address' : `Address all ${waiting.length} threads`,
+            ),
+            needs: waiting.map(commentNeed),
+          },
           ...Object.fromEntries(threads),
         },
         effects: [send(prompts.address(pr, waiting))],
@@ -471,7 +480,7 @@ export function applyPrPress(
       const isSent = threadSentIn(lastActions)
       if (!isReadyToMerge(pr, isSent)) return stale
       return applied({
-        lasts: { [markId]: record(markId, 'handoff', p.action, 'Merge') },
+        lasts: { [markId]: { ...record(markId, 'handoff', p.action, 'Merge'), needs: [mergeNeed(pr)] } },
         effects: [send(prompts.merge(pr, readyText(pr, isSent)))],
       })
     }
@@ -479,10 +488,15 @@ export function applyPrPress(
     case 'pr-merge-order':
     case 'pr-merge-first': {
       const handOff = (id: string, action: PrActionId, text: string) => record(id, 'handoff', action, text)
+      const { views } = prState
+      const refs = [p.ref, ...(ledger.items.find(i => i.id === MERGE_ORDER_ID)?.prAsk?.refs ?? [])]
+      const out = ctx.turns
+        ? needsOutOf(refs, views, { lastActions, turns: ctx.turns, now: ctx.now })
+        : new Set<string>()
       const sending =
         p.action === 'pr-fix-all'
-          ? fixAllSend(pr, { lastActions, turns: ctx.turns, now: ctx.now }, handOff)
-          : mergeOrderSend({ action: p.action, ref: p.ref }, { ledger, views: prState.views, lastActions }, handOff)
+          ? fixAllSend(pr, threadSentIn(lastActions), out, handOff)
+          : mergeOrderSend({ action: p.action, ref: p.ref }, { ledger, views, lastActions }, out, handOff)
       return sending ? applied({ lasts: sending.lasts, effects: [send(sending.text)] }) : stale
     }
     case 'pr-open':

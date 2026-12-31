@@ -39,6 +39,8 @@ Part of [the look map](../looks.md#files).
 | `core/domain/inbox-rows.ts` | Shared module. The rows of Asks that the inbox makes itself, such as a pull request's: `withoutInboxRows` leaves them out of what a model or a tool reads, and `withInboxRows` puts them back after it changed the ledger. |
 | `core/domain/pr-ask.ts` | Shared module. What a pull request needs from the person: the needs a row names, when it is ready to merge and since when, whether a question is about it, and the row's form in a summary. |
 | `core/view/pr-asks-settled.ts` | Shared module. `withPrAsksSettled`: when a pull request's row in Asks shows, changes, comes back and leaves. |
+| `core/view/pr-asks-answered.ts` | Shared module. The questions about a pull request that the person answered: `questionsOnTheirWay`, whose answer has not reached the agent, and `withDeclinedNeeds`, what each No stands for. |
+| `core/view/pr-hand-overs.ts` | Shared module. What each press hands the agent of a pull request, so that no press hands over again what the agent still has: `needsOutOf` and `isHandedOver`. |
 | `core/view/pr-ask-row.ts` | Shared module. The words of that row, and the comments that open under it. |
 | `core/view/pr-ask-press.ts` | Shared module. The row's buttons, and the one message that hands the agent a whole pull request or the merges of an order. |
 | `core/view/needs-you.ts` | Shared module. The order of the rows in Asks, and `askedPrs`, the pull requests the PRs tab's number leaves out. |
