@@ -81,7 +81,9 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
             fit()
         }
         if isTurned {
-            sharp.isHidden = true
+            dropSharp()
+            // Set ahead of the fade, which would stretch the sharp copy from the other side's shape.
+            sharp.frame = isBeforeShown ? before.frame : after.frame
             if isZoomed { sharpen() }
             UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.16, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.showSide() }
         } else {

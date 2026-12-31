@@ -139,7 +139,9 @@ extension DeckView: UIGestureRecognizerDelegate {
             if !isAnswerTurning, nearest != here {
                 if turnClock.isRunning { settleNear(speed: turn.speed[0]) } else { tellPage(nearest) }
             }
-            return tellUntold()
+            tellUntold()
+            // The page can lag behind the pictures, so each press names the one it is for.
+            return say("on:\(here)")
         }
         isFingerDown = true
         guard turnClock.isRunning else { return }
@@ -208,6 +210,7 @@ extension DeckView: UIGestureRecognizerDelegate {
             tellPage(i)
         } else {
             here = i
+            DispatchQueue.main.async { [self] in say("on:\(here)") }
         }
         guard !UIAccessibility.isReduceMotionEnabled || isByHand else {
             UIView.transition(with: self, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.pager.contentOffset.x = self.pageX(i) }

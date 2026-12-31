@@ -128,7 +128,9 @@ final class DeckView: UIView, UIScrollViewDelegate {
             && was.points[here].mark != "ok" && next.points[here].mark == "ok"
         if hasOkayed { okayed() }
         let hasCommented = was.isTyping && !next.isTyping
-        follow(next.at, after: hasCommented ? 0.45 : !hasOkayed ? 0 : okTicked == nil ? 0.2 : 0.34)
+        // A page that comes with an answer is the next one to see, and not word of an earlier swipe.
+        if hasOkayed || hasCommented { sentPages.removeAll() }
+        follow(next.at, from: was.at, after: hasCommented ? 0.45 : !hasOkayed ? 0 : okTicked == nil ? 0.2 : 0.34)
         fill()
         setNeedsLayout()
         if was.isTyping != next.isTyping { typingChanged() }
@@ -139,10 +141,10 @@ final class DeckView: UIView, UIScrollViewDelegate {
 
     /// Goes to the page the shared rules chose, unless that is an answer to a page turned by hand earlier.
     /// It waits for the mark of an OK to land, or for the keyboard to leave and the comment to show.
-    private func follow(_ at: Int, after wait: Double) {
+    private func follow(_ at: Int, from was: Int, after wait: Double) {
         guard untoldPage == nil else { return }
         if at == here { dropOwed() }
-        if let known = sentPages.lastIndex(of: at) {
+        if at != was, let known = sentPages.lastIndex(of: at) {
             sentPages.removeSubrange(0 ... known)
             return
         }
