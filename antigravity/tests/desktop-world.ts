@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { Run } from '../../core/domain/gh'
 import type { UpdateMode } from '../../node-host/detached-update'
 import type { Activation } from '../src/activation'
 import type { OnWrite } from '../src/host'
@@ -28,6 +29,7 @@ export async function makeDesktopServer(
     process?: string
     notify?: (message: Record<string, unknown>) => void
     startUpdate?: (sessionId: string, mode?: UpdateMode) => void
+    run?: Run
   } = {},
 ) {
   const dir = opts.dir ?? (await mkdtemp(join(tmpdir(), 'agy-desktop-srv-')))
@@ -45,7 +47,7 @@ export async function makeDesktopServer(
     ...(opts.onWrite ? { onWrite: opts.onWrite } : {}),
     dir,
     now: () => clock,
-    run: async () => ({ code: 1, stdout: '', stderr: '' }),
+    run: opts.run ?? (async () => ({ code: 1, stdout: '', stderr: '' })),
     home: dir,
     comparePage: join(dir, 'compare-page.html'),
     after: (ms, fn) => {

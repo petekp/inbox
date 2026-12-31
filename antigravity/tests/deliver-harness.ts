@@ -56,6 +56,7 @@ export function harness(
   arrivalWaitMs = 1000,
   hc: string | null = 'hc',
   conversations?: Conversations,
+  refusalOf?: (message: { deliveryId: string }) => Promise<string | null>,
 ) {
   let state: AgyState = emptyAgyState('root')
   const lockWatchers = new Set<(id: string | null) => void>()
@@ -118,6 +119,7 @@ export function harness(
             : { unrecognizedPromptMs: conversations.unrecognizedPromptMs }),
         }
       : {}),
+    ...(refusalOf ? { refusalOf } : {}),
     arrivalWaitMs,
   })
   deliveries.add(delivery.stop)

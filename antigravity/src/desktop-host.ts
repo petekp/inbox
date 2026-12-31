@@ -1,5 +1,6 @@
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
+import { changedPrRefusal } from '../../core/runtime/changed-prs'
 import { startPress } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
 import { isTabOpen, lookOnView } from '../../core/runtime/mcp-tab'
@@ -166,6 +167,7 @@ export function createDesktopHandlers({
       now,
       after,
       isTabOpen: (s, at) => isTabOpen(s.tabSeenAt, at),
+      refusalOf: message => changedPrRefusal(hostFor(id), message),
     })
     deliveries.set(id, made)
 
