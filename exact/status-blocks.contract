@@ -1,4 +1,4 @@
-use Inbox, StatusLine, StatusSince, SuggestedGoals from "./model.contract"
+use Inbox, StatusLine, StatusSince, SuggestedGoals, isFold from "./model.contract"
 
 // Rows of a block that open and close together: the rows of an open fold, or any other row alone. Exact's web runtime
 // draws rows that leave together all at the place of the first, unless one box holds them and leaves in their stead.
@@ -52,11 +52,11 @@ fn blockPart(id: string): string = `status block ${id}`
 fn formPart(id: string, form: string): string = `status form ${id} ${form}`
 fn namePart(id: string, name: string): string = `status name ${id} ${name}`
 fn barPart(id: string): string = `status bar ${id}`
-fn endsFold(row: StatusLine): bool = ["part", "work-fold", "quiet-fold"].includes(row.kind) or row.id == "other-prs"
+fn endsFold(row: StatusLine): bool = isFold(row) or row.kind == "part" or row.id == "other-prs"
 fn foldEndAt(rows: StatusLine[]): number = rows.map(r => endsFold(r)).indexOf(true)
 fn untilFoldEnds(rows: StatusLine[]): StatusLine[] = foldEndAt(rows) < 0 ? rows : rows.slice(0, foldEndAt(rows))
 fn foldRun(rows: StatusLine[], fold: string): StatusRun = StatusRun(id=`in ${fold}`, rows=untilFoldEnds(rows.slice(rows.map(r => r.id).indexOf(fold) + 1)))
-fn foldRuns(rows: StatusLine[]): StatusRun[] = rows.filter(r => r.foldOpen).map(r => foldRun(rows, r.id))
+fn foldRuns(rows: StatusLine[]): StatusRun[] = rows.filter(r => isFold(r) and r.foldOpen).map(r => foldRun(rows, r.id))
 fn runsAround(rows: StatusLine[], folds: StatusRun[], folded: string[]): StatusRun[] = rows.filter(r => not folded.includes(r.id)).map(r => [StatusRun(id=r.id, rows=[r])].concat(folds.filter(f => f.id == `in ${r.id}`))).flat()
 fn runsOf(rows: StatusLine[]): StatusRun[] = runsAround(rows, foldRuns(rows), foldRuns(rows).map(f => f.rows.map(r => r.id)).flat())
 fn linePart(id: string, run: string, row: string): string = `status line ${id} ${run} ${row}`
