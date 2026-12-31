@@ -1,6 +1,7 @@
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { PrPress } from '../../core/view/pr-press'
 import type { InboxView } from '../../core/view/view'
 import { handleHook } from '../src/hook'
 import type { HookInput } from '../src/hook-input'
@@ -63,6 +64,7 @@ type ChatOptions = {
   isInApp?: boolean
   isListRefused?: boolean
   asks?: string[]
+  gh?: Parameters<typeof fakeRunner>[0]
   server?: Partial<ServerDeps>
 }
 
@@ -70,6 +72,7 @@ export async function chat({
   isInApp = true,
   isListRefused = false,
   asks = ['Ship it?', 'Which port?', 'Why?'],
+  gh,
   server = {},
 }: ChatOptions = {}) {
   const dir = tempDir()
@@ -108,6 +111,7 @@ export async function chat({
   writeFileSync(transcript, '')
   const sends = { code: 0 }
   const runner = fakeRunner(args => {
+    if (gh && args[0] === 'gh') return gh(args)
     if (args[1] !== 'queue' || !args.includes('--message')) return { code: 1, stdout: '', stderr: '' }
     if (sends.code !== 0) return { code: sends.code, stdout: '', stderr: 'timed out' }
 
@@ -215,6 +219,7 @@ export async function chat({
     },
     press: (id: string, option: string) => pressed({ action: 'answer', id, option }),
     type: (id: string, text: string) => pressed({ action: 'type', id, text }),
+    pressPr: (press: PrPress) => pressed(press),
     cancel: (id: string) => pressed({ action: 'undo', id }),
     async settle() {
       pass(SETTLE_WINDOW_MS + 1)

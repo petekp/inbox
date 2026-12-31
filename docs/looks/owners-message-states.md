@@ -18,7 +18,7 @@ A press that tells the agent something, such as an answer, sends one message. Tr
 | --- | --- | --- |
 | New to Held | `core/view/pressed.ts:pressed` | The person presses an answer, or Try again. The row's press before it is kept as `previous`. |
 | Held to what the row read before | `core/view/pressed.ts:pressed` | Cancel. After a lost message that is Not confirmed, and the question opens. |
-| Held to Being sent | `core/runtime/held-sends.ts:releaseRows` | Its Cancel time ends, or the person types a message. |
+| Held to Being sent | `core/runtime/held-sends.ts:releaseRows` | Its Cancel time ends, or the person types a message. A PR press goes only after [a read of its PR](#a-held-press-on-a-pr). |
 | Held to Waiting | `core/runtime/held-waits.ts:withWaitsMarked` | Its Cancel time ends after the person stopped the agent. Codex only. |
 | Being sent or Queued to Waiting | `core/runtime/message-moves.ts:withMessageWaiting` | The person stops the agent, and the message is certain not to have reached it. The record goes, and each row it carried waits with its own words. |
 | Waiting to Held | `core/runtime/held-waits.ts:withWaitsEnded` | The person types a message in Claude Code or omp. The answer goes beside that message, or as its own after a message typed into a running turn. Codex releases it as it gives that message its notes. |
@@ -27,7 +27,7 @@ A press that tells the agent something, such as an answer, sends one message. Tr
 | Being sent or Queued to Not confirmed | `core/runtime/message-moves.ts:withMessageNotConfirmed` for one message, `core/runtime/message-moves.ts:withRowsNotConfirmed` for some rows, `core/runtime/message-moves.ts:withQueueNotConfirmed` for the agent's whole queue | The send ended without an answer, its process quit, or the agent's queue is gone. |
 | Being sent or Queued to Not sent | `core/runtime/message-moves.ts:withMessageNotSent` | The host refused the message, or took it back unread. |
 | Not confirmed to Arrived, by telling the agent | `core/runtime/message-moves.ts:withLostAnswersTold` | The person types a message while a question whose answer is Not confirmed is open. The question closes with that answer, and the note beside the message lists it. Not in Codex. |
-| Held to Not sent | `core/runtime/remote-command-state.ts:blockRemoteDeferred`, `antigravity/src/desktop-host.ts:refuseEarlierHeld`, `core/runtime/held-sends.ts:refusedHeld` | The remote command or the Antigravity server that held it is gone, or the host refuses the message as its wait ends. |
+| Held to Not sent | `core/runtime/remote-command-state.ts:blockRemoteDeferred`, `antigravity/src/desktop-host.ts:refuseEarlierHeld`, `core/runtime/held-sends.ts:refusedHeld` | The remote command or the Antigravity server that held it is gone, the host refuses the message as its wait ends, or [a held press on a PR](#a-held-press-on-a-pr) no longer applies. |
 | Held or Queued to gone | `codex/src/kept.ts:dropReplaced`, `codex/src/kept.ts:withEarlierJoined` | The person answers the row again before the agent read the first answer. The first joins the later one, or gives way to it. Codex only. |
 | Not confirmed or Not sent to Held | `core/view/pressed.ts:pressed` | Try again, which is a new message. The lost one keeps its `uncertain` record, so it can still arrive. |
 
@@ -65,6 +65,23 @@ On All and a coordinator's page, Herdr runs an open itself, and its result has n
 Cancel and Undo bring back the presses the row kept (`core/domain/kept-presses.ts:lastOfKept`).
 
 A Done message leaves out a task the person replied on after Done, since the reply is their latest word (`core/view/press-reducer.ts:isDoneNoticeDue`). A reply that was refused or may be lost does not count (`core/domain/closed-answers.ts:isReplyLostSince`). The Done message then goes, and where the reply was typed, the row stays with why it was not sent, its text and Discard. When the reply reads Not confirmed but is still in the agent's queue, Done goes after it, because Inbox cannot tell a lost reply from a late one.
+
+## A held press on a PR
+
+A PR can change while its message is held. As the hold ends, `core/runtime/held-sends.ts:releaseRows` reads the PR through the host's `refreshPrs`, and `core/view/held-pr-press.ts:heldPrRefusal` says whether the press still applies. When it does not, or the PR or its comments could not be read, nothing is sent. The row reads Not sent with the reason, such as "PR #12 has new commits since you pressed.", and its button can be pressed again. A PR that merged or closed settles its block instead, and the press goes with it.
+
+| Press | It goes only while |
+| --- | --- |
+| Merge | The PR's head commit is the one the message names, and the PR reads ready to merge |
+| Resolve conflicts | The PR still has conflicts |
+| Address, Address all | A comment the press covers still waits on the person |
+| Fix | The check still fails |
+| Ask again | The PR still waits for a review |
+| Discuss, Draft reply, Rank again | Always, with no read |
+
+Address all records its press on the PR's row and on each comment's row. `core/view/held-pr-press.ts:pressesIn` finds the rows that hold one press, so they are sent or refused together, once.
+
+A press that would replace the message held on a PR row sends that message first, as a press on a question or task does (`core/runtime/host-press.ts:startPress`). When that message cannot go, the new press sends nothing either, and the row says why. An open or a copy leaves it held. A Dismiss takes it back with the PR, and the Dismiss's Undo brings back both. A hook runs in a process of its own, so in Codex and Antigravity it reads the PR with `core/runtime/hook-pr-read.ts:hookPrRead`, which gives each command 5 seconds.
 
 ## After the person stops the agent
 
