@@ -32,11 +32,8 @@ import {
   HERE_EMPTY,
   MINUTE,
   labelled,
-  listedBut,
-  listedOn,
   onEmptyPage,
   openRow,
-  pressProject,
   rowOn,
   save,
   settled,
@@ -47,16 +44,19 @@ import {
 
 beforeEach(startedAfresh)
 
-test('an empty Asks tab lists the projects, the one that waits first, and its question opens in place and is answered there', async () => {
+const rowsIn = (panel: Parameters<typeof shown>[0]) =>
+  shown(panel).filter((s): s is string => typeof s === 'string' && s.startsWith('row '))
+
+test('an empty Asks tab lists only the projects that need the person, and a question there opens in place and is answered there', async () => {
   const panel = await onEmptyPage([[WORKER, { asks: ['d11', 'd12'] }]])
   const [first, second] = [scopedRow(WORKER, 'd11'), scopedRow(WORKER, 'd12')]
   const ownName = titleOf(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, first, ...listedBut('t7')])
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', first])
   expect(rowOn(panel, first).isSelected).toBe(false)
 
   panel.click(buttonOf(panel, first, 'Flick'))
   expect(titleOf(panel)).toBe(ownName)
-  expect(shown(panel)).toEqual([HERE_EMPTY, first, ...listedBut('t7')])
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', first])
   expect(rowOn(panel, first).settled?.label).toBe('↳ Sending: Flick')
   await panel.settle()
   sentOnlyTo(WORKER, 'd11')
@@ -66,7 +66,7 @@ test('an empty Asks tab lists the projects, the one that waits first, and its qu
   settled(panel)
   later(10_000)
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, second, ...listedBut('t7')])
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', second])
   expect(rowOn(panel, second).isSelected).toBe(false)
 })
 
@@ -86,7 +86,7 @@ test('the page glides when its own last row leaves and the projects take its pla
   const ids = allOf(panel.paint()).map(n => n.id)
   expect(ids).toContain(own)
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, next, ...listedBut('t7')])
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', next])
 })
 
 test('a quick second key press does not answer the row that opens after another session’s', async () => {
@@ -158,7 +158,7 @@ test('a session at a permission prompt shows as a row that says, once it is open
   if (!row) throw new Error('no row is drawn')
   const saysWhere = () => textOf(panel.paint()).split(`Answer in ${AGENT}'s dialog.`).length - 1
   expect(textOf(panel.paint())).toContain('Allow npm test?')
-  expect(shown(panel).slice(0, 2)).toEqual([HERE_EMPTY, `row ${row.id}`])
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', `row ${row.id}`])
   expect(saysWhere()).toBe(0)
 
   panel.click(found(panel.paint(), `row ${row.id}`))
@@ -275,7 +275,7 @@ test('every empty tab lists the same projects, and a change of tab moves nothing
     drawn: textOf(found(panel.paint(), 'row scoped:' + keyOf(WORKER) + '/d11')),
   })
   const onAsks = list()
-  expect(onAsks.blocks).toEqual([scopedRow(WORKER, 'd11'), ...listedBut('t7')])
+  expect(onAsks.blocks).toEqual(['rule', scopedRow(WORKER, 'd11')])
 
   for (const tab of ['findings', 'prs', 'overview'] as const) {
     toTab(panel, tab)
@@ -296,51 +296,68 @@ test('a row opened on one empty tab is open on the next', async () => {
   sentOnlyTo(WORKER, 'd11')
 })
 
-test('a press on a project opens its page, and one on the page’s own project shows its Status', async () => {
-  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
-  pressProject(panel, 't1')
-  settled(panel)
-  expect(panel.panel.page.ui.tab).toBe('overview')
-  expect(listedOn(panel, 't1').does).toBe(null)
-
-  pressProject(panel, 't8')
-  settled(panel)
-  expect(panel.panel.pages.top).toEqual({ is: 'session', key: keyOf(LEAD) })
-})
-
-test('the keys move through the projects, and enter does what a press does', async () => {
-  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+test('the keys move from one project to the next, and opening one closes the other', async () => {
+  const panel = await onEmptyPage([
+    [WORKER, { asks: ['d11'] }],
+    [LEAD, { asks: ['d12'] }],
+  ])
+  const [first, second] = [rowsIn(panel)[0], rowsIn(panel)[1]]
+  if (!first || !second) throw new Error('two projects are not listed')
   panel.press('j')
   settled(panel)
-  expect(rowOn(panel, scopedRow(WORKER, 'd11')).isSelected).toBe(true)
+  expect(rowOn(panel, first).isSelected).toBe(true)
   panel.press('j')
   settled(panel)
-  expect(listedOn(panel, 'box-2-t1').isSelected).toBe(true)
-  expect(rowOn(panel, scopedRow(WORKER, 'd11')).isSelected).toBe(false)
-  panel.press('enter')
-  settled(panel)
-  expect(panel.panel.pages.top).toEqual({ is: 'session', key: keyOf(SAME_ID) })
+  expect(rowOn(panel, first).isSelected).toBe(false)
+  expect(rowOn(panel, second).isSelected).toBe(true)
 })
 
-test('a question that arrives in a quiet project shows its mark there and opens in place, and no row moves until the pane comes back in sight', async () => {
+test('a closed project shows its name and question on one line, and an open one the whole question under its name', async () => {
   const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
-  const before = shown(panel)
+  const row = scopedRow(WORKER, 'd11')
+  const { title, lead } = rowOn(panel, row)
+  const timesDrawn = () => textOf(found(panel.paint(), row)).split(title).length - 1
+  expect(lead).toMatchObject({ name: 't7', words: title, label: `t7, asks: ${title}` })
+  expect(allOf(panel.paint()).some(n => n.label === lead?.label)).toBe(true)
+  const closed = timesDrawn()
+
+  openRow(panel, row)
+  expect(allOf(panel.paint()).some(n => n.label === lead?.label)).toBe(false)
+  expect(rowOn(panel, row).body.some(line => line.part === 'from')).toBe(false)
+  expect(timesDrawn()).toBeGreaterThan(0)
+  openRow(panel, row)
+  expect(timesDrawn()).toBe(closed)
+})
+
+test('a question that arrives in another project goes under the others until the pane comes back in sight', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  const [row, arrived] = [scopedRow(WORKER, 'd11'), scopedRow(SAME_ID, 'd12')]
   save(SAME_ID, { asks: ['d12'], at: now() - 60 * MINUTE })
   await reread(panel)
   settled(panel)
-  expect(shown(panel)).toEqual(before)
-  expect(listedOn(panel, 'box-2-t1').mark?.text).toBe('?')
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', row, arrived])
 
-  pressProject(panel, 'box-2-t1')
-  settled(panel)
-  const arrived = scopedRow(SAME_ID, 'd12')
-  expect(shown(panel)).toEqual([HERE_EMPTY, scopedRow(WORKER, 'd11'), arrived, 'listed t1', 'listed t8'])
-  expect(rowOn(panel, arrived).isSelected).toBe(true)
-
-  openRow(panel, arrived)
   await changedWhileHidden(panel, () => save(WORKER))
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, arrived, ...listedBut('box-2-t1')])
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', arrived])
+})
+
+test('a question settled elsewhere keeps its place with nothing to press, and with none left only the message shows', async () => {
+  const panel = await onEmptyPage([
+    [WORKER, { asks: ['d11'] }],
+    [LEAD, { asks: ['d12'] }],
+  ])
+  const before = shown(panel)
+  save(WORKER)
+  await reread(panel)
+  settled(panel)
+  expect(shown(panel)).toEqual(before)
+  expect(rowOn(panel, scopedRow(WORKER, 'd11'))).toMatchObject({ title: 'Nothing needed now', isSelectable: false })
+
+  save(LEAD)
+  await reread(panel)
+  settled(panel)
+  expect(shown(panel)).toEqual([HERE_EMPTY])
 })
 
 test('the list is sorted again as the first reads end, and holds still after 3 seconds also while one never does', async () => {
@@ -360,13 +377,12 @@ test('the list is sorted again as the first reads end, and holds still after 3 s
   }
   settled(panel)
   expect(scopes.provider.list(now()).unread).toEqual([keyOf(SAME_ID)])
-  expect(shown(panel).slice(1)).toEqual(['listed t1', 'listed t7', 'listed t8'])
-  expect(await saveAndRead(LEAD, 'd11')).toEqual([scopedRow(LEAD, 'd11'), 'listed t1', 'listed t7'])
+  expect(shown(panel)).toEqual([HERE_EMPTY])
+  expect(await saveAndRead(LEAD, 'd11')).toEqual(['rule', scopedRow(LEAD, 'd11')])
 
   later(3_000)
   settled(panel)
-  expect(await saveAndRead(WORKER, 'd12')).toEqual([scopedRow(LEAD, 'd11'), 'listed t1', 'listed t7'])
-  expect(listedOn(panel, 't7').mark?.text).toBe('?')
+  expect(await saveAndRead(WORKER, 'd12')).toEqual(['rule', scopedRow(LEAD, 'd11'), scopedRow(WORKER, 'd12')])
 })
 
 test('a pane out of sight keeps its list as it was, and shows what changed as it comes back', async () => {
@@ -390,32 +406,10 @@ test('a pane out of sight keeps its list as it was, and shows what changed as it
     expect(steps.page?.memory.blocks.map(b => b.id)).toEqual(ids)
   })
   settled(panel)
-  expect(shown(panel)[1]).toEqual(scopedRow(WORKER, 'd11'))
+  expect(shown(panel)).toEqual([HERE_EMPTY, 'rule', scopedRow(WORKER, 'd11')])
 })
 
-test('a step that finishes elsewhere changes its own project only', async () => {
-  const panel = await onEmptyPage([
-    [WORKER, { hasStatus: true }],
-    [LEAD, { hasStatus: true }],
-  ])
-  const blocks = () => panel.panel.blocks.map(b => [b.id, JSON.stringify(b)] as const)
-  const before = new Map(blocks())
-  const file = JSON.parse(sessionFiles.get(pathOf(WORKER)) ?? '')
-  const { milestones } = file.session.ledger.overview
-  milestones.find((m: { status: string }) => m.status !== 'done').status = 'done'
-  sessionFiles.set(pathOf(WORKER), JSON.stringify(file))
-  await reread(panel)
-  settled(panel)
-
-  expect(blocks().map(([id]) => id)).toEqual([...before.keys()])
-  expect(
-    blocks()
-      .filter(([id, block]) => before.get(id) !== block)
-      .map(([id]) => id),
-  ).toEqual([listedOn(panel, 't7').id])
-})
-
-test('Not now puts an open question away with an Undo and sends nothing, and its project then shows what it does', async () => {
+test('Not now puts an open question away with an Undo and sends nothing, and its project then leaves the list', async () => {
   const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
   const row = scopedRow(WORKER, 'd11')
   expect(textOf(panel.paint())).not.toContain('Not now')
@@ -431,7 +425,7 @@ test('Not now puts an open question away with an Undo and sends nothing, and its
   panel.click(labelled(panel, 'Not now'))
   later(20_000)
   settled(panel)
-  expect(shown(panel)).toEqual([HERE_EMPTY, 'listed t7', ...listedBut('t7')])
+  expect(shown(panel)).toEqual([HERE_EMPTY])
   await panel.settle()
   expect(pressesSent()).toEqual([])
 })
@@ -453,8 +447,7 @@ test('a question put away stays away after Herdr restarts, and still waits on Al
   await reread(other)
   toTab(other, 'needsYou')
   settled(other)
-  expect(shown(other)).toContain('listed t7')
-  expect(shown(other)).not.toContain(row)
+  expect(shown(other)).toEqual([HERE_EMPTY])
   toAll(other)
   buttonOf(other, row, 'Flick')
 })
@@ -486,16 +479,18 @@ test('an agent put away comes back once it stops again, and offers no Not now wh
 })
 
 test('a question put away in one panel goes from another that is open', async () => {
-  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
-  const row = scopedRow(WORKER, 'd11')
+  const panel = await onEmptyPage([
+    [WORKER, { asks: ['d11'] }],
+    [LEAD, { asks: ['d12'] }],
+  ])
+  const [row, other] = [scopedRow(WORKER, 'd11'), scopedRow(LEAD, 'd12')]
   openRow(panel, row)
   panel.press('n')
   const putAwayInOther = new Map(copyPlace.shared)
   panel.press('u')
   later(20_000)
   settled(panel)
-  panel.press('j')
-  settled(panel)
+  openRow(panel, other)
   expect(shown(panel)).toContain(row)
 
   copyPlace.shared = putAwayInOther
@@ -504,15 +499,15 @@ test('a question put away in one panel goes from another that is open', async ()
   expect(shown(panel)).not.toContain(row)
 })
 
-test('a coordinator’s empty tab lists the projects while a session it runs waits at a prompt', async () => {
+test('a coordinator’s empty tab lists the project of a session it runs that waits at a prompt', async () => {
   const panel = await openedOn(LEAD)
   for (const a of [LEAD, HERE, SAME_ID]) save(a)
   save(WORKER, { permission: 'npm test' })
   await reread(panel)
   toTab(panel, 'findings')
   settled(panel)
-  expect(shown(panel)[0]).toEqual(['Nothing found in this session', null])
-  expect(shown(panel).slice(2)).toEqual(listedBut('t7'))
+  expect(shown(panel).slice(0, 2)).toEqual([['Nothing found\nin this session', null], 'rule'])
+  expect(rowOn(panel, rowsIn(panel)[0] ?? '').title).toContain('npm test')
 })
 
 test('an answer on a coordinator’s empty tab leaves the next question of the session it runs closed', async () => {
@@ -534,7 +529,7 @@ test('an answer on a coordinator’s empty tab leaves the next question of the s
 })
 
 test('a list scrolled on one empty tab is scrolled the same on the next, and Status keeps its own place', async () => {
-  const panel = await onEmptyPage([])
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
   const scroll = () => {
     const list = found(panel.paint(), 'inbox-list')
     if (!list.scroll) throw new Error('the list tracks no scroll position')

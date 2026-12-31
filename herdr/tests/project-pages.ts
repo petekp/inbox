@@ -87,7 +87,6 @@ export const shown = (panel: Panel) => {
   panel.paint()
   return panel.panel.blocks.map(b => {
     if (b.kind === 'empty') return [b.empty.title, b.empty.hint]
-    if (b.kind === 'listed') return `listed ${b.name}`
     return b.kind === 'row' ? `row ${b.id}` : b.kind
   })
 }
@@ -104,17 +103,7 @@ export const labelled = (panel: Panel, label: string) => {
   if (!node) throw new Error(`${label} is not drawn`)
   return node
 }
-export const listedOn = (panel: Panel, name: string) => {
-  const block = panel.panel.blocks.find(b => b.kind === 'listed' && b.name === name)
-  if (block?.kind !== 'listed') throw new Error(`${name} is not listed`)
-  return block
-}
-export const pressProject = (panel: Panel, name: string) =>
-  panel.click(found(panel.paint(), `press ${listedOn(panel, name).id}`))
-
-export const HERE_EMPTY = ['Nothing needed in this session', null]
-const NAMES = ['box-2-t1', 't1', 't7', 't8']
-export const listedBut = (...waiting: string[]) => NAMES.filter(n => !waiting.includes(n)).map(n => `listed ${n}`)
+export const HERE_EMPTY = ['Nothing needed\nin this session', null]
 export const openRow = (panel: Panel, row: string) => {
   panel.click(found(panel.paint(), row))
   settled(panel)

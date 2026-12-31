@@ -16,9 +16,11 @@ members App
   derive shownReceiptError = submittedSession == selectedSession and receiptId != "" and not isReceiptEnding ? receiptError : ""
   derive shownBanners = [readError != "" ? "read" : "", shownActionError != "" ? "press" : "", shownReceiptError != "" ? "receipt" : ""].filter(b => b != "").concat(matchingInbox ? inbox.banners.map(b => b.id) : [])
   derive shownResults = inbox.prLines.filter(p => p.feedback != "").map(p => p.id)
+  derive shownProjects = isListing ? inbox.projects.map(p => p.id) : []
+  derive settledProjects = isListing ? inbox.projects.filter(p => p.rows.filter(r => r.state == "settled").length > 0).map(p => p.id) : []
   derive replyPart = `${replyIsDetached ? "any" : nav.tab} reply ${replyId}`
   derive blockParts = matchingInbox ? statusBlockParts(inbox, drawnNote, isGoalBarShown) : []
-  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
+  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(shownProjects.map(p => `any project ${p}`)).concat(settledProjects.map(p => `any settled ${p}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
   derive partsKey = idsKey(shownParts)
   // Rows slide as one box only when a part above them comes or goes. That box holds every row, so sliding it is slow.
   derive hasPartAbove = shownBanners.length > 0 or connectionLabel != "Connected" or (matchingInbox and inbox.readOnly) or replyPlan.lines.length > 0 or (replyVisible and (replyIsDetached or replyIsGoal))
@@ -48,6 +50,9 @@ members App
   derive isStatusAskOpening = arrivingParts.includes(`${selectedSession} status ask ${statusOpenAsk}`)
   derive isListedOpening = arrivingParts.includes(`${selectedSession} any listed ${openListed}`)
   derive arrivingBanners = shownBanners.filter(b => arrivingParts.includes(`${selectedSession} any banner ${b}`))
+  // A list that has just come fades in whole.
+  derive hasSettledProject = settledHere.filter(p => p.startsWith("any project ")).length > 0
+  derive arrivingProjects = hasSettledProject ? shownProjects.filter(p => arrivingParts.includes(`${selectedSession} any project ${p}`)) : []
   derive arrivingResults = shownResults.filter(r => arrivingParts.includes(`${selectedSession} prs result ${r}`))
   derive settledHere = settledParts.filter(p => p.startsWith(`${selectedSession} `)).map(p => p.slice(selectedSession.length + 1))
   derive hasSettledStatus = hasSettled(settledHere)

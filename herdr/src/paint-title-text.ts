@@ -19,6 +19,7 @@ import type { TitleMotion } from './title-motion'
  * short form covers take their other form in one draw: the tall form's as the lower lines come and until they show under
  * `FAINT_OPACITY` as they go, else the short form's. In a row that Undo brings back, they keep the tall form's until the
  * lower lines have gone, since the one line the row settled to is itself about to go.
+ * The title of a project's row shows only while the row is open, so its short form has no lines and all of it fades.
  * A move between the open and the closed row has the whole title as its tall form. One between a settled row's one line
  * and a collapsed row's cut has the cut.
  */
@@ -33,7 +34,8 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
     .children(titleCopiesOf(r, p.heights).map(c => copyEl(c.key, c.text, p)))
   const whole = () => div().child(wrappedTitleOf(r, p.heights))
   const closed = () => shortTitleEl(shortTitleOf(r, m?.swap?.from ?? null, p.heights), r)
-  if (g === null) return text.child(isOpenRow(r) ? whole() : closed())
+  const isUnderLead = r.lead !== undefined
+  if (g === null) return isOpenRow(r) ? text.child(whole()) : isUnderLead ? text : text.child(closed())
   const tall = () => (g.tallForm === 'cut' ? shortTitleEl(cutTitleOf(r, p.heights), r) : whole())
   const short = () => (g.isShortOneLine ? shortTitleEl(oneLineTitleOf(r, p.heights), r) : closed())
   const lowerId = `lower ${r.id}`
@@ -48,6 +50,8 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
   const upper = isLowerSeen
     ? div().id(`tall ${r.id}`).max_h(g.low).overflow_hidden().child(tall())
     : div().id(`short ${r.id}`).child(short())
+
+  if (isUnderLead) return text.child(lower)
 
   return text.child(lower).child(upper.absolute().top(0).left(0).w_full())
 }

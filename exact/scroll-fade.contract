@@ -11,9 +11,10 @@ fn bottomBarHeight(viewport: Viewport): string = `max(0px, calc(var(--exact-safe
 component ClearArea
   props
     areaId: string
+    onResize: action
   resource viewport = exactViewport() as shape Viewport
   view
-    view id=areaId position="absolute" left=0 width=1 top="var(--exact-safe-area-inset-top)" bottom=bottomBarHeight(viewport) pointer-events="none" aria-hidden=true
+    view id=areaId resize=onResize position="absolute" left=0 width=1 top="var(--exact-safe-area-inset-top)" bottom=bottomBarHeight(viewport) pointer-events="none" aria-hidden=true
 
 // The list's fade into the page at one edge. It has the page's color, so it shows only where a row is under it.
 // A list ends in a space as tall as the bottom fade, which leaves the last row clear once no more rows follow.

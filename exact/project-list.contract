@@ -5,49 +5,18 @@ use ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ResultText from "./result-text.contract"
 use RowActions from "./row-actions.contract"
-use RowAge from "./row-age.contract"
+use RowFill from "./row-fill.contract"
 use RowPanel from "./row-panel.contract"
-use buttonWeight, partStep, rowBgFade, rowEntry, rowExit, rowLayout, rowLeave, rowSettledEntry, stepLineGap, stepLineWidth, stepPartHeight, textPillInset from "./motion.contract"
+use emptyTitle from "./empty-tab.contract"
+use leadNameShare, partStep, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry, rowSettledEntry, textPillInset from "./motion.contract"
 
-fn isEmptyStatus(inbox: Inbox): bool = not inbox.statusHasGoal and inbox.statusLabel == "" and inbox.statusRows.length == 0 and inbox.statusDetail != ""
-
-// Whether `tab` has nothing of its own, so the person's projects are its page.
-fn listsProjects(inbox: Inbox, tab: string): bool = inbox.projects.length > 0 and (tab == "status" ? isEmptyStatus(inbox) : tab == "prs" ? inbox.prEmptyTitle != "" : tab == "findings" ? inbox.findsEmptyTitle != "" : inbox.asksEmptyTitle != "")
-
-fn listTitle(inbox: Inbox, tab: string): string = tab == "status" ? "" : tab == "prs" ? inbox.prEmptyTitle : tab == "findings" ? inbox.findsEmptyTitle : inbox.asksEmptyTitle
-
-fn listHint(inbox: Inbox, tab: string): string = tab == "status" ? "" : tab == "prs" ? inbox.prEmptyHint : tab == "findings" ? inbox.findsEmptyHint : inbox.asksEmptyHint
+// Whether `tab` has nothing of its own, so the person's projects follow its text.
+fn listsProjects(inbox: Inbox, tab: string): bool = inbox.projects.length > 0 and emptyTitle(inbox, tab) != ""
 
 fn listPress(action: string, target: string): StatusAction = StatusAction(key="", action=action, tab="", target=target, label="", text="", emphasis="", disabled=false)
 
-// A press on a project opens the question that waits in it, else its page. The page's own project shows its Status, and one whose last session ended opens nothing.
-fn projectPress(p: ProjectLine, session: string, tab: string): StatusAction[] = p.rows.length > 0 ? p.rows.filter(r => r.state != "settled").map(r => listPress("toggle-listed", r.id)) : p.opens == "" ? [] : p.opens != session ? [listPress("select-session", p.opens)] : tab != "status" ? [listPress("show-status", "")] : []
-
-fn partInk(state: string, isQuiet: bool): string = state == "reached" or state == "to-come" ? "tree.status" : state == "done" ? (isQuiet ? "ink.faint" : "ink.muted") : isQuiet ? "tree.status" : "ink.faint"
-
-// One part for each step of the project's goal, or one closed part once the goal is reached.
-component StepLine
-  props
-    states: string[]
-    isQuiet: bool
-    reduced: bool
-  view
-    row width=stepLineWidth() min-width=stepLineWidth() height=20 gap=stepLineGap(states.length) align-items="center" aria-hidden=true
-      for state, si in states key=`${si}`
-        box flex=1 min-width=1 height=stepPartHeight(state == "to-come") background-color=partInk(state, isQuiet) transition=rowBgFade(reduced)
-
-component ProjectLead
-  props
-    p: ProjectLine
-    reduced: bool
-  view
-    row gap=16 align-items="start"
-      row gap=8 flex=1 min-width=0
-        text p.name min-width=0 font-weight=(p.isQuiet ? 400 : buttonWeight()) color=(p.isQuiet ? "ink.muted" : "ink.primary") line-clamp=1 text-overflow="ellipsis"
-        if p.owner != ""
-          text p.owner min-width=0 color="ink.muted" line-clamp=1 text-overflow="ellipsis"
-      if p.line.length > 0
-        StepLine(states=p.line, isQuiet=p.isQuiet, reduced=reduced)
+// A press on a project opens what waits in it, or the terminal's session where only that can answer.
+fn projectPress(p: ProjectLine): StatusAction[] = p.rows.length > 0 ? p.rows.filter(r => r.state != "settled").map(r => listPress("toggle-listed", r.id)) : p.opens == "" ? [] : [listPress("select-session", p.opens)]
 
 // A row with its reply field open has no Not now, which would close it over unsent words.
 fn panelOf(r: Row, replyRow: string): Row = replyRow == r.id ? Row(r, shownActions=r.shownActions.filter(a => a.command != "not-now"), allActions=r.allActions.filter(a => a.command != "not-now")) : r
@@ -93,12 +62,14 @@ component ListedProject
   state hadSelection = false
   state downX = 0
   state downY = 0
-  // The words as this row first drew them, so only a later change fades in.
+  // The words as this row first drew them, or "" once the row has been open, so only a later change fades in.
   state firstWords = p.words
   derive isOpen = openRow != "" and p.rows.map(r => r.id).includes(openRow)
-  derive presses = projectPress(p, session, tab)
-  derive showsWords = p.rows.length == 0 or p.isOneLine
-  derive edge = p.isOneLine and not isOpen ? 4 : 6
+  // Another row's opening must not touch this one's parts as they leave.
+  derive isOpening = isOpen and opening
+  derive presses = projectPress(p)
+  derive edge = compact ? 4 : 12
+  derive resultRows = p.rows.filter(r => r.state == "settled" or pointsSendingOn(rowPoints, r.id) != "" or (r.feedback != "" and (isOpen or r.feedbackTone == "error")))
   action noteSelection(para: string, selection: Selection)
     if selection.text != ""
       selectedPara = para
@@ -114,39 +85,36 @@ component ListedProject
       focus(`${prefix}-listed-select-${p.id}`)
       onItem(listPress("toggle-listed", openRow), event)
   view
-    column press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" position="relative" overflow="hidden" background-color=(isOpen ? "surface.selected" : "transparent") transition=rowBgFade(reduced)
+    column press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" position="relative" z-index=0 background-color=(isOpen and not isOpening ? "surface.selected" : "transparent")
       :hover
         box-shadow="none"
       :active
         background-color=(isOpen ? "surface.selected-pressed" : "transparent")
-      button id=`${prefix}-listed-select-${p.id}` press=pressLead aria-label=p.label aria-expanded=isOpen disabled=(presses.length == 0) pointer-events=(isOpen or presses.length == 0 ? "none" : "auto") appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`${edge}px ${16 - textPillInset(1)}px` width=`calc(100% - ${32 - textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 color="ink.primary" opacity=1 min-height=((compact ? 28 : 44) - 2 * edge) testId=`listed-${p.name}`
+      if isOpen
+        RowFill(isOpening=isOpening, reduced=reduced)
+      button id=`${prefix}-listed-select-${p.id}` press=pressLead aria-label=p.label aria-expanded=isOpen disabled=(presses.length == 0) pointer-events=(isOpen or presses.length == 0 ? "none" : "auto") appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`${edge}px ${16 - textPillInset(1)}px ${isOpen ? 6 : edge}px` width=`calc(100% - ${32 - textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 color="ink.primary" opacity=1 min-height=((compact ? 28 : 44) - 2 * edge) testId=`listed-${p.name}`
         :hover
           background-color="transparent"
         :active
           background-color=(isOpen ? "transparent" : "surface.pressed")
         row gap=8 align-items="start" width="100%"
-          column width=16 padding-top=(p.mark == "?" or p.mark == "!" ? 2 : 6) align-items="center"
+          column width=16 padding-top=(p.mark == "□" ? 4 : p.mark == "?" or p.mark == "!" ? 2 : 6) align-items="center"
             if p.mark != ""
-              MarkGlyph(mark=p.mark, color=p.markColor, running=false, reduced=reduced, size=8)
+              MarkGlyph(mark=p.mark, color=p.markColor, running=false, reduced=reduced, size=(p.mark == "□" ? 13 : 8))
           column flex=1 min-width=0
-            ProjectLead(p=p, reduced=reduced)
-            if not p.isOneLine and showsWords
-              column position="relative" min-width=0
-                for words in [p.words] key=words
-                  text words color="ink.muted" line-clamp=1 text-overflow="ellipsis" animation=rowSettledEntry(reduced, words != firstWords) -exact-exit-animation=rowExit(reduced)
-            if not p.isOneLine or isOpen
-              for r in p.rows key=r.id
-                row align-items="start"
-                  column flex=1 min-width=0 color=(r.state == "settled" ? "ink.muted" : "ink.primary")
-                    ClampedInlineText(parts=r.titleParts, maxLines=(isOpen ? 0 : 2), bold=isOpen)
-                    if r.holdsUpParts.length > 0 and not isOpen
-                      column color="ink.muted"
-                        ClampedInlineText(parts=r.holdsUpParts, maxLines=1, bold=false)
-                  RowAge(age=r.age, gap=16, entry="none", reduced=reduced)
-      for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id
-        column padding="0 16px 6px 16px" position="relative" -exact-exit-animation=rowExit(reduced)
-          RowPanel(panel=panelOf(r, replyRow), opening=opening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
-      for r in p.rows.filter(row => row.feedback != "" or row.state == "settled" or pointsSendingOn(rowPoints, row.id) != "") key=`result ${r.id}`
+            row gap=8 align-items="start" position="relative"
+              text p.name flex-shrink=0 max-width=(isOpen ? "100%" : leadNameShare()) color=(p.isOver ? "ink.muted" : "ink.primary") white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              for words in (isOpen ? [] : [p.words]) key=words
+                text words flex=1 min-width=0 color="ink.muted" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" animation=rowSettledEntry(reduced, words != firstWords) -exact-exit-animation=rowExit(reduced)
+            for r in p.rows.filter(row => isOpen) key=r.id
+              column color="ink.primary" animation=rowPanelEntry(reduced, isOpening, waits) -exact-exit-animation=rowExit(reduced)
+                ClampedInlineText(parts=r.titleParts, maxLines=0, bold=true)
+      // This box holds a leaving panel in place when the question above it goes.
+      column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
+        for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id
+          column padding="0 16px 6px 16px" position="relative" -exact-exit-animation=rowExit(reduced)
+            RowPanel(panel=panelOf(r, replyRow), opening=isOpening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+      for r in resultRows key=`result ${r.id}`
         row gap=8 align-items="center" padding="0 16px 6px 40px" min-height=(compact ? 20 : 28) box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
           column flex=1 min-width=0 margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
             ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
@@ -154,18 +122,21 @@ component ListedProject
             column flex-shrink=0 margin="-4px 0"
               RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
   action pressLead(event: MouseEvent)
+    firstWords = ""
     match first(presses)
       case some(item)
         onItem(item, event)
       case none
         hadSelection = false
 
-// The person's projects on a tab with nothing of its own, or only the open row once the tab has something.
+// Under a line, the person's projects on a tab with nothing of its own, or only the open row once the tab has something.
 component ProjectList
   props
     inbox: Inbox
     tab: string
+    isWhole: bool
     hasLeft: bool
+    arrivingProjects: string[]
     openRow: string
     opening: bool
     guarded: bool
@@ -197,20 +168,11 @@ component ProjectList
     onCancel: action
     onFieldLeft: action
     onSend: action
-  derive isWhole = listsProjects(inbox, tab)
-  derive title = isWhole ? listTitle(inbox, tab) : ""
-  derive hint = isWhole ? listHint(inbox, tab) : ""
   derive drawn = inbox.projects.filter(p => isWhole or (openRow != "" and p.rows.map(r => r.id).includes(openRow)))
   view
     if drawn.length > 0
       column testId="project-list" animation=rowSettledEntry(reduced, hasLeft) -exact-exit-animation=rowExit(reduced)
-        if title != ""
-          column padding="8px 16px 6px 16px"
-            text title role="heading" aria-level=2 font-size=15 line-height="24px" font-weight=600 color="ink.primary" line-clamp=1 text-overflow="ellipsis" testId=`empty-${tab}`
-            if hint != ""
-              text hint color="ink.muted"
-        if not isWhole
-          box height=1 margin="12px 0 12px 40px" background-color="surface.soft"
+        box height=1 margin=(isWhole ? "0 0 8px 0" : "12px 0 12px 40px") background-color="surface.soft"
         for p in drawn key=p.id
-          column id=`${prefix}-listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` testId=`listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` padding-top=(p.startsGroup and isWhole ? 12 : 0) animation=rowEntry(reduced, false, false) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+          column id=`${prefix}-listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` testId=`listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` animation=rowEntry(reduced, arrivingProjects.includes(p.id), waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
             ListedProject(p=p, openRow=openRow, opening=opening, guarded=guarded, waits=waits, holds=holds, reduced=reduced, compact=compact, prefix=prefix, tab=tab, session=inbox.key, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, optionsShown=optionsShown, onItem=onItem, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)

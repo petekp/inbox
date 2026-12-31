@@ -32,6 +32,7 @@ members App
   derive isListCovered = isPointsDrawn and isPointsOpen and page.navigationType != ""
   derive isPointsLeaving = isPointsDrawn and not isPointsOpen
   derive isPointsSent = pointsRows.filter(n => n.session == drawnPoints.session and n.id == drawnPoints.id and n.sending != "").length > 0
+  derive pointsLeavingBy = not isPointsLeaving ? "" : isPointsSent ? "sent" : "back"
   derive pointsHeight = (isPointTyping or viewport.keyboardHeight > 0) and pointsTallAt == viewport.width and pointsTall > 0 ? pointsTall : viewport.height
   // The list under the page keeps its place while the page has a route of its own.
   derive listRoute = stack(nav).filter(e => e.name != "points").map(e => `${e.id}`).slice(-1).join("")

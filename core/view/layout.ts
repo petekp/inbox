@@ -1,7 +1,7 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
  * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
- * says. Each step is a whole number of `SPACE_UNIT`, except `STEP_LINE_GAP_PT`, `STEP_LINE_PART_PT`, `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, `LINE_LEADING_PT` and `BOX_BORDER_PT`, and the gaps rise in this order, so space shows what belongs
+ * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, `LINE_LEADING_PT` and `BOX_BORDER_PT`, and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `GOAL_GAP_PT`, `SECTION_GAP_PT`.
  */
 export const SPACE_UNIT = 4
@@ -263,16 +263,14 @@ export const LINE_LEADING_PT = 5
 /** The line around a box, such as a banner. */
 export const BOX_BORDER_PT = 1
 
+/** The area an empty tab's text sits in the middle of when the person's projects follow it: a share of the list's room, and the least it takes. */
+export const EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT } as const
+
 /** One step of the bar beside a goal on All, with the space after it. */
 export const SMALL_SEGMENT_PT = 4 * SPACE_UNIT
 
-/** The line at the end of a project's row on an empty tab, which has one part for each step, and the same in a narrow pane. */
-export const STEP_LINE_PT = 18 * SPACE_UNIT
-export const NARROW_STEP_LINE_PT = 9 * SPACE_UNIT
-/** Between two parts of that line. A reached goal's line has no gaps. */
-export const STEP_LINE_GAP_PT = 3
-/** How thick a part is for a step done or under way, and for one to come. */
-export const STEP_LINE_PART_PT = { shown: 2, toCome: 1 } as const
+/** The most of its line a project's name takes on an empty tab, while what waits in the project follows it. */
+export const LEAD_NAME_SHARE = 0.5
 
 /** Between the name of a project or session on one line and what it does now. */
 export const NAME_TO_TEXT_PT = 2 * SPACE_UNIT

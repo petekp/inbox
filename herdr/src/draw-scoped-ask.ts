@@ -119,6 +119,8 @@ export function askRowBlock(
     card?: { source: string | null; isOwn: boolean; isPlainSource?: true }
     /** The group whose heading the row is under. */
     group?: ScopedGroup
+    /** The project's name on the row's first line. */
+    nameAbove?: string
     opens?: SessionKey
     context: string | null
   },
@@ -166,7 +168,7 @@ export function askRowBlock(
         ...contextLine(o.context),
         ...contextLine(pr ? null : row.ask.context),
         ...(connector === 'results' ? [] : reasonLines),
-        ...(card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group }))),
+        ...(card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group, nameAbove: o.nameAbove }))),
         ...(connector === 'results' ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)),
       ]
     : []

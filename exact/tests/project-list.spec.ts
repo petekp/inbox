@@ -10,6 +10,7 @@ import { localCatalogId } from '../bridge/local-sessions'
 import { federatedScopedView } from '../bridge/opened-fleet'
 import { readSessions } from '../bridge/federation'
 import { projectsForSession, projectsOnPage } from '../bridge/project-list'
+import { bridgePutAway } from '../bridge/put-away'
 import { sentProjects } from '../bridge/sent-projects'
 import { latestSessions } from '../bridge/sessions-read'
 import { knownProjects, knownVersions, withKnownProjects } from '../client-projects'
@@ -24,8 +25,9 @@ const stateFolder = () => {
   return state
 }
 
-afterEach(() => {
+afterEach(async () => {
   setSystemTime()
+  await bridgePutAway.forget((await bridgePutAway.read()).map(r => r.id))
   for (const name of published) rmSync(localSummaryPath(stateFolder(), 'claude-code', name), { force: true })
   published.clear()
 })
@@ -84,15 +86,14 @@ const listOf = async (read: Awaited<ReturnType<typeof readSessions>>, viewer: st
   (await projectsOnPage(read, null, { id: SCOPE_ALL_ID, viewer, openRow: '' }, now)).list()
 const namesFrom = async (...of: Parameters<typeof listOf>) => (await listOf(...of)).projects.map(p => p.name)
 
-test('a project with a question comes first with its answers, and every other project opens its session', async () => {
+test('only the projects with something waiting are listed, each with its answers', async () => {
   await publish('kiosk')
   await publish('ferry', { asks: [question('Which pier?')] })
   const { projects } = await all('reader')
 
-  expect(projects.map(p => p.name)).toEqual(['ferry', 'kiosk'])
-  expect(lineOf(projects, 'ferry')).toMatchObject({ words: 'Which pier?', mark: '?', isOneLine: false })
+  expect(projects.map(p => p.name)).toEqual(['ferry'])
+  expect(lineOf(projects, 'ferry')).toMatchObject({ words: 'Which pier?', mark: '?', isOver: false, opens: '' })
   expect(rowOf(lineOf(projects, 'ferry')).options.length).toBe(2)
-  expect(lineOf(projects, 'kiosk')).toMatchObject({ isQuiet: true, rows: [], opens: idOf('kiosk') })
 })
 
 test('Not now leaves the question in place with Undo, which brings it back, and later takes it off the list', async () => {
@@ -107,31 +108,33 @@ test('Not now leaves the question in place with Undo, which brings it back, and 
 
   await press(back, 'Not now')
   setSystemTime(Date.now() + SETTLED_MS)
-  expect(lineOf((await all(VIEWER)).projects, 'ferry')).toMatchObject({ words: 'Idle', rows: [] })
+  expect((await all(VIEWER)).projects).toEqual([])
 })
 
 test('a project keeps its place on a device that is looking, and leads on one that opens the page', async () => {
+  const later = (title: string) => ({ ...question(title), at: 2 })
   await publish('ferry', { asks: [question('Which pier?')] })
-  await publish('kiosk')
-  await all('looking')
-  await publish('kiosk', { asks: [question('Which door?')], writtenAt: Date.now() + 1 })
-  await publish('ferry')
+  await publish('kiosk', { asks: [later('Which door?')] })
+  const first = (await all('looking')).projects.map(p => p.name)
+  const [leading, following] = first
+  if (!leading || !following) throw new Error('Two projects should be listed')
+  await publish(leading, { asks: [question('Which pier?')] })
+  await publish(following, { asks: [later('Which door?')] })
 
-  expect((await all('looking')).projects.map(p => p.name)).toEqual(['ferry', 'kiosk'])
-  expect((await all('opening')).projects.map(p => p.name)).toEqual(['kiosk', 'ferry'])
+  expect((await all('looking')).projects.map(p => p.name)).toEqual(first)
+  expect((await all('opening')).projects.map(p => p.name)).toEqual([following, leading])
 })
 
 test('while a device looks, a new project comes last and one whose session ended stays, with nothing to open', async () => {
   await publish('ferry', { asks: [question('Which pier?')] })
-  await publish('kiosk')
-  await all('staying')
+  await publish('kiosk', { asks: [question('Which door?')] })
+  const names = (await all('staying')).projects.map(p => p.name)
   await publish('ferry', { state: 'ended' })
   await publish('dock', { asks: [question('Which crane?')] })
   const { projects } = await all('staying')
 
-  expect(projects.map(p => p.name)).toEqual(['ferry', 'kiosk', 'dock'])
-  expect(lineOf(projects, 'ferry')).toMatchObject({ words: 'Ended', opens: '', rows: [], isQuiet: true })
-  expect(projects.map(p => p.startsGroup)).toEqual([false, true, true])
+  expect(projects.map(p => p.name)).toEqual([...names, 'dock'])
+  expect(lineOf(projects, 'ferry')).toMatchObject({ isOver: true, mark: '', opens: '', rows: [] })
 })
 
 test('a list is sorted again for 3 seconds while a session is unread, then holds its order without it', async () => {
@@ -141,41 +144,37 @@ test('a list is sorted again for 3 seconds while a session is unread, then holds
   }
   const start = Date.now()
   await publish('ferry', { asks: [question('Which pier?')] })
-  await publish('kiosk')
-  expect(await drawn('waiting', start)).toEqual(['ferry', 'kiosk'])
+  expect(await drawn('waiting', start)).toEqual(['ferry'])
   await publish('ferry')
   await publish('kiosk', { asks: [question('Which door?')] })
 
-  expect(await drawn('waiting', start + 2_000)).toEqual(['kiosk', 'ferry'])
+  expect(await drawn('waiting', start + 2_000)).toEqual(['kiosk'])
   await publish('ferry', { asks: [question('Which pier?')] })
   await publish('kiosk')
   expect(await drawn('waiting', start + 3_000)).toEqual(['kiosk', 'ferry'])
 })
 
-test('a session opened from All lists the other projects at once, under a heading about that session', async () => {
+test('a session opened from All lists the other projects at once, and leaves its own out', async () => {
   setSystemTime(Date.now() + 30_000)
   await publish('ferry', { asks: [question('Which pier?')] })
-  await publish('kiosk')
+  await publish('kiosk', { asks: [question('Which door?')] })
   await all('reader')
   const page = { id: idOf('kiosk'), viewer: 'reader', openRow: '' }
-  const found = (await projectsForSession(page, async () => listed)).list()
+  const source = await projectsForSession(page, async () => listed)
 
-  expect(found?.isOverList).toBe(true)
-  expect(found?.projects.map(p => [p.name, p.opens])).toEqual([
-    ['ferry', idOf('ferry')],
-    ['kiosk', page.id],
-  ])
+  expect(source.isOfSession).toBe(true)
+  expect(source.list()?.projects.map(p => p.name)).toEqual(['ferry'])
 })
 
 test('a page opened on an older read sorts again once a read from after the visit began has ended', async () => {
   const start = Date.now()
-  await publish('ferry')
-  await publish('kiosk', { writtenAt: start - 1 })
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await publish('kiosk', { asks: [question('Which door?')] })
   const older = await readSessions(listed, start - 30_000)
   const before = await namesFrom(older, 'returning', start)
   const last = before.at(-1)
   if (!last) throw new Error('no project is listed')
-  await publish(last, { asks: [question('Which pier?')] })
+  await publish(last, { asks: [{ ...question('Which crane?'), at: 2 }] })
   const newer = await readSessions(listed, start + 500)
 
   expect(await namesFrom(newer, 'returning', start + 1_000)).toEqual([last, ...before.slice(0, -1)])
@@ -190,7 +189,7 @@ test('a read from before Not now does not bring the question back', async () => 
   await listOf(older, 'on-the-older-read', Date.now())
   setSystemTime(Date.now() + SETTLED_MS)
 
-  expect(lineOf((await all(VIEWER)).projects, 'ferry').rows).toEqual([])
+  expect((await all(VIEWER)).projects).toEqual([])
 })
 
 test('two devices on one page each keep their own open question, and either can put its own away', async () => {
@@ -258,7 +257,7 @@ test('a press on a session’s own page is followed by a new read of the session
 
 test('a client gets each project once, and then only those that changed', async () => {
   await publish('ferry', { asks: [question('Which pier?')] })
-  await publish('kiosk')
+  await publish('kiosk', { asks: [question('Which gate?')] })
   const read = async () => {
     const held = knownProjects(SCOPE_ALL_ID)
     const { projects } = await all('phone')
@@ -268,11 +267,12 @@ test('a client gets each project once, and then only those that changed', async 
   }
   const start = Date.now()
   setSystemTime(start)
-  expect(await read()).toEqual(['ferry', 'kiosk'])
+  const names = await read()
+  expect(names.toSorted()).toEqual(['ferry', 'kiosk'])
   setSystemTime(start + 1_000)
   expect(await read()).toEqual(['same', 'same'])
   await publish('kiosk', { asks: [question('Which door?')], writtenAt: start + 1 })
-  expect(await read()).toEqual(['same', 'kiosk'])
+  expect(await read()).toEqual(names.map(name => (name === 'kiosk' ? name : 'same')))
 })
 
 test('a page opened a minute after the last read lists the projects only from a new one', async () => {
@@ -290,5 +290,5 @@ test('a page opened a minute after the last read lists the projects only from a 
   slow.resolve(listed)
   await Bun.sleep(50)
 
-  expect(lineOf(source.list()?.projects ?? [], 'ferry').rows).toEqual([])
+  expect(source.list()?.projects).toEqual([])
 })

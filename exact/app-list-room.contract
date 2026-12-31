@@ -1,0 +1,32 @@
+use isMeasured from "./model.contract"
+use emptyTitle from "./empty-tab.contract"
+
+// The height in which the list shows its rows, clear of the system's bars. A keyboard leaves it as it was, so what is
+// centred in it holds still while the person types.
+members App
+  state listRoom = 0
+  state clearHeight = 0
+  derive isKeyboardShown = viewport.keyboardHeight > 0
+  action noteClearHeight(width: number, height: number)
+    if height > 0
+      clearHeight = height
+  derive needsRoom = clearHeight > 0 and not isKeyboardShown
+  // On a touch screen, the area can shrink a moment before the keyboard is reported.
+  derive canKeyboardCome = listRoom > 0 and viewport.pointer != "fine"
+  derive roomKey = `${clearHeight}:${listRoute}:${viewport.width}`
+  task listRoomChanges when needsRoom and not canKeyboardCome key=roomKey
+    after(1, measureListRoom)
+  task listRoomRests when needsRoom and canKeyboardCome key=roomKey
+    after(120, measureListRoom)
+  action measureListRoom
+    let list = frame(`content-${listRoute}`)
+    let clear = frame(`clear-${listRoute}`)
+    let room = min(list.y + list.height, clear.y + clear.height) - max(list.y, clear.y)
+    if isMeasured(list) and isMeasured(clear) and room > 0 and not isKeyboardShown
+      listRoom = room
+  state wasAlone = false
+  derive isAlone = matchingInbox and emptyTitle(inbox, nav.tab) != "" and inbox.projects.length == 0
+  task aloneRests when matchingInbox and wasAlone != isAlone key=isAlone
+    after(400, noteAlone)
+  action noteAlone
+    wasAlone = isAlone
