@@ -132,14 +132,17 @@ test('a second press on a comment keeps the message that waited on it, and both 
 })
 
 test('a Merge that Inbox kept while the agent worked does not go after a tool call or at the turn’s end once the PR has a push', async () => {
-  for (const give of ['toolCall', 'stop'] as const) {
+  for (const end of [
+    { name: 'PostToolUse', fields: { tool_name: 'Bash' } },
+    { name: 'Stop', fields: {} },
+  ]) {
     const t = await chatWithPr({ hasComment: false })
     await t.pressPr({ action: 'pr-merge', ref: REF })
     await t.settle()
     assert.equal(await t.delivery(prMarkId(REF)), 'queued')
 
     t.github.head = 'd4e5f6'
-    assert.doesNotMatch((await t[give]()) ?? '', /Merge PR #7/)
+    assert.doesNotMatch(JSON.stringify(await t.hook(end.name, end.fields)), /Merge PR #7/)
     const delivery = (await t.state()).lastActions[prMarkId(REF)]?.delivery
     assert.equal(delivery?.state, 'failed')
     assert.equal(delivery && 'reason' in delivery ? delivery.reason : null, 'PR #7 has new commits since you pressed.')
