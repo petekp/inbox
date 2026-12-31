@@ -1,5 +1,7 @@
 use sessionPath from "./model.contract"
 use Button from "./model.contract"
+use PointsMove from "./points-model.contract"
+use withBroken from "./pictures-ready.contract"
 use isPointAnswered, pointsStripStep from "./points-page.contract"
 
 // The fingers, keys and pointer on the open page of a question's points.
@@ -18,9 +20,22 @@ members App
   // The page keeps the height it had before the keyboard came, so that the picture stays where it is.
   state pointsTall = 0
   state pointsTallAt = 0
+  // Whether the picture stands alone on the iPhone, with no words or buttons.
+  state isPictureBare = false
+  // The point on the iPhone's screen, as its pictures tell it. The page itself can lag behind them.
+  state pointsTold = ""
+  // The files that iOS could not draw.
+  state brokenPictures: string[] = []
+  derive pagePictures = withBroken(pointPictures, brokenPictures)
   derive pointsAt = drawnPoints.at
   derive pointHere = drawnPoints.points.at(pointsAt)
   derive pointHereName = match pointHere { case some(p) => p.name, case none => "" }
+  derive pointToAnswer = drawnPoints.points.filter(p => p.name == pointsTold).length > 0 ? pointsTold : pointHereName
+  // A page that opens again starts with no word of the last one.
+  task pointsToldOver when pointsTold != "" and not isPointsOpen
+    after(1, endPointsTold)
+  action endPointsTold
+    pointsTold = ""
   derive isPointTyping = match pointHere { case some(p) => p.isTyping, case none => false }
   derive isPointsTurning = pointsRestAt != pointsAt
   derive isPointsRoute = top(nav).name == "points"
@@ -28,6 +43,8 @@ members App
   // On the iPhone the page itself takes every touch and VoiceOver's focus, and an inert tab bar there would turn grey.
   derive isListCovered = isPointsDrawn and isPointsOpen and page.navigationType != ""
   derive isPointsLeaving = isPointsDrawn and not isPointsOpen
+  derive isPointsSent = pointsRows.filter(n => n.session == drawnPoints.session and n.id == drawnPoints.id and n.sending != "").length > 0
+  derive pointsLeavingBy = not isPointsLeaving ? "" : isPointsSent ? "sent" : "back"
   derive pointsHeight = (isPointTyping or viewport.keyboardHeight > 0) and pointsTallAt == viewport.width and pointsTall > 0 ? pointsTall : viewport.height
   // The list under the page keeps its place while the page has a route of its own.
   derive listRoute = stack(nav).filter(e => e.name != "points").map(e => `${e.id}`).slice(-1).join("")
@@ -132,8 +149,49 @@ members App
   action pointsDragged
     if page.navigationType == ""
       pointsCaught()
+  // What the person did on the iPhone's pictures: a word, then the point's index and the place on its picture.
+  action deckSaid(said: string)
+    let parts = said.split(":")
+    let word = match parts.at(0) { case some(w) => w, case none => "" }
+    let rest = match parts.at(1) { case some(r) => r, case none => "" }
+    let place = match parts.at(2) { case some(p) => p, case none => "" }
+    let i = match parseNumber(rest) { case some(k) => k, case none => 0 }
+    let name = match drawnPoints.points.at(i) { case some(p) => p.name, case none => "" }
+    if word == "gone"
+      isPictureBare = false
+      pointsGone()
+    else if word == "broken"
+      brokenPictures = brokenPictures.slice(-20).concat([rest])
+    else if word == "bare"
+      isPictureBare = rest == "1"
+    else if word == "back"
+      leavePoints()
+    else if word == "stay" and not isPointsOpen
+      movePointsBy(PointsMove(type="open-points", session=drawnPoints.session, id=drawnPoints.id, name="", text="", isOn=false, pressId=0))
+    else if isPointsOpen
+      if word == "at"
+        pointsTold = name
+        pointsPressed = ""
+        movePage("point-show", name, "", false)
+      else if word == "on"
+        pointsTold = name
+        pointsPressed = ""
+      else if word == "ok"
+        okPointNamed(name)
+      else if word == "leave-field" and isPointTyping
+        blur("points-comment")
+        movePage("point-field", "", "", false)
+      else if word == "comment" and not isPointTyping
+        commentPoint()
+      else if word == "spot"
+        movePage("point-spot", name, place, false)
+      else if word == "pin"
+        pointsTall = viewport.height
+        pointsTallAt = viewport.width
+        movePage("point-field", name, place, false)
+        focus("points-comment")
   action pointsDown
-    pointsPressed = pointHereName
+    pointsPressed = pointToAnswer
     pointsDowns = pointsDowns + 1
   // The fill of a press ends with its own fade, or OK would fill again each time it is drawn anew.
   task pointsDownFaded when pointsDowns > 0 key=`${pointsDowns}`
@@ -141,12 +199,14 @@ members App
   action endPointsDown
     pointsDowns = 0
   action okPoint
-    let name = pointsPressed != "" ? pointsPressed : pointHereName
+    okPointNamed(pointsPressed != "" ? pointsPressed : pointToAnswer)
+  action okPointNamed(name: string)
     pointsPressed = ""
     match first(drawnPoints.points.filter(p => p.name == name and p.canOk))
       case some(p)
         if isPointsOpen
-          if not p.isOk
+          // On the iPhone the page itself plays it, on the frame its mark lands.
+          if not p.isOk and page.navigationType != ""
             let isLast = drawnPoints.points.filter(q => q.name != name and not isPointAnswered(q)).length == 0
             haptic(isLast ? "success" : "impact-light")
           isPointsByHand = false
@@ -167,7 +227,7 @@ members App
       pointsTall = viewport.height
       pointsTallAt = viewport.width
       isPointsFieldLeft = false
-      movePage("point-field", pointHereName, "", false)
+      movePage("point-field", pointToAnswer, "", false)
       focus("points-comment")
   // Safari takes the focus from the field as Done goes down, and Done then ends the comment itself.
   action pointsFieldLeft
@@ -208,7 +268,8 @@ members App
       movePage("send", "", "", false)
   action sendAllGood
     if drawnPoints.canSendAllGood and isPointsOpen
-      haptic("success")
+      if page.navigationType != ""
+        haptic("success")
       movePage("send-all-good", "", "", false)
   action openPointFile(name: string)
     match pointsRow

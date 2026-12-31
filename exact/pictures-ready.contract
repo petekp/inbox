@@ -1,0 +1,34 @@
+use PictureHere from "./points-model.contract"
+
+fn withBroken(pictures: PictureHere[], broken: string[]): PictureHere[] = pictures.filter(p => p.key != "").map(p => broken.includes(p.src.split("/").slice(-1).join("")) ? PictureHere(key=p.key, src=p.src, tall=p.tall, error="This picture cannot be drawn.") : p)
+
+// Pictures that are drawn out of sight before the page of points needs them.
+component PicturesReady
+  props
+    pictures: PictureHere[]
+    wide: number
+    isWeb: bool
+  view
+    // The browser decodes the pictures here before the page opens. It keeps one decoding of each, for the largest size it has drawn. Many large pictures at once could fill a phone's memory.
+    if isWeb
+      view testId="points-near" aria-hidden=true position="absolute" left=0 top=0 width=1 height=1 overflow="hidden" opacity=0.011 pointer-events="none"
+        for p in pictures.filter(p => p.src != "").slice(0, 8) key=p.key
+          image p.src aria-hidden=true position="absolute" left=0 top=0 width=wide height=(wide * p.tall)
+    else
+      view aria-hidden=true position="absolute" left=0 top=0 width=1 height=1 overflow="hidden" opacity=0.011 pointer-events="none"
+        for p in pictures.filter(p => p.src.endsWith(".svg")) key=p.src
+          SvgDrawing(src=p.src, tall=(p.tall > 0 ? p.tall : 1))
+
+// iOS reads no SVG, so Exact draws one here once. The Swift module keeps what it drew as a picture.
+component SvgDrawing
+  props
+    src: string
+    tall: number
+  state outcome = ""
+  derive long = 1000
+  action drew
+    outcome = "drawn"
+  action failed(reason: string)
+    outcome = "failed"
+  view
+    image src hatch="drawing" data-picture=src.split("/").slice(-1).join("") data-state=outcome load=drew error=failed aria-hidden=true position="absolute" left=0 top=0 width=(tall > 1 ? long / tall : long) height=(tall > 1 ? long : long * tall)

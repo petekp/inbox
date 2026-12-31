@@ -47,6 +47,7 @@ shape PointLine
   noPicture: string
   mark: string
   comment: string
+  spot: string
   isTyping: bool
   field: string
   hint: string
@@ -74,6 +75,7 @@ shape PointsRowNow
   sending: string
   isDrafted: bool
   pictures: string[]
+  stack: string[]
 
 shape PointsPress
   id: number
@@ -92,13 +94,12 @@ shape PointsReply
 shape SavedPoints
   book: string
 
-// A picture on this device. `src` is "" until it is here, `tall` is its height for each point of its width, `edge` is
-// the color of its own edge, or "" when it has none, and `error` says why it cannot show.
+// A picture on this device. `src` is "" until it is here, `tall` is its height for each point of its width, and
+// `error` says why it cannot show.
 shape PictureHere
   key: string
   src: string
   tall: number
-  edge: string
   error: string
 
 shape PointsMoved
@@ -109,10 +110,11 @@ shape PointsMoved
   replies: PointsReply[]
   isWaiting: bool
 
-// What a row says of its points now: how many are answered, and the answers on their way.
+// What a row shows of its points now: how many are answered, the answers on their way, and the points' pictures.
 shape RowPoints
   row: string
   count: string
   sending: string
+  stack: string[]
 
 fn pointsSendingOn(points: RowPoints[], row: string): string = match first(points.filter(p => p.row == row and p.sending != "")) { case some(p) => p.sending, case none => "" }

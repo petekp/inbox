@@ -1,4 +1,4 @@
-import type { Draft, DraftPointAnswer, Item, Point, PointAnswer, PointsPageUi } from '../../types'
+import type { Draft, DraftPointAnswer, Item, Point, PointsPageUi } from '../../types'
 import { sameText } from '../domain/ask-words'
 import {
   answerKey,
@@ -77,11 +77,32 @@ function okPressed(answers: DraftAnswers, point: Point): DraftAnswers {
   return { ...answers, [key]: { comment: null, on: pointAsSeen(point), ...(comment ? { replaced: comment } : {}) } }
 }
 
-/** The comment `text` typed in the place of `was`. It keeps an OK, which comes back if the field closes blank. */
-function typedOver(was: DraftPointAnswer | undefined, text: string, on: PointAnswer['on']): DraftPointAnswer {
+type Field = NonNullable<PointsPageUi['field']>
+
+/** The comment `text` typed in `field`, in the place of `was`. It keeps an OK, which comes back if the field closes blank. */
+function typedOver(was: DraftPointAnswer | undefined, text: string, { on, spot }: Field): DraftPointAnswer {
   const ok = was?.comment === null ? was : was?.replaced
 
-  return { comment: text, on, ...(ok ? { replaced: { comment: ok.comment, on: ok.on } } : {}) }
+  return {
+    ...{ comment: text, on, ...(spot ? { spot } : {}) },
+    ...(ok ? { replaced: { comment: ok.comment, on: ok.on } } : {}),
+  }
+}
+
+/** `page` with the comment on `point` about the place `spot` of its picture: the one being typed, and the one given. */
+function movedTo(page: Answering, point: Point, spot: Field['spot']): Answering {
+  const { answers, field } = page
+  const key = answerKey(answers, point.name) ?? point.name
+  const given = answers[key] ?? point.answer
+  const isTyped = field !== null && sameText(field.name, point.name)
+  const isComment = given !== undefined && given.comment !== null
+  const { on, comment = null } = given ?? {}
+
+  return {
+    ...page,
+    field: isTyped ? { ...field, ...(spot ? { spot } : {}) } : field,
+    answers: isComment && on && spot ? { ...answers, [key]: { ...answers[key], comment, on, spot } } : answers,
+  }
 }
 
 type Shown = Omit<PointsPageUi, 'id'>
@@ -128,16 +149,27 @@ function pointsAfter(
       const shown = showing(page, e.name)
       const point = pointCalled(e.name)
       const key = answerKey(shown.answers, e.name)
-      const on = point ? pointAsSeen(point) : key === undefined ? undefined : shown.answers[key]?.on
+      const given = key === undefined ? undefined : shown.answers[key]
+      const on = point ? pointAsSeen(point) : given?.on
+      const had = given ?? point?.answer
+      const isPlaceKept = !point || !had || isAnswerCurrent(point, had)
+      const spot = e.spot ?? (isPlaceKept ? had?.spot : undefined)
+      const field = on ? { name: point?.name ?? e.name, on, ...(spot ? { spot } : {}) } : null
+      const opened = { ...shown, isBefore: page.isBefore, field }
 
-      return { ...shown, isBefore: page.isBefore, field: on ? { name: point?.name ?? e.name, on } : null }
+      return point && e.spot ? movedTo(opened, point, e.spot) : opened
+    }
+    case 'point-spot': {
+      const point = pointCalled(e.name)
+
+      return point ? movedTo(page, point, e.spot) : page
     }
     case 'point-comment': {
       const { field } = page
       if (!field) return page
       const key = answerKey(page.answers, field.name) ?? field.name
 
-      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field.on) } }
+      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field) } }
     }
     case 'point-comment-done':
       return page.field ? answered(page, points, page.field.name) : page
