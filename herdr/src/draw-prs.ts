@@ -1,11 +1,11 @@
 import { prNumberText } from '../../core/domain/forge'
-import type { PrCheck, PrThread, PrView } from '../../types'
+import type { PrCheck, PressKind, PrThread, PrView } from '../../types'
 import { feedbackOf, feedbackText, feedbackTone, hasAge, markedFeedbackText } from '../../core/view/feedback'
 import type { PressState } from '../../core/view/feedback'
 import { prStoppedWarningOf, stoppedWarningOf } from '../../core/view/stopped-warning'
 import { rowStatus } from './row-status'
 import { prPressEffect } from '../../core/view/pr-press'
-import type { PrAction } from '../../core/view/pr-press'
+import type { PrAction, PrPress } from '../../core/view/pr-press'
 import type { SessionView } from '../../core/view/session-view'
 import { OTHER_PRS_TEXT, otherPrsStart, rankAgainPlan } from '../../core/view/pr-order'
 import {
@@ -29,6 +29,8 @@ import {
   threadRowText,
   threadSentIn,
 } from '../../core/view/pr-rows'
+import { shownComments } from '../../core/view/pr-ask-row'
+import type { RowView } from '../../core/view/rows'
 import type { PrRowMark } from '../../core/view/pr-rows'
 import { checkActions, prBlockActions, threadActions } from '../../core/view/pr-tab'
 import { isDismissed } from '../../core/view/pr-views'
@@ -70,11 +72,19 @@ type PrScreen = Pick<LookScreen, 'agent' | 'isSendHeld' | 'now'> & {
 
 export const outsideOf = (screen: Pick<LookScreen, 'isSendHeld'>): OutsideSession => ({ isSendHeld: screen.isSendHeld })
 
-/** A PR plan's button, which runs its open or refresh first. */
+/** What a PR's press does, which runs its open or refresh first. */
+function prDoes(pr: PrView | null, press: PrPress, kind: PressKind | null): Does {
+  const effect = prPressEffect(pr, press)
+
+  return { is: 'press', press, effects: effect ? [effect] : [], kind }
+}
+
+/** What a PR's press on a row in Asks does. */
+export const askPrDoes = (view: SessionView, press: PrPress, kind: PressKind): Does =>
+  prDoes(('ref' in press && view.prs.drawn.find(d => d.pr.ref === press.ref)?.pr) || null, press, kind)
+
 function prButton(pr: PrView | null, a: PrAction, id: string): Button {
-  const effect = prPressEffect(pr, a.press)
-  const does: Does = { is: 'press', press: a.press, effects: effect ? [effect] : [], kind: a.kind }
-  const b = button(id, a.label, a.emphasis, does, a.hotkey)
+  const b = button(id, a.label, a.emphasis, prDoes(pr, a.press, a.kind), a.hotkey)
 
   return { ...b, isOut: a.isOut }
 }
@@ -107,9 +117,26 @@ type PrRow = Omit<RowBlock, 'isSelected' | 'body' | 'buttons' | 'warning'> & {
   buttons: Button[]
 }
 
-function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressState): PrRow {
+/** `r` as the look draws it, with its body and buttons while it is selected and not collapsed. */
+function rowOf(r: PrRow, selected: string | null, collapsed: readonly string[]): RowBlock {
+  const isSelected = r.isSelectable && r.id === selected
+  const isCollapsed = collapsed.includes(r.id)
+  const isOpen = isSelected && !isCollapsed
+  const { warning, ...row } = r
+
+  return {
+    ...row,
+    isSelected,
+    ...(isCollapsed && { isCollapsed }),
+    body: isOpen ? r.body : [],
+    buttons: isOpen ? r.buttons : [],
+    ...(isOpen && warning && { warning }),
+  }
+}
+
+function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressState, isUnderAsk = false): PrRow {
   const id = prThreadId(pr, t)
-  const text = threadRowText(pr, t, screen.view.lastActions, screen.now)
+  const text = threadRowText(pr, t, screen.view.lastActions, screen.now, isUnderAsk)
   const { rest } = commentParts(t.body)
   const plan = threadActions(pr, t, presses, outsideOf(screen))
   const { keys, more } = splitFollowUps(plan.actions)
@@ -140,6 +167,22 @@ function threadRow(screen: PrScreen, pr: PrView, t: PrThread, presses: PressStat
     field: null,
     warning: stoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null),
   }
+}
+
+/** The open comments of `row`, the PR's row in Asks, each hung on a connector from it. */
+export function commentBlocks(
+  screen: LookScreen,
+  row: RowView,
+  { optionsShown, selected }: Pick<LookUi, 'optionsShown' | 'selected'>,
+): RowBlock[] {
+  const { lastActions, turns, collapsed, prs } = screen.view
+  const presses: PressState = { lastActions, turns, now: screen.now }
+
+  return shownComments(row, prs.drawn, { optionsShown, collapsed }, (pr, t, isLast) => ({
+    ...rowOf(threadRow(screen, pr, t, presses, true), selected, collapsed),
+    depth: 1,
+    tree: [{ depth: 0, is: isLast ? 'last' : 'mid' }],
+  }))
 }
 
 function checkRow(screen: PrScreen, pr: PrView, c: PrCheck, presses: PressState): PrRow {
@@ -234,20 +277,7 @@ function prBlocks(screen: PrScreen, d: DrawnPr, presses: PressState, selected: s
             buttons: [],
             isLabel: false,
           },
-          ...rows.map((r): RowBlock => {
-            const isSelected = r.isSelectable && r.id === selected
-            const isCollapsed = screen.view.collapsed.includes(r.id)
-            const isOpen = isSelected && !isCollapsed
-            const { warning, ...row } = r
-            return {
-              ...row,
-              isSelected,
-              ...(isCollapsed && { isCollapsed }),
-              body: isOpen ? r.body : [],
-              buttons: isOpen ? r.buttons : [],
-              ...(isOpen && warning && { warning }),
-            }
-          }),
+          ...rows.map(r => rowOf(r, selected, screen.view.collapsed)),
         ]
 
   return [

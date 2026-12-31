@@ -3,7 +3,7 @@ import type { PaneRowLines } from './pane-row-lines'
 import type { KeyAction, RowKeyActions } from './pane-keys'
 import { terminalLabelCells } from './pane-row-keys'
 import type { PaneRowKeys } from './pane-row-keys'
-import { isSteppedIn, isSupportingPart } from '../../core/view/row-parts'
+import { isSteppedIn, isSupportingPart, openNoteLine } from '../../core/view/row-parts'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import type { TreePos } from './terminal-text'
@@ -110,7 +110,7 @@ export function paneAskTree(
     width: number,
   ): AskEntry[] => {
     if (view.type === 'finding' || view.state.is === 'settled') return []
-    const holdsUp = view.state.is === 'open' ? view.holdsUpLine : null
+    const holdsUp = openNoteLine(view)
     const texts: AskEntry[] = [
       ...(view.commandLine ? [{ key: 'command', part: 'command' as const, pos: null, rest: view.commandLine }] : []),
       ...(holdsUp ? [{ key: 'holds-up', part: 'holdsUp' as const, pos: null, rest: holdsUp }] : []),

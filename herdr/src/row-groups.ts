@@ -4,11 +4,11 @@ import type { Finding } from '../../types'
 import { isSettledRow, type Block } from './blocks'
 
 /** A group of Asks or of Finds. */
-export type GroupKind = 'question' | 'task' | Finding['kind']
+export type GroupKind = (typeof NEEDS_YOU_GROUPS)[number]['kind'] | Finding['kind']
 
 type RowGroup = { kind: GroupKind; title: string }
 
-/** The groups of Asks: questions, then tasks. */
+/** The groups of Asks: questions, then tasks, then PRs. */
 export const ASK_GROUPS = NEEDS_YOU_GROUPS
 
 /** The groups of Finds: issues, then opportunities. */

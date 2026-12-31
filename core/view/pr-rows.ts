@@ -47,6 +47,9 @@ export function prMarkId(ref: string): string {
   return `pr:${ref}`
 }
 
+/** The id of the row that asks for several merges in the agent's order. */
+export const MERGE_ORDER_ID = 'pr:merge-order'
+
 const PR_ROW = /^pr:(\S+[#!]\d+)$/
 const PART_ROW = /^(\S+[#!]\d+) (thread|check) (.+)$/s
 
@@ -183,7 +186,7 @@ export type PrRowMark = {
 
 /** What a review thread's row says, for each look to draw in its own controls. */
 type ThreadRowText = {
-  /** ◆ while the thread waits on the person, running while its message is sending, ○ while it is queued, then ✓. Blank while unconfirmed. */
+  /** ◆ while the thread waits on the person, or ○ under a row in Asks, whose own mark asks for it. Running while its message is sending, ○ while it is queued, then ✓. Blank while unconfirmed. */
   mark: PrRowMark
   /** Set when the row folds to one line: the agent has the thread, or its lines changed since the comment. */
   fold: { note?: string } | null
@@ -196,12 +199,16 @@ export function threadRowText(
   t: PrThread,
   lastActions: Record<string, LastAction>,
   now: number,
+  isUnderAsk = false,
 ): ThreadRowText {
   const isSent = threadSentIn(lastActions)(pr, t)
   const isChanged = !isSent && t.isLinesChanged
 
   return {
-    mark: threadMark(isSent, handOffPressOf(lastActions[prThreadId(pr, t)]), now),
+    mark:
+      isUnderAsk && !isSent
+        ? { ...PR_MARKS.queued, isDone: false, isRunning: false }
+        : threadMark(isSent, handOffPressOf(lastActions[prThreadId(pr, t)]), now),
     fold:
       isSent || isChanged
         ? t.isLinesChanged

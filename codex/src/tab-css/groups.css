@@ -46,3 +46,32 @@ section:first-child.leaving + section::before {
   color: var(--muted);
   margin-left: var(--unit);
 }
+/* A row that hangs from the row over it, as a PR's comments do in Asks: a step in, with the Status page's tree line. */
+.entry[data-under] {
+  --mark-middle: 5.5px;
+  --tree-x: calc(var(--mark-x) + var(--mark-middle));
+  --under-line: color-mix(in srgb, var(--text) 20%, var(--bg));
+  position: relative;
+  padding-left: var(--mark);
+}
+.entry[data-under]::before,
+.entry[data-under]::after {
+  content: '';
+  position: absolute;
+  left: var(--tree-x);
+  pointer-events: none;
+}
+.entry[data-under]::before {
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--under-line);
+}
+.entry[data-under='end']::before {
+  bottom: auto;
+  height: calc(var(--row-pad) + 0.5lh);
+}
+.entry[data-under]::after {
+  top: calc(var(--row-pad) + 0.5lh);
+  width: calc(var(--mark) - var(--mark-middle) - 2px);
+  border-top: 1px solid var(--under-line);
+}

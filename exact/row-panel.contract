@@ -1,7 +1,8 @@
 use RowActions, FieldBranch from "./row-actions.contract"
 use partStep, rowExit, rowPanelEntry, controlReach from "./motion.contract"
 use ReplyPane from "./reply-pane.contract"
-use InlineSpan, Row from "./model.contract"
+use Row from "./model.contract"
+use TitleText from "./title-text.contract"
 use SelectableText from "./inline-text.contract"
 
 component RowPanel
@@ -66,15 +67,3 @@ component RowPanel
           ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=(guarded or isListGliding), arriving=replyArriving, waits=replyWaits, holds=holds, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
       for a in panel.shownActions.filter(x => x.reason != "") key=a.key
         text a.reason selectionchange=onSelection(a.key) font-size=12 color="ink.muted" padding-left=partStep("result", panel.hasTree) padding-top=4
-
-component TitleText
-  props
-    parts: InlineSpan[]
-    part: string
-    isFirst: bool
-    color: string
-    onSelection: action
-  view
-    if parts.length > 0
-      column color=color padding-top=(isFirst ? 0 : 8)
-        SelectableText(para=part, parts=parts, onSelection=onSelection)

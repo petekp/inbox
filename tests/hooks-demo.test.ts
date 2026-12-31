@@ -58,7 +58,7 @@ test('/inbox demo shows sample entries in every tab, presses change only its cop
   const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   expect(await pane.find({ text: 'Sample entries. Buttons here send nothing.' })).toBeDefined()
   expect(await pane.find({ text: /Use Node or Python/ })).toBeUndefined()
-  expect(await band.find({ text: /^Demo: Asks 8/ })).toBeDefined()
+  expect(await band.find({ text: /^Demo: Asks 9/ })).toBeDefined()
   for (const view of [pane, band]) expect(await view.find({ key: 'hide-demo' })).toBeDefined()
   expect(await pane.find({ key: 'settled-d10' })).toBeDefined()
 
@@ -75,12 +75,12 @@ test('/inbox demo shows sample entries in every tab, presses change only its cop
   await clock.advance(SETTLED_MS)
   expect(await pane.find({ text: /✓\sExplain/ })).toBeDefined()
   expect(await pane.find({ text: /Still open/ })).toBeUndefined()
-  expect(await band.find({ text: /Asks 7/ })).toBeDefined()
+  expect(await band.find({ text: /Asks 8/ })).toBeDefined()
 
   await pane.press({ key: 'typekey-d17' })
   await pane.input({ key: await replyKey(pane, 'd17'), text: 'Done in both.' })
   await clock.settle()
-  expect(await band.find({ text: /Asks 6/ })).toBeDefined()
+  expect(await band.find({ text: /Asks 7/ })).toBeDefined()
 
   await pane.press({ key: 'title-d14' })
   await clock.advance(PRESS_GUARD_MS)
@@ -90,17 +90,17 @@ test('/inbox demo shows sample entries in every tab, presses change only its cop
   expect(await pane.find({ key: 'settled-d14' })).toBeDefined()
   const doneTask = literal(demo.ledger.items.find(i => i.id === 'd14')!.ask)
   expect(await pane.find({ text: doneTask })).toBeDefined()
-  expect(await band.find({ text: /Asks 5/ })).toBeDefined()
+  expect(await band.find({ text: /Asks 6/ })).toBeDefined()
   await pane.press({ key: 'undo-d14' })
   expect(await pane.find({ key: 'done-d14' })).toBeDefined()
-  expect(await band.find({ text: /Asks 6/ })).toBeDefined()
+  expect(await band.find({ text: /Asks 7/ })).toBeDefined()
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'done-d14' })
   await clock.advance(SETTLED_MS)
   expect(await pane.find({ key: 'settled-d14' })).toBeUndefined()
   expect(await pane.find({ text: doneTask })).toBeUndefined()
   expect(await pane.find({ text: /Still open/ })).toBeDefined()
-  expect(await band.find({ text: /Asks 6/ })).toBeDefined()
+  expect(await band.find({ text: /Asks 7/ })).toBeDefined()
   expect(w.sent).toEqual([])
 
   await pane.press({ key: 'tab-findings' })
@@ -149,7 +149,7 @@ test('/inbox demo recording shows the sample entries without the notices that ma
   const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   expect(await pane.find({ text: demo.ledger.items.find(i => i.id === 'd11')!.options[0] })).toBeDefined()
   expect(await pane.find({ text: /Sample entries\./ })).toBeUndefined()
-  expect(await band.find({ text: /^Asks 8/ })).toBeDefined()
+  expect(await band.find({ text: /^Asks 9/ })).toBeDefined()
   for (const view of [pane, band]) expect(await view.find({ key: 'hide-demo' })).toBeUndefined()
 
   await clock.advance(PRESS_GUARD_MS)
@@ -161,7 +161,7 @@ test('/inbox demo recording shows the sample entries without the notices that ma
   expect((await $.command.run({ command: 'inbox', args: 'demo' } as never)).text).toBe('Opened the inbox.')
   expect((await $.command.run({ command: 'inbox', args: 'demo' } as never)).text).toContain('Run /inbox demo again')
   expect(await pane.find({ text: /Sample entries\./ })).toBeDefined()
-  expect(await band.find({ text: /^Demo: Asks 8/ })).toBeDefined()
+  expect(await band.find({ text: /^Demo: Asks 9/ })).toBeDefined()
 })
 
 test("/inbox demo shows none of the real session's failed updates, and [Hide demo] shows them again", async ($, on) => {

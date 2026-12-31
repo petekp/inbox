@@ -38,6 +38,8 @@ import { paneRowKeys } from '../pane/pane-row-keys'
 import { paneRowLines } from '../pane/pane-row-lines'
 import { paneRowParts } from '../pane/pane-row-parts'
 import { paneRows } from '../pane/pane-rows'
+import { paneNestedRows } from '../pane/pane-nested-rows'
+import { shownComments } from '../../core/view/pr-ask-row'
 import { RESIZE_SCROLL_MS, settledLayoutId } from '../pane/pane-selection'
 import {
   DESKTOP_ROW_PAD,
@@ -54,7 +56,6 @@ import { paneStatusLines } from '../pane/pane-status-lines'
 import { isStatusEmpty } from '../../core/view/empty-tab'
 import { paneText } from '../pane/pane-text'
 import { prBlockRows, threadSentIn } from '../../core/view/pr-rows'
-import { prNeedsYou } from '../../core/domain/prs'
 import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
 import { GOAL_KEYS_ID, goalEditOf } from '../../core/view/status-keys'
 import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
@@ -232,6 +233,10 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     view,
     () => true,
     r => (!isListShown ? null : r.type === 'finding' ? findingRow(r) : itemRow(r)),
+    r =>
+      isListShown
+        ? shownComments(r, shownPrs, { optionsShown, collapsed: view.collapsed }, (pr, t) => threadRow(pr, t, true))
+        : [],
   )
   const needsYouGroups = NEEDS_YOU_GROUPS.map(g => ({ ...g, entries: lists[g.list], rows: rowsIn(lists[g.list]) }))
   const findingEntries = lists.findings
@@ -253,7 +258,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const tabCounts: Record<Tab, number> = {
     needsYou: view.needsYou.count,
     findings: view.findings.count,
-    prs: shownPrs.filter(x => x.state.is === 'open' && prNeedsYou(x.pr, isThreadSent)).length,
+    prs: view.prs.count,
   }
   const badgeOf = (id: ShownTab) => tabBadge(id, tabCounts)
   const tabTone = (id: ShownTab) => (isRowTab(id) ? pal.tone[id] : undefined)
@@ -304,7 +309,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const { banner, tabs, rail, statusBlock, isTabRowFit, desktopTabLines } = paneFrame(base, handlers)
   const partFns = paneRowParts({ ...base, ...lineFns, ...frameFns }, handlers)
   const { emptyState, needsYouView, findingsView } = paneAskTabs(
-    { ...base, ...lineFns, ...rowFns, ...partFns, banner },
+    { ...base, ...lineFns, ...rowFns, ...partFns, banner, nestedRows: paneNestedRows(rowCtx, handlers) },
     handlers,
   )
   const { prsView } = panePrBlocks({

@@ -1,10 +1,12 @@
 import { prName } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
+import type { SummaryPrAsk } from '../../core/domain/pr-ask'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { localEffects } from '../../core/domain/help-steps'
 import { pointsButton, pointsLabel } from '../../core/view/points-page'
 import type { PrPress } from '../../core/view/pr-press'
+import { askHeadCheck } from '../../core/view/press-preconditions'
 import type { Connector } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import { rowFromText, type RowFrom } from '../../core/view/scoped-from'
@@ -69,6 +71,8 @@ export function plannedButtons(
     local?: LocalResult
     /** What the row's connector leads to, which its lines draw in place of its line of buttons. */
     connector?: Connector
+    /** The pull request of the row, when it stands for one. */
+    prAsk?: SummaryPrAsk
   } & HereOf,
 ): Button[] {
   const { rowKey, entry, actions } = o
@@ -133,7 +137,7 @@ export function plannedButtons(
       press,
       kind,
       label,
-      preconditions: o.preconditions,
+      preconditions: [...o.preconditions, ...askHeadCheck(press, o.prAsk)],
       ...(opens.length > 0 ? { opens } : {}),
     })
     return {

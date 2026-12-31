@@ -1,6 +1,7 @@
 import type { Closed, Finding, Item, Ledger, Point, Told } from '../../types'
 import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
+import { isInboxRow } from './inbox-rows'
 import type { Host } from './model-text'
 import { pointStates } from './point-answers'
 import type { PointState } from './point-answers'
@@ -25,7 +26,7 @@ export function screenText(host: Host, isOpen: boolean, tab: ScreenTab | null): 
 }
 
 export function latestBatch(ledger: Ledger): Item[] {
-  return ledger.batchTurn === 0 ? [] : ledger.items.filter(i => i.turn === ledger.batchTurn && !i.startsMilestone)
+  return ledger.batchTurn === 0 ? [] : ledger.items.filter(i => i.turn === ledger.batchTurn && !isInboxRow(i))
 }
 
 function pointText({ number, point, answer, isAnswered }: PointState): string {

@@ -33,7 +33,13 @@ shape OptionLine
   body: InlineSpan[]
   reason: InlineSpan[]
 
+shape CommentLine
+  id: string
+  mark: string
+  color: string
+
 shape Row
+  comments: CommentLine[]
   latestUndo: bool
   next: string
   previous: string

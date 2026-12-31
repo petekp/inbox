@@ -291,7 +291,7 @@ test('after the replies to two presses, the row handed off reads Still open, the
   expect(out).toMatch(/Calibrate eye tracking for the new lenses\s+Still open/)
   expect(out).toMatch(/Dismiss a glance with a pinch, or a flick of the wrist\?\s+✓ Explained/)
   expect(out).toMatch(/Run the gesture tests and send back the failures\s+✓ Run gesture tests/)
-  expect(out).toContain('Asks 8')
+  expect(out).toContain('Asks 9')
 })
 
 function handedOffScreen() {

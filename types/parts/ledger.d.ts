@@ -91,6 +91,8 @@ export type PrView = {
    * kept it.
    */
   reviewRequestedAt?: number
+  /** When a fetch first read the PR ready to merge at its present head commit. Absent while it is not ready. */
+  readySince?: number
 }
 
 /** Where a PR stands, as its block's status line names it. `core/domain/prs.ts:readiness` reads it. */

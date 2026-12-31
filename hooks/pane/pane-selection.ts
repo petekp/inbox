@@ -3,6 +3,7 @@ import type { LastAction, PrView, RowNote, Tab } from '../../types'
 import { prRowWaits } from '../../core/view/pr-rows'
 import type { DrawnPr } from '../../core/view/pr-views'
 import { drawnLists } from '../../core/view/action-plan'
+import { needsYouRows } from '../../core/view/needs-you'
 import { type InboxView } from '../../core/view/view'
 import { SETTLED_MS } from '../../core/view/timing'
 
@@ -36,12 +37,7 @@ export function settledLayoutId(
   now: number,
   size: string | null,
 ): string {
-  const rows =
-    tab === 'needsYou'
-      ? [...view.needsYou.questions, ...view.needsYou.tasks]
-      : tab === 'findings'
-        ? view.findings.rows
-        : []
+  const rows = tab === 'needsYou' ? needsYouRows(view) : tab === 'findings' ? view.findings.rows : []
   return JSON.stringify([
     size,
     ...rows.map(r => r.id),

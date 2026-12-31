@@ -141,8 +141,7 @@ export function projectList(
   const movedFrom = ({ sessions }: Project) =>
     [...kept.values()].find(p => !ids.has(p.id) && p.opens !== null && sessions.includes(p.opens))
   const before = new Map(all.map(p => [p.id, kept.get(p.id) ?? movedFrom(p)]))
-  const rowsOf = ({ goals, quiet }: Project): CardRow[] =>
-    [...goals, ...quiet].flatMap(g => [...g.rows, ...g.more]).flatMap(r => (r.is === 'pr' ? [] : [r]))
+  const rowsOf = ({ goals, quiet }: Project): CardRow[] => [...goals, ...quiet].flatMap(g => [...g.rows, ...g.more])
 
   const waitingIn = (project: Project): CardRow | null => {
     const offered = rowsOf(project)

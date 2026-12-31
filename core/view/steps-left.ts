@@ -312,7 +312,7 @@ export function stepsPage(
   const linked = own && withMergedWork(own)
   const saved = linked !== null && team !== null ? withTeam(linked, team) : linked
   const o = saved ?? EMPTY_SESSION_STATUS
-  const { items } = s.ledger
+  const items = s.ledger.items.filter(i => i.prAsk === undefined)
   const isTurnKnown = sync.turn.is === 'fresh'
   const isTurnRunning = s.presence.isTurnRunning && isTurnKnown
   const { goal } = goalPage(saved, items, isTurnRunning)

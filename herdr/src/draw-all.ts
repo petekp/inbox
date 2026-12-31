@@ -8,13 +8,12 @@ import type { ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS, isApiErrorStop } from '../../core/view/scoped-resume'
-import type { ScopedAskRow, ScopedPrRow, ScopedView } from '../../core/view/scoped-view'
+import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { Block } from './blocks'
 import { askGroupHeading } from './draw-ask-groups'
 import { moreFoldId, projectsItems } from './draw-projects'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf } from './draw-scoped-ask'
-import { prFeedbackOf } from './draw-scoped-rows'
 import { degradedBanners, emptyAsksBlock, onlyOfItsKind, type PageBanner } from './draw-scoped-tree'
 import { notTakingPressesBanners } from './draw-press-reading'
 import { isResumeResultDue } from './resume-all'
@@ -96,14 +95,7 @@ function alwaysShownRows(
     return line?.tone === 'error' || line?.above !== undefined || line?.source?.is === 'unconfirmed'
   }
 
-  const hasFailedPress = (row: ScopedPrRow) => prFeedbackOf(row, lookup, pressErrors)?.tone === 'error'
-
-  return new Set([
-    ...view.asks.filter(mayBeLost).map(scopedAskId),
-    ...view.prs.filter(hasFailedPress).map(row => `scoped:${row.key}`),
-    ...(broughtBack ?? []),
-    ...(typing ? [typing] : []),
-  ])
+  return new Set([...view.asks.filter(mayBeLost).map(scopedAskId), ...(broughtBack ?? []), ...(typing ? [typing] : [])])
 }
 
 const mutedLine = (id: string, text: string): Block => ({

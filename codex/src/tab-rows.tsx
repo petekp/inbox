@@ -22,9 +22,11 @@ import {
   prThreadId,
   threadRowText,
 } from '../../core/view/pr-rows'
-import { prPressEffect } from '../../core/view/pr-press'
+import { shownComments } from '../../core/view/pr-ask-row'
+import { isPrPress, prPressEffect } from '../../core/view/pr-press'
 import type { DrawnPr } from '../../core/view/pr-views'
-import type { PrAction } from '../../core/view/pr-press'
+import type { PrAction, PrPress } from '../../core/view/pr-press'
+import type { RowPress } from '../../core/domain/presses'
 import { commentParts, readableComment, threadWhere } from '../../core/domain/prs'
 import type { Finding, PrCheck, PrThread, PrView, Tab } from '../../types'
 import type { InputKind } from '../../core/view/ui-controller-types'
@@ -76,10 +78,20 @@ export function pressCollapseKey(id: string | null) {
 
 const sendReply = (id: string, text: string) => pressRow({ action: 'type', id, text }, 'key')
 
-function rowKeys(r: RowView) {
+/** The PR a press on it is about, as the view last read it. */
+const drawnPr = (v: View, ref: string): PrView | null => v.prs.drawn.find(d => d.pr.ref === ref)?.pr ?? null
+
+function effectsOf(v: View, r: RowView, press: RowPress | PrPress): Effect[] {
+  if (!isPrPress(press)) return localEffects(r, press)
+  const effect = 'ref' in press ? prPressEffect(drawnPr(v, press.ref), press) : null
+
+  return effect ? [effect] : []
+}
+
+function rowKeys(v: View, r: RowView) {
   return ledgerActions(r, tabState.ui.optionsShown.includes(r.id), outOn(r.id)?.action ?? null, {
     press: (p, kind, by) => {
-      const effects = kind === 'local' ? localEffects(r, p) : []
+      const effects = kind === 'local' ? effectsOf(v, r, p) : []
       const pending: Feedback | null =
         effects.length > 0 ? { is: 'local', result: pendingResult(effects, Date.now()) } : null
       pressRow(p, by, { pending, kind })
@@ -94,7 +106,8 @@ function rowKeys(r: RowView) {
 function askRow(v: View, r: RowView): Row {
   const isHandedOff = r.state.is === 'handedOff'
   const id = r.id
-  const { answerRow, ...actions } = rowKeys(r)
+  const { answerRow, ...actions } = rowKeys(v, r)
+  const takesReply = r.item !== null && r.item.prAsk === undefined
 
   return {
     id,
@@ -102,11 +115,11 @@ function askRow(v: View, r: RowView): Row {
     ...resultHandle(r),
     ...(isHandedOff ? { fold: {} } : {}),
     title: r.title,
-    ...(r.holdsUpLine ? { holdsUp: r.holdsUpLine } : {}),
+    ...(r.noteLine ? { holdsUp: r.noteLine } : {}),
     age: r.at === null ? undefined : shortAgo(v.at - r.at),
     ...askTree(r, actions.options, answerRow, actions.connector),
     ...actions,
-    ...(r.item
+    ...(takesReply
       ? { typing: { hint: replyHint(r, TAB_CONFIG.agent), send: (text: string) => sendReply(id, text) } }
       : {}),
     feedback: r.feedback,
@@ -139,7 +152,7 @@ function findingRow(v: View, r: RowView, f: Finding): Row {
       </div>
     ),
     bodyEnd: () => (f.path ? 'file' : 'detail'),
-    ...rowKeys(r),
+    ...rowKeys(v, r),
     typing: {
       hint: replyHint(r, TAB_CONFIG.agent),
       send: text => sendReply(id, text),
@@ -169,9 +182,9 @@ export function pendingLocal(effect: Effect): Feedback {
   return { is: 'local', result: pendingResult([effect], Date.now()) }
 }
 
-function prThreadRow(v: View, pr: PrView, t: PrThread): Row {
+function prThreadRow(v: View, pr: PrView, t: PrThread, isUnderAsk = false): Row {
   const id = prThreadId(pr, t)
-  const text = threadRowText(pr, t, v.lastActions, v.at)
+  const text = threadRowText(pr, t, v.lastActions, v.at, isUnderAsk)
   const press =
     (action: 'thread-address' | 'thread-draft' | 'thread-discuss' | 'thread-open', pending: Feedback | null = null) =>
     (e: MouseEvent) =>
@@ -295,5 +308,10 @@ export function listsOf(v: View, drawn: ReadonlySet<string>): Lists {
           : r.item || r.type === 'dialog'
             ? askRow(v, r)
             : null,
+    r =>
+      shownComments(r, v.prs.drawn, { ...tabState.ui, collapsed: v.collapsed }, (pr, t, isLast) => ({
+        ...prThreadRow(v, pr, t, true),
+        under: isLast ? 'end' : 'mid',
+      })),
   )
 }

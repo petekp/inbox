@@ -63,7 +63,7 @@ export type CoordinatorPage = {
   apiErrorStops: ScopedAskRow[]
   /** The helpers that wait in their own terminal, after `stops`. */
   blockedAgents: PageBlockedAgent[]
-  /** The questions, tasks, issues and opportunities each keep the place of a row a press settled, for now. */
+  /** The questions, tasks, pull requests, issues and opportunities each keep the place of a row a press settled, for now. */
   questions: ScopedAskRow[]
   /**
    * The ids of the first of `questions`, which come before the coordinator's own that stop nothing: those that had
@@ -75,6 +75,8 @@ export type CoordinatorPage = {
   /** Whether `leads` or `ownLeads` had any as the person came to the page, also once each is answered. */
   hasStopping: boolean
   tasks: ScopedAskRow[]
+  /** The rows of the pull requests that need the person. */
+  prAsks: ScopedAskRow[]
   issues: ScopedFindingRow[]
   opportunities: ScopedFindingRow[]
   /** Every PR of the group, with the coordinator's own, since the coordinator and a session it runs can share one. */
@@ -82,7 +84,7 @@ export type CoordinatorPage = {
   /** The sessions it runs, by name. */
   sessions: RunSession[]
   /**
-   * The open questions and tasks, and the open findings, without the coordinator's own. A stopped turn, an open dialog
+   * The open questions, tasks and pull requests, and the open findings, without the coordinator's own. A stopped turn, an open dialog
    * and a blocked helper count in no tab, as on any session's page.
    */
   counts: { needsYou: number; findings: number }
@@ -187,6 +189,7 @@ export function coordinatorPage(
     ownLeads,
     hasStopping,
     tasks: listedAsks.filter(row => row.ask.kind === 'task'),
+    prAsks: listedAsks.filter(row => row.ask.kind === 'pr'),
     issues: listedFindings.filter(row => row.finding.kind === 'issue'),
     opportunities: listedFindings.filter(row => row.finding.kind !== 'issue'),
     prs: view.prs,

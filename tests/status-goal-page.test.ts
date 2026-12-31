@@ -295,7 +295,7 @@ test('an ask linked to a milestone names it as what it holds up, and a milestone
   const view = sessionView(held, 40, 0, NO_HOLDS)
   const wasOf = (x: SessionStatus) => page(x, 60, {}, [askItem('i1')]).goal?.milestones.map(m => m.was)
 
-  expect(allRows(view).find(r => r.id === 'i1')?.holdsUpLine).toBe('Holds up Demo script')
+  expect(allRows(view).find(r => r.id === 'i1')?.noteLine).toBe('Holds up Demo script')
   expect(wasOf({ ...after(withGoal(), 'WAS: m2 | demo by hand', 20), lastLookAt: 15 })).toEqual([null, null])
   const changed = after(o, 'WAS: m2 | demo by hand', 50, new Set(['i1']))
   expect(wasOf(changed)).toEqual(['demo by hand', null])

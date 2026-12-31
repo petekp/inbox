@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { withWholeFlags } from '../../core/domain/text'
 import { answersFitLine } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
+import { openNoteLine } from '../../core/view/row-parts'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import { Branch, BranchLines } from './tab-branches'
@@ -147,7 +148,7 @@ export function askTree(
   answerRow: AnswerRow | null,
   connector: Connector,
 ): Pick<Row, 'body' | 'bodyEnd'> {
-  const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
+  const holdsUp = openNoteLine(r)
   const drawn = options.length > 0 ? connector : null
   const command = r.commandLine ? withWholeFlags(r.commandLine) : null
   const hasText = Boolean(command || holdsUp || r.contextLine || r.pointLines)

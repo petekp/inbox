@@ -53,7 +53,7 @@ import { resultGlyph, runningMark } from '../../core/view/timing'
 /** A press result inside a longer line, and the color its tint gives it now. */
 type TintedText = { text: string; color: string }
 
-const holdsUpLineOf = (r: RowView | undefined) => r?.holdsUpLine ?? null
+const noteLineOf = (r: RowView | undefined) => r?.noteLine ?? null
 
 export const childPos = (n: number, count: number): TreePos => (n === count - 1 ? 'last' : 'mid')
 
@@ -313,7 +313,7 @@ export function paneRowLines({
     { titleColor, isCursorMarked }: { titleColor: string | undefined; isCursorMarked: boolean },
   ) => {
     const line = closedLine(row)
-    const holdsUpLine = holdsUpLineOf(row.view)
+    const noteLine = noteLineOf(row.view)
     const afterColor = (line.afterTone && pal.tone[line.afterTone]) ?? pal.muted
     const side = isAgeInSide ? TERMINAL_SIDE_CELLS : 0
     if (look === 'terminal') {
@@ -335,7 +335,7 @@ export function paneRowLines({
         afterColor,
         done: line.afterDone,
         under,
-        holdsUp: holdsUpLine ? `${' '.repeat(before)}${clipToCells(holdsUpLine, width)}` : null,
+        holdsUp: noteLine ? `${' '.repeat(before)}${clipToCells(noteLine, width)}` : null,
       })
     }
 
@@ -366,9 +366,9 @@ export function paneRowLines({
             </Text>
           ) : null}
         </Box>
-        {holdsUpLine ? (
+        {noteLine ? (
           <Box paddingLeft={before}>
-            <Text color={pal.muted}>{clipLabel(holdsUpLine, Math.max(12, columns - before))}</Text>
+            <Text color={pal.muted}>{clipLabel(noteLine, Math.max(12, columns - before))}</Text>
           </Box>
         ) : null}
       </Box>
@@ -428,7 +428,7 @@ export function paneRowLines({
       after: after?.text ?? '',
       isAfterUnder: after?.isUnder ?? false,
       afterLead: responseLeadCells(status),
-      note: holdsUpLineOf(row.view) ?? '',
+      note: noteLineOf(row.view) ?? '',
       side: sideAge(row),
       padY: DESKTOP_ROW_PAD,
       charsPerCell: DESKTOP_CLIP_CHARS_PER_CELL,

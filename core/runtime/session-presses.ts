@@ -14,18 +14,19 @@ import type { RecordFiles } from '../domain/record-files'
 import { closedAt, pruneClosed } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
-import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
+import { applyPrPress } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
 import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
-import { withBranchPrRepo, withOwnPrsNewest } from '../domain/session-repos'
+import { withOwnPrsNewest } from '../domain/session-repos'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { pressesOf } from '../domain/kept-presses'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { sendingIds } from '../domain/point-sends'
 import { actionId } from '../domain/press-labels'
-import { applyPress, sendsWithId, withRewrite } from '../view/press-reducer'
+import { sendsWithId, withRewrite } from '../view/press-reducer'
+import { applyRowPress } from '../view/row-press-applied'
 import { isGoalStartOffered } from '../view/pressed'
 import {
   withMessageArrived,
@@ -35,8 +36,9 @@ import {
   withMessageWaiting,
   withQueueNotConfirmed,
 } from './message-moves'
-import { withOfferRows, withoutOfferRows } from '../domain/milestone-offer'
+import { withInboxRows, withoutInboxRows } from '../domain/inbox-rows'
 import { withMilestoneOfferSettled } from '../view/milestone-offer-settled'
+import { withPrAsksSettled } from '../view/pr-asks-settled'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'
@@ -48,7 +50,7 @@ import { repliedChoices } from '../view/choice-reply'
 import { settledTyped } from '../view/typed-words'
 import { rowPresses } from '../view/row-presses'
 import type { Holds } from '../view/timing'
-import type { Ledger, PrFetchFailure, PrViews, Session, ToolFields, ViewerLeases } from '../../types'
+import type { Ledger, Session, ToolFields, ViewerLeases } from '../../types'
 import { sessionView } from '../view/session-view'
 
 export type Pressed = Exclude<Applied, { stale: true }>
@@ -107,10 +109,10 @@ export function pressOn(
   if (isRepeatWhileOut(s, p, at, drawn)) return { ledger: s.ledger, lasts: {}, drop: [], effects: [] }
   const ctx = { now: at, turnsStarted: s.presence.turnsStarted, localPressId }
   if (isPrPress(p)) {
-    const pressed = applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx)
+    const pressed = applyPrPress(s.ledger, s.prViews, s.lastActions, p, { ...ctx, turns: s.presence })
     return 'stale' in pressed ? pressed : { ...pressed, ledger: withOwnPrsNewest({ ...s, ledger: pressed.ledger }) }
   }
-  const r = applyPress(s.ledger, s.lastActions[p.id], p, {
+  return applyRowPress(s, p, {
     ...ctx,
     holdMs: drawn.settleWindowMs,
     sending: sendingIds(s.sent),
@@ -119,15 +121,6 @@ export function pressOn(
     comparePage: texts.comparePage,
     compareInBackground: texts.compareInBackground,
   })
-  if ('stale' in r) return r
-
-  return {
-    ledger: r.ledger,
-    lasts: r.last ? { [p.id]: r.last } : {},
-    drop: r.dropLast ? [p.id] : [],
-    effects: r.effects,
-    ...(r.reopenedId ? { reopenedId: r.reopenedId } : {}),
-  }
 }
 
 export type SendOutcome =
@@ -305,9 +298,9 @@ export function recorded<S extends Session>(
   files: RecordFiles = NO_RECORD_FILES,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, sent: s.sent, turnStartedAt: s.presence.turnStartedAt }
-  const read = withoutOfferRows(s.ledger)
+  const read = withoutInboxRows(s.ledger)
   const r = toolAnswer(host, read, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
-  const changed = withOfferRows(r.ledger, s.ledger)
+  const changed = withInboxRows(r.ledger, s.ledger)
   const ledger = withRepliesOnTheirWay(s, withOrderStatuses(changed, s.prViews.views))
   const isOpen = (id: string) => ledger.items.some(i => i.id === id)
   const told = { ...s.told, closed: s.told.closed.filter(id => !isOpen(id)) }
@@ -380,7 +373,8 @@ function withSavedChoices(ledger: Ledger, replied: ReadonlySet<string>): Ledger 
  * `s` as every write saves it. Each closed list is cut to its newest records, and keeps the records of `rowsInPlace`
  * for the session's live `viewers`. A PR's view goes once `isViewKept` no longer keeps it, and the collapses settle as
  * `settledCollapses` says. A choice the agent no longer makes goes as `savedChoices` says. The row
- * that offers the next milestone shows as `withMilestoneOfferSettled` says.
+ * that offers the next milestone shows as `withMilestoneOfferSettled` says, and the pull requests' as
+ * `withPrAsksSettled` says.
  */
 export function pruned<S extends Session>(s: S, now = Date.now(), viewers: ViewerLeases = {}): S {
   const inPlace = rowsInPlace(s, now, viewers)
@@ -393,55 +387,5 @@ export function pruned<S extends Session>(s: S, now = Date.now(), viewers: Viewe
     typed: settledTyped(s.typed, s.lastActions),
   }
 
-  return settledCollapses(withMilestoneOfferSettled(kept))
-}
-
-/** Unlinks each ref of `noPrs`: one GitHub says is no PR, as a reply's "PR #12" for an issue's number is, or one the inbox does not read. */
-export function withoutNoPrs<S extends Session>(s: S, noPrs: string[]): S {
-  if (!s.ledger.prs.some(ref => noPrs.includes(ref))) return s
-
-  return { ...s, ledger: { ...s.ledger, prs: s.ledger.prs.filter(ref => !noPrs.includes(ref)) } }
-}
-
-/**
- * Merges fetched PRs into the session, and records the status of each ranked PR the order has none for. The write that
- * saves it drops, through `pruned`, each view no look draws. `isGhSignedOut` is null when no gh run answered, and the
- * saved one stands, and so with `glab.isSignedOut` for glab. With no `glab`, the saved glab state stands. `isFetching` stays as the mod set it, since the mod clears it only once it has noted when the fetch
- * ended, and its poll counts from then.
- */
-export function withFetchedPrs<S extends Session>(
-  s: S,
-  fetched: PrViews['views'],
-  branchRef: string | null,
-  isGhSignedOut: boolean | null,
-  now: number,
-  failure: PrFetchFailure | null = null,
-  unread: Record<string, string> = {},
-  glab: { isSignedOut: boolean | null; isMissing: boolean } | null = null,
-): S {
-  const isSignedOut = isGhSignedOut ?? s.prViews.isGhSignedOut === true
-  const isGlabSignedOut = glab?.isSignedOut ?? s.prViews.isGlabSignedOut === true
-  const isGlabMissing = glab ? glab.isMissing : s.prViews.isGlabMissing === true
-  const views = { ...s.prViews.views, ...fetched }
-  const { ledger, lastActions } = withFinishedPrsSettled(s, fetched, branchRef, {
-    now,
-    turnsStarted: s.presence.turnsStarted,
-  })
-  const stillUnread = Object.fromEntries(Object.entries(unread).filter(([ref]) => !(ref in views)))
-
-  return {
-    ...s,
-    lastActions,
-    ledger: withBranchPrRepo(withOrderStatuses(ledger, views), s.place, branchRef),
-    prViews: {
-      views,
-      branchRef,
-      isFetching: s.prViews.isFetching,
-      ...(isSignedOut ? { isGhSignedOut: true } : {}),
-      ...(isGlabSignedOut ? { isGlabSignedOut: true } : {}),
-      ...(isGlabMissing ? { isGlabMissing: true } : {}),
-      ...(failure ? { failure } : {}),
-      ...(Object.keys(stillUnread).length > 0 ? { unread: stillUnread } : {}),
-    },
-  }
+  return settledCollapses(withPrAsksSettled(withMilestoneOfferSettled(kept), now))
 }

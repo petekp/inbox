@@ -351,7 +351,10 @@ export type Item = {
    * the agent did not say.
    */
   stopsWork?: boolean
-  /** When the agent last recorded it again while it was open, as it does to report a comparison. */
+  /**
+   * When the agent last recorded it again while it was open, as it does to report a comparison, or when the pull request
+   * of its row last needed something new.
+   */
   reportedAt?: number
   /**
    * What picking each option does, by its label as `options` has it: from the `option_notes` of the agent's records,
@@ -371,6 +374,24 @@ export type Item = {
   startsMilestone?: string
   /** The question or task of another session that its text sends the person to. It closes once that one is settled. */
   waitsFor?: WaitsFor
+  /** What a pull request needs from the person. Only a row that `core/view/pr-asks-settled.ts` raised has it. */
+  prAsk?: PrAsk
+}
+
+/**
+ * What the row of one pull request, or of the agent's merge order, asks the person for: work the agent can take over,
+ * a yes to one merge, or a yes to several in order.
+ */
+export type PrAsk = {
+  is: 'work' | 'merge' | 'order'
+  /** The pull requests, as "owner/repo#123". Only an order's row has more than one. */
+  refs: string[]
+  /** What they need, as the keys `core/domain/pr-ask.ts` makes. */
+  needs: string[]
+  /** The needs that the person dismissed and that may still stand. The row leaves when nothing else is left. */
+  dismissed?: string[]
+  /** On an order's row, the pull requests from its start that the agent can merge now. */
+  ready?: { ref: string; headSha: string }[]
 }
 
 /** Question or task `id` of session `session`, called `title` there. It was open when text `ask` was matched to it. */
@@ -766,6 +787,8 @@ export type PrView = {
    * kept it.
    */
   reviewRequestedAt?: number
+  /** When a fetch first read the PR ready to merge at its present head commit. Absent while it is not ready. */
+  readySince?: number
 }
 
 /** Where a PR stands, as its block's status line names it. `core/domain/prs.ts:readiness` reads it. */

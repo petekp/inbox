@@ -8,6 +8,7 @@ import { addAgentItem, applyCatchUp, applyExchangeUpdate, applyUpdate } from '..
 import { parseReply } from '../core/domain/reply-parse'
 import { bandCounts } from '../core/view/band'
 import { applyPress } from '../core/view/press-reducer'
+import { isPrPress } from '../core/view/pr-press'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import type { Exchange, Item, Ledger } from '../types'
@@ -65,6 +66,7 @@ describe('requests on a prompt where the agent recorded a question', () => {
       const choices = row.actions.filter(a => a.press.action === 'answer')
       expect(choices.map(a => a.label)).toEqual(['Send', 'Wait'])
       for (const choice of choices) {
+        if (isPrPress(choice.press)) throw new Error('a question offers a PR press')
         const result = applyPress(after, undefined, choice.press, {
           now: 10001,
           turnsStarted: 1,

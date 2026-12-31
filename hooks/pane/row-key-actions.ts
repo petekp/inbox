@@ -6,11 +6,12 @@ import type { PlannedKey, PlannedOption } from '../../core/view/action-plan'
 import { ACTION_GLYPHS } from './pane-keys'
 import type { KeyAction, PressVia, RowKeyActions } from './pane-keys'
 import type { RowPress } from '../../core/domain/presses'
+import type { PrPress } from '../../core/view/pr-press'
 import type { ActionIcon, RowView } from '../../core/view/rows'
 
 /** What a row's key actions do when pressed; the mod's engine supplies each. */
 type RowKeyEffects = {
-  runPress: (press: RowPress, via: PressVia, kind: PressKind) => Promise<void>
+  runPress: (press: RowPress | PrPress, via: PressVia, kind: PressKind) => Promise<void>
   startTyping: (id: string) => Promise<void>
   discardReply: (id: string) => Promise<void>
   showAllOptions: (id: string) => void
@@ -41,6 +42,7 @@ export function rowKeyActions(fx: RowKeyEffects, r: RowView, isAllShown: boolean
           label: k.label,
           emphasis: k.emphasis,
           kind: 'view',
+          ...(k.hotkey ? { hotkey: k.hotkey } : {}),
           onPress: () => fx.showAllOptions(id),
         }
       case 'choice': {

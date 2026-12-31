@@ -39,11 +39,11 @@ import {
   askRowToInboxRow,
   findingRowToInboxRow,
   makeStatusLine,
-  projectScopedPrs,
   type OwnRow,
   type ScopedActionTarget,
   type ScopedRow,
 } from './scoped-actions'
+import { projectScopedPrs } from './scoped-prs'
 
 type Inbox = Result<'loadInbox'>
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
@@ -480,7 +480,7 @@ export function projectScopedSnapshot(input: {
     prEmptyHint: isListed ? '' : (prsEmpty?.hint ?? ''),
     asksBadge: tabBadge('needsYou', tabCounts) ?? '',
     findsBadge: tabBadge('findings', tabCounts) ?? '',
-    prsBadge: tabBadge('prs', tabCounts) ?? '',
+    prsBadge: tabBadge('prs', { ...tabCounts, prs: scoped.counts.prs }) ?? '',
     foldPlans: [{ tab: 'status', statusFolds: scopedStatusFolds(statusTree), openAtFirst: [], rows: [], records: [] }],
     statusGoalHint: '',
     statusGoalId: 'goal',

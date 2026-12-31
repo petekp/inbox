@@ -160,7 +160,7 @@ test('a selected question draws why it came up under its title, and a collapsed 
   const selected = rowsOf(tabBlocks(screen, uiOn('needsYou', { selected: question.id }))).find(
     b => b.id === question.id,
   )!
-  const first = question.holdsUpLine ? 1 : 0
+  const first = question.noteLine ? 1 : 0
   expect(selected.body[first]).toMatchObject({ text: question.contextLine!, tone: 'muted' })
   const other = screen.view.needsYou.questions.find(r => r.id !== question.id && r.state.is === 'open')!
   const collapsed = rowsOf(tabBlocks(screen, uiOn('needsYou', { selected: other.id }))).find(b => b.id === question.id)!
@@ -175,7 +175,7 @@ test('a selected question with described answers draws its context over its answ
   )!
   const texts = selected.body.map(l => l.optionIds?.join() ?? l.text)
   const pinch = selected.buttons.find(b => b.label.startsWith('Pinch'))!
-  expect(texts[0]).toBe(question.holdsUpLine ?? question.contextLine ?? undefined)
+  expect(texts[0]).toBe(question.noteLine ?? question.contextLine ?? undefined)
   expect(pinch.isOption).toBe(true)
   const note = selected.body[texts.indexOf(pinch.id) + 1]!
   expect(note.tone).toBe('muted')
@@ -336,9 +336,9 @@ test('Asks and Finds draw a heading only for a section with rows, and a rule onl
   }
   const isIssue = (r: RowView) => r.finding?.kind === 'issue'
 
-  expect(headingsOn('needsYou', {})).toEqual(['Questions', 'rule', 'Tasks'])
-  expect(headingsOn('needsYou', { needsYou: { ...needsYou, tasks: [] } })).toEqual(['Questions'])
-  expect(headingsOn('needsYou', { needsYou: { ...needsYou, questions: [] } })).toEqual(['Tasks'])
+  expect(headingsOn('needsYou', {})).toEqual(['Questions', 'rule', 'Tasks', 'rule', 'PRs'])
+  expect(headingsOn('needsYou', { needsYou: { ...needsYou, tasks: [], prs: [] } })).toEqual(['Questions'])
+  expect(headingsOn('needsYou', { needsYou: { ...needsYou, questions: [], prs: [] } })).toEqual(['Tasks'])
   expect(headingsOn('findings', { findings: { ...findings, rows: findings.rows.filter(isIssue) } })).toEqual(['Issues'])
   expect(headingsOn('findings', { findings: { ...findings, rows: findings.rows.filter(r => !isIssue(r)) } })).toEqual([
     'Opportunities',

@@ -246,5 +246,10 @@ export const CODEX: Client = {
       reason:
         "Codex's hooks do not say whether a command still runs. A session that left one running counts as stopped once its turn ends.",
     },
+    'pr-asks': {
+      kind: 'different',
+      reason:
+        "Codex's hooks do not say whether a command still runs. A pull request's row can show while a command the agent left running still works.",
+    },
   },
 }

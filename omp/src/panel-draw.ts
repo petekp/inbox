@@ -338,7 +338,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const lines = (rest: string[]) => [first, ...[...underTitle, ...rest].map(l => gutter + l)]
   if (isShut(line, ui)) return lines([])
   const out: string[] = []
-  const holdsUp = line.row?.holdsUpLine
+  const holdsUp = line.row?.noteLine
   const focused = ui.typing === line.id ? -1 : focusOf(line, ui)
   const answerCell = (b: ButtonFace, n: number, cellRoom: number) =>
     buttonCellLines(b, n === focused, s, labelMark(b, Infinity, s), cellRoom)

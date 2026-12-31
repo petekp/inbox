@@ -3,25 +3,29 @@ import { shortAgo, type RowView } from '../../core/view/rows'
 import { scopedWithGoThere } from '../../core/view/go-there'
 import { rowFrom, rowFromText } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
-import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
+import { prName } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
 import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
 import { hasAskResponse } from '../../core/domain/responses'
-import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
-import { openPrLabel, type PrPress } from '../../core/view/pr-press'
+import type { Precondition } from '../../core/domain/preconditions'
+import type { SessionKey } from '../../core/domain/session-tree'
+import { feedbackText } from '../../core/view/feedback'
+import { isPrPress, type PrPress } from '../../core/view/pr-press'
+import { askHeadCheck } from '../../core/view/press-preconditions'
+import { pendingResult } from '../../core/view/pressed'
 import {
   ownRowOf,
+  prAskPage,
   scopedAskButtons,
   scopedAskId,
   scopedAskMark,
   scopedAskOptions,
   scopedConnector,
   scopedFindingButtons,
-  scopedPrButtons,
 } from '../../core/view/scoped-plan'
 import type { Effect } from '../../core/view/press-reducer'
-import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
+import type { ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
 import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
 import { goThereButton, type NamedSessions } from './go-there'
@@ -34,13 +38,12 @@ import {
   type AllowedAction,
 } from './row-view'
 
-type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
+export type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
 type Inbox = Result<'loadInbox'>
 export type ScopedRow = Inbox['asks'][number]
 type StatusLine = Inbox['statusRows'][number]
 type ScopedButton = ScopedRow['actions'][number]
-type ScopedPrLine = Inbox['prLines'][number]
 
 export function makeStatusLine(id: string, title: string, values: Partial<StatusLine> = {}): StatusLine {
   return {
@@ -100,6 +103,8 @@ export type ScopedActionTarget = {
   rowId: string
   version: string
   rowVersion: string | null
+  /** What the press checks besides its row's version. */
+  checks?: Precondition[]
   /** The drawn row's time, as its summary gives it: a stop's, an ask's or a finding's. */
   drawnAt?: number
   expectedDigest?: string
@@ -158,11 +163,11 @@ export function resolveScopedAction(key: string, scopeId?: string): ScopedAction
   return target
 }
 
-function scopedSha256(parts: readonly unknown[]): string {
+export function scopedSha256(parts: readonly unknown[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 }
 
-function scopedVersion(parts: readonly unknown[]): string {
+export function scopedVersion(parts: readonly unknown[]): string {
   return `row-sha256-v2:${scopedSha256(parts)}`
 }
 
@@ -176,7 +181,9 @@ function makeScopedButton(o: {
   rowVersion: string | null
   drawnAt: number
   expectedDigest?: string
-  press: RowPress
+  press: RowPress | PrPress
+  checks?: Precondition[]
+  localEffects?: LocalEffect[]
   label: string
   emphasis: ScopedButton['emphasis']
   command: ScopedButton['command']
@@ -208,6 +215,8 @@ function makeScopedButton(o: {
       label: o.label,
       isRemote: o.isRemote,
       drawnRow: o.drawnRow,
+      ...(o.checks?.length ? { checks: o.checks } : {}),
+      ...(o.localEffects ? { localEffects: o.localEffects } : {}),
     })
   }
   return {
@@ -224,7 +233,11 @@ function makeScopedButton(o: {
     command: o.command,
     icon: o.icon ?? '',
     hotkey: o.hotkey ?? '',
-    pendingText: o.press.action === 'explain' ? 'Explaining…' : '',
+    pendingText: o.localEffects
+      ? feedbackText({ is: 'local', result: pendingResult(o.localEffects, 0) }, 'codex')
+      : o.press.action === 'explain'
+        ? 'Explaining…'
+        : '',
   }
 }
 
@@ -292,12 +305,14 @@ export function askRowToInboxRow(
   }
   const item = opts?.own?.row?.item
   const named = item ? (opts?.sessions?.namedBy(row.sessionKey, item) ?? null) : null
+  const prPage = prAskPage(ask, ['https:'])
   const planned = scopedWithGoThere(scopedAskButtons(row, false, true, opts?.own?.row), named)
   const buttons = planned.map(planned => {
     if (planned.is === 'go-to-ask' && opts?.sessions) return goThereButton(planned, opts.sessions.idOf)
-    const press: RowPress = planned.is === 'press' ? planned.press : { action: 'type', id: ask.id, text: '' }
+    const press = planned.is === 'press' ? planned.press : { action: 'type' as const, id: ask.id, text: '' }
     const step = opts?.own?.steps.get(actionId(press))
-    if (step?.command === 'local')
+    const opensPr = press.action === 'pr-open'
+    if (step?.command === 'local' && !isPrPress(press))
       return { ...ownPageButton(step, press, target, actions), hotkey: planned.hotkey ?? '' }
     return makeScopedButton({
       ...target,
@@ -305,11 +320,13 @@ export function askRowToInboxRow(
       press,
       label: planned.label,
       emphasis: planned.emphasis,
-      command: planned.is === 'reply' ? 'reply' : 'press',
+      command: planned.is === 'reply' ? 'reply' : opensPr ? 'local' : 'press',
+      checks: askHeadCheck(press, ask.pr),
+      ...(opensPr ? { localEffects: [{ kind: 'open', target: prPage, name: prName(press.ref, undefined) }] } : {}),
       hotkey: planned.hotkey ?? '',
       out: planned.is === 'press' && planned.pending,
       icon: step?.icon,
-      disabled: step?.disabled,
+      disabled: step?.disabled || (opensPr && !prPage),
       reason: step?.reason || undefined,
       actions,
     })
@@ -330,7 +347,8 @@ export function askRowToInboxRow(
     return button && label !== null ? [{ id: `${idx}:${label}`, label, button, body: [], reason }] : []
   })
 
-  const detail = [ask.context, ask.pointLines].filter(Boolean).join('\n')
+  const detail = [ask.pr ? null : ask.context, ask.pointLines].filter(Boolean).join('\n')
+  const lineUnder = ask.pr ? (ask.context ?? '') : ask.holdsUp.length > 0 ? `Holds up ${ask.holdsUp.join(', ')}` : ''
 
   return {
     id: drawnRow,
@@ -339,7 +357,7 @@ export function askRowToInboxRow(
     next: '',
     previous: '',
     collapse: '',
-    kind: ask.kind === 'task' ? 'task' : 'question',
+    kind: ask.kind === 'task' || ask.kind === 'pr' ? ask.kind : 'question',
     title: ask.title,
     detail,
     context: ask.command ?? row.goal ?? '',
@@ -355,7 +373,8 @@ export function askRowToInboxRow(
     titleParts: inlineParts(ask.title),
     detailParts: detail ? inlineParts(detail) : [],
     contextParts: ask.command ? commandParts(ask.command) : inlineParts(row.goal ?? ''),
-    holdsUpParts: ask.holdsUp.length > 0 ? inlineParts(`Holds up ${ask.holdsUp.join(', ')}`) : [],
+    holdsUpParts: inlineParts(lineUnder),
+    comments: [],
     options: builtOptions,
     allOptions: builtOptions,
     replyHint: `Reply to ${row.shortName}…`,
@@ -457,6 +476,7 @@ export function findingRowToInboxRow(
     detailParts: f.finding.detail ? inlineParts(f.finding.detail) : [],
     contextParts: [],
     holdsUpParts: [],
+    comments: [],
     options: [],
     allOptions: [],
     replyHint: `Reply to ${f.shortName}…`,
@@ -469,147 +489,4 @@ export function findingRowToInboxRow(
     waiting: !f.finding.hasResponse,
     running: false,
   }
-}
-
-export function projectScopedPrs(
-  scoped: ScopedView,
-  idOf: (k: SessionKey) => string,
-  actions: Map<string, ScopedActionTarget>,
-  opts?: {
-    scopeId?: string
-    isReadOnly?: (k: SessionKey) => boolean
-    expectedDigestOf?: (k: SessionKey, rowId: string) => string | undefined
-  },
-): ScopedPrLine[] {
-  const lines: ScopedPrLine[] = []
-  for (const entry of scoped.prs) {
-    const { pr, owningSessionKey, owningSessionName, owningHost, alsoMentionedNames } = entry
-    const catalogId = idOf(owningSessionKey)
-    const scopeId = opts?.scopeId ?? catalogId
-    const readOnly = Boolean(opts?.isReadOnly?.(owningSessionKey))
-    const rowId = `pr:${pr.ref}`
-    const expectedDigest = opts?.expectedDigestOf?.(owningSessionKey, rowId)
-    const version = scopedVersion(['pr', scopeId, owningSessionKey, pr.ref, pr.updatedAt, pr.headSha ?? ''])
-    const href = prPageOf(pr.url, pr.ref, ['https:'])
-    const isRemote = owningHost !== '' && owningHost !== 'local'
-    const openKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-open', version])
-    const localEffects: LocalEffect[] | undefined = href
-      ? [{ kind: 'open', target: href, name: prName(pr.ref, pr.number) }]
-      : undefined
-
-    if (localEffects) {
-      actions.set(openKey, {
-        key: openKey,
-        drawnRow: rowId,
-        scopeId,
-        sessionKey: owningSessionKey,
-        catalogId,
-        press: { action: 'pr-open', ref: pr.ref },
-        rowId,
-        version,
-        rowVersion: null,
-        expectedDigest,
-        readOnly,
-        label: openPrLabel(pr.ref),
-        isRemote,
-        localEffects,
-      })
-    }
-
-    const controls: ScopedPrLine['controls'] = scopedPrButtons(entry, Boolean(href)).flatMap(
-      (planned): ScopedPrLine['controls'] => {
-        if (planned.is !== 'press') return []
-        const { press } = planned
-        if (press.action === 'pr-open')
-          return [
-            {
-              command: 'local' as const,
-              label: planned.label,
-              href,
-              key: openKey,
-              row: rowId,
-              emphasis: planned.emphasis,
-              out: false,
-              disabled: false,
-              primary: planned.emphasis === 'primary',
-              version,
-              scope: 'block' as const,
-              hotkey: planned.hotkey ?? '',
-              icon: '',
-              pendingText: 'Opening PR…',
-            },
-          ]
-        const dismissKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-dismiss', version])
-        if (!readOnly) {
-          actions.set(dismissKey, {
-            key: dismissKey,
-            drawnRow: rowId,
-            scopeId,
-            sessionKey: owningSessionKey,
-            catalogId,
-            press,
-            rowId,
-            version,
-            rowVersion: null,
-            expectedDigest,
-            readOnly,
-            label: planned.label,
-            isRemote,
-          })
-        }
-        return [
-          {
-            command: 'press' as const,
-            label: planned.label,
-            href: '',
-            key: dismissKey,
-            row: rowId,
-            emphasis: planned.emphasis,
-            out: false,
-            disabled: readOnly,
-            primary: false,
-            version,
-            scope: 'block' as const,
-            hotkey: planned.hotkey ?? '',
-            icon: '',
-            pendingText: '',
-          },
-        ]
-      },
-    )
-
-    const owner = sessionDisplayName(owningSessionName)
-    const extra =
-      alsoMentionedNames.length > 0
-        ? ` · Also mentioned in ${alsoMentionedNames.map(name => sessionDisplayName(name)).join(', ')}`
-        : ''
-    lines.push({
-      id: rowId,
-      latestUndo: false,
-      version,
-      waiting: pr.tone !== 'notice',
-      next: '',
-      previous: '',
-      openDetail: '',
-      collapse: '',
-      title: pr.title,
-      kind: 'block',
-      number: prNumberText(pr.ref, pr.number),
-      isFirstBlock: lines.length === 0,
-      detail: `${owner} · ${pr.status}${extra}`,
-      unlisted: '',
-      age: '',
-      quote: [],
-      reply: [],
-      mark: '',
-      color: toneColor(pr.tone === 'error' ? 'error' : pr.tone === 'warning' ? 'needsYou' : 'done'),
-      running: false,
-      folded: false,
-      href,
-      feedback: '',
-      failed: false,
-      controls,
-    })
-  }
-  return lines
 }

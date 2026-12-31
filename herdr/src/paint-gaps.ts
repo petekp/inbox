@@ -15,7 +15,7 @@ import {
 } from './paint-theme'
 
 /** A PR's head in its dismissed form, which draws its title, its outcome and Undo. */
-const isSettledPr = (b: Block): boolean => b.kind === 'row' && b.settled !== null && b.id.startsWith('pr:')
+const isSettledPr = (b: Block): boolean => b.kind === 'row' && b.settled !== null && b.isAtEdge === true
 
 /**
  * The padding a block keeps inside its own box, above and below. It counts toward the space. A dismissed PR pads

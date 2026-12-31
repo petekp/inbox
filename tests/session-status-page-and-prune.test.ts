@@ -60,14 +60,12 @@ test('the Status page draws each status with its mark and tone, and an open ask 
     ['Part 1', '○', null],
     ['Part 0', '✓', null],
   ])
-  expect(allRows(sessionView(held, 3000, 1000, NO_HOLDS)).find(r => r.id === ITEM.id)?.holdsUpLine).toBe(
-    'Holds up Part 3',
-  )
+  expect(allRows(sessionView(held, 3000, 1000, NO_HOLDS)).find(r => r.id === ITEM.id)?.noteLine).toBe('Holds up Part 3')
   const heldDone = {
     ...held,
     ledger: { ...held.ledger, overview: applyStatus(closed, parseStatus('DONE: s4 | built')!, 2500, asks) },
   }
-  expect(allRows(sessionView(heldDone, 3000, 1000, NO_HOLDS)).find(r => r.id === ITEM.id)?.holdsUpLine).toBeNull()
+  expect(allRows(sessionView(heldDone, 3000, 1000, NO_HOLDS)).find(r => r.id === ITEM.id)?.noteLine).toBeNull()
 })
 
 test('one ask linked to two subjects keeps both marks and hangs under each, and its Asks row names each open one', () => {
@@ -99,8 +97,8 @@ test('one ask linked to two subjects keeps both marks and hangs under each, and 
     ['Hotfix release', '◐'],
   ])
   expect(view.statusPage.rows.filter(r => r.kind === 'ask').map(r => r.id)).toEqual(['s1-ask', 's2-ask'])
-  expect(allRows(view).find(r => r.id === ITEM.id)?.holdsUpLine).toBe('Holds up 2.4 release, Hotfix release')
-  expect(allRows(oneDone).find(r => r.id === ITEM.id)?.holdsUpLine).toBe('Holds up Hotfix release')
+  expect(allRows(view).find(r => r.id === ITEM.id)?.noteLine).toBe('Holds up 2.4 release, Hotfix release')
+  expect(allRows(oneDone).find(r => r.id === ITEM.id)?.noteLine).toBe('Holds up Hotfix release')
 })
 
 test('a session saved by the Progress trial build loads without its results, subagents and stated step', () => {

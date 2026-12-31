@@ -8,6 +8,7 @@ import { sessionFile } from '../view/session-files'
 import { UNSTARTABLE_CODE } from '../domain/gh'
 import type { Run } from '../domain/gh'
 import type { SessionView } from '../view/session-view'
+import { needsYouRows } from '../view/needs-you'
 import { isWaitingRow } from '../view/rows'
 import { dialogLine } from '../view/dialog-row'
 import { ROW_TABS } from '../view/tabs'
@@ -175,7 +176,7 @@ export function herdrTokens(
 ): HerdrTokens {
   const staleText = isMaybeStale(view.sync.ledger) ? MAYBE_STALE_TEXT : null
   const input: StatusInput = {
-    firstAsk: [...view.needsYou.questions, ...view.needsYou.tasks].find(isWaitingRow)?.title ?? null,
+    firstAsk: needsYouRows(view).find(isWaitingRow)?.title ?? null,
     asks: view.needsYou.count,
     findings: view.findings.count,
     focus: focusOf(ledger.overview?.head ?? null),

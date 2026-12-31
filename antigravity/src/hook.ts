@@ -20,6 +20,7 @@ import { viewedTab } from '../../core/runtime/remote-viewers'
 import { turnSeen } from '../../core/runtime/session-presence'
 import { statusChanged } from '../../core/runtime/session-status'
 import { placed } from '../../core/runtime/session-turns'
+import { holdsPrPress } from '../../core/view/held-pr-press'
 import { screenTabOf } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -153,6 +154,11 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         )
       : [],
   ])
+  const prsReadAt = now()
+  if (stepsBeforeTurn !== null && holdsPrPress(saved.lastActions)) {
+    const store = agyStore.sessionStore(dir, root, now, async () => undefined)
+    await hookPrRead({ ...store, now }, deps.run)().catch(() => undefined)
+  }
   const tab = viewers ? viewedTab(viewers.leases, now()) : null
   const desktopOpen = isDesktop && isTabOpen(saved.tabSeenAt, now())
   const isOpen = tab !== null || desktopOpen
@@ -206,7 +212,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
       const store = agyStore.sessionStore(dir, root, now, async () => undefined)
       const held = {
         ...store,
-        refreshPrs: hookPrRead({ ...store, now }, deps.run),
+        refreshPrs: async () => undefined,
+        prsReadAt,
         commands: lockedCommandStore(dir, root, now),
         newId: randomUUID,
         settleWindowMs: SETTLED_MS,

@@ -6,7 +6,8 @@ import { destinationOf, fitsTopic, namedSession, sendsElsewhere, type NameableSe
 export type RunningSession = NameableSession & { settled: readonly string[] }
 
 /** Whether `item` sends the person to another session by its wording alone, with no step of its own. */
-export const isSentElsewhere = (item: Item): boolean => item.helps.length === 0 && sendsElsewhere(item.ask)
+export const isSentElsewhere = (item: Item): boolean =>
+  item.prAsk === undefined && item.helps.length === 0 && sendsElsewhere(item.ask)
 
 /** `item`, tied to the question or task `id` of `session`. */
 const tiedTo = (item: Item, session: RunningSession, id: string): Item => ({

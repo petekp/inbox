@@ -27,7 +27,10 @@ export type WakeHost<S extends Session> = HeldWaits<S> &
     | 'settleWindowMs'
     | 'newId'
     | 'isDeliveryHeldUntilRun'
-  >
+  > & {
+    /** When the host began its own read of the PRs before this, for one that must not wait for them here. */
+    prsReadAt?: number
+  }
 
 /** The commands whose press ran, read when `s` names any command, which a held message of a command waits for. */
 export async function appliedIn<S extends Session>(
@@ -208,8 +211,8 @@ async function releaseTracked<S extends Session>(
   const before = await host.read()
   const applied = await appliedIn(host, before)
   const isPrRead = ids.some(id => isHeldSend(before.lastActions[id]) && needsPrRead(id, before.lastActions[id]))
-  const readSince = isPrRead ? await host.now() : null
-  if (isPrRead) await host.refreshPrs().catch(() => undefined)
+  const readSince = isPrRead ? (host.prsReadAt ?? (await host.now())) : null
+  if (isPrRead && host.prsReadAt === undefined) await host.refreshPrs().catch(() => undefined)
   const started = await host
     .update(async saved => {
       // A host may run the change again on a newer session, where Cancel or another release already took a row.

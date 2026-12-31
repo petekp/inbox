@@ -1,7 +1,18 @@
-import type { Ledger, LastAction, RowNote, Session, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
+import type {
+  Ledger,
+  LastAction,
+  RowNote,
+  Session,
+  Turns,
+  Closed,
+  ClosedFinding,
+  Item,
+  Finding,
+  PrAsk,
+  PrViews,
+} from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
 import { heldWorkOf } from './status-goal-page'
-import { compareSaysItStops } from '../domain/ask-order'
 import { questionNumbers } from '../domain/inbox-text'
 import { capitalized } from '../domain/press-labels'
 import { isReplyAction } from '../domain/presses'
@@ -24,7 +35,10 @@ import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
 import type { LedgerSync } from './sync-state'
 import { actionsOf } from './action-plan'
+import { needsYouOrder } from './needs-you'
 import { pointLinesOf } from './point-lines'
+import { isWorkOut, prAskLines } from './pr-ask-row'
+import { isWholePrSend } from './pr-press'
 import { sendingIds } from '../domain/point-sends'
 
 /** `error`: why the asks and findings may be missing some, as the line under the tabs says it, or null. */
@@ -38,6 +52,8 @@ export type ViewInput = {
   notes: Record<string, RowNote>
   turns: Turns
   sessionPrs: SessionPrs
+  /** The PRs as a fetch last read them, which the rows of the PRs that need the person draw. */
+  prViews?: PrViews['views']
   /** The Herdr machine the session runs on, when a look on another computer shows it. Other looks pass none. */
   otherMachine?: OtherMachine | null
   /** How long a settled row offers Undo. */
@@ -79,6 +95,8 @@ export type InboxView = {
     count: number
     questions: RowView[]
     tasks: RowView[]
+    /** The PRs that need the person, one row each, and one for a merge order. */
+    prs: RowView[]
     /** When the oldest press still under way on a row of the tab began, or null. A settled row there that was in place then waits for it. */
     pressOutSince: number | null
   }
@@ -86,18 +104,6 @@ export type InboxView = {
   status: ItemStatus
   /** The rows that draw collapsed, by id. Each look draws a collapsed row closed, even while it is selected. */
   collapsed: string[]
-}
-
-function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[] } {
-  const questions: Item[] = []
-  const tasks: Item[] = []
-  for (const item of ledger.items) {
-    if (item.kind === 'question') questions.push(item)
-    else if (item.kind === 'task') tasks.push(item)
-  }
-  const stoppingThenNewest = (a: Item, b: Item) => compareSaysItStops(a, b) || b.turn - a.turn
-
-  return { questions: questions.sort(stoppingThenNewest), tasks: tasks.sort(stoppingThenNewest) }
 }
 
 /** A settled row's state with `sentAt`, when its message is queued and the host has recorded when it left. */
@@ -114,6 +120,7 @@ export function inboxView({
   notes,
   turns,
   sessionPrs,
+  prViews = {},
   settleWindowMs,
   status,
   now,
@@ -268,7 +275,7 @@ export function inboxView({
       .map(f => [f.id, f] as const),
   )
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
-  const { questions, tasks } = needsYouOrder(placed)
+  const { questions, tasks, prs } = needsYouOrder(placed)
   const numbers = questionNumbers(ledger, ledger.turn + 1)
   const handOffState = (last: LastAction, label: string): SettledState => ({
     is: 'settled',
@@ -281,11 +288,12 @@ export function inboxView({
     closedAs: 'handled',
     ...(last.reply !== undefined ? { reply: last.reply } : {}),
   })
-  const stateOf = (id: string): RowState => {
+  const stateOf = (id: string, prAsk?: PrAsk): RowState => {
     const last = lastActions[id]
     const finding = last?.action === 'address' ? placed.findings.find(f => f.id === id) : undefined
     const pressedLabel = finding ? fixLabel(finding) : last?.text
-    if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(last, pressedLabel)
+    const isRowsOwn = !prAsk || (last !== undefined && isWholePrSend(last.action))
+    if (last && pressedLabel !== undefined && isRowsOwn && isHeldHandoff(last)) return handOffState(last, pressedLabel)
     const closed = placedItems.get(id) ?? placedFindings.get(id)
     if (closed) {
       const at = closedAt(closed)
@@ -313,8 +321,17 @@ export function inboxView({
 
     if (finding && isFixSent(last, sent)) return withSentAt(handOffState(last, fixLabel(finding)), last)
 
-    return isHandedOff(last, turns) ? { is: 'handedOff' } : { is: 'open' }
+    const isOut = prAsk ? isWorkOut(prPressesOf(id, prAsk)) : isHandedOff(last, turns)
+
+    return isOut ? { is: 'handedOff' } : { is: 'open' }
   }
+  const prPressesOf = (id: string, { refs: [ref] }: PrAsk) =>
+    rowPresses(
+      id,
+      lastActions[id],
+      { turns, now },
+      { fetchedAt: ref === undefined ? undefined : prViews[ref]?.fetchedAt },
+    )
   const sendingAnswers = sendingIds(sent)
   const rowOf = (
     row: Omit<
@@ -326,18 +343,21 @@ export function inboxView({
       | 'actions'
       | 'optionDescriptions'
       | 'commandLine'
-      | 'holdsUpLine'
+      | 'noteLine'
       | 'contextLine'
       | 'pointLines'
     >,
   ): RowView => {
-    const state = stateOf(row.id)
+    const prAsk = row.item?.prAsk
+    const state = stateOf(row.id, prAsk)
     const last = lastThere(lastActions[row.id], row)
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt)
     // A button must keep its width while its press is out, or the buttons after it can move to another line.
     const actions = actionsOf(
       row,
-      rowPresses(row.id, last, { turns, now }, { reportedAt: row.item?.reportedAt }),
+      prAsk
+        ? prPressesOf(row.id, prAsk)
+        : rowPresses(row.id, last, { turns, now }, { reportedAt: row.item?.reportedAt }),
       state,
       undoOut.includes(row.id),
       canScrollConversation,
@@ -353,13 +373,14 @@ export function inboxView({
       state,
       openAgeAt: state.is === 'settled' ? openAgeAt : null,
       feedback,
-      hasResponse: hasResponded(lastActions[row.id], row.item ?? row.finding),
+      hasResponse: prAsk ? state.is === 'handedOff' : hasResponded(lastActions[row.id], row.item ?? row.finding),
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       commandLine: null,
-      holdsUpLine: holdsUpLineOf(held.map(s => s.name)),
+      noteLine: holdsUpLineOf(held.map(s => s.name)),
       contextLine: state.is === 'open' ? (row.item?.context ?? row.item?.instructions ?? null) : null,
       pointLines: state.is === 'settled' ? null : pointLinesOf(row.item, lastActions[row.id], sendingAnswers),
+      ...(prAsk && state.is !== 'settled' ? prAskLines(prAsk, prViews) : {}),
     }
   }
   const itemRow = (item: Item): RowView => {
@@ -367,7 +388,7 @@ export function inboxView({
 
     return rowOf({
       id: item.id,
-      type: item.kind,
+      type: item.prAsk ? 'pr' : item.kind,
       number: n ?? null,
       title: item.ask,
       at: item.at,
@@ -382,7 +403,8 @@ export function inboxView({
   }
   const questionRows = questions.map(itemRow)
   const taskRows = tasks.map(itemRow)
-  const counted = [...questionRows, ...taskRows].filter(isWaitingRow)
+  const prRows = prs.map(itemRow)
+  const counted = [...questionRows, ...taskRows, ...prRows].filter(isWaitingRow)
   const kinds = Object.keys(FINDING_GROUPS) as Finding['kind'][]
   const byGroup = (a: Finding, b: Finding) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind)
   const findingRows = [...placed.findings]
@@ -410,6 +432,7 @@ export function inboxView({
       count: counted.length,
       questions: questionRows,
       tasks: taskRows,
+      prs: prRows,
       pressOutSince: placingFor.needsYou.pressOutSince,
     },
     findings: {

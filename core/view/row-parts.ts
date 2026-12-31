@@ -172,9 +172,13 @@ type ShownParts = {
   hasCopy: boolean
 }
 
+/** The line under an open row's title. A Holds up line goes with the answer, and a PR row's line stays. */
+export const openNoteLine = (view: Pick<RowView, 'type' | 'state' | 'noteLine'>): string | null =>
+  view.type === 'pr' || view.state.is === 'open' ? view.noteLine : null
+
 /** The parts an open row draws, in order. Every look draws a row's parts in this order, each `partGap` apart. */
 export function rowParts(
-  view: Pick<RowView, 'commandLine' | 'holdsUpLine' | 'contextLine' | 'pointLines' | 'detail' | 'fileName'>,
+  view: Pick<RowView, 'commandLine' | 'noteLine' | 'contextLine' | 'pointLines' | 'detail' | 'fileName'>,
   shown: ShownParts,
 ): RowPart[] {
   const { answers } = shown
@@ -190,7 +194,7 @@ export function rowParts(
     'title',
     ...has('titleStatus', shown.hasTitleStatus),
     ...has('command', view.commandLine),
-    ...has('holdsUp', view.holdsUpLine),
+    ...has('holdsUp', view.noteLine),
     ...has('context', view.contextLine),
     ...has('detail', view.detail ?? view.pointLines),
     ...has('file', view.fileName),

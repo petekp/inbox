@@ -18,7 +18,8 @@ import { SETTLED_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
 import type { RowNote } from '../../types'
 import type { Block } from './blocks'
-import { chrome, rowWaits, tabBlocks, tabCells } from './draw'
+import { chrome, tabBlocks, tabCells } from './draw'
+import { rowWaits } from './tab-rows'
 import type { RowWait } from '../../core/view/open-row'
 import type { LookUi, NamedElsewhere, TabCell } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
@@ -229,6 +230,6 @@ export function screenOf(
     banners: unreachable === null ? parts.banners : [unreachableBanner(unreachable), ...parts.banners],
     trimmedNote: read.isTrimmed ? TRIMMED_NOTE : null,
     blocks: drawOuts(tabBlocks(screen, ui), o.queue.outs, o.queue.lines),
-    waits: rowWaits(screen, ui.tab),
+    waits: rowWaits(screen, ui),
   }
 }

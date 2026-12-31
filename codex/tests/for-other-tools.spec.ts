@@ -38,6 +38,7 @@ function valuesAt(value: unknown, path: string): unknown[] {
   return path.split('.').reduce<unknown[]>(
     (held, step) =>
       held.flatMap(one => {
+        if (one === undefined) return []
         const next = (one as Record<string, unknown>)[step.replace('[]', '')]
         return step.endsWith('[]') ? (next as unknown[]) : [next]
       }),
@@ -56,9 +57,16 @@ function handedOffSession(): Session {
   return { ...demo, lastActions: Object.fromEntries(rows.map(({ id }) => [id, last])) }
 }
 
+function prNotAskedSession(): Session {
+  const demo = demoSession(NOW, 'Claude')
+
+  return { ...demo, ledger: { ...demo.ledger, items: demo.ledger.items.filter(({ prAsk }) => !prAsk) } }
+}
+
 const SESSIONS: { id: string; session: Session; openDialog: OpenDialog | null }[] = [
   { id: 'demo', session: demoSession(NOW, 'Claude'), openDialog: null },
   { id: 'handed-off', session: handedOffSession(), openDialog: null },
+  { id: 'pr-not-asked', session: prNotAskedSession(), openDialog: null },
   { id: 'stopped', session: { ...emptySession(), stop: STOP }, openDialog: null },
   { id: 'permission', session: emptySession(), openDialog: { kind: 'permission', text: 'npm test' } },
   { id: 'dialog', session: emptySession(), openDialog: { kind: 'question', text: 'Which database?' } },

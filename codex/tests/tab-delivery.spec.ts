@@ -179,6 +179,7 @@ for (const [why, stopped, text] of [
           lists: {
             questions: [],
             tasks: [],
+            prs: [],
             findings: [],
             findingGroups: [],
             counts: { needsYou: 0, findings: 0, prs: 0 },

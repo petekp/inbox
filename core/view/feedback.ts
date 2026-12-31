@@ -10,6 +10,7 @@ import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, responseLabel } fr
 import type { Look, RowView, RowState, SendStep } from './rows'
 import { responseWords } from './response'
 import type { ViewInput } from './view'
+import { DONE_LABELS, WORKING_LABELS } from './press-words'
 
 export type Feedback =
   | { is: 'done'; label: string; at: number; isHandedStep?: true; isStillWaiting?: true }
@@ -207,40 +208,6 @@ export function feedbackIn(
 }
 
 export const fixLabel = (f: Pick<Finding, 'kind'>) => (f.kind === 'opportunity' ? 'Do it' : 'Fix')
-
-export const WORKING_LABELS: Record<string, string> = {
-  explain: 'Explaining…',
-  compare: 'Comparing…',
-  discuss: 'Discussing…',
-  'thread-discuss': 'Discussing…',
-  'thread-draft': 'Drafting a reply…',
-  'pr-rank-again': 'Ranking…',
-  'pr-conflicts': 'Resolving conflicts…',
-  'pr-ask-review': 'Asking for a review…',
-  'pr-address-all': 'Addressing…',
-  'pr-merge': 'Merging…',
-  'thread-address': 'Addressing…',
-  'check-fix': 'Fixing…',
-}
-
-const DONE_LABELS: Record<string, (text: string) => string> = {
-  address: () => 'Handed off',
-  issue: () => 'Asked to file',
-  discuss: () => 'Discussed',
-  explain: () => 'Explained',
-  compare: () => 'Compared',
-  dismiss: () => 'Dismissed',
-  type: () => 'Replied',
-  'thread-address': () => 'Addressed',
-  'thread-discuss': () => 'Discussed',
-  'thread-draft': () => 'Drafted a reply',
-  'pr-conflicts': () => 'Asked to resolve conflicts',
-  'pr-ask-review': () => 'Told the agent to ask again',
-  'pr-merge': () => 'Asked to merge',
-  'pr-address-all': text => text.replace(/^Address\b/, 'Addressed'),
-  'check-fix': () => 'Asked to fix',
-  'pr-rank-again': () => 'Ranked',
-}
 
 /** What a press reads once its message arrived, before a reply's words: "Replied", "Explained", or the label pressed. */
 export function doneLabel(last: Pick<LastAction, 'action' | 'text'>): string {

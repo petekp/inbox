@@ -175,7 +175,7 @@ members App
     clearHeldReply(`${inbox.key}:${row}`)
     interaction = interaction + 1
     if key.startsWith("options:")
-      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, options=activePlace.options.filter(x => x != row).concat([row]))])
+      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, options=activePlace.options.includes(row) ? activePlace.options.filter(x => x != row) : activePlace.options.concat([row]))])
       navigationRevision = navigationRevision + 1
     else if key.startsWith("session:")
       goToAsk(key)

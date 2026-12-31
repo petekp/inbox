@@ -4,7 +4,8 @@ import type { Effect } from './press-reducer'
 import { localLast, pendingResult, recordPress } from './pressed'
 import { pressesOf } from '../domain/kept-presses'
 import type { PrActionId } from '../domain/presses'
-import { checkKey, inPrOrder, prompts, rankOf, readiness, threadsOnYou } from '../domain/prs'
+import { checkKey, inPrOrder, prompts, rankOf, threadsOnYou } from '../domain/prs'
+import { isReadyToMerge, readyText } from '../domain/pr-ask'
 import { parseRef } from '../domain/pr-refs'
 import type { IsThreadSent } from '../domain/prs'
 import type { PressState } from './feedback'
@@ -26,6 +27,7 @@ import { canAskReview } from './review-wait'
 import { splitLinked, tabPrs } from '../domain/pr-fetch'
 import type { PrLinks } from '../domain/pr-fetch'
 import { changedRankedPrs, RANK_AGAIN_LABEL } from './pr-order'
+import { fixAllSend, mergeOrderSend } from './pr-ask-press'
 import {
   again,
   commentEffect,
@@ -340,7 +342,7 @@ export function applyPrPress(
   prState: PrViews,
   lastActions: Record<string, LastAction>,
   p: PrPress,
-  ctx: { now: number; turnsStarted: number; localPressId?: string },
+  ctx: { now: number; turnsStarted: number; localPressId?: string; turns?: PressState['turns'] },
 ): Applied {
   const stale = { stale: true as const }
   const applied = (a: Partial<Exclude<Applied, { stale: true }>>): Applied => {
@@ -454,19 +456,34 @@ export function applyPrPress(
       })
       return applied({
         lasts: {
-          [markId]: record(markId, 'handoff', p.action, `Address all ${waiting.length} threads`),
+          [markId]: record(
+            markId,
+            'handoff',
+            p.action,
+            waiting.length === 1 ? 'Address' : `Address all ${waiting.length} threads`,
+          ),
           ...Object.fromEntries(threads),
         },
         effects: [send(prompts.address(pr, waiting))],
       })
     }
     case 'pr-merge': {
-      const shown = readiness(pr, threadSentIn(lastActions))
-      if (shown.status !== 'ready') return stale
+      const isSent = threadSentIn(lastActions)
+      if (!isReadyToMerge(pr, isSent)) return stale
       return applied({
         lasts: { [markId]: record(markId, 'handoff', p.action, 'Merge') },
-        effects: [send(prompts.merge(pr, shown.text))],
+        effects: [send(prompts.merge(pr, readyText(pr, isSent)))],
       })
+    }
+    case 'pr-fix-all':
+    case 'pr-merge-order':
+    case 'pr-merge-first': {
+      const handOff = (id: string, action: PrActionId, text: string) => record(id, 'handoff', action, text)
+      const sending =
+        p.action === 'pr-fix-all'
+          ? fixAllSend(pr, { lastActions, turns: ctx.turns, now: ctx.now }, handOff)
+          : mergeOrderSend({ action: p.action, ref: p.ref }, { ledger, views: prState.views, lastActions }, handOff)
+      return sending ? applied({ lasts: sending.lasts, effects: [send(sending.text)] }) : stale
     }
     case 'pr-open':
       return local([markId], openPrLabel(pr.ref), prPageEffect(pr))

@@ -73,7 +73,8 @@ function isRow(value: unknown): boolean {
     list(value.allActions, isButton) &&
     ['titleParts', 'detailParts', 'contextParts', 'holdsUpParts'].every(key => list(value[key], isSpan)) &&
     list(value.options, isOption) &&
-    list(value.allOptions, isOption)
+    list(value.allOptions, isOption) &&
+    list(value.comments, line => record(line) && strings(line, ['id', 'mark', 'color']))
   )
 }
 function isGroup(value: unknown): boolean {

@@ -17,7 +17,6 @@ import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { remoteRowDigest } from '../../core/remote/remote-commands'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import { projectRowGroups, type AllowedAction } from '../bridge/row-view'
-import type { RowPress } from '../../core/domain/presses'
 
 const binding = {
   source: 'demo' as const,
@@ -41,7 +40,7 @@ async function projected() {
       ),
     ),
   )
-  const allowed = new Map<string, { press: RowPress; disabled: boolean }>()
+  const allowed = new Map<string, AllowedAction>()
   return { view, allowed, groups: projectRowGroups(binding, view, versions, allowed), question }
 }
 
@@ -204,7 +203,7 @@ test('a settled task exposes its shared Undo action through the client transport
   const task = before.ledger.items.find(item => item.kind === 'task')!
   const state = { ...before, ledger: closeItem(before.ledger, task.id, { how: 'done', outcome: 'done' }, now) }
   const view = sessionView(state, now, 5120, { ...NO_HOLDS, shownSince: now - 1 })
-  const allowed = new Map<string, { press: RowPress; disabled: boolean }>()
+  const allowed = new Map<string, AllowedAction>()
   const groups = projectRowGroups(
     binding,
     view,
@@ -383,7 +382,7 @@ test('tasks with result options project result buttons in shared order without D
   const task = state.ledger.items.find(item => item.kind === 'task')!
   task.options = ['Hola', 'Hello']
   const view = sessionView(state, now, 1000)
-  const allowed = new Map<string, { press: RowPress; disabled: boolean }>()
+  const allowed = new Map<string, AllowedAction>()
   const groups = projectRowGroups(binding, view, new Map([[task.id, await remoteRowDigest(state, task.id)]]), allowed)
   const row = groups.askGroups.flatMap(group => group.rows).find(r => r.id === task.id)!
   expect(row.hasTree).toBe(true)

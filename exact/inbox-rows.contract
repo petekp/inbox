@@ -5,10 +5,11 @@ use ClosedLine, KeptLine, OpenLine from "./title-line.contract"
 use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, titleLowerEntry, closedLineEntry, textPillInset, centeredMarkLeft from "./motion.contract"
 use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
+use AskComments from "./ask-comments.contract"
 use RowPanel from "./row-panel.contract"
 use besideNotSent from "./not-sent.contract"
 use InlineSpan, Row from "./model.contract"
-use isGroupNew, isGroupWaiting, VisualGroup, VisualRow from "./visual.contract"
+use isGroupNew, isGroupWaiting, VisualGroup, VisualPr, VisualRow from "./visual.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
@@ -49,6 +50,7 @@ component InboxRows
     onFieldLeft: action
     onSend: action
     groups: VisualGroup[]
+    prs: VisualPr[]
     holds: bool
     // The top group came or left just now, so it slides. At rest it stays where it is, and sliding it is slow.
     leadGroupChanges: bool
@@ -166,3 +168,6 @@ component InboxRows
                       row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(r.leavesSettled and (r.phase == "opening" or r.phase == "closing") ? rowSettledEntry(reduced, true) : rowPanelEntry(reduced, r.isSending and r.localText == "", false)) -exact-exit-animation=rowExit(reduced)
                         column flex=1 min-width=0 margin-left=partStep(isRowOpen(r, replyRow) ? "result" : "titleStatus", r.row.hasTree)
                           RowFeedback(row=r)
+                if r.row.comments.length > 0 and optionsShown.includes(r.id) and (isRowOpen(r, replyRow) or r.row.state == "settled")
+                  column position="relative" animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                    AskComments(comments=r.row.comments, prs=prs, opened=optionsShown, session=session, holds=holds, reduced=reduced, compact=compact, guarded=r.guarded, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)

@@ -210,7 +210,7 @@ test('an Asks row names the open subject it holds up', () => {
 test('a collapsed row’s Holds up line starts at the rows’ title column', () => {
   const demo = screenOf()
   const { findings } = demo.view
-  const holdingFinding = (r: RowView, n: number) => (n === 1 ? { ...r, holdsUpLine: 'Holds up Dismiss gesture' } : r)
+  const holdingFinding = (r: RowView, n: number) => (n === 1 ? { ...r, noteLine: 'Holds up Dismiss gesture' } : r)
   const screen = { ...demo, view: { ...demo.view, findings: { ...findings, rows: findings.rows.map(holdingFinding) } } }
   const tabs = [
     { tab: 'needsYou' as const, rows: [...screen.view.needsYou.questions, ...screen.view.needsYou.tasks] },
@@ -224,7 +224,7 @@ test('a collapsed row’s Holds up line starts at the rows’ title column', () 
       return { line, column: lines[line]!.search(start) }
     }
     const isCollapsed = (r: RowView) => !lines[titleAt(r).line]!.includes('❯')
-    const holding = rows.filter(r => r.state.is === 'open' && r.holdsUpLine && isCollapsed(r))
+    const holding = rows.filter(r => r.state.is === 'open' && r.noteLine && isCollapsed(r))
     expect(holding.length, tab).toBeGreaterThan(0)
     for (const row of holding) {
       const title = titleAt(row)
@@ -236,7 +236,7 @@ test('a collapsed row’s Holds up line starts at the rows’ title column', () 
 test('the rows of an Asks, Finds or PR group hang from the mark of its heading, ├─ for each and └─ for the last, with the trunk beside the lines under every row but the last', () => {
   const screen = screenOf()
   const tabs = [
-    { ui: { ...INITIAL_UI, tab: 'needsYou' as const }, groups: 2 },
+    { ui: { ...INITIAL_UI, tab: 'needsYou' as const }, groups: 3 },
     { ui: { ...INITIAL_UI, tab: 'findings' as const }, groups: 2 },
     { ui: { ...INITIAL_UI, tab: 'prs' as const }, groups: 3 },
   ]
@@ -271,7 +271,8 @@ test('the rows of an Asks, Finds or PR group hang from the mark of its heading, 
 test('moving through rows wraps from the last to the first', () => {
   const screen = screenOf()
   const openIn = (rows: RowView[]) => rows.filter(r => r.state.is !== 'settled').map(r => ({ id: r.id }))
-  const open = [...openIn(screen.view.needsYou.questions), ...openIn(screen.view.needsYou.tasks)]
+  const { questions, tasks, prs } = screen.view.needsYou
+  const open = [questions, tasks, prs].flatMap(openIn)
   const first = open[0]!
   const atFirst = keys(screen, INITIAL_UI, 'down')
   expect(cursorOf(atFirst)).toBe(open[1]!.id)

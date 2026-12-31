@@ -67,7 +67,7 @@ function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   const warning = warningBoxEl(b.id, b.warning, p, text => lineEl(text, colorOf(t, 'error'), 0).pt(CONTROL_GAP))
 
   return v_flex()
-    .pl(b.isInTextColumn ? p.edge + MARK_W : p.edge)
+    .pl(p.edge)
     .pr(p.edge)
     .child(sizeEl(prHeadId(b.id), p, title))
     .child(
