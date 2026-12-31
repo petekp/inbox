@@ -2,7 +2,7 @@ use RowActions from "./row-actions.contract"
 use RowAge from "./row-age.contract"
 use leftTitleInset, RowTitle from "./row-title.contract"
 use ClosedLine, KeptLine, OpenLine from "./title-line.contract"
-use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, titleLowerEntry, closedLineEntry, textPillInset, centeredMarkLeft, undoGap, undoRoom from "./motion.contract"
+use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, titleLowerEntry, closedLineEntry, textPillInset, centeredMarkLeft, undoEntry, undoGap, undoRoom from "./motion.contract"
 use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
 use AskComments from "./ask-comments.contract"
@@ -166,7 +166,7 @@ component InboxRows
                         column flex=1 min-width=0 margin-left=partStep(isRowOpen(r, replyRow) ? "result" : "titleStatus", r.row.hasTree)
                           RowFeedback(row=r, points=pointsSendingOn(rowPoints, r.row.id))
                     if r.row.state == "settled" and r.row.shownActions.length > 0
-                      column padding-left=24 padding-top=undoGap() padding-bottom=undoRoom() animation=rowSettledEntry(reduced, r.phase == "settling") -exact-exit-animation=rowExit(reduced)
+                      column padding-left=24 padding-top=undoGap() padding-bottom=undoRoom() animation=undoEntry(reduced, r.phase == "settling") -exact-exit-animation=rowExit(reduced)
                         RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
                 if r.row.comments.length > 0 and optionsShown.includes(r.id) and (isRowOpen(r, replyRow) or r.row.state == "settled")
                   column position="relative" animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
