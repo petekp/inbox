@@ -197,6 +197,9 @@ test('a Stop while a command still runs notes the turn that left it, and leaving
     at,
   ).state
   expect(ended.presence.workLeftIn).toBe(ended.presence.turnsStarted)
+  const stopEvent = { kind: 'turn-end', session: 'r', terminationReason: 'NO_TOOL_CALL', error: '' } as const
+  const withServer = applyTurnEvent(running, { ...stopEvent, fullyIdle: false }, { ...at, running: ['npm run dev'] })
+  expect(withServer.state.presence.workLeftIn ?? null).toBeNull()
 
   const left = applyTurnEvent(ended, { kind: 'left', session: 'r', next: 'other' }, at).state
   expect(left.presence.workLeftIn).toBeNull()

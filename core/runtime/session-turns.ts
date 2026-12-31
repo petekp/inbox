@@ -165,8 +165,9 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
 }
 
 /**
- * Notes whether work the agent started still runs as its turn ends, such as a test run in the background. The turn that
- * first left some keeps the mark, so work that runs on, such as a dev server, counts for that turn alone.
+ * Notes whether work the agent started still runs as its turn ends, such as a test run in the background. A host counts
+ * no development server, as `leavesWork` says. The turn that first left some keeps the mark, so work that runs on counts
+ * for that turn alone.
  */
 export function withWorkLeft<S extends Session>(s: S, isLeft: boolean): S {
   const before = s.presence.workLeftIn ?? null

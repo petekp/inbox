@@ -177,11 +177,14 @@ test('a turn that ends with a command it started still running says so, and one 
     const saved = [...w.stored].find(([k]) => k.startsWith('s:'))
     return saved && JSON.parse(saved[1]).presence.workLeftIn
   }
-  const turn = async (text: string, during: () => Promise<unknown>) => {
+  const inBackground = async (command: string, backgroundTaskId: string) => {
+    w.otherToolAnswer = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId }, text: '' }
+    await $.tool.call({ tool: 'Bash', command, description: command, run_in_background: true })
+  }
+  const turn = async (text: string, during: () => Promise<unknown>, command = 'npm test') => {
     await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
     await $.turn.start({ text, turnId: text })
-    w.otherToolAnswer = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' }, text: '' }
-    await $.tool.call({ tool: 'Bash', command: 'npm test', description: 'Run the tests', run_in_background: true })
+    await inBackground(command, 'b1')
     await during()
     await $.turn.complete({ answer: 'Tests started.', reason: 'answer', turnId: text } as never)
     await clock.settle()
@@ -198,6 +201,10 @@ test('a turn that ends with a command it started still running says so, and one 
   expect(workLeftIn()).toBeNull()
   await turn('and again', () => $.tool.call({ tool: 'TaskStop', task_id: 'b1' }))
   expect(workLeftIn()).toBeNull()
+  await turn('start the app', async () => undefined, 'npm run dev')
+  expect(workLeftIn()).toBeNull()
+  await turn('start it and run the tests', () => inBackground('npm test', 'b2'), 'npm run dev')
+  expect(workLeftIn()).toBe(6)
 })
 
 test('Escape on a dialog brings the row that offers the next phase back once, after the turn is read', async ($, on) => {
