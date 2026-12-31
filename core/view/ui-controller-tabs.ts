@@ -14,12 +14,13 @@ import {
   type NewRows,
   type ShownResult,
 } from './arrivals'
-import { feedbackOf, statusPlaces } from './feedback'
+import { feedbackOf, isMessageUnderWay, statusPlaces } from './feedback'
 import { isPrRowId } from '../domain/presses'
-import { allRows } from './rows'
+import { isAnswered } from '../domain/responses'
+import { allRows, isWaitingRow } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
-import { isDrawnInPlace, isSeenAt, writingOn } from './timing'
+import { isDrawnInPlace, isSeenAt, TAB_KEPT_MS, writingOn } from './timing'
 import type { TimeAway } from './timing'
 import { isListInUse, tabWaits } from './ui-controller-selection'
 import {
@@ -86,20 +87,30 @@ export function shownTab(ui: UiState, tab: ShownTab, now: number): UiState {
     timesAway: isChanged ? firstTimesAway(ui.isVisible, now) : ui.timesAway,
     typing: isChanged ? null : ui.typing,
     pointsPage: isChanged ? null : ui.pointsPage,
+    opensOnAsks: false,
     heldArrivals: {},
     heldClose: isChanged ? {} : ui.heldClose,
     newRows,
   }
 }
 
-export function opened(ui: UiState, now: number, isFirst = false): UiState {
+/** Whether the person has been away for so long that the look no longer keeps the tab they left. */
+export const isTabLetGo = ({ leftAt }: UiState, now: number): boolean =>
+  leftAt === null || Math.abs(now - leftAt) >= TAB_KEPT_MS
+
+/** When the person last left the look, if they leave it at `now`. They never saw one opened after that. */
+export const leftAtOf = (ui: UiState, now: number): number | null => {
+  const isSeen = ui.isVisible && ui.shownSince !== null && ui.shownSince <= now
+  return isSeen ? now : ui.leftAt
+}
+
+export function opened(ui: UiState, now: number): UiState {
   return {
     ...ui,
     shownSince: now,
     timesAway: firstTimesAway(ui.isVisible && !ui.isHelpShown, now),
     isOpening: true,
-    opensOnAsks: true,
-    isFirstOpen: isFirst,
+    opensOnAsks: isTabLetGo(ui, now),
     rowsSeen: {},
     newRows: {},
     closedSeen: {},
@@ -108,9 +119,10 @@ export function opened(ui: UiState, now: number, isFirst = false): UiState {
   }
 }
 
-export function closed(ui: UiState): UiState {
+export function closed(ui: UiState, now: number): UiState {
   return {
     ...ui,
+    leftAt: leftAtOf(ui, now),
     shownSince: null,
     timesAway: [],
     typing: null,
@@ -118,7 +130,6 @@ export function closed(ui: UiState): UiState {
     isHelpShown: false,
     isOpening: false,
     opensOnAsks: false,
-    isFirstOpen: false,
     listInput: null,
     heldArrivals: {},
     heldClose: {},
@@ -147,12 +158,17 @@ export function helpShown(ui: UiState, isShown: boolean, now: number): UiState {
   return isShown ? outOfSight(next, now) : backInSight(next, now)
 }
 
-/** A page that shows again also reconsiders Asks. */
+/** A page that shows again after `TAB_KEPT_MS` also reconsiders Asks. */
 export function visible(ui: UiState, isVisible: boolean, now: number): UiState {
   if (ui.isVisible === isVisible) return ui
-  const next = { ...ui, isVisible }
+  const next = { ...ui, isVisible, leftAt: leftAtOf(ui, now) }
 
-  return isVisible ? { ...backInSight(next, now), opensOnAsks: true } : outOfSight(next, now)
+  return isVisible ? { ...backInSight(next, now), opensOnAsks: isTabLetGo(ui, now) } : outOfSight(next, now)
+}
+
+/** `ui` as its page comes into sight: on Asks at once when `view` already shows a row that waits there. */
+export function inSight(ui: UiState, view: SessionView, now: number): UiStep {
+  return ui.isVisible && ui.opensOnAsks && hasAsksWaiting(ui, view) ? openingMove(ui, view, now) : withCommands(ui)
 }
 
 /**
@@ -227,21 +243,27 @@ export function recordTabs(ui: UiState, view: SessionView, host: HostFacts, now:
   }
 }
 
-const hasAsksWaiting = (view: SessionView) => view.needsYou.count > 0
+/** Whether a question or task waits for the person's answer. One they answered or whose message is under way does not. */
+export const hasWaitingAsk = ({ needsYou, lastActions }: Pick<SessionView, 'needsYou' | 'lastActions'>): boolean =>
+  [...needsYou.questions, ...needsYou.tasks].some(
+    row => isWaitingRow(row) && !isMessageUnderWay(row.feedback) && !isAnswered(lastActions[row.id], row.item),
+  )
+
+const hasAsksWaiting = (ui: UiState, view: SessionView): boolean => ui.host.runAsks === 'waiting' || hasWaitingAsk(view)
 
 /**
- * The move an open makes: Asks when a row there waits, else away from an empty tab to one with open rows. The Status
- * page stays, unless the look opened on it with no tab the person chose.
+ * The move an open makes: Asks when a question or task waits there, else away from an empty tab to one with open rows.
+ * While a session the coordinator runs is not read, the look goes on waiting to know whether one waits.
  */
 function openingMove(ui: UiState, view: SessionView, now: number): UiStep {
-  const settled = { ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false }
+  const settled = { ...ui, isOpening: false, opensOnAsks: false }
   const isFree = !ui.isHelpShown && writingOn(ui) === null
-  const isOnRowTab = isRowTab(ui.tab) && isFree
-  const isOnFirstStatus = ui.tab === 'overview' && ui.isFirstOpen && isFree
-  if (!isOnRowTab && !isOnFirstStatus) return withCommands(settled)
-  if (ui.opensOnAsks && ui.tab !== 'needsYou' && hasAsksWaiting(view)) return moveTo(settled, 'needsYou', now)
-  if (!isOnRowTab || !ui.isOpening || !isShownEmpty(ui, view, ui.tab as Tab)) return withCommands(settled)
-  const to = followTo(ARRIVAL_TABS, ui.tab as Tab, true, { ...openRowIds(view), prs: [] })
+  if (!isFree) return withCommands(settled)
+  const isOnAsksIfWaiting = ui.opensOnAsks && ui.tab !== 'needsYou'
+  if (isOnAsksIfWaiting && hasAsksWaiting(ui, view)) return moveTo(settled, 'needsYou', now)
+  if (isOnAsksIfWaiting && ui.host.runAsks === 'unread') return withCommands({ ...settled, opensOnAsks: true })
+  if (!isRowTab(ui.tab) || !ui.isOpening || !isShownEmpty(ui, view, ui.tab)) return withCommands(settled)
+  const to = followTo(ARRIVAL_TABS, ui.tab, true, { ...openRowIds(view), prs: [] })
 
   return to === null ? withCommands(settled) : moveTo(settled, to, now)
 }
@@ -282,8 +304,7 @@ export function follow(ui: UiState, view: SessionView, added: Partial<Record<Tab
 
 /** What a read does to the tabs: it records rows, makes an open's move, or follows arrivals. */
 export function readTabs(ui: UiState, view: SessionView, added: Partial<Record<Tab, string[]>>, now: number): UiStep {
-  if (ui.host.keepsTab)
-    return withCommands({ ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false, heldArrivals: {} })
+  if (ui.host.keepsTab) return openingMove({ ...ui, isOpening: false, heldArrivals: {} }, view, now)
   if (!ui.isOpening && !ui.opensOnAsks) return follow(ui, view, added, now)
   const opening = openingMove(ui, view, now)
 

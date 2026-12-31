@@ -15,6 +15,8 @@ import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
 import { ViewCache, type Shown } from './view-cache'
 import type { HomeKey } from './session-homes'
+import { OpeningTab } from './opening-tab'
+import { LONGEST_READ_MS } from './pane-sight'
 import { scheduleWake } from './wake'
 
 type Timer = { cancel(): void }
@@ -59,14 +61,11 @@ export class SessionPage {
   private waitingSteps: UiEvent[] = []
   /** The presses drawn applied when the controller last heard a read. */
   private shownRead: readonly ShownPress[] = []
-  /** Whether the session runs others, whose rows its tabs hold too. */
-  private runsOthers = false
-  /** Whether the page's tab is chosen, so only the person's pick changes it. See `settleTab`. */
-  isTabSettled = false
+  readonly opening = new OpeningTab(this)
   /** Whether the controller has heard a read since the pane came to the page. */
   private isOpened = false
-  /** Whether the page keeps its tab as the pane comes to it, as when the person came back to it. */
-  private keepsTab = false
+  /** Whether the person came back to the page, which then leaves no empty tab for one with rows. */
+  private isBack = false
   /** The next read for the presses still out. */
   outTimer: Timer | null = null
   /** The row or PR the controller moved to, until a draw shows its tab. */
@@ -129,20 +128,21 @@ export class SessionPage {
     return this.viewed !== null && this.viewed.read === this.read ? this.viewed.view : null
   }
 
-  /**
-   * Opens the page on Status once the session is known to run others. The page of one that runs none keeps the
-   * controller's tab: that is settled once every session was read, or once the person types or moves on the page.
-   */
-  settleTab(runsOthers: boolean, isEveryRead: boolean): void {
-    const { ui } = this
-    if (runsOthers !== this.runsOthers) {
-      this.runsOthers = runsOthers
-      this.ui = { ...ui, host: { ...ui.host, keepsTab: runsOthers } }
-    }
-    if (this.isTabSettled) return
-    if (runsOthers && ui.typing === null)
-      this.ui = { ...this.ui, tab: 'overview', isOpening: false, opensOnAsks: false }
-    this.isTabSettled = runsOthers || isEveryRead || ui.typing !== null
+  /** Whether the page shows its session's inbox as the controller heard it, or why there is none. */
+  get isOwnShown(): boolean {
+    const isMessage = this.unreachable !== null || (this.read !== null && this.read.is !== 'read')
+    return this.isOpened || isMessage
+  }
+
+  /** Has the controller move to Asks if a question or task waits there, once what the page opens with is known. */
+  chooseTab(cx: LookContext): void {
+    const read = this.readSession
+    const isDue = this.isOpened && this.comingRead === null && this.opening.isDue
+    if (read !== null && isDue) this.advance([{ type: 'read', host: this.hostFacts(read) }], cx)
+  }
+
+  startOver(tab: ShownTab): void {
+    this.pane.startOver(this, tab)
   }
 
   isCurrent(): boolean {
@@ -152,19 +152,19 @@ export class SessionPage {
   /** Runs `steps` once the page has its view, as those that show one of its rows. They pick the tab. */
   startWith(steps: UiEvent[]): void {
     this.waitingSteps = steps
-    this.isTabSettled = true
+    this.opening.isSettled = true
   }
 
   /**
    * Brings the page into view. It shows what the provider holds of the session at once, with the view built for All.
    * A page that holds a row, such as one with a draft, needs a view of its own, and shows as it was until
    * `prepareForStep` has built that. A page whose file did not change while All covered it still hears of the presses
-   * that ended meanwhile. A page that `keepsTab`, as one the person comes back to, stays on its tab, where another can
-   * move to Asks.
+   * that ended meanwhile.
    */
-  enter(cx: LookContext, keepsTab = false): void {
-    this.keepsTab = keepsTab
+  enter(cx: LookContext, isBack = false): void {
+    this.isBack = isBack
     if (this.entry === null) return
+    if (this.opening.runsOthers) cx.timer.after(LONGEST_READ_MS, own => this.ui.opensOnAsks && own.notify())
     const now = Date.now()
     const { read } = this.entry.held
     const isHeard = this.isOpened && read === this.heardRead
@@ -191,12 +191,12 @@ export class SessionPage {
 
   private openedUi(): UiState {
     const ui = { ...opened(this.ui, this.shownAt), rowsSeen: this.ui.rowsSeen }
-    return this.keepsTab || this.runsOthers ? { ...ui, isOpening: false, opensOnAsks: false } : ui
+    return this.isBack || this.opening.runsOthers ? { ...ui, isOpening: false } : ui
   }
 
   /** Stops the page's timers and closes what is open on it. Its drafts and presses stay. */
   leave(now: number): void {
-    this.ui = { ...closed(this.ui), isVisible: true }
+    this.ui = { ...closed(this.ui, now), isVisible: true }
     this.shownAt = now
     this.isOpened = false
     this.outTimer?.cancel()
@@ -234,7 +234,7 @@ export class SessionPage {
   }
 
   private hostFacts(read: Read): UiState['host'] {
-    return { ...hostFactsOf(read), keepsTab: this.runsOthers }
+    return { ...hostFactsOf(read), ...this.opening.hostFacts }
   }
 
   private take(read: Read, view: SessionView, cx: LookContext): void {
@@ -378,7 +378,7 @@ export class SessionPage {
     const isMove = events.some(isLookMove)
     if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
     if (isMove) {
-      this.isTabSettled = true
+      this.opening.isSettled = true
       this.pane.moving(this, now)
     }
     const applied = applyEvents(this.ui, view, events, now)
@@ -392,7 +392,7 @@ export class SessionPage {
     if (isMove) this.pane.applied(this, events.every(isPressOnly), now)
     for (const send of sends) send()
     if (this.isCurrent()) scheduleWake(this, applied.nextWakeAt, view, cx)
-    else this.ui = closed(this.ui)
+    else this.ui = closed(this.ui, now)
     const isDrawn = !events.every(e => UNDRAWN_EVENTS.has(e.type))
 
     return this.hearEnds(cx) || this.isShownNew || isDrawn

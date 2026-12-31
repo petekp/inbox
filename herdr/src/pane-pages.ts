@@ -4,7 +4,7 @@ import { HELP_COPY } from '../../core/view/help'
 import { freshUi, type UiEvent } from '../../core/view/ui-controller-types'
 import { namedIn } from '../../core/view/go-there'
 import type { ShownTab } from '../../core/view/tabs'
-import { helpShown, shownTab } from '../../core/view/ui-controller-tabs'
+import { helpShown, isTabLetGo, shownTab } from '../../core/view/ui-controller-tabs'
 import { LEVEL_ALL } from './blocks'
 import type { Block } from './blocks'
 import type { NamedElsewhere } from './draw'
@@ -21,6 +21,8 @@ import { sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { HomeKey } from './session-homes'
+import { seenAt } from './opening-tab'
+import type { PaneSight } from './pane-sight'
 import { SessionPage, type PagePane } from './session-page'
 import { isLeaving, type Slide, type Turn } from './slide'
 
@@ -38,6 +40,7 @@ type PagesPane = PagePane & {
   readonly scroll: Pick<ListScroll, 'startOver'> | null
   /** Whether anyone can see the pane. */
   isOnScreen(): boolean
+  readonly sight: Pick<PaneSight, 'isArrangedAgain'>
 }
 
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
@@ -281,7 +284,7 @@ export class PanePages {
   pick(tab: ShownTab, cx: LookContext): void {
     const { page } = this
     this.moved()
-    page.isTabSettled = true
+    page.opening.isSettled = true
     const now = Date.now()
     const isListKept = [page.ui.tab, tab].every(t => isTabEmpty(page, page.view, t, now))
     this.under?.list.changeTab(isListKept)
@@ -322,16 +325,16 @@ export class PanePages {
       key !== null && runs !== null
         ? { list: runs, scope: { kind: 'fleet', rootKey: key }, hasRuns: runsOthers || (isReplying && hadRuns) }
         : null
-    page.settleTab(runsOthers, sessions.unread.length === 0)
+    page.opening.sees(seenAt(runsOthers ? key : null, sessions, pane, now), now)
 
     this.shown = top.is === 'all' ? { list: pane.scopes.all, scope: EVERY_SESSION } : null
     const comingList = this.shown?.list ?? (runsOthers ? this.under?.list : undefined)
     if (comingList?.isOpening) pane.scopes.typed?.sync()
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
-    if (this.entering === null) return
-    page.enter(cx, this.entering === 'back')
+    if (this.entering !== null) page.enter(cx, this.entering === 'back')
     this.entering = null
+    page.chooseTab(cx)
   }
 
   /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
@@ -388,7 +391,7 @@ export class PanePages {
     const ui = move === 'open' ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, last.ui.tab)
     const page = known ?? new SessionPage(entry ?? null, pane, ui)
     page.shownAt = now
-    if (move === 'open') page.isTabSettled = false
+    if (isTabLetGo(page.ui, now)) page.opening.isSettled = false
     const { homeKey } = page
     if (homeKey !== null) {
       this.kept = new Map(this.kept).set(homeKey, page)

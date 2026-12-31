@@ -24,7 +24,7 @@ const APP_HIDDEN_PAGE_MS = 2_000
 const UNUSED_TURN_MS = 4_000
 
 /** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
-const LONGEST_READ_MS = 3_000
+export const LONGEST_READ_MS = 3_000
 
 /** How long after the pane comes back into sight All can still take its order anew, for the reads that begin then. */
 const RETURN_ARRANGE_MS = 1_000
@@ -33,7 +33,7 @@ const RETURN_ARRANGE_MS = 1_000
 type Shows = SessionKey | 'list' | null
 
 /** Whether `ms` have passed since `at`. A clock that was set back counts as past. */
-const isPast = (at: number, ms: number, now: number): boolean => Math.abs(now - at) >= ms
+export const isPast = (at: number, ms: number, now: number): boolean => Math.abs(now - at) >= ms
 
 /**
  * Whether the person can see the pane. Herdr draws no hidden pane and does not say when it hides one, and as the pane
@@ -99,7 +99,7 @@ export class PaneSight {
   }
 
   /** `isSortedAfresh` for a page that holds still once the person looks at it: not after its first moments back. */
-  private isArrangedAgain(now: number): boolean {
+  isArrangedAgain(now: number): boolean {
     return this.isSortedAfresh && (this.isOut || !isPast(this.cameAt, RETURN_ARRANGE_MS, now))
   }
 
@@ -324,11 +324,8 @@ function readAllAtRest(look: Look, cx: PaneContext): void {
 /** Runs as the pane comes back into sight, before its next page is worked out. */
 export function cameBack(look: Look, cx: PaneContext): void {
   const { shownNext } = look
-  const { page } = shownNext
-  const { opensOnAsks } = page.ui
   hide(look)
   for (const shown of holdersOn(shownNext)) shown.ui = visible(shown.ui, true, Date.now())
-  page.ui = { ...page.ui, opensOnAsks }
   cx.timer.after(0, own => readAllAtRest(look, own))
 }
 

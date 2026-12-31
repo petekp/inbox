@@ -14,7 +14,6 @@ import {
   closedByAgent,
   FACTS,
   finding,
-  kinds,
   LOOK,
   openOn,
   question,
@@ -26,49 +25,6 @@ import {
   withFindings,
   withItems,
 } from './ui-controller-helpers'
-
-test('opening on another tab moves to Asks while a question waits there', () => {
-  const s = sessionWith({ items: [question('i1')], findings: [finding('f1')] })
-  const run = openOn(s, T0, 'findings')
-  expect(run.ui.tab).toBe('needsYou')
-  expect(run.commands).toContainEqual({ kind: 'tab-shown', tab: 'needsYou', startsOver: true })
-  expect(run.ui.isOpening).toBe(false)
-})
-
-test('opening on an empty Asks tab moves to Finds when a finding is open there', () => {
-  const run = openOn(sessionWith({ findings: [finding('f1')] }))
-  expect(run.ui.tab).toBe('findings')
-  expect(kinds(run.commands)).toContain('tab-shown')
-})
-
-test('opening with nothing open anywhere stays on the tab it opened on and sends no move', () => {
-  const run = openOn(sessionWith({}), T0, 'findings')
-  expect(run.ui.tab).toBe('findings')
-  expect(kinds(run.commands)).not.toContain('tab-shown')
-})
-
-test('opening on the Status page or with Help shown makes no move', () => {
-  const s = sessionWith({ items: [question('i1')] })
-  expect(openOn(s, T0, 'overview').ui.tab).toBe('overview')
-  const helped = send(freshUi(LOOK, 'findings'), s, { type: 'show-help', isShown: true }, T0)
-  const opened = send(helped.ui, s, { type: 'opened' }, T0)
-  expect(read(opened.ui, s, T0).ui.tab).toBe('findings')
-})
-
-test('a look that opens on its Status page with no tab of its own moves to Asks only while a question waits there', () => {
-  const asked = sessionWith({ items: [question('i1')], findings: [finding('f1')] })
-  const first = (s: typeof asked) => {
-    const opened = send(freshUi(LOOK, 'overview'), s, { type: 'opened', isFirst: true }, T0)
-    return read(opened.ui, s, T0)
-  }
-  expect(first(asked).ui.tab).toBe('needsYou')
-  expect(first(asked).commands).toContainEqual({ kind: 'tab-shown', tab: 'needsYou', startsOver: true })
-  expect(first(sessionWith({ findings: [finding('f1')] })).ui.tab).toBe('overview')
-  expect(first(asked).ui.isFirstOpen).toBe(false)
-  const again = send(first(sessionWith({})).ui, asked, { type: 'visible', isVisible: false }, T0 + 10)
-  const shown = send(again.ui, asked, { type: 'visible', isVisible: true }, T0 + 20)
-  expect(read(shown.ui, asked, T0 + 20).ui.tab).toBe('overview')
-})
 
 test('a row that arrives on another tab is followed only when it arrives while the shown tab draws nothing, settled rows included', () => {
   const s = sessionWith({ findings: [finding('f1')] })
@@ -126,21 +82,6 @@ test('an arrival is not followed while the shown tab still lists an open row', (
   const start = openOn(s, T0, 'findings')
   const run = read(start.ui, withItems(s, [question('i1')]), T0 + FOLD_QUIET_MS + 1)
   expect(run.ui.tab).toBe('findings')
-})
-
-test('a page shown again moves to Asks when a question waits and keeps what it recorded', () => {
-  const s = sessionWith({ findings: [finding('f1')] })
-  const start = openOn(s, T0, 'findings')
-  const hidden = send(start.ui, s, { type: 'visible', isVisible: false }, T0 + 10)
-  const asked = withItems(s, [question('i1')])
-  const whileHidden = read(hidden.ui, asked, T0 + 20)
-  expect(whileHidden.ui.tab).toBe('findings')
-  const shown = send(whileHidden.ui, asked, { type: 'visible', isVisible: true }, T0 + 30)
-  const run = read(shown.ui, asked, T0 + 30)
-  expect(run.ui.tab).toBe('needsYou')
-  expect(run.ui.shownSince).toBe(T0 + 30)
-  expect(run.ui.rowsSeen.needsYou).toEqual(['i1'])
-  expect(run.ui.opensOnAsks).toBe(false)
 })
 
 test('a row recorded while the page is hidden starts its new-row tint when the page shows', () => {

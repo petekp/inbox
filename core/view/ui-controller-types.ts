@@ -47,8 +47,7 @@ export type PointsEvent =
 
 export type UiEvent =
   | PointsEvent
-  /** `isFirst`: the look opens with no tab of its own, as a page with nothing kept. */
-  | { type: 'opened'; isFirst?: boolean }
+  | { type: 'opened' }
   | { type: 'closed' }
   | { type: 'reset' }
   | { type: 'demo'; isShown: boolean }
@@ -102,7 +101,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     isVisible: true,
     isOpening: false,
     opensOnAsks: false,
-    isFirstOpen: false,
+    leftAt: null,
     rowsSeen: {},
     heldArrivals: {},
     newRows: {},

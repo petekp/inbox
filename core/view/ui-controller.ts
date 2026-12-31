@@ -38,6 +38,7 @@ import {
   follow,
   hasHeldArrivals,
   helpShown,
+  inSight,
   opened,
   readTabs,
   recordTabs,
@@ -132,7 +133,7 @@ export function restoredUi(ui: UiState): UiState {
     repliedOn: null,
     isOpening: false,
     opensOnAsks: false,
-    isFirstOpen: false,
+    leftAt: ui.leftAt ?? null,
   }
 }
 
@@ -220,9 +221,9 @@ function foldStatus(ui: UiState, view: SessionView, id: string, isOpen: boolean 
 function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep {
   switch (e.type) {
     case 'opened':
-      return withCommands(opened(ui, now, e.isFirst === true))
+      return withCommands(opened(ui, now))
     case 'closed':
-      return withCommands(closed(ui))
+      return withCommands(closed(ui, now))
     case 'reset':
       return withCommands({ ...resetUi(ui, now), sentReplies: ui.sentReplies })
     case 'demo':
@@ -230,7 +231,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'read':
       return read(ui, view, e.host, now)
     case 'visible':
-      return withCommands(visible(ui, e.isVisible, now))
+      return inSight(visible(ui, e.isVisible, now), view, now)
     case 'show-tab':
       return withCommands(shownTab(ui, e.tab, now), { kind: 'tab-shown', tab: e.tab, startsOver: false })
     case 'show-help':

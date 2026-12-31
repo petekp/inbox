@@ -88,12 +88,11 @@ const isOpenOn = (panel: Panel, row: string) => {
 const OWN = pageRow('d11')
 const OTHER = scopedRow(WORKER, 'd11')
 
-test('a coordinator’s page opens on Status, with four tabs, and enter on a row of another session opens that session', async () => {
+test('a coordinator’s page has four tabs, and enter on a row of another session opens that session', async () => {
   const panel = await openedOn(LEAD)
   toAll(panel)
   openByName(panel, LEAD)
 
-  expect(panel.panel.page.ui.tab).toBe('overview')
   expect(idsOn(panel).filter(id => id.startsWith('tab ') && id !== 'tab words')).toEqual([
     'tab overview',
     'tab needsYou',
@@ -338,6 +337,8 @@ for (const [kind, id] of [
     for (const a of [HERE, LEAD, SAME_ID]) save(a, emptySession())
     save(WORKER, withSteps(id))
     await reread(panel)
+    paintPage(panel)
+    later(SETTLED_MS)
     const own = pressesOn(panel, pageRow(id))
     expect(own.map(([label]) => label)).toEqual(
       expect.arrayContaining(['Run tests', 'Open guide', 'Open plan.md', 'Copy sign-in', 'Open PR #31']),

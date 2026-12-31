@@ -87,6 +87,10 @@ type Status = { press: LastAction; f: Feedback }
 const isWaiting = (f: Feedback): f is Extract<Feedback, { is: 'working' | 'sending' | 'queued' }> =>
   f.is === 'working' || f.is === 'sending' || f.is === 'queued'
 
+/** Whether the row's message is still on its way to the agent, or the agent's reply to it is. */
+export const isMessageUnderWay = (f: Feedback | null): boolean =>
+  f !== null && (isWaiting(f) || (f.is === 'local' && f.talkOutSince !== undefined))
+
 /**
  * The status a row shows of its presses' own, newest first. The latest open, copy or re-run comes before a message. Then
  * comes a message that failed after a later press, since the person has not been told. A press that is over gives way to

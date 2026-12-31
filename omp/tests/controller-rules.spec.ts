@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { closeItem } from '../../core/domain/ledger-close'
 import { ROW_COPY } from '../../core/view/rows'
 import { PRESS_TIMEOUT_MS, sessionView } from '../../core/view/session-view'
-import { FOLD_QUIET_MS, NO_HOLDS, PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, NO_HOLDS, PRESS_GUARD_MS, SETTLED_MS, TAB_KEPT_MS } from '../../core/view/timing'
 import { DEMO_REPLY_MS, freshUi } from '../../core/view/ui-controller-types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
@@ -14,11 +14,13 @@ import { demoOf, flush, open, sharingUi } from './controller-harness'
 
 const NOT_SENT = { error: 'Not sent: omp is busy', note: null, isUnconfirmed: false } satisfies SettledOutcome
 
-async function openedOn(tab: ShownTab, isAsksEmpty = false): Promise<ShownTab | undefined> {
-  const demo = demoOf(() => 1_700_000_000_000)
+const OPENED_AT = 1_700_000_000_000
+
+async function openedOn(tab: ShownTab, isAsksEmpty = false, leftAt: number | null = null) {
+  const demo = demoOf(() => OPENED_AT)
   const shown: ShownTab[] = []
   const { panel } = open({
-    savedUi: async () => freshUi(OMP_LOOK, tab),
+    savedUi: async () => ({ ...freshUi(OMP_LOOK, tab), leftAt }),
     shown: t => void shown.push(t),
     screen: async (holds, notes) => {
       const screen = await demo.screen(holds, notes)
@@ -37,9 +39,10 @@ test('a panel reopened on another row tab moves to Asks while a row waits there,
   expect(await openedOn('findings', true)).toBe('findings')
 })
 
-test('a panel reopened on the Status page keeps it', async () => {
-  expect(await openedOn('overview')).toBe('overview')
-  expect(await openedOn('overview', true)).toBe('overview')
+test('a panel left on the Status page moves to Asks after a minute while a row waits there, and otherwise keeps it', async () => {
+  expect(await openedOn('overview', false, OPENED_AT - TAB_KEPT_MS)).toBe('needsYou')
+  expect(await openedOn('overview', false, OPENED_AT - TAB_KEPT_MS + 1)).toBe('overview')
+  expect(await openedOn('overview', true, OPENED_AT - TAB_KEPT_MS)).toBe('overview')
 })
 
 test('opening the panel retries unread drafts and the first screen independently', async () => {
@@ -50,7 +53,7 @@ test('opening the panel retries unread drafts and the first screen independently
   const { panel, runFor } = open({
     savedUi: async () => {
       if (savedFails) throw new Error('drafts unavailable')
-      return freshUi(OMP_LOOK, 'overview')
+      return { ...freshUi(OMP_LOOK, 'overview'), leftAt: OPENED_AT }
     },
     screen: (holds, notes) =>
       screenFails ? Promise.reject(new Error('screen unavailable')) : demo.screen(holds, notes),

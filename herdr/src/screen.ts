@@ -73,6 +73,9 @@ const message = (title: string, hint: string | null, isError = false): Screen =>
   message: { title, hint, isError },
 })
 
+/** What a page shows until the look knows which tab it opens on. */
+export const READING_SCREEN = message(READING_TEXT, null)
+
 function noInboxHint(followed: Extract<Followed, { is: 'no-inbox' }>): string {
   if (followed.isCodexOnSharedDaemon) return CODEX_ON_SHARED_DAEMON
   if (followed.program) return `${followed.program} runs here without the inbox.`
