@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
+import { EMPTY_AREA, EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { underId } from './under-line'
 import type { Block } from './blocks'
@@ -11,58 +11,26 @@ import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
 import { resultTintOf } from './paint-title-tint'
 import { controlsOpening, fieldEl } from './paint-field'
-import { fitEl, sizeEl } from './paint-space'
+import { fitEl, sizeEl, springBox } from './paint-space'
 
 /**
- * An empty tab's block, centred across and, at least as tall as the list's room, centred down it too. Its content sits
- * in a box at its measured height, so when the goal's field opens or closes the box glides and the centred content
- * moves with it.
+ * An empty tab's block, with its content in the middle of its area: the list's room, or over the projects a share of it
+ * (`EMPTY_AREA`). The area grows where the content needs more, and glides when the projects come or go or its content
+ * changes height. It is named for the list's room, so in a pane that changes height it takes its own at once.
  */
 export function emptyEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
-  if (b.isAtTop) return topTextEl(b, p, isInert)
+  const key = contentKey(b)
+  const room = p.listRoom ?? 0
+  const least = b.isOverList ? Math.min(room, Math.max(room * EMPTY_AREA.share, EMPTY_AREA.leastPt)) : room
+  const content = p.heights.get(key)
+  const height = content === undefined || p.isAtOnce(key) ? undefined : Math.max(least, content + 2 * END_SPACE)
 
-  return v_flex()
+  return springBox(`area ${b.id} ${room}`, height)
     .items_center()
     .justify_center()
-    .when(p.listRoom !== null, e => e.min_h(p.listRoom ?? 0))
+    .min_h(height === undefined ? least : 0)
     .p(END_SPACE)
-    .child(fitEl(contentKey(b), p, emptyContentEl(b, p, isInert)))
-}
-
-/**
- * An empty tab's text at the start of the list, on the headings' edge, then what sits under it. Over the list of
- * projects its title is the page's heading, on one line, so the list starts at the same place on every tab. Else a title that stands alone is muted. The mark follows the title, in a
- * place kept while it does not run.
- */
-function topTextEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
-  const { t } = p
-  const { empty, titleMark, under } = b
-  const isOverList = b.isOverList === true
-  const isHeading = isOverList || empty.hint !== null
-  const mark = { text: titleMark?.isRunning ? RUNNING_MARK : '', tone: null, isRunning: titleMark?.isRunning === true }
-  const title = div()
-    .min_w(0)
-    .when(!isOverList, e => e.whitespace_normal())
-    .when(isOverList, e => e.truncate())
-    .text_color(isHeading ? t.foreground : t.muted)
-    .when(isHeading, e => e.font_semibold())
-    .when(isOverList, e => e.text_size(HEAD_TEXT).line_height(HEAD_LINE))
-    .child(empty.title)
-  const mutedEl = (text: string) => div().whitespace_normal().text_color(t.muted).child(text)
-
-  return v_flex()
-    .px(p.edge)
-    .gap(INSIDE_GAP)
-    .child(
-      h_flex()
-        .items_start()
-        .gap(CONTROL_GAP)
-        .child(title)
-        .child(div().flex_none().child(markEl(mark, t))),
-    )
-    .when(empty.hint !== null, e => e.child(mutedEl(empty.hint ?? '')))
-    .when(under?.text != null, e => e.child(mutedEl(under?.text ?? '').pt(CONTROL_GAP)))
-    .children(underEls(b, p, isInert))
+    .child(fitEl(key, p, emptyContentEl(b, p, isInert)))
 }
 
 /** The buttons or the field under an empty tab's text, then how their press went. */
@@ -76,8 +44,8 @@ function underEls(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boole
   return [hasFeedback ? fitEl(`controls ${b.id}`, p, controls) : controls, ...feedback]
 }
 
-/** The key an empty tab's content measures under: the block's own at the top of the list. */
-const contentKey = (b: Extract<Block, { kind: 'empty' }>): string => (b.isAtTop ? b.id : `${b.id} content`)
+/** The key an empty tab's content measures under. */
+const contentKey = (b: Extract<Block, { kind: 'empty' }>): string => `${b.id} content`
 
 /**
  * The buttons under an empty tab's text, or the goal's field in their place. The field is measured under one key that
@@ -114,13 +82,13 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
 
   return v_flex()
     .w_full()
-    .when(!b.isAtTop, e => e.items_center())
+    .items_center()
     .child(sizeEl(key, p, fieldBox).w_full())
     .when(buttons.length > 0, e =>
       e.child(
         h_flex()
           .flex_wrap()
-          .when(!b.isAtTop, e => e.justify_center())
+          .justify_center()
           .gap(CONTROL_GAP)
           .pt(CONTROL_GAP)
           .children(buttons.map(x => buttonEl(x, p, isInert))),
@@ -140,7 +108,7 @@ function titleWithMarkEl(title: string, isRunning: boolean, p: Paint): Element {
   return h_flex()
     .w_full()
     .child(div().flex_1().min_w(0))
-    .child(div().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title))
+    .child(div().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).child(title))
     .child(
       div()
         .flex_1()
@@ -159,7 +127,13 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
     .items_center()
     .max_w(EMPTY_STATE_MAX_WIDTH_PT)
     .gap(INSIDE_GAP)
-    .child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold())
+    .child(
+      div()
+        .w_full()
+        .text_size(HEAD_TEXT)
+        .line_height(HEAD_LINE)
+        .child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title)),
+    )
     .when(empty.hint !== null, e => e.child(centred(empty.hint ?? '', t.muted)))
     .when(under?.text != null, e => e.child(centred(under?.text ?? '').pt(CONTROL_GAP)))
     .children(underEls(b, p, isInert))
@@ -183,7 +157,7 @@ function feedbackEls(b: Extract<Block, { kind: 'empty' }>, p: Paint): Element[] 
   return [
     div()
       .id(key)
-      .when(!b.isAtTop, e => e.text_center())
+      .text_center()
       .whitespace_normal()
       .text_color(resultTintOf(b.under?.id ?? b.id, u.line, p) ?? colorOf(p.t, u.line.tone))
       .pt(CONTROL_GAP)

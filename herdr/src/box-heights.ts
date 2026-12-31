@@ -83,7 +83,7 @@ export function contentBoxHeight(
   p: Paint,
 ): number | undefined {
   const isAtOnce = b.kind === 'row' ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id)
-  const atRest = isAtOnce || (b.kind === 'empty' && !b.isAtTop) ? undefined : measured
+  const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
   const isOpeningFromNone = m?.box === 'open' && !isAtOnce && !p.wasLeftOut(b.id)
   const height = m?.box === 'shut' ? 0 : isOpeningFromNone ? (measured ?? 0) : atRest
 

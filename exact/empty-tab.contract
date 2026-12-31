@@ -1,0 +1,46 @@
+use Inbox from "./model.contract"
+use ActionPill from "./action-button.contract"
+use emptyArea, rowLayout, rowSettledEntry from "./motion.contract"
+
+fn isEmptyStatus(inbox: Inbox): bool = not inbox.statusHasGoal and inbox.statusLabel == "" and inbox.statusRows.length == 0 and inbox.statusDetail != ""
+
+fn emptyTitle(inbox: Inbox, tab: string): string = tab == "status" ? (isEmptyStatus(inbox) ? inbox.statusTitle : "") : tab == "prs" ? inbox.prEmptyTitle : tab == "findings" ? inbox.findsEmptyTitle : inbox.asksEmptyTitle
+
+fn emptyHint(inbox: Inbox, tab: string): string = tab == "status" ? inbox.statusDetail : tab == "prs" ? inbox.prEmptyHint : tab == "findings" ? inbox.findsEmptyHint : inbox.asksEmptyHint
+
+// The text of a tab with nothing of its own, in the middle of an area that takes the list's room, or a share of it over
+// the person's projects. The area grows where the text and the goal's buttons, or the field given as children, need more.
+component EmptyTab
+  props
+    inbox: Inbox
+    tab: string
+    room: number
+    // The height of what the page shows over the text.
+    above: number
+    isFieldShown: bool
+    hasLeft: bool
+    pending: bool
+    isSending: bool
+    compact: bool
+    holds: bool
+    reduced: bool
+    onItem: action
+  slot
+  derive title = emptyTitle(inbox, tab)
+  derive hint = emptyHint(inbox, tab)
+  derive error = tab == "status" ? inbox.statusError : ""
+  derive actions = tab == "status" and not isFieldShown ? inbox.statusHeadingActions : []
+  derive isReadOnly = inbox.readOnly or not inbox.connected or isSending
+  view
+    column testId=`empty-area-${tab}` display="flex" align-items="center" justify-content="center" min-height=emptyArea(room, above, inbox.projects.length > 0) padding="12px 24px" box-sizing="border-box"
+      column width="100%" gap=8 align-items="center" animation=rowSettledEntry(reduced, hasLeft) -exact-layout-transition=rowLayout(reduced, holds)
+        if error != ""
+          text error color="tone.needsYou" text-align="center" max-width=360
+        text title role="heading" aria-level=2 font-size="1.15em" font-weight=400 line-height=1.6 color="ink.primary" text-align="center" white-space="pre-line" testId=`empty-${tab}`
+        if hint != ""
+          text hint color="ink.muted" text-align="center" max-width=360
+        if actions.length > 0
+          row gap=8 padding-top=4 flex-wrap="wrap" justify-content="center"
+            for a in actions key=a.action
+              ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and isReadOnly)), held=pending, dimmed=false, testId=`status-empty-${a.action}`, onPress=onItem(a))
+        children

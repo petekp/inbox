@@ -311,7 +311,6 @@ const readingNote = (unread: number): Block => ({
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
   const groups = groupsOf(screen.view, tab, screen.shownSince)
   const { under, projects } = screen
-  const isOverList = projects?.isWhole === true
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
   const unreadSessions = under?.page.unreadSessions ?? 0
@@ -321,9 +320,9 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
     drawn: shown.length,
     hasBlocker: top.length > 0 || under?.isMissingSome === true,
     unreadSessions,
-    isOverList,
+    listsProjects: true,
   })
-  if (empty) return [emptyBlock(tab, empty, null, isOverList ? 'over list' : 'top')]
+  if (empty) return [emptyBlock(tab, empty, null, projects?.isWhole)]
   const mayGetGroup = unreadSessions > 0 && shown.length < groups.length
 
   return [

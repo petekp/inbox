@@ -366,3 +366,37 @@ test("a row fades its title's lower lines as it settles and as Undo brings it ba
     })
   }
 })
+
+test("a project's question fades between its line and its place under the name, and shows in one of them at a time", () => {
+  const listed = (...args: Parameters<typeof fixtures.asks>) =>
+    asks(...args).map(b =>
+      b.kind === 'row' ? { ...b, age: null, lead: { name: `project ${b.id}`, words: 'In the line', label: b.id } } : b,
+    )
+  const [closed, open] = [listed(ALL, 'd11', null, ['d11']), listed(ALL, 'd11')]
+  const moves: Step[][] = [
+    [
+      [0, closed],
+      [0, open, 'input'],
+    ],
+    [
+      [0, open],
+      [0, closed, 'input'],
+    ],
+    [
+      [0, closed],
+      [0, open, 'input'],
+      [120, closed, 'input'],
+    ],
+  ]
+  for (const steps of moves) {
+    const { jumps, cuts, shown } = framesOf(steps, 900)
+    const isOf = (text: string) => (s: (typeof shown)[number]) => s.block === 'd11' && s.text.startsWith(text)
+    const seenAt = (text: string) =>
+      new Set(shown.filter(s => isOf(text)(s) && s.opacity > FAINT_OPACITY && s.share > 0).map(s => s.at))
+    const underName = seenAt('Dismiss a glance')
+
+    expect([jumps, cuts]).toEqual([[], []])
+    expect([...seenAt('In the line')].filter(at => underName.has(at))).toEqual([])
+    expect(new Set(shown.filter(isOf('project d11')).map(s => `${s.top} ${s.opacity}`)).size).toBe(1)
+  }
+})

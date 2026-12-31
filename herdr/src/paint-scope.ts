@@ -154,7 +154,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         : null,
   }
   next.terminal = host.atTerminal.is === 'no-terminal' ? null : host.atTerminal.terminal
-  next.runTimes = [...(runBlocks?.times ?? []), ...(projects?.times ?? [])]
+  next.runTimes = runBlocks?.times ?? []
   const activeTab = isInboxShown ? ui.tab : 'overview'
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
@@ -376,7 +376,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     )
   }
   // Only a page worked out anew centres text in the list's height.
-  const isCentred = moved.blocks.some(b => b.kind === 'empty' && !b.isAtTop)
+  const isCentred = moved.blocks.some(b => b.kind === 'empty')
   const heldUntil = ({ slide }: DrawMemory) => {
     const canWait = isForming && !isCentred && !next.heights.isPageDue && isAtRest()
     const heldAt = Date.now()

@@ -248,19 +248,15 @@ shape HostBanner
   label: string
   disabled: bool
 
-// A project as an empty tab lists it. `line` has the state of each step, `opens` is a session, and `rows` has what waits.
+// A project as an empty tab lists it. `opens` is the session whose own terminal has to answer, `rows` has what waits here, and `isOver` says that nothing waits any more.
 shape ProjectLine
   id: string
   name: string
-  owner: string
   label: string
   words: string
   mark: string
   markColor: string
-  line: string[]
-  isQuiet: bool
-  startsGroup: bool
-  isOneLine: bool
+  isOver: bool
   opens: string
   rows: Row[]
 

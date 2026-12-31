@@ -14,8 +14,7 @@ const isRowHoverable = (b: Block, m: RowMotion | undefined): boolean =>
   b.kind === 'row' && b.isSelectable && m?.state !== 'leaving' && m?.blockSwap?.isOut !== true && !isOpenRow(b)
 
 /**
- * How a block's content box, `box`, draws the highlight of a selected row, of a project on an empty tab, or of a project or
- * session on one line. The highlight is a layer
+ * How a block's content box, `box`, draws the highlight of a selected row, or of a project or session on one line. The highlight is a layer
  * under the row, a box where the row's own fill is (`ROW_FILL`), that fills the content box's height, so it
  * glides with the box. While the block enters or moves, the layer fades as the row does (`fade`), so it never runs ahead
  * of the box when the row's height changes. The layer draws the row's hover too, in place of the highlight, since both
@@ -33,7 +32,7 @@ export function highlightOf(
   fade: (e: Element, id?: string) => Element,
   isSelectionTaken: boolean,
 ): { box: (e: Element) => Element; layers: Element[] } {
-  const isHighlightable = b.kind === 'row' || b.kind === 'work' || b.kind === 'listed'
+  const isHighlightable = b.kind === 'row' || b.kind === 'work'
   const isSelected = isHighlightable && b.isSelected
   const isHeld = isSelected && m?.state !== 'leaving'
   const isGliding = m?.box != null

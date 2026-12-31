@@ -154,8 +154,10 @@ function oneLineTitle(r: RowBlock, sizes: Sizes): ShortTitle {
 /**
  * The form a row's title rests in when the row is not open. A row that settles takes one line at once, and one that
  * Undo brings back keeps it while its settled lines still show (`fromShown`), so the title changes form as its row does.
+ * A project's row shows its title in the project's own line (`lead`) until it opens, so its title takes no height.
  */
 export function shortTitleOf(r: RowBlock, fromShown: RowBlock | null, sizes: Sizes): ShortTitle {
+  if (r.lead) return { text: '', isOneLine: true, isClipped: false, height: 0 }
   const isOneLine = isOneLineRow(r) || (fromShown !== null && isOneLineRow(fromShown))
 
   return isOneLine ? oneLineTitleOf(r, sizes) : cutTitleOf(r, sizes)
