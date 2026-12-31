@@ -276,7 +276,7 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
 // ../core/domain/choices.ts
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+var isChoiceId = (id) => id.startsWith("choice-") && /^choice-[0-9a-f]{1,14}$/.test(id);
 
 // ../core/domain/conversation.ts
 var FENCE = "```";
