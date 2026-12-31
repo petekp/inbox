@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T12:16:42.487Z. 1383318 characters follow.
+// Built at 2026-12-31T15:22:05.265Z. 1390211 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -120,11 +120,8 @@ function words(text) {
   const matches = text.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
   return new Set(matches.map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w !== "" && !STOP_WORDS.has(w)));
 }
-function hasSameWords(a, b) {
-  const x = words(a);
-  const y = words(b);
-  return x.size === y.size && [...x].every((w) => y.has(w));
-}
+var sameWordsKey = (text) => [...words(text)].sort().join(" ");
+var hasSameWords = (a, b) => sameWordsKey(a) === sameWordsKey(b);
 var NUMBER_KINDS = new Set(["pr", "prs", "pull", "request", "issue", "issues", "ticket", "gh"]);
 var VERSION = /^v?\d+(\.\d+)+$/;
 function namesOtherVersion(name, other) {
@@ -1355,6 +1352,7 @@ var PR_WORD_BEFORE = {
   gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})${BEFORE_NUMBER}$`, "i")
 };
 var LIST_JOIN = /^[\s*_)\]]*,?[\s*_(\[]*(?:(?:and|or|then|&)[\s*_(\[]*)?$/i;
+var PR_SIGN = /[#!]|\/pull\/|\/merge_requests\//;
 function namedPrs(text, known, repo) {
   return uniqueRefs(mentionedPrs(text, known, repo).map((m) => m.ref));
 }
@@ -1362,6 +1360,8 @@ function uniqueRefs(refs) {
   return [...new Map(refs.map((ref) => [ref.toLowerCase(), ref])).values()];
 }
 function mentionedPrs(text, known, repo) {
+  if (!PR_SIGN.test(text))
+    return [];
   const links = prLinks(text).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
   const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
   const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
@@ -1748,11 +1748,12 @@ function shortHash(text) {
 
 // ../core/domain/choices.ts
 var choiceId = ({ at, what }) => `choice-${shortHash(`${at} ${what}`)}`;
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+var isChoiceId = (id) => id.startsWith("choice-") && /^choice-[0-9a-f]{1,14}$/.test(id);
 var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
 function standingChoices(decided) {
-  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
-  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
+  const lastOf = new Map(decided.map((d) => [sameWordsKey(d.what), d]));
+  const last = new Set(lastOf.values());
+  return decided.filter((d) => last.has(d)).slice(-DECIDED_KEPT);
 }
 function shownChoices(decided, held) {
   const standing = standingChoices(decided);
@@ -1957,9 +1958,10 @@ function withNeedsOnWork(o) {
   };
 }
 function notInYet(o) {
-  const subjects = o.subjects.filter((s) => s.into === null);
-  const milestones = o.milestones.filter((m) => !isNeedOnWork(o, m));
-  return [...subjects, ...milestones].flatMap(({ id, name, status, stillNeeds }) => status === "done" && stillNeeds ? [{ id, name, stillNeeds }] : []);
+  const isUnmet = (w) => w.status === "done" && Boolean(w.stillNeeds);
+  const subjects = o.subjects.filter((s) => isUnmet(s) && s.into === null);
+  const milestones = o.milestones.filter((m) => isUnmet(m) && !isNeedOnWork(o, m));
+  return [...subjects, ...milestones].map(({ id, name, stillNeeds = "" }) => ({ id, name, stillNeeds }));
 }
 
 // ../core/domain/status-goal-ops.ts
@@ -4288,6 +4290,8 @@ var MERGE_ORDER_ID = "pr:merge-order";
 var PR_ROW = /^pr:(\S+[#!]\d+)$/;
 var PART_ROW = /^(\S+[#!]\d+) (thread|check) (.+)$/s;
 function prRowOf(id) {
+  if (!id.includes("#") && !id.includes("!"))
+    return null;
   const own = PR_ROW.exec(id)?.[1];
   if (own !== undefined)
     return { ref: own };
@@ -5633,8 +5637,8 @@ function linksOf(work, targets, waitsOn = []) {
 }
 function subjectLinksOf(x, isHeld, targets, waitsOn) {
   const isWaiting = x.status === "waits-on-other" || isHeld;
-  const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
-  const holding = isWaiting ? waitsOn : waitsOn.filter((ref) => !drafts.has(ref.toLowerCase()));
+  const isDraft = (ref) => targets.prs.some((pr) => pr.isDraft && pr.ref.toLowerCase() === ref.toLowerCase());
+  const holding = isWaiting ? waitsOn : waitsOn.filter((ref) => !isDraft(ref));
   return linksOf(x, targets, holding);
 }
 var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
@@ -5796,30 +5800,45 @@ function partRows(shown, c, depth) {
   return rows;
 }
 
+// ../core/view/work-index.ts
+function byKey(all, keyOf) {
+  const groups = new Map;
+  for (const one of all) {
+    const key = keyOf(one);
+    if (key == null)
+      continue;
+    const group = groups.get(key);
+    if (group === undefined)
+      groups.set(key, [one]);
+    else
+      group.push(one);
+  }
+  return groups;
+}
+var servingWork = (o) => byKey(o.subjects, (x) => o.serves[x.id]);
+
 // ../core/view/status-milestone-mark.ts
-var servingOf = (m, o) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
-var isChildWorkingFor = (m, o) => {
-  const serving = servingOf(m, o);
-  return o.children.some((c) => isChildWorking(c) && serving.some((x) => x.id === c.subjectId));
-};
-function withStatusOfWork(m, o) {
+var servingOf = (m, work) => (work.get(m.id) ?? []).filter((x) => x.into === null);
+var isChildWorkingFor = (serving, o) => o.children.some((c) => isChildWorking(c) && serving.some((x) => x.id === c.subjectId));
+function withStatusOfWork(m, o, work = servingWork(o)) {
   if (!isOpen(m))
     return m;
-  const openWork = servingOf(m, o).filter(isOpen);
+  const serving = servingOf(m, work);
+  const openWork = serving.filter(isOpen);
   const isWaiting = (x) => x.status === "waits-on-other";
-  const isAnyWorking = isChildWorkingFor(m, o) || openWork.some((x) => x.status === "working");
+  const isAnyWorking = isChildWorkingFor(serving, o) || openWork.some((x) => x.status === "working");
   const isEveryWaiting = openWork.length > 0 && openWork.every(isWaiting);
   const hasStartedByWaiting = m.status === "queued" && openWork.some(isWaiting);
   if (isAnyWorking)
     return { ...m, status: "working" };
   return isEveryWaiting || hasStartedByWaiting ? { ...m, status: "waits-on-other" } : m;
 }
-function isWorkRunningFor(m, o, items, isTurnRunning) {
-  const serving = servingOf(m, o);
+function isWorkRunningFor(m, o, items, isTurnRunning, work) {
+  const serving = servingOf(m, work);
   const isHeld = (id) => items.some((i) => o.askSubjects[i.id]?.includes(id));
   const isWorkFree = serving.some((x) => x.status === "working" && !isHeld(x.id));
   const isOnlyMilestoneFree = !serving.some(isOpen) && ![m.id, ...serving.map((x) => x.id)].some(isHeld);
-  return isChildWorkingFor(m, o) || isTurnRunning && (isWorkFree || isOnlyMilestoneFree);
+  return isChildWorkingFor(serving, o) || isTurnRunning && (isWorkFree || isOnlyMilestoneFree);
 }
 
 // ../core/view/status-path.ts
@@ -5877,8 +5896,8 @@ function askSettingMark(holds) {
   return setter ? { id: setter.id, kind: setter.kind } : null;
 }
 var asksLinkedTo = (items, links, id) => items.filter((i) => links[i.id]?.includes(id));
-function workCountText(m, o) {
-  const work = o.subjects.filter((s) => s.status !== "dropped" && o.serves[s.id] === m.id);
+function workCountText(m, serving) {
+  const work = serving.filter((s) => s.status !== "dropped");
   const done = work.filter((s) => s.status === "done").length;
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
@@ -5889,18 +5908,20 @@ function heldWorkOf(o, askId) {
   if (!o || !links?.length)
     return [];
   const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones.filter(isOpen) : [];
-  const targets = [...o.subjects.filter((s) => s.into === null && isOpen(s)), ...milestones];
-  const direct = links.flatMap((id) => targets.filter((work) => work.id === id));
+  const direct = links.flatMap((id) => [
+    ...o.subjects.filter((s) => s.id === id && s.into === null && isOpen(s)),
+    ...milestones.filter((m) => m.id === id)
+  ]);
   if (direct.length)
     return direct;
   const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
   return owner ? [owner] : [];
 }
-function milestoneRow(step, o, items, heldWork, isTurnRunning) {
+function milestoneRow(step, o, items, heldWork, isTurnRunning, work) {
   const m = step.milestone;
+  const serving = work.get(m.id) ?? [];
   const isOpen2 = isOpen(m);
-  const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
-  const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
+  const openServing = new Set(serving.filter(isOpen).map((s) => s.id));
   const holds = items.filter((i) => reachesMilestone(o, o.askSubjects[i.id] ?? [], m.id));
   const isHeld = isOpen2 && holds.length > 0;
   const ownHolds = holds.filter((i) => {
@@ -5908,7 +5929,7 @@ function milestoneRow(step, o, items, heldWork, isTurnRunning) {
     return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
   });
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
-  const isIdle = m.status === "working" && !isWorkRunningFor(m, o, items, isTurnRunning);
+  const isIdle = m.status === "working" && !isWorkRunningFor(m, o, items, isTurnRunning, work);
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
   return {
     id: m.id,
@@ -5920,7 +5941,7 @@ function milestoneRow(step, o, items, heldWork, isTurnRunning) {
     startsLater: step.startsLater,
     isBold: isOpen2,
     isMuted: step.place === "later" || step.place === "dropped" || step.place === "done",
-    text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
+    text: textBeyondName(m.name, m.text) ?? workCountText(m, serving),
     was: isChanged ? m.was : null,
     rows: isHeld ? askRows(m.id, askSettingMark(ownHolds), items, 1, null) : [],
     subject: null
@@ -5931,7 +5952,8 @@ function goalPage(o, items, isTurnRunning) {
   if (o === null || g === null)
     return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
-  const drawn = o.milestones.map((m) => withStatusOfWork(m, o));
+  const work = servingWork(o);
+  const drawn = o.milestones.map((m) => withStatusOfWork(m, o, work));
   const kept = drawn.filter((m) => m.status !== "dropped");
   const isDropUnseen = (m) => {
     const seenAt = workSeenAt(o, m.id);
@@ -5943,7 +5965,7 @@ function goalPage(o, items, isTurnRunning) {
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
   const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown, isSetByAgent(o)).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown, isSetByAgent(o)).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning, work));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -7156,9 +7178,14 @@ function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
   const goalParts = goalPage(o, s.ledger.items, isTurnRunning);
   const finishedMilestones = (goalParts.goal?.milestones ?? []).filter(isFinishedMilestone);
   const openMilestones = (goalParts.goal?.milestones ?? []).filter((m) => !isFinishedMilestone(m));
+  const openMilestoneIds = new Set(openMilestones.map((m) => m.id));
+  const finishedMilestoneIds = new Set(finishedMilestones.map((m) => m.id));
   const servedBy = (x) => o?.goal ? o.serves[x.id] : undefined;
-  const milestoneOf = (x) => openMilestones.find((m) => m.id === servedBy(x))?.id ?? null;
-  const servesFinished = (x) => finishedMilestones.some((m) => m.id === servedBy(x));
+  const milestoneOf = (x) => {
+    const id = servedBy(x);
+    return id !== undefined && openMilestoneIds.has(id) ? id : null;
+  };
+  const servesFinished = (x) => finishedMilestoneIds.has(servedBy(x) ?? "");
   const isGoalOpen = goalParts.goal !== null && !goalParts.goal.isMet;
   const isGoalWork = (holder) => isGoalOpen || holder !== undefined && (milestoneOf(holder) !== null || !isOpen(holder) && servesFinished(holder));
   const isOutsideGoal = (holder) => {
@@ -7310,8 +7337,9 @@ var cancelReply = (id) => ({
 var oneLine2 = (words) => words.replace(/\s+/g, " ").trim();
 var isReplySent = (last, now) => last.delivery?.state !== "failed" && pendingDeliveryAt(last, now) === null;
 function repliedChoices(lastActions, now, rows) {
-  const replied = Object.entries(lastActions).flatMap(([id, last]) => isReplySent(last, now) && last.isResultSeen === true ? [] : [id]);
-  return new Set([...rows, ...replied].filter(isChoiceId));
+  const isSettled = (last) => isReplySent(last, now) && last.isResultSeen === true;
+  const replied = Object.entries(lastActions).flatMap(([id, last]) => isChoiceId(id) && !isSettled(last) ? [id] : []);
+  return new Set([...[...rows].filter(isChoiceId), ...replied]);
 }
 function choiceReply(id, { lastActions, sent }, now) {
   const last = lastActions[id];
@@ -8093,38 +8121,66 @@ function savedAnswer(saved) {
 }
 
 // ../core/view/steps-holds.ts
-var servingOf2 = (o, m) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
-var linksOfWork = (x, { o, items, targets }) => subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id));
-var openPrsOf = (x, { o, targets }) => linksOf({ name: "", text: "" }, { ...targets, endedPrs: [] }, prsHolding(o, x.id));
-function stepLinks(m, work) {
-  const { o, targets } = work;
-  const serving = servingOf2(o, m);
-  const all = [
-    ...linksOf(m, targets, prsHolding(o, m.id)),
-    ...serving.filter(isOpen).flatMap((x) => linksOfWork(x, work)),
-    ...serving.filter((x) => x.status === "done").flatMap((x) => openPrsOf(x, work))
-  ];
-  return all.filter((link, n) => all.findIndex((other) => other.to.id === link.to.id) === n);
+function keptForEach(linksOf) {
+  const kept = new Map;
+  return (one) => {
+    const links = kept.get(one) ?? linksOf(one);
+    kept.set(one, links);
+    return links;
+  };
+}
+function workOf(source) {
+  const { o, items, targets } = source;
+  const serving = byKey(o.subjects, (x) => x.into === null ? o.serves[x.id] : null);
+  const children = byKey(o.children, (c) => c.subjectId);
+  const servingOf = (m) => serving.get(m.id) ?? [];
+  const linksOfWork = keptForEach((x) => subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id)));
+  const openPrs = { ...targets, endedPrs: [], findings: [] };
+  const openPrsOf = (x) => {
+    const holding = prsHolding(o, x.id);
+    return holding.length === 0 ? [] : linksOf({ name: "", text: "" }, openPrs, holding);
+  };
+  const stepLinksOf = keptForEach((m) => {
+    const work = servingOf(m);
+    const all = [
+      ...linksOf(m, targets, prsHolding(o, m.id)),
+      ...work.filter(isOpen).flatMap(linksOfWork),
+      ...work.filter((x) => x.status === "done").flatMap(openPrsOf)
+    ];
+    const byTarget = new Map;
+    for (const link of all)
+      if (!byTarget.has(link.to.id))
+        byTarget.set(link.to.id, link);
+    return [...byTarget.values()];
+  });
+  return {
+    ...source,
+    servingOf,
+    childrenOf: (x) => children.get(x.id) ?? [],
+    linksOf: linksOfWork,
+    stepLinksOf
+  };
 }
 function waitingWorkOf(m, work) {
   const { o, items } = work;
   const isPr = (link) => link.to.tab === "prs";
-  return servingOf2(o, m).filter((x) => {
+  return work.servingOf(m).filter((x) => {
     const isWaiting = isOpen(x) && x.status === "waits-on-other";
     const isSaidByAsk = asksLinkedTo(items, o.askSubjects, x.id).length > 0;
-    return isWaiting && !isSaidByAsk && !linksOfWork(x, work).some(isPr);
+    return isWaiting && !isSaidByAsk && !work.linksOf(x).some(isPr);
   });
 }
 var isAskJustClosed = (m, { o, items }) => isHeldByAsk(o, m, o.askSubjects, (ask) => !items.some((i) => i.id === ask));
 var stepName = (m) => stepOf(m)?.work ?? m.name;
 var isNamedLikeStep = (m, x) => textBeyondName(m.name, x.name) === null;
 function holdText(openSteps, work) {
+  const serving = servingWork(work.o);
   for (const m of openSteps) {
-    const hasPr = stepLinks(m, work).some((link) => link.to.tab === "prs");
+    const hasPr = work.stepLinksOf(m).some((link) => link.to.tab === "prs");
     const isWaitNamed = waitingWorkOf(m, work).some((x) => !isNamedLikeStep(m, x));
     if (hasPr || isWaitNamed)
       return null;
-    if (withStatusOfWork(m, work.o).status === "waits-on-other")
+    if (withStatusOfWork(m, work.o, serving).status === "waits-on-other")
       return `“${stepName(m)}” waits on someone else.`;
   }
   return null;
@@ -8366,37 +8422,41 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
   const stepIds = new Set(openSteps.map((m) => m.id));
   const servesStep = (x) => stepIds.has(o.serves[x.id] ?? "");
   const open = o.subjects.filter((x) => x.into === null && isOpen(x) && !servesStep(x)).sort((x, y) => y.changedAt - x.changedAt);
-  const live = o.children.filter((c) => isChildRunning(c, now) && c.delegateState !== "finished");
-  const isRunning = (x) => x.status === "working" || childrenOf(live, x).some(isChildWorking);
+  const isLive = (c) => isChildRunning(c, now) && c.delegateState !== "finished";
+  const hasWorkingChild = (x) => work.childrenOf(x).some((c) => isChildWorking(c) && isLive(c));
+  const isRunning = (x) => x.status === "working" || hasWorkingChild(x);
   const ctx = {
     isNew: () => false,
     isHeld: () => false,
     holdKindsOf: () => [],
     askSettingMarkOf: () => null,
     items,
-    linksOf: (x) => findingLinks(linksOfWork(x, work)),
+    linksOf: (x) => findingLinks(work.linksOf(x)),
     milestoneLinksOf: () => [],
     running: [],
     isFinishedApart: true,
     isTurnRunning,
     now
   };
-  const prsOf = (id) => open.filter((x) => x.id === id).flatMap((x) => prLinesOf(id, linksOfWork(x, work)));
+  const openById = new Map(open.map((x) => [x.id, x]));
   const rowsOf = (subjects) => partRows(subjects, ctx, 0).map((r) => {
-    if (r.kind !== "subject")
+    const x = r.kind === "subject" ? openById.get(r.id) : undefined;
+    if (r.kind !== "subject" || x === undefined)
       return r;
-    const prs = prsOf(r.id);
+    const prs = prLinesOf(r.id, work.linksOf(x));
     return {
       ...r,
-      isRunning: r.isRunning || live.some((c) => c.subjectId === r.id && isChildWorking(c)),
+      isRunning: r.isRunning || hasWorkingChild(x),
       text: textBesidePrs(r.text, prs),
       prs
     };
   });
   const holderOf = (c) => o.subjects.find((x) => x.id === c.subjectId);
-  const loose = live.filter((c) => {
+  const loose = o.children.filter((c) => {
+    if (!isChildWorking(c) || !isLive(c))
+      return false;
     const holder = holderOf(c);
-    return isChildWorking(c) && (holder === undefined || !isOpen(holder) && !servesStep(holder));
+    return holder === undefined || !isOpen(holder) && !servesStep(holder);
   });
   const running = open.filter(isRunning);
   const isShownByAsk = (x) => listedAsks.some((i) => (o.askSubjects[i.id] ?? []).includes(x.id));
@@ -10732,9 +10792,12 @@ var NOT_IN_GOAL_TEXT = "Not part of this goal";
 var NOT_IN_TEXT = "Built, not in use yet";
 var oneLine4 = (text) => text.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
-  const byId = new Map(o.subjects.map((x) => [x.id, x]));
+  const merged = o.subjects.filter((x) => x.into !== null);
+  if (merged.length === 0)
+    return o;
+  const intoOf = new Map(merged.map((x) => [x.id, x.into]));
   const keptOf = (id, passed = []) => {
-    const into = byId.get(id)?.into ?? null;
+    const into = intoOf.get(id) ?? null;
     return into === null || passed.includes(into) ? id : keptOf(into, [...passed, id]);
   };
   return { ...o, children: o.children.map((c) => c.subjectId === null ? c : { ...c, subjectId: keptOf(c.subjectId) }) };
@@ -10771,7 +10834,7 @@ function canStart(row, { milestones }) {
 function stepRow(row, m, waits, work, awaySince) {
   const { o, now } = work;
   const { asks, needs } = waits;
-  const children = servingOf2(o, m).flatMap((x) => childrenOf(o.children, x));
+  const children = work.servingOf(m).flatMap(work.childrenOf);
   const waiting = children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
   const waitingWork = waitingWorkOf(m, work);
   const namedLikeStep = waitingWork.find((x) => isNamedLikeStep(m, x));
@@ -10783,7 +10846,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const isHeld = asks.length + needs.length + waiting.length > 0;
   const line = stepOf(m);
   const name = stepName(m);
-  const links = stepLinks(m, work);
+  const links = work.stepLinksOf(m);
   const prs = prLinesOf(m.id, links);
   const text = textBeyondName(name, line?.next) ?? textBeyondName(name, row.text) ?? textBeyondName(name, namedLikeStep?.text);
   const owner = stepOwner(line?.who ?? [], {
@@ -10886,7 +10949,7 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   const isTurnRunning = s.presence.isTurnRunning && isTurnKnown;
   const { goal } = goalPage(saved, items, isTurnRunning);
   const isGoalOpen = goal !== null && !goal.isMet;
-  const work = { o, items, now, targets, isTurnRunning };
+  const work = workOf({ o, items, now, targets, isTurnRunning });
   const { lastActions, sent } = s;
   const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) };
   const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies);
@@ -11072,8 +11135,22 @@ function handOffOn(ref, rowId, action) {
   const move = PR_ROW_MOVES.find((m) => m === action);
   return move !== undefined && rowId === prMarkId(ref) ? { action: move, ref } : null;
 }
-function moveStillOut(pr, presses) {
-  const outs = Object.entries(presses.lastActions).flatMap(([rowId, last]) => pressesOf(last).flatMap(({ action, at }) => {
+function pressedPrRows(lastActions) {
+  const rowsOf = new Map;
+  for (const [rowId, last] of Object.entries(lastActions)) {
+    const ref = prRowOf(rowId)?.ref;
+    if (ref === undefined)
+      continue;
+    const rows = rowsOf.get(ref);
+    if (rows === undefined)
+      rowsOf.set(ref, [[rowId, last]]);
+    else
+      rows.push([rowId, last]);
+  }
+  return rowsOf;
+}
+function moveStillOut(pr, { presses, pressedRows }) {
+  const outs = (pressedRows.get(pr.ref) ?? []).flatMap(([rowId, last]) => pressesOf(last).flatMap(({ action, at }) => {
     const press = handOffOn(pr.ref, rowId, action);
     const isOut = press !== null && lastPressOf(presses, rowId, pr.fetchedAt).out.includes(action);
     return isOut ? [{ press, at }] : [];
@@ -11089,7 +11166,7 @@ function moveOf(pr, on) {
   const moves = movesOf3(pr, on);
   const isFailed = ({ press }) => isLinePress(press) && pressNote(pr, press, presses) !== null;
   const isNew = ({ press }) => !pressesOf(presses.lastActions[pressRowId(press)]).some((p) => p.action === press.action);
-  const out = moves.find((a) => a.isOut) ?? moveStillOut(pr, presses);
+  const out = moves.find((a) => a.isOut) ?? moveStillOut(pr, on);
   return out ?? moves.find(isFailed) ?? moves.find(isNew) ?? moves[0];
 }
 function keyOf(move, presses) {
@@ -11175,6 +11252,7 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
   const { tracked, repo } = sessionPrs(s);
   const isSent = threadSentIn(lastActions);
   const presses = { lastActions, turns, now };
+  const pressedRows = pressedPrRows(lastActions);
   const openPrs = openPrViews(prs.drawn);
   return {
     prs: openPrs.filter((pr) => pr.state === "OPEN").map((pr) => ({
@@ -11183,7 +11261,7 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
       number: pr.number,
       title: pr.title,
       isDraft: pr.isDraft,
-      ...prLineOf(pr, { sync: prSyncOf(sync, pr.ref), isSent, presses }),
+      ...prLineOf(pr, { sync: prSyncOf(sync, pr.ref), isSent, presses, pressedRows }),
       isOnTab: true
     })),
     endedPrs: endedLinkedPrs(s).map((pr) => ({
@@ -16121,6 +16199,11 @@ function drawCoordinatorRows(o, rootKey, tab) {
   };
 }
 var teamUnder = (under, children) => teamOf(under.page, children, under.host, under.terminals, under.isMissingSome);
+function stepsUnder({ view, session, now, under, keepSteps }, holds) {
+  const team = () => teamUnder(under, session.ledger.overview?.children ?? []);
+  const build = (team) => coordinatorSteps(view, session, now, team, holds);
+  return keepSteps?.(under, team, build) ?? build(team());
+}
 function runPrs(under, ownRefs) {
   const own = new Set(ownRefs.map((ref) => ref.toLowerCase()));
   return under?.prs.filter((pr) => !own.has(pr.ref)) ?? [];
@@ -17345,11 +17428,8 @@ function tabBlocks(screen, ui) {
   const blocks = withProjects(tabListBlocks(screen, ui), screen.projects ?? null);
   return [...pressReadingBlocks(screen.pressReading), ...screen.under?.notices ?? [], ...blocks];
 }
-function withTeamSteps({ view, session, now, under }, holds) {
-  if (under === null)
-    return view;
-  const team = teamUnder(under, session.ledger.overview?.children ?? []);
-  return { ...view, steps: coordinatorSteps(view, session, now, team, holds) };
+function withTeamSteps({ under, ...screen }, holds) {
+  return under === null ? screen.view : { ...screen.view, steps: stepsUnder({ ...screen, under }, holds) };
 }
 function statusViewOf(screen, holds) {
   const view = withTeamSteps(screen, holds);
@@ -17694,7 +17774,8 @@ function screenOf(followed, read, ui, o) {
     session: withReadShown(read, o.queue.shown).session,
     under,
     projects: o.projects ?? null,
-    named: o.named
+    named: o.named,
+    keepSteps: o.keepSteps ?? null
   };
   const parts = chrome(screen, ui.tab);
   return {
@@ -17724,7 +17805,8 @@ function screenAt(look, read, ui, sessionView, now) {
     unreachable: look.page.unreachable,
     under: look.under,
     projects: look.projects,
-    named: look.named
+    named: look.named,
+    keepSteps: (sessionView && look.page.viewCache?.stepsKeeper(sessionView, now)) ?? null
   };
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) });
   const shownUi = look.isCursorElsewhere ? { ...lookUi, selected: null } : lookUi;
@@ -23213,6 +23295,7 @@ function builtView(entry, read, presses) {
 }
 
 // src/ages.ts
+var CURRENT_MS = 60000;
 var DAY_MS3 = 24 * 60 * 60000;
 var wholeDays = (ms) => Math.floor(ms / DAY_MS3);
 var isPrReadOld = (ms) => ms >= PR_FRESH_MS;
@@ -23239,6 +23322,76 @@ function agesOf({ ledger, stop }, view) {
 }
 var hasAgeTurned = (s, view, since, now) => agesOf(s, view).some(([read, times]) => times.some((at) => at != null && read(now - at) !== read(since - at)));
 var hasRowAgeTurned = (times, since, now) => times.some((at) => ago(now - at) !== ago(since - at));
+function limitsOf(s, end) {
+  const { back, awayNote } = s.presence;
+  const { children = [], subjects = [], milestones = [], look = null } = s.ledger.overview ?? {};
+  const leftAt = leftAtOf(s)?.at;
+  const calls = [back?.note?.call, awayNote?.call].flatMap((call) => call?.askedAt ?? []);
+  const cameBackAts = [back?.endedAt, look?.startedAt].flatMap((at) => at ?? []);
+  const presses = Object.values(s.lastActions).flatMap(pressesOf);
+  const savedAts = [...presses.map((p) => p.at), ...[...subjects, ...milestones].map((x) => x.changedAt)];
+  const cancelEndsAts = presses.flatMap(({ delivery }) => delivery?.state === "held" ? delivery.until : []);
+  return [
+    startOfDay(end),
+    ...cancelEndsAts,
+    ...savedAts,
+    ...cameBackAts,
+    ...children.flatMap((c) => [c.startedAt, c.endedAt ?? []].flat()),
+    ...leftAt === undefined ? [] : [leftAt, leftAt + AWAY_MS],
+    ...[...calls, ...cameBackAts].map((at) => at + AWAY_CALL_LIMIT_MS),
+    ...calls.map((at) => at + AWAY_CALL_EVERY_MS)
+  ];
+}
+function turnsAt(read, at, since, end) {
+  const isTurned = (now) => read(now - at) !== read(since - at);
+  if (!isTurned(end))
+    return end;
+  let held = since;
+  let turned = end;
+  while (turned - held > 1) {
+    const middle = Math.floor((held + turned) / 2);
+    if (isTurned(middle))
+      turned = middle;
+    else
+      held = middle;
+  }
+  return turned;
+}
+function currentUntil(s, view, builtAt) {
+  const latest = builtAt + CURRENT_MS;
+  let until = Math.min(latest, ...limitsOf(s, latest).filter((at) => at > builtAt));
+  for (const [read, times] of agesOf(s, view))
+    for (const at of times)
+      if (at != null)
+        until = turnsAt(read, at, builtAt, until);
+  return until;
+}
+
+// src/kept-steps.ts
+var keyOf4 = (team) => JSON.stringify([{ ...team, names: [...team.names], ownLeads: [...team.ownLeads] }]);
+
+class KeptSteps {
+  kept = null;
+  dueUnder(view, now) {
+    const { kept } = this;
+    return kept !== null && (kept.view !== view || now >= kept.until) ? kept.under : null;
+  }
+  keeperFor({ view, readShown, currentUntil: viewUntil }, now) {
+    return (under, teamOf, build) => {
+      const kept = this.kept?.view === view && now < this.kept.until ? this.kept : null;
+      if (kept?.under === under)
+        return kept.steps;
+      const team = teamOf();
+      const key = keyOf4(team);
+      const isTeamSame = kept?.team === key;
+      const steps = isTeamSame ? kept.steps : build(team);
+      const untilNow = () => now < viewUntil ? viewUntil : currentUntil(readShown.session, view, now);
+      const until = isTeamSame ? kept.until : untilNow();
+      this.kept = { view, until, under, team: key, steps };
+      return steps;
+    };
+  }
+}
 
 // src/own-step.ts
 async function ownStep(work, clock) {
@@ -23355,6 +23508,7 @@ class ViewCache {
   kept = null;
   started = null;
   tries = new CutTries;
+  steps = new KeptSteps;
   isAged = false;
   isUnused = false;
   timer = null;
@@ -23370,6 +23524,11 @@ class ViewCache {
     if (kept !== null && this.timer === null)
       this.wakeAt(kept.until, now, cx);
     return kept?.view ?? null;
+  }
+  stepsKeeper(view, now) {
+    const s = this.shown();
+    const kept = s && this.current(s, now);
+    return kept?.view === view ? this.steps.keeperFor(kept, now) : null;
   }
   keptView(s) {
     return this.keptFor(s, Date.now())?.view ?? null;
@@ -23391,13 +23550,22 @@ class ViewCache {
   buildPart(cx) {
     const s = this.shown();
     const now = Date.now();
-    const isBuilt = s !== null && !this.isAged && this.current(s, now) !== null;
-    if (s === null || isBuilt || !this.tries.isDue(s.read, now))
+    if (s === null)
+      return false;
+    const built = this.isAged ? null : this.current(s, now);
+    const dueUnder = built !== null && s.ui.tab === "overview" ? this.steps.dueUnder(built.view, now) : null;
+    const isBuilt = built !== null && dueUnder === null;
+    if (isBuilt || !this.tries.isDue(s.read, now))
       return false;
     this.tries.cutOff(s.read, now);
     this.wakeAt(this.tries.dueAt(s.read), now, cx);
     const { started } = this;
-    if (started === null || !isFor(started, s, now))
+    if (built !== null && dueUnder !== null) {
+      const { view, readShown, ui } = built;
+      const keepSteps = this.steps.keeperFor(built, now);
+      stepsUnder({ view, session: readShown.session, now, under: dueUnder, keepSteps }, holdsOf(ui, now));
+      this.wakeAt(built.until, now, cx);
+    } else if (started === null || !isFor(started, s, now))
       this.started = start(s, now);
     else {
       this.keep(started, drawableReadView(started.read, started.undrawable), started.now);
@@ -23466,7 +23634,8 @@ class ViewCache {
       readShown,
       inputsKey,
       view,
-      until: readWakeAt(ui, view, now) ?? Infinity
+      until: readWakeAt(ui, view, now) ?? Infinity,
+      currentUntil: currentUntil(readShown.session, view, now)
     };
     this.started = null;
     this.isAged = false;
@@ -24523,9 +24692,17 @@ async function readSessionFile(read, path, sleep, parse = readSession) {
 
 // src/place.ts
 var WINDOWS_MACHINE = { is: "unsupported" };
+var nothingKept = () => ({ readable: null, tries: new CutTries });
 var UNCHANGED = { is: "unchanged" };
 var fileOf2 = new WeakMap;
 var fileNameOf = (read) => (read && fileOf2.get(read)) ?? null;
+function readAgain(last, file) {
+  if (last?.is !== "read" || fileNameOf(last) !== file)
+    return null;
+  const read = { ...last };
+  fileOf2.set(read, file);
+  return read;
+}
 async function parsed(text, file, clock, tries) {
   const cut = tries.onCutIfDue(file, Date.now());
   if (!cut)
@@ -24556,13 +24733,16 @@ function placesOn(calls, local, ioOn) {
     machine: null,
     io: local,
     appHome: calls.appHome,
-    async read(sessionId, clock, held = () => null, tries = new CutTries) {
+    async read(sessionId, clock, held = () => null, kept = nothingKept()) {
       const parse = async (text) => {
         if (text === null)
           return readSession(null);
         if (text === fileNameOf(held()))
           return UNCHANGED;
-        const read = await parsed(text, text, clock, tries);
+        const again = readAgain(kept.readable, text);
+        if (again !== null)
+          return again;
+        const read = await parsed(text, text, clock, kept.tries);
         if (read.is !== "unchanged")
           fileOf2.set(read, text);
         return read;
@@ -24594,7 +24774,7 @@ function placesOn(calls, local, ioOn) {
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, held = () => null, tries = new CutTries) {
+      async read(sessionId, clock, held = () => null, kept = nothingKept()) {
         if (labelledHome !== null && isWindowsPath(labelledHome))
           return WINDOWS_MACHINE;
         const home = await homeOf(clock);
@@ -24605,15 +24785,18 @@ function placesOn(calls, local, ioOn) {
         if (typeof summed === "string")
           return { is: "unreachable", why: summed };
         const sum = summed.code === 0 ? summed.stdout.split(" ").slice(0, 2).join(" ") : "";
-        if (sum !== "" && (sum === fileNameOf(held()) || !tries.isDue(sum, Date.now())))
+        if (sum !== "" && (sum === fileNameOf(held()) || !kept.tries.isDue(sum, Date.now())))
           return UNCHANGED;
+        const again = readAgain(kept.readable, sum);
+        if (again !== null)
+          return again;
         let failure = null;
         const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS2, clock).catch((e) => {
           if (!isTooLargeError(e))
             failure = String(e);
           throw e;
         });
-        const parse = async (text) => text === null ? readSession(null) : parsed(text, sum || text, clock, tries);
+        const parse = async (text) => text === null ? readSession(null) : parsed(text, sum || text, clock, kept.tries);
         const read = await readSessionFile(readText, path, (ms) => clock.sleep(ms), parse);
         const isUnreadableThere = summed.code === CKSUM_READ_FAILED;
         if (failure !== null && !isUnreadableThere)
@@ -24953,13 +25136,14 @@ class TypedFiles {
 }
 
 // src/session-store.ts
-var NO_VIEW = { readable: null, view: null, viewEndsAt: null };
+var NO_VIEW = { readable: null, view: null, viewedAt: 0, viewEndsAt: null };
 
 class StoredSession {
   machine;
   held = { read: null, unreachable: null };
   readable = null;
   view = null;
+  viewedAt = 0;
   viewEndsAt = null;
   heldChanges = 0;
   revision = 0;
@@ -24990,6 +25174,8 @@ class StoredSession {
       keep(got);
     else if (isHeldAlready())
       keep(UNCHANGED);
+    else if (this.isViewCurrent(file))
+      keep(got, { readable: got });
     else
       await this.buildView(got, this.tries, clock, isCurrent, (viewed) => isHeldAlready() ? keep(UNCHANGED) : keep(got, viewed));
     const { readable, viewEndsAt } = this;
@@ -25000,6 +25186,14 @@ class StoredSession {
       Object.assign(this, viewed);
       this.revision++;
     });
+  }
+  isViewCurrent(file) {
+    const { readable, view, viewedAt, viewEndsAt } = this;
+    const now = Date.now();
+    if (file === null || readable === null || view === null || fileNameOf(readable) !== file)
+      return false;
+    const isViewOver = viewEndsAt !== null && viewEndsAt <= now;
+    return !isViewOver && now < currentUntil(readable.session, view, viewedAt);
   }
   async buildView(read, tries, clock, isCurrent, keep) {
     const file = fileNameOf(read);
@@ -25017,7 +25211,7 @@ class StoredSession {
         return;
       const { now, undrawable } = started.value;
       const view = drawableReadView(read, undrawable);
-      keep({ readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) });
+      keep({ readable: read, view, viewedAt: now, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) });
     }, clock);
     if (!isCurrent())
       return;
@@ -25048,6 +25242,7 @@ class StoredSession {
     this.held = other.held;
     this.readable = other.readable;
     this.view = other.view;
+    this.viewedAt = other.viewedAt;
     this.viewEndsAt = other.viewEndsAt;
     this.revision++;
     this.heldChanges++;
@@ -29750,7 +29945,7 @@ class HerdrProvider {
     const { place, stored } = entry;
     const number = stored.startRead();
     const held = () => isCheck ? stored.held.read : null;
-    const got = await place.read(entry.sessionId, clock, held, stored.tries);
+    const got = await place.read(entry.sessionId, clock, held, stored);
     await readTyped(this.store, entry);
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease);
     if (!isNewest())
@@ -32379,7 +32574,7 @@ function hashOf(text) {
   return hash.toString(36);
 }
 var nameOf = (path) => path.split("/").at(-1) ?? "";
-var keyOf4 = (path, machine) => `${machine ?? ""} ${path}`;
+var keyOf5 = (path, machine) => `${machine ?? ""} ${path}`;
 var notCopied = (machine) => ({
   problem: machine === null ? "it could not be copied" : `it could not be fetched from ${machine}`
 });
@@ -32393,14 +32588,14 @@ class PointPictures {
     this.io = io;
   }
   shownOf(path, machine) {
-    return this.kept.get(keyOf4(path, machine))?.shown ?? null;
+    return this.kept.get(keyOf5(path, machine))?.shown ?? null;
   }
   isDue(path, machine, now) {
-    const kept = this.kept.get(keyOf4(path, machine));
+    const kept = this.kept.get(keyOf5(path, machine));
     return kept === undefined || "problem" in kept.shown && now - kept.at >= RETRY_MS;
   }
   async copy(path, machine) {
-    const key = keyOf4(path, machine);
+    const key = keyOf5(path, machine);
     const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`;
     const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine));
     this.kept.set(key, { shown, at: Date.now() });

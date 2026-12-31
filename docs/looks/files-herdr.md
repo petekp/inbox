@@ -4,7 +4,7 @@ Part of [the look map](../looks.md#files).
 
 The Herdr look is a Herdr app mod. It draws the inbox of the session that a host publishes for the terminal it follows. `herdr/build.ts` bundles `herdr/src` and the shared modules it imports into `herdr/mods/inbox/`, the folder an install copies into the app's `mods` folder.
 
-The files of the page stack, All and a coordinator's page are in [the Herdr look's pages](files-herdr-scope.md).
+The files of the page stack, All and a coordinator's page are in [the Herdr look's pages](files-herdr-scope.md). What the look keeps between draws is in [what the Herdr look keeps](files-herdr-kept.md).
 
 | File | Role |
 | --- | --- |
@@ -17,9 +17,6 @@ The files of the page stack, All and a coordinator's page are in [the Herdr look
 | `herdr/src/codex-daemon.ts` | Herdr adapter. `CodexDaemonAnswers` keeps whether each Codex CLI the look follows runs on the shared daemon, by pid and arguments, from `core/remote/codex-daemon.ts:codexOnSharedDaemon`. Until the first answer the look reads "Reading the inbox…". While the answer is no, it asks again for about a minute, and the look draws again when it turns yes. |
 | `herdr/src/files.ts` | Herdr adapter. `isSessionChange` reports whether changes from `watchFolder` can change the session's file at the path `core/remote/herdr.ts:publishedSessionPath` gives. Reading the file lives in `core/remote/herdr-read.ts`. |
 | `herdr/src/screen.ts` | Herdr adapter. What one draw shows: the message for each case of the followed terminal, or the inbox's tabs, banners and blocks. `readView` takes each row's version from the session as its host published it. |
-| `herdr/src/view-cache.ts` | Herdr adapter. Keeps the session's view for one read, what it reads of the controller's state (`herdr/src/view-inputs.ts`) and one list of presses drawn applied. The look builds it where one of those or the clock changes it, in calls of its own, and a page reuses it. A page that holds no row in place takes the view built for the lists of several sessions instead of building its own. |
-| `herdr/src/view-inputs.ts` | Herdr adapter. `viewInputsOf`: all a view reads of the controller's state, which `ViewCache` builds each view from. `viewInputsKey`: a key of all of it, so an input added to `Holds` counts without a change here. |
-| `herdr/src/ages.ts` | Herdr adapter. `hasAgeTurned`: whether an age the look draws, such as "5m" or "idle 2d", reads differently now than at an earlier time. `hasPageAgeTurned`: the same for a page of several sessions. A new age or a new way to read one goes in its list. |
 | `herdr/src/shown-press.ts` | Herdr adapter. A read's session, and the session as its host published it, with the presses the look draws applied, through `core/view/shown-press.ts`. |
 | `herdr/src/background.ts` | Herdr adapter. `startBackground`: the look's work between draws, which reads the session's file when its folder changes and every 10 seconds, and builds and draws only when the file changed, a press is out or an age turned over, on All too, checks a session on another machine for a change every 2 seconds while the pane is on screen, draws ages again each minute, and checks each second whether the Status is shown. It takes the app's calls from `herdr/src/main.ts`, and starts nothing while `herdr-app check` loads the mod, which `checkingOf` reads. |
 | `herdr/src/blocks.ts` | Herdr adapter. The blocks the paint draws: headings, rows, Status lines, PRs, text fields, folds, notes and rules, with the tones the paint maps onto Herdr's theme. Each button says what a press does: change the view, send a press, open a text field, or send or leave one. |

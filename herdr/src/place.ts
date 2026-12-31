@@ -41,15 +41,16 @@ export type Place = {
   /**
    * Gives `unchanged` while the file is still as the read `held` gives found it. It asks `held` once it has the file,
    * since another pane can have read the same change meanwhile. It also gives `unchanged` for a file Herdr cut off the
-   * parsing of, and until `tries` says that file is due again.
+   * parsing of, and until `tries` of `kept` says that file is due again. A file that is still as `readable` of `kept`
+   * found it is given as a new read and not parsed again.
    */
-  read(
-    sessionId: string,
-    clock: ReadClock,
-    held?: () => HeldRead | null,
-    tries?: CutTries<string | null>,
-  ): Promise<PlaceRead>
+  read(sessionId: string, clock: ReadClock, held?: () => HeldRead | null, kept?: KeptFile): Promise<PlaceRead>
 }
+
+/** The last read of a session's file that the look could use, and when a file Herdr cut off the work on is due again. */
+type KeptFile = { readonly readable: HeldRead | null; readonly tries: CutTries<string | null> }
+
+const nothingKept = (): KeptFile => ({ readable: null, tries: new CutTries() })
 
 export const UNCHANGED = { is: 'unchanged' } as const
 
@@ -58,6 +59,15 @@ const fileOf = new WeakMap<HeldRead, string>()
 
 /** Names the file `read` came from, or null when nothing was read or its machine gave no checksum. */
 export const fileNameOf = (read: HeldRead | null): string | null => (read && fileOf.get(read)) ?? null
+
+/** `last` as a new read, or null when it is not of `file`. */
+function readAgain(last: HeldRead | null, file: string): ReadSession | null {
+  if (last?.is !== 'read' || fileNameOf(last) !== file) return null
+  const read = { ...last }
+  fileOf.set(read, file)
+
+  return read
+}
 
 /** Parses `text` in a step of its own. `file` names it to `tries`. */
 async function parsed(
@@ -115,11 +125,13 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
     machine: null,
     io: local,
     appHome: calls.appHome,
-    async read(sessionId, clock, held = () => null, tries = new CutTries()) {
+    async read(sessionId, clock, held = () => null, kept = nothingKept()) {
       const parse = async (text: string | null) => {
         if (text === null) return readSession(null)
         if (text === fileNameOf(held())) return UNCHANGED
-        const read = await parsed(text, text, clock, tries)
+        const again = readAgain(kept.readable, text)
+        if (again !== null) return again
+        const read = await parsed(text, text, clock, kept.tries)
         if (read.is !== 'unchanged') fileOf.set(read, text)
         return read
       }
@@ -150,7 +162,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, held = () => null, tries = new CutTries()) {
+      async read(sessionId, clock, held = () => null, kept = nothingKept()) {
         if (labelledHome !== null && isWindowsPath(labelledHome)) return WINDOWS_MACHINE
         const home = await homeOf(clock)
         if (typeof home !== 'string') return home
@@ -158,7 +170,9 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
         const summed = await run([...REMOTE_SUM, path], clock).catch((e: unknown) => String(e))
         if (typeof summed === 'string') return { is: 'unreachable', why: summed }
         const sum = summed.code === 0 ? summed.stdout.split(' ').slice(0, 2).join(' ') : ''
-        if (sum !== '' && (sum === fileNameOf(held()) || !tries.isDue(sum, Date.now()))) return UNCHANGED
+        if (sum !== '' && (sum === fileNameOf(held()) || !kept.tries.isDue(sum, Date.now()))) return UNCHANGED
+        const again = readAgain(kept.readable, sum)
+        if (again !== null) return again
         let failure: string | null = null
         const readText = (p: string) =>
           within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e: unknown) => {
@@ -166,7 +180,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
             throw e
           })
         const parse = async (text: string | null) =>
-          text === null ? readSession(null) : parsed(text, sum || text, clock, tries)
+          text === null ? readSession(null) : parsed(text, sum || text, clock, kept.tries)
         const read = await readSessionFile(readText, path, ms => clock.sleep(ms), parse)
         const isUnreadableThere = summed.code === CKSUM_READ_FAILED
         if (failure !== null && !isUnreadableThere) return { is: 'unreachable', why: failure }

@@ -6,7 +6,7 @@ const DAYS_NAMED = 6
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-const startOfDay = (at: number): number => new Date(at).setHours(0, 0, 0, 0)
+export const startOfDay = (at: number): number => new Date(at).setHours(0, 0, 0, 0)
 
 /** The days between two times by the calendar. A day that a clock change makes longer or shorter counts as one. */
 const daysBetween = (at: number, now: number): number =>

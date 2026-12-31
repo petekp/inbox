@@ -4,7 +4,7 @@ import { test } from './test-with-timeout'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { press } from '../core/runtime/host-press'
 import { checkKey } from '../core/domain/prs'
-import { prLineOf } from '../core/view/pr-line'
+import { pressedPrRows, prLineOf } from '../core/view/pr-line'
 import { pressRowId } from '../core/view/pr-press'
 import type { PrPress } from '../core/view/pr-press'
 import { checkActions, prBlockActions, threadActions } from '../core/view/pr-tab'
@@ -158,7 +158,12 @@ const statusLine = (s: Session, now: number, is: 'fresh' | 'old' = 'fresh') => {
   if (pr === undefined) throw new Error('The session has no view of the PR')
   const sync: PrSync = is === 'fresh' ? { is } : { is: 'stale', since: null, why: 'old' }
 
-  return prLineOf(pr, { sync, isSent: threadSentIn(s.lastActions), presses: presses(s, now) }).line
+  return prLineOf(pr, {
+    sync,
+    isSent: threadSentIn(s.lastActions),
+    presses: presses(s, now),
+    pressedRows: pressedPrRows(s.lastActions),
+  }).line
 }
 
 for (const kind of KINDS) {

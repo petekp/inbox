@@ -344,7 +344,7 @@ export class HerdrProvider {
     const { place, stored } = entry
     const number = stored.startRead()
     const held = () => (isCheck ? stored.held.read : null)
-    const got = await place.read(entry.sessionId, clock, held, stored.tries)
+    const got = await place.read(entry.sessionId, clock, held, stored)
     await readTyped(this.store, entry)
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
     if (!isNewest()) return

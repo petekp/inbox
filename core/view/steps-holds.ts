@@ -1,4 +1,4 @@
-import type { Item, Milestone, SessionStatus, Subject } from '../../types'
+import type { Child, Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isOpen } from '../domain/status-limits'
 import { prsHolding } from '../domain/status-prs'
 import { isHeldByAsk, stepOf } from '../domain/status-steps'
@@ -7,9 +7,9 @@ import { linksOf, subjectLinksOf } from './status-links'
 import type { LinkTargets, StatusLink } from './status-links'
 import { withStatusOfWork } from './status-milestone-mark'
 import { textBeyondName } from './status-page-parts'
+import { byKey, servingWork } from './work-index'
 
-/** The Status with what its steps are drawn from. */
-export type Work = {
+type WorkSource = {
   o: SessionStatus
   items: readonly Item[]
   now: number
@@ -17,27 +17,59 @@ export type Work = {
   isTurnRunning: boolean
 }
 
-export const servingOf = (o: SessionStatus, m: Milestone): Subject[] =>
-  o.subjects.filter(x => x.into === null && o.serves[x.id] === m.id)
+/** The Status with what its steps are drawn from, sorted once by the step and the work each part belongs to. */
+export type Work = WorkSource & {
+  /** The work that serves a step, finished work included. */
+  servingOf: (m: Milestone) => readonly Subject[]
+  childrenOf: (x: Subject) => readonly Child[]
+  linksOf: (x: Subject) => readonly StatusLink[]
+  /** The PRs in the way of a step: its own, those of its open work, then those its finished work left open, each once. */
+  stepLinksOf: (m: Milestone) => readonly StatusLink[]
+}
 
-export const linksOfWork = (x: Subject, { o, items, targets }: Work): StatusLink[] =>
-  subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id))
+/** `linksOf` with each answer kept, for one page. */
+function keptForEach<T, L>(linksOf: (one: T) => L): (one: T) => L {
+  const kept = new Map<T, L>()
 
-/** The PRs still open that finished work `x` waits on. */
-const openPrsOf = (x: Subject, { o, targets }: Work): StatusLink[] =>
-  linksOf({ name: '', text: '' }, { ...targets, endedPrs: [] }, prsHolding(o, x.id))
+  return one => {
+    const links = kept.get(one) ?? linksOf(one)
+    kept.set(one, links)
+    return links
+  }
+}
 
-/** The PRs in the way of a step: its own, those of its open work, then those its finished work left open, each once. */
-export function stepLinks(m: Milestone, work: Work): StatusLink[] {
-  const { o, targets } = work
-  const serving = servingOf(o, m)
-  const all = [
-    ...linksOf(m, targets, prsHolding(o, m.id)),
-    ...serving.filter(isOpen).flatMap(x => linksOfWork(x, work)),
-    ...serving.filter(x => x.status === 'done').flatMap(x => openPrsOf(x, work)),
-  ]
+export function workOf(source: WorkSource): Work {
+  const { o, items, targets } = source
+  const serving = byKey(o.subjects, x => (x.into === null ? o.serves[x.id] : null))
+  const children = byKey(o.children, c => c.subjectId)
+  const servingOf = (m: Milestone) => serving.get(m.id) ?? []
+  const linksOfWork = keptForEach((x: Subject) =>
+    subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id)),
+  )
+  const openPrs = { ...targets, endedPrs: [], findings: [] }
+  const openPrsOf = (x: Subject) => {
+    const holding = prsHolding(o, x.id)
+    return holding.length === 0 ? [] : linksOf({ name: '', text: '' }, openPrs, holding)
+  }
+  const stepLinksOf = keptForEach((m: Milestone) => {
+    const work = servingOf(m)
+    const all = [
+      ...linksOf(m, targets, prsHolding(o, m.id)),
+      ...work.filter(isOpen).flatMap(linksOfWork),
+      ...work.filter(x => x.status === 'done').flatMap(openPrsOf),
+    ]
+    const byTarget = new Map<string, StatusLink>()
+    for (const link of all) if (!byTarget.has(link.to.id)) byTarget.set(link.to.id, link)
+    return [...byTarget.values()]
+  })
 
-  return all.filter((link, n) => all.findIndex(other => other.to.id === link.to.id) === n)
+  return {
+    ...source,
+    servingOf,
+    childrenOf: x => children.get(x.id) ?? [],
+    linksOf: linksOfWork,
+    stepLinksOf,
+  }
 }
 
 /** The open work of a step that waits on someone else, where no ask or PR under the step says so. */
@@ -45,10 +77,10 @@ export function waitingWorkOf(m: Milestone, work: Work): Subject[] {
   const { o, items } = work
   const isPr = (link: StatusLink) => link.to.tab === 'prs'
 
-  return servingOf(o, m).filter(x => {
+  return work.servingOf(m).filter(x => {
     const isWaiting = isOpen(x) && x.status === 'waits-on-other'
     const isSaidByAsk = asksLinkedTo(items, o.askSubjects, x.id).length > 0
-    return isWaiting && !isSaidByAsk && !linksOfWork(x, work).some(isPr)
+    return isWaiting && !isSaidByAsk && !work.linksOf(x).some(isPr)
   })
 }
 
@@ -64,11 +96,13 @@ export const isNamedLikeStep = (m: Milestone, x: Subject): boolean => textBeyond
 
 /** Names the first step that waits on someone else. Null with none, or once a row under a step says what it waits on. */
 export function holdText(openSteps: readonly Milestone[], work: Work): string | null {
+  const serving = servingWork(work.o)
   for (const m of openSteps) {
-    const hasPr = stepLinks(m, work).some(link => link.to.tab === 'prs')
+    const hasPr = work.stepLinksOf(m).some(link => link.to.tab === 'prs')
     const isWaitNamed = waitingWorkOf(m, work).some(x => !isNamedLikeStep(m, x))
     if (hasPr || isWaitNamed) return null
-    if (withStatusOfWork(m, work.o).status === 'waits-on-other') return `“${stepName(m)}” waits on someone else.`
+    if (withStatusOfWork(m, work.o, serving).status === 'waits-on-other')
+      return `“${stepName(m)}” waits on someone else.`
   }
 
   return null
