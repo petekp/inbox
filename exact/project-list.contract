@@ -118,7 +118,7 @@ component ListedProject
         column padding="0 16px 6px 40px" min-height=20 box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
           column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
             ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
-          if r.state == "settled"
+          if r.state == "settled" and r.shownActions.length > 0
             column padding-top=undoGap() padding-bottom=undoRoom()
               RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
   action pressLead(event: MouseEvent)
