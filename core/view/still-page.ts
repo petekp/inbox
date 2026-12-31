@@ -31,6 +31,7 @@ export function saidBy({ ask }: ScopedAskRow): string {
     at: _at,
     feedback: _f,
     hasResponse: _r,
+    isWithAgent: _w,
     lastResume: _l,
     holdsUp: _h,
     steps: _s,
@@ -132,6 +133,7 @@ export function stillView(shown: ScopedView, live: Live): StillView {
     const isUnchanged =
       base.rowVersion === row.ask.rowVersion &&
       base.hasResponse === row.ask.hasResponse &&
+      base.isWithAgent === row.ask.isWithAgent &&
       feedback === row.ask.feedback &&
       lastResume === row.ask.lastResume &&
       JSON.stringify(base.pr) === JSON.stringify(row.ask.pr)

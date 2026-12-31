@@ -75,12 +75,13 @@ function askBlock(row: ScopedAskRow, nameAbove: string, o: PageRows): RowBlock {
   })
 }
 
-const waitingBlock = ({ row, name }: ListedProject, o: PageRows): RowBlock =>
-  row.is === 'ask' ? askBlock(row.row, name, o) : blockedAgentBlock(row.agent, null, null, o)
+/** What waits in a project, as a row on the page of session `pageKey`. */
+const waitingBlock = ({ row, name }: ListedProject, pageKey: SessionKey | null, o: PageRows): RowBlock =>
+  row.is === 'ask' ? askBlock(row.row, name, o) : blockedAgentBlock(row.agent, pageKey, null, o)
 
 /** The same block built only to read, so none of its presses can run. */
 const unpressedBlock = (project: ListedProject, o: PageRows): RowBlock =>
-  waitingBlock(project, { ...o, ui: { ...o.ui, selectedKey: null }, actions: new Map(), replyTargets: new Map() })
+  waitingBlock(project, null, { ...o, ui: { ...o.ui, selectedKey: null }, actions: new Map(), replyTargets: new Map() })
 
 /** Registers a press of Not now or its Undo on `row`, by the id of its button. */
 function putAwayTarget(id: string, row: CardRow, is: PutAwayPress['is'], closedAt?: number): ScopedActionTarget {
@@ -122,11 +123,11 @@ function putAwayBlock(project: ListedProject, { row: { at }, canUndo }: Settling
   }
 }
 
-function rowOf(project: ListedProject, putAway: PutAwayDraw, o: PageRows): RowBlock {
+function rowOf(project: ListedProject, pageKey: SessionKey, putAway: PutAwayDraw, o: PageRows): RowBlock {
   const { row } = project
   const settling = putAway.settling.find(s => s.row.id === row.id && s.row.asked === askedBy(row))
   if (settling) return putAwayBlock(project, settling, o)
-  const block = waitingBlock(project, o)
+  const block = waitingBlock(project, pageKey, o)
 
   return { ...block, buttons: [...block.buttons, ...notNowButtons(row, block, putAway, o.actions)] }
 }
@@ -194,7 +195,7 @@ export function drawProjectList(
   const list = projectList(view, pageKey, { last: last.projects, isSorting, inUse, putAway: away })
   const isStillUsed = (p: ListedProject) => !p.isOver && inUse.has(p.row.id)
   const projects = isKeptOnly ? list.projects.filter(isStillUsed) : list.projects
-  const blocks = projects.map(p => listedBlock(p, p.isOver ? overBlock(p) : rowOf(p, putAway, rows)))
+  const blocks = projects.map(p => listedBlock(p, p.isOver ? overBlock(p) : rowOf(p, pageKey, putAway, rows)))
   const waiting = projects.map(({ row }) => ({ id: row.id, sessionKey: sessionOf(row) }))
 
   return {

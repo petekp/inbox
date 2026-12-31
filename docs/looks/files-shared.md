@@ -13,7 +13,7 @@ Part of [the look map](../looks.md#files).
 | `core/view/easing.ts` | Shared module. The `ease-out` and `ease-in` curves of the shared fades, for code that works out the opacity a fade shows at a given time. |
 | `core/view/turn-back-cut.ts` | Shared module. How far the edge of a regrowing space can cut a turned-back panel's last lines, and the name a look gives that panel's eased-in fade, which the fuzz rules read. |
 | `core/view/springs.ts` | Shared module. The spring every box's height moves on, its frames for a look that plays them, and how long a height move can take to come to rest. |
-| `core/view/feedback.ts` | Shared module. A press's feedback on its row: `feedbackOf`, its text in each look, the working and done labels, and whether the press is still out. |
+| `core/view/feedback.ts` | Shared module. A press's feedback on its row: `feedbackOf`, its text in each look, the working and done labels, whether the press is still out, and `isWithAgent`, whether a row of Asks needs nothing from the person for now. |
 | `core/view/held-line.ts` | Shared module. `stepHeldLine`: the status line a row with buttons keeps in its place while a press puts its status under them, and when that hold lets go, so the look fades the line out and closes its space. |
 | `core/view/banners.ts` | Shared module. The banners under the tab bar, the stop texts and Continue, the sample and reading notices, the next build's version label, and the text an empty Asks tab shares with the band. |
 | `core/view/press-reading.ts` | Shared module. The words a look shows for a host that is not reading presses: why a press was not sent, the command that resumes the session, its banner with the fix, and the scoped banner naming each such session. |

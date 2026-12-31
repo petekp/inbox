@@ -44,6 +44,8 @@ export type SummaryAsk = {
   feedback?: SummaryRowFeedback | null
   /** Whether the person responded to it as it reads now, as `hasResponded` says. Absent when not, and from an older summary. */
   hasResponse?: true
+  /** Whether it needs nothing from the person for now, by `isWithAgent`. Absent when it does, and from an older summary. */
+  isWithAgent?: true
   /** A stop's kind, which says whether Resume can continue past it. Absent on other asks and from an older summary. */
   stopKind?: 'sign-in' | 'billing' | 'usage-limit' | 'api-error'
   /** The ids of the goal's unfinished steps it holds up. Absent from an older summary. */

@@ -139,6 +139,41 @@ describe('projectList', () => {
     expect(wordsWith(stop)).toBe('Docs waits in its terminal')
   })
 
+  test('keeps the line of the only project that waits while its session can’t be read', () => {
+    const { projects: last } = listOf([asking])
+    const lost = listOf([{ ...asking, state: 'unreachable' }], { last })
+    const unread = listOf([asking], { last, unread: ['asking'] })
+
+    expect(lost.projects).toMatchObject([{ name: 'asking', words: 'unreachable', isOver: true }])
+    expect(unread.projects).toMatchObject([{ name: 'asking', words: "can't be read", isOver: true }])
+    expect(listOf([asking], { last: lost.projects }).projects).toMatchObject([{ words: 'Which port?', isOver: false }])
+    expect(listOf([idle('asking')], { last: lost.projects }).projects).toEqual([])
+  })
+
+  test('lists a helper with no session of its own that the page’s session started, and none of what it asks itself', () => {
+    const page = idle('page', {
+      delegates: [{ ...helper('Docs', 'working'), ref: 'docs' }],
+      asks: [ask('Which color?', 5)],
+    })
+    const terminals = [terminal('docs', null, true)]
+
+    expect(listOf([], { page, terminals }).projects).toMatchObject([
+      { name: 'page', words: 'Docs waits in its terminal', isOver: false },
+    ])
+  })
+
+  test('leaves out a question that is with its agent, unless the person uses its row', () => {
+    const { projects: last } = listOf([asking, stopped])
+    const { id } = projectIn(listOf([asking]), 'asking').row
+    const answered = idle('asking', { asks: [{ ...ask('Which port?', 50), isWithAgent: true }] })
+
+    expect(namesOf(listOf([answered, stopped]))).toEqual(['stopped'])
+    expect(projectIn(listOf([answered, stopped], { last }), 'asking').isOver).toBe(true)
+    const used = listOf([answered, stopped], { last, inUse: new Set([id]) })
+    expect(projectIn(used, 'asking').isOver).toBe(false)
+    expect(namesOf(listOf([answered, stopped], { last: used.projects }))).toEqual(['stopped'])
+  })
+
   test('offers no question of a session that ended or can’t be reached, unless the person uses it', () => {
     const waiting = { asks: [ask('Which port?', 20)] }
     const { id } = projectIn(listOf([idle('away', waiting)]), 'away').row
