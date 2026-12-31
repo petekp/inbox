@@ -10,6 +10,7 @@ import {
   type Agent,
   type Panel,
   activePage,
+  buttonOf,
   changedWhileHidden,
   fileOf,
   goTo,
@@ -19,6 +20,7 @@ import {
   openedOn,
   pathOf,
   reread,
+  scopedRow,
   startedAfresh,
   terminalOf,
   toAll,
@@ -201,3 +203,61 @@ test('a question that arrives while Status is on screen moves nothing', async ()
   })
   expect(seen).toEqual(['Status'])
 })
+
+test('a reply open on a row of a session it runs stays open through a minute hidden while a question waits', async () => {
+  const panel = await openedOn(LEAD)
+  const { ledger } = JSON.parse(fileOf(WORKER, now())).session
+  const [finding] = ledger.findings
+  saveAll([LEAD])
+  const worker = JSON.parse(sessionFiles.get(pathOf(WORKER)) ?? '')
+  worker.session.ledger.findings = [finding]
+  sessionFiles.set(pathOf(WORKER), JSON.stringify(worker))
+  await reread(panel)
+  toTab(panel, 'findings')
+  panel.click(buttonOf(panel, scopedRow(WORKER, finding.id), 'Reply'))
+  const { typing } = panel.panel.pages
+  expect(typing).toContain(finding.id)
+  await changedWhileHidden(panel, () => {
+    later(TAB_KEPT_MS)
+    lookAtTab(panel)
+  })
+  expect([panel.panel.page.ui.tab, panel.panel.pages.typing]).toEqual(['findings', typing])
+})
+
+const LATE_FILES: Record<string, (panel: Panel) => () => void> = {
+  missing: () => {
+    sessionFiles.delete(pathOf(LEAD))
+    return () => {}
+  },
+  damaged: () => {
+    sessionFiles.set(pathOf(LEAD), '{')
+    return () => {}
+  },
+  slow: () => {
+    let land = () => {}
+    const held = new Promise<string>(resolve => {
+      land = () => resolve(sessionFiles.get(pathOf(LEAD)) ?? '')
+    })
+    sessionFiles.set(pathOf(LEAD), held as never)
+    return () => land()
+  },
+}
+
+for (const [state, holdBack] of Object.entries(LATE_FILES)) {
+  test(`a tab picked while the session's own file is ${state} stays once the file shows a question`, async () => {
+    const panel = await openPanel()
+    saveAll([])
+    const land = holdBack(panel)
+    setExtraTerminals([LEAD, SAME_ID, WORKER].map(a => terminalOf(a)))
+    await goTo(panel, LEAD)
+    panel.panel.pages.pick('overview', panel.panel.steps.contextOf(panel.cx as never))
+    panel.paint()
+    save(LEAD, true)
+    land()
+    await reread(panel)
+    panel.paint()
+    await panel.settle()
+    panel.paint()
+    expect([panel.panel.page.view !== null, panel.panel.page.ui.tab]).toEqual([true, 'overview'])
+  })
+}

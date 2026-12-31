@@ -2,6 +2,7 @@ import { expect, mock, type Engine } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import type { On } from 'claude-code'
 import { TAB_KEPT_MS } from '../core/view/timing'
+import { SIGHT_POST_MS } from '../hooks/mod/mod-pane-sight'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { w, world } from './hooks-world'
 import { PANE, SAVED_SESSION, watchFor } from './hooks-helpers'
@@ -72,6 +73,40 @@ test('a desktop pane that stays in sight, or comes back within a minute, keeps t
   await pane.redraw({ ...props, bodyColumns: 61 })
   await clock.settle()
   expect(await shownTab()).toBe('overview')
+})
+
+test('a desktop pane in view while the Mac sleeps keeps the Status page once it wakes', async ($, on) => {
+  let awake = Promise.resolve()
+  let wake = () => {}
+  on('clock.every', { ms: SIGHT_POST_MS }, async (_$, e, next) => {
+    const tick = await next(e)
+    await awake
+    return tick
+  })
+  const { clock, pane, props, shownTab } = await desktopPaneOnStatus($, on)
+  await watchFor(pane, clock, TAB_KEPT_MS)
+  awake = new Promise(resolve => {
+    wake = resolve
+  })
+  await clock.set(clock.now() + 60 * TAB_KEPT_MS)
+  wake()
+  await clock.settle()
+  await pane.redraw({ ...props, bodyColumns: 61 })
+  await clock.settle()
+  expect(await shownTab()).toBe('overview')
+  await clock.advance(SIGHT_POST_MS)
+  await pane.post({ isInSight: true }, { in: 'sight' })
+  await clock.settle()
+  expect(await shownTab()).toBe('overview')
+})
+
+test('a tab the person picks on a desktop pane that came back stays when the late post arrives', async ($, on) => {
+  const { clock, pane, shownTab } = await desktopPaneOnStatus($, on)
+  await clock.advance(TAB_KEPT_MS)
+  await pane.post({ tab: 'findings' }, { in: 'tabs' })
+  await pane.post({ isInSight: true }, { in: 'sight' })
+  await clock.settle()
+  expect(await shownTab()).toBe('findings')
 })
 
 test('a mod that loads again under an open pane keeps the Status page the person has in view', async ($, on) => {

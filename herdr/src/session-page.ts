@@ -191,6 +191,7 @@ export class SessionPage {
 
   private openedUi(): UiState {
     const ui = { ...opened(this.ui, this.shownAt), rowsSeen: this.ui.rowsSeen }
+    if (this.opening.isPicked) return { ...ui, isOpening: false, opensOnAsks: false }
     return this.isBack || this.opening.runsOthers ? { ...ui, isOpening: false } : ui
   }
 

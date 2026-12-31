@@ -15,7 +15,11 @@ import type { Sessions } from './scope'
 type RunAsks = NonNullable<UiState['host']['runAsks']>
 
 type Pane = {
-  scopes: { provider: { entryOf(key: SessionKey): CachedSession | undefined } }
+  scopes: {
+    provider: { entryOf(key: SessionKey): CachedSession | undefined }
+    /** The rows of the sessions that session `key` runs, which own the text field open on one of them. */
+    runBy(key: SessionKey): { readonly typing: string | null }
+  }
   sight: Pick<PaneSight, 'isArrangedAgain'>
 }
 
@@ -52,7 +56,8 @@ function runAsksOf(
 }
 
 /** What the reads of a hidden page's run sessions use of the pane. */
-export type RunsLook = Pick<Pane, 'scopes'> & {
+export type RunsLook = {
+  scopes: Pick<Pane['scopes'], 'provider'>
   shownNext: { sessions: Pick<Sessions, 'tree'>; page: { key: SessionKey | null } }
   /** Whether the look is on screen, whether or not Herdr's window has focus. An overlay is over a zoomed pane too. */
   isOnScreen(): boolean
@@ -91,6 +96,8 @@ type Seen = {
   runsOthers: boolean
   runAsks: RunAsks
   isEveryRead: boolean
+  /** Whether a text field is open on a row of a session the page's session runs. */
+  isRunFieldOpen: boolean
   /** Whether the pane just came back into sight, so its pages can still take what the reads that begin then find. */
   isArrangedAgain: boolean
 }
@@ -103,6 +110,7 @@ export function seenAt(key: SessionKey | null, sessions: Sessions, pane: Pane, n
     runsOthers,
     runAsks: runsOthers ? runAsksOf(key, sessions, k => pane.scopes.provider.entryOf(k)) : 'none',
     isEveryRead: sessions.unread.length === 0,
+    isRunFieldOpen: key !== null && pane.scopes.runBy(key).typing !== null,
     isArrangedAgain: pane.sight.isArrangedAgain(now),
   }
 }
@@ -135,7 +143,10 @@ export class OpeningTab {
    * on the page.
    */
   isSettled = false
+  /** Whether the person picked the tab since the page came into view, so the first read of its session moves nothing. */
+  isPicked = false
   private runAsks: RunAsks = 'none'
+  private isRunFieldOpen = false
   /** The tab the page goes back to when nothing waits by the time the person sees it again. */
   private tabLeft: ShownTab | null = null
 
@@ -157,16 +168,29 @@ export class OpeningTab {
     return this.runsOthers && ui.isVisible && ui.opensOnAsks && isUnread && this.isJustCome(now)
   }
 
+  /** The person picks a tab, which no read then moves. */
+  pick(): void {
+    this.isSettled = true
+    this.isPicked = true
+    this.page.ui = { ...this.page.ui, opensOnAsks: false }
+  }
+
+  /** Whether the person writes on the page, on a row of its own session or of one that session runs. */
+  private get isWriting(): boolean {
+    return this.isRunFieldOpen || writingOn(this.page.ui) !== null
+  }
+
   private isJustCome(now: number): boolean {
     return !isPast(this.page.shownAt, LONGEST_READ_MS, now)
   }
 
   /** Takes what the pane knows of the sessions at `now`. */
-  sees({ runsOthers, runAsks, isEveryRead, isArrangedAgain }: Seen, now: number): void {
+  sees({ runsOthers, runAsks, isEveryRead, isRunFieldOpen, isArrangedAgain }: Seen, now: number): void {
     const { page } = this
+    this.isRunFieldOpen = isRunFieldOpen
     const isJustCome = this.isJustCome(now)
     const isOver = page.isOwnShown && !isJustCome && !isArrangedAgain
-    if (isOver && page.ui.opensOnAsks) page.ui = { ...page.ui, opensOnAsks: false }
+    if ((isOver || this.isWriting) && page.ui.opensOnAsks) page.ui = { ...page.ui, opensOnAsks: false }
     this.runsOthers = runsOthers
     const whileUnknown = isJustCome ? runAsks : isArrangedAgain ? 'unread' : 'none'
     this.runAsks = !runsOthers ? 'none' : runAsks === 'waiting' ? runAsks : whileUnknown
@@ -187,11 +211,10 @@ export class OpeningTab {
   }
 
   private settle(isEveryRead: boolean): void {
-    const { page, runsOthers } = this
+    const { page, runsOthers, isWriting } = this
     if (this.isSettled) return
-    const isTyping = page.ui.typing !== null
-    if (runsOthers && !isTyping) page.ui = { ...page.ui, tab: 'overview', isOpening: false, opensOnAsks: true }
-    this.isSettled = runsOthers || isEveryRead || isTyping
+    if (runsOthers && !isWriting) page.ui = { ...page.ui, tab: 'overview', isOpening: false, opensOnAsks: true }
+    this.isSettled = runsOthers || isEveryRead || isWriting
   }
 
   private get isAskWaiting(): boolean {
@@ -202,8 +225,9 @@ export class OpeningTab {
   /** Has the page come back on the right tab, since Herdr shows its last picture before it draws again. */
   private chooseUnseen(now: number): void {
     const { ui } = this.page
-    const isKept = !isTabLetGo(ui, now) || ui.isHelpShown || writingOn(ui) !== null
+    const isKept = !isTabLetGo(ui, now) || ui.isHelpShown || this.isWriting
     if (isKept) return
+    this.isPicked = false
     this.tabLeft ??= this.runsOthers ? 'overview' : ui.tab
     this.show(this.isAskWaiting ? 'needsYou' : this.tabLeft, now)
   }

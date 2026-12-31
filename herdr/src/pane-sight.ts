@@ -288,6 +288,7 @@ type Look = {
   scopes: {
     refresh(cx: LookContext): void
     provider: { live: { sessionKey: SessionKey }[]; entryOf(key: SessionKey): CachedSession | undefined }
+    runBy(key: SessionKey): { readonly typing: string | null }
   }
 }
 

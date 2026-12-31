@@ -283,7 +283,7 @@ export class PanePages {
   pick(tab: ShownTab, cx: LookContext): void {
     const { page } = this
     this.moved()
-    page.opening.isSettled = true
+    page.opening.pick()
     const now = Date.now()
     const isListKept = [page.ui.tab, tab].every(t => isTabEmpty(page, page.view, t, now))
     this.under?.list.changeTab(isListKept)
@@ -391,6 +391,7 @@ export class PanePages {
     const ui = move === 'open' ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, last.ui.tab)
     const page = known ?? new SessionPage(entry ?? null, pane, ui)
     page.shownAt = now
+    page.opening.isPicked = false
     if (isTabLetGo(page.ui, now)) page.opening.isSettled = false
     const { homeKey } = page
     if (homeKey !== null) {
