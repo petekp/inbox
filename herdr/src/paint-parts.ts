@@ -32,7 +32,7 @@ import { terminalArrowEl } from './paint-chevron'
 import { checkboxEl } from './paint-checkbox'
 import { besidePillCount, buttonWidthKey } from './button-widths'
 import { buttonGuardEl, edgeGuardEls } from './paint-guard'
-import { TIMED_H, TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
+import { timedWidthKey, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
 import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -40,15 +40,14 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
 /**
  * A button takes the look of its emphasis: `primary` filled, `normal` outlined, `quiet` a bare label. A pill centers its
  * label. A quiet button's padding is cancelled by an equal negative margin, and its label starts at that padding, so a
- * quiet button that starts a line puts its label where the text above it starts. A timed pill has a fixed width. A
- * quiet timed button is as wide as its label and padding, which its fill spans. A button whose press is out keeps its size, loses
- * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
- * its press is out. A timed button carries a fade from its first draw, so once it is spent it fades out from where it
- * shows, in the shape it had, and leaves its place empty. One in a form that is leaving holds the opacity it shows, so it
- * goes with that form and never sooner. A row can be drawn after its page was worked out, as when a hidden pane comes back, so
- * a timed button whose time ended since draws spent. A button of a block that is leaving draws but
- * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
- * change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
+ * quiet button that starts a line puts its label where the text above it starts. A timed button is a pill like any
+ * other, and its fill spans it inside the border. A button whose press is out keeps its size, loses its fill and border,
+ * and is the quietest thing in its row. A timed button's time left stays drawn and pauses while its press is out. A
+ * timed button carries a fade from its first draw, so once it is spent it fades out from where it shows, in the shape it
+ * had, and leaves its place empty. One in a form that is leaving holds the opacity it shows, so it goes with that form
+ * and never sooner. A row can be drawn after its page was worked out, as when a hidden pane comes back, so a timed
+ * button whose time ended since draws spent. A button of a block that is leaving draws but takes no clicks, so the block
+ * keeps its height as it fades. A button that takes no clicks shows no hover or pressed change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
  * each. A timed button keeps one line, since its time left fills it. A button on a tinted fill, such as a banner's, names
  * that fill as `under`: its label while its press is out draws muted and does not fade, since a faded muted label is
  * hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
@@ -81,37 +80,27 @@ export function buttonEl(
   const sized = isWrapping
     ? box.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)
     : b.labelEnd === undefined
-      ? box.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H)
+      ? box.flex_none().h(BUTTON_H)
       : box.flex_shrink_1().min_w(0).h(BUTTON_H)
   const base = sized
     .items_center()
     .font_weight(BUTTON_LABEL.weight)
     .when(isPill, e => e.justify_center())
     .when(!b.isSpent, e => e.accessibility_label(b.label))
-    .when(runsOutAt !== undefined, e => {
-      if (isPill) return e.relative().w(TIMED_W)
-      return b.isSpent ? e.relative() : e.relative().on_size_change(p.sizeReport(quietTimedKey(b.id), true))
-    })
-    .when(left !== undefined, e => {
-      if (!left) return e
-      const at = runsOutAt ?? 0
-
-      return e.child(
-        isPill
-          ? timeLeftEl(b.id, left, at, p.now, t)
-          : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))),
-      )
-    })
+    .when(runsOutAt !== undefined, e =>
+      b.isSpent ? e.relative() : e.relative().on_size_change(p.sizeReport(timedWidthKey(b.id), true)),
+    )
+    .when(left !== undefined, e =>
+      left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t, p.heights.widthOf(timedWidthKey(b.id)))) : e,
+    )
     .child(isWrapping ? div().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }))
     .when(b.isOpening === true, e => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)))
   const shaped = !isPill
     ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS)
-    : runsOutAt === undefined
-      ? base
-          .px(BUTTON_PAD_X)
-          .rounded(BUTTON_H / 2)
-          .border_1()
-      : base.rounded(TIMED_H / 2).border_1()
+    : base
+        .px(BUTTON_PAD_X)
+        .rounded(BUTTON_H / 2)
+        .border_1()
   // A row draws again on its own when a button's time runs out, up to `TIME_LEFT_STEP_MS` after the page's `now`.
   const fadesFrom = { fades: p.fades, now: isTimeOver ? Math.max(p.now, drawnAt) : p.now }
   const timedEl = (el: Element, opacity: number, duration: number) =>

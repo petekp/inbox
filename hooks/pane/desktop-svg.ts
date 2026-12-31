@@ -5,26 +5,33 @@ import { RESPONSE_ICON_PT, RESPONSE_LEAD_PT } from '../../core/view/layout'
 import { RESPONSE_ARROW, RESPONSE_ARROW_D } from '../../core/view/response'
 import { DARK_TONES, LIGHT_TONES, toneColors, type ToneName } from '../../core/view/tones'
 import { WORKING } from './palettes'
-import { DESKTOP_CELL_PT, DESKTOP_LINE_PT, DESKTOP_TREE_AT, UNDO_CELLS, UNDO_HEIGHT_PT } from './pane-sizes'
+import {
+  DESKTOP_ANSWER_BUTTON_PT,
+  DESKTOP_ANSWER_CORNER_PT,
+  DESKTOP_CELL_PT,
+  DESKTOP_LINE_PT,
+  DESKTOP_TREE_AT,
+} from './pane-sizes'
 
 /**
- * The app draws an Svg as an image, which runs SMIL animation, so the fill moves
- * without the pane redrawing. An image cannot read the app's theme, so it follows the color scheme instead.
+ * A timed button `width` points wide, in a native answer Button's height and corners, with a fill that empties. The app
+ * draws an Svg as an image, which runs SMIL animation, so the fill moves without the pane redrawing. An image cannot
+ * read the app's theme, so it follows the color scheme instead.
  */
-export function undoSvg(label: string, fraction: number, leftMs: number): string {
-  const width = UNDO_CELLS * DESKTOP_CELL_PT
-  const height = UNDO_HEIGHT_PT
+export function undoSvg(label: string, width: number, fraction: number, leftMs: number): string {
+  const height = DESKTOP_ANSWER_BUTTON_PT
+  const corner = DESKTOP_ANSWER_CORNER_PT
   const left = (width * fraction).toFixed(1)
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
     `<style>.used{fill:rgba(255,255,255,0.6)}.left{fill:rgba(0,0,0,0.06)}.edge{fill:none;stroke:rgba(0,0,0,0.1)}` +
     `text{fill:#0b0b0b}@media (prefers-color-scheme: dark){.used{fill:rgba(255,255,255,0.05)}` +
     `.left{fill:rgba(255,255,255,0.1)}.edge{stroke:none}text{fill:#f0efec}}</style>` +
-    `<clipPath id="shape"><rect width="${width}" height="${height}" rx="6"/></clipPath>` +
+    `<clipPath id="shape"><rect width="${width}" height="${height}" rx="${corner}"/></clipPath>` +
     `<g clip-path="url(#shape)"><rect class="used" width="${width}" height="${height}"/>` +
     `<rect class="left" width="${left}" height="${height}">` +
     `<animate attributeName="width" from="${left}" to="0" dur="${leftMs}ms" fill="freeze"/></rect></g>` +
-    `<rect class="edge" x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="5.5"/>` +
+    `<rect class="edge" x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${corner - 0.5}"/>` +
     `<text x="${width / 2}" y="${height / 2}" dominant-baseline="central" text-anchor="middle" ` +
     `font-family="-apple-system, system-ui, sans-serif" font-size="14">${label}</text></svg>`
   )

@@ -118,6 +118,8 @@ export const DESKTOP_BUTTON_PT = 23
  * and a default Button. Measured on app 5.11492.5 with engine 2.1.325.
  */
 export const DESKTOP_ANSWER_BUTTON_PT = 28
+/** The corner of a native answer Button on desktop, in points. Measured in the inbox-ui VM's Claude app on 2026-12-31. */
+export const DESKTOP_ANSWER_CORNER_PT = 8
 /** How far an answer Button's label starts in from its edge, as cells: its border and medium side padding. Measured as above. */
 export const DESKTOP_ANSWER_LABEL_CELLS = 1.35
 /**
@@ -134,8 +136,6 @@ export const DESKTOP_LINK_GAP_CELLS = QUIET_BUTTON_GAP_PT / DESKTOP_CELL_PT
 export const DESKTOP_PILL_PAD_CELLS = TEXT_PILL_PAD_X_PT / DESKTOP_CELL_PT
 /** Cells a line of links keeps free past their estimated widths when it decides where to wrap. */
 export const DESKTOP_LINK_SLACK_CELLS = 0.5
-export const UNDO_CELLS = 9
-export const UNDO_HEIGHT_PT = 23
 /**
  * A Box in the hooks tree counts padding in half lines, so it pads twice this.
  */

@@ -6,6 +6,7 @@ import { SENDING } from '../../core/view/unshown-press'
 import { resultGlyph, runningMark } from '../../core/view/timing'
 import { closedMarkClock, newRowIn, resultClock, steppedTitleTint, type NewRow } from '../../core/view/arrivals'
 import { UNDO_KEY } from '../../core/view/help'
+import { resultWordsCells } from '../../core/view/response'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
 import { COLLAPSED_TITLE_LINES, openNoteLine } from '../../core/view/row-parts'
@@ -279,7 +280,8 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
       : [cutLine(line.title, text => cellWidth(text) <= space)]
     const heading = head + paintTitle(title) + (isBeside ? after : '')
     const button = `${UNDO_KEY} ${undoLabel}`
-    const buttonAt = Math.max(0, Math.min(at, room - cellWidth(button)))
+    const wordsAt = isBeside ? at : at + resultWordsCells(label, visibleLength(mark))
+    const buttonAt = Math.max(0, Math.min(wordsAt, room - cellWidth(button)))
     const under = [
       ...restOfTitle.map(l => ' '.repeat(at) + paintTitle(l)),
       ...(isBeside ? [] : wholeStatus(label, mark, at, room, s.dim)),

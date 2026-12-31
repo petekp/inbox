@@ -56,15 +56,11 @@
 .key.undo {
   flex: none;
   white-space: nowrap;
-  border-color: transparent;
+  border: 0;
+  padding: calc(var(--unit) + var(--button-border)) calc(var(--button-pad-x) + var(--button-border));
   position: relative;
   isolation: isolate;
   overflow: clip;
-  --pill-h: calc(6 * var(--unit));
-  min-height: var(--pill-h);
-  /* Undo's width, so Cancel giving way to Undo never resizes the button. */
-  min-width: calc(19 * var(--unit));
-  padding-block: 0;
   --rest-fill: color-mix(in oklab, var(--soft) 45%, transparent);
   background: var(--rest-fill);
 }

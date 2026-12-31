@@ -2432,6 +2432,53 @@ function helpKeys(look) {
   }
 }
 
+// ../core/view/layout.ts
+var SPACE_UNIT = 4;
+var LINE_PT = 5 * SPACE_UNIT;
+var INSIDE_GAP_PT = 0;
+var LIST_GAP_PT = SPACE_UNIT;
+var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var GOAL_GAP_PT = 5 * SPACE_UNIT;
+var CHILD_GAP_PT = 2 * SPACE_UNIT;
+var HEAD_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
+var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
+var BUTTON_BORDER_PT = 1;
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_PAD_X_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
+var SECTION_GAP_PT = 6 * SPACE_UNIT;
+var EDGE_PT = 4 * SPACE_UNIT;
+var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
+var MARK_PT = 6 * SPACE_UNIT;
+var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
+var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
+var MIN_STEP_PT = 3 * SPACE_UNIT;
+var RESPONSE_ICON_PT = 3 * SPACE_UNIT;
+var RESPONSE_GAP_PT = 1.5 * SPACE_UNIT;
+var RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT;
+var MIN_TEXT_COLUMN_CELLS = 10;
+var STATUS_STEP_CELLS = { full: 3, narrow: 2 };
+function cellStep(columns, markCells, deepestAt, minText = MIN_TEXT_COLUMN_CELLS) {
+  const textAtFull = columns - markCells - deepestAt(STATUS_STEP_CELLS.full);
+  return textAtFull >= minText ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow;
+}
+var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
+var OPEN_MIN_TEXT_CELLS = 22;
+var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
+var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, (step) => step, OPEN_MIN_TEXT_CELLS);
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
+var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
+var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
+var REPLY_FIELD_LINES = 6;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
+
 // ../core/view/response.ts
 var RESPONSE_MARK = "\u21B3";
 var RESPONSE_ARROW = {
@@ -2445,6 +2492,7 @@ var responseLine = (words) => `${RESPONSE_MARK} ${words}`;
 function responseLeadCells(line) {
   return /^(?:\S\s)?\u21B3\s/.exec(line)?.[0].length ?? 0;
 }
+var resultWordsCells = (label, markCells) => markCells + responseLeadCells(label);
 function responseWords(line) {
   return /^\u21B3\s(.*)$/s.exec(line)?.[1] ?? null;
 }
@@ -15893,53 +15941,6 @@ function shownComments(row, drawn, { optionsShown, collapsed }, draw) {
   return threads.map((t, n) => draw(pr, t, n === threads.length - 1));
 }
 
-// ../core/view/layout.ts
-var SPACE_UNIT = 4;
-var LINE_PT = 5 * SPACE_UNIT;
-var INSIDE_GAP_PT = 0;
-var LIST_GAP_PT = SPACE_UNIT;
-var ITEM_GAP_PT = 3 * SPACE_UNIT;
-var GOAL_GAP_PT = 5 * SPACE_UNIT;
-var CHILD_GAP_PT = 2 * SPACE_UNIT;
-var HEAD_GAP_PT = 2 * SPACE_UNIT;
-var CONTROL_GAP_PT = 2 * SPACE_UNIT;
-var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
-var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
-var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
-var BUTTON_BORDER_PT = 1;
-var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
-var FILL_INSET_PT = 2 * SPACE_UNIT;
-var FILL_PAD_X_PT = 2 * SPACE_UNIT;
-var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
-var SECTION_GAP_PT = 6 * SPACE_UNIT;
-var EDGE_PT = 4 * SPACE_UNIT;
-var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
-var MARK_PT = 6 * SPACE_UNIT;
-var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
-var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
-var MIN_STEP_PT = 3 * SPACE_UNIT;
-var RESPONSE_ICON_PT = 3 * SPACE_UNIT;
-var RESPONSE_GAP_PT = 1.5 * SPACE_UNIT;
-var RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT;
-var MIN_TEXT_COLUMN_CELLS = 10;
-var STATUS_STEP_CELLS = { full: 3, narrow: 2 };
-function cellStep(columns, markCells, deepestAt, minText = MIN_TEXT_COLUMN_CELLS) {
-  const textAtFull = columns - markCells - deepestAt(STATUS_STEP_CELLS.full);
-  return textAtFull >= minText ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow;
-}
-var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
-var OPEN_MIN_TEXT_CELLS = 22;
-var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
-var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, (step) => step, OPEN_MIN_TEXT_CELLS);
-var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
-var ROW_PAD_PT = ITEM_GAP_PT / 2;
-var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
-var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
-var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
-var REPLY_FIELD_LINES = 6;
-var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
-
 // ../core/view/row-parts.ts
 var TITLE_LEVEL_PARTS = [
   "title",
@@ -15950,8 +15951,7 @@ var TITLE_LEVEL_PARTS = [
   "detail",
   "file",
   "prText",
-  "from",
-  "undo"
+  "from"
 ];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
@@ -21189,7 +21189,8 @@ function drawLine(line, isSelected, d) {
     const [title = "", ...restOfTitle] = isRowLine ? titleLines(line.title, space, Math.max(1, room - at - 1), COLLAPSED_TITLE_LINES) : [cutLine(line.title, (text) => cellWidth(text) <= space)];
     const heading = head + paintTitle(title) + (isBeside ? after : "");
     const button = `${UNDO_KEY} ${undoLabel}`;
-    const buttonAt = Math.max(0, Math.min(at, room - cellWidth(button)));
+    const wordsAt = isBeside ? at : at + resultWordsCells(label, visibleLength(mark));
+    const buttonAt = Math.max(0, Math.min(wordsAt, room - cellWidth(button)));
     const under = [
       ...restOfTitle.map((l) => " ".repeat(at) + paintTitle(l)),
       ...isBeside ? [] : wholeStatus(label, mark, at, room, s.dim),

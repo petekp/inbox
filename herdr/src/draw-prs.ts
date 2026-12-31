@@ -220,7 +220,7 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
   const { pr, state } = d
   const id = prMarkId(pr.ref)
   const undo: Button = {
-    ...button(`${id} undo`, ROW_COPY.undo, 'quiet', {
+    ...button(`${id} undo`, ROW_COPY.undo, 'normal', {
       is: 'press',
       press: { action: 'pr-undo', ref: pr.ref },
       effects: [],
@@ -228,8 +228,6 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     }),
     runsOutAt: state.at + SETTLED_MS,
   }
-  const mark = settledMark(state).text
-  const label = settledLabel(state)
 
   return {
     kind: 'row',
@@ -241,7 +239,8 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     age: prNumberText(pr.ref, pr.number),
     feedback: null,
     settled: {
-      label: mark ? `${mark} ${label}` : label,
+      label: settledLabel(state),
+      labelMark: settledMark(state).text,
       markTint: null,
       at: state.at,
       keepsUndoSpace: state.keepsUndoSpace === true,
