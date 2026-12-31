@@ -4,6 +4,7 @@ import { pressesOf } from '../domain/kept-presses'
 import { capitalized } from '../domain/press-labels'
 import { isReadyToMerge } from '../domain/pr-ask'
 import { checkKey, headNamedIn, headsNamedIn, prompts, readiness, waitsForApproval } from '../domain/prs'
+import { orderGap } from './merge-order'
 import { MERGE_ORDER_ID, prRowOf, threadSentIn } from './pr-rows'
 import { trackedPrRefs } from './pr-views'
 
@@ -110,14 +111,16 @@ function orderRefusal(s: Session, press: CheckedPress, readSince: number): strin
   const tracked = [...trackedPrRefs(s.prViews, s.ledger)].flatMap(ref => s.prViews.views[ref] ?? [])
   const heads = headsNamedIn(press.message)
   if (heads.length === 0) return 'The PRs could not be checked for new commits.'
+  const going: string[] = []
   for (const head of heads) {
     const pr = tracked.find(({ headSha }) => headSha === head)
     if (!pr) return 'A PR in this order has new commits since you pressed.'
     const refusal = onePrRefusal(s, { ...press, ref: pr.ref, action: 'pr-merge' }, head, readSince)
     if (refusal !== null) return refusal
+    going.push(pr.ref)
   }
 
-  return null
+  return orderGap(s, going)
 }
 
 type OnePrPress = CheckedPress & { ref: string }

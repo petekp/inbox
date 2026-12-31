@@ -24,7 +24,7 @@ import { PR_REFRESH_LABEL } from './pr-refresh'
 import { trackedPrRefs, PR_CLOSED_LABEL, PR_DISMISSED_LABEL, PR_MERGED_LABEL } from './pr-views'
 import { undoneDismiss } from './pr-undo'
 import { canAskReview } from './review-wait'
-import { splitLinked, tabPrs } from '../domain/pr-fetch'
+import { isLeftOut, splitLinked, tabPrs } from '../domain/pr-fetch'
 import type { PrLinks } from '../domain/pr-fetch'
 import { changedRankedPrs, RANK_AGAIN_LABEL } from './pr-order'
 import { fixAllSend, mergeOrderSend } from './pr-ask-press'
@@ -307,7 +307,8 @@ export function withFinishedPrsSettled(
       pr.state !== 'OPEN' &&
       s.prViews.views[pr.ref]?.state === 'OPEN' &&
       pr.ref !== s.prViews.branchRef &&
-      tabPrs(s.ledger).includes(pr.ref),
+      tabPrs(s.ledger).includes(pr.ref) &&
+      !isLeftOut(s.prViews, pr.ref, s.ledger.madePrs),
   )
   const views = { ...s.prViews.views, ...fetched }
   const oldBranchRef = s.prViews.branchRef !== branchRef ? s.prViews.branchRef : null

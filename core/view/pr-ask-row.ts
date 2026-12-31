@@ -5,6 +5,7 @@ import { prNumberText } from '../domain/forge'
 import { commentsOfNeeds, isReadyToMerge, needCounts } from '../domain/pr-ask'
 import { failingChecks } from '../domain/pr-checks'
 import { plural } from '../domain/text'
+import type { OrderHold } from './merge-order'
 import type { DrawnPr } from './pr-views'
 import { prRefreshFailedText, threadRowId } from './pr-rows'
 import { isWholePrSend } from './pr-press'
@@ -35,21 +36,31 @@ function needsText(needs: readonly string[]): string {
 const readyLine = (pr: PrView): string =>
   `${pr.checks.some(c => c.bucket === 'pass') ? 'Checks pass' : 'No checks ran'}, no open comments`
 
-/** One line of the merge order: its place, the pull request, and what still holds it up. */
-function orderLine(pr: PrView | undefined, ref: string, n: number): string {
-  const name = pr ? `${prNumberText(ref)} ${pr.title}` : prNumberText(ref)
-
-  return `${n + 1}. ${name}${pr && !isReadyToMerge(pr) ? `${DOT}not ready` : ''}`
+const HOLD_TEXTS: Record<OrderHold, string> = {
+  unread: 'not read yet',
+  unreadable: 'could not be read',
+  draft: 'a draft',
+  elsewhere: 'not from this session',
+  dismissed: 'dismissed',
 }
 
-export function prAskLines({ is, refs, needs, ready = [] }: PrAsk, views: Views): PrAskLines {
+/** One line of the merge order: its place, the pull request, and what still holds it up. */
+function orderLine(pr: PrView | undefined, ref: string, n: number, hold: OrderHold | undefined): string {
+  const name = pr ? `${prNumberText(ref)} ${pr.title}` : prNumberText(ref)
+  const notReady = pr && !isReadyToMerge(pr) ? 'not ready' : null
+  const why = hold ? HOLD_TEXTS[hold] : notReady
+
+  return `${n + 1}. ${name}${why ? `${DOT}${why}` : ''}`
+}
+
+export function prAskLines({ is, refs, needs, ready = [], holds = {} }: PrAsk, views: Views): PrAskLines {
   const failed = refs.map(ref => views[ref]?.error ?? null).find(error => error !== null) ?? null
   const failedText = failed === null ? null : prRefreshFailedText(failed)
   if (is === 'order')
     return {
       noteLine: failedText ?? `${ready.length} of ${refs.length} ready to merge`,
       contextLine: null,
-      pointLines: refs.map((ref, n) => orderLine(views[ref], ref, n)).join('\n'),
+      pointLines: refs.map((ref, n) => orderLine(views[ref], ref, n, holds[ref])).join('\n'),
     }
   const [ref] = refs
   const pr = ref === undefined ? undefined : views[ref]

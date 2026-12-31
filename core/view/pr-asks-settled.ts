@@ -20,10 +20,11 @@ import {
   workNeeds,
 } from '../domain/pr-ask'
 import type { IsThreadSent } from '../domain/prs'
+import { standingOrder } from './merge-order'
 import { declinedOf, questionsOnTheirWay, withDeclinedNeeds } from './pr-asks-answered'
 import { MERGE_ORDER_ID, prCheckId, prMarkId, prRowOf, prThreadId, threadSentIn } from './pr-rows'
 import { isWholePrSend } from './pr-press'
-import { trackedPrRefs } from './pr-views'
+import { ownOpenPrs, trackedPrRefs } from './pr-views'
 
 /** How long a row that left can come back in its old place, so the rows under it do not move. */
 const SAME_PLACE_MS = 60_000
@@ -42,11 +43,10 @@ const REPLACED = leave('update', 'Replaced by a question')
 
 const mergeAsk = (pr: Pick<PrView, 'title'>): string => `Merge “${pr.title}”?`
 
-const orderAsk = (prs: readonly PrView[]): string => {
-  const [only] = prs
-  const noun = only && forgeOfRef(only.ref) === 'gitlab' ? 'merge requests' : 'PRs'
+const orderAsk = (first: PrView, count: number): string => {
+  const noun = forgeOfRef(first.ref) === 'gitlab' ? 'merge requests' : 'PRs'
 
-  return prs.length === 1 && only ? mergeAsk(only) : `Merge these ${prs.length} ${noun} in this order?`
+  return count === 1 ? mergeAsk(first) : `Merge these ${count} ${noun} in this order?`
 }
 
 const NEVER_SENT: IsThreadSent = () => false
@@ -55,7 +55,7 @@ const NEVER_SENT: IsThreadSent = () => false
 type Facts = {
   s: Session
   now: number
-  /** The open pull requests that are the session's own work, whose rows it may raise. */
+  /** The session's own open pull requests, whose rows it may raise. A draft waits on nobody. */
   own: ReadonlyMap<string, PrView>
   repo: string | null
   isStill: boolean
@@ -68,24 +68,6 @@ type Facts = {
   tasks: Item[]
 }
 
-/**
- * The session's own open pull requests: the one of its branch, and those it made. A draft waits on nobody, and one that
- * GitHub says another person wrote is theirs.
- */
-function ownPrs(s: Session): Map<string, PrView> {
-  const { branchRef, views } = s.prViews
-  const made = s.ledger.madePrs ?? []
-  const own = [...trackedPrRefs(s.prViews, s.ledger)].flatMap(ref => {
-    const pr = views[ref]
-    const isMade = made.includes(ref)
-    const isOwn = isMade || (ref === branchRef && pr?.isYours !== false)
-
-    return pr && isOwn && pr.state === 'OPEN' && !pr.isDraft ? [[ref, pr] as const] : []
-  })
-
-  return new Map(own)
-}
-
 function factsOf(s: Session, now: number): Facts {
   const { lastTurnEnd, lastReplyAt } = s.presence
   const agentAsks = s.ledger.items.filter(i => i.prAsk === undefined && i.startsMilestone === undefined)
@@ -93,7 +75,7 @@ function factsOf(s: Session, now: number): Facts {
   return {
     s,
     now,
-    own: ownPrs(s),
+    own: new Map([...ownOpenPrs(s)].filter(([, pr]) => !pr.isDraft)),
     repo: sessionPrs(s).repo,
     isStill: isAgentStill(s, now),
     turnEndedAt: Math.max(lastTurnEnd?.at ?? 0, lastReplyAt ?? 0),
@@ -132,14 +114,26 @@ const isMerging = ({ s, isStill }: Facts, id: string, action: string): boolean =
 
 const openRow = (ledger: Ledger, id: string): Item | undefined => ledger.items.find(i => i.id === id && i.prAsk)
 
-/** The ranked pull requests a row can ask for in one go. One that is left of an open row keeps the row. */
-function mergeOrder(f: Facts): { prs: PrView[]; ranked: readonly string[] } | null {
+/** What is left of the agent's order, for one row to ask for. One pull request that is left of an open row keeps the row. */
+function mergeOrder(f: Facts) {
   const order = f.s.ledger.prOrder
-  if (!order) return null
-  const prs = order.refs.flatMap(ref => (order.dismissed.includes(ref) ? [] : (f.own.get(ref) ?? [])))
+  const standing = standingOrder(f.s)
   const least = openRow(f.s.ledger, MERGE_ORDER_ID) ? 1 : 2
+  if (!order || standing.length < least) return null
+  const blockedAt = standing.findIndex(({ ref, hold }) => {
+    const pr = f.own.get(ref)
 
-  return prs.length < least ? null : { prs, ranked: order.refs }
+    return hold !== null || !pr || !isReadyToMerge(pr, f.isSent)
+  })
+  const mergeable = blockedAt < 0 ? standing : standing.slice(0, blockedAt)
+
+  return {
+    ranked: order.refs,
+    refs: standing.map(({ ref }) => ref),
+    holds: Object.fromEntries(standing.flatMap(({ ref, hold }) => (hold ? [[ref, hold] as const] : []))),
+    prs: standing.flatMap(({ ref }) => f.own.get(ref) ?? []),
+    ready: mergeable.flatMap(({ ref }) => f.own.get(ref) ?? []),
+  }
 }
 
 type MergeOrder = ReturnType<typeof mergeOrder>
@@ -150,7 +144,7 @@ const isMergeAnswered = ({ s, repo }: Facts, pr: PrView): boolean =>
 function mergeVerdict(f: Facts, pr: PrView, open: Item | undefined, order: MergeOrder): Verdict {
   const isShown = open?.prAsk?.is === 'merge'
   if (isShown && isMerging(f, prMarkId(pr.ref), 'pr-merge')) return STAY
-  const isInOrder = order?.prs.some(x => x.ref === pr.ref) === true
+  const isInOrder = order?.refs.includes(pr.ref) === true
   const isWanted = isReadyToMerge(pr, f.isSent) && (isShown || isMergeDue(f, pr))
   if (isWanted && !isInOrder && !isMergeAnswered(f, pr) && !isAsked(f, f.tasks, pr))
     return { is: 'show', ask: mergeAsk(pr), prAsk: { is: 'merge', refs: [pr.ref], needs: [mergeNeed(pr)] } }
@@ -186,8 +180,7 @@ function prVerdict(f: Facts, ref: string, order: MergeOrder): Verdict {
 
 function orderVerdict(f: Facts, order: MergeOrder): Verdict {
   const open = openRow(f.s.ledger, MERGE_ORDER_ID)
-  const [first] = order?.prs ?? []
-  if (!order || !first) {
+  if (!order) {
     const states = open?.prAsk?.refs.map(ref => f.s.prViews.views[ref]?.state) ?? []
 
     return states.includes('MERGED') ? MERGED : OVER
@@ -195,19 +188,28 @@ function orderVerdict(f: Facts, order: MergeOrder): Verdict {
   if (order.prs.some(pr => isAsked(f, f.questions, pr))) return REPLACED
   const isOut = ['pr-merge-order', 'pr-merge-first'].some(action => isMerging(f, MERGE_ORDER_ID, action))
   if (open && isOut) return STAY
+  const [first] = order.ready
+  const [next = ''] = order.refs
+  const isNextUnread = order.holds[next] === 'unread' || order.holds[next] === 'unreadable'
+  if (isNextUnread && open?.prAsk?.refs[0] === next) return STAY
+  if (!first) return OVER
   const isAnyHandedOver = order.prs.some(pr => isHandOffOut(f, pr))
-  const isWanted = isReadyToMerge(first, f.isSent) && (open !== undefined || (isMergeDue(f, first) && !isAnyHandedOver))
+  const isWanted = open !== undefined || (isMergeDue(f, first) && !isAnyHandedOver)
   const isAskedElsewhere = isMergeAnswered(f, first) || order.prs.some(pr => isAsked(f, f.tasks, pr))
   if (!isWanted || isAskedElsewhere) return OVER
-  const refs = order.prs.map(pr => pr.ref)
-  const blockedAt = order.prs.findIndex(pr => !isReadyToMerge(pr, f.isSent))
-  const inOrder = blockedAt < 0 ? order.prs : order.prs.slice(0, blockedAt)
-  const ready = inOrder.map(({ ref, headSha = '' }) => ({ ref, headSha }))
+  const { refs, holds } = order
+  const ready = order.ready.map(({ ref, headSha = '' }) => ({ ref, headSha }))
 
   return {
     is: 'show',
-    ask: orderAsk(order.prs),
-    prAsk: { is: 'order', refs, needs: [orderNeed(order.ranked, first)], ready },
+    ask: orderAsk(first, refs.length),
+    prAsk: {
+      is: 'order',
+      refs,
+      needs: [orderNeed(order.ranked, first)],
+      ready,
+      ...(Object.keys(holds).length > 0 ? { holds } : {}),
+    },
   }
 }
 

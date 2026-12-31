@@ -4,11 +4,21 @@ import { withBranchPrRepo } from '../domain/session-repos'
 import { withOrderStatuses } from '../view/pr-order'
 import { withFinishedPrsSettled } from '../view/pr-tab'
 
-/** Unlinks each ref of `noPrs`: one GitHub says is no PR, as a reply's "PR #12" for an issue's number is, or one the inbox does not read. */
+/** Unlinks each ref of `noPrs`, and takes it out of the agent's order: one GitHub says is no PR, as a reply's "PR #12" for an issue's number is, or one the inbox does not read. */
 export function withoutNoPrs<S extends Session>(s: S, noPrs: string[]): S {
-  if (!s.ledger.prs.some(ref => noPrs.includes(ref))) return s
+  const { prs, prOrder } = s.ledger
+  const isPr = (ref: string) => !noPrs.includes(ref)
+  if ([...prs, ...(prOrder?.refs ?? [])].every(isPr)) return s
+  const ranked = prOrder?.refs.filter(isPr) ?? []
 
-  return { ...s, ledger: { ...s.ledger, prs: s.ledger.prs.filter(ref => !noPrs.includes(ref)) } }
+  return {
+    ...s,
+    ledger: {
+      ...s.ledger,
+      prs: prs.filter(isPr),
+      prOrder: prOrder && ranked.length > 0 ? { ...prOrder, refs: ranked } : null,
+    },
+  }
 }
 
 /**

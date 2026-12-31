@@ -394,6 +394,11 @@ export type PrAsk = {
   dismissed?: string[]
   /** On an order's row, the pull requests from its start that the agent can merge now. */
   ready?: { ref: string; headSha: string }[]
+  /**
+   * On an order's row, why the agent cannot merge a pull request whatever its checks say, by ref. The inbox has not read
+   * it, or could not. It is a draft, it is not from this session, or the person dismissed it.
+   */
+  holds?: Record<string, 'unread' | 'unreadable' | 'draft' | 'elsewhere' | 'dismissed'>
 }
 
 /** Question or task `id` of session `session`, called `title` there. It was open when text `ask` was matched to it. */
