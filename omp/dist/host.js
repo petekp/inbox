@@ -15881,9 +15881,8 @@ var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
 var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, (step) => step, OPEN_MIN_TEXT_CELLS);
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
 var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
-var STEP_LINE_PT = 18 * SPACE_UNIT;
-var NARROW_STEP_LINE_PT = 9 * SPACE_UNIT;
 var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
@@ -21237,10 +21236,13 @@ var EMPTY_TITLES = {
   prs: "No PRs",
   prsFetching: "Checking for PRs\u2026"
 };
-var TITLES_OVER_LIST = {
-  needsYou: "Nothing needed in this session",
-  findings: "Nothing found in this session",
-  prs: "No PRs in this session"
+var TITLES_IN_SESSION = {
+  needsYou: `Nothing needed
+in this session`,
+  findings: `Nothing found
+in this session`,
+  prs: `No PRs
+in this session`
 };
 function readingSessionsText(unread) {
   return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}\u2026`;
@@ -21271,11 +21273,11 @@ function emptyTab(view, look) {
     if (look.drawn > 0)
       return null;
     const { refresh } = view.prs;
-    const { isOverList = false, unreadSessions: unread = 0 } = look;
-    const none = isOverList ? TITLES_OVER_LIST.prs : EMPTY_TITLES.prs;
+    const { listsProjects = false, unreadSessions: unread = 0 } = look;
+    const none = listsProjects ? TITLES_IN_SESSION.prs : EMPTY_TITLES.prs;
     return {
       title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : none,
-      hint: ghNoticeOf(view.prs.gh)?.text ?? (isOverList ? null : prsEmptyHint(look.place)),
+      hint: ghNoticeOf(view.prs.gh)?.text ?? (listsProjects ? null : prsEmptyHint(look.place)),
       under: refresh ? { is: "pr-refresh", refresh } : null,
       titleMark: null
     };
@@ -21289,11 +21291,11 @@ function emptyTab(view, look) {
   if (unread > 0)
     return {
       title: readingSessionsText(unread),
-      hint: look.isOverList ? null : hint,
+      hint: look.listsProjects ? null : hint,
       under: null,
       titleMark: { isRunning: true }
     };
-  const shown = look.isOverList ? { title: TITLES_OVER_LIST[look.tab], hint: null } : { title: EMPTY_TITLES[look.tab], hint };
+  const shown = look.listsProjects ? { title: TITLES_IN_SESSION[look.tab], hint: null } : { title: EMPTY_TITLES[look.tab], hint };
   const unsent = look.tab === "needsYou" ? unsentText(view.lastActions) : null;
   const { text, isChecking } = unsent === null ? nothingText(view.sync.ledger, shown.title) : { text: unsent, isChecking: false };
   return { title: text, hint: shown.hint, under: null, titleMark: { isRunning: isChecking } };
