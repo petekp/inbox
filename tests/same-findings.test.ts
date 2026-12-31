@@ -153,6 +153,22 @@ describe('the same fault in two sessions', () => {
     expect(page(closed, mergedSameFindings(FOUND, handled)).ids).toEqual([])
   })
 
+  test('hides again when the session above records the fault again after its first row closed', () => {
+    const again = { ...LEAD, id: 'f2', at: 2 }
+    const reopened = [lead([again]), worker([COPY])]
+    const closed = [lead([]), worker([COPY])]
+    const ended = [lead([again], { state: 'ended' }), worker([COPY])]
+    const handled = after(FOUND, closed, NOW + 1)
+    const recordedAgain = after(handled, reopened, NOW + 2)
+    const inEitherOrder = [mergedSameFindings(handled, recordedAgain), mergedSameFindings(recordedAgain, handled)]
+
+    for (const same of [recordedAgain, ...inEitherOrder]) {
+      expect(page(reopened, same).ids).toEqual(['f2'])
+      expect(page(ended, after(same, ended), { kind: 'all' }).ids).toEqual(['f7'])
+      expect(page(closed, after(same, closed)).ids).toEqual([])
+    }
+  })
+
   test('stays on the page of its own session once the row above was handled', () => {
     const closed = [lead([]), worker([COPY])]
 

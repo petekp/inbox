@@ -44,6 +44,7 @@ export function fixture(t: TestContext) {
   const write = (path: string, text: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true })
     writeFileSync(join(root, path), text)
+    return join(root, path)
   }
   cpSync(join(ROOT, 'scripts'), join(root, 'scripts'), { recursive: true })
   for (const dir of ['core', 'hooks'])
@@ -106,9 +107,12 @@ export function fixture(t: TestContext) {
   return {
     write,
     looks,
-    check: ({ unmapped = [] }: { unmapped?: string[] } = {}) => {
+    check: ({ unmapped = [], nodeArgs = [] }: { unmapped?: string[]; nodeArgs?: string[] } = {}) => {
       withFileRows(unmapped)
-      return spawnSync(process.execPath, [join(root, 'scripts/check-structure.mjs')], { cwd: root, encoding: 'utf8' })
+      return spawnSync(process.execPath, [...nodeArgs, join(root, 'scripts/check-structure.mjs')], {
+        cwd: root,
+        encoding: 'utf8',
+      })
     },
   }
 }

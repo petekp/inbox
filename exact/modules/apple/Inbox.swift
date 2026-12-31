@@ -16,6 +16,7 @@ final class InboxModule: ExactModule {
     private var asker: ExactReply?
     /// Opens the file the person tapped while a drawing still waited for an answer.
     private var whenAnswered: (() -> Void)?
+    private let points = PointsScreen()
     private lazy var pdfWarmUp = PdfWarmUp(folder: context.temporary.appendingPathComponent(FilePreview.allFolder))
 
     required init(context: ExactModuleContext) {
@@ -39,9 +40,28 @@ final class InboxModule: ExactModule {
         return [:]
     }
 
-    /// Answers once the file shows or did not load, or the person closed the viewer first.
+    /// Answers with the color of a picture's edge, or once the file shows or did not load, or the person closed the viewer first.
     override func later(_ request: [String: Any], reply: ExactReply) {
+        if let picture = request["edgeOf"] as? String { return tellEdge(of: picture, to: reply) }
         if let outcome { reply.send(outcome) } else { asker = reply }
+    }
+
+    /// `picture` is the name of a file in the folder of the points' pictures.
+    private func tellEdge(of picture: String, to reply: ExactReply) {
+        guard !picture.contains("/") else { return reply.send(["edge": ""]) }
+        let file = context.cache.appendingPathComponent("point-pictures").appendingPathComponent(picture)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let edge = PictureEdge.color(of: file)
+            DispatchQueue.main.async { reply.send(["edge": edge]) }
+        }
+    }
+
+    override func element(_ element: ExactElement) {
+        points.changed(element, in: (context.sessionView as? UIView)?.window)
+    }
+
+    override func elementEnded(_ element: ExactElement) {
+        points.ended(element)
     }
 
     private func settle(_ outcome: FilePreview.Outcome) {
@@ -93,6 +113,7 @@ final class InboxModule: ExactModule {
     override func destroy() {
         whenAnswered = nil
         pdfWarmUp.end()
+        points.end()
         filePreviews.forEach { $0.end() }
     }
 

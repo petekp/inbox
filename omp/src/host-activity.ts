@@ -227,6 +227,14 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     notifyChanged(id)
   }
 
+  const noteJob = (details: unknown) => {
+    const started = details as { async?: { jobId?: string }; timeoutDisabled?: boolean } | undefined
+    const jobId = started?.async?.jobId
+    if (jobId === undefined) return
+    if (started?.timeoutDisabled) context.lastingJobs.add(jobId)
+    else context.lastingJobs.delete(jobId)
+  }
+
   // omp raises tool_result only for a call that ran, never for one it blocked.
   const onToolResult = async (
     event: {
@@ -241,6 +249,7 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   ) => {
     if (isUnattended(ctx)) return
     waits.delete(event.toolCallId)
+    noteJob(event.details)
     const { id, isCurrent } = sessionOwner(ctx, memory)
     const activity = activityOf(event.toolName, event.input)
     const command = event.toolName === 'bash' && typeof event.input.command === 'string' ? event.input.command : null

@@ -1,6 +1,6 @@
 import { isScopeId } from './view-limits'
 import { isFinalState, record, strings } from './client-view'
-import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from './submission-id'
+import { submissionId, legacySubmissionId, MAX_ANSWERS_LENGTH, MAX_REPLY_LENGTH } from './submission-id'
 import type { Storage, Result } from './app.contract.d.ts'
 
 type Drafts = Result<'loadReplies'>['drafts']
@@ -299,7 +299,10 @@ async function prepare(
   input: SubmissionInput,
   stateOf: (id: string) => Promise<string>,
 ): Promise<{ kind: 'send'; action: Pending; repeatNotice: string } | { kind: 'receipt'; id: string }> {
-  if (input.text.length > MAX_REPLY_LENGTH) throw new SubmissionRefusedError('Reply must be at most 8,000 characters.')
+  // The answers to points have no draft of a reply. They go as JSON, which the helper writes as a message and measures.
+  const isAnswers = input.draft === '' && input.text !== ''
+  if (input.text.length > (isAnswers ? MAX_ANSWERS_LENGTH : MAX_REPLY_LENGTH))
+    throw new SubmissionRefusedError('Reply must be at most 8,000 characters.')
   let all = await readAll(storage)
   const isUnconfirmed = async (id: string) => (await stateOf(id)) === 'unconfirmed'
   const repeatNoticeOf = async (action: Pending) => ((await isUnconfirmed(action.id)) ? REPEAT_NOTICE : '')

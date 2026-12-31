@@ -22,6 +22,22 @@ export type OmpContext = {
   sessionManager: { getSessionId(): string; getBranch(): readonly unknown[] }
   setTimeout(callback: () => void, ms: number): unknown
   clearTimer?(handle: unknown): void
+  getAsyncJobSnapshot?(): {
+    running: readonly { id: string; command?: string }[]
+    delivery: { queued: number; delivering: boolean }
+  } | null
+}
+
+/**
+ * The command of each background job that still runs. Null stands for a subagent, a result omp has yet to give the agent,
+ * and a job outside `lastingJobs`, whose deadline ends it and gives the agent its result.
+ */
+export function runningCommands(ctx: OmpContext, lastingJobs: ReadonlySet<string>): (string | null)[] {
+  const jobs = ctx.getAsyncJobSnapshot?.()
+  const isResultComing = jobs?.delivery.queued !== 0 || jobs.delivery.delivering
+  if (!jobs || isResultComing || jobs.running.length === 0) return [null]
+
+  return jobs.running.map(job => (lastingJobs.has(job.id) ? (job.command ?? null) : null))
 }
 
 export type Memory = {
@@ -51,6 +67,8 @@ export type HostContext = {
    * approvals omp waits on. The first one leads the band and the Herdr look.
    */
   openDialogs: Map<string, Dialog[]>
+  /** The ids of the background jobs the agent started with no deadline. */
+  lastingJobs: Set<string>
   /** Each session's panel state from the shared controller, by session id. A panel starts from it when it opens. */
   uiStates: Map<string, UiState>
   prepared: Set<string>

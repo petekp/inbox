@@ -2,12 +2,14 @@
  * Wire contract version shared between the Exact clients (`exact/app.ts`) and helper (`exact/bridge/server.ts`).
  *
  * Exact's native decoder rejects unknown fields, so any addition, removal, rename or type change in a wire `shape`
- * under `exact/model.contract` must bump `VIEW_SCHEMA`, update `WIRE_SHAPE_FINGERPRINT`, and keep older/newer client
+ * under `exact/model.contract` or `exact/points-model.contract` must bump `VIEW_SCHEMA`, update `WIRE_SHAPE_FINGERPRINT`, and keep older/newer client
  * mismatch responses clear in `exact/bridge/client-schema.ts`.
  */
-export const VIEW_SCHEMA = 24
+export const VIEW_SCHEMA = 25
 export const VIEW_SCHEMA_HEADER = 'x-inbox-view-schema'
 export const HELPER_HEADER = 'x-inbox-helper'
+/** A point's picture's width and height, as in "1200x800", or '' for a picture that does not say them. */
+export const PICTURE_SIZE_HEADER = 'x-inbox-picture-size'
 
 /** The `code` of a helper's answer whose `error` is a row's whole result: why a file's text was not copied. */
 export const COPY_REFUSED = 'copy-refused'
@@ -15,8 +17,8 @@ export const COPY_REFUSED = 'copy-refused'
 /** Top-level shapes decoded from helper HTTP responses by `exact/app.ts`. */
 export const WIRE_ROOT_SHAPES = ['Inbox', 'Directory', 'Receipt', 'ViewerAck', 'LocalWork', 'HelpInfo'] as const
 
-/** SHA-256 hex digest of `canonicalWireSchema(model.contract)` for `VIEW_SCHEMA`. */
-export const WIRE_SHAPE_FINGERPRINT = 'f903bb7afddc37343ad12a75b4460380a79c9e86f6c170e593f665918cf574ed'
+/** SHA-256 hex digest of `canonicalWireSchema(wireContracts)` for `VIEW_SCHEMA`. */
+export const WIRE_SHAPE_FINGERPRINT = '25a93a74ca4fd10f309abece343e8d5b9d94fcbfc9b67c11e27c898416305e77'
 
 type ContractShapes = Record<string, Record<string, string>>
 

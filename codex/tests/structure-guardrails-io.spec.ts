@@ -128,7 +128,7 @@ test('io-and-shell catches dynamic import() bindings for child_process and fs/pr
   assert.ok(result.stdout.includes('calls `writeFile()` directly'), result.stdout)
 })
 
-test('io-and-shell memoizes diamond object spreads and handles cyclic spreads without crashing', t => {
+test('io-and-shell reads each object of a diamond of spreads once and handles cyclic spreads', t => {
   const f = fixture(t)
   f.write('tsconfig.core.json', CORE_TSCONFIG)
   const levels = ['const o0 = { shell: false } as const']
@@ -146,10 +146,21 @@ export function run(): void {
 }
 `,
   )
-  const t0 = performance.now()
-  const result = f.check()
-  const elapsed = performance.now() - t0
-  assert.ok(elapsed < 15_000, `diamond spread took too long: ${elapsed}ms`)
+  const counter = f.write(
+    'codex/count-lookups.mjs',
+    `import { Checker } from 'typescript/unstable/sync'
+const lookUp = Checker.prototype.getSymbolAtLocation
+let count = 0
+Checker.prototype.getSymbolAtLocation = function (node) {
+  if (node.text === 'o0') count++
+  return lookUp.call(this, node)
+}
+process.on('exit', () => console.log('o0 looked up ' + count + ' times'))
+`,
+  )
+  const result = f.check({ nodeArgs: ['--import', counter] })
+  const lookups = Number(result.stdout.match(/o0 looked up (\d+) times/)?.[1])
+  assert.ok(lookups > 0 && lookups < 100, `o0 looked up ${lookups} times`)
   assert.ok(!result.stderr.includes('Maximum call stack'), result.stderr)
   assert.equal(result.status, 1, result.stdout + result.stderr)
   assert.equal((result.stdout.match(/passes `shell` option/g) ?? []).length, 1, result.stdout)

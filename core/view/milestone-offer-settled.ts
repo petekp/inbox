@@ -120,7 +120,7 @@ function withOffer<S extends Session>(s: S, offer: MilestoneOffer | null): S {
 
 /**
  * `s` with the row that offers the next milestone shown, hidden or gone, whatever else is open. It shows while the person
- * can act on it: no turn runs, both calls have read the last one, and nothing the session started still runs. Hidden, it
+ * can act on it: no turn runs, both calls have read the last one, and no work the session started still runs. Hidden, it
  * comes back in its place. It goes for good once its milestone starts, once the agent has the person's Start or typed
  * reply, or once a later turn did other work. A dismissed row keeps its offer, so Undo can bring it back.
  */

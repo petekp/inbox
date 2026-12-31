@@ -1,0 +1,118 @@
+// A session with a question whose points the person answers one by one. `source` is a `PointsSource` as JSON.
+shape PointsSession
+  session: string
+  version: string
+  source: string
+
+// What the button beside a point opens or copies on this device.
+shape PointOpen
+  name: string
+  key: string
+  opensFile: bool
+  viewerFile: string
+  viewerName: string
+  pendingText: string
+
+// A question with points in the page's lists. `row` is the drawn row, `id` is the question, and `key` sends the answers.
+shape PointsRow
+  row: string
+  session: string
+  id: string
+  version: string
+  key: string
+  opens: PointOpen[]
+
+shape InboxPoints
+  sessions: PointsSession[]
+  rows: PointsRow[]
+
+shape PointsMove
+  type: string
+  session: string
+  id: string
+  name: string
+  text: string
+  isOn: bool
+  pressId: number
+
+shape PointLine
+  name: string
+  number: string
+  text: string
+  picture: string
+  hasBefore: bool
+  beforeText: string
+  beforePicture: string
+  openLabel: string
+  noPicture: string
+  mark: string
+  comment: string
+  isTyping: bool
+  field: string
+  hint: string
+  change: string
+  canOk: bool
+  isOk: bool
+
+shape PointsPage
+  session: string
+  id: string
+  title: string
+  points: PointLine[]
+  at: number
+  isBefore: bool
+  sendLabel: string
+  canSend: bool
+  allGoodLabel: string
+  canSendAllGood: bool
+  note: string
+
+shape PointsRowNow
+  session: string
+  id: string
+  count: string
+  sending: string
+  isDrafted: bool
+  pictures: string[]
+
+shape PointsPress
+  id: number
+  session: string
+  row: string
+  action: string
+  text: string
+
+shape PointsReply
+  session: string
+  id: string
+  title: string
+  text: string
+
+// The saved book of points pages: what the person typed and sent in each session.
+shape SavedPoints
+  book: string
+
+// A picture on this device. `src` is "" until it is here, `tall` is its height for each point of its width, `edge` is
+// the color of its own edge, or "" when it has none, and `error` says why it cannot show.
+shape PictureHere
+  key: string
+  src: string
+  tall: number
+  edge: string
+  error: string
+
+shape PointsMoved
+  book: string
+  page: PointsPage
+  rows: PointsRowNow[]
+  presses: PointsPress[]
+  replies: PointsReply[]
+  isWaiting: bool
+
+// What a row says of its points now: how many are answered, and the answers on their way.
+shape RowPoints
+  row: string
+  count: string
+  sending: string
+
+fn pointsSendingOn(points: RowPoints[], row: string): string = match first(points.filter(p => p.row == row and p.sending != "")) { case some(p) => p.sending, case none => "" }

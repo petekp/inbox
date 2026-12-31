@@ -3,8 +3,8 @@ use isUndoAction from "./undo-action.contract"
 
 members App
   derive ownDrafts = drafts.filter(d => d.session == selectedSession and (not d.row.startsWith("scoped") or (matchingInbox and holdsScopedRow(inbox, d.row))))
-  derive heldReplies = ownDrafts.filter(d => hasText(d) or d.id == replyId).map(d => d.row)
-  derive draftedReplies = ownDrafts.filter(d => hasText(d)).map(d => d.row)
+  derive heldReplies = ownDrafts.filter(d => hasText(d) or d.id == replyId).map(d => d.row).concat(pointsHeld)
+  derive draftedReplies = ownDrafts.filter(d => hasText(d)).map(d => d.row).concat(pointsDrafted)
   state continueSettles = false
   state settlingKey = ""
   state hasSettleWaited = false
@@ -87,68 +87,6 @@ members App
     after(1, focusChoiceField)
   action focusChoiceField
     focus(replyField)
-  // Safari reports a shorter keyboard, or none, while the page is zoomed in, which makes the page both narrower and
-  // shorter. So the space kept for the keyboard only grows while the reply has focus.
-  state keyboardSpace = 0
-  state replyPageWidth = 0
-  state replyPageHeight = 0
-  derive isReplyFocused = replyVisible and focusedField == replyField
-  derive isPageZoomedIn = viewport.width < replyPageWidth and viewport.height < replyPageHeight
-  derive isPageTurned = replyPageWidth > 0 and viewport.width != replyPageWidth and not isPageZoomedIn
-  derive isReplyPageUnknown = isReplyFocused and replyPageWidth == 0
-  derive isKeyboardTaller = isReplyFocused and webKeyboard > keyboardSpace
-  derive isKeyboardTurned = isReplyFocused and webKeyboard > 0 and isPageTurned
-  derive isKeyboardUp = webKeyboard >= 120
-  derive isKeyboardGone = replyPageWidth > 0 and not isKeyboardUp and not isReplyFocused
-  task replyPageShown when isReplyPageUnknown
-    after(1, keepReplyPage)
-  action keepReplyPage
-    replyPageWidth = viewport.width
-    replyPageHeight = viewport.height
-  task keyboardShown when isKeyboardTaller
-    after(1, growKeyboardSpace)
-  action growKeyboardSpace
-    if isKeyboardTaller
-      keyboardSpace = webKeyboard
-  // Safari may slide the whole page up to the field before it reports a keyboard. It then reports a shorter page and no
-  // keyboard, and Send can still be covered.
-  state isReplyRaised = false
-  derive isPageSlidUp = keyboardSpace == 0 and viewport.width == replyPageWidth and viewport.height < replyPageHeight
-  derive isReplyLeftLow = isReplyFocused and isPageSlidUp and not isReplyRaised
-  task pageSlidUp when isReplyLeftLow
-    after(1, raiseReply)
-  action raiseReply
-    if isReplyLeftLow
-      isReplyRaised = true
-      showReplyButtons()
-  // Safari reports a wrong height for up to 0.7 seconds after the device turns, often one that is too tall.
-  task keyboardTurned when isKeyboardTurned key=webKeyboard
-    after(1000, fitKeyboardSpace)
-  action fitKeyboardSpace
-    if isKeyboardTurned
-      keyboardSpace = webKeyboard
-      keepReplyPage()
-  task keyboardHidden when isKeyboardGone
-    after(1, removeKeyboardSpace)
-  action removeKeyboardSpace
-    if isKeyboardGone
-      keyboardSpace = 0
-      replyPageWidth = 0
-      replyPageHeight = 0
-      isReplyRaised = false
-  task replyCovered when keyboardSpace > 0 and isReplyFocused key=`${replyField}:${keyboardSpace}:${replyPageWidth}`
-    after(1, showReplyButtons)
-  derive replyPane = replyField.replaceAll("reply-", "reply-pane-")
-  action showReplyButtons
-    scrollIntoView(replyPane, block="nearest")
-  // The browser scrolls to a field it opens before the row has made room for it, and to the field alone.
-  state isReplyUnseen = false
-  derive isReplyLow = page.navigationType != "" and isReplyFocused and isReplyUnseen
-  task replyAtRest when isReplyLow key=replyField
-    after(320, glideToReplyButtons)
-  action glideToReplyButtons
-    isReplyUnseen = false
-    bringIntoView(replyPane, not drawsAtRest)
   action placeCaretAtEnd
     isReplyJustOpened = false
     isReplyUnseen = not replyIsGoal
@@ -179,6 +117,8 @@ members App
       navigationRevision = navigationRevision + 1
     else if key.startsWith("session:")
       goToAsk(key)
+    else if key.startsWith("points:")
+      openPointsOf(row)
     else if input and not draftsLoaded
       askForReplies()
     else if input
@@ -198,20 +138,27 @@ members App
     else
       if queuedReply != ""
         stopQueuedReply()
-      pressOnRow(key, row)
+      if isUndoAction(inbox, key) and isPointsRestored and inbox.points.rows.map(r => r.row).includes(row)
+        takeBackPoints(key, row)
+      else
+        pressOnRow(key, row)
   action pressOnRow(key: string, row: string)
     if not disconnected and (not inbox.readOnly or listedRows(inbox).map(r => r.id).includes(row))
-      receiptId = ""
-      submittedDraft = ""
-      submittedText = ""
-      submittedSession = selectedSession
-      submittedKey = key
-      submittedRow = row
-      savesGoal = false
-      closedGoalDraft = ""
-      submittedRevision = 0
-      pressError = ""
+      startPress(key, row)
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)
+  // Every press of a button goes through this one slot, and its row shows it as sending.
+  action startPress(key: string, row: string)
+    receiptId = ""
+    submittedDraft = ""
+    submittedText = ""
+    submittedSession = selectedSession
+    submittedKey = key
+    submittedRow = row
+    savesGoal = false
+    closedGoalDraft = ""
+    submittedRevision = 0
+    pressError = ""
+    pointsError = ""
   action edit(v: string)
     interaction = interaction + 1
     clearHeldReply(replyId)
@@ -248,6 +195,7 @@ members App
       submittedText = draft
       submittedRevision = activeDraft.revision
       pressError = ""
+      pointsError = ""
       send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
     clearHeldReply(replyId)
@@ -281,12 +229,14 @@ members App
     pressError = sendError
     if not wasSubmitted
       refresh recovery
+      endPointsPress(sendError, sentId != "")
     if sentId != ""
       receiptId = sentId
   action settlePending
     if receiptId != "" and receipt.id == receiptId
       pressError = receipt.error
       recoveredId = receiptId
+      endPointsPress(receipt.error, false)
       if queuedReply != ""
         stopQueuedReply()
       let submitted = draftFor(drafts, submittedDraft)
@@ -305,6 +255,7 @@ members App
     if hasConfirmedReceipt
       pressError = ""
       recoveredId = receiptId
+      endPointsPress("", false)
       let submitted = draftFor(drafts, submittedDraft)
       let isUnedited = submittedDraft != "" and submitted.revision == submittedRevision and submitted.text == submittedText
       if isUnedited

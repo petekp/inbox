@@ -17,7 +17,7 @@ import {
 import type { Storage } from '../app.contract'
 import { clientSnapshot } from '../bridge/client-schema'
 import { prepareLocal } from '../bridge/local-actions'
-import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-actions'
+import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-targets'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { viewRequest } from '../bridge/view-request'
 import { heartbeat } from '../bridge/viewers'

@@ -1,4 +1,5 @@
 use firstLineEnd, scrollFadeTop, scrollFadeBottom from "./motion.contract"
+use InboxPoints from "./points-model.contract"
 
 shape Button
   key: string
@@ -266,6 +267,7 @@ shape SuggestedGoals
   others: StatusAction[]
 
 shape Inbox
+  points: InboxPoints
   projects: ProjectLine[]
   banners: HostBanner[]
   prVersion: string
@@ -413,6 +415,11 @@ shape Viewport
   keyboardHeight: number
   pointer: string
   prefersReducedMotion: bool
+  accessibilityTextSize: bool
+  safeAreaTop: number
+  safeAreaRight: number
+  safeAreaBottom: number
+  safeAreaLeft: number
 
 shape Page
   navigationType: string
@@ -561,7 +568,7 @@ fn isMeasured(box: Geometry): bool = not box.unavailable and not box.provisional
 // Whether a row's first line can be read between `top` and `bottom`, clear of the fades that show over `page`, its rows.
 fn isReadable(row: Geometry, page: Geometry, top: number, bottom: number): bool = isMeasured(row) and row.height > 0 and row.y >= top + (page.y < top - 1 ? scrollFadeTop() : 0) and row.y + firstLineEnd() <= bottom - (page.y + page.height > bottom + 1 ? scrollFadeBottom() : 0)
 
-fn statusSampleVersion(inbox: Inbox, session: string, route: number): string = `${session}:${route}:${inbox.statusVersion}`
+fn statusSampleVersion(inbox: Inbox, session: string, route: string): string = `${session}:${route}:${inbox.statusVersion}`
 
 fn terminalReceipt(state: string): bool = state == "stale" or state == "failed" or state == "refused" or state == "cancelled" or state == "expired"
 

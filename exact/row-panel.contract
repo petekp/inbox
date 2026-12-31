@@ -2,6 +2,7 @@ use RowActions, FieldBranch from "./row-actions.contract"
 use partStep, rowExit, rowPanelEntry, controlReach from "./motion.contract"
 use ReplyPane from "./reply-pane.contract"
 use InlineSpan, Row from "./model.contract"
+use RowPoints from "./points-model.contract"
 use SelectableText from "./inline-text.contract"
 
 component RowPanel
@@ -21,6 +22,7 @@ component RowPanel
     disconnected: bool
     pending: bool
     localActive: bool
+    rowPoints: RowPoints[]
     submittedKey: string
     isSendingRow: bool
     onChoose: action
@@ -58,7 +60,7 @@ component RowPanel
         column padding-top=(hasTextAbove ? 8 : 0)
           text panel.source selectionchange=onSelection("source") color="ink.muted" line-clamp=1 text-overflow="ellipsis"
       column padding-top=(panel.hasTree ? 0 : 8)
-        RowActions(item=panel, optionsShown=optionsOpen, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=replyShown, onChoose=onChoose, onLocal=onLocal, onSelection=onSelection)
+        RowActions(item=panel, optionsShown=optionsOpen, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=replyShown, onChoose=onChoose, onLocal=onLocal, onSelection=onSelection)
       if replyShown
         column position="relative" padding-left=partStep("field", panel.hasTree) padding-top=8 -exact-exit-animation=rowExit(reduced)
           if panel.hasTree

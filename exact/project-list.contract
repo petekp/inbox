@@ -1,4 +1,5 @@
 use Inbox, ProjectLine, Row, StatusAction from "./model.contract"
+use pointsSendingOn, RowPoints from "./points-model.contract"
 use PressGuard from "./press-guard.contract"
 use ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
@@ -68,6 +69,7 @@ component ListedProject
     disconnected: bool
     pending: bool
     localActive: bool
+    rowPoints: RowPoints[]
     submittedKey: string
     isSendingRow: bool
     isListGliding: bool
@@ -143,14 +145,14 @@ component ListedProject
                   RowAge(age=r.age, gap=16, entry="none", reduced=reduced)
       for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id
         column padding="0 16px 6px 16px" position="relative" -exact-exit-animation=rowExit(reduced)
-          RowPanel(panel=panelOf(r, replyRow), opening=opening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
-      for r in p.rows.filter(row => row.feedback != "" or row.state == "settled") key=`result ${r.id}`
+          RowPanel(panel=panelOf(r, replyRow), opening=opening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+      for r in p.rows.filter(row => row.feedback != "" or row.state == "settled" or pointsSendingOn(rowPoints, row.id) != "") key=`result ${r.id}`
         row gap=8 align-items="center" padding="0 16px 6px 40px" min-height=(compact ? 20 : 28) box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
           column flex=1 min-width=0 margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
-            ResultText(line=r.feedback, color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
+            ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
           if r.state == "settled"
             column flex-shrink=0 margin="-4px 0"
-              RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+              RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
   action pressLead(event: MouseEvent)
     match first(presses)
       case some(item)
@@ -175,6 +177,7 @@ component ProjectList
     disconnected: bool
     pending: bool
     localActive: bool
+    rowPoints: RowPoints[]
     submittedKey: string
     isSendingRow: bool
     isListGliding: bool
@@ -209,5 +212,5 @@ component ProjectList
         if not isWhole
           box height=1 margin="12px 0 12px 40px" background-color="surface.soft"
         for p in drawn key=p.id
-          column id=`${prefix}-listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` padding-top=(p.startsGroup and isWhole ? 12 : 0) animation=rowEntry(reduced, false, false) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
-            ListedProject(p=p, openRow=openRow, opening=opening, guarded=guarded, waits=waits, holds=holds, reduced=reduced, compact=compact, prefix=prefix, tab=tab, session=inbox.key, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, optionsShown=optionsShown, onItem=onItem, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+          column id=`${prefix}-listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` testId=`listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` padding-top=(p.startsGroup and isWhole ? 12 : 0) animation=rowEntry(reduced, false, false) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+            ListedProject(p=p, openRow=openRow, opening=opening, guarded=guarded, waits=waits, holds=holds, reduced=reduced, compact=compact, prefix=prefix, tab=tab, session=inbox.key, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, optionsShown=optionsShown, onItem=onItem, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)

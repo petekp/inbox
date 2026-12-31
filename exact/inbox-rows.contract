@@ -8,6 +8,7 @@ use ResultText from "./result-text.contract"
 use RowPanel from "./row-panel.contract"
 use besideNotSent from "./not-sent.contract"
 use InlineSpan, Row from "./model.contract"
+use pointsSendingOn, RowPoints from "./points-model.contract"
 use isGroupNew, isGroupWaiting, VisualGroup, VisualRow from "./visual.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
@@ -21,15 +22,18 @@ fn isRowOpen(row: VisualRow, replyRow: string): bool = row.row.state != "settled
 fn isTitleOpening(row: VisualRow, replyRow: string): bool = isRowOpen(row, replyRow) and (row.phase == "opening" or row.target != "open")
 fn isTitleMoving(row: VisualRow, replyRow: string, still: bool): bool = not still and (isRowOpen(row, replyRow) ? isTitleOpening(row, replyRow) : row.phase == "closing" or row.phase == "settling")
 
-fn feedbackLine(row: VisualRow): string = row.localText != "" ? besideNotSent(row.row.feedback, row.localText) : row.isSending and row.row.state != "settled" ? "Sending…" : row.row.feedback
+fn sendingLine(points: string): string = points != "" ? points : "Sending…"
+fn feedbackLine(row: VisualRow, points: string): string = row.localText != "" ? besideNotSent(row.row.feedback, row.localText) : (row.isSending or points != "") and row.row.state != "settled" ? sendingLine(points) : row.row.feedback
 
-fn hasResultBox(row: VisualRow): bool = feedbackLine(row) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
+fn hasResultBox(row: VisualRow, points: string): bool = feedbackLine(row, points) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
 
 component RowFeedback
   props
     row: VisualRow
+    // The answers to points that are on their way, or "".
+    points: string
   view
-    ResultText(line=feedbackLine(row), color=(row.localFailed or row.row.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${row.row.id}`)
+    ResultText(line=feedbackLine(row, points), color=(row.localFailed or row.row.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${row.row.id}`)
 
 component InboxRows
   props
@@ -66,6 +70,7 @@ component InboxRows
     findings: bool
     waiting: bool
     selected: string
+    rowPoints: RowPoints[]
     submittedKey: string
     isSendingRow: bool
     disconnected: bool
@@ -152,17 +157,17 @@ component InboxRows
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
                     if isRowOpen(r, replyRow)
-                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
                 // This box holds a leaving result in place while the panel above it comes or goes.
-                if hasResultBox(r)
+                if hasResultBox(r, pointsSendingOn(rowPoints, r.row.id))
                   column position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                     if r.row.state == "settled"
                       row gap=8 align-items="center" padding-left=24 padding-top=2 min-height=(compact ? 20 : 28) box-sizing="content-box" animation=rowSettledEntry(reduced, r.phase == "settling") -exact-exit-animation=rowExit(reduced)
                         column flex=1 min-width=0 margin-left=partStep("titleStatus", r.row.hasTree)
-                          RowFeedback(row=r)
+                          RowFeedback(row=r, points=pointsSendingOn(rowPoints, r.row.id))
                         column flex-shrink=0 margin="-4px 0"
-                          RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
-                    else if feedbackLine(r) != ""
-                      row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(r.leavesSettled and (r.phase == "opening" or r.phase == "closing") ? rowSettledEntry(reduced, true) : rowPanelEntry(reduced, r.isSending and r.localText == "", false)) -exact-exit-animation=rowExit(reduced)
+                          RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+                    else if feedbackLine(r, pointsSendingOn(rowPoints, r.row.id)) != ""
+                      row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(r.leavesSettled and (r.phase == "opening" or r.phase == "closing") ? rowSettledEntry(reduced, true) : rowPanelEntry(reduced, (r.isSending or pointsSendingOn(rowPoints, r.row.id) != "") and r.localText == "", false)) -exact-exit-animation=rowExit(reduced)
                         column flex=1 min-width=0 margin-left=partStep(isRowOpen(r, replyRow) ? "result" : "titleStatus", r.row.hasTree)
-                          RowFeedback(row=r)
+                          RowFeedback(row=r, points=pointsSendingOn(rowPoints, r.row.id))

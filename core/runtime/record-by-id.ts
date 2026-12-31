@@ -1,10 +1,9 @@
 // The answer to a `record` call that names a question, task or finding by its id: a change to an open one, or a dismissed
 // one opened again.
 
-import { matchOpen, repeatedBelow } from '../domain/ask-match'
+import { matchOpen, repeatedBelow, settledRepeatOf } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
 import { reopenFinding, reopenItem } from '../domain/ledger-close'
-import { settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
 import { NO_CLOSED_ANSWERS } from '../domain/closed-answers'

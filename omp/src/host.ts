@@ -222,6 +222,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     dir,
     openPanels: new Map(),
     openDialogs: new Map(),
+    lastingJobs: new Set(),
     uiStates: new Map(),
     prepared: new Set(),
     prFetches: prFetchTracker(deps.now, id => sessions.notifyChanged(id)),
