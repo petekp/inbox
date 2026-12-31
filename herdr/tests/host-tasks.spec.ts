@@ -1,5 +1,6 @@
 import { expect, setSystemTime, test } from 'bun:test'
 
+import { buildSessionTree } from '../../core/domain/session-tree'
 import type { Run } from '../../core/domain/gh'
 import { WATCH_SLICE_MS, startBackground } from '../src/background'
 import { CodexDaemonAnswers } from '../src/codex-daemon'
@@ -261,6 +262,8 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
     drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
+    shownNext: { sessions: { tree: buildSessionTree([]) }, page: { key: null } },
+    read() {},
     checkTab: () => {},
     checkLook: async () => {},
     scroll: null,
@@ -288,6 +291,8 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
     drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
+    shownNext: { sessions: { tree: buildSessionTree([]) }, page: { key: null } },
+    read() {},
     checkTab: () => {},
     checkLook: () => {
       checks += 1

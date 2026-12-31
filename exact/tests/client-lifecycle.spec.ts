@@ -1,4 +1,4 @@
-import { loadSavedNavigation, storeNavigation } from '../client-navigation'
+import { loadSavedNavigation, storeLeftAt, storeNavigation } from '../client-navigation'
 import { pruneExpiredReceipts } from '../bridge/commands'
 import { legacySubmissionId } from '../submission-id'
 import { VIEW_SCHEMA } from '../wire-schema'
@@ -164,7 +164,7 @@ test('an upgrade leaves the removed demo for the previous real session without l
   expect(await loadSavedNavigation(storage)).toMatchObject({ selected: '', tab: 'sessions', places: [] })
 })
 
-test('a place saved before it had a time reads as left long ago, and one with a time keeps it', async () => {
+test('a place saved before it had a time reads as left long ago, and saving its time changes nothing else', async () => {
   const place = {
     ...{ id: session, name: 'Release', tab: 'status', asksExpanded: '', findsExpanded: '', prsExpanded: '', reply: '' },
     ...{ asksTop: 0, findsTop: 0, statusTop: 0, prsTop: 0, folds: [], options: [], collapsed: [], collapses: [] },
@@ -181,8 +181,12 @@ test('a place saved before it had a time reads as left long ago, and one with a 
   } as unknown as Storage
   const old = await loadSavedNavigation(storage)
   expect(old.places).toMatchObject([{ tab: 'status', leftAt: 0 }])
-  await storeNavigation(storage, { ...old, places: old.places.map(p => ({ ...p, leftAt: 1_700_000_000_000 })) })
-  expect((await loadSavedNavigation(storage)).places).toMatchObject([{ leftAt: 1_700_000_000_000 }])
+  await storeLeftAt(storage, session, 1_700_000_000_000)
+  await storeLeftAt(storage, 'another', 1)
+  expect(await loadSavedNavigation(storage)).toEqual({
+    ...old,
+    places: [{ ...old.places[0], leftAt: 1_700_000_000_000 }],
+  })
 })
 
 test('recovering an unknown Resume all operation leaves every stop in place', async () => {

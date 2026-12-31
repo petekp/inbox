@@ -1,10 +1,13 @@
 import type { SessionKey, TreeNode } from '../../core/domain/session-tree'
+import { hasCoordinatorPage } from '../../core/view/coordinator-page'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { writingOn } from '../../core/view/timing'
 import { hasWaitingAsk, isTabLetGo, shownTab } from '../../core/view/ui-controller-tabs'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { CachedSession } from './cached-session'
+import { isSessionChange } from './files'
+import type { LookContext } from './look-presses'
 import { isPast, LONGEST_READ_MS, type PaneSight } from './pane-sight'
 import type { Sessions } from './scope'
 
@@ -26,6 +29,9 @@ const liveUnder = (node: TreeNode): SessionKey[] =>
 const shownViewOf = ({ pressed, readable, view }: CachedSession): SessionView | null =>
   pressed !== null && pressed.read === readable ? pressed.view : view
 
+/** Whether the pane has yet to draw rows of what was last read of the session, as when another pane read it first. */
+const isUnheard = ({ stored, summarized }: CachedSession): boolean => summarized !== stored.revision
+
 /** Whether a row waits in Asks of the sessions that session `key` runs. */
 function runAsksOf(
   key: SessionKey,
@@ -34,14 +40,37 @@ function runAsksOf(
 ): RunAsks {
   const node = tree.byKey.get(key)
   const keys = node ? liveUnder(node) : []
-  const isWaitingIn = (key: SessionKey) => {
-    const entry = entryOf(key)
-    const view = entry ? shownViewOf(entry) : null
+  const entries = keys.flatMap(key => entryOf(key) ?? [])
+  const isWaitingIn = (entry: CachedSession) => {
+    const view = isUnheard(entry) ? null : shownViewOf(entry)
     return view !== null && hasWaitingAsk(view)
   }
-  if (keys.some(isWaitingIn)) return 'waiting'
+  if (entries.some(isWaitingIn)) return 'waiting'
 
-  return keys.some(key => unread.includes(key)) ? 'unread' : 'none'
+  return keys.some(key => unread.includes(key)) || entries.some(isUnheard) ? 'unread' : 'none'
+}
+
+/** What the reads of a hidden page's run sessions use of the pane. */
+export type RunsLook = Pick<Pane, 'scopes'> & {
+  shownNext: { sessions: Pick<Sessions, 'tree'>; page: { key: SessionKey | null } }
+  /** Whether the look is on screen, whether or not Herdr's window has focus. An overlay is over a zoomed pane too. */
+  isOnScreen(): boolean
+  read(key: SessionKey, cx: LookContext, isCheck: boolean): void
+}
+
+/**
+ * Reads the sessions that the page's session runs and whose files are among `changed`, while the pane is hidden and
+ * nothing else reads them, so that the page can choose its tab before the person comes back.
+ */
+export function readRunsUnseen(look: RunsLook, changed: readonly string[], appHome: string, cx: LookContext): void {
+  const { page, sessions } = look.shownNext
+  const node = page.key === null ? undefined : sessions.tree.byKey.get(page.key)
+  if (node === undefined || look.isOnScreen()) return
+  for (const key of liveUnder(node)) {
+    const entry = look.scopes.provider.entryOf(key)
+    const isChanged = entry?.machine === null && isSessionChange(changed, appHome, entry.sessionId)
+    if (isChanged) look.read(key, cx, true)
+  }
 }
 
 /** What the choice reads and changes of its page. */
@@ -65,13 +94,31 @@ type Seen = {
   isArrangedAgain: boolean
 }
 
-/** What the pane knows at `now` of the page of coordinator `key`, or of a session that runs none. */
-export const seenAt = (key: SessionKey | null, sessions: Sessions, pane: Pane, now: number): Seen => ({
-  runsOthers: key !== null,
-  runAsks: key === null ? 'none' : runAsksOf(key, sessions, k => pane.scopes.provider.entryOf(k)),
-  isEveryRead: sessions.unread.length === 0,
-  isArrangedAgain: pane.sight.isArrangedAgain(now),
-})
+/** What the pane knows at `now` of the page of session `key`. */
+export function seenAt(key: SessionKey | null, sessions: Sessions, pane: Pane, now: number): Seen {
+  const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key)
+
+  return {
+    runsOthers,
+    runAsks: runsOthers ? runAsksOf(key, sessions, k => pane.scopes.provider.entryOf(k)) : 'none',
+    isEveryRead: sessions.unread.length === 0,
+    isArrangedAgain: pane.sight.isArrangedAgain(now),
+  }
+}
+
+/** Chooses the tab of a page nobody sees again, and gives whether that changed it. */
+export function choosesAnew(
+  pane: Pane & {
+    shownNext: { sessions: Sessions; page: { key: SessionKey | null; ui: UiState; opening: OpeningTab } }
+  },
+  now: number,
+): boolean {
+  const { page, sessions } = pane.shownNext
+  const { tab } = page.ui
+  page.opening.sees(seenAt(page.key, sessions, pane, now), now)
+
+  return page.ui.tab !== tab
+}
 
 /**
  * Chooses the tab a session's page opens on: Asks when a row waits there, else Status for a session that

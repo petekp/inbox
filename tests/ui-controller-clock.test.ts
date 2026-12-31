@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 
 import { NEW_FADE_MS, NEW_HOLD_MS, NEW_STEPS } from '../core/view/arrivals'
 import { closeItem } from '../core/domain/ledger-close'
-import { QUEUED_AFTER_MS, RUNNING_FRAME_MS, SETTLED_MS } from '../core/view/timing'
+import { QUEUED_AFTER_MS, RUNNING_FRAME_MS, SETTLED_MS, TAB_KEPT_MS } from '../core/view/timing'
 import { keptUiStates, noticeOf, restoredUi, rowErrorOf } from '../core/view/ui-controller'
 import { readWakeAt } from '../core/view/ui-controller-clock'
 import { holdsOf } from '../core/view/ui-controller-reply'
@@ -50,7 +50,8 @@ test('a look that draws running marks as frames wakes on each frame while a mark
 })
 
 test('a look reads again when the note on what changed ends, and a second after the pointer leaves a note that ended', () => {
-  const back = personHere(leftWithWork(S, T0), T0)
+  const quiet = sessionWith({ findings: [finding('f1')] })
+  const back = personHere(leftWithWork(quiet, T0), T0)
   const active = personHere(withNote(back, noteOf(T0 - AWAY_MS, { answer: ANSWER })), T0 + 1)
   const endsAt = T0 + UNREAD_NOTE_MS
   const opened = openOn(active, T0 + 2, 'overview')
@@ -64,7 +65,8 @@ test('a look reads again when the note on what changed ends, and a second after 
 })
 
 test('a look whose note left while the pointer was on it holds no later note for that pointer', () => {
-  const over = send(openOn(S, T0, 'overview').ui, S, { type: 'note-pointer', isOnNote: true }, T0 + 1)
+  const onStatus = send(openOn(S, T0).ui, S, { type: 'show-tab', tab: 'overview' }, T0)
+  const over = send(onStatus.ui, S, { type: 'note-pointer', isOnNote: true }, T0 + 1)
   expect(over.ui.listInput?.isOnNote).toBe(true)
   expect(read(over.ui, S, T0 + 2).ui.listInput?.isOnNote).toBeUndefined()
   expect(send(over.ui, S, { type: 'closed' }, T0 + 2).ui.listInput).toBeNull()
@@ -236,7 +238,7 @@ test('a restored look keeps its cursors and folds, and drops the closes and arri
   expect(send(held, arrived, { type: 'tick' }, T0 + 10 + FOLD_QUIET_MS).ui.tab).toBe('findings')
 })
 
-test('a host keeps the shown session’s state and the most recently shown others that hold a draft or a sent reply', () => {
+test('a host keeps the shown session’s state, the most recently shown others with a draft or a sent reply, and those left within a minute', () => {
   const plain = freshUi(LOOK)
   const drafted = { ...plain, drafts: { i1: { text: 'x', since: 1 } } }
   const blank = { ...plain, drafts: { i1: { text: '  ', since: 1 } } }
@@ -249,10 +251,15 @@ test('a host keeps the shown session’s state and the most recently shown other
       shown: { ui: plain, shownAt: 0 },
       idle: { ui: plain, shownAt: 99 },
       blank: { ui: blank, shownAt: 98 },
+      justLeft: { ui: { ...plain, leftAt: T0 + 1 }, shownAt: 0 },
+      left: { ui: { ...plain, leftAt: T0 }, shownAt: 0 },
     },
     'shown',
+    T0 + TAB_KEPT_MS,
   )
-  expect(Object.keys(kept)).toHaveLength(MAX_KEPT_UI + 1)
+  expect(Object.keys(kept)).toHaveLength(MAX_KEPT_UI + 2)
+  expect(kept.justLeft?.ui.leftAt).toBe(T0 + 1)
+  expect(kept.left).toBe(undefined)
   expect(kept.shown?.ui).toBe(plain)
   expect(kept.idle).toBe(undefined)
   expect(kept.blank).toBe(undefined)

@@ -148,7 +148,7 @@ export function leaveUi(m: UiLoopCalls, id: string) {
   return inUiQueue(async () => {
     const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
     const left = { ...withoutDemo(ui), leftAt: leftAtOf(ui, now), shownSince: null }
-    paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui: left, shownAt: now } }, null)
+    paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui: left, shownAt: now } }, null, now)
     paneState.listInput = null
     forgetPaneBuilds()
     await m.atoms.ui.update(() => freshUi(ui.config, ui.tab))

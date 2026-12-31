@@ -38,4 +38,5 @@ export type BrowserContext = {
   addInitScript: (script: () => void) => Promise<void>
   newPage: () => Promise<Page>
   route: (pattern: string, handler: (route: Route) => Promise<void>) => Promise<void>
+  unrouteAll: (options: { behavior: 'ignoreErrors' }) => Promise<void>
 }

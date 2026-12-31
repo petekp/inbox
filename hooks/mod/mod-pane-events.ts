@@ -4,6 +4,7 @@ import { pressFold, pressTitle, toggleHelp } from './mod-pane-input'
 import { redraw } from './mod-drawn'
 import { showTab } from './mod-pane-open'
 import { forgetPaneBuilds } from './mod-pane-reuse'
+import { paneSeen } from './mod-pane-sight'
 import { type Mod, PANE } from './mod-ports'
 import { cancelUndoScroll, paneState, suspendUndoReveal } from './mod-state'
 import { focusHintFor, followUpPresses, paneHasKeys } from '../pane/pane-keys'
@@ -62,8 +63,10 @@ export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
     isPointer?: unknown
     isHelp?: unknown
     isRunning?: unknown
+    isInSight?: unknown
     isOnNote?: unknown
   } | null
+  if (data?.isInSight === true) return paneSeen(m)
   if (data?.isRunning === true) {
     if (paneState.runningClients.has(e.element)) return
     paneState.runningClients.add(e.element)
@@ -114,6 +117,8 @@ export async function paneClosed(m: PaneEventCalls) {
   paneState.runningClients.clear()
   paneState.drawsTerminal = false
   paneState.isOpenWaiting = false
+  paneState.seenAt = null
+  paneState.returnedFrom = null
   void m.syncLook(false)
   await m.sendUi([{ type: 'closed' }])
 }

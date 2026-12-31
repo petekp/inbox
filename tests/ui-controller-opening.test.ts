@@ -1,7 +1,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { withDialogRow } from '../core/view/dialog-row'
 import { SETTLED_MS, TAB_KEPT_MS } from '../core/view/timing'
+import { hasWaitingAsk } from '../core/view/ui-controller-tabs'
 import { freshUi, type UiState } from '../core/view/ui-controller-types'
 import type { LastAction, Session } from '../types'
 import { cleanPr, comment, prAsksWorld } from './pr-asks-world'
@@ -17,6 +19,7 @@ import {
   send,
   sessionWith,
   T0,
+  viewOf,
   withLastAction,
 } from './ui-controller-helpers'
 
@@ -113,6 +116,13 @@ test('a question the person answered does not wait, unless the answer failed or 
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'arrived' }))).toBe('overview')
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'failed', reason: 'The agent left.' }))).toBe('needsYou')
   expect(opensOn({ ...replyAction('', LATER - 1, { state: 'arrived' }), action: 'explain' })).toBe('needsYou')
+})
+
+test('the agent’s own dialog does not count as a row that waits in Asks', () => {
+  const dialog = { kind: 'permission' as const, text: 'Claude to edit README.md' }
+  const withDialog = (s: Session) => withDialogRow(viewOf(s, freshUi(LOOK), T0), dialog, 'Claude Code')
+  expect(withDialog(QUIET).needsYou.questions).toHaveLength(1)
+  expect([hasWaitingAsk(withDialog(QUIET)), hasWaitingAsk(withDialog(ASKED))]).toEqual([false, true])
 })
 
 test('a pull request that needs the person waits as a question does, until the agent has all of it', async () => {

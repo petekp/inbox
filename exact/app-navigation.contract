@@ -20,8 +20,9 @@ members App
   // A closed browser tab saves nothing as it goes, so a page in view saves again and again that the person is still there.
   task placeInView when navigationLoaded and isPageVisible and not inSessions and nav.tab != "asks"
     every(20000, stayHere)
+  // Saves only when the person was last here, so a page left open does not undo what another browser tab saved.
   action stayHere
-    navigationRevision = navigationRevision + 1
+    send navigationSaved = saveLeftAt(selectedSession, time.epochAtZero + performanceNow())
   derive sessionInView = inSessions ? "" : selectedSession
   task sessionLeft when navigationLoaded and lastInView != sessionInView key=sessionInView
     after(1, leaveSession)
@@ -47,19 +48,24 @@ members App
   action letGoTab
     if not inSessions and not helpShown and top(nav).name != "points" and isTabLetGo(activePlace, nav.tab, time.epochAtZero + performanceNow())
       choosingFor = `${selectedSession}:${nav.tab}`
-  task tabRead when isChoosingTab and navigationLoaded and isPageVisible and not isPageLeft and ((matchingInbox and isBackRead) or isOffline or isCachedInbox or failed(inbox) or selectedSession == "")
+      // The list is empty while the tab is chosen, so its place is put back as the rows return.
+      scrollOwner = ""
+      restoredTop = 0
+  task tabRead when isChoosingTab and navigationLoaded and not inSessions and isPageVisible and not isPageLeft and ((matchingInbox and isBackRead) or isOffline or isCachedInbox or failed(inbox) or selectedSession == "")
     after(1, settleTab)
   task tabPicked when choosingFor != "" and not isChoosingTab
     after(1, keepTab)
   action keepTab
     choosingFor = ""
-  task tabUnread when isChoosingTab and isPageVisible
+  task tabUnread when isChoosingTab and not inSessions and isPageVisible key=choosingFor
     after(3000, settleTab)
   action settleTab
     if isChoosingTab
       choosingFor = ""
       if hasWaitingAsk and nav.tab != "asks" and activePlace.reply == "" and not helpShown and not inSessions
         openOnAsks()
+      else
+        restoreRevision = restoreRevision + 1
   action openOnAsks
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab="asks")])
     nav = replace(select(nav, "asks"), sessionPath("asks", selectedSession))
@@ -197,13 +203,17 @@ members App
   action selectSession(id: string)
     let kept = placeFor(places, id)
     let keptTab = sessionTab(kept.tab)
-    let isLetGo = id != selectedSession and isTabLetGo(kept, keptTab, time.epochAtZero + performanceNow())
+    let isShown = id == selectedSession and not inSessions
+    let isRead = id == selectedSession and isBackRead
+    let isLetGo = not isShown and isTabLetGo(kept, keptTab, time.epochAtZero + performanceNow())
     openSession(id, keptTab, "")
     if isLetGo
-      isBackRead = false
+      isBackRead = isRead
       choosingFor = `${id}:${keptTab}`
   action chooseSession(id: string)
-    if id == selectedSession and inSessions
+    // The app can start on its list with the session's own tab not drawn yet.
+    let isTabDrawn = nav.tab == sessionTab(activePlace.tab)
+    if id == selectedSession and inSessions and isTabDrawn
       closeSessions()
     else
       selectSession(id)

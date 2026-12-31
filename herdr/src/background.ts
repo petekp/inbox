@@ -1,6 +1,7 @@
 import { publishedSessionsFolder } from '../../core/remote/herdr'
 import { hasRowAgeTurned } from './ages'
 import { isSessionChange } from './files'
+import { readRunsUnseen, type RunsLook } from './opening-tab'
 import { ReadGate, READ_LEASE_MS } from './reads'
 import { AGE_TICK_MS, LOOK_TICK_MS, REMOTE_REREAD_MS, REREAD_MS } from './status-look'
 
@@ -18,7 +19,7 @@ type LookContext = {
   write_to_clipboard(text: string): void
 }
 
-type Look = {
+type Look = RunsLook & {
   /** The page of the session on top. It has no entry on All. */
   page: {
     entry: { sessionId: string; machine: string | null } | null
@@ -27,8 +28,6 @@ type Look = {
   }
   /** What the last finished draw showed. */
   drawn: { runTimes: readonly number[] }
-  /** Whether the look is on screen, whether or not Herdr's window has focus. An overlay is over a zoomed pane too. */
-  isOnScreen(): boolean
   checkLook(): Promise<void>
   /** Looks for the person having gone to another tab. */
   checkTab(cx: LookContext): void
@@ -185,6 +184,7 @@ function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
             const { entry } = look.page
             const isShownChanged = entry !== null && isSessionChange(changed, app.appHome(), entry.sessionId)
             if (isShownChanged) look.page.load(cx, true)
+            readRunsUnseen(look, changed, app.appHome(), cx)
           }
         } finally {
           if (active === watching) active = null

@@ -47,7 +47,8 @@ export type PointsEvent =
 
 export type UiEvent =
   | PointsEvent
-  | { type: 'opened' }
+  /** `leftAt` is since when the person could not see a look that never heard itself close. */
+  | { type: 'opened'; leftAt?: number }
   | { type: 'closed' }
   | { type: 'reset' }
   | { type: 'demo'; isShown: boolean }

@@ -79,6 +79,15 @@ export async function loadSavedNavigation(storage: Storage): Promise<Result<'loa
   }
 }
 
+/** Saves that the person was in `session` at `at`, beside whatever else was saved meanwhile. */
+export async function storeLeftAt(storage: Storage, session: string, at: number): Promise<void> {
+  const saved = await loadSavedNavigation(storage)
+  await storeNavigation(storage, {
+    ...saved,
+    places: saved.places.map(p => (p.id === session ? { ...p, leftAt: at } : p)),
+  })
+}
+
 export async function storeNavigation(storage: Storage, value: Result<'loadNavigation'>): Promise<void> {
   await storage.fs.atomicWriteFile(NAVIGATION, new TextEncoder().encode(JSON.stringify(value)))
 }

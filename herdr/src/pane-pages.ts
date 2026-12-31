@@ -1,4 +1,3 @@
-import { hasCoordinatorPage } from '../../core/view/coordinator-page'
 import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
 import { HELP_COPY } from '../../core/view/help'
 import { freshUi, type UiEvent } from '../../core/view/ui-controller-types'
@@ -317,7 +316,8 @@ export class PanePages {
 
     const { page, top } = this
     const { key } = page
-    const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key)
+    const seen = seenAt(key, sessions, pane, now)
+    const { runsOthers } = seen
     const runs = key === null ? null : pane.scopes.runBy(key)
     const isReplying = runs !== null && runs.typing !== null
     const hadRuns = this.under !== null && this.under.list === runs && this.under.hasRuns
@@ -325,7 +325,7 @@ export class PanePages {
       key !== null && runs !== null
         ? { list: runs, scope: { kind: 'fleet', rootKey: key }, hasRuns: runsOthers || (isReplying && hadRuns) }
         : null
-    page.opening.sees(seenAt(runsOthers ? key : null, sessions, pane, now), now)
+    page.opening.sees(seen, now)
 
     this.shown = top.is === 'all' ? { list: pane.scopes.all, scope: EVERY_SESSION } : null
     const comingList = this.shown?.list ?? (runsOthers ? this.under?.list : undefined)

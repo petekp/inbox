@@ -29,6 +29,10 @@ class PaneState {
   isOpenUnheard = false
   /** The pane was asked to open and waits undrawn, so its first render tells the controller that it opened. */
   isOpenWaiting = false
+  /** When the desktop pane last said that the app shows it, or null before it has. */
+  seenAt: number | null = null
+  /** When the desktop pane went out of sight, until the controller has heard that it is back. */
+  returnedFrom: number | null = null
   /** The load revision of a conversation still loading. Until it ends, the controller sees the pane closed. */
   loadingRevision: number | null = null
   /**

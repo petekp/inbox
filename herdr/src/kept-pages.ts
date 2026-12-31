@@ -13,7 +13,7 @@ export function keptPages(
   recent: readonly SessionPage[],
   isListed: (page: SessionPage) => boolean,
 ): Map<HomeKey, SessionPage> {
-  const worthKeeping = keptUiStates(Object.fromEntries(pages), null)
+  const worthKeeping = keptUiStates(Object.fromEntries(pages), null, Date.now())
   const lastShown = [...pages.values()]
     .filter(isListed)
     .sort((a, b) => b.shownAt - a.shownAt)

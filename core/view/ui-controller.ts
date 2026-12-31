@@ -39,6 +39,7 @@ import {
   hasHeldArrivals,
   helpShown,
   inSight,
+  isTabLetGo,
   opened,
   readTabs,
   recordTabs,
@@ -221,7 +222,7 @@ function foldStatus(ui: UiState, view: SessionView, id: string, isOpen: boolean 
 function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep {
   switch (e.type) {
     case 'opened':
-      return withCommands(opened(ui, now))
+      return withCommands(opened(e.leftAt === undefined ? ui : { ...ui, leftAt: e.leftAt }, now))
     case 'closed':
       return withCommands(closed(ui, now))
     case 'reset':
@@ -324,18 +325,21 @@ export const isUiWorthKeeping = (ui: UiState): boolean =>
   Object.values(ui.drafts).some(hasWords) || Object.keys(ui.sentReplies).length > 0
 
 /**
- * The other sessions' states a host keeps: those holding a draft or a sent reply, the most recently shown first, at
- * most `MAX_KEPT_UI`. The session shown is always kept.
+ * The other sessions' states a host keeps at `now`: those holding a draft or a sent reply, the most recently shown
+ * first, at most `MAX_KEPT_UI`, and those left so lately that they open on the tab the person left. The session shown
+ * is always kept.
  */
 export function keptUiStates(
   states: Record<string, { ui: UiState; shownAt: number }>,
   shownId: string | null,
+  now: number,
 ): Record<string, { ui: UiState; shownAt: number }> {
   const others = Object.entries(states)
     .filter(([id, s]) => id !== shownId && isUiWorthKeeping(s.ui))
     .sort(([, a], [, b]) => b.shownAt - a.shownAt)
     .slice(0, MAX_KEPT_UI)
+  const justLeft = Object.entries(states).filter(([, s]) => !isTabLetGo(s.ui, now))
   const shown = shownId !== null && states[shownId] ? [[shownId, states[shownId]] as const] : []
 
-  return Object.fromEntries([...shown, ...others])
+  return Object.fromEntries([...shown, ...justLeft, ...others])
 }

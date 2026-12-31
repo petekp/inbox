@@ -520,7 +520,9 @@ document.addEventListener(
     if (!tabState.isActive) return
     noteSight()
     if (document.visibilityState === 'hidden') saveTyped()
+    const { tab } = tabState.ui
     dispatch([{ type: 'visible', isVisible: document.visibilityState === 'visible' }], { isDrawn: false })
+    if (tabState.ui.tab !== tab) tabState.draw()
     void read()
   },
   { signal: instanceAbort.signal },

@@ -24,7 +24,15 @@ import {
   toAll,
   toTab,
 } from './agents'
-import { allOf, hostTasks, openPanel, sessionFiles, setExtraTerminals, type Painted } from './gpui-stand-in'
+import {
+  allOf,
+  folderWatches,
+  hostTasks,
+  openPanel,
+  sessionFiles,
+  setExtraTerminals,
+  type Painted,
+} from './gpui-stand-in'
 import { finishSlide } from './page-slides'
 
 beforeEach(startedAfresh)
@@ -96,17 +104,23 @@ async function afterRestart(asking: readonly Agent[]) {
   return contentWhile(panel, () => goTo(panel, LEAD))
 }
 
-async function afterHidden(asking: readonly Agent[]) {
+const fileNameOf = (a: Agent) => pathOf(a).slice(`${a.on} `.length)
+
+const lookAtTab = (panel: Panel) => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
+
+async function afterHidden(asking: readonly Agent[], from: 'overview' | 'needsYou' = 'overview') {
   const panel = await openedOn(LEAD)
-  saveAll([])
+  saveAll(from === 'overview' ? [] : [WORKER])
   await reread(panel)
-  toTab(panel, 'overview')
+  toTab(panel, from)
   panel.paint()
   return contentWhile(panel, () =>
     changedWhileHidden(panel, async () => {
-      later(TAB_KEPT_MS)
       saveAll(asking)
-      await reread(panel)
+      for (const changed of folderWatches.splice(0)) changed([LEAD, WORKER].map(fileNameOf))
+      await panel.settle()
+      later(TAB_KEPT_MS)
+      lookAtTab(panel)
       hostTasks().runWaiting(LOOK_TICK_MS)
       for (let step = 0; step < 50; step += 1) hostTasks().runNext()
     }),
@@ -124,6 +138,46 @@ for (const [way, open] of Object.entries(WAYS)) {
     expect((await open([])).filter(content => content !== 'no tab')).toEqual(['Status'])
   })
 }
+
+test('a session that runs others is on Status at once in a pane hidden on Asks whose question was answered meanwhile', async () => {
+  expect(await afterHidden([], 'needsYou')).toEqual(['Status'])
+})
+
+test('a page the person read without a change until just before the pane was hidden keeps its tab', async () => {
+  const panel = await openedOn(LEAD)
+  saveAll([WORKER])
+  await reread(panel)
+  toTab(panel, 'overview')
+  panel.paint()
+  for (let second = 0; second < 50; second += 1) {
+    later(1_000)
+    lookAtTab(panel)
+  }
+  expect(await contentWhile(panel, () => changedWhileHidden(panel, () => {}))).toEqual(['Status'])
+})
+
+test('a page whose session is read first by another pane waits until its own rows show the question', async () => {
+  const other = await openPanel()
+  const panel = await openPanel(undefined, other.panel.scopes.provider.store)
+  saveAll([WORKER])
+  const text = sessionFiles.get(pathOf(WORKER)) ?? ''
+  let release = () => {}
+  const heldText = new Promise<string>(resolve => {
+    release = () => resolve(text)
+  })
+  sessionFiles.set(pathOf(WORKER), heldText as never)
+  setExtraTerminals([LEAD, SAME_ID, WORKER].map(a => terminalOf(a)))
+  const drawn = await contentWhile(panel, async () => {
+    await goTo(panel, LEAD)
+    sessionFiles.set(pathOf(WORKER), text)
+    other.paint()
+    await reread(other)
+    panel.paint()
+    release()
+    await reread(panel)
+  })
+  expect(drawn).toEqual(['no tab', 'Asks'])
+})
 
 test('a page left less than a minute ago keeps its tab while a question waits', async () => {
   const panel = await openedOn(LEAD)

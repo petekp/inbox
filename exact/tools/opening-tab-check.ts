@@ -4,14 +4,19 @@ import { SCOPE_ALL_ID } from '../view-limits'
 import type { BrowserContext, Page } from './browser-page'
 
 const DRAW_LIMIT_MS = 15_000
-const STILL_MS = 1_500
+const STILL_MS = 1_000
+const NARROW_WINDOW = { width: 390, height: 800 }
+const WIDE_WINDOW = { width: 1280, height: 800 }
 
 type Inbox = Result<'loadInbox'>
-type Clocked = Window & { laterBy: number; tabsDrawn: string[] }
+type Clocked = Window & { laterBy: number; isHidden: boolean; tabsDrawn: string[] }
 
 const withoutAsks = (view: Inbox): Inbox => ({ ...view, asks: [], askGroups: [], asksBadge: '' })
 
-/** Moves the page's clock on by what the last page of its tab was told, and lists each tab the page draws as chosen. */
+/**
+ * Moves the page's clock on by what the last page of its tab was told, hides the page when told to, and lists each tab
+ * the page draws as chosen. Its waits of a minute take a moment.
+ */
 const startClock = () => {
   const page = window as unknown as Clocked
   page.laterBy = Number(sessionStorage.getItem('later') ?? 0)
@@ -19,10 +24,18 @@ const startClock = () => {
   const [now, sinceStart] = [Date.now.bind(Date), performance.now.bind(performance)]
   Date.now = () => now() + page.laterBy
   performance.now = () => sinceStart() + page.laterBy
+  page.isHidden = false
+  Object.defineProperty(document, 'visibilityState', { get: () => (page.isHidden ? 'hidden' : 'visible') })
+  Object.defineProperty(document, 'hidden', { get: () => page.isHidden })
+  const wait = window.setTimeout.bind(window)
+  window.setTimeout = ((run: () => void, ms?: number) => wait(run, ms === 60_000 ? 200 : ms)) as typeof setTimeout
   const look = () => {
     const chosen = document.querySelector('[data-testid^="tab-"][aria-selected="true"]')
-    const name = chosen?.getAttribute('data-testid')?.slice(4)
-    if (name && page.tabsDrawn.at(-1) !== name) page.tabsDrawn.push(name)
+    const chosenName = chosen?.getAttribute('data-testid')?.slice(4)
+    const rows = [...document.querySelectorAll('[data-testid^="status-"], [data-testid="empty-status"]')]
+    const isStatusDrawn = rows.some(row => row.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+    const name = chosenName ?? (isStatusDrawn ? 'Status rows under no tab' : undefined)
+    if (!page.isHidden && name && page.tabsDrawn.at(-1) !== name) page.tabsDrawn.push(name)
     requestAnimationFrame(look)
   }
   requestAnimationFrame(look)
@@ -75,6 +88,19 @@ export async function checkOpeningTab(
     await page.getByTestId(`rail-${session}`).click()
   }
 
+  const setHidden = (isHidden: boolean) =>
+    page.evaluate(isHidden => {
+      const page = window as unknown as Clocked
+      page.isHidden = isHidden
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, isHidden)
+  const hideFor = async (ms: number) => {
+    await setHidden(true)
+    await passTime(ms)
+    await Bun.sleep(STILL_MS)
+    await setHidden(false)
+  }
+
   await page.goto(origin)
   await page.getByTestId(`rail-${session}`).click()
   await pickStatus()
@@ -90,7 +116,27 @@ export async function checkOpeningTab(
   await pickStatus()
   await passTime(TAB_KEPT_MS * 2)
   await expectOpensOn('status', 'Left open on Status with a question waiting')
+  await hideFor(TAB_KEPT_MS / 4)
+  await expectOpensOn('status', 'Shown again within a minute')
+  await hideFor(TAB_KEPT_MS * 2)
+  await expectOpensOn('asks', 'Shown again after a minute with a question waiting')
+  await pickStatus()
   hasAsks = false
   await openAgainAfter(TAB_KEPT_MS * 2)
   await expectOpensOn('status', 'Opened again after a minute with nothing waiting')
+  await hideFor(TAB_KEPT_MS * 2)
+  await expectOpensOn('status', 'Shown again after a minute with nothing waiting')
+  await page.setViewportSize(NARROW_WINDOW)
+  await page.evaluate(() => {
+    const pills = [...document.querySelectorAll<HTMLElement>('[data-testid="scope-pill"]')]
+    pills.find(pill => pill.checkVisibility({ visibilityProperty: true, opacityProperty: true }))?.click()
+  })
+  await Bun.sleep(STILL_MS)
+  await openAgainAfter(TAB_KEPT_MS * 2)
+  await Bun.sleep(STILL_MS)
+  await passTime(0)
+  await page.getByTestId(`session-${session}`).click()
+  await expectOpensOn('status', 'Chosen from the narrow list after a minute with nothing waiting', 'asks')
+  await page.setViewportSize(WIDE_WINDOW)
+  await context.unrouteAll({ behavior: 'ignoreErrors' })
 }

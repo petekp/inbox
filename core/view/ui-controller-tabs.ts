@@ -18,7 +18,7 @@ import { feedbackOf, isMessageUnderWay, statusPlaces } from './feedback'
 import { isPrRowId } from '../domain/presses'
 import { isAnswered } from '../domain/responses'
 import { needsYouRows } from './needs-you'
-import { allRows, isWaitingRow, type RowView } from './rows'
+import { allRows, waitingCount, type RowView } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
 import { isDrawnInPlace, isSeenAt, TAB_KEPT_MS, writingOn } from './timing'
@@ -246,11 +246,13 @@ export function recordTabs(ui: UiState, view: SessionView, host: HostFacts, now:
 
 /**
  * Whether a row of Asks waits for the person. A question or task they answered does not, nor does a row whose message is
- * under way. A pull request's row says by its own state whether the agent has it.
+ * under way, nor the agent's own dialog, which is answered elsewhere. A pull request's row says by its own state whether the agent has it.
  */
 export const hasWaitingAsk = (view: Pick<SessionView, 'needsYou' | 'lastActions'>): boolean => {
   const hasAnswer = (row: RowView) => row.type !== 'pr' && isAnswered(view.lastActions[row.id], row.item)
-  return needsYouRows(view).some(row => isWaitingRow(row) && !isMessageUnderWay(row.feedback) && !hasAnswer(row))
+  const rows = needsYouRows(view).filter(row => !isMessageUnderWay(row.feedback) && !hasAnswer(row))
+
+  return waitingCount(rows) > 0
 }
 
 const hasAsksWaiting = (ui: UiState, view: SessionView): boolean => ui.host.runAsks === 'waiting' || hasWaitingAsk(view)
