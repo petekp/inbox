@@ -107,6 +107,39 @@ test('a second press sends nothing when the message it would replace could not g
   expect(await reasonOf(THREAD)).toBe('PR #12 could not be read: gh timed out.')
 })
 
+test('Dismiss on a PR takes back the Merge held on it', async () => {
+  const { host, delivered } = await heldOn(READY, MERGE)
+  await host.update(s => ({ ...s, prViews: { ...s.prViews, branchRef: null } }))
+  const outcome = await press(host, { action: 'pr-dismiss', ref: FIX_REF }, false, NO_HOLDS)
+  await wakeAfterSettle(host)
+
+  expect(outcome.error).toBeNull()
+  expect((await host.read()).lastActions[MARK]?.action).toBe('pr-dismiss')
+  expect(delivered).toEqual([])
+})
+
+test('Dismiss on a PR takes back the Address all held on it and on its comments', async () => {
+  const { host, delivered, reasonOf } = await heldOn(COMMENTED, ADDRESS_ALL)
+  await host.update(s => ({ ...s, prViews: { ...s.prViews, branchRef: null } }))
+  await press(host, { action: 'pr-dismiss', ref: FIX_REF }, false, NO_HOLDS)
+  await wakeAfterSettle(host)
+
+  expect(delivered).toEqual([])
+  expect(await reasonOf(THREAD)).toBe('PR #12 is no longer tracked in this session.')
+})
+
+test('a press made while the PR is read keeps its own hold', async () => {
+  const { host, delivered, hold, deliveryOf } = await heldOn(COMMENTED, ADDRESS)
+  const refreshPrs = async () => {
+    await host.refreshPrs()
+    await hold(DISCUSS)
+  }
+  await givePressedBefore(CLAUDE_CODE, { ...host, refreshPrs }, 'go on', typedAt('go on', (await host.now()) + 1))
+
+  expect(delivered).toEqual([])
+  expect(await deliveryOf(THREAD)).toMatchObject({ state: 'held', message: expect.stringContaining("Let's talk") })
+})
+
 test('opening a comment leaves the message held on its row', async () => {
   const { host, delivered, deliveryOf } = await heldOn(COMMENTED, ADDRESS)
   await press(host, { action: 'thread-open', ref: FIX_REF, thread: 't1' }, false, NO_HOLDS)
@@ -183,6 +216,30 @@ for (const c of [
     later: { mergeable: 'MERGEABLE' },
     row: MARK,
     why: 'PR #12 no longer has conflicts.',
+  },
+  {
+    name: 'Resolve conflicts while GitHub works them out',
+    start: { ...READY, mergeable: 'CONFLICTING' },
+    press: CONFLICTS,
+    later: { mergeable: 'UNKNOWN' },
+    row: MARK,
+    why: 'GitHub is still checking PR #12 for conflicts.',
+  },
+  {
+    name: 'Merge when the comments could not be read',
+    start: READY,
+    press: MERGE,
+    later: { error: 'its comments could not be read' },
+    row: MARK,
+    why: 'PR #12 could not be read: its comments could not be read.',
+  },
+  {
+    name: 'Fix while the check runs again',
+    start: FAILING,
+    press: FIX,
+    later: { checks: [{ name: 'test', bucket: 'pending', url: null }] },
+    row: CHECK,
+    why: 'This check is running again on PR #12.',
   },
   {
     name: 'Fix once the check passes',

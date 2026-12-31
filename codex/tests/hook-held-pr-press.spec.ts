@@ -76,6 +76,46 @@ test('a Merge that waited for the next message goes beside it while the PR is as
   assert.match(await t.start('Go on'), /Merge PR #7/)
 })
 
+test('Address all waits for the next message on every row, and does not go once its comment is resolved', async () => {
+  const t = await chatWithPr({ hasComment: true })
+  await t.pressPr({ action: 'pr-address-all', ref: REF })
+  await t.stop()
+  assert.equal(await t.delivery(prMarkId(REF)), 'held')
+  assert.equal(await t.delivery(threadRowId(REF, 'T1')), 'held')
+
+  t.github.isResolved = true
+  assert.doesNotMatch(await t.start('Go on'), /Address/)
+  assert.deepEqual((await t.state()).lastActions[prMarkId(REF)]?.delivery, {
+    state: 'failed',
+    reason: 'The comment on PR #7 no longer waits for you.',
+  })
+})
+
+test('Dismiss after a stop does not send the Merge that waited on the PR', async () => {
+  const t = await chatWithPr({ hasComment: false })
+  await t.pressPr({ action: 'pr-merge', ref: REF })
+  await t.stop()
+  await t.pressPr({ action: 'pr-dismiss', ref: REF })
+  await t.settle()
+
+  assert.doesNotMatch(await t.start('Go on'), /Merge PR #7/)
+  assert.deepEqual(t.codex.texts(), [])
+})
+
+test('a message kept under a later press on its comment does not go once the comment is resolved', async () => {
+  const t = await chatWithPr({ hasComment: true })
+  await t.pressPr({ action: 'thread-address', ref: REF, thread: 'T1' })
+  await t.stop()
+  await t.pressPr({ action: 'thread-discuss', ref: REF, thread: 'T1' })
+  await t.settle()
+
+  t.github.isResolved = true
+  const all = [await t.start('Go on'), ...t.codex.texts()].join('\n')
+
+  assert.doesNotMatch(all, /Address this review comment/)
+  assert.match(all, /Let's talk through this review comment/)
+})
+
 test('a second press on a comment keeps the message that waited on it, and both go beside the next message', async () => {
   const t = await chatWithPr({ hasComment: true })
   await t.pressPr({ action: 'thread-address', ref: REF, thread: 'T1' })

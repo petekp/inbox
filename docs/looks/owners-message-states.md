@@ -68,7 +68,7 @@ A Done message leaves out a task the person replied on after Done, since the rep
 
 ## A held press on a PR
 
-A PR can change while its message is held. As the hold ends, `core/runtime/held-sends.ts:releaseRows` reads the PR through the host's `refreshPrs`, and `core/view/held-pr-press.ts:heldPrRefusal` says whether the press still applies. When it does not, or the PR could not be read, nothing is sent. The row reads Not sent with the reason, such as "PR #12 has new commits since you pressed.", and offers Try again.
+A PR can change while its message is held. As the hold ends, `core/runtime/held-sends.ts:releaseRows` reads the PR through the host's `refreshPrs`, and `core/view/held-pr-press.ts:heldPrRefusal` says whether the press still applies. When it does not, or the PR or its comments could not be read, nothing is sent. The row reads Not sent with the reason, such as "PR #12 has new commits since you pressed.", and its button can be pressed again. A PR that merged or closed settles its block instead, and the press goes with it.
 
 | Press | It goes only while |
 | --- | --- |
@@ -81,7 +81,7 @@ A PR can change while its message is held. As the hold ends, `core/runtime/held-
 
 Address all records its press on the PR's row and on each comment's row. `core/view/held-pr-press.ts:pressesIn` finds the rows that hold one press, so they are sent or refused together, once.
 
-A press that would replace the message held on a PR row sends that message first, as a press on a question or task does (`core/runtime/host-press.ts:startPress`). When that message cannot go, the new press sends nothing either, and the row says why. An open or a copy leaves it held. A hook runs in a process of its own, so in Codex and Antigravity it reads the PR with `core/runtime/hook-pr-read.ts:hookPrRead`, which gives each command 5 seconds.
+A press that would replace the message held on a PR row sends that message first, as a press on a question or task does (`core/runtime/host-press.ts:startPress`). When that message cannot go, the new press sends nothing either, and the row says why. An open or a copy leaves it held. A Dismiss takes it back with the PR, and the Dismiss's Undo brings back both. A hook runs in a process of its own, so in Codex and Antigravity it reads the PR with `core/runtime/hook-pr-read.ts:hookPrRead`, which gives each command 5 seconds.
 
 ## After the person stops the agent
 

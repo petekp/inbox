@@ -114,10 +114,15 @@ export type StartedPress = {
   finish(): Promise<PressOutcome>
 }
 
-/** The rows whose message `applied` takes away: those it drops or gives another one. An open or a copy keeps it. */
+/**
+ * The rows whose message `applied` takes away: those it drops or gives another one. An open or a copy keeps it. A
+ * Dismiss takes the held message back with its row, and its Undo brings both back.
+ */
 function replacedRows(applied: Pressed | { stale: true }, before: Record<string, LastAction>): string[] {
   if ('stale' in applied) return []
-  const changed = Object.entries(applied.lasts).filter(([id, last]) => last.delivery !== before[id]?.delivery)
+  const changed = Object.entries(applied.lasts).filter(
+    ([id, last]) => last.kind !== 'mark' && last.delivery !== before[id]?.delivery,
+  )
 
   return [...changed.map(([id]) => id), ...applied.drop]
 }

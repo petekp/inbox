@@ -222,8 +222,8 @@ async function releaseTracked<S extends Session>(
           const held = last?.delivery
           if (!last || held?.state !== 'held' || (held.until > now && !isEarly)) return []
           if (last.commandId && !applied.has(last.commandId)) return []
-          // Pressed since the read above, so the next release reads its PR.
-          if (readSince === null && needsPrRead(id, last)) return []
+          const isPressedSince = last.at !== before.lastActions[id]?.at
+          if (isPressedSince) return []
           return [{ id, last, held }]
         })
         return rows.length > 0 ? [rows] : []

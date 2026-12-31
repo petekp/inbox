@@ -14,6 +14,7 @@ import { attemptRunner, recordDelivery } from '../../core/runtime/session-presse
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { isReplyAction } from '../../core/domain/presses'
 import { sendsWithId, withRewrite } from '../../core/view/press-reducer'
+import { prRowOf } from '../../core/view/pr-rows'
 import { isHeldSend } from '../../core/view/pressed'
 import { hasMissedPrompt, heardState } from './core'
 import { answeredAgain, dialogAnswersOf } from './dialog-reply'
@@ -336,25 +337,35 @@ export const notConfirmed = (
 
 /**
  * The session with each kept message back on its row as held for the person's next message, so its row says that and
- * Cancel can take it back. One whose row has a later press stays kept.
+ * Cancel can take it back. One whose row has a later press stays kept. Of those on several rows, only a PR press does.
  */
 function withKeptHeld(s: SessionState): SessionState {
   const back = s.sent.flatMap(x => {
     if (!isKept(s, x) || !canBeGiven(x.text)) return []
-    const [send, ...others] = sendsWithId(s.lastActions, x.deliveryId)
-    const last = send && s.lastActions[send.row]
-    const isRowsOwn = last?.delivery?.state === 'queued' && last.delivery.id === x.deliveryId
-    if (!send || others.length > 0 || !isRowsOwn) return []
-    const previous = x.held?.find(({ row }) => row === send.row)?.delivery.previous
-    const delivery = {
-      state: 'held' as const,
-      message: x.text,
-      until: x.at,
-      by: x.press,
-      ...(previous && { previous }),
-    }
+    const rows = sendsWithId(s.lastActions, x.deliveryId).map(({ row }) => row)
+    const isRowsOwn = rows.every(row => {
+      const delivery = s.lastActions[row]?.delivery
 
-    return [{ deliveryId: x.deliveryId, held: [{ row: send.row, delivery }] }]
+      return delivery?.state === 'queued' && delivery.id === x.deliveryId
+    })
+    const isOnePress = rows.length === 1 || (rows.length > 1 && rows.every(row => prRowOf(row) !== null))
+    if (!isOnePress || !isRowsOwn) return []
+    const held = rows.map(row => {
+      const previous = x.held?.find(h => h.row === row)?.delivery.previous
+
+      return {
+        row,
+        delivery: {
+          state: 'held' as const,
+          message: x.text,
+          until: x.at,
+          by: x.press,
+          ...(previous && { previous }),
+        },
+      }
+    })
+
+    return [{ deliveryId: x.deliveryId, held }]
   })
   const waiting = back.reduce(
     (acc, { deliveryId, held }) => withMessageWaiting(acc, deliveryId, STOPPED_BEFORE_READ, held),
@@ -369,18 +380,23 @@ function withKeptHeld(s: SessionState): SessionState {
 export async function holdKept(host: KeptHost): Promise<void> {
   await dropReplaced(host)
   const s = await host.update(x => (x.stopped && !hasMissedPrompt(x.heard) ? withKeptHeld(x) : x))
-  if (s.stopped) await refuseKept(host, s, x => waitsFor(s, x.text) === null)
+  if (s.stopped) await refuseKept(host, s, x => (waitsFor(s, x.text) === null ? STOPPED_BEFORE_READ : null))
 }
 
 /** Refuses each kept message too long for a hook, since Codex's queue would give it after the person's newer message. */
 export const refuseLong = async (host: KeptHost): Promise<void> =>
-  refuseKept(host, await host.read(), x => !canBeGiven(x.text))
+  refuseKept(host, await host.read(), x => (canBeGiven(x.text) ? null : STOPPED_BEFORE_READ))
 
-async function refuseKept(host: KeptHost, s: SessionState, isRefused: (x: Sent) => boolean): Promise<void> {
-  const refused = s.sent.filter(x => isKept(s, x) && isRefused(x))
-  for (const { deliveryId } of refused) {
-    if (deliveryId === null) continue
-    await pressedBeforeRefused(host, deliveryId, STOPPED_BEFORE_READ)
-    await host.update(x => withoutKept(x, [deliveryId]))
+/** Refuses each kept message of `s` that `whyNot` gives a reason for, and its rows say it. */
+export async function refuseKept(
+  host: Pick<KeptHost, 'read' | 'update' | 'commands'>,
+  s: SessionState,
+  whyNot: (x: KeptSend) => string | null,
+): Promise<void> {
+  for (const x of s.sent.filter(sent => isKept(s, sent))) {
+    const reason = whyNot(x)
+    if (reason === null) continue
+    await pressedBeforeRefused(host, x.deliveryId, reason)
+    await host.update(saved => withoutKept(saved, [x.deliveryId]))
   }
 }
