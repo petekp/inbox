@@ -142,6 +142,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
   )
   const summaries: SessionSummary[] = []
   const unreadSessionKeys: SessionKey[] = []
+  /** The sessions whose rows the view lacks: each one with a failed read, and each one that ended. */
   const readFailedKeys: SessionKey[] = []
   const withoutInboxKeys: SessionKey[] = []
   const idByKey = new Map<SessionKey, string>()
@@ -218,6 +219,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
       }
 
       if (entry.state === 'ended') {
+        readFailedKeys.push(sessionKey)
         summaries.push(
           emptyFederatedSummary({
             sessionKey,

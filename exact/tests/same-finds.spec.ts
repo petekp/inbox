@@ -7,6 +7,7 @@ import { sessionKeyOf, type SessionSummary, type SummaryFinding } from '../../co
 import { localStateFolder, localSummaryPath, writeLocalSummary } from '../../core/remote/local-provider'
 import { nodePublishFiles } from '../../node-host/atomic-write'
 import { federatedScopedView } from '../bridge/opened-fleet'
+import { sameFindingsText } from '../../core/view/same-findings'
 import { SameFinds } from '../bridge/same-finds'
 import { SCOPE_ALL_ID } from '../view-limits'
 
@@ -108,4 +109,42 @@ test('a file another version wrote is not replaced', async () => {
   await new SameFinds(file).after(read([session('lead', null, [LEAD]), session('worker', 'lead', [COPY])]), [], 1)
 
   expect(readFileSync(file, 'utf8')).toBe(text)
+})
+
+test('a fault recorded again in a session that ended shows as the row below, until that one is closed', async () => {
+  const state = localStateFolder(process.env)
+  if (state === null) throw new Error('the test environment gives no state folder')
+  const files = { ...nodePublishFiles, read: (path: string) => readFile(path, 'utf8') }
+  const home = newFolder()
+  const lead = { sessionKey: sessionKeyOf('herdr', 'local', 'harbor'), at: 1 }
+  const lower = { sessionKey: sessionKeyOf('local', 'local', 'ferry'), id: 'f7', at: 1 }
+  const seen = { foundAt: 1, changedAt: 1, seenAt: Date.now() }
+  mkdirSync(join(home, 'inbox', 'finds'), { recursive: true })
+  writeFileSync(
+    join(home, 'inbox', 'finds', 'same.json'),
+    sameFindingsText([
+      { upper: { ...lead, id: 'f1' }, lower, isCertain: true, isHandled: true, ...seen },
+      { upper: { ...lead, id: 'f2' }, lower, isCertain: false, isHandled: false, ...seen },
+    ]),
+  )
+  const binding = { source: 'herdr' as const, socket: 's', appHome: home, session: 'harbor', terminal: 't-harbor' }
+  const entry = {
+    ...{ id: 'harbor', session: 'harbor', name: 'harbor', project: 'shop', location: 'local', host: 'local' },
+    ...{ agent: 'Claude', state: 'ended' as const, reason: '', asks: 0, attention: '', fresh: false, readOnly: true },
+  }
+  const titles = async (findings: SummaryFinding[]) => {
+    await writeLocalSummary(files, state, session('ferry', null, findings))
+    const view = await federatedScopedView({
+      ...{ scopeId: SCOPE_ALL_ID, mode: 'desktop', metaById: new Map(), terminals: [] },
+      herdrEntries: new Map([['harbor', { binding, entry, hasInbox: true }]]),
+    })
+    return view.findings.map(row => row.title)
+  }
+
+  try {
+    expect(await titles([COPY])).toEqual([COPY.title])
+    expect(await titles([])).toEqual([])
+  } finally {
+    rmSync(localSummaryPath(state, 'claude-code', 'ferry'), { force: true })
+  }
 })
