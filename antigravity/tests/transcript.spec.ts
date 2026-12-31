@@ -405,5 +405,13 @@ test('runningCommands names the background commands with no end, and null for wo
     read([...both, told('All your subagents and background tasks have been stopped due to server restart')]),
   ).toEqual([null])
   expect(read(both, 40)).toEqual([null, 'npm run dev', 'npm test'])
+  expect(read([request, { ...started(3, 'npm run dev'), step_index: 2 }])).toEqual([null, 'npm run dev'])
+  const subagent = {
+    source: 'MODEL',
+    type: 'PLANNER_RESPONSE',
+    status: 'DONE',
+    tool_calls: [{ name: 'invoke_subagent', args: { Role: 'reader' } }],
+  }
+  expect(read([request, subagent, started(2, 'npm run dev')])).toEqual([null, 'npm run dev'])
   expect(read([request])).toEqual([null])
 })

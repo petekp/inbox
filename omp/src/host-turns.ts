@@ -340,7 +340,7 @@ export function turnHandlers(
     const updateHost = updateHostFor(ctx)
     const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch())
     const cwd = ctx.cwd
-    const isWorkLeft = event.awaitingAsyncWork === true && leavesWork(runningCommands(ctx))
+    const isWorkLeft = event.awaitingAsyncWork === true && leavesWork(runningCommands(ctx, context.lastingJobs))
     const clearsAtEnd = clears.get(id) ?? 0
     const last = lastAssistant(event.messages)
     const editor = last?.stopReason === 'aborted' ? (ctx as OmpContext & EditorContext) : null

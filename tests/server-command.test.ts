@@ -8,12 +8,14 @@ const SERVERS = [
   'cd app && PORT=3000 pnpm dev > /tmp/dev.log 2>&1 &',
   'yarn dev | tee dev.log',
   'nohup bun run serve &> serve.log',
+  'npm --prefix web --workspace app run dev',
   'npx vite --host',
   'node_modules/.bin/next dev',
   'source .venv/bin/activate && uv run uvicorn app:app --reload',
   'python3 -m http.server 8000',
   'python manage.py runserver',
   'bin/rails server -p 3001',
+  'pnpm --filter web dev --open',
 ]
 
 const MAY_END = [
@@ -31,6 +33,17 @@ const MAY_END = [
   'echo "npm run dev"',
   'grep -rn "npm run dev" docs',
   'cargo test',
+  'source ./run-tests.sh && npm run dev',
+  'MSG="now serve it" pytest',
+  'npx storybook dev --smoke-test',
+  'pnpm dev e2e',
+  'turbo run dev typecheck',
+  'npm run dev -- --run e2e',
+  'npm run dev -- --help',
+  'gunicorn app:app -D',
+  './scripts/serve',
+  'npm run dev \\\n && npm test',
+  'cd app # && npm run dev',
   'cd app',
   '',
 ]

@@ -169,7 +169,8 @@ const TASKS_STOPPED = 'background tasks have been stopped'
 
 /**
  * The command of each background task that still runs after `steps`, by the step that says it started and the message
- * that says it ended. Null stands for work they do not name, such as a subagent, or a task that began before them.
+ * that says it ended. Null stands for work they may hold and do not name: they miss a step, one started a subagent, or
+ * none says what runs.
  */
 export function runningCommands(steps: readonly TranscriptStep[]): (string | null)[] {
   const running = new Map<string, string>()
@@ -180,9 +181,11 @@ export function runningCommands(steps: readonly TranscriptStep[]): (string | nul
     if (content.includes(TASKS_STOPPED)) running.clear()
     for (const [, task] of content.matchAll(TASK_ENDED)) if (task !== undefined) running.delete(task)
   }
-  const mayHoldEarlier = steps[0]?.index !== 0
+  const isStepMissing = steps.some((step, i) => step.index !== i)
+  const hadSubagent = steps.some(step => step.toolCalls.some(call => call.name === 'invoke_subagent'))
+  const isUnnamed = isStepMissing || hadSubagent || running.size === 0
 
-  return mayHoldEarlier || running.size === 0 ? [null, ...running.values()] : [...running.values()]
+  return isUnnamed ? [null, ...running.values()] : [...running.values()]
 }
 
 /**
