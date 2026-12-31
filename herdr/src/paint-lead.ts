@@ -39,7 +39,6 @@ export function leadEl(r: RowBlock, lead: ProjectLead, mark: Element, p: Paint):
             .flex_none()
             .max_w(nameRoom)
             .truncate()
-            .font_medium()
             .text_color(r.isDim ? p.t.muted : p.t.foreground)
             .child(lead.name),
         )

@@ -5,7 +5,16 @@ import { EMPTY_AREA, EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { underId } from './under-line'
 import type { Block } from './blocks'
-import { CONTROL_GAP, END_SPACE, HEAD_LINE, HEAD_TEXT, INSIDE_GAP, MARK_W, colorOf } from './paint-theme'
+import {
+  CONTROL_GAP,
+  END_SPACE,
+  HEAD_LINE,
+  HEAD_TEXT,
+  INSIDE_GAP,
+  MARK_W,
+  TEXT_PILL_PAD_X,
+  colorOf,
+} from './paint-theme'
 import type { Paint } from './paint-theme'
 import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
@@ -30,7 +39,11 @@ export function emptyEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
     .justify_center()
     .min_h(height === undefined ? least : 0)
     .p(END_SPACE)
-    .child(fitEl(key, p, emptyContentEl(b, p, isInert)))
+    .child(
+      fitEl(key, p, emptyContentEl(b, p, isInert))
+        .w_full()
+        .max_w(EMPTY_STATE_MAX_WIDTH_PT + 2 * TEXT_PILL_PAD_X),
+    )
 }
 
 /** The buttons or the field under an empty tab's text, then how their press went. */
@@ -124,8 +137,8 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
     div().text_center().whitespace_normal().text_color(color).child(text)
 
   return v_flex()
+    .w_full()
     .items_center()
-    .max_w(EMPTY_STATE_MAX_WIDTH_PT)
     .gap(INSIDE_GAP)
     .child(
       div()

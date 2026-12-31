@@ -258,7 +258,7 @@ const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSel
 
 const isPressableWork = (b: Block): b is WorkBlock => b.kind === 'work' && (b.opens !== null || b.toggle !== null)
 
-/** Whether `j` and `k` stop on the block: a row, a project on an empty tab, or a project or session on one line on All. */
+/** Whether `j` and `k` stop on the block: a row, or a project or session on one line on All. */
 export const isKeyStop = (b: Block): b is RowBlock | WorkBlock => isPressableWork(b) || isSelectableRow(b)
 
 /** The id of the block the look shows as selected, or null. */

@@ -323,6 +323,7 @@ test('a closed project shows its name and question on one line, and an open one 
 
   openRow(panel, row)
   expect(allOf(panel.paint()).some(n => n.label === lead?.label)).toBe(false)
+  expect(rowOn(panel, row).body.some(line => line.part === 'from')).toBe(false)
   expect(timesDrawn()).toBeGreaterThan(0)
   openRow(panel, row)
   expect(timesDrawn()).toBe(closed)

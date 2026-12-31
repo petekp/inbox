@@ -57,7 +57,7 @@ const leadOf = ({ name, words, label }: ListedProject): ProjectLead => ({ name, 
 const contextOf = ({ ask, goal }: ScopedAskRow): string | null =>
   ask.kind === 'dialog' ? SESSION_CARD_COPY.waitsInItsTerminal : (holdsUpLineOf(ask.holdsUp) ?? goal)
 
-function askBlock(row: ScopedAskRow, o: PageRows): RowBlock {
+function askBlock(row: ScopedAskRow, nameAbove: string, o: PageRows): RowBlock {
   if (row.settled) return scopedSettledBlock(row, row.settled, o)
   const entry = o.lookup(row.sessionKey)
   addReplyTarget(o.replyTargets, row, entry)
@@ -69,17 +69,18 @@ function askBlock(row: ScopedAskRow, o: PageRows): RowBlock {
     entry,
     age: null,
     card: { source: null, isOwn: false, isPlainSource: true },
+    nameAbove,
     opens: row.sessionKey,
     context: contextOf(row),
   })
 }
 
-const waitingBlock = (row: CardRow, o: PageRows): RowBlock =>
-  row.is === 'ask' ? askBlock(row.row, o) : blockedAgentBlock(row.agent, null, null, o)
+const waitingBlock = ({ row, name }: ListedProject, o: PageRows): RowBlock =>
+  row.is === 'ask' ? askBlock(row.row, name, o) : blockedAgentBlock(row.agent, null, null, o)
 
 /** The same block built only to read, so none of its presses can run. */
-const unpressedBlock = (row: CardRow, o: PageRows): RowBlock =>
-  waitingBlock(row, { ...o, ui: { ...o.ui, selectedKey: null }, actions: new Map(), replyTargets: new Map() })
+const unpressedBlock = (project: ListedProject, o: PageRows): RowBlock =>
+  waitingBlock(project, { ...o, ui: { ...o.ui, selectedKey: null }, actions: new Map(), replyTargets: new Map() })
 
 /** Registers a press of Not now or its Undo on `row`, by the id of its button. */
 function putAwayTarget(id: string, row: CardRow, is: PutAwayPress['is'], closedAt?: number): ScopedActionTarget {
@@ -99,8 +100,9 @@ function notNowButtons(row: CardRow, open: RowBlock, { canSave }: PutAwayDraw, a
 }
 
 /** The row in the place it had, just after Not now, with its Undo. */
-function putAwayBlock(row: CardRow, { row: { at }, canUndo }: SettlingAway, o: PageRows): RowBlock {
-  const { kind, id, depth, title, age, mark } = unpressedBlock(row, o)
+function putAwayBlock(project: ListedProject, { row: { at }, canUndo }: SettlingAway, o: PageRows): RowBlock {
+  const { row } = project
+  const { kind, id, depth, title, age, mark } = unpressedBlock(project, o)
   const undoId = `${row.id} put-away undo`
   const undo = { ...button(undoId, PUT_AWAY_COPY.undo, 'normal'), runsOutAt: at + SETTLED_MS }
   if (canUndo) o.actions.set(undoId, putAwayTarget(undoId, row, 'undo', at))
@@ -120,10 +122,11 @@ function putAwayBlock(row: CardRow, { row: { at }, canUndo }: SettlingAway, o: P
   }
 }
 
-function rowOf(row: CardRow, putAway: PutAwayDraw, o: PageRows): RowBlock {
+function rowOf(project: ListedProject, putAway: PutAwayDraw, o: PageRows): RowBlock {
+  const { row } = project
   const settling = putAway.settling.find(s => s.row.id === row.id && s.row.asked === askedBy(row))
-  if (settling) return putAwayBlock(row, settling, o)
-  const block = waitingBlock(row, o)
+  if (settling) return putAwayBlock(project, settling, o)
+  const block = waitingBlock(project, o)
 
   return { ...block, buttons: [...block.buttons, ...notNowButtons(row, block, putAway, o.actions)] }
 }
@@ -166,10 +169,10 @@ function listedBlock(project: ListedProject, block: RowBlock): RowBlock {
 }
 
 /**
- * The person's projects with something for them, on empty `tab` of session `pageKey`'s page, out of `view`, which holds every session. `last` is
- * the list as it was last drawn, and `inUse` its rows that the person has open or has just pressed. It is sorted afresh as
- * the person comes to it, which `isOpening` says, and while `isReading`. With `isKeptOnly`, the tab has something of
- * its own, so only the rows in use stay.
+ * The person's projects with something for them, on empty `tab` of session `pageKey`'s page, out of `view`, which
+ * holds every session. `last` is the list as it was last drawn, and `inUse` its rows that the person has open or has
+ * just pressed. It is sorted afresh as the person comes to it, which `isOpening` says, and while `isReading`. With
+ * `isKeptOnly`, the tab has something of its own, so only the rows in use stay.
  */
 export function drawProjectList(
   o: {
@@ -190,7 +193,7 @@ export function drawProjectList(
   const isSorting = isOpening || isReading
   const list = projectList(view, pageKey, { last: last.projects, isSorting, inUse, putAway: away })
   const projects = isKeptOnly ? list.projects.filter(p => inUse.has(p.row.id)) : list.projects
-  const blocks = projects.map(p => listedBlock(p, p.isOver ? overBlock(p) : rowOf(p.row, putAway, rows)))
+  const blocks = projects.map(p => listedBlock(p, p.isOver ? overBlock(p) : rowOf(p, putAway, rows)))
   const waiting = projects.map(({ row }) => ({ id: row.id, sessionKey: sessionOf(row) }))
 
   return {
