@@ -169,7 +169,7 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
         .w_full()
         .text_size(Math.round(TEXT * EMPTY_TITLE.scale))
         .line_height(`${EMPTY_TITLE.linePt}px`)
-        .font_weight(500)
+        .font_weight(EMPTY_TITLE.weight)
         .text_color(t.foreground)
         .child(b.titleMark ? titleWithMarkEl(title, b.titleMark.isRunning, p) : h_flex().justify_center().child(title)),
     )

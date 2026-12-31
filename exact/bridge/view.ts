@@ -1,5 +1,5 @@
 import { desktopView } from './desktop'
-import { projectInbox, type OtherSessions } from './inbox-projection'
+import { projectInbox, type OtherSessions, type ViewAt } from './inbox-projection'
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 import { agentClock } from './remote-clock'
@@ -36,6 +36,7 @@ export type CurrentView = {
   session: Session
   openDialog?: OpenDialog | null
   view: SessionView
+  viewAt: ViewAt
   envelope: Omit<ReadEnvelope, 'terminal' | 'format' | 'session'> & { terminal?: string }
   versions: Map<string, string>
   allowed: Map<string, AllowedPress>
@@ -167,6 +168,7 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     askGroups: [],
     findingGroups: [],
     asksEmptyTitle: '',
+    asksEmptyTitleEnd: '',
     asksEmptyHint: '',
     findsEmptyTitle: '',
     findsEmptyHint: '',

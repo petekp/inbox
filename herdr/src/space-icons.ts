@@ -1,5 +1,6 @@
 import type { Run } from '../../core/domain/gh'
 import { joinPath } from '../../core/domain/local-paths'
+import { ICON_MAX_BYTES, ICON_RETRY_MS, iconFilesOf, ICONS_FOLDER } from '../../core/remote/space-icons'
 import type { ProjectIcon } from './project-block'
 import type { SharedValues } from './put-away'
 import { ReadGate, type ReadContext } from './reads'
@@ -8,19 +9,13 @@ import { ReadGate, type ReadContext } from './reads'
 const ICONS_KEY = 'space.icons'
 const COLORS_KEY = 'space.colors'
 
-/** The folder of the pictures in the app home, which Herdr resolves a drawn picture's path against. */
-const FOLDER = 'project-icons'
-
 /** The color of a Space that has none of its own in the sidebar. */
 const UNSET_COLOR = 'ansi6'
 
-const MAX_BYTES = 256 * 1024
 const READ_MS = 5_000
-/** How long a file that is no picture stands before it is read again. */
-const RETRY_MS = 30_000
 
-/** Prints the names among the files `$2` on in folder `$1` that are whole PNGs of at most `MAX_BYTES`. */
-const WHOLE_PNGS = `cd "$1" || exit 0; shift; for f; do [ -f "$f" ] && [ "$(wc -c < "$f")" -le ${MAX_BYTES} ] && [ "$(head -c 8 "$f" | xxd -p)" = 89504e470d0a1a0a ] && [ "$(tail -c 8 "$f" | xxd -p)" = 49454e44ae426082 ] && printf '%s\\n' "$f"; done; exit 0`
+/** Prints the names among the files `$2` on in folder `$1` that are whole PNGs of at most `ICON_MAX_BYTES`. */
+const WHOLE_PNGS = `cd "$1" || exit 0; shift; for f; do [ -f "$f" ] && [ "$(wc -c < "$f")" -le ${ICON_MAX_BYTES} ] && [ "$(head -c 8 "$f" | xxd -p)" = 89504e470d0a1a0a ] && [ "$(tail -c 8 "$f" | xxd -p)" = 49454e44ae426082 ] && printf '%s\\n' "$f"; done; exit 0`
 
 /** What the look has of the sidebar's icons: each Space's picture, null while it is read, and each letter's color. */
 export type SpaceIconsDraw = {
@@ -31,8 +26,6 @@ export type SpaceIconsDraw = {
 }
 
 export type IconIo = { home: () => string; run: Run }
-
-const isFileName = (name: unknown): name is string => typeof name === 'string' && /^[^./\\][^/\\]*$/.test(name)
 
 const recordOf = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
@@ -49,10 +42,7 @@ export class SpaceIcons {
 
   /** Each Space's picture file. */
   private get named(): [space: string, file: string][] {
-    return Object.entries(recordOf(this.app.shared?.(ICONS_KEY))).flatMap(([space, icon]) => {
-      const { picture } = recordOf(icon)
-      return isFileName(picture) ? [[space, picture] as [string, string]] : []
-    })
+    return iconFilesOf(this.app.shared?.(ICONS_KEY))
   }
 
   /** Reads the files it has not read yet, so a missing, broken or huge one gives the letter. */
@@ -61,12 +51,12 @@ export class SpaceIcons {
     if (io === null) return
     const isDue = (file: string) => {
       const read = this.files.get(file)
-      return read === undefined || (!read.isPicture && now - read.at >= RETRY_MS)
+      return read === undefined || (!read.isPicture && now - read.at >= ICON_RETRY_MS)
     }
     const due = [...new Set(this.named.map(([, file]) => file).filter(isDue))]
     if (due.length === 0) return
-    this.reads.run(FOLDER, true, cx, async readCx => {
-      const folder = joinPath(io.home(), FOLDER)
+    this.reads.run(ICONS_FOLDER, true, cx, async readCx => {
+      const folder = joinPath(io.home(), ICONS_FOLDER)
       const { stdout } = await io
         .run(['sh', '-c', WHOLE_PNGS, 'sh', folder, ...due], { cwd: '/', timeoutMs: READ_MS })
         .catch(() => ({ stdout: '' }))
@@ -81,7 +71,7 @@ export class SpaceIcons {
     for (const [space, file] of this.named) {
       const read = this.files.get(file)
       if (read === undefined) pictures[space] = null
-      else if (read.isPicture) pictures[space] = `${FOLDER}/${file}`
+      else if (read.isPicture) pictures[space] = `${ICONS_FOLDER}/${file}`
     }
     const colors = this.app.shared?.(COLORS_KEY)
     const named = Object.entries(recordOf(colors)).filter((e): e is [string, string] => typeof e[1] === 'string')

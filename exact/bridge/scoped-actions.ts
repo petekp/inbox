@@ -129,7 +129,7 @@ export function ownRowsOf({ snapshot, view, allowed }: OwnPage): Map<string, Own
   )
 }
 
-function makeScopedButton(o: {
+export function makeScopedButton(o: {
   scopeId: string
   sessionKey: SessionKey
   catalogId: string

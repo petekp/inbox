@@ -48,6 +48,7 @@ members App
   derive arrivingParts = shownParts.filter(p => not settledParts.includes(p))
   derive isReplyOpening = arrivingParts.includes(`${selectedSession} ${replyPart}`)
   derive isStatusAskOpening = arrivingParts.includes(`${selectedSession} status ask ${statusOpenAsk}`)
+  derive closingListed = settledHere.filter(p => p.startsWith("any listed ") and p != `any listed ${openListed}`).map(p => p.slice(11))
   derive isListedOpening = arrivingParts.includes(`${selectedSession} any listed ${openListed}`)
   derive arrivingBanners = shownBanners.filter(b => arrivingParts.includes(`${selectedSession} any banner ${b}`))
   // A list that has just come fades in whole.

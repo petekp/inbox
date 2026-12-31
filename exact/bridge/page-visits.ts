@@ -1,16 +1,21 @@
+import type { SessionKey } from '../../core/domain/session-tree'
 import { keepsShownOrder, type ShownOrder } from '../../core/view/scoped-cards'
 import { withReportedInput, type ListInput } from '../../core/view/timing'
 
 type Tab = 'asks' | 'findings'
 
 /**
- * What a device showed on a page of several sessions since it came there. `at` is its last read. `touchedAt` is when
- * the person last used the page or had a reply open there, as far as the helper hears of it, or when the visit began.
- * `listInput` is their input on its list, or null before any.
+ * What a device showed on a page since it came there at `since`. `at` is its last read. `touchedAt` is when the person
+ * last used the page or had a reply open there, as far as the helper hears of it, or when the visit began. `listInput` is
+ * their input on its list, or null before any. `settledIn` has the sessions with a settled row in its place on the page, and
+ * `urgentIds` the asks that the page listed as holding a session up.
  */
 export type PageVisit = {
   pageId: string
   orders: Map<Tab, ShownOrder>
+  settledIn: ReadonlySet<SessionKey>
+  urgentIds: ReadonlySet<string>
+  since: number
   at: number
   touchedAt: number
   folds: string | undefined
@@ -37,7 +42,12 @@ export function visitTo({ id, viewer, folds }: { id: string; viewer: string; fol
     if (now - at > LEFT_MS || now - touchedAt > UNTOUCHED_MS) visits.delete(key)
   const kept = visits.get(viewer)
   const isSamePage = kept?.pageId === id
-  const visit = isSamePage ? kept : { pageId: id, orders: new Map(), at: now, touchedAt: now, folds, listInput: null }
+  const visit: PageVisit = isSamePage
+    ? kept
+    : {
+        ...{ pageId: id, orders: new Map(), settledIn: new Set(), urgentIds: new Set() },
+        ...{ since: now, at: now, touchedAt: now, folds, listInput: null },
+      }
   visit.at = now
   visit.folds = folds ?? visit.folds
   if (viewer !== '') visits.set(viewer, visit)
@@ -56,11 +66,11 @@ export function usedBy(
   if (isListActive) visit.listInput = withReportedInput(visit.listInput, now)
 }
 
-/** The person's input on the list of page `id` at device `viewer`, or null when none is known. */
-export function listInputOn({ id, viewer }: { id: string; viewer: string }): ListInput | null {
+/** The visit of device `viewer` to page `id`, or null when it is not there. */
+export function visitOn({ id, viewer }: { id: string; viewer: string }): PageVisit | null {
   const visit = visits.get(viewer)
 
-  return visit?.pageId === id ? visit.listInput : null
+  return visit?.pageId === id ? visit : null
 }
 
 /** Notes a press on page `id`. It may not say which device made it, so it counts for each one there. */

@@ -14,6 +14,7 @@ import { sessionDirectory, selectedView } from './catalog'
 import { sentProjects } from './sent-projects'
 import { checkCaller, entranceOf, ICON_PATH, isFromBrowser, isPreviewFile } from './caller'
 import { pointPictureRoute } from './point-pictures'
+import { projectIconRoute } from './space-icons'
 import { openedTab, previewFileRoute, previewTabRoute, viewerFile } from './preview-routes'
 import { localOrigins, origin, port } from './connection-settings'
 import { appRoot, webDistRoot } from '../tools/paths'
@@ -38,6 +39,8 @@ const server = Bun.serve({
     if (previewTab !== null) return previewTab
     const pointPicture = await pointPictureRoute(request)
     if (pointPicture !== null) return pointPicture
+    const projectIcon = projectIconRoute(request)
+    if (projectIcon !== null) return projectIcon
     const url = new URL(request.url)
     if (request.method === 'GET' && url.pathname === '/assets/runtime-origin.json')
       return json({ origin: caller.origin })

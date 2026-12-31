@@ -1,4 +1,5 @@
 use Inbox, listedRows, Place from "./model.contract"
+use PictureHere from "./points-model.contract"
 use listsProjects from "./project-list.contract"
 
 // The open row as tab `tab` shows it: in the list of projects, or kept on the tab that showed it last.
@@ -15,6 +16,15 @@ members App
   derive isListing = matchingInbox and listsProjects(inbox, nav.tab)
   derive stillOpenListed = openListedIds.includes(heldListed) ? heldListed : ""
   derive openListed = listedRowOn(inbox, nav.tab, stillOpenListed, listedTab)
+  derive listedIcons = isListing or openListed != "" ? inbox.projects.map(p => p.icon).filter(n => n != "") : []
+  derive iconNames = listedIcons.filter((n, i) => not listedIcons.slice(0, i).includes(n))
+  resource projectIcons = loadProjectIcon(name) for name in iconNames as shape PictureHere
+  derive iconsHere = projectIcons.filter(i => i.key != "")
+  derive isIconMissing = projectIcons.filter(i => i.error != "").length > 0
+  task iconsMissing when isIconMissing
+    every(30000, readIcons)
+  action readIcons
+    refresh projectIcons
   derive inlineAsk = openListed != "" ? openListed : statusOpenAsk
   task listedTabShown when openListed != "" and isListing and listedTab != nav.tab
     after(1, noteListedTab)
