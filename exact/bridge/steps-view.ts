@@ -309,7 +309,8 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded, keys: PrKeys): Plac
 }
 
 function otherPrsLine({ text, prs }: OtherPrs, padAbove: number, keys: PrKeys): Line {
-  const l = line('other-prs', text, { isMutedName: true, numbers: prs.map(pr => numberOf(pr, keys)) })
+  const numbers = prs.map(pr => numberOf(pr, keys))
+  const l = line('other-prs', text, { isMutedName: true, numbers, nameRoom: systemTextPt(text) })
 
   return { ...l, spaceAbove: Math.max(0, SECTION_GAP_PT - padAbove - l.padTop) }
 }
