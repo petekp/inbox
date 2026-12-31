@@ -21,6 +21,7 @@ import type { TitleDrawn } from './tab-title-forms'
 import { atEndGlides, drawnLine, glideLine, openTitle, releaseLine, showClosedLine } from './tab-title-motion'
 import type { DrawnLine } from './tab-title-motion'
 import {
+  endMoves,
   fade,
   glide,
   glides,
@@ -182,6 +183,7 @@ function fadeAway(el: HTMLElement, from: SpringState, slide: boolean, to = 0) {
 export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepAt: number) {
   drawnAt = stepAt
   if (drawsAtRest()) {
+    endMoves()
     entering.clear()
     return
   }

@@ -109,6 +109,11 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
     }
     return animation
   }
+  const getAnimations = window.HTMLElement.prototype.getAnimations
+  window.HTMLElement.prototype.getAnimations = function (this: HTMLElement, options?: GetAnimationsOptions) {
+    const els = options?.subtree ? [this, ...Array.from(this.querySelectorAll<HTMLElement>('*'))] : [this]
+    return els.flatMap(el => getAnimations.call(el))
+  }
   window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     const drawn = [this, ...Array.from(this.querySelectorAll<HTMLElement>('*'))].filter(
       e => !e.closest('[style*="display: none"]'),

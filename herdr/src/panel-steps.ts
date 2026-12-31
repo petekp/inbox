@@ -43,9 +43,15 @@ export function timed(now: number, from: number, fades: readonly FadeStep[]): Pa
   })
 }
 
-/** The fade step of a panel `height` px tall turned back in this draw at `opacity`, with its space at `space`. */
-const turnBackSteps = (now: number, space: PanelSpace | null, height: number, opacity: number): PanelStep[] =>
-  timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity))
+/** The fade steps of a panel turned back in this draw at `opacity`, as `turnBackFades` says, with its space at `space`. */
+const turnBackSteps = (
+  now: number,
+  space: PanelSpace | null,
+  height: number,
+  opacity: number,
+  titleOpensMs: number,
+): PanelStep[] =>
+  timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity, titleOpensMs))
 
 /**
  * The fade steps of the panel of a row listed again while it leaves, from the opacity it shows under the row's own fade:
@@ -356,6 +362,7 @@ export function stepPanel(
   heldUntil: number,
   underAt: number | null = null,
   isShown = true,
+  titleFadesAt = now,
 ): { steps: PanelStep[] | null; isPressed: boolean } {
   const isStart = track.since === now
   const lastSteps = last?.panelSteps ?? null
@@ -375,7 +382,7 @@ export function stepPanel(
     return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false }
   if (isStart && track.state === 'opening' && last?.track.state === 'closing' && last.opened !== null) {
     const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now)
-    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from), isPressed: false }
+    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from, titleFadesAt - now), isPressed: false }
   }
   if (isStart && track.state === 'closing' && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
     const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps)
