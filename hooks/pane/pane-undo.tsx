@@ -2,22 +2,19 @@ import type { UiPressArgument } from 'claude-code'
 import type { RowPress } from '../../core/domain/presses'
 import { UNDO_KEY } from '../../core/view/help'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
-import type { SettledState, UndoLabel } from '../../core/view/rows'
+import type { UndoLabel } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { undoSvg } from './desktop-svg'
 import type { PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { followUpPresses } from './pane-keys'
-import { DESKTOP_CELL_PT, DESKTOP_LINE_PT, desktopPad, UNDO_CELLS, UNDO_HEIGHT_PT } from './pane-sizes'
+import { DESKTOP_CELL_PT, DESKTOP_LINE_PT, UNDO_CELLS, UNDO_HEIGHT_PT } from './pane-sizes'
 import type { PressAreaProps } from './press-client'
 import { terminalUndoText, undoText } from './terminal-text'
-
-/** How far Undo reaches into the row's padding above and below its line, so a row with Undo is as tall as one without. */
-const UNDO_REACH_PT = (UNDO_HEIGHT_PT - DESKTOP_LINE_PT) / 2
 
 /** Undo's fill under the pointer, and held down. One alpha serves both of the app's themes. */
 export const UNDO_FILL = { hover: 'rgba(128, 128, 128, 0.12)', pressed: 'rgba(128, 128, 128, 0.16)' }
 
-/** The button that takes a press back, Undo or Cancel, and the place a desktop row keeps for it. */
+/** Draws the button that takes a press back, Undo or Cancel, and the space it leaves. */
 export function paneUndo(
   { hasClient, elements, look, Text, pal, Box, now, Button }: PaneRowPartsCtx,
   { runPress }: Pick<PaneHandlers, 'runPress'>,
@@ -43,7 +40,7 @@ export function paneUndo(
               module="./press-client.tsx"
               width={UNDO_CELLS}
               height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
-              props={{ pressKey: key, ...UNDO_FILL } satisfies PressAreaProps}
+              props={{ pressKey: key, rows: UNDO_HEIGHT_PT / DESKTOP_LINE_PT, ...UNDO_FILL } satisfies PressAreaProps}
             />
           </Box>
         </Box>
@@ -68,24 +65,9 @@ export function paneUndo(
       </Button>
     )
   }
-  // A desktop result is cut beside the button, so the button's place keeps its size after it ends and the words stay.
-  const undoPlace = (
-    id: string,
-    undo: RowPress | PrPress | null,
-    { at, offersUndo, undoLabel }: Pick<SettledState, 'at' | 'offersUndo' | 'undoLabel'>,
-  ) =>
-    svgClientElements && offersUndo ? (
-      <Box
-        key={`undo-place-${id}`}
-        width={UNDO_CELLS}
-        height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
-        marginY={-desktopPad(UNDO_REACH_PT)}
-      >
-        {undo ? undoButton(undo, undoLabel, at) : null}
-      </Box>
-    ) : undo ? (
-      undoButton(undo, undoLabel, at)
-    ) : null
 
-  return { undoButton, undoPlace }
+  /** The button's space once it is gone, which `state.keepsUndoSpace` keeps while the person uses the list. */
+  const undoSpace = <Box key="undo-space" height={svgClientElements ? UNDO_HEIGHT_PT / DESKTOP_LINE_PT : 1} />
+
+  return { undoButton, undoSpace }
 }

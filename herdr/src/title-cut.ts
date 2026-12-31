@@ -3,7 +3,6 @@ import { LINE_PT } from '../../core/view/layout'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
-import type { FormSwap } from './form-swap'
 import type { Sizes } from './heights'
 
 /** The most lines a row's title takes while it is not open. */
@@ -72,8 +71,6 @@ function wrapTitle(r: RowBlock, sizes: Sizes): string {
   return `${r.title.slice(0, lineEnd)}\n${r.title.slice(at)}`
 }
 
-const isOneLineRow = (r: RowBlock): boolean => r.settled !== null
-
 /**
  * How a row's title draws when the row is not open: `text` on one line cut with an ellipsis, or wrapped, `isClipped`
  * to its lines (`linesOf`) while the look has not yet measured where it is cut, and the height it rests at,
@@ -101,7 +98,7 @@ function isCutMeasured(r: RowBlock, sizes: Sizes): boolean {
  * after it is wider than a line, so the second line holds that word and the rest, cut inside it. A title with no word
  * that fits draws on one line, cut inside its first word.
  */
-export const cutTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
+const cutTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
   sizes.once(`cut ${linesOf(r)} ${r.id} ${r.title}`, () => cutTitle(r, sizes))
 
 function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
@@ -133,47 +130,20 @@ function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
 }
 
 /**
- * A row's title cut to one line: whole when it fits, else after its last word that fits beside an ellipsis
- * (`cutAtWord`), as the look measures each cut wrapped. While the cuts are measured again at a new width, such as
- * when the age beside the title grows a digit, it picks from their sizes at the last width, so the title keeps its cut
- * instead of drawing whole for a frame. Before any cut is measured, or when not even the first word fits, it is the
- * whole title, which the look truncates inside a word.
+ * The form a row's title rests in when the row is not open, settled or not, so its words keep their lines as the row
+ * settles and as its result goes on. A project's row shows its title in the project's own line (`lead`) until it opens,
+ * so its title takes no height.
  */
-export const oneLineTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
-  sizes.once(`one line ${r.id} ${r.title}`, () => oneLineTitle(r, sizes))
+export const shortTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
+  r.lead ? { text: '', isOneLine: true, isClipped: false, height: 0 } : cutTitleOf(r, sizes)
 
-function oneLineTitle(r: RowBlock, sizes: Sizes): ShortTitle {
-  const whole = sizes.get(wholeId(r.id))
-  const isCutKnown = wordCuts(r.title).every(cut => sizes.get(cutId(r.id, cut)) !== undefined)
-  const isCut = whole !== undefined && whole > LINE_ROOM && isCutKnown
-  const head = isCut ? cutAtWord(r.title, cut => (sizes.get(cutId(r.id, cut)) ?? Infinity) <= LINE_ROOM) : null
+/** What a row's title glide reads of a block in a draw: whether it is open, and its resting height. */
+export type TitleRest = { isOpen: boolean; height: number }
 
-  return { text: head === null ? r.title : `${head}…`, isOneLine: true, isClipped: false, height: LINE_PT }
-}
-
-/**
- * The form a row's title rests in when the row is not open. A row that settles takes one line at once, and one that
- * Undo brings back keeps it while its settled lines still show (`fromShown`), so the title changes form as its row does.
- * A project's row shows its title in the project's own line (`lead`) until it opens, so its title takes no height.
- */
-export function shortTitleOf(r: RowBlock, fromShown: RowBlock | null, sizes: Sizes): ShortTitle {
-  if (r.lead) return { text: '', isOneLine: true, isClipped: false, height: 0 }
-  const isOneLine = isOneLineRow(r) || (fromShown !== null && isOneLineRow(fromShown))
-
-  return isOneLine ? oneLineTitleOf(r, sizes) : cutTitleOf(r, sizes)
-}
-
-/** The form a row changes from that it still draws, while its lines fade out. */
-const fromShownOf = (s: FormSwap | null): RowBlock | null => (s !== null && s.inAt === null ? s.from : null)
-
-/** What a row's title glide reads of a block in a draw: whether it is open, rests on one line, and its resting height. */
-export type TitleRest = { isOpen: boolean; isOneLine: boolean; height: number }
-
-export function titleRestOf(b: Block | undefined, swap: FormSwap | null, sizes: Sizes): TitleRest | null {
+export function titleRestOf(b: Block | undefined, sizes: Sizes): TitleRest | null {
   if (b?.kind !== 'row') return null
-  const short = shortTitleOf(b, fromShownOf(swap), sizes)
 
-  return { isOpen: isOpenRow(b), isOneLine: short.isOneLine, height: short.height ?? LINE_PT }
+  return { isOpen: isOpenRow(b), height: shortTitleOf(b, sizes).height ?? LINE_PT }
 }
 
 /** A copy of a row's title the look draws hidden at the title's width, to measure it under `key`. */
@@ -182,7 +152,7 @@ type TitleCopy = { key: string; text: string }
 /**
  * The copies of a row's title the look measures: the whole title, the title without the punctuation it ends with while
  * the whole title may wrap and that copy is not measured at its width (`wrappedTitleOf`), and while a title wider than a line has cuts not measured at that width,
- * each of them (`wordCuts`). Every title that wraps has its cuts measured, so a row that settles takes its one-line
+ * each of them (`wordCuts`). Every title that wraps has its cuts measured, so a row that closes or settles takes its
  * cut in its first draw. A change of the whole title's width alone draws again, so the cuts are measured at the new
  * width.
  */
@@ -202,8 +172,8 @@ function copyTitle(r: RowBlock, sizes: Sizes): TitleCopy[] {
 }
 
 /** Works out what a row's title draws, which grows with its words, so the row's own draw only reads it (`Sizes.once`). */
-export function workOutTitle(r: RowBlock, fromShown: RowBlock | null, sizes: Sizes): void {
-  shortTitleOf(r, fromShown, sizes)
+export function workOutTitle(r: RowBlock, sizes: Sizes): void {
+  shortTitleOf(r, sizes)
   wrappedTitleOf(r, sizes)
   titleCopiesOf(r, sizes)
 }

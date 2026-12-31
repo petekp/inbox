@@ -1,20 +1,9 @@
 import { desktopLines, desktopTextPt } from './desktop-metrics'
 import { cellWidth, cutAtWord, cutForEllipsis, cutLine, cutToCells, graphemesOf } from '../../core/domain/text'
-import {
-  DESKTOP_CELL_PT,
-  DESKTOP_MARK_CELLS,
-  DESKTOP_SIDE_CELLS,
-  FRAME_INSET_PT,
-  ROW_COLUMNS,
-  UNDO_CELLS,
-} from './pane-sizes'
 import { UNDO_KEY } from '../../core/view/help'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
-import { DOT, ROW_COPY, settledLabel, type SettledState, type UndoLabel } from '../../core/view/rows'
-import { RESPONSE_LEAD_PT } from '../../core/view/layout'
-import { responseLeadCells, responseWords } from '../../core/view/response'
-import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
-import { RESULT_MARK_CELLS } from './desktop-svg'
+import { DOT, ROW_COPY, type UndoLabel } from '../../core/view/rows'
+import { responseLeadCells } from '../../core/view/response'
 import { drawnSpans, type DrawnSpan } from '../../core/domain/inline'
 import { spanLines } from '../../core/view/span-lines'
 import type { NameLevel, StatusAskRow } from '../../core/view/status-page-parts'
@@ -153,6 +142,10 @@ export function wrappedResult(text: string, width: number): string[] {
   )
 }
 
+/** A result's line as the rows it takes in `width` cells. */
+export const resultRows = (line: string, width: number): string[] =>
+  cellWidth(line) <= width ? [line] : wrappedResult(line, width)
+
 export const glued = (after: string) => after.replace(/(?<=.)[ \u2002]/gs, c => (c === ' ' ? '\u00a0' : '\u2007'))
 
 /**
@@ -252,105 +245,11 @@ export function collapsedRowText(
   }
 }
 
-/** The narrowest result a desktop settled row draws beside its button. */
-const DESKTOP_RESULT_MIN_PT = 80
-
-/**
- * A desktop settled row's title and result, each cut at a word to one line (`cutLine`). They share a line when both fit
- * beside the button's place, or beside the ages column on a row with no button. Otherwise the title keeps the width it
- * has beside the ages column on an open row, and the result a line under it, which `settledLine` shares with the button.
- */
-export function desktopSettledLine(title: string, state: SettledState, listColumns: number) {
-  const textPtBeside = (cells: number) =>
-    (listColumns - DESKTOP_MARK_CELLS - cells) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
-  const rowPt = textPtBeside(1)
-  const sidePt = (state.offersUndo ? UNDO_CELLS : DESKTOP_SIDE_CELLS) * DESKTOP_CELL_PT
-  const fitsIn = (widthPt: number) => (text: string) => desktopTextPt(text) <= widthPt
-  const line = settledLabel(state)
-  const words = responseWords(line)
-  const isResponse = words !== null
-  const label = words ?? line
-  const arrowPt = isResponse ? RESPONSE_LEAD_PT : 0
-  const beside = statusAfterTitle(`${DOT}${label}`, title, fitsIn(rowPt - sidePt - arrowPt))
-  if (!beside.isUnder)
-    return {
-      title,
-      result: isResponse ? glued(label) : beside.text,
-      isResponse,
-      isResultUnder: false,
-      isButtonUnder: false,
-    }
-  const { isButtonUnder, resultRoom } = settledLine(rowPt, {
-    button: sidePt,
-    gap: DESKTOP_CELL_PT,
-    minResult: DESKTOP_RESULT_MIN_PT,
-  })
-  const resultPt = (state.offersUndo ? resultRoom : rowPt) - arrowPt
-
-  return {
-    title: cutLine(title, fitsIn(textPtBeside(DESKTOP_SIDE_CELLS))),
-    result: glued(cutLine(label, fitsIn(resultPt))),
-    isResponse,
-    isResultUnder: true,
-    isButtonUnder: state.offersUndo && isButtonUnder,
-  }
-}
-
-/** A terminal settled title cut at a word to one line of `textCells` (`cutLine`). */
-export function terminalSettledTitle(title: string, textCells: number): string {
-  return cutLine(title, text => cellWidth(text) <= textCells)
-}
-
-/** The cells a terminal settled row's text has, right of its mark column, less the cell its row keeps at the right edge. */
-export const terminalSettledCells = (listColumns: number): number => listColumns - 1 - ROW_COLUMNS.tree.textAt
-
 /** What the button that takes a press back draws: ↺ before Undo, and the word alone for Cancel. */
 export const undoText = (label: UndoLabel): string => (label === ROW_COPY.undo ? `↺ ${label}` : label)
 /** The same button in the terminal, which names its key. */
 export const terminalUndoText = (label: UndoLabel): string =>
   label === ROW_COPY.undo ? ` ↺ ${UNDO_KEY}: ${label} ` : ` ${UNDO_KEY}: ${label} `
-/** The cells Claude Code's terminal draws around a Button's label, as `[ Cancel ]`. */
-const BUTTON_FRAME_CELLS = 4
-/** The cells a terminal settled row keeps for its Undo or Cancel, so the one that gives way to the other keeps its place. */
-export const SETTLED_BUTTON_CELLS =
-  Math.max(cellWidth(terminalUndoText(ROW_COPY.undo)), cellWidth(terminalUndoText(ROW_COPY.cancel))) +
-  BUTTON_FRAME_CELLS
-/** The columns between a terminal settled row's result and its button. */
-const SETTLED_LINE_GAP = 2
-
-/** `label` cut to `fits` as `cutLine` cuts it, or at any character of a next word that `breaksAnywhere` in `cells`. */
-function cutLabel(label: string, cells: number, fits: (text: string) => boolean): string {
-  const cut = cutLine(label, fits)
-  const rest = label.slice(cut.length - 1).replace(/^[\s.,;:]+/, '')
-  const isNextBreakable = breaksAnywhere(rest.split(' ', 1)[0] ?? '', cells)
-
-  return cut !== label && isNextBreakable ? `${cutForEllipsis(label, fits)}…` : cut
-}
-
-/**
- * A terminal settled row's result as its lines, cut by `cutLabel`, and whether its button goes on a line of its own under
- * them, as `settledLine` places it. The result takes one line beside the button, or on a row with no button. Over
- * the button it takes up to two.
- */
-export function terminalSettledLabel(
-  label: string,
-  textCells: number,
-  { hasMark, hasButton }: { hasMark: boolean; hasButton: boolean },
-): { lines: string[]; isButtonUnder: boolean } {
-  const lineCells = textCells - (hasMark ? RESULT_MARK_CELLS : 0)
-  const { isButtonUnder, resultRoom } = hasButton
-    ? settledLine(lineCells, {
-        button: SETTLED_BUTTON_CELLS,
-        gap: SETTLED_LINE_GAP,
-        minResult: SETTLED_RESULT_MIN_CELLS,
-      })
-    : { isButtonUnder: false, resultRoom: lineCells }
-  const mostLines = isButtonUnder ? 2 : 1
-  const cut = cutLabel(label, resultRoom, text => wrappedResult(text, resultRoom).length <= mostLines)
-
-  return { lines: wrappedResult(cut, resultRoom), isButtonUnder }
-}
-
 /** A Status name or line as one span at its level: plain, muted or faint, on the selection color when `isOnSelection`. */
 export const levelSpan = (text: string, level: NameLevel, isOnSelection = false): TerminalSpan =>
   level === 'faint'

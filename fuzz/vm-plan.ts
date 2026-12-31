@@ -23,7 +23,7 @@ async function planOf(name: string, c: Case): Promise<Plan> {
   for (const [i, ev] of c.events.entries()) {
     const at = run.eventAt[i]
     if (at === undefined) throw new Error(`${name} stopped before event ${i}: ${run.error?.message ?? 'no error'}`)
-    endsAt = Math.max(endsAt, at + (ev.is === 'wait' ? ev.ms : 0))
+    endsAt = Math.max(endsAt, at + (ev.is === 'wait' || ev.is === 'browse' ? ev.ms : 0))
     if (ev.is === 'wait') continue
     steps.push({ at, i, ev, by: isPerson(ev) ? 'person' : 'host', target: run.notes[i] ?? '' })
   }

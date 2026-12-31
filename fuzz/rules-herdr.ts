@@ -20,6 +20,7 @@ import { strokeJumpFailures } from './rules-herdr-strokes'
 import { closeRiseFailures, fadeDropFailures } from './rules-herdr-fades'
 import { fillDropFailures } from './rules-herdr-fills'
 import { swapFailures } from './rules-herdr-swap'
+import { movesInUseFailures } from './rules-herdr-browse'
 
 const LOOK = 'herdr'
 const STILL_PX = 0.5
@@ -251,6 +252,7 @@ function motionFailures(run: HerdrRun): Failure[] {
   out.push(...fadeDropFailures(run, f.shown, at))
   out.push(...closeRiseFailures(run, f.shown, at))
   out.push(...fillDropFailures(run, f.shown, end, at))
+  out.push(...movesInUseFailures(run, f.shown, at))
 
   return out
 }

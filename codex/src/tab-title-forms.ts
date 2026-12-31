@@ -1,8 +1,8 @@
 import { fade, fadeShown, lowerLines, opacityOf } from './tab-glide'
 import type { LowerLines } from './tab-glide'
 
-/** A row's title in each form: its line's title, or its settled line's. */
-export const TITLE = '.title-part, .what'
+/** A row's title in each form. */
+export const TITLE = '.title-part'
 
 /** The title a row shows now: its closed form while that shows over the open one, else the first it draws. */
 export function shownTitle(row: Element): HTMLElement | null {

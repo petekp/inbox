@@ -103,6 +103,8 @@ export type HerdrRun = {
   fetchedAt: Map<number, ReadonlySet<string>>
   notes: string[]
   missed: string[]
+  /** The spans the person kept the pointer moving over the list. */
+  browsed: { from: number; to: number }[]
   error: { at: number; after: number; message: string } | null
 }
 
@@ -119,6 +121,9 @@ type Timer = { at: number; every: number | null; fn: (cx: unknown) => void; isCa
  * it always is live. Input targets that frame's tree.
  */
 const INPUT_GAP_MS = 1
+
+/** How often the pointer moves while the person uses the list. */
+const BROWSE_STEP_MS = 300
 
 const settle = async () => {
   for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 0))
@@ -169,6 +174,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   const eventAt: number[] = []
   const agentAt: number[] = []
   const presses: Press[] = []
+  const browsed: HerdrRun['browsed'] = []
   /** The block and label of each press file the look wrote, by path, so the host's answer names them. */
   const pressed = new Map<string, Pick<Press, 'block' | 'label'>>()
   const fetchedAt = new Map<number, ReadonlySet<string>>()
@@ -324,7 +330,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       const drawsBefore = draws.length
       if (isPersonEv(e)) inputStarts.push({ after: i, at: startedAt })
       eventAt.push(startedAt + (isPersonEv(e) ? INPUT_GAP_MS : 0))
-      if (!isPersonEv(e) && e.is !== 'wait') agentAt.push(startedAt)
+      if (!isPersonEv(e) && e.is !== 'wait' && e.is !== 'browse') agentAt.push(startedAt)
       notes.push((await apply(e, target)) ?? '')
       await settle()
       const outNow = Object.entries(p.panel.page.ui.pressesOut).filter(([id]) => !outBefore.has(id))
@@ -355,6 +361,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       fetchedAt,
       notes,
       missed,
+      browsed,
       error: { at: clock - START, after, message: err instanceof Error ? (err.stack ?? err.message) : String(err) },
     }
   }
@@ -371,11 +378,13 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     fetchedAt,
     notes,
     missed,
+    browsed,
     error: null,
   }
 
   async function apply(e: Ev, target: { block: string | null }): Promise<string | void> {
     if (e.is === 'wait') return wait(e.ms)
+    if (e.is === 'browse') return browse(e.ms)
     if (isAgentEv(e)) return runAgent(host, e)
     if (e.is === 'end') {
       isEnded = true
@@ -415,6 +424,19 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     p.click(button)
     target.block = own.includes(button) ? (selected?.id ?? null) : blockOfNode(button)
     return `clicked "${button.label}" on ${target.block ?? 'the list'}`
+  }
+
+  /** Moves the pointer over the list every `BROWSE_STEP_MS` for `ms`. */
+  async function browse(ms: number): Promise<void> {
+    const span = { from: clock - START, to: clock - START }
+    browsed.push(span)
+    for (let left = ms; left > 0; left -= BROWSE_STEP_MS) {
+      const list = allOf(draws.at(-1)?.root ?? p.paint()).find(n => n.pointer !== null)
+      list?.pointer?.({}, p.cx)
+      drawSoon()
+      await wait(Math.min(left, BROWSE_STEP_MS))
+      span.to = clock - START
+    }
   }
 
   function noTarget(e: Extract<Ev, { is: 'click' }>): string {

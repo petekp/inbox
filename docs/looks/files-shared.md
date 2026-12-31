@@ -5,8 +5,9 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `core/view/view.ts` | Shared module. `inboxView` builds the inbox view: the Asks order and count, each row's state, feedback and actions. `footerError` is the failure text under the tabs. |
-| `core/view/timing.ts` | Shared module. The timing constants: how long a row stays settled, the press guard, when a send reads Queued, and the running mark's frames. Which rows a look draws in place, and which replies and discards it holds. |
-| `core/view/rows.ts` | Shared module. The `Look`, `RowView` and `RowState` types. Row handles, titles, reply hints and action labels, and a closed row's state, outcome label and mark. |
+| `core/view/timing.ts` | Shared module. The timing constants: how long a row stays settled, the press guard, when a send reads Queued, and the running mark's frames. Which rows a look draws in place, how long the space of a spent Undo stays, and which replies and discards it holds. |
+| `core/view/rows.ts` | Shared module. The `Look`, `RowView` and `RowState` types. Row handles, titles, reply hints and action labels, and a closed row's outcome label and mark. |
+| `core/view/settled-state.ts` | Shared module. The state of a row that closed (`closedRowState`) or that handed its work to the agent (`handOffState`), when its message left, and whether it keeps the space of its spent Undo or Cancel (`withUndoSpace`). |
 | `core/view/row-motion.ts` | Shared module. The motion state machine for rows, how long each moving state lasts, and the state helpers that drive both animated looks. |
 | `core/view/row-fade.ts` | Shared module. Fade lengths, offsets, `enterDelayMs`, `lineMoveShare`, `leaveFaintMs`, when a title's upper and lower lines change form (`titleChange`), and panel turn-back / faint fade step curves shared with `row-motion.ts`. |
 | `core/view/leave-hold.ts` | Shared module. How long a space that starts to grow waits for the blocks that leave, from their tracks: until the last of them has faded out over `LEAVE_FADE_MS` and its space starts to close (`leaveWaitMs`). Each row's padding as if the rows that leave had gone, so the rows that stay move once as they leave (`padsWithoutLeaving`). |

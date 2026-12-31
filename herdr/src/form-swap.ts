@@ -115,6 +115,13 @@ const shownAgeOf = (r: RowBlock): string | null => (r.isAgeHidden ? null : r.age
 const isAgeChanged = (a: RowBlock, b: RowBlock): boolean => shownAgeOf(a) !== shownAgeOf(b) || a.source !== b.source
 
 /**
+ * Whether a settled row, `was`, goes on as a closed row, `b`, whose status reads the same words, as a sent answer does
+ * once its Cancel ends. Both forms draw those words in one place, so the row changes nothing.
+ */
+const keepsResult = (was: RowBlock, b: RowBlock): boolean =>
+  was.settled !== null && was.feedback === null && !isOpenRow(b) && b.feedback?.text === was.settled.label
+
+/**
  * A row's form change in this draw, from its last one, the block it last drew, `was`, and the block the view gives it,
  * `b`, with the opacity the panel of `was` shows, `panelShown`, whether the status under its buttons rests,
  * `isUnderAtRest`, and whether the draw follows the person's input to the row, `isInput`. A change that turns back while its lines still fade
@@ -134,13 +141,8 @@ export function stepSwap(
   if (b.kind !== 'row' || was?.kind !== 'row') return null
   const live = last !== null && now < endsAt(last) ? last : null
   const isSettled = isSettledRow(b)
-  const replacesSettledOutcome =
-    was.settled !== null &&
-    b.settled !== null &&
-    was.settled.label !== b.settled.label &&
-    was.buttons.length > 0 &&
-    b.buttons.length === 0
-  if (!replacesSettledOutcome && isSettled === (live ? live.isSettled : isSettledRow(was))) return live
+  if (isSettled === (live ? live.isSettled : isSettledRow(was))) return live
+  if (live === null && keepsResult(was, b)) return null
   if (live?.inAt === null) {
     if (isBackTo(live, b))
       return {

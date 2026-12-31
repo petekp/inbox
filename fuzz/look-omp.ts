@@ -79,6 +79,9 @@ export type OmpDraw = {
  */
 const MICROTASK_HOPS = 10
 
+/** How long apart the person's keys are while they use the list. */
+const BROWSE_STEP_MS = 300
+
 /**
  * A key the person pressed, by the indexes of three draws: the last before it, its own, drawn once the key's
  * microtasks have run, and the first after the work the key started settled.
@@ -92,6 +95,8 @@ export type OmpRun = {
   notes: string[]
   /** Each labelled click, since the panel takes no clicks and so none finds a target. */
   missed: string[]
+  /** The indexes of the draws made while the person kept using the list, but for those of their own keys. */
+  browsed: ReadonlySet<number>
   error: { at: number; after: number; message: string } | null
 }
 
@@ -188,6 +193,7 @@ async function runOmpCase(c: Case, restMs: number): Promise<OmpRun> {
   const keys: OmpKey[] = []
   const notes: string[] = []
   const missed: string[] = []
+  const browsed = new Set<number>()
   let after = -1
   const draw = () => {
     lastDrawn = null
@@ -214,8 +220,22 @@ async function runOmpCase(c: Case, restMs: number): Promise<OmpRun> {
     clock = end
     setSystemTime(new Date(clock))
   }
+  /** Presses `j` and `k` in turn every `BROWSE_STEP_MS` for `ms`. */
+  const browse = async (ms: number): Promise<string> => {
+    for (let spent = 0; spent < ms && !isClosed; spent += BROWSE_STEP_MS) {
+      await apply({ is: 'key', key: (spent / BROWSE_STEP_MS) % 2 === 0 ? 'j' : 'k' })
+      await flush()
+      draw()
+      browsed.add(draws.length - 1)
+      const from = draws.length
+      await wait(Math.min(ms - spent, BROWSE_STEP_MS))
+      for (let i = from; i < draws.length; i++) browsed.add(i)
+    }
+    return 'used the list'
+  }
   const apply = async (e: Ev): Promise<string> => {
     if (e.is === 'wait') return (await wait(e.ms), '')
+    if (e.is === 'browse') return browse(e.ms)
     if (isAgentEv(e)) return runAgent(host, e)
     if (e.is === 'type') {
       for (const ch of e.text) panel.handleInput(ch, ch)
@@ -254,11 +274,12 @@ async function runOmpCase(c: Case, restMs: number): Promise<OmpRun> {
       keys,
       notes,
       missed,
+      browsed,
       error: { at: clock - START, after, message: err instanceof Error ? (err.stack ?? err.message) : String(err) },
     }
   } finally {
     panel.dispose()
   }
 
-  return { width: c.width, draws, keys, notes, missed, error: null }
+  return { width: c.width, draws, keys, notes, missed, browsed, error: null }
 }

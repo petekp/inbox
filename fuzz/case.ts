@@ -6,6 +6,8 @@ export type Look = 'omp' | 'herdr'
 /** One thing that happens in a case, at the case's clock. Plain JSON, so a report replays it and the shrinker cuts it. */
 export type Ev =
   | { is: 'wait'; ms: number }
+  /** The person keeps using the list for `ms`: the pointer moves over it in Herdr, and `j` and `k` take turns in omp. */
+  | { is: 'browse'; ms: number }
   /** A key the look takes, as its own key handling names it. `text` is what the key types. */
   | { is: 'key'; key: string; text?: string }
   /**

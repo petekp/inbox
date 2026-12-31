@@ -1,11 +1,12 @@
 import { keepsShownOrder, type ShownOrder } from '../../core/view/scoped-cards'
-import { LEFT_MS } from './project-list'
+import { withReportedInput, type ListInput } from '../../core/view/timing'
 
 type Tab = 'asks' | 'findings'
 
 /**
  * What a device showed on a page of several sessions since it came there. `at` is its last read. `touchedAt` is when
  * the person last used the page or had a reply open there, as far as the helper hears of it, or when the visit began.
+ * `listInput` is their input on its list, or null before any.
  */
 export type PageVisit = {
   pageId: string
@@ -13,7 +14,11 @@ export type PageVisit = {
   at: number
   touchedAt: number
   folds: string | undefined
+  listInput: ListInput | null
 }
+
+/** A device that has not read its page for this long has left it, so its next read starts afresh. */
+export const LEFT_MS = 60_000
 
 /** A page left on screen reads on, so a visit without a touch for this long gives way to a new one. */
 const UNTOUCHED_MS = 600_000
@@ -32,7 +37,7 @@ export function visitTo({ id, viewer, folds }: { id: string; viewer: string; fol
     if (now - at > LEFT_MS || now - touchedAt > UNTOUCHED_MS) visits.delete(key)
   const kept = visits.get(viewer)
   const isSamePage = kept?.pageId === id
-  const visit = isSamePage ? kept : { pageId: id, orders: new Map(), at: now, touchedAt: now, folds }
+  const visit = isSamePage ? kept : { pageId: id, orders: new Map(), at: now, touchedAt: now, folds, listInput: null }
   visit.at = now
   visit.folds = folds ?? visit.folds
   if (viewer !== '') visits.set(viewer, visit)
@@ -40,10 +45,22 @@ export function visitTo({ id, viewer, folds }: { id: string; viewer: string; fol
   return visit
 }
 
-/** Notes that the person at device `viewer` uses page `id`, or has a reply open or unsent there. */
-export function usedBy({ id, viewer }: { id: string; viewer: string }, now: number): void {
+/** Notes that the person at device `viewer` uses the list of page `id`, or only has a reply open or unsent there. */
+export function usedBy(
+  { id, viewer, isListActive }: { id: string; viewer: string; isListActive: boolean },
+  now: number,
+): void {
   const visit = visits.get(viewer)
-  if (visit?.pageId === id) visit.touchedAt = now
+  if (visit?.pageId !== id) return
+  visit.touchedAt = now
+  if (isListActive) visit.listInput = withReportedInput(visit.listInput, now)
+}
+
+/** The person's input on the list of page `id` at device `viewer`, or null when none is known. */
+export function listInputOn({ id, viewer }: { id: string; viewer: string }): ListInput | null {
+  const visit = visits.get(viewer)
+
+  return visit?.pageId === id ? visit.listInput : null
 }
 
 /** Notes a press on page `id`. It may not say which device made it, so it counts for each one there. */

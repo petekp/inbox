@@ -173,20 +173,28 @@ export function inlineHtml(text: string) {
   })
 }
 
-/** How a settled row's Undo or Cancel looks: `live` while it works, `undoing` while its press is out, else `spent`. */
+/**
+ * How a settled row's Undo or Cancel looks: `live` while it works, `undoing` while its press is out, and `spent` once it
+ * works no more and only its space is left.
+ */
 export type UndoLook = 'live' | 'undoing' | 'spent'
+
+const UNDO_CLASSES: Record<UndoLook, string> = {
+  live: 'key undo',
+  undoing: 'key undo undoing',
+  spent: 'key undo spent',
+}
 
 /**
  * The button that takes a press back on a settled row or PR, Undo or Cancel as `undoLabel` says. Its time runs from
- * `start`. Once it is spent, it fades out and a row that offered it keeps its width empty, so the result beside it
- * keeps its cut. One whose message waits for the person's next message has no end. One in a form that `isGoing` takes no press while it fades out with that form.
+ * `start`. One whose message waits for the person's next message has no end. One in a form that `isGoing` takes no press
+ * while it fades out with that form.
  */
-export function UndoPlace({
+export function UndoButton({
   undoLabel,
   start,
   look,
   isGoing,
-  offersUndo,
   delivery,
   onUndo,
 }: {
@@ -194,24 +202,21 @@ export function UndoPlace({
   start: number
   look: UndoLook
   isGoing: boolean
-  offersUndo: boolean
   delivery: ClosedDelivery
   onUndo: (by: InputKind) => void
 }) {
   const isUndoing = look === 'undoing'
-  const isShown = look !== 'spent'
-  if (!isShown && !offersUndo) return null
 
   return (
     <button
       type="button"
-      class={isUndoing ? 'key undo undoing' : isShown ? 'key undo' : 'key undo spent'}
+      class={UNDO_CLASSES[look]}
       disabled={isUndoing}
-      inert={!isShown || isGoing}
+      inert={isGoing || look === 'spent'}
       onClick={e => onUndo(inputOf(e))}
     >
       {/* The delay is set once, when it is drawn: the animation keeps its own time after that. */}
-      {isShown && delivery !== 'waiting' ? (
+      {delivery !== 'waiting' ? (
         <span
           key={start}
           class={isUndoing ? 'time-left paused' : 'time-left'}

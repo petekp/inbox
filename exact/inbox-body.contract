@@ -99,6 +99,7 @@ component InboxBody
     onScroll: action
     onScrollEnd: action
     onPersonScroll: action
+    onPointer: action
     isListGliding: bool
     onToggle: action
     onChoose: action
@@ -122,7 +123,7 @@ component InboxBody
   action noteHeaderHeight(width: number, height: number)
     headerHeight = height
   view
-    list id=contentId appearance="none" flex=1 box-sizing="border-box" min-height=0 scroll-timeline="--rows" -exact-scroll-edge-effect="none" scroll-padding-top=scrollFadeTop() scroll-padding-bottom=(keyboardHeight + scrollFadeBottom()) scroll=onScroll scrollend=onScrollEnd wheel=onPersonScroll scrolldragstart=onPersonScroll scrollTop=top
+    list id=contentId appearance="none" flex=1 box-sizing="border-box" min-height=0 scroll-timeline="--rows" -exact-scroll-edge-effect="none" scroll-padding-top=scrollFadeTop() scroll-padding-bottom=(keyboardHeight + scrollFadeBottom()) scroll=onScroll scrollend=onScrollEnd wheel=onPersonScroll pointermove=onPointer scrolldragstart=onPersonScroll scrollTop=top
       column id=`${contentId}-page` padding=`${listStart()}px 0 ${scrollFadeBottom()}px 0` margin-bottom=keyboardHeight min-height=keptPageHeight box-sizing="border-box"
         column id=`${contentId}-parts` focusin=focusEntered
           column resize=noteHeaderHeight

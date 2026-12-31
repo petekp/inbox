@@ -171,11 +171,11 @@ test('while the last Undo’s press is out, u does nothing and that Undo’s fil
   expect(timeLeftDraws(out, paused, NOW + 3000).get('d7 undo')).toEqual({ is: 'paused', share })
 })
 
-test('once Undo ends, a row the list holds keeps a spent Undo that u skips, and a row nothing holds folds', () => {
+test('once Undo ends, a row the list holds has no Undo and u skips it, and a row nothing holds folds', () => {
   const at = NOW - SETTLED_MS - 500
   const held = dismissedRows({ d8: at }, at - 1000, { since: at, last: NOW - 100 })
-  const spent = undoOf(held.blocks, 'd8')
-  expect(spent).toMatchObject({ label: 'Undo', isSpent: true, does: { is: 'nothing' } })
+  expect(rowsOf(held.blocks).find(r => r.id === 'd8')).toMatchObject({ settled: { label: expect.any(String) } })
+  expect(undoOf(held.blocks, 'd8')).toBeUndefined()
   expect(pressOfKey(held.view).press).toBeNull()
   expect(timeLeftDraws(held.blocks, new Map(), NOW).size).toBe(0)
   const folded = dismissedRows({ d8: at }, at - 1000)
@@ -189,14 +189,10 @@ test('an Undo whose press is still out when its time ends stays drawn out in its
   const withOut = dismissedRows({ d8: at }, at - 1000, input, ['d8']).blocks
   const out = drawOuts(withOut, [outOn('d8', { action: 'undo', label: 'Undo' })], {})
   expect(undoOf(out, 'd8')).toMatchObject({ label: 'Undo', isOut: true })
-  expect(undoOf(out, 'd8')?.isSpent).toBeUndefined()
-  expect(rowsOf(out).find(r => r.id === 'd8')?.buttons.length).toBe(
-    rowsOf(blocks).find(r => r.id === 'd8')?.buttons.length,
-  )
-  expect(undoOf(drawOuts(blocks, [], {}), 'd8')?.isSpent).toBe(true)
+  expect(undoOf(drawOuts(blocks, [], {}), 'd8')).toBeUndefined()
 })
 
-test('a settled answer keeps the place of its spent Cancel for as long as its message waits for the agent', () => {
+test('a settled answer whose Cancel ended keeps its words for as long as its message waits for the agent', () => {
   const at = NOW - SETTLED_MS - 500
   const s = demoSession(NOW, AGENT)
   const item = s.ledger.items.find(i => i.id === 'd11')!
@@ -225,16 +221,16 @@ test('a settled answer keeps the place of its spent Cancel for as long as its me
   const drawn = (delivery: Delivery, now: number) => {
     const screen = screenAt(delivery, now)
     const row = rowsOf(screen.is === 'inbox' ? screen.blocks : []).find(r => r.id === 'd11')
-    return [row?.settled?.label, row?.buttons.map(b => `${b.isSpent ? 'spent ' : ''}${b.label}`)]
+    return [row?.settled?.label, row?.buttons.map(b => b.label)]
   }
   expect([
     drawn({ state: 'held', message: 'Pinch', until: at + SETTLED_MS, by: null }, NOW),
     drawn(queued, NOW),
     drawn(queued, NOW + 60_000),
   ]).toEqual([
-    ['↳ Sending: Pinch', ['spent Cancel']],
-    ['↳ Queued: Pinch', ['spent Cancel']],
-    ['↳ Queued: Pinch', ['spent Cancel']],
+    ['↳ Sending: Pinch', []],
+    ['↳ Queued: Pinch', []],
+    ['↳ Queued: Pinch', []],
   ])
 })
 
@@ -254,7 +250,7 @@ test('a dismissed PR’s Undo whose press is still out when its time ends stays 
   const out = outOn(prMarkId(ref), { action: 'pr-undo', label: 'Undo' })
   const kept = drawOuts(dismissedPr(ref, at, [prMarkId(ref)]).blocks, [out], {})
   expect(undoOf(kept, prMarkId(ref))).toMatchObject({ label: 'Undo', isOut: true })
-  expect(undoOf(dismissedPr(ref, at).blocks, prMarkId(ref))).toMatchObject({ label: 'Undo', isSpent: true })
+  expect(undoOf(dismissedPr(ref, at).blocks, prMarkId(ref))).toBeUndefined()
 })
 
 test('an Undo’s fill shows the whole of its time at the start, half in the middle, and none at the end or after', () => {

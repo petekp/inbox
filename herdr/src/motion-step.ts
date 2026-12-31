@@ -20,6 +20,7 @@ import { isLineComeInClose } from './held-line'
 import { blockSwapMotion } from './block-swap'
 import type { BlockSwap } from './block-swap'
 import { stepCountLeft } from './count-left'
+import { stepUndoLeft } from './undo-left'
 import type { Tracked, Tracks } from './tracks'
 import type { RowMotion } from './block-motion'
 
@@ -146,8 +147,8 @@ export function stepTrackedBlock(
     block.kind === 'row' && last
       ? stepTitle(
           last.title,
-          titleRestOf(last.block, last.swap, sizes),
-          titleRestOf(block, swap, sizes),
+          titleRestOf(last.block, sizes),
+          titleRestOf(block, sizes),
           now,
           heightOf(titleId(block.id)),
           Math.max(0, heldUntil - now),
@@ -179,6 +180,7 @@ export function stepTrackedBlock(
     now,
   )
   const countLeft = stepCountLeft(last?.countLeft ?? null, last?.block, block, now)
+  const undoLeft = stepUndoLeft(last?.undoLeft ?? null, last?.block, block, now, waited !== null)
 
   const tracked: Tracked = {
     track,
@@ -203,6 +205,7 @@ export function stepTrackedBlock(
     fieldWait,
     blockSwap: blockSwaps.get(block.id) ?? null,
     countLeft,
+    undoLeft,
     reshapedFrom,
     isLineCome,
   }
@@ -240,6 +243,7 @@ export function stepTrackedBlock(
     swap: swapMotion(waited, now),
     field: fieldOpening(fieldWait, now),
     countLeft,
+    undoLeft,
   }
 
   return { tracked, rowMotion, carriesReshape }

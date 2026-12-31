@@ -1,4 +1,4 @@
-import { isShownSince, withListInput } from '../view/timing'
+import { isShownSince, withReportedInput } from '../view/timing'
 import { closedAt } from '../domain/ledger-close'
 import type { RemoteViewerRecord, Session, ViewerLeases } from '../../types'
 
@@ -64,7 +64,7 @@ export function updateRemoteViewer(leases: ViewerLeases, update: RemoteViewerUpd
   )
   const listInput =
     active && update.listActive
-      ? withListInput(sameGeneration ? (previous?.listInput ?? null) : null, now)
+      ? withReportedInput(sameGeneration ? (previous?.listInput ?? null) : null, now)
       : sameGeneration
         ? (previous?.listInput ?? null)
         : null

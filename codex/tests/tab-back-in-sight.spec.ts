@@ -91,7 +91,7 @@ test('what changed while the Codex tab was hidden shows its final form in the fi
     assert.match(cancel ?? '', /Cancel/, 'an answer pressed elsewhere out of sight comes back without its Cancel')
     assert.deepEqual([moves.map(m => m.key), fades.map(f => f.el.className)], [[], []], 'the answer moves in')
     for (let waited = 1_500; waited < SETTLED_MS + 3_000; waited += 500) await after(500)
-    const isCancelShown = document.querySelector('[data-motion="i5"] .undo:not(.spent)') !== null
+    const isCancelShown = document.querySelector('[data-motion="i5"] .undo') !== null
     assert.equal(isCancelShown, false, 'the answer keeps its Cancel once it was sent')
     assert.equal(isDrawn('i5'), true, 'the answer leaves before the agent took it')
   }, context)

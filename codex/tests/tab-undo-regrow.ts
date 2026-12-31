@@ -4,7 +4,7 @@ import { FAINT_OPACITY, enterDelayMs, leaveFaintMs } from '../../core/view/row-m
 import { springFrames } from '../../core/view/springs'
 import { inTab, opacityNow } from './tab-harness'
 
-const TITLE = '.title-part, .what'
+const TITLE = '.title-part'
 
 const entry = () => {
   const el = Array.from(document.querySelectorAll<HTMLElement>('[data-motion]')).find(e =>
@@ -35,7 +35,7 @@ export async function undoRegrows(context: TestContext, undoAfterFaintMs: number
       await settle()
       await after(leaveFaintMs(1) + undoAfterFaintMs)
       const shownOf = (el: HTMLElement) => opacityNow(fades.findLast(f => f.el === el)) ?? 1
-      const result = entry().querySelector<HTMLElement>('.row.settled .settled-result')
+      const result = entry().querySelector<HTMLElement>('.row.settled .settled-line .part:not(.title-part)')
       if (!result) throw new Error('the settled form draws no result')
       const shown = shownOf(result)
       const undoneAt = Date.now()

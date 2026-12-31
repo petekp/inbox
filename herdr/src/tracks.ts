@@ -11,6 +11,7 @@ import type { PrLine, PrTail } from './pr-status'
 import type { RestingRow } from './resting-rows'
 import type { TitleGlide } from './title-motion'
 import type { UnderLine } from './under-line'
+import type { UndoLeft } from './undo-left'
 
 /**
  * A block's track, the block as last drawn, the open form a row last drew while it keeps its panel, and the box glide
@@ -28,7 +29,7 @@ import type { UnderLine } from './under-line'
  * height. `panelFadeFrom` is when an opening row's panel starts to fade in without fade steps (`panelFadeFromOf`).
  * `restSpace` is the spring of the part of a row's box under its title, null after a draw that took it at once.
  * `fieldWait` is a row's reply field as its press brings it in, `blockSwap` the block's change of form, `countLeft` a
- * count that went, and `reshapedFrom` the Status line as drawn before its shape changed, as `RowMotion` says.
+ * count that went, `undoLeft` the Undo or Cancel that left a row that stays, and `reshapedFrom` the Status line as drawn before its shape changed, as `RowMotion` says.
  * `isLineCome` says a status came above a closing row's buttons in its close (`isLineComeInClose`).
  */
 export type Tracked = {
@@ -54,6 +55,7 @@ export type Tracked = {
   fieldWait: FieldWait | null
   blockSwap: BlockSwap | null
   countLeft: CountLeft | null
+  undoLeft: UndoLeft | null
   reshapedFrom: Block | null
   isLineCome: boolean
 }

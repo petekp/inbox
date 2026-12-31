@@ -1,5 +1,5 @@
 use ActionIcon from "./action-icon.contract"
-use buttonWeight, heldDim, quietLabelInk, textPillInset from "./motion.contract"
+use buttonWeight, heldDim, quietLabelInk, spentUndo, textPillInset from "./motion.contract"
 
 component ButtonLabel
   props
@@ -30,6 +30,8 @@ component ActionPill
     if not isUnavailable
       onPress()
   derive isQuiet = emphasis == "quiet"
+  // Only the space of an Undo whose time ran out: the button fades out as it comes, over the one it replaces.
+  derive isSpent = emphasis == "spent"
   derive isDimmed = dimmed or isUnavailable
   view
     if emphasis == "primary"
@@ -40,7 +42,7 @@ component ActionPill
           background-color=(isDimmed ? "ink.primary" : "surface.primary-pressed")
         ButtonLabel(label=label, icon=icon, color="ink.on-primary")
     else
-      button press=pressIfAvailable aria-disabled=isUnavailable testId=testId appearance="none" border-width=(isQuiet ? 0 : 1) border-style="solid" border-color=(isQuiet ? "transparent" : "border.key") border-radius=(compact ? 14 : 18) background-color="transparent" padding=(isQuiet ? `4px ${textPillInset(1)}px` : "3px 12px") min-height=(compact ? 28 : 36) box-sizing="border-box" opacity=(isDimmed ? 0.4 : 1) animation=heldDim(held and not dimmed and not disabled)
+      button press=pressIfAvailable aria-disabled=isUnavailable testId=testId appearance="none" border-width=(isQuiet ? 0 : 1) border-style="solid" border-color=(isQuiet ? "transparent" : "border.key") border-radius=(compact ? 14 : 18) background-color="transparent" padding=(isQuiet ? `4px ${textPillInset(1)}px` : "3px 12px") min-height=(compact ? 28 : 36) box-sizing="border-box" opacity=(isSpent ? 0 : isDimmed ? 0.4 : 1) aria-hidden=isSpent pointer-events=(isSpent ? "none" : "auto") animation=(isSpent ? spentUndo() : heldDim(held and not dimmed and not disabled))
         :hover
           background-color="surface.hover"
         :active

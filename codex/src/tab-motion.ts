@@ -25,7 +25,7 @@ import {
   fade,
   glide,
   glides,
-  isFadingIn,
+  isComingIn,
   isRunning,
   isScalingEdges,
   isUnderWay,
@@ -301,7 +301,7 @@ function moveRow(
   const moveDelay = isPaddedByNeighbour ? Math.max(delay, heightWaitMs) : delay
   const start = hasHeightToMove ? glide(el, 'height', from, target, false, scalesEdges, moveDelay) : from
   const isGrowingIn = state === 'entering'
-  if (opacity < 0.99 && !isFadingIn(el) && !isGrowingIn) fade(el, opacity, 1, FADE_MS)
+  if (opacity < 0.99 && !isComingIn(el) && !isGrowingIn) fade(el, opacity, 1, FADE_MS)
   const isLeftPanelGone = was?.openPart?.closest(FORM_LEFT) && !el.contains(was.openPart)
   const leftShown = was?.openPart !== part && isLeftPanelGone ? was.openShown : 0
   if (part && state === 'opening' && changed.has(key))
