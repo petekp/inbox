@@ -2475,6 +2475,10 @@ var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
 var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var EMPTY_TITLE = { weight: 500, scale: 1.38, linePt: 7 * SPACE_UNIT, lineShare: 1.4 };
+var PROJECT_ICON_PT = LINE_PT;
+var PROJECT_ICON_RADIUS_PT = Math.round(PROJECT_ICON_PT * 0.24);
+var PROJECT_TEXT_PT = PROJECT_ICON_PT + ITEM_GAP_PT;
 var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
@@ -21335,19 +21339,12 @@ function herdrAskKeyLines(width, s) {
 
 // ../core/view/empty-tab.ts
 var EMPTY_TITLES = {
-  needsYou: NOTHING_NEEDED_TEXT,
-  findings: "No findings yet",
-  prs: "No PRs",
+  needsYou: "All caught up",
+  findings: "Nothing spotted yet",
+  prs: "No pull requests yet",
   prsFetching: "Checking for PRs\u2026"
 };
-var TITLES_IN_SESSION = {
-  needsYou: `Nothing needed
-in this session`,
-  findings: `Nothing found
-in this session`,
-  prs: `No PRs
-in this session`
-};
+var TITLE_END = " here";
 function readingSessionsText(unread) {
   return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}\u2026`;
 }
@@ -21370,39 +21367,43 @@ function emptyTab(view, look) {
         keys: goalKeyPlan(view.statusPage),
         isFieldOpen: look.isGoalFieldOpen
       },
-      titleMark: null
+      titleMark: null,
+      titleEnd: ""
     };
   }
   if (look.tab === "prs") {
     if (look.drawn > 0)
       return null;
     const { refresh } = view.prs;
-    const { listsProjects = false, unreadSessions: unread = 0 } = look;
-    const none = listsProjects ? TITLES_IN_SESSION.prs : EMPTY_TITLES.prs;
+    const { listedProjects, unreadSessions: unread = 0 } = look;
     return {
-      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : none,
-      hint: ghNoticeOf(view.prs.gh)?.text ?? (listsProjects ? null : prsEmptyHint(look.place)),
+      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
+      hint: ghNoticeOf(view.prs.gh)?.text ?? (listedProjects === undefined ? prsEmptyHint(look.place) : null),
       under: refresh ? { is: "pr-refresh", refresh } : null,
-      titleMark: null
+      titleMark: null,
+      titleEnd: ""
     };
   }
   if (look.drawn > 0 || look.hasBlocker)
     return null;
   if (look.tab === "needsYou" && look.hostText)
-    return { ...look.hostText, under: null, titleMark: null };
-  const hint = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+    return { ...look.hostText, under: null, titleMark: null, titleEnd: "" };
+  const explained = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const hint = look.listedProjects === undefined ? explained : null;
   const unread = look.unreadSessions ?? 0;
   if (unread > 0)
-    return {
-      title: readingSessionsText(unread),
-      hint: look.listsProjects ? null : hint,
-      under: null,
-      titleMark: { isRunning: true }
-    };
-  const shown = look.listsProjects ? { title: TITLES_IN_SESSION[look.tab], hint: null } : { title: EMPTY_TITLES[look.tab], hint };
+    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true }, titleEnd: "" };
+  const title = EMPTY_TITLES[look.tab];
   const unsent = look.tab === "needsYou" ? unsentText(view.lastActions) : null;
-  const { text, isChecking } = unsent === null ? nothingText(view.sync.ledger, shown.title) : { text: unsent, isChecking: false };
-  return { title: text, hint: shown.hint, under: null, titleMark: { isRunning: isChecking } };
+  const { text, isChecking } = unsent === null ? nothingText(view.sync.ledger, title) : { text: unsent, isChecking: false };
+  const isSaidOfHere = text === EMPTY_TITLES.needsYou && (look.listedProjects ?? 0) > 0;
+  return {
+    title: text,
+    hint,
+    under: null,
+    titleMark: { isRunning: isChecking },
+    titleEnd: isSaidOfHere ? TITLE_END : ""
+  };
 }
 
 // ../core/view/shown-groups.ts
