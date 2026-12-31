@@ -27,6 +27,8 @@ component StatusGoal
     openAsk: string
     opening: bool
     waits: bool
+    // The goal's field may still be on its way up past this block.
+    isFieldAbove: bool
     replyArriving: bool
     optionsShown: string[]
     guarded: bool
@@ -75,12 +77,12 @@ component StatusGoal
       if isSuggested or isGoal
         column padding=`${spaceAbove}px 16px 0 16px` gap=6
           if label != ""
-            StatusHeading(label=label, form=block.form, isChanged=block.isChanged, mark=(isGoal ? page.statusMark : ""), color=(isGoal ? page.statusMarkColor : "ink.muted"), isMet=(isGoal and page.statusIsMet), actions=headingActions, compact=compact, pending=pending, readOnly=readOnly, saving=block.isSaving, reduced=reduced, onItem=onItem)
+            StatusHeading(isFieldAbove=isFieldAbove, label=label, form=block.form, isChanged=block.isChanged, mark=(isGoal ? page.statusMark : ""), color=(isGoal ? page.statusMarkColor : "ink.muted"), isMet=(isGoal and page.statusIsMet), actions=headingActions, compact=compact, pending=pending, readOnly=readOnly, saving=block.isSaving, reduced=reduced, onItem=onItem)
           column padding-left=(isGoal and page.statusMark != "" ? 24 : 0) gap=0
             if isGoal and page.statusError != ""
               text page.statusError padding-bottom=4 color="tone.needsYou" -exact-layout-transition=rowLayout(reduced, holds)
             for n in names key=n.id
-              text n.text font-size=15 line-height="24px" font-weight=(n.isBold ? 600 : 400) color=(n.isBold ? "ink.primary" : "ink.muted") testId=(isSuggested ? "suggested-goal" : "") animation=rowSettledEntry(reduced, n.isNew) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+              text n.text font-size=15 line-height="24px" font-weight=(n.isBold ? 600 : 400) color=(n.isBold ? "ink.primary" : "ink.muted") testId=(isSuggested ? "suggested-goal" : "") animation=(isFieldAbove ? rowPanelEntry(reduced, n.isNew, true) : rowSettledEntry(reduced, n.isNew)) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
             // What leaves takes its place from its parent, so each part that comes and goes has one that stays.
             column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
               for shown in suggestions key="suggested"

@@ -203,6 +203,7 @@ function listedOn(
   }
   const lines = projects.map((project): Line => {
     const { id, name, label, words, row, isOver } = project
+    const opensElsewhere = row.is === 'agent' && !isOver && sessionOf(row) !== pageKey
     const mark = markOf(project)
     const putAwayAt = settling.get(row.id)
     const rowShown = () => {
@@ -223,7 +224,7 @@ function listedOn(
       mark: mark.text,
       markColor: toneColor(mark.tone),
       isOver,
-      opens: row.is === 'agent' && !isOver ? read.idOfSessionKey(sessionOf(row)) : '',
+      opens: opensElsewhere ? read.idOfSessionKey(sessionOf(row)) : '',
       rows: rowShown(),
     }
   })

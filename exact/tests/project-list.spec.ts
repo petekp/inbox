@@ -186,6 +186,22 @@ test('a session opened from All lists the other projects at once, and leaves its
   expect(source.list()?.projects.map(p => p.name)).toEqual(['ferry'])
 })
 
+test('a session’s own page lists its helper that stopped at a prompt, with nothing to open, and another page opens the session', async () => {
+  setSystemTime(Date.now() + 90_000)
+  const docs = { name: 'Docs', status: 'blocked' as const, summary: null, ref: 'docs' }
+  await publish('kiosk', { delegates: [docs] })
+  await publish('ferry')
+  const lineOn = async (name: string) => {
+    const page = { id: idOf(name), viewer: 'reader-of-' + name, openRow: '' }
+    const read = await readSessions(listed, Date.now())
+    const { projects } = (await projectsOnPage(read, sessionKeyOf('local', 'local', name), page)).list()
+    return lineOf(projects, 'kiosk')
+  }
+
+  expect(await lineOn('kiosk')).toMatchObject({ words: 'Docs is blocked', isOver: false, opens: '' })
+  expect(await lineOn('ferry')).toMatchObject({ words: 'Docs is blocked', isOver: false, opens: idOf('kiosk') })
+})
+
 test('a page opened on an older read sorts again once a read from after the visit began has ended', async () => {
   const start = Date.now()
   await publish('ferry', { asks: [question('Which pier?')] })

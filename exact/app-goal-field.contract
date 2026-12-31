@@ -1,4 +1,5 @@
 use Draft, Place, draftFor from "./model.contract"
+use emptyTitle from "./empty-tab.contract"
 use showsGoalBar from "./motion.contract"
 
 // The goal's field from its press until the page shows the goal, and the goal's bar, which the field takes the place of.
@@ -19,6 +20,13 @@ members App
   derive goalSubmitLabel = savesGoal and submittedDraft == replyId and submittedRevision == activeDraft.revision and sentGoalLabel != "" ? sentGoalLabel : inbox.statusSubmitLabel
   derive waitingGoals = recovery.session == selectedSession ? recovery.typedGoals.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive isGoalBarShown = showsGoalBar(replyVisible and replyIsGoal, savingGoal)
+  // A goal's field that opened in the area of an empty Status. It stays there once the Status fills in, since a field built again elsewhere loses its cursor.
+  state hasFieldArea = false
+  derive isFieldInArea = replyVisible and replyIsGoal and (hasFieldArea or (matchingInbox and emptyTitle(inbox, "status") != ""))
+  task fieldAreaChanges when hasFieldArea != isFieldInArea
+    after(1, noteFieldArea)
+  action noteFieldArea
+    hasFieldArea = isFieldInArea
   task goalFieldDone when isGoalFieldDone
     after(1, closeGoalField)
   action closeGoalField

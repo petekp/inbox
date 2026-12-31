@@ -3,6 +3,7 @@ import { MAX_POINTS } from '../domain/field-limits'
 import { arePointAnswers } from '../domain/point-answers'
 import type { RowPress } from '../domain/presses'
 import type { PrPress } from '../view/pr-press'
+import { MERGE_ORDER_ID, prMarkId } from '../view/pr-rows'
 
 export const REMOTE_PR_ACTIONS = [
   'thread-address',
@@ -47,14 +48,24 @@ export function isRemotePrPress(value: unknown): value is PrPress {
         : ['action', 'ref']
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every(key => fields.includes(key))) return false
   if (tab) return true
-  if (typeof p.ref !== 'string' || p.ref.length > 256 || !(GITHUB_REF.test(p.ref) || GITLAB_REF.test(p.ref)))
-    return false
+  if (!isRemoteRef(p.ref)) return false
   const target = thread ? p.thread : check ? p.check : null
   return (
     target === null ||
     (typeof target === 'string' && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target))
   )
 }
+
+const isRemoteRef = (ref: unknown): ref is string =>
+  typeof ref === 'string' && ref.length <= 256 && (GITHUB_REF.test(ref) || GITLAB_REF.test(ref))
+
+/** Whether `id` is a pull request's row in Asks, or the row of a merge order. */
+const isPrAskId = (id: string): boolean =>
+  id === MERGE_ORDER_ID || (id.startsWith(prMarkId('')) && isRemoteRef(id.slice(prMarkId('').length)))
+
+/** Whether a press of `action` on row `id` dismisses a pull request's row in Asks or brings it back. */
+export const isPrAskDismissal = ({ action, id }: { action: string; id?: unknown }): boolean =>
+  typeof id === 'string' && isPrAskId(id) && (action === 'dismiss' || action === 'undo')
 
 const hasOnly = (value: object, fields: readonly string[]): boolean => Object.keys(value).every(k => fields.includes(k))
 
@@ -103,7 +114,8 @@ export function isRemoteCommandPress(value: unknown): value is RowPress | PrPres
   const resume = p.id === 'session' && p.action === 'resume'
   if (p.action === 'resume' && !resume) return false
   const choice = isChoiceId(p.id) && (p.action === 'type' || p.action === 'undo')
-  if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id)) return false
+  const prAsk = isPrAskDismissal({ action: p.action, id: p.id })
+  if (!goal && !resume && !choice && !prAsk && !/^[if]\d{1,16}$/.test(p.id)) return false
   const hasText = p.action === 'type' || p.action === 'start-goal'
   const isGoalEdit = p.id === 'goal' && p.action === 'type' && 'from' in p
   const fields = isGoalEdit

@@ -1,6 +1,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { sessionKeyOf } from '../core/domain/session-tree'
+import { sessionSummaryOf } from '../core/remote/summary'
 import { withDialogRow } from '../core/view/dialog-row'
 import { SETTLED_MS, TAB_KEPT_MS } from '../core/view/timing'
 import { hasWaitingAsk } from '../core/view/ui-controller-tabs'
@@ -108,14 +110,25 @@ test('a question that arrives while Status is on screen moves nothing, however l
   expect(send(arrived.ui, ASKED, { type: 'visible', isVisible: true }, LATER + TAB_KEPT_MS).ui.tab).toBe('overview')
 })
 
-test('a question the person answered does not wait, unless the answer failed or they only asked about it', () => {
-  const opensOn = (last: LastAction) =>
-    openedAgain(closedOn('overview', QUIET), withLastAction(ASKED, 'i1', last), LATER).ui.tab
+test('a question the person answered does not wait, unless the answer failed or they only asked about it, on its page and in its summary', () => {
+  const opensOn = (last: LastAction) => {
+    const session = withLastAction(ASKED, 'i1', last)
+    const { tab } = openedAgain(closedOn('overview', QUIET), session, LATER).ui
+    const { asks } = sessionSummaryOf({
+      ...{ sessionKey: sessionKeyOf('local', 'local', 's'), sessionId: 's', provider: 'local', client: 'claude-code' },
+      ...{ host: 'local', name: 's', project: null, agent: 'Claude', writtenAt: LATER, session },
+      view: viewOf(session, freshUi(LOOK), LATER),
+    })
+    expect(asks.map(a => a.isWithAgent === true)).toEqual([tab !== 'needsYou'])
+    return tab
+  }
   const message = 'Yes'
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'queued', message }))).toBe('overview')
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'arrived' }))).toBe('overview')
   expect(opensOn(replyAction('Yes', LATER - 1, { state: 'failed', reason: 'The agent left.' }))).toBe('needsYou')
-  expect(opensOn({ ...replyAction('', LATER - 1, { state: 'arrived' }), action: 'explain' })).toBe('needsYou')
+  const explain = { ...replyAction('', LATER - 1, { state: 'arrived' }), action: 'explain' }
+  expect(opensOn(explain)).toBe('needsYou')
+  expect(opensOn({ ...explain, turnsStarted: ASKED.presence.turnsStarted })).toBe('needsYou')
 })
 
 test('the agent’s own dialog does not count as a row that waits in Asks', () => {

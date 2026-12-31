@@ -10,7 +10,7 @@ import {
   localCatalogId,
   reconcileLocalPressReceipt,
 } from './local-sessions'
-import { applyPressText, readPressRequest, type PressRequest } from './press-request'
+import { applyPressText, commandProblem, readPressRequest, type PressRequest } from './press-request'
 import { resolveScopedAction } from './scoped-targets'
 import { pressedOn } from './page-visits'
 import { publishPutAway, resolvePutAway } from './project-list'
@@ -21,7 +21,6 @@ import type { PrPress } from '../../core/view/pr-press'
 import { submissionId, legacySubmissionId } from '../submission-id'
 import { publishInboxFile, notifyInbox } from './publication'
 import { agentClock } from './remote-clock'
-import { pressFile } from '../../core/remote/herdr-press-file'
 import { selectedBinding } from './catalog'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -271,11 +270,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       sent: { pressId: fileId, rowId: pressRowId(press) },
       error: 'Delivery is not confirmed. Refresh before trying another answer.',
     }
-    if (
-      prepared.command &&
-      (!pressFile(prepared.command).ok || Buffer.byteLength(prepared.command, 'utf8') > 64 * 1024)
-    )
-      return refuse('refused', 'This action is too large to send. Your reply is kept.')
+    const problem = prepared.command ? commandProblem(prepared.command, press) : null
+    if (problem) return refuse('refused', problem)
   } catch (error) {
     return refuse('refused', error instanceof Error ? error.message : 'This action could not be sent.')
   }

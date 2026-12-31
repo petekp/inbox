@@ -48,7 +48,7 @@ export type ProjectRow = CardRow & {
 }
 
 /** What the page says of a session it cannot read now. */
-const UNREAD_NOTES = ['unreachable', "can't be read"] as const
+export const UNREAD_NOTES = ['unreachable', "can't be read"] as const
 
 /** A step under way that nothing on the page holds up. `step` is its id in the goal. */
 type StepUnderWay = { id: string; step: string; name: string; isRunning: boolean }

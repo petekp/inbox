@@ -56,7 +56,9 @@ members App
   derive isReplyRowOpen = not replyRowSettles and (isReplyChoiceOpen or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row) or (openListed != "" and openListed == activeDraft.row))
   derive replyVisible = replyOpen and not isGoalFieldDone and ((replyIsDetached and (hasText(activeDraft) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
-  derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : isReplyQueued ? "This sends once your last press goes through." : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? (replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : "") : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
+  derive isReplyHeld = heldReply != "" and heldReply == replyId
+  derive replyRefusal = replyVisible and not isReplyHeld and submittedRow == activeDraft.row ? mutationError : ""
+  derive replyNotice = draftError != "" ? draftError : replyRefusal != "" ? replyRefusal : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : isReplyQueued ? "This sends once your last press goes through." : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? (replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : "") : not replyAvailable ? "This item changed. Your draft is kept." : isReplyHeld ? heldReplyWhy : ""
   derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != ""
   task replyRowSettled when isWritingToSettledRow
     after(1, keepReplyOpen)
@@ -162,12 +164,25 @@ members App
   action edit(v: string)
     interaction = interaction + 1
     clearHeldReply(replyId)
+    if submittedSession == selectedSession and submittedRow == activeDraft.row
+      pressError = ""
     queuedReply = ""
-    let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
-    drafts = nextDrafts
-    send stored = saveDrafts(nextDrafts)
+    drafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
+    hasUnsavedWords = true
     if v.trim() == ""
       takeBackUnsent(activeDraft.row)
+  // One save at a time takes the newest words. Exact lets 64 sends of a queue wait and refuses the whole action of the next, so a save for each key loses words typed faster than the device saves them.
+  state hasUnsavedWords = false
+  task unsavedWords when hasUnsavedWords and not pending(stored)
+    after(1, saveWords)
+  // A device that refused the words may take them later, as once it has room again.
+  task unsavedDrafts when failed(stored) and not hasUnsavedWords and not pending(stored)
+    after(5000, saveAgain)
+  action saveAgain
+    hasUnsavedWords = true
+  action saveWords
+    hasUnsavedWords = false
+    send stored = saveDrafts(drafts)
   action takeBackUnsent(row: string)
     let key = takeBackKeyOf(inbox, row)
     if key != "" and matchingInbox and not pending(sent)
@@ -177,6 +192,7 @@ members App
     clearHeldReply(replyId)
     queuedReply = isReplyBehindPress and canSendReply ? replyId : ""
     if not isReplyBehindPress and canSendReply and replyChanged
+      pressError = ""
       heldReplyWhy = activeDraft.version == "" ? "Nothing was sent. Check that this is what you’re answering, then send again." : "This changed after you began your reply, so nothing was sent. Check it, then send again."
       heldReply = replyId
       let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, key=liveReplyKey, version=liveReplyVersion, title=liveReplyTitle) : d)

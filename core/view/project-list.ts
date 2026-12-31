@@ -1,5 +1,5 @@
 import type { SessionKey } from '../domain/session-tree'
-import { projectsPage, type Project } from './projects-page'
+import { projectsPage, UNREAD_NOTES, type Project } from './projects-page'
 import { isPutAway, sessionOf, type PutAway } from './put-away'
 import { everyUnder, holdsUp, isOpenRow, type CardRow } from './scoped-cards'
 import { isStopping } from './scoped-groups'
@@ -32,6 +32,9 @@ const OVER = 'Nothing needed now'
 /** How many projects with nothing left to do the list keeps before it sorts afresh, since a pane can stay in sight for days. */
 const MAX_OVER = 10
 
+/** Whether something settled what `project` needed, so it says so until it goes, also once its session can't be read. */
+const isSettled = (project: ListedProject): boolean => project.isOver && project.words === OVER
+
 const isStop = (r: CardRow): boolean => r.is === 'ask' && r.row.ask.kind === 'stop'
 
 /** A project shows one row, so what the person can answer here comes before an agent that waits in its own terminal. */
@@ -45,22 +48,29 @@ function firstOnceStopped(rows: readonly CardRow[]): CardRow | null {
   return stopping === undefined ? null : (asks.find(r => holdsUp(r.row)) ?? stopping)
 }
 
+/** Whether the person answered `row`, or their message about it is on its way. */
+const isWithAgent = (row: CardRow): boolean => row.is === 'ask' && row.row.ask.isWithAgent === true
+
 /** Whether a press of the person settled `row` or put it away, or is on its way to its agent. */
 function isPressed(row: CardRow, putAway: readonly PutAway[]): boolean {
   const feedback = row.is === 'ask' ? row.row.ask.feedback : null
   const isAnswered = feedback != null && !feedback.isExplaining && !feedback.explained
 
-  return !isOpenRow(row) || isPutAway(row, putAway) || isAnswered
+  return !isOpenRow(row) || isPutAway(row, putAway) || isAnswered || isWithAgent(row)
 }
+
+/** Whether session `key` asks `row` itself, so its own page has it. A helper with no session opens on the one that started it. */
+const isAskedBy = (row: CardRow, key: SessionKey | null): boolean =>
+  sessionOf(row) === key && !(row.is === 'agent' && row.agent.startedBy?.sessionKey === key)
 
 /**
  * The projects that need the person, for a tab of session `pageKey` with nothing of its own to show, leaving out what
  * that session asks: those where something waits, then those whose agent stopped. `last` is what the last draw showed.
  * Each project in it keeps its place and its row, also once the row was settled elsewhere (`isOver`), and a new one comes
  * after them all, until `isSorting` sorts the list afresh, as more than `MAX_OVER` such projects do while no row is in
- * use. With only such projects left, the list is empty. A project whose row the person settled goes. A row in `putAway`
- * counts as none until it asks something else. One in `inUse`, which the person has open or has just pressed, stays also
- * when its session can't be read.
+ * use. With only such projects left, the list is empty, unless the session of one can't be read. A project whose row the
+ * person settled goes. A row that is with its agent counts as none, and one in `putAway` until it asks something else.
+ * One in `inUse`, which the person has open or has just pressed, stays also when its session can't be read.
  */
 export function projectList(
   view: ScopedView,
@@ -82,7 +92,7 @@ export function projectList(
   const nodes = new Map(view.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
   const unreadable = new Set([
     ...view.degradedSources.flatMap(d => d.affectedSessionKeys),
-    ...[...nodes.values()].filter(n => n.state === 'unreachable').map(n => n.sessionKey),
+    ...[...nodes.values()].filter(n => n.isUnread || n.state === 'unreachable').map(n => n.sessionKey),
   ])
   const all = projectsPage(view, []).projects
   const ids = new Set(all.map(p => p.id))
@@ -90,10 +100,11 @@ export function projectList(
     kept.find(p => p.id === id) ?? kept.find(p => !ids.has(p.id) && sessions.includes(sessionOf(p.row)))
   const rowsOf = ({ goals, quiet }: Project): CardRow[] => [...goals, ...quiet].flatMap(g => [...g.rows, ...g.more])
 
+  const isOffered = (r: CardRow) => !unreadable.has(sessionOf(r)) && !isPutAway(r, putAway) && !isWithAgent(r)
   const waitingIn = (project: Project): CardRow | null => {
     const offered = rowsOf(project)
-      .filter(r => sessionOf(r) !== pageKey)
-      .filter(r => inUse.has(r.id) || (!unreadable.has(sessionOf(r)) && !isPutAway(r, putAway)))
+      .filter(r => !isAskedBy(r, pageKey))
+      .filter(r => inUse.has(r.id) || isOffered(r))
       .sort((a, b) => waitRank(a) - waitRank(b))
     const staying = (r: CardRow) => inUse.has(r.id) || (rowsBefore.has(r.id) && (!isSorting || !isOpenRow(r)))
 
@@ -101,8 +112,12 @@ export function projectList(
 
     return offered.find(staying) ?? firstOnceStopped(open) ?? open[0] ?? null
   }
-  const overAs = (was: ListedProject, words = OVER): ListedProject[] =>
-    isPressed(was.row, putAway) ? [] : [{ ...was, words, label: `${was.name}, ${words}`, isOver: true }]
+  const overAs = (was: ListedProject, unread?: string): ListedProject[] => {
+    if (isPressed(was.row, putAway)) return []
+    const words = isSettled(was) ? OVER : (unread ?? OVER)
+
+    return [{ ...was, words, label: `${was.name}, ${words}`, isOver: true }]
+  }
 
   const placed = new Map<string, number>()
   const listed = all.flatMap((project): ListedProject[] => {
@@ -121,22 +136,22 @@ export function projectList(
     if (placesTaken.has(place)) return []
     placed.set(was.id, place)
 
-    return overAs(was)
+    return overAs(was, unreadable.has(sessionOf(was.row)) ? UNREAD_NOTES[1] : undefined)
   })
   const projects = [...listed, ...left]
   const isTooLong = projects.filter(p => p.isOver).length > MAX_OVER && inUse.size === 0
   if (isTooLong) return projectList(view, pageKey, { last, isSorting: true, putAway })
 
-  const isAnyWaiting = projects.some(p => !p.isOver)
+  const isAnyLeft = projects.some(p => !isSettled(p))
   const placeOf = (p: ListedProject) => placed.get(p.id) ?? kept.length
   const everyId = new Set(all.flatMap(rowsOf).map(r => r.id))
   const isRead = (key: SessionKey) => {
     const node = nodes.get(key)
-    return node !== undefined && !node.isUnread && node.state !== 'ended' && !unreadable.has(key)
+    return node !== undefined && node.state !== 'ended' && !unreadable.has(key)
   }
 
   return {
-    projects: isAnyWaiting
+    projects: isAnyLeft
       ? projects.sort((a, b) => placeOf(a) - placeOf(b) || Number(isStop(a.row)) - Number(isStop(b.row)))
       : [],
     gone: putAway.filter(p => isRead(p.sessionKey) && !everyId.has(p.id)).map(p => p.id),

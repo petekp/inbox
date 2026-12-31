@@ -21,6 +21,7 @@ component StatusPane
     openAsk: string
     opening: bool
     waits: bool
+    isFieldAbove: bool
     replyArriving: bool
     optionsShown: string[]
     guarded: bool
@@ -57,4 +58,4 @@ component StatusPane
   view
     column gap=0 padding-top=2
       for b, bi in drawnBlocks key=b.id
-        StatusGoal(block=b, isFirst=(bi == 0), opens=opens, note=note, onNoteHover=onNoteHover, compact=compact, prefix=prefix, reduced=reduced, onAction=onAction, onItem=onItem, holds=holds, openAsk=openAsk, opening=opening, waits=waits, replyArriving=replyArriving, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isBarShown=isBarShown, isContinueOut=isContinueOut, tintedRows=tintedRows, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+        StatusGoal(isFieldAbove=isFieldAbove, block=b, isFirst=(bi == 0), opens=opens, note=note, onNoteHover=onNoteHover, compact=compact, prefix=prefix, reduced=reduced, onAction=onAction, onItem=onItem, holds=holds, openAsk=openAsk, opening=opening, waits=waits, replyArriving=replyArriving, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isBarShown=isBarShown, isContinueOut=isContinueOut, tintedRows=tintedRows, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)

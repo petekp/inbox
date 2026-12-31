@@ -55,6 +55,13 @@ export function hasResponded(last: LastAction | undefined, entry: Item | Finding
 /** The presses that ask the agent about a row and leave its question to answer. */
 const ASKS_ABOUT_ROW: ReadonlySet<string> = new Set(['explain', 'compare', 'discuss'])
 
+/** Whether the latest message the person sent about a question or task asks about it, and so leaves it to answer. */
+export function isAskedAbout(last: LastAction | undefined): boolean {
+  const press = pressesOf(last).find(isMessagePress)
+
+  return press !== undefined && ASKS_ABOUT_ROW.has(press.action)
+}
+
 /**
  * Whether question or task `entry` needs nothing from the person for now: they answered it as it reads now, or their
  * message about it is still on its way. An answer that failed, or that nothing says arrived, leaves it waiting, as does

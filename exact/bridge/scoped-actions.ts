@@ -8,6 +8,8 @@ import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
 import { hasAskResponse } from '../../core/domain/responses'
 import type { Precondition } from '../../core/domain/preconditions'
+import { takesPress } from '../../core/remote/remote-actions'
+import { isPrAskDismissal } from '../../core/remote/remote-press'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { feedbackText } from '../../core/view/feedback'
 import { isPrPress, type PrPress } from '../../core/view/pr-press'
@@ -30,7 +32,15 @@ import { goThereButton, type NamedSessions } from './go-there'
 import { NO_VIEWER_FILE } from './device-effects'
 import { answerPointsButton } from './points-view'
 import { ownPointsOf, scopedPoints, type OwnPoints } from './scoped-points'
-import { commandParts, inlineParts, toneColor, withoutLocalActions, type AllowedAction } from './row-view'
+import { localCatalogId } from './local-sessions'
+import {
+  commandParts,
+  DISMISS_THERE,
+  inlineParts,
+  toneColor,
+  withoutLocalActions,
+  type AllowedAction,
+} from './row-view'
 import {
   ownPageKey,
   scopedSha256,
@@ -246,6 +256,9 @@ export function askRowToInboxRow(
     readOnly,
     isRemote,
   }
+  const isSentAsCommand = catalogId !== localCatalogId(row.sessionKey)
+  const isDismissRefused = (press: RowPress | PrPress): boolean =>
+    isSentAsCommand && isPrAskDismissal(press) && !takesPress(row.remoteActions ?? [], press)
   const item = opts?.own?.row?.item
   const named = item ? (opts?.sessions?.namedBy(row.sessionKey, item) ?? null) : null
   const prPage = prAskPage(ask, ['https:'])
@@ -261,6 +274,7 @@ export function askRowToInboxRow(
     const press = planned.is === 'press' ? planned.press : { action: 'type' as const, id: ask.id, text: '' }
     const step = opts?.own?.steps.get(actionId(press))
     const opensPr = press.action === 'pr-open'
+    const isRefused = isDismissRefused(press)
     if (step?.command === 'local' && !isPrPress(press))
       return { ...ownPageButton(step, press, target, actions), hotkey: planned.hotkey ?? '' }
     return makeScopedButton({
@@ -275,8 +289,8 @@ export function askRowToInboxRow(
       hotkey: planned.hotkey ?? '',
       out: planned.is === 'press' && planned.pending,
       icon: step?.icon,
-      disabled: step?.disabled || (opensPr && !prPage),
-      reason: step?.reason || undefined,
+      disabled: step?.disabled || (opensPr && !prPage) || isRefused,
+      reason: isRefused ? DISMISS_THERE : step?.reason || undefined,
       actions,
     })
   })
