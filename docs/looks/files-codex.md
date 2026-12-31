@@ -22,6 +22,7 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/kept.ts` | Codex host. The messages Inbox keeps for the agent: what each waits for, which can go now, and what happens to them after a stop. |
 | `codex/src/handover.ts` | Codex host. Gives a running turn the messages Inbox keeps, and settles each by the chat's log: arrived or not confirmed. |
 | `codex/src/hook-handover.ts` | Codex host. Binds `codex/src/handover.ts` to the hooks. |
+| `codex/src/changed-prs.ts` | Codex host. Reads the pull requests again before a kept press on one goes to the agent, and refuses the press when it no longer applies. |
 | `codex/src/waiting-mark.ts` | Codex host. Keeps the folder that tells the PostToolUse command whether to start Node. |
 | `codex/src/server-trust.ts` | Codex host. Whether Codex runs the inbox's hooks in a chat's folder. The server asks Codex in the background and caches the answer. |
 | `codex/src/server-catch-up.ts` | Codex host. When the inbox has not seen a chat, the chat's first view copies a fork's ledger and starts a catch-up. |

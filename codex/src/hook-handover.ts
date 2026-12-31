@@ -4,10 +4,11 @@ import type { DelegateRead } from '../../core/remote/hc-terminals'
 import { releaseHeldSends } from '../../core/runtime/held-sends'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import type { HeldHost } from './beside-prompt'
+import { refuseChangedPrs, refuseChangedPrsWhenIdle } from './changed-prs'
 import { queueResumeCheck } from './cli'
 import { giveKept, nextToGive, settleHandovers } from './handover'
 import type { GiveLimits, HandoverHost } from './handover'
-import { GIVEN_BYTES, holdKept, keepIfWaiting, queueKept, refuseLong, waitsFor } from './kept'
+import { GIVEN_BYTES, holdKept, keepIfWaiting, queueKept, readyMessages, refuseLong, waitsFor } from './kept'
 import { queueMessage, typedIntoQueueAt } from './message-queue'
 import type { SessionState } from './state'
 import { rolloutEnd } from './transcript'
@@ -50,8 +51,14 @@ export function hookHandover(
 
     return queueTypedAt ?? Number.POSITIVE_INFINITY
   }
-  const given = async (limits: GiveLimits) =>
-    turnId === undefined ? null : giveKept(host, turnId, delegate, { ...limits, typedIntoQueueAt: await queueRead() })
+  const given = async (limits: GiveLimits) => {
+    if (turnId === undefined) return null
+    const allLimits = { ...limits, typedIntoQueueAt: await queueRead() }
+    const canGive = (s: SessionState) => nextToGive(s, host.now(), turnId, allLimits).length > 0
+    await refuseChangedPrs(held, s => (canGive(s) ? readyMessages(s, host.now()) : []))
+
+    return giveKept(host, turnId, delegate, allLimits)
+  }
 
   return {
     /** The answer of the hook after a tool call, or null when nothing waits. */
@@ -92,6 +99,7 @@ export function hookHandover(
     async release() {
       const s = await host.read()
       if (!s.kept?.length) return
+      await refuseChangedPrsWhenIdle(held)
       await (s.stopped ? holdKept(host) : queueKept({ ...host, queue })).catch(() => undefined)
     },
     /** Settles what an earlier hook gave. A failure leaves it for the next hook, and never stops this one. */
