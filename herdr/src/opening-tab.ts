@@ -8,7 +8,8 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import type { CachedSession } from './cached-session'
 import { isSessionChange } from './files'
 import type { LookContext } from './look-presses'
-import { isPast, LONGEST_READ_MS, type PaneSight } from './pane-sight'
+import type { PaneSight } from './pane-sight'
+import { isPast, LONGEST_READ_MS } from './read-wait'
 import type { Sessions } from './scope'
 
 type RunAsks = NonNullable<UiState['host']['runAsks']>
@@ -169,12 +170,20 @@ export class OpeningTab {
     this.runsOthers = runsOthers
     const whileUnknown = isJustCome ? runAsks : isArrangedAgain ? 'unread' : 'none'
     this.runAsks = !runsOthers ? 'none' : runAsks === 'waiting' ? runAsks : whileUnknown
-    page.ui = { ...page.ui, host: { ...page.ui.host, ...this.hostFacts } }
+    this.tellController()
     this.settle(isEveryRead)
     if (page.ui.isVisible) this.tabLeft = null
     else this.chooseUnseen(now)
     const isWithoutView = page.view === null && page.isOwnShown
     if (isWithoutView && this.isDue) this.chooseWithoutView(now)
+  }
+
+  /** Changes the page's state only for new facts, since a draw keeps the view built for the same state. */
+  private tellController(): void {
+    const { page, hostFacts } = this
+    const { host } = page.ui
+    const isTold = host.keepsTab === hostFacts.keepsTab && host.runAsks === hostFacts.runAsks
+    if (!isTold) page.ui = { ...page.ui, host: { ...host, ...hostFacts } }
   }
 
   private settle(isEveryRead: boolean): void {

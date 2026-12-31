@@ -143,6 +143,7 @@ test('row selection preserves an open reply and follows new work after explicit 
     findsTop: 0,
     statusTop: 0,
     prsTop: 0,
+    leftAt: 0,
     reply: '',
     options: [],
     folds: [],

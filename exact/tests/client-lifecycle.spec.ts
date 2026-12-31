@@ -185,7 +185,7 @@ test('a place saved before it had a time reads as left long ago, and saving its 
   await storeLeftAt(storage, 'another', 1)
   expect(await loadSavedNavigation(storage)).toEqual({
     ...old,
-    places: [{ ...old.places[0], leftAt: 1_700_000_000_000 }],
+    places: old.places.map(p => ({ ...p, leftAt: 1_700_000_000_000 })),
   })
 })
 

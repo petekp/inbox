@@ -36,7 +36,9 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-command.ts` | Mod only. Runs `/inbox`: opens the pane, shows or hides the sample, or asks about the Herdr mod again. |
 | `hooks/mod/mod-pane-events.ts` | Mod only. The pane's presses, scrolls, messages and close. |
 | `hooks/mod/mod-pane-handlers.ts` | Mod only. The handlers the pane's rows and buttons call, the pane's tab and move keys, where the Status starts in the pane, and the desktop focus after a draw. |
-| `hooks/mod/mod-pane-sight.ts`, `hooks/pane/pane-sight.tsx`, `hooks/pane/sight-client.tsx` | Mod only. Tells since when the desktop app has not shown the pane, from the posts of a `Client` that draws nothing, and opens the pane anew after a minute out of sight. |
+| `hooks/mod/mod-pane-sight.ts` | Mod only. Tells since when the desktop app has not shown the pane, from the posts of `sight-client.tsx`, and opens the pane anew after a minute out of sight. |
+| `hooks/pane/pane-sight.tsx` | Mod only. Places `sight-client.tsx` in the desktop pane, where it takes no room. |
+| `hooks/pane/sight-client.tsx` | Mod only. A `Client` that draws nothing and posts every few seconds. The app stops it with the pane. |
 | `hooks/mod/mod-pane-render.tsx` | Mod only. The Pane render in both looks. It reads the drawn state and the controller's state, and calls the `pane-*.tsx` files, which draw every tab. |
 | `hooks/mod/mod-band.tsx` | Mod only. The band above the prompt: the inbox's counts with Open inbox, and the stop row with Resume. |
 | `hooks/pane/pane-context.ts` | Mod only. The types the Pane render hands its drawing files: `PaneBase` for the values the render computed, `PaneClient` for whether the surface draws Clients, `PaneHandlers` for the calls that need `$`, and `Row`, the shape every list row is drawn from. |

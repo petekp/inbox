@@ -1,4 +1,4 @@
-import { keptUiStates } from '../../core/view/ui-controller'
+import { isUiWorthKeeping, keptUiStates } from '../../core/view/ui-controller'
 import { SCROLLED_SESSIONS } from './list-places'
 import type { HomeKey } from './session-homes'
 import type { SessionPage } from './session-page'
@@ -18,11 +18,12 @@ export function keptPages(
     .filter(isListed)
     .sort((a, b) => b.shownAt - a.shownAt)
     .slice(0, SCROLLED_SESSIONS)
+  const isWorthKeeping = (key: string, p: SessionPage) => key in worthKeeping && (isListed(p) || isUiWorthKeeping(p.ui))
   const awaitsPress = (p: SessionPage) => (isListed(p) ? p.queue.holdsPresses('session') : p.queue.holdsLivePress())
 
   return new Map(
     [...pages].filter(
-      ([key, p]) => recent.includes(p) || lastShown.includes(p) || key in worthKeeping || awaitsPress(p),
+      ([key, p]) => recent.includes(p) || lastShown.includes(p) || isWorthKeeping(key, p) || awaitsPress(p),
     ),
   )
 }

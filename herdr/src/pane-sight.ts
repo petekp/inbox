@@ -7,6 +7,7 @@ import type { LookContext } from './look-presses'
 import { choosesAnew } from './opening-tab'
 import type { PaneContext } from './paint-context'
 import type { PanePages } from './pane-pages'
+import { isPast, LONGEST_READ_MS } from './read-wait'
 import type { HomeKey } from './session-homes'
 import type { SessionPage } from './session-page'
 
@@ -25,17 +26,11 @@ const APP_HIDDEN_PAGE_MS = 2_000
 /** How long after a hidden page the next turn is any pane's. */
 const UNUSED_TURN_MS = 4_000
 
-/** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
-export const LONGEST_READ_MS = 3_000
-
 /** How long after the pane comes back into sight All can still take its order anew, for the reads that begin then. */
 const RETURN_ARRANGE_MS = 1_000
 
 /** What a page shows: one session, rows of many, as All and a coordinator's page do, or neither, as Help. */
 type Shows = SessionKey | 'list' | null
-
-/** Whether `ms` have passed since `at`. A clock that was set back counts as past. */
-export const isPast = (at: number, ms: number, now: number): boolean => Math.abs(now - at) >= ms
 
 /**
  * Whether the person can see the pane. Herdr draws no hidden pane and does not say when it hides one, and as the pane

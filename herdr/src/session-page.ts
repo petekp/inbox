@@ -16,7 +16,7 @@ import type { HeldRead, Unreachable } from './reads'
 import { ViewCache, type Shown } from './view-cache'
 import type { HomeKey } from './session-homes'
 import { OpeningTab } from './opening-tab'
-import { LONGEST_READ_MS } from './pane-sight'
+import { LONGEST_READ_MS } from './read-wait'
 import { scheduleWake } from './wake'
 
 type Timer = { cancel(): void }

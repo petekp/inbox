@@ -100,6 +100,21 @@ export async function checkOpeningTab(
     await Bun.sleep(STILL_MS)
     await setHidden(false)
   }
+  /** Presses the button until the list is up, since a page still changing its layout can miss a press. */
+  const showNarrowList = async () => {
+    const isListUp = () =>
+      page.evaluate(id => {
+        const drawn = [...document.querySelectorAll<HTMLElement>('[data-testid="scope-pill"]')]
+        const isSeen = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+        const rows = [...document.querySelectorAll(`[data-testid="session-${id}"]`)]
+        if (rows.some(isSeen)) return true
+        drawn.find(isSeen)?.click()
+        return false
+      }, session)
+    for (const end = Date.now() + DRAW_LIMIT_MS; Date.now() < end; await Bun.sleep(STILL_MS))
+      if (await isListUp()) return
+    throw new Error('The narrow page never showed its list of sessions.')
+  }
 
   await page.goto(origin)
   await page.getByTestId(`rail-${session}`).click()
@@ -127,11 +142,7 @@ export async function checkOpeningTab(
   await hideFor(TAB_KEPT_MS * 2)
   await expectOpensOn('status', 'Shown again after a minute with nothing waiting')
   await page.setViewportSize(NARROW_WINDOW)
-  await page.evaluate(() => {
-    const pills = [...document.querySelectorAll<HTMLElement>('[data-testid="scope-pill"]')]
-    pills.find(pill => pill.checkVisibility({ visibilityProperty: true, opacityProperty: true }))?.click()
-  })
-  await Bun.sleep(STILL_MS)
+  await showNarrowList()
   await openAgainAfter(TAB_KEPT_MS * 2)
   await Bun.sleep(STILL_MS)
   await passTime(0)

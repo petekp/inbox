@@ -53,6 +53,7 @@ test("a session with no name goes by its folder on its coordinator's page", asyn
   const under = { ...labels, 'fleet.role': 'coordinator', 'fleet.parent': keyOf(LEAD) }
   setExtraTerminals([terminalOf(LEAD), { ...untitled, cwd: FOLDER, labels: under }])
   await goTo(panel, LEAD)
+  panel.run([{ type: 'show-tab', tab: 'overview' }])
   later(5_000)
   expect(wordsOn(panel)).toContain('visor')
   expect(wordsOn(panel).join(' ')).not.toContain(WORKER.id)
