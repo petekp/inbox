@@ -7,8 +7,9 @@ import {
   type FeedbackTone,
 } from '../../core/view/feedback'
 import type { Feedback } from '../../core/view/feedback'
+import { notTakingPressesReason } from '../../core/view/press-reading'
 import { actionId } from '../../core/domain/press-labels'
-import { pressRowId } from '../../core/view/pr-press'
+import { isPrPress, pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { SentPart } from '../../core/view/draft-parts'
 import type { RowPress } from '../../core/domain/presses'
@@ -19,14 +20,14 @@ import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { LocalResult, PressKind } from '../../types'
 import type { Block, Button } from './blocks'
-import type { LastPress } from '../../core/remote/herdr-read'
-import type { ShownPress } from '../../core/view/shown-press'
+import { isShownAtPress, type ShownPress } from '../../core/view/shown-press'
+import { savesLastAction } from '../../core/view/pressed'
+import { pressPath } from './press-file'
+import type { PressTarget } from './press-target'
 import { shownResultOf, type PressLine } from './press-line'
 import { withResultLine } from './result-block'
 import { joinedLine, overPublished } from './row-status'
 
-/** A press with no reread of the session file yet reads the file again then, in case a file watch was missed. */
-const REREAD_AFTER_MS = 5_000
 /** A written press with no result by then ends: not confirmed when a host took it, else the look takes it back. */
 export const GIVE_UP_MS = 15_000
 /** A press whose task has not begun to run it by then ends as not sent. */
@@ -47,7 +48,8 @@ export type PressSender = 'session' | 'scoped'
  * is how the opens and copies the look ran itself went. `machine` is the machine the session runs on, null for this
  * computer, which a copied command's result names. `before` is the row as the look drew it when pressed. `isStarted`
  * is whether its opens or the write of its press file began. `isWritten` is
- * whether its press file is written, and `waitingSince` when it was, or when the look last found a host had it. No host
+ * whether its press file is written, and `waitingSince` when it was, or when the look last found a host had it.
+ * `opensUntil` is when the opens the look runs itself must have ended, or null while none runs. No host
  * applies the press after `expiresAt`. `isTaken` is whether the last read found the file gone, which means a host took
  * it to apply. `shown` is the press as the look draws it applied before its host does, or null for a press the look
  * draws out. `behind` is the id of the newest press on its row that was still out when it was pressed, which its host
@@ -74,10 +76,37 @@ export type Out = {
   isUnsure?: boolean
   expiresAt: number
   waitingSince: number | null
+  opensUntil: number | null
   isTaken: boolean
   readonly shown: ShownPress | null
   behind: string | null
   lastAtPress?: number | null
+}
+
+/** The press `press` as it goes out at `now`, behind the newest press still out on its row. */
+export function newOut(
+  target: PressTarget,
+  press: RowPress | PrPress,
+  sent: Pick<Out, 'pressId' | 'sender' | 'uiPressId' | 'kind' | 'label' | 'reply' | 'pending' | 'expiresAt' | 'behind'>,
+  now: number,
+): Out {
+  const rowId = pressRowId(press)
+  return {
+    ...sent,
+    rowId,
+    path: pressPath(target.appHome, target.sessionId, sent.pressId),
+    action: outAction(press),
+    result: null,
+    machine: target.machine,
+    before: rowSignature(target.view, rowId),
+    isStarted: false,
+    isWritten: false,
+    waitingSince: null,
+    opensUntil: null,
+    isTaken: false,
+    shown: isShownAtPress(press, sent.kind) ? { press, at: now } : null,
+    ...(!isPrPress(press) && savesLastAction(press) ? { lastAtPress: target.view.lastActions[rowId]?.at ?? null } : {}),
+  }
 }
 
 /** What a list's row reads of a press that is out: the fields that never change once it is sent. */
@@ -137,7 +166,7 @@ export const resultLine = (result: LocalResult, there: string | null): RowLine =
 })
 
 /** A press a host took and never reported, in the words the hosts use for a message they could not confirm. */
-function unconfirmedLine(out: Out, now: number): RowLine {
+export function unconfirmedLine(out: Out, now: number): RowLine {
   if (out.result) return resultLine(out.result, out.machine)
   const label = pressLabel('unconfirmed', { action: out.action, text: out.label, reply: out.reply?.text })
 
@@ -156,6 +185,10 @@ export const notAppliedLine = (out: Out, agent: string): RowLine =>
   out.result
     ? resultLine(out.result, out.machine)
     : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`)
+
+/** How a press ends that its host can't be told of: as the look's own opens went, or as not sent. */
+export const untoldLine = (out: Out, agent: string): RowLine =>
+  out.result ? resultLine(out.result, out.machine) : notSentLine(notTakingPressesReason(agent))
 
 /** Why a press that Herdr stopped before any of it ran was not sent. */
 export const NEVER_STARTED = 'Herdr was too busy to send this.'
@@ -192,111 +225,6 @@ export const notAppliedText = (why: string): RowLine => ({
 
 /** How a press the look sent ended, for its sender, by the id the sender gave it. */
 export type Ended = { sender: PressSender; uiPressId: number; outcome: SettledOutcome }
-
-type Settled = {
-  outs: Out[]
-  lines: Record<string, RowLine>
-  ended: Ended[]
-  toClaim: Out[]
-}
-
-const UNCONFIRMED: SettledOutcome = { error: null, note: null, isUnconfirmed: true }
-const STALE: SettledOutcome = { error: null, note: 'stale', isUnconfirmed: false }
-const APPLIED: SettledOutcome = { error: null, note: null, isUnconfirmed: false }
-
-/** A press a host applied, as its row's delivery reads now: sent, refused, or not confirmed. */
-function appliedOutcome(view: SessionView, rowId: string): SettledOutcome {
-  const delivery = view.lastActions[rowId]?.delivery
-
-  return {
-    error: delivery?.state === 'failed' ? delivery.reason : null,
-    note: null,
-    isUnconfirmed: delivery?.state === 'unconfirmed',
-  }
-}
-
-/** Whether `out`'s row holds what applying it saves: for a press that saves a last action, a new one named for it. */
-function isSavedOnRow(out: Out, view: SessionView): boolean {
-  if (out.lastAtPress === undefined) return true
-  const last = view.lastActions[out.rowId]
-
-  return last !== undefined && last.action === out.action && last.at !== out.lastAtPress
-}
-
-/**
- * The presses still out after a read of the session, and how the others ended. A press ends only once a host has
- * handled it. The host's `lastPress` ends the press it names: applied, stale when its row had already changed, or
- * refused, with why on its row. A started press ends applied when `lastPress` applied a press that waited behind it,
- * since that press's condition reads its row as the press before it leaves it. A host applies presses oldest first and
- * press ids sort by time, so a press older than `lastPress` whose file a host took was handled too, unreported. It ends
- * applied when its row changed, it waits `behind` no other press, and a press that saves a last action finds a new one
- * on its row named for it. It reads as not confirmed otherwise, since the host may have refused it. By `GIVE_UP_MS`
- * after its write, a taken press ends the same way. A press still in its folder by then goes to `toClaim` for the look to take
- * back. A row that changed while the press's file still waits ends nothing, since another look or the agent can change
- * it first and the host can still refuse the press. A press whose opens still run here by `GIVE_UP_MS` has no file
- * yet: once its row changed it ends stale, and its file is never written.
- */
-export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: LastPress | null, now: number): Settled {
-  const settled: Settled = { outs: [], lines: {}, ended: [], toClaim: [] }
-  const end = (out: Out, outcome: SettledOutcome) =>
-    settled.ended.push({ sender: out.sender, uiPressId: out.uiPressId, outcome })
-  for (const out of outs) {
-    if (lastPress?.id === out.pressId && lastPress.outcome === 'refused') {
-      settled.lines[out.rowId] = lineOfKind(refusedLine(lastPress.why), out.kind)
-      end(out, { error: lastPress.why, note: null, isUnconfirmed: false })
-      continue
-    }
-    if (lastPress?.id === out.pressId) {
-      end(out, lastPress.outcome === 'stale' ? STALE : appliedOutcome(view, out.rowId))
-      continue
-    }
-    const isAppliedAfter =
-      out.isStarted &&
-      lastPress?.outcome === 'applied' &&
-      outs.some(o => o.pressId === lastPress.id && o.behind === out.pressId)
-    if (isAppliedAfter) {
-      end(out, APPLIED)
-      continue
-    }
-    const isPassed = lastPress !== null && lastPress.id > out.pressId
-    const isGivenUp = out.waitingSince !== null && now - out.waitingSince >= GIVE_UP_MS
-    if (!out.isWritten && out.isUnsure && isGivenUp) {
-      settled.lines[out.rowId] = unconfirmedLine(out, now)
-      end(out, UNCONFIRMED)
-      continue
-    }
-    const isHandled = out.isWritten && out.isTaken && (isPassed || isGivenUp)
-    const isOpenOverdue = !out.isWritten && out.result === null && isGivenUp
-    if (isOpenOverdue && out.behind === null && rowSignature(view, out.rowId) !== out.before) {
-      end(out, STALE)
-      continue
-    }
-    if (!isHandled) {
-      if (!out.isWritten || !isGivenUp) settled.outs.push(out)
-      else settled.toClaim.push(out)
-      continue
-    }
-    const isRowChanged = out.behind === null && rowSignature(view, out.rowId) !== out.before
-    if (isRowChanged && isSavedOnRow(out, view)) {
-      end(out, appliedOutcome(view, out.rowId))
-      continue
-    }
-    settled.lines[out.rowId] = unconfirmedLine(out, now)
-    end(out, UNCONFIRMED)
-  }
-
-  return settled
-}
-
-/** When the look next needs to read for its presses: a reread, or giving up. */
-export function nextOutCheckAt(outs: readonly Out[], now: number): number | null {
-  const times = outs.flatMap(out =>
-    out.waitingSince === null ? [] : [out.waitingSince + REREAD_AFTER_MS, out.waitingSince + GIVE_UP_MS],
-  )
-  const later = times.filter(at => at > now)
-
-  return later.length ? Math.min(...later) : null
-}
 
 /**
  * Whether a button that presses `press` draws out: a press of its own action on its row is out and not drawn applied.

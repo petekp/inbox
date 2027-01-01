@@ -1,6 +1,7 @@
 import type { Run } from '../../core/domain/gh'
 import { joinPath } from '../../core/domain/local-paths'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
+import { FetchedFiles } from './fetched-files'
 import { REMOTE_WRITE, addressOn } from './machine'
 import { placesOn } from './place'
 import { PointPictures } from './point-pictures'
@@ -135,6 +136,13 @@ export function herdrIo(calls: HerdrCalls) {
     write: (path, text) => calls.writeTextFile(path, text, null),
   })
 
+  const fetched = new FetchedFiles({
+    appHome: calls.appHome,
+    run: herdrRun,
+    runOn: machine => runOn(calls, machine),
+    write: (path, text) => calls.writeTextFile(path, text, null),
+  })
+
   /**
    * What a press's opens and copies run with: the session's project folder, the machine its host runs on, and the
    * clipboard of the task `cx`.
@@ -149,7 +157,8 @@ export function herdrIo(calls: HerdrCalls) {
     runThere: runOn(calls, machine),
     home: calls.home(),
     projectFolder,
-    copiedHere: path => pictures.copyOf(path, machine),
+    fetch: async wanted =>
+      machine === null ? { path: wanted.path } : fetched.fetch({ ...wanted, machine, projectFolder }),
     copy: text => cx.write_to_clipboard(text),
   })
 
@@ -162,6 +171,7 @@ export function herdrIo(calls: HerdrCalls) {
     sameIo,
     pictures,
     hereIo,
+    tidyFetched: () => fetched.tidy(),
     run: herdrRun,
     placeOn: placesOn(calls, queueIo, m => queueIoOn(calls, m)),
   }

@@ -4,7 +4,8 @@ import { PICTURE_SIZE_HEADER } from '../wire-schema'
 import { json } from './access-routes'
 import type { HostBinding } from './binding'
 import { answer } from './file-answer'
-import { besideType, readAgentFile, TooLargeError, UnreadFileError } from './preview-files'
+import { besideType } from '../../core/domain/page-files'
+import { readAgentFile, TooLargeError, UnreadFileError } from './preview-files'
 
 type Kept = { binding: HostBinding; path: string; projectFolder: string | null }
 

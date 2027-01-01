@@ -29,6 +29,8 @@ import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
 import { ownContext } from './own-context'
 
+const app = { isChecking: () => false, appHome: () => '/app', tidyFetched: async () => undefined }
+
 const FILE = '/app/inbox/sessions/s1.json'
 const SELECTED: Partial<LookUi> = { selected: 'd11' }
 const TABS: ShownTab[] = ['needsYou', 'findings', 'prs', 'overview']
@@ -359,7 +361,7 @@ test('the reread between draws only checks the file', () => {
     checkLook: async () => {},
     scroll: null,
   }
-  startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, ownContext(cx))
+  startBackground(look, { ...app, watchFolder: async () => [] }, ownContext(cx))
   ticks.get(REREAD_MS)?.()
 
   expect(loads).toEqual([true])
@@ -431,11 +433,7 @@ test.each(['needsYou', 'findings'] as const)(
       look.drawn.runTimes = under.times
       return JSON.stringify({ ...under, times: null })
     }
-    startBackground(
-      look,
-      { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] },
-      ownContext(cx),
-    )
+    startBackground(look, { ...app, watchFolder: async () => [] }, ownContext(cx))
     const [turned, drew]: [number[], number[]] = [[], []]
     let drawn = drawnAt(NOW)
     draws = 0

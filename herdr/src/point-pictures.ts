@@ -87,7 +87,6 @@ type Kept = { shown: NonNullable<PictureShown>; at: number }
  */
 export class PointPictures {
   private readonly kept = new Map<string, Kept>()
-  private readonly newest = new Map<string, string>()
   private isTidy = false
   private fetches = 0
 
@@ -96,11 +95,6 @@ export class PointPictures {
   /** What the look has of the picture at `path` on `machine`, null for this computer. */
   shownOf(path: string, machine: string | null, givenAt?: number): PictureShown {
     return this.kept.get(keyOf(path, machine, givenAt))?.shown ?? null
-  }
-
-  /** The full path of the newest copy of the picture at `path` on `machine`, or null when the look has none. */
-  copyOf(path: string, machine: string | null): string | null {
-    return this.newest.get(keyOf(path, machine)) ?? null
   }
 
   /** Whether `copy` has something to do for the picture at `path` on `machine`. */
@@ -116,7 +110,6 @@ export class PointPictures {
     const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`
     const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine))
     this.kept.set(key, { shown, at: Date.now() })
-    if ('path' in shown) this.newest.set(keyOf(path, machine), joinPath(this.io.home(), shown.path))
   }
 
   private async copied(path: string, machine: string | null, drawn: string): Promise<Kept['shown']> {

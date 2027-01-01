@@ -167,6 +167,7 @@ export const sentOut = (
   isWritten: true,
   expiresAt: Infinity,
   waitingSince: NOW,
+  opensUntil: null,
   isTaken: false,
   shown: null,
   behind: null,
