@@ -99,23 +99,12 @@ const lineIn = (room: number, source: string, name: string) => {
   return { lead: styleOf(source), name: styleOf(`${DOT}${name}`), origin: styleOf(`${DOT}Claude`) }
 }
 
-test('a long first part and a long session’s name are cut together, each to no less than about six letters', () => {
+test('a line too narrow for all it says leaves the session’s name out before it cuts its first part', () => {
+  const wide = lineIn(320, 'glasses-trial', 'Inbox launch coordinator')
+  expect(wide.name).toBeDefined()
+  expect(wide.lead?.shrink).toBe(0)
+
   const { lead, name, origin } = lineIn(220, 'glasses-trial', 'Inbox launch coordinator')
-  expect(lead?.shrink).toBeGreaterThan(0)
-  expect(name?.shrink).toBeGreaterThan(0)
-  expect(lead?.minW).toBeGreaterThan(50)
-  expect(name?.minW).toBeGreaterThan(50)
-  expect(origin?.isTruncated).toBeUndefined()
-})
-
-test('a first part too short to cut stays whole beside a long session’s name', () => {
-  const { lead, name } = lineIn(220, 'inbox', 'Inbox launch coordinator')
-  expect(lead?.shrink).toBe(0)
-  expect(name?.shrink).toBeGreaterThan(0)
-})
-
-test('a line too narrow for six letters of both leaves the session’s name out and keeps the agent', () => {
-  const { lead, name, origin } = lineIn(150, 'glasses-trial', 'Inbox launch coordinator')
   expect(origin).toBeDefined()
   expect(name).toBeUndefined()
   expect(lead?.shrink).toBeGreaterThan(0)
@@ -185,7 +174,7 @@ test('as a row closes, where it came from gives its room back before the line it
   }
 
   const resting = stylesIn(open)
-  expect(resting.ending?.minW).toBeGreaterThan(50)
+  expect(resting.ending?.isClipped).toBeFalsy()
   const closing = stylesIn(closed, [open])
   expect(closing.ending?.shrink).toBeGreaterThan(closing.line?.shrink ?? Infinity)
   expect(closing.ending?.minW).toBe(0)

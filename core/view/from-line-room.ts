@@ -25,10 +25,10 @@ function leastAfterDot(partPt: number, partDotPt: number): number {
 
 /**
  * How the line under an open row's title shares its room, in points. Where the line is too long, its machine is cut
- * first, until the agent and machine take `originLeast`. Then its first part and the session's name are cut together, in
- * proportion to their length, to no less than `leadLeast` and `nameLeast`. Each is 0 for a part too short to cut. A line
- * narrower than `nameNeeds` leaves out the name, and one narrower than `firstNeeds` leaves out whichever part comes
- * first, each with its dot. The agent stays whole.
+ * first, until the agent and machine take `originLeast`. A line narrower than `nameNeeds`, where that is not enough,
+ * leaves out the session's name. Only then is the first part cut, to no less than `leadLeast`. A name that comes first is
+ * cut in its place, to no less than `nameLeast`. Each is 0 for a part too short to cut. A line narrower than `firstNeeds`
+ * leaves out whichever part comes first. A part goes with its dot. The agent stays whole.
  */
 export type FromLineRoom = {
   leadLeast: number
@@ -61,14 +61,15 @@ export function fromLineRoom(
   const leadKept = leadLeast || leadPt
   const nameKept = nameLeast || namePt
   const originKept = agentPt + (machineLeast || machinePt)
+  const firstNeeds = (lead ? leadKept : nameKept) + originKept
   const scaled = (pt: number) => Math.ceil(pt * scale)
 
   return {
     leadLeast: scaled(leadLeast),
     nameLeast: scaled(nameLeast),
     originLeast: machineLeast > 0 ? scaled(originKept) : 0,
-    nameNeeds: scaled(leadKept + nameKept + originKept),
-    firstNeeds: scaled((lead ? leadKept : nameKept) + originKept),
+    nameNeeds: scaled(lead ? leadPt + namePt + originKept : firstNeeds),
+    firstNeeds: scaled(firstNeeds),
   }
 }
 
@@ -81,13 +82,3 @@ export const onlyMachineCutNeeds = (
   originLeast: number,
   dotPt = DOT_PT,
 ) => textPt(lead, dotPt) + textPt(name, dotPt) + originLeast
-
-/**
- * How many times its own length the first part is cut by, for each time `ending`, the name with the agent and machine,
- * is. The agent and machine take `originLeast` there, or their whole width where it is 0.
- */
-export function leadCutShare({ name, agent, machine }: FromParts, originLeast: number, dotPt = DOT_PT): number {
-  const namePt = textPt(name, dotPt)
-
-  return (namePt + (originLeast || textPt(agent + machine, dotPt))) / Math.max(1, namePt)
-}

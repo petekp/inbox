@@ -70,6 +70,13 @@ type ArrangedPage = {
 
 const NONE: ReadonlySet<string> = new Set()
 
+/** Whether the look reads the session and its agent takes presses. */
+function isWorking(session: RowSession | undefined): boolean {
+  if (session === undefined || session.ended) return false
+  const { read, unreachable } = session.held
+  return unreachable === null && read?.is === 'read' && !read.isNotTakingPresses
+}
+
 /** The steps a row offers, which its open form lists. */
 const stepsOf = (session: RowSession | undefined, id: string): string => {
   const actions = ownRowOf(session?.pressed?.view ?? session?.view, id)?.actions ?? []
@@ -171,7 +178,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     projects: withLiveMarks(projects, now),
     order,
     still: { ...still, view, drawnFrom },
-    banners: withEnded(still.banners, liveBanners),
+    banners: withEnded(still.banners, liveBanners, key => isWorking(lookup(key))),
     newRows: newRows
       ? {
           firstId: newRows.firstId,

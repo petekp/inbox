@@ -229,7 +229,7 @@ test('a notice says it is over once its session can be read again, and nothing m
   sessionFiles.set(pathOf(WORKER), fileOf(WORKER, now()))
   await reread(panel)
   expect(linesOn(panel)).toEqual(before)
-  expect(overIn()).toEqual(['This is over now.'])
+  expect(overIn()).toEqual(['Working again'])
   expect(saysUnread()).toBe(false)
 
   sessionFiles.set(pathOf(WORKER), '{ broken')
@@ -238,6 +238,11 @@ test('a notice says it is over once its session can be read again, and nothing m
   expect(overIn()).toEqual([undefined])
   expect(saysUnread()).toBe(true)
   expect(newRowsText(panel)).toBe('')
+
+  sessionFiles.set(pathOf(WORKER), JSON.stringify({ ...JSON.parse(fileOf(WORKER, now())), format: 999 }))
+  await reread(panel)
+  expect(linesOn(panel)).toEqual(before)
+  expect(overIn()).toEqual(['This is over now.'])
 })
 
 test('Resume all counts only the stops that go on, and keeps its place when none does', async () => {

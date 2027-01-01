@@ -36,7 +36,9 @@ export const PROJECTS_COPY = {
   reading: (count: number) => `Reading ${count} more ${count === 1 ? 'session' : 'sessions'}`,
   /** Before the page has anything to show. */
   readingFirst: (count: number) => `Reading ${count} ${count === 1 ? 'session' : 'sessions'}`,
-  /** In place of what a notice said to do, once what it says is over. */
+  /** In place of what a notice said to do, once each session it names works again. */
+  noticeWorking: 'Working again',
+  /** In its place, once the notice is over and a session it names closed or has another fault. */
   noticeOver: 'This is over now.',
 }
 

@@ -1,4 +1,4 @@
-import { aloneOrigin, fromLineRoom, leadCutShare, onlyMachineCutNeeds } from '../../core/view/from-line-room'
+import { aloneOrigin, fromLineRoom, onlyMachineCutNeeds } from '../../core/view/from-line-room'
 import { fromParts, type RowFrom } from '../../core/view/scoped-from'
 import type { Sizes } from './heights'
 
@@ -32,13 +32,10 @@ const everyShares = (first: string | null, from: RowFrom, sizes: Sizes): WorkedO
 
 function workOut(first: string | null, from: RowFrom): WorkedOut {
   const parts = fromParts(first, from)
-  const { leadLeast, nameLeast, originLeast, nameNeeds, firstNeeds } = fromLineRoom(parts, { dotPt: HERDR_DOT_PT })
+  const { nameLeast, originLeast, nameNeeds, firstNeeds } = fromLineRoom(parts, { dotPt: HERDR_DOT_PT })
   const origin = `${parts.agent}${parts.machine}`
-  const isLeadCut = leadLeast > 0
   const isNameCut = nameLeast > 0
   const isMachineCut = originLeast > 0
-  const isCutTogether = isLeadCut && isNameCut
-  const isNameCutAlone = isNameCut && !isLeadCut
 
   const cutsOf = (tight: LineShares): Cuts => ({
     tight,
@@ -57,12 +54,8 @@ function workOut(first: string | null, from: RowFrom): WorkedOut {
     whole: cutsOf({
       ...nameless,
       name: parts.name,
-      lead: isCutTogether
-        ? { shrink: leadCutShare(parts, originLeast, HERDR_DOT_PT), least: leadLeast }
-        : isNameCutAlone
-          ? NOT_CUT
-          : CUT_ALONE,
-      ending: isCutTogether ? { shrink: 1, least: nameNeeds - leadLeast } : isNameCut ? CUT_ALONE : NOT_CUT,
+      lead: isNameCut ? NOT_CUT : CUT_ALONE,
+      ending: isNameCut ? CUT_ALONE : NOT_CUT,
       nameShare: { shrink: 1, least: nameLeast },
     }),
     nameless: cutsOf({ ...nameless, lead: CUT_ALONE, ending: NOT_CUT }),

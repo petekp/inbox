@@ -121,8 +121,9 @@ describe('the agent label on pages of several sessions', () => {
     const long = roomOf('Holds up the flick is decided', `${DOT}Genie lift for everyone`)
     expect(long.leadLeast).toBeGreaterThan(50)
     expect(long.nameLeast).toBeGreaterThan(long.leadLeast)
-    expect(long.nameNeeds).toBeGreaterThan(long.leadLeast + long.nameLeast)
-    expect(long.firstNeeds).toBe(long.nameNeeds - long.nameLeast)
+    const ESTIMATED_LEAD_PT = 160
+    expect(long.nameNeeds).toBeGreaterThan(ESTIMATED_LEAD_PT + long.nameLeast)
+    expect(long.firstNeeds).toBeLessThan(ESTIMATED_LEAD_PT)
     expect(roomOf('', 'Genie lift for everyone').firstNeeds).toBe(long.firstNeeds)
     expect(roomOf('Holds up the flick', `${DOT}Genie lift for everyone`, 2).nameNeeds).toBeGreaterThan(long.nameNeeds)
     expect(roomOf('', 'Genie lift for everyone').nameLeast).toBe(long.leadLeast)
