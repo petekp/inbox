@@ -3,7 +3,6 @@ import { Background, PathBuilder, div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import type { BannerTone } from '../../core/view/tones'
-import { SUBJECT_MARKS } from '../../core/view/help'
 import { fitTabs, tabName } from '../../core/view/tabs'
 import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
 import { BANNER_PAD_Y_PT, BOX_BORDER_PT, FILL_PAD_X_PT } from '../../core/view/layout'
@@ -156,7 +155,15 @@ export function bannerEl(
     div()
       .relative()
       .child(body().opacity(0))
-      .child(div().absolute().top(0).left(0).right(0).text_color(t.muted).child(`${SUBJECT_MARKS.done.mark} ${b.over}`))
+      .child(
+        div()
+          .absolute()
+          .top(0)
+          .left(0)
+          .right(0)
+          .text_color(t.muted)
+          .child(b.over ?? ''),
+      )
   const text = v_flex()
     .flex_1()
     .min_w(0)

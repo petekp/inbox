@@ -16,7 +16,7 @@ import {
 } from '../../core/view/still-page'
 import { button, type Block, type Button } from './blocks'
 import { bannerBlocks, type PageBanner } from './draw-scoped-tree'
-import { withEnded } from './notice-banner'
+import { withEnded, type NoticedSession } from './notice-banner'
 import type { RowSession } from './row-inputs'
 
 /** The button that brings what waits onto All. */
@@ -70,11 +70,11 @@ type ArrangedPage = {
 
 const NONE: ReadonlySet<string> = new Set()
 
-/** Whether the look reads the session and its agent takes presses. */
-function isWorking(session: RowSession | undefined): boolean {
-  if (session === undefined || session.ended) return false
+function noticedState(session: RowSession | undefined): NoticedSession {
+  if (session === undefined || session.ended) return 'closed'
   const { read, unreachable } = session.held
-  return unreachable === null && read?.is === 'read' && !read.isNotTakingPresses
+  const isWorking = unreachable === null && read?.is === 'read' && !read.isNotTakingPresses
+  return isWorking ? 'working' : 'faulty'
 }
 
 /** The steps a row offers, which its open form lists. */
@@ -178,7 +178,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     projects: withLiveMarks(projects, now),
     order,
     still: { ...still, view, drawnFrom },
-    banners: withEnded(still.banners, liveBanners, key => isWorking(lookup(key))),
+    banners: withEnded(still.banners, liveBanners, key => noticedState(lookup(key))),
     newRows: newRows
       ? {
           firstId: newRows.firstId,

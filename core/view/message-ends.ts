@@ -13,6 +13,16 @@ export function messageEndsAt(at: number, listInput: ListInput | null, now: numb
   return listInput !== null && isListInUseSince(listInput, endsAt, now) ? listUseEndsAt(listInput, now) : null
 }
 
+/**
+ * When a look draws or builds again for a message shown from `at`. Null once it has gone, and while only a pointer that
+ * rests on the Status page's note keeps it, since the pointer leaving is an event of its own.
+ */
+export function messageWakeAt(at: number, listInput: ListInput | null, now: number): number | null {
+  const waitsForPointer = now >= at + SETTLED_MS && listInput?.isOnNote === true
+
+  return waitsForPointer ? null : messageEndsAt(at, listInput, now)
+}
+
 /** When `SETTLED_MS` ends for each note and each result of an open or a copy. */
 export const messageDueTimes = (
   lastActions: Record<string, LastAction>,

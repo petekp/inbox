@@ -8,7 +8,7 @@ import { reviewWaitChangeAt } from './review-wait'
 import { allRows, type SettledState } from './rows'
 import { PRESS_TIMEOUT_MS, showsRunningMark, type SessionView } from './session-view'
 import { isRowTab } from './tabs'
-import { messageEndsAt } from './message-ends'
+import { messageEndsAt, messageWakeAt } from './message-ends'
 import {
   earliestOf,
   FOLD_QUIET_MS,
@@ -95,13 +95,13 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
   const cursor = isRowTab(ui.tab) ? ui.selection[ui.tab] : null
   const isHolding = hasHeldArrivals(ui) || Object.keys(ui.heldClose).length > 0
   const folding = settled.map(({ id, state }) => (isFirstRead ? { ...state, at: ui.undoSeen[id] ?? now } : state))
-  const messageEnd = ({ at }: { at: number }) => messageEndsAt(at, ui.listInput, now)
+  const messageWake = ({ at }: { at: number }) => messageWakeAt(at, ui.listInput, now)
   const times: (number | null)[] = [
     ...lasts.flatMap(l => (l.delivery?.state === 'queued' ? [queuedSentAt(l) + QUEUED_AFTER_MS] : [])),
     ...lasts.flatMap(l =>
       l.result === undefined
         ? []
-        : [l.result.state === 'pending' ? l.result.at + PRESS_TIMEOUT_MS : messageEnd(l.result)],
+        : [l.result.state === 'pending' ? l.result.at + PRESS_TIMEOUT_MS : messageWake(l.result)],
     ),
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) =>
@@ -119,8 +119,8 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,
-    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageEnd),
-    ui.notice === null ? null : messageEnd(ui.notice),
+    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageWake),
+    ui.notice === null ? null : messageWake(ui.notice),
     ui.restoring === null ? null : ui.restoring.at + SETTLED_MS,
     ...Object.values(ui.collapses).map(c => c.at + COLLAPSE_WAIT_MS),
     ...ui.demoReplies.map(d => d.dueAt),
