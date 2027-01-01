@@ -254,3 +254,50 @@ test('Cancel can be pressed again when nothing says whether the first one worked
   phone.read()
   expect(answersOn(phone.move('open-points'))).toEqual(['Use blue', ''])
 })
+
+test.each(['Use blue', null])(
+  'an answer given again over a newer one stays, also when it is the same: %s',
+  async again => {
+    const phone = await sentAndHeld([again], 3)
+    phone.move('press-settled', { pressId: phone.sent.id })
+    phone.move('open-points')
+    phone.move('point-field', { name: 'Rule 3' })
+    phone.move('point-comment', { text: 'Use red' })
+    phone.arrive()
+    phone.otherDeviceAnswers({ 'Rule 1': 'Use green' })
+    phone.read()
+    if (again === null) phone.move('point-ok', { name: 'Rule 1' })
+    else {
+      phone.move('point-field', { name: 'Rule 1' })
+      phone.move('point-comment', { text: again })
+      phone.move('point-comment-done')
+    }
+    phone.read()
+    expect(answersOn(phone.move('read'))[0]).toBe(again ?? 'ok')
+    expect(Object.keys(JSON.parse(phone.send().text)).sort()).toEqual(['Rule 1', 'Rule 3'])
+  },
+)
+
+test('an answer that arrived is not offered again once another device answered every point, one Send each', async () => {
+  const phone = await sentAndHeld(['Use blue'], 12)
+  phone.move('press-settled', { pressId: phone.sent.id, ...LOST })
+  phone.arrive()
+  for (let point = 1; point <= 12; point += 1) phone.otherDeviceAnswers({ [`Rule ${point}`]: 'Use green' })
+  expect(isDrafted(phone.read())).toBe(false)
+  expect(phone.move('open-points').page.canSend).toBe(false)
+})
+
+test('an answer that arrived while its own field was open is not offered again once the field closes', async () => {
+  const phone = await sentAndHeld(['Use blue', 'Use red'], 3)
+  phone.move('press-settled', { pressId: phone.sent.id, ...LOST })
+  phone.move('open-points')
+  phone.move('point-field', { name: 'Rule 1' })
+  phone.arrive()
+  phone.otherDeviceAnswers({ 'Rule 1': 'Use green', 'Rule 2': 'Use green' })
+  phone.otherDeviceAnswers({ 'Rule 1': 'Use green', 'Rule 2': 'Use green' })
+  expect(answersOn(phone.read())).toEqual(['Use blue', 'Use green', ''])
+  phone.move('point-comment-done')
+  phone.read()
+  expect(isDrafted(phone.read())).toBe(false)
+  expect(answersOn(phone.move('read'))).toEqual(['Use green', 'Use green', ''])
+})

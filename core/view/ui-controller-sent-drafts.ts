@@ -122,25 +122,35 @@ export function replyKept(ui: UiState, view: SessionView, row: string, isOver: b
   return { ...ui, sentReplies, drafts: { ...ui.drafts, [row]: withPart(draft, sent, savedAt ?? now) } }
 }
 
-/**
- * Whether `sent` can leave row `row`'s draft without changing what the person is writing. An open points page shows each
- * answer the session has saved in `last`, so its answers can leave while no comment is being typed.
- */
-function mayLeaveDraft(ui: UiState, row: string, sent: SentReply | undefined, last: LastAction | undefined): boolean {
-  if (writingOn(ui) !== row) return true
+/** The point of `sent`'s answer that is open in the comment field on row `row`'s points page, or null for none. */
+function pointInField(ui: UiState, row: string, sent: SentReply): string | null {
+  const field = ui.pointsPage?.id === row ? ui.pointsPage.field : null
 
-  return sent?.points !== undefined && last !== undefined && ui.pointsPage?.id === row && ui.pointsPage.field === null
+  return Object.keys(sent.points ?? {}).find(name => field && sameText(name, field.name)) ?? null
 }
 
 /**
- * `ui` without the answers of `sent`, which arrived, in row `row`'s draft, but for the one whose comment field is open.
- * The reply's record stays until that field closes.
+ * What of `sent` can leave row `row`'s draft without changing what the person is writing, or null for none. An open points
+ * page shows each answer the session has saved in `last`. While a comment is typed there, only answers that arrived can
+ * leave, and the one in the field stays.
  */
-function withOthersReleased(ui: UiState, row: string, sent: SentReply, field: string): UiState {
-  const others = Object.entries(sent.points ?? {}).filter(([name]) => !sameText(name, field))
-  const left = withoutSent(ui.drafts[row], { text: '', points: Object.fromEntries(others) })
+function partToLeave(ui: UiState, row: string, sent: SentReply, last: LastAction | undefined, hasArrived: boolean) {
+  const isPageShowing = last !== undefined && sent.points !== undefined && ui.pointsPage?.id === row
+  const isAnswerSettled = isPageShowing && (ui.pointsPage?.field === null || hasArrived)
+  if (writingOn(ui) === row && !isAnswerSettled) return null
+  if (!sent.points) return sent
+  const staying = [pointInField(ui, row, sent), ...(sent.pointsLeft ?? [])]
+  const leaving = Object.entries(sent.points).filter(([name]) => !staying.includes(name))
 
-  return sent.isDraftCleared ? ui : { ...ui, drafts: withDraft(ui.drafts, row, left) }
+  return { text: sent.text, points: Object.fromEntries(leaving) }
+}
+
+/** `sent`, which arrived, for as long as one of its answers is still in an open field, or null once none is. */
+function leftInField(ui: UiState, row: string, sent: SentReply): SentReply | null {
+  const open = pointInField(ui, row, sent)
+  if (open === null || sent.pointsLeft?.includes(open)) return null
+
+  return sent.pointsLeft ? sent : { ...sent, pointsLeft: Object.keys(sent.points ?? {}).filter(name => name !== open) }
 }
 
 /**
@@ -169,17 +179,17 @@ export function releasedDrafts(ui: UiState, view: SessionView, now: number): UiS
     const isHeldOnPage = state === 'held' && sent?.points !== undefined && next.pointsPage?.id === row
     const isWaitingToSend = sent !== undefined && isReplySaved(sent, last) && (state === 'queued' || isHeldOnPage)
     const isQueued = isWaitingToSend && row !== GOAL_KEYS_ID
-    const field = next.pointsPage?.id === row ? next.pointsPage.field : null
-    if (fate === 'release' && sent?.points && field) next = withOthersReleased(next, row, sent, field.name)
-    if (!(fate === 'release' || isQueued) || !mayLeaveDraft(next, row, sent, last)) continue
+    const leaving = sent && (fate === 'release' || isQueued) && partToLeave(next, row, sent, last, fate === 'release')
+    if (!leaving) continue
     const draft = next.drafts[row]
-    const left = sent && !sent.isDraftCleared ? withoutSent(draft, sent) : draft
+    const left = sent.isDraftCleared ? draft : withoutSent(draft, leaving)
     const isCleared = left !== draft
     if (isQueued && !isCleared) continue
     const { [row]: _sent, ...others } = next.sentReplies
-    const queued = isQueued && isCleared ? { ...others, [row]: { ...sent, isDraftCleared: true } } : next.sentReplies
+    const kept = isQueued ? { ...sent, isDraftCleared: true } : leftInField(next, row, sent)
+    if (kept === sent && !isCleared) continue
     const drafts = isCleared ? withDraft(next.drafts, row, left) : next.drafts
-    next = { ...next, drafts, sentReplies: isQueued ? queued : others }
+    next = { ...next, drafts, sentReplies: kept ? { ...others, [row]: kept } : others }
   }
 
   return next
