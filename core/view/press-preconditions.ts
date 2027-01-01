@@ -16,8 +16,8 @@ export type DrawnVersions = {
 }
 
 /**
- * The versions of rows `rowIds` in session `s`, the head commits of `prs` that have one, and the held presses. A look
- * can draw a press in `drawn` before its host saved it, and such a press has no time here yet.
+ * The versions of rows `rowIds` in session `s`, the head commits of `prs` that have one, and the held presses. `s` has
+ * the last presses its host saved. A look can draw a press in `drawn` before that, and such a press has no time here.
  */
 export function drawnVersions(
   s: Parameters<typeof rowVersions>[0] & Pick<Session, 'lastActions'>,
