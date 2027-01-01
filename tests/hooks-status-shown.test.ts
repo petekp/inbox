@@ -173,13 +173,36 @@ for (const surface of ['terminal', 'desktop'] as const)
 type Surface = 'terminal' | 'desktop'
 
 const MOST_WRITES = 200
+const MOST_UI_READS = 500
+const MINUTE_MS = 60_000
+const BODY_ROWS = 100
+const PAST_THE_LIST = 300
 
-const openLists = async ($: Engine, on: On, panes: readonly { surface: Surface; bodyRows: number }[]) => {
+const openLists = async (
+  $: Engine,
+  on: On,
+  panes: readonly { surface: Surface; bodyRows: number }[],
+  choiceWord = 'Choice',
+) => {
   const clock = mock.clock(on, { now: NOW })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
   let seen: unknown = null
   let writes = 0
+  let uiReads = 0
+  let isEmptied = false
+  on('state.get', { plugin: 'inbox', key: 'ui' } as const, (_$, e, next) => {
+    uiReads += 1
+    return uiReads > MOST_UI_READS ? new Promise<never>(() => undefined) : next(e)
+  })
+  on('state.get', { plugin: 'inbox', key: 'session' } as const, async (_$, e, next) => {
+    const read = await next(e)
+    const saved = read.value?.value as { ledger: { overview: SessionStatus } } | undefined
+    if (!isEmptied || !read.value || !saved) return read
+    const overview = { ...saved.ledger.overview, decided: [] }
+
+    return { value: { ...read.value, value: { ...saved, ledger: { ...saved.ledger, overview } } } }
+  })
   on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
     seen = (e.value as { ledger: { overview: unknown } }).ledger.overview
     return next(e)
@@ -192,7 +215,7 @@ const openLists = async ($: Engine, on: On, panes: readonly { surface: Surface; 
   const now = clock.now()
   const decided = Array.from({ length: DECIDED_KEPT }, (_, n) => ({
     at: now - DECIDED_KEPT + n,
-    what: `Choice ${n + 1} stays`,
+    what: `${choiceWord} ${n + 1} stays`,
     why: '',
   }))
   const session = {
@@ -215,9 +238,63 @@ const openLists = async ($: Engine, on: On, panes: readonly { surface: Surface; 
   else await pane.press({ key: line })
   await clock.settle()
 
+  const showTab = (tab: 'needsYou' | 'overview' | 'help') => {
+    if (surface === 'desktop') return pane.post(tab === 'help' ? { isHelp: true } : { tab }, { in: 'tabs' })
+    return pane.press({ key: tab === 'help' ? 'tab-help-above' : `tab-key-${tab}` })
+  }
+
   return {
     panes: mounted,
     writes: () => writes,
+    uiReads: () => uiReads,
+    shut: async () => {
+      if (surface === 'desktop') await pane.post({ isUnfolded: false }, { in: line })
+      else await pane.press({ key: line })
+      await clock.settle()
+    },
+    show: async (tab: 'needsYou' | 'overview' | 'help') => {
+      await showTab(tab)
+      await clock.settle()
+    },
+    empty: async () => {
+      isEmptied = true
+      await clock.advance(LOOK_MIN_MS)
+      await clock.settle()
+    },
+    settle: () => clock.settle(),
+    scrollTo: async (offset: number) => {
+      await pane.redraw({ ...PANE.props, scroll: { offset, bodyRows: BODY_ROWS } })
+      await clock.settle()
+    },
+    whileABatchWaits: async (draw: () => Promise<void>) => {
+      let release = () => {}
+      w.panesHold = new Promise<void>(resolve => (release = resolve))
+      await draw()
+      w.panesHold = undefined
+      release()
+      await clock.settle()
+    },
+    addWithSlowSave: async (what: string) => {
+      let release = () => {}
+      const held = new Promise<void>(resolve => (release = resolve))
+      w.storeSetHold = async (key, value) => {
+        if (key.startsWith('s:') && JSON.stringify(value).includes(what)) await held
+      }
+      w.statusReply = `DECIDED: ${what}`
+      await $.prompt.submit({ text: 'go on', wait: false, origin: { kind: 'composer' } })
+      const turn = $.turn.complete({
+        answer: 'Chosen.',
+        durationMs: 5,
+        isAborted: false,
+        turnId: 't2',
+        reason: 'answer',
+      })
+      await clock.settle()
+      w.storeSetHold = undefined
+      release()
+      await turn
+      await clock.settle()
+    },
     readAfter: async (ms: number) => {
       await clock.advance(ms)
       await clock.settle()
@@ -250,12 +327,51 @@ for (const surface of ['terminal', 'desktop'] as const)
     expect(await listedIn($, on, surface, 400)).toHaveLength(DECIDED_KEPT)
   })
 
+test('the terminal pane counts as read the choices below one written in wide characters', async ($, on) => {
+  const lists = await openLists($, on, [{ surface: 'terminal', bodyRows: 400 }], '選択 🔍')
+  expect(await lists.readAfter(LOOK_MIN_MS)).toHaveLength(DECIDED_KEPT)
+})
+
 test('two panes of one session with different heights settle, and a choice in view in either counts as read', async ($, on) => {
   const lists = await openLists($, on, SHORT_AND_TALL)
   expect(lists.writes()).toBeLessThan(MOST_WRITES)
   expect(await lists.readAfter(LOOK_MIN_MS)).toHaveLength(DECIDED_KEPT)
   expect(lists.writes()).toBeLessThan(MOST_WRITES)
 })
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`a ${surface} pane drawn at one height after another writes nothing as choices come into view and leave it`, async ($, on) => {
+    const lists = await openLists($, on, [{ surface, bodyRows: 400 }])
+    const opened = lists.writes()
+    for (const bodyRows of [surface === 'terminal' ? 14 : 20, 400, surface === 'terminal' ? 14 : 20]) {
+      await lists.panes[0]?.redraw({ ...PANE.props, scroll: { offset: 0, bodyRows } })
+      await lists.settle()
+    }
+    expect(lists.writes()).toBe(opened)
+    const read = await lists.readAfter(LOOK_MIN_MS)
+    expect(read).toContain(`Choice ${DECIDED_KEPT} stays`)
+    expect(read).not.toContain('Choice 1 stays')
+  })
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`a choice that joins an open list in the ${surface} pane counts as read, also when its save ends after the draw`, async ($, on) => {
+    const lists = await openLists($, on, [{ surface, bodyRows: 400 }])
+    await lists.readAfter(MINUTE_MS)
+    await lists.addWithSlowSave('Late choice stays')
+    expect(await lists.readAfter(LOOK_MIN_MS)).toContain('Late choice stays')
+  })
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`the ${surface} pane counts no choice as read that a late batch said was in view after the list scrolled away`, async ($, on) => {
+    const lists = await openLists($, on, [{ surface, bodyRows: BODY_ROWS }])
+    await lists.scrollTo(PAST_THE_LIST)
+    await lists.readAfter(LOOK_MIN_MS / 2)
+    await lists.whileABatchWaits(async () => {
+      await lists.scrollTo(0)
+      await lists.scrollTo(PAST_THE_LIST)
+    })
+    expect(await lists.readAfter(LOOK_MIN_MS)).toEqual([])
+  })
 
 test('a pane whose app left the session no longer holds its choices in view', async ($, on) => {
   const lists = await openLists($, on, SHORT_AND_TALL)
@@ -265,3 +381,32 @@ test('a pane whose app left the session no longer holds its choices in view', as
   expect(read).toContain(`Choice ${DECIDED_KEPT} stays`)
   expect(read).not.toContain('Choice 1 stays')
 })
+
+type OpenLists = Awaited<ReturnType<typeof openLists>>
+
+const LIST_LEFT: readonly [string, (lists: OpenLists) => Promise<void>][] = [
+  ['the list is shut', lists => lists.shut()],
+  ['the list empties', lists => lists.empty()],
+  ['another tab is shown', lists => lists.show('needsYou')],
+  ['help is shown', lists => lists.show('help')],
+]
+
+for (const surface of ['terminal', 'desktop'] as const)
+  for (const [when, leave] of LIST_LEFT) {
+    test(`the ${surface} pane stops sending events once ${when}`, async ($, on) => {
+      const lists = await openLists($, on, [{ surface, bodyRows: 400 }])
+      await leave(lists)
+      expect(lists.uiReads()).toBeLessThan(MOST_UI_READS)
+    })
+
+    test(`the ${surface} pane beside a hidden one stops sending events once ${when}`, async ($, on) => {
+      const other = surface === 'terminal' ? 'desktop' : 'terminal'
+      const lists = await openLists($, on, [
+        { surface, bodyRows: 400 },
+        { surface: other, bodyRows: 400 },
+      ])
+      await lists.panes[1]?.unmount()
+      await leave(lists)
+      expect(lists.uiReads()).toBeLessThan(MOST_UI_READS)
+    })
+  }

@@ -3,7 +3,7 @@ import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
 import { isInboxRow } from './inbox-rows'
 import type { Host } from './model-text'
-import { pointStates } from './point-answers'
+import { pointStates, spotWords } from './point-answers'
 import type { PointState } from './point-answers'
 import { isOpen } from './status-limits'
 
@@ -31,7 +31,11 @@ export function latestBatch(ledger: Ledger): Item[] {
 
 function pointText({ number, point, answer, isAnswered }: PointState): string {
   const comment = answer?.comment?.replace(/\s+/g, ' ')
-  const given = isAnswered ? (comment ? `comment: ${comment}` : 'OK') : 'not answered'
+  const given = isAnswered
+    ? comment
+      ? `comment${answer?.spot ? ` about the place ${spotWords(answer.spot)}` : ''}: ${comment}`
+      : 'OK'
+    : 'not answered'
   const said = point.isAnswerComing ? 'their answer is on its way to you' : given
 
   return `${number} ${point.name} (${said})`

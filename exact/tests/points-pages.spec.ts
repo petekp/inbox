@@ -182,6 +182,24 @@ test('a file the helper does not know stops an OK, and a comment on it still goe
   })
 })
 
+test('a place on a picture goes with the path of its file, and stays out when the helper does not know the file', () => {
+  const press = { action: 'answer-points' as const, id: 'q1', answers: {} }
+  keepPointFiles(new Map([[KEY, '/work/was.png']]), {
+    binding: { source: 'herdr', socket: '', appHome: '', session: 's1', terminal: 't1' },
+    projectFolder: null,
+  })
+  const placeOn = (picture: string) => {
+    const spot = { x: 0.5, y: 0.25, isOnBefore: true, picture }
+    const answer = { comment: 'Too long', on: { text: 'Words' }, spot }
+    const applied = applyPressText(press, JSON.stringify({ Rule: answer }))
+    if ('refused' in applied || applied.press.action !== 'answer-points') throw new Error('The helper refused it.')
+
+    return applied.press.answers.Rule
+  }
+  expect(placeOn(`/${KEY}.png`)?.spot).toEqual({ x: 0.5, y: 0.25, isOnBefore: true, picture: '/work/was.png' })
+  expect(placeOn(`/${'b'.repeat(64)}.png`)).toEqual({ comment: 'Too long', on: { text: 'Words' } })
+})
+
 test('the helper refuses more answers and longer comments than one message holds', () => {
   const press = { action: 'answer-points' as const, id: 'q1', answers: {} }
   const applied = (count: number, length: number) => {

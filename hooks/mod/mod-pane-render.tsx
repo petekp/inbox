@@ -383,8 +383,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       scroll,
       now: at,
     })
-    const hasChoices = [...tops.keys()].some(isChoiceId)
-    if (hasChoices) tellChoicesInView(m, e.surface, inView)
+
+    return inView.filter(isChoiceId)
   }
   const tabView = isHelpShown
     ? helpView()
@@ -395,6 +395,14 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         : tab === 'prs'
           ? prsView()
           : needsYouView()
+  // Claude Code 2.1.358 scrolls the pane when the focus moves up from this Button to a field, or to this Button inside a
+  // scrolling Box. So it comes before every field and outside that Box. Tab stops on it unseen, so it comes after the tabs.
+  const restingFocus =
+    look === 'desktop' ? null : (
+      <Box display="none">
+        <Button key={FOCUS_REST_KEY} plain label="Inbox" onPress={() => undefined} />
+      </Box>
+    )
   const demoNotice = showsDemoNotices ? (
     <Box flexDirection="column" paddingX={isInline && !hasRail ? 2 : 1} marginBottom={blankLine}>
       {banner(bannerOf('demo', DEMO_NOTICE), {
@@ -413,6 +421,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
           <Box flexDirection="column" flexGrow={1} flexShrink={1}>
             {demoNotice}
             {statusBlock}
+            {restingFocus}
             <Box flexDirection="column" paddingRight={1} flexGrow={1}>
               {tabView}
             </Box>
@@ -422,6 +431,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         [
           demoNotice,
           tabs,
+          restingFocus,
           <Box key="list" flexDirection="column" {...SCROLL_BOX}>
             {statusBlock}
             <Box
@@ -439,6 +449,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         [
           demoNotice,
           tabs,
+          restingFocus,
           statusBlock,
           <Box flexDirection="column" paddingX={1} paddingTop={blankLine} flexGrow={1}>
             {tabView}
@@ -448,7 +459,6 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       {/* Desktop takes no keys: a Button's hotkey does nothing there, so it gets neither the list of keys nor the hidden Buttons. */}
       {look === 'desktop' ? null : (
         <Box display="none">
-          <Button key={FOCUS_REST_KEY} plain label="Inbox" onPress={() => undefined} />
           {keyBindings(viewKeys)}
           {keyBindings([...rowKeys, ...herdrAskKeys()], KEY_BINDING_SUFFIX)}
         </Box>
@@ -457,7 +467,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   )
   endClientDrawing()
   const place = (scroll: SiteScroll, at: number) => {
-    if (isStatusShown && !isHelpShown && !isDemo) noteStatus(scroll, at)
+    const isStatusDrawn = isStatusShown && !isHelpShown && !isDemo
+    tellChoicesInView(m, e.surface, isStatusDrawn ? noteStatus(scroll, at) : [])
     if (hasRail) followRailOffset(m)
     const placedTree = tree(scroll)
     if (look === 'desktop') restoreDesktopFocus(m, placedTree)

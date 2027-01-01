@@ -54,7 +54,8 @@ export function readPressRequest(value: unknown): PressRequest {
 
 /**
  * The answers in `text`, by point name. A device names the file it answered on, and the host saves its path. Null when
- * it says OK to a file that no view has shown it. A comment on such a file goes without it, and keeps its words.
+ * it says OK to a file that no view has shown it. A comment on such a file goes without it, and keeps its words. A place
+ * on such a picture stays out.
  */
 function answersIn(text: string): Record<string, PointAnswer> | null {
   let answers: unknown = null
@@ -70,7 +71,9 @@ function answersIn(text: string): Record<string, PointAnswer> | null {
     const { text: words, preview } = on
     const path = !preview || kindOf(preview) === 'link' ? preview : pointFilePath(preview)
     if (path === null && comment === null) return null
-    given[name] = { comment, on: { text: words, ...(path ? { preview: path } : {}) }, ...(spot ? { spot } : {}) }
+    const picture = spot?.picture ? pointFilePath(spot.picture) : undefined
+    const place = spot && picture !== null ? { spot: { ...spot, ...(picture ? { picture } : {}) } } : {}
+    given[name] = { comment, on: { text: words, ...(path ? { preview: path } : {}) }, ...place }
   }
 
   return given

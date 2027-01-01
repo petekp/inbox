@@ -1,7 +1,6 @@
 import { desktopButtonPt, desktopLines } from './desktop-metrics'
 import { DESKTOP_BUTTON_PT, DESKTOP_CELL_PT, DESKTOP_FRAME_BORDER_LINES, DESKTOP_ROW_PT } from './pane-sizes'
 import { lineCount } from './terminal-text'
-import { cellWidth } from '../../core/domain/text'
 
 /**
  * How many lines of the pane's scroll a part takes, at least and at most. The terminal knows them exactly. Desktop
@@ -46,12 +45,10 @@ export function stackedIn(el: JSX.Element, parts: Drawn[], gap = 0): Drawn {
 }
 
 /**
- * The lines Claude Code wraps `text` to in a box `width` wide, or null when that is not known exactly: when the text
- * holds a character wider than one cell, or when one cell less would wrap it differently, since a box's width may
- * differ from the one counted here by a cell.
+ * The lines Claude Code wraps `text` to in a box `width` wide, or null when one cell less would wrap it differently,
+ * since a box's width may differ from the one counted here by a cell.
  */
 export function inkLines(text: string, width: number): Lines | null {
-  if (cellWidth(text) !== text.length) return null
   const lines = lineCount(text, width)
 
   return lines === lineCount(text, width - 1) ? exactly(lines) : null

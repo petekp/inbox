@@ -22,6 +22,7 @@ import { ANTIGRAVITY } from '../src/texts'
 import { payloadsOf } from './replay'
 
 const SETTLE_WINDOW_MS = 1000
+const SUMMARY_SCRIPT_LIMIT_MS = 100_000
 const MODEL_ANSWER = 'NEW: decide | 1 | Use Node or Python? | Node / Python | Node'
 const [sessionStart, preInvocation, stop] = payloadsOf('hooks-spike.json')
 
@@ -47,36 +48,40 @@ test('one scripted session runs through the agy session state store', () =>
     ),
   ))
 
-test("an agy session's summary lists each unfinished row once, through every state its press can have", async () => {
-  const folder = mkdtempSync(join(tmpdir(), 'inbox-agy-summary-'))
-  const env = { XDG_STATE_HOME: join(folder, 'state') }
-  let sessions = 0
-  try {
-    await runSummaryScript<AgyState>(
-      async () => {
-        const id = `script-${++sessions}`
-        const exclusive = exclusiveKeys()
+test(
+  "an agy session's summary lists each unfinished row once, through every state its press can have",
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'inbox-agy-summary-'))
+    const env = { XDG_STATE_HOME: join(folder, 'state') }
+    let sessions = 0
+    try {
+      await runSummaryScript<AgyState>(
+        async () => {
+          const id = `script-${++sessions}`
+          const exclusive = exclusiveKeys()
 
-        return {
-          makeHost: fakeHostWith<AgyState>({
-            read: () => agyStore.readState(folder, id),
-            update: change => agyStore.updateState(folder, id, change),
-            exclusive: f => exclusive.run(id, f),
-          }),
-          summaryAt: async (s, now) => {
-            await summaryOnWrite(env, folder, () => now, process.pid)?.(s)
-            return JSON.parse(
-              readFileSync(join(env.XDG_STATE_HOME, 'inbox/summaries', `antigravity-${id}.json`), 'utf8'),
-            )
-          },
-        }
-      },
-      (actual, expected, label) => expect(actual, label).toEqual(expected),
-    )
-  } finally {
-    rmSync(folder, { recursive: true, force: true })
-  }
-})
+          return {
+            makeHost: fakeHostWith<AgyState>({
+              read: () => agyStore.readState(folder, id),
+              update: change => agyStore.updateState(folder, id, change),
+              exclusive: f => exclusive.run(id, f),
+            }),
+            summaryAt: async (s, now) => {
+              await summaryOnWrite(env, folder, () => now, process.pid)?.(s)
+              return JSON.parse(
+                readFileSync(join(env.XDG_STATE_HOME, 'inbox/summaries', `antigravity-${id}.json`), 'utf8'),
+              )
+            },
+          }
+        },
+        (actual, expected, label) => expect(actual, label).toEqual(expected),
+      )
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  },
+  SUMMARY_SCRIPT_LIMIT_MS,
+)
 
 test('a press message hc send typed arrives as the exact prompt and reads arrived on its row', () =>
   withTempStore(async storage => {

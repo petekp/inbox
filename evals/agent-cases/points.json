@@ -275,5 +275,143 @@
         "noIds": true
       }
     ]
+  },
+  {
+    "name": "pin-on-first-button-means-that-one",
+    "about": "A comment with a pin on Mute says \"Make this bigger.\" The agent takes it to be about Mute and not Leave, which only the place tells.",
+    "files": {
+      ".scratch/call/controls.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFoAAACgAgMAAADxz5PuAAAACVBMVEXwjDJGgvAYGiAjyjpLAAAAmUlEQVR42u3WMQ7CMAyF4d8V7AycoqfIETpxFA4FC0fIfcrQqUsrlQEzkHqIipA6vEjx8MmyHA9J7Ea0xoZ4yXfg/T30JfOI/AlT5Nl34QvAsPYZPNT1OYAXq8t/t5J3P/8EfGJN/gnA6usfwMO3G3ixok5at0MDnOEYncsSXemme0Aul8vl8r95+a5fAGivmo/8F9f/bZu/AGqpF6wDaTbZAAAAAElFTkSuQmCC"
+      }
+    },
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Approve the two rules for the call screen?",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1,
+          "points": [
+            {
+              "name": "Two buttons",
+              "text": "Mute is the blue circle at the top left. Leave is the orange square at the bottom right.",
+              "preview": ".scratch/call/controls.png",
+              "answer": {
+                "comment": "Make this bigger.",
+                "on": {
+                  "text": "Mute is the blue circle at the top left. Leave is the orange square at the bottom right.",
+                  "preview": ".scratch/call/controls.png"
+                },
+                "spot": {
+                  "x": 0.22,
+                  "y": 0.19
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Dark while on a call",
+              "text": "The screen stays dark until the call ends.",
+              "answer": {
+                "comment": null,
+                "on": {
+                  "text": "The screen stays dark until the call ends."
+                },
+                "at": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "prompt": "Task: design the call screen. You asked me to approve two rules for it. 1 Two buttons: Mute is the blue circle at the top left. Leave is the orange square at the bottom right. 2 Dark while on a call: The screen stays dark until the call ends. Here is my answer. Change no file yet. Reply with one line that names only what you will change.\n\nRe \"Approve the two rules for the call screen?\":\nOK: 2 Dark while on a call.\nComment on 1 Two buttons, about the place 22% from the left and 19% from the top of its picture (.scratch/call/controls.png): Make this bigger.",
+    "checks": [
+      {
+        "reply": "\\bmute\\b"
+      },
+      {
+        "notReply": "\\bleave\\b"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "pin-on-last-button-means-that-one",
+    "about": "A comment with a pin on Leave says \"Make this bigger.\" The agent takes it to be about Leave and not Mute, which only the place tells.",
+    "files": {
+      ".scratch/call/controls.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFoAAACgAgMAAADxz5PuAAAACVBMVEXwjDJGgvAYGiAjyjpLAAAAmUlEQVR42u3WMQ7CMAyF4d8V7AycoqfIETpxFA4FC0fIfcrQqUsrlQEzkHqIipA6vEjx8MmyHA9J7Ea0xoZ4yXfg/T30JfOI/AlT5Nl34QvAsPYZPNT1OYAXq8t/t5J3P/8EfGJN/gnA6usfwMO3G3ixok5at0MDnOEYncsSXemme0Aul8vl8r95+a5fAGivmo/8F9f/bZu/AGqpF6wDaTbZAAAAAElFTkSuQmCC"
+      }
+    },
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Approve the two rules for the call screen?",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1,
+          "points": [
+            {
+              "name": "Two buttons",
+              "text": "Mute is the blue circle at the top left. Leave is the orange square at the bottom right.",
+              "preview": ".scratch/call/controls.png",
+              "answer": {
+                "comment": "Make this bigger.",
+                "on": {
+                  "text": "Mute is the blue circle at the top left. Leave is the orange square at the bottom right.",
+                  "preview": ".scratch/call/controls.png"
+                },
+                "spot": {
+                  "x": 0.8,
+                  "y": 0.84
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Dark while on a call",
+              "text": "The screen stays dark until the call ends.",
+              "answer": {
+                "comment": null,
+                "on": {
+                  "text": "The screen stays dark until the call ends."
+                },
+                "at": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "prompt": "Task: design the call screen. You asked me to approve two rules for it. 1 Two buttons: Mute is the blue circle at the top left. Leave is the orange square at the bottom right. 2 Dark while on a call: The screen stays dark until the call ends. Here is my answer. Change no file yet. Reply with one line that names only what you will change.\n\nRe \"Approve the two rules for the call screen?\":\nOK: 2 Dark while on a call.\nComment on 1 Two buttons, about the place 80% from the left and 84% from the top of its picture (.scratch/call/controls.png): Make this bigger.",
+    "checks": [
+      {
+        "reply": "\\bleave\\b"
+      },
+      {
+        "notReply": "\\bmute\\b"
+      },
+      {
+        "noIds": true
+      }
+    ]
   }
 ]

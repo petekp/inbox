@@ -9,7 +9,7 @@ import { messages } from '../core/domain/press-messages'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recordClose, toolAnswer } from '../core/runtime/tools'
 import type { DelegateSession } from '../core/remote/hc-terminals'
-import type { Item, LastAction, Ledger, Point, PointAnswer, ToolFields } from '../types'
+import type { Item, LastAction, Ledger, Point, PointAnswer, PointSpot, ToolFields } from '../types'
 
 const WITH_POINTS: ToolFields = { ...TOOL_FIELDS, record: [...new Set([...TOOL_FIELDS.record, 'points'])] }
 const WITHOUT_POINTS: ToolFields = { ...TOOL_FIELDS, record: TOOL_FIELDS.record.filter(f => f !== 'points') }
@@ -277,6 +277,23 @@ describe('the message that answers points', () => {
         '  OK: 2',
         'Not answered: 2 Header stays.',
       ].join('\n'),
+    )
+  })
+
+  test('gives the place on the picture that a comment is about', () => {
+    const [first, ...rest] = item.points ?? []
+    if (!first) throw new Error('the question has no points')
+    const shown = { ...item, points: [{ ...first, preview: '/p/now.png', beforePreview: '/p/was.png' }, ...rest] }
+    const pinned = (spot: PointSpot) =>
+      messages.points(shown, {
+        [first.name]: { comment: 'Bigger', on: { text: first.text, preview: '/p/now.png' }, spot },
+      })
+
+    expect(pinned({ x: 0.784, y: 0.3 })).toContain(
+      'Comment on 1 Page keeps its place, about the place 78% from the left and 30% from the top of its picture (/p/now.png): Bigger',
+    )
+    expect(pinned({ x: 0, y: 1, isOnBefore: true })).toContain(
+      ', about the place 0% from the left and 100% from the top of its earlier picture (/p/was.png): Bigger',
     )
   })
 

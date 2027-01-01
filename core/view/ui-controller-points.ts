@@ -1,12 +1,15 @@
-import type { Draft, DraftPointAnswer, Item, Point, PointsPageUi } from '../../types'
+import type { Draft, DraftPointAnswer, Item, Point, PointAnswer, PointSpot, PointsPageUi } from '../../types'
 import { sameText } from '../domain/ask-words'
 import {
   answerKey,
+  beforeOf,
   givenAnswers,
   isAnswerCurrent,
   isSameAnswer,
+  pinnedAt,
   pointAsSeen,
   pointStates,
+  shownSpot,
   withoutBlanks,
 } from '../domain/point-answers'
 import type { LatestAnswers } from '../domain/point-sends'
@@ -90,19 +93,28 @@ function typedOver(was: DraftPointAnswer | undefined, text: string, { on, spot }
 }
 
 /** `page` with the comment on `point` about the place `spot` of its picture: the one being typed, and the one given. */
-function movedTo(page: Answering, point: Point, spot: Field['spot']): Answering {
+function movedTo(page: Answering, point: Point, spot: PointSpot): Answering {
   const { answers, field } = page
   const key = answerKey(answers, point.name) ?? point.name
   const given = answers[key] ?? point.answer
   const isTyped = field !== null && sameText(field.name, point.name)
-  const isComment = given !== undefined && given.comment !== null
-  const { on, comment = null } = given ?? {}
+  const comment = given?.comment ?? null
+  const before = beforeOf(point, givenAnswers(answers), isTyped ? field : null)
+  const pinned = { on: pointAsSeen(point), spot: pinnedAt(point, before, spot) }
 
   return {
     ...page,
-    field: isTyped ? { ...field, ...(spot ? { spot } : {}) } : field,
-    answers: isComment && on && spot ? { ...answers, [key]: { ...answers[key], comment, on, spot } } : answers,
+    field: isTyped ? { ...field, ...pinned } : field,
+    answers: comment === null ? answers : { ...answers, [key]: { ...answers[key], comment, ...pinned } },
   }
+}
+
+/** The place that the comment `had` on `point` leaves to the words typed over it, while the page shows the picture it is on. */
+function spotKept(point: Point | undefined, had: PointAnswer, isBefore: boolean): PointSpot | undefined {
+  const isInView = !point || isAnswerCurrent(point, had) || isBefore
+  if (!isInView) return undefined
+
+  return point ? (shownSpot(point, had) ?? undefined) : had.spot
 }
 
 type Shown = Omit<PointsPageUi, 'id'>
@@ -150,10 +162,9 @@ function pointsAfter(
       const point = pointCalled(e.name)
       const key = answerKey(shown.answers, e.name)
       const given = key === undefined ? undefined : shown.answers[key]
-      const on = point ? pointAsSeen(point) : given?.on
       const had = given ?? point?.answer
-      const isPlaceKept = !point || !had || isAnswerCurrent(point, had)
-      const spot = e.spot ?? (isPlaceKept ? had?.spot : undefined)
+      const on = point ? pointAsSeen(point) : had?.on
+      const spot = had && spotKept(point, had, page.isBefore)
       const field = on ? { name: point?.name ?? e.name, on, ...(spot ? { spot } : {}) } : null
       const opened = { ...shown, isBefore: page.isBefore, field }
 
