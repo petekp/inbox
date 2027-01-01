@@ -108,14 +108,13 @@ export function pressOn(
     }
   }
   if (isRepeatWhileOut(s, p, at, drawn)) return { ledger: s.ledger, lasts: {}, drop: [], effects: [] }
-  const ctx = { now: at, turnsStarted: s.presence.turnsStarted, localPressId }
+  const ctx = { now: at, turnsStarted: s.presence.turnsStarted, holdMs: drawn.settleWindowMs, localPressId }
   if (isPrPress(p)) {
     const pressed = applyPrPress(s.ledger, s.prViews, s.lastActions, p, { ...ctx, turns: s.presence })
     return 'stale' in pressed ? pressed : { ...pressed, ledger: withOwnPrsNewest({ ...s, ledger: pressed.ledger }) }
   }
   return applyRowPress(s, p, {
     ...ctx,
-    holdMs: drawn.settleWindowMs,
     sending: sendingIds(s.sent),
     sessionPrs: sessionPrs(s),
     answerMessage: texts.answerMessage,

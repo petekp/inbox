@@ -176,7 +176,9 @@ export async function releaseHeldSendEarly<S extends Session>(host: WakeHost<S>,
 function refusedHeld<S extends Session>(s: S, id: string, reason: string): S {
   const last = s.lastActions[id]
   if (last?.delivery?.state !== 'held') return s
-  const lastActions = { ...s.lastActions, [id]: { ...last, delivery: { state: 'failed' as const, reason } } }
+  const { turnsStarted } = s.presence
+  const refused = { ...last, turnsStarted, delivery: { state: 'failed' as const, reason } }
+  const lastActions = { ...s.lastActions, [id]: refused }
 
   return withPointsSettled({ ...reopenedOnRefusal(s, id, last.at), lastActions }, [id])
 }

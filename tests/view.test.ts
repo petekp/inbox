@@ -1,7 +1,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { actionLines, answersFitLine, drawnLists, rowKeyPlan, steppedIndex, tabUndos } from '../core/view/action-plan'
+import { actionLines, answersFitLine, drawnLists, rowKeyPlan, steppedIndex } from '../core/view/action-plan'
+import { tabUndos } from '../core/view/shown-undos'
 import { demoSession } from '../core/view/demo'
 import { emptySession } from '../core/view/session-files'
 import { closeItem } from '../core/domain/ledger-close'
@@ -72,10 +73,11 @@ test('a failing check whose name holds escapes draws without them, and the Fix p
   if (!drawn || !check) throw new Error('the view draws no check named unit tests')
   const presses = { lastActions: tainted.lastActions, turns: view.turns, now: AT }
   const fix = checkActions(drawn, check, presses).actions.find(a => a.press.action === 'check-fix')
-  if (!fix) throw new Error('the check has no Fix press')
+  if (!fix || fix.press.action === 'undo') throw new Error('the check has no Fix press')
   const result = applyPrPress(tainted.ledger, tainted.prViews, tainted.lastActions, fix.press, {
     now: AT,
     turnsStarted: 0,
+    holdMs: SETTLED_MS,
   })
 
   expect(result).not.toEqual({ stale: true })
@@ -285,7 +287,7 @@ test('the Undo the u key presses is the plan’s, so it follows a kept Undo', ()
     () => true,
     r => r,
   )
-  expect(tabUndos('needsYou', lists, [])).toEqual([{ press: { action: 'undo', id: 'd8' }, at: AT }])
+  expect(tabUndos('needsYou', lists, [], {}, AT)).toEqual([{ press: { action: 'undo', id: 'd8' }, at: AT }])
 })
 
 test('in every kind of open row, a primary action is the first action, and a task has none since its steps are shortcuts in no order', async () => {

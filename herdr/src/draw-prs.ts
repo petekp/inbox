@@ -74,7 +74,7 @@ type PrScreen = Pick<LookScreen, 'agent' | 'isSendHeld' | 'now'> & {
 export const outsideOf = (screen: Pick<LookScreen, 'isSendHeld'>): OutsideSession => ({ isSendHeld: screen.isSendHeld })
 
 /** What a PR's press does, which runs its open or refresh first. */
-function prDoes(pr: PrView | null, press: PrPress, kind: PressKind | null): Does {
+function prDoes(pr: PrView | null, press: PrAction['press'], kind: PressKind | null): Does {
   const effect = prPressEffect(pr, press)
 
   return { is: 'press', press, effects: effect ? [effect] : [], kind }

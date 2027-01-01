@@ -1,7 +1,7 @@
 import type { LastAction, Ledger, PrCheck, PrThread, PrView, PrViews, Session } from '../../types'
 import { withQueued } from './press-reducer'
 import type { Effect } from './press-reducer'
-import { localLast, pendingResult, recordPress } from './pressed'
+import { held, localLast, pendingResult, recordPress } from './pressed'
 import { pressesOf } from '../domain/kept-presses'
 import type { PrActionId } from '../domain/presses'
 import { checkKey, inPrOrder, prompts, rankOf, threadsOnYou } from '../domain/prs'
@@ -29,9 +29,11 @@ import type { PrLinks } from '../domain/pr-fetch'
 import { changedRankedPrs, RANK_AGAIN_LABEL } from './pr-order'
 import { fixAllSend, mergeOrderSend } from './pr-ask-press'
 import { needsOutOf, prMarkPresses } from './pr-hand-overs'
+import { cancelKey, isCancelOffered } from './held-cancel'
 import {
   again,
   commentEffect,
+  isMergeOffered,
   lastPressOf,
   logEffect,
   PR_FIX_LABELS,
@@ -156,8 +158,8 @@ export function checkActions(
 }
 
 /**
- * The branch's own PR has no Dismiss, since the PRs tab shows it while the branch has it. Merge shows only while the
- * block reads "Ready to merge", from a fresh read.
+ * The branch's own PR has no Dismiss, since the PRs tab shows it while the branch has it. `isMergeOffered` says
+ * when Merge shows. Cancel comes last, so no button moves as it comes and goes.
  */
 export function prBlockActions(
   pr: PrView,
@@ -168,10 +170,11 @@ export function prBlockActions(
   outside: OutsideSession | null = null,
 ): PrPlan {
   const row = prMarkPresses(pr, presses)
-  const isReadyShown = shownReadiness(pr, sync, isThreadSent, 'Claude')?.status === 'ready'
+  const retry = prRetryOf(row.sent, pr.ref, null)
+  const hasMerge = isMergeOffered(shownReadiness(pr, sync, isThreadSent, 'Claude'), row, retry)
   const waitingOn = threadsOnYou(pr, isThreadSent).length
   const moves: Omit<PlannedPrAction, 'emphasis'>[] = [
-    ...(isReadyShown
+    ...(hasMerge
       ? [
           {
             press: { action: 'pr-merge' as const, ref: pr.ref },
@@ -201,7 +204,7 @@ export function prBlockActions(
   ]
 
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.sent, pr.ref, null)),
+    ...retryAction(retry),
     ...moves.map((m, n): PlannedPrAction => ({ ...m, emphasis: n === 0 ? 'primary' : 'normal' })),
     {
       press: { action: 'pr-open', ref: pr.ref },
@@ -220,6 +223,7 @@ export function prBlockActions(
             emphasis: 'quiet' as const,
           },
         ]),
+    ...(row.last && isCancelOffered(row.last, presses.now) ? [cancelKey(prMarkId(pr.ref))] : []),
   ])
 
   return prPlan(row, actions, outside)
@@ -346,7 +350,7 @@ export function applyPrPress(
   prState: PrViews,
   lastActions: Record<string, LastAction>,
   p: PrPress,
-  ctx: { now: number; turnsStarted: number; localPressId?: string; turns?: PressState['turns'] },
+  ctx: { now: number; turnsStarted: number; holdMs: number; localPressId?: string; turns?: PressState['turns'] },
 ): Applied {
   const stale = { stale: true as const }
   const applied = (a: Partial<Exclude<Applied, { stale: true }>>): Applied => {
@@ -403,6 +407,10 @@ export function applyPrPress(
   const record = (rowId: string, kind: 'talk' | 'handoff' | 'mark', action: PrActionId, text: string) =>
     recordPress(kind, action, text, ctx, lastActions[rowId])
   const send = (text: string): Effect => ({ kind: 'send', text, by: null })
+  const hold = (lasts: Record<string, LastAction>, message: string): Applied => {
+    const holding = Object.entries(lasts).map(([id, last]) => [id, held(last, message, null, ctx, lastActions[id])])
+    return applied({ lasts: Object.fromEntries(holding) })
+  }
   const local = (rowIds: string[], text: string, effect: Effect): Applied => {
     const effects = [effect]
     const result = pendingResult(effects, ctx.now, ctx.localPressId)
@@ -479,10 +487,8 @@ export function applyPrPress(
     case 'pr-merge': {
       const isSent = threadSentIn(lastActions)
       if (!isReadyToMerge(pr, isSent)) return stale
-      return applied({
-        lasts: { [markId]: { ...record(markId, 'handoff', p.action, 'Merge'), needs: [mergeNeed(pr)] } },
-        effects: [send(prompts.merge(pr, readyText(pr, isSent)))],
-      })
+      const merge = { ...record(markId, 'handoff', p.action, 'Merge'), needs: [mergeNeed(pr)] }
+      return hold({ [markId]: merge }, prompts.merge(pr, readyText(pr, isSent)))
     }
     case 'pr-fix-all':
     case 'pr-merge-order':
@@ -496,7 +502,9 @@ export function applyPrPress(
         p.action === 'pr-fix-all'
           ? fixAllSend(pr, threadSentIn(lastActions), out, handOff)
           : mergeOrderSend({ action: p.action, ref: p.ref }, { ledger, views, lastActions }, handOff)
-      return sending ? applied({ lasts: sending.lasts, effects: [send(sending.text)] }) : stale
+      if (!sending) return stale
+      const { lasts, text } = sending
+      return p.action === 'pr-fix-all' ? applied({ lasts, effects: [send(text)] }) : hold(lasts, text)
     }
     case 'pr-open':
       return local([markId], openPrLabel(pr.ref), prPageEffect(pr))

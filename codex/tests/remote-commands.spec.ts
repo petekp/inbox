@@ -62,6 +62,25 @@ test('a companion Done on a task from an earlier turn applies with no message pe
   ])
 })
 
+test("a companion's Cancel takes back only the press it names, and names none from an older companion", async () => {
+  const cancelled = async (isNewerNamed: boolean | null) => {
+    const f = fixture()
+    f.host.settleWindowMs = 5000
+    await f.run({ ...f.command(), press: { action: 'type', id: 'i1', text: 'Use Node' } })
+    const at = f.state().lastActions.i1?.at ?? 0
+    const when =
+      isNewerNamed === null
+        ? {}
+        : { when: [{ kind: 'held-press' as const, row: 'i1', at: isNewerNamed ? at : at - 1 }] }
+    const { error, note } = await f.run({ ...f.command(), press: { action: 'undo', id: 'i1' }, ...when })
+    return [note === 'stale' || error !== null, f.state().lastActions.i1?.delivery?.state]
+  }
+
+  assert.deepEqual(await cancelled(true), [false, undefined])
+  assert.deepEqual(await cancelled(false), [true, 'held'])
+  assert.deepEqual(await cancelled(null), [false, undefined])
+})
+
 test('compacted history rejects an old command even when its row returns to its original state', async () => {
   const f = fixture()
   const first = f.command()

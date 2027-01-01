@@ -44,6 +44,10 @@ export function repliedAtTurnEnd(
   )
 }
 
+/** Whether a turn that began after `last` was pressed has ended, whatever became of its message. */
+export const isTurnDoneSince = ({ turnsStarted }: Pick<LastAction, 'turnsStarted'>, { turnsApplied }: Turns): boolean =>
+  turnsStarted === undefined || turnsApplied > turnsStarted
+
 export function isHandedOff(
   last: Pick<LastAction, 'kind' | 'turnsStarted' | 'delivery'> | undefined,
   turns: Turns,

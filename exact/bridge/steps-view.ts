@@ -9,6 +9,7 @@ import {
 } from '../../core/view/layout'
 import { deliveryLabel } from '../../core/view/rows'
 import { statusRowPads } from '../../core/view/status-gaps'
+import { isPrKeyPress } from '../../core/view/held-cancel'
 import { isPrLinePress, statusKeyPlan, toggleFold } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import { WAS_PREFIX } from '../../core/view/status-page'
@@ -117,7 +118,7 @@ type Placed = { spacing: StatusRow; line: Line; prs?: Line[] }
 
 /** `key` as a press on its PR's row, which `keys` holds the key of. */
 function prAction(key: StatusKey, keys: PrKeys): Line['actions'][number] {
-  const press = isPrLinePress(key.press) ? prLineKeyOf(keys, key.press) : null
+  const press = isPrKeyPress(key.press) ? prLineKeyOf(keys, key.press) : null
 
   return {
     ...statusAction(key),

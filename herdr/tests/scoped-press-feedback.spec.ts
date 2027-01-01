@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import type { Precondition } from '../../core/domain/preconditions'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { CANCEL_NAMES_PRESS, REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { demoSession } from '../../core/view/demo'
 import { HerdrProvider } from '../src/herdr-provider'
 import { GIVE_UP_MS } from '../src/out'
@@ -14,8 +15,9 @@ const MACHINE = 'box-2'
 const SESSION_ID = 's-remote'
 const KEY = `herdr:${MACHINE}:${SESSION_ID}`
 
-function remoteScope() {
+function remoteScope(remoteActions: readonly string[] = REMOTE_ACTIONS) {
   const clock = { now: start }
+  const written: string[] = []
   const session = demoSession(start, 'Claude')
   const question = session.ledger.items.find(i => i.kind === 'question' && i.options.length > 0)
   if (!question) throw new Error('expected the demo session to hold a question with options')
@@ -27,7 +29,7 @@ function remoteScope() {
         sessionId: SESSION_ID,
         terminal: 't1',
         writtenAt: start,
-        remoteActions: REMOTE_ACTIONS,
+        remoteActions,
       },
       session,
     ),
@@ -35,7 +37,10 @@ function remoteScope() {
   const io = {
     now: () => clock.now,
     random: () => 0.5,
-    write: async () => null,
+    write: async (_path: string, text: string) => {
+      written.push(text)
+      return null
+    },
     isGone: async () => false,
     claim: async () => true,
     wake: async () => undefined,
@@ -74,7 +79,7 @@ function remoteScope() {
     if (!session) throw new Error('The pressed session disappeared from Group')
     return session.asks.map(a => a.id)
   }
-  return { clock, provider, question, entry, asks }
+  return { clock, provider, question, entry, asks, written }
 }
 
 test('a Group press its host never takes ends at its give-up time while the session file stays unchanged', async () => {
@@ -125,4 +130,25 @@ test('an answer pressed in Group leaves its row at the press, and the row return
   await provider.refresh(NO_WAIT, true, clock.now)
   expect(entry().queue.outs).toHaveLength(0)
   expect(asks()).toContain(question.id)
+})
+
+test('a Cancel pressed in Group names the press it takes back only to a host that takes that check', async () => {
+  for (const isTaken of [false, true]) {
+    const { provider, question, entry, written } = remoteScope([
+      ...REMOTE_ACTIONS,
+      ...(isTaken ? [CANCEL_NAMES_PRESS] : []),
+    ])
+    await provider.refresh(NO_WAIT, false, start)
+    const held: Precondition = { kind: 'held-press', row: question.id, at: start - 1000 }
+    await provider.apply(
+      KEY,
+      { action: 'undo', id: question.id },
+      { homeKey: entry().homeKey, preconditions: [held], label: 'Cancel', uiPressId: 1, now: start },
+    )
+
+    expect(written).toHaveLength(1)
+    expect((JSON.parse(written[0] ?? '').when as Precondition[]).filter(c => c.kind === 'held-press')).toEqual(
+      isTaken ? [held] : [],
+    )
+  }
 })

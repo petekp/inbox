@@ -1,6 +1,6 @@
 import type { PrLine } from '../../core/view/pr-line'
 import { pressRowId } from '../../core/view/pr-press'
-import { isPrLinePress } from '../../core/view/status-keys'
+import { isPrKeyPress } from '../../core/view/held-cancel'
 import type { StatusKey } from '../../core/view/status-keys'
 import { isButtonOut, isFailedOpen, rowLineOf } from './out'
 import type { Out, RowLine } from './out'
@@ -18,7 +18,7 @@ export function prLineOut(pr: PrLine, { outs, lines }: PrPresses): PrLine {
   const { open, key } = pr
   const pressed = (k: StatusKey | null) => {
     const press = k?.press
-    if (press === undefined || !isPrLinePress(press)) return { isOut: false, line: null }
+    if (press === undefined || !isPrKeyPress(press)) return { isOut: false, line: null }
 
     return { isOut: isButtonOut(outs, press), line: lineOf(pressRowId(press)) }
   }

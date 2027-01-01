@@ -2,8 +2,8 @@ import type { LastAction, Session } from '../../types'
 import { isChoiceId } from '../domain/choices'
 import { isUnconfirmedSendRunning } from '../domain/last-actions'
 import type { FeedbackTone } from './feedback'
-import { UNDO_KEY } from './help'
-import { deliveryLabel, ROW_COPY } from './rows'
+import { cancelKey, isCancelOffered } from './held-cancel'
+import { deliveryLabel } from './rows'
 import { isHeldUnderHand } from './shown-absence'
 import type { NoteHolds } from './shown-absence'
 import type { StatusKey } from './status-keys'
@@ -29,15 +29,6 @@ const changeThis = (id: string): StatusKey => ({
   hotkey: 'c',
   kind: 'view',
   emphasis: 'normal',
-})
-
-/** Takes back the reply to choice `id` while its host holds it. */
-export const cancelReply = (id: string): StatusKey => ({
-  press: { action: 'undo', id },
-  label: ROW_COPY.cancel,
-  hotkey: UNDO_KEY,
-  kind: 'view',
-  emphasis: 'quiet',
 })
 
 const oneLine = (words: string) => words.replace(/\s+/g, ' ').trim()
@@ -90,8 +81,7 @@ export function choiceReply(
   if (isUnconfirmed)
     return { key: changeThis(id), result: { text: deliveryLabel('unconfirmed', words), tone: 'muted' } }
   const text = pending === null ? `✓ Sent: ${words}` : deliveryLabel(pending === 'held' ? 'sending' : pending, words)
-  const canCancel = last.delivery?.state === 'held' && (last.delivery.waitsForMessage || now < last.delivery.until)
-  if (canCancel) return { key: cancelReply(id), result: { text, tone: 'muted' } }
+  if (isCancelOffered(last, now)) return { key: cancelKey(id), result: { text, tone: 'muted' } }
   const endsAt = cancelEndsAt(last)
   // Its host has yet to send it, mark it as waiting or say why it failed, and the last two bring a button back.
   const isStillHeld = last.delivery?.state === 'held'

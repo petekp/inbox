@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cutLine } from '../../core/domain/text'
-import { cancelReply, CHOICE_FIELD } from '../../core/view/choice-reply'
+import { CHOICE_FIELD } from '../../core/view/choice-reply'
+import { cancelKey } from '../../core/view/held-cancel'
 import type { DecidedChoice } from '../../core/view/decided-line'
 import { ROW_COPY } from '../../core/view/rows'
 import { Icon } from './row-actions'
@@ -57,7 +58,7 @@ function ChoiceText({ id, text, isWhole }: { id: string; text: string; isWhole: 
 /** The button of an open choice. Cancel fades out once its time is over, and its space stays while `keepsKeySpace` says so. */
 function ChoiceKey({ id, reply }: Pick<DecidedChoice, 'id' | 'reply'>) {
   const { keepsKeySpace = false } = reply
-  const key = keepsKeySpace ? cancelReply(id) : reply.key
+  const key = keepsKeySpace ? cancelKey(id) : reply.key
 
   return key === null ? null : (
     <div class={keepsKeySpace ? 'decided-key spent' : 'decided-key'} inert={keepsKeySpace}>

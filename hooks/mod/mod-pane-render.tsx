@@ -1,9 +1,10 @@
 import type { Elements, RenderInput, RenderSurface, SiteScroll } from 'claude-code'
 
 import type { Tab } from '../../types'
-import { drawnLists, latestUndo, rowsIn, tabUndos } from '../../core/view/action-plan'
+import { drawnLists, rowsIn } from '../../core/view/action-plan'
+import { latestUndo, tabUndos } from '../../core/view/shown-undos'
 import { bannerOf, DEMO_NOTICE } from '../../core/view/banners'
-import { helpKeys, UNDO_KEY } from '../../core/view/help'
+import { helpKeys } from '../../core/view/help'
 import { setDemo } from './mod-demo'
 import { drawnOf, drawnReads, later } from './mod-drawn'
 import { closeField, endFieldLeaves } from './mod-pane-input'
@@ -30,7 +31,7 @@ import {
   openedField,
   openFields,
   paneHasKeys,
-  undoKey,
+  withUndoKey,
 } from '../pane/pane-keys'
 import { panePrRows } from '../pane/pane-pr-rows'
 import { panePrBlocks } from '../pane/pane-prs'
@@ -348,21 +349,20 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const selectedRow = isStatusShown || isHelpShown ? undefined : rows[tab][at]
   const selectedActions = selectedRow && !view.collapsed.includes(selectedRow.id) ? rowActions(selectedRow) : null
   const statusRowKeys = statusKeyRow && !isHelpShown ? statusKeys(statusKeyRow) : []
-  const rowKeys = [
-    ...statusRowKeys,
-    ...(selectedActions
-      ? [...selectedActions.options, ...selectedActions.results, ...selectedActions.keys, ...selectedActions.more]
-      : closeKeysWithoutRow(statusRowKeys)),
-    ...(tab === 'prs' && !isHelpShown ? [...prOrderKeys, ...prClearKeys] : []),
-    // The goal's Undo takes the undo key on the Status, where no list row closes.
-    ...(statusRowKeys.some(k => k.hotkey === UNDO_KEY)
-      ? []
-      : [
-          undoKey(isListShown ? latestUndo(tabUndos(tab, lists, shownPrs)) : null, async () => {
-            await m.sendUi([{ type: 'undo-key' }])
-          }),
-        ]),
-  ]
+  const lastUndo = isListShown ? latestUndo(tabUndos(tab, lists, shownPrs, lastActions, now)) : null
+  const rowKeys = withUndoKey(
+    [
+      ...statusRowKeys,
+      ...(selectedActions
+        ? [...selectedActions.options, ...selectedActions.results, ...selectedActions.keys, ...selectedActions.more]
+        : closeKeysWithoutRow(statusRowKeys)),
+      ...(tab === 'prs' && !isHelpShown ? [...prOrderKeys, ...prClearKeys] : []),
+    ],
+    lastUndo,
+    async () => {
+      await m.sendUi([{ type: 'undo-key' }])
+    },
+  )
 
   const noteStatus = (scroll: SiteScroll, at: number) => {
     const tops = statusTops()
