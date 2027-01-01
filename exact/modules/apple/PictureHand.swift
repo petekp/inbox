@@ -55,7 +55,7 @@ extension DeckView: UIGestureRecognizerDelegate {
         pager.addGestureRecognizer(tap)
 
         takeHold()
-        if Self.takesPins { tap.require(toFail: holdPress) }
+        tap.require(toFail: holdPress)
 
         edgeDrag.addTarget(self, action: #selector(dragged))
         edgeDrag.edges = .left
