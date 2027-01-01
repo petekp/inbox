@@ -102,6 +102,19 @@ test('a met goal keeps its name and its block while suggestions come and go besi
   expect(goals[2]).toEqual(goals[0] ?? [])
 })
 
+test('a met goal keeps its block until another goal, or none, takes its place', () => {
+  const met = { ...goal('Ship it'), statusMark: '✓' }
+  const none = page({ statusTitle: 'No goal yet.' })
+  let drawn: ReturnType<typeof drawGoals> | undefined
+  const blocks = [goal('Ship it'), met, none, none, met].map(next => {
+    drawn = drawGoals(drawn, next)
+    return drawn.page.statusGoalId
+  })
+  expect(blocks[1]).toBe(blocks[0] ?? '')
+  expect(blocks[3]).toBe(blocks[2] ?? '')
+  expect(new Set(blocks).size).toBe(3)
+})
+
 test('a suggestion keeps its block when a met goal that shares a step with it leaves', () => {
   const lead = suggested('Fix the bar')
   const both = drawGoals(undefined, { ...goal('Ship it'), statusSuggested: lead.statusSuggested })
