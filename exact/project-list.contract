@@ -136,7 +136,7 @@ component ListedProject
         for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id
           // The panel starts its text a mark's column in, where an icon is wider.
           column padding=`0 16px 6px ${16 + projectText() - 24}px` position="relative" -exact-exit-animation=rowExit(reduced)
-            RowPanel(panel=panelOf(r, replyRow), opening=isOpening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+            RowPanel(panel=panelOf(r, replyRow), opening=isOpening, waits=waits, retryArriving=false, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.id), replyArriving=replyArriving, replyTab=tab, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
       // This box holds a leaving result in place when the question above it opens.
       column position="relative" -exact-layout-transition=(isOpen ? rowLayout(reduced, holds) : "none")
         for r in resultRows key=`result ${r.id}`
@@ -145,7 +145,7 @@ component ListedProject
               ResultText(line=listedResult(r, refusalOn(refusals, r.id), pointsSendingOn(rowPoints, r.id), isOpen), color=(hasListedFailed(r, refusalOn(refusals, r.id), pointsSendingOn(rowPoints, r.id)) ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
             if r.state == "settled" and r.shownActions.length > 0
               column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree) padding-left=resultWords(r.feedback) padding-top=undoGap() padding-bottom=undoRoom()
-                RowActions(item=r, optionsShown=false, reduced=reduced, holds=holds, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+                RowActions(item=r, optionsShown=false, reduced=reduced, holds=holds, retryArriving=false, waits=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
   action pressLead(event: MouseEvent)
     match first(presses)
       case some(item)
