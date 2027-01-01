@@ -145,6 +145,7 @@ const INPUT_CHANGES: Changes<Compared> = {
     isHeld: true,
     rows: [{ id: ROW, sessionKey: WORKER }],
     stops: [ROW],
+    isUnderMessage: false,
   }),
   putAway: putAway => ({ ...putAway, canSave: !putAway.canSave }),
   listUse: use => ({ ...use, quietAt: NOW + 1 }),

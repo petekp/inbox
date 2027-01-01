@@ -29311,7 +29311,8 @@ function toSummaryRowFeedback(row, view, s, now) {
     text: cutStatusText(feedbackText(f, "herdr", row.otherMachine?.name ?? null)),
     tone: feedbackTone(f),
     ...isExplaining ? { isExplaining: true } : {},
-    ...explained ? { explained: true } : {}
+    ...explained ? { explained: true } : {},
+    ...hasAge(f) ? { at: f.at } : {}
   };
 }
 var MAX_OPTION_NOTE = 400;

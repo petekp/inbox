@@ -72,6 +72,43 @@ function save(a: Agent, session: Session, remoteActions = REMOTE_ACTIONS as read
   )
 }
 
+const agesOn = (panel: Panel, rowIds: readonly string[]) => {
+  paintPage(panel)
+  return rowIds
+    .map(id => panel.panel.blocks.find(b => b.kind === 'row' && `row ${b.id}` === id))
+    .map(b => b?.kind === 'row' && b.age)
+}
+
+test('a row whose press got a reply shows the age of that press on its own page, on its supervisor’s page and on All', async () => {
+  const demo = demoSession(now(), AGENT)
+  const at = now() - 2 * 60_000
+  const press = {
+    kind: 'talk' as const,
+    text: 'Explain',
+    action: 'explain',
+    at,
+    turnsStarted: 1,
+    repliedAt: at + 1_000,
+  }
+  const quiet = { ...demo, ledger: { ...demo.ledger, items: [], findings: [] }, lastActions: {} }
+  const panel = await openedOn(WORKER)
+  for (const a of [LEAD, HERE, SAME_ID]) save(a, quiet)
+  save(WORKER, { ...demo, lastActions: { d11: press, d21: press } })
+  await reread(panel)
+  panel.run([{ type: 'show-tab', tab: 'needsYou' }])
+  expect(agesOn(panel, [pageRow('d11')])).toEqual(['2m'])
+  panel.run([{ type: 'show-tab', tab: 'findings' }])
+  expect(agesOn(panel, [pageRow('d21')])).toEqual(['2m'])
+
+  await goTo(panel, LEAD)
+  panel.run([{ type: 'show-tab', tab: 'needsYou' }])
+  expect(agesOn(panel, [scopedRow(WORKER, 'd11')])).toEqual(['2m'])
+  panel.run([{ type: 'show-tab', tab: 'findings' }])
+  expect(agesOn(panel, [scopedRow(WORKER, 'd21')])).toEqual(['2m'])
+  toAll(panel)
+  expect(agesOn(panel, [scopedRow(WORKER, 'd11')])).toEqual(['2m'])
+})
+
 const idsOn = (panel: Panel) => allOf(paintPage(panel)).flatMap(n => (n.id ? [n.id] : []))
 const textOn = (panel: Panel, root = paintPage(panel)) => allOf(root).flatMap(n => (n.text ? [n.text] : []))
 const sendOn = (panel: Panel) => {

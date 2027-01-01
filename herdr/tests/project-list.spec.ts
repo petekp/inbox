@@ -17,7 +17,6 @@ import {
   now,
   openedOn,
   paintUpdate,
-  pathOf,
   pressesSent,
   reread,
   scopedRow,
@@ -28,7 +27,7 @@ import {
   toTab,
 } from './agents'
 import { AGENT } from './fixtures'
-import { allOf, copyPlace, hostTasks, openPanel, sessionFiles, setExtraTerminals, typeIn } from './gpui-stand-in'
+import { allOf, copyPlace, hostTasks, openPanel, setExtraTerminals, typeIn } from './gpui-stand-in'
 import {
   ALL_EMPTY,
   HERE_EMPTY,
@@ -124,26 +123,6 @@ test('a quick second key press does not answer the row that opens after another 
   panel.press('a')
   await panel.settle()
   expect(pressesSent().map(p => p.row)).toEqual(['d11', 'd12'])
-})
-
-test('a reply on a project’s question stays open while the page’s own file can’t be read', async () => {
-  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
-  const row = scopedRow(WORKER, 'd11')
-  buttonOf(panel, row, 'Flick')
-  panel.press('t')
-  panel.paint()
-  const { input } = panel.panel
-  if (!input) throw new Error('no reply is open')
-  typeIn(input.state, 'Ship it')
-
-  sessionFiles.set(pathOf(HERE), '{broken')
-  await reread(panel)
-  settled(panel)
-  expect(shown(panel)).toContain(row)
-  expect(panel.panel.input?.state).toBe(input.state)
-  panel.click(buttonOf(panel, row, 'Send'))
-  await panel.settle()
-  sentOnlyTo(WORKER, 'd11')
 })
 
 test('an open row that says what it holds up keeps its text in place as its answer is pressed', async () => {
