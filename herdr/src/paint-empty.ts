@@ -7,7 +7,7 @@ import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { underId } from './under-line'
 import type { Block } from './blocks'
-import { CONTROL_GAP, END_SPACE, INSIDE_GAP, MARK_W, TEXT, TEXT_PILL_PAD_X, colorOf } from './paint-theme'
+import { CONTROL_GAP, END_SPACE, INSIDE_GAP, TEXT, TEXT_PILL_PAD_X, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
@@ -32,11 +32,11 @@ export function emptyEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
     .items_center()
     .justify_center()
     .min_h(height === undefined ? least : 0)
-    .p(END_SPACE)
+    .py(END_SPACE)
     .child(
       fitEl(key, p, emptyContentEl(b, p, isInert))
         .w_full()
-        .max_w(EMPTY_STATE_MAX_WIDTH_PT + 2 * TEXT_PILL_PAD_X),
+        .max_w(EMPTY_STATE_MAX_WIDTH_PT + 2 * END_SPACE),
     )
 }
 
@@ -105,15 +105,13 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
 
 /**
  * The title, whose `titleEnd` fades as it goes while its room closes, so the words before it glide to the new centre with
- * the area they stand in. Each word is an element of its own, so a narrow pane breaks the line between any two.
+ * the area they stand in. Each word is an element of its own, so a narrow pane breaks the line between two words, and
+ * inside one only where the word alone is wider than the pane.
  */
-function titleEl({ id, empty, titleEnd }: Extract<Block, { kind: 'empty' }>, p: Paint): Element {
+function titleEl({ id, empty, titleEnd, titleMark }: Extract<Block, { kind: 'empty' }>, p: Paint): Element {
   const key = `title end ${id}`
   const width = p.heights.widthOf(key)
-  const isShown = titleEnd !== ''
-  const title = div().min_w(0).text_center().whitespace_normal().child(empty.title)
-  if (!isShown && width === undefined) return title
-  const fade = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: p.now }
+  const hasEnd = titleEnd !== '' || width !== undefined
   const words = empty.title.split(/(?= )/)
 
   return h_flex()
@@ -121,50 +119,51 @@ function titleEl({ id, empty, titleEnd }: Extract<Block, { kind: 'empty' }>, p: 
     .flex_wrap()
     .justify_center()
     .relative()
-    .children(words.map(word => div().flex_none().child(word)))
-    .child(widthCopyEl(`${key} copy`, key, TITLE_END, p))
-    .child(
-      div()
-        .id(`${key} box`)
-        .flex_none()
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .spring('width', HEIGHT_SPRING)
-        .when(width !== undefined, e => e.w(isShown ? (width ?? 0) : 0))
-        .child(fadeEl(div().id(key).child(TITLE_END), key, isShown ? 1 : 0, fade, p)),
+    .children(words.map(word => div().min_w(0).whitespace_normal().child(word)))
+    .when(hasEnd, e =>
+      e.child(widthCopyEl(`${key} copy`, key, TITLE_END, p)).child(titleEndEl(key, titleEnd !== '', width, p)),
     )
+    .when(titleMark !== undefined, e => e.child(titleMarkEl(titleMark?.isRunning === true, p)))
+}
+
+/** The title's end, whose room springs shut as its words fade. */
+function titleEndEl(key: string, isShown: boolean, width: number | undefined, p: Paint): Element {
+  const fade = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: p.now }
+
+  return div()
+    .id(`${key} box`)
+    .flex_none()
+    .overflow_hidden()
+    .whitespace_nowrap()
+    .spring('width', HEIGHT_SPRING)
+    .when(width !== undefined, e => e.w(isShown ? (width ?? 0) : 0))
+    .child(fadeEl(div().id(key).child(TITLE_END), key, isShown ? 1 : 0, fade, p))
 }
 
 /**
- * The title with the running mark after it while the inbox checks the asks. Equal growing room on each side keeps the
- * title at the centre, and the room after it never narrows below the mark. Where the pane is too narrow for both, the
- * room before the title gives way first, so the title moves left before it wraps and the mark stays in view. The gap
- * before the mark sits inside its room, since padding on a growing box would widen that side.
+ * The running mark after the title's last word while the inbox checks the asks. It hangs from a slot with no width, so
+ * the title's words alone stand at the centre. `END_SPACE` beside the widest title leaves the mark its room.
  */
-function titleWithMarkEl(title: Element, isRunning: boolean, p: Paint): Element {
+function titleMarkEl(isRunning: boolean, p: Paint): Element {
   const mark = { text: isRunning ? RUNNING_MARK : '', tone: null, isRunning }
 
-  return h_flex()
-    .w_full()
-    .child(div().flex_1().min_w(0))
-    .child(title)
-    .child(
-      div()
-        .flex_1()
-        .min_w(CONTROL_GAP + MARK_W)
-        .child(div().pl(CONTROL_GAP).child(markEl(mark, p.t))),
-    )
+  return div()
+    .flex_none()
+    .relative()
+    .w(0)
+    .h(EMPTY_TITLE.linePt)
+    .child(div().absolute().top(0).left(CONTROL_GAP).child(markEl(mark, p.t)))
 }
 
 function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { empty, under } = b
-  const title = titleEl(b, p)
   const centred = (text: string, color = t.foreground) =>
     div().text_center().whitespace_normal().text_color(color).child(text)
 
   return v_flex()
     .w_full()
+    .px(END_SPACE - TEXT_PILL_PAD_X)
     .items_center()
     .gap(INSIDE_GAP)
     .child(
@@ -174,7 +173,7 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
         .line_height(`${EMPTY_TITLE.linePt}px`)
         .font_weight(EMPTY_TITLE.weight)
         .text_color(t.foreground)
-        .child(b.titleMark ? titleWithMarkEl(title, b.titleMark.isRunning, p) : h_flex().justify_center().child(title)),
+        .child(h_flex().w_full().justify_center().child(titleEl(b, p))),
     )
     .when(empty.hint !== null, e => e.child(centred(empty.hint ?? '', t.muted)))
     .when(under?.text != null, e => e.child(centred(under?.text ?? '').pt(CONTROL_GAP)))
