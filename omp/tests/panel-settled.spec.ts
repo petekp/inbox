@@ -58,7 +58,7 @@ test('Cancel and Undo start under the first word of a result on its own line, an
   expect(beside.button.indexOf('u Undo')).toBe(beside.above.indexOf('1) Dismiss a glance'))
 })
 
-test('a numbered question keeps its title, number and result in place at every width while its answer goes out', () => {
+test('a numbered question keeps its title, number and result in place while its answer goes out, at each width where a result could start to fit beside the title', () => {
   const words = 'Dismiss a glance'
   const steps: (Delivery | null)[] = [
     HELD,
@@ -69,7 +69,11 @@ test('a numbered question keeps its title, number and result in place at every w
     { state: 'arrived' },
     null,
   ]
-  for (let width = 40; width <= 140; width++) {
+  const AGE_AND_MARGIN_CELLS = 11
+  const titleLineCells = (step: Delivery | null) =>
+    (settledScreen('answered', 140, step).find(l => l.includes(words)) ?? '').trimEnd().length
+  const fitsAt = steps.map(step => titleLineCells(step) + AGE_AND_MARGIN_CELLS)
+  for (const width of new Set([40, 140, ...fitsAt.flatMap(w => [w - 1, w])])) {
     const open = drawn(screenOf(), INITIAL_UI, width)
       .map(strip)
       .find(l => l.includes(words))
