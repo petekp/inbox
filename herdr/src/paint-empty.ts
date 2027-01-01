@@ -119,7 +119,7 @@ function titleEl({ id, empty, titleEnd, titleMark }: Extract<Block, { kind: 'emp
     .flex_wrap()
     .justify_center()
     .relative()
-    .children(words.map(word => div().min_w(0).whitespace_normal().child(word)))
+    .children(words.map(word => div().min_w(0).text_center().whitespace_normal().child(word)))
     .when(hasEnd, e =>
       e.child(widthCopyEl(`${key} copy`, key, TITLE_END, p)).child(titleEndEl(key, titleEnd !== '', width, p)),
     )

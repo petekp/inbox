@@ -112,7 +112,7 @@ test('an Open step shows a file macOS would run in Finder, opens any other file,
   assert.equal(moved.result.structuredContent.error, null)
   assert.deepEqual(await visibleResult(), {
     state: 'failed',
-    parts: [{ kind: 'open', name: 'moved.md', isCommand: false, error: 'it no longer exists' }],
+    parts: [{ kind: 'open', name: 'moved.md', isCommand: false, error: 'it is not on this computer' }],
     at: 100,
   })
   assert.equal(opened().length, 2)
