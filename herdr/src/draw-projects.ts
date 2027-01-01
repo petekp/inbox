@@ -5,6 +5,7 @@ import {
   type ProjectGoal,
   type ProjectRow,
 } from '../../core/view/projects-page'
+import { summaryAgeAt } from '../../core/view/feedback'
 import { isOpenRow } from '../../core/view/scoped-cards'
 import { button, type Block, type Button, type TreeStroke } from './blocks'
 import { addReplyTarget } from './draw-ask-groups'
@@ -108,7 +109,7 @@ function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
     actions: o.actions,
     entry,
     opens: row.sessionKey,
-    age: o.clock.ageOf(row.ask.at),
+    age: o.clock.ageOf(summaryAgeAt(row.ask)),
     card: { source: under, isOwn: row.sessionKey === g.sessionKey },
     context: null,
   })

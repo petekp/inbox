@@ -288,6 +288,10 @@ export function rowAgeAt<T>(last: Feedback | null, arrivedAt: T): number | T {
   return last && hasAge(last) ? last.at : arrivedAt
 }
 
+/** `rowAgeAt` for a row of a session's summary. */
+export const summaryAgeAt = (row: { at: number; feedback?: { at?: number } | null }): number =>
+  row.feedback?.at ?? row.at
+
 export function isPressOut(f: Feedback | null): boolean {
   return (
     f?.is === 'working' ||

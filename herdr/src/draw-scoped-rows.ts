@@ -1,6 +1,7 @@
 import type { LocalResult } from '../../types'
 import { prNumberText, prPageOf } from '../../core/domain/forge'
 import type { SessionKey } from '../../core/domain/session-tree'
+import { summaryAgeAt } from '../../core/view/feedback'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { ROW_COPY } from '../../core/view/rows'
 import { rowFrom } from '../../core/view/scoped-from'
@@ -75,7 +76,7 @@ export function findingRowBlock(
     depth: 0,
     mark: { text: mark, tone, isRunning: false },
     title: row.finding.title,
-    age: clock.ageOf(row.finding.at),
+    age: clock.ageOf(summaryAgeAt(row.finding)),
     opens: row.sessionKey,
     feedback: rowFeedbackOf(blockId, row.finding.id, entry, ui.pressErrors, undefined, row.finding.feedback),
     settled: null,

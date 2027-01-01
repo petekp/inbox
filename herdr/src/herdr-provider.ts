@@ -8,7 +8,7 @@ import {
   type SessionSummary,
 } from '../../core/domain/session-tree'
 import { agentNameOfApp } from '../../core/domain/client-features'
-import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { agentsPerTab, HOME_LABEL, ownPlaceOf, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import {
   addressesOf,
   domainCoordinatorFinder,
@@ -190,7 +190,7 @@ export class HerdrProvider {
       const name = herdrSessionTitle({
         explicitTitle: t.labels?.['inbox.title'],
         tabName: t.tabName,
-        where: t.labels?.['where'],
+        where: ownPlaceOf(t.labels),
         title: t.title,
         name: t.name,
         programName: t.program?.name,

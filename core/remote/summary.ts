@@ -23,7 +23,7 @@ import { clipLabel, drawableText } from '../domain/text'
 import { resumeOf, stopText } from '../view/banners'
 import { takesRemoteResume } from './remote-actions'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
-import { feedbackText, feedbackTone, isWithAgent } from '../view/feedback'
+import { feedbackText, feedbackTone, hasAge, isWithAgent } from '../view/feedback'
 import { askedPrs, needsYouRows } from '../view/needs-you'
 import { isWholePrSend } from '../view/pr-press'
 import { threadSentIn } from '../view/pr-rows'
@@ -89,6 +89,7 @@ function toSummaryRowFeedback(row: RowView, view: SessionView, s: Session, now: 
     tone: feedbackTone(f),
     ...(isExplaining ? { isExplaining: true } : {}),
     ...(explained ? { explained: true } : {}),
+    ...(hasAge(f) ? { at: f.at } : {}),
   }
 }
 

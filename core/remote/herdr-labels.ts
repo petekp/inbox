@@ -4,6 +4,13 @@ import { isSessionFile } from '../view/session-files'
 export const SESSION_LABEL = 'inbox.session'
 
 /**
+ * The space and tab of a terminal, as its `where` label gives them. None for a terminal with no tab of its own, whose
+ * `where` is that of the terminal that started it.
+ */
+export const ownPlaceOf = (labels: Readonly<Record<string, string | undefined>> | null | undefined) =>
+  labels?.['herdr.tab'] ? labels.where : undefined
+
+/**
  * How many terminals in each Herdr tab, keyed by the `herdr.tab` label, run an agent: a session, which carries a valid
  * `SESSION_LABEL`, or an agent without the inbox, as `runsAgent` reads it from the look's own terminal data. A shell
  * split is neither, so it never makes a tab shared.

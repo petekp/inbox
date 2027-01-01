@@ -48,6 +48,17 @@ test.each([
   expect(wordsOn(panel).join(' ')).not.toContain(WORKER.id)
 })
 
+test('a helper with no tab of its own goes by its own title, not by the tab of the session that started it', async () => {
+  const panel = await openedOn(LEAD)
+  const inTabOfLead = { [SESSION_LABEL]: WORKER.id, [HOME_LABEL]: WORKER.home, where: 'visor / lead' }
+  const helper = { ...untitled, parent: LEAD.address, labels: inTabOfLead, title: 'Pinch to zoom' }
+  setExtraTerminals([terminalOf(LEAD), helper])
+  await goTo(panel, WORKER)
+  expect(titleOf(panel)).toBe('Pinch to zoom')
+  toAll(panel)
+  expect(wordsOn(panel)).toContain('Pinch to zoom')
+})
+
 test("a session with no name goes by its folder on its coordinator's page", async () => {
   const panel = await openedOn(LEAD)
   const under = { ...labels, 'fleet.role': 'coordinator', 'fleet.parent': keyOf(LEAD) }
