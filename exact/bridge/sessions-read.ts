@@ -12,8 +12,8 @@ const FRESH_MS = 5_000
 /** For this long after a press its session can still change, so the next reads follow closely. */
 const PRESS_SETTLES_MS = 15_000
 const FRESH_AFTER_PRESS_MS = 1_000
-/** The longest a page waits for a read after a press, so a computer that can't be reached holds it up no longer. */
-const PRESS_READ_WAIT_MS = 300
+/** The longest a page waits for a read, so a computer that can't be reached holds it up no longer. */
+const READ_WAIT_MS = 300
 /** A read this old shows no page, since its list would change under the person a moment later. */
 const TOO_OLD_MS = 60_000
 
@@ -46,10 +46,12 @@ function startRead(listed: () => Promise<ListedSessions>): Promise<void> {
   return end
 }
 
+const waitAMoment = (read: Promise<void>): Promise<void> => Promise.race([read, Bun.sleep(READ_WAIT_MS)])
+
 /** Waits a moment for the next read while a press can still change its session, so the page shows what the press did. */
 export async function readAfterPress(listed: () => Promise<ListedSessions>): Promise<void> {
   if (Date.now() - pressedAt >= PRESS_SETTLES_MS) return
-  await Promise.race([running?.end ?? startRead(listed), Bun.sleep(PRESS_READ_WAIT_MS)])
+  await waitAMoment(running?.end ?? startRead(listed))
 }
 
 /**
@@ -71,8 +73,15 @@ export function ownKeyIn({ summaries, idOfSessionKey }: SessionsRead, ownId: str
   return summaries.find(s => idOfSessionKey(s.sessionKey) === ownId)?.sessionKey ?? null
 }
 
-/** The sessions the asks of the session a client opens by `ownId` can name, or null when it is not listed. */
-export function namedFromSession(ownId: string, listed: () => Promise<ListedSessions>): NamedFrom | null {
+/**
+ * The sessions the asks of the session a client opens by `ownId` can name, or null when it is not listed. With no read to
+ * show, it waits a moment for one, so the row's first button does not change just after the page opens.
+ */
+export async function namedFromSession(
+  ownId: string,
+  listed: () => Promise<ListedSessions>,
+): Promise<NamedFrom | null> {
+  if (latestSessions(listed) === null && running) await waitAMoment(running.end)
   const read = latestSessions(listed)
   const ownKey = read && ownKeyIn(read, ownId)
   if (!read || ownKey === null) return null

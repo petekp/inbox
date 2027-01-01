@@ -39,7 +39,7 @@ import type { Result } from '../app.contract'
 /** What a page reads of the person's other sessions, each only while it draws something from it. */
 export type OtherSessions = ProjectSource & {
   /** For an open ask that reads as naming one. Null while the sessions are not read. */
-  readNamed: () => NamedFrom | null
+  readNamed: () => Promise<NamedFrom | null>
 }
 
 type ProjectionSource = {
@@ -140,7 +140,7 @@ export async function projectInbox(
     collapsedView.offer,
     source.agent,
     source.isSendHeld === true,
-    namesAnother ? (source.others?.readNamed() ?? null) : null,
+    namesAnother ? ((await source.others?.readNamed()) ?? null) : null,
   )
   const { points, pointFiles } = projectPoints({
     state,
