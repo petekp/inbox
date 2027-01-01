@@ -73,7 +73,7 @@ export function projectResult(input: ResultInput): StatusResult[] {
     {
       id: GOAL_RESULT_ID,
       version,
-      picture: picture && pictureKey !== '' ? pointFileName(pictureKey, picture.path) : '',
+      picture: picture && pictureKey !== '' ? pointFileName(pictureKey, picture.path).slice(1) : '',
       wide: fit?.picture.width ?? 0,
       tall: fit?.picture.height ?? 0,
       boxWide: fit?.box.width ?? 0,

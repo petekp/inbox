@@ -75,7 +75,7 @@ test('a page on the session’s computer opens there, and a device opens its pic
   expect(targets).toEqual([PICTURE.path])
   expect(files).toEqual([PICTURE.path])
   expect(allowed.get(result?.hostKey ?? '')).toMatchObject({ press: { action: 'open-result' }, disabled: false })
-  expect(result?.picture).toMatch(/^\/[a-f0-9]{64}\.png$/)
+  expect(result?.picture).toMatch(/^[a-f0-9]{64}\.png$/)
 })
 
 test('a public address opens as it is on every device', async () => {
