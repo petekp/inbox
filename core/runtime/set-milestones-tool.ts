@@ -15,7 +15,7 @@ import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 export function milestonesDescription(host: Host): string {
   return `Set this session's goal and its milestones, in order, as the user sees them in ${host.statusIn}. Call it when the user asks to set or change the goal, the milestones or the phases shown there, and when they approve a plan with phases: send one milestone for each phase, in that turn. Do not call it for the steps of your own work, or to report progress, since the inbox marks each milestone as the work goes. Each call sends the whole list. To rename, add, reorder or drop milestones later, send the list again with the ids from the last answer, so each one keeps its state and its work. The answer lists what the user sees now. In a session that coordinates others, it sets that session's own goal.
 
-Call it also when you finish something the user can open, such as a page, an app or a file, whoever set the goal: give open, and picture when you have a screenshot, and leave goal and milestones out. Once the goal is met, the user sees the picture under it, and one press opens a page or a file, or shows an app, a program or a folder in Finder. Call it again when its address changes.`
+Call it also when you finish something the user can open, such as a page, an app or a file, whoever set the goal, and also when none is set yet: give open, and picture when you have a screenshot, and leave goal and milestones out. Once the goal is met, the user sees the picture under it, and one press opens a page or a file, or shows an app, a program or a folder in Finder. Call it again when its address changes.`
 }
 
 /** What a subagent's call reads. It changes nothing, since a subagent knows only its own part of the plan. */
