@@ -31,6 +31,7 @@ const ANSWER: RowPress = { action: 'answer', id: 'i1', option: 'Yes' }
 
 const REFUSED = 'Codex is not running'
 const NEWER_GOES = 'This Cancel was for an earlier press, so the newer one still goes.'
+const NEWER_STAYS = 'This Undo was for an earlier press, so the newer one still goes.'
 const PROMPT = { text: 'Go on', isPress: false, isOpen: false }
 
 async function pressed(p: RowPress, before: Record<string, LastAction> = {}, isRefused = false) {
@@ -90,6 +91,23 @@ test('a Cancel takes back only the press it was drawn for, also when a newer one
   expect([error, note, held]).toEqual([NEWER_GOES, null, 'held'])
   expect(sent).toHaveLength(1)
   expect(sent[0]).toContain('Use Bun')
+})
+
+test('an Undo drawn before a newer reply leaves it held and says why, and one from a host that names no held press takes it back', async () => {
+  const dismiss: RowPress = { action: 'dismiss', id: 'i1' }
+  for (const isOlderHost of [false, true]) {
+    const { host, clock } = await pressed(dismiss)
+    const drawn = sessionView(await host.read(), T0 + 10, SETTLED_MS, { ...NO_HOLDS, shownSince: T0 - 9000 })
+    const { held: _held, ...older } = drawn.drawnVersions
+    const when = drawnPreconditions(isOlderHost ? { drawnVersions: older } : drawn, CANCEL)
+    clock.now += 1000
+    await press(host, CANCEL, false, NO_HOLDS)
+    await press(host, REPLY, false, NO_HOLDS)
+    const { error } = await press(host, CANCEL, false, NO_HOLDS, undefined, when)
+    const held = (await host.read()).lastActions.i1?.delivery?.state
+
+    expect([error, held]).toEqual(isOlderHost ? [null, undefined] : [NEWER_STAYS, 'held'])
+  }
 })
 
 test('a Cancel that comes after the reply or Fix left says it was sent', async () => {

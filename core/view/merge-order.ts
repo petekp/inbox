@@ -1,6 +1,6 @@
 // The agent's merge order, as far as it still stands: which pull requests are left of it, and what holds each one up.
 
-import type { PrAsk, Session } from '../../types'
+import type { LastAction, Ledger, PrAsk, PrViews, Session } from '../../types'
 import { capitalized } from '../domain/press-labels'
 import { prName } from '../domain/forge'
 import { dismissal, ownOpenPrs, prCloseOf, trackedPrRefs } from './pr-views'
@@ -10,13 +10,20 @@ type OrderSession = Pick<Session, 'ledger' | 'prViews' | 'lastActions'>
 export type OrderHold = NonNullable<PrAsk['holds']>[string]
 type Standing = { ref: string; hold: OrderHold | null }
 
-function hasEnded({ prViews, lastActions }: OrderSession, ref: string): boolean {
-  const view = prViews.views[ref]
+function hasEnded(views: PrViews['views'], lastActions: Record<string, LastAction>, ref: string): boolean {
+  const view = views[ref]
   if (view) return view.state !== 'OPEN'
   const mark = dismissal(lastActions, ref)
 
   return mark !== null && prCloseOf(mark).how !== 'dismissed'
 }
+
+/** The next pull request of the agent's order to merge, or null when none is left. */
+export const nextInOrder = (
+  { prOrder }: Pick<Ledger, 'prOrder'>,
+  views: PrViews['views'],
+  lastActions: Record<string, LastAction>,
+): string | null => prOrder?.refs.find(ref => !hasEnded(views, lastActions, ref)) ?? null
 
 /**
  * What is left of the agent's merge order, in order. Only a merged or closed pull request leaves it. One the person
@@ -36,7 +43,8 @@ export function standingOrder(s: OrderSession): Standing[] {
 
     return view.isDraft ? 'draft' : null
   }
-  const standing = order.refs.filter(ref => !hasEnded(s, ref)).map(ref => ({ ref, hold: holdOf(ref) }))
+  const left = order.refs.filter(ref => !hasEnded(prViews.views, s.lastActions, ref))
+  const standing = left.map(ref => ({ ref, hold: holdOf(ref) }))
 
   return standing.slice(0, standing.findLastIndex(({ hold }) => hold !== 'dismissed') + 1)
 }

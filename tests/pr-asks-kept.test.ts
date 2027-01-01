@@ -36,20 +36,25 @@ const shownIn = (w: ReturnType<typeof prAsksWorld>) => {
   return row?.feedback ? feedbackText(row.feedback, 'terminal') : null
 }
 
-const setOrder = (w: ReturnType<typeof prAsksWorld>) =>
+const buttonsIn = (w: ReturnType<typeof prAsksWorld>) =>
+  allRows(sessionView(w.read(), w.now(), SETTLED_MS))
+    .filter(r => r.id.startsWith('pr:'))
+    .map(r => r.actions.map(a => a.label))
+
+const setOrder = (w: ReturnType<typeof prAsksWorld>, refs = ORDER) =>
   w.set(s => ({
     ...s,
     ledger: {
       ...s.ledger,
-      prOrder: { refs: ORDER, label: 'Merge', why: '', statuses: {}, dismissed: [], by: 'Claude', at: w.now() },
+      prOrder: { refs, label: 'Merge', why: '', statuses: {}, dismissed: [], by: 'Claude', at: w.now() },
     },
   }))
 
-const ordered = () => {
-  const w = prAsksWorld({ made: ORDER })
-  setOrder(w)
+const ordered = (refs = ORDER, prs = [cleanPr(12), cleanPr(13)]) => {
+  const w = prAsksWorld({ made: refs })
+  setOrder(w, refs)
   w.turn()
-  w.fetch([cleanPr(12), cleanPr(13)])
+  w.fetch(prs)
   w.wait(DAY)
   expect(w.rows()).toHaveLength(1)
   return w
@@ -140,7 +145,7 @@ test('a conflict GitHub works out again keeps its row, and leaves it once the ag
 
 for (const [what, show, press] of [
   ['a PR', () => readyFor(DAY), { action: 'pr-merge', ref: REF }],
-  ['an order', ordered, { action: 'pr-merge-order', ref: REF }],
+  ['an order', () => ordered(), { action: 'pr-merge-order', ref: REF }],
 ] as const) {
   test(`a Merge of ${what} that a new commit stops keeps its row, which says why, until the agent's next turn`, async () => {
     const w = show()
@@ -154,6 +159,7 @@ for (const [what, show, press] of [
     expect(w.delivered).toEqual([])
     expect(w.rows()).toEqual(row)
     expect(shownIn(w)).toMatch(/^Not sent: .* new commits since you pressed\.$/)
+    expect(buttonsIn(w).flat()).not.toContain('Merge')
     w.turn()
     expect(w.rows()).toEqual([])
   })
@@ -258,4 +264,51 @@ test('a Merge all that another merge stops names the PR that merged', async () =
 
   expect(w.delivered).toEqual([])
   expect(shownIn(w)).toBe('Not sent: PR #13 was merged.')
+})
+
+test('a Merge all that a merge stops says so on the row of its order, also when the next PR was not read', async () => {
+  const w = ordered([...ORDER, 'acme/app#14'], [cleanPr(12), cleanPr(14)])
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.fetch([cleanPr(12, { state: 'MERGED' })])
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.rows()).toEqual(['order pr:merge-order: Merge these 2 PRs in this order?'])
+  expect(shownIn(w)).toBe('Not sent: PR #12 was merged.')
+  expect(buttonsIn(w)).toEqual([['Dismiss']])
+  w.fetch([cleanPr(13), cleanPr(14)])
+  expect(buttonsIn(w)).toEqual([['Merge all 2', 'Only #13', 'Dismiss']])
+})
+
+test('a Merge all that a failed check stops says so on the row that offers Fix, and the order has no row', async () => {
+  const w = ordered()
+  const failed = checked('fail')
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.fetch([failed])
+  w.wait(MINUTE)
+  await w.sent()
+  w.fetch([failed])
+
+  const reason = 'Not sent: PR #12 now reads "Blocked: 1 failing check".'
+  expect(w.rows()).toEqual([`work ${ID}: Work 12`])
+  expect(shownIn(w)).toBe(reason)
+  expect(buttonsIn(w)).toEqual([['Fix', 'Open PR', 'Dismiss']])
+  await w.press({ action: 'pr-open', ref: REF })
+  expect(shownIn(w)).toContain(reason)
+  w.fetch([cleanPr(12)])
+  expect(w.rows()).toEqual(['order pr:merge-order: Merge these 2 PRs in this order?'])
+  expect(buttonsIn(w)).toEqual([['Merge all 2', 'Only #12', 'Dismiss']])
+})
+
+test('a Merge all of PRs with no web address says so, and the first one can still merge alone', async () => {
+  const w = ordered(ORDER, [cleanPr(12, { url: '' }), cleanPr(13, { url: '' })])
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.wait(MINUTE)
+  await w.sent()
+  expect(w.delivered).toEqual([])
+  expect(shownIn(w)).toBe('Not sent: These PRs have no web address, so Inbox cannot check them together.')
+  await w.press({ action: 'pr-merge-first', ref: REF })
+  w.wait(MINUTE)
+  await w.sent()
+  expect(w.delivered).toHaveLength(1)
 })

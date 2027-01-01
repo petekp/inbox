@@ -41,6 +41,7 @@ import { pointLinesOf } from './point-lines'
 import { prAskPresses } from './pr-ask-press'
 import { isWorkOut, prAskLines } from './pr-ask-row'
 import { isWholePrSend } from './pr-press'
+import { withOrderUnsent } from './unsent-merges'
 import { sendingIds } from '../domain/point-sends'
 
 /** `error`: why the asks and findings may be missing some, as the line under the tabs says it, or null. */
@@ -317,7 +318,9 @@ export function inboxView({
     const placing = row.finding ? placingFor.findings : placingFor.needsYou
     const state = base.is === 'settled' ? withUndoSpace(base, placing) : base
     const last = lastThere(lastActions[row.id], row)
-    const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt)
+    const own = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt)
+    const saved = { ledger, lastActions, views: prViews, turns, now }
+    const feedback = state.is === 'open' ? withOrderUnsent(own, prAsk, saved) : own
     // A button must keep its width while its press is out, or the buttons after it can move to another line.
     const actions = actionsOf(
       row,

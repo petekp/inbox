@@ -424,7 +424,10 @@ export type PrAsk = {
   needs: string[]
   /** The needs that the person dismissed and that may still stand. The row leaves when nothing else is left. */
   dismissed?: string[]
-  /** On an order's row, the pull requests from its start that the agent can merge now. */
+  /**
+   * On an order's row, the pull requests from its start that the agent can merge now. On a merge's row it is empty while
+   * the row only says why the merge was not sent, and absent otherwise.
+   */
   ready?: { ref: string; headSha: string }[]
   /**
    * On an order's row, why the agent cannot merge a pull request whatever its checks say, by ref. The inbox has not read

@@ -76,7 +76,7 @@ export function needCounts(needs: readonly string[]): { conflicts: number; check
 export const mergeNeed = ({ ref, headSha = '' }: Pick<PrView, 'ref' | 'headSha'>): string => `merge:${ref}@${headSha}`
 
 /** The yes to merge `refs` in that order, of which `first` is the next to merge. */
-export const orderNeed = (refs: readonly string[], first: PrView): string =>
+export const orderNeed = (refs: readonly string[], first: Pick<PrView, 'ref' | 'headSha'>): string =>
   `order:${refs.join(',')}:${first.ref}@${first.headSha ?? ''}`
 
 /**

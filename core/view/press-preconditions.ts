@@ -1,5 +1,5 @@
 import type { LastAction, PrView, Session } from '../../types'
-import { refusal, rowVersion, rowVersions, type Precondition } from '../domain/preconditions'
+import { NOTHING_HELD, refusal, rowVersion, rowVersions, type Precondition } from '../domain/preconditions'
 import type { SummaryPrAsk } from '../domain/pr-ask'
 import type { RowPress } from '../domain/presses'
 import { isPrPress, pressRowId, type PrPress } from './pr-press'
@@ -7,7 +7,8 @@ import { isHeldSend } from './pressed'
 
 /**
  * What a press from a view is checked against: each drawn row's version by row id, each drawn PR's head commit by ref,
- * and when each press whose message is held was made, by row id. The view an older host serves has no `held`.
+ * and when each press whose message is held was made, by row id. A closed row with no held message, which can offer
+ * Undo, has `NOTHING_HELD`. The view an older host serves has no `held`, or only the held presses.
  */
 export type DrawnVersions = {
   rows: Record<string, string>
@@ -17,7 +18,7 @@ export type DrawnVersions = {
 
 /**
  * The versions of rows `rowIds` in session `s`, the head commits of `prs` that have one, and the held presses. `s` has
- * the last presses its host saved. A look can draw a press in `drawn` before that, and such a press has no time here.
+ * the last presses its host saved. A look can draw a press in `drawn` before that, and its row has no entry here.
  */
 export function drawnVersions(
   s: Parameters<typeof rowVersions>[0] & Pick<Session, 'lastActions'>,
@@ -26,19 +27,27 @@ export function drawnVersions(
   drawn: Session['lastActions'] = s.lastActions,
 ): DrawnVersions {
   const isDrawnHeld = ([id, last]: [string, LastAction]) => isHeldSend(last) && drawn[id]?.at === last.at
+  const closed = new Set([...s.ledger.closed, ...s.ledger.closedFindings].map(c => c.id))
+  const isNothingHeld = (id: string) => closed.has(id) && !isHeldSend(s.lastActions[id]) && !isHeldSend(drawn[id])
 
   return {
     rows: rowVersions(s, rowIds),
     prHeads: Object.fromEntries(prs.flatMap(pr => (pr.headSha === undefined ? [] : [[pr.ref, pr.headSha]]))),
-    held: Object.fromEntries(
-      Object.entries(s.lastActions)
-        .filter(isDrawnHeld)
-        .map(([id, last]) => [id, last.at]),
-    ),
+    held: {
+      ...Object.fromEntries(rowIds.filter(isNothingHeld).map(id => [id, NOTHING_HELD])),
+      ...Object.fromEntries(
+        Object.entries(s.lastActions)
+          .filter(isDrawnHeld)
+          .map(([id, last]) => [id, last.at]),
+      ),
+    },
   }
 }
 
-/** When the press that a Cancel `p` takes back was made, or null when `p` is no Cancel of a message held in `view`. */
+/**
+ * When the press that a Cancel `p` takes back was made, or `NOTHING_HELD` for an Undo on a row drawn with no held
+ * message. Null when `view` does not say, and for any other press.
+ */
 export const cancelledAt = (view: { drawnVersions: DrawnVersions }, p: RowPress | PrPress): number | null =>
   !isPrPress(p) && p.action === 'undo' ? (view.drawnVersions.held?.[p.id] ?? null) : null
 
@@ -46,8 +55,8 @@ const isOrderPress = (p: RowPress | PrPress): boolean => p.action === 'pr-merge-
 
 /**
  * What a press checks when the host applies it, from the view the person pressed it in: a row press and one that merges
- * from the order's row, that its row is as drawn, Merge, that the PR's head is the one drawn, and Cancel, that no newer
- * press is held on its row. Other PR presses check nothing.
+ * from the order's row, that its row is as drawn, Merge, that the PR's head is the one drawn, and Cancel and Undo, that
+ * no newer press is held on the row. Other PR presses check nothing.
  */
 export function drawnPreconditions(view: { drawnVersions: DrawnVersions }, p: RowPress | PrPress): Precondition[] {
   if (isPrPress(p) && !isOrderPress(p)) {

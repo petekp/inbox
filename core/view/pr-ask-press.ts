@@ -41,15 +41,16 @@ function fixMove(ref: string, needs: readonly string[]): MainMove {
   return { press: { action: 'pr-fix-all', ref }, label, needs }
 }
 
-function mergeMoves({ is, refs, needs, ready = [] }: PrAsk): MainMove[] {
+/** The buttons that merge. None while no pull request of the row is ready, since a press would send nothing. */
+function mergeMoves({ is, refs, needs, ready }: PrAsk): MainMove[] {
   const [first] = refs
-  if (first === undefined) return []
+  if (first === undefined || ready?.length === 0) return []
   if (is === 'merge') return [{ press: { action: 'pr-merge', ref: first }, label: 'Merge', needs }]
   const only = prNumberText(first)
-  const merges = ready.map(mergeNeed)
+  const merges = (ready ?? []).map(mergeNeed)
   const alone = refs.length === 1 ? 'Merge' : `Merge ${only}`
-  if (ready.length <= 1) return [{ press: { action: 'pr-merge-order', ref: first }, label: alone, needs: merges }]
-  const label = ready.length === refs.length ? `Merge all ${refs.length}` : `Merge the first ${ready.length}`
+  if (merges.length <= 1) return [{ press: { action: 'pr-merge-order', ref: first }, label: alone, needs: merges }]
+  const label = merges.length === refs.length ? `Merge all ${refs.length}` : `Merge the first ${merges.length}`
 
   return [
     { press: { action: 'pr-merge-order', ref: first }, label, needs: merges },
