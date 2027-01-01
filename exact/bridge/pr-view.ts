@@ -1,4 +1,3 @@
-import { cancelledAt } from '../../core/view/press-preconditions'
 import { prNumberText, prPageOf } from '../../core/domain/forge'
 import { pendingResult } from '../../core/view/pressed'
 import { opensByItself } from '../../core/view/open-row'
@@ -100,7 +99,7 @@ export function projectPrs(
       const href = local && opening ? safeLink(opening.target) : ''
       const key = command
         ? createHash('sha256')
-            .update(JSON.stringify([command.binding, command.version, a.press, cancelledAt(view, a.press)]))
+            .update(JSON.stringify([command.binding, command.version, a.press]))
             .digest('hex')
         : ''
       const disabled = a.isOut || !command || (local ? href === '' : !command.actions.includes(a.press.action))

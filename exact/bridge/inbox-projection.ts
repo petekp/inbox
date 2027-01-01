@@ -176,10 +176,10 @@ export async function projectInbox(
     { state, published: source.published, binding, actions: sessionActions, versions, allowed },
     view.steps.stop?.isContinueSent === true,
   )
-  const prLines = keyedPrLines({
+  const prLines = keyedPrLines(view.steps, {
     binding,
     actions: sessionActions,
-    view,
+    drawn: view.prs.drawn,
     prVersion,
     versions,
     allowed,
