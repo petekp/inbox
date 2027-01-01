@@ -63,11 +63,11 @@ bun run build:ios
 
 `build:web` writes the web bundle to `exact/dist`, outside `.derived-data`, so clearing build caches does not take the web app down. It writes to no other folder, and stops when `exact/dist` holds files that are not a web build. If `exact/dist` is missing, `/` answers 503 with the build command while `/api/*` keeps serving the iOS app. If `exact/dist` is older than its source at helper startup, the helper still serves it and logs the rebuild command.
 
-The build also takes five of the framework's `:has()` selectors out of the style sheet, because they freeze long pages in WebKit. When a framework update changes one, or adds another with `:disabled` or `:enabled` inside `:has()`, the build stops and names it. Update `DROPPED` in `exact/tools/web-styles.ts` then. A build that fails leaves the last one in `exact/dist`.
+The build also takes five of the framework's `:has()` selectors out of the style sheet, because they freeze long pages in WebKit. When a framework update changes one, or adds another with `:disabled` or `:enabled` inside `:has()`, the build stops and names it. Update `DROPPED` in `exact/tools/web-styles.ts` then. It also corrects how the framework ends a row's height move, which blanked the whole row for one frame. When a framework update draws that move another way, the build stops and names `exact/tools/web-moves.ts`. A build that fails leaves the last one in `exact/dist`.
 
 Exact's own `serve` builds the page again when a source changes, and that build keeps the slow selectors. Run `bun run build:web` after a change instead.
 
-`build:ios` produces a simulator app. For a paired iPhone, Exact needs an Apple Development identity and a provisioning profile covering the app and device:
+`build:ios` produces a simulator app. It first edits the framework's iPhone source, so the icons of a view that leaves fade with the view. When a framework update changes one of the edited lines, the build stops and names `exact/tools/ios-leaving.ts`. For a paired iPhone, Exact needs an Apple Development identity and a provisioning profile covering the app and device:
 
 ```sh
 DEVELOPMENT_TEAM="$INBOX_APPLE_TEAM" bun tools/exact.ts ios --device --phone "$INBOX_IPHONE_UDID" --json
