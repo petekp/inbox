@@ -30,6 +30,7 @@ import { ListWindow } from './list-window'
 beforeEach(startedAfresh)
 
 const SETTLED_FRAMES = 60
+const CANCEL_GONE_FRAMES = 480
 const ANSWER = 'Leave it gone (recommended)'
 
 const names = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`)
@@ -111,6 +112,21 @@ test('a click on each answer goes through the same questions, with the next answ
   const middle = heights.slice(3, 8)
   expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(1)
   expect(answeredRows()).toEqual(NINE)
+}, 60_000)
+
+test('the next answer stays where the last one was once Cancel has gone from the lines above', async () => {
+  const { panel, list, openRow } = await onElevenQuestions(400)
+  const heights: number[] = []
+  for (const id of NINE) {
+    expect(openRow()).toBe(id)
+    const button = answerOn(panel, idOf(HERE, id))
+    await list.frames(1)
+    heights.push(list.placeOf(n => n.label === ANSWER && isIn(n, `row ${idOf(HERE, id)}`)).top)
+    panel.click(button)
+    await list.frames(CANCEL_GONE_FRAMES)
+  }
+  const middle = heights.slice(4, 8)
+  expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(1)
 }, 60_000)
 
 test('the list slides one way from each question to the next', async () => {

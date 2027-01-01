@@ -12,5 +12,5 @@ These Herdr look files open the next question, bring it into view and lock its a
 | `herdr/src/arrivals.ts` | Herdr adapter. `Arrivals`: keeps one such move from the draw that opens the row until the list rests, or until the person scrolls or moves. |
 | `herdr/src/list-parts.ts` | Herdr adapter. `ListParts`: which parts of the list one page draws, from `near-view.ts`, for where the list will be once that move ends. |
 | `herdr/src/paint-row-panel.ts` | Herdr adapter. Paints the panel of an open row: its body lines, its buttons or text field, and the status under them. Each part reports its height to `ButtonPlaces`. |
-| `herdr/src/render-host.ts` | Herdr adapter. What the pane gives each step that works out its page, and what a key acts on. |
+| `herdr/src/paint-render-host.ts` | Herdr adapter. What the pane gives each step that works out its page, and what a key acts on. |
 | `herdr/src/pane-fit.ts` | Herdr adapter. Whether the pane is narrow and the list's room, at zoom 1, and the size callback that reports both. |

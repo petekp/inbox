@@ -11,8 +11,7 @@ import { EDGE, END_SPACE } from './paint-theme'
  * is out of view. `pressedAt` is how far down the window the middle of the last pressed button was, or null when that is
  * not known.
  */
-export type ArrivalCause =
-  { is: 'opened'; answeredId: string; pressedAt: number | null } | { is: 'button'; buttonId: string }
+type ArrivalCause = { is: 'opened'; answeredId: string; pressedAt: number | null } | { is: 'button'; buttonId: string }
 
 /**
  * The open row on its way to its place in the list's window. `from` and `to` are how far down the window its top is as
@@ -48,7 +47,7 @@ type Span = { top: number; bottom: number }
 type Placed = Span & { block: Block; isSettled: boolean }
 
 /** Where each of `items` comes to rest in the list, and where the list ends. */
-export function placesAtRest(items: readonly ListItem[], isGoing: (id: string) => boolean) {
+function placesAtRest(items: readonly ListItem[], isGoing: (id: string) => boolean) {
   let y = EDGE
   const placed = items.map(({ block, above, height = 0, isSettled }): Placed => {
     const top = y + above
@@ -208,7 +207,7 @@ export function aimArrival(last: Arrival, view: ArrivalView): Arrival | null {
   return {
     ...last,
     to,
-    isDown: isMovedOn && resting !== null ? resting > view.window.y : last.isDown,
+    isDown: resting !== null && Math.abs(resting - view.window.y) > MISS ? resting > view.window.y : last.isDown,
     aimedAt: isMovedOn ? view.now : last.aimedAt,
     height: view.window.height,
     y: resting ?? Math.max(0, row.top - (last.to ?? last.from)),
