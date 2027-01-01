@@ -171,10 +171,10 @@ export function prBlockActions(
 ): PrPlan {
   const row = prMarkPresses(pr, presses)
   const retry = prRetryOf(row.sent, pr.ref, null)
-  const isMergeShown = isMergeOffered(shownReadiness(pr, sync, isThreadSent, 'Claude'), retry)
+  const hasMerge = isMergeOffered(shownReadiness(pr, sync, isThreadSent, 'Claude'), row, retry)
   const waitingOn = threadsOnYou(pr, isThreadSent).length
   const moves: Omit<PlannedPrAction, 'emphasis'>[] = [
-    ...(isMergeShown
+    ...(hasMerge
       ? [
           {
             press: { action: 'pr-merge' as const, ref: pr.ref },

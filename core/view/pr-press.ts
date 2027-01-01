@@ -313,11 +313,13 @@ export function prPlan(row: RowPresses, actions: PrAction[], outside: OutsideSes
 type PrRetry = { press: PrPress; kind: PressKind } | null
 
 /**
- * Whether a PR block offers Merge, by the status line it shows. Without one, the saved view is ready but not fresh, and
- * only a Merge that was not sent offers it: that press reads the PR first.
+ * Whether a PR block offers Merge, by the status line it shows. Without one, the saved view is ready but not fresh. Then
+ * Merge stays only while its press is out, so no button moves, and after a Merge that was not sent.
  */
-export function isMergeOffered(shown: { status: string } | null, retry: PrRetry): boolean {
-  return shown === null ? retry !== null && isMergePress(retry.press) : shown.status === 'ready'
+export function isMergeOffered(shown: { status: string } | null, row: RowPresses, retry: PrRetry): boolean {
+  const isPressed = row.out.includes('pr-merge') || (retry !== null && isMergePress(retry.press))
+
+  return shown === null ? isPressed : shown.status === 'ready'
 }
 
 /** Try again, for a hand-off that was not sent. A merge has none, since its own button sends the same message. */
