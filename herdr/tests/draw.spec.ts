@@ -189,7 +189,7 @@ test('the Status page draws the goal’s and each row’s buttons in their plans
   }
 })
 
-test('a met goal draws a ✓ in the success tone beside its Goal met label, its lines and its field at the text column, and no steps', () => {
+test('a met goal draws a ✓ in the success tone beside its Goal met label, its lines, its field and the headings below at the text column, and no steps', () => {
   const s = demoSession(NOW, AGENT)
   const o = s.ledger.overview
   if (!o?.goal) throw new Error('the demo has no goal')
@@ -211,6 +211,7 @@ test('a met goal draws a ✓ in the success tone beside its Goal met label, its 
   })
   expect(drawn.find(b => b.id === 'goal text')).toMatchObject({ isAtEdge: false })
   expect(drawn.find(b => b.id === 'steps summary')).toMatchObject({ isAtEdge: false })
+  expect(drawn.find(b => b.kind === 'rule' && b.text === 'Under way')).toMatchObject({ isAtText: true })
   expect(drawn.some(b => milestoneIds.includes(b.id) || b.id === 'steps-done')).toBe(false)
   expect(tabBlocks(screen, uiOn('overview', { typing: 'goal' })).find(b => b.id === 'goal field')).toMatchObject({
     isAtEdge: false,

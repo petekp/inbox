@@ -102,9 +102,9 @@ html[data-goal-at='text'] .status-page .status-head.goal {
   margin-right: calc(var(--text-x) - var(--mark-x));
   transition: left var(--settle);
 }
-/* While the tab measures where a goal move wraps its lines tallest, the goal's place does not transition, so the lines
-   never start to move. */
-html[data-goal-measure] .status-page .status-head.goal {
+/* While the tab measures where a goal move wraps its lines tallest, no line's place transitions, so the lines never
+   start to move. */
+html[data-goal-measure] .status-page :is(.status-head.goal, .since-title, .since-text, .part-rule) {
   transition: none !important;
 }
 .status-page .goal-heading .goal-rule {
@@ -193,6 +193,11 @@ html[data-goal-measure] .status-page .status-head.goal {
   padding: var(--control-gap) var(--box-pad-x);
   border-radius: var(--fill-radius);
   text-align: left;
+  transition: padding-left var(--settle);
+}
+/* Under a met goal the note's title and text start at the text column, and its box keeps its place. */
+html[data-goal-at='text'] .status-page .since-title {
+  padding-left: calc(var(--box-pad-x) + var(--text-x) - var(--mark-x));
 }
 .status-page button.since-title:active {
   background: var(--held-fill);
@@ -213,9 +218,20 @@ html[data-goal-measure] .status-page .status-head.goal {
 .still .status-page .since-title:not(:active):hover .icon {
   color: var(--muted);
 }
+/* The note's text slides as the goal's lines do. */
 .status-page .since-text {
+  position: relative;
+  left: 0;
   display: flow-root;
   padding: 0 var(--box-pad-x) var(--control-gap);
+  transition:
+    left var(--settle),
+    margin-right 0s var(--settle-time);
+}
+html[data-goal-at='text'] .status-page .since-text {
+  left: calc(var(--text-x) - var(--mark-x));
+  margin-right: calc(var(--text-x) - var(--mark-x));
+  transition: left var(--settle);
 }
 .status-page .since-sentence {
   display: grid;
@@ -371,7 +387,8 @@ html[data-goal-measure] .status-page .status-head.goal {
   opacity: 0;
   transition: opacity var(--leave-fade);
 }
-/* A part's title at the mark column, as the Goal heading is, then a solid rule to the tab's edge. It sits `section` under the item above and `head` over the row under it, each side counting the
+/* A part's title at the mark column, as the Goal heading is, or at the text column under a met goal, then a solid rule to
+   the tab's edge. It sits `section` under the item above and `head` over the row under it, each side counting the
    rows' padding, which the list sets as `--row-above-pad` and `--row-below-pad`. */
 .status-page .row.part-line {
   padding-left: 0;
@@ -401,6 +418,12 @@ html[data-goal-measure] .status-page .status-head.goal {
   gap: var(--control-gap);
   margin-left: var(--mark-x);
   color: var(--muted);
+}
+.status-page .part-line .part-rule {
+  transition: margin-left var(--settle);
+}
+html[data-goal-at='text'] .status-page .part-line .part-rule {
+  margin-left: var(--text-x);
 }
 .status-page .part-rule.part-title {
   color: var(--text);

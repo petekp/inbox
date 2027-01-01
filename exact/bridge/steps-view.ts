@@ -272,8 +272,9 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded, keys: PrKeys): Plac
     },
     ...(isUnfolded(id) ? rowsOf(rows) : []),
   ]
+  const partDepth = page.headingsAt === 'text' ? 1 : 0
   const partOf = (id: string, text: string | null): Placed =>
-    placed({ kind: 'part', id, text, description: null, depth: 0 })
+    placed({ kind: 'part', id, text, description: null, depth: 0 }, { depth: partDepth })
   const { steps, done, needsYou, notIn, other } = page
 
   return [

@@ -15,6 +15,7 @@ type Goal = NonNullable<StepsPage['goal']>
 type Part = { text: string | null }
 
 const PAGE: Rules<StepsPage> = {
+  headingsAt: STYLE,
   goal: NESTED,
   summary: text(p => [p.summary]),
   stop: text(p => [p.stop?.failure ?? null]),

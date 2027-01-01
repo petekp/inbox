@@ -33,6 +33,7 @@ test('a press that shuts the note about an absence fades its text out before the
     kind: 'since',
     id: 'note',
     title: 'While you were away',
+    isAtText: false,
     isOpen: true,
     toggle,
     sentences: [

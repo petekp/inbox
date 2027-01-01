@@ -73,6 +73,11 @@ export type LooseAskRow = {
 
 /** What the Status tab shows: what is left of the goal, whom each step waits on, and what needs the person. */
 export type StepsPage = {
+  /**
+   * Where the page's headings under the goal's own start: at the `text` column, as the goal's name does, while the
+   * goal's heading hangs a mark before it, else at the `mark` column. The note and the summary start there too.
+   */
+  headingsAt: 'mark' | 'text'
   goal: { text: string; isMet: boolean; was: string | null; bar: GoalBar | null } | null
   /** The lines under the bar, as one paragraph that code writes from saved facts. Null when the page shows it all. */
   summary: string | null
@@ -398,6 +403,7 @@ export function stepsPage(
   ]
 
   return withStatesOnce({
+    headingsAt: goal?.mark ? 'text' : 'mark',
     goal: goal && { text: goal.text, isMet: goal.isMet, was: goal.was, bar: goalBar(barRows, goal.isMet) },
     summary: stepsSummary({
       s,
@@ -433,11 +439,14 @@ export function stepsPage(
   })
 }
 
+/** The parts after the steps, and where their headings start. */
+export type StepsParts = Pick<StepsPage, 'headingsAt' | 'needsYou' | 'notIn' | 'other'>
+
 const NO_TURN: StepsSync = { turn: { is: 'fresh' }, openDialog: null }
 
 /** What the sessions a coordinator runs hold, for its page while its own Status can't be read. */
-export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'notIn' | 'other'> {
-  const { needsYou, notIn, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
+export function teamParts(team: StepsTeam): StepsParts {
+  const { headingsAt, needsYou, notIn, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
 
-  return { needsYou, notIn, other }
+  return { headingsAt, needsYou, notIn, other }
 }
