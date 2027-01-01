@@ -64,6 +64,8 @@ export type RowState =
       reply?: string
       /** The label is what the person sent: an answer they picked or gave in words. */
       isResponse?: true
+      /** Its press sends the agent a message, so its label names each step of the message's way. */
+      sendsMessage?: true
     }
 
 export type SettledState = Extract<RowState, { is: 'settled' }>
@@ -299,8 +301,8 @@ export function isHandedOffDone(row: Pick<RowView, 'state' | 'feedback'>): boole
 }
 
 /**
- * The mark of a row's result: what came of it. The terminal and omp draw it before the result, and desktop and Codex
- * in the row's mark column. `isRunning` says the look draws its running mark in place of `text`, as on the Status,
+ * The mark of a row's result: what came of it. Each look draws it in the row's mark column, or before the result of a
+ * settled PR, which has no such column in the terminal and omp. `isRunning` says the look draws its running mark in place of `text`, as on the Status,
  * while what the row sent is on its way.
  */
 export type ResultMark = { text: string; isRunning: boolean; tone?: 'needsYou' | 'tasks' | 'issue' | 'opportunity' }
@@ -325,7 +327,7 @@ export function rowResultMark(row: Pick<RowView, 'state' | 'feedback'>): ResultM
 }
 
 /** An open row's icon, which says its kind: ? on a question, □ a task, ◆ a dialog or a PR, ▲ an issue, ✦ an opportunity. */
-export function openMark(row: Pick<RowView, 'type' | 'finding'>): ResultMark {
+function openMark(row: Pick<RowView, 'type' | 'finding'>): ResultMark {
   const asksMark = row.type === 'question' ? QUESTION_MARK : WAITS_ON_YOU_MARK
   const waitsMark = row.type === 'task' ? TASK_MARK : asksMark
   const m = row.finding ? FINDING_GROUPS[row.finding.kind] : waitsMark
@@ -339,6 +341,16 @@ export function openMark(row: Pick<RowView, 'type' | 'finding'>): ResultMark {
  */
 export function rowMark(row: Pick<RowView, 'state' | 'feedback' | 'type' | 'finding'>): ResultMark | null {
   return rowResultMark(row) ?? (row.state.is === 'open' ? openMark(row) : null)
+}
+
+/**
+ * `rowMark` where a tree's arm leads to the mark column, in the terminal and omp. A row with no result mark, such as one
+ * held for a draft, keeps its icon, so the arm never ends at an empty spot.
+ */
+export function treeRowMark(row: Parameters<typeof rowMark>[0]): ResultMark {
+  const mark = rowMark(row)
+
+  return mark && mark.text !== '' ? mark : openMark(row)
 }
 
 export function allRows(v: InboxView): RowView[] {
@@ -355,7 +367,8 @@ export function shortAgo(ms: number): string {
  * A message's step on its way to the agent, as its row reads it. A held one is sending. `arrived` covers a message with
  * no delivery record.
  */
-export type SendStep = 'sending' | 'waiting' | 'queued' | 'unconfirmed' | 'arrived'
+export const SEND_STEPS = ['sending', 'waiting', 'queued', 'unconfirmed', 'arrived'] as const
+export type SendStep = (typeof SEND_STEPS)[number]
 
 function sendStepOf(delivery: ClosedDelivery): SendStep {
   if (delivery === 'held') return 'sending'
@@ -411,7 +424,10 @@ export function closedMarkTone(state: Pick<SettledState, 'closedAs'>): 'done' | 
 
 /** A settled row's label with its message's step, as "Queued: Fix", or what the person sent as "↳ Queued: Yes". */
 export function settledLabel(state: Pick<SettledState, 'label' | 'delivery' | 'reply' | 'isResponse'>): string {
-  const step = sendStepOf(state.delivery)
+  return settledLabelAt(state, sendStepOf(state.delivery))
+}
+
+export function settledLabelAt(state: Pick<SettledState, 'label' | 'reply' | 'isResponse'>, step: SendStep): string {
   const sent = state.reply ?? (state.isResponse ? state.label : undefined)
 
   return sent === undefined ? deliveryLabel(step, state.label) : responseLabel(step, sent)

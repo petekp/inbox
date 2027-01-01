@@ -2,11 +2,12 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE, MAX_TOOL_DESCRIPTION, guidedCloseDescription } from '../core/domain/model-text'
-import { answerNote, carryText, questionNumbers } from '../core/domain/inbox-text'
+import { answerNote, carryText, closedQuestionNumber, questionNumbers } from '../core/domain/inbox-text'
 import { flattenConversation } from '../core/domain/conversation'
 import { statusPrompt } from '../core/domain/status-prompt'
 import { buildPrompt } from '../core/domain/ledger-prompt'
 import { EMPTY } from '../core/domain/ledger'
+import { closeItem } from '../core/domain/ledger-close'
 import { applyUpdate } from '../core/domain/ledger-update'
 import { parseReply, tasksRunBy } from '../core/domain/reply-parse'
 import { readCommandRow, resetTime, stopKindOf } from '../hooks/mod/claude'
@@ -84,6 +85,32 @@ describe('questionNumbers', () => {
 
   test('numbers nothing once the batch is a turn old', () => {
     expect(questionNumbers(batch, 3).size).toBe(0)
+  })
+
+  test('a closed question keeps the number it had while it was open, and leaves the numbers of the open ones as they were', () => {
+    const labels = new Map([
+      ['i1', 'Q1'],
+      ['i3', 'Q3'],
+    ])
+    const labeled = { ...batch, items: batch.items.map(i => ({ ...i, label: labels.get(i.id) ?? i.label })) }
+    const oneClosed = closeItem(labeled, 'i1', { how: 'answered', outcome: 'Yes' }, 2)
+    const bothClosed = closeItem(oneClosed, 'i3', { how: 'answered', outcome: 'No' }, 3)
+    const closedNumbers = bothClosed.closed.map(c => [c.id, closedQuestionNumber(bothClosed, c, 2)])
+
+    expect(closedNumbers).toEqual([
+      ['i1', 1],
+      ['i3', 3],
+    ])
+    expect([...questionNumbers(oneClosed, 2)]).toEqual([['i3', 3]])
+    expect(answerNote({ ...oneClosed, turn: 2 }, '3. yes')).toContain('3 → "Cut CHANGELOG.md?"')
+  })
+
+  test('a closed question of a batch with no labels keeps its place, while the agent still counts only the open ones', () => {
+    const oneClosed = closeItem(batch, 'i1', { how: 'answered', outcome: 'Yes' }, 2)
+
+    expect(oneClosed.closed.map(c => closedQuestionNumber(oneClosed, c, 2))).toEqual([1])
+    expect([...questionNumbers(oneClosed, 2)]).toEqual([['i3', 2]])
+    expect(answerNote({ ...oneClosed, turn: 2 }, '2. yes')).toContain('2 → "Cut CHANGELOG.md?"')
   })
 })
 

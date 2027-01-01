@@ -25,7 +25,16 @@ import {
 } from './pane-sizes'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
-import { DOT, rowTitle, type RowView, settledLabel, settledMark, type SettledState } from '../../core/view/rows'
+import {
+  DOT,
+  rowTitle,
+  type RowView,
+  settledLabel,
+  settledMark,
+  type SettledState,
+  treeRowMark,
+} from '../../core/view/rows'
+import { settledLabels } from '../../core/view/settled-state'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { resultWordsCells, resultWordsPt } from '../../core/view/response'
 import { resultGlyph } from '../../core/view/timing'
@@ -220,30 +229,23 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
   const spaceBetween = partSpace(look, isInline)
   /**
    * A terminal settled row, with the title and result its closed row draws. The button stands on its own line under
-   * them, where the words of a result under the title start, and its line goes with it.
+   * them, where the words of a result under the title start, and its line goes with it. `mark` is the result mark of a
+   * settled PR, which has no mark column, with the space after it.
    */
   const settledContent = (
     { title, state, undo }: { title: string; state: SettledState; undo: RowPress | PrPress | null },
-    { width, markColor = pal.muted }: { width: number; markColor?: string | undefined },
+    { width, mark = '' }: { width: number; mark?: string },
     drawTitle: DrawTitle = shown => shown,
   ) => {
-    const mark = `${resultGlyph(settledMark(state), now)} `
     const label = settledLabel(state)
-    const text = collapsedRowText(title, `${DOT}${mark}${label}`, width)
+    const forms = settledLabels(state).map(form => `${DOT}${mark}${form}`)
+    const text = collapsedRowText(title, `${DOT}${mark}${label}`, width, forms)
     const wordsAt = text.beside ? 0 : resultWordsCells(label, cellWidth(mark))
-    const [firstUnder, ...restUnder] = text.under.flatMap((line, n) =>
+    const under = text.under.flatMap((line, n) =>
       resultRows(n === 0 ? line : `${' '.repeat(wordsAt)}${line}`, width, wordsAt),
     )
     const buttonAt = Math.max(0, Math.min(wordsAt, width - cellWidth(terminalUndoText(state.undoLabel))))
     const button = undoLine(undo, state)
-    const markedResult = (line: string) => [
-      <Text key="mark" color={markColor}>
-        {line.slice(0, mark.length)}
-      </Text>,
-      <Text key="result" color={pal.muted}>
-        {line.slice(mark.length)}
-      </Text>,
-    ]
 
     return (
       <Box position="relative" flexDirection="column">
@@ -260,12 +262,10 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         {text.title.map((line, n) => (
           <Text key={`title-${n}`} wrap="truncate-end">
             {drawTitle(line, n)}
-            {n === 0 && text.beside ? <Text color={pal.muted}>{DOT}</Text> : null}
-            {n === 0 && text.beside ? markedResult(text.beside.slice(DOT.length)) : null}
+            {n === 0 && text.beside ? <Text color={pal.muted}>{text.beside}</Text> : null}
           </Text>
         ))}
-        {firstUnder === undefined ? null : <Text wrap="truncate-end">{markedResult(firstUnder)}</Text>}
-        {restUnder.map((line, n) => (
+        {under.map((line, n) => (
           <Text key={`result-${n}`} wrap="truncate-end" color={pal.muted}>
             {line}
           </Text>
@@ -297,7 +297,8 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       .map(span => span.text)
       .join('')
     const label = settledLabel(state)
-    const after = statusAfterTitle(`${DOT}${label}`, title, fits)
+    const forms = settledLabels(state).map(form => `${DOT}${form}`)
+    const after = statusAfterTitle(`${DOT}${label}`, title, fits, forms)
     const wordsAt = after.isUnder ? resultWordsPt(label) : 0
     const button = undoLine(undo, state)
 
@@ -363,13 +364,14 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         </Box>
       )
     const width = listColumns - 1 - ROW_COLUMNS.tree.textAt - (isAgeInSide ? TERMINAL_SIDE_CELLS : 0)
+    const mark = treeRowMark(r)
 
     return (
       <Box key={`settled-${r.id}`} flexDirection="column" paddingY={space.settledPad}>
         {treeRow(
           pos,
-          <Text> </Text>,
-          settledContent({ title: rowTitle(r, look), state, undo }, { width, markColor }, drawTitle),
+          <Text color={mark.tone ? pal.mark[mark.tone] : (markColor ?? pal.muted)}>{resultGlyph(mark, now)}</Text>,
+          settledContent({ title: rowTitle(r, look), state, undo }, { width }, drawTitle),
         )}
       </Box>
     )

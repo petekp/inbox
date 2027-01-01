@@ -16,15 +16,11 @@ export type RowProps = {
   isAfterUnder: boolean
   /** How many characters lead `after` before the words of what the person sent, which wrap after them, or 0. */
   afterLead: number
-  /** A muted line under the title and `after`, or empty for none. */
+  /** A muted line under the title and `after`, already cut to one line, or empty for none. */
   note: string
   side: string
   /** Lines of padding above and below the text. */
   padY: number
-  /** How many characters fit in a cell, counted low, so a clipped line does not wrap. */
-  charsPerCell: number
-  /** The region's width before its first layout, when `surface.columns` is still 0. */
-  fallbackColumns: number
   /** A null color is the theme's own. */
   colors: {
     muted: string | null
@@ -40,19 +36,9 @@ export type RowProps = {
 /** `isDown`: the left button went down on the row and has not come up. `isAll`: Option was held as it went down. */
 type State = { hover: boolean; isDown: boolean; isAll: boolean }
 
-const MIN_TITLE = 12
 /** How many pointer moves pass between two posts that tell the hooks module the pointer is still on the list. */
 const MOVES_PER_POINTER_POST = 8
 let movesSincePost = 0
-const FRAME_CELLS = 4
-
-function clipAtSpace(text: string, max: number): string {
-  if (text.length <= max) return text
-  const space = text.lastIndexOf(' ', max - 1)
-  const head = space >= Math.min(MIN_TITLE, max) - 1 ? text.slice(0, space) : text.slice(0, max - 1)
-
-  return `${head.trimEnd()}…`
-}
 
 /**
  * The row, drawn by the Client or, until the Client posts, by the pane with its own elements. `padScale` turns the
@@ -62,12 +48,8 @@ export function rowTree(
   props: RowProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
   { hover, pressed }: { hover: boolean; pressed: boolean },
-  columns: number,
   padScale = 1,
 ) {
-  const textCells = columns - FRAME_CELLS - props.markCells - props.sideCells
-  const perLine = Math.floor(textCells * props.charsPerCell)
-  const note = clipAtSpace(props.note, perLine)
   const background = pressed ? props.colors.pressed : hover ? props.colors.hover : null
   const isRaised = background !== null
   const color = (own: string | null) => (isRaised && props.colors.hoverText ? props.colors.hoverText : own)
@@ -117,12 +99,12 @@ export function rowTree(
                 })
               })
             : []),
-          ...(note
+          ...(props.note
             ? [
                 Text({
                   wrap: 'truncate-end',
                   ...colored(props.colors.muted),
-                  children: note,
+                  children: props.note,
                 }),
               ]
             : []),
@@ -173,7 +155,7 @@ const Row: ClientModule<RowProps & OverCopy, State> = (props, surface) => {
   })
   if (props.isOverCopy) surface.post({ isRunning: true })
 
-  return rowTree(props, surface.elements, { hover, pressed: isDown && hover }, surface.columns || props.fallbackColumns)
+  return rowTree(props, surface.elements, { hover, pressed: isDown && hover })
 }
 
 export default Row

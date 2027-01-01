@@ -6,10 +6,12 @@ import {
   isWaitingRow,
   waitingCount,
   rowTitle,
-  rowResultMark,
-  openMark,
+  isHandedOffDone,
   settledLabel,
+  treeRowMark,
 } from '../../core/view/rows'
+import { settledLabels } from '../../core/view/settled-state'
+import { resultGlyph } from '../../core/view/timing'
 import { feedbackOf, feedbackTone, markedFeedbackText, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { localEffects } from '../../core/domain/help-steps'
@@ -78,10 +80,8 @@ export type Line = {
   /** Extra indent, for the rows under a PR. A row on a tree takes none: its arm shows where it hangs. */
   depth: number
   tree?: TreePlace
-  /** The mark before the title: an open row's icon from `openMark`, or a PR's or a check's. Null draws no mark column. */
+  /** The mark before the title: a row's from `treeRowMark`, or a PR's or a check's. Null draws no mark column. */
   lead: Lead | null
-  /** The mark before the result: the settled label or a handed-off row's feedback. */
-  mark: ResultMark | null
   title: string
   isDim: boolean
   /** The status words after a PR's title. */
@@ -96,6 +96,10 @@ export type Line = {
    */
   settled: {
     label: string
+    /** All the labels it can read until the row leaves, from `settledLabels`. */
+    labels: string[]
+    /** The mark before the label of a settled PR, whose lead is its number. */
+    mark: ResultMark | null
     markTint: 'done' | null
     undo: PanelPress | null
     undoLabel: UndoLabel
@@ -170,7 +174,6 @@ export const blankLine = (id: string): Line => ({
   id,
   depth: 0,
   lead: BLANK_LEAD,
-  mark: null,
   title: '',
   isDim: false,
   status: null,
@@ -264,18 +267,17 @@ export function prButtons(actions: PrAction[]): Button[] {
   }))
 }
 
-function lineOfRow(row: RowView, isAllShown: boolean): Line {
+function lineOfRow(row: RowView, isAllShown: boolean, now: number): Line {
   const plan = rowKeyPlan(row, isAllShown)
   const feedbackLabel = rowFeedbackText(row, AGENT)
   const f = row.feedback
   const state = row.state
   const undo = row.actions.find(a => a.press.action === 'undo')
-  const icon = state.is === 'open' ? openMark(row) : null
+  const mark = treeRowMark(row)
 
   return {
     ...blankLine(row.id),
-    lead: { text: icon?.text ?? '', tone: icon?.tone ?? null },
-    mark: rowResultMark(row),
+    lead: { text: resultGlyph(mark, now), tone: mark.tone ?? 'dim', isDone: isHandedOffDone(row) },
     title: rowTitle(row, AGENT),
     age: rowAgeAt(f, row.at),
     detail: row.detail,
@@ -285,6 +287,8 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
       state.is === 'settled'
         ? {
             label: settledLabel(state),
+            labels: settledLabels(state),
+            mark: null,
             markTint: closedMarkTone(state) === 'done' ? 'done' : null,
             undo: undo ? undo.press : null,
             undoLabel: state.undoLabel,
@@ -323,10 +327,11 @@ const NESTED_AT = 3
 export function groupEntries(
   g: Group,
   { optionsShown }: Pick<PanelUi, 'optionsShown'>,
+  now: number,
   under: (row: RowView) => Entry[],
 ): Entry[] {
   const rows = onTree(
-    g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) })),
+    g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id), now) })),
   )
   const nestedIn = (row: RowView | undefined, isTrunkBeside: boolean): Entry[] =>
     onTree(row ? under(row) : []).map(e => (e.kind === 'row' ? { ...e, at: NESTED_AT, isTrunkBeside } : e))

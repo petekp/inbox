@@ -12,7 +12,7 @@ import type {
 } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
 import { heldWorkOf } from './status-goal-page'
-import { questionNumbers } from '../domain/inbox-text'
+import { closedQuestionNumber, questionNumbers } from '../domain/inbox-text'
 import { capitalized } from '../domain/press-labels'
 import { isReplyAction } from '../domain/presses'
 import { baseName } from '../domain/open-targets'
@@ -281,7 +281,10 @@ export function inboxView({
         return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at }
 
       const send = pressedSend(closed)
-      const state = closedRowState(closed, at, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed))
+      const state = closedRowState(closed, at, now, settleWindowMs, deliveryOf(send), {
+        isPressedAnswer: isPressedAnswer(closed),
+        sendsMessage: send !== undefined,
+      })
 
       return withSentAt(state, send)
     }
@@ -347,12 +350,12 @@ export function inboxView({
     }
   }
   const itemRow = (item: Item): RowView => {
-    const n = numbers.get(item.id)
+    const closed = placedItems.get(item.id)
 
     return rowOf({
       id: item.id,
       type: item.prAsk ? 'pr' : item.kind,
-      number: n ?? null,
+      number: closed ? closedQuestionNumber(ledger, closed, ledger.turn + 1) : (numbers.get(item.id) ?? null),
       title: item.ask,
       at: item.at,
       detail: null,

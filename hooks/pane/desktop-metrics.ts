@@ -3,8 +3,6 @@ import { systemTextPt } from '../../core/view/text-width'
 // About how many characters of desktop's proportional text fit in one column of `bodyColumns`: sentences and
 // the tab labels run 1.23 to 1.30, bold or not.
 export const DESKTOP_CHARS_PER_CELL = 1.25
-// A lower guess for text that must stay one line, since desktop wraps text that is too long.
-export const DESKTOP_CLIP_CHARS_PER_CELL = 1.1
 /** Desktop cuts a label wider than its control, so a control is sized from each character's width. */
 export const desktopTextPt = systemTextPt
 // A native Button's padding around its label, in points. Measured in the 0.3.0 release pass's capture, taken at 2 px

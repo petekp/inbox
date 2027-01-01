@@ -2,6 +2,7 @@ import type { Closed, Finding, Item, Ledger, Point, Told } from '../../types'
 import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
 import { isInboxRow } from './inbox-rows'
+import { reopenItem } from './ledger-close'
 import type { Host } from './model-text'
 import { pointStates, spotWords } from './point-answers'
 import type { PointState } from './point-answers'
@@ -82,6 +83,17 @@ export function questionNumbers(ledger: Ledger, promptTurn: number): Map<string,
     if (item.kind === 'question') numbers.set(item.id, n)
 
   return numbers
+}
+
+/**
+ * The number a closed question had just before it closed, which its settled row keeps. An open question's comes from
+ * `questionNumbers`, the numbers the agent reads, where a batch with no labels counts only the open ones.
+ */
+export function closedQuestionNumber(ledger: Ledger, closed: Closed, promptTurn: number): number | null {
+  const closedSince = ledger.closed.filter(c => c.at >= closed.at).map(c => c.id)
+  const before = closedSince.reduce(reopenItem, ledger)
+
+  return questionNumbers(before, promptTurn).get(closed.id) ?? null
 }
 
 const LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g
