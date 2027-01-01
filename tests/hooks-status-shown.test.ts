@@ -170,16 +170,25 @@ for (const surface of ['terminal', 'desktop'] as const)
     expect(await isFinishedStepSeen($, on, surface, false)).toBe(false)
   })
 
-const listedIn = async ($: Engine, on: On, surface: 'terminal' | 'desktop', bodyRows: number) => {
+type Surface = 'terminal' | 'desktop'
+
+const MOST_WRITES = 200
+
+const openLists = async ($: Engine, on: On, panes: readonly { surface: Surface; bodyRows: number }[]) => {
   const clock = mock.clock(on, { now: NOW })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
   let seen: unknown = null
+  let writes = 0
   on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
     seen = (e.value as { ledger: { overview: unknown } }).ledger.overview
     return next(e)
   })
-  w.surfaces = [surface]
+  on('state.set', { plugin: 'inbox' } as const, (_$, e, next) => {
+    writes += 1
+    return writes > MOST_WRITES ? new Promise<never>(() => undefined) : next(e)
+  })
+  w.surfaces = panes.map(p => p.surface)
   const now = clock.now()
   const decided = Array.from({ length: DECIDED_KEPT }, (_, n) => ({
     at: now - DECIDED_KEPT + n,
@@ -192,11 +201,12 @@ const listedIn = async ($: Engine, on: On, surface: 'terminal' | 'desktop', body
   }
   w.stored.set('s:session-1', JSON.stringify({ version: SESSION_VERSION, savedAt: now, ...session }))
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({
-    ...PANE,
-    surface,
-    props: { ...PANE.props, scroll: { offset: 0, bodyRows } },
-  })
+  const mounted = []
+  for (const { surface, bodyRows } of panes)
+    mounted.push(await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, scroll: { offset: 0, bodyRows } } }))
+  const [pane] = mounted
+  const [{ surface } = { surface: 'terminal' }] = panes
+  if (!pane) throw new Error('no pane was mounted')
   if (surface === 'desktop') await pane.post({ tab: 'overview' }, { in: 'tabs' })
   else await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
@@ -204,12 +214,27 @@ const listedIn = async ($: Engine, on: On, surface: 'terminal' | 'desktop', body
   if (surface === 'desktop') await pane.post({ isUnfolded: true }, { in: line })
   else await pane.press({ key: line })
   await clock.settle()
-  await clock.advance(LOOK_MIN_MS)
-  await clock.settle()
-  const o = seen as unknown as SessionStatus
 
-  return (o.decided ?? []).filter(d => d.wasListed === true).map(d => d.what)
+  return {
+    panes: mounted,
+    writes: () => writes,
+    readAfter: async (ms: number) => {
+      await clock.advance(ms)
+      await clock.settle()
+      const o = seen as unknown as SessionStatus
+
+      return (o.decided ?? []).filter(d => d.wasListed === true).map(d => d.what)
+    },
+  }
 }
+
+const listedIn = async ($: Engine, on: On, surface: Surface, bodyRows: number) =>
+  (await openLists($, on, [{ surface, bodyRows }])).readAfter(LOOK_MIN_MS)
+
+const SHORT_AND_TALL = [
+  { surface: 'terminal', bodyRows: 14 },
+  { surface: 'desktop', bodyRows: 400 },
+] as const
 
 for (const surface of ['terminal', 'desktop'] as const)
   test(`the ${surface} pane counts as read only the choices whose own line was in its window`, async ($, on) => {
@@ -224,3 +249,19 @@ for (const surface of ['terminal', 'desktop'] as const)
   test(`the ${surface} pane counts as read every choice of an open list its window holds`, async ($, on) => {
     expect(await listedIn($, on, surface, 400)).toHaveLength(DECIDED_KEPT)
   })
+
+test('two panes of one session with different heights settle, and a choice in view in either counts as read', async ($, on) => {
+  const lists = await openLists($, on, SHORT_AND_TALL)
+  expect(lists.writes()).toBeLessThan(MOST_WRITES)
+  expect(await lists.readAfter(LOOK_MIN_MS)).toHaveLength(DECIDED_KEPT)
+  expect(lists.writes()).toBeLessThan(MOST_WRITES)
+})
+
+test('a pane whose app left the session no longer holds its choices in view', async ($, on) => {
+  const lists = await openLists($, on, SHORT_AND_TALL)
+  await lists.panes[1]?.unmount()
+  await $.session.detach({ surface: 'desktop', clientId: 'desktop:default', reason: 'detach' })
+  const read = await lists.readAfter(2 * LOOK_MIN_MS)
+  expect(read).toContain(`Choice ${DECIDED_KEPT} stays`)
+  expect(read).not.toContain('Choice 1 stays')
+})

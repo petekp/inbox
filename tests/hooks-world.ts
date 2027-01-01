@@ -362,6 +362,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   }))
   on('session.surfaces', () => ({ value: w.surfaces }))
   on('session.attach', (_$, e) => ({ clientId: e.clientId }))
+  on('session.detach', (_$, e) => ({ clientId: e.clientId }))
   on('session.id', () => ({ value: w.sessionId }))
   on('session.version', (_$, e, next) => {
     const v = w.engineVersion

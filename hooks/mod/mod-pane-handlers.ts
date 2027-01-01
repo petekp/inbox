@@ -180,12 +180,18 @@ export function noteStatusTop(p: {
   return noteStatusDrawn({ pageTop, tops: p.tops, scroll, now: p.now, isUnplacedShown: look === 'terminal' })
 }
 
-/** Tells the controller which choices the agent made alone are in view, of the rows `inView`, when that changed. */
-export const tellChoicesInView = (m: Mod, inView: readonly string[]) =>
+/**
+ * Notes that `surface` has the rows `inView` in view, and tells the controller which choices the agent made alone are in
+ * view on any surface, when that changed. The surfaces share one controller, so each telling only of its own rows would
+ * undo what another told, and redraw it, without end.
+ */
+export function tellChoicesInView(m: Mod, surface: RenderSurface, inView: readonly string[]) {
+  paneState.choicesInView.set(surface, inView)
   later(m, 0, async () => {
-    const events = choicesInView(await readUi(m), inView)
+    const events = choicesInView(await readUi(m), [...paneState.choicesInView.values()].flat())
     if (events.length > 0) await m.sendUi(events)
   })
+}
 
 /** On desktop, moves the focus to the hint once the focused key is gone from `tree`, or once a field opened. */
 export function restoreDesktopFocus(m: Mod, tree: RenderElement) {

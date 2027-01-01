@@ -384,7 +384,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       now: at,
     })
     const hasChoices = [...tops.keys()].some(isChoiceId)
-    if (hasChoices) tellChoicesInView(m, inView)
+    if (hasChoices) tellChoicesInView(m, e.surface, inView)
   }
   const tabView = isHelpShown
     ? helpView()
