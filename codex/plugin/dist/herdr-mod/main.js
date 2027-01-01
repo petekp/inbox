@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T20:13:03.549Z. 1486646 characters follow.
+// Built at 2027-01-01T23:33:46.205Z. 1489449 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -3775,11 +3775,11 @@ function askedOf(entry) {
   const steps = kind === "task" ? [instructions, helps] : [];
   return shortHash(canonical([kind, ask, options, parts, steps]));
 }
+var isResponsePress = (press) => isMessagePress(press) || press.action === "check-rerun";
 function respondedAt(last) {
   if (last === undefined)
     return null;
-  const isResponse = (press) => isMessagePress(press) || press.action === "check-rerun";
-  const times = pressesOf(last).flatMap((press) => isResponse(press) ? [press.at] : []);
+  const times = pressesOf(last).flatMap((press) => isResponsePress(press) ? [press.at] : []);
   const hasSentAnswers = (last.earlierSends ?? []).length > 0;
   if (times.length === 0 && !hasSentAnswers)
     return null;
@@ -3795,10 +3795,17 @@ var OPENS_OR_UNDOES = new Set([
   "discard"
 ]);
 var isResponse = (action) => !OPENS_OR_UNDOES.has(action) && !action.startsWith("open-point-");
-function hasResponded(last, entry) {
-  if (last === undefined || respondedAt(last) === null)
-    return false;
-  return last.asked === undefined || entry === null || last.asked === askedOf(entry);
+var isStepPress = ({ action }) => action.startsWith("step-");
+function isOverWithRowOpen(press, turns) {
+  const leavesRowOpen = press.action === "explain" || press.action === "discuss" || isStepPress(press);
+  const hasArrived = (press.delivery?.state ?? "arrived") === "arrived";
+  return leavesRowOpen && hasArrived && !isAwaitingReply(press, turns);
+}
+var isAsAsked = (last, entry) => last?.asked === undefined || entry === null || last.asked === askedOf(entry);
+function hasResponded(last, entry, turns) {
+  const hasSentAnswers = (last?.earlierSends ?? []).length > 0;
+  const isResponded = pressesOf(last).some((press) => isResponsePress(press) && !isOverWithRowOpen(press, turns));
+  return (isResponded || hasSentAnswers) && isAsAsked(last, entry);
 }
 var ASKS_ABOUT_ROW = new Set(["explain", "compare", "discuss"]);
 function isAskedAbout(last) {
@@ -3807,12 +3814,12 @@ function isAskedAbout(last) {
 }
 function isAnswered2(last, entry) {
   const press = pressesOf(last).find(isMessagePress);
-  if (press === undefined || !hasResponded(last, entry))
+  if (press === undefined || !isAsAsked(last, entry))
     return false;
   const state = press.delivery?.state ?? "arrived";
   if (state === "held" || state === "queued")
     return true;
-  const hasMoreToAnswer = entry !== null && hasUnansweredPoint(entry);
+  const hasMoreToAnswer = isStepPress(press) || entry !== null && hasUnansweredPoint(entry);
   return state === "arrived" && !ASKS_ABOUT_ROW.has(press.action) && !hasMoreToAnswer;
 }
 var hasAskResponse = (ask) => ask.hasResponse === true || Boolean(ask.lastResume);
@@ -4928,7 +4935,8 @@ function isWithAgent(row, lastActions) {
   if (row.type === "pr")
     return isMessageUnderWay(row.feedback);
   const last = lastActions[row.id];
-  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered2(last, row.item));
+  const hasMessage = row.state.is === "handedOff" || isMessageUnderWay(row.feedback);
+  return !isAskedAbout(last) && (hasMessage || isAnswered2(last, row.item));
 }
 function shownOf(statuses) {
   const [newest] = statuses;
@@ -4979,7 +4987,8 @@ function pressStatus(id, last, turns, now, reportedAt) {
   const isUnreported = last.action === "compare" && !(reportedAt !== undefined && reportedAt >= last.at);
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS;
   const working = workingLabel(last.action, last.text);
-  const isHandoffWorking = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === undefined;
+  const isHeld = pending === "held";
+  const isHandoffWorking = last.kind === "handoff" && isPrRowId(id) && !isHeld;
   const isWorking = last.kind === "talk" || isHandoffWorking;
   if (isWorking && working && (isAwaiting || isUnreported && !isPastLimit))
     return {
@@ -4988,7 +4997,7 @@ function pressStatus(id, last, turns, now, reportedAt) {
       at: last.at,
       ...last.kind === "handoff" ? { isHandoff: true } : {}
     };
-  if (pending === "sending")
+  if (pending === "sending" || isHeld && isPrRowId(id))
     return {
       is: "sending",
       label: pressLabel("sending", last),
@@ -5037,7 +5046,7 @@ function isDoneResult(f) {
   return f?.is === "done" || f?.is === "local" && f.result.state === "done" && f.unsent === undefined;
 }
 function hasAge(f) {
-  return f.is === "done" || f.is === "working" || f.is === "stillOpen" || f.is === "noComparison" || f.is === "sending" || f.is === "queued" || f.is === "unconfirmed" || f.is === "closed";
+  return f.is !== "notSent" && f.is !== "local" && f.is !== "note";
 }
 function rowAgeAt(last, arrivedAt) {
   return last && hasAge(last) ? last.at : arrivedAt;
@@ -5273,6 +5282,17 @@ function titleTintEndsAt(rows, v, seen, now) {
   return next === Infinity ? null : next;
 }
 
+// ../core/view/held-cancel.ts
+var isPrKeyPress = (press) => isPrLinePress(press) || press.action === "undo";
+var isCancelOffered = ({ delivery }, now) => delivery?.state === "held" && (delivery.waitsForMessage === true || now < delivery.until);
+var cancelKey = (id) => ({
+  press: { action: "undo", id },
+  label: ROW_COPY.cancel,
+  hotkey: UNDO_KEY,
+  kind: "view",
+  emphasis: "quiet"
+});
+
 // ../core/domain/note-read.ts
 function noteShownFrom({ at, endedAt }, startedAt) {
   const isOnReturn = startedAt - at >= AWAY_MS;
@@ -5340,13 +5360,6 @@ var changeThis = (id) => ({
   kind: "view",
   emphasis: "normal"
 });
-var cancelReply = (id) => ({
-  press: { action: "undo", id },
-  label: ROW_COPY.cancel,
-  hotkey: UNDO_KEY,
-  kind: "view",
-  emphasis: "quiet"
-});
 var oneLine = (words) => words.replace(/\s+/g, " ").trim();
 var isReplySent = (last, now) => last.delivery?.state !== "failed" && pendingDeliveryAt(last, now) === null;
 function repliedChoices(lastActions, now, rows) {
@@ -5372,9 +5385,8 @@ function choiceReply(id, { lastActions, sent }, holds, now) {
   if (isUnconfirmed)
     return { key: changeThis(id), result: { text: deliveryLabel("unconfirmed", words), tone: "muted" } };
   const text = pending === null ? `✓ Sent: ${words}` : deliveryLabel(pending === "held" ? "sending" : pending, words);
-  const canCancel = last.delivery?.state === "held" && (last.delivery.waitsForMessage || now < last.delivery.until);
-  if (canCancel)
-    return { key: cancelReply(id), result: { text, tone: "muted" } };
+  if (isCancelOffered(last, now))
+    return { key: cancelKey(id), result: { text, tone: "muted" } };
   const endsAt = cancelEndsAt(last);
   const isStillHeld = last.delivery?.state === "held";
   const keepsKeySpace = isStillHeld || now < endsAt || isHeldUnderHand(endsAt, now, holds);
@@ -5637,6 +5649,7 @@ function pressOutLabel(action, label, f = null) {
     return f.label;
   return action === "check-rerun" ? "Starting a re-run…" : workingLabel(action, label) ?? label;
 }
+var isMergePress = (p) => p.action === "pr-merge" || p.action === "pr-merge-order" || p.action === "pr-merge-first";
 function isPrReadFirstPress(p) {
   return p.action === "pr-conflicts" || p.action === "pr-fix-all" || p.action === "check-fix" || p.action === "check-rerun" || p.action === "pr-ask-review";
 }
@@ -5644,6 +5657,8 @@ function readFirstEffect(pr) {
   return { kind: "refresh-prs", name: prName(pr.ref, pr.number) };
 }
 function prPressEffect(pr, p) {
+  if (p.action === "undo")
+    return null;
   if (p.action === "pr-refresh")
     return PR_REFRESH;
   if (!pr)
@@ -5720,8 +5735,12 @@ function prPlan(row, actions, outside) {
   const shown = isRetryRefused(reason, outside) ? actions.filter((a) => a.isRetry !== true) : actions;
   return { actions: shown, sessionKey: sessionKeyOf(reason, outside) };
 }
+function isMergeOffered(shown, row, retry) {
+  const isPressed = row.out.includes("pr-merge") || retry !== null && isMergePress(retry.press);
+  return shown === null ? isPressed : shown.status === "ready";
+}
 function retryAction(retry) {
-  return retry ? [{ press: retry.press, label: "Try again", kind: retry.kind, emphasis: "normal", icon: "retry", isRetry: true }] : [];
+  return retry && !isMergePress(retry.press) ? [{ press: retry.press, label: "Try again", kind: retry.kind, emphasis: "normal", icon: "retry", isRetry: true }] : [];
 }
 
 // ../core/view/review-wait.ts
@@ -6217,10 +6236,11 @@ function checkActions(pr, c, presses, outside = null) {
 }
 function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = null) {
   const row = prMarkPresses(pr, presses);
-  const isReadyShown = shownReadiness(pr, sync, isThreadSent, "Claude")?.status === "ready";
+  const retry = prRetryOf(row.sent, pr.ref, null);
+  const hasMerge = isMergeOffered(shownReadiness(pr, sync, isThreadSent, "Claude"), row, retry);
   const waitingOn = threadsOnYou(pr, isThreadSent).length;
   const moves = [
-    ...isReadyShown ? [
+    ...hasMerge ? [
       {
         press: { action: "pr-merge", ref: pr.ref },
         label: again(row, "pr-merge", "Merge"),
@@ -6243,7 +6263,7 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = nu
     ] : []
   ];
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.sent, pr.ref, null)),
+    ...retryAction(retry),
     ...moves.map((m, n) => ({ ...m, emphasis: n === 0 ? "primary" : "normal" })),
     {
       press: { action: "pr-open", ref: pr.ref },
@@ -6259,7 +6279,8 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = nu
         kind: "mark",
         emphasis: "quiet"
       }
-    ]
+    ],
+    ...row.last && isCancelOffered(row.last, presses.now) ? [cancelKey(prMarkId(pr.ref))] : []
   ]);
   return prPlan(row, actions, outside);
 }
@@ -6849,22 +6870,6 @@ var ACTION_KEYS = {
 };
 var COMMENTS_KEY = "c";
 var ANSWER_POINTS = { label: "Answer each point", hotkey: "a" };
-function latestUndo(undos) {
-  return undos.reduce((latest, u) => latest === null || u.at >= latest.at ? u : latest, null);
-}
-function tabUndos(tab, lists, prs) {
-  return tab === "prs" ? prUndos(prs) : listUndos(tab === "needsYou" ? askEntries(lists) : lists.findings);
-}
-var askEntries = ({ questions, tasks, prs }) => [...questions, ...tasks, ...prs];
-function listUndos(entries) {
-  return entries.flatMap((x) => {
-    const undo = "settled" in x ? x.settled.actions.find((a) => a.press.action === "undo") : undefined;
-    return undo && "settled" in x ? [{ press: undo.press, at: x.state.at }] : [];
-  });
-}
-function prUndos(prs) {
-  return prs.flatMap((d) => d.state.is === "settled" && d.state.canUndo ? [{ press: { action: "pr-undo", ref: d.pr.ref }, at: d.state.at }] : []);
-}
 var prActionView = ({ isRetry: _isRetry, ...a }) => ({
   isFollowUp: false,
   ...a,
@@ -6974,6 +6979,11 @@ function drawnLists(v, isSettledDrawn, toRow, commentsUnder = () => []) {
     byTab: { needsYou: rowsIn([...questions, ...tasks, ...prs]), findings: rowsIn(findings) }
   };
 }
+var askEntries = ({ questions, tasks, prs }) => [
+  ...questions,
+  ...tasks,
+  ...prs
+];
 function listWaits(v) {
   const lists = drawnLists(v, () => true, (r) => r);
   const collapsed = new Set(v.collapsed);
@@ -7305,7 +7315,7 @@ function inboxView({
       state,
       openAgeAt: state.is === "settled" ? openAgeAt : null,
       feedback,
-      hasResponse: prAsk ? state.is === "handedOff" : hasResponded(lastActions[row.id], row.item ?? row.finding),
+      hasResponse: prAsk ? state.is === "handedOff" : hasResponded(lastActions[row.id], row.item ?? row.finding, turns),
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       commandLine: null,
@@ -7478,12 +7488,15 @@ function viewSync(s, now, inputs) {
 }
 
 // ../core/view/press-preconditions.ts
-function drawnVersions(s, rowIds, prs) {
+function drawnVersions(s, rowIds, prs, drawn = s.lastActions) {
+  const isDrawnHeld = ([id, last]) => isHeldSend(last) && drawn[id]?.at === last.at;
   return {
     rows: rowVersions(s, rowIds),
-    prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === undefined ? [] : [[pr.ref, pr.headSha]]))
+    prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === undefined ? [] : [[pr.ref, pr.headSha]])),
+    held: Object.fromEntries(Object.entries(s.lastActions).filter(isDrawnHeld).map(([id, last]) => [id, last.at]))
   };
 }
+var cancelledAt = (view, p) => !isPrPress(p) && p.action === "undo" ? view.drawnVersions.held?.[p.id] ?? null : null;
 var isOrderPress = (p) => p.action === "pr-merge-order" || p.action === "pr-merge-first";
 function drawnPreconditions(view, p) {
   if (isPrPress(p) && !isOrderPress(p)) {
@@ -7492,7 +7505,11 @@ function drawnPreconditions(view, p) {
   }
   const row = pressRowId(p);
   const version = view.drawnVersions.rows[row];
-  return version === undefined ? [] : [{ kind: "row-version", row, version }];
+  const heldAt = cancelledAt(view, p);
+  return [
+    ...version === undefined ? [] : [{ kind: "row-version", row, version }],
+    ...heldAt === null ? [] : [{ kind: "held-press", row, at: heldAt }]
+  ];
 }
 var askHeadCheck = (p, pr) => p.action === "pr-merge" && pr?.headSha ? [{ kind: "pr-head-sha", ref: p.ref, sha: pr.headSha }] : [];
 
@@ -8794,7 +8811,7 @@ function withStatesOnce(page) {
 }
 var withPrButtons = (page, isTaken) => withPrLines(page, (pr) => {
   const press = pr.key?.press;
-  const isShown = press !== undefined && isPrLinePress(press) && isTaken(press.action);
+  const isShown = press !== undefined && isPrKeyPress(press) && isTaken(press.action);
   return isShown ? pr : { ...pr, key: null };
 });
 function seenByLine(page) {
@@ -11599,19 +11616,6 @@ function standsText(pr, { sync, isSent }) {
   const isReviewerNext = pr.reviewDecision === "CHANGES_REQUESTED";
   return isReviewerNext ? REVIEWER_TEXT : capitalized(reason);
 }
-function pressedMove(pr, action, presses) {
-  const row = prMarkPresses(pr, presses);
-  const isOut = row.out.includes(action);
-  if (!isOut && prRetryOf(row.sent, pr.ref, null)?.press.action !== action)
-    return;
-  return {
-    press: { action, ref: pr.ref },
-    label: again(row, action, PR_READ_FIRST_LABELS[action]),
-    kind: "handoff",
-    emphasis: "normal",
-    isOut
-  };
-}
 function movesOf3(pr, { sync, isSent, presses }) {
   const onPr = prBlockActions(pr, isSent, null, presses, sync).actions;
   const named = (actions, ...names) => actions.filter((a) => a.isRetry !== true && names.includes(a.press.action));
@@ -11633,10 +11637,7 @@ function movesOf3(pr, { sync, isSent, presses }) {
       ...a,
       label: again(row, "pr-address-all", PR_READ_FIRST_LABELS["pr-address-all"])
     }));
-  const merge = named(onPr, "pr-merge");
-  const isReadOld = shownReadiness(pr, sync, isSent, "the agent") === null;
-  const pressedMerge = isReadOld ? pressedMove(pr, "pr-merge", presses) : undefined;
-  return pressedMerge === undefined ? merge : [pressedMerge];
+  return named(onPr, "pr-merge");
 }
 function handOffOn(ref, rowId, action) {
   const threadStart = threadRowId(ref, "");
@@ -11707,6 +11708,12 @@ function pressNote(pr, press, presses) {
     return null;
   return { text: feedbackText(f, "desktop"), tone: feedbackTone(f) };
 }
+function heldOn(pr, { lastActions, turns, now }) {
+  const rowId = prMarkId(pr.ref);
+  const held = pressesOf(lastActions[rowId]).find((press) => isCancelOffered(press, now));
+  const f = held ? pressStatus(rowId, held, turns, now) : null;
+  return f && { state: { text: feedbackText(f, "desktop"), tone: feedbackTone(f) }, key: cancelKey(rowId) };
+}
 function openingOf(last, now) {
   const result = pressesOf(last).find((press) => press.action === "pr-open")?.result;
   if (result === undefined)
@@ -11734,15 +11741,16 @@ function prLineOf(pr, on) {
   const pressShown = next?.press ?? (stands === null ? { action: "pr-merge", ref: pr.ref } : null);
   const note = pressNote(pr, openPress(pr.ref), presses) ?? (pressShown !== null && isLinePress(pressShown) ? pressNote(pr, pressShown, presses) : null);
   const opening = openingOf(last, now);
+  const held = heldOn(pr, presses);
   return {
     line: {
       ref: pr.ref,
       number: prNumberText(pr.ref, pr.number),
       title: pr.title,
-      state: note ?? review?.state ?? (stands === null ? null : { text: stands, tone: "muted" }),
+      state: note ?? held?.state ?? review?.state ?? (stands === null ? null : { text: stands, tone: "muted" }),
       open: openKey(pr.ref, opening),
       opening,
-      key: keyOf(next, presses) ?? review?.askAgain ?? null
+      key: held?.key ?? keyOf(next, presses) ?? review?.askAgain ?? null
     },
     isReviewSaid: review !== null || waitsForApproval(pr, on.isSent) || stands === REVIEWER_TEXT
   };
@@ -11876,7 +11884,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     statusPage: { ...page, goal: page.goal && { ...page.goal, result } },
     steps,
     sync,
-    drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr))
+    drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr), s.lastActions)
   };
   return { undrawable };
 }
@@ -11918,6 +11926,29 @@ function prTabOf(s, lastActions, turns, now, { shownSince, timesAway, listInput,
   };
 }
 var lastActionKey = (view, id) => JSON.stringify(view?.lastActions[id] ?? null);
+
+// ../core/view/shown-undos.ts
+function latestUndo(undos) {
+  return undos.reduce((latest, u) => latest === null || u.at >= latest.at ? u : latest, null);
+}
+function tabUndos(tab, lists, prs, lastActions, now) {
+  return tab === "prs" ? prUndos(prs, lastActions, now) : listUndos(tab === "needsYou" ? askEntries(lists) : lists.findings);
+}
+function listUndos(entries) {
+  return entries.flatMap((x) => {
+    const undo = "settled" in x ? x.settled.actions.find((a) => a.press.action === "undo") : undefined;
+    return undo && "settled" in x ? [{ press: undo.press, at: x.state.at }] : [];
+  });
+}
+function prUndos(prs, lastActions, now) {
+  return prs.flatMap(({ pr: { ref }, state }) => {
+    if (state.is === "settled")
+      return state.canUndo ? [{ press: { action: "pr-undo", ref }, at: state.at }] : [];
+    const id = prMarkId(ref);
+    const last = lastActions[id];
+    return last && isCancelOffered(last, now) ? [{ press: { action: "undo", id }, at: last.at }] : [];
+  });
+}
 
 // ../core/view/draft-parts.ts
 function isSamePart(a, b) {
@@ -12673,6 +12704,11 @@ function isSendingReply(ui, id) {
   const isCancelled = Object.values(ui.pressesOut).some((o) => o.rowId === id && o.action === "undo" && o.pressId > sentId);
   return ui.pressesOut[sentId] !== undefined && !isCancelled;
 }
+function isSecondClickOnPrLine(ui, view, p, by, now) {
+  const last = p.action === "undo" ? view.lastActions[p.id] : undefined;
+  const isOnStatus = by === "click" && !isRowTab(ui.tab);
+  return isOnStatus && last?.kind === "handoff" && now < last.at + PRESS_GUARD_MS;
+}
 function press(ui, view, p, by, now) {
   const rowId = pressRowId(p);
   const action = actionId(p);
@@ -12684,7 +12720,8 @@ function press(ui, view, p, by, now) {
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(isSameOut);
   const isBlank = reply !== null && (reply.points ? Object.keys(reply.points).length === 0 : reply.text === "");
   const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId);
-  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now))
+  const isGuarded = isGuardedPress(ui, ui.tab, rowId, by, now) || isSecondClickOnPrLine(ui, view, p, by, now);
+  if (isRepeat || isBlank || isOverReply || isGuarded)
     return withCommands(ui);
   const holds = holdsOf(ui, now);
   const pressId = ui.nextPressId;
@@ -12744,7 +12781,8 @@ function settledOf(view, id) {
 }
 function isUndoShown(ui, view, id, now) {
   const settled = settledOf(view, id);
-  if (settled?.delivery === "waiting")
+  const last = view.lastActions[id];
+  if (settled?.delivery === "waiting" || last && isCancelOffered(last, now))
     return true;
   const at = ui.config.undoClock === "first-read" ? ui.undoSeen[id] ?? null : settled?.at ?? null;
   return at !== null && now < at + SETTLED_MS;
@@ -12754,7 +12792,7 @@ function undoKey(ui, view, now) {
     return withCommands(ui);
   const lists = drawnLists(view, () => true, (r) => r);
   const isStillShown = (id) => ui.config.undoClock === "session" || isUndoShown(ui, view, id, now);
-  const undos = tabUndos(ui.tab, lists, view.prs.drawn).filter((u) => isStillShown(pressRowId(u.press)));
+  const undos = tabUndos(ui.tab, lists, view.prs.drawn, view.lastActions, now).filter((u) => isStillShown(pressRowId(u.press)));
   const latest = latestUndo(undos);
   return latest === null ? withCommands(ui) : press(ui, view, latest.press, "key", now);
 }
@@ -13077,6 +13115,7 @@ function readWakeAt(ui, view, now) {
   const times = [
     ...lasts.flatMap((l) => l.delivery?.state === "queued" ? [queuedSentAt(l) + QUEUED_AFTER_MS] : []),
     ...lasts.flatMap((l) => l.result === undefined ? [] : [l.result.state === "pending" ? l.result.at + PRESS_TIMEOUT_MS : messageWake(l.result)]),
+    ...lasts.flatMap((l) => l.delivery?.state === "held" && !l.delivery.waitsForMessage ? [l.delivery.until] : []),
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) => state.canUndo ? [isFirstRead ? (ui.undoSeen[id] ?? now) + SETTLED_MS : state.at + SETTLED_MS] : []),
     nextFoldAt(folding, {
@@ -14533,7 +14572,7 @@ function unshownReplyFeedback(pressesOut, view, id) {
 }
 function withUnshownChoices(line, view, pressesOut) {
   const withPressOut = (c) => {
-    const cancelOut = { ...cancelReply(c.id), isOut: true };
+    const cancelOut = { ...cancelKey(c.id), isOut: true };
     if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
       return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: "muted" } } };
     const isCancelOut = Object.values(pressesOut).some((p) => p.rowId === c.id && p.action === "undo");
@@ -14546,7 +14585,7 @@ function withUnshownPrPresses(steps, view, pressesOut) {
   return withPrLines(steps, (pr) => {
     const isOut = (key) => {
       const press = key?.press;
-      if (press === undefined || !isPrLinePress(press))
+      if (press === undefined || !isPrKeyPress(press))
         return false;
       return unshownPressOut(pressesOut, view, pressRowId(press), press.action) !== null;
     };
@@ -14798,13 +14837,16 @@ var REMOTE_ACTIONS = [
 var RESUME_LOST_TURN = "resume-lost-turn";
 var REPLY_TO_CHOICE = "reply-to-choice";
 var DISMISS_PR_ASK = "dismiss-pr-ask";
+var CANCEL_NAMES_PRESS = "cancel-names-press";
+var checksTaken = (remoteActions = [], when) => remoteActions.includes(CANCEL_NAMES_PRESS) ? when : when.filter((c) => c.kind !== "held-press");
 var takesChoiceReply = (remoteActions = []) => remoteActions.includes(REPLY_TO_CHOICE);
 var takesPrPress = (remoteActions = [], action) => remoteActions.includes(action);
 var RESUMING_REMOTE_ACTIONS = [
   ...REMOTE_ACTIONS,
   RESUME_LOST_TURN,
   REPLY_TO_CHOICE,
-  DISMISS_PR_ASK
+  DISMISS_PR_ASK,
+  CANCEL_NAMES_PRESS
 ];
 function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
@@ -16558,11 +16600,12 @@ var onSize = (view, key, read) => (size, cx) => {
 
 // src/draw-status-pr.ts
 var prEffectsOf = (drawn) => (press) => {
-  const effect = prPressEffect(drawn.find((d) => d.pr.ref === press.ref)?.pr ?? null, press);
+  const pr = "ref" in press ? drawn.find((d) => d.pr.ref === press.ref)?.pr : undefined;
+  const effect = prPressEffect(pr ?? null, press);
   return effect ? [effect] : [];
 };
 function prButton(id, { press, label, outLabel, emphasis, kind, isOut }, effectsOf) {
-  const does = "ref" in press ? { is: "press", press, effects: effectsOf(press), kind } : undefined;
+  const does = isPrKeyPress(press) ? { is: "press", press, effects: effectsOf(press), kind } : undefined;
   return { ...button(id, label, emphasis, does), ...outLabel ? { outLabel } : {}, isOut: isOut === true };
 }
 var numberOf2 = ({ id, number, title, opening, open }, effectsOf) => ({
@@ -16873,7 +16916,7 @@ function suggestedBlocks(page, ui) {
 var SENT_LABEL = `✓ ${CONTINUED_LABEL}`;
 function choiceButtons(id, { key, keepsKeySpace }) {
   if (keepsKeySpace)
-    return keyButtons(id, [cancelReply(id)]).map((b) => ({ ...b, runsOutAt: Infinity, isSpent: true }));
+    return keyButtons(id, [cancelKey(id)]).map((b) => ({ ...b, runsOutAt: Infinity, isSpent: true }));
   const isCancel = key?.press.action === "undo";
   return keyButtons(id, key ? [key] : []).map((b) => isCancel ? { ...b, runsOutAt: Infinity } : b);
 }
@@ -18499,7 +18542,7 @@ function prLineOut(pr, { outs, lines }) {
   const { open, key } = pr;
   const pressed = (k) => {
     const press = k?.press;
-    if (press === undefined || !isPrLinePress(press))
+    if (press === undefined || !isPrKeyPress(press))
       return { isOut: false, line: null };
     return { isOut: isButtonOut(outs, press), line: lineOf(pressRowId(press)) };
   };
@@ -18759,7 +18802,10 @@ function tabListBlocks(screen, ui) {
 var withReadShown = (read, shown) => shown.length === 0 ? read : {
   ...read,
   session: withPressesShown(read.session, shown, { holdMs: SETTLED_MS }),
-  published: withPressesShown(read.published, shown, { holdMs: SETTLED_MS })
+  published: {
+    ...withPressesShown(read.published, shown, { holdMs: SETTLED_MS }),
+    lastActions: read.published.lastActions
+  }
 };
 
 // ../core/remote/unreadable.ts
@@ -23170,7 +23216,7 @@ function undoLast({ page, view, all, runs }, event, cx) {
   const theirs = latestUndo(targets.flatMap((t) => t.closedAt === undefined ? [] : [{ at: t.closedAt, target: t }]));
   const isOwnShown = all === null && view !== null && tab !== "overview";
   const ownLists = isOwnShown ? drawnLists(view, () => true, (r) => r) : null;
-  const own = isOwnShown && ownLists ? latestUndo(tabUndos(tab, ownLists, view.prs.drawn)) : null;
+  const own = isOwnShown && ownLists ? latestUndo(tabUndos(tab, ownLists, view.prs.drawn, view.lastActions, Date.now())) : null;
   const isTheirsLast = theirs !== null && (!own || theirs.at > own.at);
   if (from !== null && isTheirsLast)
     from.list.pressTarget(theirs.target, from.rows, cx);
@@ -31132,7 +31178,8 @@ function targetOf2(entry, terms) {
   const { read } = entry.held;
   if (read?.is !== "read" || view === null)
     return { refusal: "this session can't be read now." };
-  return { appHome: place.appHome(), sessionId, machine, view, ...readTarget(read), ...terms };
+  const when = [...checksTaken(read.envelope.remoteActions, terms.when)];
+  return { appHome: place.appHome(), sessionId, machine, view, ...readTarget(read), ...terms, when };
 }
 
 class HerdrProvider {
