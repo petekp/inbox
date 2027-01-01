@@ -36,6 +36,8 @@ export const PROJECTS_COPY = {
   reading: (count: number) => `Reading ${count} more ${count === 1 ? 'session' : 'sessions'}`,
   /** Before the page has anything to show. */
   readingFirst: (count: number) => `Reading ${count} ${count === 1 ? 'session' : 'sessions'}`,
+  /** In place of what a notice said to do, once what it says is over. */
+  noticeOver: 'This is over now.',
 }
 
 /**
@@ -61,6 +63,8 @@ export type ProjectGoal = {
   origin: string | null
   /** Said when its session does not answer. One that it runs is named. */
   unread: string | null
+  /** The longer `unread` the page was laid out with, whose room the line keeps while All holds still. */
+  unreadRoom?: string
   goal: string | null
   /** What its session does now, or null when the steps or the goal already say it. */
   sentence: string | null
@@ -88,7 +92,7 @@ export type Project = {
   /** The sessions of an open project in which nothing waits, and nobody worked as the person came to the page. */
   quiet: ProjectGoal[]
   /** What its busiest or latest session does now, for a project on one line. */
-  now: { isWorking: boolean; text: string | null; unread: string | null }
+  now: { isWorking: boolean; text: string | null; unread: string | null; unreadRoom?: string }
 }
 
 type ProjectsPage = {

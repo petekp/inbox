@@ -46,6 +46,27 @@ const dotEl = (isWorking: boolean, t: Theme): Element => {
     )
 }
 
+/**
+ * The words after a name. With `room`, the longer words they took the place of, they keep its lines and its width: it is
+ * laid out unseen, and they draw over it.
+ */
+function asideEl(words: string | null, room: string | undefined, styled: (text: string) => Element): Element {
+  if (room === undefined) return styled(words ?? '')
+
+  return div()
+    .relative()
+    .min_w(0)
+    .max_w_full()
+    .child(styled(room).opacity(0))
+    .child(
+      styled(words ?? '')
+        .absolute()
+        .top(0)
+        .left(0)
+        .right(0),
+    )
+}
+
 /** A project's name. With one session, the whole line opens its page. */
 export function projectEl(b: ProjectBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
@@ -99,17 +120,14 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
     .min_w(0)
     .flex_wrap()
     .items_start()
-    .when(b.origin !== null, e => e.gap_x(CONTROL_GAP))
+    .when((b.originRoom ?? b.origin) !== null, e => e.gap_x(CONTROL_GAP))
     .child(partEl('name', div().min_w(0).max_w_full().whitespace_normal().text_color(supportingOf(t)).child(b.text)))
     .child(
       partEl(
         'owner',
-        div()
-          .min_w(0)
-          .max_w_full()
-          .whitespace_normal()
-          .text_color(t.muted)
-          .child(b.origin ?? ''),
+        asideEl(b.origin, b.originRoom, text =>
+          div().min_w(0).max_w_full().whitespace_normal().text_color(t.muted).child(text),
+        ),
       ),
     )
   const bar = b.bar === null ? [] : [smallGoalBarEl(b.id, b.bar, p)]
@@ -171,11 +189,10 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
               .child(
                 partEl(
                   'owner',
-                  div()
-                    .min_w(0)
-                    .truncate()
-                    .text_color(t.muted)
-                    .when(b.aside !== null, e => e.ml(CONTROL_GAP).child(b.aside ?? '')),
+                  asideEl(b.aside, b.asideRoom, text => div().min_w(0).truncate().text_color(t.muted).child(text)).when(
+                    (b.asideRoom ?? b.aside) !== null,
+                    e => e.ml(CONTROL_GAP),
+                  ),
                 ),
               ),
           )

@@ -2,13 +2,14 @@ import type { ShownTab } from '../../core/view/tabs'
 import { Background, PathBuilder, div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import type { BannerView } from '../../core/view/banners'
 import type { BannerTone } from '../../core/view/tones'
+import { SUBJECT_MARKS } from '../../core/view/help'
 import { fitTabs, tabName } from '../../core/view/tabs'
 import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
 import { BANNER_PAD_Y_PT, BOX_BORDER_PT, FILL_PAD_X_PT } from '../../core/view/layout'
 import { SCROLL_FADE_MS, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import type { Tone } from './blocks'
+import type { NoticeBanner } from './notice-banner'
 import { fadeEl } from './paint-parts'
 import { countEl } from './paint-tab-count'
 import type { DrawnTab } from './tab-counts'
@@ -127,19 +128,20 @@ export const withWholeCommand = (text: string): string =>
 /** A question draws in a notice's blue, as in the other looks. */
 const BANNER_TONES: Record<BannerTone, Tone> = { error: 'error', warning: 'warning', notice: 'notice', ask: 'notice' }
 
-const toneOf = (b: BannerView, t: Theme) => colorOf(t, BANNER_TONES[b.tone])
+const toneOf = (b: NoticeBanner, t: Theme) => colorOf(t, b.over === undefined ? BANNER_TONES[b.tone] : 'muted')
 
 /** A banner's fill: its tone at a faint share. */
-export const bannerFillOf = (b: BannerView, t: Theme) => tint(toneOf(b, t), 0.09)
+export const bannerFillOf = (b: NoticeBanner, t: Theme) => tint(toneOf(b, t), 0.09)
 
 /**
  * A message in a box tinted with the tone of what it says, from edge to edge. The buttons that act on its problem draw
  * at its right end, as the Codex tab's banner draws its key, or under the text when `areButtonsUnder`, so a long text
  * keeps the box's width. `under`, such as a press's result, goes below the text and the buttons, so the buttons stay
- * still when it appears. The box lines up with the rows' fills, and its text with theirs.
+ * still when it appears. The box lines up with the rows' fills, and its text with theirs. A notice that is `over` is
+ * muted, and its body is laid out unseen, so the box keeps its height.
  */
 export function bannerEl(
-  b: BannerView,
+  b: NoticeBanner,
   p: Pick<Paint, 't' | 'edge'>,
   buttons: Element[] = [],
   under: Element | null = null,
@@ -149,12 +151,18 @@ export function bannerEl(
   const { t } = p
   const tone = toneOf(b, t)
   const lead = div().font_semibold().text_color(tone).child(b.lead)
+  const body = () => div().child(withWholeCommand(b.body ?? ''))
+  const overEl = () =>
+    div()
+      .relative()
+      .child(body().opacity(0))
+      .child(div().absolute().top(0).left(0).right(0).text_color(t.muted).child(`${SUBJECT_MARKS.done.mark} ${b.over}`))
   const text = v_flex()
     .flex_1()
     .min_w(0)
     .whitespace_normal()
     .child(after ? h_flex().child(lead).child(div().text_color(t.muted).child(after)) : lead)
-    .when(b.body !== null, e => e.child(div().child(withWholeCommand(b.body ?? ''))))
+    .when(b.body !== null, e => e.child(b.over === undefined ? body() : overEl()))
   const row = (areButtonsUnder ? v_flex().items_start() : h_flex().items_center())
     .gap(INSET)
     .child(text)

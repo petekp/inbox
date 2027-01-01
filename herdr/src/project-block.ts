@@ -33,6 +33,8 @@ export type GoalBlock = {
   id: string
   text: string
   origin: string | null
+  /** The longer words that `origin` took the place of, whose room it keeps so nothing moves. */
+  originRoom?: string
   bar: GoalBar | null
   /** The press that shows what else is left of it, and its session in a project with several, or null with neither. */
   toggle: Button | null
@@ -51,6 +53,8 @@ export type WorkBlock = {
   name: string | null
   /** What follows the name, such as the project's owner or the session's app. */
   aside: string | null
+  /** The longer words that `aside` took the place of, whose room it keeps so nothing moves. */
+  asideRoom?: string
   /** What it does now, or empty where the lines around it say so. */
   text: string
   /** The page a press opens. */

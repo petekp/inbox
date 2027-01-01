@@ -217,9 +217,19 @@ export function waitingFor(
   return { newRows: first && { ...first, names }, closed: new Set(closed) }
 }
 
+type Unread = Pick<ProjectGoal, 'unread' | 'unreadRoom'>
+
+/** What a line says now of the sessions it cannot read, where that fits the room of what it said. */
+function unreadNow({ unread }: Unread, now: Unread): Unread {
+  if (unread === null || now.unread === unread) return { unread }
+  const fits = (now.unread ?? '').length <= unread.length
+
+  return fits ? { unread: now.unread, unreadRoom: unread } : { unread }
+}
+
 /**
- * The projects of `still` with what moves nothing taken from `live`: which sessions and steps work now, and what a
- * project on one line does.
+ * The projects of `still` with what moves nothing taken from `live`: which sessions and steps work now, which can be read
+ * again, and what a project on one line does.
  */
 export function withLiveMarks(still: readonly Project[], live: readonly Project[]): Project[] {
   const projects = new Map(live.map(p => [p.id, p]))
@@ -229,12 +239,15 @@ export function withLiveMarks(still: readonly Project[], live: readonly Project[
     if (now === undefined) return g
     const steps = new Map(now.underWay.map(s => [s.id, s]))
     const underWay = g.underWay.map(s => ({ ...s, isRunning: steps.get(s.id)?.isRunning ?? now.isWorking }))
-    return { ...g, isWorking: now.isWorking, underWay }
+    return { ...g, ...unreadNow(g, now), isWorking: now.isWorking, underWay }
   }
 
   return still.map(p => {
     const now = projects.get(p.id)?.now
-    const says = now === undefined ? p.now : { ...p.now, isWorking: now.isWorking, text: now.text ?? p.now.text }
+    const says =
+      now === undefined
+        ? p.now
+        : { ...p.now, ...unreadNow(p.now, now), isWorking: now.isWorking, text: now.text ?? p.now.text }
     return { ...p, now: says, goals: p.goals.map(goalOf), quiet: p.quiet.map(goalOf) }
   })
 }

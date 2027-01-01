@@ -7,12 +7,13 @@ import { sessionView, type SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Block } from './blocks'
 import { emptyBlock } from './blocks'
+import type { NoticeBanner } from './notice-banner'
 
 /**
  * A notice on a page of several sessions. Its `id` holds while its text changes and other notices come and go. `cause`
- * is its block's, for a text with a passing time.
+ * is its block's, for a text with a passing time. `over` is its banner's.
  */
-export type PageBanner = BannerView & { id: string; cause?: string }
+export type PageBanner = NoticeBanner & { id: string; cause?: string }
 
 /** A page's notices as the first blocks of its list, so a tall stack of them scrolls with the rows and the bar stays. */
 export const bannerBlocks = (banners: readonly PageBanner[]): Block[] =>

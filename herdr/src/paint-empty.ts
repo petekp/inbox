@@ -105,7 +105,7 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
 
 /**
  * The title, whose `titleEnd` fades as it goes while its room closes, so the words before it glide to the new centre with
- * the area they stand in.
+ * the area they stand in. Each word is an element of its own, so a narrow pane breaks the line between any two.
  */
 function titleEl({ id, empty, titleEnd }: Extract<Block, { kind: 'empty' }>, p: Paint): Element {
   const key = `title end ${id}`
@@ -114,11 +114,14 @@ function titleEl({ id, empty, titleEnd }: Extract<Block, { kind: 'empty' }>, p: 
   const title = div().min_w(0).text_center().whitespace_normal().child(empty.title)
   if (!isShown && width === undefined) return title
   const fade = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: p.now }
+  const words = empty.title.split(/(?= )/)
 
   return h_flex()
     .min_w(0)
+    .flex_wrap()
+    .justify_center()
     .relative()
-    .child(title)
+    .children(words.map(word => div().flex_none().child(word)))
     .child(widthCopyEl(`${key} copy`, key, TITLE_END, p))
     .child(
       div()
