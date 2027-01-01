@@ -85,6 +85,7 @@ class World {
   storeRefusal: string | undefined
   storeHold: (() => Promise<void>) | undefined
   storeSetHold: ((key: string, value: unknown) => Promise<void>) | undefined
+  panesHold?: Promise<void>
   storeSetRefusal: string | undefined
   storeSetLockHeld = 0
   storeLockedKey: string | undefined
@@ -293,6 +294,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.storeRefusal = undefined
   w.storeHold = undefined
   w.storeSetHold = undefined
+  w.panesHold = undefined
   w.storeSetRefusal = undefined
   w.storeSetLockHeld = 0
   w.storeLockedKey = undefined
@@ -386,9 +388,12 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     w.paneOpens.push(e)
     return { value: w.paneOpenResult }
   })
-  on('ui.panes', () => ({
-    value: w.paneState ? [{ id: 'inbox', title: 'Inbox', ...w.paneState, isPlaced: w.paneState.isShown }] : [],
-  }))
+  on('ui.panes', async () => {
+    await w.panesHold
+    return {
+      value: w.paneState ? [{ id: 'inbox', title: 'Inbox', ...w.paneState, isPlaced: w.paneState.isShown }] : [],
+    }
+  })
   on('ui.close', (_$, e) => {
     w.panesClosed.push(e.id)
     return { value: undefined }

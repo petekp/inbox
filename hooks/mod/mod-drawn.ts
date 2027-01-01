@@ -23,7 +23,15 @@ type DrawnCalls = Pick<Mod, 'clock' | 'pane'> & {
 export async function readUi(m: DrawnCalls): Promise<UiState> {
   const ui = modUiOf(await m.atoms.ui.read(), paneState.drawsTerminal ? 'terminal' : paneState.paneLook)
 
-  return { ...ui, listInput: paneState.listInput, nextPressId: Math.max(ui.nextPressId, paneState.nextPressId) }
+  const { lines } = paneState.choiceLines ?? { lines: ui.choiceLines }
+  const { choiceLines: _, ...rest } = ui
+
+  return {
+    ...rest,
+    ...(lines && { choiceLines: lines }),
+    listInput: paneState.listInput,
+    nextPressId: Math.max(ui.nextPressId, paneState.nextPressId),
+  }
 }
 
 /** What the drawn session is built from, read at one moment. */
