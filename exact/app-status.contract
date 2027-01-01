@@ -150,6 +150,8 @@ members App
       scrollIntoView(target, block="nearest")
   // The person's own scroll says what they want to see, so no reveal that still waits runs after it.
   action dropReveal
+    if isSendOut and scrolledDuring != submittedKey
+      scrolledDuring = submittedKey
     if revealId != "" or isReplyUnseen
       revealId = ""
       isReplyUnseen = false

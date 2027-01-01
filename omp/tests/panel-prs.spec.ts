@@ -379,6 +379,19 @@ test('a thread row reads its comment’s time and a check row its finish time be
   for (const c of checks) expect(rowOf(`/ ${c.name}`)).toMatch(new RegExp(`${ago(NOW - c.finishedAt!)}\\s*$`))
 })
 
+test('an open thread whose lines changed since its comment says so once', () => {
+  const screen = screenOf()
+  const [id] = screen.view.prs.drawn.flatMap(({ pr }) =>
+    pr.threads.filter(t => t.isLinesChanged).map(t => prThreadId(pr, t)),
+  )
+  if (id === undefined) throw new Error('Expected a thread whose lines changed in the demo')
+
+  const folded = withCursorOn({ ...INITIAL_UI, tab: 'prs' }, id)
+  const lines = text(screen, keys(screen, folded, 'enter'))
+
+  expect(lines.match(/lines changed/gi)).toHaveLength(1)
+})
+
 test('the PRs tab opens on the first thread that waits, and its press goes through the PR press', () => {
   const screen = screenOf()
   const { pr } = screen.view.prs.drawn[0]!

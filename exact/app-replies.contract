@@ -73,7 +73,10 @@ members App
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
   derive isReplyHeld = heldReply != "" and heldReply == replyId
   derive replyRefusal = replyVisible and not isReplyHeld and submittedRow == activeDraft.row ? mutationError : ""
-  derive replyNotice = draftError != "" ? draftError : replyRefusal != "" and not hasReplyFailed(inbox.statusDecided, activeDraft.row) ? replyRefusal : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : isReplyQueued ? "This sends once your last press goes through." : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? (replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : "") : not replyAvailable ? "This item changed. Your draft is kept." : isReplyHeld ? heldReplyWhy : ""
+  // The row on its own tab says "Sending…" under its buttons, until an open pressed after the send shows there.
+  derive isReplyRowOpening = sessionFeedbacks.filter(f => f.row == activeDraft.row).length > 0
+  derive isReplySaidByRow = not isReplyRowOpening and replyTabMatches and openListed == "" and not replyIsDetached and isSendingRow and submittedDraft == replyId
+  derive replyNotice = draftError != "" ? draftError : replyRefusal != "" and not hasReplyFailed(inbox.statusDecided, activeDraft.row) ? replyRefusal : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : isReplySaidByRow ? "" : "Sending…") : isReplyQueued ? "This sends once your last press goes through." : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? (replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : "") : not replyAvailable ? "This item changed. Your draft is kept." : isReplyHeld ? heldReplyWhy : ""
   derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != ""
   task replyRowSettled when isWritingToSettledRow
     after(1, keepReplyOpen)
@@ -165,6 +168,7 @@ members App
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)
   // Every press of a button goes through this one slot, and its row shows it as sending.
   action startPress(key: string, row: string)
+    clearLocalResult(selectedSession, row)
     receiptId = ""
     submittedDraft = ""
     submittedText = ""
@@ -216,6 +220,7 @@ members App
     else if not isReplyBehindPress and canSendReply
       let sameReply = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedText == draft and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
       let previous = sameReply ? receiptId : ""
+      clearLocalResult(selectedSession, activeDraft.row)
       receiptId = ""
       submittedSession = selectedSession
       submittedKey = liveReplyKey
@@ -256,20 +261,25 @@ members App
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
+  // The answer to a send and then its receipt can both say the same refusal, which is noted once.
   action noteRefusal
+    if pressError == ""
+      refusedAfter = localSequence
+      isRefusalFollowed = scrolledDuring != submittedKey
+      scrolledDuring = ""
     refusedRow = submittedDraft != "" ? submittedRow : ""
   action sentPress
-    pressError = sendError
     if not wasSubmitted
       noteRefusal()
       refresh recovery
       endPointsPress(sendError, sentId != "")
+    pressError = sendError
     if sentId != ""
       receiptId = sentId
   action settlePending
     if receiptId != "" and receipt.id == receiptId
-      pressError = receipt.error
       noteRefusal()
+      pressError = receipt.error
       recoveredId = receiptId
       endPointsPress(receipt.error, false)
       if queuedReply != ""
@@ -289,6 +299,7 @@ members App
   action finishPress
     if hasConfirmedReceipt
       pressError = ""
+      scrolledDuring = ""
       recoveredId = receiptId
       endPointsPress("", false)
       let submitted = draftFor(drafts, submittedDraft)

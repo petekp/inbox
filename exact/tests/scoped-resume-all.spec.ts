@@ -9,6 +9,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import { writeLocalSummary } from '../../core/remote/local-provider'
 import { applyLocalScopedPress, createBridgeLocalProvider } from '../bridge/local-sessions'
 import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from '../bridge/resume-all'
+import { usedBy, visitTo } from '../bridge/page-visits'
 import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-targets'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { isSnapshot } from '../client-view'
@@ -157,6 +158,51 @@ test('Resume all in the All scope sends each session its Resume and reports each
       now: last + SETTLED_MS,
     })
     expect(isSnapshot(gone) && gone.askGroups.some(g => g.id === 'api-error-stops')).toBe(false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a Resume all result goes from a device at rest and stays on one whose person uses the list', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'resume-all-'))
+  try {
+    const at = now + 600 * SETTLED_MS
+    const key = groupOf([stopped('s-u'), stopped('s-v')], at).actions[0]?.key ?? ''
+    const offer = resolveResumeAll(key, SCOPE_ALL_ID)
+    if (!offer) throw new Error('expected the offered Resume all')
+    await publishResumeAll(
+      'r6',
+      join(root, 'receipts', 'r6.json'),
+      { key, text: '', session: SCOPE_ALL_ID, operation: 'c'.repeat(32) },
+      offer,
+      async request =>
+        request.key === offer.resumes[0]?.key
+          ? { ok: true, id: 'a', state: 'submitted', error: '' }
+          : { ok: false, id: 'b', state: 'refused', error: 'Host offline.' },
+    )
+    const summaries = [stopped('s-u', false), stopped('s-v')]
+    const headingOn = (viewer: string, when: number) => {
+      const visit = visitTo({ id: SCOPE_ALL_ID, viewer }, when)
+      const { view } = projectScopedSnapshot({ scopeId: SCOPE_ALL_ID, summaries, now: when, visit })
+      if (!isSnapshot(view)) throw new Error('expected a snapshot')
+      const group = view.askGroups.find(g => g.id === 'api-error-stops')
+      return { result: group?.result.map(p => p.text), button: group?.actions[0] }
+    }
+    const shown = ['✓ Resumed 1', '1 failed']
+    expect(headingOn('in use', at).result).toEqual(shown)
+    expect(headingOn('at rest', at).result).toEqual(shown)
+
+    const over = at + SETTLED_MS + 1000
+    for (let when = at; when <= over; when += 500)
+      usedBy({ id: SCOPE_ALL_ID, viewer: 'in use', isListActive: true }, when)
+    const atRest = headingOn('at rest', over)
+    expect(atRest.result).toEqual([])
+    expect(atRest.button?.label).toBe('Resume 1')
+    expect(headingOn('in use', over).result).toEqual(shown)
+    expect(resolveResumeAll(atRest.button?.key ?? '', SCOPE_ALL_ID)?.resumes).toHaveLength(1)
+
+    const stoppedUsing = over + 5000
+    expect(headingOn('in use', stoppedUsing).result).toEqual([])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

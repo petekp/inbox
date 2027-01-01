@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, setSystemTime, test } from 'bun:test'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -8,7 +8,7 @@ import { PUBLISH_LIMIT_BYTES } from '../../core/remote/publish-limit'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { NEW_SESSION_GRACE_MS } from '../bridge/federation'
-import { noteLastRead } from '../bridge/last-read'
+import { MAY_HAVE_ASKED_MS, noteLastRead } from '../bridge/last-read'
 import { federatedScopedView } from '../bridge/opened-fleet'
 import { localCatalogId } from '../bridge/local-sessions'
 import { MissingInbox, readInbox, UnreadableInbox } from '../bridge/read-inbox'
@@ -125,7 +125,7 @@ test('All warns about a session it cannot read only when an ask or a PR may wait
     return all.banners.map(b => `${b.title} ${b.body}`)
   }
   const lastRead = async (asks: number, prs: number, ...[, { binding }]: ReturnType<typeof listed>) =>
-    noteLastRead(binding, { asks, prs }, null)
+    noteLastRead(binding, { asks, prs, isWorking: false }, null)
   const quietAway = listed('Quiet away', 'disconnected', { machine: 'attic' })
   const quietLost = listed('Quiet lost', 'unavailable', { missing: true, hadReadable: true })
   const asksAway = listed('Asks away', 'disconnected', { machine: 'buildbox' })
@@ -148,6 +148,37 @@ test('All warns about a session it cannot read only when an ask or a PR may wait
   expect(await bannersOf(hasPr)).toHaveLength(1)
   expect(await bannersOf(listed('Never read', 'disconnected'))).toHaveLength(1)
   expect(await bannersOf(wroteSince)).toHaveLength(1)
+})
+
+test('All warns about a session with nothing open on a computer out of reach once its agent, at work then, may have asked', async () => {
+  const away = [
+    listed('Was working', 'disconnected', { machine: 'loft' }),
+    listed('Was at rest', 'disconnected', { machine: 'cellar' }),
+  ]
+  const noticesAt = async (at: number) => {
+    setSystemTime(at)
+    const { banners } = await federatedScopedView({
+      ...{ scopeId: SCOPE_ALL_ID, mode: 'mobile', herdrEntries: new Map(away) },
+      ...{ metaById: new Map(), terminals: [], now: at },
+    })
+    return banners.map(b => `${b.title} ${b.body}`)
+  }
+  const start = Date.now()
+  try {
+    for (const readAt of [start - MAY_HAVE_ASKED_MS, start]) {
+      setSystemTime(readAt)
+      for (const [, { binding, entry }] of away)
+        await noteLastRead(binding, { asks: 0, prs: 0, isWorking: entry.name === 'Was working' }, null)
+    }
+    expect(await noticesAt(start + MAY_HAVE_ASKED_MS - 1)).toEqual([])
+    const [notice, ...others] = await noticesAt(start + MAY_HAVE_ASKED_MS)
+    expect(others).toEqual([])
+    expect(notice).toContain("Can't reach loft.")
+    expect(notice).toContain('"Was working"')
+    expect(notice).not.toMatch(/cellar|at rest/)
+  } finally {
+    setSystemTime()
+  }
 })
 
 test('All keeps new unwritten sessions quiet as reading while flagging stale, previously-read, and mismatched missing files', async () => {

@@ -1,5 +1,7 @@
-use Inbox, InlineSpan, ProjectLine, Row, StatusAction from "./model.contract"
+use Inbox, InlineSpan, LocalFeedback, ProjectLine, Row, StatusAction from "./model.contract"
+use refusalOn from "./app-refused-press.contract"
 use PictureHere, pointsSendingOn, RowPoints from "./points-model.contract"
+use buttonsLine, isButtonsLineFailed, notSentLine from "./not-sent.contract"
 use PressGuard from "./press-guard.contract"
 use ProjectIcon from "./project-icon.contract"
 use ResultText from "./result-text.contract"
@@ -27,6 +29,10 @@ fn nameSpans(name: string): InlineSpan[] = [InlineSpan(id="name", text=name, hre
 // A row with its reply field open has no Not now, which would close it over unsent words.
 fn panelOf(r: Row, replyRow: string): Row = replyRow == r.id ? Row(r, shownActions=r.shownActions.filter(a => a.command != "not-now"), allActions=r.allActions.filter(a => a.command != "not-now")) : r
 
+// What stands under the buttons of row `r`: why its last press was refused, or its own result.
+fn listedResult(r: Row, refusal: string, sending: string, isOpen: bool): string = refusal != "" ? refusal : r.state == "settled" ? r.feedback : buttonsLine(r.feedback, "", sending, isOpen)
+fn hasListedFailed(r: Row, refusal: string, sending: string): bool = refusal != "" ? true : r.state == "settled" ? r.feedbackTone == "error" : isButtonsLineFailed(r.feedback, "", false, sending, r.feedbackTone == "error")
+
 component ListedProject
   props
     p: ProjectLine
@@ -47,6 +53,7 @@ component ListedProject
     pending: bool
     localActive: bool
     rowPoints: RowPoints[]
+    refusals: LocalFeedback[]
     submittedKey: string
     isSendingRow: bool
     isListGliding: bool
@@ -80,7 +87,8 @@ component ListedProject
   derive isClosing = not isOpen and closingTitles.includes(listedTitle(p))
   derive presses = projectPress(p)
   derive edge = compact ? projectPad() : 12
-  derive resultRows = p.rows.filter(r => r.state == "settled" or pointsSendingOn(rowPoints, r.id) != "" or (r.feedback != "" and (isOpen or r.feedbackTone == "error")))
+  derive unsentRows = p.rows.filter(r => r.state != "settled" and notSentLine(r.feedback, pointsSendingOn(rowPoints, r.id)) != "")
+  derive resultRows = p.rows.filter(r => r.state == "settled" or refusalOn(refusals, r.id) != "" or (buttonsLine(r.feedback, "", pointsSendingOn(rowPoints, r.id), isOpen) != "" and (isOpen or pointsSendingOn(rowPoints, r.id) != "" or r.feedbackTone == "error")))
   action noteSelection(para: string, selection: Selection)
     if selection.text != ""
       selectedPara = para
@@ -120,6 +128,9 @@ component ListedProject
               for r in p.rows.filter(row => isOpen) key=r.id
                 column color="ink.muted" animation=rowPanelEntry(reduced, isOpening, waits) -exact-exit-animation=rowExit(reduced)
                   FromLine(line=nameSpans(p.name), row=r, isEndingSeen=true, onSelection=noteSelection)
+      for r in unsentRows key=`not-sent ${r.id}`
+        column padding=`0 16px 6px ${16 + projectText()}px` animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+          ResultText(line=notSentLine(r.feedback, pointsSendingOn(rowPoints, r.id)), color="tone.error", testId=`not-sent-${r.id}`)
       // This box holds a leaving panel in place when the question above it goes.
       column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
         for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id
@@ -129,9 +140,9 @@ component ListedProject
       // This box holds a leaving result in place when the question above it opens.
       column position="relative" -exact-layout-transition=(isOpen ? rowLayout(reduced, holds) : "none")
         for r in resultRows key=`result ${r.id}`
-          column padding=`0 16px 6px ${16 + projectText()}px` min-height=20 box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
+          column id=`${prefix}-result-${r.id}` padding=`0 16px 6px ${16 + projectText()}px` min-height=20 box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
             column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
-              ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
+              ResultText(line=listedResult(r, refusalOn(refusals, r.id), pointsSendingOn(rowPoints, r.id), isOpen), color=(hasListedFailed(r, refusalOn(refusals, r.id), pointsSendingOn(rowPoints, r.id)) ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
             if r.state == "settled" and r.shownActions.length > 0
               column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree) padding-left=resultWords(r.feedback) padding-top=undoGap() padding-bottom=undoRoom()
                 RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
@@ -164,6 +175,7 @@ component ProjectList
     pending: bool
     localActive: bool
     rowPoints: RowPoints[]
+    refusals: LocalFeedback[]
     submittedKey: string
     isSendingRow: bool
     isListGliding: bool
@@ -192,4 +204,4 @@ component ProjectList
           box height=1 margin=`12px 0 12px ${16 + projectText()}px` background-color="surface.soft"
         for p in drawn key=p.id
           column id=`${prefix}-listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` testId=`listed-${match first(p.rows) { case some(r) => r.id, case none => p.id }}` animation=rowEntry(reduced, arrivingProjects.includes(p.id), waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
-            ListedProject(p=p, icons=icons, openRow=openRow, opening=opening, closingTitles=closingTitles, guarded=guarded, waits=waits, holds=holds, reduced=reduced, compact=compact, prefix=prefix, tab=tab, session=inbox.key, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, optionsShown=optionsShown, onItem=onItem, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+            ListedProject(p=p, icons=icons, openRow=openRow, opening=opening, closingTitles=closingTitles, guarded=guarded, waits=waits, holds=holds, reduced=reduced, compact=compact, prefix=prefix, tab=tab, session=inbox.key, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, refusals=refusals, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, optionsShown=optionsShown, onItem=onItem, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)

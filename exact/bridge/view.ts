@@ -5,7 +5,6 @@ import type { ViewPreferences } from './collapse-view'
 import { agentClock } from './remote-clock'
 import { fileChangedAt, noteLastRead } from './last-read'
 import { summaryAskCount } from '../../core/remote/summary'
-import type { LastRead } from '../../core/view/degraded'
 import { LEGACY_REMOTE_ACTIONS, REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import type { ReadEnvelope } from '../../core/remote/herdr-read'
 import type { OpenDialog } from '../../core/view/dialog-row'
@@ -63,16 +62,20 @@ export async function currentView(...input: Parameters<typeof readView>): Promis
   const current = await readView(...input)
   if (current) {
     keepPointFiles(current.pointFiles, current)
-    await noteLastRead(current.binding, countsOf(current), changedAt)
+    await noteLastRead(current.binding, foundIn(current), changedAt)
   }
 
   return current
 }
 
-function countsOf({ session, view, openDialog, envelope }: CurrentView): LastRead | null {
+function foundIn({ session, view, openDialog, envelope }: CurrentView): Parameters<typeof noteLastRead>[1] {
   if (isReadFailed(view)) return null
 
-  return { asks: summaryAskCount(session, view, openDialog ?? null, envelope.agent), prs: view.prs.count }
+  return {
+    asks: summaryAskCount(session, view, openDialog ?? null, envelope.agent),
+    prs: view.prs.count,
+    isWorking: session.presence.isTurnRunning,
+  }
 }
 
 async function readView(

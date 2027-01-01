@@ -67,7 +67,7 @@ The build also takes five of the framework's `:has()` selectors out of the style
 
 Exact's own `serve` builds the page again when a source changes, and that build keeps the slow selectors and the blank frame. Run `bun run build:web` after a change instead.
 
-`build:ios` produces a simulator app. Every command here that can build the iPhone app first edits the framework's iPhone source, so the icons of a view that leaves fade with the view. When a framework update changes one of the edited lines, the build stops and names `exact/tools/ios-leaving.ts`. For a paired iPhone, Exact needs an Apple Development identity and a provisioning profile covering the app and device:
+`build:ios` produces a simulator app. Every command here that can build the iPhone app first edits the framework's iPhone source, so the icons of a view that leaves fade with the view, and a tapped row that closes keeps its form until the form has faded. When a framework update changes one of the edited lines, the build stops and names `exact/tools/ios-leaving.ts`. For a paired iPhone, Exact needs an Apple Development identity and a provisioning profile covering the app and device:
 
 ```sh
 DEVELOPMENT_TEAM="$INBOX_APPLE_TEAM" bun tools/exact.ts ios --device --phone "$INBOX_IPHONE_UDID" --json

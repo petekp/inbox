@@ -197,6 +197,16 @@ type ThreadRowText = {
   last: LastAction | undefined
 }
 
+/** Where a thread is and its newest comment. `saysChanged` is for a look that draws no note beside it that says so. */
+export const threadMeta = (t: PrThread, saysChanged: boolean): string =>
+  [
+    threadWhere(t, baseName(t.path)),
+    saysChanged && t.isLinesChanged ? 'Lines changed' : '',
+    t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`,
+  ]
+    .filter(Boolean)
+    .join(DOT)
+
 export function threadRowText(
   pr: PrView,
   t: PrThread,
@@ -221,13 +231,7 @@ export function threadRowText(
           : {}
         : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
-    meta: [
-      threadWhere(t, baseName(t.path)),
-      isChanged ? 'Lines changed' : '',
-      t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`,
-    ]
-      .filter(Boolean)
-      .join(DOT),
+    meta: threadMeta(t, !isSent),
   }
 }
 

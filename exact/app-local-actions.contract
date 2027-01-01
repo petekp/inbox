@@ -53,6 +53,9 @@ members App
         let opening = `${time.epochAtZero + performanceNow()}`
         localOpening = opening
         openURL(`${apiOrigin.origin}/preview/open?session=${encodeURIComponent(session)}&key=${item.key}&row=${encodeURIComponent(row)}&version=${encodeURIComponent(version)}&opening=${opening}`)
+  // A message that is sent takes the place of the row's last open. An open that ends after it still shows its result.
+  action clearLocalResult(session: string, row: string)
+    localFeedbacks = localFeedbacks.filter(f => f.session != session or f.row != row)
   action tabChecked
     match tabOpened
       case some(result)

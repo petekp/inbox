@@ -73,6 +73,10 @@ export function visitOn({ id, viewer }: { id: string; viewer: string }): PageVis
   return visit?.pageId === id ? visit : null
 }
 
+/** What the person last did on the list of page `id`, for each device there that they used it on. */
+export const listInputsOn = (id: string): ListInput[] =>
+  [...visits.values()].flatMap(({ pageId, listInput }) => (pageId === id && listInput !== null ? [listInput] : []))
+
 /** Notes a press on page `id`. It may not say which device made it, so it counts for each one there. */
 export function pressedOn(id: string, now: number): void {
   for (const visit of visits.values()) if (visit.pageId === id) visit.touchedAt = now
