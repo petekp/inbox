@@ -9,6 +9,7 @@ import { addAgentItem, addFinding, applyCatchUp, applyExchangeUpdate, applyUpdat
 import { parseReply } from '../core/domain/reply-parse'
 import { appliedCatchUp } from '../core/runtime/session-status'
 import { runUpdates } from '../core/runtime/session-host'
+import { applied } from '../core/runtime/session-turns'
 import { recorded as recordedBy } from '../core/runtime/session-presses'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { fakeHost } from './session-fake-host'
@@ -238,6 +239,34 @@ describe('what a model update may close', () => {
     const s: Session = { ...emptySession(), ledger: base, pending }
     const answer = { update: update('CLOSED: i1 | Yes'), conversation: null, askedAt: 2 }
     expect(only(appliedCatchUp(s, s, answer, 2, false).ledger).id).toBe('i1')
+  })
+
+  test('a question to push that names no branch gets the session’s branch, and is left out with no branch known or while an open question asks about a push', () => {
+    const asksAfter = (line: string, branch: string | null, open: Ledger = EMPTY) => {
+      const pending = [{ turnsStarted: 1, ex: exchange('go', 'Done. Ready to push whenever you want.') }]
+      const s: Session = { ...emptySession(), ledger: open, pending, place: { folder: '/work', branch } }
+      const read = { update: update(line), conversation: null, askedAt: 2 }
+      const byReply = applied(s, update(line), 2, 2, false).ledger.items.map(i => i.ask)
+      expect(appliedCatchUp(s, s, read, 2, false).ledger.items.map(i => i.ask)).toEqual(byReply)
+      return byReply
+    }
+    for (const [ask, named] of [
+      ['Push the branch now?', 'Push the branch fix/login_form now?'],
+      ['Merge the branch and push?', 'Merge the branch fix/login_form and push?'],
+      ['Ready to push?', 'Ready to push from branch fix/login_form?'],
+      ['Should I push it, or wait?', 'Should I push it from branch fix/login_form, or wait?'],
+      ['Push the latest changes now?', 'Push the latest changes from branch fix/login_form now?'],
+      ['Push now?', 'Push from branch fix/login_form now?'],
+      ['Push the release notes to main?', 'Push the release notes to main?'],
+    ] as const)
+      expect(asksAfter(`NEW: decide | - | ${ask} | yes / no | -`, 'fix/login_form')).toEqual([named])
+    expect(asksAfter('TODO: Push the branch', 'fix')).toEqual(['Ready to start on Push the branch fix?'])
+    expect(asksAfter('NEW: decide | - | Push the branch now? | yes / no | -', null)).toEqual([])
+    expect(asksAfter('NEW: decide | - | Proceed? | yes / no | -', 'fix')).toEqual([])
+    const open = recorded('Push the login fix?', ['Yes', 'No'], null)
+    expect(asksAfter('NEW: decide | - | Push the branch now? | yes / no | -', 'fix', open)).toEqual([
+      'Push the login fix?',
+    ])
   })
 
   test('a catch-up leaves a question the agent recorded while the catch-up ran', async () => {

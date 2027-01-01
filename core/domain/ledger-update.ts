@@ -13,7 +13,7 @@ import {
 } from './ask-match'
 import type { AskBelow } from './ask-match'
 import { pointedAtBelow } from './ask-pointer'
-import { namesSubject } from './ask-subject'
+import { asksToPush, namesSubject, withPushNamed } from './ask-subject'
 import { withStopsWork } from './ask-order'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
@@ -113,6 +113,20 @@ export function withoutNewAsks(u: Update): Update {
   const { offer: _offer, ...rest } = u
 
   return { ...rest, added: [], todos: [] }
+}
+
+/**
+ * `u` with the session's `branch` named in each question or task it adds about a push that names none, which
+ * `applyUpdate` would drop. While an open item of `ledger` asks about a push, nothing is named, so no push is asked twice.
+ */
+export function withPushesNamed(u: Update, ledger: Ledger, branch: string | null | undefined): Update {
+  if (!branch || ledger.items.some(i => asksToPush(i.ask))) return u
+
+  return {
+    ...u,
+    added: u.added.map(a => ({ ...a, ask: withPushNamed(a.ask, branch) })),
+    todos: u.todos.map(work => withPushNamed(work, branch)),
+  }
 }
 
 /**

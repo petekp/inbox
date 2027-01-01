@@ -55,3 +55,26 @@ export function namesSubject(ask: string): boolean {
 
   return (ask.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some(w => !isEmptyWord(w))
 }
+
+const ADJECTIVE = '(?:new|old|latest|current|remaining|pending|last|proposed|suggested|same|own|green)'
+const THE_BRANCH = new RegExp(`\\b(?:the|this|that|my|your|our)(?:\\s+${ADJECTIVE})*\\s+branch\\b`, 'i')
+/** "push" with the words it pushes, as in "push it", "pushing the latest changes" and "ready to push". */
+const PUSH = new RegExp(
+  `\\bpush(?:es|ed|ing)?\\b(?:\\s+(?:it|this|that|them|these|everything)\\b(?!\\s+\\w)|\\s+(?:the|this|that|these|my|your|our)(?:\\s+${ADJECTIVE})*\\s+\\w+)?`,
+  'i',
+)
+
+export const asksToPush = (ask: string): boolean => PUSH.test(ask)
+
+/**
+ * `ask` with the session's branch named in it, when it asks about a push and names no subject, so the person can tell
+ * what they would push: "Push the branch now?" becomes "Push the branch `login-form` now?". The code marks keep the
+ * name as written. Any other ask stays as it is.
+ */
+export function withPushNamed(ask: string, branch: string): string {
+  if (!asksToPush(ask) || namesSubject(ask)) return ask
+  const name = `\`${branch}\``
+  if (THE_BRANCH.test(ask)) return ask.replace(THE_BRANCH, words => `${words} ${name}`)
+
+  return ask.replace(PUSH, words => `${words} from branch ${name}`)
+}

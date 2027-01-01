@@ -2,7 +2,7 @@ import { linkDialogs } from '../domain/dialogs'
 import { isBlankLedger } from '../domain/ledger'
 import { reopenItem } from '../domain/ledger-close'
 import { answersInFlight, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
-import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
+import { applyCatchUp, withoutNewAsks, withPushesNamed } from '../domain/ledger-update'
 import { conversationRead } from '../domain/conversation'
 import { isAskingIn, withArrivedPoints } from '../domain/point-sends'
 import { sliceHead } from '../domain/text'
@@ -307,7 +307,8 @@ export function appliedCatchUp<S extends Session>(
   below: readonly AskBelow[] = [],
 ): S {
   const covered = new Set(begun.pending.map(pendingKey))
-  const update = (a: CatchUpAnswer) => (isDelegate ? withoutNewAsks(a.update) : a.update)
+  const update = (a: CatchUpAnswer) =>
+    isDelegate ? withoutNewAsks(a.update) : withPushesNamed(a.update, s.ledger, s.place?.branch)
   const read = (a: CatchUpAnswer) =>
     a.conversation === null ? begun.pending.map(p => p.ex) : conversationRead(a.conversation)
   const { cutOff } = s.turn
