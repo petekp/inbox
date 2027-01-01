@@ -23,14 +23,12 @@ class PictureFile {
     this.glow = null
     this.isReady = false
     this.isBroken = false
-    this.wasBroken = false
     this.waiting = []
     this.#load()
   }
 
   again() {
     this.isBroken = false
-    this.wasBroken = true
     this.#load()
   }
 
@@ -67,11 +65,14 @@ class PictureFile {
       this.isBroken = true
     }
     this.isReady = !this.isBroken
+    if (this.isBroken) broken.add(this.name)
     for (const then of this.waiting.splice(0)) then(this)
   }
 }
 
 const files = new Map()
+/** The names of the files that could not be drawn, also once no page holds them. */
+const broken = new Set()
 /** What draws pictures now. Each gives the places of the files it may draw. */
 const users = new Set()
 
@@ -91,6 +92,9 @@ export function drawsPictures(user) {
 export function tryBrokenAgain() {
   for (const file of files.values()) if (file.isBroken) file.again()
 }
+
+/** Whether `file` can be drawn now and could not before. It says so once. */
+export const isMended = file => file.isReady && broken.delete(file.name)
 
 /** Lets go of each picture that only `user` drew. */
 export function drawsNoMore(user) {

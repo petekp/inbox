@@ -22,6 +22,7 @@ The page shows one point at a time. The row shows a small stack of the question'
 | `exact/modules/web/picture-deck.js` | Exact web module. The `picture-deck` tag: one picture for each point, side by side, and the room each one has. It turns the page after a press, a key or a finger. |
 | `exact/modules/web/picture-leaf.js` | Exact web module. One point's picture: its zoom, its place, Before and After, and its pin. |
 | `exact/modules/web/picture-hand.js` | Exact web module. What a finger and a mouse do: a turn, a tap, a double tap for OK, a hold for a pin, and a drag that closes the page. |
+| `exact/modules/web/picture-press.js` | Exact web module. Keeps each button and key to the point on screen, and lets a quick second press or a held key answer nothing. |
 | `exact/modules/web/picture-wheel.js` | Exact web module. What a trackpad, a wheel and the zoom keys do. |
 | `exact/modules/web/picture-flight.js` | Exact web module. The picture's way from the row's stack to the page and back, which a finger can stop. It also moves the focus into the page and back. |
 | `exact/modules/web/picture-stack.js` | Exact web module. The `picture-stack` tag: up to three pictures in the row. |

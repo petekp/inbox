@@ -1,4 +1,4 @@
-import { drawsNoMore, drawsPictures, linesOf, pictureAt, tryBrokenAgain } from './picture-files.js'
+import { drawsNoMore, drawsPictures, isMended, linesOf, pictureAt, tryBrokenAgain } from './picture-files.js'
 import { PictureFlight } from './picture-flight.js'
 import { PictureHand } from './picture-hand.js'
 import { PictureLeaf } from './picture-leaf.js'
@@ -282,9 +282,7 @@ export class PictureDeck {
 
   /** A picture that could not be drawn the last time the page was open can be drawn now. */
   canDraw(file) {
-    if (!file.wasBroken) return
-    file.wasBroken = false
-    this.say(`mended:${file.name}`)
+    if (isMended(file)) this.say(`mended:${file.name}`)
   }
 
   // Pages

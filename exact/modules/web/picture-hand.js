@@ -8,6 +8,8 @@ const DOUBLE_MS = 280
 const DOUBLE_PX = 48
 const HOLD_MS = 320
 const HOLD_PX = 8
+/** A turn this near its end looks done, and a press then is for the page it ends on. */
+const AT_REST_PX = 24
 const TURN_SPEED = 300
 const CLOSE_SPEED = 600
 const CLOSE_PX = 110
@@ -75,10 +77,14 @@ export class PictureHand {
   get isTurning() {
     return this.isHolding || (this.deck.turn.isMoving && this.deck.isTurnByHand)
   }
+  get isPageMoving() {
+    const { turn, x } = this.deck
+    return turn.isMoving && Math.abs(turn.to[0] - x) > AT_REST_PX
+  }
   /** Whether the page is about to turn, or turns, because of an answer. */
   get isAnswerTurning() {
     const { deck } = this
-    return deck.owed !== null || ((deck.turn.isMoving || this.isCaught) && !deck.isTurnByHand)
+    return deck.owed !== null || ((this.isPageMoving || this.isCaught) && !deck.isTurnByHand)
   }
 
   /** An arrow that has to stand on the picture shows only while the pointer is near its side. */
@@ -103,7 +109,8 @@ export class PictureHand {
 
   #came(event) {
     const { deck } = this
-    const isOpen = deck.phase === 'open' || deck.phase === 'opening'
+    const isHeld = deck.phase === 'held' && this.isDown
+    const isOpen = deck.phase === 'open' || deck.phase === 'opening' || isHeld
     const isMouse = event.pointerType === 'mouse'
     // A Mac opens a menu on a press with Control, and may not tell of its end.
     const isForMenu = event.button !== 0 || (isMouse && event.ctrlKey)
@@ -125,7 +132,7 @@ export class PictureHand {
     this.moves = []
     this.#track(event, at)
     this.isScrolled = (words?.scrollTop ?? 0) > 0
-    if (deck.turn.isMoving) {
+    if (this.isPageMoving) {
       deck.turn.stop()
       this.isCaught = true
     }
