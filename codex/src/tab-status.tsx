@@ -35,10 +35,11 @@ const SuggestedSection = ({ page, line }: { page: StatusPage; line: SuggestedLin
 
 /**
  * The goal's section, on every page that is not empty: its heading row, the title, a rule and the goal's buttons at
- * the right edge, then the goal's text with its progress bar, or the line that says no goal is set. The summary, the line of choices the
- * agent made alone and what changed since the person left follow, then the steps left, each with its rows on the lines under it, and the fold of
- * finished ones. A met goal's heading hangs its ✓ in the mark column, and its lines start at the text column. While the
- * person types a goal, the field takes the text's place and the buttons leave the heading.
+ * the right edge, then the goal's text with its progress bar, or the line that says no goal is set. The
+ * summary, the line of choices the agent made alone and what changed since the person left follow, then the steps left,
+ * each with its rows on the lines under it, and the fold of finished ones. A met goal's heading hangs its ✓ in the mark
+ * column, and its lines start at the text column. While the person types a goal, the field takes the text's place and
+ * the buttons leave the heading.
  * The buttons wrap under the rule, still at the right, when they do not fit beside the title. With no goal, the goals the
  * page suggests take the place of the goal's text, and the field opens among them.
  */

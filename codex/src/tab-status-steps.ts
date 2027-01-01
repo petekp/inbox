@@ -50,8 +50,8 @@ export type NoteText = { id: string } & Pick<StepsNote, 'sentences' | 'later'>
 
 /**
  * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar and the
- * lines under it, the line of choices the agent made alone, the note and its text while it is open, the steps with their rows and the fold of finished ones, and
- * the parts after them. `folded` holds the rows of each open fold, and `seen` the work each line shows.
+ * lines under it, the line of choices the agent made alone, the note and its text while it is open, the steps with their
+ * rows and the fold of finished ones, and the parts after them. `folded` holds the rows of each open fold, and `seen` the work each line shows.
  */
 export type DrawnStatus = {
   suggested: SuggestedLine[]
