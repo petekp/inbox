@@ -1,6 +1,8 @@
 import { beforeEach, expect, test } from 'bun:test'
 
 import { RECORD_LIMITS } from '../../core/domain/field-limits'
+import { cellWidth } from '../../core/domain/text'
+import { LINE_PT } from '../../core/view/layout'
 import {
   LEAD,
   WORKER,
@@ -17,7 +19,8 @@ import {
   toAll,
 } from './agents'
 import { steps } from './counted-mod'
-import { sessionFiles, setExtraTerminals } from './gpui-stand-in'
+import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
+import type { Painted } from './gpui-stand-in'
 import { openCounted, type Panel } from './stopped-draws'
 
 beforeEach(startedAfresh)
@@ -119,6 +122,53 @@ for (const [texts, isLongest] of [
   test(`no row of any page with ${texts} comes near the steps Herdr stops a draw at`, async () => {
     const counts = await eachPage(await openedOver(12, isLongest))
     expect(counts.filter(([, count]) => count > MOST_STEPS)).toEqual([])
+  })
+
+const LINE_CELLS = 40
+const LIST_HEIGHT = 4_000
+const sizeOf = ({ id, text }: Painted) => ({
+  width: 300,
+  height: id === 'inbox-list' ? LIST_HEIGHT : LINE_PT * Math.ceil(Math.max(1, cellWidth(text ?? '')) / LINE_CELLS),
+})
+
+const withStepName = (file: string, name: string) =>
+  JSON.stringify(JSON.parse(file, (_, value) => (value?.id === 'm3' ? { ...value, name } : value)))
+
+async function stepsUnderStep(name: string): Promise<number[]> {
+  const panel = await openCounted()
+  sessionFiles.set(pathOf(LEAD), withStepName(fileOf(LEAD, now()), name))
+  setExtraTerminals([terminalOf(LEAD)])
+  await goTo(panel, LEAD)
+  toAll(panel)
+  const id = `scoped:${keyOf(LEAD)}/d11`
+  const measured = async () => {
+    later(SETTLED_LATER_MS)
+    for (let draws = 0; draws < 4; draws++) panel.measure(sizeOf)
+    await shown(panel)
+    const isWrapped = cellWidth(name) > LINE_CELLS
+    expect(allOf(panel.paint()).some(n => n.id === `source above ${id}`)).toBe(isWrapped)
+
+    return stepsOfRows(panel).get(`page 0 box ${id}`) ?? Infinity
+  }
+  const closed = await measured()
+  panel.click(found(panel.paint(), `row ${id}`))
+  const open = await measured()
+  expect(open).toBeGreaterThan(closed)
+
+  return [closed, open]
+}
+
+for (const [language, name] of [
+  [
+    'English',
+    'the flick is decided from studies/glasses/trial.md, before the glasses trial outdoors in the bright sun',
+  ],
+  ['Chinese', '等待眼镜试用的结果出来以后再决定要不要保留轻弹手势和捏合手势'],
+] as const)
+  test(`a row under a measured line of several lines in ${language} costs the steps of one under a short line`, async () => {
+    const short = await stepsUnderStep('the flick')
+    const long = await stepsUnderStep(name)
+    expect(long.filter((count, form) => count > (short[form] ?? 0) + 20)).toEqual([])
   })
 
 test('a row costs the same steps under twice as many sessions', async () => {

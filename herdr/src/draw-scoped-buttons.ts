@@ -9,7 +9,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import { askHeadCheck } from '../../core/view/press-preconditions'
 import type { Connector } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
-import { rowFromText, type RowFrom } from '../../core/view/scoped-from'
+import { fromParts, type RowFrom } from '../../core/view/scoped-from'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
 import type { LocalResult, PressKind } from '../../types'
 import type { BodyLine, Button } from './blocks'
@@ -153,11 +153,15 @@ export function plannedButtons(
   })
 }
 
-/** The "From" line an open row draws under its title and description. It takes no press, since the row is answered where it stands. */
-export function fromLines(from: RowFrom): BodyLine[] {
-  const text = rowFromText(from)
+/**
+ * The line under an open row's title that its closed form does not draw: `lead`, when it says something first, then where
+ * the row came from. It takes no press, since the row is answered where it stands.
+ */
+export function fromLines(from: RowFrom, lead: string | null = null): BodyLine[] {
+  const parts = fromParts(lead, from)
+  const text = `${parts.lead}${parts.name}${parts.origin}`
 
-  return text === null ? [] : [{ part: 'from', text, tone: 'muted', from }]
+  return text === '' ? [] : [{ part: 'holdsUp', text, tone: 'muted', from: { lead, ...from } }]
 }
 
 export function rowPreconditions(

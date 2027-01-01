@@ -67,7 +67,7 @@ export type ProjectRows = {
 const contextOf = ({ ask, goal }: ScopedAskRow): string | null =>
   ask.kind === 'dialog' ? SESSION_CARD_COPY.waitsInItsTerminal : (holdsUpLineOf(ask.holdsUp) ?? goal)
 
-function askBlock(row: ScopedAskRow, nameAbove: string, o: PageRows): RowBlock {
+function askBlock(row: ScopedAskRow, openLead: string, o: PageRows): RowBlock {
   if (row.settled) return scopedSettledBlock(row, row.settled, o)
   const entry = o.lookup(row.sessionKey)
   addReplyTarget(o.replyTargets, row, entry)
@@ -78,8 +78,7 @@ function askBlock(row: ScopedAskRow, nameAbove: string, o: PageRows): RowBlock {
     actions: o.actions,
     entry,
     age: null,
-    card: { source: null, isOwn: false, isPlainSource: true },
-    nameAbove,
+    openLead,
     opens: row.sessionKey,
     context: contextOf(row),
   })
@@ -87,7 +86,7 @@ function askBlock(row: ScopedAskRow, nameAbove: string, o: PageRows): RowBlock {
 
 /** What waits in a project, as a row on the page of session `pageKey`. */
 const waitingBlock = ({ row, name }: ListedProject, pageKey: SessionKey | null, o: PageRows): RowBlock =>
-  row.is === 'ask' ? askBlock(row.row, name, o) : blockedAgentBlock(row.agent, pageKey, null, o)
+  row.is === 'ask' ? askBlock(row.row, name, o) : blockedAgentBlock(row.agent, pageKey, null, o, name)
 
 /** The same block built only to read, so none of its presses can run. */
 const unpressedBlock = (project: ListedProject, o: PageRows): RowBlock =>
@@ -162,20 +161,20 @@ const stillBlock = (project: ListedProject): RowBlock => ({
 
 /**
  * `block` as a project's row on an empty tab, with the project's icon for its mark. While it is closed it shows nothing
- * under its title but why a message was not sent. Open, it has the project's name, then the line under its title, such as
- * what a pull request needs, among its other lines.
+ * under its title but why a message was not sent. Open, its first line has the project's name and where the row came
+ * from, and the next one what a pull request needs.
  */
 function listedBlock(project: ListedProject, block: RowBlock, icons: SpaceIconsDraw): RowBlock {
   const { source, ...row } = block
   const isOpen = isOpenRow(row)
   const isLineLeftOut = !isOpen && row.settled === null && row.feedback?.tone !== 'error'
-  const lines = isOpen ? [project.name, source].filter(text => text !== undefined) : []
-  const muted = lines.map((text): BodyLine => ({ part: 'context', text, tone: 'muted' }))
+  const [first, ...rest] = row.body
+  const need: BodyLine[] = isOpen && source !== undefined ? [{ part: 'context', text: source, tone: 'muted' }] : []
 
   return {
     ...row,
     age: null,
-    body: [...muted, ...row.body],
+    body: [...(first ? [first] : []), ...need, ...rest],
     feedback: isLineLeftOut ? null : row.feedback,
     icon: iconOf(project, icons),
   }

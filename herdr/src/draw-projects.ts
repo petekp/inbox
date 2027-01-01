@@ -104,7 +104,7 @@ function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
     entry,
     opens: row.sessionKey,
     age: o.clock.ageOf(row.ask.at),
-    card: { source: under, isOwn: row.sessionKey === g.sessionKey, isPlainSource: true },
+    card: { source: under, isOwn: row.sessionKey === g.sessionKey },
     context: null,
   })
 

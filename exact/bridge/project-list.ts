@@ -195,7 +195,7 @@ function listedOn(
   const sessions = { namedBy: namedIn(buildSessionTree(read.summaries)), idOf: read.idOfSessionKey }
   const actions = new Map<string, ScopedActionTarget>()
   const points: PageProjects['points'] = { sessions: [], rows: [] }
-  const rowOf = (row: ScopedAskRow): ScopedRow => {
+  const rowOf = (row: ScopedAskRow, openLead: string): ScopedRow => {
     const summary = summaryOf.get(row.sessionKey)
     return {
       ...drawnAskRow(row, read.idOfSessionKey(row.sessionKey), actions, now, {
@@ -205,6 +205,7 @@ function listedOn(
         own: read.ownRowOf(row.sessionKey, row.ask.id),
         sessions,
         points,
+        openLead,
         localHost: hostname(),
       }),
       ...stopFeedbackOf(page.id, row),
@@ -217,7 +218,7 @@ function listedOn(
     const putAwayAt = settling.get(row.id)
     const rowShown = () => {
       if (row.is === 'agent' || !isWaiting) return []
-      const shown = rowOf(row.row)
+      const shown = rowOf(row.row, name)
       if (row.row.settled) return [shown]
       if (putAwayAt === undefined) return [withNotNow(shown, putAwayButton('not-now', row, page, now))]
       const undo = isUndoOver(putAwayAt)

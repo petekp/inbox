@@ -19,6 +19,7 @@ import type { LineBlock, NoteBlock } from './note-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { GoalBlock, ProjectBlock, ProjectIcon, WorkBlock } from './project-block'
 import type { ChoiceLine, ChoiceReason } from './choice-block'
+import type { AddedLines, DroppedLines } from './body-lines'
 import type { ResultBlock } from './result-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
@@ -154,14 +155,14 @@ export type BodyLine = {
   tone: Tone
   isOptionNote?: true
   optionIds?: string[]
-  /** A `from` line's parts. */
-  from?: RowFrom
+  /** On the line under an open row's title: what it says first, and where the row came from. */
+  from?: RowFrom & { lead: string | null }
 }
 
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
+  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason'
 >
 
 export type RowBlock = {
@@ -185,6 +186,8 @@ export type RowBlock = {
   isAgeHidden?: true
   /** The line under its title, such as the step it holds up on All, or its session. */
   source?: string
+  /** Where an open row came from, at the end of its `source`. */
+  from?: RowFrom
   /** The session a scoped row comes from, whose page enter and its `source` open. */
   opens?: SessionKey
   /** Whether `source` names no session, so a press on it is a press on the row. */
@@ -247,12 +250,6 @@ export type RowBlock = {
   /** Draws the status under the buttons, where the shared rule puts it above them. See `holdLinesAbove`. */
   isStatusHeldUnder?: true
 }
-
-/** A run of body lines a row added, by `bodyKey` in `herdr/src/body-lines.ts`, and when. */
-export type AddedLines = { keys: string[]; at: number; cameAt: number }
-
-/** A run of body lines a row dropped, where they were in its body, the keys of the lines it kept, and when. */
-export type DroppedLines = { lines: BodyLine[]; at: number; keys: string[]; leftAt: number }
 
 /** A row drawn open, with its title wrapped and its panel under it. */
 export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapsed

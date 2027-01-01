@@ -38,7 +38,7 @@ test('an open row on All names its session where its heading does not and, when 
 
   expect(draw([coord, worker, solo], worker)).toEqual([
     ['Ask Coordinator?', null, []],
-    ['Ask Worker?', null, [`From Worker${DOT}Codex`, '', '']],
+    ['Ask Worker?', null, [`Worker${DOT}Codex`, '', '']],
     ['Ask Solo?', null, []],
   ])
   expect(draw([coord, solo], solo)).toEqual([

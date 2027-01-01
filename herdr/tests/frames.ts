@@ -92,12 +92,14 @@ export function layoutAtRest(
   rowTextRoom = PANE_WIDTH,
   isNarrow = false,
   paneWidth?: number,
+  before?: Block[],
 ) {
   const heights = new Heights()
   for (const [key, width] of Object.entries(measuredWidths))
     heights.measure(key, { width, height: LINE_HEIGHT }, 1, true)
   const now = 1_000_000
-  const moved = moveRows(blocks, NO_TRACKS, now, true, false, heights)
+  const first = moveRows(before ?? blocks, NO_TRACKS, now, true, false, heights)
+  const moved = before ? moveRows(blocks, first.tracks, now + 1, false, true, heights) : first
   const paint = {
     ...paintOf(moved.motion, heights, () => true, now, new Map(), rowTextRoom, new HeldFades(), new BoxAims()),
     isNarrow,
