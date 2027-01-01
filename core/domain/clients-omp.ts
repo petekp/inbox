@@ -125,6 +125,7 @@ export const OMP: Client = {
         "omp draws muted text with the terminal's dim attribute, and a terminal has no attribute between dim and plain. So supporting text there is dim, as muted text is.",
     },
     'status-away-note': { kind: 'full' },
+    'decided-line': { kind: 'full' },
     'status-away-call': { kind: 'full' },
     'status-lost-turn': { kind: 'full' },
     'seen-on-screen': { kind: 'full' },

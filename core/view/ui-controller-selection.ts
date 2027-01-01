@@ -6,7 +6,7 @@ import { prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
 import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
-import { readFoldOfReply } from './steps-note'
+import { withDecidedTurned } from './decided-line'
 import { withOnePicked } from './suggested-goals'
 import { isRowTab, type ShownTab } from './tabs'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS, writingOn } from './timing'
@@ -348,16 +348,12 @@ export function titlePress(ui: UiState, view: SessionView, id: string, by: Input
 const withOnly = <T>(list: readonly T[], x: T, isIn: boolean): T[] =>
   isIn ? (list.includes(x) ? [...list] : [...list, x]) : list.filter(y => y !== x)
 
-/**
- * Opens or folds a Status fold, or turns it when `isOpen` is null. The note a reply holds open takes its later form with
- * it, so a note the person folds stays folded once the reply is done.
- */
+/** Turns Status fold `id` from how it starts, or back. `isOpen` says which, and null the other way from now. */
 export function setStatusFold(ui: UiState, id: string, isOpen: boolean | null): UiState {
   const isListed = isOpen ?? !ui.statusUnfolded.includes(id)
-  const pressed = withOnePicked(withOnly(ui.statusUnfolded, id, isListed), id)
-  const readForm = readFoldOfReply(id)
+  const ofChoices = withDecidedTurned(ui.statusUnfolded, id, isListed)
 
-  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isListed) }
+  return { ...ui, statusUnfolded: ofChoices ?? withOnePicked(withOnly(ui.statusUnfolded, id, isListed), id) }
 }
 
 /**

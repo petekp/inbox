@@ -201,7 +201,7 @@ export type StatusUi = {
   goalField: Field | null
   /** The first words of the open goal field, or null while it is shut. */
   goalDraft: Pick<Draft, 'seed'> | null
-  /** The field open on a choice of the note, or null. */
+  /** The field open on a choice the agent made alone, or null. */
   choiceField: Field | null
 }
 

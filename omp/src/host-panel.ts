@@ -11,6 +11,7 @@ import type { Precondition } from '../../core/domain/preconditions'
 import { lookEndedOn, withLook } from '../../core/runtime/session-status'
 import type { ShownRows } from '../../core/domain/status-children'
 import { withHolds } from '../../core/runtime/session-presses'
+import { choicesListed } from '../../core/runtime/session-presence'
 import { sessionView } from '../../core/view/session-view'
 import { shownStopOf } from '../../core/view/banners'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
@@ -53,6 +54,8 @@ export type Inbox = {
   keepUi(ctx: OmpContext, ui: UiState, holds: Holds): void
   /** Notes that the panel has the Status subject rows `ids` on screen now, for the look under way. */
   showRows(ctx: OmpContext, ids: string[]): void
+  /** Saves that the person saw the choices `ids` in the Status page's open list. */
+  listChoices(ctx: OmpContext, ids: string[]): void
   fetchPrsWhenDue(ctx: OmpContext, isTabShown: boolean): void
   /**
    * Asks Herdr about the running delegates at most each `HERDR_CHECK_MS`, so a delegate's row follows Herdr while the
@@ -211,6 +214,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       shownRows.set(id, rows)
       if (first) deps.background(change(id, s => withLook(s, true, now, {})))
     },
+    listChoices: (ctx, ids) => deps.background(change(sessionIdOf(ctx), s => choicesListed(s, ids))),
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
     onChange: (ctx, listener) => {
@@ -313,6 +317,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     checkDelegatesWhenDue: () => inbox.checkDelegatesWhenDue(ctx),
     shown: (tab, holds) => inbox.showTab(ctx, tab, holds),
     showedRows: ids => inbox.showRows(ctx, ids),
+    listedChoices: ids => inbox.listChoices(ctx, ids),
     onChange: listener => inbox.onChange(ctx, listener),
   })
 

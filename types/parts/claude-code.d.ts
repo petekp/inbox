@@ -122,6 +122,12 @@ export type UiState = {
    */
   repliedOn: { tab: Tab; id: string; pressId: number; by: InputKind } | null
   statusUnfolded: string[]
+  /**
+   * The choices the agent made alone that the line counting them opened to, by id: since when the look has shown each
+   * one's own line, or null while it does not, and whether the host was told that it showed long enough to count. Missing
+   * while there are none.
+   */
+  choiceLines?: Record<string, { since: number | null; isTold: boolean }>
   optionsShown: string[]
 
   typing: string | null
@@ -139,7 +145,7 @@ export type UiState = {
   errors: Record<string, { text: string; at: number; asked?: string }>
   notice: { text: string; at: number; isError: boolean } | null
 
-  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note. */
+  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note or on the choices above it. */
   listInput: { since: number; last: number; isOnNote?: true } | null
   undoSeen: Record<string, number>
 

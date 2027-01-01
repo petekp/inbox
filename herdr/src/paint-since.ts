@@ -2,49 +2,12 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { foldOf } from './fold-all'
-import type { SinceBlock, SinceChoice } from './since-block'
-import { enterDelayMs } from '../../core/view/row-motion'
+import type { SinceBlock } from './since-block'
 import { partsOf } from './paint-status-line'
-import { fieldEl } from './paint-field'
-import { boxOpensAt, buttonsEl, markEl } from './paint-parts'
-import { sizeEl } from './paint-space'
+import { markEl } from './paint-parts'
 import { foldChevronEl } from './paint-chevron'
-import { feedbackEl, wordEls } from './paint-text'
-import { CONTROL_GAP, FILL_RADIUS, ITEM_GAP, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
+import { FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
-
-/** A choice the agent made alone, and then its reason, muted. */
-const choiceTextEl = ({ text, why }: SinceChoice, t: Theme): Element =>
-  why === null
-    ? div().min_w(0).whitespace_normal().child(text)
-    : h_flex()
-        .min_w(0)
-        .flex_wrap()
-        .whitespace_normal()
-        .children([...wordEls(text, t.foreground), ...wordEls(why, t.muted)])
-
-/**
- * What is under a choice: how the person's reply to it went, then Change this or the field it opened. The field is
- * measured under a key that reads 0 while none is drawn, so its buttons wait for the box to open, as an empty tab's do.
- */
-function choiceEl(c: SinceChoice, p: Paint, isInert: boolean): Element {
-  const key = `${c.id} field`
-  const height = p.heights.get(key) ?? 0
-  const opening = { isOpen: height > 0, startsAt: boxOpensAt(p, key, height, enterDelayMs(height)) }
-  const field = c.field
-    ? div()
-        .w_full()
-        .pt(CONTROL_GAP)
-        .child(fieldEl(c.field, p, 0, isInert, opening, c.id))
-    : div()
-  const buttons = c.field === null ? c.buttons : []
-
-  return v_flex()
-    .child(choiceTextEl(c, p.t))
-    .children(c.feedback ? [feedbackEl(c.id, c.feedback, p)] : [])
-    .child(sizeEl(key, p, field).w_full())
-    .children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, 0)] : [])
-}
 
 /** One sentence, after its mark. */
 const sentenceEl = ({ mark, text }: SinceBlock['sentences'][number], t: Theme): Element =>
@@ -77,24 +40,15 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     .gap(SMALL_GAP)
     .children(b.sentences.map(x => sentenceEl(x, t)))
     .children(b.later === null ? [] : [div().text_color(t.muted).child(b.later)])
-  const decided = v_flex()
-    .gap(SMALL_GAP)
-    .children(b.decidedTitle === null ? [] : [div().text_color(t.muted).child(b.decidedTitle)])
-    .child(
-      v_flex()
-        .gap(ITEM_GAP)
-        .children(b.decided.map(c => choiceEl(c, p, isInert))),
-    )
-  const texts = [...(b.sentences.length > 0 ? [sentences] : []), ...(b.decided.length > 0 ? [decided] : [])]
 
   return v_flex()
     .id(`since-note ${b.id}`)
-    .when(!isInert, e => e.on_hover((isOver, cx) => p.overNote(isOver, cx)))
+    .when(!isInert, e => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx)))
     .child(title)
     .child(
       partEl(
         'under',
-        v_flex().when(texts.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(CONTROL_GAP).children(texts)),
+        v_flex().when(b.sentences.length > 0, e => e.px(p.edge).pb(LIST_GAP).child(sentences)),
       ),
     )
 }

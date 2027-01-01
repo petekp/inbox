@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { choiceId } from '../../core/domain/choices'
+import { DECIDED_ID } from '../../core/view/decided-line'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
@@ -10,6 +11,8 @@ import { FIX_REF } from '../../tests/session-helpers'
 import { contractSessions } from '../../tests/view-contract-sessions'
 import { keyed, keys, NOW, onPage, screenOf, text, withCursorOn } from './panel-harness'
 
+const withOpen = (...statusUnfolded: string[]) => ({ ...onPage, statusUnfolded })
+
 function choiceSession() {
   const found = contractSessions(NOW, 'Claude').find(s => s.name.startsWith('agent decided alone'))
   const [choice] = found?.session.ledger.overview?.decided ?? []
@@ -18,10 +21,25 @@ function choiceSession() {
   return { session: found.session, id: choiceId(choice) }
 }
 
+test('the line that counts the choices opens to one line each, and a choice opens to its reason and Change this', () => {
+  const { session, id } = choiceSession()
+  const screen = screenOf({ view: sessionView(session, NOW, SETTLED_MS, NO_HOLDS) })
+  const shut = withCursorOn(onPage, DECIDED_ID)
+  expect(text(screen, shut)).toContain('2 decided without you')
+  expect(text(screen, shut)).not.toContain('Photos stay out of glances')
+
+  const open = withCursorOn(keys(screen, shut, 'enter'), id)
+  expect(text(screen, open)).toContain('Photos stay out of glances')
+  expect(text(screen, open)).not.toContain('They slowed the fade')
+  const opened = text(screen, keys(screen, open, 'enter'))
+  expect(opened).toContain('They slowed the fade')
+  expect(opened).toContain('Change this')
+})
+
 test('c on a choice the agent made alone opens a field under it, and Enter sends what was typed', () => {
   const { session, id } = choiceSession()
   const screen = screenOf({ view: sessionView(session, NOW, SETTLED_MS, NO_HOLDS) })
-  const on = withCursorOn(onPage, id)
+  const on = withCursorOn(withOpen(DECIDED_ID, id), id)
   expect(text(screen, on)).toContain('Change this')
 
   const typing = keys(screen, on, 'c')

@@ -11,10 +11,10 @@ export function rowsInView(rows: { work: string; top: number }[], view: { top: n
   return rows.filter(r => isFirstLineClear(r.top, view)).flatMap(r => r.work.split(' ').filter(Boolean))
 }
 
-/** When the tab had each subject and delegate of the Status on screen since its last view request, by its id. */
+/** When the tab had each subject, delegate and listed choice of the Status on screen since its last view request, by its id. */
 const shown = new Map<string, number>()
 
-/** The Status's subjects and delegates `ids` are on screen at `now`. */
+/** The Status's subjects and delegates `ids`, or choices its open list showed, are on screen at `now`. */
 export function noteShownRows(ids: string[], now: number) {
   for (const id of ids) shown.set(id, now)
 }

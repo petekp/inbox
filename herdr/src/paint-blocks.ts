@@ -1,6 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
+import { DECIDED_ID } from '../../core/view/decided-line'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, PrBlock } from './blocks'
 import type { LineBlock } from './note-block'
@@ -36,6 +37,7 @@ import type { Paint, Theme } from './paint-theme'
 import { bannerEl, bannerFillOf } from './paint-chrome'
 import { lineInsetOf, noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
+import { choiceEl, choiceReasonEl } from './paint-choice'
 import { sinceEl } from './paint-since'
 import { feedbackEl, wordEls } from './paint-text'
 import { warningBoxEl } from './paint-warning'
@@ -196,7 +198,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     does: { is: 'view', change: b.change },
   }
   const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })
-  const text = namedFoldEl(b.text, chevron, b.isAtEdge ? t.foreground : t.muted)
+  const text = namedFoldEl(b.text, chevron, b.isPlain ? t.foreground : t.muted)
 
   const line = h_flex()
     .id(`fold press ${b.id}`)
@@ -219,6 +221,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
   return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)
     .pl(p.edge + (b.isAtEdge ? 0 : MARK_W))
     .py(padOf(b))
+    .when(b.id === DECIDED_ID && !isInert, e => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx)))
     .items_start()
     .child(line)
 }
@@ -243,6 +246,8 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'empty') return emptyEl(b, p, isInert)
   if (b.kind === 'fold') return foldEl(b, p, isInert)
   if (b.kind === 'since') return sinceEl(b, p, isInert)
+  if (b.kind === 'choice') return choiceEl(b, p, isInert)
+  if (b.kind === 'choice-reason') return choiceReasonEl(b, p, isInert)
   if (b.kind === 'rule') return ruleEl(b, p)
   if (b.kind === 'field') {
     const isShownAsOpening = m?.state === 'entering' && m.box !== null && m.fadeMs === 0

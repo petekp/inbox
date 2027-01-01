@@ -396,15 +396,12 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
       return { ...b, buttons: withOutButtons(b.buttons ?? [], outs), feedback }
     }
     if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
-    if (b.kind === 'since')
-      return {
-        ...b,
-        decided: b.decided.map(c => ({
-          ...c,
-          buttons: byRow.get(c.id)?.action === 'type' ? [] : withOutButtons(c.buttons, outs),
-          feedback: joinedOver(c.id, c.feedback),
-        })),
-      }
+    if (b.kind === 'choice-reason') {
+      const isReplyOut = byRow.get(b.id)?.action === 'type'
+      const buttons = isReplyOut ? [] : withOutButtons(b.buttons, outs)
+
+      return { ...b, buttons, feedback: joinedOver(b.id, b.feedback) }
+    }
 
     return b
   })

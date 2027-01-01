@@ -12,6 +12,8 @@ import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
 import type { SuggestedGoal } from '../../core/view/suggested-goals'
+import { NO_DECIDED, stepDecided } from './tab-decided-steps'
+import type { DrawnDecided } from './tab-decided-steps'
 import { stepLines } from './tab-line-steps'
 import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
 import { outOn } from './tab-press'
@@ -44,17 +46,18 @@ export type HeadLine =
 type NoteTitle = { id: string; note: StepsNote; isOpen: boolean }
 
 /** The note's text, which comes and goes whole as it opens and shuts. */
-export type NoteText = { id: string } & Pick<StepsNote, 'sentences' | 'later' | 'decidedTitle' | 'decided'>
+export type NoteText = { id: string } & Pick<StepsNote, 'sentences' | 'later'>
 
 /**
  * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar and the
- * lines under it, the note and its text while it is open, the steps with their rows and the fold of finished ones, and
+ * lines under it, the line of choices the agent made alone, the note and its text while it is open, the steps with their rows and the fold of finished ones, and
  * the parts after them. `folded` holds the rows of each open fold, and `seen` the work each line shows.
  */
 export type DrawnStatus = {
   suggested: SuggestedLine[]
   bar: BarLine[]
   head: HeadLine[]
+  decided: DrawnDecided
   note: NoteTitle[]
   noteText: NoteText[]
   steps: StatusListRow[]
@@ -67,6 +70,7 @@ export const NO_STATUS: DrawnStatus = {
   suggested: [],
   bar: [],
   head: [],
+  decided: NO_DECIDED,
   note: [],
   noteText: [],
   steps: [],
@@ -84,7 +88,6 @@ export const barMotion = (id: string) => `goal-${id}`
 export const goalHeadMotion = (id: string) => `head-${id}`
 export const noteMotion = (id: string) => `note-${id}`
 export const noteTextMotion = (id: string) => `note-text-${id}`
-export const choiceMotion = (id: string) => `note-${id}`
 
 const BARE_ROW = {
   kind: 'subject',
@@ -199,19 +202,10 @@ export function stepStatus(
     ),
     bar: step(bar === null ? [] : [{ id: 'progress', bar }], last?.bar, barMotion),
     head: step(headLines(page), last?.head, goalHeadMotion),
+    decided: stepDecided(page.decided, last?.decided, step),
     note: step(note === null ? [] : [{ id: note.id, note, isOpen }], last?.note, noteMotion),
     noteText: step(
-      note !== null && isOpen
-        ? [
-            {
-              id: note.id,
-              sentences: note.sentences,
-              later: note.later,
-              decidedTitle: note.decidedTitle,
-              decided: note.decided,
-            },
-          ]
-        : [],
+      note !== null && isOpen ? [{ id: note.id, sentences: note.sentences, later: note.later }] : [],
       last?.noteText,
       noteTextMotion,
     ),

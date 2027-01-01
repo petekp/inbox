@@ -7,6 +7,9 @@ export const choiceId = ({ at, what }: Pick<Decision, 'at' | 'what'>): string =>
 
 export const isChoiceId = (id: string): boolean => id.startsWith('choice-') && /^choice-[0-9a-f]{1,14}$/.test(id)
 
+/** How long a choice stays on the page after a look first showed the line that counts it, when the person never opens it. */
+export const CHOICE_KEPT_MS = 24 * 60 * 60_000
+
 /** The choice `id` names, or null once the Status no longer keeps it. */
 export const choiceOf = (o: Pick<SessionStatus, 'decided'> | null | undefined, id: string): Decision | null =>
   o?.decided?.find(d => choiceId(d) === id) ?? null

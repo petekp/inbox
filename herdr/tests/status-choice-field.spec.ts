@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 
+import { DECIDED_ID } from '../../core/view/decided-line'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { prMarkId } from '../../core/view/pr-rows'
@@ -23,20 +24,37 @@ function choiceScreen(canChangeChoices = true) {
 }
 
 const choiceIn = (blocks: ReturnType<typeof tabBlocks>) => {
-  const since = blocks.find(b => b.kind === 'since')
-  const choice = since?.kind === 'since' ? since.decided[0] : undefined
-  if (!choice) throw new Error('the page draws no choice')
+  const choice = blocks.find(b => b.kind === 'choice-reason')
+  if (choice?.kind !== 'choice-reason') throw new Error('the page draws no open choice')
 
   return choice
 }
 
+const openedOn = (screen: LookScreen, more: Parameters<typeof uiOn>[1] = {}) => {
+  const [choice] = screen.view.steps.decided?.choices ?? []
+  if (!choice) throw new Error('the page has no choice')
+
+  return tabBlocks(screen, uiOn('overview', { statusUnfolded: [DECIDED_ID, choice.foldId], ...more }))
+}
+
+test('the choices stand behind one line, then on a line each, and only an open one says why', () => {
+  const screen = choiceScreen()
+  const shownOf = (blocks: ReturnType<typeof tabBlocks>) =>
+    blocks.flatMap(b => (b.kind === 'choice' ? [b.title] : b.kind === 'choice-reason' ? [b.why] : []))
+  const titles = screen.view.steps.decided?.choices.map(c => c.text) ?? []
+  expect(titles).toHaveLength(2)
+  expect(shownOf(tabBlocks(screen, uiOn('overview')))).toEqual([])
+  expect(shownOf(tabBlocks(screen, uiOn('overview', { statusUnfolded: [DECIDED_ID] })))).toEqual(titles)
+  expect(shownOf(openedOn(screen))).toHaveLength(titles.length + 1)
+})
+
 test('a choice the agent made alone offers Change this, then its field, then says the reply is on its way', () => {
   const screen = choiceScreen()
-  const closed = tabBlocks(screen, uiOn('overview'))
+  const closed = openedOn(screen)
   const { id, buttons, field } = choiceIn(closed)
   expect(buttons.map(b => b.label)).toEqual(['Change this'])
   expect(field).toBeNull()
-  expect(choiceIn(tabBlocks(screen, uiOn('overview', { typing: id }))).field).not.toBeNull()
+  expect(choiceIn(openedOn(screen, { typing: id })).field).not.toBeNull()
 
   const out = choiceIn(outOn(closed, id, 'type', 'Send', 'talk'))
   expect(out.buttons).toEqual([])
@@ -44,7 +62,7 @@ test('a choice the agent made alone offers Change this, then its field, then say
 })
 
 test('a choice offers no Change this when its host takes no reply to one', () => {
-  expect(choiceIn(tabBlocks(choiceScreen(false), uiOn('overview'))).buttons).toEqual([])
+  expect(choiceIn(openedOn(choiceScreen(false))).buttons).toEqual([])
 })
 
 const PR_ROW = prMarkId(FIX_REF)

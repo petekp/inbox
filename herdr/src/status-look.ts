@@ -10,6 +10,7 @@ import type { ListInput } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
 import type { Block } from './blocks'
 import type { ReadSession } from '../../core/remote/herdr-read'
+import { titleId } from './heights'
 import type { Heights } from './heights'
 import { padOf, spacesOf } from './paint-gaps'
 import { LINE_HEIGHT } from './paint-theme'
@@ -90,6 +91,14 @@ export function isTabInFront(
  */
 type StatusPlaced = { rows: { top: number; work: string[] }[]; height: number; room: number }
 
+/** A block's height at rest, where a choice's line measures only its title. */
+function restingHeightOf(b: Block, heightOf: (id: string) => number | undefined): number | undefined {
+  if (b.kind !== 'choice') return heightOf(b.id)
+  const title = heightOf(titleId(b.id))
+
+  return title === undefined ? undefined : title + 2 * padOf(b)
+}
+
 /**
  * Where each Status row sits in the list, from the heights the look measured. Null while a block has no measured
  * height, as before its first measure.
@@ -104,7 +113,7 @@ export function statusPlaced(
   const rows: StatusPlaced['rows'] = []
   let y = 0
   for (const { block, above } of spacesOf(blocks, () => false)) {
-    const height = heightOf(block.id)
+    const height = restingHeightOf(block, heightOf)
     if (height === undefined) return null
     y += above
     const ids = work.get(block.id) ?? []
@@ -204,11 +213,18 @@ export class StatusLook {
   private drawn: StatusDrawn | null = null
   private restsFrom = 0
   private run: Run | null = null
+  /** The choices whose own lines showed long enough to count, by session, until a look at it ends. */
+  private readonly listed = new Map<string, string[]>()
 
   drew(drawn: StatusDrawn | null, now: number): void {
     if (!isSameHost(drawn, this.drawn) || !samePlaces(drawn?.placed ?? null, this.drawn?.placed ?? null))
       this.restsFrom = now
     this.drawn = drawn
+  }
+
+  /** Has the next look at session `sessionId` that ends say that the person saw the choices `ids`. */
+  choicesListed(sessionId: string, ids: readonly string[]): void {
+    this.listed.set(sessionId, [...(this.listed.get(sessionId) ?? []), ...ids])
   }
 
   /**
@@ -219,7 +235,7 @@ export class StatusLook {
     const d = isPaneShown ? this.drawn : null
     const run = this.run
     const goesOn = d !== null && run !== null && isSameHost(run.host, d) && now - run.lastShownAt <= LOOK_GAP_MS
-    const ended = run && !goesOn ? lookOf(run) : null
+    const ended = run && !goesOn ? this.lookOf(run) : null
     if (!goesOn)
       this.run = d && {
         host: { sessionId: d.sessionId, place: d.place, terminal: d.terminal },
@@ -240,12 +256,14 @@ export class StatusLook {
 
     return ended
   }
-}
 
-function lookOf({ host, startedAt, lastShownAt, drawnWrittenAt, shown, listInput }: Run): EndedLook | null {
-  if (lastShownAt - startedAt < LOOK_MIN_MS) return null
+  private lookOf({ host, startedAt, lastShownAt, drawnWrittenAt, shown, listInput }: Run): EndedLook | null {
+    if (lastShownAt - startedAt < LOOK_MIN_MS) return null
+    for (const id of this.listed.get(host.sessionId) ?? []) shown[id] = lastShownAt
+    this.listed.delete(host.sessionId)
 
-  return { host, look: { startedAt, endedAt: lastShownAt, shown, drawnWrittenAt, ...(listInput && { listInput }) } }
+    return { host, look: { startedAt, endedAt: lastShownAt, shown, drawnWrittenAt, ...(listInput && { listInput }) } }
+  }
 }
 
 export function writeLook({ host, look }: EndedLook): Promise<void> {

@@ -1,5 +1,6 @@
 import { pressesOf } from '../domain/kept-presses'
 import { tintStepsAfter, titleTintEndsAt } from './arrivals'
+import { choiceListedAt } from './choice-lines'
 import { prMarkId } from './pr-rows'
 import { reviewWaitChangeAt } from './review-wait'
 import { allRows, type SettledState } from './rows'
@@ -65,16 +66,16 @@ function frameWakeAt(ui: UiState, view: SessionView, now: number): number | null
 }
 
 /**
- * When the Status page's note next changes on the clock: as it ends, or as the person's use of the page stops, which
- * keeps an ended note there and a new choice out.
+ * When the Status page's note or its line of choices next changes on the clock: as the note ends or a choice leaves, or
+ * as the person's use of the page stops, which keeps what has ended there and a new choice out.
  */
 function noteChangesAt(ui: UiState, view: SessionView, now: number): number | null {
-  const endsAt = view.steps?.note?.endsAt ?? null
+  const endsAt = [view.steps?.note?.endsAt ?? null, view.steps?.decided?.endsAt ?? null]
   const { listInput } = ui
   const quietAt = listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS
   const isStatusShown = ui.tab === 'overview' && ui.shownSince !== null
 
-  return earliestOf([endsAt, isStatusShown ? quietAt : null].filter(at => at !== null && at > now))
+  return earliestOf([...endsAt, isStatusShown ? quietAt : null].filter(at => at !== null && at > now))
 }
 
 /**
@@ -106,6 +107,7 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
     }),
     timedChangeAt(view.lastActions, now),
     noteChangesAt(ui, view, now),
+    choiceListedAt(ui),
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,

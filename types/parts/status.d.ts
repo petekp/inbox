@@ -128,6 +128,10 @@ export type Decision = {
   why: string
   /** When the session counted it as seen. Absent until then, and for one an earlier build counted. */
   seenAt?: number
+  /** Set once its own line was on the page for `LOOK_MIN_MS`, in the open list of these choices. */
+  wasListed?: true
+  /** When a look first showed the line that counts it. */
+  lineSeenAt?: number
 }
 
 /** An outcome the goal needs. The Status call writes and moves it by id, as it does a subject. */

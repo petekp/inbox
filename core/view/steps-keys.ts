@@ -7,7 +7,8 @@ import type { PrLine } from './pr-line'
 import { prLineKeys } from './pr-line-parts'
 import type { LooseAskRow } from './steps-left'
 import type { StepsFold } from './steps-other'
-import { isNoteOpen, NOTE_ID } from './steps-note'
+import { DECIDED_ID, isDecidedOpen } from './decided-line'
+import type { DecidedLine } from './decided-line'
 import type { StepsNote } from './steps-note'
 import { CONTINUE_LABEL } from './steps-summary'
 import { SOMETHING_ELSE_ID, suggestedPart } from './suggested-goals'
@@ -32,18 +33,24 @@ const CONTINUE: ContinueKey = {
 export const looseAskKeys = ({ id, mark, tone, name, ask }: LooseAskRow): StatusKey[] =>
   statusKeyPlan({ kind: 'ask', id, depth: 0, mark, tone, text: name, ask, branch: null })
 
-/**
- * The note's title, which folds it while there is something under it, then each choice in it. A choice the person replied to has no button, and still keeps
- * the selection, so sending a reply never moves it to another row.
- */
-function noteTargets(note: StepsNote, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
-  const choices = isNoteOpen(note, isUnfolded) ? note.decided : []
+/** The line that counts the choices the agent made alone, then each choice in its open list, whose reply has a button once it is open. */
+function decidedTargets(line: DecidedLine, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
+  const choices = isDecidedOpen(line, isUnfolded) ? line.choices : []
 
   return [
-    { id: note.id, keys: note.isEmpty ? [] : [toggleFold(note.foldId, note.title)] },
-    ...choices.map(({ id, reply }) => ({ id, keys: reply.key ? [reply.key] : [] })),
+    { id: line.id, keys: [toggleFold(line.foldId, line.text)] },
+    ...choices.map(c => ({
+      id: c.id,
+      keys: [toggleFold(c.foldId, c.text), ...(c.reply.key && isDecidedOpen(c, isUnfolded) ? [c.reply.key] : [])],
+    })),
   ]
 }
+
+/** The note's title, which folds it while there is something under it. */
+const noteTarget = (note: StepsNote): StepsKeyTarget => ({
+  id: note.id,
+  keys: note.isEmpty ? [] : [toggleFold(note.foldId, note.title)],
+})
 
 /** The suggested goals' presses: the lead's buttons, each other suggestion, then the line that sets another goal. */
 function suggestedTargets(page: StatusPage, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
@@ -66,7 +73,7 @@ export function stepsKeyRows(
   isUnfolded: (id: string) => boolean,
   canContinue: boolean,
 ): StepsKeyTarget[] {
-  const { stop, note, needsYou, other } = page
+  const { stop, decided, note, needsYou, other } = page
   const isContinueOffered = canContinue && stop?.canContinue === true && !stop.isContinueSent
   const prsOf = (prs: readonly PrLine[] = []) => prs.map(pr => ({ id: pr.id, keys: prLineKeys(pr) }))
   const rowsOf = (rows: readonly StatusRow[]) =>
@@ -80,7 +87,8 @@ export function stepsKeyRows(
   const targets: StepsKeyTarget[] = [
     ...(statusPage.goal === null ? [goalKeys, ...suggested] : [...suggested, goalKeys]),
     ...(isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : []),
-    ...(note ? noteTargets(note, isUnfolded) : []),
+    ...(decided ? decidedTargets(decided, isUnfolded) : []),
+    ...(note ? [noteTarget(note)] : []),
     ...page.steps.flatMap(s => [...prsOf(s.prs), ...rowsOf(s.rows)]),
     ...(page.done ? foldOf(page.done) : []),
     ...(needsYou ? [...needsYou.asks.map(a => ({ id: a.id, keys: looseAskKeys(a) })), ...rowsOf(needsYou.rows)] : []),
@@ -88,17 +96,15 @@ export function stepsKeyRows(
     ...prsOf(page.otherPrs?.prs),
   ]
 
-  const choiceIds = new Set(note?.decided.map(c => c.id))
-
-  return targets.filter(t => t.keys.length > 0 || choiceIds.has(t.id))
+  return targets.filter(t => t.keys.length > 0)
 }
 
-/** Where the selection goes once choice `id` left the page: the last of the note it was in, else what follows the note. */
+/** Where the selection goes once choice `id` left the page: the last choice on it, the line that counts them, else what follows that line. */
 function besideLeftChoice(targets: readonly StepsKeyTarget[], id: string | null): StepsKeyTarget | undefined {
   if (id === null || !isChoiceId(id)) return undefined
-  const isAboveNote = (t: StepsKeyTarget) => t.id === GOAL_KEYS_ID || t.id === CONTINUE_KEYS_ID
+  const isAboveLine = (t: StepsKeyTarget) => t.id === GOAL_KEYS_ID || t.id === CONTINUE_KEYS_ID
 
-  return targets.findLast(t => t.id === NOTE_ID || isChoiceId(t.id)) ?? targets.find(t => !isAboveNote(t))
+  return targets.findLast(t => t.id === DECIDED_ID || isChoiceId(t.id)) ?? targets.find(t => !isAboveLine(t))
 }
 
 /**

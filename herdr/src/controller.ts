@@ -116,7 +116,6 @@ const isSamePress = (a: RowPress | PrPress, b: RowPress | PrPress) => JSON.strin
 
 const buttonsIn = (blocks: readonly Block[]): Button[] =>
   blocks.flatMap((b): Button[] => {
-    if (b.kind === 'since') return b.decided.flatMap(c => c.buttons)
     return 'buttons' in b ? (b.buttons ?? []) : b.kind === 'empty' ? (b.under?.buttons ?? []) : []
   })
 
@@ -178,8 +177,12 @@ export const fieldHints = (blocks: readonly Block[]): Record<string, string> =>
 /** Whether `blocks` have a place for the text field of row `rowId`. */
 export const hasField = (blocks: readonly Block[], rowId: string): boolean =>
   blocks.some(b => {
-    if (b.kind === 'since') return b.decided.some(c => c.field?.rowId === rowId)
-    const field = b.kind === 'row' || b.kind === 'field' ? b.field : b.kind === 'empty' ? b.under?.field : null
+    const field =
+      b.kind === 'row' || b.kind === 'field' || b.kind === 'choice-reason'
+        ? b.field
+        : b.kind === 'empty'
+          ? b.under?.field
+          : null
     return field?.rowId === rowId
   })
 

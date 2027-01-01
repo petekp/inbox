@@ -1,10 +1,11 @@
-use idsKey, choiceTitle, StatusAction, StatusLine, StatusSince, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
+use idsKey, StatusAction, StatusLine, StatusSince, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
+use choiceTitle, decidedId, isDecidedFold, isDecidedOpen, withDecidedReset from "./decided-line.contract"
 use isSecondPress from "./app-collapse.contract"
 use rowLayoutLasts, scrollFadeBottom, scrollFadeTop, tintLasts from "./motion.contract"
 
 fn changeKey(session: string, line: StatusLine): string = `${session} ${line.id}:${line.changedAt}`
 
-fn noteKey(note: StatusSince): string = `${note.fold}:${note.isOpen}:${note.title}:${note.later}:${note.sentences.map(s => s.text).join(" ")}:${note.decided.map(c => `${c.id}:${c.command}:${c.note}:${c.key}`).join(" ")}`
+fn noteKey(note: StatusSince): string = `${note.fold}:${note.isOpen}:${note.title}:${note.later}:${note.sentences.map(s => s.text).join(" ")}`
 
 members App
   state statusAsk = ""
@@ -68,6 +69,22 @@ members App
     after(1, dropNote)
   action dropNote
     isNoteHovered = false
+  // The choices the line was open to. Once none is left the line shuts, so those that come later wait behind it.
+  state openedTo: string[] = []
+  state openedFor = ""
+  derive choiceIds = matchingInbox ? inbox.statusDecided.choices.map(c => c.id) : []
+  derive isLineOpen = matchingInbox and inbox.statusDecided.isOpen
+  derive isLineEmptied = matchingInbox and activePlace.folds.includes(decidedId()) and (choiceIds.length == 0 or (openedFor == selectedSession and openedTo.length > 0 and choiceIds.filter(id => openedTo.includes(id)).length == 0))
+  task choicesOpened when isLineOpen and not isLineEmptied and (openedFor != selectedSession or idsKey(openedTo) != idsKey(choiceIds)) key=`${selectedSession} ${idsKey(choiceIds)}`
+    after(1, noteOpened)
+  action noteOpened
+    openedTo = choiceIds
+    openedFor = selectedSession
+  task lineEmptied when isLineEmptied
+    after(1, shutLine)
+  action shutLine
+    openedTo = []
+    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=withDecidedReset(activePlace.folds))])
   state startedTints: string[] = []
   state tintingChanges: string[] = []
   state tintEndsAt = 0
@@ -199,7 +216,8 @@ members App
     rowPressOn = runBeganOn
     if not isRow or runBeganOn == item.target
       if event.altKey and isFold
-        let open = inbox.statusSince.fold == item.target ? inbox.statusSince.isOpen : activePlace.folds.includes(item.target)
+        let isOfChoices = isDecidedFold(inbox.statusDecided, item.target)
+        let open = isOfChoices ? isDecidedOpen(inbox.statusDecided, item.target) : inbox.statusSince.fold == item.target ? inbox.statusSince.isOpen : activePlace.folds.includes(item.target)
         foldAll(open ? "close" : "open")
       else
         statusAction(item)

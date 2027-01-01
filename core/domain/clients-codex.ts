@@ -168,6 +168,7 @@ export const CODEX: Client = {
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
     'status-away-note': { kind: 'full' },
+    'decided-line': { kind: 'full' },
     'status-away-call': { kind: 'full' },
     'status-lost-turn': {
       kind: 'different',

@@ -65,7 +65,7 @@ component StatusGoal
   derive isNameBold = isSuggested or page.statusHasGoal
   derive headingActions = isGoal or page.statusLabel == "" ? page.statusHeadingActions : []
   derive showsBar = page.statusSegments.length > 0 and isBarShown
-  derive hasSummary = page.statusSummary != "" or page.statusStop.key != "" or page.statusStop.note != "" or note.title != ""
+  derive hasSummary = page.statusSummary != "" or page.statusStop.key != "" or page.statusStop.note != "" or page.statusDecided.id != "" or note.title != ""
   derive hasGoalDetails = isGoal and (showsBar or page.statusNotes.length > 0 or page.statusDetail != "" or hasSummary)
   derive suggestions = isSuggested ? [ShownSuggestion(goals=page.statusSuggested, isPending=pending, isReadOnly=readOnly, isNew=block.isChanged)] : []
   derive details = hasGoalDetails ? [ShownDetails(page=page, note=note, showsBar=showsBar, isNew=block.isChanged)] : []
@@ -96,7 +96,7 @@ component StatusGoal
                     text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced, holds)
                   if shown.page.statusDetail != ""
                     text shown.page.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced, holds)
-                  StatusSummary(summary=shown.page.statusSummary, stop=shown.page.statusStop, note=shown.note, isNoteHeld=(shown.page.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+                  StatusSummary(summary=shown.page.statusSummary, stop=shown.page.statusStop, decided=shown.page.statusDecided, newParts=block.newRows, prefix=prefix, note=shown.note, isNoteHeld=(shown.page.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
       column gap=0 -exact-layout-transition=rowLayout(reduced, holds)
         for run in block.runs key=run.id
           column gap=0 -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)

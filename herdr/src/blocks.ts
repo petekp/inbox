@@ -18,6 +18,7 @@ import { withWholeFlags } from '../../core/domain/text'
 import type { LineBlock, NoteBlock } from './note-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { GoalBlock, ProjectBlock, ProjectIcon, WorkBlock } from './project-block'
+import type { ChoiceLine, ChoiceReason } from './choice-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
 import type { PrNumber } from './pr-number'
@@ -419,11 +420,15 @@ export type Block =
       isOpen: boolean
       change: ViewChange
       gapAbove?: number
-      /** Starts at the panel's edge in the foreground color, as another suggested goal does. */
-      isAtEdge?: true
+      /** Starts at the panel's edge. */
+      isAtEdge?: boolean
+      /** In the foreground color, as another suggested goal is. */
+      isPlain?: true
     }
   | NoteBlock
   | SinceBlock
+  | ChoiceLine
+  | ChoiceReason
   | ProjectBlock
   | GoalBlock
   | WorkBlock

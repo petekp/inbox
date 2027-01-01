@@ -48,6 +48,7 @@ Part of [the look map](../looks.md#files).
 | `omp/src/panel-status-field.ts` | omp adapter. Draws the Status page's text field, for the goal and for a reply to a choice. |
 | `omp/src/panel-pr-line.ts` | omp adapter. A PR's number at the right end of a Status line, and the lines and buttons under a name. |
 | `omp/src/panel-steps.ts` | omp adapter. The Status page's summary, continue button, note, steps, folds and other parts, in the shared order. |
+| `omp/src/panel-decided.ts` | omp adapter. Draws the line that counts the choices the agent made alone, and while it is open each choice with its reason and its reply. |
 | `omp/src/panel-tabs.ts` | omp adapter. The tab bar, the footer, which names y and q while the Herdr install question asks, and scrolling. |
 | `omp/src/controller.ts` | omp adapter. The open panel: the cached screen, the controller state, the commands it runs, and the one wake timer `nextWakeAt` sets. |
 | `omp/src/demo.ts` | omp host. Turns the shared demo data into a panel source for `/inbox demo`. |

@@ -9,6 +9,7 @@ import { ProgressBar } from './tab-goal-bar'
 import { connectorMotion, lineMotion } from './tab-line-steps'
 import { EmptyState, markClassOf, MarkGlyph } from './tab-parts'
 import { tabState } from './tab-state'
+import { DecidedLines } from './tab-status-decided'
 import { GoalField } from './tab-status-field'
 import { Keys, StatusRows } from './tab-status-line'
 import { lastPadBelow, listPads } from './tab-status-pads'
@@ -34,8 +35,8 @@ const SuggestedSection = ({ page, line }: { page: StatusPage; line: SuggestedLin
 
 /**
  * The goal's section, on every page that is not empty: its heading row, the title, a rule and the goal's buttons at
- * the right edge, then the goal's text with its progress bar, or the line that says no goal is set. The summary and what
- * changed since the person left follow, then the steps left, each with its rows on the lines under it, and the fold of
+ * the right edge, then the goal's text with its progress bar, or the line that says no goal is set. The summary, the line of choices the
+ * agent made alone and what changed since the person left follow, then the steps left, each with its rows on the lines under it, and the fold of
  * finished ones. A met goal's heading hangs its ✓ in the mark column, and its lines start at the text column. While the
  * person types a goal, the field takes the text's place and the buttons leave the heading.
  * The buttons wrap under the rule, still at the right, when they do not fit beside the title. With no goal, the goals the
@@ -90,6 +91,7 @@ function GoalSection({ page, drawn }: { page: StatusPage; drawn: DrawnStatus }) 
           <HeadLineView key={l.id} line={l} />
         ))}
         <GoalError />
+        <DecidedLines {...drawn.decided} />
       </div>
       {drawn.note.map(l => (
         <SinceNote key={l.id} {...l} text={drawn.noteText} />

@@ -35,5 +35,5 @@ export const pageEvents = (
   pick: (tab, on) => by(on, c => host.movePage(place, to => to.pick(tab, c), c)),
   open: (key, on, line) => by(on, c => host.movePage(place, to => to.open(key, c, line), c)),
   redraw: on => by(on, c => c.notify()),
-  overNote: (isOnNote, on) => by(on, c => drawnOn.page.apply([{ type: 'note-pointer', isOnNote }], c)),
+  overNote: (id, isOver, on) => by(on, c => drawnOn.page.pointAt(id, isOver, c)),
 })

@@ -3,6 +3,7 @@ import { beforeEach, expect, test } from 'bun:test'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { choiceId } from '../../core/domain/choices'
 import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { DECIDED_ID } from '../../core/view/decided-line'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -221,6 +222,10 @@ test('words typed on a choice of the coordinator stay on its page once the choic
   save(LEAD, seenAt(choice.at - 1), RESUMING_REMOTE_ACTIONS)
   await reread(panel)
   toTab(panel, 'overview')
+  panel.panel.page.apply(
+    [DECIDED_ID, id].map(fold => ({ type: 'status-fold', id: fold, isOpen: true }) as const),
+    panel.cx as never,
+  )
   const buttons = allOf(paintPage(panel)).filter(n => n.label === 'Change this')
   const change = buttons.at(-1)
   if (change === undefined) throw new Error('Change this is not drawn')
