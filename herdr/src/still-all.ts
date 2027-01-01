@@ -1,4 +1,5 @@
 import type { SessionKey } from '../../core/domain/session-tree'
+import { unreadableOf } from '../../core/remote/unreadable'
 import { SUBJECT_MARKS } from '../../core/view/help'
 import { projectsPage, type Project } from '../../core/view/projects-page'
 import type { ShownOrder } from '../../core/view/scoped-cards'
@@ -71,10 +72,11 @@ type ArrangedPage = {
 const NONE: ReadonlySet<string> = new Set()
 
 function noticedState(session: RowSession | undefined): NoticedSession {
-  if (session === undefined || session.ended) return 'closed'
+  if (session === undefined || session.ended) return 'quiet'
   const { read, unreachable } = session.held
-  const isWorking = unreachable === null && read?.is === 'read' && !read.isNotTakingPresses
-  return isWorking ? 'working' : 'faulty'
+  if (unreachable !== null || unreadableOf(read) !== null) return 'faulty'
+  if (read?.is !== 'read') return 'quiet'
+  return read.isNotTakingPresses ? 'faulty' : 'working'
 }
 
 /** The steps a row offers, which its open form lists. */

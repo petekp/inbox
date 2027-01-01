@@ -15,8 +15,10 @@ export type OmpHerdrAsk = {
   /** Takes what omp's start did about the mod: a failure to show, or the question to ask. */
   started(result: HerdrModResult | null): void
   stop(): void
-  /** Runs a press of Install or Don't install. `listInput` gives the person's use of the panel the press came from. */
-  answer(isYes: boolean, listInput: () => ListInput | null): Promise<void>
+  /** Runs a press of Install or Don't install. */
+  answer(isYes: boolean): Promise<void>
+  /** Takes how to read the person's use of a panel as it opens. The last one to open keeps the answer's result. */
+  followInput(listInput: () => ListInput | null): void
   /**
    * For `/inbox herdr`: shows the question again, even after a no, and says so, or says why it cannot. `isShown` says
    * whether the question shows.
@@ -34,6 +36,7 @@ export function ompHerdrAsk(
   changed: () => void,
 ): OmpHerdrAsk {
   const appHome = target?.kind === 'terminal' ? (target.appHome ?? null) : null
+  let listInput: () => ListInput | null = () => null
   let generation = 0
   let check: ReturnType<typeof setInterval> | null = null
   let clear: ReturnType<typeof setTimeout> | null = null
@@ -53,12 +56,12 @@ export function ompHerdrAsk(
     changed()
   }
   /** Takes the answer's result off the banner once `messageEndsAt` says so, so no row moves while the person uses the panel. */
-  const endAnswer = (ask: HerdrAsk, shownAt: number, listInput: () => ListInput | null) => {
+  const endAnswer = (ask: HerdrAsk, shownAt: number) => {
     if (memory.herdrAsk !== ask) return
     const now = Date.now()
     const endsAt = messageEndsAt(shownAt, listInput(), now)
     if (endsAt === null) show(null)
-    else clear = setTimeout(() => endAnswer(ask, shownAt, listInput), endsAt - now).unref()
+    else clear = setTimeout(() => endAnswer(ask, shownAt), endsAt - now).unref()
   }
 
   return {
@@ -75,7 +78,10 @@ export function ompHerdrAsk(
       if (result?.is === 'ask' && appHome) show(herdrAskOf(appHome, homeFolder(process.env), null))
       else changed()
     },
-    answer: async (isYes, listInput) => {
+    followInput: input => {
+      listInput = input
+    },
+    answer: async isYes => {
       const mine = generation
       const ask = memory.herdrAsk
       if (ask?.is !== 'asking') return
@@ -84,7 +90,7 @@ export function ompHerdrAsk(
       if (mine !== generation) return
       memory.herdrModFailure = answered.failure
       show(answered.ask)
-      if (answered.ask !== null) endAnswer(answered.ask, Date.now(), listInput)
+      if (answered.ask !== null) endAnswer(answered.ask, Date.now())
     },
     again: async () => {
       const mine = generation

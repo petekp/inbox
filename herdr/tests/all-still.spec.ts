@@ -36,6 +36,7 @@ import {
   openPanel,
   sessionFiles,
   setExtraTerminals,
+  takenFiles,
   writtenFiles,
 } from './gpui-stand-in'
 import { pressFile } from '../../core/remote/herdr-press-file'
@@ -249,6 +250,18 @@ test('a notice says it is over once its session can be read again, and nothing m
   await reread(panel)
   expect(linesOn(panel)).toEqual(before)
   expect(overIn()).toEqual(['✓ This is over now.'])
+})
+
+test('a notice says it is over, not that there is a problem, once its session has no inbox to read', async () => {
+  const panel = await onAll()
+  sessionFiles.set(pathOf(WORKER), '{ broken')
+  await reread(panel)
+  bringNewRows(panel)
+  sessionFiles.delete(pathOf(WORKER))
+  takenFiles.add(pathOf(WORKER).slice(`${WORKER.on} `.length))
+  await reread(panel)
+  panel.paint()
+  expect(panel.panel.blocks.flatMap(b => (b.kind === 'banner' ? [b.banner.over] : []))).toEqual(['✓ This is over now.'])
 })
 
 test('Resume all counts only the stops that go on, and keeps its place when none does', async () => {

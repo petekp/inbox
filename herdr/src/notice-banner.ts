@@ -9,10 +9,10 @@ export type NoticeBanner = BannerView & { over?: string }
 type PageNotice = NoticeBanner & { id: string; sessionKeys: readonly SessionKey[] }
 
 /**
- * How a session a notice names is now. `working`: the look reads it and its agent takes presses. `closed`: it ended or
- * is gone. `faulty`: it is still there, and one of the two fails.
+ * How a session a notice names is now. `working`: the look reads it and its agent takes presses. `faulty`: one of the two
+ * fails. `quiet`: neither can be told, since it ended, is gone, or has no inbox the look has read.
  */
-export type NoticedSession = 'working' | 'closed' | 'faulty'
+export type NoticedSession = 'working' | 'quiet' | 'faulty'
 
 const withDoneMark = (text: string) => `${SUBJECT_MARKS.done.mark} ${text}`
 
@@ -20,7 +20,7 @@ const withDoneMark = (text: string) => `${SUBJECT_MARKS.done.mark} ${text}`
 function overText(sessions: readonly NoticedSession[]): string {
   if (sessions.includes('faulty')) return PROJECTS_COPY.noticeOtherFault
 
-  return withDoneMark(sessions.includes('closed') ? PROJECTS_COPY.noticeOver : PROJECTS_COPY.noticeWorking)
+  return withDoneMark(sessions.includes('quiet') ? PROJECTS_COPY.noticeOver : PROJECTS_COPY.noticeWorking)
 }
 
 /**

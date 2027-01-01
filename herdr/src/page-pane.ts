@@ -3,6 +3,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { CollapseSaves } from './collapse'
 import type { LookContext, PressPane } from './look-presses'
 import type { PressQueue } from './press-queue'
+import type { RefusalNotice } from './refusal-notice'
 import type { SessionPage } from './session-page'
 import type { StatusLook } from './status-look'
 
@@ -23,6 +24,7 @@ export interface PagePane extends PressPane {
   applied(page: SessionPage, isPress: boolean, now: number): void
   /** What the pane tells the sessions' hosts about the person's looks. */
   readonly look: { status: Pick<StatusLook, 'choicesListed'> }
+  readonly notice: Pick<RefusalNotice, 'waitsForPointer'>
   /** Scrolls `tab` of `page` to its top. */
   startOver(page: SessionPage, tab: ShownTab): void
   /** Reads the session of a page the pane has just come to. */

@@ -27,8 +27,10 @@ export type PanelSource = {
    * why the press was not saved, or null.
    */
   resume(holds: Holds): Promise<string | null>
-  /** Answers the question before omp installs the inbox's Herdr mod. `listInput` gives the person's use of this panel. */
-  answerHerdr?(isYes: boolean, listInput: () => ListInput | null): Promise<void>
+  /** Answers the question before omp installs the inbox's Herdr mod. */
+  answerHerdr?(isYes: boolean): Promise<void>
+  /** Takes how to read the person's use of this panel, which then stands for the one open. */
+  followInput?(listInput: () => ListInput | null): void
   /** Saves the row `id` as collapsed or expanded. */
   collapse(id: string, isCollapsed: boolean): Promise<void>
   /** The controller state an earlier panel of this session kept, or null. */
@@ -260,7 +262,7 @@ export function createPanel(deps: PanelDeps): Panel {
   }
 
   async function localPress(p: LocalPress): Promise<void> {
-    if (p.action === 'herdr-ask') return source.answerHerdr?.(p.isYes, () => ui.listInput).then(() => refresh())
+    if (p.action === 'herdr-ask') return source.answerHerdr?.(p.isYes).then(() => refresh())
     const pressed = ui.resuming
     const at = deps.now()
     const failure = await source.resume(holdsOf(ui, at)).catch(err => `Not sent: ${errorText(err)}`)
@@ -299,6 +301,7 @@ export function createPanel(deps: PanelDeps): Panel {
     },
     async start() {
       if (isDisposed || stops.length > 0) return
+      source.followInput?.(() => ui.listInput)
       stops.push(source.onChange(() => void refresh()))
       const prs = timers.every(() => source.fetchPrsWhenDue(ui.tab === 'prs'), PR_POLL_MS)
       stops.push(() => timers.stop(prs))

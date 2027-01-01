@@ -273,7 +273,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       drew: () => {
         next.boxes.drew()
         next.insets.drew(now)
-        const wakes = [next.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter(at => at !== null)
+        const wakes = [next.fades.drew(), message.nextAt, refusal?.wakeAt ?? null].filter(at => at !== null)
 
         return wakes.length > 0 ? Math.min(...wakes) : null
       },
@@ -460,7 +460,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         next.insets.nextAt,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
-        refusal?.endsAt ?? null,
+        refusal?.wakeAt ?? null,
       ])
     },
   })
