@@ -71,6 +71,15 @@ for (const [page, open] of [
     expect(waiting.join(' ')).toContain(': Use the smaller anchor')
     expect(waiting.filter(text => NOTHING.includes(text))).toEqual([])
 
+    const readable = sessionFiles.get(pathOf(SAME_ID))
+    sessionFiles.set(pathOf(SAME_ID), '[]')
+    await reread(panel)
+    const besideNotice = textOn(panel)
+    expect(besideNotice.join(' ')).toMatch(/is damaged\.|New notice/)
+    expect(besideNotice.filter(text => text.startsWith('Not sent until you write in '))).toHaveLength(1)
+    if (readable === undefined) throw new Error('The session had no file')
+    sessionFiles.set(pathOf(SAME_ID), readable)
+
     await change(panel, WORKER, () => ({ lastActions: {} }))
     expect(textOn(panel).some(text => NOTHING.includes(text))).toBe(true)
 

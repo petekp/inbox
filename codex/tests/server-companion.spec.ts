@@ -33,6 +33,12 @@ test('desktop companion reads are passive and viewer updates preserve the origin
         status: null,
       },
       heldRows: ['i1'],
+      lastActions: {
+        f1: {
+          ...{ kind: 'handoff', action: 'fix', text: 'Fix', at: now },
+          delivery: { state: 'held', message: 'Fix', until: now, by: null, waitsForMessage: true },
+        },
+      },
       shownSince: now - 100,
       shownTab: 'needsYou',
       lookRows: { subject: now - 50 },
@@ -54,10 +60,12 @@ test('desktop companion reads are passive and viewer updates preserve the origin
   const path = join(dir, 'sessions/companion-session.json')
   const before = readFileSync(path, 'utf8')
   try {
-    const listing = (await handle.companion({ version: 1, operation: 'list' }, scope)) as { sessions: { id: string }[] }
+    const listing = (await handle.companion({ version: 1, operation: 'list' }, scope)) as {
+      sessions: { id: string; unsent?: string }[]
+    }
     assert.deepEqual(
-      listing.sessions.map(s => s.id),
-      ['companion-session'],
+      listing.sessions.map(s => [s.id, s.unsent]),
+      [['companion-session', 'Fix']],
     )
     const view = (await handle.companion(
       { version: 1, operation: 'view', session: 'companion-session', opened: false },

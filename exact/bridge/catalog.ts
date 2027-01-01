@@ -1,6 +1,6 @@
 import { desktopBinding, desktopDirectory, desktopEntry, desktopUnsent, type NeverRead } from './desktop'
 import { findCoordinatorRoots } from './coordinator-roots'
-import { compareDirectoryEntries, type HerdrCatalogEntry } from './federation'
+import { listedEntries, type HerdrCatalogEntry } from './federation'
 import { federatedScopedView } from './opened-fleet'
 import { visitTo } from './page-visits'
 import { projectsForSession } from './project-list'
@@ -87,9 +87,10 @@ async function restoreCatalog(selected: SessionBinding) {
 
 function directoryEntries() {
   const values = [...entries.values()].map(v => v.entry)
-  const counts = new Map<string, number>()
-  for (const entry of values) if (entry.state !== 'ended') counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
-  return values.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 })).sort(compareDirectoryEntries)
+  return listedEntries(
+    values,
+    values.filter(entry => entry.state !== 'ended'),
+  )
 }
 
 /**
@@ -301,16 +302,12 @@ export function sessionDirectory() {
         discoveredOnce = true
         const [desktop, localEntries] = await Promise.all([
           desktopDirectory(),
-          bridgeLocalProvider.directory().catch(() => []),
+          bridgeLocalProvider.directory().catch(() => null),
         ])
+        const hasUnreadSource = localEntries === null || herdrNeverRead.length > 0 || desktop.neverRead.length > 0
         const seenSessions = new Set([...directory.entries, ...desktop.entries].map(e => e.session))
-        const uniqueLocal = localEntries.filter(e => !seenSessions.has(e.session))
-        const combined = [...directory.entries, ...desktop.entries, ...uniqueLocal]
-        const counts = new Map<string, number>()
-        for (const entry of combined) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
-        const deduped = combined
-          .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
-          .sort(compareDirectoryEntries)
+        const uniqueLocal = (localEntries ?? []).filter(e => !seenSessions.has(e.session))
+        const deduped = listedEntries([...directory.entries, ...desktop.entries, ...uniqueLocal])
         const discoveryOrder = new Map([...entries.keys()].map((id, i) => [id, i]))
         const recordOf = (id: string) =>
           entries.get(id) ?? bridgeLocalProvider.summaryByCatalogId(id) ?? { unsent: desktopUnsent(id) }
@@ -327,7 +324,7 @@ export function sessionDirectory() {
           latestTerminals,
           recordOf,
         )
-        const scopeEntries = buildScopeEntries(deduped, coordinatorRoots, recordOf)
+        const scopeEntries = buildScopeEntries(deduped, coordinatorRoots, recordOf, hasUnreadSource)
         return {
           entries: [...scopeEntries, ...deduped],
           defaultId: directory.defaultId || desktop.entries[0]?.id || uniqueLocal[0]?.id || '',

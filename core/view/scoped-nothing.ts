@@ -1,6 +1,9 @@
 import type { SessionKey } from '../domain/session-tree'
-import { MAYBE_STALE_TEXT } from './banners'
+import { nothingText } from './band'
 import type { ScopedView } from './scoped-view'
+
+/** The ledger state of a page that shows several sessions whose rows may be missing some. */
+export const MISSING_ROWS = { is: 'unavailable', why: 'read-failed' } as const
 
 /** What keeps a page of several sessions from saying that nothing waits, beside its rows and the sessions not read yet. */
 export type SessionGaps = {
@@ -23,11 +26,14 @@ export function sessionGaps(view: Pick<ScopedView, 'unsent' | 'mayMissRows'>, ow
 
 /**
  * What a page of several sessions says while it lists no ask: what waits for the person's next message, else that it may
- * be out of date, else `clear`. Null while a row, a notice or the count of sessions not read yet says what is missing.
+ * be out of date, else `clear`. Null while the page lists an ask, and while only a session it could not read or has not
+ * read yet keeps it from saying `clear`.
  */
 export function scopedNothingText(view: ScopedView, clear: string): string | null {
-  if (view.asks.length > 0 || view.degradedSources.length > 0 || view.unreadSessions > 0) return null
+  if (view.asks.length > 0) return null
   const { unsent, mayMissRows } = sessionGaps(view)
+  if (unsent !== null) return unsent
+  if (view.degradedSources.length > 0 || view.unreadSessions > 0) return null
 
-  return unsent ?? (mayMissRows ? MAYBE_STALE_TEXT : clear)
+  return mayMissRows ? nothingText(MISSING_ROWS).text : clear
 }

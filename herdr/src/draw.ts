@@ -316,11 +316,12 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
   const unreadSessions = under?.page.unreadSessions ?? 0
+  const namesUnsent = tab === 'needsYou' && typeof under?.gaps.unsent === 'string'
   const empty = emptyTab(screen.view, {
     tab,
     agent: screen.agent,
     drawn: shown.length,
-    hasBlocker: top.length > 0 || under?.isMissingSome === true,
+    hasBlocker: top.length > 0 || (under?.isMissingSome === true && !namesUnsent),
     unreadSessions,
     gaps: under?.gaps,
     listedProjects: listedCount(projects),

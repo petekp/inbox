@@ -37,11 +37,24 @@ function entrySortRank(entry: Pick<DirectoryEntry, 'state' | 'asks'>): number {
 }
 
 /** Attention-first directory sort: open asks, waiting, working, idle/other, ended. */
-export function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): number {
+function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): number {
   const rankDiff = entrySortRank(a) - entrySortRank(b)
   if (rankDiff !== 0) return rankDiff
   if (a.asks !== b.asks) return b.asks - a.asks
   return a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+}
+
+/** The entries in the order the list shows them, each marked when two or more of `counted` have its name. */
+export function listedEntries(
+  entries: readonly Omit<DirectoryEntry, 'duplicate'>[],
+  counted: readonly { name: string }[] = entries,
+): DirectoryEntry[] {
+  const counts = new Map<string, number>()
+  for (const { name } of counted) counts.set(name, (counts.get(name) ?? 0) + 1)
+
+  return entries
+    .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
+    .sort(compareDirectoryEntries)
 }
 
 /**

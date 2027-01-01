@@ -8,7 +8,7 @@ import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import { ITEM_GAP_PT } from '../../core/view/layout'
 import { ROW_COPY } from '../../core/view/rows'
 import type { SameFindings } from '../../core/view/same-findings'
-import { sessionGaps } from '../../core/view/scoped-nothing'
+import { scopedNothingText, sessionGaps } from '../../core/view/scoped-nothing'
 import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
@@ -181,6 +181,7 @@ export function buildScopeEntries(
     fresh: boolean
   }[],
   recordOf: RecordOf = () => undefined,
+  hasUnreadSource = false,
 ): DirectoryEntry[] {
   if (combined.length === 0) return []
   const live = combined.filter(e => e.state !== 'ended')
@@ -200,7 +201,7 @@ export function buildScopeEntries(
     state,
     reason: '',
     asks: totalAsks,
-    ...scopeLabel(countSource, { asks: totalAsks, state, own: '' }, recordOf),
+    ...scopeLabel(countSource, { asks: totalAsks, state, own: '' }, recordOf, hasUnreadSource),
     readOnly: false,
     duplicate: false,
   }
@@ -427,7 +428,13 @@ export function projectScopedSnapshot(
     statusHasGoal: true,
     statusIsMet: scoped.counts.asks === 0 && scoped.counts.running === 0 && scoped.canSayNothingNeeded,
     statusTitle: scopeName,
-    statusDetail: `${plural(scoped.counts.sessions, 'session', 'sessions')} · ${scoped.counts.running} running · ${scoped.counts.asks} waiting`,
+    statusDetail: [
+      plural(scoped.counts.sessions, 'session', 'sessions'),
+      `${scoped.counts.running} running`,
+      scoped.counts.asks > 0 ? `${scoped.counts.asks} waiting` : scopedNothingText(scoped, '0 waiting'),
+    ]
+      .filter(part => part !== null)
+      .join(' · '),
     statusSegments: [],
     statusBarLabel: '',
     statusNotes: [],

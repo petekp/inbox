@@ -7,10 +7,18 @@ import { bridge, bridgeRoot, herdrHome, outputOf, SESSION } from './bridge-progr
 
 type Step = {
   herdr?: 'up' | 'slow' | 'refused' | 'ended' | 'moved'
-  file?: 'quiet' | 'quiet in t2' | 'asking' | 'locked'
+  file?: 'quiet' | 'quiet in t2' | 'asking' | 'holding' | 'locked'
   read: 'list' | 'all' | 'list and all'
 }
-type Seen = { state: string | null; listed: number; asks: number; banners: string[]; empty: string }
+type Seen = {
+  state: string | null
+  listed: number
+  attention: string
+  allAttention: string
+  asks: number
+  banners: string[]
+  empty: string
+}
 
 let root = ''
 
@@ -24,12 +32,23 @@ const asking = () => {
   return { ...session, presence: { ...session.presence, isTurnRunning: false } }
 }
 
+const holding = () => ({
+  ...emptySession(),
+  lastActions: {
+    f1: {
+      ...{ kind: 'handoff', action: 'fix', text: 'Fix', at: 1 },
+      delivery: { state: 'held', message: 'Fix', until: 1, by: null, waitsForMessage: true },
+    },
+  },
+})
+
 async function seenBy(steps: Step[]): Promise<Seen[]> {
   const { file, published } = await herdrHome(root)
   const texts = {
     quiet: published(emptySession()),
     'quiet in t2': published(emptySession(), 't2'),
     asking: published(asking()),
+    holding: published(holding()),
   }
   return outputOf(
     root,
@@ -45,11 +64,14 @@ for (const step of ${JSON.stringify(steps)}) {
   if (step.file === 'locked') chmodSync(file, 0o000);
   else if (step.file) writeFileSync(file, texts[step.file]);
   if (step.read === 'all') await Bun.sleep(TERMINALS_KEPT_MS);
-  const entry = step.read === 'all' ? null : (await sessionDirectory()).entries.find(e => e.session === '${SESSION}');
+  const entries = step.read === 'all' ? [] : (await sessionDirectory()).entries;
+  const entry = entries.find(e => e.session === '${SESSION}');
   const view = step.read === 'list' ? null : await selectedView('scope:all', 0);
   seen.push({
     state: entry?.state ?? null,
     listed: entry?.asks ?? 0,
+    attention: entry?.attention ?? '',
+    allAttention: entries.find(e => e.id === 'scope:all')?.attention ?? '',
     asks: view?.asks.length ?? 0,
     banners: view?.banners.map(b => b.title + ' ' + b.body) ?? [],
     empty: view?.asksEmptyTitle ?? '',
@@ -62,6 +84,17 @@ process.exit(0);`,
 }
 
 const QUIET_FIRST: Step = { herdr: 'up', file: 'quiet', read: 'list and all' }
+
+test('the list names a message that waits, also while Herdr refuses, and All sessions says where it waits', async () => {
+  const [up, refused] = await seenBy([
+    { herdr: 'up', file: 'holding', read: 'list and all' },
+    { herdr: 'refused', read: 'list and all' },
+  ])
+  expect(up?.attention).toBe('Not sent until you write: Fix')
+  expect(up?.allAttention).toMatch(/^Not sent until you write in .+: Fix$/)
+  expect(up?.empty).toBe(up?.allAttention)
+  expect(refused?.attention).toBe('Not sent until you write: Fix')
+})
 
 for (const read of ['list and all', 'all'] as const)
   test(`a question written while Herdr refuses shows, with a notice, once the ${read} is read`, async () => {

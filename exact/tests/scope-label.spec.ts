@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { entryAttention } from '../bridge/local-sessions'
 import { scopeLabel, type RecordOf } from '../bridge/scope-label'
 import { buildScopeEntries } from '../bridge/scoped-view'
@@ -39,6 +40,32 @@ test('the entry for several sessions names a message that waits in one of them, 
     fresh: true,
   })
   expect(buildScopeEntries(members, [], recordOf)[0]).toMatchObject(named)
+})
+
+test('a Fleet’s list entry names a message that waits in a session it runs', () => {
+  const members = [entry('harbor'), entry('pier')]
+  const claims = (labels: string[]) => ({ role: 'coordinator' as const, labels, herdr: null, domain: null })
+  const roots = findCoordinatorRoots(
+    members,
+    new Map([
+      ['harbor', claims([])],
+      ['pier', claims(['harbor'])],
+    ]),
+    session => ({
+      binding: { source: 'herdr', socket: 's', appHome: '/app', session, terminal: `t-${session}` },
+      discoveryOrder: 0,
+    }),
+    undefined,
+    [],
+    recordsOf({ pier: { unsent: 'Fix' } }),
+  )
+
+  expect(roots).toMatchObject([{ name: 'harbor', attention: 'Not sent until you write in pier: Fix', fresh: true }])
+})
+
+test('the entry for All sessions may be out of date while a source of sessions was never read', () => {
+  expect(buildScopeEntries([entry('quiet')], [], recordsOf({}))[0]).toMatchObject({ attention: '', fresh: true })
+  expect(buildScopeEntries([entry('quiet')], [], recordsOf({}), true)[0]).toMatchObject({ attention: '', fresh: false })
 })
 
 test('the entry for several sessions may be out of date while an idle one was not read, unless it has no Inbox', () => {

@@ -45,6 +45,16 @@ const summaryOf = (name: string, session: Session, state?: 'ended') => ({
   ...(state && { state }),
 })
 const pageOf = (...summaries: ReturnType<typeof summaryOf>[]) => buildScopedView({ summaries, scope: { kind: 'all' } })
+const pageWithout = (name: string, ...summaries: ReturnType<typeof summaryOf>[]) =>
+  buildScopedView({
+    ...{ summaries, scope: { kind: 'all' } },
+    degradedSources: [
+      {
+        ...{ provider: 'local', host: 'here', cause: 'unreachable', why: '', since: 1 },
+        ...{ affectedSessionKeys: [keyOf(name)], quietSessionKeys: [keyOf(name)] },
+      },
+    ],
+  })
 
 describe('a page of several sessions with no ask', () => {
   test('says that nothing waits only while no message waits and no session may miss rows', () => {
@@ -69,6 +79,16 @@ describe('a page of several sessions with no ask', () => {
       CLEAR,
       true,
     ])
+  })
+
+  test('names the message that waits also while another session cannot be read', () => {
+    const quiet = summaryOf('quiet', emptySession())
+    const harbor = summaryOf('harbor', holding('Fix'))
+
+    expect(scopedNothingText(pageWithout('quiet', quiet, harbor), CLEAR)).toBe(
+      'Not sent until you write in harbor: Fix',
+    )
+    expect(scopedNothingText(pageWithout('quiet', quiet), CLEAR)).toBe(null)
   })
 
   test('leaves its empty Asks tab naming the message, and a coordinator’s own message to its own page', () => {

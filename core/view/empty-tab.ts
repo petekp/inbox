@@ -1,7 +1,7 @@
 import { nothingText, unsentText } from './band'
 import { ghNoticeOf } from './pr-rows'
 import type { PrRefreshView } from './pr-refresh'
-import type { SessionGaps } from './scoped-nothing'
+import { MISSING_ROWS, type SessionGaps } from './scoped-nothing'
 import type { SessionView } from './session-view'
 import { goalKeyPlan } from './status-keys'
 import type { GoalKeysPage, StatusKey } from './status-keys'
@@ -17,9 +17,6 @@ const EMPTY_TITLES = {
 
 /** What the Asks tab's title ends with while the look lists projects that wait. */
 export const TITLE_END = ' here'
-
-/** The ledger state of a tab that also shows sessions whose rows may be missing some. */
-const MISSING_ROWS = { is: 'unavailable', why: 'read-failed' } as const
 
 export type EmptyText = { title: string; hint: string | null }
 

@@ -4,7 +4,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { NamedBy } from '../../core/view/go-there'
 import { firstWaiting } from '../../core/view/open-row'
 import { PROJECTS_COPY } from '../../core/view/projects-page'
-import { scopedNothingText } from '../../core/view/scoped-nothing'
+import { scopedNothingText, sessionGaps } from '../../core/view/scoped-nothing'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
@@ -172,7 +172,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   }
   const resumeLine = resumeLineOf(view, live, resumeAll, clock)
   const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some(p => p.isOpen)
-  const nothingText = newRows === null ? scopedNothingText(live, PROJECTS_COPY.clear) : null
+  const nothingText = newRows === null ? scopedNothingText(live, PROJECTS_COPY.clear) : sessionGaps(live).unsent
   const { unreadSessions } = live
   const readingLine = unreadSessions > 0 ? PROJECTS_COPY.reading(unreadSessions) : NO_WORDS
 
