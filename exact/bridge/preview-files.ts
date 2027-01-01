@@ -91,6 +91,10 @@ export function kindOf(name: string, bytes: Buffer): PreviewKind {
   return hasTextName && !bytes.includes(0) && utf8Text(bytes) !== null ? 'text' : 'other'
 }
 
+/** Whether a device may show a file of this name, which it learns for sure from the file's bytes. */
+export const mayPreview = (name: string): boolean =>
+  /^(html?|pdf)$/.test(extensionOf(name)) || isPicture(name) || TEXT_FILE.test(name) || TEXT_NAME.test(name)
+
 /**
  * Reads one file on the agent's machine. The first argument is the opened file. With a second, it reads that path under
  * the opened file's folder instead, and follows no link on the way. With a last one, that folder must still be the same

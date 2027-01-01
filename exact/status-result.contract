@@ -1,0 +1,40 @@
+use ActionPill, ButtonLabel from "./action-button.contract"
+use ShownResult from "./goal-model.contract"
+use controlGap, resultRadius, resultRing, rowFillEntry, rowLayout from "./motion.contract"
+
+// What the met goal made, under its bar. The whole picture takes the press, and its box has its size before the picture
+// is here. With no picture, the button stands alone.
+component StatusResultView
+  props
+    result: ShownResult
+    compact: bool
+    pending: bool
+    disconnected: bool
+    localActive: bool
+    reduced: bool
+    holds: bool
+    onOpen: action
+  derive isHeld = result.isOnHost ? pending : localActive
+  derive isUnavailable = result.isOut or isHeld or disconnected
+  derive isSmall = result.from.wide < result.from.boxWide or result.from.tall < result.from.boxTall
+  action openIfAvailable
+    if not isUnavailable
+      onOpen()
+  view
+    column padding-top=(controlGap() - 4) gap=controlGap() align-items="flex-start" -exact-layout-transition=rowLayout(reduced, holds)
+      if result.hasPicture
+        button press=openIfAvailable aria-disabled=isUnavailable aria-label=result.label testId=`action-${result.key}` appearance="none" display="flex" align-items="center" justify-content="center" position="relative" box-sizing="border-box" width=(result.from.boxWide + 2) max-width="100%" min-height=44 aspect-ratio=`${result.from.boxWide + 2} / ${result.from.boxTall + 2}` padding=0 overflow="hidden" border-width=1 border-style="solid" border-color="border.key" border-radius=resultRadius() background-color="surface.raised"
+          :hover
+            border-color="ink.muted"
+          :active
+            opacity=(isUnavailable ? 1 : 0.85)
+          if result.src != ""
+            image result.src testId="result-picture" aria-hidden=true width=(isSmall ? `${result.from.wide}px` : "100%") height=(isSmall ? `${result.from.tall}px` : "100%") object-fit="contain" animation=rowFillEntry(reduced)
+          // A ring of the page's own color and a soft shadow part the button from any picture.
+          row position="absolute" right=(controlGap() - resultRing()) bottom=(controlGap() - resultRing()) padding=resultRing() border-radius=((compact ? 14 : 18) + resultRing()) background-color="surface.bg" box-shadow="0 2px 8px 2px rgba(0, 0, 0, 0.25)"
+            row align-items="center" border-radius=(compact ? 14 : 18) background-color="ink.primary" padding="3px 12px" min-height=(compact ? 28 : 36) box-sizing="border-box" opacity=(result.isOut ? 0.4 : 1)
+              ButtonLabel(label=result.label, icon="", color="ink.on-primary")
+      else
+        ActionPill(label=result.label, icon="", emphasis="primary", compact=compact, disabled=(result.isOut or disconnected), held=isHeld, dimmed=false, testId=`action-${result.key}`, onPress=onOpen)
+      if result.note != ""
+        text result.note color=(result.isFailure ? "tone.error" : "ink.muted") testId="result-note" -exact-layout-transition=rowLayout(reduced, holds)

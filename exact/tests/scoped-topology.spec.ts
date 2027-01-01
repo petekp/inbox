@@ -331,7 +331,7 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
 })
 
 test('projectScopedSnapshot matches exact model.contract shapes with zero excess or missing keys', () => {
-  const contract = ['../points-model.contract', '../model.contract']
+  const contract = ['../points-model.contract', '../goal-model.contract', '../model.contract']
     .map(path => readFileSync(resolve(import.meta.dir, path), 'utf8'))
     .join('\n')
   const shapes = new Map<string, Set<string>>()

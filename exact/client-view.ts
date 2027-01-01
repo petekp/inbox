@@ -109,6 +109,26 @@ function isStatusStop(value: unknown): boolean {
     ['isSent', 'disabled', 'isFailure'].every(key => typeof value[key] === 'boolean')
   )
 }
+function isStatusResult(value: unknown): boolean {
+  return (
+    record(value) &&
+    strings(value, [
+      'id',
+      'version',
+      'picture',
+      'hostKey',
+      'hostLabel',
+      'note',
+      'key',
+      'label',
+      'viewerFile',
+      'viewerName',
+      'pendingText',
+    ]) &&
+    ['wide', 'tall', 'boxWide', 'boxTall'].every(key => typeof value[key] === 'number') &&
+    ['isHostOut', 'isFailure', 'opensFile'].every(key => typeof value[key] === 'boolean')
+  )
+}
 function isStatusSince(value: unknown): boolean {
   return (
     record(value) &&
@@ -300,6 +320,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     list(value.statusSegments, s => record(s) && strings(s, ['id', 'state', 'color'])) &&
     isStatusStop(value.statusStop) &&
     isStatusSince(value.statusSince) &&
+    list(value.statusResult, isStatusResult) &&
     list(value.statusNotes, note => record(note) && strings(note, ['kind', 'text'])) &&
     list(
       value.projects,
