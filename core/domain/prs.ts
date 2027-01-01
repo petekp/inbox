@@ -248,12 +248,12 @@ function headGuard(pr: PrView, sha: string): string {
 }
 
 /** The head commit that a message `prompts.merge` built names, or undefined when it names none. */
-export const headNamedIn = (message: string): string | undefined => mergesNamedIn(message)[0]?.head
+export const headNamedIn = (message: string): string | undefined => / head commit was (\w+)\.\n/.exec(message)?.[1]
 
 /** The page and the head commit of each PR that a message of one or more merges names, in their order. */
 export const mergesNamedIn = (message: string): { url: string; head: string }[] =>
-  [...message.matchAll(/Merge .*? \((\S+)\) into .* head commit was (\w+)\.\n/g)].flatMap(([, url, head]) =>
-    url && head ? [{ url, head }] : [],
+  [...message.matchAll(/Merge .*? \((\S*)\) into .* head commit was (\w+)\.\n/g)].flatMap(([, url = '', head]) =>
+    head ? [{ url, head }] : [],
   )
 
 export const prompts = {

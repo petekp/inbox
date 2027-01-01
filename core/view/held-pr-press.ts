@@ -113,7 +113,8 @@ function orderRefusal(s: Session, press: CheckedPress, readSince: number): strin
   const views = Object.values(s.prViews.views)
   const going: string[] = []
   for (const { url, head } of merges) {
-    const pr = views.find(view => view.url === url)
+    const named = views.filter(view => view.url === url)
+    const pr = named.find(({ ref }) => s.ledger.prOrder?.refs.includes(ref)) ?? named[0]
     if (!pr) return 'A PR in this order is no longer tracked in this session.'
     const refusal = onePrRefusal(s, { ...press, ref: pr.ref, action: 'pr-merge' }, head, readSince)
     if (refusal !== null) return refusal
