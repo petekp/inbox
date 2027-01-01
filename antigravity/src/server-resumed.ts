@@ -79,9 +79,13 @@ export function resumedSession(
 
   return {
     follow: () => (deps.conversations ? follow() : Promise.resolve()),
-    /** The terminal's session: the one a hook named, else the resumed one. Ends the resumed one once a hook names another. */
+    /**
+     * The terminal's session: the one a hook named, else the resumed one. Ends the resumed one once a hook names
+     * another. One that another terminal opened since belongs to that terminal, so this one only lets go of it.
+     */
     current: async (): Promise<string | null> => {
       const named = await hookSession()
+      if (resumed !== null && resumed !== named && (await deps.herdrTerminal?.isHeldElsewhere(resumed))) resumed = null
       if (named === null) return resumed
       const replaced = resumed
       resumed = null

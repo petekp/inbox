@@ -76,6 +76,8 @@ async function resumedTerminal(saved: (s: AgyState) => AgyState) {
     open,
     server,
     terminal,
+    openIn: (terminalId: string, id: string) =>
+      herdrTerminal({ ...env, HC_TERMINAL_ID: terminalId }, 'antigravity', run, dir, process.ppid, log)?.start(id),
     isPublished: (id: string) => existsSync(published(id)),
     published: async (id: string) => JSON.parse(await readFile(published(id), 'utf8')) as Record<string, unknown>,
     later: () => {
@@ -130,4 +132,25 @@ test('the session a hook names keeps the terminal, and a resumed one it replaced
 
   expect((await agyStore.readState(t.dir, ROOT)).endedAt).toBe(NOW)
   expect(t.isPublished(ROOT)).toBe(false)
+})
+
+test('a conversation another terminal opened since stays open when this one names or ends its own', async () => {
+  for (const next of [OTHER, null]) {
+    const t = await resumedTerminal(s => ({ ...s, endedAt: NOW - 1_000 }))
+    t.open.ids = [ROOT]
+    const server = t.server()
+    await server.ready
+    await eventually(() => t.isPublished(ROOT))
+
+    await t.openIn('t2', ROOT)
+    if (next !== null) {
+      await t.terminal?.start(next)
+      await mkdir(join(t.dir, 'processes'), { recursive: true })
+      await writeFile(join(t.dir, 'processes', '1-start.json'), JSON.stringify({ root: next, running: null }))
+    }
+    await server.end()
+
+    expect((await agyStore.readState(t.dir, ROOT)).endedAt).toBeNull()
+    expect(await readClaim(t.dir, 't2')).toEqual({ sessionId: ROOT, pid: process.ppid, isEnded: false })
+  }
 })
