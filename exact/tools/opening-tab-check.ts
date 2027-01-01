@@ -9,33 +9,68 @@ const NARROW_WINDOW = { width: 390, height: 800 }
 const WIDE_WINDOW = { width: 1280, height: 800 }
 
 type Inbox = Result<'loadInbox'>
-type Clocked = Window & { laterBy: number; isHidden: boolean; tabsDrawn: string[] }
+type Clocked = Window & {
+  isHidden: boolean
+  tabsDrawn: string[]
+  /** Moves the page's clock on, and ends each wait that is then over, unless the computer slept through that time. */
+  passTime: (ms: number, isAsleep: boolean) => void
+  /** Lists the tab the page draws as chosen, when it is another than the last listed. */
+  noteTab: () => void
+}
 
 const withoutAsks = (view: Inbox): Inbox => ({ ...view, asks: [], askGroups: [], asksBadge: '' })
 
 /**
  * Moves the page's clock on by what the last page of its tab was told, hides the page when told to, and lists each tab
- * the page draws as chosen. Its waits of a minute take a moment.
+ * the page draws as chosen.
  */
 const startClock = () => {
   const page = window as unknown as Clocked
-  page.laterBy = Number(sessionStorage.getItem('later') ?? 0)
+  let laterBy = Number(sessionStorage.getItem('later') ?? 0)
   page.tabsDrawn = []
   const [now, sinceStart] = [Date.now.bind(Date), performance.now.bind(performance)]
-  Date.now = () => now() + page.laterBy
-  performance.now = () => sinceStart() + page.laterBy
+  Date.now = () => now() + laterBy
+  performance.now = () => sinceStart() + laterBy
   page.isHidden = false
   Object.defineProperty(document, 'visibilityState', { get: () => (page.isHidden ? 'hidden' : 'visible') })
   Object.defineProperty(document, 'hidden', { get: () => page.isHidden })
-  const wait = window.setTimeout.bind(window)
-  window.setTimeout = ((run: () => void, ms?: number) => wait(run, ms === 60_000 ? 200 : ms)) as typeof setTimeout
-  const look = () => {
+  const [startWait, endWait] = [window.setTimeout.bind(window), window.clearTimeout.bind(window)]
+  const waits = new Map<number, { endsAt: number; run: () => void }>()
+  window.setTimeout = ((run: () => void, ms = 0) => {
+    const end = () => {
+      waits.delete(id)
+      run()
+    }
+    const id: number = startWait(end, ms)
+    waits.set(id, { endsAt: Date.now() + ms, run: end })
+    return id
+  }) as typeof setTimeout
+  window.clearTimeout = ((id: number) => {
+    waits.delete(id)
+    endWait(id)
+  }) as typeof clearTimeout
+  page.passTime = (ms, isAsleep) => {
+    laterBy += ms
+    page.tabsDrawn = []
+    sessionStorage.setItem('later', String(laterBy))
+    if (isAsleep) return
+    const isOver = ([, wait]: [number, { endsAt: number }]) => wait.endsAt <= Date.now()
+    for (const [id, { run }] of [...waits].filter(isOver).sort(([, a], [, b]) => a.endsAt - b.endsAt)) {
+      if (!waits.has(id)) continue
+      endWait(id)
+      run()
+    }
+  }
+  page.noteTab = () => {
     const chosen = document.querySelector('[data-testid^="tab-"][aria-selected="true"]')
     const chosenName = chosen?.getAttribute('data-testid')?.slice(4)
     const rows = [...document.querySelectorAll('[data-testid^="status-"], [data-testid="empty-status"]')]
     const isStatusDrawn = rows.some(row => row.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
     const name = chosenName ?? (isStatusDrawn ? 'Status rows under no tab' : undefined)
     if (!page.isHidden && name && page.tabsDrawn.at(-1) !== name) page.tabsDrawn.push(name)
+  }
+  const look = () => {
+    page.noteTab()
     requestAnimationFrame(look)
   }
   requestAnimationFrame(look)
@@ -70,33 +105,59 @@ export async function checkOpeningTab(
     await page.getByTestId('tab-status').click()
     await Bun.sleep(STILL_MS)
   }
-  const passTime = (ms: number) =>
-    page.evaluate(ms => {
-      const page = window as unknown as Clocked
-      page.laterBy += ms
-      page.tabsDrawn = []
-      sessionStorage.setItem('later', String(page.laterBy))
-    }, ms)
+  const passTime = (ms: number, isAsleep = false) =>
+    page.evaluate(([ms, isAsleep]) => (window as unknown as Clocked).passTime(ms, isAsleep), [ms, isAsleep] as const)
+  /** Opens the page again with its clock that much later. The page that closes sees none of that time. */
   const openAgainAfter = async (ms: number) => {
-    await passTime(ms)
+    await page.evaluate(
+      ms => sessionStorage.setItem('later', String(Number(sessionStorage.getItem('later') ?? 0) + ms)),
+      ms,
+    )
     await page.goto(origin)
   }
+
+  /** Hides the page or shows it, and gives the page's time then. A browser first shows the last picture a hidden page drew. */
+  const setHidden = (isHidden: boolean) =>
+    page.evaluate(isHidden => {
+      const page = window as unknown as Clocked
+      const at = Date.now()
+      page.isHidden = isHidden
+      page.noteTab()
+      document.dispatchEvent(new Event('visibilitychange'))
+      return at
+    }, isHidden)
+  /** When the app last saved that the person was in the session. */
+  const savedLeftAt = () =>
+    page.evaluate(async session => {
+      const answerOf = <T>(asked: IDBRequest<T>) =>
+        new Promise<T>((done, fail) => {
+          asked.onsuccess = () => done(asked.result)
+          asked.onerror = () => fail(asked.error)
+        })
+      const saves = await answerOf(indexedDB.open('exact-storage:dev.inbox.prototype'))
+      const file: { contents: BufferSource } = await answerOf(
+        saves.transaction('files').objectStore('files').get('app:/data/navigation-v2.json'),
+      )
+      saves.close()
+      const { places }: Result<'loadNavigation'> = JSON.parse(new TextDecoder().decode(file.contents))
+      return places.find(place => place.id === session)?.leftAt ?? 0
+    }, session)
+  const waitUntilLeftSaved = async (leftAfter: number) => {
+    for (const end = Date.now() + DRAW_LIMIT_MS; Date.now() < end; await Bun.sleep(50))
+      if ((await savedLeftAt()) >= leftAfter) return
+    throw new Error('The person left the session, and the app did not save when.')
+  }
   const comeBackAfter = async (ms: number) => {
+    const leftAfter = await page.evaluate(() => Date.now())
     await page.getByTestId(`rail-${SCOPE_ALL_ID}`).click()
+    await waitUntilLeftSaved(leftAfter)
     await Bun.sleep(STILL_MS)
     await passTime(ms)
     await page.getByTestId(`rail-${session}`).click()
   }
-
-  const setHidden = (isHidden: boolean) =>
-    page.evaluate(isHidden => {
-      const page = window as unknown as Clocked
-      page.isHidden = isHidden
-      document.dispatchEvent(new Event('visibilitychange'))
-    }, isHidden)
-  const hideFor = async (ms: number) => {
-    await setHidden(true)
-    await passTime(ms)
+  const hideFor = async (ms: number, isAsleep = false) => {
+    await waitUntilLeftSaved(await setHidden(true))
+    await passTime(ms, isAsleep)
     await Bun.sleep(STILL_MS)
     await setHidden(false)
   }
@@ -135,6 +196,9 @@ export async function checkOpeningTab(
   await expectOpensOn('status', 'Shown again within a minute')
   await hideFor(TAB_KEPT_MS * 2)
   await expectOpensOn('asks', 'Shown again after a minute with a question waiting')
+  await pickStatus()
+  await hideFor(TAB_KEPT_MS * 2, true)
+  await expectOpensOn('asks', 'Shown again after the computer slept with a question waiting', 'status')
   await pickStatus()
   hasAsks = false
   await openAgainAfter(TAB_KEPT_MS * 2)
