@@ -25,6 +25,7 @@ import {
 } from './pane-sizes'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
+import { rowFeedbackText } from '../../core/view/feedback'
 import {
   DOT,
   rowTitle,
@@ -227,11 +228,17 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
   const spaceBetween = partSpace(look, isInline)
   /**
    * A terminal settled row, with the title and result its closed row draws. The button stands on its own line under
-   * them, where the words of a result under the title start, and its line goes with it. `mark` is the result mark of a
-   * settled PR, which has no mark column, with the space after it.
+   * them, where the words of a result under the title start, and its line goes with it. `error`, why an open from the
+   * row failed, goes under the button, so the button stays still when it comes. `mark` is the result mark of a settled
+   * PR, which has no mark column, with the space after it.
    */
   const settledContent = (
-    { title, state, undo }: { title: string; state: SettledState; undo: RowPress | PrPress | null },
+    {
+      title,
+      state,
+      undo,
+      error = null,
+    }: { title: string; state: SettledState; undo: RowPress | PrPress | null; error?: string | null },
     { width, mark = '' }: { width: number; mark?: string },
     drawTitle: DrawTitle = shown => shown,
   ) => {
@@ -273,12 +280,25 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
             {button}
           </Box>
         ) : null}
+        {error
+          ? resultRows(error, width).map((line, n) => (
+              <Text key={`error-${n}`} wrap="truncate-end" color={pal.tone.error}>
+                {line}
+              </Text>
+            ))
+          : null}
       </Box>
     )
   }
   /** `settledContent` on desktop, where the button has space above it and under it. */
   const desktopSettled = (
-    { id, title, state, undo }: { id: string; title: string; state: SettledState; undo: RowPress | PrPress | null },
+    {
+      id,
+      title,
+      state,
+      undo,
+      error = null,
+    }: { id: string; title: string; state: SettledState; undo: RowPress | PrPress | null; error?: string | null },
     {
       key,
       padY,
@@ -332,6 +352,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
             {button}
           </Box>
         ) : null,
+        error ? <Box key="error">{resultText(error, pal.tone.error)}</Box> : null,
       ],
     })
   }
@@ -339,6 +360,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
   const newTitleColor = newTitleTint({ look, pal, now, ui, shownTab })
   const settledRow = ({ settled: r, state }: Extract<Entry, { settled: RowView }>, pos: TreePos) => {
     const undo = r.actions.find(a => a.press.action === 'undo')?.press ?? null
+    const error = rowFeedbackText(r, look)
     const markColor = closedMarkColor(r.id, state)
     const titleColor = newTitleColor(r.id)
     /** A row that settles while it is new keeps its tint, so its title does not change color as it folds. */
@@ -354,7 +376,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       return (
         <Box key={`settled-${r.id}`} flexDirection="column">
           {desktopSettled(
-            { id: r.id, title: r.title, state, undo },
+            { id: r.id, title: r.title, state, undo, error },
             { key: `settled-frame-${r.id}`, padY: space.rowPad, markColor },
             drawTitle,
           )}
@@ -371,7 +393,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         {treeRow(
           pos,
           <Text color={mark.tone ? pal.mark[mark.tone] : (markColor ?? pal.muted)}>{resultGlyph(mark, now)}</Text>,
-          settledContent({ title: rowTitle(r, look), state, undo }, { width }, drawTitle),
+          settledContent({ title: rowTitle(r, look), state, undo, error }, { width }, drawTitle),
           { padTop },
         )}
       </Box>
