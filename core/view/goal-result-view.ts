@@ -27,7 +27,7 @@ export type GoalResultView = {
 }
 
 const OPEN_LABELS: Record<ResultOpening['is'], string> = { thing: 'Open', picture: 'Open picture' }
-export const OPENING_RESULT = 'Opening…'
+const OPENING_RESULT = 'Opening…'
 const STARTING_RESULT = 'Starting…'
 
 /** Whether an open found no server, so the agent is being asked to start it. */

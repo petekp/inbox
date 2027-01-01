@@ -148,6 +148,10 @@ export const EXACT_IOS: LookTable = {
     'project-list': { kind: 'full' },
     'named-session': { kind: 'full' },
     'question-points': { kind: 'full' },
+    'goal-result': {
+      kind: 'different',
+      reason: 'A page on the session\'s computer opens as its picture, and the button reads "Open picture".',
+    },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
     'suggested-goals': {

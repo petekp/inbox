@@ -1,11 +1,5 @@
 import type { LastAction, Point, SentPointAnswer } from '../../types'
-import {
-  NO_POINT_PICTURES,
-  PICTURE_MAX_BYTES,
-  PICTURE_MAX_SIDE,
-  pictureHead,
-  svgSize,
-} from '../domain/point-pictures'
+import { NO_POINT_PICTURES, PICTURE_MAX_BYTES, PICTURE_MAX_SIDE, pictureHead, svgSize } from '../domain/point-pictures'
 import type { PictureCopy, PictureSize, PointPictures } from '../domain/point-pictures'
 import { keptResults } from '../domain/goal-result'
 import { inOrder, PREVIEW_PAGE_KEEP_MS, PREVIEW_PAGE_NEW_MS } from './preview-pages'

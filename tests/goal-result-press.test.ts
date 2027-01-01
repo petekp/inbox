@@ -5,7 +5,8 @@ import { NOTHING_ANSWERS } from '../core/domain/goal-result'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { press, startPress } from '../core/runtime/host-press'
 import { NO_HOLDS } from '../core/view/timing'
-import { sessionView } from '../core/view/session-view'
+import { lastActionKey, sessionView } from '../core/view/session-view'
+import { withUnshownReplies } from '../core/view/unshown-press'
 import type { GoalResult, Session } from '../types'
 import { fakeHost } from './session-fake-host'
 
@@ -71,6 +72,27 @@ test('Open on a page whose server stopped opens nothing, and asks the agent to s
   expect(t.delivered).toHaveLength(1)
 })
 
+test('a press reads Opening… until its host records it, and the next Open is a new press', async () => {
+  const t = await metGoal(result())
+  const view = sessionView(await t.host.read(), await t.host.now(), 0, NO_HOLDS)
+  const lastBefore = lastActionKey(view, 'goal-result')
+  const out = {
+    pressId: 1,
+    rowId: 'goal-result',
+    action: 'open-result',
+    kind: 'local',
+    isReply: false,
+    at: 2,
+    lastBefore,
+  }
+  const keyIn = (v: typeof view) => withUnshownReplies(v, { 1: out } as never).statusPage.goal?.result?.key
+  expect(keyIn(view)).toMatchObject({ label: 'Opening…', isOut: true })
+
+  await press(t.host, OPEN, false, NO_HOLDS)
+  const after = sessionView(await t.host.read(), await t.host.now(), 0, NO_HOLDS)
+  expect(keyIn(after)?.label).toBe('✓ Opened')
+})
+
 test('a look that found no server asks the agent the same way, and one that opened the page sends nothing', async () => {
   const silent = await metGoal(result())
   const part = { kind: 'open' as const, name: 'localhost:5173', isCommand: false }
@@ -121,7 +143,10 @@ test('what the agent gives after a press starts with a fresh Open', async () => 
   const t = await metGoal(result({ open: '/repo/a.pdf' }))
   await press(t.host, OPEN, false, NO_HOLDS)
   const later = (await t.host.now()) + 1
-  await t.host.update(s => ({ ...s, ledger: { ...s.ledger, overview: made(result({ open: '/repo/b.pdf', at: later })) } }))
+  await t.host.update(s => ({
+    ...s,
+    ledger: { ...s.ledger, overview: made(result({ open: '/repo/b.pdf', at: later })) },
+  }))
 
   expect((await t.shown())?.key.label).toBe('Open')
 })

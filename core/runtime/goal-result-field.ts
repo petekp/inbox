@@ -18,15 +18,15 @@ function targetOf(open: string, files: ToolFiles): { target: string } | string {
   const target = resultTarget(open)
   if (target === null)
     return `"${open}" is no full address. Give open as the whole link, such as http://localhost:5173/?scene=paint, or as an absolute path.`
-  if (isPath(target) && !files.paths.has(target)) return `nothing is at ${target}. Give open as what the user can open now.`
+  if (isPath(target) && !files.paths.has(target))
+    return `nothing is at ${target}. Give open as what the user can open now.`
 
   return { target }
 }
 
 function pictureOf(input: Input, files: ToolFiles): { picture: ResultPicture | null; problem: string | null } {
   const [path] = resultPicturePaths(input)
-  if (path === undefined)
-    return { picture: null, problem: 'it is no absolute path to a PNG, JPEG, WebP, GIF or SVG' }
+  if (path === undefined) return { picture: null, problem: 'it is no absolute path to a PNG, JPEG, WebP, GIF or SVG' }
   const copy = files.pictures.get(path) ?? { problem: 'it could not be copied' }
   if ('problem' in copy) return { picture: null, problem: copy.problem }
 

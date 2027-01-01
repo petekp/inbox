@@ -44,6 +44,6 @@ export function capitalized(text: string): string {
 }
 
 export const START_GOAL_LABEL = 'Start this'
-export const OPEN_RESULT_LABEL = 'Open'
+const OPEN_RESULT_LABEL = 'Open'
 export const ISSUE_LABEL = 'File issue'
 export const SHOW_EXPLANATION_LABEL = 'Show explanation'
