@@ -12,8 +12,11 @@ import { sessionState } from './mod-state'
  */
 const CONSENT_WORDS = 'Pressed a button or sent a reply in the inbox pane'
 
-/** Longest a sending press stays open for its message: a held message waits out its Cancel, under Claude Code's 10 s budget for a press. */
-const CONSENT_WAIT_MS = SETTLED_MS + 2000
+/**
+ * Longest a sending press stays open for its message, under Claude Code's 10 s budget for a press. A held message waits
+ * out its Cancel, and a Merge also reads its PR before and after that wait.
+ */
+const CONSENT_WAIT_MS = SETTLED_MS + 4000
 
 /** The kinds of press that may send a message to the agent, at once or once their Cancel runs out. */
 const SENDING_KINDS: readonly PressKind[] = ['talk', 'handoff', 'mark']

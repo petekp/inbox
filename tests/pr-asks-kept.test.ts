@@ -1,8 +1,12 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { feedbackText } from '../core/view/feedback'
+import { allRows } from '../core/view/rows'
+import { sessionView } from '../core/view/session-view'
+import { SETTLED_MS } from '../core/view/timing'
 import type { PrView } from '../types'
-import { cleanPr, comment, DAY, failing, MINUTE, prAsksWorld, question } from './pr-asks-world'
+import { cleanPr, comment, DAY, failing, MINUTE, passing, prAsksWorld, question } from './pr-asks-world'
 
 const REF = 'acme/app#12'
 const ID = `pr:${REF}`
@@ -17,6 +21,19 @@ const showing = (pr: PrView) => {
   w.turn()
   w.fetch([pr])
   return w
+}
+
+const readyFor = (ms: number) => {
+  const w = showing(cleanPr(12))
+  w.wait(ms)
+  w.fetch([cleanPr(12)])
+  expect(w.rows()).toHaveLength(1)
+  return w
+}
+
+const shownIn = (w: ReturnType<typeof prAsksWorld>) => {
+  const row = allRows(sessionView(w.read(), w.now(), SETTLED_MS)).find(r => r.id.startsWith('pr:'))
+  return row?.feedback ? feedbackText(row.feedback, 'terminal') : null
 }
 
 const setOrder = (w: ReturnType<typeof prAsksWorld>) =>
@@ -119,4 +136,36 @@ test('a conflict GitHub works out again keeps its row, and leaves it once the ag
   w.end()
   w.fetch([conflicted({ mergeable: 'UNKNOWN' })])
   expect(w.rows()).toEqual([])
+})
+
+for (const [what, show, press] of [
+  ['a PR', () => readyFor(DAY), { action: 'pr-merge', ref: REF }],
+  ['an order', ordered, { action: 'pr-merge-order', ref: REF }],
+] as const) {
+  test(`a Merge of ${what} that a new commit stops keeps its row, which says why, until the PR has merged`, async () => {
+    const w = show()
+    const row = w.rows()
+    await w.press(press)
+    w.fetch([cleanPr(12, { headSha: 'new', checks: [{ ...passing, bucket: 'pending' }] })])
+    expect(w.rows()).toEqual(row)
+    w.wait(MINUTE)
+    await w.sent()
+
+    expect(w.delivered).toEqual([])
+    expect(w.rows()).toEqual(row)
+    expect(shownIn(w)).toMatch(/^Not sent: .* new commits since you pressed\.$/)
+    w.fetch([cleanPr(12, { state: 'MERGED' })])
+    expect(w.rows()).not.toEqual(row)
+  })
+}
+
+test('a Merge all that another merge stops names the PR that merged', async () => {
+  const w = ordered()
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.fetch([cleanPr(13, { state: 'MERGED' })])
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toEqual([])
+  expect(shownIn(w)).toBe('Not sent: PR #13 was merged.')
 })

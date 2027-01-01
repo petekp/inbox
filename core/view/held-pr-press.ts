@@ -108,12 +108,12 @@ export function prPressRefusal(s: Session, press: CheckedPress, readSince: numbe
 
 /** The same for the merges of the agent's order, which go as one message, so one that must not go holds back all. */
 function orderRefusal(s: Session, press: CheckedPress, readSince: number): string | null {
-  const tracked = [...trackedPrRefs(s.prViews, s.ledger)].flatMap(ref => s.prViews.views[ref] ?? [])
+  const views = Object.values(s.prViews.views)
   const heads = headsNamedIn(press.message)
   if (heads.length === 0) return 'The PRs could not be checked for new commits.'
   const going: string[] = []
   for (const head of heads) {
-    const pr = tracked.find(({ headSha }) => headSha === head)
+    const pr = views.find(({ headSha }) => headSha === head)
     if (!pr) return 'A PR in this order has new commits since you pressed.'
     const refusal = onePrRefusal(s, { ...press, ref: pr.ref, action: 'pr-merge' }, head, readSince)
     if (refusal !== null) return refusal

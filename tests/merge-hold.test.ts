@@ -87,6 +87,8 @@ test('the undo key on the PRs tab cancels a held Merge until its hold ends', asy
   const pressedAt = held.lastActions[MARK]?.at ?? 0
 
   const until = pressedAt + host.settleWindowMs
+  const shown = openOn(held, pressedAt, 'prs')
+  expect(shown.nextWakeAt).toBe(until)
   for (const look of [LOOK, { ...LOOK, undoClock: 'first-read' as const }]) {
     const { ui } = openOn(held, pressedAt, 'prs', look)
     const pressed = send(ui, held, { type: 'undo-key' }, until - 1)
