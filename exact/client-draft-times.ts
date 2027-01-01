@@ -3,7 +3,7 @@ import type { Storage, Result } from './app.contract.d.ts'
 type Draft = Result<'loadReplies'>['drafts'][number]
 /** A draft as the device keeps it, with when its words last changed. One saved by an earlier version has no time. */
 export type SavedDraft = Draft & { changedAt?: number }
-/** `savedAt` has each time under which the page knew the draft, and `isRemoved` tells that the page took it off the device. */
+/** `savedAt` has each time under which the page knew the draft, and `isRemoved` tells that nobody typed here since the page took it off the device. */
 type KnownWords = {
   text: string
   revision: number
@@ -25,7 +25,7 @@ function knownFor(storage: Storage): Map<string, KnownWords> {
 const NO_WORDS: KnownWords = { text: '', revision: 0, changedAt: 0, savedAt: new Set(), isRemoved: false }
 
 const noted = (before: KnownWords, { text, revision }: Draft, changedAt: number): KnownWords => ({
-  ...{ text, revision, changedAt, isRemoved: false },
+  ...{ text, revision, changedAt, isRemoved: before.isRemoved && changedAt === before.changedAt },
   savedAt: new Set([...before.savedAt, changedAt]),
 })
 
@@ -43,7 +43,8 @@ export function noteReadDrafts(storage: Storage, saved: SavedDraft[], shown: Dra
 /**
  * Notes the drafts that the page is about to save over those `saved` on the device, so a save tried again later keeps the
  * time of its words. A field that opens, with words or without, and words put back after a failed send are not typed: those
- * keep the draft's revision or are the words that the field opens with. New words are later than those before them on the device, whatever the clock of each tab says.
+ * keep the draft's revision or are the words that the field opens with. New words are later than those before them on the
+ * device, whatever the clock of each tab says.
  */
 export function noteChangedDrafts(storage: Storage, drafts: Draft[], saved: SavedDraft[], now: number): void {
   const known = knownFor(storage)

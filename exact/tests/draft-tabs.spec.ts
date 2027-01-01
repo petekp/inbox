@@ -182,3 +182,16 @@ test('a field opened again with the words it starts with does not replace those 
   await first.save(goal('Ship', 3))
   expect(await savedWords()).toEqual(['Ship in May'])
 })
+
+test('a field opened blank on a reply discarded here leaves the words of a tab whose clock is behind', async () => {
+  const first = await openTab()
+  const slept = await openTab()
+  await first.save(draft('i1', 'Use plan A'))
+  await first.save()
+  const now = Date.now()
+  jest.setSystemTime(now - 28_800_000)
+  await slept.save(draft('i1', 'Use plan C'))
+  jest.setSystemTime(now)
+  await first.save(draft('i1', '', 0))
+  expect(await savedWords()).toEqual(['Use plan C'])
+})
