@@ -89,7 +89,7 @@ component App
   derive isPressOut = pending(sent) or pending(forgotten) or isOlderPressUnread
   derive canSendReply = draft.trim() != "" and not disconnected and replyAvailable and not replyWaiting and (not inbox.readOnly or openListed != "")
   // Words, a goal or answers to points, which the person typed or chose before the press that sent them.
-  derive hasSentReply = submittedDraft != "" or (submittedKey != "" and submittedKey == pointsOutKey)
+  derive hasSentReply = submittedText != "" or (submittedKey != "" and submittedKey == pointsOutKey)
   derive receiptError = failed(receipt) and (connView.helperFailed or mutationError != "") ? "" : endedWhy((failed(receipt) ? "Can’t check delivery. Your reply is kept." : (receipt.state == "unconfirmed" or terminalReceipt(receipt.state)) ? receipt.error : ""), hasSentReply)
   derive hasConfirmedReceipt = receiptId != "" and receipt.id == receiptId and receipt.state == "confirmed"
   derive draftError = failed(stored) ? "Couldn’t save this reply on the device. Keep Inbox open." : ""

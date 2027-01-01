@@ -46,7 +46,8 @@ component RowActions
   derive stack = rowPoints.filter(p => p.row == item.id).map(p => p.stack).flat()
   derive isStacked = item.kind != "task"
   derive answerGap = controlGap()
-  derive partGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
+  derive answersEnd = isStacked and beside.length > 0 ? 12 - controlGap() : 0
+  derive partGap = answers.length == 0 and not item.hasTree ? 0 : controlGap()
   // The last line leaves with its own gap, so the buttons under it stay where they are until that space closes.
   derive gapUnderLines = controlGap() - partGap
   derive isOthersFirst = answers.length == 0 and lines.length == 0
@@ -57,7 +58,7 @@ component RowActions
     column gap=0
       if isStacked
         for option, oi in answers key=option.id
-          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) clip-path=clipAbove(oi == answers.length - 1 and endsAtAnswers, oi == 0 ? openTrunkTop() : 0)
+          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) padding-bottom=(oi == answers.length - 1 ? answersEnd : 0) clip-path=clipAbove(oi == answers.length - 1 and endsAtAnswers, oi == 0 ? openTrunkTop() : 0)
             if oi < answers.length - 1 or not endsAtAnswers
               Trunk(top=(oi == 0 ? openTrunkTop() : 0))
             Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=true, isText=(option.button.emphasis == "quiet"))

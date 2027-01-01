@@ -52,9 +52,13 @@ function startRead(listed: () => Promise<ListedSessions>): Promise<void> {
 
 const waitAMoment = (read: Promise<void>): Promise<void> => Promise.race([read, Bun.sleep(READ_WAIT_MS)])
 
+/** When the last press changed a session, or 0. A press dated later than `now` was noted before the clock was set back. */
+const lastPressAt = (now: number): number => (pressedAt <= now ? pressedAt : 0)
+
 /** Waits a moment for the next read while a press can still change its session, so the page shows what the press did. */
 export async function readAfterPress(listed: () => Promise<ListedSessions>): Promise<void> {
-  if (Date.now() - pressedAt >= PRESS_SETTLES_MS) return
+  const now = Date.now()
+  if (now - lastPressAt(now) >= PRESS_SETTLES_MS) return
   await waitAMoment(running?.end ?? startRead(listed))
 }
 
@@ -65,9 +69,10 @@ export async function readAfterPress(listed: () => Promise<ListedSessions>): Pro
 export function latestSessions(listed: () => Promise<ListedSessions>): SessionsRead | null {
   const now = Date.now()
   const kept = lastReadAt(now)
-  const freshFor = now - pressedAt < PRESS_SETTLES_MS ? FRESH_AFTER_PRESS_MS : FRESH_MS
-  const isFresh = kept !== null && kept.startedAt >= pressedAt && now - kept.startedAt < freshFor
-  const isOnItsWay = running !== null && running.since >= pressedAt
+  const pressed = lastPressAt(now)
+  const freshFor = now - pressed < PRESS_SETTLES_MS ? FRESH_AFTER_PRESS_MS : FRESH_MS
+  const isFresh = kept !== null && kept.startedAt >= pressed && now - kept.startedAt < freshFor
+  const isOnItsWay = running !== null && running.since >= pressed
   if (!isFresh && !isOnItsWay) void startRead(listed)
 
   return kept !== null && now - kept.startedAt < TOO_OLD_MS ? kept.read : null
