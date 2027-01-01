@@ -19,6 +19,7 @@ import {
   prMarkId,
   prThreadId,
   prCheckId,
+  threadMeta,
   threadRowText,
   checkRowText,
   threadSentIn,
@@ -221,7 +222,7 @@ export function projectPrs(
         const warning = stoppedWarningOf(isSendHeld, plan.actions, fb.feedback || null)
         return line(prThreadId(pr, t), text.title, {
           kind: 'thread',
-          detail: text.meta,
+          detail: threadMeta(t, true),
           age: t.at === null ? '' : shortAgo(now - t.at),
           folded: !!text.fold,
           quote: parts(clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS)),

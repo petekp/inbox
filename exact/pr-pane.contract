@@ -137,8 +137,7 @@ component PrPane
                         PressGuard(answer=false, isText=(control.emphasis == "quiet"))
                           ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected or (sending and submittedKey == control.key)), held=(busy or (control.scope == "row" and (guarded or v.guarded)) or (control.command == "local" and localActive)), waiting=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
           // This box holds a leaving result in place while the panel above it comes or goes.
-          if isPrRow(v.row) or v.row.kind == "block"
-            column position="relative" margin-top=(resultLine(v, sendingPrLine(v, sending, submittedKey)) == "" ? -4 : 0) -exact-layout-transition=(v.row.kind == "block" ? "none" : rowLayout(reduced, holds))
-              if resultLine(v, sendingPrLine(v, sending, submittedKey)) != ""
-                row margin-left=(isPrRow(v.row) ? 24 : 0) animation=rowPanelEntry(reduced, v.localText == "" and (isSendingPr(v, sending, submittedKey) or arrivingResults.includes(v.row.id)), waits) -exact-exit-animation=rowExit(reduced)
-                  ResultText(line=resultLine(v, sendingPrLine(v, sending, submittedKey)), color=(hasResultFailed(v, sendingPrLine(v, sending, submittedKey)) ? "tone.error" : "ink.muted"), testId="")
+          column position="relative" margin-top=(resultLine(v, sendingPrLine(v, sending, submittedKey)) == "" ? -4 : 0) -exact-layout-transition=(v.row.kind == "block" ? "none" : rowLayout(reduced, holds))
+            if resultLine(v, sendingPrLine(v, sending, submittedKey)) != ""
+              row margin-left=(isPrRow(v.row) ? 24 : 0) animation=rowPanelEntry(reduced, v.localText == "" and (isSendingPr(v, sending, submittedKey) or arrivingResults.includes(v.row.id)), waits) -exact-exit-animation=rowExit(reduced)
+                ResultText(line=resultLine(v, sendingPrLine(v, sending, submittedKey)), color=(hasResultFailed(v, sendingPrLine(v, sending, submittedKey)) ? "tone.error" : "ink.muted"), testId="")

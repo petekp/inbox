@@ -27,6 +27,9 @@ component AskComments
     opened: string[]
     session: string
     holds: bool
+    waits: bool
+    // The comments whose message was refused just now.
+    arrivingNotSent: string[]
     reduced: bool
     compact: bool
     guarded: bool
@@ -65,7 +68,7 @@ component AskComments
                 ClosedLine(title=plainText("title", v.row.title), line=plainText("detail", v.row.detail), color="ink.age", isOpen=opened.includes(v.row.id), isMoving=false, inset=0, entry=afterRoomEntry(reduced, pressed == v.row.id), exit=rowExit(reduced))
               RowAge(age=v.row.age, isKept=false, gap=8, entry="none", reduced=reduced)
           for c in comments.filter(x => x.id == v.row.id and notSentLine(x.feedback, sendingPrLine(v, isSendingRow, submittedKey)) != "") key=`not-sent ${c.id}`
-            row margin-left=24 padding="2px 0" animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+            row margin-left=24 padding="2px 0" animation=rowPanelEntry(reduced, arrivingNotSent.includes(c.id), waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
               ResultText(line=notSentLine(c.feedback, sendingPrLine(v, isSendingRow, submittedKey)), color="tone.error", testId=`not-sent-${c.id}`)
           // Each of these two boxes holds what leaves it in place while the lines above change height.
           column position="relative" -exact-layout-transition=rowLayout(reduced, holds)

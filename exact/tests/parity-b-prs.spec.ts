@@ -169,12 +169,7 @@ describe('Parity PR B — the PRs tab', () => {
       ...d,
       pr: { ...d.pr, threads: d.pr.threads.map(t => ({ ...t, isWaiting: true, isLinesChanged: true })) },
     }))
-    const { prLines } = projectPrs(
-      { ...view, lastActions: {}, prs: { ...view.prs, drawn } },
-      state.prViews,
-      'Claude',
-      now,
-    )
+    const { prLines } = projectPrs({ ...view, prs: { ...view.prs, drawn } }, state.prViews, 'Claude', now)
     const threads = prLines.filter(line => line.kind === 'thread')
 
     expect(threads.length).toBeGreaterThan(0)
