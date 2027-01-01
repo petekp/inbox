@@ -119,7 +119,7 @@ export class ListWindow {
     const row = this.panel.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
     const button = row?.kind === 'row' ? row.buttons.find(b => b.hotkey === key) : undefined
     if (!button) throw new Error(`the selected row has no button for ${key}`)
-    return this.isButtonShown(row?.id, button.unmarkedLabel ?? button.label)
+    return this.isButtonShown(row?.id, button.label)
   }
 
   isWhole({ top, height }: { top: number; height: number }) {

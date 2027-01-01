@@ -5,7 +5,7 @@ import { paintOf } from './frame-paint'
 import { rowEls } from './row-els'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import type { Painted } from './gpui-stand-in'
-import { boxOf, checkFadeIds, fadesOn } from './fade-boxes'
+import { boxOf, checkFadeIds, cuttingBoxOf, fadesOn } from './fade-boxes'
 import { type Box, layout } from './layout'
 import { armsOf, gapsOf, looseArmsOf, segmentsOf } from './connector-gaps'
 import type { Arm, Gap, Hidden } from './connector-gaps'
@@ -287,7 +287,7 @@ export class Frames {
       return plain
     }
     for (const { node, share } of cutTexts(placed, this.slid)) {
-      const box = boxOf(node)
+      const box = cuttingBoxOf(node)
       const opacity = this.fades.opacityOf(node) * plainOf(node)
       const text = node.text ?? (node.field ? `text field: ${node.field.value()}` : '')
       if (opacity >= CUT_OPACITY) this.cuts.push({ at: now, box: box ?? '', text, share, opacity })

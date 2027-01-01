@@ -1,5 +1,6 @@
 import type { Painted } from './gpui-stand-in'
 
+const BUTTON_FADE = 'lit '
 const FADE_PREFIXES = [
   'box ',
   'panel ',
@@ -21,7 +22,7 @@ const FADE_PREFIXES = [
   'card ',
   'bright ',
   'lead words ',
-  'lit ',
+  BUTTON_FADE,
 ]
 const FADE_ID = new RegExp(`^(?:${FADE_PREFIXES.join('|')})`)
 const TIMED_BUTTON_ID = /^button .* undo$/
@@ -38,6 +39,12 @@ export function checkFadeIds(root: Painted) {
     n.kids.forEach(walk)
   }
   walk(root)
+}
+
+export function cuttingBoxOf(n: Painted): string | null {
+  for (let up: Painted | null = n; up; up = up.parent)
+    if (fadesOn(up.id) && !up.id?.startsWith(BUTTON_FADE)) return up.id ?? null
+  return null
 }
 
 export function boxOf(n: Painted): string | null {

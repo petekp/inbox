@@ -317,11 +317,28 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     drawDue()
   }
 
+  /** Waits until the button `e` presses takes presses, as a press on a locked one would try nothing. */
+  const waitForUnlocked = async (e: Ev) => {
+    const { lock } = p.panel.drawn
+    if (lock === null || clock >= lock.until || !isOnLocked(e, lock.buttonIds)) return
+    await wait(lock.until - clock)
+    await waitForShown()
+  }
+  const isOnLocked = (e: Ev, locked: ReadonlySet<string>): boolean => {
+    if (e.is === 'click' && e.on === 'button') return locked.has(buttonFor(e).button?.id?.slice('button '.length) ?? '')
+    const row = p.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
+    if (e.is !== 'key' || row?.kind !== 'row' || p.panel.input !== null) return false
+    return row.buttons.some(b => b.hotkey === e.key && locked.has(b.id))
+  }
+
   drawSoon()
   drawDue()
   try {
     for (const [i, e] of c.events.entries()) {
-      if (isPersonEv(e)) await waitForShown()
+      if (isPersonEv(e)) {
+        await waitForShown()
+        await waitForUnlocked(e)
+      }
       after = i
       const filesBefore = new Set(files.keys())
       const outBefore = new Set(Object.keys(p.panel.page.ui.pressesOut))
@@ -413,6 +430,16 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       p.click(target)
       return `clicked ${target.id}`
     }
+    const { button, block } = buttonFor(e)
+    if (!button) return noTarget(e)
+    p.click(button)
+    target.block = block
+    return `clicked "${button.label}" on ${target.block ?? 'the list'}`
+  }
+
+  /** The drawn button a click names, and its block. */
+  function buttonFor(e: Extract<Ev, { is: 'click' }>): { button: Painted | undefined; block: string | null } {
+    const nodes = allOf(draws.at(-1)?.root ?? p.paint())
     const selected = p.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
     const row = selected && nodes.find(n => n.id === `row ${selected.id}`)
     const own = row ? allOf(row).filter(n => n.click !== null && n.label !== null) : []
@@ -420,10 +447,9 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       n => n.id?.startsWith('button ') && n.click !== null && n.label !== null && !own.includes(n) && isVisible(n),
     )
     const button = pickOf([...own, ...others], e)
-    if (!button) return noTarget(e)
-    p.click(button)
-    target.block = own.includes(button) ? (selected?.id ?? null) : blockOfNode(button)
-    return `clicked "${button.label}" on ${target.block ?? 'the list'}`
+    if (!button) return { button, block: null }
+
+    return { button, block: own.includes(button) ? (selected?.id ?? null) : blockOfNode(button) }
   }
 
   /** Moves the pointer over the list every `BROWSE_STEP_MS` for `ms`. */

@@ -1,0 +1,226 @@
+import './gpui-stand-in'
+import { beforeEach, expect, test } from 'bun:test'
+
+import { PRESS_GUARD_MS } from '../../core/view/timing'
+import {
+  AT_SHELL,
+  HERE,
+  LEAD,
+  SAME_ID,
+  WORKER,
+  fileOf,
+  found,
+  keyOf,
+  later,
+  now,
+  openedOn,
+  pathOf,
+  pressesSent,
+  quietFileOf,
+  reread,
+  startedAfresh,
+  terminalOf,
+  toAll,
+  type Agent,
+  type Panel,
+} from './agents'
+import { allOf, sessionFiles, setExtraTerminals, type Painted } from './gpui-stand-in'
+import { ListWindow } from './list-window'
+
+beforeEach(startedAfresh)
+
+const SETTLED_FRAMES = 60
+const ANSWER = 'Leave it gone (recommended)'
+
+const names = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`)
+const NINE = names('n', 9)
+const TWO = names('w', 2)
+
+function withQuestions(a: Agent, ids: readonly string[]): string {
+  const file = JSON.parse(quietFileOf(a))
+  const { items } = JSON.parse(fileOf(a, now())).session.ledger
+  const question = items.find((i: { id: string }) => i.id === 'd12')
+  file.session.ledger.items = ids.map(id => ({ ...question, id, ask: `Is ${id} ready to show?` }))
+  return JSON.stringify(file)
+}
+
+const write = async (panel: Panel, a: Agent, ids: readonly string[]) => {
+  sessionFiles.set(pathOf(a), withQuestions(a, ids))
+  await reread(panel)
+}
+
+async function onElevenQuestions(height: number, worker = terminalOf(WORKER)) {
+  const panel = await openedOn(LEAD)
+  setExtraTerminals([terminalOf(LEAD), terminalOf(SAME_ID), worker])
+  for (const a of [LEAD, SAME_ID]) sessionFiles.set(pathOf(a), quietFileOf(a))
+  await write(panel, HERE, NINE)
+  await write(panel, WORKER, TWO)
+  toAll(panel)
+  const list = new ListWindow(panel, height)
+  await list.frames(SETTLED_FRAMES)
+  const openRow = () =>
+    panel.panel.blocks
+      .find(b => b.kind === 'row' && b.isSelected)
+      ?.id.split('/')
+      .at(-1) ?? null
+  const press = async (key: string) => {
+    list.press(key)
+    await list.frames(SETTLED_FRAMES)
+  }
+  const goTo = async (id: string) => {
+    for (let i = 0; i < 20 && openRow() !== id; i += 1) await press('j')
+    expect(openRow()).toBe(id)
+  }
+
+  return { panel, list, openRow, press, goTo }
+}
+
+const idOf = (a: Agent, id: string) => `scoped:${keyOf(a)}/${id}`
+const answerOn = (panel: Panel, rowId: string): Painted => {
+  const button = allOf(found(panel.drawOnce(), `row ${rowId}`)).find(n => n.label === ANSWER)
+  if (!button) throw new Error(`${rowId} draws no ${ANSWER}`)
+  return button
+}
+const answeredRows = () => pressesSent().map(p => p.row)
+
+for (const height of [400, 700])
+  test(`in a list ${height} high, each answer opens the next question with its button in view, past the three a goal shows and into the next project`, async () => {
+    const { list, openRow, press } = await onElevenQuestions(height)
+    const opened: (string | null)[] = []
+    for (const _ of [...NINE, ...TWO]) {
+      opened.push(openRow())
+      expect({ row: openRow(), isShown: list.isKeyShown('a') }).toEqual({ row: openRow(), isShown: true })
+      await press('a')
+    }
+    expect(opened).toEqual([...NINE, ...TWO])
+    expect(openRow()).toBeNull()
+    expect(answeredRows()).toEqual([...NINE, ...TWO])
+  }, 60_000)
+
+test('a click on each answer goes through the same questions, with the next answer where the last one was', async () => {
+  const { panel, list, openRow } = await onElevenQuestions(400)
+  const heights: number[] = []
+  for (const id of NINE) {
+    expect(openRow()).toBe(id)
+    const button = answerOn(panel, idOf(HERE, id))
+    await list.frames(1)
+    heights.push(list.placeOf(n => n.label === ANSWER && isIn(n, `row ${idOf(HERE, id)}`)).top)
+    panel.click(button)
+    await list.frames(SETTLED_FRAMES)
+  }
+  const middle = heights.slice(3, 8)
+  expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(3)
+  expect(answeredRows()).toEqual(NINE)
+}, 60_000)
+
+function isIn(n: Painted, id: string): boolean {
+  for (let at: Painted | null = n; at !== null; at = at.parent) if (at.id === id) return true
+  return false
+}
+
+test('a run begun in the middle goes on from the top with the questions the person skipped', async () => {
+  const { openRow, press, goTo } = await onElevenQuestions(400)
+  await goTo('n3')
+  const opened: (string | null)[] = []
+  while (openRow() !== null) {
+    opened.push(openRow())
+    await press('a')
+  }
+  expect(opened).toEqual(['n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9', 'w1', 'w2', 'n1', 'n2'])
+}, 60_000)
+
+test('a run passes over the questions the person folded and reaches the hidden ones', async () => {
+  const { openRow, press, goTo } = await onElevenQuestions(400)
+  await goTo('n2')
+  await press('z')
+  await goTo('n3')
+  await press('z')
+  for (let i = 0; i < 20 && openRow() !== 'n1'; i += 1) await press('k')
+  const opened: (string | null)[] = []
+  while (openRow() !== null && opened.length < 12) {
+    opened.push(openRow())
+    await press('a')
+  }
+  expect(opened).toEqual(['n1', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9', 'w1', 'w2'])
+}, 60_000)
+
+test('a run passes over the questions of a session that can not be reached', async () => {
+  const { openRow, press } = await onElevenQuestions(400, terminalOf(WORKER, AT_SHELL))
+  const opened: (string | null)[] = []
+  while (openRow() !== null && opened.length < 12) {
+    opened.push(openRow())
+    await press('a')
+  }
+  expect(opened).toEqual(NINE)
+}, 60_000)
+
+test('a question the agent closes stays where it is, and no other opens', async () => {
+  const { panel, list, openRow, goTo } = await onElevenQuestions(400)
+  await goTo('n2')
+  const before = (await list.frames(1)).at(-1)
+  await write(
+    panel,
+    HERE,
+    NINE.filter(id => id !== 'n2'),
+  )
+  const after = (await list.frames(SETTLED_FRAMES)).at(-1)
+  expect(after).toMatchObject({ id: idOf(HERE, 'n2'), top: before?.top })
+  expect(openRow()).toBe('n2')
+}, 60_000)
+
+test('a key held, pressed twice or pressed again before the next question has opened sends one answer', async () => {
+  const { panel, list, openRow } = await onElevenQuestions(400)
+  const keyDown = (is_held: boolean) =>
+    allOf(panel.drawOnce())
+      .find(n => n.keyDown !== null)
+      ?.keyDown?.({ keystroke: 'a', key_char: 'a', is_held } as never, panel.cx)
+  keyDown(false)
+  await list.frames(2)
+  keyDown(false)
+  for (let i = 0; i < SETTLED_FRAMES * 3; i += 1) {
+    await list.frames(1)
+    keyDown(true)
+  }
+  expect(answeredRows()).toEqual(['n1'])
+  expect(openRow()).toBe('n2')
+  keyDown(false)
+  await list.frames(SETTLED_FRAMES)
+  expect(answeredRows()).toEqual(['n1', 'n2'])
+}, 60_000)
+
+test('a click that began before its question had opened sends nothing, and the next one answers', async () => {
+  const { panel, list, openRow, press } = await onElevenQuestions(400)
+  list.press('a')
+  for (let i = 0; i < 20 && openRow() !== 'n2'; i += 1) await list.frames(1)
+  await list.frames(8)
+  expect(Date.now()).toBeLessThan(panel.panel.drawn.lock?.until ?? 0)
+  const early = answerOn(panel, idOf(HERE, 'n2'))
+  panel.mouseDown(early)
+  await list.frames(SETTLED_FRAMES)
+  const event = { click_count: 1, modifiers: {} }
+  for (let at: Painted | null = answerOn(panel, idOf(HERE, 'n2')); at !== null; at = at.parent)
+    if (at.click) {
+      at.click(event as never, panel.cx)
+      break
+    }
+  await list.frames(SETTLED_FRAMES)
+  expect(answeredRows()).toEqual(['n1'])
+  panel.click(answerOn(panel, idOf(HERE, 'n2')))
+  await list.frames(SETTLED_FRAMES)
+  expect(answeredRows()).toEqual(['n1', 'n2'])
+  await press('a')
+  expect(answeredRows()).toEqual(['n1', 'n2', 'n3'])
+}, 60_000)
+
+test('a fold key works while the answers of the question that opened are still locked', async () => {
+  const { panel, list, openRow } = await onElevenQuestions(400)
+  list.press('a')
+  await list.frames(2)
+  expect(Date.now() < (panel.panel.drawn.lock?.until ?? 0)).toBe(true)
+  list.press('z')
+  later(PRESS_GUARD_MS)
+  await list.frames(SETTLED_FRAMES)
+  const row = panel.panel.blocks.find(b => b.id === idOf(HERE, 'n2'))
+  expect(row).toMatchObject({ isCollapsed: true })
+  expect(openRow()).toBe('n2')
+}, 60_000)
