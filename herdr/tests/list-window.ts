@@ -59,11 +59,11 @@ export class ListWindow {
     this.panel.press(key, this.panel.drawOnce())
   }
 
-  async frame(isStepDue = false) {
+  async frame(isStepDue = false, isPageDue = true) {
     const { panel, height } = this
     later(FRAME_MS)
     if (isStepDue) panel.panel.steps.sized(true)
-    const root = panel.drawAsked()
+    const root = isPageDue ? panel.drawAsked() : panel.drawOnce()
     const list = found(activePage(root), 'inbox-list')
     this.springs.declare(list)
     this.slides.declare(list)
@@ -90,15 +90,17 @@ export class ListWindow {
     this.reports.report(sizes, allOf(root), panel.cx)
     this.springs.step(FRAME_MS)
     this.slides.step(FRAME_MS)
-    panel.panel.steps.startHanded(panel.panel.steps.contextOf(panel.cx as never))
-    await panel.settle()
+    if (isPageDue) {
+      panel.panel.steps.startHanded(panel.panel.steps.contextOf(panel.cx as never))
+      await panel.settle()
+    }
 
     return { id: selected?.id, top: box ? box.top - scroll.y : NaN, height: box?.height ?? NaN, y: scroll.y }
   }
 
   async frames(count: number, stepsEvery = 1) {
     const shown = []
-    for (let at = 0; at < count; at += 1) shown.push(await this.frame(at % stepsEvery === 0))
+    for (let at = 0; at < count; at += 1) shown.push(await this.frame(at % stepsEvery === 0, at % stepsEvery === 0))
     return shown
   }
 

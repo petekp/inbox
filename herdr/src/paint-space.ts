@@ -309,6 +309,8 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
     p.heights.leaveOut(parts.flatMap(leftOutBy))
     const blockRows = new Map<number, PageRow>()
     const rows: PageRow[] = []
+    const isAnchorDrawn = parts.some(part => blockOf(part)?.id === arrival?.anchorId)
+    const markedId = arrival && isAnchorDrawn ? arrival.anchorId : p.selected
     for (const part of parts) {
       yield
       const block = blockOf(part)
@@ -316,7 +318,7 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
       const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId: block?.id, endsAt: timeEndsAt(block) }
       if (part.is === 'block') blockRows.set(part.index, row)
       const item = part.is === 'block' ? items[part.index] : undefined
-      if (item && item.block.id === p.selected)
+      if (item && item.block.id === markedId)
         rows.push(arrival ? arrivalMark(item, arrival) : rowMark(item, p.listRoom))
       rows.push(row)
     }

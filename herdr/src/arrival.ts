@@ -14,14 +14,17 @@ import { EDGE, END_SPACE } from './paint-theme'
 type ArrivalCause = { is: 'opened'; answeredId: string; pressedAt: number | null } | { is: 'button'; buttonId: string }
 
 /**
- * The open row on its way to its place in the list's window. `from` and `to` are how far down the window its top is as
- * the move starts and once it rests. `to` is null until the row has measured and the
- * answered row starts to shrink, so the list slides as that row's space shuts and turns back nowhere.
+ * The open row on its way to its place in the list's window. The list slides by the place of its `anchorId`, the higher
+ * of the open row and the row just answered, since nothing above that one moves. Once the slide ends the anchor is the
+ * open row, which then holds still while lines above it close. `from` and `to` are how far down the window the anchor's
+ * top is as the slide starts and once it ends. `to` is null until the open row has measured and the answered row starts
+ * to shrink.
  */
 export type Arrival = {
   place: ListPlace
   id: string
   cause: ArrivalCause
+  anchorId: string
   from: number
   to: number | null
   /** When `to` last changed. */
@@ -37,9 +40,10 @@ export type Arrival = {
   isDown: boolean
   /** Whether a finished draw showed it. A slide starts no sooner, since a spring starts at the first place it is given. */
   isDrawn: boolean
-  /** How tall the window is, and how far down the list is scrolled once the row rests. */
+  /** How tall the window is, how far down the list is scrolled once the row rests, and how far down the window it is. */
   height: number
   y: number
+  restsAt: number
 }
 
 type Span = { top: number; bottom: number }
@@ -121,7 +125,7 @@ class ScrollRange {
  */
 function restingY(
   cause: ArrivalCause,
-  { placed, end }: ReturnType<typeof placesAtRest>,
+  { placed, end }: PlacesAtRest,
   at: number,
   window: { y: number; height: number },
   places: ButtonPlaces,
@@ -165,44 +169,72 @@ export type ArrivalView = {
   now: number
 }
 
+type PlacesAtRest = ReturnType<typeof placesAtRest>
+
+/** The higher of the open row at `at` and the row answered before it. */
+function higherOf({ placed }: PlacesAtRest, at: number, cause: ArrivalCause): Placed | undefined {
+  const answeredAt = cause.is === 'opened' ? placed.findIndex(({ block }) => block.id === cause.answeredId) : -1
+
+  return placed[answeredAt < 0 ? at : Math.min(at, answeredAt)]
+}
+
 /**
- * The arrival `start` names, as it begins: the row stays where it is on screen until it has measured. The rows above it
- * are still as tall as the last draw had them, so it is as far down as the nearest of those puts it.
+ * The arrival `start` names, as it begins: the list stays where it is until the row has measured. The rows above the
+ * anchor are still as tall as the last draw had them, so it is as far down as the nearest of those puts it.
  */
 export function beginArrival(start: ArrivalStart, view: ArrivalView): Arrival | null {
   const { window, lastSpan } = view
-  const { placed } = placesAtRest(view.items, view.isGoing)
+  const rows = placesAtRest(view.items, view.isGoing)
+  const { placed } = rows
   const at = placed.findIndex(({ block }) => block.id === start.id)
   const row = placed[at]
-  if (row === undefined || window.height === 0) return null
-  const above = placed.slice(0, at).findLast(({ block }) => lastSpan(block.id) !== undefined)
+  const anchor = higherOf(rows, at, start.cause)
+  if (row === undefined || anchor === undefined || window.height === 0) return null
+  const above = placed.slice(0, placed.indexOf(anchor)).findLast(({ block }) => lastSpan(block.id) !== undefined)
   const shift = above ? (lastSpan(above.block.id)?.bottom ?? above.bottom) - above.bottom : 0
-  const from = row.top + shift - window.y
+  const from = anchor.top + shift - window.y
+  const y = Math.max(0, anchor.top - from)
 
   return {
     ...start,
     begunAt: view.now,
+    anchorId: anchor.block.id,
     isDown: false,
     isDrawn: false,
     from,
     to: null,
     aimedAt: view.now,
     height: window.height,
-    y: Math.max(0, row.top - from),
+    y,
+    restsAt: row.top - y,
   }
 }
 
-/** `last` with its row's place worked out from what has measured since. */
-export function aimArrival(last: Arrival, view: ArrivalView): Arrival | null {
+/** `last` with the open row as its anchor. The mark keeps the slide it has, so nothing on screen moves. */
+function anchoredOnRow(last: Arrival, row: Placed, resting: number | null): Arrival {
+  if (last.to === null) return { ...last, anchorId: last.id, from: row.top - last.y }
+  const to = row.top - (resting ?? last.y)
+
+  return { ...last, anchorId: last.id, from: to + last.from - last.to, to }
+}
+
+/** `before` with its row's place worked out from what has measured since. */
+export function aimArrival(before: Arrival, view: ArrivalView): Arrival | null {
   const rows = placesAtRest(view.items, view.isGoing)
-  const at = rows.placed.findIndex(({ block }) => block.id === last.id)
+  const at = rows.placed.findIndex(({ block }) => block.id === before.id)
   const row = rows.placed[at]
   if (row === undefined) return null
-  const resting = restingY(last.cause, rows, at, view.window, view.places)
+  const resting = restingY(before.cause, rows, at, view.window, view.places)
+  const isSlideOver = before.to !== null && view.now >= before.aimedAt + HEIGHT_SETTLE_MS
+  const changesAnchor = isSlideOver && before.anchorId !== before.id
+  const held = changesAnchor ? undefined : rows.placed.find(({ block }) => block.id === before.anchorId)
+  const last = held ? before : anchoredOnRow(before, row, resting)
+  const anchor = held ?? row
   const isAnsweredHeld = last.to === null && last.cause.is === 'opened' && view.isHeightHeld(last.cause.answeredId)
   const waits = !last.isAtOnce && (!last.isDrawn || isAnsweredHeld)
-  const to = resting === null || waits ? last.to : row.top - resting
+  const to = resting === null || waits ? last.to : anchor.top - resting
   const isMovedOn = to !== last.to
+  const y = resting ?? Math.max(0, anchor.top - (last.to ?? last.from))
 
   return {
     ...last,
@@ -210,7 +242,8 @@ export function aimArrival(last: Arrival, view: ArrivalView): Arrival | null {
     isDown: resting !== null && Math.abs(resting - view.window.y) > MISS ? resting > view.window.y : last.isDown,
     aimedAt: isMovedOn ? view.now : last.aimedAt,
     height: view.window.height,
-    y: resting ?? Math.max(0, row.top - (last.to ?? last.from)),
+    y,
+    restsAt: row.top - y,
   }
 }
 
