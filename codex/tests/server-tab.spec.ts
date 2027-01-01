@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
@@ -36,6 +38,43 @@ test('the tab opens from the app-only inbox_view tool, and the model’s inbox t
   }
   assert.equal(readOlder.result.contents[0]?.uri, older)
   assert.match(readOlder.result.contents[0]?.text ?? '', /<html>/)
+})
+
+test('the tab reads the picture of what the met goal made, the agent cannot, and a picture that is gone reads as none', async () => {
+  const { dir, call } = await setup(0)
+  const path = join(dir, 'paint.svg')
+  await writeFile(path, '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"></svg>')
+  const made = (at: number, picture: string) =>
+    updateState(dir, 's1', s => ({
+      ...s,
+      ledger: {
+        ...s.ledger,
+        overview: {
+          ...EMPTY_SESSION_STATUS,
+          goal: {
+            text: 'Postcards can be painted',
+            setAt: 1,
+            was: null,
+            metAt: 1,
+            isAwaitingMilestones: false,
+            source: 'agent',
+            result: { open: 'https://example.com/', picture: { path: picture, width: 40, height: 20 }, at },
+          },
+        },
+      },
+    }))
+  const read = async (meta: Record<string, unknown>) => (await call('inbox_picture', {}, meta)).result as object
+
+  await made(5, path)
+  const shown = await read({ thread_id: 's1' })
+  assert.match(JSON.stringify(shown), /"givenAt":5,"src":"data:image\/svg\+xml;base64,/)
+  const asAgent = { 'x-codex-turn-metadata': { session_id: 's1', thread_id: 's1' } }
+  assert.deepEqual(await read(asAgent), {
+    content: [{ type: 'text', text: 'Only the Inbox tab can use this tool.' }],
+    isError: true,
+  })
+  await made(6, join(dir, 'gone.png'))
+  assert.match(JSON.stringify(await read({ thread_id: 's1' })), /"givenAt":6,"src":null/)
 })
 
 test('the view request saves the tab the page shows, ignores a name that is not a tab, and the inbox model is told the tab', async () => {

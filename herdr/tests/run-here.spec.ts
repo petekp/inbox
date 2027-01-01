@@ -56,6 +56,35 @@ test('for a session on another machine, the look runs every open, and opens only
   expect(ran).toEqual([['open', 'https://example.com/pr/1']])
 })
 
+test('a page on this computer opens only once its server answers, and a public one opens unasked', async () => {
+  const ran: string[] = []
+  const press = async (target: string, needsServer: boolean, curlCode: number) => {
+    ran.length = 0
+    const open = [
+      { kind: 'open', target, name: target, ...(needsServer ? { needsServer: true as const } : {}) },
+    ] as const
+    const io: HereIo = {
+      machine: null,
+      run: async argv => {
+        ran.push(argv[0] ?? '')
+        return { code: argv[0] === 'open' ? 0 : curlCode, stdout: '', stderr: '' }
+      },
+      runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
+      home: '/home/me',
+      projectFolder: '/work/app',
+      copy: () => undefined,
+    }
+    return (await runHere([...open], pendingResult([...open], NOW), io)).parts[0]?.error
+  }
+
+  expect(await press('http://localhost:5173/', true, 0)).toBeNull()
+  expect(ran.at(-1)).toBe('open')
+  expect(await press('http://localhost:5173/', true, 7)).toContain('nothing answers')
+  expect(ran).not.toContain('open')
+  expect(await press('https://example.com/', false, 7)).toBeNull()
+  expect(ran).toEqual(['open'])
+})
+
 test("a file's text is read on the session's machine and copied here, and a file that cannot be read copies nothing", async () => {
   const copy = [{ kind: 'copy-file', path: 'drafts/reply.md', name: 'the text in reply.md' }] as const
   expect(isRunHere([...copy], null)).toBe(false)
