@@ -259,6 +259,9 @@ members App
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
   action noteRefusal
+    refusedAfter = localSequence
+    isRefusalFollowed = scrolledDuring != submittedKey
+    scrolledDuring = ""
     refusedRow = submittedDraft != "" ? submittedRow : ""
   action sentPress
     pressError = sendError
