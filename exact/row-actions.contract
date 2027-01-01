@@ -1,6 +1,6 @@
 use SelectableText from "./inline-text.contract"
 use PressGuard from "./press-guard.contract"
-use controlGap, openArmEnd, openTrunk, openTrunkTop, partStep from "./motion.contract"
+use controlGap, openArmEnd, openTrunk, openTrunkTop, partStep, textPillInset from "./motion.contract"
 use ActionPill from "./action-button.contract"
 use Button, Row from "./model.contract"
 use RowPoints from "./points-model.contract"
@@ -71,13 +71,15 @@ component RowActions
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
             for a, ai in keys key=a.key
               if a.command == "points" and stack.length > 0
-                Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=false)
-                  RowPictures(a=a, item=item, stack=stack, onChoose=onChoose)
+                // The pictures have a line of their own, with the other buttons under them.
+                row appearance="none" width="100%"
+                  Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=false)
+                    RowPictures(a=a, item=item, stack=stack, onChoose=onChoose)
               else
                 Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
                   RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
               for p in rowPoints.filter(p => a.command == "points" and p.row == item.id and p.count != "" and p.sending == "") key=p.row
-                text p.count color="ink.muted" font-variant-numeric="tabular-nums" testId=`points-count-${item.id}`
+                text p.count color="ink.muted" font-variant-numeric="tabular-nums" margin-right=textPillInset(2) testId=`points-count-${item.id}`
             if followUps.length > 0
               // This box moves whole to the next line when it does not fit, and wraps inside when it is wider than that line.
               row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap() min-width=0 max-width="100%"

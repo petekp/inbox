@@ -2,29 +2,21 @@ use sessionPath from "./model.contract"
 use Button from "./model.contract"
 use PointsMove from "./points-model.contract"
 use withBroken from "./pictures-ready.contract"
-use isPointAnswered, pointsStripStep from "./points-page.contract"
+use isPointAnswered from "./picture-page.contract"
 
 // The fingers, keys and pointer on the open page of a question's points.
 members App
-  // The point the pictures came to rest on. The page is turning until it is the point on screen.
-  state pointsRestAt = -1
-  // The point that has been on screen long enough for every other picture to be off it.
-  state pointsStillAt = -1
-  state isPointsByHand = false
-  state pointsWide = 0
   state pointsDowns = 0
   // The point on screen when a finger came down on OK. The page may turn before it lifts.
   state pointsPressed = ""
-  state isDoneHeld = false
-  state isPointsFieldLeft = false
   // The page keeps the height it had before the keyboard came, so that the picture stays where it is.
   state pointsTall = 0
   state pointsTallAt = 0
-  // Whether the picture stands alone on the iPhone, with no words or buttons.
+  // Whether the picture stands alone, with no words or buttons.
   state isPictureBare = false
-  // The point on the iPhone's screen, as its pictures tell it. The page itself can lag behind them.
+  // The point on screen, as its pictures tell it. The page itself can lag behind them.
   state pointsTold = ""
-  // The files that iOS could not draw.
+  // The files that iOS or the browser could not draw.
   state brokenPictures: string[] = []
   derive pagePictures = withBroken(pointPictures, brokenPictures)
   derive pointsAt = drawnPoints.at
@@ -37,9 +29,8 @@ members App
   action endPointsTold
     pointsTold = ""
   derive isPointTyping = match pointHere { case some(p) => p.isTyping, case none => false }
-  derive isPointsTurning = pointsRestAt != pointsAt
   derive isPointsRoute = top(nav).name == "points"
-  derive isPointsDrawn = drawnPoints.id != "" and (page.navigationType == "" ? isPointsOpen or not isPointsGone : isPointsOpen and isPointsRoute)
+  derive isPointsDrawn = drawnPoints.id != "" and (isPointsOpen or not isPointsGone)
   // On the iPhone the page itself takes every touch and VoiceOver's focus, and an inert tab bar there would turn grey.
   derive isListCovered = isPointsDrawn and isPointsOpen and page.navigationType != ""
   derive isPointsLeaving = isPointsDrawn and not isPointsOpen
@@ -50,18 +41,12 @@ members App
   derive listRoute = stack(nav).filter(e => e.name != "points").map(e => `${e.id}`).slice(-1).join("")
   derive pointsRow = first(inbox.points.rows.filter(r => r.session == drawnPoints.session and r.id == drawnPoints.id and (r.row == openListed or r.row == statusOpenAsk or r.row == selected)).concat(inbox.points.rows.filter(r => r.session == drawnPoints.session and r.id == drawnPoints.id)))
   derive pointsRowId = match pointsRow { case some(r) => r.row, case none => "" }
-  derive pointsStatusLine = statusAskRows.filter(s => s.ask == pointsRowId).map(s => s.id).slice(0, 1).join("")
-  derive pointsFrom = pointsRowId == "" ? "" : pointsRowId == openListed ? `content-${listRoute}-listed-${pointsRowId}` : nav.tab == "status" ? `content-${listRoute}-status-${pointsStatusLine}` : `content-${listRoute}-row-${pointsRowId}`
   derive pointsOpened = match first(localFeedbacks.filter(f => f.session == selectedSession and f.row == pointsRowId)) { case some(f) => f.text, case none => "" }
   derive isPointsOpenFailed = localFeedbacks.filter(f => f.session == selectedSession and f.row == pointsRowId and f.failed).length > 0
 
   action startPointsPage
-    pointsRestAt = -1
-    pointsStillAt = -1
-    isPointsByHand = false
     pointsDowns = 0
     pointsPressed = ""
-    isDoneHeld = false
     if page.navigationType != "" and not isPointsRoute
       nav = push(nav, path("points") + `?session=${encodeURIComponent(selectedSession)}`)
   // The route follows the page, as when a cancelled send opens it again.
@@ -102,54 +87,11 @@ members App
     match i < 0 ? none : drawnPoints.points.at(i)
       case some(p)
         if i != pointsAt and isPointsOpen
-          isPointsByHand = false
           pointsPressed = ""
           movePage("point-show", p.name, "", false)
       case none
         pointsPressed = ""
-  action pointsScrolled(x: number, y: number, e: ScrollEvent)
-    let wide = e.clientWidth
-    let nearest = wide > 0 ? round(x / wide) : 0
-    let off = x - pointsAt * wide
-    let isNear = off * off < 64
-    if wide != pointsWide
-      pointsWide = wide
-      pointsRestAt = isPointsByHand or isNear ? pointsAt : -1
-    else if isPointsTurning
-      if isNear
-        pointsRestAt = pointsAt
-    else if nearest != pointsAt and isPointsOpen
-      match nearest < 0 ? none : drawnPoints.points.at(nearest)
-        case some(p)
-          pointsRestAt = nearest
-          if not isPointsByHand
-            pointsPressed = ""
-          movePage("point-show", p.name, "", false)
-        case none
-          pointsRestAt = pointsAt
-  // A turn that gave no last scroll event ends here.
-  task pointsTurned when isPointsOpen and isPointsTurning key=pointsAt
-    after(900, endPointsTurn)
-  action endPointsTurn
-    pointsRestAt = pointsAt
-  task pointsStill when isPointsOpen and pointsStillAt != pointsAt key=pointsAt
-    after(700, notePointsStill)
-  action notePointsStill
-    pointsStillAt = pointsAt
-  action pointsRested
-    isPointsByHand = false
-  action pointsCaught
-    // A finger that slid off OK pressed nothing.
-    pointsPressed = ""
-    pointsRestAt = pointsAt
-    isPointsByHand = true
-    if isPointTyping
-      blur("points-comment")
-      movePage("point-field", "", "", false)
-  action pointsDragged
-    if page.navigationType == ""
-      pointsCaught()
-  // What the person did on the iPhone's pictures: a word, then the point's index and the place on its picture.
+  // What the person did on the pictures: a word, then the point's index and the place on its picture.
   action deckSaid(said: string)
     let parts = said.split(":")
     let word = match parts.at(0) { case some(w) => w, case none => "" }
@@ -161,7 +103,9 @@ members App
       isPictureBare = false
       pointsGone()
     else if word == "broken"
-      brokenPictures = brokenPictures.slice(-20).concat([rest])
+      brokenPictures = brokenPictures.filter(b => b != rest).slice(-20).concat([rest])
+    else if word == "mended"
+      brokenPictures = brokenPictures.filter(b => b != rest)
     else if word == "bare"
       isPictureBare = rest == "1"
     else if word == "back"
@@ -209,39 +153,20 @@ members App
           if not p.isOk and page.navigationType != ""
             let isLast = drawnPoints.points.filter(q => q.name != name and not isPointAnswered(q)).length == 0
             haptic(isLast ? "success" : "impact-light")
-          isPointsByHand = false
           movePage("point-ok", name, "", false)
       case none
         pointsPressed = ""
   action flipPoint(isBefore: bool)
     movePage("point-flip", "", "", isBefore)
-  action pointsCommentDown
-    isDoneHeld = isPointTyping
   action commentPoint
-    isDoneHeld = false
     if isPointTyping
       blur("points-comment")
-      isPointsByHand = false
       movePage("point-comment-done", "", "", false)
     else if isPointsOpen and pointHereName != ""
       pointsTall = viewport.height
       pointsTallAt = viewport.width
-      isPointsFieldLeft = false
       movePage("point-field", pointToAnswer, "", false)
       focus("points-comment")
-  // Safari takes the focus from the field as Done goes down, and Done then ends the comment itself.
-  action pointsFieldLeft
-    if isDoneHeld
-      isPointsFieldLeft = true
-    else if isPointTyping and isPointsOpen
-      movePage("point-field", "", "", false)
-  task pointsFieldLost when isPointsFieldLeft
-    after(700, dropPointsField)
-  action dropPointsField
-    isPointsFieldLeft = false
-    if isDoneHeld and isPointTyping and isPointsOpen
-      isDoneHeld = false
-      movePage("point-field", "", "", false)
   action typePoint(text: string)
     if isPointTyping and isPointsOpen
       movePage("point-comment", "", text, false)
@@ -255,14 +180,6 @@ members App
         commentPoint()
       preventDefault()
     stopPropagation()
-  action scrubPoints(e: PointerEvent)
-    let count = drawnPoints.points.length
-    if count > 0 and (e.buttons != 0 or e.pointerType == "touch")
-      let step = pointsStripStep(viewport.width, viewport.height, viewport.safeAreaLeft + viewport.safeAreaRight, count)
-      let i = max(0, min(count - 1, floor(e.offsetX / step)))
-      if i != pointsAt
-        haptic("selection")
-        turnPointsTo(i)
   action sendPoints
     if drawnPoints.canSend and isPointsOpen
       movePage("send", "", "", false)

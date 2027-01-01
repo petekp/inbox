@@ -1,8 +1,8 @@
 // The parts of the page that `app.ts` cannot reach, since Exact hides `document` and `navigator` from it.
 
-import { pointsPart, pointsPartEnded } from './points.js'
-import { pictureNear } from './points-edge.js'
-import { rowPressed } from './points-stage.js'
+import { PictureDeck } from './picture-deck.js'
+import { partChanged, partEnded } from './picture-parts.js'
+import { PictureStack } from './picture-stack.js'
 
 /** The title or fold button that opens and closes what a click landed on, also for a click on the body of an open row. */
 const foldAt = (control, target) => {
@@ -32,18 +32,24 @@ const ignoreMovedClick = event => {
 export function app() {
   // The browser adds the same listener once, however often Exact calls this.
   document.addEventListener('click', ignoreMovedClick, true)
-  document.addEventListener('click', rowPressed, true)
-  document.addEventListener('load', pictureNear, true)
 }
 
 export function appEnded() {
-  document.removeEventListener('load', pictureNear, true)
-  document.removeEventListener('click', rowPressed, true)
   document.removeEventListener('click', ignoreMovedClick, true)
 }
 
-export const element = pointsPart
-export const elementEnded = pointsPartEnded
+export const element = partChanged
+export const elementEnded = partEnded
+
+// The tags that Exact makes through this module, in the form its `native-glue.js` asks for.
+export const abi = 1
+export const roster = { 'picture-deck': { snapshot: false }, 'picture-stack': { snapshot: false } }
+
+const views = { 'picture-deck': PictureDeck, 'picture-stack': PictureStack }
+
+export const create = (tag, node, props, event) => new views[tag](node, JSON.parse(props), event)
+export const setProps = (view, props) => view.setProps(JSON.parse(props))
+export const destroy = view => view.destroy()
 
 let isAgent = false
 export function connect({ agent }) {

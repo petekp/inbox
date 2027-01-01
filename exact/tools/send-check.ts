@@ -12,6 +12,7 @@ import { checkHeldReplies } from './held-replies-check'
 import { missingCompilerTool } from './missing-tools'
 import { checkOpeningTab } from './opening-tab-check'
 import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
+import { checkPoints } from './points-check'
 import { prepareClient } from './prepare-client'
 import { rewriteWebMoves } from './web-moves'
 import { rewriteWebStyles } from './web-styles'
@@ -429,6 +430,7 @@ async function checkSend(): Promise<void> {
         },
       ),
     )
+    await within(PAGE_LIMIT_MS, 'Answering a question one point at a time', checkPoints(context, page, fixture))
     await within(PAGE_LIMIT_MS, 'Choosing the tab a session opens on', checkOpeningTab(context, page, fixture))
   } catch (error) {
     const shown = await within(5_000, 'Reading the page', page.locator('body').innerText()).catch(String)
