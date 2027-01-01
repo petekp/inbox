@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { appRoot, buildRoot, command, sdkRoot, webDistRoot } from './paths'
+import { rewriteWebMoves } from './web-moves'
 import { rewriteWebStyles } from './web-styles'
 
 const BUILD_RECORD = '.exact-build.json'
@@ -44,6 +45,7 @@ export async function buildWeb(args: string[]): Promise<void> {
     const build = resolve(workFolder, 'web')
     await command([process.execPath, resolve(appRoot, 'exact.mjs'), ...args.with(outAt, build)])
     await rewriteWebStyles(build, appRoot)
+    await rewriteWebMoves(build)
     const exact: ExactBuilds = await import(serveModule)
     await recordRewrittenFiles(build, dist, exact)
     exact.replaceBuild(build, dist)

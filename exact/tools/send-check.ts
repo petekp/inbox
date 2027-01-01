@@ -13,6 +13,7 @@ import { missingCompilerTool } from './missing-tools'
 import { checkOpeningTab } from './opening-tab-check'
 import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
 import { prepareClient } from './prepare-client'
+import { rewriteWebMoves } from './web-moves'
 import { rewriteWebStyles } from './web-styles'
 
 const REPLY =
@@ -103,6 +104,7 @@ async function buildFor(origin: string, out: string, logPath: string): Promise<v
   const code = await within(BUILD_LIMIT_MS, 'The web build', ended)
   if (code !== 0) throw new Error(`The web build failed.\n${await readFile(logPath, 'utf8')}`)
   await rewriteWebStyles(out, appRoot)
+  await rewriteWebMoves(out)
 }
 
 type Receipts = { folder: string; read: FixtureFetch }
