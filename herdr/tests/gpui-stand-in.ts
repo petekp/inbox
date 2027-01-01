@@ -249,14 +249,15 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
           if (key === 'on_window_mouse_move') node.windowPointer = first as Handler
           if (key === 'on_mouse_down_out') node.windowPress = first as Handler
-          for (const side of SIDES[key] ?? []) node.style[side] = first as number
+          for (const side of SIDES[key] ?? []) node.style[side] = Number(first)
           if (key === 'h' || key === 'w' || key === 'gap' || key === 'top' || key === 'bottom' || key === 'left')
-            node.style[key] = first as number
-          if (key === 'opacity') node.style.opacity = first as number
+            node.style[key] = Number(first)
+          if (key === 'opacity') node.style.opacity = Number(first)
           if (key === 'max_w' && typeof first === 'number') node.style.maxW = first
           if (key === 'min_w' && typeof first === 'number') node.style.minW = first
           if (key === 'flex_1') node.style.isGrowing = true
-          if (key === 'max_h') node.style.maxH = first as number
+          if (key === 'flex_shrink') node.style.shrink = Number(first)
+          if (key === 'max_h') node.style.maxH = Number(first)
           if (key === 'overflow_hidden') node.style.isClipped = true
           if (key === 'line_height') node.style.line = parseFloat(String(first))
           if (key === 'truncate') node.style.isTruncated = true

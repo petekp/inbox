@@ -14,8 +14,12 @@ component OpenLineRoom
     else
       ClampedInlineText(parts=line, maxLines=0, bold=false)
 
+// Whether what a line says first is long enough to be cut. A shorter one is narrower than the least width it would keep.
+fn isCuttable(line: InlineSpan[]): bool = line.map(s => s.text).join("").length > 5
+
 // The line under an open title, ending with where the row came from: the session's name, then its agent and machine. Where
-// the line is too long, what it says first is cut, then the name, and the agent and machine stay whole.
+// the line is too long, what it says first is cut to no less than a letter or two and its "…", then the name, and the
+// agent and machine stay whole.
 component FromLine
   props
     line: InlineSpan[]
@@ -26,7 +30,7 @@ component FromLine
   view
     row min-width=0
       if line.length > 0
-        column flex-shrink=1000000 min-width=0
+        column flex-shrink=(isCuttable(line) ? 1000000 : 0) min-width=(isCuttable(line) ? 26 : 0)
           text selectionchange=onSelection("holdsUp") white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
             InlineText(parts=line)
       if name != ""
