@@ -159,6 +159,20 @@ for (const [what, show, press] of [
   })
 }
 
+test('a Merge all that a merge stops says so on the row of the PR that is left, also when it is not ready', async () => {
+  const w = ordered()
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.fetch([cleanPr(12, { state: 'MERGED' }), cleanPr(13, { checks: [{ ...passing, bucket: 'pending' }] })])
+  w.start()
+  w.end()
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toEqual([])
+  expect(w.rows()).toEqual(['order pr:merge-order: Merge “Work 13”?'])
+  expect(shownIn(w)).toBe('Not sent: PR #12 was merged.')
+})
+
 test('a Merge that a draft stops keeps its row, which says why', async () => {
   const w = readyFor(DAY)
   const row = w.rows()

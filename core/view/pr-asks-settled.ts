@@ -213,24 +213,23 @@ function orderVerdict(f: Facts, order: MergeOrder): Verdict {
   const isNextUnread = order.holds[next] === 'unread' || order.holds[next] === 'unreadable'
   if (isNextUnread && open?.prAsk?.refs[0] === next) return STAY
   const isUnsent = ORDER_PRESSES.some(action => isMergeUnsent(f, MERGE_ORDER_ID, action))
-  const isSameOrder = open?.prAsk?.refs.join() === order.refs.join()
-  const [only] = order.prs
-  const hasOnlyWork = order.refs.length === 1 && only !== undefined && workNeeds(only, f.isSent).length > 0
-  if (!first) return isSameOrder && isUnsent && !hasOnlyWork ? STAY : OVER
+  const unready = open && isUnsent ? f.s.prViews.views[next] : undefined
+  const lead = first ?? unready
+  if (!lead) return OVER
   const isAnyHandedOver = order.prs.some(pr => isHandOffOut(f, pr))
-  const isWanted = open !== undefined || (isMergeDue(f, first) && !isAnyHandedOver)
-  const isAskedElsewhere = isMergeAnswered(f, first) || order.prs.some(pr => isAsked(f, f.tasks, pr))
+  const isWanted = open !== undefined || (isMergeDue(f, lead) && !isAnyHandedOver)
+  const isAskedElsewhere = isMergeAnswered(f, lead) || order.prs.some(pr => isAsked(f, f.tasks, pr))
   if (!isWanted || isAskedElsewhere) return OVER
   const { refs, holds } = order
   const ready = order.ready.map(({ ref, headSha = '' }) => ({ ref, headSha }))
 
   return {
     is: 'show',
-    ask: orderAsk(first, refs.length),
+    ask: orderAsk(lead, refs.length),
     prAsk: {
       is: 'order',
       refs,
-      needs: [orderNeed(order.ranked, first)],
+      needs: [orderNeed(order.ranked, lead)],
       ready,
       ...(Object.keys(holds).length > 0 ? { holds } : {}),
     },
