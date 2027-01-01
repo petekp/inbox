@@ -66,11 +66,15 @@ const goalSessionItem = (g: ProjectGoal): ProjectItem =>
 const asideOf = (apart: string | null, unread: string | null): string | null =>
   [apart, unread].filter(Boolean).join(' · ') || null
 
+/** The words `asideOf` gave before a session it named could be read again, or undefined when they still hold. */
+const roomOf = (apart: string | null, unreadRoom: string | undefined): string | undefined =>
+  unreadRoom === undefined ? undefined : (asideOf(apart, unreadRoom) ?? undefined)
+
 /** What a goal's session does, where neither the goal nor its rows say it. */
-const doesOf = ({ isWorking, unread }: ProjectGoal): string => {
+const doesOf = ({ isWorking, unread, unreadRoom }: ProjectGoal): string => {
   if (isWorking) return PROJECTS_COPY.working
 
-  return unread === null ? PROJECTS_COPY.idle : ''
+  return (unreadRoom ?? unread) === null ? PROJECTS_COPY.idle : ''
 }
 
 /**
@@ -85,6 +89,7 @@ const sessionItem = (g: ProjectGoal, at?: { depth: number; tree: TreeStroke[] })
     isWorking: g.isWorking,
     name: g.name,
     aside: asideOf(g.origin, g.unread),
+    asideRoom: roomOf(g.origin, g.unreadRoom),
     text: g.sentence ?? g.goal ?? doesOf(g),
     opens: g.sessionKey,
   })
@@ -126,7 +131,7 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
   const isMoreShown = folds.has(moreId)
   const stepsLeft = stepsLeftText(g, isMoreShown)
   const unfolds = stepsLeft !== null || !isOnlyOne
-  const isNamed = !isOnlyOne || g.unread !== null
+  const isNamed = !isOnlyOne || (g.unreadRoom ?? g.unread) !== null
   const text = g.goal ?? g.sentence ?? (isNamed ? g.name : null)
   const isSentenceApart = g.goal !== null && g.sentence !== null
   const holdsNothing = text === null && g.rows.length === 0 && g.more.length === 0 && g.underWay.length === 0
@@ -141,6 +146,7 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
             id: `goal ${g.sessionKey}`,
             text,
             origin: asideOf(g.origin, g.unread),
+            originRoom: roomOf(g.origin, g.unreadRoom),
             bar: g.bar,
             toggle: unfolds ? toggleOf(leftId, text) : null,
           }),
@@ -186,6 +192,7 @@ function quietItems(p: Project, folds: ReadonlySet<string>): ProjectItem[] {
       isWorking: p.now.isWorking,
       name: p.name,
       aside: asideOf(p.owner, p.now.unread),
+      asideRoom: roomOf(p.owner, p.now.unreadRoom),
       text: p.now.text ?? '',
       opens: hasSeveral ? null : (first?.sessionKey ?? null),
       toggle: hasSeveral ? toggleOf(foldId, p.name) : null,

@@ -47,18 +47,24 @@ export function notTakingPressesBanner(agent: string, host: ClientId | string, s
 export function scopedNotTakingPressesBanners(
   nodes: readonly ScopedStatusNode[],
   isNotTakingPresses: (key: SessionKey) => boolean,
-): BannerView[] {
+): (BannerView & { sessionKeys: readonly SessionKey[] })[] {
   const everyNode = (n: ScopedStatusNode): ScopedStatusNode[] => [n, ...n.children.flatMap(everyNode)]
-  const names = nodes.flatMap(everyNode).flatMap(node => {
+  const named = nodes.flatMap(everyNode).filter(node => {
     const isAnswering = node.state !== 'ended' && node.state !== 'unreachable'
-    return isAnswering && isNotTakingPresses(node.sessionKey) ? [sessionDisplayName(node.sessionName)] : []
+    return isAnswering && isNotTakingPresses(node.sessionKey)
   })
-  if (names.length === 0) return []
+  if (named.length === 0) return []
+  const names = named.map(node => sessionDisplayName(node.sessionName))
   const isOne = names.length === 1
   const listed = isOne ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
   const lead = `${drawableText(listed)} ${isOne ? "isn't" : "aren't"} picking up what you press here.`
 
   return [
-    { ...bannerOf('not-taking-presses', lead), lead, body: `Go to ${isOne ? 'it' : 'each one'} to see how to fix it.` },
+    {
+      ...bannerOf('not-taking-presses', lead),
+      lead,
+      body: `Go to ${isOne ? 'it' : 'each one'} to see how to fix it.`,
+      sessionKeys: named.map(node => node.sessionKey),
+    },
   ]
 }

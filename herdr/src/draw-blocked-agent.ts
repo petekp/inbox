@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { PageBlockedAgent } from '../../core/view/coordinator-page'
 import type { RowBlock } from './blocks'
 import { button, GO_THERE } from './blocks'
-import type { RowFrom } from '../../core/view/scoped-from'
+import { FROM_NOWHERE } from '../../core/view/scoped-from'
 import { fromLines } from './draw-scoped-buttons'
 import type { PageRows } from './draw-scoped-rows'
 
@@ -35,7 +35,7 @@ export function blockedAgentBlock(
       focusTerminal: terminal,
     })
   const isStartedElsewhere = startedBy !== null && startedBy.sessionKey !== holderKey
-  const from: RowFrom = isStartedElsewhere ? startedBy.from : { name: null, origin: null }
+  const from = isStartedElsewhere ? startedBy.from : FROM_NOWHERE
 
   return {
     kind: 'row',

@@ -38,7 +38,7 @@ export type DegradedSource = {
   called?: string
 }
 
-type AffectedSession = { name: string; opens: OpensIn; isQuiet: boolean; isShown: boolean }
+type AffectedSession = { sessionKey: SessionKey; name: string; opens: OpensIn; isQuiet: boolean; isShown: boolean }
 
 /** A degraded source as a view holds it, with the sessions in its scope that the source affects. */
 export type ScopedDegradedSource = Omit<DegradedSource, 'quietSessionKeys' | 'shownSessionKeys'> & {
@@ -106,7 +106,7 @@ function openThereText(isOne: boolean, opens: OpensIn): string {
 type NoticeText = { lead: string; body: string }
 
 /** A notice, with an `id` that stays the same while its cause and its step do, whichever sessions it names. */
-type Notice = NoticeText & { id: string }
+type Notice = NoticeText & { id: string; sessionKeys: readonly SessionKey[] }
 
 type NoticeSurface = 'herdr' | 'exact'
 
@@ -255,6 +255,7 @@ export function degradedNotices(degraded: readonly ScopedDegradedSource[], surfa
             id: 'unreachable',
             lead: `Can't reach ${listText([...new Set(down.map(d => d.called ?? d.host))])}.`,
             body: unreachableBody(down, surface),
+            sessionKeys: down.flatMap(d => d.sessions.map(s => s.sessionKey)),
           },
         ]
 
@@ -262,12 +263,14 @@ export function degradedNotices(degraded: readonly ScopedDegradedSource[], surfa
     const sessions = sources.flatMap(d => (d.cause === cause ? d.sessions : []))
     const hasOneStep = cause === 'newer' || cause === 'damaged' || cause === 'unsupported-agent'
     const byStep = hasOneStep ? [sessions] : OPENS_IN.map(opens => sessions.filter(s => s.opens === opens))
-    return byStep.flatMap(([first, ...rest]) => {
+    return byStep.flatMap(named => {
+      const [first] = named
       if (first === undefined) return []
-      const names = namesText([first, ...rest].map(s => s.name))
+      const names = namesText(named.map(s => s.name))
       const { opens } = first
       const id = hasOneStep ? cause : `${cause}-${opens}`
-      return [{ id, ...ALL_NOTICES[cause]({ names, isOne: rest.length === 0, opens, surface }) }]
+      const text = ALL_NOTICES[cause]({ names, isOne: named.length === 1, opens, surface })
+      return [{ id, ...text, sessionKeys: named.map(s => s.sessionKey) }]
     })
   })
   return [...unreachable, ...unreadable]
@@ -318,6 +321,7 @@ export function consolidateDegraded(
       sessions: scopedSummaries
         .filter(s => d.keys.has(s.sessionKey))
         .map(s => ({
+          sessionKey: s.sessionKey,
           name: sessionDisplayName(s.name),
           opens: opensIn(s.agent, d.provider),
           isQuiet: quietKeys.has(s.sessionKey) && !WRITTEN_SINCE.includes(d.cause),

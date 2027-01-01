@@ -1,5 +1,6 @@
 import {
   scopedRowOrigin,
+  shownMachine,
   type LiveTerminal,
   type ScopedAskRow,
   type ScopedStatusNode,
@@ -91,7 +92,7 @@ export function blockedAgentsOf(
       : {
           sessionKey: n.sessionKey,
           name: [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(' · '),
-          from: { name: sessionShortName(n.sessionName, n.head), origin: scopedRowOrigin(n.host, null) },
+          from: { name: sessionShortName(n.sessionName, n.head), agent: null, machine: shownMachine(n.host) },
         }
   const mark = TERMINAL_WAIT_MARK
 
