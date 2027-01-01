@@ -6850,8 +6850,8 @@ function detachedUpdate(dir, env, script) {
 }
 
 // ../node-host/herdr-terminal.ts
-import { readdir as readdir5, readFile as readFile8, rm as rm4 } from "node:fs/promises";
-import { join as join8 } from "node:path";
+import { readdir as readdir5, readFile as readFile8, rm as rm4, stat as stat5 } from "node:fs/promises";
+import { basename as basename2, join as join8 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -11296,8 +11296,10 @@ var OPEN_HERE_COMMAND = "/inbox here";
 var HERDR_SIZE_TEXT = "Herdr can only read files up to 1\xA0MB";
 var WINDOWS_TEXT = "Reading an inbox on a Windows machine from another machine is not supported yet.";
 var UPDATE_PANEL_TEXT = "Update the inbox on this computer, then start an agent in Herdr to update this panel.";
-function openThereText(isOne, canOpen) {
-  if (canOpen)
+function openThereText(isOne, opens) {
+  if (opens === "codex-app")
+    return isOne ? "To see what its agent needs, open the chat in Codex." : "To see what each agent needs, open its chat in Codex.";
+  if (opens === "own-inbox")
     return isOne ? `In its terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : `In each terminal, type "${OPEN_HERE_COMMAND}" to open it there.`;
   return isOne ? "To see what its agent needs, read its terminal." : "To see what each agent needs, read its terminal.";
 }
@@ -11312,43 +11314,43 @@ var UNREADABLE_NOTICES = {
     lead: `This panel is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
     body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`
   },
-  "too-large": ({ names, isOne, canOpen, surface }) => ({
+  "too-large": ({ names, isOne, opens, surface }) => ({
     lead: isOne ? `The inbox for ${names} is too large to show here.` : `The inboxes for ${names} are too large to show here.`,
-    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
+    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, opens)}`
   }),
   damaged: ({ names, isOne }) => ({
     lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
     body: `${MAY_MISS_ROWS} ${isOne ? "Send its agent a message, and it writes a new file after it replies." : "Send each agent a message, and it writes a new file after it replies."}`
   }),
-  "read-failed": ({ names, isOne, canOpen, surface }) => ({
+  "read-failed": ({ names, isOne, opens, surface }) => ({
     lead: surface === "exact" ? `Couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.` : `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
-    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, opens)}`
   }),
-  unsupported: ({ names, isOne, canOpen, surface }) => ({
-    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this Mac.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
-    body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`
+  unsupported: ({ names, isOne, opens, surface }) => ({
+    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names}.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
+    body: `${WINDOWS_TEXT} ${openThereText(isOne, opens)}`
   })
 };
 var SCOPED_UNAVAILABLE_NOTICES = {
-  missing: ({ names, isOne, canOpen }) => ({
+  missing: ({ names, isOne, opens }) => ({
     lead: isOne ? `No inbox file was found for ${names}.` : `No inbox files were found for ${names}.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "no-identity": ({ names, isOne, canOpen }) => ({
+  "no-identity": ({ names, isOne, opens }) => ({
     lead: isOne ? `${names} hasn't published a valid Inbox identity.` : `${names} haven't published valid Inbox identities.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "unverified-agent": ({ names, isOne, canOpen }) => ({
+  "unverified-agent": ({ names, isOne, opens }) => ({
     lead: isOne ? `Couldn't verify that the agent in ${names} is running.` : `Couldn't verify that the agents in ${names} are running.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
   "unsupported-agent": ({ names, isOne }) => ({
     lead: isOne ? `${names} runs an agent that Inbox doesn't support yet.` : `${names} run agents that Inbox doesn't support yet.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, "terminal")}`
   }),
-  "unsupported-host": ({ names, isOne, canOpen }) => ({
+  "unsupported-host": ({ names, isOne, opens }) => ({
     lead: isOne ? `Can't read the inbox for ${names} on this remote host.` : `Can't read the inboxes for ${names} on this remote host.`,
-    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   })
 };
 var ALL_NOTICES = {
@@ -12565,8 +12567,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat8 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat8.slice(stat8.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat9 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat9.slice(stat9.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -13805,7 +13807,8 @@ function herdrTerminal(env, host, run2, dir, pid, log, now = Date.now) {
         const isHere = await withClaim(async () => {
           const claim = await readClaim(dir, terminal);
           if (!claim) return isPublishedHere(files.read, appHome, sessionId, host, terminal);
-          if (claim.sessionId !== sessionId || claim.isEnded) return false;
+          const isAnotherRun = pid !== null && claim.pid !== null && claim.pid !== pid && isPidRunning(claim.pid);
+          if (claim.sessionId !== sessionId || claim.isEnded || isAnotherRun) return false;
           await writeClaim(dir, terminal, { ...claim, isEnded: true });
           return true;
         });
@@ -13819,12 +13822,25 @@ function herdrTerminal(env, host, run2, dir, pid, log, now = Date.now) {
         if (isLocked) throw err;
         return ended();
       });
-    })
+    }),
+    isHeldElsewhere: async (sessionId, since) => {
+      const folder = await readdir5(join8(dir, "herdr-terminals")).catch(() => []);
+      const others = folder.filter((name) => name.endsWith(".json") && name !== basename2(claimPath(dir, terminal))).map((name) => decodeURIComponent(name.slice(0, -".json".length)));
+      const isHeldBy = async (other) => {
+        const claimedAt = await stat5(claimPath(dir, other)).then(
+          (info) => info.mtimeMs,
+          () => 0
+        );
+        const claim = await readClaim(dir, other);
+        return claimedAt > since && claim?.sessionId === sessionId && !hasLeft(claim, isPidRunning);
+      };
+      return (await Promise.all(others.map(isHeldBy))).includes(true);
+    }
   };
 }
 
 // ../node-host/herdr-panel.ts
-import { stat as stat5 } from "node:fs/promises";
+import { stat as stat6 } from "node:fs/promises";
 import { join as join9 } from "node:path";
 
 // ../core/remote/herdr-open.ts
@@ -14005,7 +14021,7 @@ var OPENING_ELSEWHERE = {
 };
 var nodeCalls = (run2) => ({
   run: run2,
-  isFile: (path) => stat5(path).then(
+  isFile: (path) => stat6(path).then(
     (s) => s.isFile(),
     () => false
   )
@@ -14025,13 +14041,13 @@ function openPanelIn(run2, target, outside, takesFocus = true) {
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir6, readFile as readFile9, stat as stat6 } from "node:fs/promises";
+import { readdir as readdir6, readFile as readFile9, stat as stat7 } from "node:fs/promises";
 import { join as join10 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
     const names = (await readdir6(folder).catch(missingAsNull) ?? []).filter((name) => name.endsWith(".json"));
     const listed = await mapFiles(names, async (name) => {
-      const info = await stat6(join10(folder, name)).catch(() => null);
+      const info = await stat7(join10(folder, name)).catch(() => null);
       return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
     });
     return listed.filter((x) => x !== null);
@@ -15197,7 +15213,7 @@ function turnEvents(t, e, {
 // src/fork.ts
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
-import { open, readdir as readdir8, readFile as readFile11, stat as stat7 } from "node:fs/promises";
+import { open, readdir as readdir8, readFile as readFile11, stat as stat8 } from "node:fs/promises";
 import { join as join13, sep } from "node:path";
 
 // ../core/domain/session-version.ts
@@ -15300,7 +15316,7 @@ async function findAppParent(dir, id) {
   const copiedSteps = stepsBy(child.text, child.createdAt);
   let parent = null;
   for (const { state, sessionId, path } of relatives) {
-    const info = await stat7(path).catch(() => null);
+    const info = await stat8(path).catch(() => null);
     if (!info || info.birthtimeMs >= child.createdAt) continue;
     const text3 = await readFile11(path, "utf8").catch(() => null);
     if (text3 === null) continue;
@@ -15314,7 +15330,7 @@ async function findAppParent(dir, id) {
   return parent && hasLedger(parent) ? parent : null;
 }
 var transcriptAt = async (path) => {
-  const [text3, info] = await Promise.all([readFile11(path, "utf8").catch(() => null), stat7(path).catch(() => null)]);
+  const [text3, info] = await Promise.all([readFile11(path, "utf8").catch(() => null), stat8(path).catch(() => null)]);
   return text3 === null || info === null ? null : { text: text3, createdAt: info.birthtimeMs };
 };
 var CLI_TRANSCRIPT = join13(".system_generated", "logs", "transcript_full.jsonl");
@@ -15346,7 +15362,7 @@ async function findCliParent(dir, cliDir, id) {
   while (parent !== void 0 && isSessionFile(`${parent}.json`)) {
     const state = await agyStore.readState(dir, parent);
     if (hasLedger(state)) return state;
-    const gotMessage = await stat7(join13(cliDir, "brain", parent, CLI_TRANSCRIPT)).then(
+    const gotMessage = await stat8(join13(cliDir, "brain", parent, CLI_TRANSCRIPT)).then(
       () => true,
       () => false
     );

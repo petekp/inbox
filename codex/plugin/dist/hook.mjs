@@ -115,6 +115,67 @@ function queueResumeCheck(exec) {
   };
 }
 
+// src/ancestor-commands.ts
+var PS_TIMEOUT_MS = 5e3;
+var INIT_PID = 1;
+var MAX_ANCESTORS2 = 6;
+async function* commandsAbove(run2, pid) {
+  let current = pid;
+  for (let level = 0; level < MAX_ANCESTORS2 && current > INIT_PID; level++) {
+    const r = await run2(["ps", "-ww", "-o", "ppid=,command=", "-p", String(current)], {
+      cwd: "/",
+      timeoutMs: PS_TIMEOUT_MS
+    });
+    const [, parent, command = ""] = r.code === 0 && /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim()) || [];
+    if (parent === void 0) return;
+    yield command;
+    current = Number(parent);
+  }
+}
+
+// src/codex-command.ts
+var VALUE_OPTIONS = new Set(
+  "-c --config --enable --disable --remote --remote-auth-token-env --env -m --model --local-provider -p --profile -s --sandbox -C --cd --add-dir -a --ask-for-approval".split(
+    " "
+  )
+);
+var FLAGS = new Set(
+  "--strict-config --cloud --oss --approve-for-me --dangerously-bypass-approvals-and-sandbox --yolo --dangerously-bypass-hook-trust --worktree --search --no-alt-screen --no-daemon --all --include-non-interactive".split(
+    " "
+  )
+);
+var IMAGE_OPTIONS = /* @__PURE__ */ new Set(["-i", "--image"]);
+function isJoined(word) {
+  const name = word.startsWith("--") ? word.split("=", 1).join("") : word.slice(0, 2);
+  return word.length > name.length && (VALUE_OPTIONS.has(name) || IMAGE_OPTIONS.has(name));
+}
+function afterOptions(words3) {
+  let at2 = 0;
+  for (let word = words3[at2]; word?.startsWith("-"); word = words3[at2]) {
+    if (VALUE_OPTIONS.has(word)) at2 += 2;
+    else if (FLAGS.has(word) || isJoined(word)) at2 += 1;
+    else if (IMAGE_OPTIONS.has(word))
+      do
+        at2 += 1;
+      while (words3[at2]?.startsWith("-") === false);
+    else return null;
+  }
+  return words3.slice(at2);
+}
+function codexWords(command) {
+  const [program = "", ...words3] = command.trim().split(/\s+/);
+  return /(?:^|\/)codex$/.test(program) ? words3 : null;
+}
+var subcommandOf = (command) => afterOptions(codexWords(command) ?? []) ?? [];
+function isExecResume(command) {
+  const [name, ...words3] = subcommandOf(command);
+  return (name === "exec" || name === "e") && words3.includes("resume");
+}
+async function isInExecResume(run2, pid) {
+  for await (const command of commandsAbove(run2, pid)) if (codexWords(command) !== null) return isExecResume(command);
+  return false;
+}
+
 // ../core/domain/forge.ts
 function forgeOfRepo(repo) {
   return repo.split("/").length > 2 ? "gitlab" : "github";
@@ -8417,7 +8478,7 @@ function etimeSeconds(etime) {
 }
 
 // ../node-host/pid.ts
-var PS_TIMEOUT_MS = 2e3;
+var PS_TIMEOUT_MS2 = 2e3;
 var START_SLACK_MS = 2e3;
 var PID_NAMESPACE = "/proc/self/ns/pid";
 function pidNamespace() {
@@ -8440,7 +8501,7 @@ function isPidRunning(pid) {
 function processStartedAt(pid) {
   if (pid === process.pid) return Promise.resolve(Date.now() - process.uptime() * 1e3);
   return new Promise((resolve5) => {
-    execFile("ps", ["-o", "etime=", "-p", String(pid)], { timeout: PS_TIMEOUT_MS }, (err, stdout) => {
+    execFile("ps", ["-o", "etime=", "-p", String(pid)], { timeout: PS_TIMEOUT_MS2 }, (err, stdout) => {
       const seconds = err ? null : etimeSeconds(stdout);
       resolve5(seconds === null ? null : Date.now() - seconds * 1e3);
     });
@@ -8527,8 +8588,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat9 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat9.slice(stat9.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat10 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat10.slice(stat10.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -12199,8 +12260,10 @@ var OPEN_HERE_COMMAND = "/inbox here";
 var HERDR_SIZE_TEXT = "Herdr can only read files up to 1\xA0MB";
 var WINDOWS_TEXT = "Reading an inbox on a Windows machine from another machine is not supported yet.";
 var UPDATE_PANEL_TEXT = "Update the inbox on this computer, then start an agent in Herdr to update this panel.";
-function openThereText(isOne, canOpen) {
-  if (canOpen)
+function openThereText(isOne, opens) {
+  if (opens === "codex-app")
+    return isOne ? "To see what its agent needs, open the chat in Codex." : "To see what each agent needs, open its chat in Codex.";
+  if (opens === "own-inbox")
     return isOne ? `In its terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : `In each terminal, type "${OPEN_HERE_COMMAND}" to open it there.`;
   return isOne ? "To see what its agent needs, read its terminal." : "To see what each agent needs, read its terminal.";
 }
@@ -12215,43 +12278,43 @@ var UNREADABLE_NOTICES = {
     lead: `This panel is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
     body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`
   },
-  "too-large": ({ names, isOne, canOpen, surface }) => ({
+  "too-large": ({ names, isOne, opens, surface }) => ({
     lead: isOne ? `The inbox for ${names} is too large to show here.` : `The inboxes for ${names} are too large to show here.`,
-    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
+    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, opens)}`
   }),
   damaged: ({ names, isOne }) => ({
     lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
     body: `${MAY_MISS_ROWS} ${isOne ? "Send its agent a message, and it writes a new file after it replies." : "Send each agent a message, and it writes a new file after it replies."}`
   }),
-  "read-failed": ({ names, isOne, canOpen, surface }) => ({
+  "read-failed": ({ names, isOne, opens, surface }) => ({
     lead: surface === "exact" ? `Couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.` : `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
-    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, opens)}`
   }),
-  unsupported: ({ names, isOne, canOpen, surface }) => ({
-    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this Mac.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
-    body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`
+  unsupported: ({ names, isOne, opens, surface }) => ({
+    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names}.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
+    body: `${WINDOWS_TEXT} ${openThereText(isOne, opens)}`
   })
 };
 var SCOPED_UNAVAILABLE_NOTICES = {
-  missing: ({ names, isOne, canOpen }) => ({
+  missing: ({ names, isOne, opens }) => ({
     lead: isOne ? `No inbox file was found for ${names}.` : `No inbox files were found for ${names}.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "no-identity": ({ names, isOne, canOpen }) => ({
+  "no-identity": ({ names, isOne, opens }) => ({
     lead: isOne ? `${names} hasn't published a valid Inbox identity.` : `${names} haven't published valid Inbox identities.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "unverified-agent": ({ names, isOne, canOpen }) => ({
+  "unverified-agent": ({ names, isOne, opens }) => ({
     lead: isOne ? `Couldn't verify that the agent in ${names} is running.` : `Couldn't verify that the agents in ${names} are running.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
   "unsupported-agent": ({ names, isOne }) => ({
     lead: isOne ? `${names} runs an agent that Inbox doesn't support yet.` : `${names} run agents that Inbox doesn't support yet.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, "terminal")}`
   }),
-  "unsupported-host": ({ names, isOne, canOpen }) => ({
+  "unsupported-host": ({ names, isOne, opens }) => ({
     lead: isOne ? `Can't read the inbox for ${names} on this remote host.` : `Can't read the inboxes for ${names} on this remote host.`,
-    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   })
 };
 var ALL_NOTICES = {
@@ -15067,8 +15130,8 @@ function openPanelIn(run2, target, outside, takesFocus = true) {
 var openPanelBeside = (env, run2, outside) => openPanelIn(run2, herdrTarget(env), outside);
 
 // ../node-host/herdr-terminal.ts
-import { readdir as readdir4, readFile as readFile7, rm as rm3 } from "node:fs/promises";
-import { join as join9 } from "node:path";
+import { readdir as readdir4, readFile as readFile7, rm as rm3, stat as stat5 } from "node:fs/promises";
+import { basename as basename2, join as join9 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
@@ -15145,7 +15208,8 @@ function herdrTerminal(env, host, run2, dir, pid, log, now = Date.now) {
         const isHere = await withClaim(async () => {
           const claim = await readClaim(dir, terminal);
           if (!claim) return isPublishedHere(files.read, appHome, sessionId, host, terminal);
-          if (claim.sessionId !== sessionId || claim.isEnded) return false;
+          const isAnotherRun = pid !== null && claim.pid !== null && claim.pid !== pid && isPidRunning(claim.pid);
+          if (claim.sessionId !== sessionId || claim.isEnded || isAnotherRun) return false;
           await writeClaim(dir, terminal, { ...claim, isEnded: true });
           return true;
         });
@@ -15159,7 +15223,20 @@ function herdrTerminal(env, host, run2, dir, pid, log, now = Date.now) {
         if (isLocked) throw err;
         return ended();
       });
-    })
+    }),
+    isHeldElsewhere: async (sessionId, since) => {
+      const folder = await readdir4(join9(dir, "herdr-terminals")).catch(() => []);
+      const others = folder.filter((name) => name.endsWith(".json") && name !== basename2(claimPath(dir, terminal))).map((name) => decodeURIComponent(name.slice(0, -".json".length)));
+      const isHeldBy = async (other) => {
+        const claimedAt = await stat5(claimPath(dir, other)).then(
+          (info) => info.mtimeMs,
+          () => 0
+        );
+        const claim = await readClaim(dir, other);
+        return claimedAt > since && claim?.sessionId === sessionId && !hasLeft(claim, isPidRunning);
+      };
+      return (await Promise.all(others.map(isHeldBy))).includes(true);
+    }
   };
 }
 
@@ -15307,19 +15384,8 @@ var commandAnswer = (opened) => ({ decision: "block", reason: opened.text });
 var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
 
 // src/shared-daemon.ts
-var PS_TIMEOUT_MS2 = 5e3;
-var INIT_PID = 1;
-var MAX_ANCESTORS2 = 6;
 async function isUnderSharedDaemon(pid, run2) {
-  let current = pid;
-  for (let level = 0; level < MAX_ANCESTORS2 && current > INIT_PID; level++) {
-    const r = await run2(["ps", "-o", "ppid=,command=", "-p", String(current)], { cwd: "/", timeoutMs: PS_TIMEOUT_MS2 });
-    const match = r.code === 0 ? /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim()) : null;
-    if (!match) return false;
-    const [, parent, command] = match;
-    if (isSharedDaemon(command ?? "")) return true;
-    current = Number(parent);
-  }
+  for await (const command of commandsAbove(run2, pid)) if (isSharedDaemon(command)) return true;
   return false;
 }
 async function withoutSharedTerminal(env, run2, pid, log) {
@@ -15568,8 +15634,8 @@ async function withMissedTurns(s, { reads, currentTurnId, canMarkBehind = true, 
 }
 
 // src/transcript.ts
-import { readdir as readdir5, stat as stat6 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname5, join as join11 } from "node:path";
+import { readdir as readdir5, stat as stat7 } from "node:fs/promises";
+import { basename as basename3, dirname as dirname5, join as join11 } from "node:path";
 
 // ../node-host/transcript-file.ts
 import { open } from "node:fs/promises";
@@ -15593,7 +15659,7 @@ function transcriptText({ buf, start }) {
 
 // src/rollout-file.ts
 import { createReadStream } from "node:fs";
-import { open as open2, stat as stat5 } from "node:fs/promises";
+import { open as open2, stat as stat6 } from "node:fs/promises";
 import * as zlib from "node:zlib";
 var canReadZstd = typeof zlib.createZstdDecompress === "function";
 var isCompressed = (path) => path.endsWith(".zst");
@@ -15628,7 +15694,7 @@ var TAIL_KEPT_BYTES = 8 * 1024 * 1024;
 async function bytesBefore(path, bytes, end = Infinity) {
   if (!isCompressed(path)) return plainBytesBefore(path, bytes, end);
   if (end !== Infinity || bytes > TAIL_KEPT_BYTES) return compressedBytesBefore(path, bytes, end);
-  const info = await stat5(path);
+  const info = await stat6(path);
   const version = `${info.size}:${info.mtimeMs}`;
   let known = tails.get(path);
   if (known?.version !== version) {
@@ -16211,9 +16277,9 @@ async function newestRollout(codexHome, isWanted) {
 }
 function codexHomeOf(path) {
   const folder = dirname5(path);
-  if (basename2(folder) === "archived_sessions") return dirname5(folder);
+  if (basename3(folder) === "archived_sessions") return dirname5(folder);
   const sessions = dirname5(dirname5(dirname5(folder)));
-  return basename2(sessions) === "sessions" ? dirname5(sessions) : null;
+  return basename3(sessions) === "sessions" ? dirname5(sessions) : null;
 }
 async function historyBase(path) {
   const base = (await readSessionMeta(path))?.payload?.history_base;
@@ -16369,6 +16435,11 @@ async function lastTurnEnd(saved, rolloutPath) {
     /** A turn that was running, with no end the log can show, may have been stopped, so it counts as stopped. */
     isStopped: (s) => newest2?.kind === "aborted" || s.presence.isTurnRunning && newest2?.kind !== "completed" && !isLost2(s)
   };
+}
+function chatReopened(s, lastTurn, now, saved = s) {
+  const noted = lastTurn.isStopped(saved) ? { ...s, stopped: true } : s;
+  const ended = noted.presence.isTurnRunning ? cutOffTurn(noted, now, lastTurn.isLost(noted)) : turnEnded(noted, null, now);
+  return statusChanged(ended, (o) => childrenCutOff(o, now));
 }
 
 // src/shell-lines.ts
@@ -17070,7 +17141,7 @@ function hookHandover(held, {
 
 // src/waiting-mark.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir as mkdir3, readdir as readdir6, rm as rm4, rmdir as rmdir3, stat as stat7, utimes, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir as readdir6, rm as rm4, rmdir as rmdir3, stat as stat8, utimes, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join12 } from "node:path";
 var STALE_AFTER_MS = 10 * 6e4;
 var isWaiting2 = (s) => s.presence.isTurnRunning && s.endedAt === null && (s.kept?.length ?? 0) > 0;
@@ -17089,7 +17160,7 @@ async function removeStaleMarks(dir) {
   const names = await readdir6(folderIn(dir)).catch(() => []);
   for (const name of names) {
     const mark = join12(folderIn(dir), name);
-    const age = await stat7(mark).then(
+    const age = await stat8(mark).then(
       (file) => Date.now() - file.mtimeMs,
       () => 0
     );
@@ -17125,6 +17196,9 @@ async function handleHook(input, deps) {
   const id = input.session_id;
   const { dir, env, now } = deps;
   if (!id) return null;
+  const meta = await rolloutMeta(input.transcript_path);
+  const isNonInteractive = meta.isNonInteractive || (await deps.isInExecResume?.().catch(() => false) ?? false);
+  if (!env.INBOX_IN_EXEC && isNonInteractive) return null;
   if (input.hook_event_name === "SessionEnd") {
     if (existsSync3(statePath(dir, id))) await updateState(dir, id, (s) => ({ ...s, endedAt: now() }), now);
     await Promise.all([
@@ -17134,8 +17208,6 @@ async function handleHook(input, deps) {
     ]);
     return null;
   }
-  const meta = await rolloutMeta(input.transcript_path);
-  if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null;
   const store2 = sessionStore(dir, id, now, deps.onWrite);
   const { update: write, read } = store2;
   const named3 = namedCli(env);
@@ -17185,10 +17257,7 @@ async function handleHook(input, deps) {
       const root = input.cwd ?? "";
       const isNewRun2 = input.source !== "compact";
       const lastTurn = isNewRun2 ? await lastTurnEnd(await read(), rolloutPath) : null;
-      const endsTurn = (s2) => isNewRun2 ? statusChanged(
-        s2.presence.isTurnRunning ? cutOffTurn(s2, now(), lastTurn?.isLost(s2)) : turnEnded(s2, null, now()),
-        (o) => childrenCutOff(o, now())
-      ) : s2;
+      const reopened = (s2, saved) => lastTurn === null ? s2 : chatReopened(s2, lastTurn, now(), saved);
       const folder = rolloutPath === null ? null : meta.folder;
       const [git, withHistory] = await Promise.all([
         folder === null ? null : gitPlaceIn(deps.run, folder),
@@ -17202,14 +17271,14 @@ async function handleHook(input, deps) {
         async (s2) => noteHook(
           withHost(
             await withHistory(
-              endsTurn(
+              reopened(
                 withPlace({
                   ...unreported(isNewRun2 ? reopenable(input.source === "clear" ? cleared(s2) : s2) : s2),
                   root,
                   endedAt: null,
-                  ...lastTurn?.isStopped(s2) ? { stopped: true } : {},
                   ...input.source === "clear" ? { untaggedPrompts: [], draftGeneration: (s2.draftGeneration ?? 0) + 1 } : {}
-                })
+                }),
+                s2
               )
             )
           ),
@@ -17471,13 +17540,13 @@ function exitCodeOf(err) {
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir7, readFile as readFile8, stat as stat8 } from "node:fs/promises";
+import { readdir as readdir7, readFile as readFile8, stat as stat9 } from "node:fs/promises";
 import { join as join14 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
     const names = (await readdir7(folder).catch(missingAsNull) ?? []).filter((name) => name.endsWith(".json"));
     const listed = await mapFiles(names, async (name) => {
-      const info = await stat8(join14(folder, name)).catch(() => null);
+      const info = await stat9(join14(folder, name)).catch(() => null);
       return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
     });
     return listed.filter((x) => x !== null);
@@ -17514,11 +17583,13 @@ async function main() {
   useQuestionHistory(questionHistoryPlace(process.env, dir, "codex", readState));
   const startUpdate = detachedUpdate(dir, process.env, join15(dist, "update.mjs"));
   const input = JSON.parse(raw);
-  const codexPid = input.hook_event_name === "SessionStart" ? (await ancestorCodex(run, process.ppid))?.pid ?? null : null;
+  const isStartOrEnd = ["SessionStart", "SessionEnd"].includes(input.hook_event_name);
+  const codexPid = isStartOrEnd ? (await ancestorCodex(run, process.ppid))?.pid ?? null : null;
   const out = await handleHook(input, {
     dir,
     env: process.env,
     now: Date.now,
+    isInExecResume: () => isInExecResume(run, process.ppid),
     turnRunner: () => turnRunner(run, process.ppid),
     startUpdate: (id) => startUpdate(id),
     startStatusRefresh: (id) => startUpdate(id, STATUS_REFRESH),
