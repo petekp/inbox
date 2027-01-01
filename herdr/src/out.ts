@@ -7,6 +7,7 @@ import {
   type FeedbackTone,
 } from '../../core/view/feedback'
 import type { Feedback } from '../../core/view/feedback'
+import { notTakingPressesReason } from '../../core/view/press-reading'
 import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
@@ -156,6 +157,10 @@ export const notAppliedLine = (out: Out, agent: string): RowLine =>
   out.result
     ? resultLine(out.result, out.machine)
     : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`)
+
+/** How a press ends that its host can't be told of: as the look's own opens went, or as not sent. */
+export const untoldLine = (out: Out, agent: string): RowLine =>
+  out.result ? resultLine(out.result, out.machine) : notSentLine(notTakingPressesReason(agent))
 
 /** Why a press that Herdr stopped before any of it ran was not sent. */
 export const NEVER_STARTED = 'Herdr was too busy to send this.'

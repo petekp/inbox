@@ -29,6 +29,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/open-targets.ts` | Shared module. `openTarget`, which opens a row's web link, app link or path through a host's command runner, or shows the path in Finder, by the type of the file it leads to. `isProgramType` names the types no look brings from another computer. Also `baseName`. |
 | `core/domain/page-files.ts` | Shared module. Which files a page may bring from beside it: `namedFiles` lists those the page or its CSS names, and `besidePath` refuses a path outside the page's folder, a hidden one and one of another type. |
 | `core/domain/agent-file-read.ts` | Shared module. The Python that finds and reads an agent's file on the machine that holds it, and follows no link out of its folder. |
+| `core/domain/utf8-bytes.ts` | Shared module. How many bytes a text takes as UTF-8, for an engine with no `TextEncoder`, as Herdr's. |
 | `core/domain/comparison.ts` | Shared module. `comparisonIn` reads the comparison in a page an agent wrote. |
 | `core/domain/permission-text.ts` | Shared module. `permissionAsk`, the words after "Allow" in a permission row's title and the command under it, and the parts every host's tool words share: commands, files, sites, and server and unknown tools. |
 | `core/domain/claude-tool-words.ts` | Shared module. What each Claude Code tool call does, in plain words, and the words for a tool's own name in an older Inbox's title. |

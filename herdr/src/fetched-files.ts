@@ -162,11 +162,14 @@ export class FetchedFiles {
     return stdout
   }
 
-  /** Brings the file at `path` and, for a page, what it loads from beside it. A comparison page loads only its previews. */
-  private async copied(wanted: Wanted, path: string): Promise<Copied> {
+  /**
+   * Brings the file at `path` into a folder in `store` and, for a page, what it loads from beside it. A comparison page
+   * loads only its previews.
+   */
+  private async copied(wanted: Wanted, path: string, store = this.store()): Promise<Copied> {
     const found = await this.find(wanted, path)
     const from = [wanted.machine, found.folder.path, found.name].join('\n')
-    const folder = joinPath(this.store(), hashOf(from))
+    const folder = joinPath(store, hashOf(from))
     const copy = await this.started(folder, from)
     try {
       await this.take(wanted, copy, found.folder, [found])
@@ -190,12 +193,14 @@ export class FetchedFiles {
     const { machine } = wanted
     const printed = recordOf(await this.ask(wanted, FIND_AGENT_FILE, [path, wanted.projectFolder ?? '']))
     const { kind, refused, folder, number } = printed
-    const at = isText(printed.path) ? printed.path : path
+    const isFull = path.startsWith('/') || path.startsWith('~/') || wanted.projectFolder === null
+    const at = isText(printed.path) ? printed.path : isFull ? path : joinPath(wanted.projectFolder ?? '', path)
     if (refused === 'linked-out')
-      throw new NotFetched(`it is a link to a file outside its folder, on ${machine} at ${path}`)
+      throw new NotFetched(`it is a link to a file outside its folder, on ${machine} at ${at}`)
     if (refused === 'gone') throw new NotFetched(`it no longer exists on ${machine}`)
     if (refused === 'no-folder' || refused === 'not-a-file') throw new NotFetched(FILE_REFUSALS[refused])
-    if (kind === 'folder') throw new NotFetched(`it is a folder on ${machine}, at ${at}`)
+    if (kind === 'folder')
+      throw new NotFetched(`it is ${/\.app$/i.test(at) ? 'an app' : 'a folder'} on ${machine}, at ${at}`)
     const file = foundFile(printed)
     if (file === null || !isPlainName(file.name) || !isText(folder) || !isText(number)) throw this.unread(machine)
     const isProgram = kind !== 'file' || isProgramType(file.name)
@@ -334,7 +339,8 @@ export class FetchedFiles {
 
   /**
    * The previews page `page` with each preview's path changed to its copy here. A preview the row did not record, or that
-   * did not come, keeps only its name, so the page shows no file of this computer in its place.
+   * did not come, keeps only its name, so the page shows no file of this computer in its place. The copies go below the
+   * page, since Safari shows a local page no file from outside its folder.
    */
   private async withPreviews(
     wanted: Wanted,
@@ -348,11 +354,12 @@ export class FetchedFiles {
     })
     const due = [...new Set(shown)].filter(p => wanted.shows.includes(p) && (isPage(p) || isPicture(p)))
     const copies = new Map<string, string>()
+    const shownIn = joinPath(page.folder, 'shown')
     for (let i = 0; i < due.length; i += PREVIEWS_AT_ONCE) {
       const group = due.slice(i, i + PREVIEWS_AT_ONCE)
       await Promise.all(
         group.map(async path => {
-          const copy = await this.copied(wanted, path).catch((e: unknown) => {
+          const copy = await this.copied(wanted, path, shownIn).catch((e: unknown) => {
             if (e instanceof NotFetched && !e.isLost) return null
             throw e
           })
@@ -370,7 +377,7 @@ export class FetchedFiles {
     this.fetches += 1
     const text = joinPath(page.folder, `data-${Date.now()}-${this.fetches}`)
     await this.io.write(text, JSON.stringify({ ...data, choices }))
-    const to = joinPath(page.folder, 'shown', page.name)
+    const to = joinPath(shownIn, page.name)
     await this.done(redrawArgv(pathOf(page), at, text, to)).finally(() => this.run(dropArgv(text)))
 
     return to

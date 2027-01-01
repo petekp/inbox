@@ -16,6 +16,8 @@ export type GoalResultView = {
   id: typeof GOAL_RESULT_ID
   /** When the agent gave it. A picture given again under the same path is another picture. */
   givenAt: number
+  /** What a press opens: the thing itself, or its picture where the thing can't open. */
+  opens: ResultOpening['is']
   /** What the button calls that, before, during and after the press. */
   words: ResultWords
   /** The picture's file on the session's computer and its size, or null when the button stands alone. */
@@ -103,6 +105,7 @@ export function goalResultView(
   return {
     id: GOAL_RESULT_ID,
     givenAt: result.at,
+    opens: opening.is,
     words,
     picture: result.picture,
     effects: [opening.effect],

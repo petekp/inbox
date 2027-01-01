@@ -19,9 +19,9 @@ import {
   notSentLine,
   outAction,
   refusedOutcome,
-  resultLine,
   rowSignature,
   settleOuts,
+  untoldLine,
 } from './out'
 import type { Ended, Out, PressSender, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
@@ -67,9 +67,9 @@ export type SendOptions = {
 const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /**
- * The presses the look has out for one session, from its own page, All and its coordinator's page, and the lines
- * the ended ones leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds
- * the presses out that the look draws applied, oldest first, and is a new list each time they change.
+ * The presses the look has out for one session, from its own page, All and its coordinator's page, and the lines the
+ * ended ones leave on their rows. `ended` holds how each ended until its sender takes it. `shown` holds the presses out
+ * that the look draws applied, oldest first, and is a new list each time they change.
  */
 export class PressQueue {
   outs: readonly Out[] = []
@@ -205,15 +205,7 @@ export class PressQueue {
         ran()
         if (!this.outs.includes(out)) return
       }
-      if (target.isNotTakingPresses) {
-        const line = out.result
-          ? resultLine(out.result, out.machine)
-          : notSentLine(notTakingPressesReason(target.agent))
-        const isEnded = this.end(out, line)
-        if (isEnded && out.result && firstError(out.result) === null)
-          this.rowLines.fadeAt(out.rowId, line, this.io.now() + SETTLED_MS)
-        return
-      }
+      if (target.isNotTakingPresses) return this.endUntold(out, target.agent)
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
       const madeAt = out.result ? this.io.now() : pressedAt
       const text = pressFileText(out.pressId, madeAt, press, target.holds, local, target.when)
@@ -225,14 +217,19 @@ export class PressQueue {
       failed = String(e)
     }
     if (!this.outs.includes(out)) return
-    if (typeof failed === 'string') {
-      this.drop(out, failed)
-      return
-    }
+    if (typeof failed === 'string') return this.drop(out, failed)
+    if (failed && out.result) return this.endUntold(out, target.agent)
     out.isUnsure = failed !== null
     out.isWritten = true
     out.waitingSince = this.io.now()
     await this.io.wake(target.terminal, out.pressId)
+  }
+
+  /** Ends `out`, which its host can't be told of. */
+  private endUntold(out: Out, agent: string): void {
+    const line = untoldLine(out, agent)
+    const isDone = this.end(out, line) && out.result && firstError(out.result) === null
+    if (isDone) this.rowLines.fadeAt(out.rowId, line, this.io.now() + SETTLED_MS)
   }
 
   /** Names the last press taken that was `press` or made it again. */

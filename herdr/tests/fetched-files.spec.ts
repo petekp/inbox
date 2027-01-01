@@ -34,8 +34,10 @@ let folder = ''
 let appHome = ''
 let there = ''
 let env: Record<string, string | undefined> = {}
+const { TextEncoder: encoder } = globalThis
 
 beforeEach(async () => {
+  Reflect.deleteProperty(globalThis, 'TextEncoder')
   folder = await mkdtemp(join(tmpdir(), 'inbox-fetch-'))
   appHome = join(folder, 'here')
   there = join(folder, 'there')
@@ -44,7 +46,10 @@ beforeEach(async () => {
   await writeFile(join(folder, 'calls'), '')
   env = { ...process.env, PATH: join(folder, 'bin') + ':' + process.env.PATH, HC_LOG: join(folder, 'calls') }
 })
-afterEach(() => rm(folder, { recursive: true }))
+afterEach(async () => {
+  globalThis.TextEncoder = encoder
+  await rm(folder, { recursive: true })
+})
 
 const run: Run = async args => {
   const child = Bun.spawn([...args], { stdout: 'pipe', stderr: 'pipe', env })
@@ -151,6 +156,8 @@ test('a page brings the files it and its styles name beside it, and nothing else
 test('a folder, a program and a link out of its folder are not fetched, and the row says where they are', async () => {
   await mkdir(join(there, 'site'))
   expect(await whyNot('site')).toMatch(/^it is a folder on box, at \/.*\/site$/)
+  await mkdir(join(there, 'Plan.app'))
+  expect(await whyNot('Plan.app')).toMatch(/^it is an app on box, at \/.*\/Plan\.app$/)
   await chmod(await putThere('tool', 'x'), 0o755)
   expect(await whyNot('tool')).toMatch(/^it is a program on box, at \/.*\/tool$/)
   await putThere('Setup.PKG', 'x')
@@ -197,6 +204,7 @@ test('a previews page shows the copies of the previews its question recorded, an
   const named = (name: string) => choices.find(c => c.name === name)
   expect(await readFile(join(dirname(named('One')?.preview ?? ''), 'a.png'), 'utf8')).toBe('a')
   expect(await readFile(named('Two')?.preview ?? '', 'utf8')).toBe('two')
+  expect(named('Two')?.preview?.startsWith(dirname(copy) + '/')).toBe(true)
   for (const [name, path] of [
     ['Three', unrecorded],
     ['Gone', gone],

@@ -1,4 +1,5 @@
 import { MAX_POINTS } from './field-limits'
+import { utf8Bytes } from './utf8-bytes'
 
 /** What stands before the data in a page made from `hooks/compare-page.html`. */
 export const COMPARISON_MARKER = '<plaintext id="compare-data" hidden>'
@@ -25,7 +26,7 @@ export function comparisonIn(text: string): Comparison | null {
     choices.length > MAX_POINTS ||
     (Array.isArray(data.measures) && data.measures.length > 100) ||
     (Array.isArray(data.previews) && data.previews.length > 20)
-  if (oversized || new TextEncoder().encode(JSON.stringify(value)).byteLength > MOST_COMPARISON_BYTES)
+  if (oversized || utf8Bytes(JSON.stringify(value)) > MOST_COMPARISON_BYTES)
     throw new Error('This comparison is too large to display.')
   const pending: { value: unknown; depth: number }[] = [{ value, depth: 0 }]
   let nodes = 0
