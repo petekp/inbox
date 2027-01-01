@@ -2,29 +2,35 @@
 
 Part of [the look map](../looks.md#files). The rest of the Exact app is in [its own list](files-exact.md), and the rules of the page are in [their own list of owners](owners-question-points.md).
 
-The page shows one point at a time. On the iPhone the row shows a small stack of the question's pictures. The page opens out of the stack over the list, with each picture as large as the screen allows, and closes back into it. On the web the page opens out of the row and has a route of its own, so the browser's Back closes it. The contract decides what the page shows. A Swift module on the iPhone and a script on the web move it, since both have to follow a finger in every frame.
+The page shows one point at a time. The row shows a small stack of the question's pictures. The page opens out of the stack over the list, with each picture as large as the screen allows, and closes back into it. On the web the page has a route of its own, so the browser's Back closes it. The contract decides what the page shows. A Swift module on the iPhone and a script on the web move it, since both have to follow a finger in every frame.
 
 | File | Role |
 | --- | --- |
-| `exact/picture-page.contract` | The iPhone's page: the pictures' own view, and the words, close button, All good, Send, OK and Comment over it. |
-| `exact/points-page.contract` | The web's page: the top bar, one page of the pager for each point, and the size of each picture. The `hatch` names are the parts the modules move. |
+| `exact/picture-page.contract` | The page: the tag or view that holds the pictures, and the words, close button, All good, Send, OK and Comment over it. In a wide window the words and buttons stand in a column beside the picture. The `hatch` names are the parts the web's modules move. |
 | `exact/pictures-ready.contract` | Draws pictures out of sight before the page needs them: all of them in a browser, and each SVG once on the iPhone, which cannot read one itself. |
-| `exact/point-parts.contract` | A point's picture, its words, Before and After, and the button that opens what the picture shows. |
-| `exact/points-dock.contract` | The foot of the web's page: the strip of small pictures or the comment's field, and OK and Comment. |
+| `exact/point-parts.contract` | Finds the file of a point's picture on the device. |
 | `exact/points-model.contract` | The wire shapes of the page, its presses and the pictures. |
 | `exact/app-points.contract` | Part of the app: runs the shared page's moves, keeps the answers on the device, and loads the pictures of the points nearest the one on screen first. |
-| `exact/app-points-page.contract` | Part of the app: the fingers, keys and pointer on the open page, its route on the web, and the row it opens from. |
+| `exact/app-points-page.contract` | Part of the app: what the person did on the pictures, the keys of the open page, its route on the web, and the row it opens from. |
 | `exact/points-source.ts` | Shared client/bridge helper. The part of a session the page reads, with a name in place of each path on the agent's computer. |
 | `exact/client-points.ts` | Exact client adapter. Saves the answers (`app:/data/points.json`), and loads each picture into a file on the device. It asks again whether a picture changed, and empties the folder of pictures that are a day old. It loads each project's icon the same way, once. |
 | `exact/bridge/points-view.ts` | Exact helper host. Gives the app a question's points without the paths of their files, and the row's Answer each point button. |
 | `exact/bridge/scoped-points.ts` | Exact helper host. The same for a question in All sessions, a group or a coordinator's page. |
 | `exact/bridge/point-pictures.ts` | Exact helper host. Serves a picture by a key that only a view it has sent can name, with its size, and says why one cannot be drawn. |
 | `exact/tools/points-rules.ts` | The page's moves and words on the device. Runs the shared controller, which `exact/tools/prepare-client.ts` puts in the app's code, and answers with the page to draw and the presses to send. The session, not the answer to the press, says whether a Cancel brought the answers back. |
-| `exact/modules/web/points.js` | Exact web module. Finds the parts of the page as they come and go. |
-| `exact/modules/web/points-stage.js` | Exact web module. Opens the page out of its row, closes it back, and follows a finger that drags it down or from the left edge. |
-| `exact/modules/web/points-pager.js` | Exact web module. Turns the page after a press, and hands it to a finger that catches it. |
+| `exact/modules/web/picture-parts.js` | Exact web module. Finds the parts of the page that the contract draws, as they come and go, and shows the list around the picture while the page opens and closes. |
+| `exact/modules/web/picture-deck.js` | Exact web module. The `picture-deck` tag: one picture for each point, side by side, and the room each one has. It turns the page after a press, a key or a finger. |
+| `exact/modules/web/picture-leaf.js` | Exact web module. One point's picture: its zoom, its place, Before and After, and its pin. |
+| `exact/modules/web/picture-hand.js` | Exact web module. What a finger and a mouse do: a turn, a tap, a double tap for OK, a hold or a click for a pin, and a drag that closes the page. |
+| `exact/modules/web/picture-wheel.js` | Exact web module. What a trackpad, a wheel and the zoom keys do. |
+| `exact/modules/web/picture-flight.js` | Exact web module. The picture's way from the row's stack to the page and back, which a finger can stop. It also moves the focus into the page and back. |
+| `exact/modules/web/picture-stack.js` | Exact web module. The `picture-stack` tag: up to three pictures in the row. |
+| `exact/modules/web/picture-typing.js` | Exact web module. Makes room above the comment's field for the picture, the place a pin is on, or large words. |
+| `exact/modules/web/picture-marks.js` | Exact web module. The pin, the mark of an OK, the segments at the top and the dark backdrop. |
+| `exact/modules/web/picture-look.js` | Exact web module. The styles of those parts. |
 | `exact/modules/web/points-keyboard.js` | Exact web module. Lifts the foot with the keyboard, and keeps Safari from moving the page to the field. |
-| `exact/modules/web/points-edge.js` | Exact web module. Reads the color of a picture's own edge, which fills the space around it. Has the browser decode the pictures before the page opens, and hides each one until it has loaded. |
+| `exact/modules/web/picture-files.js` | Exact web module. Loads each picture once for the row and the page, says which ones the browser cannot draw, and lets go of those nothing draws. |
+| `exact/modules/web/picture-glow.js` | Exact web module. Reads a small copy of each picture, for the dark blurred copy behind the page and the ground under a see-through picture. |
 | `exact/modules/web/spring.js` | Exact web module. The spring and the frame clock that move the page. |
 | `exact/modules/apple/PicturePages.swift` | Exact iOS module. Holds the parts of the page that the contract draws, reads what the contract says of it, and joins it to the stacks in the list. |
 | `exact/modules/apple/PictureDeckView.swift` | Exact iOS module. The page: one picture for each point, side by side, with the words and buttons that stand over them. It tells the contract of a turn once the picture rests, since a redraw during a swipe takes longer than a frame. |
