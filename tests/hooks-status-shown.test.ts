@@ -175,6 +175,8 @@ type Surface = 'terminal' | 'desktop'
 const MOST_WRITES = 200
 const MOST_UI_READS = 500
 const MINUTE_MS = 60_000
+const BODY_ROWS = 100
+const PAST_THE_LIST = 300
 
 const openLists = async (
   $: Engine,
@@ -237,7 +239,7 @@ const openLists = async (
   await clock.settle()
 
   const showTab = (tab: 'needsYou' | 'overview' | 'help') => {
-    if (surface === 'desktop') return pane.post({ tab }, { in: 'tabs' })
+    if (surface === 'desktop') return pane.post(tab === 'help' ? { isHelp: true } : { tab }, { in: 'tabs' })
     return pane.press({ key: tab === 'help' ? 'tab-help-above' : `tab-key-${tab}` })
   }
 
@@ -260,6 +262,18 @@ const openLists = async (
       await clock.settle()
     },
     settle: () => clock.settle(),
+    scrollTo: async (offset: number) => {
+      await pane.redraw({ ...PANE.props, scroll: { offset, bodyRows: BODY_ROWS } })
+      await clock.settle()
+    },
+    whileABatchWaits: async (draw: () => Promise<void>) => {
+      let release = () => {}
+      w.panesHold = new Promise<void>(resolve => (release = resolve))
+      await draw()
+      w.panesHold = undefined
+      release()
+      await clock.settle()
+    },
     addWithSlowSave: async (what: string) => {
       let release = () => {}
       const held = new Promise<void>(resolve => (release = resolve))
@@ -345,6 +359,18 @@ for (const surface of ['terminal', 'desktop'] as const)
     await lists.readAfter(MINUTE_MS)
     await lists.addWithSlowSave('Late choice stays')
     expect(await lists.readAfter(LOOK_MIN_MS)).toContain('Late choice stays')
+  })
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`the ${surface} pane counts no choice as read that a late batch said was in view after the list scrolled away`, async ($, on) => {
+    const lists = await openLists($, on, [{ surface, bodyRows: BODY_ROWS }])
+    await lists.scrollTo(PAST_THE_LIST)
+    await lists.readAfter(LOOK_MIN_MS / 2)
+    await lists.whileABatchWaits(async () => {
+      await lists.scrollTo(0)
+      await lists.scrollTo(PAST_THE_LIST)
+    })
+    expect(await lists.readAfter(LOOK_MIN_MS)).toEqual([])
   })
 
 test('a pane whose app left the session no longer holds its choices in view', async ($, on) => {

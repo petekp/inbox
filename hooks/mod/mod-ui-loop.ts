@@ -95,11 +95,10 @@ async function applyUi(
   typedChanged(m, drawn.ui, applied.ui, surface === 'desktop')
   scheduleUiWake(m, applied.ui, drawn.view, applied.nextWakeAt, drawn.now)
   for (const c of applied.commands) void runUiCommand(m, c, surface).catch(() => undefined)
-  // A draw can show a choice before the batch that lists it, and listing one redraws nothing. Other batches tell nothing
-  // here: the controller keeps nothing it is told while the list is shut, so each would bring on the next without end.
-  const listedBefore = drawn.ui.choiceLines ?? {}
-  const hasListedChoice = Object.keys(applied.ui.choiceLines ?? {}).some(id => !(id in listedBefore))
-  const untold = hasListedChoice ? untoldInView(applied.ui) : []
+  // A draw can come before the batch that lists or counts its choices, and neither change redraws. A batch that changes
+  // neither tells nothing here: a shut list keeps nothing it is told, so each batch would bring on the next without end.
+  const isCountChanged = JSON.stringify(applied.ui.choiceLines) !== JSON.stringify(drawn.ui.choiceLines)
+  const untold = isCountChanged ? untoldInView(applied.ui) : []
   if (untold.length > 0) void m.sendUi(untold).catch(() => undefined)
 
   return applied.commands
