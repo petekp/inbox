@@ -111,3 +111,36 @@ test('only a first part with room to be cut gives way, and before the session’
   expect(long.name).toBe(1)
   expect(long.lead).toBeGreaterThan(1)
 })
+
+test('an open row says where it came from only once the line it ends is measured', () => {
+  const source = 'Holds up Flick'
+  const row = { ...rowOf(true), source, isPlainSource: true as const, from: { name: 'Genie lift', origin: 'Claude' } }
+  const textsWith = (measured: Record<string, number>) =>
+    [...layoutAtRest([row], measured).placed.keys()].flatMap(({ text, style }) =>
+      text === null || style.isAbsolute ? [] : [text],
+    )
+
+  expect(textsWith({}).filter(text => text.includes('Genie lift'))).toEqual([])
+  const measured = textsWith({ 'whole source q-flick': 200 })
+  expect(measured.slice(measured.indexOf(source))).toEqual([source, `${DOT}Genie lift`, `${DOT}Claude`])
+})
+
+test('as a row closes, where it came from gives its room back before the line it ends is cut', () => {
+  const source = 'Holds up Flick'
+  const from = { name: 'Genie lift', origin: 'Claude' }
+  const open = { ...rowOf(true), source, isPlainSource: true as const, from }
+  const closed = { ...rowOf(false), source, isPlainSource: true as const }
+  const stylesIn = (row: RowBlock, before?: RowBlock[]) => {
+    const measured = { 'whole source q-flick': 200 }
+    const nodes = [...layoutAtRest([row], measured, 200, false, undefined, before).placed.keys()]
+    const styleOf = (id: string) => nodes.find(n => n.id === id)?.style
+
+    return { ending: styleOf('from q-flick'), line: styleOf('source q-flick') }
+  }
+
+  const resting = stylesIn(open)
+  expect(resting.line?.shrink).toBeGreaterThan(resting.ending?.shrink ?? Infinity)
+  const closing = stylesIn(closed, [open])
+  expect(closing.ending?.shrink).toBeGreaterThan(closing.line?.shrink ?? Infinity)
+  expect(closing.ending?.isClipped).toBe(true)
+})

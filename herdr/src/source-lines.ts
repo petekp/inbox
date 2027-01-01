@@ -14,6 +14,12 @@ const startKey = (id: string, start: string): string => `source start "${start}"
 /** The most letters of a word, such as a part of a path, that may be wider than a line, so that a line breaks inside it. */
 const LINE_LETTERS = 24
 
+/** A first part with fewer letters than this is narrower than the least room a cut one keeps, so it is never cut. */
+const CUT_LETTERS = 6
+
+export const isNeverCut = (lead: string, sizes: Sizes): boolean =>
+  sizes.once(`never cut ${lead}`, () => cellWidth(lead) < CUT_LETTERS)
+
 const isWide = (char: string): boolean => cellWidth(char) > 1
 
 /** Whether a line may end between two characters of a word: after a slash, or beside a wide one, as in Chinese, but not before its punctuation. */
@@ -36,9 +42,11 @@ function piecesOf(source: string): string[] {
 }
 
 /** The starts of a source that a line may end with, longest first, without the whole: each between two pieces, and each inside a long piece. */
-type Starts = { betweenPieces: string[]; insidePieces: string[] }
+type Starts = { betweenPieces: string[]; insidePieces: string[]; all: string[] }
 
-function startsOf(source: string): Starts {
+const startsOf = (source: string, sizes: Sizes): Starts => sizes.once(`starts ${source}`, () => findStarts(source))
+
+function findStarts(source: string): Starts {
   const betweenPieces: string[] = []
   const insidePieces: string[] = []
   let done = ''
@@ -50,13 +58,7 @@ function startsOf(source: string): Starts {
     done += piece
   }
 
-  return { betweenPieces, insidePieces }
-}
-
-const allStartsOf = (source: string): string[] => {
-  const { betweenPieces, insidePieces } = startsOf(source)
-
-  return [...betweenPieces, ...insidePieces]
+  return { betweenPieces, insidePieces, all: [...betweenPieces, ...insidePieces] }
 }
 
 /** Whether a measured `height` fits `lines` lines, with half a px for rounding. */
@@ -66,7 +68,9 @@ const fitsIn = (height: number, lines: number): boolean => height <= lines * LIN
 function areStartsMeasured(r: RowBlock, source: string, sizes: Sizes): boolean {
   const width = sizes.widthOf(wholeKey(r.id))
 
-  return width !== undefined && allStartsOf(source).every(start => sizes.widthOf(startKey(r.id, start)) === width)
+  return (
+    width !== undefined && startsOf(source, sizes).all.every(start => sizes.widthOf(startKey(r.id, start)) === width)
+  )
 }
 
 /**
@@ -94,16 +98,31 @@ export const sourceLinesOf = (r: RowBlock, source: string, sizes: Sizes): Source
     if (!areStartsMeasured(r, source, sizes)) return null
     const lines = Math.round(whole / LINE_PT)
     const linesAbove = (isOpenRow(r) ? lines : Math.min(lines, HELD_STEP_LINES)) - 1
-    const above = startIn(linesAbove, startsOf(source), start => sizes.get(startKey(r.id, start)) ?? Infinity)
+    const above = startIn(linesAbove, startsOf(source, sizes), start => sizes.get(startKey(r.id, start)) ?? Infinity)
 
     return above === undefined ? { above: null, last: source } : { above, last: source.slice(above.length).trimStart() }
   })
 
+type SourceCopy = { key: string; text: string }
+
 /** The copies of a row's source the look draws hidden to measure: the whole, and each start of one that wraps. */
-export function sourceCopiesOf(r: RowBlock, source: string, sizes: Sizes): { key: string; text: string }[] {
+export const sourceCopiesOf = (r: RowBlock, source: string, sizes: Sizes): SourceCopy[] =>
+  sizes.once(`source copies ${r.id} ${source}`, () => copySource(r, source, sizes))
+
+function copySource(r: RowBlock, source: string, sizes: Sizes): SourceCopy[] {
   const whole = sizes.get(wholeKey(r.id))
   const isStartDrawn = whole !== undefined && !fitsIn(whole, 1) && !areStartsMeasured(r, source, sizes)
-  const starts = isStartDrawn ? allStartsOf(source).map(start => ({ key: startKey(r.id, start), text: start })) : []
+  const starts = isStartDrawn
+    ? startsOf(source, sizes).all.map(start => ({ key: startKey(r.id, start), text: start }))
+    : []
 
   return [{ key: wholeKey(r.id), text: source }, ...starts]
+}
+
+/** Works out what the line under a row's title draws, which grows with its words, so the row's own draw only reads it (`Sizes.once`). */
+export function workOutSource(r: RowBlock, sizes: Sizes): void {
+  if (r.source === undefined || !r.isPlainSource) return
+  const lines = sourceLinesOf(r, r.source, sizes)
+  isNeverCut(lines?.last ?? r.source, sizes)
+  sourceCopiesOf(r, r.source, sizes)
 }

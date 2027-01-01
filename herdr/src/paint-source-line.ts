@@ -1,7 +1,6 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { cellWidth } from '../../core/domain/text'
 import { HELD_STEP_LINES } from '../../core/view/projects-page'
 import { fromParts, type RowFrom } from '../../core/view/scoped-from'
 import { isOpenRow } from './blocks'
@@ -13,7 +12,7 @@ import { panelFadeOf } from './paint-panel-fade'
 import { fadeEl } from './paint-parts'
 import { LINE_HEIGHT } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { sourceCopiesOf, sourceLinesOf } from './source-lines'
+import { isNeverCut, sourceCopiesOf, sourceLinesOf } from './source-lines'
 
 /**
  * How much sooner the part of a line that gives way first does so than the others. Their share of a shrink has to round
@@ -24,12 +23,9 @@ const FIRST_TO_SHRINK = 1e9
 /** The least width a cut first part keeps, in px, so that it shows a letter or two and its "…". */
 const LEAD_FLOOR = 26
 
-/** A first part with fewer letters than this is narrower than the floor, so it is never cut. */
-const CUT_LETTERS = 6
-
 /** How a first part gives way to what follows it on its line: not at all where it is short, else down to the floor. */
-const leadRoomOf = (lead: string): { shrink: number; floor: number } =>
-  cellWidth(lead) < CUT_LETTERS ? { shrink: 0, floor: 0 } : { shrink: FIRST_TO_SHRINK, floor: LEAD_FLOOR }
+const leadRoomOf = (lead: string, p: Paint): { shrink: number; floor: number } =>
+  isNeverCut(lead, p.heights) ? { shrink: 0, floor: 0 } : { shrink: FIRST_TO_SHRINK, floor: LEAD_FLOOR }
 
 const cutEl = (text: string, { shrink, floor }: { shrink: number; floor: number }): Element =>
   div().flex_shrink(shrink).min_w(floor).truncate().child(text)
@@ -48,7 +44,7 @@ export const openFromLineEl = (lead: string | null, from: RowFrom, above: number
     .pl(left)
     .pt(above)
     .text_color(p.t.muted)
-    .children(lead ? [cutEl(lead, leadRoomOf(lead))] : [])
+    .children(lead ? [cutEl(lead, leadRoomOf(lead, p))] : [])
     .children(fromEls(lead, from))
 
 const isClosingOn = (m: RowMotion | undefined): boolean => Boolean(m?.closing)
@@ -105,7 +101,7 @@ export function sourceLineEl(
   const lines = isWrapped ? sourceLinesOf(shown, source, p.heights) : { above: null, last: source }
   const isUnmeasured = lines === null
   const lastText = lines?.last ?? source
-  const lead = leadRoomOf(lastText)
+  const lead = leadRoomOf(lastText, p)
   const isClosing = isClosingOn(m)
   const opensSession = opens !== undefined && !isWrapped
   const sourceEl = div()
