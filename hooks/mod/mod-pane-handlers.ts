@@ -24,13 +24,13 @@ import { selectStatusRow } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { paneState } from './mod-state'
 import { resume } from './mod-turns'
+import { untoldInView } from './mod-ui-loop'
 import { lookOf } from '../pane/palettes'
 import type { PaneHandlers } from '../pane/pane-context'
 import { fieldKey, focusKeys, type KeyAction, pressedBy, type PressVia } from '../pane/pane-keys'
 import { DESKTOP_OFFSET_ROUNDING, DOCKED_TAB_ROWS, INLINE_TAB_ROWS, REST_COUNT_ROWS } from '../pane/pane-sizes'
 import { noteStatusDrawn } from '../pane/pane-status-shown'
 import { desktopSpaceLines } from '../pane/pane-status-tops'
-import { choicesInView } from '../../core/view/choice-lines'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { rowKeyActions } from '../pane/row-key-actions'
@@ -188,7 +188,7 @@ export function noteStatusTop(p: {
 export function tellChoicesInView(m: Mod, surface: RenderSurface, inView: readonly string[]) {
   paneState.choicesInView.set(surface, inView)
   later(m, 0, async () => {
-    const events = choicesInView(await readUi(m), [...paneState.choicesInView.values()].flat())
+    const events = untoldInView(await readUi(m))
     if (events.length > 0) await m.sendUi(events)
   })
 }

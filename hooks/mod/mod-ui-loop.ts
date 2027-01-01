@@ -14,6 +14,7 @@ import { paneState } from './mod-state'
 import { applyUiEvents, hostFactsOf, isReadWake, undoStepAt, withPaneShown } from './mod-ui'
 import { openFields } from '../pane/pane-keys'
 import { choicesListed } from '../../core/runtime/session-presence'
+import { choicesInView } from '../../core/view/choice-lines'
 import type { SessionView } from '../../core/view/session-view'
 import { withTypedWords } from '../../core/view/typed-words'
 import type { TypedWords } from '../../types'
@@ -58,6 +59,9 @@ function inUiQueue<T>(work: () => Promise<T>): Promise<T> {
 /** The part of `ui` that a change to saves and redraws. `paneState` keeps the rest, which no look draws. */
 const savedPart = ({ listInput: _, choiceLines: __, ...saved }: UiState) => JSON.stringify(saved)
 
+/** What to tell the controller when the choices it counts as in view are not those the surfaces last drew in view. */
+export const untoldInView = (ui: UiState): UiEvent[] => choicesInView(ui, [...paneState.choicesInView.values()].flat())
+
 /**
  * Runs `events` through the shared controller on the drawn view, one batch at a time, saves its state, and runs its
  * commands. A press carries the rows and PR heads the pane last painted, which can be older than the saved session.
@@ -91,6 +95,9 @@ async function applyUi(
   typedChanged(m, drawn.ui, applied.ui, surface === 'desktop')
   scheduleUiWake(m, applied.ui, drawn.view, applied.nextWakeAt, drawn.now)
   for (const c of applied.commands) void runUiCommand(m, c, surface).catch(() => undefined)
+  // A draw can show a choice before the event that lists it, and listing one redraws nothing.
+  const untold = untoldInView(applied.ui)
+  if (untold.length > 0) void m.sendUi(untold).catch(() => undefined)
 
   return applied.commands
 }

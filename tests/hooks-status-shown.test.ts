@@ -173,6 +173,7 @@ for (const surface of ['terminal', 'desktop'] as const)
 type Surface = 'terminal' | 'desktop'
 
 const MOST_WRITES = 200
+const MINUTE_MS = 60_000
 
 const openLists = async (
   $: Engine,
@@ -224,6 +225,27 @@ const openLists = async (
     panes: mounted,
     writes: () => writes,
     settle: () => clock.settle(),
+    addWithSlowSave: async (what: string) => {
+      let release = () => {}
+      const held = new Promise<void>(resolve => (release = resolve))
+      w.storeSetHold = async (key, value) => {
+        if (key.startsWith('s:') && JSON.stringify(value).includes(what)) await held
+      }
+      w.statusReply = `DECIDED: ${what}`
+      await $.prompt.submit({ text: 'go on', wait: false, origin: { kind: 'composer' } })
+      const turn = $.turn.complete({
+        answer: 'Chosen.',
+        durationMs: 5,
+        isAborted: false,
+        turnId: 't2',
+        reason: 'answer',
+      })
+      await clock.settle()
+      w.storeSetHold = undefined
+      release()
+      await turn
+      await clock.settle()
+    },
     readAfter: async (ms: number) => {
       await clock.advance(ms)
       await clock.settle()
@@ -280,6 +302,14 @@ for (const surface of ['terminal', 'desktop'] as const)
     const read = await lists.readAfter(LOOK_MIN_MS)
     expect(read).toContain(`Choice ${DECIDED_KEPT} stays`)
     expect(read).not.toContain('Choice 1 stays')
+  })
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`a choice that joins an open list in the ${surface} pane counts as read, also when its save ends after the draw`, async ($, on) => {
+    const lists = await openLists($, on, [{ surface, bodyRows: 400 }])
+    await lists.readAfter(MINUTE_MS)
+    await lists.addWithSlowSave('Late choice stays')
+    expect(await lists.readAfter(LOOK_MIN_MS)).toContain('Late choice stays')
   })
 
 test('a pane whose app left the session no longer holds its choices in view', async ($, on) => {
