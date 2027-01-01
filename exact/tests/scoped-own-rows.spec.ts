@@ -45,7 +45,8 @@ async function onEveryProject(s: Session, id: string, last: LastAction, isReadOn
   const row = [...page.asks, ...page.findings].find(r => r.id.endsWith(id))
   if (!row) throw new Error('The page does not list ' + id)
 
-  return { row, buttons: row.shownActions, keys: new Set(row.shownActions.map(b => b.key)) }
+  const ownRow = [...asks, ...findings].find(r => r.id === id)
+  return { row, ownRow, buttons: row.shownActions, keys: new Set(row.shownActions.map(b => b.key)) }
 }
 
 const failed = { state: 'failed', reason: 'the chat is closed' } as const
@@ -67,6 +68,22 @@ test('a question whose answer was not sent offers Try again after its answers, a
   })
   const readOnly = await onEveryProject(s, question.id, last, true)
   expect(readOnly.buttons[row.options.length]).toMatchObject({ label: ROW_COPY.retry, disabled: true })
+})
+
+test('Try again stands at the same place on both pages, for every question and task', async () => {
+  const s = fixtureSession(now)
+  const withSteps = s.ledger.items.filter(i => i.kind === 'task' && i.helps.length > 0)
+  const [withResults] = withSteps
+  if (!withResults || withSteps.length < 2) throw new Error('The fixture has too few tasks with steps')
+  withResults.options = ['It works', 'It fails']
+  for (const item of s.ledger.items.filter(i => !i.prAsk)) {
+    const last: LastAction = { kind: 'talk', action: 'explain', text: 'Explain', at: now, delivery: failed }
+    const { row, ownRow } = await onEveryProject(s, item.id, last)
+    const untilRetry = (labels: string[] = []) => labels.slice(0, labels.indexOf(ROW_COPY.retry) + 1)
+    const expected = untilRetry(ownRow?.allActions.map(b => b.label))
+    expect(expected.at(-1)).toBe(ROW_COPY.retry)
+    expect(untilRetry(row.allActions.map(b => b.label))).toEqual(expected)
+  }
 })
 
 test('a finding whose Fix was not sent offers Try again first', async () => {

@@ -206,11 +206,12 @@ export function scopedAskButtons(
       ? [{ is: 'all-options', label: ROW_COPY.allOptions(options.length), emphasis: 'quiet', hotkey: null }]
       : []
   const isResults = scopedConnector(row, isAllShown) === 'results'
-  const choices = [...(isTask ? steps : []), ...answers, ...allOptions]
+  const results = isResults ? [...steps, ...answers, ...allOptions].map(b => ({ ...b, isResult: true })) : []
+  const plain = isTask ? [...steps, ...answers] : [...allOptions, ...steps]
   return [
-    ...(isResults ? choices.map(b => ({ ...b, isResult: true })) : choices),
+    ...(isTask ? results : answers),
     ...retryButtons(retry),
-    ...(isTask ? [] : steps),
+    ...(isResults ? [] : plain),
     ...answerPoints,
     {
       is: 'reply',
