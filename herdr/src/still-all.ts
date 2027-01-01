@@ -91,11 +91,20 @@ const stepsOf = (session: RowSession | undefined, id: string): string => {
 const rowsOut = (sessions: ReadonlyMap<SessionKey, RowSession>): ReadonlySet<string> =>
   new Set([...sessions].flatMap(([key, { queue }]) => queue.outs.map(o => `scoped:${key}/${o.rowId}`)))
 
-/** The button for a notice that came or changed since the page was arranged, or null. */
+/** Whether notice `b` names only sessions that `shown`, the same notice on the page, names too, and fewer of them. */
+const namesFewer = (b: PageBanner, shown: PageBanner): boolean =>
+  b.sessionKeys.length < shown.sessionKeys.length && b.sessionKeys.every(key => shown.sessionKeys.includes(key))
+
+/**
+ * The button for a notice that came or changed since the page was arranged, or null. A notice that only lost sessions
+ * says nothing new.
+ */
 function newNoticeOf(shown: readonly PageBanner[], live: readonly PageBanner[]): NewRowsButton | null {
-  const textOf = (b: PageBanner) => JSON.stringify([b.id, b.lead, b.body])
-  const texts = new Set(shown.map(textOf))
-  const [first] = bannerBlocks(live.filter(b => !texts.has(textOf(b))))
+  const isNew = (b: PageBanner) => {
+    const last = shown.find(s => s.id === b.id)
+    return last === undefined || ((b.lead !== last.lead || b.body !== last.body) && !namesFewer(b, last))
+  }
+  const [first] = bannerBlocks(live.filter(isNew))
 
   return first
     ? { firstId: first.id, afterId: null, button: button(NEW_ROWS_ID, 'New notice', 'normal'), isRow: false }

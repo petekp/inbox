@@ -1,4 +1,5 @@
 import type { Precondition } from '../../core/domain/preconditions'
+import { summaryAgeAt } from '../../core/view/feedback'
 import { ROW_COPY } from '../../core/view/rows'
 import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
@@ -91,7 +92,7 @@ export function askGroupBlocks(
       actions: o.actions,
       entry,
       opens: row.sessionKey,
-      age: o.clock.ageOf(row.ask.at),
+      age: o.clock.ageOf(summaryAgeAt(row.ask)),
       context: row.goal,
       group,
     })

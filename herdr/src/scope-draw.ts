@@ -128,10 +128,13 @@ function drawPageRows(
     rowsOnTab.length > 0 ||
     under?.isMissingSome === true ||
     (under?.page.unreadSessions ?? 0) > 0
-  const isKeptOnly = projectsUse === 'kept' || mayRunsHaveRows
+  const isUnderMessage = projectsUse === 'under-message'
+  const isKeptOnly = projectsUse !== 'all' || mayRunsHaveRows
+  const isEveryRowKept = isUnderMessage && last.isUnderMessage
   const isUsed = (r: ListedRow) => r.id === selectedKey || r.id === inputs.typing || isSettling(inputs, r)
   const inUse = new Set(last.rows.filter(isUsed).map(r => r.id))
-  const isNoneKept = isKeptOnly && (last.tab !== tab || inUse.size === 0)
+  const kept = isEveryRowKept ? new Set(last.rows.map(r => r.id)) : inUse
+  const isNoneKept = isKeptOnly && ((last.tab !== tab && !isEveryRowKept) || kept.size === 0)
   if (projectsUse === 'none' || isNoneKept) return runs
   const { collapsedRows = new Set(), optionsShown = new Set(), typing = null, drafts } = screen
   const { pressErrors = new Map(), localResults = new Map(), namedBy } = screen
@@ -139,7 +142,20 @@ function drawPageRows(
   const { actions, replyTargets } = runs
   const isReading = firstReadsUntil !== null && clock.of(now => now < firstReadsUntil)
   const projects = drawProjectList(
-    { view: every(), pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway, listUse, icons },
+    {
+      view: every(),
+      pageKey,
+      tab,
+      last,
+      isOpening,
+      isReading,
+      inUse,
+      keptOnly: isKeptOnly ? kept : null,
+      isUnderMessage,
+      putAway,
+      listUse,
+      icons,
+    },
     { ui, actions, replyTargets, lookup, clock },
   )
   const isCursorOnOne = selectedKey !== null && projects.drawn.stops.includes(selectedKey)

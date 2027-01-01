@@ -83,8 +83,10 @@ export function tabRowsOf(
   const { tab } = ui
   const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), ownRow: ownRowByItself({ ui, view }), hasRuns }
   if (isTabEmpty(page, view, tab, now)) return { ...at, projectsUse: 'all' }
+  const isListKept = last.rows.length > 0 && (last.tab === tab || (view === null && last.isUnderMessage))
+  if (!isListKept) return { ...at, projectsUse: 'none' }
 
-  return { ...at, projectsUse: last.tab === tab && last.rows.length > 0 ? 'kept' : 'none' }
+  return { ...at, projectsUse: view === null ? 'under-message' : 'kept' }
 }
 
 /** The list that has block or button `id`, or null for one of the page's own. */

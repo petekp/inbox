@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T16:45:05.613Z. 1474946 characters follow.
+// Built at 2027-01-01T17:19:12.892Z. 1475939 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -5001,6 +5001,7 @@ function hasAge(f) {
 function rowAgeAt(last, arrivedAt) {
   return last && hasAge(last) ? last.at : arrivedAt;
 }
+var summaryAgeAt = (row) => row.feedback?.at ?? row.at;
 function isPressOut(f) {
   return f?.is === "working" || f?.is === "sending" || f?.is === "queued" || f?.is === "unconfirmed" || f?.is === "local" && f.result.state === "pending";
 }
@@ -13788,6 +13789,7 @@ var delegateRef = (name) => `herdr:${name}`;
 
 // ../core/remote/herdr-labels.ts
 var SESSION_LABEL = "inbox.session";
+var ownPlaceOf = (labels) => labels?.["herdr.tab"] ? labels.where : undefined;
 function agentsPerTab(terminals, runsAgent) {
   const counts = new Map;
   for (const t of terminals) {
@@ -15657,7 +15659,7 @@ function undoTarget({ row, state, undoWhen }, o) {
 function scopedSettledBlock({ key, sessionKey, shortName }, settled, { ui, actions, lookup, clock }, place = {}) {
   const id = `scoped:${key}`;
   const undoId = `${key} undo`;
-  const age = clock.ageOf(settled.row.at ?? 0);
+  const age = clock.ageOf(settled.row.openAgeAt ?? 0);
   const block = settledRowBlock(settled.row, settled.state, { id, undoId, age });
   const error = rowFeedbackOf(id, settled.row.id, lookup(sessionKey), ui.pressErrors);
   if (block.buttons.some((b) => !b.isOut))
@@ -15830,7 +15832,7 @@ function askGroupBlocks(groups, o, {
       actions: o.actions,
       entry,
       opens: row.sessionKey,
-      age: o.clock.ageOf(row.ask.at),
+      age: o.clock.ageOf(summaryAgeAt(row.ask)),
       context: row.goal,
       group
     });
@@ -15944,7 +15946,7 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
     depth: 0,
     mark: { text: mark, tone, isRunning: false },
     title: row.finding.title,
-    age: clock.ageOf(row.finding.at),
+    age: clock.ageOf(summaryAgeAt(row.finding)),
     opens: row.sessionKey,
     feedback: rowFeedbackOf(blockId, row.finding.id, entry, ui.pressErrors, undefined, row.finding.feedback),
     settled: null,
@@ -17073,7 +17075,7 @@ function drawCoordinatorRows(o, rootKey, tab) {
       actions,
       entry,
       opens: row.sessionKey,
-      age: clock.ageOf(row.ask.at),
+      age: clock.ageOf(summaryAgeAt(row.ask)),
       context: row.goal
     });
   };
@@ -17110,8 +17112,8 @@ function drawCoordinatorRows(o, rootKey, tab) {
   const under = {
     selectedKey: selected,
     times: [
-      ...tab === "needsYou" ? openRows([...page.stops, ...page.questions, ...page.tasks, ...page.prAsks]).map((r) => r.ask.at) : [],
-      ...tab === "findings" ? openRows([...page.issues, ...page.opportunities]).map((r) => r.finding.at) : []
+      ...tab === "needsYou" ? openRows([...page.stops, ...page.questions, ...page.tasks, ...page.prAsks]).map((r) => summaryAgeAt(r.ask)) : [],
+      ...tab === "findings" ? openRows([...page.issues, ...page.opportunities]).map((r) => summaryAgeAt(r.finding)) : []
     ],
     rowIdsByTab,
     ids: new Set(blocks.flatMap(idsIn)),
@@ -17872,7 +17874,14 @@ function iconOf({ space, letter, name, label }, { hasSidebar, pictures, colors }
 }
 
 // src/draw-project-list.ts
-var NO_PROJECTS = { tab: null, projects: [], isHeld: false, rows: [], stops: [] };
+var NO_PROJECTS = {
+  tab: null,
+  projects: [],
+  isHeld: false,
+  rows: [],
+  stops: [],
+  isUnderMessage: false
+};
 function listUseOf(listInput, { projects }, now) {
   const quietAt = (listInput?.last ?? -Infinity) + FOLD_QUIET_MS;
   return { quietAt: projects.length > 0 && now < quietAt ? quietAt : null, holdsLeft: projects.some((p) => p.hasLeft) };
@@ -17969,7 +17978,8 @@ function listedBlock(project, block, icons) {
   };
 }
 function drawProjectList(o, rows) {
-  const { view, pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway, listUse, icons } = o;
+  const { view, pageKey, tab, last, isOpening, isReading, inUse, keptOnly, isUnderMessage, putAway, listUse, icons } = o;
+  const isKeptOnly = keptOnly !== null;
   const away = putAway.rows;
   const isSorting = isOpening || isReading;
   const spaces = new Map(view.terminals.flatMap((t) => t.sessionKey && t.space ? [[t.sessionKey, t.space]] : []));
@@ -17982,8 +17992,7 @@ function drawProjectList(o, rows) {
     spaceOf: (key) => spaces.get(key) ?? null
   });
   const isStill = (p) => p.isUnread || p.hasLeft;
-  const isStillUsed = (p) => !isStill(p) && inUse.has(p.row.id);
-  const projects = isKeptOnly ? list.projects.filter(isStillUsed) : list.projects;
+  const projects = keptOnly ? list.projects.filter((p) => !isStill(p) && keptOnly.has(p.row.id)) : list.projects;
   const blocks = projects.map((p) => listedBlock(p, isStill(p) ? stillBlock(p) : rowOf(p, pageKey, putAway, rows), icons));
   const waiting = projects.map(({ row }) => ({ id: row.id, sessionKey: sessionOf(row) }));
   return {
@@ -17997,7 +18006,8 @@ function drawProjectList(o, rows) {
       projects: isKeptOnly ? last.projects : list.projects,
       isHeld: isKeptOnly ? last.isHeld : !isReading,
       rows: waiting,
-      stops: blocks.filter(isKeyStop).map((b) => b.id)
+      stops: blocks.filter(isKeyStop).map((b) => b.id),
+      isUnderMessage
     }
   };
 }
@@ -22945,7 +22955,10 @@ function tabRowsOf(page, view, hasRuns, last, now) {
   const at = { tab, hasOwnRow: hasOwnRow({ ui, view }), ownRow: ownRowByItself({ ui, view }), hasRuns };
   if (isTabEmpty(page, view, tab, now))
     return { ...at, projectsUse: "all" };
-  return { ...at, projectsUse: last.tab === tab && last.rows.length > 0 ? "kept" : "none" };
+  const isListKept = last.rows.length > 0 && (last.tab === tab || view === null && last.isUnderMessage);
+  if (!isListKept)
+    return { ...at, projectsUse: "none" };
+  return { ...at, projectsUse: view === null ? "under-message" : "kept" };
 }
 var listOf = ({ all, runs }, id) => all ?? (runs?.ids.has(id) ? runs : null);
 function clickOwnTitle({ page, runs }, { id, isOpen, isAll }, cx) {
@@ -23898,7 +23911,8 @@ function toSummaryRowFeedback(row, view, s, now) {
     text: cutStatusText(feedbackText(f, "herdr", row.otherMachine?.name ?? null)),
     tone: feedbackTone(f),
     ...isExplaining ? { isExplaining: true } : {},
-    ...explained ? { explained: true } : {}
+    ...explained ? { explained: true } : {},
+    ...hasAge(f) ? { at: f.at } : {}
   };
 }
 var MAX_OPTION_NOTE = 400;
@@ -31036,7 +31050,7 @@ class HerdrProvider {
       const name = herdrSessionTitle({
         explicitTitle: t.labels?.["inbox.title"],
         tabName: t.tabName,
-        where: t.labels?.["where"],
+        where: ownPlaceOf(t.labels),
         title: t.title,
         name: t.name,
         programName: t.program?.name,
@@ -31573,7 +31587,7 @@ function rowBlock2(r, g, o) {
     actions: o.actions,
     entry,
     opens: row.sessionKey,
-    age: o.clock.ageOf(row.ask.at),
+    age: o.clock.ageOf(summaryAgeAt(row.ask)),
     card: { source: under, isOwn: row.sessionKey === g.sessionKey },
     context: null
   });
@@ -31697,10 +31711,13 @@ var stepsOf3 = (session, id) => {
   return JSON.stringify(steps.map((a) => [a.press, a.label, a.emphasis, a.kind]));
 };
 var rowsOut = (sessions) => new Set([...sessions].flatMap(([key, { queue }]) => queue.outs.map((o) => `scoped:${key}/${o.rowId}`)));
+var namesFewer = (b, shown) => b.sessionKeys.length < shown.sessionKeys.length && b.sessionKeys.every((key) => shown.sessionKeys.includes(key));
 function newNoticeOf(shown, live) {
-  const textOf = (b) => JSON.stringify([b.id, b.lead, b.body]);
-  const texts = new Set(shown.map(textOf));
-  const [first] = bannerBlocks(live.filter((b) => !texts.has(textOf(b))));
+  const isNew = (b) => {
+    const last = shown.find((s) => s.id === b.id);
+    return last === undefined || (b.lead !== last.lead || b.body !== last.body) && !namesFewer(b, last);
+  };
+  const [first] = bannerBlocks(live.filter(isNew));
   return first ? { firstId: first.id, afterId: null, button: button(NEW_ROWS_ID, "New notice", "normal"), isRow: false } : null;
 }
 function arrangedPage(o) {
@@ -31984,10 +32001,13 @@ function drawPageRows(screen, pageKey, inputs, every) {
   const { under } = runs;
   const rowsOnTab = tab === "prs" ? under?.prs ?? [] : [...tab === "needsYou" ? under?.top ?? [] : [], ...Object.values(under?.groups ?? {}).flat()];
   const mayRunsHaveRows = hasRuns && tab === "overview" || rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.page.unreadSessions ?? 0) > 0;
-  const isKeptOnly = projectsUse === "kept" || mayRunsHaveRows;
+  const isUnderMessage = projectsUse === "under-message";
+  const isKeptOnly = projectsUse !== "all" || mayRunsHaveRows;
+  const isEveryRowKept = isUnderMessage && last.isUnderMessage;
   const isUsed = (r) => r.id === selectedKey || r.id === inputs.typing || isSettling(inputs, r);
   const inUse = new Set(last.rows.filter(isUsed).map((r) => r.id));
-  const isNoneKept = isKeptOnly && (last.tab !== tab || inUse.size === 0);
+  const kept = isEveryRowKept ? new Set(last.rows.map((r) => r.id)) : inUse;
+  const isNoneKept = isKeptOnly && (last.tab !== tab && !isEveryRowKept || kept.size === 0);
   if (projectsUse === "none" || isNoneKept)
     return runs;
   const { collapsedRows = new Set, optionsShown = new Set, typing = null, drafts } = screen;
@@ -31995,7 +32015,20 @@ function drawPageRows(screen, pageKey, inputs, every) {
   const ui = { selectedKey, collapsedRows, optionsShown, pressErrors, localResults, typing, drafts, namedBy };
   const { actions, replyTargets } = runs;
   const isReading = firstReadsUntil !== null && clock.of((now) => now < firstReadsUntil);
-  const projects = drawProjectList({ view: every(), pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway, listUse, icons }, { ui, actions, replyTargets, lookup, clock });
+  const projects = drawProjectList({
+    view: every(),
+    pageKey,
+    tab,
+    last,
+    isOpening,
+    isReading,
+    inUse,
+    keptOnly: isKeptOnly ? kept : null,
+    isUnderMessage,
+    putAway,
+    listUse,
+    icons
+  }, { ui, actions, replyTargets, lookup, clock });
   const isCursorOnOne = selectedKey !== null && projects.drawn.stops.includes(selectedKey);
   return {
     ...runs,
@@ -35343,10 +35376,11 @@ class Inbox extends View2 {
     return this.input.rowId !== typing || this.input.owner !== fieldOwner;
   }
   isOnScreen() {
+    if (herdrWindow() === null)
+      return false;
     if (this.ownTab.isOverlay)
       return isTabInFront(this.pane, panes(), spaces(), this.tab);
-    const win = herdrWindow();
-    return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab);
+    return isPaneShown(this.pane, panes(), spaces(), { active: true }, this.tab);
   }
   checkTab(cx) {
     this.steps.startHanded(cx);
