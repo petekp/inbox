@@ -2,7 +2,6 @@ import type { Run } from '../../core/domain/gh'
 import { joinPath } from '../../core/domain/local-paths'
 import { svgSize } from '../../core/domain/point-pictures'
 import { EDGE_SIDE, edgeColor } from './picture-edge'
-import { hashOf } from './text-hash'
 
 type PictureSize = { width: number; height: number }
 
@@ -60,6 +59,14 @@ export function describedSize(text: string): PictureSize | null {
   const size = { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) }
 
   return size.width > 0 && size.height > 0 ? size : null
+}
+
+/** A short name for `text`, so pictures of one name in two folders, or on two machines, get two copies. */
+function hashOf(text: string): string {
+  let hash = 5381
+  for (const char of text) hash = (Math.imul(hash, 33) + (char.codePointAt(0) ?? 0)) >>> 0
+
+  return hash.toString(36)
 }
 
 const nameOf = (path: string): string => path.split('/').at(-1) ?? ''

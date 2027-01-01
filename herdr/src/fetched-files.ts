@@ -16,14 +16,16 @@ import {
   startArgv,
   tidyArgv,
 } from './fetched-scripts'
-import { hashOf } from './text-hash'
 
 const MB = 1024 * 1024
 /** The largest file a press fetches. */
 const MOST_FILE_BYTES = 100 * MB
-/** The most a page and the files it loads may take together, and how many files it may bring. */
-const MOST_PAGE_BYTES = 200 * MB
-const MOST_BESIDE = 200
+/** The most one press brings: a page with the files it loads, and the previews it shows with theirs. */
+const MOST_PRESS_BYTES = 200 * MB
+const MOST_PRESS_FILES = 200
+/** How many names one call asks the machine for, since a command may only be so long. */
+const MOST_ASKED = 100
+const LONGEST_PLACE = 1000
 /** How much one call brings. Herdr cuts what a command prints at 8 MB, and a call must end in time on a slow network. */
 const PART_BYTES = 4 * MB
 const MOST_IN_PART = 50
@@ -51,6 +53,9 @@ export type Wanted = {
   shows: readonly string[]
   stillRunning: (withinMs: number) => void
 }
+
+/** A press being fetched, and the bytes and files it may still bring. */
+type Press = Wanted & { room: { bytes: number; files: number } }
 
 /** The copy on this computer, by its full path, or why there is none. */
 export type Fetched = { path: string } | { why: string }
@@ -100,6 +105,20 @@ function foundFile(value: unknown): FoundFile | null {
 
 const isPlainName = (name: string) => name !== '' && name !== '.' && name !== '..' && !/[/\0]/.test(name)
 
+/** A path the machine gave, as one line of a row. */
+const placeText = (path: string) => path.replace(/\p{Cc}+/gu, ' ').slice(0, LONGEST_PLACE)
+
+/** Takes the room `file` needs from what the press has left, or gives false when it does not fit. */
+function takesRoom({ room }: Press, file: FoundFile): boolean {
+  const hasRoom = file.size <= MOST_FILE_BYTES && file.size <= room.bytes && room.files > 0
+  if (hasRoom) {
+    room.bytes -= file.size
+    room.files -= 1
+  }
+
+  return hasRoom
+}
+
 const megabytes = (bytes: number) => `${Math.ceil(bytes / MB)} MB`
 
 /** Cuts `files` into parts of one call each: a file's name, its state, where the part starts and its length. */
@@ -136,7 +155,8 @@ export class FetchedFiles {
   }
 
   /** Brings the file a press opens, and gives its copy. */
-  async fetch(wanted: Wanted): Promise<Fetched> {
+  async fetch(asked: Wanted): Promise<Fetched> {
+    const wanted = { ...asked, room: { bytes: MOST_PRESS_BYTES, files: MOST_PRESS_FILES } }
     try {
       wanted.stillRunning(LOCAL_MS)
       await this.tidy()
@@ -166,23 +186,22 @@ export class FetchedFiles {
    * Brings the file at `path` into a folder in `store` and, for a page, what it loads from beside it. A comparison page
    * loads only its previews.
    */
-  private async copied(wanted: Wanted, path: string, store = this.store()): Promise<Copied> {
+  private async copied(wanted: Press, path: string, store = this.store()): Promise<Copied> {
     const found = await this.find(wanted, path)
     const from = [wanted.machine, found.folder.path, found.name].join('\n')
-    const folder = joinPath(store, hashOf(from))
-    const copy = await this.started(folder, from)
+    if (!takesRoom(wanted, found)) throw new NotFetched('it is more than one press fetches')
+    const copy = await this.started(store, from)
     try {
       await this.take(wanted, copy, found.folder, [found])
       const main = this.localPath(copy, found.name)
       const comparison = isPage(found.name) ? await this.comparisonOf(main) : null
       if (isPage(found.name) && comparison === null) await this.takeBeside(wanted, copy, found)
-      const states = { from, files: Object.fromEntries(copy.taken) }
-      const fresh = [...copy.taken].flatMap(([name, state]) => (copy.held.get(name) === state ? [] : [name]))
+      const states = JSON.stringify(Object.fromEntries(copy.taken))
       wanted.stillRunning(LOCAL_MS)
       const isDownload = isShownInFinderByType(found.name)
-      await this.done(placeArgv(copy.fresh, folder, JSON.stringify(states), isDownload, fresh))
+      await this.done(placeArgv(copy.fresh, copy.folder, states, isDownload, [...copy.taken.keys()]))
 
-      return { folder, name: found.name, comparison }
+      return { folder: copy.folder, name: found.name, comparison }
     } finally {
       await this.run(dropArgv(copy.fresh))
     }
@@ -194,7 +213,9 @@ export class FetchedFiles {
     const printed = recordOf(await this.ask(wanted, FIND_AGENT_FILE, [path, wanted.projectFolder ?? '']))
     const { kind, refused, folder, number } = printed
     const isFull = path.startsWith('/') || path.startsWith('~/') || wanted.projectFolder === null
-    const at = isText(printed.path) ? printed.path : isFull ? path : joinPath(wanted.projectFolder ?? '', path)
+    const at = placeText(
+      isText(printed.path) ? printed.path : isFull ? path : joinPath(wanted.projectFolder ?? '', path),
+    )
     if (refused === 'linked-out')
       throw new NotFetched(`it is a link to a file outside its folder, on ${machine} at ${at}`)
     if (refused === 'gone') throw new NotFetched(`it no longer exists on ${machine}`)
@@ -228,14 +249,12 @@ export class FetchedFiles {
     throw this.unread(machine)
   }
 
-  /** Starts a fetch into the copy in `folder`, whose files came from `from` when they are of use. */
-  private async started(folder: string, from: string): Promise<Copy> {
-    const [fresh = '', states = '', ...unchanged] = (await this.done(startArgv(folder))).split('\n')
-    if (!fresh.startsWith(folder)) throw new Error('no folder for the fetch')
-    const saved = recordOf(parsed(states))
-    const files = saved.from === from ? recordOf(saved.files) : {}
+  /** Starts a fetch into the copy in `store` of what `from` names. */
+  private async started(store: string, from: string): Promise<Copy> {
+    const [folder = '', fresh = '', states = '', ...unchanged] = (await this.done(startArgv(store, from))).split('\n')
+    if (!fresh.startsWith(joinPath(folder, 'new.'))) throw new Error('no folder for the fetch')
     const names = new Set(unchanged.map(name => name.replace(/^\.\//, '')))
-    const held = Object.entries(files).flatMap(([name, state]) =>
+    const held = Object.entries(recordOf(parsed(states))).flatMap(([name, state]) =>
       names.has(name) && isText(state) ? [[name, state] as const] : [],
     )
 
@@ -284,35 +303,33 @@ export class FetchedFiles {
   }
 
   /** Brings the files that the page `page` and its style files name, while they fit. One that is not there is left out. */
-  private async takeBeside(wanted: Wanted, copy: Copy, page: Found): Promise<void> {
+  private async takeBeside(wanted: Press, copy: Copy, page: Found): Promise<void> {
     const seen = new Set<string>()
-    let bytes = page.size
-    let count = 0
     let due = await this.namesIn(copy, page.name)
     while (due.length > 0) {
       for (const name of due) seen.add(name)
-      const asked = new Set(due)
-      const answer = await this.ask(wanted, FIND_BESIDE, [page.folder.path, page.folder.number, JSON.stringify(due)])
-      const fitting = (Array.isArray(answer) ? answer : []).flatMap(value => {
-        const file = foundFile(value)
-        const isTaken =
-          file !== null &&
-          asked.delete(file.name) &&
-          file.size <= MOST_FILE_BYTES &&
-          bytes + file.size <= MOST_PAGE_BYTES &&
-          count < MOST_BESIDE
-        if (!isTaken) return []
-        bytes += file.size
-        count += 1
-
-        return [file]
-      })
+      const fitting = (await this.besideFiles(wanted, page.folder, due)).filter(file => takesRoom(wanted, file))
       await this.take(wanted, copy, page.folder, fitting)
       const named: string[] = []
       for (const { name } of fitting)
         if (name.toLowerCase().endsWith('.css')) named.push(...(await this.namesIn(copy, name)))
       due = [...new Set(named)].filter(name => !seen.has(name))
     }
+  }
+
+  /** The files of `names` that the machine has in `folder`, each once. */
+  private async besideFiles(wanted: Press, folder: Folder, names: readonly string[]): Promise<FoundFile[]> {
+    const files: FoundFile[] = []
+    for (let i = 0; i < names.length; i += MOST_ASKED) {
+      const asked = new Set(names.slice(i, i + MOST_ASKED))
+      const answer = await this.ask(wanted, FIND_BESIDE, [folder.path, folder.number, JSON.stringify([...asked])])
+      for (const value of Array.isArray(answer) ? answer : []) {
+        const file = foundFile(value)
+        if (file !== null && asked.delete(file.name)) files.push(file)
+      }
+    }
+
+    return files
   }
 
   private async namesIn(copy: Copy, name: string): Promise<string[]> {
@@ -343,7 +360,7 @@ export class FetchedFiles {
    * page, since Safari shows a local page no file from outside its folder.
    */
   private async withPreviews(
-    wanted: Wanted,
+    wanted: Press,
     page: Copied,
     { data, at }: NonNullable<Copied['comparison']>,
   ): Promise<string> {
@@ -353,7 +370,7 @@ export class FetchedFiles {
       return isText(preview) && preview.startsWith('/') ? [preview] : []
     })
     const due = [...new Set(shown)].filter(p => wanted.shows.includes(p) && (isPage(p) || isPicture(p)))
-    const copies = new Map<string, string>()
+    const copies = new Map<string, Copied>()
     const shownIn = joinPath(page.folder, 'shown')
     for (let i = 0; i < due.length; i += PREVIEWS_AT_ONCE) {
       const group = due.slice(i, i + PREVIEWS_AT_ONCE)
@@ -363,7 +380,7 @@ export class FetchedFiles {
             if (e instanceof NotFetched && !e.isLost) return null
             throw e
           })
-          if (copy !== null) copies.set(path, pathOf(copy))
+          if (copy !== null) copies.set(path, copy)
         }),
       )
     }
@@ -372,13 +389,14 @@ export class FetchedFiles {
       if (!isText(preview) || !preview.startsWith('/')) return choice
       const copy = copies.get(preview)
 
-      return copy === undefined ? { ...rest, elsewhere: preview } : { ...rest, preview: copy }
+      return copy === undefined ? { ...rest, elsewhere: preview } : { ...rest, preview: pathOf(copy) }
     })
     this.fetches += 1
     const text = joinPath(page.folder, `data-${Date.now()}-${this.fetches}`)
     await this.io.write(text, JSON.stringify({ ...data, choices }))
     const to = joinPath(shownIn, page.name)
-    await this.done(redrawArgv(pathOf(page), at, text, to)).finally(() => this.run(dropArgv(text)))
+    const folders = [...copies.values()].map(copy => copy.folder)
+    await this.done(redrawArgv(pathOf(page), at, text, to, folders)).finally(() => this.run(dropArgv(text)))
 
     return to
   }

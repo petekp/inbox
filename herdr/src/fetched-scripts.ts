@@ -14,7 +14,7 @@ const MOST_KB = 500 * 1024
  * Makes the folder $1 for this user alone. Drops the copies in it that no press used for a day, then the ones used longest
  * ago until the rest take no more than $2 kilobytes. A press makes a folder in its copy's folder, which dates it.
  */
-const TIDY = `umask 077; mkdir -p "$1" && chmod 700 "$1" && cd "$1" || exit 1
+const TIDY = `umask 077; [ ! -L "$1" ] && mkdir -p "$1" && chmod 700 "$1" && cd "$1" || exit 1
 find . -mindepth 1 -maxdepth 1 -type d -mmin +${STALE_MINUTES} -exec rm -rf {} +
 total=0
 for copy in $(ls -t); do
@@ -23,12 +23,13 @@ for copy in $(ls -t); do
 done`
 
 /**
- * Makes a folder for one fetch in the copy's folder $1 and prints its path. Prints the saved states of the copy's files
- * below it, then the files nothing has changed here since.
+ * Makes a folder in the folder $1 for the copy of what $2 names, and one in it for this fetch. Prints both paths, then the
+ * saved states of the copy's files, then the files nothing has changed here since.
  */
-const START = `umask 077; mkdir -p "$1/files" && mktemp -d "$1/new.XXXXXX" || exit 1
-[ -f "$1/states.json" ] || exit 0
-cat "$1/states.json" && echo && cd "$1/files" && find . -type f ! -newer ../states.json`
+const START = `umask 077; name=$(printf %s "$2" | shasum -a 256 | cut -c 1-32); [ -n "$name" ] || exit 1
+copy=$1/$name; mkdir -p "$copy/files" && echo "$copy" && mktemp -d "$copy/new.XXXXXX" || exit 1
+[ -f "$copy/states.json" ] || exit 0
+cat "$copy/states.json" && echo && cd "$copy/files" && find . -type f ! -newer ../states.json`
 
 /** Adds what the Python $4 prints on the machine $1 to the file $3, within $2 seconds, and prints that file's size. */
 const FETCH = `umask 077; machine=$1; seconds=$2; all=$3; shift 3
@@ -47,15 +48,21 @@ done
 rm -f "$all"`
 
 /**
- * Moves the files named after $4 from the fetch's folder $1 into the copy's folder $2, for reading only, and saves the
- * states $3. With $4 set, macOS treats each as a download, so it asks before anything in it runs.
+ * Moves the files named after $4 that the fetch's folder $1 holds into the copy's folder $2, for reading only, drops the
+ * copy's files that are not named, and saves the states $3. With $4 set, macOS treats each as a download, so it asks
+ * before anything in it runs.
  */
-const PLACE = `umask 077; from=$1; copy=$2; states=$3; download=$4; shift 4
+const PLACE = `umask 077; from=$1; copy=$2; states=$3; download=$4; keep=; shift 4
 for name in "$@"; do
-  file=$from/files/$name
-  [ -z "$download" ] || xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Inbox;" "$file" || exit 1
-  chmod 400 "$file" && mkdir -p "$(dirname "$copy/files/$name")" && mv -f "$file" "$copy/files/$name" || exit 1
+  file=$from/files/$name; to=$copy/files/$name
+  if [ -e "$file" ]; then
+    [ -z "$download" ] || xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Inbox;" "$file" || exit 1
+    chmod 400 "$file" && mkdir -p "$(dirname "$to")" && mv -f "$file" "$to" || exit 1
+  fi
+  number=$(stat -f %i "$to") || exit 1
+  keep="$keep ! -inum $number"
 done
+find "$copy/files" -type f $keep -delete || exit 1
 printf %s "$states" > "$from/states.json" && mv -f "$from/states.json" "$copy/states.json"`
 
 /** Prints each text in the page or style file $1 that ends as a file's name does, back to a quote or bracket. */
@@ -79,12 +86,21 @@ $at += length($marker);
 exit 1 if length($text) - $at > $most;
 print $at, "\\n", substr($text, $at);`
 
-/** Writes the first $2 bytes of the page $1 and then the data in $3 to the page $4, for reading only. */
-const REDRAW = `umask 077; mkdir -p "$(dirname "$4")" && { head -c "$2" "$1" && cat "$3"; } > "$3.html" &&
-chmod 400 "$3.html" && mv -f "$3.html" "$4"`
+/**
+ * Writes the first $2 bytes of the page $1 and then the data in $3 to the page $4, for reading only. Drops what is beside
+ * it, other than the folders after $4.
+ */
+const REDRAW = `umask 077; page=$4; beside=$(dirname "$4"); keep=
+mkdir -p "$beside" && { head -c "$2" "$1" && cat "$3"; } > "$3.html" && chmod 400 "$3.html" && mv -f "$3.html" "$page" || exit 1
+shift 4
+for name in "$page" "$@"; do
+  number=$(stat -f %i "$name") || exit 1
+  keep="$keep ! -inum $number"
+done
+find "$beside" -mindepth 1 -maxdepth 1 $keep -exec rm -rf {} +`
 
 export const tidyArgv = (store: string) => script(TIDY, [store, MOST_KB])
-export const startArgv = (copy: string) => script(START, [copy])
+export const startArgv = (store: string, from: string) => script(START, [store, from])
 export const fetchArgv = (machine: string, seconds: number, all: string, python: string, args: string[]) =>
   script(FETCH, [machine, seconds, all, python, ...args])
 export const splitArgv = (all: string, into: string, files: readonly { name: string; start: number; size: number }[]) =>
@@ -93,8 +109,8 @@ export const placeArgv = (from: string, copy: string, states: string, isDownload
   script(PLACE, [from, copy, states, isDownload ? 'yes' : '', ...names])
 export const namesArgv = (path: string) => perl(NAMES, [path, BESIDE_ENDINGS.join('|'), MOST_NAMES])
 export const comparisonArgv = (path: string) => perl(COMPARISON, [path, COMPARISON_MARKER, 2 * MOST_COMPARISON_BYTES])
-export const redrawArgv = (page: string, head: number, data: string, to: string) =>
-  script(REDRAW, [page, head, data, to])
+export const redrawArgv = (page: string, head: number, data: string, to: string, shown: readonly string[]) =>
+  script(REDRAW, [page, head, data, to, ...shown])
 export const dropArgv = (folder: string) => ['rm', '-rf', folder]
 
 function perl(text: string, args: (string | number)[]): string[] {

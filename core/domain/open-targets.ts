@@ -67,11 +67,13 @@ function openCommands(found: Found): { argv: string[]; fallback: string[] | null
 /** The types that install, start or set up something when they open. */
 const PROGRAM_TYPES = types(`
   app action workflow command tool terminal dmg iso pkg mpkg scpt scptd applescript jar jnlp exe msi com scr deb rpm apk ipa
-  appimage run mobileconfig shortcut webloc inetloc fileloc url desktop kext prefpane saver plugin qlgenerator
+  appimage run mobileconfig provisionprofile shortcut kext prefpane saver plugin qlgenerator osax definition caction wflow
+  webloc inetloc fileloc vncloc afploc ftploc mailloc newsloc atloc webbookmark url desktop
+  img cdr toast udif sparseimage sparsebundle mcpb dxt safariextz class pyc dylib
 `)
 
 /** Whether a file of this name is a program, or starts one when it opens, whatever its mode says. */
-export const isProgramType = (path: string): boolean => PROGRAM_TYPES.has(typeOf(path) ?? '')
+export const isProgramType = (path: string): boolean => PROGRAM_TYPES.has(typeOf(path.replace(/[\s.]+$/, '')) ?? '')
 
 /** Whether `openTarget` only shows a plain file of this name in Finder. */
 export const isShownInFinderByType = (path: string): boolean => openerOf({ path, kind: 'file' }) === 'finder'

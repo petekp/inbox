@@ -153,6 +153,20 @@ test('a page brings the files it and its styles name beside it, and nothing else
   expect(await readFile(join(dirname(copy), 'img/back.png'), 'utf8')).toBe('back')
 })
 
+test('a page built again with new names keeps only the files it names now', async () => {
+  await putThere('site/chart-1.png', 'one')
+  await putThere('site/chart-2.png', 'two')
+  await putThere('site/logo.png', 'logo')
+  await copyOf(await putThere('site/index.html', '<img src="chart-1.png"><img src="logo.png">'))
+  const copy = await copyOf(await putThere('site/index.html', '<img src="chart-2.png"><img src="logo.png">'))
+  expect((await readdir(dirname(copy))).sort()).toEqual(['chart-2.png', 'index.html', 'logo.png'])
+})
+
+test('files of one name from two folders have a copy each', async () => {
+  const copies = await Promise.all(['Ab', 'BA'].map(async name => copyOf(await putThere(name + '/plan.md', name))))
+  expect(await Promise.all(copies.map(copy => readFile(copy, 'utf8')))).toEqual(['Ab', 'BA'])
+})
+
 test('a folder, a program and a link out of its folder are not fetched, and the row says where they are', async () => {
   await mkdir(join(there, 'site'))
   expect(await whyNot('site')).toMatch(/^it is a folder on box, at \/.*\/site$/)
@@ -160,8 +174,10 @@ test('a folder, a program and a link out of its folder are not fetched, and the 
   expect(await whyNot('Plan.app')).toMatch(/^it is an app on box, at \/.*\/Plan\.app$/)
   await chmod(await putThere('tool', 'x'), 0o755)
   expect(await whyNot('tool')).toMatch(/^it is a program on box, at \/.*\/tool$/)
-  await putThere('Setup.PKG', 'x')
-  expect(await whyNot('Setup.PKG')).toContain('it is a program on box')
+  for (const name of ['Setup.PKG', 'walk.command ', 'screen.vncloc']) {
+    await putThere(name, 'x')
+    expect(await whyNot(name)).toContain('it is a program on box')
+  }
   await putThere('private/plan.md', 'x')
   await symlink('../private/plan.md', join(there, 'site', 'plan.md'))
   expect(await whyNot('site/plan.md')).toContain('a link to a file outside its folder')
