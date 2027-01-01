@@ -363,7 +363,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       )
     const width = listColumns - 1 - ROW_COLUMNS.tree.textAt - (isAgeInSide ? TERMINAL_SIDE_CELLS : 0)
     const mark = treeRowMark(r)
-    /** A row the person closed was open, so its title stays under the blank line an open row draws. */
+    /** An open row draws this blank line above its title, so a row a press closes keeps it. An agent's own close offers no Undo. */
     const padTop = state.offersUndo ? space.rowPad : 0
 
     return (
