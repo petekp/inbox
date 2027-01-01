@@ -147,6 +147,7 @@ component App
       savesGoal = recovery.row == "goal" and recovery.text != ""
       submittedRevision = recovery.revision
       receiptId = recovery.id
+      pressError = ""
   members "./app-navigation.contract"
   action refreshRecovery
     refresh recovery
