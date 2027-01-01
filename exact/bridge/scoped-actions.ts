@@ -322,7 +322,7 @@ export function askRowToInboxRow(
       ...(opensPr ? { localEffects: [{ kind: 'open', target: prPage, name: prName(press.ref, undefined) }] } : {}),
       hotkey: planned.hotkey ?? '',
       out: planned.is === 'press' && planned.pending,
-      icon: step?.icon,
+      icon: isRetry ? RETRY_ICON : step?.icon,
       disabled: step?.disabled || (opensPr && !prPage) || isRefused,
       reason: isRefused ? DISMISS_THERE : step?.reason || undefined,
       actions,

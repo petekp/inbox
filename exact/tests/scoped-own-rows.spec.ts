@@ -19,7 +19,14 @@ const binding = { source: 'demo' as const, socket: '/core.sock', appHome: '/app'
 const now = Date.now()
 const REMOTE_ACTIONS = ['answer', 'address', 'discuss', 'explain', 'dismiss', 'type', 'step', 'pr-fix-all']
 
-async function onEveryProject(s: Session, id: string, last: LastAction, isReadOnly = false) {
+type Reading = { isReadOnly?: boolean; isOwnPageRead?: boolean }
+
+async function onEveryProject(
+  s: Session,
+  id: string,
+  last: LastAction,
+  { isReadOnly = false, isOwnPageRead = true }: Reading = {},
+) {
   const session = { ...s, lastActions: { [id]: last } }
   const view = sessionView(session, now, 1000)
   const allowed = new Map<string, AllowedAction>()
@@ -40,7 +47,7 @@ async function onEveryProject(s: Session, id: string, last: LastAction, isReadOn
   })
   const { view: page, actions } = projectScopedSnapshot({
     ...{ scopeId: SCOPE_ALL_ID, summaries: [summary], now, isReadOnlySession: () => isReadOnly },
-    ownRowOf: (_, row) => own.get(row),
+    ownRowOf: (_, row) => (isOwnPageRead ? own.get(row) : undefined),
   })
   registerScopedActions(actions)
   if (!isSnapshot(page)) throw new Error('expected a page')
@@ -68,7 +75,7 @@ test('a question whose answer was not sent offers Try again after its answers, a
   expect(resolveScopedAction(retry?.key ?? '', SCOPE_ALL_ID)?.press).toEqual({
     ...{ action: 'answer', id: question.id, option },
   })
-  const readOnly = await onEveryProject(s, question.id, last, true)
+  const readOnly = await onEveryProject(s, question.id, last, { isReadOnly: true })
   expect(readOnly.buttons[row.options.length]).toMatchObject({ label: ROW_COPY.retry, disabled: true })
 })
 
@@ -111,6 +118,18 @@ test('a step or a pull request’s Fix that was not sent stays beside its Try ag
     expect(sentBy(retry)?.action).toBe(action === 'step-0' ? 'step' : action)
     expect(first && sentBy(first)).toEqual(sentBy(retry))
   }
+})
+
+test('a pull request’s Fix that was not sent and its Try again have their own keys before the session’s own page is read', async () => {
+  const s = fixtureSession(now)
+  const pr = allRows(sessionView(s, now, 1000)).find(row => row.item?.prAsk)
+  if (!pr) throw new Error('The fixture has no pull request that asks')
+  const last: LastAction = { kind: 'handoff', action: 'pr-fix-all', text: 'Address all', at: now, delivery: failed }
+  const { buttons, keys } = await onEveryProject(s, pr.id, last, { isOwnPageRead: false })
+
+  expect(buttons.map(b => b.label)).toContain(ROW_COPY.retry)
+  expect(buttons.map(b => b.label)).toContain('Address all')
+  expect(keys.size).toBe(buttons.length)
 })
 
 test('a finding whose Fix was not sent offers Try again first', async () => {

@@ -356,3 +356,27 @@ test('a sent answer that the person took back and typed again stays over a newer
   expect(answersOn(moved)).toEqual(['Use red', ''])
   expect(moved.page.canSend).toBe(true)
 })
+
+test.each([
+  ['while the app runs', false],
+  ['after a restart', true],
+])('Send leaves out an answer that arrived and is still open in its field, %s', async (_, isRestarted) => {
+  const phone = await sentAndHeld(['Use blue'], 3)
+  phone.move('press-settled', { pressId: phone.sent.id })
+  phone.move('open-points')
+  phone.move('point-field', { name: 'Rule 1' })
+  phone.arrive()
+  phone.otherDeviceAnswers({ 'Rule 1': null })
+  phone.read()
+  if (isRestarted) phone.restart()
+  expect(phone.move('read').page.canSend).toBe(false)
+  phone.move('point-field', { name: 'Rule 3' })
+  phone.move('point-comment', { text: 'Use green' })
+  phone.move('point-field', { name: 'Rule 1' })
+  phone.move('point-comment', { text: 'Use red' })
+  const sent = JSON.parse(phone.send().text) as Record<string, { comment: string }>
+  expect(Object.entries(sent).map(([name, { comment }]) => [name, comment])).toEqual([
+    ['Rule 1', 'Use red'],
+    ['Rule 3', 'Use green'],
+  ])
+})

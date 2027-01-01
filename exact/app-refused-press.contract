@@ -1,10 +1,16 @@
 use Inbox, listedRows, LocalFeedback, rowsIn, rowVersionOf from "./model.contract"
+use isNotSent from "./not-sent.contract"
 
 // Whether tab `tab` draws row `row`, or group `row` of its rows, with the buttons it was pressed by. `openRow` is the row that is open in the list of
 // projects, or "", `statusAsk` the question open on the Status, and `opened` the rows whose comments or options show.
 fn isDrawnOn(inbox: Inbox, tab: string, row: string, openRow: string, statusAsk: string, opened: string[]): bool = row == openRow or listedRows(inbox).filter(r => r.id == row and r.state == "settled").length > 0 or (tab == "asks" and inbox.asks.filter(r => r.id == row or (opened.includes(r.id) and opened.includes(row) and r.comments.map(c => c.id).includes(row))).length > 0) or (tab == "findings" and inbox.findings.map(r => r.id).concat(inbox.findingGroups.map(g => g.id)).includes(row)) or (tab == "asks" and inbox.askGroups.map(g => g.id).includes(row)) or (tab == "prs" and inbox.prLines.map(r => r.id).includes(row)) or (tab == "status" and (row == statusAsk or inbox.statusRows.map(s => s.actions).flat().filter(a => a.key != "" and a.target == row).length > 0))
 
 fn refusedVersion(inbox: Inbox, row: string): string = match first(inbox.prLines.filter(r => r.id == row)) { case some(line) => line.version, case none => rowVersionOf(rowsIn(inbox), row) }
+
+fn saysNotSent(feedback: string, why: string): bool = isNotSent(feedback) and feedback.includes(why)
+
+// Whether tab `tab` already draws `why` on row `row`, as the host's own "Not sent: …". The Status draws that line on its open question only.
+fn isWhyOnRow(inbox: Inbox, tab: string, row: string, statusAsk: string, why: string): bool = why != "" and (((tab != "status" or row == statusAsk) and rowsIn(inbox).filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab != "status" and rowsIn(inbox).map(r => r.comments).flat().filter(c => c.id == row and saysNotSent(c.feedback, why)).length > 0) or (tab == "prs" and inbox.prLines.filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0))
 
 // The line of refused row `row`, or "".
 fn refusalOn(refusals: LocalFeedback[], row: string): string = match first(refusals.filter(f => f.row == row)) { case some(f) => f.text, case none => "" }
@@ -15,16 +21,26 @@ fn endedWhy(error: string, hasReply: bool): string = hasReply ? error : error.re
 // Why a press was refused stands on the row it was made on, under its buttons. Where the page does not draw that row, it
 // stands at the page's top.
 members App
+  // Which press `pressError` is about. The page can take up an older one while the reason shows.
+  state errorPress = ""
+  state errorSession = ""
+  state errorRow = ""
+  action notePressError(why: string, id: string)
+    pressError = why
+    errorPress = id
+    errorSession = submittedSession
+    errorRow = submittedRow
+  derive isWhySaid = isWhyOnRow(inbox, nav.tab, mutationErrorRow, statusOpenAsk, mutationError)
   derive pressRefusal = replyRefusal == "" and not isRefusalUnread ? mutationError : ""
-  derive isRefusalOnRow = pressRefusal != "" and submittedRow != "" and matchingInbox and not helpShown and isDrawnOn(inbox, nav.tab, submittedRow, openListed, statusOpenAsk, activePlace.options)
+  derive isRefusalOnRow = pressRefusal != "" and mutationErrorRow != "" and matchingInbox and not helpShown and isDrawnOn(inbox, nav.tab, mutationErrorRow, openListed, statusOpenAsk, activePlace.options)
   // How many opens this page had run when the press was refused. The result of a later one on the row takes the reason's place.
   state refusedAfter = 0
-  derive hasNewerResult = localFeedbacks.filter(f => f.session == selectedSession and f.row == submittedRow and f.sequence > refusedAfter).length > 0
-  derive refusals = isRefusalOnRow and not hasNewerResult ? [LocalFeedback(sequence=0, session=selectedSession, row=submittedRow, version=refusedVersion(inbox, submittedRow), text=pressRefusal, pending=false, failed=true)] : []
+  derive hasNewerResult = localFeedbacks.filter(f => f.session == selectedSession and f.row == mutationErrorRow and f.sequence > refusedAfter).length > 0
+  derive refusals = isRefusalOnRow and not hasNewerResult and not isWhySaid ? [LocalFeedback(sequence=0, session=selectedSession, row=mutationErrorRow, version=refusedVersion(inbox, mutationErrorRow), text=pressRefusal, pending=false, failed=true)] : []
   // The line can stand under the list's fade, or past its end. A person who scrolled while the press was out is left where they are.
   state scrolledDuring = ""
   state isRefusalFollowed = false
-  derive refusalLine = `content-${listRoute}-result-${submittedRow}`
+  derive refusalLine = `content-${listRoute}-result-${mutationErrorRow}`
   task refusalDrawn when refusals.length > 0 and isRefusalFollowed
     after(320, showRefusal)
   action showRefusal

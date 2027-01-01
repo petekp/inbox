@@ -1,4 +1,6 @@
 import { isScopeId } from './view-limits'
+import { noteChangedDrafts, noteReadDrafts, withNewerWords } from './client-draft-times'
+import type { SavedDraft } from './client-draft-times'
 import { isFinalState, record, strings } from './client-view'
 import { submissionId, legacySubmissionId, MAX_ANSWERS_LENGTH, MAX_REPLY_LENGTH } from './submission-id'
 import type { Storage, Result } from './app.contract.d.ts'
@@ -233,8 +235,10 @@ async function recoverDrafts(storage: Storage, saved: Drafts): Promise<Drafts> {
   return drafts
 }
 
-export async function storeDrafts(storage: Storage, drafts: Drafts) {
+export async function storeDrafts(storage: Storage, ownDrafts: Drafts, now: number) {
   const eligible = new Set(seenSettled.get(storage))
+  noteChangedDrafts(storage, ownDrafts, now)
+  const drafts = withNewerWords(storage, ownDrafts, await readDraftsFile(storage))
   await storage.fs.atomicWriteFile(DRAFTS, new TextEncoder().encode(JSON.stringify(drafts)))
   if (eligible.size === 0) return
   for (const action of await readAll(storage)) {
@@ -252,12 +256,12 @@ export async function storeDrafts(storage: Storage, drafts: Drafts) {
   }
 }
 
-export async function discardSavedDraft(storage: Storage, draft: string, drafts: Drafts) {
+export async function discardSavedDraft(storage: Storage, draft: string, drafts: Drafts, now: number) {
   for (const action of await readAll(storage)) {
     if (action.draft === draft)
       await storage.fs.atomicWriteFile(`${PENDING}/${action.journal}.discarded`, new Uint8Array())
   }
-  await storeDrafts(storage, drafts)
+  await storeDrafts(storage, drafts, now)
 }
 
 export class SubmissionRefusedError extends Error {}
@@ -358,11 +362,7 @@ async function prepare(
   return { kind: 'send', action, repeatNotice: '' }
 }
 
-export async function loadSavedDrafts(
-  storage: Storage,
-  directory: () => Promise<unknown>,
-  goalOf: (session: string) => Promise<string> = async () => '',
-): Promise<Drafts> {
+async function readDraftsFile(storage: Storage): Promise<SavedDraft[]> {
   let value: unknown = []
   try {
     const bytes = await storage.fs.readFile(DRAFTS)
@@ -375,6 +375,28 @@ export async function loadSavedDrafts(
     !value.every(d => record(d) && strings(d, ['id', 'row', 'session', 'title', 'key', 'text']))
   )
     throw new Error('Saved replies could not be read.')
+
+  return value
+}
+
+export async function loadSavedDrafts(
+  storage: Storage,
+  directory: () => Promise<unknown>,
+  goalOf: (session: string) => Promise<string> = async () => '',
+): Promise<Drafts> {
+  const file = await readDraftsFile(storage)
+  const drafts = await draftsIn(storage, file, directory, goalOf)
+  noteReadDrafts(storage, file, drafts)
+
+  return drafts
+}
+
+async function draftsIn(
+  storage: Storage,
+  file: SavedDraft[],
+  directory: () => Promise<unknown>,
+  goalOf: (session: string) => Promise<string>,
+): Promise<Drafts> {
   const startOf = async (d: Record<string, unknown>) => {
     if (typeof d.start === 'string') return d.start
     const goal = d.row === 'goal' ? await goalOf(String(d.session)) : ''
@@ -382,7 +404,7 @@ export async function loadSavedDrafts(
     return d.text === goal ? goal : ''
   }
   const saved = await Promise.all(
-    value.map(async d => ({
+    file.map(async ({ changedAt: _changedAt, ...d }) => ({
       ...d,
       revision: Number.isSafeInteger(d.revision) && d.revision >= 0 ? d.revision : 0,
       version: typeof d.version === 'string' ? d.version : '',

@@ -1,0 +1,101 @@
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { loadSavedDrafts } from '../client-recovery'
+import { diskStorage, storeDraftsNow } from './pending-storage'
+
+const SESSION = 'a'.repeat(64)
+const draft = (row: string, text: string, revision = 1) => ({
+  ...{ id: `${SESSION}:${row}`, session: SESSION, row, key: 'b'.repeat(64), title: row },
+  ...{ version: '', start: '', text, revision },
+})
+type Draft = ReturnType<typeof draft>
+
+let root = ''
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'inbox-draft-tabs-'))
+  jest.useFakeTimers()
+  jest.setSystemTime(1_800_000_000_000)
+})
+
+afterEach(async () => {
+  jest.useRealTimers()
+  await rm(root, { recursive: true, force: true })
+})
+
+async function openTab() {
+  const storage = diskStorage(root)
+  const load = () => loadSavedDrafts(storage, async () => ({ entries: [] }))
+  const opened = await load()
+
+  return {
+    opened,
+    readAgain: load,
+    save: (...drafts: Draft[]) => {
+      jest.setSystemTime(Date.now() + 1000)
+
+      return storeDraftsNow(storage, drafts)
+    },
+    failToSave: async (...drafts: Draft[]) => {
+      jest.setSystemTime(Date.now() + 1000)
+      const write = storage.fs.atomicWriteFile
+      storage.fs.atomicWriteFile = () => Promise.reject(new Error('The device is full.'))
+      await expect(storeDraftsNow(storage, drafts)).rejects.toThrow('full')
+      storage.fs.atomicWriteFile = write
+    },
+  }
+}
+
+const savedWords = async () => (await openTab()).opened.map(d => d.text).sort()
+
+test('a save tried again leaves the words that another tab saved since', async () => {
+  const first = await openTab()
+  const second = await openTab()
+  await first.failToSave(draft('i1', 'Use plan A'))
+  await second.save(draft('i1', 'Use plan B, from Monday'), draft('i2', 'Second'))
+  await first.readAgain()
+  await first.save(draft('i1', 'Use plan A'))
+  expect(await savedWords()).toEqual(['Second', 'Use plan B, from Monday'])
+  await first.save(draft('i1', 'Use plan A now', 2))
+  expect(await savedWords()).toEqual(['Second', 'Use plan A now'])
+})
+
+test('a save tried again takes the place of words that another tab saved before', async () => {
+  const first = await openTab()
+  const second = await openTab()
+  await second.save(draft('i1', 'Use plan B'))
+  await first.failToSave(draft('i1', 'Use plan A'))
+  await first.save(draft('i1', 'Use plan A'))
+  expect(await savedWords()).toEqual(['Use plan A'])
+})
+
+test('a save on one row keeps what another tab typed on the others', async () => {
+  await (await openTab()).save(draft('i1', 'First'), draft('i2', 'Second'))
+  const first = await openTab()
+  const second = await openTab()
+  await second.save(draft('i1', 'First, edited', 2), draft('i2', 'Second'), draft('i3', 'Third'))
+  await first.save(draft('i1', 'First'), draft('i2', 'Second, edited', 2))
+  expect(await savedWords()).toEqual(['First, edited', 'Second, edited', 'Third'])
+})
+
+test('a reply sent or discarded in a tab leaves the device, unless another tab changed it since', async () => {
+  await (await openTab()).save(draft('i1', 'First'), draft('i2', 'Second'))
+  const first = await openTab()
+  const second = await openTab()
+  await second.save(draft('i1', 'First'), draft('i2', 'Second, edited', 2))
+  await first.save()
+  expect(await savedWords()).toEqual(['Second, edited'])
+})
+
+test('a field opened blank does not clear the words that another tab saved', async () => {
+  const first = await openTab()
+  const second = await openTab()
+  await second.save(draft('i1', 'Use plan B'))
+  await first.save(draft('i1', '', 0))
+  expect(await savedWords()).toEqual(['Use plan B'])
+  const third = await openTab()
+  await third.save(draft('i1', '', 2))
+  expect(await savedWords()).toEqual([''])
+})
