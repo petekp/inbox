@@ -2,6 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { AGENT_NAMES, agentNameOfApp } from '../core/domain/client-features'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
+import { fromLineRoom } from '../core/view/from-line-room'
 import { DOT } from '../core/view/rows'
 import { fromParts, rowFrom } from '../core/view/scoped-from'
 import { buildScopedView, type ScopedView } from '../core/view/scoped-view'
@@ -110,6 +111,22 @@ describe('the agent label on pages of several sessions', () => {
       `petekp/Design planner${DOT}main${DOT}Claude`,
     )
     expect(fromParts(null, { name: null, origin: null })).toEqual({ lead: '', name: '', origin: '' })
+  })
+
+  test('a line says how little each long part keeps, and the room below which it leaves out a part', () => {
+    const origin = `${DOT}Claude`
+    const roomOf = (lead: string, name: string, scale?: number) => fromLineRoom({ lead, name, origin }, scale)
+    const short = roomOf('inbox', `${DOT}Genie`)
+    expect(short).toMatchObject({ leadLeast: 0, nameLeast: 0 })
+    const long = roomOf('Holds up the flick is decided', `${DOT}Genie lift for everyone`)
+    expect(long.leadLeast).toBeGreaterThan(50)
+    expect(long.nameLeast).toBeGreaterThan(long.leadLeast)
+    expect(long.nameNeeds).toBeGreaterThan(long.leadLeast + long.nameLeast)
+    expect(long.firstNeeds).toBe(long.nameNeeds - long.nameLeast)
+    expect(roomOf('', 'Genie lift for everyone').firstNeeds).toBe(long.firstNeeds)
+    expect(roomOf('', '').firstNeeds).toBe(0)
+    expect(roomOf('Holds up the flick', `${DOT}Genie lift for everyone`, 2).nameNeeds).toBeGreaterThan(long.nameNeeds)
+    expect(roomOf('', 'Genie lift for everyone').nameLeast).toBe(long.leadLeast)
   })
 
   test('a host’s reported app names its agent, and an app no host reports names none', () => {

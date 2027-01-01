@@ -1,9 +1,11 @@
 import { cellWidth, graphemesOf } from '../../core/domain/text'
 import { LINE_PT } from '../../core/view/layout'
 import { HELD_STEP_LINES } from '../../core/view/projects-page'
+import type { RowFrom } from '../../core/view/scoped-from'
 import { isOpenRow } from './blocks'
 import type { RowBlock } from './blocks'
 import type { Sizes } from './heights'
+import { workOutShares } from './line-shares'
 
 /** A source in the lines it draws: the words `above` its last line, or null when it has one line, and the last line's. */
 type SourceLines = { above: string | null; last: string }
@@ -13,12 +15,6 @@ const startKey = (id: string, start: string): string => `source start "${start}"
 
 /** The most letters of a word, such as a part of a path, that may be wider than a line, so that a line breaks inside it. */
 const LINE_LETTERS = 24
-
-/** A first part with fewer letters than this is narrower than the least room a cut one keeps, so it is never cut. */
-const CUT_LETTERS = 6
-
-export const isNeverCut = (lead: string, sizes: Sizes): boolean =>
-  sizes.once(`never cut ${lead}`, () => cellWidth(lead) < CUT_LETTERS)
 
 const isWide = (char: string): boolean => cellWidth(char) > 1
 
@@ -119,10 +115,11 @@ function copySource(r: RowBlock, source: string, sizes: Sizes): SourceCopy[] {
   return [{ key: wholeKey(r.id), text: source }, ...starts]
 }
 
-/** Works out what the line under a row's title draws, which grows with its words, so the row's own draw only reads it (`Sizes.once`). */
-export function workOutSource(r: RowBlock, sizes: Sizes): void {
-  if (r.source === undefined || !r.isPlainSource) return
-  const lines = sourceLinesOf(r, r.source, sizes)
-  isNeverCut(lines?.last ?? r.source, sizes)
-  sourceCopiesOf(r, r.source, sizes)
+/** Works out what the line under a row's title draws, which grows with its words, so the row's own draw only reads it (`Sizes.once`). `rowFrom` is what the line ends with. */
+export function workOutSource(r: RowBlock, rowFrom: RowFrom | undefined, sizes: Sizes): void {
+  for (const { from } of r.body) if (from) workOutShares(from.lead, from, sizes)
+  if (r.source === undefined) return
+  const lines = r.isPlainSource ? sourceLinesOf(r, r.source, sizes) : null
+  if (r.isPlainSource) sourceCopiesOf(r, r.source, sizes)
+  if (rowFrom) workOutShares(lines?.last ?? r.source, rowFrom, sizes)
 }

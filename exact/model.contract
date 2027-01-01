@@ -74,6 +74,10 @@ shape Row
   fileName: string
   fromName: string
   fromOrigin: string
+  leadLeast: number
+  nameLeast: number
+  nameNeeds: number
+  firstNeeds: number
   age: string
   markTone: string
   markColor: string

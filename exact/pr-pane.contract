@@ -95,7 +95,7 @@ component PrPane
                 column flex=1 min-width=0 gap=0 position="relative"
                   column color="ink.primary"
                     RowTitle(parts=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], lines=2, isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), fromWhole=v.fromWhole, fromAged=v.fromAged, hasAge=(v.row.age != ""), ageGap=8, waits=v.waits, reduced=reduced)
-                  ClosedLine(title=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], line=(v.row.detail == "" ? [] : [InlineSpan(id="detail", text=v.row.detail, bold=false, italic=false, code=false, strike=false, href="")]), color="ink.age", isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), inset=(isPrOpen(v) ? leftTitleInset(v.fromAged, v.row.age != "", 8) : 0), entry=closedLineEntry(reduced, v.phase == "closing", v.fromWhole), reduced=reduced)
+                  ClosedLine(title=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], line=(v.row.detail == "" ? [] : [InlineSpan(id="detail", text=v.row.detail, bold=false, italic=false, code=false, strike=false, href="")]), color="ink.age", isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), inset=(isPrOpen(v) ? leftTitleInset(v.fromAged, v.row.age != "", 8) : 0), entry=closedLineEntry(reduced, v.phase == "closing", v.fromWhole), exit=rowExit(reduced))
                 RowAge(age=v.row.age, isKept=false, gap=8, entry="none", reduced=reduced)
           else if v.row.kind == "block"
             text

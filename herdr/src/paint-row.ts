@@ -78,7 +78,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .when(shown.age !== null, e => e.child(widestAgeEl(r, p)))
     .children(beside.map(a => unseenWhile(isMeasuring, a)))
   const ageRoom = isAgeUnder ? (widestAge ?? 0) + INSET : 0
-  const place = { left: x.text, ageRoom, age: under }
+  const place = { left: x.text, room: contentWidth(r, p) - x.text, ageRoom, age: under }
   const sourceLine = sourceLineEl(r, shown, swap, m, p, place, el => ageSwappedEl(swap, el))
   const { lines, over } = titleLineEls(
     r,
@@ -259,7 +259,11 @@ function bodyEls(
     const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0
     isWarned ||= isFirstAnswer
     end = l.part
-    if (l.from) return [openFromLineEl(l.from.lead, l.from, above, partX(l.part, x), p)]
+    if (l.from) {
+      const left = partX(l.part, x)
+
+      return [openFromLineEl(l.from, { above, left, room: contentWidth(from, p) - left }, p)]
+    }
     if (!optionIds) {
       const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null
 

@@ -12,6 +12,7 @@ import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/domain/inline'
 import { FINDING_GROUPS } from '../../core/view/help'
+import { NO_LINE_ROOM } from '../../core/view/from-line-room'
 import { LEGACY_REMOTE_ACTIONS, takesPress } from '../../core/remote/remote-actions'
 import { isPrAskDismissal } from '../../core/remote/remote-press'
 import {
@@ -415,6 +416,7 @@ function projectRow(
     fileName: row.fileName ?? '',
     fromName: '',
     fromOrigin: '',
+    ...NO_LINE_ROOM,
     age: ageAt === null ? '' : shortAgo(now - ageAt),
     markTone: tone ?? '',
     markColor: toneColor(tone),

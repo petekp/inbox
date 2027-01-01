@@ -1,6 +1,7 @@
 import { FINDING_GROUPS } from '../../core/view/help'
 import { shortAgo, type RowView } from '../../core/view/rows'
 import { scopedWithGoThere } from '../../core/view/go-there'
+import { fromLineRoom, NO_LINE_ROOM, type FromLineRoom } from '../../core/view/from-line-room'
 import { fromParts, rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { prName } from '../../core/domain/forge'
@@ -209,17 +210,20 @@ function ownPageButton(
   return button.disabled ? button : { ...button, key: ownPageKey(button, press, o, actions) }
 }
 
+/** The iPhone's text is 14 pt. The web's is 13 pt, so there the name goes a few points early. */
+const PHONE_TEXT_SCALE = 14 / 13
+
 /** What the line under an open row's title ends with, after `lead`, or nothing off a page of several sessions. */
 function fromFieldsOf(
   row: ScopedAskRow | ScopedFindingRow,
   lead: string,
   { group, openLead, localHost }: { group?: ScopedGroup; openLead?: string; localHost?: string | null } = {},
-): Pick<ScopedRow, 'fromName' | 'fromOrigin'> {
+): Pick<ScopedRow, 'fromName' | 'fromOrigin' | keyof FromLineRoom> {
   const isAmongSessions = group !== undefined || openLead !== undefined
-  if (!isAmongSessions) return { fromName: '', fromOrigin: '' }
-  const { name, origin } = fromParts(openLead ?? lead, rowFrom(row, { group, localHost }))
+  if (!isAmongSessions) return { fromName: '', fromOrigin: '', ...NO_LINE_ROOM }
+  const parts = fromParts(openLead ?? lead, rowFrom(row, { group, localHost }))
 
-  return { fromName: name, fromOrigin: origin }
+  return { fromName: parts.name, fromOrigin: parts.origin, ...fromLineRoom(parts, PHONE_TEXT_SCALE) }
 }
 
 export function askRowToInboxRow(

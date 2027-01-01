@@ -90,26 +90,42 @@ test('a source with no space at its line end fills each line and loses no charac
   })
 })
 
-test('only a first part with room to be cut gives way, and before the session’s name does', () => {
-  const name = 'Inbox launch coordinator'
-  const shrinksOn = (source: string) => {
-    const row = { ...rowOf(true), source, from: { name, origin: 'Claude' } }
-    const texts = [...layoutAtRest([row], {}, 200).placed.keys()]
-    const shrinkOf = (text: string) => {
-      const node = texts.find(n => n.text === text)
-      if (!node) throw new Error(`The row draws no "${text}"`)
+const lineIn = (room: number, source: string, name: string) => {
+  const row = { ...rowOf(true), source, from: { name, origin: 'Claude' } }
+  const nodes = [...layoutAtRest([row], {}, room).placed.keys()]
+  const styleOf = (text: string) => nodes.find(n => n.text === text)?.style
 
-      return node.style.shrink
-    }
+  return { lead: styleOf(source), name: styleOf(`${DOT}${name}`), origin: styleOf(`${DOT}Claude`) }
+}
 
-    return { lead: shrinkOf(source), name: shrinkOf(`${DOT}${name}`) }
-  }
+test('a long first part and a long session’s name are cut together, each to no less than about six letters', () => {
+  const { lead, name, origin } = lineIn(220, 'glasses-trial', 'Inbox launch coordinator')
+  expect(lead?.shrink).toBeGreaterThan(0)
+  expect(name?.shrink).toBeGreaterThan(0)
+  expect(lead?.minW).toBeGreaterThan(50)
+  expect(name?.minW).toBeGreaterThan(50)
+  expect(origin?.isTruncated).toBeUndefined()
+})
 
-  const short = shrinksOn('inbox')
-  expect(short).toEqual({ lead: 0, name: 1 })
-  const long = shrinksOn('glasses-trial')
-  expect(long.name).toBe(1)
-  expect(long.lead).toBeGreaterThan(1)
+test('a first part too short to cut stays whole beside a long session’s name', () => {
+  const { lead, name } = lineIn(220, 'inbox', 'Inbox launch coordinator')
+  expect(lead?.shrink).toBe(0)
+  expect(name?.shrink).toBeGreaterThan(0)
+})
+
+test('a line too narrow for six letters of both leaves the session’s name out and keeps the agent', () => {
+  const { lead, name, origin } = lineIn(150, 'glasses-trial', 'Inbox launch coordinator')
+  expect(origin).toBeDefined()
+  expect(name).toBeUndefined()
+  expect(lead?.shrink).toBeGreaterThan(0)
+  expect(origin?.isTruncated).toBeUndefined()
+})
+
+test('a line too narrow for six letters of its first part says only the agent, with no dot before it', () => {
+  const row = { ...rowOf(true), source: 'glasses-trial', from: { name: 'Genie lift', origin: 'Claude' } }
+  const texts = [...layoutAtRest([row], {}, 90).placed.keys()].flatMap(({ text }) => (text === null ? [] : [text]))
+  expect(texts).toContain('Claude')
+  expect(texts).not.toContain('glasses-trial')
 })
 
 test('an open row says where it came from only once the line it ends is measured', () => {
@@ -139,8 +155,9 @@ test('as a row closes, where it came from gives its room back before the line it
   }
 
   const resting = stylesIn(open)
-  expect(resting.line?.shrink).toBeGreaterThan(resting.ending?.shrink ?? Infinity)
+  expect(resting.ending?.minW).toBeGreaterThan(50)
   const closing = stylesIn(closed, [open])
   expect(closing.ending?.shrink).toBeGreaterThan(closing.line?.shrink ?? Infinity)
+  expect(closing.ending?.minW).toBe(0)
   expect(closing.ending?.isClipped).toBe(true)
 })

@@ -65,6 +65,7 @@ function isRow(value: unknown): boolean {
       'markColor',
       'feedbackTone',
     ]) &&
+    ['leadLeast', 'nameLeast', 'nameNeeds', 'firstNeeds'].every(key => typeof value[key] === 'number') &&
     typeof value.latestUndo === 'boolean' &&
     typeof value.hasTree === 'boolean' &&
     typeof value.waiting === 'boolean' &&

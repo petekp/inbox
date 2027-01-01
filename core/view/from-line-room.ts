@@ -1,0 +1,46 @@
+import { DOT } from './rows'
+import type { fromParts } from './scoped-from'
+import { systemTextPt } from './text-width'
+
+/** The least width, in points, a cut part of the line keeps: about six letters and its "…". */
+const CUT_PART_PT = 56
+/** `DOT` in the 13 pt system font, as AppKit measures it. */
+const DOT_PT = 19
+
+const textPt = (text: string): number =>
+  text.split(DOT).reduce((pt, part, n) => pt + systemTextPt(part) + (n === 0 ? 0 : DOT_PT), 0)
+
+/**
+ * How the line under an open row's title shares its room, in points. Where the line is too long, its first part and the
+ * session's name are cut together, in proportion to their length, to no less than `leadLeast` and `nameLeast`. Each is 0
+ * for a part too short to cut. A line narrower than `nameNeeds` leaves out the name, and one narrower than `firstNeeds`
+ * leaves out whichever part comes first, each with its dot. The agent and machine stay whole.
+ */
+export type FromLineRoom = { leadLeast: number; nameLeast: number; nameNeeds: number; firstNeeds: number }
+
+export const NO_LINE_ROOM: FromLineRoom = { leadLeast: 0, nameLeast: 0, nameNeeds: 0, firstNeeds: 0 }
+
+/** The line's room in text `scale` times as large as the 13 pt system font. */
+export function fromLineRoom({ lead, name, origin }: ReturnType<typeof fromParts>, scale = 1): FromLineRoom {
+  const leadPt = textPt(lead)
+  const namePt = textPt(name)
+  const nameMost = CUT_PART_PT + (lead && name ? DOT_PT : 0)
+  const leadKept = Math.min(leadPt, CUT_PART_PT)
+  const nameKept = Math.min(namePt, nameMost)
+  const originPt = textPt(origin)
+  const scaled = (pt: number) => Math.ceil(pt * scale)
+
+  return {
+    leadLeast: leadPt > CUT_PART_PT ? scaled(CUT_PART_PT) : 0,
+    nameLeast: namePt > nameMost ? scaled(nameMost) : 0,
+    nameNeeds: scaled(leadKept + nameKept + originPt),
+    firstNeeds: lead || name ? scaled((lead ? leadKept : nameKept) + originPt) : 0,
+  }
+}
+
+/** The agent and machine as the only part of a line, with no dot before them. */
+export const aloneOrigin = (origin: string): string => (origin.startsWith(DOT) ? origin.slice(DOT.length) : origin)
+
+/** How many times its own length the first part is cut by, for each time `ending`, the name with the agent and machine, is. */
+export const leadCutShare = ({ name, origin }: { name: string; origin: string }): number =>
+  (textPt(name) + textPt(origin)) / Math.max(1, textPt(name))

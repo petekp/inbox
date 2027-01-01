@@ -30,8 +30,7 @@ export function rowFrom(
 
 /**
  * The parts of that line in order, each after the first led by a dot. `lead` is what the line says first, and `name` is
- * empty where `lead` already gives it. Where the line is too long, `lead` is cut first, then `name`, and `origin` stays
- * whole.
+ * empty where `lead` already gives it. `fromLineRoom` says how they share a line too narrow for them.
  */
 export function fromParts(lead: string | null, from: RowFrom): { lead: string; name: string; origin: string } {
   const name = lead !== null && from.name !== null && isNamedIn(lead, from.name) ? null : from.name

@@ -119,7 +119,7 @@ component ListedProject
             column position="relative" -exact-layout-transition=(isOpen ? "none" : rowLayout(reduced, holds))
               for r in p.rows.filter(row => isOpen) key=r.id
                 column color="ink.muted" animation=rowPanelEntry(reduced, isOpening, waits) -exact-exit-animation=rowExit(reduced)
-                  FromLine(line=nameSpans(p.name), name=r.fromName, origin=r.fromOrigin, isEndingSeen=true, onSelection=noteSelection)
+                  FromLine(line=nameSpans(p.name), row=r, isEndingSeen=true, onSelection=noteSelection)
       // This box holds a leaving panel in place when the question above it goes.
       column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
         for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id
