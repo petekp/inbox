@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T15:36:37.800Z. 1474798 characters follow.
+// Built at 2027-01-01T16:45:05.613Z. 1474946 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -141,6 +141,7 @@ function graphemesOf(text) {
     return text.split("");
   return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : text.match(GRAPHEME) ?? [];
 }
+var withoutLast = (text) => graphemesOf(text).slice(0, -1).join("");
 var ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cc}\p{Cf}]+$/u;
 var EMOJI = /\p{Emoji_Presentation}|\uFE0F/u;
 var WIDE = /^[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]/u;
@@ -4670,6 +4671,11 @@ function prBlockRows(pr, isSettled, rowOf) {
   const cancelled = isSettled ? [] : cancelledChecks(pr).map(rowOf.check);
   return { threads, checks, cancelled, rows: [...threads, ...checks, ...cancelled] };
 }
+var threadMeta = (t, saysChanged) => [
+  threadWhere(t, baseName(t.path)),
+  saysChanged && t.isLinesChanged ? "Lines changed" : "",
+  t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
+].filter(Boolean).join(DOT);
 function threadRowText(pr, t, lastActions, now, isUnderAsk = false) {
   const isSent = threadSentIn(lastActions)(pr, t);
   const isChanged = !isSent && t.isLinesChanged;
@@ -4682,11 +4688,7 @@ function threadRowText(pr, t, lastActions, now, isUnderAsk = false) {
     last,
     fold: isSent || isChanged ? t.isLinesChanged ? { note: `Lines changed since this comment${DOT}still open on ${forgeName(forgeOfRef(pr.ref))}` } : {} : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
-    meta: [
-      threadWhere(t, baseName(t.path)),
-      isChanged ? "Lines changed" : "",
-      t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
-    ].filter(Boolean).join(DOT)
+    meta: threadMeta(t, !isSent)
   };
 }
 function threadMark(isSent, last, now) {
@@ -20217,7 +20219,7 @@ function tabsEl(tabs, p) {
   return h_flex5().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(FILL_INSET).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
     const isTabSelected = tab.isSelected;
     const isCountGone = tab.count === "fading" || tab.count === "closing";
-    return h_flex5().id(`tab ${tab.id}`).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((e, cx) => {
+    return h_flex5().id(`tab ${tab.id}`).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).hover((s) => s.text_color(t.foreground)).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((e, cx) => {
       if (p.takesClick(e, null))
         p.pick(tab.id, cx);
     }).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
@@ -22991,7 +22993,7 @@ function pressDrawnButton(pane, on, button, by, cx) {
     return goToNamed(pane, does.to, button, cx);
   const from = listOf(on, button.id);
   if (does.is === "type")
-    pane.stay();
+    pane.stay(cx);
   if (from) {
     const { list, rows } = from;
     list.handleButton(button, rows, cx, {
@@ -23267,7 +23269,7 @@ function typeAhead(of, { keystroke, key_char }, cx) {
   const isBackspace = keystroke === "backspace";
   const isLetter = key_char !== undefined && key_char >= " ";
   if (isBackspace)
-    editDraft2(of, [...draft].slice(0, -1).join(""), cx);
+    editDraft2(of, withoutLast(draft), cx);
   else if (isLetter)
     editDraft2(of, draft + key_char, cx);
   return isBackspace || isLetter;
@@ -23360,89 +23362,6 @@ function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId,
   const buttons = isLeaving ? f.buttons.map((b) => b === exit ? { ...b, label: label.line } : b) : f.buttons;
   const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div14().child(el), `exit label ${place}`, label, p) : el);
   return v_flex6().pl(indent).child(v_flex6().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
-}
-
-// src/look-presses.ts
-function timePress(page, pane, c, cx) {
-  if (page.entry === null)
-    return null;
-  const { queue } = page.entry;
-  const rowId = pressRowId(c.press);
-  const does = buttonOf(pane.blocks, c.press)?.does;
-  const drawn = pane.viewDrawn(page) ?? page.entry.view;
-  const kind = does?.is === "press" ? does.kind : null;
-  page.entry.keepAsked(c.press, kind, drawn?.drawnVersions.rows[rowId]);
-  let isMadeAgain = false;
-  const tellIfAway = () => {
-    const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
-    if (reason !== null)
-      pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason);
-  };
-  const tellEnd = (later) => {
-    tellIfAway();
-    if (page.isCurrent())
-      page.hearPresses(later);
-    else
-      later.notify();
-  };
-  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press, kind };
-  const start = new PressStart(press, cx, (later, end) => {
-    isMadeAgain = end === "made-again";
-    if (end !== "went-out")
-      tellEnd(later);
-    else if (page.isCurrent())
-      checkOuts(page, queue, later);
-  });
-  return { start, tellIfAway, tellEnd };
-}
-function sendPress(page, pane, c, timed, from, cx) {
-  const { entry } = page;
-  if (entry === null || timed === null)
-    return;
-  const { queue, machine, readable } = entry;
-  const { start, tellIfAway, tellEnd } = timed;
-  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view);
-  const shown = from?.view ?? pane.viewDrawn(page);
-  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press);
-  const when = whenShown.length > 0 ? whenShown : c.when;
-  const sending = { ...options, onTaken: start.taken };
-  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, sending);
-  if (sent.is === "refused")
-    return tellIfAway();
-  const projectFolder = readable?.projectFolder ?? null;
-  const send = async (cx) => {
-    await pane.scopes.saveTyped(entry.sessionKey, cx);
-    await sent.finish((effects, pending, stillRunning) => runHere(effects, pending, { ...pane.hereIo(projectFolder, machine, cx), stillRunning }), () => cx.notify());
-    fadeLines(page, queue, cx);
-    tellIfAway();
-    if (!page.isCurrent())
-      return cx.notify();
-    page.hearPresses(cx);
-    checkOuts(page, queue, cx);
-  };
-  cx.startTask(send, (reason, later) => {
-    sent.drop(reason);
-    if (later !== undefined)
-      tellEnd(later);
-  });
-}
-function fadeLines(page, queue, cx) {
-  page.fadeTimer?.cancel();
-  page.fadeTimer = null;
-  const endsAt = queue.fadesAt(page.ui.listInput);
-  if (endsAt === null)
-    return;
-  const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt);
-  page.fadeTimer = cx.timer.after(Math.max(0, at - Date.now()), (cx) => {
-    queue.fade(page.ui.listInput);
-    cx.notify();
-    fadeLines(page, queue, cx);
-  });
-}
-function checkOuts(page, queue, cx) {
-  page.outTimer?.cancel();
-  const at = queue.nextCheckAt();
-  page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
 }
 
 // src/list-places.ts
@@ -23810,6 +23729,89 @@ class OpeningTab {
     page.ui = shownTab(page.ui, tab, now);
     page.startOver(tab);
   }
+}
+
+// src/look-presses.ts
+function timePress(page, pane, c, cx) {
+  if (page.entry === null)
+    return null;
+  const { queue } = page.entry;
+  const rowId = pressRowId(c.press);
+  const does = buttonOf(pane.blocks, c.press)?.does;
+  const drawn = pane.viewDrawn(page) ?? page.entry.view;
+  const kind = does?.is === "press" ? does.kind : null;
+  page.entry.keepAsked(c.press, kind, drawn?.drawnVersions.rows[rowId]);
+  let isMadeAgain = false;
+  const tellIfAway = () => {
+    const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
+    if (reason !== null)
+      pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason);
+  };
+  const tellEnd = (later) => {
+    tellIfAway();
+    if (page.isCurrent())
+      page.hearPresses(later);
+    else
+      later.notify();
+  };
+  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press, kind };
+  const start = new PressStart(press, cx, (later, end) => {
+    isMadeAgain = end === "made-again";
+    if (end !== "went-out")
+      tellEnd(later);
+    else if (page.isCurrent())
+      checkOuts(page, queue, later);
+  });
+  return { start, tellIfAway, tellEnd };
+}
+function sendPress(page, pane, c, timed, from, cx) {
+  const { entry } = page;
+  if (entry === null || timed === null)
+    return;
+  const { queue, machine, readable } = entry;
+  const { start, tellIfAway, tellEnd } = timed;
+  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view);
+  const shown = from?.view ?? pane.viewDrawn(page);
+  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press);
+  const when = whenShown.length > 0 ? whenShown : c.when;
+  const sending = { ...options, onTaken: start.taken };
+  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, sending);
+  if (sent.is === "refused")
+    return tellIfAway();
+  const projectFolder = readable?.projectFolder ?? null;
+  const send = async (cx) => {
+    await pane.scopes.saveTyped(entry.sessionKey, cx);
+    await sent.finish((effects, pending, stillRunning) => runHere(effects, pending, { ...pane.hereIo(projectFolder, machine, cx), stillRunning }), () => cx.notify());
+    fadeLines(page, queue, cx);
+    tellIfAway();
+    if (!page.isCurrent())
+      return cx.notify();
+    page.hearPresses(cx);
+    checkOuts(page, queue, cx);
+  };
+  cx.startTask(send, (reason, later) => {
+    sent.drop(reason);
+    if (later !== undefined)
+      tellEnd(later);
+  });
+}
+function fadeLines(page, queue, cx) {
+  page.fadeTimer?.cancel();
+  page.fadeTimer = null;
+  const endsAt = queue.fadesAt(page.ui.listInput);
+  if (endsAt === null)
+    return;
+  const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt);
+  page.fadeTimer = cx.timer.after(Math.max(0, at - Date.now()), (cx) => {
+    queue.fade(page.ui.listInput);
+    cx.notify();
+    fadeLines(page, queue, cx);
+  });
+}
+function checkOuts(page, queue, cx) {
+  page.outTimer?.cancel();
+  const at = queue.nextCheckAt();
+  page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
 }
 
 // ../core/domain/ask-subject.ts
@@ -24756,7 +24758,7 @@ class SessionPage {
       return { ...ui, isOpening: false, opensOnAsks: false };
     return this.isBack || this.opening.runsOthers ? { ...ui, isOpening: false } : ui;
   }
-  leave(now) {
+  leave(now, cx) {
     this.ui = { ...closed(this.ui, now), isVisible: true };
     this.shownAt = now;
     this.isOpened = false;
@@ -24767,6 +24769,7 @@ class SessionPage {
     this.viewCache.rest();
     this.comingRead = null;
     this.waitingSteps = [];
+    fadeLines(this, this.queue, cx);
   }
   shownFor(read) {
     const { ui, queue, machine } = this;
@@ -25181,7 +25184,7 @@ class PanePages {
     for (const page of this.kept.values())
       page.entry = this.listedOf(page) ?? page.entry;
     const comesAs = move === "open" && this.isTurnedBack ? "back" : move;
-    this.show(this.top.is === "session" ? this.top.key : null, comesAs, now);
+    this.show(this.top.is === "session" ? this.top.key : null, comesAs, now, cx);
     const { page, top } = this;
     const { key } = page;
     const seen = seenAt(key, sessions, pane, now);
@@ -25225,30 +25228,29 @@ class PanePages {
     }
     if (from.page === this.page)
       return;
-    from.page.leave(Date.now());
-    fadeLines(from.page, from.page.queue, cx);
+    from.page.leave(Date.now(), cx);
     this.leftPage = from.page;
   }
   leaveUnshown(list) {
     if (list !== this.list && list !== this.under?.list)
       list.leave();
   }
-  stay(coming, tab) {
+  stay(coming, tab, cx) {
     const { page } = this;
     const now = Date.now();
     if (coming.page !== page)
-      coming.page.leave(now);
+      coming.page.leave(now, cx);
     if (this.isInboxShown && page.ui.tab !== tab)
       page.ui = shownTab(page.ui, tab, now);
   }
-  show(key, move, now) {
+  show(key, move, now, cx) {
     const { pane, page: last } = this;
     const entry = key === null ? undefined : pane.scopes.provider.entryOf(key);
     const known = entry ? this.kept.get(entry.homeKey) : [...this.kept.values()].find((p) => key !== null && p.key === key);
     if (known === last || known === undefined && entry === undefined && last.key === null)
       return;
     if (last !== pane.page)
-      last.leave(now);
+      last.leave(now, cx);
     if (known !== undefined && known === pane.page) {
       this.page = known;
       this.entering = null;
@@ -35253,9 +35255,9 @@ class Inbox extends View2 {
     if (input !== null)
       input.isShown = !pages.isHelpShown && !this.isFieldStale();
   }
-  stay() {
+  stay(cx) {
     const { pages } = this;
-    pages.stay(this.shownNext, this.drawn.lastDraw.tab);
+    pages.stay(this.shownNext, this.drawn.lastDraw.tab, cx);
     this.coming = copied(pages);
     this.isPageChosen = false;
   }

@@ -965,6 +965,7 @@ function graphemesOf(text) {
     return text.split("");
   return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : text.match(GRAPHEME) ?? [];
 }
+var withoutLast = (text) => graphemesOf(text).slice(0, -1).join("");
 var ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cc}\p{Cf}]+$/u;
 var EMOJI = /\p{Emoji_Presentation}|\uFE0F/u;
 var WIDE = /^[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]/u;
@@ -10294,6 +10295,11 @@ function prBlockRows(pr, isSettled, rowOf) {
   const cancelled = isSettled ? [] : cancelledChecks(pr).map(rowOf.check);
   return { threads, checks, cancelled, rows: [...threads, ...checks, ...cancelled] };
 }
+var threadMeta = (t, saysChanged) => [
+  threadWhere(t, baseName(t.path)),
+  saysChanged && t.isLinesChanged ? "Lines changed" : "",
+  t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
+].filter(Boolean).join(DOT);
 function threadRowText(pr, t, lastActions, now, isUnderAsk = false) {
   const isSent = threadSentIn(lastActions)(pr, t);
   const isChanged = !isSent && t.isLinesChanged;
@@ -10306,11 +10312,7 @@ function threadRowText(pr, t, lastActions, now, isUnderAsk = false) {
     last,
     fold: isSent || isChanged ? t.isLinesChanged ? { note: `Lines changed since this comment${DOT}still open on ${forgeName(forgeOfRef(pr.ref))}` } : {} : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
-    meta: [
-      threadWhere(t, baseName(t.path)),
-      isChanged ? "Lines changed" : "",
-      t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
-    ].filter(Boolean).join(DOT)
+    meta: threadMeta(t, !isSent)
   };
 }
 function threadMark(isSent, last, now) {
@@ -22545,7 +22547,7 @@ function threadEntryOf(screen, pr, t, now, isUnderAsk = false) {
       title: text.title,
       isDim: text.fold !== null,
       body: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS) || null,
-      detail: [text.meta, text.fold?.note].filter(Boolean).join(" \xB7 ") || null,
+      detail: [threadMeta(t, false), text.fold?.note].filter(Boolean).join(" \xB7 ") || null,
       age: doneAt(feedback) ?? t.at,
       feedback,
       buttons: prButtons(threadActions(pr, t, { lastActions, turns, now }, null, isUnderAsk).actions),
@@ -22866,7 +22868,7 @@ function typingKey(ui, line, id, key, text) {
   if (key === "enter")
     return { events: [{ type: "press", press: { action: "type", id, text: draft }, by: "key" }] };
   if (key === "backspace")
-    return edit([...draft].slice(0, -1).join(""));
+    return edit(withoutLast(draft));
   if (NEW_LINE_KEYS.includes(key))
     return edit(`${draft}
 `);

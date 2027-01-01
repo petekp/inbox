@@ -35,7 +35,7 @@ test('t opens a reply field in place of the buttons, and Enter sends the typed w
   const row = firstQuestion(screen)
   let ui = keyed(screen, onRow(row), 't', NOW).ui
   expect(ui.typing).toBe(row.id)
-  for (const ch of 'hi!') ui = keyed(screen, ui, ch, NOW, ch).ui
+  for (const ch of ['h', 'i', '🇺🇸']) ui = keyed(screen, ui, ch, NOW, ch).ui
   ui = keyed(screen, ui, 'backspace', NOW).ui
   ui = keyed(screen, ui, 'space', NOW, ' ').ui
   ui = keyed(screen, ui, 'a', NOW, 'a').ui
