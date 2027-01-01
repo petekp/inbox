@@ -9,7 +9,6 @@ export type ResultBlock = {
   kind: 'result'
   id: string
   givenAt: number
-  opens: GoalResultView['opens']
   words: GoalResultView['words']
   /** The picture's file on the session's computer with its size, and the look's own copy, null until it is made. */
   picture: (NonNullable<GoalResult['picture']> & { copy: string | null }) | null
@@ -19,14 +18,13 @@ export type ResultBlock = {
 }
 
 export function resultBlock(result: GoalResultView): ResultBlock {
-  const { id, givenAt, opens, words, picture, key, effects, note } = result
+  const { id, givenAt, words, picture, key, effects, note } = result
   const press: Does = { is: 'press', press: { action: 'open-result', id }, effects, kind: 'local' }
 
   return {
     kind: 'result',
     id,
     givenAt,
-    opens,
     words,
     picture: picture && { ...picture, copy: null },
     buttons: [

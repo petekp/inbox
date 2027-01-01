@@ -65,7 +65,7 @@ import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
 const calls = { exec, hc, readTextFile, writeTextFile, home, appHome }
-const { queueIo, typedIo, sameIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls)
+const { queueIo, typedIo, sameIo, hereIo, run: herdrRun, placeOn, pictures, tidyFetched } = herdrIo(calls)
 
 const isChecking = checkingOf(herdr)
 
@@ -184,7 +184,7 @@ export default class Inbox extends View implements PagePane {
       () => this.steps.acted(),
     )
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx)
-    startBackground(this, { isChecking, appHome, watchFolder }, cx)
+    startBackground(this, { isChecking, appHome, watchFolder, tidyFetched }, cx)
     startPanelRequests(herdr, isChecking, cx)
     startLinkReport({ terminals, isChecking, run: herdrRun }, cx)
     this.steps.init(initCx)

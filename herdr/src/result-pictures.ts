@@ -31,19 +31,15 @@ export class ResultPictures {
   }
 
   /**
-   * `blocks` with the copy of the result's picture, or with its button alone when the file can't be drawn. Where only
-   * the picture can open, the press opens the copy, so the button waits for it, and a picture that can't be drawn leaves
-   * nothing to open.
+   * `blocks` with the copy of the result's picture, or with its button alone when the file can't be drawn.
    */
   drawnIn(blocks: Block[], machine: string | null): Block[] {
-    return blocks.flatMap(b => {
+    return blocks.map(b => {
       if (b.kind !== 'result' || b.picture === null) return b
       const shown = this.shownOf(b, b.picture.path, machine)
-      const opensCopy = b.opens === 'picture'
-      if (shown === null) return opensCopy ? { ...b, buttons: [{ ...b.buttons[0], isOut: true }] } : b
-      if ('path' in shown) return { ...b, picture: { ...b.picture, copy: shown.path } }
+      if (shown === null) return b
 
-      return opensCopy ? [] : { ...b, picture: null }
+      return { ...b, picture: 'path' in shown ? { ...b.picture, copy: shown.path } : null }
     })
   }
 

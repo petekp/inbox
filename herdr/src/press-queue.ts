@@ -215,7 +215,8 @@ export class PressQueue {
         return
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
-      const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
+      const madeAt = out.result ? this.io.now() : pressedAt
+      const text = pressFileText(out.pressId, madeAt, press, target.holds, local, target.when)
       out.isStarted = true
       out.waitingSince = this.io.now()
       out.isUnsure = true

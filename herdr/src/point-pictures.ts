@@ -2,6 +2,7 @@ import type { Run } from '../../core/domain/gh'
 import { joinPath } from '../../core/domain/local-paths'
 import { svgSize } from '../../core/domain/point-pictures'
 import { EDGE_SIDE, edgeColor } from './picture-edge'
+import { hashOf } from './text-hash'
 
 type PictureSize = { width: number; height: number }
 
@@ -61,14 +62,6 @@ export function describedSize(text: string): PictureSize | null {
   return size.width > 0 && size.height > 0 ? size : null
 }
 
-/** A short name for `text`, so pictures of one name in two folders, or on two machines, get two copies. */
-function hashOf(text: string): string {
-  let hash = 5381
-  for (const char of text) hash = (Math.imul(hash, 33) + (char.codePointAt(0) ?? 0)) >>> 0
-
-  return hash.toString(36)
-}
-
 const nameOf = (path: string): string => path.split('/').at(-1) ?? ''
 
 const keyOf = (path: string, machine: string | null, givenAt?: number): string =>
@@ -87,7 +80,6 @@ type Kept = { shown: NonNullable<PictureShown>; at: number }
  */
 export class PointPictures {
   private readonly kept = new Map<string, Kept>()
-  private readonly newest = new Map<string, string>()
   private isTidy = false
   private fetches = 0
 
@@ -96,11 +88,6 @@ export class PointPictures {
   /** What the look has of the picture at `path` on `machine`, null for this computer. */
   shownOf(path: string, machine: string | null, givenAt?: number): PictureShown {
     return this.kept.get(keyOf(path, machine, givenAt))?.shown ?? null
-  }
-
-  /** The full path of the newest copy of the picture at `path` on `machine`, or null when the look has none. */
-  copyOf(path: string, machine: string | null): string | null {
-    return this.newest.get(keyOf(path, machine)) ?? null
   }
 
   /** Whether `copy` has something to do for the picture at `path` on `machine`. */
@@ -116,7 +103,6 @@ export class PointPictures {
     const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`
     const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine))
     this.kept.set(key, { shown, at: Date.now() })
-    if ('path' in shown) this.newest.set(keyOf(path, machine), joinPath(this.io.home(), shown.path))
   }
 
   private async copied(path: string, machine: string | null, drawn: string): Promise<Kept['shown']> {

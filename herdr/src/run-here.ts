@@ -7,6 +7,7 @@ import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
 import type { RanPart } from '../../core/remote/herdr-press-file'
 import { isAbsolutePathOn } from '../../core/domain/local-paths'
+import type { Fetched, Wanted } from './fetched-files'
 
 /** An open or a copy, the effects the look can run itself. */
 export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' | 'copy-file' }>
@@ -42,17 +43,15 @@ export function isRunHere(
   )
 }
 
-/**
- * Whether only the session's machine can open `target`: a path, or a loopback link. The shared plan copies these for a
- * session on another machine, so none reaches here from a step. Refusing one keeps a file of the same name here from
- * opening in its place.
- */
-const isOnlyThere = (target: string) => !/^https?:\/\//i.test(target) || isLoopbackLink(target)
+/** Whether any computer can open the link `target`. */
+const isPublicLink = (target: string) => /^https?:\/\//i.test(target) && !isLoopbackLink(target)
+
+const isAnyLink = (target: string) => /^[a-z][a-z0-9+.-]+:/i.test(target)
 
 /**
  * What the look runs effects with: Herdr's programs, here and on the machine the session's host runs on, the home
- * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer. `copiedHere`
- * gives the look's own copy of a picture on that machine, or null while it has none.
+ * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer. `fetch` brings
+ * a file from that machine, or says why not. `stillRunning` hears how long the next step of a fetch may take.
  */
 export type HereIo = {
   machine: string | null
@@ -60,8 +59,9 @@ export type HereIo = {
   runThere: Run
   home: string
   projectFolder: string | null
-  copiedHere: (path: string) => string | null
+  fetch: (wanted: Pick<Wanted, 'path' | 'shows' | 'stillRunning'>) => Promise<Fetched>
   copy: (text: string) => void
+  stillRunning?: (withinMs: number) => void
 }
 
 const ANSWER_TIMEOUT_MS = 5_000
@@ -74,10 +74,13 @@ async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
   }
   if (e.kind === 'copy') return copy(e.text)
   if (e.kind === 'copy-file') return copyFileText(io.runThere, e.path, io.projectFolder, copy)
-  const isElsewhere = io.machine !== null && isOnlyThere(e.target)
+  const isElsewhere = io.machine !== null && !isPublicLink(e.target)
   if (isElsewhere) {
-    const copied = io.copiedHere(e.target)
-    return copied === null ? `it is on ${io.machine}` : openTarget(io.run, copied, '/', io.home)
+    // The shared plan copies a link only that machine can open, so one comes here only from a mistake.
+    if (isAnyLink(e.target)) return `it is on ${io.machine}`
+    const stillRunning = io.stillRunning ?? (() => undefined)
+    const fetched = await io.fetch({ path: e.target, shows: e.shows ?? [], stillRunning })
+    return 'why' in fetched ? fetched.why : openTarget(io.run, fetched.path, '/', io.home)
   }
   const answer =
     e.needsServer === true ? await io.run(ANSWER_ARGV(e.target), { cwd: '/', timeoutMs: ANSWER_TIMEOUT_MS }) : null
