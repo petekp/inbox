@@ -106,6 +106,20 @@ export type StatusGoal = {
   releasedSetAt?: number
   /** The goal's words before the person edited them over the agent's milestones, until the agent has read of the change. */
   editedFrom?: string
+  /** What the work made, for the person to open once the goal is met. Absent when the agent gave none. */
+  result?: GoalResult
+}
+
+/** The picture of what the work made, as the host copied it, with its size in pixels. */
+export type ResultPicture = { path: string; width: number; height: number }
+
+/** What the work made that the person can open: a web link, an app's link or a file, as the agent gave it with `set_milestones`. */
+export type GoalResult = {
+  open: string
+  /** Null when the agent gave none, or its host could not keep the one given. */
+  picture: ResultPicture | null
+  /** When the agent last gave any of it. */
+  at: number
 }
 
 /** What is left of an open milestone, which the page shows as a step. The Status call writes it. */
@@ -295,6 +309,11 @@ export type SessionStatus = {
    * the next call, so every finish reaches the call once. Null before the first.
    */
   lastCallReadAt: number | null
+  /**
+   * What the agent made while the session had no goal. The next goal the Status call or the agent sets takes it. Absent
+   * once one did, or once a Status call that read it set none.
+   */
+  resultWaiting?: GoalResult
   /** When a Status call last changed what the page says. Null before the first change this build saw. */
   changedAt: number | null
   /** The Status calls since `changedAt` that read agent activity and changed nothing on the page. */
