@@ -19,6 +19,7 @@ import type { CallReport } from '../../core/runtime/session-host'
 import { acpAsk, acpCheck, INBOX_MODEL, INBOX_THOUGHT_LEVEL, sweepCallFolders } from '../src/inbox-model'
 
 const FAKE = join(import.meta.dir, 'fixtures', 'fake-acp.ts')
+const KILL_GRACE_MS = 1_500
 const KIND = { call: 'ledger', reads: 'reply', isRetry: false } as const
 
 afterEach(() => {
@@ -31,26 +32,34 @@ async function call(mode: string, timeoutMs?: number, isCheck = false) {
   mkdirSync(join(person, 'plugin_data', 'inbox'), { recursive: true })
   writeFileSync(join(person, 'plugin_data', 'inbox', 'state.json'), '{}')
   const log = join(dir, 'acp.jsonl')
-  const deadlines: { after: string; ms: number }[] = []
+  const kills: { signal: unknown; ms: number }[] = []
+  const helpers: number[] = []
   const config = {
     agy: 'agy',
     dir,
     personCliDir: person,
     env: { HC_TERMINAL_ID: 't31', FAKE_ACP_MODE: mode, FAKE_ACP_LOG: log },
     spawn: (args: string[], opts: { cwd: string; env: Record<string, string> }) => {
-      if (timeoutMs === undefined) return spawn(process.execPath, [FAKE, ...args], opts)
-      if (!('advanceTimersToNextTimer' in jest) || typeof jest.advanceTimersToNextTimer !== 'function')
-        throw new Error('This test needs Bun with timer control')
-      const advance = jest.advanceTimersToNextTimer.bind(jest)
       const child = spawn(process.execPath, [FAKE, ...args], {
         ...opts,
         stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
       }) as ChildProcessWithoutNullStreams
+      child.on('message', (message: { helper: number }) => {
+        if (message.helper) helpers.push(message.helper)
+      })
+      if (timeoutMs === undefined) return child
+      if (!('advanceTimersByTime' in jest) || typeof jest.advanceTimersByTime !== 'function')
+        throw new Error('This test needs Bun with timer control')
+      const advance = jest.advanceTimersByTime.bind(jest)
+      const start = Date.now()
+      const kill = child.kill.bind(child)
+      child.kill = signal => {
+        kills.push({ signal, ms: Date.now() - start })
+        return kill(signal)
+      }
       child.on('message', message => {
-        if (message !== 'waiting' && message !== 'ignored') return
-        const start = Date.now()
-        advance()
-        deadlines.push({ after: message, ms: Date.now() - start })
+        if (message === 'waiting') advance(timeoutMs)
+        if (message === 'ignored') advance(KILL_GRACE_MS)
       })
       return child
     },
@@ -72,9 +81,10 @@ async function call(mode: string, timeoutMs?: number, isCheck = false) {
     const left = readdirSync(join(dir, 'model', 'calls'))
     const personData = readdirSync(join(person, 'plugin_data', 'inbox'))
 
-    return { answer, reports, received, left, personData, person, agent, deadlines }
+    return { answer, reports, received, left, personData, person, agent, kills }
   } finally {
     if (timeoutMs !== undefined) jest.useRealTimers()
+    for (const helper of helpers) process.kill(helper)
     rmSync(dir, { recursive: true, force: true })
   }
 }
@@ -197,15 +207,22 @@ test('a process that dies or hangs reports the process', async () => {
   expect(hung.reports[0]?.cause).toBe('process')
   expect(hung.reports[0]?.process?.code).toBe(TIMED_OUT_CODE)
   expect(hung.reports[0]?.process?.timeoutMs).toBe(300)
-  expect(hung.deadlines).toEqual([{ after: 'waiting', ms: 300 }])
+  expect(hung.kills).toEqual([{ signal: 'SIGTERM', ms: 300 }])
   expect(hung.left).toEqual([])
   const unkillable = await call('ignores-sigterm', 300)
   expect(unkillable.reports[0]?.process?.code).toBe(TIMED_OUT_CODE)
-  expect(unkillable.deadlines).toEqual([
-    { after: 'waiting', ms: 300 },
-    { after: 'ignored', ms: 1500 },
+  expect(unkillable.kills).toEqual([
+    { signal: 'SIGTERM', ms: 300 },
+    { signal: 'SIGKILL', ms: 300 + KILL_GRACE_MS },
   ])
   expect(unkillable.left).toEqual([])
+})
+
+test('a call ends with its answer when a helper that agy started keeps running and holds its output', async () => {
+  const r = await call('leaves-helper')
+  expect(r.answer).toBe('NEW: decide | 1 | Use Node or Python? | Node / Python | Node')
+  expect(r.reports).toEqual([{ model: INBOX_MODEL }])
+  expect(r.left).toEqual([])
 })
 
 test("the start deletes the folders of calls whose process ended, and an earlier build's shared folder and list, and makes the model folder private", async () => {
