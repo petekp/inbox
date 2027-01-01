@@ -5,7 +5,10 @@ import type { RowPress } from '../domain/presses'
 import type { Effect } from './press-reducer'
 
 /** What a press on the met goal's result runs on the session's own computer, or null once the goal shows none. */
-export function resultPressEffect(o: SessionStatus | null, p: RowPress): Extract<Effect, { kind: 'send' | 'open' }> | null {
+export function resultPressEffect(
+  o: SessionStatus | null,
+  p: RowPress,
+): Extract<Effect, { kind: 'send' | 'open' }> | null {
   const result = shownResult(o)
   if (result === null) return null
   if (p.action === 'open-result') return resultOpening(result, null)?.effect ?? null

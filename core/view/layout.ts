@@ -110,6 +110,9 @@ export const RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT
 /** From the picture's right and bottom edges to the button on its corner. */
 export const RESULT_BUTTON_INSET_PT = CONTROL_GAP_PT
 
+/** The ring of the page's own color around that button, which parts a pale button from a pale picture. */
+export const RESULT_BUTTON_RING_PT = SPACE_UNIT / 2
+
 /** The least box a small picture stands in, so the button on its corner stays inside. */
 export const RESULT_BOX_MIN_PT = { width: 42 * SPACE_UNIT, height: 11 * SPACE_UNIT }
 

@@ -2,7 +2,7 @@ import { div, image } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { resultPictureFit } from '../../core/view/goal-result-view'
-import { RESULT_BUTTON_INSET_PT, RESULT_PICTURE_RADIUS_PT } from '../../core/view/layout'
+import { RESULT_BUTTON_INSET_PT, RESULT_BUTTON_RING_PT, RESULT_PICTURE_RADIUS_PT } from '../../core/view/layout'
 import { ENTER_FADE_MS } from '../../core/view/row-motion'
 import { lineInsetOf } from './paint-notes'
 import { buttonEl, lineEl, nestedEl } from './paint-parts'
@@ -10,13 +10,15 @@ import { BUTTON_H, CONTROL_GAP, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import type { ResultBlock } from './result-block'
 
-/** The button over the picture, on the page's own color so its label reads on any picture while its press is out. */
+/** The button over the picture, in a ring of the page's own color, which shows its edge on any picture. */
 const cornerButtonEl = ({ buttons: [open] }: ResultBlock, p: Paint, isInert: boolean): Element =>
   div()
     .absolute()
-    .right(RESULT_BUTTON_INSET_PT)
-    .bottom(RESULT_BUTTON_INSET_PT)
-    .rounded(BUTTON_H / 2)
+    .right(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT)
+    .bottom(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT)
+    .p(RESULT_BUTTON_RING_PT)
+    .rounded(BUTTON_H / 2 + RESULT_BUTTON_RING_PT)
+    .shadow_md()
     .bg(p.t.background)
     .child(buttonEl(open, p, isInert, false, p.t.background))
 
@@ -33,7 +35,15 @@ function pictureEl(b: ResultBlock, drawn: NonNullable<ResultBlock['picture']>, p
     .h(picture.height)
     .opacity(drawn.copy === null ? 0 : 1)
     .transition('opacity', ENTER_FADE_MS)
-    .children(drawn.copy === null ? [] : [image(drawn.copy).size_full().rounded(fillsBox ? RESULT_PICTURE_RADIUS_PT : 0)])
+    .children(
+      drawn.copy === null
+        ? []
+        : [
+            image(drawn.copy)
+              .size_full()
+              .rounded(fillsBox ? RESULT_PICTURE_RADIUS_PT : 0),
+          ],
+    )
 
   return div()
     .id(`result ${b.id}`)

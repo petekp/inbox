@@ -336,6 +336,10 @@ export function agySessions(
     if (!desktopHost) throw new Error('Desktop typed words used in Herdr mode.')
     return desktopHost.onTyped(id, rows)
   }
+  const onDesktopPicture: NonNullable<typeof desktopHost>['onPicture'] = id => {
+    if (!desktopHost) throw new Error('Desktop picture used in Herdr mode.')
+    return desktopHost.onPicture(id)
+  }
 
   const reconcileDesktopTurn = (id: string): Promise<void> =>
     desktopHost ? desktopHost.reconcileTurn(id) : Promise.resolve()
@@ -452,6 +456,7 @@ export function agySessions(
     onDesktopPress,
     onDesktopDelivery,
     onDesktopTyped,
+    onDesktopPicture,
     reconcileDesktopTurn,
     endDesktopTurn: (id: string) => desktopHost?.endOwnTurn(id) ?? Promise.resolve(),
     heard,

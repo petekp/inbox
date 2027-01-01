@@ -22,6 +22,17 @@ export const HOLDS_SCHEMA_PROPERTIES = {
   undoOut: { type: 'array' },
 } as const
 
+/** The picture of what a met goal made, as an MCP App tab reads it. `src` is null when its file is gone or damaged. */
+export type ResultPictureReply = { givenAt: number | null; src: string | null }
+
+/** The tool an MCP App tab reads that picture with, apart from the view, which it reads every few seconds. */
+export const RESULT_PICTURE_TOOL = {
+  name: 'inbox_picture',
+  description: 'For the Inbox tab only: the picture under a met goal.',
+  inputSchema: { type: 'object', properties: {} },
+  _meta: { ui: { visibility: ['app'] } },
+}
+
 const hasExactKeys = (obj: Record<string, unknown>, allowed: readonly string[]) => {
   const keys = Object.keys(obj)
   return keys.length === allowed.length && keys.every(k => allowed.includes(k))

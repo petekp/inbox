@@ -10,7 +10,7 @@ import { noteText } from '../../core/view/press-reducer'
 import { preconditionsOf } from '../../core/domain/preconditions'
 import { withSentFields } from '../../core/domain/tool-schemas'
 import { recorded, withHolds } from '../../core/runtime/session-presses'
-import { isMcpPress, MCP_TAB_ICONS } from '../../core/view/mcp-tab'
+import { isMcpPress, MCP_TAB_ICONS, RESULT_PICTURE_TOOL } from '../../core/view/mcp-tab'
 import type { McpPressReply } from '../../core/view/mcp-tab'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
@@ -54,6 +54,7 @@ import { CODEX, inboxToolText } from './texts'
 import type { CodexHerdrAsk } from './server-herdr'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
+import { resultPicture } from '../../node-host/result-picture'
 import { nodeToolFiles } from '../../node-host/tool-files'
 
 export type ServerDeps = {
@@ -250,6 +251,11 @@ export function makeServer(given: ServerDeps): Server {
       }
       case 'inbox_tab_page':
         return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
+      case RESULT_PICTURE_TOOL.name:
+        return {
+          ...text('Picture'),
+          structuredContent: await resultPicture((await readState(dir, id)).ledger.overview),
+        }
       case 'inbox_press': {
         const asked = args.press as {
           action?: unknown
@@ -323,7 +329,7 @@ export function makeServer(given: ServerDeps): Server {
         if (session) watchAway(session)
         const meta = params?._meta
         const fromModel = typeof meta === 'object' && meta !== null && 'x-codex-turn-metadata' in meta
-        const isPaneTool = name === 'inbox_view' || name === 'inbox_press'
+        const isPaneTool = name === 'inbox_view' || name === 'inbox_press' || name === RESULT_PICTURE_TOOL.name
         if (fromModel && isPaneTool) return ok({ ...text('Only the Inbox tab can use this tool.'), isError: true })
         if (name === 'set_milestones' && isSubagentCall(params)) return ok(text(SUBAGENT_REFUSED))
         try {

@@ -1,5 +1,6 @@
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import type { GoalBar } from '../../core/view/goal-bar'
+import type { GoalResultView } from '../../core/view/goal-result-view'
 import { deliveryLabel } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
 import { goalEditOf } from '../../core/view/status-keys'
@@ -31,6 +32,9 @@ export type StatusListRow =
 /** The goal's progress bar, under one id for every goal, so a new goal's bar takes the place of the last one's. */
 type BarLine = { id: string; bar: GoalBar }
 
+/** What the met goal made, under one id, so a second result takes the place of the first. */
+export type ResultLine = { id: string; result: GoalResultView }
+
 /** The goals the page suggests above a met goal, under one id, so they come and go as one block. */
 export type SuggestedLine = { id: string; suggested: SuggestedGoal[] }
 
@@ -47,13 +51,14 @@ type NoteTitle = { id: string; note: StepsNote; isOpen: boolean }
 export type NoteText = { id: string } & Pick<StepsNote, 'sentences' | 'later' | 'decidedTitle' | 'decided'>
 
 /**
- * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar and the
- * lines under it, the note and its text while it is open, the steps with their rows and the fold of finished ones, and
- * the parts after them. `folded` holds the rows of each open fold, and `seen` the work each line shows.
+ * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar, what the
+ * goal made and the lines under it, the note and its text while it is open, the steps with their rows and the fold of
+ * finished ones, and the parts after them. `folded` holds the rows of each open fold, and `seen` the work each line shows.
  */
 export type DrawnStatus = {
   suggested: SuggestedLine[]
   bar: BarLine[]
+  result: ResultLine[]
   head: HeadLine[]
   note: NoteTitle[]
   noteText: NoteText[]
@@ -66,6 +71,7 @@ export type DrawnStatus = {
 export const NO_STATUS: DrawnStatus = {
   suggested: [],
   bar: [],
+  result: [],
   head: [],
   note: [],
   noteText: [],
@@ -81,6 +87,7 @@ export const SESSION_ID = 'session'
 export { goalLineMotion, statusRowMotion }
 export const suggestedMotion = (id: string) => `status-${id}`
 export const barMotion = (id: string) => `goal-${id}`
+export const resultMotion = (id: string) => `goal-${id}`
 export const goalHeadMotion = (id: string) => `head-${id}`
 export const noteMotion = (id: string) => `note-${id}`
 export const noteTextMotion = (id: string) => `note-text-${id}`
@@ -183,7 +190,9 @@ export function stepStatus(
   kept: Set<string>,
 ): DrawnStatus {
   const last = tabState.lastStatus
-  const bar = isGoalBarShown(goalEditOf(tabState.ui)) ? (page.goal?.bar ?? null) : null
+  const isBarShown = isGoalBarShown(goalEditOf(tabState.ui))
+  const bar = isBarShown ? (page.goal?.bar ?? null) : null
+  const result = isBarShown ? (statusPage.goal?.result ?? null) : null
   const { note } = page
   const isOpen = note !== null && isNoteOpen(note, id => tabState.ui.statusUnfolded.includes(id))
   const step = <T extends { id: string }>(lines: T[], lastLines: T[] | undefined, motion: (id: string) => string) =>
@@ -200,6 +209,7 @@ export function stepStatus(
       suggestedMotion,
     ),
     bar: step(bar === null ? [] : [{ id: 'progress', bar }], last?.bar, barMotion),
+    result: step(result === null ? [] : [{ id: 'result', result }], last?.result, resultMotion),
     head: step(headLines(page), last?.head, goalHeadMotion),
     note: step(note === null ? [] : [{ id: note.id, note, isOpen }], last?.note, noteMotion),
     noteText: step(
