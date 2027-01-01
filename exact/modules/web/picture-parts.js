@@ -41,10 +41,14 @@ export const boxOf = ({ offsetLeft, offsetTop, offsetWidth, offsetHeight }) => (
   h: offsetHeight,
 })
 
-/** Exact hides the list under the open page. It has to show around the picture while the page opens and closes. */
+/**
+ * Exact hides the list under the open page. It has to show around the picture while the page opens and closes. Safari
+ * says that the keyboard left only once it has gone, and the buttons go down with it.
+ */
 const shown = document.createElement('style')
 shown.textContent = `[data-page-moves] [role="tabpanel"]:not([inert])>[data-testid^="screen-"]{visibility:visible!important}
-[data-words-pass] *{pointer-events:none!important}`
+[data-words-pass] *{pointer-events:none!important}
+[data-testid="dock"][data-typing="false"]{translate:none!important}`
 document.head.append(shown)
 
 export const showList = isShown => document.documentElement.toggleAttribute('data-page-moves', isShown)

@@ -10,6 +10,8 @@ const HOLD_MS = 320
 const HOLD_PX = 8
 /** A turn this near its end looks done, and a press then is for the page it ends on. */
 const AT_REST_PX = 24
+/** Safari takes a finger that comes in this near the left edge for its own swipe back. */
+const EDGE_PX = 5
 const TURN_SPEED = 300
 const CLOSE_SPEED = 600
 const CLOSE_PX = 110
@@ -128,7 +130,14 @@ export class PictureHand {
     if (this.fingers.size === 2) return this.#pinchBegan()
     if (this.fingers.size > 2) return
     this.mode = 'wait'
-    this.start = { ...at, time: event.timeStamp, isOnWords: words !== undefined, wasTyping: deck.facts.isTyping }
+    const isAtEdge = event.pointerType === 'touch' && at.x < EDGE_PX
+    this.start = {
+      ...at,
+      time: event.timeStamp,
+      isOnWords: words !== undefined,
+      wasTyping: deck.facts.isTyping,
+      isAtEdge,
+    }
     this.moves = []
     this.#track(event, at)
     this.isScrolled = (words?.scrollTop ?? 0) > 0
@@ -197,6 +206,11 @@ export class PictureHand {
     const dx = at.x - start.x
     const dy = at.y - start.y
     const isZoomed = deck.leaf?.isZoomed === true
+    const isAcross = Math.abs(dx) >= Math.abs(dy)
+    if (start.isAtEdge && isAcross && !this.isCaught) {
+      this.mode = ''
+      return
+    }
     if (start.isOnPin && deck.phase === 'open') return this.#pinBegan(at)
     if (deck.facts.isTyping) deck.say('leave-field')
     if (isZoomed && deck.phase === 'open') {
@@ -211,7 +225,6 @@ export class PictureHand {
       deck.flight.take(at.x, at.y)
       return
     }
-    const isAcross = Math.abs(dx) >= Math.abs(dy)
     if ((isAcross || this.isCaught) && deck.phase === 'open') {
       this.mode = 'turn'
       this.turnFrom = deck.x
