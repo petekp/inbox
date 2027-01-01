@@ -30,11 +30,11 @@ const { selectedView, sessionDirectory } = await import(${bridge('catalog.ts')})
 const { desktopKeyOf } = await import(${bridge('desktop.ts')});
 const socket = ${JSON.stringify(socket)};
 const sessions = ${JSON.stringify([emptySession(), asking])};
-const start = (asks, isShared = true, available = true) => new Promise(ready => {
+const start = (asks, isShared = true, available = true, unsent = undefined) => new Promise(ready => {
   const server = net.createServer(client => client.on('data', data => {
     const { operation } = JSON.parse(String(data));
     const now = Date.now();
-    const chat = { id: '${SESSION}', name: 'Fix login', project: '/repo', working: false, available, fresh: true, error: available ? '' : 'Could not read it.', asks, findings: 0, prs: 0 };
+    const chat = { id: '${SESSION}', name: 'Fix login', project: '/repo', working: false, available, fresh: true, error: available ? '' : 'Could not read it.', asks, findings: 0, prs: 0, unsent };
     const view = { sessionId: '${SESSION}', name: 'Fix login', projectFolder: '/repo', writtenAt: now, serverNow: now, version: '1', isFetchingPrs: false, remoteActions: [], remoteHistoryAfter: 0, receipts: {}, viewers: {}, session: sessions[asks], warnings: [] };
     client.end(JSON.stringify({ ok: true, profile: '${profile}', result: operation === 'list' ? { version: 1, sessions: isShared ? [chat] : [] } : view }) + '\\n');
   }));
@@ -45,7 +45,8 @@ const read = async () => {
   const { error, entries } = await sessionDirectory();
   const { banners } = await selectedView('scope:all', 0);
   const chat = entries.find(e => e.session === '${SESSION}');
-  return { error, banners: banners.map(b => b.title + ' ' + b.body), key: chat ? desktopKeyOf(chat) : null };
+  const listed = Object.fromEntries(entries.map(e => [e.name, { attention: e.attention, fresh: e.fresh }]));
+  return { error, listed, banners: banners.map(b => b.title + ' ' + b.body), key: chat ? desktopKeyOf(chat) : null };
 };
 ${body}`,
     `${join(import.meta.dir, 'blocked-hc')}:/usr/bin:/bin`,
@@ -93,6 +94,19 @@ console.log(JSON.stringify({ quiet, unread, down: await read() }));`,
   expect(down.banners).toHaveLength(1)
 })
 
+test('the list names a message that waits in a Codex chat, on the chat and on All sessions', async () => {
+  const { listed } = await withCodexApp(
+    'Studio',
+    `await start(0, true, true, 'Fix');
+console.log(JSON.stringify(await read()));
+process.exit(0);`,
+  )
+  expect(listed).toEqual({
+    'All sessions': { attention: 'Not sent until you write in Fix login: Fix', fresh: true },
+    'Fix login': { attention: 'Not sent until you write: Fix', fresh: true },
+  })
+})
+
 test('a helper that starts while Codex is closed warns when the only chats it saved have ended', async () => {
   await withCodexApp(
     'Studio',
@@ -104,7 +118,8 @@ await read();
 await stop(unshared);
 console.log('{}');`,
   )
-  const { banners } = await withCodexApp('Studio', 'console.log(JSON.stringify(await read()));')
+  const { banners, listed } = await withCodexApp('Studio', 'console.log(JSON.stringify(await read()));')
+  expect(listed['All sessions']).toEqual({ attention: '', fresh: false })
   expect(banners).toHaveLength(1)
   expect(banners[0]).toContain("Can't reach the Codex app on Studio")
 })

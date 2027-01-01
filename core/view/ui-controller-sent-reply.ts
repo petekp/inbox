@@ -5,21 +5,27 @@ import type { Draft, DraftPointAnswer, Item, LastAction, PointSend, SentReply, U
 import { answerKey } from '../domain/point-answers'
 import { itemWithSent, latestAnswers, sendsToKeep } from '../domain/point-sends'
 import { askedOf, isResponse } from '../domain/responses'
-import { holdsSent, isSamePart } from './draft-parts'
+import { holdsSomeSent, isSamePart } from './draft-parts'
 import type { DraftParts, SentPart } from './draft-parts'
 
-/** Whether the change of a row's draft from `before` to `after` edits the reply last sent on it. */
+/**
+ * Whether the change of a row's draft from `before` to `after` leaves nothing of the reply last sent on it. Answers to
+ * other points do not change the ones sent.
+ */
 export function editsSentReply(
   sent: (SentPart & Pick<SentReply, 'isDraftCleared'>) | undefined,
   before: DraftParts | undefined,
   after: DraftParts,
 ): boolean {
-  return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent)
+  return sent !== undefined && !sent.isDraftCleared && holdsSomeSent(before, sent) && !holdsSomeSent(after, sent)
 }
+
+/** The item of row `id`, as the session has it. */
+const itemOf = (view: SessionView, id: string): Item | null => allRows(view).find(r => r.id === id)?.item ?? null
 
 /** The item of row `id`, as `itemWithSent` gives it. */
 export function itemAsSent(view: SessionView, id: string): Item | null {
-  const item = allRows(view).find(r => r.id === id)?.item
+  const item = itemOf(view, id)
 
   return item ? itemWithSent(item, view.lastActions[id], view.sendingAnswers ?? []) : null
 }

@@ -13,6 +13,7 @@ import { drawAllScreen, type ListScreen } from './draw-all'
 import { drawCoordinatorRows } from './draw-coordinator'
 import { drawProjectList, NO_PROJECTS, type DrawnProjects, type ListedRow } from './draw-project-list'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
+import { withUnsentLines } from './draw-unsent'
 import { scopedFoldsIn } from './fold-all'
 import { NO_RESUME, resumeAfter, type DrawnResume } from './resume-all'
 import { RowClock } from './row-clock'
@@ -117,17 +118,18 @@ function drawPageRows(
   const { firstReadsUntil } = inputs
   const isOnProject = selectedKey !== null && last.stops.includes(selectedKey)
   const cursor = isOnProject ? { hasOwnRow: true, ownRow: null } : {}
-  const runs = hasRuns ? drawCoordinatorRows({ ...screen, ...cursor }, pageKey, tab) : NO_SCOPED_ROWS()
-  const { under } = runs
+  const rowsOfRuns = hasRuns ? drawCoordinatorRows({ ...screen, ...cursor }, pageKey, tab) : NO_SCOPED_ROWS()
+  const { under } = rowsOfRuns
   const rowsOnTab =
     tab === 'prs'
       ? (under?.prs ?? [])
       : [...(tab === 'needsYou' ? (under?.top ?? []) : []), ...Object.values(under?.groups ?? {}).flat()]
+  const isReadingRuns = (under?.page.unreadSessions ?? 0) > 0
   const mayRunsHaveRows =
-    (hasRuns && tab === 'overview') ||
-    rowsOnTab.length > 0 ||
-    under?.isMissingSome === true ||
-    (under?.page.unreadSessions ?? 0) > 0
+    (hasRuns && tab === 'overview') || rowsOnTab.length > 0 || under?.isMissingSome === true || isReadingRuns
+  const isAsksEmpty = tab === 'needsYou' && projectsUse === 'all' && rowsOnTab.length === 0 && !isReadingRuns
+  const runs =
+    under && isAsksEmpty ? withUnsentLines({ ...rowsOfRuns, under }, screen.view, selectedKey, pageKey) : rowsOfRuns
   const isUnderMessage = projectsUse === 'under-message'
   const isKeptOnly = projectsUse !== 'all' || mayRunsHaveRows
   const isEveryRowKept = isUnderMessage && last.isUnderMessage

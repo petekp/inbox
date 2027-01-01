@@ -1,9 +1,10 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { emptyTab } from '../../core/view/empty-tab'
 import { degradedNotices } from '../../core/view/degraded'
+import { sessionGaps } from '../../core/view/scoped-nothing'
 import type { ScopedView } from '../../core/view/scoped-view'
 import { emptySession } from '../../core/view/session-files'
-import { sessionView, type SessionView } from '../../core/view/session-view'
+import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Block } from './blocks'
 import { emptyBlock } from './blocks'
@@ -33,24 +34,14 @@ export function degradedBanners(view: ScopedView): PageBanner[] {
 /** A banner whose kind the page shows once, which its kind identifies. */
 export const onlyOfItsKind = (banner: Omit<PageBanner, 'id'>): PageBanner => ({ ...banner, id: banner.kind })
 
-function emptyScopedSessionView(view: ScopedView, now: number): SessionView {
-  const base = sessionView(emptySession(), now, 5_000, NO_HOLDS)
-  return {
-    ...base,
-    sync: {
-      ...base.sync,
-      ledger: view.degradedSources.length > 0 ? { is: 'unavailable', why: 'read-failed' } : base.sync.ledger,
-    },
-  }
-}
-
 export function emptyAsksBlock(view: ScopedView, now: number): Block | null {
-  const empty = emptyTab(emptyScopedSessionView(view, now), {
+  const empty = emptyTab(sessionView(emptySession(), now, 5_000, NO_HOLDS), {
     tab: 'needsYou',
     agent: null,
     drawn: view.asks.length,
     hasBlocker: false,
     unreadSessions: view.unreadSessions,
+    gaps: sessionGaps(view),
   })
 
   return empty ? emptyBlock('needsYou', empty) : null

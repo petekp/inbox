@@ -19,6 +19,7 @@ import { askUrgencyTier, compareSummaryAsks, type AskUrgencyTier } from '../doma
 import { withToolInWords } from '../domain/claude-tool-words'
 import { consolidateDegraded, type DegradedSource, type ScopedDegradedSource } from './degraded'
 import { repeatedFindings, type SameFindings } from './same-findings'
+import { scopeChips, type ScopeChip } from './scope-chips'
 import { settledAsk, settledFinding, type SettledRow } from './scoped-settled'
 import { sessionShortName } from './session-short-name'
 
@@ -123,20 +124,15 @@ export type LiveTerminal = {
   stateSince: number | null
 }
 
-export type ScopeChip = {
-  id: string
-  scope: Scope
-  label: string
-  active: boolean
-  asks: number
-  sessions: number
-}
-
 export type ScopedView = {
   scope: Scope
   isMultiSession: boolean
   marksChildStatusSeen: boolean
   canSayNothingNeeded: boolean
+  /** The sessions with a message that waits for the person's next one there, and its words, as `SessionSummary.unsent`. */
+  unsent: readonly { sessionKey: SessionKey; name: string; words: string }[]
+  /** Whether the asks and findings may be missing some: a source is degraded, or a session's own are behind. */
+  mayMissRows: boolean
   degradedSources: ScopedDegradedSource[]
   /** Sessions in the scope that the look knows of but has not read yet. */
   unreadSessions: number
@@ -160,24 +156,6 @@ export type ScopedView = {
   /** The rows a press settled that keep their place for now. They wait on nobody, so no list or count above has them. */
   settled: { asks: ScopedAskRow[]; findings: ScopedFindingRow[] }
   chips: ScopeChip[]
-}
-
-function isSameScope(a: Scope, b: Scope): boolean {
-  if (a.kind !== b.kind) return false
-  if (a.kind === 'fleet' && b.kind === 'fleet') return a.rootKey === b.rootKey
-  if (a.kind === 'session' && b.kind === 'session') return a.sessionKey === b.sessionKey
-  return true
-}
-
-function countSubtreeAsks(node: TreeNode): { asks: number; sessions: number } {
-  let asks = node.summary.state === 'ended' ? 0 : node.summary.asks.length
-  let sessions = node.summary.state === 'ended' ? 0 : 1
-  for (const child of node.children) {
-    const sub = countSubtreeAsks(child)
-    asks += sub.asks
-    sessions += sub.sessions
-  }
-  return { asks, sessions }
 }
 
 function isWorking({ state, isTurnRunning, asks }: SessionSummary): boolean {
@@ -418,59 +396,21 @@ export function buildScopedView(
   const unreadSessions = inScope.filter(s => s.state !== 'ended' && unreadKeys.has(s.sessionKey)).length
 
   const inScopeKeys = new Set(inScope.map(s => s.sessionKey))
-  let elsewhereAsks = 0
-  let totalAsks = 0
-  let totalActiveSessions = 0
-  for (const { summary: s } of fullTree.byKey.values()) {
-    if (s.state === 'ended') continue
-    totalActiveSessions++
-    totalAsks += s.asks.length
-    if (!inScopeKeys.has(s.sessionKey)) elsewhereAsks += s.asks.length
-  }
-
-  const chips: ScopeChip[] = [
-    {
-      id: 'all',
-      scope: { kind: 'all' },
-      label: 'All',
-      active: input.scope.kind === 'all',
-      asks: totalAsks,
-      sessions: totalActiveSessions,
-    },
-  ]
-
-  for (const fleetRoot of fullTree.fleets) {
-    const fleetScope: Scope = { kind: 'fleet', rootKey: fleetRoot.summary.sessionKey }
-    const sub = countSubtreeAsks(fleetRoot)
-    chips.push({
-      id: `fleet:${fleetRoot.summary.sessionKey}`,
-      scope: fleetScope,
-      label: `Fleet: ${fleetRoot.summary.name}`,
-      active: isSameScope(input.scope, fleetScope),
-      asks: sub.asks,
-      sessions: sub.sessions,
-    })
-  }
-
-  const focusedKey = input.scope.kind === 'session' ? input.scope.sessionKey : (input.focusedSessionKey ?? null)
-  if (focusedKey) {
-    const node = fullTree.byKey.get(focusedKey)
-    const sessionScope: Scope = { kind: 'session', sessionKey: focusedKey }
-    chips.push({
-      id: `session:${focusedKey}`,
-      scope: sessionScope,
-      label: node ? `Follow: ${node.summary.name}` : 'Follow',
-      active: isSameScope(input.scope, sessionScope),
-      asks: node && node.summary.state !== 'ended' ? node.summary.asks.length : 0,
-      sessions: node && node.summary.state !== 'ended' ? 1 : 0,
-    })
-  }
+  const live = [...fullTree.byKey.values()].map(n => n.summary).filter(s => s.state !== 'ended')
+  const elsewhereAsks = live.reduce((n, s) => (inScopeKeys.has(s.sessionKey) ? n : n + s.asks.length), 0)
+  const liveHere = inScope.filter(s => s.state !== 'ended')
+  const unsent = liveHere.flatMap(({ sessionKey, name, head, unsent: words }) =>
+    words === undefined ? [] : [{ sessionKey, name: sessionShortName(name, head), words }],
+  )
+  const mayMissRows = degradedSources.length > 0 || liveHere.some(s => s.mayMissRows === true)
 
   return {
     scope: input.scope,
     isMultiSession,
     marksChildStatusSeen: !isMultiSession,
-    canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
+    canSayNothingNeeded: !mayMissRows && unreadSessions === 0 && asks.length === 0 && unsent.length === 0,
+    unsent,
+    mayMissRows,
     degradedSources,
     unreadSessions,
     terminals: input.terminals ?? [],
@@ -488,7 +428,7 @@ export function buildScopedView(
     findings,
     prs,
     settled,
-    chips,
+    chips: scopeChips(fullTree, input.scope, input.focusedSessionKey ?? null),
   }
 }
 

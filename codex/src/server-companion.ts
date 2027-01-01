@@ -1,7 +1,7 @@
 import { AGENT_NAMES } from '../../core/domain/client-features'
 import { summaryAskCount } from '../../core/remote/summary'
 import { mapFiles } from '../../core/runtime/file-batches'
-import { isMaybeStale } from '../../core/view/band'
+import { isMaybeStale, unsentWords } from '../../core/view/band'
 import { reconcileUpdateStatus } from './update'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
 import { SETTLE_WINDOW_MS } from './settle'
@@ -62,6 +62,7 @@ export function makeCompanion(
             asks: summaryAskCount(state, view, null, AGENT_NAMES.codex),
             findings: view.findings.count,
             prs: view.prs.count,
+            unsent: unsentWords(view.lastActions) ?? undefined,
             writtenAt: savedAt,
           }
         } catch {

@@ -49,7 +49,7 @@ export type WorkBlock = {
   depth: number
   tree: TreeStroke[]
   isWorking: boolean
-  /** The project or session, or null for a step. */
+  /** The project or session, or null for a step or for a link whose text names its session. */
   name: string | null
   /** What follows the name, such as the project's owner or the session's app. */
   aside: string | null
@@ -64,5 +64,7 @@ export type WorkBlock = {
   isUnfolded: boolean
   /** Whether it only leads to a session's page, so it has no mark and does not read as a step. */
   isLink: boolean
+  /** Whether another line of the page shows where the person came back from, so this one is not lit for it. */
+  isMarkedElsewhere?: boolean
   isSelected: boolean
 }

@@ -17,7 +17,9 @@ The page shows one point at a time. The row shows a small stack of the question'
 | `exact/bridge/points-view.ts` | Exact helper host. Gives the app a question's points without the paths of their files, and the row's Answer each point button. |
 | `exact/bridge/scoped-points.ts` | Exact helper host. The same for a question in All sessions, a group or a coordinator's page. |
 | `exact/bridge/point-pictures.ts` | Exact helper host. Serves a picture by a key that only a view it has sent can name, with its size, and says why one cannot be drawn. |
-| `exact/tools/points-rules.ts` | The page's moves and words on the device. Runs the shared controller, which `exact/tools/prepare-client.ts` puts in the app's code, and answers with the page to draw and the presses to send. The session, not the answer to the press, says whether a Cancel brought the answers back. |
+| `exact/tools/points-rules.ts` | The page's moves and words on the device. Runs the shared controller, which `exact/tools/prepare-client.ts` puts in the app's code, and answers with the page to draw and the presses to send. It also keeps the book the device saves: for each session, what the person typed and sent, and the Cancels out. |
+| `exact/tools/points-session.ts` | One session's pages on the device: turns a move into an event of the shared controller, and gives the press that follows from it. |
+| `exact/tools/points-cancels.ts` | A Cancel of answers on the device. The session, not the answer to the press, says whether a Cancel brought the answers back, also after the app was closed. |
 | `exact/modules/web/picture-parts.js` | Exact web module. Finds the parts of the page that the contract draws, as they come and go, and shows the list around the picture while the page opens and closes. |
 | `exact/modules/web/picture-deck.js` | Exact web module. The `picture-deck` tag: one picture for each point, side by side, and the room each one has. It turns the page after a press, a key or a finger. |
 | `exact/modules/web/picture-leaf.js` | Exact web module. One point's picture: its zoom, its place, Before and After, and its pin. |

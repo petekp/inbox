@@ -14,6 +14,7 @@ import {
 } from '../../core/remote/local-provider'
 import type { PressOutcome, ProviderList, SessionProvider } from '../../core/remote/session-provider'
 import type { PrPress } from '../../core/view/pr-press'
+import { deliveryLabel } from '../../core/view/rows'
 import { isPidRunning } from '../../node-host/pid'
 import { moveNoReplace } from '../../node-host/summary-files'
 import type { Result } from '../app.contract'
@@ -72,13 +73,21 @@ function entryStateOf(s: SessionSummary): DirectoryEntry['state'] {
   return 'active'
 }
 
-/** A session list entry's label of what waits in it, from its counts, as the session list draws it. */
-export function entryAttention(counts: { asks: number; findings: number; prs: number }): string {
-  return [
+/**
+ * A session list entry's label of what waits in it, as the session list draws it: its counts, else `unsent`, what waits
+ * for the person's next message there, as `unsentWords` gives it.
+ */
+export function entryAttention(
+  counts: { asks: number; findings: number; prs: number },
+  unsent: string | null | undefined,
+): string {
+  const counted = [
     ...(counts.asks > 0 ? [`Asks ${counts.asks}`] : []),
     ...(counts.findings > 0 ? [`Finds ${counts.findings}`] : []),
     ...(counts.prs > 0 ? [`PRs ${counts.prs}`] : []),
   ].join(' · ')
+
+  return counted || (unsent ? deliveryLabel('waiting', unsent) : '')
 }
 
 function summaryToDirectoryEntry(s: SessionSummary): DirectoryEntry {
@@ -94,8 +103,8 @@ function summaryToDirectoryEntry(s: SessionSummary): DirectoryEntry {
     state: entryStateOf(s),
     reason: s.unreachableWhy ?? '',
     asks: s.counts.needsYou,
-    attention: entryAttention({ asks: s.counts.needsYou, findings: s.counts.findings, prs: s.counts.prs }),
-    fresh: s.state !== 'unreachable' && s.state !== 'ended',
+    attention: entryAttention({ asks: s.counts.needsYou, findings: s.counts.findings, prs: s.counts.prs }, s.unsent),
+    fresh: s.state !== 'unreachable' && s.state !== 'ended' && s.mayMissRows !== true,
     readOnly: s.state === 'ended' || s.state === 'unreachable',
     duplicate: false,
   }

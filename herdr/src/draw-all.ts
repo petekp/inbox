@@ -4,17 +4,18 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { NamedBy } from '../../core/view/go-there'
 import { nextInRun } from '../../core/view/open-row'
 import { PROJECTS_COPY, type ProjectRow } from '../../core/view/projects-page'
+import { scopedNothingText } from '../../core/view/scoped-nothing'
 import { isOpenRow, type ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS, isApiErrorStop } from '../../core/view/scoped-resume'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
-import type { Block } from './blocks'
 import { askGroupHeading } from './draw-ask-groups'
-import { moreFoldId, projectsItems } from './draw-projects'
+import { moreFoldId, mutedLine, projectsItems } from './draw-projects'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf } from './draw-scoped-ask'
 import { degradedBanners, emptyAsksBlock, onlyOfItsKind, type PageBanner } from './draw-scoped-tree'
+import { besideLines, isOnLine, unsentBlocks } from './draw-unsent'
 import { notTakingPressesBanners } from './draw-press-reading'
 import { isResumeResultDue } from './resume-all'
 import type { RowClock } from './row-clock'
@@ -126,17 +127,6 @@ function rowToOpen(view: ScopedView, rows: readonly ProjectRow[], o: ListScreen)
   )
 }
 
-const mutedLine = (id: string, text: string): Block => ({
-  kind: 'note',
-  id,
-  text,
-  tone: 'muted',
-  isHead: false,
-  isAtEdge: true,
-  isStrong: false,
-  depth: 0,
-})
-
 /** A line that says nothing for now, at the height it had. */
 const NO_WORDS = String.fromCharCode(0xa0)
 
@@ -184,7 +174,9 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   }
 
   const items = projectsItems(projects, expandedFolds)
-  const isShown = items.some(i => i.stop !== null && i.id === selectedKey)
+  const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some(p => p.isOpen)
+  const unsentLines = hasNothingLine ? unsentBlocks(live, selectedKey) : []
+  const isShown = isOnLine(unsentLines, selectedKey) || items.some(i => i.stop !== null && i.id === selectedKey)
   const effectiveSelected = isShown ? selectedKey : page.pickedId
   const ui = {
     selectedKey: effectiveSelected,
@@ -198,23 +190,27 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     namedBy: o.namedBy,
   }
   const resumeLine = resumeLineOf(view, live, resumeAll, clock)
-  const isAllClear = view.canSayNothingNeeded && !projects.some(p => p.isOpen)
-  const isStillClear = live.canSayNothingNeeded && newRows === null
+  const nothingText = newRows === null ? scopedNothingText(live, PROJECTS_COPY.clear) : null
   const { unreadSessions } = live
   const readingLine = unreadSessions > 0 ? PROJECTS_COPY.reading(unreadSessions) : NO_WORDS
+  const projectBlocks = items.map(i => {
+    const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock })
+    if (!closed.has(i.id)) return block
+    const target = replyTargets.get(i.id)
+    if (target) replyTargets.set(i.id, { ...target, isClosed: true })
+    return closedElsewhere(block, Boolean(o.drafts?.get(i.id)?.trim()))
+  })
+  const nothingLines =
+    unsentLines.length > 0
+      ? besideLines(unsentLines, projectBlocks, effectiveSelected)
+      : [mutedLine('all-clear', nothingText ?? NO_WORDS)]
 
   return {
     banners,
     blocks: [
       ...(resumeLine ? [resumeLine.block] : []),
-      ...(isAllClear ? [mutedLine('all-clear', isStillClear ? PROJECTS_COPY.clear : NO_WORDS)] : []),
-      ...items.map(i => {
-        const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock })
-        if (!closed.has(i.id)) return block
-        const target = replyTargets.get(i.id)
-        if (target) replyTargets.set(i.id, { ...target, isClosed: true })
-        return closedElsewhere(block, Boolean(o.drafts?.get(i.id)?.trim()))
-      }),
+      ...(hasNothingLine ? nothingLines : []),
+      ...projectBlocks,
       ...(view.unreadSessions > 0 ? [mutedLine('all-reading', readingLine)] : []),
     ],
     actions,

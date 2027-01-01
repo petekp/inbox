@@ -1,6 +1,6 @@
 import type { Draft, LastAction, SavedReply, TypedChanges, TypedWords, UiState } from '../../types'
 import { arePointAnswers } from '../domain/point-answers'
-import { holdsPart, holdsSent, withDraft, withoutPart, withPart } from './draft-parts'
+import { holdsPart, holdsSomeSent, withDraft, withoutSent, withPart } from './draft-parts'
 import type { SentPart } from './draft-parts'
 import { hasTypedWords, hasWords } from './timing'
 import { replyFate } from './ui-controller-sent-drafts'
@@ -33,7 +33,7 @@ export function typedWords(ui: Pick<UiState, 'drafts' | 'sentReplies'>, lastActi
   const sent: Record<string, SavedReply> = {}
   for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
     const isOver = !reply.points && holdsPart(drafts[row], { text })
-    if (!reply.isDraftCleared && holdsSent(drafts[row], { ...reply, text })) sent[row] = reply
+    if (!reply.isDraftCleared && holdsSomeSent(drafts[row], { ...reply, text })) sent[row] = reply
     else if (!isOver && reply.isDraftCleared) sent[row] = reply.points ? reply : { ...reply, text }
   }
 
@@ -57,7 +57,8 @@ export function settledTyped(typed: TypedWords | null, lastActions: LastActions)
   let drafts = typed.drafts
   const sent = { ...typed.sent }
   for (const [row, reply] of arrived) {
-    const left = isInDraft(reply) ? withoutPart(drafts[row], reply) : drafts[row]
+    const part = sentPartOf(typed, row)
+    const left = part && isInDraft(reply) ? withoutSent(drafts[row], part) : drafts[row]
     drafts = withDraft(drafts, row, left && hasWords(left) ? left : undefined)
     delete sent[row]
   }

@@ -7,6 +7,7 @@ import { keepPointFiles, pointFileName } from '../bridge/point-pictures'
 import { applyPressText } from '../bridge/press-request'
 import { pointsSourceOf, withNames } from '../points-source'
 import { movePoints } from '../tools/points-rules'
+import { VIEW_REQUEST_BYTES } from '../view-limits'
 
 type Move = Args<'movePoints'>[1]
 type Moved = Result<'movePoints'>
@@ -198,6 +199,31 @@ test('a place on a picture goes with the path of its file, and stays out when th
   }
   expect(placeOn(`/${KEY}.png`)?.spot).toEqual({ x: 0.5, y: 0.25, isOnBefore: true, picture: '/work/was.png' })
   expect(placeOn(`/${'b'.repeat(64)}.png`)).toEqual({ comment: 'Too long', on: { text: 'Words' } })
+})
+
+test.each([
+  ['six comments of 8,000 characters', 'x', 8_000],
+  ['six Japanese comments of 3,700 characters', '色', 3_700],
+])('%s stay on the page, which says how much one message holds, and shorter ones go', (_, letter, length) => {
+  const { move } = pageOf(sessionWith(pointsOf(6)))
+  const names = [1, 2, 3, 4, 5, 6].map(n => `Rule ${n}`)
+  const commentOnEach = (text: string) => {
+    for (const name of names) {
+      move('point-field', { name })
+      move('point-comment', { text })
+      move('point-comment-done')
+    }
+
+    return move('read').page
+  }
+  move('open-points')
+  const long = commentOnEach(letter.repeat(length))
+  expect(long.canSend).toBe(false)
+  expect(long.note).toMatch(/^Your answers have \d\d,\d{3} characters\. One message holds 8,000\.$/)
+  expect(long.points.map(p => p.comment.length)).toEqual(names.map(() => length))
+  expect(commentOnEach(letter.repeat(1_200))).toMatchObject({ canSend: true, note: '' })
+  const [press] = move('send').presses
+  expect(Buffer.byteLength(JSON.stringify(press))).toBeLessThan(VIEW_REQUEST_BYTES / 2)
 })
 
 test('the helper refuses more answers and longer comments than one message holds', () => {

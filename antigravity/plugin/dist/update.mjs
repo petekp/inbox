@@ -5245,13 +5245,20 @@ function sendWithout(s, isOut) {
   if (left.length === Object.keys(s.points).length) return [s];
   return left.length > 0 ? [{ ...s, points: Object.fromEntries(left) }] : [];
 }
+var MOST_ARRIVED_ANSWERS = 100;
+function latestArrived(sends) {
+  const arrived = sends.filter(hasArrived);
+  const answersFrom = (i) => arrived.slice(i).flatMap((s) => Object.keys(s.points)).length;
+  return arrived.filter((_, i) => answersFrom(i) <= MOST_ARRIVED_ANSWERS);
+}
 function sendsToKeep(last, sending = []) {
   const isReplaced = (name) => last?.delivery?.state !== "held" && isReplacedBy(last, name, sending);
   const sends = sendsOf(last).filter((s) => s.delivery.state !== "held").flatMap((s) => sendWithout(s, isReplaced));
   const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived(later) && answers(later, name)));
   const isMissing = (s, i) => !hasArrived(s) && !isAnsweredOver(s, i);
   const answersOver = (s, i) => sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some((name) => answers(s, name)));
-  return sends.filter((s, i) => isMissing(s, i) || hasArrived(s) && answersOver(s, i));
+  const latest2 = latestArrived(sends);
+  return sends.filter((s, i) => isMissing(s, i) || latest2.includes(s) || hasArrived(s) && answersOver(s, i));
 }
 var sendingIds = (sent) => sent.flatMap((x) => x.phase === "attempting" && x.deliveryId !== null ? [x.deliveryId] : []);
 function wentOf(send, name, last, sending) {
@@ -6294,11 +6301,14 @@ function isMaybeStale(ledger) {
 function bandCounts(view) {
   return ROW_TABS.map((t) => ({ id: t.id, label: t.label, count: view[t.id].count })).filter((c) => c.count > 0);
 }
-function unsentText(lastActions) {
+function unsentWords(lastActions) {
   const [first, ...others] = Object.values(lastActions).filter(isUnsent);
   if (!first) return null;
-  const words3 = others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
-  return deliveryLabel("waiting", words3);
+  return others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
+}
+function unsentText(lastActions) {
+  const words3 = unsentWords(lastActions);
+  return words3 === null ? null : deliveryLabel("waiting", words3);
 }
 function dialogWaitText(agent, kind) {
   return kind === "question" ? `${agent} is waiting for your answer` : `${agent} is waiting for your permission`;
@@ -8819,6 +8829,7 @@ function sessionSummaryOf(input) {
     description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
   } : null;
   const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  const unsent = unsentWords(view.lastActions);
   return {
     format: 1,
     sessionKey: input.sessionKey,
@@ -8849,6 +8860,8 @@ function sessionSummaryOf(input) {
     },
     asks,
     findings,
+    ...unsent === null ? {} : { unsent },
+    ...isMaybeStale(view.sync.ledger) ? { mayMissRows: true } : {},
     handedOff,
     settled: toSummarySettled(s),
     prs,
@@ -10854,11 +10867,28 @@ function isSamePart(a, b) {
   if (a.points === void 0 || b.points === void 0) return a.points === b.points && a.text === b.text;
   return isSameAnswers(a.points, b.points);
 }
+var holdsSent = (draft, sent) => draft !== void 0 && isSamePart({ text: draft.text.trim(), ...sent.points ? { points: givenAnswers(draft.points) } : {} }, sent);
 var orNoDraft = (draft) => hasWords(draft) || Object.keys(draft.tookBack ?? {}).length > 0 ? draft : void 0;
 function withoutPart(draft, sent) {
   if (draft === void 0) return void 0;
   const { points, seed: _seed, ...rest } = draft;
   return orNoDraft(sent.points ? { ...draft, points: {} } : { ...rest, text: "", ...points ? { points } : {} });
+}
+function isAsSent(points, name, answer) {
+  const sentTo = points[answerKey(points, name) ?? name];
+  return sentTo !== void 0 && isSameAnswer(sentTo, answer);
+}
+var holdsSomeSent = (draft, sent) => {
+  const { points } = sent;
+  return points ? Object.entries(draft?.points ?? {}).some(([name, answer]) => isAsSent(points, name, answer)) : holdsSent(draft, sent);
+};
+function withoutSent(draft, sent) {
+  if (draft === void 0) return void 0;
+  if (!holdsSomeSent(draft, sent)) return draft;
+  const { points } = sent;
+  if (!points) return withoutPart(draft, sent);
+  const left = Object.entries(draft.points ?? {}).filter(([name, answer]) => !isAsSent(points, name, answer));
+  return orNoDraft({ ...draft, points: Object.fromEntries(left) });
 }
 function withDraft(drafts, row, draft) {
   const { [row]: _before, ...others } = drafts;
@@ -10886,12 +10916,13 @@ function isReplyWaiting(sent, last) {
 
 // ../core/view/ui-controller-sent-drafts.ts
 function replyFate(sent, last, isOut) {
-  if (last === void 0) return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
+  const unseen = sent.points ? "unconfirmed" : "keep";
+  if (last === void 0) return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : unseen;
   const earlier = earlierFate(sent, last);
   if (earlier !== null) return earlier;
   if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
     return last.priorReply.arrived ? "release" : "unconfirmed";
-  if (!isReplySaved(sent, last)) return isOut ? "wait" : "keep";
+  if (!isReplySaved(sent, last)) return isOut ? "wait" : unseen;
   if (isReplyWaiting(sent, last)) return "wait";
   const state = last.delivery?.state;
   if (state === "unconfirmed") return state;
@@ -10920,7 +10951,8 @@ function settledTyped(typed, lastActions) {
   let drafts = typed.drafts;
   const sent = { ...typed.sent };
   for (const [row, reply] of arrived) {
-    const left = isInDraft(reply) ? withoutPart(drafts[row], reply) : drafts[row];
+    const part = sentPartOf(typed, row);
+    const left = part && isInDraft(reply) ? withoutSent(drafts[row], part) : drafts[row];
     drafts = withDraft(drafts, row, left && hasWords(left) ? left : void 0);
     delete sent[row];
   }

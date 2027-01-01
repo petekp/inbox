@@ -42,8 +42,23 @@ function sendWithout(s: PointSend, isOut: (name: string) => boolean): PointSend[
 }
 
 /**
+ * How many answers a row keeps in the sends that arrived. The device that sent one may not have heard that it arrived,
+ * and would offer its answers again.
+ */
+const MOST_ARRIVED_ANSWERS = 100
+
+/** The latest of `sends` that arrived, as far back as `MOST_ARRIVED_ANSWERS` goes. */
+function latestArrived(sends: readonly PointSend[]): PointSend[] {
+  const arrived = sends.filter(hasArrived)
+  const answersFrom = (i: number) => arrived.slice(i).flatMap(s => Object.keys(s.points)).length
+
+  return arrived.filter((_, i) => answersFrom(i) <= MOST_ARRIVED_ANSWERS)
+}
+
+/**
  * The sends a later press on the row keeps from `last`: each that has not arrived, unless later ones that did answered
- * all its points, and each that arrived while one it answered over is kept. A comment that a sent reply carries goes.
+ * all its points, the latest that arrived, and each that arrived while one it answered over is kept. A comment that a
+ * sent reply carries goes.
  */
 export function sendsToKeep(last: LastAction | undefined, sending: readonly string[] = []): PointSend[] {
   const isReplaced = (name: string) => last?.delivery?.state !== 'held' && isReplacedBy(last, name, sending)
@@ -55,8 +70,9 @@ export function sendsToKeep(last: LastAction | undefined, sending: readonly stri
   const isMissing = (s: PointSend, i: number) => !hasArrived(s) && !isAnsweredOver(s, i)
   const answersOver = (s: PointSend, i: number) =>
     sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some(name => answers(s, name)))
+  const latest = latestArrived(sends)
 
-  return sends.filter((s, i) => isMissing(s, i) || (hasArrived(s) && answersOver(s, i)))
+  return sends.filter((s, i) => isMissing(s, i) || latest.includes(s) || (hasArrived(s) && answersOver(s, i)))
 }
 
 /** The deliveries in `sent` that are under way. */
