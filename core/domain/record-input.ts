@@ -143,7 +143,7 @@ function givenSteps(given: unknown): string[] {
   return Array.isArray(given) ? given.map(text).filter(Boolean) : []
 }
 
-export const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
+const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
 
 /** A path from the root or the home folder with whitespace in it, such as "/Users/me/My Project/notes.md". */
 const SPACED_PATH = /^(?:\/|~\/)\S*\s/

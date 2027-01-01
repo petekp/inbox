@@ -30,7 +30,7 @@ export type GoalResultView = {
   note: { text: string; tone: FeedbackTone } | null
 }
 
-export type ResultWords = { open: string; opening: string; opened: string }
+type ResultWords = { open: string; opening: string; opened: string }
 
 export const OPEN_WORDS: ResultWords = { open: 'Open', opening: 'Opening…', opened: '✓ Opened' }
 export const OPEN_PICTURE_WORDS: ResultWords = { ...OPEN_WORDS, open: 'Open picture' }
