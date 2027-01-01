@@ -26,6 +26,24 @@
   padding-left: 0;
   text-indent: 0;
 }
+.parted > .part.own-line {
+  flex-basis: 100%;
+}
+/* Holds the width of every label its part can read, one to a line, and draws none of them. */
+.label-space {
+  display: block;
+  height: 0;
+  overflow: clip;
+  visibility: hidden;
+  text-indent: 0;
+}
+.label-space.is-response {
+  padding-left: calc(var(--response-icon) + var(--response-gap));
+}
+.label-space::before {
+  content: attr(data-labels);
+  white-space: pre;
+}
 .parted .sep {
   display: inline-block;
   width: var(--sep-w);

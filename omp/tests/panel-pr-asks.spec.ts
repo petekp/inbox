@@ -34,6 +34,6 @@ test('a pull request the agent works on keeps its second line, beside what the a
   const view = sessionView({ ...s, lastActions }, NOW, 1000, NO_HOLDS)
   const shown = text(screenOf({ view }), { ...INITIAL_UI, tab: 'needsYou' }, 110)
 
-  expect(shown).toMatch(/Add pinch-to-dismiss to glances +\S Addressing…/)
+  expect(shown).toMatch(/\S  Add pinch-to-dismiss to glances +Addressing…/)
   expect(shown).toMatch(/#31\s·\smerge\sconflict,\s1\scomment,\s2\sfailed\schecks/)
 })

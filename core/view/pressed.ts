@@ -5,6 +5,7 @@ import { reviewAskedAt } from '../domain/last-actions'
 import { isFailedPress, keptOn, lastOfKept, messagePressOf, pressesToKeep } from '../domain/kept-presses'
 import { askedOf } from '../domain/responses'
 import { closeFinding, closeItem, reopenFinding, reopenItem } from '../domain/ledger-close'
+import { questionNumbers } from '../domain/question-numbers'
 import { actionId, pressText } from '../domain/press-labels'
 import { messages } from '../domain/press-messages'
 import type { AnswerMessage, PressTexts } from '../domain/press-messages'
@@ -273,6 +274,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   const pressedItem = ledger.items.find(i => i.id === p.id) ?? closedItemOf(ledger, p.id)
   const hasPoints = pressedItem?.points !== undefined
   const entry = pressedItem ?? [...ledger.closedFindings, ...ledger.findings].findLast(f => f.id === p.id)
+  const number = questionNumbers(ledger, ledger.turn + 1).get(p.id)
   const record = (kind: LastAction['kind']): LastAction => {
     const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last)
     const replaces = p.action === 'type' && !hasPoints ? commentsCarried(p.text, last, ctx.sending ?? []) : []
@@ -282,6 +284,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
       ...(entry ? { asked: askedOf(entry) } : {}),
       ...(last && setsAge(last) ? { priorAgeAt: last.at } : {}),
       ...(p.action === 'type' ? { reply: p.text.trim() } : {}),
+      ...(kind === 'handoff' && number ? { number } : {}),
       ...(replaces.length > 0 ? { replaces } : {}),
     }
   }

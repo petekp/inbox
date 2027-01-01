@@ -12,7 +12,7 @@ import type {
 } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
 import { heldWorkOf } from './status-goal-page'
-import { questionNumbers } from '../domain/inbox-text'
+import { questionNumbers } from '../domain/question-numbers'
 import { capitalized } from '../domain/press-labels'
 import { isReplyAction } from '../domain/presses'
 import { baseName } from '../domain/open-targets'
@@ -281,7 +281,10 @@ export function inboxView({
         return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at }
 
       const send = pressedSend(closed)
-      const state = closedRowState(closed, at, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed))
+      const state = closedRowState(closed, at, now, settleWindowMs, deliveryOf(send), {
+        isPressedAnswer: isPressedAnswer(closed),
+        sendsMessage: send !== undefined,
+      })
 
       return withSentAt(state, send)
     }
@@ -346,13 +349,21 @@ export function inboxView({
       ...(prAsk && state.is !== 'settled' ? prAskLines(prAsk, prViews) : {}),
     }
   }
+  /** The number a question had when the person replied to it, until a turn after the reply's own. */
+  const repliedNumber = (id: string, isClosed: boolean): number | undefined => {
+    const last = lastActions[id]
+    const isReplysTurn = turns.turnsStarted <= (last?.turnsStarted ?? -Infinity) + 1
+
+    return isHandedOff(last, turns) || (isClosed && isReplysTurn) ? last?.number : undefined
+  }
   const itemRow = (item: Item): RowView => {
-    const n = numbers.get(item.id)
+    const closed = placedItems.get(item.id)
+    const number = closed ? closed.number : numbers.get(item.id)
 
     return rowOf({
       id: item.id,
       type: item.prAsk ? 'pr' : item.kind,
-      number: n ?? null,
+      number: number ?? repliedNumber(item.id, closed !== undefined) ?? null,
       title: item.ask,
       at: item.at,
       detail: null,

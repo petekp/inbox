@@ -10,13 +10,11 @@ import { resultWordsCells } from '../../core/view/response'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
 import { COLLAPSED_TITLE_LINES, openNoteLine } from '../../core/view/row-parts'
-import type { ResultMark } from '../../core/view/rows'
 import { answerBranches, askTextLines, connectorLines, type Branch } from './panel-ask-tree'
 import { AGENT, LEAD_AT, LEAD_CELLS, focusOf, isShut } from './panel-lines'
 import type { ButtonFace, Lead, Line } from './panel-lines'
 import { partsAt } from './panel-row-parts'
 import {
-  cutTitle,
   fieldKeysLine,
   fieldTextLines,
   fit,
@@ -148,14 +146,6 @@ function leadText(lead: Lead | null, s: Style, tint?: Tint): string {
   return `${tint ? s.tint(tint.tone, tint.share, text, lead.tone) : leadPaint(lead, text, s)} `
 }
 
-/** A result mark and the space after it. */
-function markText(mark: ResultMark | null, now: number, s: Style, tint?: Tint): string {
-  if (mark === null) return ''
-  if (tint) return `${s.tint(tint.tone, tint.share, resultGlyph(mark, now), mark.tone ?? 'dim')} `
-
-  return `${feedbackPaint(mark.tone ?? null, s)(resultGlyph(mark, now))} `
-}
-
 export function feedbackPaint(tone: Tone | null, s: Style) {
   return (text: string) => (tone ? s.tone(tone, text) : s.dim(text))
 }
@@ -169,7 +159,7 @@ export function paintMark(m: { mark: string; tone: Tone | null; isRunning: boole
   return feedbackPaint(m.tone, s)(m.isRunning ? runningMark(now) : textMark(m.mark))
 }
 
-/** A collapsed row's feedback whole on its own lines at `indent`, its mark leading the first. */
+/** A row's result whole on its own lines at `indent`, with `mark`, if any, leading the first. */
 function wholeStatus(
   text: string,
   mark: string,
@@ -238,12 +228,12 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const settledMarkTint = line.settled
     ? tintOf(line.settled.markTint, closedMarkClock(seen, line.id, line.settled.at, now), now)
     : undefined
-  const mark = markText(line.mark, now, s, line.settled ? settledMarkTint : resultTint)
   // omp marks a selected item with ❯, its `nav.cursor` symbol, and draws a fold's chevron as › and v.
   const cursor = isSelected ? s.tone('accent', '❯') : ' '
   // A row on its group's tree puts its arm under the heading's first letter, in the column the cursor takes on other lines, so
   // its cursor moves one cell left. The group's other lines move one cell right, to keep their place under its titles.
-  const lead = leadText(line.lead, s, newRowTint ?? (line.lead?.isDone ? resultTint : undefined))
+  const openMarkTint = newRowTint ?? (line.lead?.isDone ? resultTint : undefined)
+  const lead = leadText(line.lead, s, line.settled ? settledMarkTint : openMarkTint)
   const head = isOnTree
     ? `${cursor}${s.dim(line.tree === 'mid' ? '├─' : '└─')} ${lead}`
     : ` ${' '.repeat(pad)}${cursor} ${lead}`
@@ -255,8 +245,8 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const ageCells = Math.max(AGE_CELLS, visibleLength(age)) + 3
   const isAgeKept = age !== '' || (line.settled !== null && line.row !== null)
   const besideAge = isAgeKept ? width - ageCells : width
-  const result = line.settled ? s.dim(line.settled.label) : atTitle ? paintOf(atTitle)(atTitle.text) : null
-  const after = result === null ? '' : `  ${mark}${result}`
+  const result = atTitle ? paintOf(atTitle)(atTitle.text) : null
+  const after = result === null ? '' : `  ${result}`
   const paintTitle = (text: string) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text
     return newRowTint ? s.tint(newRowTint.tone, newRowTint.share, own) : own
@@ -271,14 +261,16 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const note = line.row && openNoteLine(line.row)
   const noteAt = (at: number) => (note ? [fit(`${' '.repeat(at)}${s.dim(note)}`, room)] : [])
   if (line.settled) {
-    const { undo, undoLabel, keepsUndoSpace, label } = line.settled
+    const { undo, undoLabel, keepsUndoSpace, label, labels } = line.settled
+    const mark = line.settled.mark ? s.dim(`${resultGlyph(line.settled.mark, now)} `) : ''
+    const beside = (shown: string) => `  ${mark}${s.dim(shown)}`
     const at = visibleLength(head) - visibleLength(gutter)
     const space = titleRoom > 0 ? titleRoom : width
-    const isBeside = cellWidth(line.title) + visibleLength(after) <= space
+    const isBeside = labels.every(l => cellWidth(line.title) + visibleLength(beside(l)) <= space)
     const [title = '', ...restOfTitle] = isRowLine
       ? titleLines(line.title, space, Math.max(1, room - at - 1), COLLAPSED_TITLE_LINES)
       : [cutLine(line.title, text => cellWidth(text) <= space)]
-    const heading = head + paintTitle(title) + (isBeside ? after : '')
+    const heading = head + paintTitle(title) + (isBeside ? beside(label) : '')
     const button = `${UNDO_KEY} ${undoLabel}`
     const wordsAt = isBeside ? at : at + resultWordsCells(label, visibleLength(mark))
     const buttonAt = Math.max(0, Math.min(wordsAt, room - cellWidth(button)))
@@ -301,16 +293,13 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
     isRowLine && cellWidth(line.title) + visibleLength(after) > titleRoom
       ? titleLines(line.title, titleRoom, room - indent - 1, isOpen ? Infinity : COLLAPSED_TITLE_LINES)
       : null
-  const shownTitle = line.mark
-    ? cutTitle(line.title, titleRoom - visibleLength(status) - visibleLength(after))
-    : line.title
   const first = wrapped
     ? spread(`${head}${paintTitle(wrapped[0]!)}`, `${age} `, width)
-    : spread(fit(`${head}${paintTitle(shownTitle)}${status}${after}`, besideAge), `${age} `, width)
+    : spread(fit(`${head}${paintTitle(line.title)}${status}${after}`, besideAge), `${age} `, width)
   const underTitle = wrapped
     ? [
         ...wrapped.slice(1).map(t => ' '.repeat(indent) + paintTitle(t)),
-        ...(atTitle ? wholeStatus(atTitle.text, mark, indent, room, paintOf(atTitle)) : []),
+        ...(atTitle ? wholeStatus(atTitle.text, '', indent, room, paintOf(atTitle)) : []),
       ]
     : []
   const lines = (rest: string[]) => [first, ...[...underTitle, ...rest].map(l => gutter + l)]
@@ -364,9 +353,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   )
   if (underActions) {
     const resultAt = partAt('result')
-    const markCells = mark ? 2 : 0
-    const [top, ...under] = indented(underActions.text, resultAt + markCells, room, 4, paintOf(underActions))
-    if (top !== undefined) out.push(' '.repeat(resultAt) + mark + top.slice(resultAt + markCells), ...under)
+    out.push(...indented(underActions.text, resultAt, room, 4, paintOf(underActions)))
   }
 
   return lines(out)

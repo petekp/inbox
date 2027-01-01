@@ -27,16 +27,6 @@ export function fit(s: string, width: number): string {
   return out
 }
 
-/** The fewest cells a title keeps when it is cut so the result mark after it stays in view. */
-const MARKED_TITLE_CELLS = 12
-
-/** A title cut to `room` cells, but never below `MARKED_TITLE_CELLS`, so a line's result mark is not cut off. */
-export function cutTitle(title: string, room: number): string {
-  const cells = Math.max(MARKED_TITLE_CELLS, room)
-
-  return cellWidth(title) <= cells ? title : `${cutToCells(title, cells - 1)}…`
-}
-
 export function spread(left: string, right: string, width: number): string {
   const gap = width - visibleLength(left) - visibleLength(right)
 

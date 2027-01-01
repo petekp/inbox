@@ -11,6 +11,7 @@ import {
   prThreadId,
   splitFollowUps,
   threadRowText,
+  treeThreadMark,
 } from '../../core/view/pr-rows'
 import { checkActions, threadActions } from '../../core/view/pr-tab'
 import { checkKey, commentLine, commentParts, readableComment, threadWhere } from '../../core/domain/prs'
@@ -135,15 +136,16 @@ export function panePrRows(
       )
     }
     const text = threadRowText(pr, t, lastActions, now, isNested)
+    const mark = look === 'desktop' ? text.mark : treeThreadMark(text.mark)
     const actions = splitFollowUps(threadActions(pr, t, presses, null, isNested).actions)
 
     return {
       id,
       ...(isNested ? { isNested: true as const } : {}),
-      handle: text.mark.isRunning && look !== 'desktop' ? runningMark(now) : text.mark.text,
-      handleTone: text.mark.tone ?? undefined,
-      ...(text.mark.isRunning ? { isHandleRunning: true } : {}),
-      isMarkDone: text.mark.isDone,
+      handle: mark.isRunning && look !== 'desktop' ? runningMark(now) : mark.text,
+      handleTone: mark.tone ?? undefined,
+      ...(mark.isRunning ? { isHandleRunning: true } : {}),
+      isMarkDone: mark.isDone,
       ...(text.fold ? { fold: text.fold } : {}),
       title: text.title,
       ...(t.at === null ? {} : { at: t.at }),

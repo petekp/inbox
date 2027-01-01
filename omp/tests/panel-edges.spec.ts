@@ -47,7 +47,7 @@ test('a PR’s section headings start at its number, and Other PRs starts where 
   expect(columnOf(lines, /Other PRs/)).toBe(columnOf(lines, /Merge in this order/))
 })
 
-test('a new row’s title keeps its tint as the row settles, while a settled row that is not new takes none', () => {
+test('a new row’s title keeps its tint as the row settles, its mark takes its own, and a settled row that is not new takes none', () => {
   const s = demoState(NOW)
   const settled = sessionView(
     { ...s, ledger: closeItem(s.ledger, 'd11', { how: 'dismissed', outcome: 'dismissed' }, NOW) },
@@ -56,14 +56,14 @@ test('a new row’s title keeps its tint as the row settles, while a settled row
     { ...NO_HOLDS, shownSince: NOW },
   )
   const tinted: Style = { ...style, tint: (tone, _share, shown) => `<${tone}>${shown}` }
-  const titleTint = (screen: PanelScreen, ui: PanelUi) => {
+  const tintsOf = (screen: PanelScreen, ui: PanelUi) => {
     const line = render(screen, ui, 120, NOW, tinted).find(l => l.includes('Dismiss a glance with a pinch'))
     if (!line) throw new Error('Missing the question title')
-    return /<key>.*Dismiss a glance with a pinch/.test(line)
+    return { title: /<key>[^<]*Dismiss a glance with a pinch/.test(line), all: line.match(/<key>/g)?.length ?? 0 }
   }
   const isNew = { ...INITIAL_UI, newRows: { d11: { tab: 'needsYou', shownAt: NOW } } }
 
-  expect(titleTint(screenOf(), isNew)).toBe(true)
-  expect(titleTint(screenOf({ view: settled }), isNew)).toBe(true)
-  expect(titleTint(screenOf({ view: settled }), INITIAL_UI)).toBe(false)
+  expect(tintsOf(screenOf(), isNew)).toEqual({ title: true, all: 2 })
+  expect(tintsOf(screenOf({ view: settled }), isNew)).toEqual({ title: true, all: 1 })
+  expect(tintsOf(screenOf({ view: settled }), INITIAL_UI)).toEqual({ title: false, all: 0 })
 })
