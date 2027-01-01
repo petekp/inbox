@@ -14,15 +14,18 @@ export type SessionGaps = {
 
 type Unsent = ScopedView['unsent'][number]
 
-/** The sessions that hold a message, each with its own line, and the line that counts those past `UNSENT_LINES_MAX`. */
-export type UnsentLines = { named: { sessionKey: SessionKey; text: string }[]; rest: string | null }
-
 const UNSENT_LINES_MAX = 3
 
 const unsentIn = ({ name, words }: Unsent): string => `Not sent until you write in ${name}: ${words}`
 
-/** What waits for the person's next message, for a page whose lines each open the session they name. */
-export function unsentLines({ unsent }: Pick<ScopedView, 'unsent'>, ownKey?: SessionKey): UnsentLines {
+/**
+ * What waits for the person's next message, for a page whose lines each open the session they name: `named`, a line for
+ * each of the first sessions, and `rest`, which counts the others.
+ */
+export function unsentLines(
+  { unsent }: Pick<ScopedView, 'unsent'>,
+  ownKey?: SessionKey,
+): { named: { sessionKey: SessionKey; text: string }[]; rest: string | null } {
   const all = unsent.filter(s => s.sessionKey !== ownKey)
   const more = all.length - UNSENT_LINES_MAX
 

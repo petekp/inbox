@@ -39,18 +39,11 @@ export function withUnsentLines(
   const lines = isOwnUnsent ? [] : unsentBlocks(view, selectedKey, ownKey)
   if (lines.length === 0) return runs
   const { under } = runs
-  const [askIds = [], ...otherIds] = under.rowIdsByTab
-  const lineIds = lines.filter(isKeyStop).map(b => b.id)
 
   return {
     ...runs,
     blocks: [...lines, ...runs.blocks],
     selectedKey: isOnLine(lines, selectedKey) ? selectedKey : runs.selectedKey,
-    under: {
-      ...under,
-      unsentLines: lines,
-      ids: new Set([...under.ids, ...lineIds]),
-      rowIdsByTab: [[...lineIds, ...askIds], ...otherIds],
-    },
+    under: { ...under, unsentLines: lines, ids: new Set([...under.ids, ...lines.map(b => b.id)]) },
   }
 }

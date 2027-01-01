@@ -25,7 +25,9 @@ beforeEach(startedAfresh)
 const textOn = (panel: Panel) => {
   panel.paint()
   later(1_000)
-  return allOf(panel.paint()).flatMap(n => n.text ?? [])
+  const words = allOf(panel.paint()).flatMap(n => n.text ?? [])
+  const titles = panel.panel.blocks.flatMap(b => (b.kind === 'empty' ? [b.empty.title + b.titleEnd] : []))
+  return [...words, ...titles]
 }
 const NOTHING = ['Nothing waiting.', 'All caught up']
 
