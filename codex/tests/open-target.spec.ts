@@ -45,7 +45,7 @@ test('a link opens as the file it leads to, never by its own name', async () => 
   symlinkSync(lineEnded, join(root, 'steps.md'))
   assert.deepEqual(await open('steps.md'), ['-R', lineEnded])
   symlinkSync(join(root, 'gone.md'), join(root, 'dangling.md'))
-  assert.equal(await open('dangling.md'), 'it no longer exists')
+  assert.equal(await open('dangling.md'), 'it is not on this computer')
 })
 
 test('files people read open in their app, scripts and files with no type in the text editor, and the rest in Finder', async () => {
