@@ -171,7 +171,6 @@ export function closeHelp(panel: Panel) {
   return page
 }
 
-/** Draws until the open row's buttons take presses. `pass` moves the clock on. */
 export function waitForLock(panel: Panel, pass: (ms: number) => void): void {
   paintPage(panel)
   while (Date.now() < (panel.panel.drawn.lock?.until ?? 0)) {

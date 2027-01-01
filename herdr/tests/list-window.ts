@@ -37,6 +37,20 @@ export class ListWindow {
     wheel({}, this.panel.cx)
   }
 
+  wheelBy(by: number) {
+    const { scroll, wheel } = this.list
+    if (!scroll || !wheel) throw new Error('the list takes no wheel')
+    scroll.scrolledTo = []
+    scroll.y += by
+    wheel({}, this.panel.cx)
+  }
+
+  point() {
+    const { pointer } = this.list
+    if (!pointer) throw new Error('the list takes no pointer')
+    pointer({}, this.panel.cx)
+  }
+
   dragBarTo(y: number) {
     this.pressBarAt(y)
     const move = this.list.windowPointer

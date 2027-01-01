@@ -3,11 +3,11 @@ import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { NamedBy } from '../../core/view/go-there'
 import { nextInRun } from '../../core/view/open-row'
-import { PROJECTS_COPY, type ProjectRow } from '../../core/view/projects-page'
+import { PROJECTS_COPY, type Project, type ProjectRow } from '../../core/view/projects-page'
 import { scopedNothingText } from '../../core/view/scoped-nothing'
 import { isOpenRow, type ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
-import { scopedAskId } from '../../core/view/scoped-plan'
+import { isScopedRowId, scopedAskId } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS, isApiErrorStop } from '../../core/view/scoped-resume'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import { askGroupHeading } from './draw-ask-groups'
@@ -99,13 +99,21 @@ function alwaysShownRows(
   return new Set([...view.asks.filter(mayBeLost).map(scopedAskId), ...(broughtBack ?? []), ...(typing ? [typing] : [])])
 }
 
+/** Whether the cursor can be on `id` among `items`. */
+const hasStop = (items: ReturnType<typeof projectsItems>, id: string | null): boolean =>
+  items.some(i => i.stop !== null && i.id === id)
+
 /**
- * The row All opens, of `rows`, every row of the page in order. The selected row stays open while it is there. Once a press
- * settled it, the next one opens, and after the last one the run goes on from the top, to those the person skipped. It
- * passes over a row they folded or responded to, one that closed elsewhere, and one whose session can't be reached.
+ * The row All opens, or null while the cursor is on one of its lines. The selected row stays open while it is there. Once
+ * a press settled it, the next one opens, and after the last one the run goes on from the top, to those the person
+ * skipped. It passes over a row they folded or responded to, one that closed elsewhere, and one whose session can't be
+ * reached.
  */
-function rowToOpen(view: ScopedView, rows: readonly ProjectRow[], o: ListScreen): string | null {
-  const { selectedKey, lookup, shownOrder = [] } = o
+function rowToOpen(view: ScopedView, projects: readonly Project[], o: ListScreen): string | null {
+  const { selectedKey, lookup, shownOrder = [], expandedFolds } = o
+  const mayBeOnLine = selectedKey !== null && !isScopedRowId(selectedKey)
+  if (mayBeOnLine && hasStop(projectsItems(projects, expandedFolds), selectedKey)) return null
+  const rows = projects.flatMap(p => p.goals.flatMap(g => [...g.rows, ...g.more]))
   const at = rows.findIndex(r => r.id === selectedKey)
   const selected = rows[at]
   if (selected && isOpenRow(selected)) return selected.id
@@ -162,7 +170,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     placing: o.placing ?? null,
     isMoreShown: key => expandedFolds.has(moreFoldId(key)),
     alwaysShown: view => alwaysShownRows(view, o),
-    pick: (view, rows) => rowToOpen(view, rows, o),
+    pick: (view, projects) => rowToOpen(view, projects, o),
     bannersOf,
   })
   const { view, projects, order, banners, newRows, closed } = page
@@ -176,7 +184,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const items = projectsItems(projects, expandedFolds)
   const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some(p => p.isOpen)
   const unsentLines = hasNothingLine ? unsentBlocks(live, selectedKey) : []
-  const isShown = isOnLine(unsentLines, selectedKey) || items.some(i => i.stop !== null && i.id === selectedKey)
+  const isShown = isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey)
   const effectiveSelected = isShown ? selectedKey : page.pickedId
   const ui = {
     selectedKey: effectiveSelected,

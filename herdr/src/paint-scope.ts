@@ -141,10 +141,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     partSize: key => size => host.scroll?.arrivals.places.measured(key, size.height),
     boxMoved: () => host.scroll?.holdFollowed(),
     notePanel: row => host.scroll?.arrivals.places.drew(row, zoom),
-    pressBegins: button => steps.pressStart.begins(isLockedNow(button)),
+    pressBegins: button => steps.clickStart.begins(button, isLockedNow(button)),
     takesPress: (e, button) =>
       steps.clicks.takes(e.click_count, foldOf(button.does)) &&
-      steps.pressStart.isOpen(e.click_count) &&
+      steps.clickStart.isOpen(button, e.click_count) &&
       !isLockedNow(button),
     leftKey: pages.stack.leftKey,
     motion: new Map(),
@@ -317,6 +317,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       answeredId: pages.top.is === 'all' ? askedKey : null,
       movedAt: host.movedAt,
       isAtOnce: host.reducedMotion.isOn,
+      now,
     }
     const pickedList = {
       scroll,

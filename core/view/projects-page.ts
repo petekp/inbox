@@ -259,8 +259,8 @@ type Shown = {
   isMoreShown?: (sessionKey: string) => boolean
   /** Whether the person comes to the page with this draw, which sorts it afresh. */
   isOpening?: boolean
-  /** Chooses the row to open, which shows past the limit, from each goal's shown rows and then those behind its line. */
-  pick?: (rows: readonly ProjectRow[]) => string | null
+  /** Chooses the row to open, which shows past the limit. */
+  pick?: (projects: readonly Project[]) => string | null
 }
 
 /**
@@ -400,7 +400,7 @@ export function projectsPage(
     projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)),
     p => p.id,
   )
-  const pickedId = pick(sorted.flatMap(p => p.goals.flatMap(g => [...g.rows, ...g.more])))
+  const pickedId = pick(sorted)
   const withPicked = (goals: Ranked[]) => goals.map(g => (pickedId === null ? g : { ...g, ...g.split(pickedId) }))
   const shown = sorted.map(p => ({ ...p, goals: withPicked(p.goals) }))
 

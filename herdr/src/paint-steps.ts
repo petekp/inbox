@@ -5,7 +5,7 @@ import { RowEnds } from './paint-row-ends'
 import { RowView } from './paint-row-view'
 import { LOOK_TICK_MS } from './status-look'
 import { ClickRun } from '../../core/view/click-run'
-import { PressStart } from './row-lock'
+import { ClickStart } from './row-lock'
 import type { Page, PageRow, PageWork, PaneWork } from './paint-page'
 import { StepTries, waitAfter } from './step-tries'
 
@@ -96,7 +96,7 @@ export class PaneSteps {
   isInRow = false
   /** The run of quick clicks the person is making in the pane. */
   readonly clicks = new ClickRun()
-  readonly pressStart = new PressStart()
+  readonly clickStart = new ClickStart()
 
   constructor(private readonly work: PaneWork) {}
 

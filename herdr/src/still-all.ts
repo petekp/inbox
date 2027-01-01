@@ -1,7 +1,7 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { unreadableOf } from '../../core/remote/unreadable'
 import { SUBJECT_MARKS } from '../../core/view/help'
-import { projectsPage, type Project, type ProjectRow } from '../../core/view/projects-page'
+import { projectsPage, type Project } from '../../core/view/projects-page'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { ownRowOf, scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
@@ -50,7 +50,7 @@ type Arranging = {
   isMoreShown: (sessionKey: string) => boolean
   alwaysShown: (view: ScopedView) => ReadonlySet<string>
   /** Chooses the row to open from every row of the page, those behind a goal's line too. */
-  pick: (view: ScopedView, rows: readonly ProjectRow[]) => string | null
+  pick: (view: ScopedView, projects: readonly Project[]) => string | null
   bannersOf: (view: ScopedView) => PageBanner[]
 }
 
@@ -126,7 +126,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
   const projectsOf = (view: ScopedView, order: ShownOrder, isOpening: boolean) => {
     const asked = o.placing === null ? [] : [o.placing]
     const alwaysShown = new Set([...o.alwaysShown(view), ...asked])
-    const pick = (rows: readonly ProjectRow[]) => o.pick(view, rows)
+    const pick = (projects: readonly Project[]) => o.pick(view, projects)
     // A page the look has drawn keeps its order, also while a session is not read yet.
     return projectsPage({ ...view, unreadSessions: 0 }, order, { alwaysShown, isMoreShown, isOpening, pick })
   }

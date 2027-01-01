@@ -256,3 +256,11 @@ function slideOf(id: string, { track, glide, blockSwap }: Tracked): string | nul
 
   return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`
 }
+
+/** The index of the last block drawn under the one at `at`: a PR's last row, or the block itself. */
+export function lastUnder(blocks: readonly Block[], at: number): number {
+  if (blocks[at]?.kind !== 'pr') return at
+  const next = blocks.findIndex((b, i) => i > at && b.kind !== 'heading' && b.kind !== 'row')
+
+  return (next < 0 ? blocks.length : next) - 1
+}

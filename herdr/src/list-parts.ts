@@ -70,7 +70,10 @@ export class ListParts {
   }
 
   private arrive(view: ArrivalView): void {
-    if (this.start === null) return
+    if (!this.list.scroll.arrivals.isHeld(this.start)) {
+      this.arrival = null
+      return
+    }
     const begun = 'from' in this.start ? this.start : beginArrival(this.start, view)
     this.arrival = begun && aimArrival(begun, view)
     this.start = this.arrival

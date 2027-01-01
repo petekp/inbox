@@ -3,12 +3,13 @@ import type { ShownTab } from '../../core/view/tabs'
 import { div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
-import type { Arrival } from './arrival'
+import { isNear, type Arrival } from './arrival'
 import { Arrivals } from './arrivals'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { Block, Button } from './blocks'
 import { LIST_PLACES, SessionPlaces, type ListPlace, type PageList } from './list-places'
 import type { DrawMemory } from './draw-memory'
+import { lastUnder } from './near-view'
 import type { PaneContext } from './paint-context'
 import { scrollFadeEl } from './paint-chrome'
 import { newRowsEls } from './paint-new-rows'
@@ -65,21 +66,13 @@ type DrawnList = {
 }
 
 /**
- * The row `j` or `k` moved to, by its mark's place in the list, or the block the person asked for. The list asks for it in each frame while the rows
- * around it move, for `framesLeft` frames, and in each draw until one shows it measured with every row at rest.
+ * The row `j` or `k` moved to, by its mark's place in the list, or the block the person asked for. The list asks for it in
+ * each draw until one shows it at rest, and for `framesLeft` frames after a draw while the rows around it move.
  */
 type Followed = { place: ListPlace; id: string; child: number; framesLeft: number }
 
 /** The most frames the list asks for a row after one draw. A longer move brings another draw, which starts them again. */
 const FOLLOW_FRAMES = Math.ceil(1_000 / NEXT_FRAME_MS)
-
-/** The index of the last block drawn under the one at `at`: a PR's last row, or the block itself. */
-function lastUnder(blocks: readonly Block[], at: number): number {
-  if (blocks[at]?.kind !== 'pr') return at
-  const next = blocks.findIndex((b, i) => i > at && b.kind !== 'heading' && b.kind !== 'row')
-
-  return (next < 0 ? blocks.length : next) - 1
-}
 
 /** The part of a context that reads the list later and draws again. */
 type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: number): Promise<void>; notify(): void }
@@ -226,10 +219,12 @@ export class ListScroll {
     this.shownSteps = Math.max(this.shownSteps, rowSteps)
     this.followed = null
     if (id === null || child === null) return
-    const framesLeft = isMoving ? FOLLOW_FRAMES : 0
+    const hasArrived = isArriving && arrival.hasArrived
+    const framesLeft = isMoving && !hasArrived ? FOLLOW_FRAMES : 0
     if (isMoving || !isMeasured) this.followed = { place, id, child, framesLeft }
     else this.wanted = null
-    this.handles.get(place)?.scroll_to_item(child)
+    const isThere = hasArrived && isNear(arrival.y, this.scrolledY(place))
+    if (!isThere) this.handles.get(place)?.scroll_to_item(child)
   }
 
   /** Asks again for the row the list follows as boxes spring. A timer can miss frames. */

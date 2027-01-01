@@ -294,3 +294,89 @@ test('a fold key works while the answers of the question that opened are still l
   expect(row).toMatchObject({ isCollapsed: true })
   expect(openRow()).toBe('n2')
 }, 60_000)
+
+test('a click on a locked answer leaves the other buttons to the next click', async () => {
+  const { panel, list, openRow } = await onElevenQuestions(400)
+  sessionFiles.set(pathOf(SAME_ID), withQuestions(SAME_ID, ['late']))
+  await reread(panel)
+  await list.frames(SETTLED_FRAMES)
+  list.press('a')
+  for (let i = 0; i < 20 && openRow() !== 'n2'; i += 1) await list.frames(1)
+  await list.frames(8)
+  expect(Date.now()).toBeLessThan(panel.panel.drawn.lock?.until ?? 0)
+  panel.click(answerOn(panel, idOf(HERE, 'n2')))
+  await list.frames(SETTLED_FRAMES)
+  const newRows = () => allOf(panel.drawOnce()).find(n => n.id === 'button all-new-rows')
+  const button = newRows()
+  if (!button) throw new Error('All offers no new rows')
+  panel.click(button)
+  await list.frames(SETTLED_FRAMES)
+  expect(newRows()).toBeUndefined()
+}, 60_000)
+
+const answeredFive = async (height = 400) => {
+  const run = await onElevenQuestions(height)
+  for (const id of NINE.slice(0, 5)) {
+    expect(run.openRow()).toBe(id)
+    await run.press('a')
+  }
+  expect(run.openRow()).toBe('n6')
+  return run
+}
+const spread = (tops: readonly number[]) => Math.max(...tops) - Math.min(...tops)
+
+test('the open question holds still when the lines above it change long after it opened', async () => {
+  const { panel, list } = await answeredFive()
+  const tops: number[] = []
+  for (let i = 0; i < CANCEL_GONE_FRAMES; i += 1) {
+    list.point()
+    tops.push(...(await list.frames(1)).map(frame => frame.top))
+  }
+  const { y } = list.scroll
+  await list.frames(SETTLED_FRAMES)
+  await reread(panel)
+  tops.push(...(await list.frames(READING_FRAMES, 5)).map(frame => frame.top))
+  expect(list.scroll.y).toBeLessThan(y - 100)
+  expect(spread(tops)).toBeLessThan(10)
+  expect(allOf(panel.drawOnce()).some(n => n.label === 'Cancel')).toBe(false)
+}, 60_000)
+
+test.each([-40, 15])(
+  'the open question stays where a scroll of %i leaves it, also once Cancel goes',
+  async by => {
+    const { list } = await answeredFive()
+    const before = (await list.frames(1)).at(-1)
+    list.wheelBy(by)
+    const scrolled = await list.frames(CANCEL_GONE_FRAMES)
+    expect(scrolled[0]?.top).toBeCloseTo((before?.top ?? NaN) - by, 0)
+    expect(list.scroll.y).toBeLessThan((scrolled[0]?.y ?? NaN) - 100)
+    expect(spread(scrolled.map(frame => frame.top))).toBeLessThan(3)
+  },
+  60_000,
+)
+
+test('the open question never jumps while the pane changes height', async () => {
+  const { list } = await answeredFive(600)
+  const tops: number[] = []
+  for (const step of [-5, 5])
+    for (let i = 0; i < 78; i += 1) {
+      list.height += step
+      tops.push(...(await list.frames(1)).map(frame => frame.top))
+    }
+  const jumps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? NaN)))
+  expect(Math.max(...jumps)).toBeLessThan(15)
+}, 60_000)
+
+test('a cursor on a line opens no question, so the hidden ones stay behind theirs', async () => {
+  const { panel, press, goTo } = await onElevenQuestions(700)
+  for (const id of NINE.slice(0, 3)) {
+    await goTo(id)
+    await press('z')
+  }
+  const shownRows = () => panel.panel.blocks.filter(b => b.kind === 'row').map(b => b.id)
+  const before = shownRows()
+  const isOnLine = () => panel.panel.blocks.some(b => b.kind === 'work' && b.isSelected)
+  for (let i = 0; i < 5 && !isOnLine(); i += 1) await press('j')
+  expect(isOnLine()).toBe(true)
+  expect(shownRows()).toEqual(before)
+}, 60_000)

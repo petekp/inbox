@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { isSliding, type Arrival } from './arrival'
+import type { Arrival } from './arrival'
 import type { ListItem } from './near-view'
 import type { PageRow } from './paint-page'
 import { EDGE, END_SPACE } from './paint-theme'
@@ -50,7 +50,7 @@ export function arrivalMark({ above, block }: ListItem, arrival: Arrival): RowMa
   const isAnchor = block.id === arrival.anchorId
   const { from, to } = isAnchor ? arrival : { from: arrival.restsAt, to: arrival.restsAt }
   const { height } = arrival
-  const slide = to !== null && isSliding(arrival) ? from - to : 0
+  const slide = to !== null && arrival.isSliding ? from - to : 0
   const tall = Math.max(0, Math.floor(height) - ROUNDING)
   const shortBy = arrival.isDown ? height - tall : 0
   const top = above - (slide === 0 ? (to ?? from) : from) + shortBy
