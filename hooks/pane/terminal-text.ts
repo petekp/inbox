@@ -151,14 +151,16 @@ export const glued = (after: string) => after.replace(/(?<=.)[ \u2002]/gs, c => 
  * A status drawn after a title, `after`, which starts with DOT. It stays beside the title when the title and the whole
  * status fit on one line. Otherwise it starts a line of its own under the title, without the DOT, since no line starts
  * or ends in a separator. There it wraps between words when it is too long for one line, as the Codex tab's does, and
- * a status of several DOT-joined parts takes `partedLines`, one line feed between lines.
+ * a status of several DOT-joined parts takes `partedLines`, one line feed between lines. `forms` are all the texts the
+ * status can read: it stays beside the title only when each fits there, so it keeps its place as its text changes.
  */
 export function statusAfterTitle(
   after: string,
   title: string,
   fits: (text: string) => boolean,
+  forms: readonly string[] = [after],
 ): { text: string; isUnder: boolean } {
-  if (fits(title + after)) return { text: glued(after), isUnder: false }
+  if (forms.every(form => fits(title + form))) return { text: glued(after), isUnder: false }
   const rest = after.replace(LEADING_DOT, '')
   const firstBreak = rest.indexOf(' ')
   if (rest.includes(DOT)) return { text: partedLines(rest.split(DOT), fits).join('\n'), isUnder: true }
@@ -226,15 +228,17 @@ export function collapsedRowLead(before: string, title: string, width: number): 
 /**
  * A collapsed terminal row's title, on one line or two, and its status, `after`: `beside` the title when the two fit on
  * one line, else on lines `under` it. A part of the status longer than a line is left whole for the caller to wrap.
+ * `forms` are all the texts the status can read, as in `statusAfterTitle`.
  */
 export function collapsedRowText(
   title: string,
   after: string | undefined,
   width: number,
+  forms: readonly string[] = after === undefined ? [] : [after],
 ): { title: string[]; beside: string | null; under: string[] } {
   const fits = (text: string) => cellWidth(text) <= width
   const text = title.trim().replace(/\s+/g, ' ')
-  const isBeside = after !== undefined && LEADING_DOT.test(after) && fits(text + after)
+  const isBeside = after !== undefined && LEADING_DOT.test(after) && forms.every(form => fits(text + form))
   const split = fits(text) ? null : firstLineSplit(text, width)
 
   return {

@@ -268,6 +268,9 @@ export function makeSessionHost(
     setTimeout(() => void look(), POLL_MS).unref()
   }
 
+  /** One timed look at a chat this server does not watch already. */
+  const lookAtTurn = async (id: string) => void (watched.has(id) || (await syncTurn(id, true)))
+
   async function watchTurnWhenDue(id: string) {
     if (watched.has(id)) return
     const isDue = await readState(dir, id).then(
@@ -414,6 +417,7 @@ export function makeSessionHost(
     checkDelegatesWhenDue,
     checkAway,
     watchTurnWhenDue,
+    lookAtTurn,
     watchAway: (id: string) => away?.watch(id),
     served,
     onPress,

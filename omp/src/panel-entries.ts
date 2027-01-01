@@ -18,6 +18,7 @@ import {
   prThreadId,
   threadMeta,
   threadRowText,
+  treeThreadMark,
   threadSentIn,
   prSyncOf,
   shownReadiness,
@@ -35,6 +36,7 @@ import { nothingMark } from '../../core/view/band'
 import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
 import { NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
+import { settledLabels } from '../../core/view/settled-state'
 import { asksStop, bannerOf, isResumable, resumeOf, stopFix, stopText } from '../../core/view/banners'
 import { resumeNote } from '../../core/view/scoped-resume'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
@@ -141,7 +143,7 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
   const commentsUnder = (row: RowView) =>
     shownComments(row, view.prs.drawn, folds, (pr, t) => threadEntryOf(screen, pr, t, now, true))
 
-  return [...stops, ...shownGroups(groups, g => g.rows.length).flatMap(g => groupEntries(g, ui, commentsUnder))]
+  return [...stops, ...shownGroups(groups, g => g.rows.length).flatMap(g => groupEntries(g, ui, now, commentsUnder))]
 }
 
 const markLead = (mark: PrRowMark, now: number): Lead => ({
@@ -169,7 +171,7 @@ function threadEntryOf(screen: PanelScreen, pr: PrView, t: PrThread, now: number
     line: {
       ...blankLine(id),
       depth: 1,
-      lead: markLead(text.mark, now),
+      lead: markLead(treeThreadMark(text.mark), now),
       title: text.title,
       isDim: text.fold !== null,
       body: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS) || null,
@@ -230,10 +232,11 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           ...blankLine(markId),
           lead,
           isPrHead: true,
-          mark: settledMark(state),
           title: pr.title,
           settled: {
             label: settledLabel(state),
+            labels: settledLabels(state),
+            mark: settledMark(state),
             markTint: null,
             undo: state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null,
             undoLabel: state.undoLabel,

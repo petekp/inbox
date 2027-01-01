@@ -13,7 +13,7 @@ import {
 } from './ask-match'
 import type { AskBelow } from './ask-match'
 import { pointedAtBelow } from './ask-pointer'
-import { namesSubject } from './ask-subject'
+import { asksToPush, namesSubject, withPushNamed } from './ask-subject'
 import { withStopsWork } from './ask-order'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
@@ -23,6 +23,7 @@ import { withOfferCaughtUp, withOfferRead } from './milestone-offer'
 import { plainUpdate } from './plain-rows'
 import { plainText } from './plain-text'
 import { hasUnansweredPoint } from './point-answers'
+import { questionNumbers } from './question-numbers'
 import { changesDialogQuestion, withOptions } from './record-update'
 import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
 import type { Update } from './reply-parse'
@@ -116,6 +117,21 @@ export function withoutNewAsks(u: Update): Update {
 }
 
 /**
+ * `u` with the session's `branch` named in the first question or task it adds that asks to push and names nothing,
+ * which `applyUpdate` would drop. Nothing is named while an open item of `ledger`, or another line of `u`, asks to push
+ * something it names, so no push is asked twice.
+ */
+export function withPushesNamed(u: Update, ledger: Ledger, branch: string | null | undefined): Update {
+  const asks = [...u.added.map(a => a.ask), ...u.todos]
+  const isPushAsked = [...ledger.items.map(i => i.ask), ...asks.filter(namesSubject)].some(asksToPush)
+  if (!branch || isPushAsked) return u
+  const first = asks.find(ask => withPushNamed(ask, branch) !== ask)
+  const named = (ask: string) => (ask === first ? withPushNamed(ask, branch) : ask)
+
+  return { ...u, added: u.added.map(a => ({ ...a, ask: named(a.ask) })), todos: u.todos.map(named) }
+}
+
+/**
  * `promptAt` is when the update's prompt was built. A NEW line that repeats an
  * item closed since then is dropped: the person answered it while the model ran.
  * An item the agent recorded or changed since then keeps what it recorded: CLOSED and UPDATE lines, and NEW lines that
@@ -154,6 +170,7 @@ export function applyUpdate(
       .map(c => [c.id, c.outcome]),
   )
   const updated = u.updated.filter(c => !recordedSince.has(c.id))
+  const numbers = questionNumbers(ledger, ledger.turn + 1)
   const closed = [...ledger.closed]
   const items: Item[] = []
   for (const item of ledger.items) {
@@ -167,7 +184,7 @@ export function applyUpdate(
       !isAsking(item) &&
       !repeatsEarlierOutcome(closed, { id: item.id, outcome }) &&
       (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== 'record')
-    if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now))
+    if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now, numbers.get(item.id)))
     else items.push(withUpdate({ ...item, helps }, updated))
   }
   const closedForNew = closed.filter(

@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+import type { SessionSummary } from '../../core/domain/session-tree'
+import { followRunningChats, RUNNING_LOOK_MS } from '../../node-host/running-chats'
 import { POLL_MS } from '../src/settle'
+import { summaryOnWrite } from '../src/summary'
 import { chat } from './handover-fixtures'
+import { tempDir } from './helpers'
 
 async function stoppedWithAnswer(options: Parameters<typeof chat>[0] = {}) {
   const t = await chat(options)
@@ -63,6 +69,64 @@ test('a turn stopped in a terminal is reported as ended soon after, with no mess
     reports.map(r => [r.isTurnRunning, r.writtenAt > writtenAt]),
     [[false, true]],
   )
+})
+
+test('a turn stopped in the app ends in its summary within a minute with its tab closed, and no chat with no turn or of another Codex is read', async () => {
+  const env = { XDG_STATE_HOME: tempDir() }
+  const looked: string[] = []
+  const writes: Promise<void>[] = []
+  let tick = () => {}
+  let onWrite: ReturnType<typeof summaryOnWrite>
+  const t = await chat({
+    server: {
+      followRunning: look => {
+        const noted = (id: string) => {
+          looked.push(id)
+          look(id)
+        }
+        followRunningChats(env, 'codex', Promise.resolve(process.pid), noted, (ms, fn) => {
+          assert.ok(ms < 60_000)
+          tick = fn
+          return () => {}
+        })
+      },
+      onWrite: s => {
+        const write = onWrite?.(s) ?? Promise.resolve()
+        writes.push(write)
+        return write
+      },
+    },
+  })
+  onWrite = summaryOnWrite(
+    env,
+    t.dir,
+    () => t.clock.at,
+    process.pid,
+    null,
+    () => undefined,
+  )
+  const summaryPath = (id: string) => join(env.XDG_STATE_HOME, 'inbox', 'summaries', `codex-${id}.json`)
+  const summary = async () => JSON.parse(await readFile(summaryPath('s1'), 'utf8')) as SessionSummary
+  const lookAgain = async () => {
+    t.pass(RUNNING_LOOK_MS)
+    await tick()
+    await t.settled()
+    await Promise.all(writes)
+  }
+  await t.start('Build it')
+  await onWrite?.(await t.state())
+  const elsewhere = { ...(await summary()), sessionId: 's2', pid: process.pid + 1 }
+  await writeFile(summaryPath('s2'), JSON.stringify(elsewhere))
+
+  await lookAgain()
+  assert.deepEqual([looked, (await summary()).isTurnRunning], [['s1'], true])
+
+  t.log('turn_aborted')
+  await lookAgain()
+  assert.deepEqual([looked, (await summary()).isTurnRunning], [['s1', 's1'], false])
+
+  await lookAgain()
+  assert.deepEqual(looked, ['s1', 's1'])
 })
 
 test('a turn whose Stop hook ran stays ended while Codex has not logged its end', async () => {

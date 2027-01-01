@@ -41,7 +41,7 @@ Part of [the look map](../looks.md#files).
 | `core/view/arrivals.ts` | Shared module. Which rows are new, and where a look moves for them. |
 | `core/domain/reply-parse.ts` | Shared module. The parser that reads the inbox model's answer into an `Update`: its update lines, help steps, commands, todos, and malformed `droppedLines`. |
 | `core/domain/reply-parse-help.ts` | Shared module. Parses `HELP:` lines (`open`, `copy`, `run`, `terminal`, `link`) for `reply-parse.ts`; commands that sign in, ask for a password, or run on another computer through `ssh` or `mosh` become Copy steps. |
-| `core/domain/ask-subject.ts` | Shared module. Whether an ask from the inbox model's answer names a subject, which a NEW or TODO line needs to add a question or task. |
+| `core/domain/ask-subject.ts` | Shared module. Whether an ask from the inbox model's answer names a subject, which a NEW or TODO line needs to add a question or task, and the branch name added to one that asks about a push and names none. |
 | `core/domain/ask-match.ts` | Shared module. Whether two asks say the same thing, whether a new ask repeats an open or closed one, which option a recommendation names, and whether an answer is a question back. |
 | `core/domain/ask-pointer.ts` | Shared module. Whether a task the inbox model adds only sends the person to a question open in a session below, in one fixed form. |
 | `core/domain/ask-request.ts` | Shared module. Whether a question or task from the inbox model's answer rewords one the agent recorded on the same prompt: the same action, target and choices. |
@@ -51,7 +51,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/model-text.ts` | Shared module. The guidance `guidanceText` builds, the `close` tool's description that carries it, and the `Host` and `Told` types. Each host's `Host` names its agent, surface and the `record` and `close` tools. |
 | `core/domain/catch-up-text.ts` | Shared module. The ledger call's catch-up prompts, and the activity lines that a turn's tool calls and dialogs add. |
 | `core/runtime/call-record.ts` | Shared module. Sends one model call and notes what the host reported, and saves a call with no usable answer, or the first usable answer after one, in its call's record in `callFailures`. Saves each call's latest answer text, cut to `ANSWER_CHARS`, with the turn it answered, in `lastAnswers`, which the Herdr look's published copy leaves out. |
-| `core/domain/inbox-text.ts` | Shared module. The `inbox:` texts beside a prompt, the state a new conversation starts with, and the question numbers a typed answer such as "1 yes" refers to. `screenText` tells the models whether the inbox is open, and on which tab. |
+| `core/domain/inbox-text.ts` | Shared module. The `inbox:` texts beside a prompt, the state a new conversation starts with, and the questions a typed answer such as "1 yes" refers to. `screenText` tells the models whether the inbox is open, and on which tab. |
 | `core/domain/session-version.ts` | Shared module. The version every host writes on a session it saves, and `checkVersion`, which Codex, omp and agy run when they read one. |
 | `core/domain/machine-lookup.ts` | Shared module. `MACHINE_LOOKUP`: the command that names the machine a process runs on, for the mod and omp. |
 | `core/view/saved-presence.ts` | Shared module. `savedPresence`: a loaded session's `presence`, with each damaged turn, visit or time dropped. |

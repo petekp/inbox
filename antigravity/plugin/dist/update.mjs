@@ -7745,8 +7745,8 @@ function pressStatus(id, last, turns, now, reportedAt) {
   };
 }
 function feedbackIn(id, state, last, note, turns, now, reportedAt) {
-  if (state.is === "settled") return null;
   const f = feedbackOf(id, last, note, turns, now, reportedAt);
+  if (state.is === "settled") return f?.is === "local" && f.result.state === "failed" ? f : null;
   if (state.is !== "held") return f;
   const isReplySince = last !== void 0 && isReplyAction(last.action) && last.at >= state.at;
   const isFailedReply = notSentOf(f) !== null && isReplySince && isFailedPress(last);
@@ -7976,6 +7976,42 @@ function namesThing(text3) {
 function namesSubject(ask) {
   if (NAMED_THING.test(ask)) return true;
   return (ask.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => !isEmptyWord(w));
+}
+var TO_PUSH = [
+  "^",
+  "[,;:.]\\s*",
+  "\\b(?:and|or|then|start on|please|just)\\s+",
+  "\\b(?:should|can|could|may|shall|do)\\s+(?:i|we)\\s+(?:now\\s+|just\\s+)?",
+  "\\b(?:ready|ok|okay|safe|time|good|me|you|us|want|like|need)\\s+to\\s+"
+].join("|");
+var ASKS_TO_PUSH = new RegExp(
+  `(?:${TO_PUSH})push\\b(?!\\s+(?:back|on|ahead|is|was|notifications?|alerts?|messages?)\\b)`,
+  "i"
+);
+var DATED_BY_PUSH = /\b(?:before|after|until|once|when|while|unless)\b[^,;.]*\bpush/i;
+var ASKS_ABOUT = /^(?:did|have|has|had|was|were|which|what|where|when|why|how|who)\b/i;
+var OPENS_WITH_PUSH = [
+  "^(?:ready to start on\\s+)?(?:(?:so|ok|okay|now|please),?\\s+)?",
+  "(?:(?:should|can|could|may|shall|do)\\s+(?:i|we)\\s+(?:now\\s+|just\\s+)?|(?:(?:do|would)\\s+you\\s+)?(?:want|like)\\s+(?:me|us)\\s+to\\s+|(?:is it\\s+|are (?:you|we)\\s+)?(?:ready|ok|okay|safe|time|good)\\s+to\\s+)?",
+  "(?:commit(?:\\s+(?:it|this|these|them|everything|(?:the|these|my|your|all)(?:\\s+the)?\\s+changes))?(?:,?\\s+(?:and\\s+)?(?:then\\s+)?|,\\s*))?",
+  "push"
+].join("");
+var PUSHED = [
+  "it|this|these|them|those|everything|all|all of (?:it|this|these|them)",
+  "(?:all\\s+)?(?:(?:the|this|these|those|my|your|our)\\s+)?(?:(?:new|latest|current|remaining|pending)\\s+)?(?:changes?|commits?|work|code|fix|fixes|edits?|pr)"
+].join("|");
+var OWN = "(?:the|this|my|your|our)(?:\\s+(?:current|latest|same|own))?\\s+";
+var PUSH_TO_NAME = new RegExp(
+  `(${OPENS_WITH_PUSH})(\\s+${OWN}branch|(?:\\s+(?:${PUSHED}))?(?:\\s+to\\s+the\\s+pr)?)(?=(?:\\s+(?:now|yet|again|today|first|next|later|too|as is))?(?:\\s*(?:$|[,;:.?!/\u2014])|\\s+(?:and|or|then|when|once|after|before|if)\\b))(?!.*\\bbranch(?:es)?\\b)`,
+  "i"
+);
+var asksToPush = (ask) => ASKS_TO_PUSH.test(ask) && !DATED_BY_PUSH.test(ask) && !ASKS_ABOUT.test(ask);
+function withPushNamed(ask, branch) {
+  if (!asksToPush(ask) || namesSubject(ask)) return ask;
+  return ask.replace(PUSH_TO_NAME, (_, push, pushed) => {
+    const isBranch = /branch$/i.test(pushed);
+    return `${push}${pushed} ${isBranch ? "" : "from branch "}\`${branch}\``;
+  });
 }
 
 // ../core/domain/ledger-update-checks.ts
@@ -10570,6 +10606,14 @@ function applyCatchUp(ledger, update, read, now, promptAt, below = [], isAsking 
 function withoutNewAsks(u) {
   const { offer: _offer, ...rest } = u;
   return { ...rest, added: [], todos: [] };
+}
+function withPushesNamed(u, ledger, branch) {
+  const asks = [...u.added.map((a) => a.ask), ...u.todos];
+  const isPushAsked = [...ledger.items.map((i) => i.ask), ...asks.filter(namesSubject)].some(asksToPush);
+  if (!branch || isPushAsked) return u;
+  const first = asks.find((ask) => withPushNamed(ask, branch) !== ask);
+  const named2 = (ask) => ask === first ? withPushNamed(ask, branch) : ask;
+  return { ...u, added: u.added.map((a) => ({ ...a, ask: named2(a.ask) })), todos: u.todos.map(named2) };
 }
 function applyUpdate(ledger, written, now, turn, promptAt = now, below = [], isAsking = hasUnansweredPoint) {
   const u = plainUpdate(written, ledger.items);
@@ -13536,7 +13580,7 @@ function needsCatchUp(s) {
 var pendingKey = (p) => `${p.turnsStarted}:${p.ex.turn}`;
 function appliedCatchUp(s, begun, answer, now, isDelegate, below = []) {
   const covered = new Set(begun.pending.map(pendingKey));
-  const update = (a) => isDelegate ? withoutNewAsks(a.update) : a.update;
+  const update = (a) => isDelegate ? withoutNewAsks(a.update) : withPushesNamed(a.update, s.ledger, s.place?.branch);
   const read = (a) => a.conversation === null ? begun.pending.map((p) => p.ex) : conversationRead(a.conversation);
   const { cutOff } = s.turn;
   const isCutOffTurnRead = answer !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted;
@@ -13588,7 +13632,8 @@ function applied(s, parsed2, now, promptAt, isDelegate, below = []) {
       pending: [{ ...next, failed: true }, ...s.pending.slice(1)],
       presence: { ...s.presence, ledgerState: "failed", failedAttempts: s.presence.failedAttempts + 1 }
     };
-  const update = parsed2 && isDelegate ? withoutNewAsks(parsed2) : parsed2;
+  const named2 = parsed2 && withPushesNamed(parsed2, s.ledger, s.place?.branch);
+  const update = named2 && isDelegate ? withoutNewAsks(named2) : named2;
   const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : withOfferOlder(s.ledger, ex);
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed2;
   const isCurrent2 = !hasDroppedReply;

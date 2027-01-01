@@ -1,5 +1,5 @@
 import type { UiPressArgument } from 'claude-code'
-import { DESKTOP_CHARS_PER_CELL, DESKTOP_CLIP_CHARS_PER_CELL, desktopTextPt } from './desktop-metrics'
+import { DESKTOP_CHARS_PER_CELL, desktopTextPt } from './desktop-metrics'
 import { mutedMarkSvg, RUNNING_SVG_CELLS, runningSvg, svgColorsOf, toneSvg } from './desktop-svg'
 import { paneResultText } from './pane-result-text'
 import { withoutPrSends } from '../../core/domain/kept-presses'
@@ -35,7 +35,7 @@ import {
 import { responseLeadCells } from '../../core/view/response'
 import type { RowProps } from './row-client'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
-import { DOT, type ResultMark, rowMark, rowResultMark, type RowView, shortAgo } from '../../core/view/rows'
+import { DOT, type ResultMark, rowMark, type RowView, shortAgo } from '../../core/view/rows'
 import {
   clipToCells,
   collapsedRowLead,
@@ -48,8 +48,8 @@ import {
   wrapped,
   resultRows,
 } from './terminal-text'
-import { ago, cellWidth, clipLabel } from '../../core/domain/text'
-import { resultGlyph, runningMark } from '../../core/view/timing'
+import { ago, cellWidth, clipLabel, cutLine } from '../../core/domain/text'
+import { runningMark } from '../../core/view/timing'
 
 /** A press result inside a longer line, and the color its tint gives it now. */
 type TintedText = { text: string; color: string }
@@ -110,14 +110,11 @@ export function paneRowLines({
       return { text: error, age: '', isAfterTitle: false, tone: 'error' as const, done: null, feedback: refused }
     }
     if (!f) return null
-    const mark = look === 'terminal' && row?.view ? rowResultMark(row.view) : null
-    const lead = mark === null ? '' : `${resultGlyph(mark, now)} `
-    const label = row?.view
+    const text = row?.view
       ? rowFeedbackText(row.view, look, f)!
       : hasAge(f)
         ? markedFeedbackText(f, row?.isMarkDone ?? false, look)
         : feedbackText(f, look)
-    const text = `${lead}${label}`
     const tone = feedbackTone(f)
     const doneColor = doneTint(id, f)
     const done: TintedText | null = doneColor ? { text, color: doneColor } : null
@@ -176,22 +173,19 @@ export function paneRowLines({
     pos: TreePos | null,
     marker: JSX.Element | null,
     content: JSX.Element,
-    key?: string,
-    depth = 0,
-    lead = markColumns.handleAt + markWidth * depth,
-    lineAt = TREE_LINE_AT + markWidth * depth,
+    { key, lead = markColumns.handleAt, padTop = 0 }: { key?: string; lead?: number; padTop?: number } = {},
   ) => (
     <Box key={key} flexDirection="row" alignItems="flex-start" overflow="hidden">
       <Box width={lead} flexShrink={0} />
       {marker ? (
-        <Box width={markWidth} flexShrink={0}>
+        <Box width={markWidth} flexShrink={0} paddingTop={padTop}>
           {marker}
         </Box>
       ) : null}
-      <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1}>
+      <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1} paddingTop={padTop}>
         {content}
       </Box>
-      {pos ? branch(pos, 0, lineAt) : null}
+      {pos ? branch(pos, padTop) : null}
     </Box>
   )
   const rule = (inset: number) => (
@@ -415,9 +409,8 @@ export function paneRowLines({
     const [, ...titleSpans] = desktopSpanLines([{ text: before }, { text }], textColumnPt, COLLAPSED_TITLE_LINES, {
       isCutAtWord: true,
     })
-    const after = status
-      ? statusAfterTitle(`${DOT}${status}`, before + text, s => desktopTextPt(s) <= textColumnPt)
-      : null
+    const fits = (s: string) => desktopTextPt(s) <= textColumnPt
+    const after = status ? statusAfterTitle(`${DOT}${status}`, before + text, fits) : null
 
     return {
       markCells: DESKTOP_MARK_CELLS,
@@ -428,11 +421,9 @@ export function paneRowLines({
       after: after?.text ?? '',
       isAfterUnder: after?.isUnder ?? false,
       afterLead: responseLeadCells(status),
-      note: noteLineOf(row.view) ?? '',
+      note: cutLine(noteLineOf(row.view) ?? '', fits),
       side: sideAge(row),
       padY: DESKTOP_ROW_PAD,
-      charsPerCell: DESKTOP_CLIP_CHARS_PER_CELL,
-      fallbackColumns: e.props.bodyColumns - 2,
       colors: {
         muted: pal.muted,
         after: f ? feedbackColor(f) : pal.muted,

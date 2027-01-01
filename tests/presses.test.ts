@@ -28,7 +28,7 @@ test('openTarget opens web links and links that open an app, and reads any other
   expect(await openTarget(run, 'https://github.com/acme/greet/pull/12', '/repo', '/home')).toBeNull()
   expect(await openTarget(run, 'vscode://file/repo/a.ts', '/repo', '/home')).toBeNull()
   expect(await openTarget(run, 'x-apple.systempreferences:com.apple.preference.security', '/', '/')).toBeNull()
-  expect(await openTarget(run, 'localhost:3000', '/repo', '/home')).toBe('it no longer exists')
+  expect(await openTarget(run, 'localhost:3000', '/repo', '/home')).toBe('it is not on this computer')
   expect(ran).toEqual([
     ['open', 'http://localhost:3000/app'],
     ['open', 'https://github.com/acme/greet/pull/12'],

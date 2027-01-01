@@ -14,6 +14,8 @@ A press that tells the agent something, such as an answer, sends one message. Tr
 | Not confirmed | `unconfirmed` | `uncertain` | "Not confirmed: Yes" | open | no | yes |
 | Not sent | `failed` | none | "Not sent:" and why | open | no | yes |
 
+A settled row's label changes with the state, and the longest one is several words longer than the shortest. So the terminal, desktop, omp, the Codex tab and Antigravity's pane put the result beside the title only where every label of that row fits there, and under it otherwise. The row then keeps its form until it leaves. `core/view/settled-state.ts:settledLabels` lists the labels. The Codex tab and Antigravity's pane lay them out unseen in `codex/src/tab-settled-line.tsx:SettledLine`. The other looks measure them.
+
 | Move | Function | When |
 | --- | --- | --- |
 | New to Held | `core/view/pressed.ts:pressed` | The person presses an answer, or Try again. The row's press before it is kept as `previous`. |
@@ -87,7 +89,7 @@ A press that would replace the message held on a PR row sends that message first
 
 The person answered once, so an answer the agent did not read goes with their next typed message, and they press nothing again. Which move does that depends on what the host tells Inbox:
 
-- Claude Code says that it took a queued message out, and omp puts it back in its editor. Codex keeps the message in Inbox until a hook gives it, and runs no hook at a stop, so its server reads the chat's log every 3 seconds while a turn runs or a message is kept (`codex/src/server-host.ts:watchTurn`). In these three the answer waits, with Cancel.
+- Claude Code says that it took a queued message out, and omp puts it back in its editor. Codex keeps the message in Inbox until a hook gives it, and runs no hook at a stop, so its server reads the chat's log every 3 seconds while a turn runs or a message is kept (`codex/src/server-host.ts:watchTurn`). Outside a Herdr terminal and with the chat's Inbox tab closed, it reads the log of each chat that shows a running turn every 30 seconds (`node-host/running-chats.ts:followRunningChats`). In these three the answer waits, with Cancel.
 - When Claude Code, omp or Antigravity does not say whether the agent read the answer, it reads Not confirmed and its question is open. The next typed message tells the agent the answer and closes the question. An answer the agent did read is told twice, in a note that says the item is closed.
 - Codex does not tell a Not confirmed answer again, because the person can have deleted that message from Codex's own queue. It keeps Try again.
 

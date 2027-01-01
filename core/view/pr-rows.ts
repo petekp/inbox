@@ -253,6 +253,13 @@ function threadMark(isSent: boolean, last: LastAction | undefined, now: number):
 }
 
 /**
+ * A thread's mark where a tree's arm leads to it, in the terminal and omp. One with no mark, whose message is
+ * unconfirmed, keeps its icon, so the arm never ends at an empty spot.
+ */
+export const treeThreadMark = (mark: PrRowMark): PrRowMark =>
+  mark.text === '' ? { ...mark, ...PR_MARKS.waiting } : mark
+
+/**
  * What a failing or cancelled check's row says. `lead` names its workflow, drawn before the check's name. A check a
  * failing sibling cancelled folds to one line that names the sibling, since Fix on that one runs this one again. A
  * check whose Fix is out folds too. `actions` are the row's buttons, as `checkActions` gives them.

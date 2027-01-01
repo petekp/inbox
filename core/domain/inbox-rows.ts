@@ -1,11 +1,9 @@
 // The rows the inbox adds to the ledger itself: the offer to start a milestone, and what a pull request needs. No model
 // and no agent wrote them, so a tool call or an update reads and changes the ledger without them.
 
-import type { Item, Ledger } from '../../types'
+import type { Ledger } from '../../types'
+import { isInboxRow } from './is-inbox-row'
 import { closedAt, inIdOrder } from './ledger-close'
-
-export const isInboxRow = (item: Item | undefined): boolean =>
-  item?.startsMilestone !== undefined || item?.prAsk !== undefined
 
 /** `ledger` as a model or a tool reads it: without the rows, open or closed, that the inbox alone made and keeps. */
 export function withoutInboxRows(ledger: Ledger): Ledger {

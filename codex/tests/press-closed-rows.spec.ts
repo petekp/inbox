@@ -123,6 +123,7 @@ test('a row Codex closes while the person types a reply stays held in place, out
       delivery: 'queued',
       closedAs: 'handled',
       keepsUndoSpace: true,
+      sendsMessage: true,
       reply: 'Fix add.js after all',
     },
   )

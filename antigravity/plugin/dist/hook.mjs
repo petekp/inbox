@@ -7364,8 +7364,8 @@ function pressStatus(id, last, turns, now, reportedAt) {
   };
 }
 function feedbackIn(id, state, last, note, turns, now, reportedAt) {
-  if (state.is === "settled") return null;
   const f = feedbackOf(id, last, note, turns, now, reportedAt);
+  if (state.is === "settled") return f?.is === "local" && f.result.state === "failed" ? f : null;
   if (state.is !== "held") return f;
   const isReplySince = last !== void 0 && isReplyAction(last.action) && last.at >= state.at;
   const isFailedReply = notSentOf(f) !== null && isReplySince && isFailedPress(last);
@@ -7588,6 +7588,32 @@ pr prs branch thing step plan design option variant version note rule issue item
 code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
     /\s+/
   )
+);
+var TO_PUSH = [
+  "^",
+  "[,;:.]\\s*",
+  "\\b(?:and|or|then|start on|please|just)\\s+",
+  "\\b(?:should|can|could|may|shall|do)\\s+(?:i|we)\\s+(?:now\\s+|just\\s+)?",
+  "\\b(?:ready|ok|okay|safe|time|good|me|you|us|want|like|need)\\s+to\\s+"
+].join("|");
+var ASKS_TO_PUSH = new RegExp(
+  `(?:${TO_PUSH})push\\b(?!\\s+(?:back|on|ahead|is|was|notifications?|alerts?|messages?)\\b)`,
+  "i"
+);
+var OPENS_WITH_PUSH = [
+  "^(?:ready to start on\\s+)?(?:(?:so|ok|okay|now|please),?\\s+)?",
+  "(?:(?:should|can|could|may|shall|do)\\s+(?:i|we)\\s+(?:now\\s+|just\\s+)?|(?:(?:do|would)\\s+you\\s+)?(?:want|like)\\s+(?:me|us)\\s+to\\s+|(?:is it\\s+|are (?:you|we)\\s+)?(?:ready|ok|okay|safe|time|good)\\s+to\\s+)?",
+  "(?:commit(?:\\s+(?:it|this|these|them|everything|(?:the|these|my|your|all)(?:\\s+the)?\\s+changes))?(?:,?\\s+(?:and\\s+)?(?:then\\s+)?|,\\s*))?",
+  "push"
+].join("");
+var PUSHED = [
+  "it|this|these|them|those|everything|all|all of (?:it|this|these|them)",
+  "(?:all\\s+)?(?:(?:the|this|these|those|my|your|our)\\s+)?(?:(?:new|latest|current|remaining|pending)\\s+)?(?:changes?|commits?|work|code|fix|fixes|edits?|pr)"
+].join("|");
+var OWN = "(?:the|this|my|your|our)(?:\\s+(?:current|latest|same|own))?\\s+";
+var PUSH_TO_NAME = new RegExp(
+  `(${OPENS_WITH_PUSH})(\\s+${OWN}branch|(?:\\s+(?:${PUSHED}))?(?:\\s+to\\s+the\\s+pr)?)(?=(?:\\s+(?:now|yet|again|today|first|next|later|too|as is))?(?:\\s*(?:$|[,;:.?!/\u2014])|\\s+(?:and|or|then|when|once|after|before|if)\\b))(?!.*\\bbranch(?:es)?\\b)`,
+  "i"
 );
 
 // ../core/domain/ledger-update-checks.ts

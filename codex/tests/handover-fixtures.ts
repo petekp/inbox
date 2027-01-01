@@ -161,6 +161,7 @@ export async function chat({
     pass,
     hook,
     look,
+    settled: () => handle.settled(),
     state,
     codex,
     sends,
