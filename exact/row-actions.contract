@@ -47,6 +47,8 @@ component RowActions
   derive isStacked = item.kind != "task"
   derive answerGap = controlGap()
   derive partGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
+  // The last line leaves with its own gap, so the buttons under it stay where they are until that space closes.
+  derive gapUnderLines = controlGap() - partGap
   derive isOthersFirst = answers.length == 0 and lines.length == 0
   derive endsAtAnswers = beside.length == 0 and not fieldFollows
   derive endsAtLines = item.hasTree and others.length == 0 and not fieldFollows
@@ -75,13 +77,13 @@ component RowActions
               Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=false, isText=(option.button.emphasis == "quiet"))
                 RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       for a, ai in lines key=`${a.command} ${a.icon}`
-        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=(ai == 0 ? partGap : controlGap()) clip-path=clipAbove(endsAtLines and ai == lines.length - 1, ai == 0 and answers.length == 0 ? openTrunkTop() : 0) animation=rowPanelEntry(reduced, retryArriving, waits) -exact-exit-animation=rowExit(reduced)
+        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=(ai == 0 ? partGap : controlGap()) margin-bottom=(others.length > 0 and ai == lines.length - 1 ? gapUnderLines : 0) clip-path=clipAbove(endsAtLines and ai == lines.length - 1, ai == 0 and answers.length == 0 ? openTrunkTop() : 0) animation=rowPanelEntry(reduced, retryArriving, waits) -exact-exit-animation=rowExit(reduced)
           if item.hasTree and not (endsAtLines and ai == lines.length - 1)
             Trunk(top=(ai == 0 and answers.length == 0 ? openTrunkTop() : 0))
           Branched(hasArm=item.hasTree, isLast=(endsAtLines and ai == lines.length - 1), answer=false, isText=(a.emphasis == "quiet"))
             RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       if others.length > 0
-        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=(lines.length > 0 ? controlGap() : partGap) clip-path=clipAbove(endsAtOthers, isOthersFirst ? openTrunkTop() : 0) -exact-layout-transition=rowLayout(reduced, holds)
+        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=partGap clip-path=clipAbove(endsAtOthers, isOthersFirst ? openTrunkTop() : 0) -exact-layout-transition=rowLayout(reduced, holds)
           if item.hasTree and fieldFollows
             Trunk(top=(isOthersFirst ? openTrunkTop() : 0))
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()

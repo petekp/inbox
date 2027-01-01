@@ -9,6 +9,9 @@ fn refusedVersion(inbox: Inbox, row: string): string = match first(inbox.prLines
 // The line of refused row `row`, or "".
 fn refusalOn(refusals: LocalFeedback[], row: string): string = match first(refusals.filter(f => f.row == row)) { case some(f) => f.text, case none => "" }
 
+// Why a send ended, in the words of its host, which says that a reply is kept after any press.
+fn endedWhy(error: string, hasReply: bool): string = hasReply ? error : error.replaceAll(" Your reply is kept.", "")
+
 // Why a press was refused stands on the row it was made on, under its buttons. Where the page does not draw that row, it
 // stands at the page's top.
 members App

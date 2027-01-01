@@ -336,6 +336,20 @@ test('a page opened a minute after the last read lists the projects only from a 
   expect(source.list()?.projects).toEqual([])
 })
 
+test('a page lists the projects from a new read once the computer’s clock was set back', async () => {
+  const start = Date.now()
+  setSystemTime(start + 3_600_000)
+  await publish('kiosk')
+  await all('reader')
+  setSystemTime(start)
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await all('reader')
+  const page = { id: idOf('kiosk'), viewer: 'reader-of-kiosk', openRow: '' }
+  const source = await projectsForSession(page, async () => listed)
+
+  expect(source.list()?.projects.map(p => p.name)).toEqual(['ferry'])
+})
+
 test('a page whose ask names another session waits for the first read, but not for a computer that does not answer', async () => {
   setSystemTime(Date.now() + 400_000)
   await publish('kiosk')
