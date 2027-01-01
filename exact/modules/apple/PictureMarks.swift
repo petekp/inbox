@@ -243,6 +243,20 @@ private final class GradientView: UIView {
     var gradient: CAGradientLayer { layer as! CAGradientLayer }
 }
 
+/// Keeps the clock and the segments readable over a zoomed picture while its comment is typed.
+final class DeckHead: UIView {
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        alpha = 0
+        (layer as? CAGradientLayer)?.colors = [0.82, 0.7, 0].map { UIColor(white: 0, alpha: $0).cgColor }
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+}
+
 /// The dark blurred copy of the picture, behind everything on the page, and close to black under the words. It turns from one picture to the next with the pages.
 final class DeckVeil: UIView {
     private let under = UIImageView()
