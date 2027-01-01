@@ -201,6 +201,7 @@ export async function prepareClient(): Promise<void> {
     '',
     // With `holds`, every box keeps its place and size until what leaves has faded out.
     `fn rowLayout(still: bool, holds: bool): string = still ? "none" : holds ? "${layout} ${LEAVE_FADE_MS}ms" : "${layout}"`,
+    `fn partSlide(still: bool, holds: bool): string = still ? "none" : holds ? "translate ${layout} ${LEAVE_FADE_MS}ms" : "translate ${layout}"`,
     `fn rowLayoutLasts(): number = ${LEAVE_FADE_MS + HEIGHT_SPRING.response}`,
     `fn rowPanelEntry(still: bool, opening: bool, waits: bool): string = still or not opening ? "none" : waits ? "panelEnter ${ENTER_FADE_MS}ms ease-out ${panelWaitMs(true)}ms both" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${panelWaitMs(false)}ms both"`,
     `fn rowSettledEntry(still: bool, settling: bool): string = still or not settling ? "none" : "settledEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS}ms both"`,
