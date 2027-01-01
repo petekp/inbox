@@ -52,9 +52,14 @@ export function drawGoals(drawn: DrawnGoals | undefined, next: Inbox): DrawnGoal
   const isSameLead = last?.statusSuggested.text === next.statusSuggested.text
   const isStarted = last !== undefined && !isSameGoal && !isSameLead && isSuggestedGoal(next, last)
   const isUndone = last !== undefined && !isSameGoal && !isSameLead && isSuggestedGoal(last, next)
-  const goalId = last?.statusGoalId ?? next.statusGoalId
+  const lastGoalId = last?.statusGoalId ?? next.statusGoalId
   const suggestedId = last?.statusSuggested.id ?? next.statusSuggested.id
   const hasCrossed = isStarted || isUndone
+  const hasMark = (page: Inbox) => page.statusMark !== ''
+  // A goal with a mark is drawn further in. Another goal in its block would take the new width before it slid to the new place.
+  const isReplaced = last !== undefined && !isSameGoal && !hasCrossed && hasMark(last) !== hasMark(next)
+  let nameCount = drawn?.nameCount ?? 0
+  const goalId = isReplaced ? `goal ${nameCount}` : lastGoalId
   const blocks = hasCrossed ? { goal: suggestedId, suggested: goalId } : { goal: goalId, suggested: suggestedId }
 
   const startedId = idsByTitle(isStarted ? last.statusSuggested.steps : [])
@@ -70,7 +75,6 @@ export function drawGoals(drawn: DrawnGoals | undefined, next: Inbox): DrawnGoal
     id: lastSteps[n]?.id ?? undoneId(s.title) ?? `${s.id} ${suggestedCount}`,
   }))
   // A picked suggestion takes the place of the one before it whole. Any other new name fades in once the last has faded out.
-  let nameCount = drawn?.nameCount ?? 0
   const drawName = (block: string, text: string, isSuggested: boolean): [string, DrawnName] => {
     const had = drawn?.names.get(block)
     const isKept = had !== undefined && (had.text === text || (had.isSuggested && isSuggested))

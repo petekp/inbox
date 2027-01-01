@@ -29,8 +29,14 @@ fn isTitleMoving(row: VisualRow, replyRow: string, still: bool): bool = not stil
 fn sendingLine(points: string): string = points != "" ? points : "Sending…"
 fn isSendingLine(row: VisualRow, points: string): bool = row.localText == "" and (row.isSending or points != "") and row.row.state != "settled"
 fn feedbackLine(row: VisualRow, points: string): string = row.localText != "" ? besideNotSent(row.row.feedback, row.localText) : isSendingLine(row, points) ? sendingLine(points) : row.row.feedback
+// The row a result draws from. A result that leaves keeps its own, so nothing in it moves while it fades.
+shape RowResult
+  form: string
+  row: VisualRow
+  points: string
+
 // A result keeps its place and its words from the press until the row rests, and only "Sending…" gives way to it.
-fn feedbackForms(row: VisualRow, points: string): string[] = feedbackLine(row, points) == "" ? [] : isSendingLine(row, points) ? ["sending"] : ["result"]
+fn rowResults(row: VisualRow, points: string): RowResult[] = isSendingLine(row, points) ? [RowResult(form="sending", row=row, points=points)] : row.row.state == "settled" or feedbackLine(row, points) != "" ? [RowResult(form="result", row=row, points=points)] : []
 
 fn hasResultBox(row: VisualRow, points: string): bool = feedbackLine(row, points) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
 
@@ -164,13 +170,16 @@ component InboxRows
                 // This box holds a leaving result in place while the panel above it comes or goes.
                 if hasResultBox(r, pointsSendingOn(rowPoints, r.row.id))
                   column position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
-                    for form in feedbackForms(r, pointsSendingOn(rowPoints, r.row.id)) key=form
-                      row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(r.row.state == "settled" ? rowSettledEntry(reduced, r.phase == "settling") : rowPanelEntry(reduced, form == "sending", false)) -exact-exit-animation=rowExit(reduced)
-                        column flex=1 min-width=0 margin-left=partStep(isRowOpen(r, replyRow) ? "result" : "titleStatus", r.row.hasTree)
-                          RowFeedback(row=r, points=pointsSendingOn(rowPoints, r.row.id))
-                    if r.row.state == "settled" and r.row.shownActions.length > 0
-                      column padding-left=(24 + resultWords(r.row.feedback)) padding-top=undoGap() padding-bottom=undoRoom() animation=undoEntry(reduced, r.phase == "settling") -exact-exit-animation=rowExit(reduced)
-                        RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+                    // A result and its button leave as one box: Exact's web runtime measures a leaving view after those before it have gone.
+                    for f in rowResults(r, pointsSendingOn(rowPoints, r.row.id)) key=f.form
+                      column -exact-exit-animation=rowExit(reduced)
+                        if feedbackLine(f.row, f.points) != ""
+                          row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(f.row.row.state == "settled" ? rowSettledEntry(reduced, f.row.phase == "settling") : rowPanelEntry(reduced, f.form == "sending", false)) -exact-exit-animation=rowExit(reduced)
+                            column flex=1 min-width=0 margin-left=partStep(isRowOpen(f.row, replyRow) ? "result" : "titleStatus", f.row.row.hasTree)
+                              RowFeedback(row=f.row, points=f.points)
+                        if f.row.row.state == "settled" and f.row.row.shownActions.length > 0
+                          column padding-left=(24 + resultWords(f.row.row.feedback)) padding-top=undoGap() padding-bottom=undoRoom() animation=undoEntry(reduced, f.row.phase == "settling") -exact-exit-animation=rowExit(reduced)
+                            RowActions(item=f.row.row, optionsShown=optionsShown.includes(f.row.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or f.row.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
                 if r.row.comments.length > 0 and optionsShown.includes(r.id) and (isRowOpen(r, replyRow) or r.row.state == "settled")
                   column position="relative" animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                     AskComments(comments=r.row.comments, prs=prs, opened=optionsShown, session=session, holds=holds, reduced=reduced, compact=compact, guarded=r.guarded, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
