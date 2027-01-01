@@ -70,9 +70,6 @@ function placesAtRest(items: readonly ListItem[], isGoing: (id: string) => boole
 const mainButton = ({ buttons }: RowBlock): Button | undefined =>
   buttons.find(b => b.unmarkedLabel !== undefined) ?? buttons.find(b => b.isOption) ?? buttons[0]
 
-/** Whether a press of the row's main button goes out at once, with no Cancel, so it must not come up under the pointer. */
-const isPrMerge = (b: Button | undefined): boolean => b?.does.is === 'press' && b.does.press.action.startsWith('pr-')
-
 /** Where button `id` of the row `rowId` that ends at `bottom` is in the list, or null while it has not measured. */
 export function buttonSpan(rowId: string, bottom: number, id: string, places: ButtonPlaces): Span | null {
   const fromEnd = places.of(rowId, id)
@@ -141,8 +138,7 @@ function restingY(
 ): number | null {
   const row = placed[at]
   if (row?.block.kind !== 'row') return null
-  const main = mainButton(row.block)
-  const buttonId = cause.is === 'button' ? cause.buttonId : main?.id
+  const buttonId = cause.is === 'button' ? cause.buttonId : mainButton(row.block)?.id
   const placedButton = buttonId === undefined ? null : buttonSpan(row.block.id, row.bottom, buttonId, places)
   const button = placedButton ?? (row.isSettled ? row : null)
   if (button === null) return null
@@ -160,9 +156,8 @@ function restingY(
   const answered = placed.find(({ block }) => block.id === cause.answeredId)
   if (answered) range.show(answered)
   const middle = (button.top + button.bottom) / 2
-  const isAtPress = cause.pressedAt !== null && !isPrMerge(main)
 
-  return range.at(isAtPress ? middle - (cause.pressedAt ?? 0) : window.y)
+  return range.at(cause.pressedAt === null ? window.y : middle - cause.pressedAt)
 }
 
 export type ArrivalStart = Pick<Arrival, 'place' | 'id' | 'cause' | 'turn' | 'movedAt' | 'isAtOnce'>
