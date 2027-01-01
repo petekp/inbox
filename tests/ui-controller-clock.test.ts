@@ -11,7 +11,7 @@ import { freshUi, MAX_KEPT_UI, type UiState } from '../core/view/ui-controller-t
 import type { LastAction, Session } from '../types'
 import { AWAY_MS, UNREAD_NOTE_MS } from '../core/domain/presence'
 import { personHere } from '../core/runtime/session-presence'
-import { FOLD_QUIET_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, withPointerOnNote } from '../core/view/timing'
 import { AWAY_TEXT, leftWithWork, noteOf, said, withNote } from './away-helpers'
 import {
   closedByAgent,
@@ -62,6 +62,24 @@ test('a look reads again when the note on what changed ends, and a second after 
   expect(readWakeAt(over.ui, viewOf(held, over.ui, endsAt + 10_000), endsAt + 10_000)).toBeNull()
   const off = send(over.ui, held, { type: 'note-pointer', isOnNote: false }, endsAt + 20_000)
   expect(off.nextWakeAt).toBe(endsAt + 20_000 + FOLD_QUIET_MS)
+})
+
+test('a press’s error stays while the pointer rests on the note since before its time ran out, and goes a second after the pointer leaves', () => {
+  const pressed = send(
+    openOn(S, T0, 'overview').ui,
+    S,
+    { type: 'press', press: { action: 'answer', id: 'i1', option: 'Yes' }, by: 'key' },
+    T0,
+  )
+  const failed = send(pressed.ui, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0)
+  const over = { ...failed.ui, listInput: { since: T0, last: T0 + 800, isOnNote: true as const } }
+  const late = T0 + SETTLED_MS + 4_000
+  expect(rowErrorOf(over, 'i1', late)).toBe('Not sent.')
+  expect(readWakeAt(over, viewOf(S, over, late), late)).toBe(late + FOLD_QUIET_MS)
+
+  const off = { ...over, listInput: withPointerOnNote(over.listInput, false, late) }
+  expect(rowErrorOf(off, 'i1', late + FOLD_QUIET_MS - 1)).toBe('Not sent.')
+  expect(rowErrorOf(off, 'i1', late + FOLD_QUIET_MS)).toBeNull()
 })
 
 test('a look whose note left while the pointer was on it holds no later note for that pointer', () => {

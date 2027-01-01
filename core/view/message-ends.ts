@@ -1,5 +1,5 @@
 import { pressesOf } from '../domain/kept-presses'
-import { FOLD_QUIET_MS, isListInUseSince, SETTLED_MS, type Holds, type ListInput } from './timing'
+import { isListInUseSince, listUseEndsAt, SETTLED_MS, type Holds, type ListInput } from './timing'
 import type { LastAction, RowNote, Session, Turns } from '../../types'
 
 /**
@@ -10,7 +10,7 @@ export function messageEndsAt(at: number, listInput: ListInput | null, now: numb
   const endsAt = at + SETTLED_MS
   if (now < endsAt) return endsAt
 
-  return listInput !== null && isListInUseSince(listInput, endsAt, now) ? listInput.last + FOLD_QUIET_MS : null
+  return listInput !== null && isListInUseSince(listInput, endsAt, now) ? listUseEndsAt(listInput, now) : null
 }
 
 /** When `SETTLED_MS` ends for each note and each result of an open or a copy. */

@@ -1,5 +1,7 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
+import { FOLD_QUIET_MS, SETTLED_MS } from '../../core/view/timing'
+import type { ListInput } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import { GIVE_UP_MS, NEVER_STARTED, START_BY_MS } from '../src/out'
 import { PressQueue } from '../src/press-queue'
@@ -13,16 +15,25 @@ const press = { action: 'step', id: rowId, step: 0, label: 'Open plan' } as cons
 const opens: HereEffect[] = [{ kind: 'open', target: 'https://example.com/plan', name: 'the plan' }]
 const openFile: HereEffect[] = [{ kind: 'open', target: '/work/plan.md', name: 'plan.md' }]
 
+const NOW = 1_800_000_000_000
+
+afterEach(() => {
+  setSystemTime()
+})
+
 type Opening = (error: string | null) => void
 
 function listOn(queue: PressQueue, machine: string | null = null, effects = opens) {
   const results = new Map<string, LocalResult>()
   const timers: { ms: number; run: (cx: ScopeContext) => void }[] = []
+  const sleeps: { ms: number; wake: () => void }[] = []
+  const draws = { count: 0 }
+  const use: { listInput: ListInput | null } = { listInput: null }
   const running: Opening[] = []
   const calls = { here: 0, there: 0 }
   const cx = {
-    notify: () => {},
-    sleep: () => new Promise(() => {}),
+    notify: () => void draws.count++,
+    sleep: (ms: number) => new Promise<void>(wake => sleeps.push({ ms, wake })),
     timer: {
       after: (ms: number, run: (cx: ScopeContext) => void) => {
         timers.push({ ms, run })
@@ -54,7 +65,7 @@ function listOn(queue: PressQueue, machine: string | null = null, effects = open
       entry: { queue, view },
       cx,
       ioOf: () => io,
-      listInput: () => null,
+      listInput: () => use.listInput,
       start: body => {
         void body(cx)
         return true
@@ -71,7 +82,7 @@ function listOn(queue: PressQueue, machine: string | null = null, effects = open
     return results.get(KEY)
   }
 
-  return { open, pass, passLater, end, shown, calls }
+  return { open, pass, passLater, end, shown, calls, sleeps, draws, use }
 }
 
 test('an open whose task Herdr stopped midway gives its button back at the give-up time, and its late result still shows', async () => {
@@ -86,6 +97,27 @@ test('an open whose task Herdr stopped midway gives its button back at the give-
   expect(isRunningHere(list.shown(), 'step-0')).toBe(false)
   await list.end(null)
   expect(list.shown()?.state).toBe('done')
+})
+
+test('the result of an open stays while the person uses the list, and is drawn away once they stop', async () => {
+  setSystemTime(NOW)
+  const list = listOn(new PressQueue(fakeIo().io))
+  list.open()
+  await list.end(null)
+  const wake = async (at: number) => {
+    setSystemTime(at)
+    list.sleeps.at(-1)?.wake()
+    await new Promise(done => setTimeout(done, 0))
+  }
+  const drawn = list.draws.count
+  list.use.listInput = { since: NOW + 4_000, last: NOW + SETTLED_MS - 100 }
+  await wake(NOW + SETTLED_MS)
+  expect(list.sleeps.map(s => s.ms)).toEqual([SETTLED_MS, FOLD_QUIET_MS - 100])
+  expect(list.draws.count).toBe(drawn)
+
+  await wake(NOW + SETTLED_MS + FOLD_QUIET_MS - 100)
+  expect(list.sleeps).toHaveLength(2)
+  expect(list.draws.count).toBe(drawn + 1)
 })
 
 test('a failed open on one list goes once the same open works from another, and stays when that one fails too', async () => {

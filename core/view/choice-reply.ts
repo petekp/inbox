@@ -7,7 +7,7 @@ import { deliveryLabel, ROW_COPY } from './rows'
 import { isHeldUnderHand } from './shown-absence'
 import type { NoteHolds } from './shown-absence'
 import type { StatusKey } from './status-keys'
-import { pendingDeliveryAt, queuedSentAt, SETTLED_MS } from './timing'
+import { pendingDeliveryAt, SETTLED_MS } from './timing'
 
 /** The text field that Change this opens: its label, which is also its placeholder. */
 export const CHOICE_FIELD = { placeholder: 'What should it do instead?' } as const
@@ -63,7 +63,11 @@ export function repliedChoices(
 }
 
 /** When Cancel's time on the reply `last` ends, or when the reply left if that is later. */
-export const cancelEndsAt = (last: LastAction): number => Math.max(last.at + SETTLED_MS, queuedSentAt(last))
+export function cancelEndsAt({ at, delivery }: LastAction): number {
+  const leftAt = delivery && 'sentAt' in delivery ? delivery.sentAt : undefined
+
+  return Math.max(at + SETTLED_MS, leftAt ?? at)
+}
 
 export function choiceReply(
   id: string,

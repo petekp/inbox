@@ -1,6 +1,8 @@
+import { isChoiceId } from '../domain/choices'
 import { pressesOf } from '../domain/kept-presses'
 import { tintStepsAfter, titleTintEndsAt } from './arrivals'
 import { choiceListedAt } from './choice-lines'
+import { cancelEndsAt } from './choice-reply'
 import { prMarkId } from './pr-rows'
 import { reviewWaitChangeAt } from './review-wait'
 import { allRows, type SettledState } from './rows'
@@ -67,16 +69,18 @@ function frameWakeAt(ui: UiState, view: SessionView, now: number): number | null
 }
 
 /**
- * When the Status page's note or its line of choices next changes on the clock: as the note ends or a choice leaves, or
- * as the person's use of the page stops, which keeps what has ended there and a new choice out.
+ * When the Status page's note or its line of choices next changes on the clock: as the note ends, a choice leaves or the
+ * space of Cancel under a choice closes, or as the person's use of the page stops, which keeps what has ended there and
+ * a new choice out.
  */
 function noteChangesAt(ui: UiState, view: SessionView, now: number): number | null {
   const endsAt = [view.steps?.note?.endsAt ?? null, view.steps?.decided?.endsAt ?? null]
   const { listInput } = ui
-  const quietAt = listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS
+  const stopsAt = listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS
   const isStatusShown = ui.tab === 'overview' && ui.shownSince !== null
+  const cancelsEnd = Object.entries(view.lastActions).flatMap(([id, l]) => (isChoiceId(id) ? [cancelEndsAt(l)] : []))
 
-  return earliestOf([...endsAt, isStatusShown ? quietAt : null].filter(at => at !== null && at > now))
+  return earliestOf([...endsAt, ...cancelsEnd, isStatusShown ? stopsAt : null].filter(at => at !== null && at > now))
 }
 
 /**

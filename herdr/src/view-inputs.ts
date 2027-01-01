@@ -5,7 +5,7 @@ import { cancelEndsAt } from '../../core/view/choice-reply'
 import { messageDueTimes } from '../../core/view/message-ends'
 import { isHeldSend } from '../../core/view/pressed'
 import { readUnderLook } from '../../core/view/shown-absence'
-import { FOLD_QUIET_MS, isSeenAt, isShownSince, lastCameAt, type Holds } from '../../core/view/timing'
+import { isListInUseSince, isSeenAt, isShownSince, lastCameAt, type Holds } from '../../core/view/timing'
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -84,7 +84,7 @@ export function viewInputsKey(
   const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null]
   const cameAt = lastCameAt(holds)
   const wordChanges = s.ledger.items.flatMap(i => i.stopsWorkChangedAt ?? []).filter(at => isShownSince(at, cameAt))
-  const isUsedAt = (at: number) => listInput !== null && listInput.since <= at && at < listInput.last + FOLD_QUIET_MS
+  const isUsedAt = (at: number) => isListInUseSince(listInput, at, at)
   const readsInput = times.some(t => t.mayBeOnItsWay) || messageEnds(s, rowNotes).some(isUsedAt)
   const sendInput = readsInput ? [listInput] : []
   if (shownSince === null) return JSON.stringify([whole, notes, false, wordChanges, ...sendInput])

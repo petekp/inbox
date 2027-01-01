@@ -5,7 +5,9 @@ import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { DECIDED_SAVED } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
 import { rowVersion } from '../core/domain/preconditions'
+import { releaseRows } from '../core/runtime/held-sends'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
+import { withMessageArrived } from '../core/runtime/message-moves'
 import type { SendOutcome } from '../core/runtime/session-presses'
 import { choicesListed, noteShown } from '../core/runtime/session-presence'
 import { pruned } from '../core/runtime/session-presses'
@@ -16,6 +18,7 @@ import type { StepsPage } from '../core/view/steps-left'
 import { isDecidedOpen } from '../core/view/decided-line'
 import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS, type Holds } from '../core/view/timing'
 import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
+import { readWakeAt } from '../core/view/ui-controller-clock'
 import type { UiState } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
 import { fakeHost } from './session-fake-host'
@@ -135,6 +138,44 @@ test('the space of Cancel on a reply to a choice stays while the person uses the
 
   expect(await keepsSpaceAt(last + FOLD_QUIET_MS - 1, last)).toBe(true)
   expect(await keepsSpaceAt(last + FOLD_QUIET_MS, last)).toBe(false)
+})
+
+test('a look wakes to close the space of Cancel under a choice whose reply left early', async () => {
+  const { host, clock, id, view } = await away()
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  clock.now += SETTLED_MS / 2
+  await releaseRows(host, [id], true, 0).done
+  const { ui } = openOn(await host.read(), clock.now, 'overview')
+  const quiet = { ...ui, listInput: null }
+
+  expect(readWakeAt(quiet, await view(), clock.now)).toBe(NOW + SETTLED_MS)
+})
+
+test('the space of Cancel stays under a hand when a reply that waited for the next message leaves, also once it arrived', async () => {
+  const { host, clock, id, view } = await away()
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await host.update(async s => {
+    const last = s.lastActions[id]
+    if (last?.delivery?.state !== 'held') throw new Error('the reply is not held')
+    const waiting = { ...last, delivery: { ...last.delivery, waitsForMessage: true as const } }
+    return { ...s, lastActions: { ...s.lastActions, [id]: waiting } }
+  })
+  clock.now += 10 * SETTLED_MS
+  const leftAt = clock.now
+  await releaseRows(host, [id], true, 0).done
+  const message = (await host.read()).sent.at(-1)?.deliveryId
+  if (!message) throw new Error('the reply did not leave')
+  const keepsSpace = async () => {
+    const listInput = { since: leftAt - 1, last: clock.now }
+    const { steps } = await view({ ...NO_HOLDS, shownSince: NOW - 1, listInput })
+    return steps.decided?.choices.find(c => c.id === id)?.reply.keepsKeySpace === true
+  }
+  clock.now += 200
+  expect(await keepsSpace()).toBe(true)
+
+  await host.update(async s => withMessageArrived(s, message))
+  expect((await host.read()).lastActions[id]?.delivery?.state).toBe('arrived')
+  expect(await keepsSpace()).toBe(true)
 })
 
 test('a choice keeps the selection after the reply to it went out', async () => {
