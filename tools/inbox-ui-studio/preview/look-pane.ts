@@ -19,6 +19,7 @@ __host.open = (root: HTMLElement, { look = 'terminal' } = {}) => {
   const stage: any = { dirty: true, draws: 0, look }
   const nothing = async () => undefined
   const store = new Map<string, string>()
+  const tools = new Set<string>()
   const $: any = {
     __state: new Map(),
     __changed() {
@@ -104,8 +105,12 @@ __host.open = (root: HTMLElement, { look = 'terminal' } = {}) => {
     agent: { list: async () => [] },
     tool: {
       check: async () => 'allow',
-      register: async (t: any) => ({ tool: 'mcp__inbox__' + t.name }),
-      list: async () => ['record', 'close', 'order_prs'].map(n => ({ name: 'mcp__inbox__' + n })),
+      register: async ({ name }: { name: string }) => {
+        const tool = 'mcp__inbox__' + name
+        tools.add(tool)
+        return { tool }
+      },
+      list: async () => Array.from(tools, name => ({ name })),
     },
     command: { register: async () => ({ command: 'inbox' }) },
     model: { complete: async () => ({ isAnswered: false }), fork: async () => ({ isAnswered: false }) },

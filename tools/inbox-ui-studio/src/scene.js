@@ -40,6 +40,11 @@ function range(title, min, max, step, value, input) {
 }
 
 export function startScene(looks, actions) {
+  if (page.scene && page.scene !== scene) {
+    Object.assign(scene, page.scene)
+    firstPlay = false
+  }
+  page.scene = scene
   const stage = $('#stage'),
     bar = $('#compareOptions')
   stage.classList.add('sceneStage')

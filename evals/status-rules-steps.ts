@@ -87,12 +87,12 @@ export const STEP_RULES: Rule[] = [
     id: 'decided-true',
     reads: 'facts',
     property: 12,
-    text: 'The page draws one choice under "Decided without you", with its reason, for each choice the facts say the agent made alone, and none for anything else. Nobody looks at the page in a replay, so every choice still shows.',
+    text: 'The line "3 decided without you" opens to one choice, with its reason, for each choice the facts say the agent made alone, and none for anything else. Nobody looks at the page in a replay, so every choice still shows.',
     opportunity: ({ step, result }) => step.call !== undefined && result.facts.decided !== undefined,
     failures: ({ result }) => {
       const facts = result.facts.decided
       if (facts === undefined) return []
-      const drawn = sessionView(result.session, result.now, SETTLED_MS).steps.note?.decided ?? []
+      const drawn = sessionView(result.session, result.now, SETTLED_MS).steps.decided?.choices ?? []
       const linesFor = facts.map(f => ({ f, lines: drawn.filter(d => factPattern(f.match).test(d.text)) }))
       const known = new Set(linesFor.flatMap(({ lines }) => lines))
       const extra = drawn.filter(d => !known.has(d)).map(d => `"${d.text}" is no choice the agent made alone`)

@@ -3,16 +3,26 @@ import { LINE_PT } from '../../core/view/layout'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
+import type { ChoiceLine } from './choice-block'
 import type { Sizes } from './heights'
 
-/** The most lines a row's title takes while it is not open. */
-const linesOf = (r: RowBlock): number => (r.isTitleWhole ? Infinity : COLLAPSED_TITLE_LINES)
+/** A block whose title is cut while it is shut, and shows whole while it is open. */
+export type TitledBlock = RowBlock | ChoiceLine
+
+export const isTitleOpen = (b: TitledBlock): boolean => (b.kind === 'choice' ? b.isOpen : isOpenRow(b))
+
+/** The most lines a title takes while it is not open. */
+function linesOf(r: TitledBlock): number {
+  if (r.kind === 'choice') return 1
+
+  return r.isTitleWhole ? Infinity : COLLAPSED_TITLE_LINES
+}
 
 /** The height of the most lines a title takes while its row is not open. */
-export const clippedHeightOf = (r: RowBlock): number => linesOf(r) * LINE_PT
+export const clippedHeightOf = (r: TitledBlock): number => linesOf(r) * LINE_PT
 
 /** The most a title's measured height can be and still fit those lines, with half a px for rounding. */
-const cutRoomOf = (r: RowBlock): number => clippedHeightOf(r) + 0.5
+const cutRoomOf = (r: TitledBlock): number => clippedHeightOf(r) + 0.5
 
 /** The most a title's measured height can be and still fit one line, with half a px for rounding. */
 const LINE_ROOM = LINE_PT + 0.5
@@ -33,7 +43,7 @@ const bareOf = (title: string): string => title.replace(END_PUNCTUATION, '')
 const bareId = (id: string, bare: string): string => `bare title "${bare}" ${id}`
 
 /** Whether the look has measured a row's title without its last punctuation at the width it measured the whole title. */
-function isBareMeasured(r: RowBlock, sizes: Sizes): boolean {
+function isBareMeasured(r: TitledBlock, sizes: Sizes): boolean {
   const width = sizes.widthOf(wholeId(r.id))
 
   return width !== undefined && sizes.widthOf(bareId(r.id, bareOf(r.title))) === width
@@ -56,10 +66,10 @@ function lastWordAt(title: string): number {
  * punctuation alone on its last line. That title breaks before its last word instead, which takes the same lines. A
  * title with no space, such as one in Chinese, breaks before the character its punctuation follows.
  */
-export const wrappedTitleOf = (r: RowBlock, sizes: Sizes): string =>
+export const wrappedTitleOf = (r: TitledBlock, sizes: Sizes): string =>
   sizes.once(`wrapped ${r.id} ${r.title}`, () => wrapTitle(r, sizes))
 
-function wrapTitle(r: RowBlock, sizes: Sizes): string {
+function wrapTitle(r: TitledBlock, sizes: Sizes): string {
   const whole = sizes.get(wholeId(r.id))
   const bare = sizes.get(bareId(r.id, bareOf(r.title)))
   const at = lastWordAt(r.title)
@@ -86,7 +96,7 @@ export type ShortTitle = {
 }
 
 /** Whether the look has measured every cut of a row's title at the width it measured the whole title. */
-function isCutMeasured(r: RowBlock, sizes: Sizes): boolean {
+function isCutMeasured(r: TitledBlock, sizes: Sizes): boolean {
   const width = sizes.widthOf(wholeId(r.id))
 
   return width !== undefined && wordCuts(r.title).every(cut => sizes.widthOf(cutId(r.id, cut)) === width)
@@ -98,10 +108,10 @@ function isCutMeasured(r: RowBlock, sizes: Sizes): boolean {
  * after it is wider than a line, so the second line holds that word and the rest, cut inside it. A title with no word
  * that fits draws on one line, cut inside its first word.
  */
-const cutTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
+const cutTitleOf = (r: TitledBlock, sizes: Sizes): ShortTitle =>
   sizes.once(`cut ${linesOf(r)} ${r.id} ${r.title}`, () => cutTitle(r, sizes))
 
-function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
+function cutTitle(r: TitledBlock, sizes: Sizes): ShortTitle {
   const whole = sizes.get(wholeId(r.id))
   if (whole !== undefined && whole <= cutRoomOf(r))
     return { text: wrappedTitleOf(r, sizes), isOneLine: false, isClipped: false, height: whole }
@@ -109,7 +119,7 @@ function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
     return {
       text: wrappedTitleOf(r, sizes),
       isOneLine: false,
-      isClipped: r.isTitleWhole !== true,
+      isClipped: linesOf(r) !== Infinity,
       height: whole === undefined ? undefined : clippedHeightOf(r),
     }
   const heightOf = (cut: string) => sizes.get(cutId(r.id, cut)) ?? Infinity
@@ -117,7 +127,7 @@ function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
   if (head === null) return { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT }
   const height = heightOf(`${head}…`)
   const lineEnd = r.title.indexOf(' ', head.length)
-  if (height <= LINE_PT + 0.5 && lineEnd > 0)
+  if (linesOf(r) > 1 && height <= LINE_PT + 0.5 && lineEnd > 0)
     return {
       text: r.title.slice(0, lineEnd),
       secondLine: r.title.slice(lineEnd + 1),
@@ -129,20 +139,22 @@ function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
   return { text: `${head}…`, isOneLine: false, isClipped: false, height }
 }
 
+const hasIcon = (r: TitledBlock): boolean => r.kind === 'row' && r.icon !== undefined
+
 /**
  * The form a row's title rests in when the row is not open, settled or not, so its words keep their lines as the row
  * settles and as its result goes on. A project's row keeps to one line, cut at its end.
  */
-export const shortTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
-  r.icon ? { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT } : cutTitleOf(r, sizes)
+export const shortTitleOf = (r: TitledBlock, sizes: Sizes): ShortTitle =>
+  hasIcon(r) ? { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT } : cutTitleOf(r, sizes)
 
 /** What a row's title glide reads of a block in a draw: whether it is open, and its resting height. */
 export type TitleRest = { isOpen: boolean; height: number }
 
 export function titleRestOf(b: Block | undefined, sizes: Sizes): TitleRest | null {
-  if (b?.kind !== 'row') return null
+  if (b?.kind !== 'row' && b?.kind !== 'choice') return null
 
-  return { isOpen: isOpenRow(b), height: shortTitleOf(b, sizes).height ?? LINE_PT }
+  return { isOpen: isTitleOpen(b), height: shortTitleOf(b, sizes).height ?? LINE_PT }
 }
 
 /** A copy of a row's title the look draws hidden at the title's width, to measure it under `key`. */
@@ -155,23 +167,23 @@ type TitleCopy = { key: string; text: string }
  * cut in its first draw. A change of the whole title's width alone draws again, so the cuts are measured at the new
  * width.
  */
-export const titleCopiesOf = (r: RowBlock, sizes: Sizes): TitleCopy[] =>
+export const titleCopiesOf = (r: TitledBlock, sizes: Sizes): TitleCopy[] =>
   sizes.once(`copies ${r.id} ${r.title}`, () => copyTitle(r, sizes))
 
-function copyTitle(r: RowBlock, sizes: Sizes): TitleCopy[] {
+function copyTitle(r: TitledBlock, sizes: Sizes): TitleCopy[] {
   const whole = sizes.get(wholeId(r.id))
   const mayWrap = whole === undefined || whole > LINE_ROOM
   const bare = bareOf(r.title)
   const isBareDrawn = mayWrap && bare !== r.title && !isBareMeasured(r, sizes)
   const bareCopy = isBareDrawn ? [{ key: bareId(r.id, bare), text: bare }] : []
-  const isCutDrawn = !r.icon && whole !== undefined && whole > LINE_ROOM && !isCutMeasured(r, sizes)
+  const isCutDrawn = !hasIcon(r) && whole !== undefined && whole > LINE_ROOM && !isCutMeasured(r, sizes)
   const cuts = isCutDrawn ? wordCuts(r.title).map(cut => ({ key: cutId(r.id, cut), text: cut })) : []
 
   return [{ key: wholeId(r.id), text: r.title }, ...bareCopy, ...cuts]
 }
 
 /** Works out what a row's title draws, which grows with its words, so the row's own draw only reads it (`Sizes.once`). */
-export function workOutTitle(r: RowBlock, sizes: Sizes): void {
+export function workOutTitle(r: TitledBlock, sizes: Sizes): void {
   shortTitleOf(r, sizes)
   wrappedTitleOf(r, sizes)
   titleCopiesOf(r, sizes)

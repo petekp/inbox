@@ -11,6 +11,7 @@ import Sight from '../hooks/pane/sight-client'
 import Tabs from '../hooks/pane/tabs-client'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import Title from '../hooks/pane/title-client'
+import { foldGlyph } from '../core/view/fold-chevron'
 import { NO_HOLDS, PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { contractSessions } from './view-contract-sessions'
 import { drawnGaps, missingTexts, rowTexts } from './view-contract'
@@ -144,7 +145,8 @@ for (const look of ['terminal', 'desktop'] as const)
       for (const id of openStepsFoldIds(viewNow().steps)) {
         const key = `fold-status-${id}`
         if (look === 'desktop') await pane.post({ isUnfolded: true }, { in: key })
-        else if (String((await pane.find({ key }))?.props?.label ?? '').endsWith('›')) await pane.press({ key })
+        else if (!String((await pane.find({ key }))?.props?.label ?? '').endsWith(foldGlyph(true)))
+          await pane.press({ key })
         await settle()
       }
       const { steps } = viewNow()

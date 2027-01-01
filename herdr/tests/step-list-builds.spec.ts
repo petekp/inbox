@@ -92,7 +92,7 @@ test("a coordinator's kept Status drops Cancel once the reply to a choice is due
   const cancels = () => {
     paintPage(panel)
     return panel.panel.blocks.flatMap(b =>
-      b.kind === 'since' ? b.decided.flatMap(c => c.buttons.filter(k => k.label === ROW_COPY.cancel)) : [],
+      b.kind === 'choice-reason' ? b.buttons.filter(k => k.label === ROW_COPY.cancel) : [],
     )
   }
   drawFor(panel, MOVE_MS)

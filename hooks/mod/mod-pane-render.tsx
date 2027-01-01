@@ -7,7 +7,7 @@ import { helpKeys, UNDO_KEY } from '../../core/view/help'
 import { setDemo } from './mod-demo'
 import { drawnOf, drawnReads, later } from './mod-drawn'
 import { closeField, endFieldLeaves } from './mod-pane-input'
-import { noteStatusTop, paneHandlers, paneViewKeys, restoreDesktopFocus } from './mod-pane-handlers'
+import { noteStatusTop, paneHandlers, paneViewKeys, restoreDesktopFocus, tellChoicesInView } from './mod-pane-handlers'
 import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open'
 import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
 import { keepBuild, paneInputs, paneVersions, placedAgain } from './mod-pane-reuse'
@@ -63,6 +63,7 @@ import { GOAL_KEYS_ID, goalEditOf } from '../../core/view/status-keys'
 import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { isRowTab, type ShownTab, shownTabs, tabBadge } from '../../core/view/tabs'
 import { glued } from '../pane/terminal-text'
+import { isChoiceId } from '../../core/domain/choices'
 import { cellWidth } from '../../core/domain/text'
 import { noticeOf, rowErrorOf } from '../../core/view/ui-controller'
 import { selectRestored } from '../../core/view/ui-controller-restored'
@@ -366,8 +367,9 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         ]),
   ]
 
-  const noteStatus = (scroll: SiteScroll, at: number) =>
-    noteStatusTop({
+  const noteStatus = (scroll: SiteScroll, at: number) => {
+    const tops = statusTops()
+    const inView = noteStatusTop({
       look,
       hasRail,
       areTabsFixed,
@@ -377,10 +379,13 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       hasStatusBlock: Boolean(statusBlock),
       showsDemoNotices,
       blankLine,
-      tops: statusTops(),
+      tops,
       scroll,
       now: at,
     })
+    const hasChoices = [...tops.keys()].some(isChoiceId)
+    if (hasChoices) tellChoicesInView(m, e.surface, inView)
+  }
   const tabView = isHelpShown
     ? helpView()
     : isStatusShown

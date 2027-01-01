@@ -30,7 +30,8 @@ import { CodexDaemonAnswers } from './codex-daemon'
 import { goToTerminal } from './go-there'
 import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
-import type { SessionPage, PagePane } from './session-page'
+import type { PagePane } from './page-pane'
+import type { SessionPage } from './session-page'
 import { leaveField, openField, typeAhead, type OpenField } from './paint-field'
 import { PanePages } from './pane-pages'
 import { PaneSight, cameBack, hearInSight, hide, lookAtPane, readAtRest, readHooksOf } from './pane-sight'
@@ -65,7 +66,7 @@ import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
 const calls = { exec, hc, readTextFile, writeTextFile, home, appHome }
-const { queueIo, typedIo, sameIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls)
+const { queueIo, typedIo, sameIo, hereIo, run: herdrRun, placeOn, pictures, tidyFetched } = herdrIo(calls)
 
 const isChecking = checkingOf(herdr)
 
@@ -184,7 +185,7 @@ export default class Inbox extends View implements PagePane {
       () => this.steps.acted(),
     )
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx)
-    startBackground(this, { isChecking, appHome, watchFolder }, cx)
+    startBackground(this, { isChecking, appHome, watchFolder, tidyFetched }, cx)
     startPanelRequests(herdr, isChecking, cx)
     startLinkReport({ terminals, isChecking, run: herdrRun }, cx)
     this.steps.init(initCx)
@@ -394,10 +395,9 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
-  async checkLook(isClosing = false): Promise<void> {
-    const { isInboxShown, page } = this.pages
-    const isShown = !isClosing && isInboxShown && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
-    await this.look.check(isShown, page, Date.now(), this.scroll?.statusY(page.homeKey))
+  async checkLook(cx: LookContext | null): Promise<void> {
+    const isShown = cx !== null && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
+    await this.look.check(isShown, this.pages, Date.now(), cx, this.scroll)
   }
 
   override async close(): Promise<void> {
@@ -405,7 +405,7 @@ export default class Inbox extends View implements PagePane {
     this.points.close()
     this.width.close()
     this.steps.close()
-    await Promise.all([this.scopes.typed?.close(), this.checkLook(true)])
+    await Promise.all([this.scopes.typed?.close(), this.checkLook(null)])
   }
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */

@@ -22,7 +22,8 @@ import type { ScopedList } from './scoped-list'
 import type { HomeKey } from './session-homes'
 import { seenAt } from './opening-tab'
 import type { PaneSight } from './pane-sight'
-import { SessionPage, type PagePane } from './session-page'
+import type { PagePane } from './page-pane'
+import { SessionPage } from './session-page'
 import { isLeaving, type Slide, type Turn } from './slide'
 
 /** What the pages use of the pane. */

@@ -114,7 +114,7 @@ export async function clientSpacing(cell, bank, layout, cache, stale) {
   const overrides = Object.keys(values).filter(k => !k.startsWith('core/view/tones.ts#'))
   const sharedGaps = [layout.ITEM_GAP_PT, layout.ROW_PAD_PT, layout.LIST_GAP_PT, layout.SECTION_GAP_PT].join(',')
   for (const key of projectionKeys) {
-    if (!DATA.reach[key].includes(look)) continue
+    if (!DATA.reach[key]?.includes(look)) continue
     const value = layout[named(key).constant]
     const by = bump(key, value, look)
     const inherited = overrides

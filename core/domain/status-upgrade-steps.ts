@@ -33,7 +33,14 @@ export function decisionsOf(saved: unknown, seenAt: unknown): Pick<SessionStatus
     if (!isText(d?.what) || !isTime(d.at)) return []
 
     return [
-      { at: d.at, what: d.what, why: isText(d.why) ? d.why : '', ...(isTime(d.seenAt) ? { seenAt: d.seenAt } : {}) },
+      {
+        at: d.at,
+        what: d.what,
+        why: isText(d.why) ? d.why : '',
+        ...(isTime(d.seenAt) ? { seenAt: d.seenAt } : {}),
+        ...(d.wasListed === true ? { wasListed: true } : {}),
+        ...(isTime(d.lineSeenAt) ? { lineSeenAt: d.lineSeenAt } : {}),
+      },
     ]
   })
 

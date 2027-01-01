@@ -167,28 +167,24 @@ describe('the note of what changed while the person was away', () => {
     const seenAt = NOW + LOOK_MIN_MS
     const endedAt = seenAt + 1000
     const visit = personHere(told({ answer: { sentences: [SYNC], coversTo: NOW } }), NOW)
-    const { overview } = visit.ledger
-    if (!overview) throw new Error('no status')
-    const decided = [{ at: NOW + 1, what: 'Photos stay out', why: '' }]
-    const back = { ...visit, ledger: { ...visit.ledger, overview: { ...overview, decided } } }
     const listInput = withPointerOnNote(null, true, NOW + 1)
     const drawn = (s: Session, now: number) => {
       const { note } = sessionView(s, now, SETTLED_MS, { ...NO_HOLDS, shownSince: NOW, listInput }).steps
       if (note === null) return null
       const { foldId, isOpenAtFirst, sentences } = note
-      return { foldId, isOpenAtFirst, sentences, decided: note.decided.map(d => d.text) }
+      return { foldId, isOpenAtFirst, sentences }
     }
     const readBefore = noteShown(visit, NOW, seenAt)
     const ends: [Session, Session][] = [
-      [back, personHere(noteShown(back, NOW, endedAt), endedAt)],
-      [back, personHere(back, endedAt)],
+      [visit, personHere(noteShown(visit, NOW, endedAt), endedAt)],
+      [visit, personHere(visit, endedAt)],
       [readBefore, personHere(readBefore, endedAt)],
     ]
     for (const [before, after] of ends) {
       expect(drawn(before, endedAt - 1)).not.toBeNull()
       expect(drawn(after, endedAt + 60_000)).toEqual(drawn(before, endedAt - 1))
     }
-    expect(drawn(back, endedAt)?.isOpenAtFirst).toBe(true)
+    expect(drawn(visit, endedAt)?.isOpenAtFirst).toBe(true)
     expect(drawn(readBefore, endedAt)?.isOpenAtFirst).toBe(false)
   })
 

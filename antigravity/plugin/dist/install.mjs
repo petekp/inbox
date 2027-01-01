@@ -289,6 +289,12 @@ var SHOWN_TYPES = types(`
   mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
 `);
 var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+var PROGRAM_TYPES = types(`
+  app action workflow command tool terminal dmg iso pkg mpkg scpt scptd applescript jar jnlp exe msi com scr deb rpm apk ipa
+  appimage run mobileconfig provisionprofile shortcut kext prefpane saver plugin qlgenerator osax definition caction wflow
+  webloc inetloc fileloc vncloc afploc ftploc mailloc newsloc atloc webbookmark url desktop
+  img cdr toast udif sparseimage sparsebundle mcpb dxt safariextz class pyc dylib
+`);
 var GONE_CODE = 3;
 var FIND = `
 is_set_in_finder() {
@@ -515,6 +521,9 @@ var GH_TIMED_OUT_TEXT = timedOutText("github");
 
 // ../core/domain/goal-result.ts
 var NO_PATHS = { paths: /* @__PURE__ */ new Set(), inFinder: /* @__PURE__ */ new Set() };
+
+// ../core/domain/choices.ts
+var CHOICE_KEPT_MS = 24 * 60 * 6e4;
 
 // ../core/domain/away-note.ts
 var AWAY_CALL_EVERY_MS = 60 * 6e4;

@@ -30,7 +30,7 @@ export function padOf(b: Block): number {
   return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0
 }
 
-const PADDED_KINDS: ReadonlySet<Block['kind']> = new Set(['row', 'fold', 'work'])
+const PADDED_KINDS: ReadonlySet<Block['kind']> = new Set(['row', 'fold', 'work', 'choice'])
 
 /** From a group's title, or the last line of its list, to the text of the next block: a row's padding past its box. */
 const LIST_MARGIN_TO_TEXT = LIST_MARGIN + ROW_PAD_PT
@@ -42,12 +42,14 @@ const isTitle = (b: Block): boolean => (b.kind === 'heading' && !b.isLabel) || b
 const isOneLineRow = (r: RowBlock): boolean =>
   !r.isSelected && r.body.length === 0 && r.settled === null && r.feedback === null && r.heldLine === undefined
 
+const ONE_LINE_KINDS: ReadonlySet<Block['kind']> = new Set(['note', 'fold', 'work', 'choice'])
+
 /** A line of a list with nothing under it, as a subject's child, a closed row, a note or a fold. */
 function isOneLine(b: Block): boolean {
   if (b.kind === 'status') return b.under.length === 0 && !b.was && b.buttons.length === 0 && !b.isUnderName
   if (b.kind === 'row') return isOneLineRow(b)
 
-  return b.kind === 'note' || b.kind === 'fold' || b.kind === 'work'
+  return ONE_LINE_KINDS.has(b.kind)
 }
 
 const depthOf = (b: Block): number => ('depth' in b ? b.depth : 0)
@@ -83,6 +85,7 @@ function gapBetween(prev: Block, b: Block): number {
   const isLabelled = prev.kind === 'heading' || (prev.kind === 'rule' && prev.text !== null)
   if (isLabelled) return HEAD_GAP
   if (prev.kind === 'rule' || b.kind === 'rule') return SECTION_GAP / 2
+  if (prev.kind === 'choice' && b.kind === 'choice-reason') return INSIDE_GAP
   if (prev.kind === 'note' && prev.isHead && b.kind === 'note' && b.isHead) return INSIDE_GAP
   if (prev.kind === 'line' && b.kind === 'line') return CONTROL_GAP
   if (prev.kind === 'banner' && b.kind === 'banner') return BANNER_GAP

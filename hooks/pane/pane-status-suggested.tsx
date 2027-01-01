@@ -110,7 +110,7 @@ export function paneStatusSuggested(
           `status-${id}`,
           [
             {
-              el: foldButton(key, text, false, pick, false),
+              el: foldButton(key, text, false, pick, { isMuted: false }),
               lines: statusSpans(key, [{ text: line }], blockWidth).lines,
             },
           ],

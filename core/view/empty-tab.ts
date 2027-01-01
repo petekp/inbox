@@ -86,7 +86,7 @@ export type EmptyTabView = {
   sync: Pick<SessionView['sync'], 'ledger'>
   lastActions: SessionView['lastActions']
   statusPage: GoalKeysPage
-  steps: Pick<SessionView['steps'], 'summary' | 'note' | 'needsYou' | 'notIn' | 'other'>
+  steps: Pick<SessionView['steps'], 'summary' | 'decided' | 'note' | 'needsYou' | 'notIn' | 'other'>
   prs: Pick<SessionView['prs'], 'gh' | 'refresh'>
 }
 
@@ -94,6 +94,7 @@ export type EmptyTabView = {
 export const isStatusEmpty = ({ statusPage, steps }: Pick<EmptyTabView, 'statusPage' | 'steps'>): boolean =>
   statusPage.isEmpty &&
   steps.summary === null &&
+  steps.decided === null &&
   steps.note === null &&
   steps.needsYou === null &&
   steps.notIn === null &&

@@ -3,12 +3,13 @@ import { noteOf, said, withNote } from './away-helpers'
 import { test } from './test-with-timeout'
 
 import { AWAY_MS, lastHereOf, lostTurn, openTurn, UNREAD_NOTE_MS } from '../core/domain/presence'
+import { choiceId } from '../core/domain/choices'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { RESUMING_REMOTE_ACTIONS, takesRemoteResume } from '../core/remote/remote-actions'
 import { sessionSummaryOf } from '../core/remote/summary'
 import { sessionKeyOf } from '../core/domain/session-tree'
-import { noteShown, personHere, personPressed, turnSeen } from '../core/runtime/session-presence'
+import { choicesListed, noteShown, personHere, personPressed, turnSeen } from '../core/runtime/session-presence'
 import { pressOn } from '../core/runtime/session-presses'
 import { cleared, cutOffTurn, messageTyped, startTurn, turnEnded, turnStarted } from '../core/runtime/session-turns'
 import { emptySession, upgradeSession } from '../core/view/session-files'
@@ -251,44 +252,32 @@ describe('what changed while the person was away', () => {
 describe('a choice the agent made alone', () => {
   const madeAt = T0 + 60_000
   const chosen = { ...status('working'), decided: [{ at: madeAt, what: 'Photos stay out', why: '' }] }
-  const choicesAt = (s: Session, now: number) => stepsAt(s, now).note?.decided.map(d => d.text) ?? []
+  const choicesAt = (s: Session, now: number) => stepsAt(s, now).decided?.choices.map(d => d.text) ?? []
   const worked = withStatus(atLeaving(), chosen)
+  const listed = (s: Session) => choicesListed(s, (s.ledger.overview?.decided ?? []).map(choiceId))
 
-  test('shows with no absence until the person has looked at it, and stays in the note of a later absence', () => {
-    expect(stepsAt(worked, madeAt + 1).note).toMatchObject({ title: 'Decided without you', isOpenAtFirst: true })
-    const glimpsed = noteShown(worked, madeAt, madeAt + LOOK_MIN_MS - 1)
-    expect(choicesAt(glimpsed, madeAt + LOOK_MIN_MS)).toEqual(['Photos stay out.'])
-    const lookedJustAsItCame = noteShown(worked, T0, madeAt + 1)
-    expect(choicesAt(lookedJustAsItCame, madeAt + LOOK_MIN_MS)).toEqual(['Photos stay out.'])
+  test('shows until the person has looked at it in the open list, and no later absence brings it back', () => {
+    const glimpsed = noteShown(listed(worked), madeAt, madeAt + LOOK_MIN_MS - 1)
+    expect(choicesAt(glimpsed, madeAt + LOOK_MIN_MS)).toEqual(['Photos stay out'])
+    const lookedJustAsItCame = noteShown(listed(worked), T0, madeAt + 1)
+    expect(choicesAt(lookedJustAsItCame, madeAt + LOOK_MIN_MS)).toEqual(['Photos stay out'])
+    const neverOpened = noteShown(worked, madeAt, madeAt + LOOK_MIN_MS)
+    expect(choicesAt(neverOpened, madeAt + LOOK_MIN_MS)).toEqual(['Photos stay out'])
 
-    const seen = noteShown(worked, madeAt, madeAt + LOOK_MIN_MS)
-    expect(stepsAt(seen, madeAt + LOOK_MIN_MS).note).toBeNull()
-    expect(choicesAt(seen, T0 + AWAY_MS)).toEqual(['Photos stay out.'])
-    expect(choicesAt(upgradeSession(seen), madeAt + LOOK_MIN_MS)).toEqual([])
-  })
-
-  test('still shows after the first message or press made with the Status open the whole time, and not after the second', () => {
-    const open = { ...chosen, look: { startedAt: T0 } } as SessionStatus
-    for (const act of [typed, pressed]) {
-      const first = act(withStatus(atLeaving(), open), madeAt + 60_000)
-      expect(choicesAt(first, madeAt + 60_001)).toEqual(['Photos stay out.'])
-      expect(choicesAt(act(first, madeAt + 120_000), madeAt + 120_001)).toEqual([])
+    const seen = noteShown(listed(worked), madeAt, madeAt + LOOK_MIN_MS)
+    for (const s of [seen, upgradeSession(seen)]) {
+      expect(choicesAt(s, madeAt + LOOK_MIN_MS)).toEqual([])
+      expect(choicesAt(s, T0 + AWAY_MS)).toEqual([])
     }
   })
 
-  test('leaves with the note that told of it at a press, and a press on it keeps that note', () => {
-    const back = T0 + AWAY_MS
-    const visit = typed(told(worked), back)
-    const { overview } = visit.ledger
-    if (!overview) throw new Error('no status')
-    const looking = withStatus(visit, { ...overview, look: { startedAt: back } } as SessionStatus)
-    const readAt = back + 60_000
-    expect(stepsAt(pressed(looking, readAt), readAt + 1).note).toBeNull()
-    expect(choicesAt(personPressed(looking, readAt, true), readAt + 1)).toEqual(['Photos stay out.'])
-
-    const lookedAway = noteShown(told(worked), back, back + LOOK_MIN_MS)
-    expect(stepsAt(pressed(lookedAway, readAt), readAt + 1).note).toBeNull()
-    expect(choicesAt(personPressed(lookedAway, readAt, true), readAt + 1)).toEqual(['Photos stay out.'])
+  test('once listed, still shows after the first message or press made with the Status open the whole time, and not after the second', () => {
+    const open = { ...chosen, look: { startedAt: T0 } } as SessionStatus
+    for (const act of [typed, pressed]) {
+      const first = act(listed(withStatus(atLeaving(), open)), madeAt + 60_000)
+      expect(choicesAt(first, madeAt + 60_001)).toEqual(['Photos stay out'])
+      expect(choicesAt(act(first, madeAt + 120_000), madeAt + 120_001)).toEqual([])
+    }
   })
 })
 

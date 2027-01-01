@@ -1,0 +1,95 @@
+use DecidedChoice, DecidedLine, StatusAction from "./model.contract"
+use choicePart from "./decided-line.contract"
+use ActionIcon from "./action-icon.contract"
+use ActionPill from "./action-button.contract"
+use PressGuard from "./press-guard.contract"
+use ReplyPane from "./reply-pane.contract"
+use unseen from "./row-title.contract"
+use itemPad, rowLayout, rowLeave, rowPanelEntry, textPillInset from "./motion.contract"
+
+// The line that counts the choices the agent made alone. Open, it lists them, and a press on one shows its reason and the reply.
+// It stands in a column whose gap is 4.
+component StatusDecided
+  props
+    line: DecidedLine
+    newParts: string[]
+    prefix: string
+    compact: bool
+    pending: bool
+    readOnly: bool
+    submittedKey: string
+    isSendingRow: bool
+    isListGliding: bool
+    reduced: bool
+    holds: bool
+    waits: bool
+    onAction: action
+    onItem: action
+    replyRow: string
+    replyArriving: bool
+    sendLabel: string
+    discardLabel: string
+    replyText: string
+    canSend: bool
+    replyMessage: string
+    onEdit: action
+    onDiscard: action
+    onCancel: action
+    onFieldLeft: action
+    onSend: action
+  derive lists = line.isOpen ? [line] : []
+  // A `disabled` button is drawn at half strength, and a press would flash it.
+  action pressFold(fold: string, label: string, event: MouseEvent)
+    if not pending
+      onAction(StatusAction(key="", action="toggle-fold", tab="", target=fold, label=label, text="", emphasis="quiet", disabled=false), event)
+  view
+    column id=`${prefix}-status-${line.id}` gap=0 margin-top=(itemPad() - 4) align-items="stretch" animation=rowPanelEntry(reduced, newParts.includes(line.id), waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+      row
+        button press=pressFold(line.fold, line.text) aria-disabled=pending aria-expanded=line.isOpen appearance="none" border-width=0 background-color="transparent" padding=`${itemPad()}px ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 text-align="left" testId="status-decided"
+          :hover
+            background-color="transparent"
+          :active
+            background-color="surface.pressed"
+          row gap=4 align-items="center"
+            text line.text color="ink.muted"
+            ActionIcon(name=(line.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
+      for list in lists key=list.id
+        column gap=0 align-items="stretch" -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+          for c in list.choices key=c.id
+            column id=`${prefix}-status-${c.id}` gap=0 position="relative" align-items="stretch" animation=rowPanelEntry(reduced, newParts.includes(c.id), waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+              // The first line of the choice. It stands over what opens, so that leaves from where it stood.
+              column position="absolute" top=0 right=0 left=0 z-index=1
+                button press=pressFold(c.fold, c.text) aria-label=c.text aria-disabled=pending aria-expanded=c.isOpen appearance="none" border-width=0 background-color="transparent" padding=`${itemPad()}px ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" border-radius=5 text-align="left" testId="status-choice"
+                  :hover
+                    background-color="transparent"
+                  :active
+                    background-color="transparent"
+                  column position="relative" overflow="hidden"
+                    text c.text color="ink.primary" opacity=(c.isOpen ? unseen() : 1) line-clamp=1 text-overflow="ellipsis"
+                    if c.isOpen
+                      column position="absolute" top=0 right=0 left=0 aria-hidden=true
+                        text c.text color="ink.primary"
+              for open in (c.isOpen ? [c] : []) key=open.id
+                column gap=0 padding=`${itemPad()}px 0` align-items="stretch" animation=rowPanelEntry(reduced, newParts.includes(choicePart(open.id)), waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                  // The lines after the first of a long choice, in the space the whole of it takes.
+                  column press=pressFold(open.fold, open.text) tabindex=-1 outline="none" aria-hidden=true position="relative" margin-bottom=itemPad()
+                    text open.text opacity=0
+                    column position="absolute" top=0 right=0 bottom=0 left=0
+                      text open.text opacity=0 line-clamp=1
+                      column flex=1 min-height=0 position="relative" overflow="hidden"
+                        column position="absolute" right=0 bottom=0 left=0
+                          text open.text color="ink.primary"
+                  if open.why != ""
+                    text open.why color="ink.muted" testId="status-choice-why"
+                  if open.note != ""
+                    text open.note color=(open.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
+                  if replyRow == open.id and open.command == "reply"
+                    column padding-top=8 align-items="stretch"
+                      ReplyPane(discardLabel=discardLabel, hint=line.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+                  else if open.key != ""
+                    row padding-top=8
+                      PressGuard(answer=false, isText=false)
+                        ActionPill(label=open.label, icon="", emphasis="normal", compact=compact, disabled=(open.disabled or readOnly or (isSendingRow and open.key == submittedKey)), held=pending, waiting=false, testId="status-choice-change", onPress=onItem(StatusAction(key=open.key, action=(open.command == "undo" ? "press" : "type-choice"), tab="", target=open.id, label=open.label, text="", emphasis="normal", disabled=open.disabled)))
+              if not c.isOpen
+                column padding=`${itemPad()}px 0` aria-hidden=true inert=true
+                  text c.text opacity=0 line-clamp=1

@@ -1,3 +1,8 @@
+import { choicesInView } from '../../core/view/choice-lines'
+import type { UiEvent } from '../../core/view/ui-controller-types'
+import type { LookContext } from './look-presses'
+import type { ListScroll } from './paint-list'
+import type { HomeKey } from './session-homes'
 import { HERDR_CHECK_MS, HERDR_FORMAT } from '../../core/remote/herdr'
 import type { ListInput } from '../../core/view/timing'
 import { newPressId } from './press-file'
@@ -18,9 +23,11 @@ type ShownTarget = { host: Host; tab: ReportedTab }
 
 /** What a report reads of the session page the look shows. */
 type ReportedPage = {
-  ui: { tab: string; listInput?: ListInput | null }
+  ui: Parameters<typeof choicesInView>[0] & { listInput?: ListInput | null }
+  apply(events: UiEvent[], cx: LookContext): void
   entry: Pick<Host, 'sessionId' | 'place'> | null
   read: HeldRead | null
+  homeKey: HomeKey | null
 }
 
 /**
@@ -66,10 +73,22 @@ export class LookReports {
   private shown = new ShownReport()
 
   /**
-   * Writes what is due at this check, each report to the session it is about. `isPaneShown` is whether the Herdr app
-   * shows `page`, and `scrollY` how far its Status list is scrolled.
+   * Writes what is due at this check, each report to the session it is about. `isPaneOnScreen` is whether the Herdr app
+   * shows the pane, `pages` what the pane shows, and `scroll` how far its Status list is scrolled. Before that, the page's controller hears which
+   * choices are in view, unless the pane is closing, when `cx` is null.
    */
-  async check(isPaneShown: boolean, page: ReportedPage, now: number, scrollY = 0): Promise<void> {
+  async check(
+    isPaneOnScreen: boolean,
+    { isInboxShown, page }: { isInboxShown: boolean; page: ReportedPage },
+    now: number,
+    cx: LookContext | null,
+    scroll: Pick<ListScroll, 'statusY'> | null,
+  ): Promise<void> {
+    const isPaneShown = isPaneOnScreen && isInboxShown
+    const scrollY = scroll?.statusY(page.homeKey)
+    const inView = this.status.choicesInView(isPaneShown, now, scrollY)
+    const events = inView === null ? [] : choicesInView(page.ui, inView)
+    if (cx !== null && events.length > 0) page.apply(events, cx)
     const ended = this.status.check(isPaneShown, now, scrollY, page.ui.listInput)
     const target = this.shown.check(shownTarget(isPaneShown, page), now)
     if (ended) await writeLook(ended)

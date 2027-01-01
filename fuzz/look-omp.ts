@@ -157,6 +157,7 @@ async function runOmpCase(c: Case, restMs: number): Promise<OmpRun> {
     fetchPrsWhenDue: () => {},
     checkDelegatesWhenDue: () => {},
     shown: () => {},
+    listedChoices: () => {},
     showedRows: () => {},
     onChange: listener => {
       listeners.add(listener)

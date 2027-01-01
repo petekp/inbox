@@ -9,7 +9,7 @@ import { HOLD_MS, NEXT_FRAME_MS, glideOf, stopFade } from './block-glide'
 import { aimSpace, spaceFadesAt } from './panel-space'
 import { closingFormOf, isPanelFaint, panelFadeFromOf, panelOf, panelPressOf, stepPanel } from './panel-steps'
 import { isReshaped } from './reshape-hold'
-import { stepTitle, titleMotion } from './title-motion'
+import { choiceTitleHeldUntil, stepTitle, titleMotion } from './title-motion'
 import { pushUnder, stepRowLabel, stepUnder, underFadesAt, underId, underMotion, underPushMs } from './under-line'
 import { prTailMotion, stepPrStatus, stepPrTail } from './pr-status'
 import { pressSwap, stepSwap, swapHoldsUntil, swapMotion, swapPanelSteps, takeSwap, waitSwap } from './form-swap'
@@ -127,7 +127,11 @@ export function stepTrackedBlock(
   const swapsSettledForm = swap?.from.settled != null && block.kind === 'row' && block.settled !== null
   const label = swapsSettledForm ? null : stepRowLabel(last?.label ?? null, last?.block, block, now)
   const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, panelHeldUntil)
-  const heldUntil = Math.max(closeHeldUntil, swapHoldsUntil(swap, now))
+  const heldUntil = Math.max(
+    closeHeldUntil,
+    swapHoldsUntil(swap, now),
+    choiceTitleHeldUntil(last?.block, block, last?.title ?? null, now),
+  )
   const isHeld = heldUntil > now
   const isLeftOut = closing !== null && !isHeld && (!isStart || isFolding(last?.track.state))
   const holdsPanel = drawsPanel(track) && !isLeftOut
@@ -143,18 +147,17 @@ export function stepTrackedBlock(
   const isShown = last !== undefined && isPanelShown(last, block.id)
   const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown)
   const underAt = underFadesAt(under, heightOf(underId(block.id)))
-  const title =
-    block.kind === 'row' && last
-      ? stepTitle(
-          last.title,
-          titleRestOf(last.block, sizes),
-          titleRestOf(block, sizes),
-          now,
-          heightOf(titleId(block.id)),
-          Math.max(0, heldUntil - now),
-          isMoving(track.state),
-        )
-      : null
+  const title = last
+    ? stepTitle(
+        last.title,
+        titleRestOf(last.block, sizes),
+        titleRestOf(block, sizes),
+        now,
+        heightOf(titleId(block.id)),
+        Math.max(0, heldUntil - now),
+        isMoving(track.state),
+      )
+    : null
   const { steps: stepped, isPressed: isPanelPressed } = stepPanel(
     track,
     last,

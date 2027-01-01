@@ -269,7 +269,7 @@ test('an ended look goes to its sessionâ€™s press folder as a look file the host
 test('the Inbox view reports the Status rows it measured and drew when the person leaves the Status tab or closes the pane', async () => {
   let at = NOW + 1_000
   setSystemTime(at)
-  const { panel, paint, click, settle, measure } = await openPanel()
+  const { panel, paint, click, settle, measure, cx } = await openPanel()
   const tab = (label: string) => allOf(paint()).find(n => n.label?.startsWith(label))!
   const looks = () =>
     writtenFiles.flatMap(({ path, text }) => {
@@ -282,7 +282,7 @@ test('the Inbox view reports the Status rows it measured and drew when the perso
       setSystemTime(at)
       measure(n => ({ width: 600, height: n.id === 'inbox-list' ? 100_000 : BLOCK_HEIGHT }))
       paint()
-      await panel.checkLook()
+      await panel.checkLook(cx as never)
     }
   }
   writtenFiles.length = 0
@@ -290,7 +290,7 @@ test('the Inbox view reports the Status rows it measured and drew when the perso
   await shownFor(8_000)
   click(tab('Asks'))
   paint()
-  await panel.checkLook()
+  await panel.checkLook(cx as never)
   await settle()
 
   const [first] = looks()
@@ -309,7 +309,7 @@ test('the Inbox view reports the Status rows it measured and drew when the perso
 test('the Inbox view counts the Status rows between the edge fades at the listâ€™s scroll when the look ends', async () => {
   let at = NOW + 1_000
   setSystemTime(at)
-  const { panel, paint, click, settle, measure } = await openPanel()
+  const { panel, paint, click, settle, measure, cx } = await openPanel()
   const tab = (label: string) => {
     const found = allOf(paint()).find(n => n.label?.startsWith(label))
     if (!found) throw new Error(`no ${label} tab is drawn`)
@@ -327,11 +327,11 @@ test('the Inbox view counts the Status rows between the edge fades at the listâ€
       measure(n => ({ width: 600, height: n.id === 'inbox-list' ? room + EDGE + END_SPACE : BLOCK_HEIGHT }))
       scroll.y = y
       paint()
-      await panel.checkLook()
+      await panel.checkLook(cx as never)
     }
     click(tab('Asks'))
     paint()
-    await panel.checkLook()
+    await panel.checkLook(cx as never)
     await settle()
     const look = writtenFiles.flatMap(({ path, text }) => {
       const read = path.startsWith(`${pressFolder('/app', 's1')}/`) ? pressFile(text) : null
@@ -358,7 +358,7 @@ test('the Inbox view counts the Status rows between the edge fades at the listâ€
 test('the Inbox view tells the host its PRs tab or Status is shown on opening it and every half minute, and stops when another tab shows', async () => {
   let at = NOW + 1_000
   setSystemTime(at)
-  const { panel, paint, click, settle } = await openPanel()
+  const { panel, paint, click, settle, cx } = await openPanel()
   const tab = (label: string) => allOf(paint()).find(n => n.label?.startsWith(label))!
   const reportsOf = (kind: 'prsShown' | 'statusShown') =>
     writtenFiles.filter(
@@ -369,7 +369,7 @@ test('the Inbox view tells the host its PRs tab or Status is shown on opening it
     at += ms
     setSystemTime(at)
     paint()
-    await panel.checkLook()
+    await panel.checkLook(cx as never)
   }
   writtenFiles.length = 0
   await check(1_000)

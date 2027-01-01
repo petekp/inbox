@@ -167,26 +167,6 @@ function spanText(span: DrawnSpan, paint: (s: string) => string, s: Style): stri
   return span.link ? s.underline(text) : text
 }
 
-/** `text` with the reason `why` muted after it, wrapped as one paragraph. */
-export function indentedWithReason(
-  { text, why }: { text: string; why: string | null },
-  indent: number,
-  width: number,
-  s: Style,
-): string[] {
-  const room = Math.max(10, width - indent - 1)
-  const spans =
-    why === null
-      ? [{ text, isWhy: false }]
-      : [
-          { text: `${text} `, isWhy: false },
-          { text: why, isWhy: true },
-        ]
-  const lines = spanLines(spans, room, Infinity, () => ({ text: '…', isWhy: true }), cellWidth)
-
-  return lines.map(line => ' '.repeat(indent) + line.map(x => (x.isWhy ? s.dim(x.text) : x.text)).join(''))
-}
-
 /** `text` wrapped to `room` cells, at most `maxLines` lines and cut with an ellipsis past them, each line painted. */
 export function pageText(text: string, room: number, maxLines: number, paint: (t: string) => string): string[] {
   const wrapped = wrapText(text, room)

@@ -47,7 +47,7 @@ function emptyScopedSession(scoped: ScopedView): EmptyTabView {
       suggested: [],
       canUndoStart: false,
     },
-    steps: { summary: null, note: null, needsYou: null, notIn: null, other: null },
+    steps: { summary: null, decided: null, note: null, needsYou: null, notIn: null, other: null },
     prs: { gh: { is: 'fresh' }, refresh: null },
     lastActions: {},
   }
