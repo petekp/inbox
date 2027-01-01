@@ -2,7 +2,7 @@ import type { Finding, GoalSuggestion, Item } from '../../types'
 import { isQuestionBack } from './ask-match'
 import { CLIENTS } from './clients'
 import type { ClientId } from './client-features'
-import { isAllOk, isOk, pointStates, removedComments } from './point-answers'
+import { isAllOk, isOk, pointStates, removedComments, spotWords } from './point-answers'
 import type { PointAnswers, PointState } from './point-answers'
 import { fieldList } from './record-input'
 
@@ -61,6 +61,15 @@ function questionBackMessage(item: Item, answer: string): string {
 /** `text` with each line after its first stepped in, so a comment's own lines cannot read as the message's. */
 const steppedIn = (text: string) => text.trim().replace(/\n/g, '\n  ')
 
+/** The place on the picture that the comment in `s` is about, with the picture's file when it is known. */
+function placeOf({ answer, point, isCurrent }: PointState): string {
+  if (!answer?.spot) return ''
+  const before = isCurrent ? point.beforePreview : undefined
+  const picture = answer.spot.picture ?? (answer.spot.isOnBefore ? before : answer.on.preview)
+
+  return `, about the place ${spotWords(answer.spot)}${picture ? ` (${picture})` : ''}`
+}
+
 /**
  * The lines that say what the person answered about the question's points: `answers`, by point name, with those they
  * sent before. An OK counts only on the point as it is now. A comment always goes, and says so when the agent changed or
@@ -79,7 +88,9 @@ function pointLines(item: Item, answers: PointAnswers): string[] {
     ...(oks.length > 0 ? [`OK: ${oks.map(label).join(', ')}.`] : []),
     ...states.flatMap(s =>
       s.isNew && s.answer && s.answer.comment !== null
-        ? [`Comment on ${label(s)}${s.isCurrent ? '' : ', from before you changed it'}: ${steppedIn(s.answer.comment)}`]
+        ? [
+            `Comment on ${label(s)}${s.isCurrent ? '' : ', from before you changed it'}${placeOf(s)}: ${steppedIn(s.answer.comment)}`,
+          ]
         : [],
     ),
     ...removedComments(points, answers).map(r => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),

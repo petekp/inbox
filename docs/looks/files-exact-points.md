@@ -29,8 +29,8 @@ The page shows one point at a time. On the iPhone the row shows a small stack of
 | `exact/modules/apple/PicturePages.swift` | Exact iOS module. Holds the parts of the page that the contract draws, reads what the contract says of it, and joins it to the stacks in the list. |
 | `exact/modules/apple/PictureDeckView.swift` | Exact iOS module. The page: one picture for each point, side by side, with the words and buttons that stand over them. It tells the contract of a turn once the picture rests, since a redraw during a swipe takes longer than a frame. |
 | `exact/modules/apple/PictureLeaf.swift` | Exact iOS module. One point's picture: its zoom, its sharpest copy, Before and After, and the swipe that goes on past its edge to the next picture. |
-| `exact/modules/apple/PictureHand.swift` | Exact iOS module. What each touch does: a turn, a tap, a double tap for OK, and a drag that closes the page. It keeps each button to the point on screen. |
-| `exact/modules/apple/PicturePins.swift` | Exact iOS module. A hold for a pin, and the pin under a finger. `takesPins` keeps both off. |
+| `exact/modules/apple/PictureHand.swift` | Exact iOS module. What each touch does: a turn, a tap, a double tap for OK, a hold for a pin, and a drag that closes the page. It keeps each button to the point on screen. |
+| `exact/modules/apple/PicturePins.swift` | Exact iOS module. A hold for a pin, and the pin under a finger. |
 | `exact/modules/apple/PictureTyping.swift` | Exact iOS module. Makes room above the keyboard for the picture, the place a pin is on, or large words. |
 | `exact/modules/apple/PictureFlight.swift` | Exact iOS module. The picture's way from the row's stack to the page and back, which a finger can stop. |
 | `exact/modules/apple/PictureStack.swift` | Exact iOS module. The stack of up to three pictures in the row. |

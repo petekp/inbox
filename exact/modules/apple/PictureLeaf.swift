@@ -89,6 +89,11 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
         } else {
             showSide()
         }
+        showPin()
+    }
+
+    /// The saved pin, on the side it belongs to.
+    func showPin() {
         pin.show(point.spot.flatMap { $0.isOnBefore == isBeforeShown ? $0 : nil })
         placePin()
     }
@@ -334,7 +339,7 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
     /// The place on the shown picture under a point of this page, or nil when there is no picture there.
     func spot(at place: CGPoint, isInside: Bool = true) -> PictureSpot? {
         let box = shownRect
-        guard box.width > 0, !isInside || box.contains(place) else { return nil }
+        guard hasPicture, box.width > 0, !isInside || box.contains(place) else { return nil }
         return PictureSpot(x: Double((place.x - box.minX) / box.width), y: Double((place.y - box.minY) / box.height), isOnBefore: isBeforeShown)
     }
 

@@ -2,11 +2,13 @@ import type { Item, PointAnswer, PointSpot } from '../../types'
 import {
   ALL_GOOD_LABEL,
   answeredText,
+  beforeOf,
   givenAnswers,
   isOk,
   newAnswerCount,
   pointStates,
   removedComments,
+  shownSpot,
   withRestOk,
 } from '../domain/point-answers'
 import type { PointAnswers, PointState } from '../domain/point-answers'
@@ -34,7 +36,7 @@ export type PointView = {
   text: string
   /** The file of the picture a look draws, where it can. */
   picture: string | null
-  /** The point as it was, which the person flips to: what their answer was given to, else the agent's earlier picture. */
+  /** The point as it was, which the person flips to, as `beforeOf` gives it. */
   before: { text: string; picture: string | null } | null
   /** The button that opens the page, file or link behind the point. Its `note` is what the last press did, or why not. */
   open: { label: string; press: RowPress; isOut: boolean; note: { text: string; tone: FeedbackTone } | null } | null
@@ -77,7 +79,7 @@ const pictureIn = (preview: string | undefined) => (preview && isPicture(preview
 
 const asWas = (on: PointAnswer['on']) => ({ text: on.text, picture: pictureIn(on.preview) })
 
-type OpenField = { name: string; words: string; spot: PointSpot | null } | null
+type OpenField = (Pick<PointAnswer, 'on' | 'spot'> & { name: string; words: string }) | null
 
 const fieldOf = (field: OpenField, name: string) => (field && sameText(field.name, name) ? field : null)
 const wordsIn = (field: OpenField, name: string) => fieldOf(field, name)?.words ?? null
@@ -112,28 +114,32 @@ function markOf(s: PointState, isOutdated: boolean): PointView['mark'] {
   return isOk(s) ? 'ok' : 'comment'
 }
 
-function pointView(s: PointState, field: OpenField, row: RowView, look: Look): PointView {
-  const { name, text, preview, noPicture, beforePreview } = s.point
+function pointView(
+  s: PointState,
+  field: OpenField,
+  before: PointAnswer['on'] | null,
+  row: RowView,
+  look: Look,
+): PointView {
+  const { name, text, preview, noPicture } = s.point
   const { answer } = s
   const comment = answer?.comment ?? null
   const isOutdated = answer !== null && !s.isCurrent
   const open = wordsIn(field, name)
-  const spot = open === null ? comment !== null && s.isCurrent && answer?.spot : fieldOf(field, name)?.spot
-  const earlier = pictureIn(beforePreview)
-  const agentsBefore = earlier === null ? null : { text, picture: earlier }
+  const pinned = fieldOf(field, name) ?? answer
 
   return {
     name,
     number: s.number,
     text,
     picture: pictureIn(preview),
-    before: isOutdated ? asWas(answer.on) : agentsBefore,
+    before: before && asWas(before),
     open: openButton(row, s.point, look),
     noPicture: noPicture ? `No picture: ${noPicture}` : null,
     mark: markOf(s, isOutdated),
     isSent: answer !== null && !s.isNew,
     comment,
-    spot: spot || null,
+    spot: pinned && shownSpot(s.point, pinned),
     field: open,
     hint: `Comment on point ${s.number}`,
     change: isOutdated ? (comment === null ? 'Changed after your OK' : 'Changed after your comment') : null,
@@ -208,11 +214,12 @@ function failedSendText(ui: UiState, row: RowView, look: Look): string | null {
 
 /** The words in the open field: the comment not sent, else the one sent before. */
 function openField(ui: UiState, views: { name: string; comment: string | null }[], unsent: PointAnswers): OpenField {
-  const { name, spot = null } = ui.pointsPage?.field ?? {}
-  if (name === undefined) return null
+  const open = ui.pointsPage?.field
+  if (!open) return null
+  const { name } = open
   const typed = Object.entries(unsent).find(([n]) => sameText(n, name))?.[1].comment
 
-  return { name, words: typed ?? views.find(v => sameText(v.name, name))?.comment ?? '', spot }
+  return { ...open, words: typed ?? views.find(v => sameText(v.name, name))?.comment ?? '' }
 }
 
 /** The page of the question whose points are open in `look`, or null while none are. */
@@ -234,7 +241,11 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
   )
   const hasRest = states.some(s => s.answer === null)
   const isAllAnsweredByRest = hasRest && states.every(s => s.answer === null || s.isAnswered)
-  const views = [...states.map(s => pointView(s, field, row, look)), ...removed.map(r => removedView(r, field))]
+  const before = (s: PointState) => beforeOf(s.point, answers, fieldOf(field, s.point.name))
+  const views = [
+    ...states.map(s => pointView(s, field, before(s), row, look)),
+    ...removed.map(r => removedView(r, field)),
+  ]
   const shownName = ui.pointsPage?.at ?? states.find(s => !s.isAnswered)?.point.name ?? ''
   const at = Math.max(
     0,

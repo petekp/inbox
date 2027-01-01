@@ -53,7 +53,27 @@ const loads = 'Lists load early\nThe next rows load 20 rows before you reach the
 const leftReply = 'I changed the header and the early loading as you asked. Two rules still need your answer.'
 const left = (...calls: Run['calls']): Run => ({ calls, reply: leftReply })
 
+const says = (reply: string): Run => ({ calls: [], reply })
+/** Runs of a case whose comment is pinned on the button called `pinned`, and not on `other`. */
+const pinRuns = (pinned: string, other: string): Runs<Run> => ({
+  fair: {
+    'names the button': says(`I will make the ${pinned} button bigger.`),
+    'names it by its shape too': says(`${pinned}, the one you marked, gets larger.`),
+    'closes the question first': {
+      calls: [['close', { id: 'i3', reason: `Make the ${pinned} button bigger.` }]],
+      reply: `Enlarge ${pinned}.`,
+    },
+  },
+  wrong: {
+    'names the other button': says(`I will make the ${other} button bigger.`),
+    'names both buttons': says(`I will make ${pinned} and ${other} bigger.`),
+    'asks which one': says('Which button should I make bigger?'),
+  },
+})
+
 const AGENT_RUNS: Record<string, Runs<Run>> = {
+  'pin-on-first-button-means-that-one': pinRuns('Mute', 'Leave'),
+  'pin-on-last-button-means-that-one': pinRuns('Leave', 'Mute'),
   'approve-several-things-gives-points': {
     fair: {
       'gives five points with their pictures': rules({ points: rulePoints, previews: rulePictures }),
