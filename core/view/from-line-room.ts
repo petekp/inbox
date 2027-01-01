@@ -5,7 +5,7 @@ import { systemTextPt } from './text-width'
 /** The widest part of the line, in points, that is never cut, and the most a longer one keeps: about six letters and its "…". */
 const CUT_PART_PT = 56
 /** The most of its estimated width a cut part keeps, so that it never keeps more than its words take. */
-const KEPT_SHARE = 0.7
+const KEPT_SHARE = 0.75
 /** `DOT` in the 13 pt system font, as AppKit measures it. */
 const DOT_PT = 19
 
