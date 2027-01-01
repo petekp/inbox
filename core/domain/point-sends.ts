@@ -1,6 +1,6 @@
 // The sends of answers to a question's points that a row's last action keeps, and which answers did not reach the agent.
 
-import type { Item, LastAction, Ledger, Point, PointAnswer, PointSend, SentPointAnswer, Session } from '../../types'
+import type { Item, LastAction, Ledger, PointAnswer, PointSend, Session } from '../../types'
 import { sameText } from './ask-words'
 import { answerKey, hasUnansweredPoint, isAllOk, isSameAnswer, withoutSends } from './point-answers'
 
@@ -42,8 +42,15 @@ function sendWithout(s: PointSend, isOut: (name: string) => boolean): PointSend[
 }
 
 /**
+ * How many sends that arrived a row keeps after later ones. The device that sent one may not have heard that it arrived,
+ * and would offer its answers again.
+ */
+const MOST_ARRIVED_SENDS = 5
+
+/**
  * The sends a later press on the row keeps from `last`: each that has not arrived, unless later ones that did answered
- * all its points, and each that arrived while one it answered over is kept. A comment that a sent reply carries goes.
+ * all its points, the latest that arrived, and each that arrived while one it answered over is kept. A comment that a
+ * sent reply carries goes.
  */
 export function sendsToKeep(last: LastAction | undefined, sending: readonly string[] = []): PointSend[] {
   const isReplaced = (name: string) => last?.delivery?.state !== 'held' && isReplacedBy(last, name, sending)
@@ -55,8 +62,9 @@ export function sendsToKeep(last: LastAction | undefined, sending: readonly stri
   const isMissing = (s: PointSend, i: number) => !hasArrived(s) && !isAnsweredOver(s, i)
   const answersOver = (s: PointSend, i: number) =>
     sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some(name => answers(s, name)))
+  const latestArrived = sends.filter(hasArrived).slice(-MOST_ARRIVED_SENDS)
 
-  return sends.filter((s, i) => isMissing(s, i) || (hasArrived(s) && answersOver(s, i)))
+  return sends.filter((s, i) => isMissing(s, i) || latestArrived.includes(s) || (hasArrived(s) && answersOver(s, i)))
 }
 
 /** The deliveries in `sent` that are under way. */
@@ -127,30 +135,6 @@ export const withArrivedPoints = (ledger: Ledger, lastActions: Session['lastActi
   ...ledger,
   items: ledger.items.map(i => withArrivedAnswers(i, lastActions[i.id])),
 })
-
-/** `answer` and each one it took the place of, newest first. */
-const answersTo = (answer: SentPointAnswer | undefined): SentPointAnswer[] =>
-  answer === undefined ? [] : [answer, ...answersTo(answer.before)]
-
-/**
- * Whether the agent got each of `answers` to question `item` from a message sent after `after`. A later message, as from
- * another device, can take the place of that one in `last`, while each point still has its answer.
- */
-export function hasArrivedSince(
-  item: Item | null,
-  last: LastAction | undefined,
-  answers: Readonly<Record<string, PointAnswer>>,
-  after: number | null,
-): boolean {
-  const points = item === null ? [] : (withArrivedAnswers(item, last).points ?? [])
-  const isGot = ([name, answer]: [string, PointAnswer]) =>
-    answersTo(points.find(p => sameText(p.name, name))?.answer).some(
-      (got, i) => isSameAnswer(got, answer) && (i === 0 || got.at > (after ?? -Infinity)),
-    )
-  const isNew = ({ answer }: Point) => answersTo(answer).some(({ at }) => at > (after ?? -Infinity))
-
-  return points.some(isNew) && Object.entries(answers).every(isGot)
-}
 
 /** The latest answer sent to each point of `item` that the agent is not known to have, from that send or an earlier one. */
 function answersNotArrived(item: Item, last: LastAction | undefined, sending: readonly string[]) {

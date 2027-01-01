@@ -3,7 +3,7 @@ import { pressOn } from '../../core/runtime/session-presses'
 import { emptySession } from '../../core/view/session-files'
 import { withLasts } from '../../core/view/pressed'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
-import type { Delivery, Item, LastAction, PointAnswer, Session } from '../../types'
+import type { Delivery, Item, PointAnswer, Session } from '../../types'
 import type { Args, Result } from '../app.contract'
 import { pointsSourceOf } from '../points-source'
 
@@ -33,11 +33,12 @@ function asked(count: number): Session {
   return { ...base, ledger: { ...base.ledger, items: [item] } }
 }
 
-const arrivedIn = (last: LastAction): LastAction => ({
-  ...last,
-  delivery: ARRIVED,
-  ...(last.earlierSends ? { earlierSends: last.earlierSends.map(send => ({ ...send, delivery: ARRIVED })) } : {}),
-})
+const withDelivery = (s: Session, delivery: Delivery): Session => {
+  const last = s.lastActions.q1
+  if (!last) throw new Error('No message is out.')
+
+  return { ...s, lastActions: { ...s.lastActions, q1: { ...last, delivery } } }
+}
 
 export const LOST = { isOn: true, text: 'Delivery is not confirmed. Your reply is kept.' }
 export const TOO_LATE = { text: 'The agent already has it.' }
@@ -49,6 +50,7 @@ export async function phoneAndHost(count: number) {
   let version = 0
   let rules = await startedRules()
   let saved = ''
+  const told: string[] = []
   const move = (type: string, change: Partial<Move> = {}): Moved => {
     const source = pointsSourceOf(shown, null, ['q1'])
     if (source === null) throw new Error('The session has no points.')
@@ -68,9 +70,9 @@ export async function phoneAndHost(count: number) {
     host = { ...host, ledger: r.ledger, lastActions: withLasts(host.lastActions, r.lasts, r.drop) }
   }
   const arrive = () => {
-    const last = host.lastActions.q1
-    if (!last) throw new Error('No message is out.')
-    host = { ...host, lastActions: { ...host.lastActions, q1: arrivedIn(last) } }
+    const delivery = host.lastActions.q1?.delivery
+    if (delivery?.state === 'held') told.push(delivery.message)
+    host = withDelivery(host, ARRIVED)
   }
   const read = () => {
     shown = host
@@ -91,6 +93,11 @@ export async function phoneAndHost(count: number) {
     move,
     read,
     arrive,
+    told,
+    agentRemoves: (name: string) => {
+      const items = host.ledger.items.map(i => ({ ...i, points: i.points?.filter(p => p.name !== name) ?? [] }))
+      host = { ...host, ledger: { ...host.ledger, items } }
+    },
     wait: (ms: number) => {
       now += ms
     },

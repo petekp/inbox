@@ -579,7 +579,7 @@ export type LastAction = {
   points?: Record<string, PointAnswer>
   /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
   priorReply?: { id: string; arrived: boolean }
-  /** The earlier sends of answers to the question's points whose message is not known to have arrived, oldest first. */
+  /** The earlier sends of answers to the question's points that `sendsToKeep` picks, oldest first. */
   earlierSends?: PointSend[]
   /** The points whose lost comments this reply carries, typed once the question had no points. It takes their place unless it is lost too. */
   replaces?: string[]
