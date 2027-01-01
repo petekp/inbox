@@ -13,7 +13,7 @@ type ChoiceSource = {
 
 /**
  * The keys of a choice's presses. `key` is the one its button makes, a reply or its Cancel. `takeBackKey` takes back a
- * reply that did not go out, once the person empties its field.
+ * reply that did not go out, once the person empties its field. Both are empty while only the space of a Cancel is left.
  */
 export type ChoiceKeys = { key: string; takeBackKey: string }
 
@@ -33,6 +33,7 @@ export function choiceKeys(
     return key
   }
   for (const { id, reply } of decided) {
+    if (reply.keepsKeySpace) keys.set(id, { key: '', takeBackKey: '' })
     if (reply.key === null) continue
     const isCancel = reply.key.press.action === 'undo'
     const isUnsent = !isCancel && reply.result !== null

@@ -133,6 +133,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   shownOrder: order => [...order].reverse(),
   isOpening: isOpening => !isOpening,
   pressErrors: errors => new Map([...errors, [ROW, 'This item is no longer open.']]),
+  resultsInUse: () => new Set([ROW]),
   localResults: results => new Map([...results, [ROW, { state: 'done', parts: [], at: NOW }]]),
   drafts: drafts => new Map([...drafts, [ROW, 'Ship it']]),
   resumeAll: resumeAll => ({ ...resumeAll, isIdle: false }),

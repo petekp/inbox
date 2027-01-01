@@ -128,6 +128,19 @@ test('a row’s error shows for SETTLED_MS, wakes the look when it ends, and a t
   expect(noticeOf(ended.ui, T0 + 20 + SETTLED_MS)).toBe(null)
 })
 
+test('a row’s error stays while the person uses the list as its time ends, and goes once they stop', () => {
+  const { ui } = openOn(S)
+  const pressed = send(ui, S, { type: 'press', press: { action: 'explain', id: 'i1' }, by: 'key' }, T0 + 10)
+  const refused = send(pressed.ui, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 20)
+  const endsAt = T0 + 20 + SETTLED_MS
+  const using = send(refused.ui, S, { type: 'list-input' }, endsAt - 10)
+  const ticked = send(using.ui, S, { type: 'tick' }, endsAt)
+  const quietAt = endsAt - 10 + FOLD_QUIET_MS
+  expect(rowErrorOf(ticked.ui, 'i1', endsAt)).toBe('Not sent.')
+  expect(ticked.nextWakeAt).toBe(quietAt)
+  expect(send(ticked.ui, S, { type: 'tick' }, quietAt).ui.errors).toEqual({})
+})
+
 test('a Fix still queued when its Undo ends wakes the look once its message has waited QUEUED_AFTER_MS past when it left', () => {
   const at = T0
   const { ui } = openOn(S, at - 100)

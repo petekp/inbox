@@ -22,7 +22,7 @@ function listOn(queue: PressQueue, machine: string | null = null, effects = open
   const calls = { here: 0, there: 0 }
   const cx = {
     notify: () => {},
-    sleep: async () => {},
+    sleep: () => new Promise(() => {}),
     timer: {
       after: (ms: number, run: (cx: ScopeContext) => void) => {
         timers.push({ ms, run })
@@ -54,6 +54,7 @@ function listOn(queue: PressQueue, machine: string | null = null, effects = open
       entry: { queue, view },
       cx,
       ioOf: () => io,
+      listInput: () => null,
       start: body => {
         void body(cx)
         return true

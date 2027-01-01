@@ -6,8 +6,9 @@ import {
   type LookResume,
   type ResumeAllPress,
 } from '../../core/view/scoped-resume'
+import { messageEndsAt } from '../../core/view/message-ends'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
-import { SETTLED_MS } from '../../core/view/timing'
+import { SETTLED_MS, type ListInput } from '../../core/view/timing'
 import { rowPreconditions } from './draw-scoped-buttons'
 import type { ListHost } from './list-host'
 import { NEVER_STARTED, isButtonOut, notAppliedText, notSentLine } from './out'
@@ -27,18 +28,26 @@ const RESUME: RowPress = { action: 'resume', id: 'session' }
 const errorKeyOf = (key: SessionKey): string => `scoped:${key}/session`
 
 /**
- * What the scoped draw needs of Resume all: the last press, what the look knows of each session's Resume, and whether
- * no press is out or shows its result.
+ * What the scoped draw needs of Resume all: the last press, what the look knows of each session's Resume, whether no
+ * press is out or shows its result, and the person's use of the list, which keeps that result.
  */
-export type ResumeAllDraw = { press: ResumeAllPress | null; look: LookResume; isIdle: boolean }
+export type ResumeAllDraw = {
+  press: ResumeAllPress | null
+  look: LookResume
+  isIdle: boolean
+  listInput: ListInput | null
+}
 
 /** Whether the last press's result has yet to show or still shows. */
 export const isResumeResultDue = (resumeAll: ResumeAllDraw | undefined, clock: RowClock): boolean =>
-  resumeAll?.press != null && showsResumeResult(resumeAll.press, clock.now())
+  resumeAll?.press != null && showsResumeResult(resumeAll.press, clock.now(), resumeAll.listInput)
 
 /** The heading of the API error group. With no press it says nothing of the time, so it takes none. */
-export const resumeHeadingOf = (rows: readonly ScopedAskRow[], { press, look }: ResumeAllDraw, clock: RowClock) =>
-  resumeAllHeading(rows, press, look, press === null ? 0 : clock.now())
+export const resumeHeadingOf = (
+  rows: readonly ScopedAskRow[],
+  { press, look, listInput }: ResumeAllDraw,
+  clock: RowClock,
+) => resumeAllHeading(rows, press, look, press === null ? 0 : clock.now(), listInput)
 
 /** What the last finished draw showed of Resume all: the press its button sends, and the last press sent. */
 export type DrawnResume = { offered: ResumeAllPress | null; press: ResumeAllPress | null }
@@ -46,25 +55,26 @@ export type DrawnResume = { offered: ResumeAllPress | null; press: ResumeAllPres
 export const NO_RESUME: DrawnResume = { offered: null, press: null }
 
 /**
- * What the look keeps of a draw that had `press` and offered `offered`, and when the press's result has shown its time,
- * for the look to draw again then.
+ * What the look keeps of a draw that had `press` and offered `offered`, and when the press's result goes, for the look
+ * to draw again then.
  */
 export function resumeAfter(
-  press: ResumeAllPress | null,
+  { press, listInput }: Pick<ResumeAllDraw, 'press' | 'listInput'>,
   offered: ResumeAllPress | null,
   isResultShown: boolean,
   clock: RowClock,
 ): { resume: DrawnResume; wakeAt: number | null } {
   if (press !== null && isResultShown) {
     const resultShownAt = press.resultShownAt ?? clock.now()
-    return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS }
+    const wakeAt = messageEndsAt(resultShownAt, listInput, clock.now()) ?? resultShownAt + SETTLED_MS
+    return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt }
   }
   return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null }
 }
 
 /**
  * The scoped look's Resume all: it sends each session's own Resume, as its row's button does, and keeps the press
- * until its result has shown for `SETTLED_MS`.
+ * until its result goes.
  */
 export class ResumeAll {
   private drawn: DrawnResume = NO_RESUME
@@ -77,7 +87,11 @@ export class ResumeAll {
   /** Each session's own Resume line when the look sent Resume all, so a line its queue wrote since is told apart. */
   private readonly lineAtSend = new Map<SessionKey, RowLine | undefined>()
 
-  drawInput(lookup: (key: SessionKey) => RowSession | undefined, errors: ReadonlyMap<string, string>): ResumeAllDraw {
+  drawInput(
+    lookup: (key: SessionKey) => RowSession | undefined,
+    errors: ReadonlyMap<string, string>,
+    listInput: ListInput | null,
+  ): ResumeAllDraw {
     const look: LookResume = {
       isOut: key => this.sending.has(key) || isButtonOut(lookup(key)?.queue.outs ?? [], RESUME),
       failure: key => {
@@ -97,7 +111,7 @@ export class ResumeAll {
     }
     const { press } = this.drawn
     this.workedOutWith = press
-    return { press, look, isIdle: press === null && this.sending.size === 0 }
+    return { press, look, isIdle: press === null && this.sending.size === 0, listInput }
   }
 
   /** Keeps what a finished draw showed. */

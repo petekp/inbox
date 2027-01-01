@@ -93,6 +93,8 @@ export type RowInputs = TabRows &
     isOpening: boolean
     pressErrors: ReadonlyMap<string, string>
     localResults: ReadonlyMap<string, LocalResult>
+    /** The rows whose result shows whatever its age. */
+    resultsInUse: ReadonlySet<string>
     drafts: ReadonlyMap<string, string>
     resumeAll: ResumeAllDraw
     /** The rows of the last finished draw, which say where the cursor of a row that closed goes. */
@@ -221,6 +223,7 @@ const INPUTS: Rules<RowInputs> = {
   isOpening: replaced,
   pressErrors: mapOf<string>(replaced),
   localResults: mapOf<LocalResult>(replaced),
+  resultsInUse: setOf,
   drafts: mapOf<string>(replaced),
   /** A press of Resume all reads what its sends change in place, so its rows are built again until it has gone. */
   resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },

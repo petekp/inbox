@@ -253,7 +253,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     next.blocks = []
     next.lastDraw = { ...NO_DRAW, tab: ui.tab }
     status.drew(null, now)
-    const refusal = host.notice.draw(() => false, now)
+    const refusal = host.notice.draw(() => false, ui.listInput, now)
     const message = next.message.draw(screen.message, paint, key => resized.has(key))
     const top = topOf(next.tabCounts.draw(cells, new Map(), now, true), refusal?.text ?? null)
 
@@ -326,7 +326,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   next.tracks = moved.tracks
   next.tracksOf = tracksOf
   paint.motion = moved.motion
-  const refusal = host.notice.draw(id => shown.some(b => b.id === id), now)
+  const refusal = host.notice.draw(id => shown.some(b => b.id === id), (list?.settled ?? page).ui.listInput, now)
   const top = topOf(next.tabCounts.draw(cells, moved.motion, now, isFirst), refusal?.text ?? null)
   const read = ui.tab === 'overview' ? page.readSession : null
   const room = moved.nextAt === null ? paint.listRoom : null

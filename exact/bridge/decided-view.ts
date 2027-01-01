@@ -1,8 +1,10 @@
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { isDecidedOpen } from '../../core/view/decided-line'
 import type { DecidedLine } from '../../core/view/decided-line'
+import { ROW_COPY } from '../../core/view/rows'
 import type { Result } from '../app.contract'
 import type { ChoiceKeys } from './choice-keys'
+import { SPENT } from './spent-undo'
 
 type Line = Result<'loadInbox'>['statusDecided']
 
@@ -25,6 +27,7 @@ export function projectDecided(
     replyHint: CHOICE_FIELD.placeholder,
     choices: line.choices.map(({ reply, ...choice }) => {
       const { key, takeBackKey } = keys.get(choice.id) ?? { key: '', takeBackKey: '' }
+      const isSpent = reply.keepsKeySpace === true && keys.has(choice.id)
 
       return {
         id: choice.id,
@@ -34,8 +37,8 @@ export function projectDecided(
         why: choice.why ?? '',
         key,
         takeBackKey,
-        label: key === '' ? '' : (reply.key?.label ?? ''),
-        command: key === '' ? '' : reply.key?.press.action === 'undo' ? 'undo' : 'reply',
+        label: isSpent ? ROW_COPY.cancel : key === '' ? '' : (reply.key?.label ?? ''),
+        command: isSpent ? SPENT : key === '' ? '' : reply.key?.press.action === 'undo' ? 'undo' : 'reply',
         disabled: key === '',
         note: reply.result?.text ?? '',
         isFailure: reply.result?.tone === 'error',

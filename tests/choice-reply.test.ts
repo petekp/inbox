@@ -14,7 +14,7 @@ import { lastActionKey, sessionView, type SessionView } from '../core/view/sessi
 import { stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import type { StepsPage } from '../core/view/steps-left'
 import { isDecidedOpen } from '../core/view/decided-line'
-import { NO_HOLDS, SETTLED_MS, type Holds } from '../core/view/timing'
+import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS, type Holds } from '../core/view/timing'
 import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
 import type { UiState } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
@@ -120,6 +120,21 @@ test('a reply to a choice draws Cancel in its place from the press on, and press
   const held = await drawn()
   expect(held?.key?.label).toBe('Cancel')
   expect(held?.key?.isOut).toBeUndefined()
+})
+
+test('the space of Cancel on a reply to a choice stays while the person uses the page, and goes once they stop', async () => {
+  const { host, clock, id, view, settle } = await away()
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await settle()
+  const keepsSpaceAt = async (now: number, last: number) => {
+    clock.now = now
+    const { steps } = await view({ ...NO_HOLDS, shownSince: NOW - 1, listInput: { since: NOW, last } })
+    return steps.decided?.choices.find(c => c.id === id)?.reply.keepsKeySpace === true
+  }
+  const last = NOW + SETTLED_MS + 200
+
+  expect(await keepsSpaceAt(last + FOLD_QUIET_MS - 1, last)).toBe(true)
+  expect(await keepsSpaceAt(last + FOLD_QUIET_MS, last)).toBe(false)
 })
 
 test('a choice keeps the selection after the reply to it went out', async () => {
