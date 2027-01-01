@@ -1,3 +1,5 @@
+import { cancelReply } from '../../core/view/choice-reply'
+import type { ChoiceReply } from '../../core/view/choice-reply'
 import { isDecidedOpen } from '../../core/view/decided-line'
 import type { DecidedChoice, DecidedLine } from '../../core/view/decided-line'
 import { ITEM_GAP_PT } from '../../core/view/layout'
@@ -29,6 +31,14 @@ type StepsUi = ListUi &
     isOverList: boolean
   }
 
+/** The button of an open choice, which `reply` may keep only the space of. An endless time has Cancel fade as it goes. */
+function choiceButtons(id: string, { key, keepsKeySpace }: ChoiceReply): Button[] {
+  if (keepsKeySpace) return keyButtons(id, [cancelReply(id)]).map(b => ({ ...b, runsOutAt: Infinity, isSpent: true }))
+  const isCancel = key?.press.action === 'undo'
+
+  return keyButtons(id, key ? [key] : []).map(b => (isCancel ? { ...b, runsOutAt: Infinity } : b))
+}
+
 /** A choice the agent made alone, and while it is open what is under it. */
 function choiceBlocks(
   { id, foldId, text, why, reply, isOpenAtFirst }: DecidedChoice,
@@ -53,7 +63,7 @@ function choiceBlocks(
       kind: 'choice-reason',
       id,
       why,
-      buttons: keyButtons(id, reply.key && ui.canChangeChoices ? [reply.key] : []),
+      buttons: ui.canChangeChoices ? choiceButtons(id, reply) : [],
       field: ui.choiceField?.rowId === id ? ui.choiceField : null,
       feedback: reply.result,
       isAtEdge,

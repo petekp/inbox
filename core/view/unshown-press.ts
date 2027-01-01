@@ -74,7 +74,7 @@ function withUnshownChoices(
     const isCancelOut = Object.values(pressesOut).some(p => p.rowId === c.id && p.action === 'undo')
     const isTakenBack = c.reply.key?.press.action === 'type-choice'
 
-    return isCancelOut && !isTakenBack ? { ...c, reply: { ...c.reply, key: cancelOut } } : c
+    return isCancelOut && !isTakenBack ? { ...c, reply: { key: cancelOut, result: c.reply.result } } : c
   }
 
   return { ...line, choices: line.choices.map(withPressOut) }

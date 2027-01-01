@@ -5,6 +5,7 @@ import { RUNNING_MARK, TASK_MARK } from '../../core/view/help'
 import { markShape, mutedMarkShape } from '../../core/view/marks'
 import { ROW_COPY, rowMark } from '../../core/view/rows'
 import { markedFeedbackText, rowFeedbackText } from '../../core/view/feedback'
+import { messageEndsAt } from '../../core/view/message-ends'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { BannerView } from '../../core/view/banners'
 import type { EmptyTab } from '../../core/view/empty-tab'
@@ -65,7 +66,7 @@ export function feedbackLabel(row: Row, f = row.feedback): string | null {
 export function noteOf(id: string): string | null {
   const n = tabState.ui.notes[id]
 
-  return n && Date.now() - n.at < SETTLED_MS ? noteText() : null
+  return n && messageEndsAt(n.at, tabState.ui.listInput, Date.now()) !== null ? noteText() : null
 }
 
 export function isFeedbackShown(row: Row): boolean {

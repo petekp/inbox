@@ -87,6 +87,10 @@ component StatusDecided
                   if replyRow == open.id and open.command == "reply"
                     column padding-top=8 align-items="stretch"
                       ReplyPane(discardLabel=discardLabel, hint=line.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isReplyOut=isReplyOut, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+                  // Cancel once its time ran out: the button fades out, and only its space is left.
+                  else if open.command == "spent"
+                    row padding-top=8 aria-hidden=true
+                      ActionPill(label=open.label, icon="", emphasis="spent", compact=compact, disabled=true, held=false, waiting=false, testId="status-choice-spent", onPress=onItem(StatusAction(key="", action="", tab="", target=open.id, label=open.label, text="", emphasis="spent", disabled=true)))
                   else if open.key != ""
                     row padding-top=8
                       PressGuard(answer=false, isText=false)

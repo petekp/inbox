@@ -26,7 +26,6 @@ import { partX } from './row-columns'
 import type { RowColumns } from './row-columns'
 import { LINE_LEADING_PT } from '../../core/view/layout'
 import { settledLabelBoxId, settledLabelHeight, settledLabelId } from './settled-label'
-import type { UnderMotion } from './under-line'
 import { isUndoShut, UNDO_GAP, UNDO_LINE_H, undoLineId, undoOf, undoWordsAt } from './undo-left'
 import type { Paint } from './paint-theme'
 import { resultTintOf } from './paint-title-tint'
@@ -121,7 +120,7 @@ export function titleLineEls(
   withPanel: (el: Element) => Element,
 ): { lines: Element[]; over: Element[] } {
   const drawn = (l: TitleLine, n: number, isFadeStopped = false) => {
-    if (n === 0 && shown === r && r.settled) return settledLabelEl(r, l, m?.label ?? null, p, lineEl)
+    if (n === 0 && shown === r && r.settled) return settledLabelEl(r, l, m, p, lineEl)
     const el = lineEl(l, n).id(statusLineId(r.id, n))
     return leavingEl(r, l, el, n, p, isFadeStopped)
   }
@@ -152,18 +151,19 @@ export function titleLineEls(
 
 /**
  * A settled row's result, `l`, in a box whose height springs, so what is under it glides when its words change to
- * fewer or more lines. While they change, `label` gives the words to draw and their fade. Words that come fade in once
+ * fewer or more lines. While they change, the label of `m` gives the words to draw and their fade. Words that come fade in once
  * the box is nearly open.
  */
 function settledLabelEl(
   r: RowBlock,
   l: TitleLine,
-  label: UnderMotion<string> | null,
+  m: RowMotion | undefined,
   p: Paint,
   lineEl: (l: TitleLine, n: number, fade?: (el: Element) => Element) => Element,
 ): Element {
   const name = settledLabelId(r.id)
-  const height = settledLabelHeight(r.id, p)
+  const label = m?.label ?? null
+  const height = settledLabelHeight(r.id, m, p)
   const opensAt = () => boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0))
   const fade = label
     ? (el: Element) => fadedLabel(el, name, { ...label, startsAt: label.startsAt ?? opensAt() }, p)

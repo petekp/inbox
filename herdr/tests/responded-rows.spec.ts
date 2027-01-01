@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
 import { askedOf } from '../../core/domain/responses'
 import type { RowPress } from '../../core/domain/presses'
@@ -10,6 +10,8 @@ import { RESUME_ALL_ID } from '../src/resume-all'
 import { AGENT, NOW } from './fixtures'
 import { stopped, world, WORKER } from './list-world'
 import { opts } from './queue-fixtures'
+
+afterEach(() => setSystemTime())
 
 const PAGES = [
   { page: 'All', isGroup: false },

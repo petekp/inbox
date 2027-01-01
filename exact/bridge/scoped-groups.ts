@@ -89,7 +89,9 @@ export function scopedRowGroups(
   const { unreadSessions } = scoped
   const wasUrgent = visit?.urgentIds ?? new Set()
   const settledAsks = scoped.settled.asks.map(r => (wasUrgent.has(scopedAskId(r)) ? { ...r, tier: 1 as const } : r))
-  const sortedAsks = groupScopedAsks([...scoped.asks, ...settledAsks], scope, isResumeResultDue(input.scopeId, now))
+  const listInput = visit?.listInput ?? null
+  const isResultDue = isResumeResultDue(input.scopeId, now, listInput)
+  const sortedAsks = groupScopedAsks([...scoped.asks, ...settledAsks], scope, isResultDue)
   const askOrder = { idOf: scopedAskId, kindOf: (r: ScopedAskRow) => askKindRank(r.ask.kind), unreadSessions }
   const groupedAsks = visit ? inVisitOrder(visit, 'asks', sortedAsks, askOrder) : sortedAsks
   const urgentRows = groupedAsks.filter(g => g.urgent).flatMap(g => g.rows)
@@ -119,7 +121,7 @@ export function scopedRowGroups(
     })
     const heading =
       group.id === API_ERROR_STOPS.id
-        ? resumeAllGroupFields(input.scopeId, group.rows, actions, now, isLive)
+        ? resumeAllGroupFields(input.scopeId, group.rows, actions, now, isLive, listInput)
         : undefined
     return makeScopedRowGroup(group.id, group.title, rows, heading)
   })

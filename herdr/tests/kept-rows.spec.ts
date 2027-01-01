@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
@@ -11,6 +11,8 @@ import { AGENT, NOW } from './fixtures'
 import { groupScope } from './list-on'
 import { HALTED, LEAD, shownBy, stopped, world, WORKER, type World } from './list-world'
 import { opts } from './queue-fixtures'
+
+afterEach(() => setSystemTime())
 
 const ROW = `scoped:${WORKER}/d12`
 
@@ -133,6 +135,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   shownOrder: order => [...order].reverse(),
   isOpening: isOpening => !isOpening,
   pressErrors: errors => new Map([...errors, [ROW, 'This item is no longer open.']]),
+  resultsInUse: () => new Set([ROW]),
   localResults: results => new Map([...results, [ROW, { state: 'done', parts: [], at: NOW }]]),
   drafts: drafts => new Map([...drafts, [ROW, 'Ship it']]),
   resumeAll: resumeAll => ({ ...resumeAll, isIdle: false }),

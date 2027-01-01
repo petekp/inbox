@@ -8,7 +8,7 @@ import type {
   UiPressArgument,
 } from 'claude-code'
 import type { Tab } from '../../types'
-import type { Draft, LastAction, PressKind, PrViews, RowNote, Turns } from '../../types'
+import type { Draft, LastAction, PressKind, PrViews, RowNote } from '../../types'
 import type { DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { GoalEdit } from '../../core/view/goal-bar'
 import type { stepsSelected } from '../../core/view/steps-keys'
@@ -102,7 +102,7 @@ export type PaneBase = {
   notes: Record<string, RowNote>
   /** A refused press's text on row `id`, from the controller, while it shows. */
   rowError: (id: string) => string | null
-  turns: Turns
+  turns: SessionView['turns']
   stop: ShownStop | null
   view: SessionView
   isUnread: boolean
