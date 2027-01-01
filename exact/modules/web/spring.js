@@ -37,7 +37,7 @@ export class Spring {
   }
 
   #tick(now) {
-    const passed = Math.min(0.064, Math.max(0.001, (now - this.last) / 1000))
+    const passed = Math.min(0.034, Math.max(0.001, (now - this.last) / 1000))
     this.last = now
     const steps = Math.ceil(passed / 0.002)
     const dt = passed / steps

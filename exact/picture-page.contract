@@ -1,18 +1,28 @@
-use Viewport from "./model.contract"
+use Page, Viewport from "./model.contract"
 use fadeIn, panelEnter, rowExit, rowLayout from "./motion.contract"
 use pictureNamed from "./point-parts.contract"
-use hasPicture, isPointsSideways from "./points-page.contract"
-use pointWords from "./points-dock.contract"
 use PictureHere, PointLine, PointsPage from "./points-model.contract"
 
-// The page of a question's points on the iPhone. The Swift deck draws the pictures, the segments and the pin, moves them
-// with the fingers, and says what the person did. The words and the buttons here stand over it, and Swift fades them.
+// The page of a question's points. The app's own module, in Swift on the iPhone and in JavaScript on the web, draws the
+// pictures, the segments and the pin, moves them with the fingers, and says what the person did. The words and the
+// buttons here stand over it, and the module fades them.
+
+fn hasPicture(p: PointLine): bool = p.picture != "" or p.beforePicture != ""
+fn isPointAnswered(p: PointLine): bool = p.mark == "ok" or p.mark == "comment"
+fn markWords(p: PointLine): string = p.mark == "ok" ? ", OK" : p.mark == "comment" ? ", commented" : p.mark == "changed" ? ", changed since you answered" : ""
+fn pointWords(p: PointLine, i: number): string = `Point ${i + 1}, ${p.name}${markWords(p)}`
+
+// On a phone on its side the picture is on the left, and its words are beside it.
+fn isPointsSideways(width: number, height: number): bool = height < 500 and width > height
+// A wide browser window has room for a column of words beside the picture.
+fn isPointsWide(width: number, height: number): bool = width >= 900 and width > height * 1.15
+
 // A button at the top comes in after the one beside it has made room.
 fn buttonEntry(still: bool): string = still ? "none" : "panelEnter 180ms ease-out 140ms both"
 
 fn lines(items: string[]): string = items.join("\n")
 
-// A picture that is here and that iOS cannot draw.
+// A picture that is here and that the app cannot draw.
 fn isUndrawn(pictures: PictureHere[], name: string): bool = pictures.filter(p => p.key == name and p.src != "" and p.error != "").length > 0
 // Large words take the place of a picture that is not there.
 fn isLeading(pictures: PictureHere[], p: PointLine): bool = not hasPicture(p) or (isUndrawn(pictures, p.picture) and p.beforePicture == "")
@@ -29,6 +39,10 @@ style Glass
   font-weight=600
   font-size="min(-exact-subheadline, 20px)"
   -exact-press-scale=0.94
+  :hover
+    background-color="#34343a"
+  :active
+    background-color="#4a4a52"
 
 style Action
   flex=1
@@ -69,20 +83,26 @@ component PicturePage
     onBack: action
     onSend: action
   resource view = exactViewport() as shape Viewport
+  resource page = exactPage() as shape Page
   derive reduced = view.prefersReducedMotion
   derive points = shown.points
   derive at = shown.at
-  derive isSideways = isPointsSideways(view.width, height)
+  derive isWide = page.navigationType != "" and isPointsWide(view.width, height)
+  derive isSideways = isWide or isPointsSideways(view.width, height)
+  derive column = max(340, min(420, round(view.width * 0.3)))
   derive foot = max(view.safeAreaBottom, 14)
   derive dockTall = 64 + foot
   derive keyboard = max(0, view.keyboardHeight - foot)
   derive side = max(18, (view.width - 560) / 2)
-  derive wordsLeft = isSideways ? round(view.width * 0.58) : side
-  derive wordsRight = isSideways ? view.safeAreaRight + 18 : side
+  derive wordsLeft = isWide ? view.width - column : isSideways ? round(view.width * 0.58) : side
+  derive wordsRight = isWide ? 32 : isSideways ? view.safeAreaRight + 18 : side
+  // The comment's field takes the whole width, unless the words have a column of their own.
+  derive isBeside = isSideways and (isWide or not typing)
+  derive hasBar = typing and not isWide
   derive said = match points.at(at) { case some(p) => pointWords(p, at), case none => "" }
   view
     column hatch="stage" testId="points" data-label=shown.title position="absolute" top=0 left=0 right=0 z-index=39 height=`${height}px` color-scheme="dark" status-bar-style=(leaving == "" or view.prefersColorScheme == "dark" ? "light-content" : "dark-content") system-bars-hidden=(isBare and leaving == "") status-bar-animation=(leaving == "" ? "fade" : "none") font="-exact-body" line-height="normal" color="#ffffff"
-      picture-deck testId="deck" position="absolute" inset=0 message=onDeck names=lines(points.map(p => p.name)) pictures=lines(points.map(p => pictureNamed(pictures, p.picture).src)) befores=lines(points.map(p => pictureNamed(pictures, p.beforePicture).src)) marks=lines(points.map(p => p.mark)) spots=lines(points.map(p => p.spot)) comments=lines(points.map(p => p.comment != "" ? "true" : "")) okays=lines(points.map(p => p.canOk ? "true" : "")) at=`${at}` side=(shown.isBefore ? "before" : "after") typing=(typing ? "true" : "false") sideways=(isSideways ? "true" : "false") leaving=leaving row=row
+      picture-deck testId="deck" position="absolute" inset=0 message=onDeck names=lines(points.map(p => p.name)) pictures=lines(points.map(p => pictureNamed(pictures, p.picture).src)) befores=lines(points.map(p => pictureNamed(pictures, p.beforePicture).src)) marks=lines(points.map(p => p.mark)) spots=lines(points.map(p => p.spot)) comments=lines(points.map(p => p.comment != "" ? "true" : "")) okays=lines(points.map(p => p.canOk ? "true" : "")) at=`${at}` side=(shown.isBefore ? "before" : "after") typing=(typing ? "true" : "false") sideways=(isSideways ? "true" : "false") wide=(isWide ? "true" : "false") leaving=leaving row=row
       view hatch="chrome" testId="chrome" position="absolute" inset=0 pointer-events="none"
         for p, i in points key=p.name
           PictureWords(point=p, n=(i + 1), pictures=pictures, isBefore=(shown.isBefore and i == at), isLead=isLeading(pictures, p), opened=(i == at ? opened : ""), isOpenFailed=isOpenFailed, left=(isLeading(pictures, p) ? side : wordsLeft), right=(isLeading(pictures, p) ? side : wordsRight), top=(view.safeAreaTop + 72), bottom=dockTall, tall=round((height - view.safeAreaTop - dockTall) * (isSideways ? 0.7 : 0.42)), onFlip=onFlip, onOpen=onOpen)
@@ -97,14 +117,18 @@ component PicturePage
           if shown.canSend
             row flex-shrink=0 animation=buttonEntry(reduced) -exact-exit-animation=rowExit(reduced)
               button press=onSend testId="points-send" class=Glass flex-shrink=0 background-color="#ffffff" color="#111111" font-variant-numeric="tabular-nums" pointer-events="auto"
+                :hover
+                  background-color="#dcdce2"
+                :active
+                  background-color="#c6c6ce"
                 text shown.sendLabel
         if shown.note != ""
           text shown.note role="alert" testId="points-note" position="absolute" left=side right=side top=(view.safeAreaTop + 68) padding="10px 14px" border-radius=14 background-color="#000000a8" color="#ffb4ab" font-size="min(-exact-subheadline, 24px)" animation="fadeIn 180ms ease-out both"
-        column hatch="dock" testId="dock" data-typing=(typing ? "true" : "false") position="absolute" left=(isSideways and not typing ? wordsLeft - 18 : 0) right=(isSideways and not typing ? view.safeAreaRight : 0) bottom=0 padding-bottom=foot box-sizing="border-box" align-items="center" pointer-events=(typing ? "auto" : "none") border-radius=(typing ? "26px 26px 0 0" : "0") background-color=(typing ? "#232428" : "#23242800") transition="background-color 160ms ease-out" translate=`0px ${0 - keyboard}px`
+        column hatch="dock" testId="dock" data-typing=(typing ? "true" : "false") position="absolute" left=(isBeside ? wordsLeft - 18 : 0) right=(isBeside ? (isWide ? 14 : view.safeAreaRight) : 0) bottom=0 padding-bottom=foot box-sizing="border-box" align-items="center" pointer-events=(typing ? "auto" : "none") border-radius=(hasBar ? "26px 26px 0 0" : "0") background-color=(hasBar ? "#232428" : "#23242800") transition="background-color 160ms ease-out" translate=`0px ${0 - keyboard}px`
           match points.at(at)
             case some(p)
               if typing
-                row width="100%" max-width=592 box-sizing="border-box" padding="8px 12px 8px 16px" gap=8 align-items="flex-end"
+                row width="100%" max-width=592 box-sizing="border-box" padding=(isWide ? "4px 6px 4px 18px" : "8px 12px 8px 16px") border-radius=(isWide ? 30 : 0) background-color=(isWide ? "#232428" : "transparent") gap=8 align-items="flex-end"
                   row flex=1 min-width=0 min-height=48 align-items="center"
                     textarea id="points-comment" testId="comment-field" value=p.field input=onField key=onFieldKey enterkeyhint="done" aria-label=p.hint placeholder=p.hint rows=1 field-sizing="content" outline="none" max-height=120 flex=1 min-width=0 font-size="min(-exact-body, 28px)" padding="12px 0" border-width=0 background-color="transparent" color="#ffffff"
                   button press=onComment testId="comment" class=Glass height=48 border-radius=24 background-color="#3c3d43"
@@ -113,11 +137,15 @@ component PicturePage
                 row width="100%" max-width=592 box-sizing="border-box" height=64 padding="0 16px" gap=10 align-items="center" pointer-events="none"
                   if p.canOk
                     button pointerdown=onDown press=onOk testId="ok" aria-pressed=p.isOk position="relative" class=Action pointer-events="auto" background-color=(p.isOk ? "#7fdc92" : "#ffffff2b") color=(p.isOk ? "#07270f" : "#ffffff")
+                      :hover
+                        box-shadow="inset 0 0 0 40px #ffffff1c"
                       for k in [downs] key=k
                         if k > 0
                           view testId="pressed" position="absolute" inset=0 border-radius=25 pointer-events="none" background-color="#7fdc92" opacity=0 animation="pressedOk 420ms ease-out both"
                       text (p.isOk ? "✓ OK" : "OK") position="relative"
                   button press=onComment testId="comment" class=Action pointer-events="auto" background-color="#ffffff2b" color=(p.mark == "comment" ? "#ffae42" : "#ffffff")
+                    :hover
+                      box-shadow="inset 0 0 0 40px #ffffff1c"
                     text "Comment"
             case none
               view height=1
@@ -143,7 +171,7 @@ component PictureWords
   derive words = isBefore and point.beforeText != "" ? point.beforeText : point.text
   derive picture = isBefore and point.beforePicture != "" ? point.beforePicture : point.picture
   derive error = pictureNamed(pictures, picture).error
-  // A picture has no button of its own, since the page shows it. One that cannot be drawn may still open in iOS's viewer.
+  // A picture has no button of its own, since the page shows it. One that cannot be drawn may still open in another viewer.
   derive openLabel = point.openLabel != "" ? point.openLabel : isUndrawn(pictures, picture) ? "Open picture" : ""
   view
     scroll hatch="words" data-at=`${n - 1}` testId=`words-${n}` position="absolute" left=left right=right top=(isLead ? top : "auto") bottom=bottom max-height=(isLead ? "none" : `${tall}px`) pointer-events="auto" overscroll-behavior-y="contain" scrollbar-width="none"
@@ -156,6 +184,8 @@ component PictureWords
                 SideButton(label="After", isOn=(not isBefore), testId=`after-side-${n}`, onPress=onFlip(false))
             if openLabel != ""
               button press=onOpen(point.name) testId=`point-open-${n}` height=36 padding="0 14px" border-radius=18 border-width=0 background-color="#00000073" color="#ffffff" font-weight=600 font-size="min(-exact-footnote, 20px)" white-space="nowrap" -exact-press-scale=0.95
+                :hover
+                  background-color="#3a3a40"
                 text openLabel
         text title color="#ffffff" font-size=(isLead ? "min(-exact-large-title, 44px)" : "min(-exact-title3, 30px)") line-height=(isLead ? 1.1 : 1.25) font-weight=650 letter-spacing=(isLead ? -0.6 : -0.2)
         if opened != ""
@@ -179,4 +209,6 @@ component SideButton
     onPress: action
   view
     button press=onPress testId=testId aria-pressed=isOn height=36 padding="0 14px" border-radius=18 border-width=0 background-color=(isOn ? "#ffffff38" : "transparent") color="#ffffff" font-weight=600 white-space="nowrap" -exact-press-scale=0.95
+      :hover
+        box-shadow="inset 0 0 0 40px #ffffff1c"
       text label
