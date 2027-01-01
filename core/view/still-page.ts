@@ -247,7 +247,7 @@ export function withLiveMarks(still: readonly Project[], live: readonly Project[
     const says =
       now === undefined
         ? p.now
-        : { ...p.now, ...unreadNow(p.now, now), isWorking: now.isWorking, text: now.text ?? p.now.text }
+        : { ...p.now, ...unreadNow(p.now, now), isWorking: now.isWorking, text: p.now.text && (now.text ?? p.now.text) }
     return { ...p, now: says, goals: p.goals.map(goalOf), quiet: p.quiet.map(goalOf) }
   })
 }

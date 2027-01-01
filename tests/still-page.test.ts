@@ -160,6 +160,14 @@ describe('still-page', () => {
     expect(unreadIn(['Docks'], ['Tides', 'Docks'])).toEqual([['unreachable: Docks', undefined]])
   })
 
+  test('a project on one line that said only that it cannot be read gains no words once it can', () => {
+    const shownAs = (given: Partial<SessionSummary>) => projectsIn(viewOf([session('Harbor', null, given)]))
+    const nowIn = (projects: ReturnType<typeof projectsIn>) => projects.map(p => [p.now.unread, p.now.text])
+
+    expect(nowIn(shownAs({}))).toEqual([[null, 'Working']])
+    expect(nowIn(withLiveMarks(shownAs({ state: 'unreachable' }), shownAs({})))).toEqual([[null, null]])
+  })
+
   test('names one project on the button, and counts the rest', () => {
     const labels = [['Harbor'], ['Harbor', 'Tides'], ['Harbor', 'Tides', 'Docks']].map(newRowsLabel)
     expect(labels.map(({ label, end }) => label + end)).toEqual([

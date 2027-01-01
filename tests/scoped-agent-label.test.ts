@@ -124,7 +124,6 @@ describe('the agent label on pages of several sessions', () => {
     expect(long.nameNeeds).toBeGreaterThan(long.leadLeast + long.nameLeast)
     expect(long.firstNeeds).toBe(long.nameNeeds - long.nameLeast)
     expect(roomOf('', 'Genie lift for everyone').firstNeeds).toBe(long.firstNeeds)
-    expect(roomOf('', '').firstNeeds).toBe(0)
     expect(roomOf('Holds up the flick', `${DOT}Genie lift for everyone`, 2).nameNeeds).toBeGreaterThan(long.nameNeeds)
     expect(roomOf('', 'Genie lift for everyone').nameLeast).toBe(long.leadLeast)
     const GENIE_LIFT_PT = 54
@@ -135,13 +134,14 @@ describe('the agent label on pages of several sessions', () => {
   })
 
   test('a long computer name keeps about six letters, and a line counts only that much of it', () => {
-    const roomWith = (machine: string) =>
-      fromLineRoom({ lead: 'Holds up lens pinch', name: '', agent: `${DOT}Claude`, machine })
+    const roomWith = (machine: string, lead = 'Holds up lens pinch') =>
+      fromLineRoom({ lead, name: '', agent: `${DOT}Claude`, machine })
     const long = roomWith(`${DOT}Somebodys-MacBook-Pro-2`)
     const longer = roomWith(`${DOT}Somebodys-MacBook-Pro-2-in-the-office`)
     expect(long.originLeast).toBeGreaterThan(100)
     expect(longer).toEqual(long)
     expect(long.firstNeeds).toBe(long.leadLeast + long.originLeast)
+    expect(roomWith(`${DOT}Somebodys-MacBook-Pro-2`, '').firstNeeds).toBe(long.originLeast)
     expect(roomWith(`${DOT}m4`).originLeast).toBe(0)
   })
 

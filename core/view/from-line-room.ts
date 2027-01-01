@@ -68,7 +68,7 @@ export function fromLineRoom(
     nameLeast: scaled(nameLeast),
     originLeast: machineLeast > 0 ? scaled(originKept) : 0,
     nameNeeds: scaled(leadKept + nameKept + originKept),
-    firstNeeds: lead || name ? scaled((lead ? leadKept : nameKept) + originKept) : 0,
+    firstNeeds: scaled((lead ? leadKept : nameKept) + originKept),
   }
 }
 
