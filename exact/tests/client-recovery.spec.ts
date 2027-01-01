@@ -387,12 +387,14 @@ test.each(['', '  \n'])(
       await storeDraftsNow(storage, [edit])
       const blank = { ...edit, text, revision: 3 }
       await storeDraftsNow(storage, [blank])
-      const restart = () => loadSavedDrafts(diskStorage(root), async () => ({ entries: [] }))
+      const open = (page: ReturnType<typeof diskStorage>) => loadSavedDrafts(page, async () => ({ entries: [] }))
+      const restart = () => open(diskStorage(root))
       expect(await restart()).toEqual([blank])
       await settlePending(storage, intent.action.id, false)
       await storeDraftsNow(storage, [blank])
-      expect((await restart()).map(d => d.text)).toEqual([sent.text])
-      await storeDraftsNow(diskStorage(root), [edit])
+      const opened = diskStorage(root)
+      expect((await open(opened)).map(d => d.text)).toEqual([sent.text])
+      await storeDraftsNow(opened, [edit])
       expect(await restart()).toEqual([edit])
     } finally {
       await rm(root, { recursive: true, force: true })

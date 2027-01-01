@@ -3,23 +3,23 @@ import type { Storage, Result } from './app.contract.d.ts'
 type Draft = Result<'loadReplies'>['drafts'][number]
 /** A draft as the device keeps it, with when its words last changed. One saved by an earlier version has no time. */
 export type SavedDraft = Draft & { changedAt?: number }
-type KnownDraft = Pick<Draft, 'text' | 'revision'> & { changedAt: number }
+type KnownWords = { text: string; changedAt: number }
 
-/** The drafts as this page last read or changed them. Another tab on the same device has its own. */
-const knownDrafts = new WeakMap<Storage, Map<string, KnownDraft>>()
+/** The words of each draft as this page last read or changed them. Another tab on the same device has its own. */
+const knownDrafts = new WeakMap<Storage, Map<string, KnownWords>>()
 
-function knownFor(storage: Storage): Map<string, KnownDraft> {
-  const known = knownDrafts.get(storage) ?? new Map<string, KnownDraft>()
+function knownFor(storage: Storage): Map<string, KnownWords> {
+  const known = knownDrafts.get(storage) ?? new Map<string, KnownWords>()
   knownDrafts.set(storage, known)
 
   return known
 }
 
-/** When the words of `draft` changed in this page. A field that the page opens blank changes no words. */
-function changeTime(known: KnownDraft | undefined, draft: Draft, now: number): number {
-  if (known) return known.text === draft.text && known.revision === draft.revision ? known.changedAt : now
+const NO_WORDS: KnownWords = { text: '', changedAt: 0 }
 
-  return draft.text.trim() === '' ? 0 : now
+/** `before` with the words `text`. New words are later than those before them, also when the device's clock went back. */
+function changed(before: KnownWords, text: string, now: number): KnownWords {
+  return before.text === text ? before : { text, changedAt: Math.max(now, before.changedAt + 1) }
 }
 
 /**
@@ -30,17 +30,18 @@ export function noteReadDrafts(storage: Storage, saved: SavedDraft[], shown: Dra
   if (knownDrafts.has(storage)) return
   const known = knownFor(storage)
   const times = new Map(saved.map(d => [d.id, d.changedAt ?? 0]))
-  for (const { id, text, revision } of [...saved, ...shown])
-    known.set(id, { text, revision, changedAt: times.get(id) ?? 0 })
+  for (const { id, text } of [...saved, ...shown]) known.set(id, { text, changedAt: times.get(id) ?? 0 })
 }
 
-/** Notes the drafts that the page is about to save, so a save tried again later keeps the time of its words. */
+/**
+ * Notes the drafts that the page is about to save, so a save tried again later keeps the time of its words. One that was
+ * sent or discarded here has no words, so a field opened blank on its row changes none.
+ */
 export function noteChangedDrafts(storage: Storage, drafts: Draft[], now: number): void {
   const known = knownFor(storage)
-  for (const draft of drafts) {
-    const { id, text, revision } = draft
-    known.set(id, { text, revision, changedAt: changeTime(known.get(id), draft, now) })
-  }
+  const own = new Set(drafts.map(d => d.id))
+  for (const { id, text } of drafts) known.set(id, changed(known.get(id) ?? NO_WORDS, text, now))
+  for (const [id, before] of known) if (!own.has(id)) known.set(id, { ...before, text: '' })
 }
 
 /**

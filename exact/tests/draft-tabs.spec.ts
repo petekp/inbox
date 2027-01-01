@@ -99,3 +99,24 @@ test('a field opened blank does not clear the words that another tab saved', asy
   await third.save(draft('i1', '', 2))
   expect(await savedWords()).toEqual([''])
 })
+
+test('a field opened blank on a reply discarded here does not clear the words that another tab saved', async () => {
+  const first = await openTab()
+  const second = await openTab()
+  await first.save(draft('i1', 'Use plan A'))
+  await first.save()
+  await second.save(draft('i1', 'Use plan B'))
+  await first.save(draft('i1', '', 0))
+  expect(await savedWords()).toEqual(['Use plan B'])
+})
+
+test('words typed after the clock went back are kept', async () => {
+  const tab = await openTab()
+  await tab.save(draft('i1', 'Use plan A'))
+  jest.setSystemTime(Date.now() - 3_600_000)
+  await tab.save(draft('i1', 'Use plan A, from Monday', 2))
+  expect(await savedWords()).toEqual(['Use plan A, from Monday'])
+  const later = await openTab()
+  await later.save(draft('i1', 'Use plan C', 3))
+  expect(await savedWords()).toEqual(['Use plan C'])
+})

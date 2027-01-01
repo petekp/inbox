@@ -284,8 +284,9 @@ members App
       receiptId = sentId
   action settlePending
     if receiptId != "" and receipt.id == receiptId
-      noteRefusal(receiptId)
-      notePressError(endedWhy(receipt.error, hasSentReply), receiptId)
+      if receipt.error != "" or errorPress == receiptId
+        noteRefusal(receiptId)
+        notePressError(endedWhy(receipt.error, hasSentReply), receiptId)
       recoveredId = receiptId
       endPointsPress(receipt.error, false)
       if queuedReply != ""
