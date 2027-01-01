@@ -46,6 +46,7 @@ case "$(cat ${join(root, 'mode')})" in
   slow) exec sleep 30 ;;
   refused) echo 'not connected' >&2; exit 1 ;;
   ended) terminals='${answer([])}' ;;
+  moved) terminals='${answer([{ ...terminal, address: 't2' }])}' ;;
 esac
 case "$(cat)" in *machine.list*) result='{"machines":[]}' ;; *) result="$terminals" ;; esac
 echo '{"jsonrpc":"2.0","id":1,"result":'"$result"'}'
@@ -54,7 +55,10 @@ echo '{"jsonrpc":"2.0","id":1,"result":'"$result"'}'
   await chmod(hc, 0o700)
   const file = publishedSessionPath(appHome, SESSION)
   await mkdir(dirname(file), { recursive: true })
-  const envelope = { format: 1, host: 'claude-code', agent: 'Claude', sessionId: SESSION, terminal: 't1' }
+  const envelope = { format: 1, host: 'claude-code', agent: 'Claude', sessionId: SESSION }
 
-  return { file, published: (session: unknown) => JSON.stringify({ ...envelope, writtenAt: Date.now(), session }) }
+  const published = (session: unknown, terminal = 't1') =>
+    JSON.stringify({ ...envelope, terminal, writtenAt: Date.now(), session })
+
+  return { file, published }
 }

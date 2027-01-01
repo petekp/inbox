@@ -30,11 +30,11 @@ const { selectedView, sessionDirectory } = await import(${bridge('catalog.ts')})
 const { desktopKeyOf } = await import(${bridge('desktop.ts')});
 const socket = ${JSON.stringify(socket)};
 const sessions = ${JSON.stringify([emptySession(), asking])};
-const start = (asks, isShared = true) => new Promise(ready => {
+const start = (asks, isShared = true, available = true) => new Promise(ready => {
   const server = net.createServer(client => client.on('data', data => {
     const { operation } = JSON.parse(String(data));
     const now = Date.now();
-    const chat = { id: '${SESSION}', name: 'Fix login', project: '/repo', working: false, available: true, fresh: true, error: '', asks, findings: 0, prs: 0 };
+    const chat = { id: '${SESSION}', name: 'Fix login', project: '/repo', working: false, available, fresh: true, error: available ? '' : 'Could not read it.', asks, findings: 0, prs: 0 };
     const view = { sessionId: '${SESSION}', name: 'Fix login', projectFolder: '/repo', writtenAt: now, serverNow: now, version: '1', isFetchingPrs: false, remoteActions: [], remoteHistoryAfter: 0, receipts: {}, viewers: {}, session: sessions[asks], warnings: [] };
     client.end(JSON.stringify({ ok: true, profile: '${profile}', result: operation === 'list' ? { version: 1, sessions: isShared ? [chat] : [] } : view }) + '\\n');
   }));
@@ -74,6 +74,23 @@ console.log(JSON.stringify({ up, down, upAgain, quietDown }));`,
   expect(down.banners[0]).toContain('"Fix login"')
   expect(down.error).toContain('the Codex app on ')
   expect(JSON.stringify([down.error, down.banners])).not.toContain('This Mac')
+})
+
+test('a quiet chat the Codex app can no longer read gets a notice, also once the app is gone', async () => {
+  const { quiet, unread, down } = await withCodexApp(
+    'Studio',
+    `const readable = await start(0);
+const quiet = await read();
+await stop(readable);
+const damaged = await start(0, true, false);
+const unread = await read();
+await stop(damaged);
+console.log(JSON.stringify({ quiet, unread, down: await read() }));`,
+  )
+  expect(quiet.banners).toEqual([])
+  expect(unread.banners).toHaveLength(1)
+  expect(unread.banners[0]).toContain('"Fix login"')
+  expect(down.banners).toHaveLength(1)
 })
 
 test('a helper that starts while Codex is closed warns when the only chats it saved have ended', async () => {

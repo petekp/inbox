@@ -221,6 +221,7 @@ async function discoverDesktop(): Promise<DesktopList> {
           const keyHost = keyHostOf(host, id)
           present.add(id)
           if (!row.available) {
+            await noteLastRead(binding, null, null)
             const previous = entries.get(id)?.entry
             entries.set(id, {
               binding,

@@ -98,7 +98,7 @@ export type ListedSessions = {
   herdrEntries: ReadonlyMap<string, HerdrCatalogEntry>
   metaById: ReadonlyMap<string, HerdrMeta>
   terminals: readonly Terminal[]
-  /** Herdr on this computer, while nothing says which sessions it runs. */
+  /** Herdr on this computer, until it has answered once. */
   herdrNeverRead?: readonly NeverRead[]
 }
 

@@ -6,8 +6,8 @@ import { fixtureSession } from '../tools/fixture-state'
 import { bridge, bridgeRoot, herdrHome, outputOf, SESSION } from './bridge-program'
 
 type Step = {
-  herdr?: 'up' | 'slow' | 'refused' | 'ended'
-  file?: 'quiet' | 'asking' | 'locked'
+  herdr?: 'up' | 'slow' | 'refused' | 'ended' | 'moved'
+  file?: 'quiet' | 'quiet in t2' | 'asking' | 'locked'
   read: 'list' | 'all' | 'list and all'
 }
 type Seen = { state: string | null; listed: number; asks: number; banners: string[]; empty: string }
@@ -26,7 +26,11 @@ const asking = () => {
 
 async function seenBy(steps: Step[]): Promise<Seen[]> {
   const { file, published } = await herdrHome(root)
-  const texts = { quiet: published(emptySession()), asking: published(asking()) }
+  const texts = {
+    quiet: published(emptySession()),
+    'quiet in t2': published(emptySession(), 't2'),
+    asking: published(asking()),
+  }
   return outputOf(
     root,
     `import { chmodSync, writeFileSync } from 'node:fs';
@@ -105,6 +109,28 @@ for (const herdr of ['refused', 'slow'] as const) {
     expect(started?.empty).toBe('May be out of date')
   }, 40_000)
 }
+
+test('a helper that starts with a saved quiet list while Herdr refuses says it may miss sessions it never listed', async () => {
+  await seenBy([QUIET_FIRST])
+  const [started] = await seenBy([{ herdr: 'refused', read: 'list and all' }])
+  expect(started?.banners).toHaveLength(1)
+  expect(started?.banners[0]).toContain("Can't reach Herdr on ")
+  expect(started?.banners[0]).toContain('may be missing rows')
+  expect(started?.empty).toBe('May be out of date')
+})
+
+test('a question of a session that returned to an earlier terminal shows while Herdr refuses', async () => {
+  const [, moved, returned, refused] = await seenBy([
+    QUIET_FIRST,
+    { herdr: 'moved', file: 'quiet in t2', read: 'list and all' },
+    { herdr: 'up', file: 'quiet', read: 'list and all' },
+    { herdr: 'refused', file: 'asking', read: 'list and all' },
+  ])
+  expect([moved, returned].map(s => s?.banners)).toEqual([[], []])
+  expect(refused?.asks).toBeGreaterThan(0)
+  expect(refused?.banners).toHaveLength(1)
+  expect(refused?.banners[0]).toContain('what the sessions there last published')
+})
 
 test('a question the page showed is not dropped in silence once its file cannot be read', async () => {
   const [, shown, locked] = await seenBy([

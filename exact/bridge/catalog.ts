@@ -18,7 +18,7 @@ import { hostname } from 'node:os'
 import { saveSessions, savedSessions } from './catalog-file'
 import { macName } from './mac-name'
 import { publishedTerminal, remoteHost } from './remote'
-import { classifySessionReadFailure, MissingInbox, UnreadableInbox } from './read-inbox'
+import { classifySessionReadFailure, UnreadableInbox } from './read-inbox'
 import { keepOnlyListed, readListedSession } from './listed-session'
 import { fileChangedAt, noteLastRead } from './last-read'
 import { hasFileHere, readWithoutHerdr } from './without-herdr'
@@ -64,7 +64,7 @@ let refreshing: Promise<Directory> | null = null
 let discoveredOnce = false
 /** Whether Herdr has listed its terminals since the helper started. */
 let hasHerdrAnswered = false
-/** Herdr on this computer, while nothing says which sessions it runs. */
+/** Herdr on this computer, until it has answered once. */
 let herdrNeverRead: NeverRead[] = []
 
 let loaded = false
@@ -100,33 +100,30 @@ function directoryEntries() {
 }
 
 /**
- * Lists a saved session while Herdr does not answer, with what its file holds when that is on this computer. Resolves
- * with whether the session may still run. One that ended stays so, unless its file has changed since.
+ * Lists a saved session while Herdr does not answer, with what its file holds when that is on this computer. One that
+ * ended stays so, unless its terminal has published since. A session that moved has an entry for each terminal.
  */
-async function listWithoutHerdr(saved: CatalogRecord, isSlow: boolean): Promise<boolean> {
+async function listWithoutHerdr(saved: CatalogRecord, isSlow: boolean): Promise<void> {
   const { binding, endedFileAt } = saved
   forgetRemoteClock(binding)
-  if (endedFileAt !== undefined) {
+  const hadEnded = endedFileAt !== undefined
+  if (hadEnded) {
     const changedAt = await fileChangedAt(binding)
-    if (changedAt === null || changedAt === endedFileAt) return false
+    if (changedAt === null || changedAt === endedFileAt) return
   }
-  const isRestarted = endedFileAt !== undefined
+  const fromFile = hasFileHere(binding) ? await readWithoutHerdr(binding).catch(() => null) : null
+  if (hadEnded && fromFile === null) return
   saved.endedFileAt = undefined
-  saved.entry = { ...saved.entry, fresh: false, ...(isSlow && !isRestarted ? {} : DISCONNECTED) }
-  if (!hasFileHere(binding)) return true
-  try {
-    const { view, counts } = await readWithoutHerdr(binding)
-    const { asks, prs } = counts ?? { asks: 0, prs: 0 }
-    const attention = entryAttention({ asks, findings: view.findings.count, prs })
-    saved.entry = { ...saved.entry, asks, attention }
-    Object.assign(saved, { unreadable: undefined, missing: false, hadReadable: true })
-    return true
-  } catch (error) {
-    return !(error instanceof MissingInbox)
-  }
+  saved.entry = { ...saved.entry, fresh: false, ...(isSlow && !hadEnded ? {} : DISCONNECTED) }
+  if (fromFile === null) return
+  const { asks, prs } = fromFile.counts ?? { asks: 0, prs: 0 }
+  const attention = entryAttention({ asks, findings: fromFile.view.findings.count, prs })
+  saved.entry = { ...saved.entry, asks, attention }
+  Object.assign(saved, { unreadable: undefined, missing: false, hadReadable: true })
 }
 
-const thisHerdr = async (): Promise<NeverRead[]> => [{ host: hostname(), called: `Herdr on ${await macName()}` }]
+/** It has no host, which keeps it apart from the saved sessions, since Herdr may run some the helper never listed. */
+const thisHerdr = async (): Promise<NeverRead[]> => [{ host: '', called: `Herdr on ${await macName()}` }]
 
 async function discover() {
   const selected = await activeBinding()
@@ -292,8 +289,8 @@ async function discover() {
     }
   } catch (error) {
     const isSlow = error instanceof SlowCoreError
-    const mayRun = await Promise.all([...entries.values()].map(saved => listWithoutHerdr(saved, isSlow)))
-    herdrNeverRead = hasHerdrAnswered || mayRun.includes(true) ? [] : await thisHerdr()
+    await Promise.all([...entries.values()].map(saved => listWithoutHerdr(saved, isSlow)))
+    herdrNeverRead = hasHerdrAnswered ? [] : await thisHerdr()
     const mac = await macName()
     return {
       entries: directoryEntries(),
