@@ -340,3 +340,19 @@ test.each([true, false])(
     expect(JSON.parse(phone.send().text)).toHaveProperty('Rule 1')
   },
 )
+
+test('a sent answer that the person took back and typed again stays over a newer one', async () => {
+  const phone = await sentAndHeld(['Use red'], 2)
+  phone.read()
+  phone.move('open-points')
+  phone.move('point-ok', { name: 'Rule 1' })
+  phone.arrive()
+  phone.otherDeviceAnswers({ 'Rule 1': 'Use green' })
+  phone.move('point-field', { name: 'Rule 1' })
+  phone.move('point-comment', { text: 'Use red' })
+  phone.read()
+  phone.move('point-comment-done')
+  const moved = phone.read()
+  expect(answersOn(moved)).toEqual(['Use red', ''])
+  expect(moved.page.canSend).toBe(true)
+})

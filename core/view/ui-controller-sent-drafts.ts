@@ -146,15 +146,19 @@ function partToLeave(ui: UiState, row: string, sent: SentReply, last: LastAction
   return { text: sent.text, points: Object.fromEntries(leaving) }
 }
 
-/** `sent`, which arrived, for as long as an open field holds one of its answers unchanged, or null once none does. */
+/**
+ * `sent`, which arrived, for as long as an open field holds one of its answers unchanged, or null once none does. When its
+ * answers left the draft before, the person gave what the draft holds since.
+ */
 function leftInField(ui: UiState, row: string, sent: SentReply): SentReply | null {
+  if (sent.isDraftCleared) return null
   const open = pointInField(ui, row, sent)
   const answer = open === null ? undefined : sent.points?.[open]
   if (open === null || answer === undefined) return null
   const isHeld = holdsSomeSent(ui.drafts[row], { text: '', points: { [open]: answer } })
   if (!isHeld || (sent.openPoint ?? open) !== open) return null
 
-  return sent.openPoint ? sent : { ...sent, openPoint: open, isDraftCleared: false }
+  return sent.openPoint ? sent : { ...sent, openPoint: open }
 }
 
 /**
