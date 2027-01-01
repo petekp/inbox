@@ -74,6 +74,7 @@ test('a turn stopped in a terminal is reported as ended soon after, with no mess
 test('a turn stopped in the app ends in its summary within a minute with its tab closed, and no chat with no turn or of another Codex is read', async () => {
   const env = { XDG_STATE_HOME: tempDir() }
   const looked: string[] = []
+  const writes: Promise<void>[] = []
   let tick = () => {}
   let onWrite: ReturnType<typeof summaryOnWrite>
   const t = await chat({
@@ -89,7 +90,11 @@ test('a turn stopped in the app ends in its summary within a minute with its tab
           return () => {}
         })
       },
-      onWrite: async s => onWrite?.(s),
+      onWrite: s => {
+        const write = onWrite?.(s) ?? Promise.resolve()
+        writes.push(write)
+        return write
+      },
     },
   })
   onWrite = summaryOnWrite(
@@ -106,6 +111,7 @@ test('a turn stopped in the app ends in its summary within a minute with its tab
     t.pass(RUNNING_LOOK_MS)
     await tick()
     await t.settled()
+    await Promise.all(writes)
   }
   await t.start('Build it')
   await onWrite?.(await t.state())
