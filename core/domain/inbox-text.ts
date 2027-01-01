@@ -1,10 +1,10 @@
 import type { Closed, Finding, Item, Ledger, Point, Told } from '../../types'
 import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
-import { isInboxRow } from './inbox-rows'
 import type { Host } from './model-text'
 import { pointStates, spotWords } from './point-answers'
 import type { PointState } from './point-answers'
+import { answerableBatch, batchNumbers } from './question-numbers'
 import { isOpen } from './status-limits'
 
 export const START_TITLE =
@@ -23,10 +23,6 @@ export function screenText(host: Host, isOpen: boolean, tab: ScreenTab | null): 
     return `${surfaceAtStart(host)} is open beside the conversation, on its ${tab.label} tab, which shows a guide to the session's work, not rows.`
 
   return `${surfaceAtStart(host)} is open beside the conversation, ${tab ? `on its ${tab.label} tab, ` : ''}listing every open item.`
-}
-
-export function latestBatch(ledger: Ledger): Item[] {
-  return ledger.batchTurn === 0 ? [] : ledger.items.filter(i => i.turn === ledger.batchTurn && !isInboxRow(i))
 }
 
 function pointText({ number, point, answer, isAnswered }: PointState): string {
@@ -53,35 +49,6 @@ function describe(item: Item): string {
   if (item.kind === 'task') parts.push('an action for the user')
 
   return parts.join('; ')
-}
-
-function numberOf(label: string | null): number | null {
-  const m = label?.match(/(?:^|[^A-Za-z\d])(?:[QqDd#]\s?)?(\d{1,2})(?!\d)/)
-
-  return m ? Number(m[1]) : null
-}
-
-function answerableBatch(ledger: Ledger, promptTurn: number): Item[] {
-  return ledger.batchTurn === promptTurn - 1 ? latestBatch(ledger) : []
-}
-
-function batchNumbers(batch: Item[]): Map<number, Item> {
-  const hasLabels = batch.some(i => numberOf(i.label) !== null)
-  const byNumber = new Map<number, Item>()
-  batch.forEach((item, at) => {
-    const n = hasLabels ? numberOf(item.label) : at + 1
-    if (n !== null && !byNumber.has(n)) byNumber.set(n, item)
-  })
-
-  return byNumber
-}
-
-export function questionNumbers(ledger: Ledger, promptTurn: number): Map<string, number> {
-  const numbers = new Map<string, number>()
-  for (const [n, item] of batchNumbers(answerableBatch(ledger, promptTurn)))
-    if (item.kind === 'question') numbers.set(item.id, n)
-
-  return numbers
 }
 
 const LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g

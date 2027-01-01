@@ -163,7 +163,7 @@ test('a settled row’s long result shows whole over its lines, broken between w
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
   const screen = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
   const lines = text(screen, INITIAL_UI, 60).split('\n')
-  const first = lines.findIndex(l => l.includes('✓ Use the staging box'))
+  const first = lines.findIndex(l => l.includes('Use the staging box'))
   const [head = '', next = ''] = lines.slice(first, first + 2).map(l => l.replace(/^[^A-Za-z]+/, '').trim())
   expect(next).not.toBe('')
   expect(`${head} ${next}`).toBe(reason)
@@ -226,9 +226,9 @@ test('Done shows Undo until the row leaves, and u undoes it', async () => {
   const demo = await afterPresses({ action: 'done', id: 'd14' })
   const screen = await demo.screen()
   const out = text(screen, INITIAL_UI)
-  expect(out).toMatch(/Put on the glasses and pair them with this Mac  ✓ Done *\n.* u Undo *$/m)
+  expect(out).toMatch(/✓  Put on the glasses and pair them with this Mac  Done *\n.* u Undo *$/m)
   for (const width of [46, 30])
-    expect(text(screen, INITIAL_UI, width)).toMatch(/Put on the.*\n.*\n.*✓ Done *\n.* u Undo *$/m)
+    expect(text(screen, INITIAL_UI, width)).toMatch(/✓  Put on the.*\n.*\n[ │]*Done *\n.* u Undo *$/m)
   expect(keyed(screen, INITIAL_UI, 'u', NOW).press).toEqual({ action: 'undo', id: 'd14' })
   const later = text(await demo.advance(), INITIAL_UI)
   expect(later).toContain('Questions')
@@ -291,7 +291,7 @@ test('after the replies to two presses, the row handed off reads Still open, the
   const out = text(await demo.advance(), INITIAL_UI)
   expect(out).toMatch(/Calibrate eye tracking for the new lenses\s+Still open/)
   expect(out).toMatch(/Dismiss a glance with a pinch, or a flick of the wrist\?\s+✓ Explained/)
-  expect(out).toMatch(/Run the gesture tests and send back the failures\s+✓ Run gesture tests/)
+  expect(out).toMatch(/✓  Run the gesture tests and send back the failures\s+Run gesture tests/)
   expect(out).toContain('Asks 9')
 })
 
@@ -312,7 +312,7 @@ test('a queued reply shows below its buttons', () => {
   const { row, screen } = handedOffScreen()
   const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
   const status = lines.findIndex(l => l.includes('↳ Queued: go with B'))
-  expect(lines[status]).toContain('○ ↳ Queued: go with B')
+  expect(lines[status]).toMatch(/^[ │]*↳ Queued: go with B/)
   const buttons = lines.findLastIndex(l => /\b\w (Reply|Explain|Dismiss)\b/.test(l))
   expect(buttons).toBeGreaterThan(-1)
   expect(status).toBeGreaterThan(buttons)

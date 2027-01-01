@@ -33,8 +33,6 @@ const CLIENTS: { name: string; module: Module; props: object; at: Point; past?: 
       note: '',
       side: '',
       padY: 0,
-      charsPerCell: 1,
-      fallbackColumns: COLUMNS,
       colors: {
         muted: null,
         after: null,

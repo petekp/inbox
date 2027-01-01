@@ -27,7 +27,8 @@ import {
 } from '../../core/view/pr-rows'
 import { prBlockActions } from '../../core/view/pr-tab'
 import { type DrawnPr, isDismissed } from '../../core/view/pr-views'
-import { DOT, type SettledState } from '../../core/view/rows'
+import { DOT, settledMark, type SettledState } from '../../core/view/rows'
+import { resultGlyph } from '../../core/view/timing'
 import { desktopTextPt } from './desktop-metrics'
 import { glued, partedLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
@@ -37,6 +38,7 @@ import { desktopWaitingButton } from './waiting-button'
 export function panePrBlocks({
   look,
   pal,
+  now,
   Text,
   Box,
   blankLine,
@@ -74,6 +76,7 @@ export function panePrBlocks({
   | 'listColumns'
   | 'look'
   | 'pal'
+  | 'now'
   | 'Text'
   | 'Box'
   | 'blankLine'
@@ -119,7 +122,11 @@ export function panePrBlocks({
 
     return section(
       <Box key={key} paddingLeft={1}>
-        {settledContent({ title, state, undo }, { width: listColumns - 2 }, drawTitle)}
+        {settledContent(
+          { title, state, undo },
+          { width: listColumns - 2, mark: `${resultGlyph(settledMark(state), now)} ` },
+          drawTitle,
+        )}
       </Box>,
     )
   }

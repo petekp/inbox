@@ -99,10 +99,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     if (!isInline && paneState.pendingUndoScroll) cancelUndoScroll()
   }
   const blankLine: 0 | 1 = isInline ? 0 : 1
-  const space =
-    look === 'desktop'
-      ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1 }
-      : { rowPad: blankLine, settledPad: 0, buttonGap: 2 }
+  const space = look === 'desktop' ? { rowPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1 } : { rowPad: blankLine, buttonGap: 2 }
   const [reads, theme, termProgram, , versions, askedAt] = await Promise.all([
     drawnReads(m),
     m.atoms.theme.read(),

@@ -147,22 +147,26 @@ test('in a theme without tone colors, a replied question’s ✓ and its label t
   await pane.press({ key: 'send-i1' })
   await clock.advance(SETTLED_MS)
   type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }
-  const resultIn = (el: Drawn | undefined): Drawn | undefined =>
-    el?.type === 'Text' && /^✓\s↳\sDeno$/.test(el.children?.join('') ?? '')
+  const textIn = (el: Drawn | undefined, text: RegExp): Drawn | undefined =>
+    el?.type === 'Text' && text.test(el.children?.join('') ?? '')
       ? el
       : (el?.children ?? [])
           .filter((c): c is Drawn => typeof c === 'object')
-          .reduce<Drawn | undefined>((found, c) => found ?? resultIn(c), undefined)
-  const doneMark = async () => resultIn(await pane.find({ key: 'row-i1' }))?.props.color
-  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓\s↳\sDeno/)
-  expect(await doneMark()).toBe('suggestion')
+          .reduce<Drawn | undefined>((found, c) => found ?? textIn(c, text), undefined)
+  const doneColors = async () => {
+    const row = await pane.find({ key: 'row-i1' })
+
+    return [/^✓$/, /^↳\sDeno$/].map(text => textIn(row, text)?.props.color)
+  }
+  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/^✓.*Use Node or Python\?.*↳\sDeno/)
+  expect(await doneColors()).toEqual(['suggestion', 'suggestion'])
   expect(await pane.find({ key: 'title-i1' })).toBeDefined()
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'title-i1' })
   await clock.settle()
   expect(await pane.find({ key: 'collapse-i1' })).toBeDefined()
-  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓\s↳\sDeno/)
-  expect(await doneMark()).toBe('suggestion')
+  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/^✓.*Use Node or Python\?.*↳\sDeno/)
+  expect(await doneColors()).toEqual(['suggestion', 'suggestion'])
 })
 
 test('in the terminal, a settled row’s long result shows whole, over as many lines as it takes', async ($, on) => {
@@ -198,7 +202,7 @@ for (const surface of ['terminal', 'desktop'] as const)
     const pane = await $.ui.mount({ ...PANE, surface })
     type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }
     const labelIn = (el: Drawn | undefined): Drawn | undefined =>
-      el?.type === 'Text' && el.children?.join('') === '✓ Run gesture tests'
+      el?.type === 'Text' && el.children?.join('') === 'Run gesture tests'
         ? el
         : (el?.children ?? [])
             .filter((c): c is Drawn => typeof c === 'object')

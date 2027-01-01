@@ -1,7 +1,15 @@
 import type { Closed, LastAction } from '../../types'
 import { closedState } from '../domain/ledger-close'
 import { offersUndo } from './pressed'
-import { outcomeLabel, ROW_COPY, type ClosedDelivery, type SettledState } from './rows'
+import {
+  outcomeLabel,
+  ROW_COPY,
+  SEND_STEPS,
+  settledLabel,
+  settledLabelAt,
+  type ClosedDelivery,
+  type SettledState,
+} from './rows'
 import { canCancelHeld, canUndoClose, keepsUndoSpace, type Placing } from './timing'
 
 /**
@@ -14,7 +22,7 @@ export function closedRowState(
   now: number,
   settleWindowMs: number,
   delivery: ClosedDelivery,
-  isPressedAnswer = false,
+  { isPressedAnswer = false, sendsMessage = false }: { isPressedAnswer?: boolean; sendsMessage?: boolean } = {},
 ): SettledState {
   const isResponse = closed.how === 'answered' && closed.askedAs === undefined
   const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at, now, settleWindowMs)
@@ -29,6 +37,7 @@ export function closedRowState(
     closedAs: closedState(closed),
     delivery,
     ...(isResponse ? { isResponse } : {}),
+    ...(sendsMessage ? { sendsMessage } : {}),
   }
 }
 
@@ -47,6 +56,7 @@ export const handOffState = (
   undoLabel: ROW_COPY.cancel,
   delivery,
   closedAs: 'handled',
+  sendsMessage: true,
   ...(last.reply !== undefined ? { reply: last.reply } : {}),
 })
 
@@ -60,3 +70,11 @@ export const withSentAt = (state: SettledState, send: LastAction | undefined): S
 /** A settled row's state with `keepsUndoSpace`, as `core/view/timing.ts:keepsUndoSpace` says. */
 export const withUndoSpace = (state: SettledState, placing: Placing): SettledState =>
   keepsUndoSpace(state, placing) ? { ...state, keepsUndoSpace: true } : state
+
+/**
+ * Every label a settled row can read until it leaves. Its result sits beside the title only where each of them fits
+ * there, so the row keeps one form while its message goes out.
+ */
+export function settledLabels(state: SettledState): string[] {
+  return state.sendsMessage ? SEND_STEPS.map(step => settledLabelAt(state, step)) : [settledLabel(state)]
+}

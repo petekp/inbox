@@ -2,13 +2,15 @@ import type { Closed, ClosedFinding, Finding, Item, Ledger } from '../../types'
 import { restates } from './ask-match'
 import { keyWords } from './ask-words'
 import type { Host } from './model-text'
+import { questionNumbers } from './question-numbers'
 
 export const MAX_CLOSED = 12
 
-export function closedRecord(item: Item, closing: Closing, now: number): Closed {
+/** `number` is the one the question's title shows, if it has one. */
+export function closedRecord(item: Item, closing: Closing, now: number, number?: number): Closed {
   const { id, kind, ask, label } = item
 
-  return { id, kind, ask, ...(label ? { label } : {}), ...closing, at: now, item }
+  return { id, kind, ask, ...(label ? { label } : {}), ...(number ? { number } : {}), ...closing, at: now, item }
 }
 
 function closedFindingRecord(finding: Finding, closing: Closing, now: number, askedAs?: string): ClosedFinding {
@@ -78,7 +80,8 @@ export function answerAgentClose(
 type Closing = Pick<Closed, 'how' | 'outcome' | 'closedBy'>
 
 export function closeItem(ledger: Ledger, id: string, closing: Closing, now: number): Ledger {
-  const records = ledger.items.filter(i => i.id === id).map(i => closedRecord(i, closing, now))
+  const number = questionNumbers(ledger, ledger.turn + 1).get(id)
+  const records = ledger.items.filter(i => i.id === id).map(i => closedRecord(i, closing, now, number))
 
   return reopenAskedFindings(
     { ...ledger, items: ledger.items.filter(i => i.id !== id), closed: [...ledger.closed, ...records] },
