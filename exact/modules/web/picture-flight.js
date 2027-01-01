@@ -6,6 +6,7 @@ import { isReduced, Spring } from './spring.js'
 /** Shares are kept on the scale of the places, so that one spring moves both. */
 const UNIT = 300
 const FADE_MS = 200
+const COVER_MS = 160
 /** The words and buttons come when the list under them has nearly gone, and leave before it is back. */
 const CALM_STARTS = 0.7
 const VEIL_ENDS = 0.8
@@ -220,6 +221,7 @@ export class PictureFlight {
     this.cover?.view.remove()
     this.cover = this.#cardOf(file)
     this.card.view.after(this.cover.view)
+    this.cover.view.firstElementChild.animate({ opacity: [0, 1] }, { duration: COVER_MS, easing: 'ease-in-out' })
   }
 
   /** The page opens again on its way out, as when a send is cancelled. */
@@ -291,7 +293,7 @@ export class PictureFlight {
     const box = { x: mx - w / 2, y: my - h / 2, w: Math.max(1, w), h: Math.max(1, h) }
     if (this.card) {
       this.#drawCard(this.card, box, isCard, seen)
-      if (this.cover) this.#drawCard(this.cover, box, isCard, isCard * seen)
+      if (this.cover) this.#drawCard(this.cover, box, isCard, seen)
       const shadow = `0 6px 22px rgb(0 0 0/${(0.4 * isCard).toFixed(3)})`
       const { x, y } = box
       this.rim.style.cssText = `transform:translate(${x}px,${y}px);width:${box.w}px;height:${box.h}px;border-radius:${CARD.round * isCard}px;opacity:${isCard * seen};box-shadow:${shadow}`

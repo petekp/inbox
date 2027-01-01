@@ -396,6 +396,7 @@ export class PictureHand {
     for (const view of [parts.chrome, ...deck.calm]) {
       if (!view) continue
       view.style.transition = `opacity ${ms}ms ${isBare && isTap ? 'ease-in' : 'ease-out'}`
+      view.style.removeProperty('--calm')
       view.style.opacity = view.classList.contains('arrow') ? '' : isBare ? '0' : '1'
     }
     deck.element.toggleAttribute('data-bare', isBare)
@@ -423,7 +424,7 @@ export class PictureHand {
     for (const view of [parts.chrome, ...this.deck.calm]) {
       if (!view) continue
       view.style.transition = 'none'
-      view.style.opacity = view.classList.contains('arrow') && shown === 1 ? '' : String(shown)
+      view.style.setProperty(view.classList.contains('arrow') ? '--calm' : 'opacity', String(shown))
     }
   }
 

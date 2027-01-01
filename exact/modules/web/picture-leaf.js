@@ -116,10 +116,22 @@ export class PictureLeaf {
   placeIn(room, page) {
     const isSame = this.room && ['x', 'y', 'w', 'h'].every(k => this.room[k] === room[k])
     if (isSame && this.page?.w === page.w && this.page?.h === page.h) return
+    const isNewPage = this.page?.w !== page.w || this.page?.h !== page.h
     const seen = this.isZoomed ? this.#seen() : null
+    const { rest, place } = this
     this.room = room
     this.page = page
     this.#fit(seen)
+    const isMoved = rest !== null && rest !== this.rest && !isNewPage && seen === null
+    if (isMoved && this.deck.phase === 'open')
+      this.#glideFrom({ ...place, scale: (rest.w * place.scale) / this.rest.w })
+  }
+
+  /** The picture goes to its new place from where it was, as when the words under it get a line longer. */
+  #glideFrom(place) {
+    if (isReduced()) return
+    this.#now(place)
+    this.#glide({ scale: 1, x: this.rest.x, y: this.rest.y })
   }
 
   /** How wide the whole of a zoomed picture is, and which part of it is in the middle of the page. */

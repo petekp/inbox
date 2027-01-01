@@ -1,13 +1,20 @@
+// Only a registered length can move with a transition, and a shadow root cannot register one.
+try {
+  CSS.registerProperty({ name: '--pictures-end', syntax: '<length-percentage>', inherits: false, initialValue: '100%' })
+} catch {}
+
 /** The styles of the page's own parts. The words and buttons over them are the contract's. */
 export const LOOK = `
 :host{display:block;overflow:hidden;color-scheme:dark;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-.veil,.veil>*,.track,.leaf{position:absolute;inset:0}
+.veil,.veil>*,.pages,.track,.leaf{position:absolute;inset:0}
 .veil{background:#0a0a0a;opacity:0}
 .veil canvas{width:100%;height:100%}
 .veil .foot{background:linear-gradient(to bottom,rgb(0 0 0/0) 10%,rgb(0 0 0/.3) 45%,rgb(0 0 0/.82) 76%,rgb(0 0 0/.94))}
 :host([data-wide]) .veil .foot{background:linear-gradient(to right,rgb(0 0 0/.2) 40%,rgb(0 0 0/.72) 75%,rgb(0 0 0/.86))}
 .veil .dim{background:#000;opacity:0;transition:opacity .18s ease-out}
 .track{will-change:transform}
+:host([data-beside]) .pages{--pictures-end:calc(100% - var(--column));mask-image:linear-gradient(to right,#000 calc(var(--pictures-end) - 48px),transparent var(--pictures-end));transition:--pictures-end .18s ease-out}
+:host([data-beside][data-bare]) .pages{--pictures-end:calc(100% + 48px)}
 .leaf{transform-origin:50% 50%}
 .sheet{position:absolute;left:0;top:0;transform-origin:0 0}
 .sheet img{position:absolute;transition:opacity .16s}
@@ -29,7 +36,7 @@ export const LOOK = `
 .arrow:active{background:rgb(78 78 86)}
 .arrow[hidden]{display:none}
 .arrow:focus-visible{opacity:1;outline:2px solid #fff;outline-offset:2px}
-@media (hover:hover) and (pointer:fine){:host(:hover) .arrow:not([data-over]),:host([data-near="-1"]) .arrow[data-step="-1"],:host([data-near="1"]) .arrow[data-step="1"]{opacity:1}}
+@media (hover:hover) and (pointer:fine){:host(:hover) .arrow:not([data-over]),:host([data-near="-1"]) .arrow[data-step="-1"],:host([data-near="1"]) .arrow[data-step="1"]{opacity:var(--calm,1)}}
 @media not all and (hover:hover) and (pointer:fine){.arrow:not(:focus-visible){pointer-events:none}}
 .calm{transition:opacity .18s ease-out}
 :host([data-bare]) .calm{opacity:0!important;pointer-events:none}
@@ -42,5 +49,5 @@ export const LOOK = `
 :host([data-bare=tap]) .pin svg{opacity:0}
 .mark{position:absolute;width:108px;height:108px;margin:-54px 0 0 -54px;border-radius:54px;background:#7fdc92;color:#07270f;box-shadow:0 8px 36px rgb(0 0 0/.35);display:grid;place-items:center;pointer-events:none}
 .safe{position:absolute;visibility:hidden;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
-@media (prefers-reduced-motion:reduce){.sheet img,.pin svg,.calm,.dim{transition:none}}
+@media (prefers-reduced-motion:reduce){.sheet img,.pin svg,.calm,.dim,.pages{transition:none}}
 `

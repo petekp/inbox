@@ -6,7 +6,7 @@ const TALL = 176
 const WIDE = [0, CARD.width + 8, CARD.width + 88, 300]
 
 const LOOK = `
-:host{display:block;flex-shrink:0;height:${TALL}px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none}
+:host{display:block;flex-shrink:0;height:${TALL}px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none!important}
 .card{--turn:0deg;--reach:0px;position:absolute;top:${(TALL - CARD.height) / 2}px;width:${CARD.width}px;height:${CARD.height}px;box-sizing:border-box;border-radius:${CARD.round}px;transition:transform .42s cubic-bezier(.3,1.5,.5,1)}
 .card::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid light-dark(rgb(0 0 0/.13),rgb(255 255 255/.13));box-shadow:0 6px 22px light-dark(rgb(0 0 0/.24),rgb(0 0 0/.55))}
 .clip{position:absolute;inset:0;overflow:hidden;border-radius:inherit;background:light-dark(#e9e9eb,#2c2c2e);display:grid;place-items:center;color:light-dark(#6c6c70,#98989f)}

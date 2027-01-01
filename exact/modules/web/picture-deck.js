@@ -55,7 +55,7 @@ export class PictureDeck {
     const root = element.shadowRoot ?? element.attachShadow({ mode: 'open' })
     root.innerHTML = `<style>${LOOK}</style>
 <div class="veil"><canvas class="under" width="64" height="64"></canvas><canvas class="over" width="64" height="64"></canvas><div class="foot"></div><div class="dim"></div></div>
-<div class="track"></div><div class="air"></div><div class="head"></div>
+<div class="pages"><div class="track"></div></div><div class="air"></div><div class="head"></div>
 <div class="segments calm" role="slider" tabindex="0" aria-label="Point" aria-valuemin="1"></div>
 <button class="arrow calm" data-step="-1" aria-label="Previous point">${ARROW('M10 2 2 10l8 8')}</button>
 <button class="arrow calm" data-step="1" aria-label="Next point">${ARROW('m2 2 8 8-8 8')}</button>
@@ -131,6 +131,8 @@ export class PictureDeck {
     const isFirst = was.points.length === 0
     this.facts = next
     this.element.toggleAttribute('data-wide', next.isSideways)
+    this.element.toggleAttribute('data-beside', next.isWide)
+    this.element.style.setProperty('--column', `${next.column}px`)
     this.element.toggleAttribute('data-typing', next.isTyping && !next.isWide)
     this.segments.show(next.points)
     if (next.points.length === 0) return
