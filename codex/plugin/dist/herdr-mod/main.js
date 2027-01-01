@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T01:03:24.043Z. 1404733 characters follow.
+// Built at 2027-01-01T04:23:18.848Z. 1405330 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -11114,6 +11114,7 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     ...otherRows.flatMap((r) => r.kind === "subject" ? r.prs ?? [] : [])
   ];
   return withStatesOnce({
+    headingsAt: goal?.mark ? "text" : "mark",
     goal: goal && { text: goal.text, isMet: goal.isMet, was: goal.was, bar: goalBar(barRows, goal.isMet) },
     summary: stepsSummary({
       s,
@@ -11143,8 +11144,8 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
 }
 var NO_TURN2 = { turn: { is: "fresh" }, openDialog: null };
 function teamParts(team) {
-  const { needsYou, notIn, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN2, team);
-  return { needsYou, notIn, other };
+  const { headingsAt, needsYou, notIn, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN2, team);
+  return { headingsAt, needsYou, notIn, other };
 }
 
 // ../core/view/pr-ended.ts
@@ -16012,8 +16013,9 @@ function suggestedBlocks(page, ui) {
 
 // src/draw-steps.ts
 var SENT_LABEL = `✓ ${CONTINUED_LABEL}`;
-function summaryBlocks(page, isGoalMet, ui) {
+function summaryBlocks(page, ui) {
   const { summary, stop, note } = page;
+  const isAtText = page.headingsAt === "text";
   const label = stop?.isContinueSent ? SENT_LABEL : CONTINUE_LABEL;
   const press = {
     ...button(STOP_ID, label, "primary", {
@@ -16031,7 +16033,7 @@ function summaryBlocks(page, isGoalMet, ui) {
   if (summary !== null) {
     const buttons = stop?.canContinue && ui.canContinue ? [press] : [];
     const underText = stop ? { buttons, areButtonsUnder: true, pressRow: STOP_ID, feedback } : {};
-    blocks.push({ ...headNote("steps summary", summary, null), isAtEdge: !isGoalMet, ...underText });
+    blocks.push({ ...headNote("steps summary", summary, null), isAtEdge: !isAtText, ...underText });
   }
   if (note !== null) {
     const isOpen = isNoteOpen(note, ui.isUnfolded);
@@ -16039,6 +16041,7 @@ function summaryBlocks(page, isGoalMet, ui) {
       kind: "since",
       id: note.id,
       title: note.title,
+      isAtText,
       isOpen,
       toggle: note.isEmpty ? null : button(`${note.id} toggle`, note.title, "quiet", { is: "view", change: { toggleFold: note.foldId } }),
       sentences: isOpen ? note.sentences.map(({ id, mark, tone, text }) => ({ id, mark: markOf3(mark, tone, false), text })) : [],
@@ -16095,19 +16098,32 @@ var looseAskBlock = (a) => ({
   under: underLines(a.text === null ? null : { text: a.text, level: "muted" }, null),
   buttons: keyButtons(a.id, looseAskKeys(a))
 });
-var partHead = (id, text) => [
+var partHead = (id, text, { headingsAt }) => [
   { kind: "gap", id: `gap ${id}` },
-  { kind: "rule", id: `${id} rule`, text, ...text === null ? {} : { isTitle: true } }
+  {
+    kind: "rule",
+    id: `${id} rule`,
+    text,
+    ...text === null ? {} : { isTitle: true },
+    ...headingsAt === "text" ? { isAtText: true } : {}
+  }
 ];
-var partBlocks = ({ needsYou, notIn, other }, ui) => [
-  ...needsYou === null ? [] : [...partHead("needs you", needsYou.text), ...needsYou.asks.map(looseAskBlock), ...rowsOf(needsYou.rows, ui)],
-  ...notIn === null ? [] : [...partHead("not in", notIn.text), ...rowsOf(notIn.rows, ui)],
-  ...other === null ? [] : [
-    ...partHead("other work", other.text),
-    ...rowsOf(other.rows, ui),
-    ...other.folds.flatMap((f) => foldBlocks(f, ui))
-  ]
-];
+function partBlocks(parts, ui) {
+  const { needsYou, notIn, other } = parts;
+  return [
+    ...needsYou === null ? [] : [
+      ...partHead("needs you", needsYou.text, parts),
+      ...needsYou.asks.map(looseAskBlock),
+      ...rowsOf(needsYou.rows, ui)
+    ],
+    ...notIn === null ? [] : [...partHead("not in", notIn.text, parts), ...rowsOf(notIn.rows, ui)],
+    ...other === null ? [] : [
+      ...partHead("other work", other.text, parts),
+      ...rowsOf(other.rows, ui),
+      ...other.folds.flatMap((f) => foldBlocks(f, ui))
+    ]
+  ];
+}
 function stepsBlocks(view, ui) {
   const { steps: page } = view;
   const parts = partBlocks(page, ui);
@@ -16123,7 +16139,7 @@ function stepsBlocks(view, ui) {
   return [
     ...suggested,
     ...isGoalShown ? goalBlocks : [],
-    ...summaryBlocks(page, view.statusPage.goal?.mark != null, ui),
+    ...summaryBlocks(page, ui),
     ...page.note === null && steps.length + done.length > 0 ? [{ kind: "gap", id: "gap steps" }] : [],
     ...steps,
     ...done,
@@ -26864,9 +26880,11 @@ import { h_flex as h_flex9, v_flex as v_flex11 } from "gpui-base";
 var ruleLine = (t) => div24().flex_1().border_t(1).border_color(t.border);
 function ruleEl(b, p) {
   const { t } = p;
-  if (b.text === null)
-    return h_flex9().pl(p.edge).pr(p.edge).child(ruleLine(t));
-  return h_flex9().pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(div24().flex_none().text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)).child(ruleLine(t));
+  const space = div24().id(`indent ${b.id}`).flex_none().w(lineInsetOf(b.isAtText !== true)).spring("width", HEIGHT_SPRING);
+  const text = b.text === null ? [] : [
+    div24().flex_none().pr(CONTROL_GAP).text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)
+  ];
+  return h_flex9().pl(p.edge).pr(p.edge).when(b.text !== null, (e) => e.items_center()).child(space).children(text).child(ruleLine(t));
 }
 var lineInsetOf = (isAtEdge) => isAtEdge ? 0 : TEXT_X - EDGE;
 function noteEl(b, p, buttons = [], feedback = []) {
@@ -27773,16 +27791,18 @@ function sinceEl(b, p, isInert) {
   const { t } = p;
   const { partEl } = partsOf4("since", b.id, null, p);
   const { toggle } = b;
+  const inset = lineInsetOf(!b.isAtText);
   const canPress = toggle !== null && !isInert;
   const titleText = div39().min_w(0).whitespace_normal().child(b.title);
-  const title = h_flex21().id(`since ${b.id}`).items_start().px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(canPress, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
+  const titleLine = h_flex21().items_start().child(partEl("name", toggle === null ? titleText.text_color(t.muted) : titleText.font_semibold())).children(toggle === null ? [] : [foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })]);
+  const title = div39().id(`since ${b.id}`).px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(canPress, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
     if (toggle !== null && p.takesClick(e, foldOf(toggle.does)))
       p.press(toggle, cx, e.modifiers.alt);
-  })).child(partEl("name", toggle === null ? titleText.text_color(t.muted) : titleText.font_semibold())).children(toggle === null ? [] : [foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })]);
+  })).child(slidEl(titleLine, `indent ${b.id} title`, inset, p));
   const sentences = v_flex18().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div39().text_color(t.muted).child(b.later)]);
   const decided = v_flex18().gap(SMALL_GAP).children(b.decidedTitle === null ? [] : [div39().text_color(t.muted).child(b.decidedTitle)]).child(v_flex18().gap(ITEM_GAP).children(b.decided.map((c) => choiceEl(c, p, isInert))));
   const texts = [...b.sentences.length > 0 ? [sentences] : [], ...b.decided.length > 0 ? [decided] : []];
-  return v_flex18().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(isOver, cx))).child(title).child(partEl("under", v_flex18().when(texts.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).gap(CONTROL_GAP).children(texts))));
+  return v_flex18().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(isOver, cx))).child(title).child(partEl("under", div39().when(texts.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(v_flex18().gap(CONTROL_GAP).children(texts), `indent ${b.id} text`, inset, p)))));
 }
 
 // src/paint-blocks.ts
