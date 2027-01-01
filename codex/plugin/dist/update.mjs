@@ -6182,11 +6182,14 @@ function isMaybeStale(ledger) {
 function bandCounts(view) {
   return ROW_TABS.map((t) => ({ id: t.id, label: t.label, count: view[t.id].count })).filter((c) => c.count > 0);
 }
-function unsentText(lastActions) {
+function unsentWords(lastActions) {
   const [first, ...others] = Object.values(lastActions).filter(isUnsent);
   if (!first) return null;
-  const words3 = others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
-  return deliveryLabel("waiting", words3);
+  return others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
+}
+function unsentText(lastActions) {
+  const words3 = unsentWords(lastActions);
+  return words3 === null ? null : deliveryLabel("waiting", words3);
 }
 function dialogWaitText(agent, kind) {
   return kind === "question" ? `${agent} is waiting for your answer` : `${agent} is waiting for your permission`;
@@ -8267,6 +8270,7 @@ function sessionSummaryOf(input) {
     description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
   } : null;
   const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  const unsent = unsentWords(view.lastActions);
   return {
     format: 1,
     sessionKey: input.sessionKey,
@@ -8297,6 +8301,8 @@ function sessionSummaryOf(input) {
     },
     asks,
     findings,
+    ...unsent === null ? {} : { unsent },
+    ...isMaybeStale(view.sync.ledger) ? { mayMissRows: true } : {},
     handedOff,
     settled: toSummarySettled(s),
     prs,

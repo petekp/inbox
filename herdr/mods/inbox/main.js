@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T19:59:56.755Z. 1481819 characters follow.
+// Built at 2027-01-01T20:13:03.549Z. 1486646 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -9275,12 +9275,6 @@ function sessionDisplayName(raw, fallback) {
   const cleanedFallback = cleanDisplayCandidate(fallback);
   return cleanedFallback || "Session";
 }
-var HOME_FOLDER = /^(([a-z]:)?[/\\](users|home)[/\\][^/\\]+|\/root)[/\\]*$/i;
-function untitledSessionName(folder, agent) {
-  if (!folder || HOME_FOLDER.test(folder))
-    return agent;
-  return folder.split(/[/\\]/).findLast((part) => part !== "") ?? agent;
-}
 function nameUnderSession(name, above) {
   const [, session, own] = name.match(/^(.+?)\s*\[(.+)\]$/) ?? [];
   const isNamedAfterOne = above.some((a) => a.toLowerCase() === session?.toLowerCase());
@@ -10140,6 +10134,73 @@ function sameFindingsFrom(text) {
   }
 }
 
+// ../core/view/scope-chips.ts
+function isSameScope(a, b) {
+  if (a.kind !== b.kind)
+    return false;
+  if (a.kind === "fleet" && b.kind === "fleet")
+    return a.rootKey === b.rootKey;
+  if (a.kind === "session" && b.kind === "session")
+    return a.sessionKey === b.sessionKey;
+  return true;
+}
+function countSubtreeAsks(node) {
+  let asks = node.summary.state === "ended" ? 0 : node.summary.asks.length;
+  let sessions = node.summary.state === "ended" ? 0 : 1;
+  for (const child of node.children) {
+    const sub = countSubtreeAsks(child);
+    asks += sub.asks;
+    sessions += sub.sessions;
+  }
+  return { asks, sessions };
+}
+function scopeChips(tree, scope, focusedSessionKey) {
+  let totalAsks = 0;
+  let totalActiveSessions = 0;
+  for (const { summary: s } of tree.byKey.values()) {
+    if (s.state === "ended")
+      continue;
+    totalActiveSessions++;
+    totalAsks += s.asks.length;
+  }
+  const chips = [
+    {
+      id: "all",
+      scope: { kind: "all" },
+      label: "All",
+      active: scope.kind === "all",
+      asks: totalAsks,
+      sessions: totalActiveSessions
+    }
+  ];
+  for (const fleetRoot of tree.fleets) {
+    const fleetScope = { kind: "fleet", rootKey: fleetRoot.summary.sessionKey };
+    const sub = countSubtreeAsks(fleetRoot);
+    chips.push({
+      id: `fleet:${fleetRoot.summary.sessionKey}`,
+      scope: fleetScope,
+      label: `Fleet: ${fleetRoot.summary.name}`,
+      active: isSameScope(scope, fleetScope),
+      asks: sub.asks,
+      sessions: sub.sessions
+    });
+  }
+  const focusedKey = scope.kind === "session" ? scope.sessionKey : focusedSessionKey;
+  if (focusedKey) {
+    const node = tree.byKey.get(focusedKey);
+    const sessionScope = { kind: "session", sessionKey: focusedKey };
+    chips.push({
+      id: `session:${focusedKey}`,
+      scope: sessionScope,
+      label: node ? `Follow: ${node.summary.name}` : "Follow",
+      active: isSameScope(scope, sessionScope),
+      asks: node && node.summary.state !== "ended" ? node.summary.asks.length : 0,
+      sessions: node && node.summary.state !== "ended" ? 1 : 0
+    });
+  }
+  return chips;
+}
+
 // ../core/view/scoped-settled.ts
 var settledRowsOf = (view) => allRows(view).flatMap((row) => {
   const { state } = row;
@@ -10177,29 +10238,16 @@ function sessionShortName(name, head) {
   const isUnnamed = shown === UNNAMED_SESSION || isGenericName(shown);
   return isUnnamed ? sessionDisplayName(head?.title, shown) : shown;
 }
+var HOME_FOLDER = /^(([a-z]:)?[/\\](users|home)[/\\][^/\\]+|\/root)[/\\]*$/i;
+function untitledSessionName(folder, agent) {
+  if (!folder || HOME_FOLDER.test(folder))
+    return agent;
+  return folder.split(/[/\\]/).findLast((part) => part !== "") ?? agent;
+}
 
 // ../core/view/scoped-view.ts
 function scopedRowKey(sessionKey, rowId) {
   return `${sessionKey}/${rowId}`;
-}
-function isSameScope(a, b) {
-  if (a.kind !== b.kind)
-    return false;
-  if (a.kind === "fleet" && b.kind === "fleet")
-    return a.rootKey === b.rootKey;
-  if (a.kind === "session" && b.kind === "session")
-    return a.sessionKey === b.sessionKey;
-  return true;
-}
-function countSubtreeAsks(node) {
-  let asks = node.summary.state === "ended" ? 0 : node.summary.asks.length;
-  let sessions = node.summary.state === "ended" ? 0 : 1;
-  for (const child of node.children) {
-    const sub = countSubtreeAsks(child);
-    asks += sub.asks;
-    sessions += sub.sessions;
-  }
-  return { asks, sessions };
 }
 function isWorking({ state, isTurnRunning, asks }) {
   const isHeldByPrompt = asks.some((ask) => ask.kind === "permission" || ask.kind === "dialog");
@@ -10387,57 +10435,18 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
   const degradedSources = consolidateDegraded(relevantExplicitDegraded, inScope);
   const unreadSessions = inScope.filter((s) => s.state !== "ended" && unreadKeys.has(s.sessionKey)).length;
   const inScopeKeys = new Set(inScope.map((s) => s.sessionKey));
-  let elsewhereAsks = 0;
-  let totalAsks = 0;
-  let totalActiveSessions = 0;
-  for (const { summary: s } of fullTree.byKey.values()) {
-    if (s.state === "ended")
-      continue;
-    totalActiveSessions++;
-    totalAsks += s.asks.length;
-    if (!inScopeKeys.has(s.sessionKey))
-      elsewhereAsks += s.asks.length;
-  }
-  const chips = [
-    {
-      id: "all",
-      scope: { kind: "all" },
-      label: "All",
-      active: input.scope.kind === "all",
-      asks: totalAsks,
-      sessions: totalActiveSessions
-    }
-  ];
-  for (const fleetRoot of fullTree.fleets) {
-    const fleetScope = { kind: "fleet", rootKey: fleetRoot.summary.sessionKey };
-    const sub = countSubtreeAsks(fleetRoot);
-    chips.push({
-      id: `fleet:${fleetRoot.summary.sessionKey}`,
-      scope: fleetScope,
-      label: `Fleet: ${fleetRoot.summary.name}`,
-      active: isSameScope(input.scope, fleetScope),
-      asks: sub.asks,
-      sessions: sub.sessions
-    });
-  }
-  const focusedKey = input.scope.kind === "session" ? input.scope.sessionKey : input.focusedSessionKey ?? null;
-  if (focusedKey) {
-    const node = fullTree.byKey.get(focusedKey);
-    const sessionScope = { kind: "session", sessionKey: focusedKey };
-    chips.push({
-      id: `session:${focusedKey}`,
-      scope: sessionScope,
-      label: node ? `Follow: ${node.summary.name}` : "Follow",
-      active: isSameScope(input.scope, sessionScope),
-      asks: node && node.summary.state !== "ended" ? node.summary.asks.length : 0,
-      sessions: node && node.summary.state !== "ended" ? 1 : 0
-    });
-  }
+  const live = [...fullTree.byKey.values()].map((n) => n.summary).filter((s) => s.state !== "ended");
+  const elsewhereAsks = live.reduce((n, s) => inScopeKeys.has(s.sessionKey) ? n : n + s.asks.length, 0);
+  const liveHere = inScope.filter((s) => s.state !== "ended");
+  const unsent = liveHere.flatMap(({ sessionKey, name, head, unsent: words }) => words === undefined ? [] : [{ sessionKey, name: sessionShortName(name, head), words }]);
+  const mayMissRows = degradedSources.length > 0 || liveHere.some((s) => s.mayMissRows === true);
   return {
     scope: input.scope,
     isMultiSession,
     marksChildStatusSeen: !isMultiSession,
-    canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
+    canSayNothingNeeded: !mayMissRows && unreadSessions === 0 && asks.length === 0 && unsent.length === 0,
+    unsent,
+    mayMissRows,
     degradedSources,
     unreadSessions,
     terminals: input.terminals ?? [],
@@ -10455,7 +10464,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
     findings,
     prs,
     settled,
-    chips
+    chips: scopeChips(fullTree, input.scope, input.focusedSessionKey ?? null)
   };
 }
 function shownMachine(host, localHost) {
@@ -13860,12 +13869,15 @@ function isMaybeStale(ledger) {
 function nothingText(ledger, current = NOTHING_NEEDED_TEXT) {
   return { text: isMaybeStale(ledger) ? MAYBE_STALE_TEXT : current, isChecking: ledger.is === "checking" };
 }
-function unsentText(lastActions) {
+function unsentWords(lastActions) {
   const [first, ...others] = Object.values(lastActions).filter(isUnsent);
   if (!first)
     return null;
-  const words = others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
-  return deliveryLabel("waiting", words);
+  return others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
+}
+function unsentText(lastActions) {
+  const words = unsentWords(lastActions);
+  return words === null ? null : deliveryLabel("waiting", words);
 }
 function dialogWaitText(agent, kind) {
   return kind === "question" ? `${agent} is waiting for your answer` : `${agent} is waiting for your permission`;
@@ -14908,6 +14920,34 @@ function isHeldNotTakingPresses(entry) {
   return read?.is === "read" && read.isNotTakingPresses;
 }
 
+// ../core/view/scoped-nothing.ts
+var MISSING_ROWS = { is: "unavailable", why: "read-failed" };
+var UNSENT_LINES_MAX = 3;
+var unsentIn = ({ name, words }) => `Not sent until you write in ${name}: ${words}`;
+function unsentLines({ unsent }, ownKey) {
+  const all = unsent.filter((s) => s.sessionKey !== ownKey);
+  const more = all.length - UNSENT_LINES_MAX;
+  return {
+    named: all.slice(0, UNSENT_LINES_MAX).map((s) => ({ sessionKey: s.sessionKey, text: unsentIn(s) })),
+    rest: more > 0 ? `Not sent until you write in ${more} more ${more === 1 ? "session" : "sessions"}` : null
+  };
+}
+function sessionGaps(view, ownKey) {
+  const [first, ...others] = view.unsent.filter((s) => s.sessionKey !== ownKey);
+  const unsent = !first ? null : others.length > 0 ? `Not sent until you write in ${others.length + 1} sessions` : unsentIn(first);
+  return { unsent, mayMissRows: view.mayMissRows };
+}
+function scopedNothingText(view, clear) {
+  if (view.asks.length > 0)
+    return null;
+  const { unsent, mayMissRows } = sessionGaps(view);
+  if (unsent !== null)
+    return unsent;
+  if (view.degradedSources.length > 0 || view.unreadSessions > 0)
+    return null;
+  return mayMissRows ? nothingText(MISSING_ROWS).text : clear;
+}
+
 // ../core/view/empty-tab.ts
 var EMPTY_TITLES = {
   needsYou: "All caught up",
@@ -14965,8 +15005,9 @@ function emptyTab(view, look) {
   if (unread > 0)
     return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true }, titleEnd: "" };
   const title = EMPTY_TITLES[look.tab];
-  const unsent = look.tab === "needsYou" ? unsentText(view.lastActions) : null;
-  const { text, isChecking } = unsent === null ? nothingText(view.sync.ledger, title) : { text: unsent, isChecking: false };
+  const unsent = look.tab === "needsYou" ? unsentText(view.lastActions) ?? look.gaps?.unsent ?? null : null;
+  const ledger = look.gaps?.mayMissRows ? MISSING_ROWS : view.sync.ledger;
+  const { text, isChecking } = unsent === null ? nothingText(ledger, title) : { text: unsent, isChecking: false };
   const isSaidOfHere = text === EMPTY_TITLES.needsYou && (look.listedProjects ?? 0) > 0;
   return {
     title: text,
@@ -16094,23 +16135,14 @@ function degradedBanners(view) {
   return degradedNotices(view.degradedSources).map((notice) => ({ kind: "update-failed", tone: "warning", ...notice }));
 }
 var onlyOfItsKind = (banner) => ({ ...banner, id: banner.kind });
-function emptyScopedSessionView(view, now) {
-  const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
-  return {
-    ...base,
-    sync: {
-      ...base.sync,
-      ledger: view.degradedSources.length > 0 ? { is: "unavailable", why: "read-failed" } : base.sync.ledger
-    }
-  };
-}
 function emptyAsksBlock(view, now) {
-  const empty = emptyTab(emptyScopedSessionView(view, now), {
+  const empty = emptyTab(sessionView(emptySession(), now, 5000, NO_HOLDS), {
     tab: "needsYou",
     agent: null,
     drawn: view.asks.length,
     hasBlocker: false,
-    unreadSessions: view.unreadSessions
+    unreadSessions: view.unreadSessions,
+    gaps: sessionGaps(view)
   });
   return empty ? emptyBlock("needsYou", empty) : null;
 }
@@ -17212,6 +17244,8 @@ function drawCoordinatorRows(o, rootKey, tab) {
     prs,
     page,
     isMissingSome: sources.length > 0,
+    gaps: sessionGaps(view, rootKey),
+    unsentLines: [],
     host: view.status.nodes[0]?.host ?? "",
     terminals: view.terminals
   };
@@ -18639,14 +18673,20 @@ function rowTabBlocks(screen, ui, tab) {
   const top = tab === "needsYou" ? [...stopBlocks(screen.stop, screen.now), ...under?.top ?? []] : [];
   const shown = shownGroups(groups, (g) => g.rows.length + (under?.groups[g.kind] ?? []).length);
   const unreadSessions = under?.page.unreadSessions ?? 0;
+  const unsent = unsentText(screen.view.lastActions) ?? under?.gaps.unsent ?? null;
+  const namesUnsent = tab === "needsYou" && unsent !== null;
   const empty = emptyTab(screen.view, {
     tab,
     agent: screen.agent,
     drawn: shown.length,
-    hasBlocker: top.length > 0 || under?.isMissingSome === true,
+    hasBlocker: top.length > 0 || under?.isMissingSome === true && !namesUnsent,
     unreadSessions,
+    gaps: under?.gaps,
     listedProjects: listedCount(projects)
   });
+  const unsentLines = under?.unsentLines ?? [];
+  if (empty && unsentLines.length > 0)
+    return [...unsentLines, { kind: "gap", id: "gap unsent" }];
   if (empty)
     return [emptyBlock(tab, empty, null, projects?.isWhole)];
   const mayGetGroup = unreadSessions > 0 && shown.length < groups.length;
@@ -24231,6 +24271,7 @@ function sessionSummaryOf(input) {
     description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
   } : null;
   const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  const unsent = unsentWords(view.lastActions);
   return {
     format: 1,
     sessionKey: input.sessionKey,
@@ -24261,6 +24302,8 @@ function sessionSummaryOf(input) {
     },
     asks,
     findings,
+    ...unsent === null ? {} : { unsent },
+    ...isMaybeStale(view.sync.ledger) ? { mayMissRows: true } : {},
     handedOff,
     settled: toSummarySettled(s),
     prs,
@@ -27861,10 +27904,13 @@ function workEl(b, p, isInert) {
   const { t } = p;
   const { partEl } = partsOf4("work", b.id, null, p);
   const { opens, toggle } = b;
-  const text = div28().text_color(b.name === null ? t.foreground : t.muted).child(b.text);
+  const isSentenceLink = b.isLink && b.name === null;
+  const isStep = b.name === null && !b.isLink;
+  const isSentenceToPress = isSentenceLink && opens !== null;
+  const text = div28().text_color(isStep ? t.foreground : isSentenceToPress ? supportingOf(t) : t.muted).child(b.text);
   const nameEl = (name) => div28().min_w(0).truncate().when(b.isLink, (e) => e.text_color(supportingOf(t))).when(!b.isLink, (e) => e.font_medium()).child(name);
   const words = b.name === null ? partEl("under", text.whitespace_normal()).flex_1().min_w(0) : h_flex13().flex_1().min_w(0).flex_wrap().items_start().gap_x(NAME_TO_TEXT_PT).child(h_flex13().min_w(0).max_w_full().child(partEl("name", nameEl(b.name))).child(partEl("owner", asideEl(b.aside, b.asideRoom, (text) => div28().min_w(0).truncate().text_color(t.muted).child(text)).when((b.asideRoom ?? b.aside) !== null, (e) => e.ml(CONTROL_GAP))))).when(b.text !== "" || toggle !== null, (e) => e.child(h_flex13().flex_1().min_w(MIN_TEXT_COLUMN_PT).child(partEl("under", text.min_w(0).truncate())).when(toggle !== null, (el) => el.child(foldChevronEl(t, { isOpen: b.isUnfolded, isLive: false }).mr(-PAGE_ARROW_W)))));
-  const line = nestedEl(h_flex13(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).items_start().child(partEl("mark", b.isLink ? div28().flex_none().w(MARK_W) : dotEl(b.isWorking, t))).child(words).when(opens !== null, (e) => e.child(pageArrowEl(faintOf(t)).ml(INSET)));
+  const line = nestedEl(h_flex13(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).items_start().when(!isSentenceLink, (e) => e.child(partEl("mark", b.isLink ? div28().flex_none().w(MARK_W) : dotEl(b.isWorking, t)))).child(words).when(opens !== null, (e) => e.child(pageArrowEl(faintOf(t)).ml(INSET)));
   const press = (cx, isAll) => {
     if (toggle)
       p.press(toggle, cx, isAll);
@@ -27874,8 +27920,9 @@ function workEl(b, p, isInert) {
   const isPressable = opens !== null || toggle !== null;
   if (!isPressable)
     return line;
-  const label = [b.name, b.aside, b.text, b.isWorking ? "working" : "not working"].filter(Boolean).join(", ");
-  const isCameFrom = opens !== null && p.leftKey === opens;
+  const activity = isSentenceLink ? null : b.isWorking ? "working" : "not working";
+  const label = [b.name, b.aside, b.text, activity].filter(Boolean).join(", ");
+  const isCameFrom = opens !== null && p.leftKey === opens && b.isMarkedElsewhere !== true;
   const turns = foldOf(toggle?.does);
   const layers = pressLayers({ b, label, press, turns, isSelected: b.isSelected, isCameFrom }, [], p, isInert);
   return div28().relative().child(layers.under).child(line);
@@ -31630,24 +31677,35 @@ function withSessionsOf(was, now) {
 var ROW_INPUTS = fieldsOf4(INPUTS);
 
 // src/draw-projects.ts
+var mutedLine = (id, text) => ({
+  kind: "note",
+  id,
+  text,
+  tone: "muted",
+  isHead: false,
+  isAtEdge: true,
+  isStrong: false,
+  depth: 0
+});
 var toggleOf = (id, label) => button(id, label, "quiet", { is: "view", change: { toggleFold: id } });
 var still = (block) => ({ id: block.id, stop: null, block: () => block });
 var foldItem = (id, text, isOpen) => still({ kind: "fold", id, depth: 0, text, isOpen, change: { toggleFold: id } });
+var workBlock = (work) => ({
+  kind: "work",
+  isProject: false,
+  depth: 0,
+  tree: [],
+  name: null,
+  aside: null,
+  opens: null,
+  toggle: null,
+  isUnfolded: false,
+  isLink: false,
+  isSelected: false,
+  ...work
+});
 function workItem(work) {
-  const block = {
-    kind: "work",
-    isProject: false,
-    depth: 0,
-    tree: [],
-    name: null,
-    aside: null,
-    opens: null,
-    toggle: null,
-    isUnfolded: false,
-    isLink: false,
-    isSelected: false,
-    ...work
-  };
+  const block = workBlock(work);
   const isPressable = block.opens !== null || block.toggle !== null;
   return {
     id: block.id,
@@ -31788,6 +31846,42 @@ function projectItems(p, folds) {
   ];
 }
 var projectsItems = (projects, folds) => projects.flatMap((p) => projectItems(p, folds));
+
+// src/draw-unsent.ts
+function unsentBlocks(view, selectedKey, ownKey) {
+  const { named, rest } = unsentLines(view, ownKey);
+  const line = { isLink: true, isWorking: false };
+  const lines = named.map(({ sessionKey, text }) => {
+    const id = `unsent ${sessionKey}`;
+    return workBlock({ ...line, id, text, opens: sessionKey, isSelected: id === selectedKey });
+  });
+  return [...lines, ...rest === null ? [] : [workBlock({ ...line, id: "unsent rest", text: rest })]];
+}
+function besideLines(lines, others, selectedKey) {
+  const opened = new Set(others.flatMap((b) => b.kind === "work" || b.kind === "project" ? [b.opens] : []));
+  return lines.map((b) => {
+    if (b.kind !== "work" || b.opens === null)
+      return b;
+    const isCursorElsewhere = selectedKey !== null && selectedKey !== b.id;
+    return { ...b, isMarkedElsewhere: isCursorElsewhere || opened.has(b.opens) };
+  });
+}
+var isOnLine = (lines, selectedKey) => lines.some((b) => isKeyStop(b) && b.id === selectedKey);
+function withUnsentLines(runs, view, selectedKey, ownKey) {
+  const isOwnUnsent = view.unsent.some((s) => s.sessionKey === ownKey);
+  const lines = isOwnUnsent ? [] : unsentBlocks(view, selectedKey, ownKey);
+  if (lines.length === 0)
+    return runs;
+  const { under } = runs;
+  const selected = isOnLine(lines, selectedKey) ? selectedKey : runs.selectedKey;
+  const unsentLines = besideLines(lines, runs.blocks, selected);
+  return {
+    ...runs,
+    blocks: [...unsentLines, ...runs.blocks],
+    selectedKey: selected,
+    under: { ...under, unsentLines, ids: new Set([...under.ids, ...lines.map((b) => b.id)]) }
+  };
+}
 
 // src/notice-banner.ts
 var withDoneMark = (text) => `${SUBJECT_MARKS.done.mark} ${text}`;
@@ -31947,16 +32041,6 @@ function alwaysShownRows(view, { typing, pressErrors = new Map, broughtBack, loo
   };
   return new Set([...view.asks.filter(mayBeLost).map(scopedAskId), ...broughtBack ?? [], ...typing ? [typing] : []]);
 }
-var mutedLine = (id, text) => ({
-  kind: "note",
-  id,
-  text,
-  tone: "muted",
-  isHead: false,
-  isAtEdge: true,
-  isStrong: false,
-  depth: 0
-});
 var NO_WORDS2 = String.fromCharCode(160);
 var readingScreen = (unreadSessions) => ({
   banners: [],
@@ -31997,7 +32081,9 @@ function drawAllScreen(o) {
     return { banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [], ...kept };
   }
   const items = projectsItems(projects, expandedFolds);
-  const isShown = items.some((i) => i.stop !== null && i.id === selectedKey);
+  const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some((p) => p.isOpen);
+  const unsentLines = hasNothingLine ? unsentBlocks(live, selectedKey) : [];
+  const isShown = isOnLine(unsentLines, selectedKey) || items.some((i) => i.stop !== null && i.id === selectedKey);
   const rowIds = items.flatMap((i) => i.stop === "row" ? [i.id] : []);
   const effectiveSelected = isShown ? selectedKey : firstWaiting(scopedWaits(rowIds, { ...o, view }));
   const ui = {
@@ -32012,24 +32098,25 @@ function drawAllScreen(o) {
     namedBy: o.namedBy
   };
   const resumeLine = resumeLineOf(view, live, resumeAll, clock);
-  const isAllClear = view.canSayNothingNeeded && !projects.some((p) => p.isOpen);
-  const isStillClear = live.canSayNothingNeeded && newRows === null;
+  const nothingText = newRows === null ? scopedNothingText(live, PROJECTS_COPY.clear) : null;
   const { unreadSessions } = live;
   const readingLine = unreadSessions > 0 ? PROJECTS_COPY.reading(unreadSessions) : NO_WORDS2;
+  const projectBlocks = items.map((i) => {
+    const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock });
+    if (!closed.has(i.id))
+      return block;
+    const target = replyTargets.get(i.id);
+    if (target)
+      replyTargets.set(i.id, { ...target, isClosed: true });
+    return closedElsewhere(block, Boolean(o.drafts?.get(i.id)?.trim()));
+  });
+  const nothingLines = unsentLines.length > 0 ? besideLines(unsentLines, projectBlocks, effectiveSelected) : [mutedLine("all-clear", nothingText ?? NO_WORDS2)];
   return {
     banners,
     blocks: [
       ...resumeLine ? [resumeLine.block] : [],
-      ...isAllClear ? [mutedLine("all-clear", isStillClear ? PROJECTS_COPY.clear : NO_WORDS2)] : [],
-      ...items.map((i) => {
-        const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock });
-        if (!closed.has(i.id))
-          return block;
-        const target = replyTargets.get(i.id);
-        if (target)
-          replyTargets.set(i.id, { ...target, isClosed: true });
-        return closedElsewhere(block, Boolean(o.drafts?.get(i.id)?.trim()));
-      }),
+      ...hasNothingLine ? nothingLines : [],
+      ...projectBlocks,
       ...view.unreadSessions > 0 ? [mutedLine("all-reading", readingLine)] : []
     ],
     actions,
@@ -32106,10 +32193,13 @@ function drawPageRows(screen, pageKey, inputs, every) {
   const { firstReadsUntil } = inputs;
   const isOnProject = selectedKey !== null && last.stops.includes(selectedKey);
   const cursor = isOnProject ? { hasOwnRow: true, ownRow: null } : {};
-  const runs = hasRuns ? drawCoordinatorRows({ ...screen, ...cursor }, pageKey, tab) : NO_SCOPED_ROWS();
-  const { under } = runs;
+  const rowsOfRuns = hasRuns ? drawCoordinatorRows({ ...screen, ...cursor }, pageKey, tab) : NO_SCOPED_ROWS();
+  const { under } = rowsOfRuns;
   const rowsOnTab = tab === "prs" ? under?.prs ?? [] : [...tab === "needsYou" ? under?.top ?? [] : [], ...Object.values(under?.groups ?? {}).flat()];
-  const mayRunsHaveRows = hasRuns && tab === "overview" || rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.page.unreadSessions ?? 0) > 0;
+  const isReadingRuns = (under?.page.unreadSessions ?? 0) > 0;
+  const mayRunsHaveRows = hasRuns && tab === "overview" || rowsOnTab.length > 0 || under?.isMissingSome === true || isReadingRuns;
+  const isAsksEmpty = tab === "needsYou" && projectsUse === "all" && rowsOnTab.length === 0 && !isReadingRuns;
+  const runs = under && isAsksEmpty ? withUnsentLines({ ...rowsOfRuns, under }, screen.view, selectedKey, pageKey) : rowsOfRuns;
   const isUnderMessage = projectsUse === "under-message";
   const isKeptOnly = projectsUse !== "all" || mayRunsHaveRows;
   const isEveryRowKept = isUnderMessage && last.isUnderMessage;

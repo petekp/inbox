@@ -9345,12 +9345,15 @@ function nothingMark(isChecking, now) {
 function nothingText(ledger, current = NOTHING_NEEDED_TEXT) {
   return { text: isMaybeStale(ledger) ? MAYBE_STALE_TEXT : current, isChecking: ledger.is === "checking" };
 }
-function unsentText(lastActions) {
+function unsentWords(lastActions) {
   const [first, ...others] = Object.values(lastActions).filter(isUnsent);
   if (!first)
     return null;
-  const words = others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
-  return deliveryLabel("waiting", words);
+  return others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text));
+}
+function unsentText(lastActions) {
+  const words = unsentWords(lastActions);
+  return words === null ? null : deliveryLabel("waiting", words);
 }
 function dialogWaitText(agent, kind) {
   return kind === "question" ? `${agent} is waiting for your answer` : `${agent} is waiting for your permission`;
@@ -21975,6 +21978,9 @@ function herdrAskKeyLines(width, s) {
   return visibleLength(together) <= room ? [together] : cells;
 }
 
+// ../core/view/scoped-nothing.ts
+var MISSING_ROWS = { is: "unavailable", why: "read-failed" };
+
 // ../core/view/empty-tab.ts
 var EMPTY_TITLES = {
   needsYou: "All caught up",
@@ -22032,8 +22038,9 @@ function emptyTab(view, look) {
   if (unread > 0)
     return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true }, titleEnd: "" };
   const title = EMPTY_TITLES[look.tab];
-  const unsent = look.tab === "needsYou" ? unsentText(view.lastActions) : null;
-  const { text, isChecking } = unsent === null ? nothingText(view.sync.ledger, title) : { text: unsent, isChecking: false };
+  const unsent = look.tab === "needsYou" ? unsentText(view.lastActions) ?? look.gaps?.unsent ?? null : null;
+  const ledger = look.gaps?.mayMissRows ? MISSING_ROWS : view.sync.ledger;
+  const { text, isChecking } = unsent === null ? nothingText(ledger, title) : { text: unsent, isChecking: false };
   const isSaidOfHere = text === EMPTY_TITLES.needsYou && (look.listedProjects ?? 0) > 0;
   return {
     title: text,
@@ -29649,6 +29656,7 @@ function sessionSummaryOf(input) {
     description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
   } : null;
   const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  const unsent = unsentWords(view.lastActions);
   return {
     format: 1,
     sessionKey: input.sessionKey,
@@ -29679,6 +29687,8 @@ function sessionSummaryOf(input) {
     },
     asks,
     findings,
+    ...unsent === null ? {} : { unsent },
+    ...isMaybeStale(view.sync.ledger) ? { mayMissRows: true } : {},
     handedOff,
     settled: toSummarySettled(s),
     prs,
