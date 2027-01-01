@@ -1,4 +1,4 @@
-import { drawsNoMore, drawsPictures, linesOf, pictureAt } from './picture-files.js'
+import { drawsNoMore, drawsPictures, linesOf, pictureAt, tryBrokenAgain } from './picture-files.js'
 import { PictureFlight } from './picture-flight.js'
 import { PictureHand } from './picture-hand.js'
 import { PictureLeaf } from './picture-leaf.js'
@@ -21,13 +21,18 @@ const ARROW = d =>
 /** What the contract says of the page, one line of each list for each point. */
 function factsOf(props) {
   const lists = Object.fromEntries(
-    ['names', 'pictures', 'befores', 'marks', 'spots', 'comments', 'okays'].map(name => [name, linesOf(props[name])]),
+    ['names', 'pictures', 'befores', 'marks', 'said', 'spots', 'comments', 'okays'].map(name => [
+      name,
+      linesOf(props[name]),
+    ]),
   )
   const points = lists.names.map((name, i) => ({
     name,
     picture: lists.pictures[i] ?? '',
     before: lists.befores[i] ?? '',
     mark: lists.marks[i] ?? '',
+    /** The mark in words, with the comma before them. */
+    said: lists.said[i] ?? '',
     spot: spotOf(lists.spots[i] ?? ''),
     hasComment: lists.comments[i] === 'true',
     canOk: lists.okays[i] === 'true',
@@ -93,6 +98,7 @@ export class PictureDeck {
     this.resized.observe(element)
     parts.changed = () => this.layout()
     drawsPictures(this)
+    tryBrokenAgain()
     this.setProps(props)
   }
 
@@ -137,18 +143,74 @@ export class PictureDeck {
     this.segments.show(next.points)
     if (next.points.length === 0) return
     if (isFirst) this.here = next.at
-    const isOkNow = !isFirst && was.points[this.here]?.mark !== 'ok' && this.point?.mark === 'ok'
+    const wasAt = isFirst ? was.at : this.#keepPlaces(was)
+    const before = was.points.find(({ name }) => name === this.point.name)
+    const isOkNow = before !== undefined && before.mark !== 'ok' && this.point.mark === 'ok'
     if (isOkNow) this.hand.okayed()
     const hasCommented = was.isTyping && !next.isTyping
     // A page that comes with an answer is the next one to see, and not word of an earlier swipe.
     if (isOkNow || hasCommented) this.sent = []
-    this.#follow(next.at, was.at, hasCommented ? 450 : isOkNow ? this.hand.markTime : 0)
+    this.#follow(next.at, wasAt, hasCommented ? 450 : isOkNow ? this.hand.markTime : 0)
     this.fill()
     this.layout()
     if (was.isTyping !== next.isTyping) this.hand.showCalm()
     if (isFirst) this.flight.arrive()
     if (was.leaving === '' && next.leaving !== '') this.flight.leave(next.leaving === 'sent')
     if (was.leaving !== '' && next.leaving === '' && this.phase === 'leaving') this.flight.comeBack()
+  }
+
+  /**
+   * Each page stays with its point, also under a finger, as the agent adds and removes points. Gives the place of the
+   * page that the contract showed before.
+   */
+  #keepPlaces(was) {
+    const { points, at } = this.facts
+    const places = was.points.map(({ name }) => points.findIndex(point => point.name === name))
+    const isSame = places.length === points.length && places.every((to, from) => to === from)
+    if (isSame) return was.at
+    const placeOf = i => (i !== null && places[i] >= 0 ? places[i] : null)
+    const leaves = [...this.leaves]
+    this.leaves.clear()
+    for (const [i, leaf] of leaves) {
+      const to = placeOf(i)
+      if (to === null) leaf.remove()
+      else {
+        leaf.index = to
+        this.leaves.set(to, leaf)
+      }
+    }
+    this.sent = this.sent.map(placeOf).filter(i => i !== null)
+    this.untold = placeOf(this.untold)
+    this.hand.ticked = placeOf(this.hand.ticked)
+    const { owed } = this
+    if (placeOf(owed) === null) this.dropOwed()
+    else this.owed = placeOf(owed)
+    const to = placeOf(this.here)
+    if (to === null) this.#leaveGone(at)
+    else this.#shift(to - this.here)
+    return placeOf(was.at) ?? at
+  }
+
+  /** The pages keep their place on the screen while their place in the row of pages changes. */
+  #shift(by) {
+    const px = by * this.pageWidth
+    this.here += by
+    this.x += px
+    this.turn.x = [this.turn.x[0] + px]
+    this.turn.to = [this.turn.to[0] + px]
+    this.hand.shift(px)
+  }
+
+  /** The point on screen has gone, and nothing it was asked for happens. */
+  #leaveGone(at) {
+    this.turn.stop()
+    this.here = at
+    this.x = at * this.pageWidth
+    this.untold = null
+    this.sent = []
+    this.hand.drop()
+    this.dropOwed()
+    if (this.phase === 'open') this.track.animate({ opacity: [0, 1] }, { duration: 180 })
   }
 
   /**
@@ -218,6 +280,13 @@ export class PictureDeck {
     this.hand.showCalm()
   }
 
+  /** A picture that could not be drawn the last time the page was open can be drawn now. */
+  canDraw(file) {
+    if (!file.wasBroken) return
+    file.wasBroken = false
+    this.say(`mended:${file.name}`)
+  }
+
   // Pages
 
   /** Makes the pages near the one on screen, so that their pictures are here before they are needed. */
@@ -226,7 +295,7 @@ export class PictureDeck {
     const reach = this.phase === 'opening' ? 0 : REACH
     for (const [i, leaf] of this.leaves)
       if (Math.abs(i - this.here) > REACH || !points[i]) {
-        leaf.view.remove()
+        leaf.remove()
         this.leaves.delete(i)
       }
     for (const [i, point] of points.entries()) {
@@ -277,6 +346,9 @@ export class PictureDeck {
     const side = Math.max(16, this.safe.left, this.safe.right)
     Object.assign(this.segments.view.style, { left: `${side}px`, right: `${side}px`, top: `${this.safe.top + 6}px` })
     for (const leaf of this.leaves.values()) this.#seat(leaf)
+    // Long words scroll under a finger. Over short ones the finger turns or closes the page.
+    const isLong = new Map([...parts.words.values()].map(words => [words, words.scrollHeight > words.clientHeight + 1]))
+    for (const [words, scrolls] of isLong) words.style.touchAction = scrolls ? 'pan-y' : 'none'
     this.#seatArrows()
     if (isOtherSize && !this.hand.isHolding) {
       this.turn.stop()
@@ -349,8 +421,6 @@ export class PictureDeck {
       if (this.phase !== 'held' && this.phase !== 'leaving')
         words.style.transform = off === 0 && lift === 0 ? '' : `translate(${off * this.pageWidth}px,${lift}px)`
       words.inert = i !== this.here || isTypedOver
-      // Long words scroll under a finger. Over short ones the finger turns or closes the page.
-      words.style.touchAction = words.scrollHeight > words.clientHeight + 1 ? 'pan-y' : 'none'
     }
     this.shade()
   }

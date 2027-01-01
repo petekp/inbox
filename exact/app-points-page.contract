@@ -103,7 +103,9 @@ members App
       isPictureBare = false
       pointsGone()
     else if word == "broken"
-      brokenPictures = brokenPictures.slice(-20).concat([rest])
+      brokenPictures = brokenPictures.filter(b => b != rest).slice(-20).concat([rest])
+    else if word == "mended"
+      brokenPictures = brokenPictures.filter(b => b != rest)
     else if word == "bare"
       isPictureBare = rest == "1"
     else if word == "back"

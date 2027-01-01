@@ -110,6 +110,7 @@ export class PictureFlight {
     this.deck.fill()
     this.deck.layout()
     this.deck.hand.showCalm()
+    this.deck.say(`on:${this.deck.here}`)
     this.deck.turnOwed()
   }
 

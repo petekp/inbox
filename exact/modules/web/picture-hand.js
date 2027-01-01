@@ -1,5 +1,6 @@
 import { parts } from './picture-parts.js'
 import { spotText } from './picture-marks.js'
+import { buttonAt, PicturePress } from './picture-press.js'
 import { watchWheel } from './picture-wheel.js'
 import { isReduced } from './spring.js'
 
@@ -29,9 +30,9 @@ export class PictureHand {
     this.markTime = BUTTON_MARK_MS
     this.ticked = null
     this.firstTap = null
-    this.lastPress = null
     this.deafUntil = 0
     this.listening = new AbortController()
+    this.press = new PicturePress(this)
     for (const arrow of deck.arrows) arrow.addEventListener('click', () => this.step(Number(arrow.dataset.step)))
     watchWheel(this)
   }
@@ -52,7 +53,11 @@ export class PictureHand {
     on('pointerleave', () => deck.element.removeAttribute('data-near'))
     on('pointerup', event => this.#left(event, false))
     on('pointercancel', event => this.#left(event, true))
-    on('click', event => this.#clicked(event), { capture: true })
+    on('click', event => this.press.clicked(event), { capture: true })
+    // A hold opens the browser's menu, which takes the pointer from the page.
+    on('contextmenu', event => {
+      if (!buttonAt(event) && !this.#wordsAt(event)) event.preventDefault()
+    })
     // Words and buttons that a tap hid come back for the keyboard.
     on('focusin', event => {
       const isInCalm = parts.chrome?.contains(event.target) || this.deck.calm.includes(event.composedPath()[0])
@@ -85,54 +90,6 @@ export class PictureHand {
     if (Number(deck.element.dataset.near ?? 0) !== near) deck.element.dataset.near = near
   }
 
-  // Buttons
-
-  #buttonAt(event) {
-    return event.composedPath()[0].closest?.('button, a, textarea') ?? null
-  }
-  #isOfPoint(node) {
-    return parts.dock?.contains(node) || [...parts.words.values()].some(words => words.contains(node))
-  }
-
-  /**
-   * A button acts on the point on screen, which is not the contract's while a turn after an answer has not passed half
-   * way. The second press of a quick two would answer twice.
-   */
-  #refuses(button, time) {
-    if (!this.#isOfPoint(button)) return false
-    const { deck, lastPress } = this
-    const isSecond = lastPress?.button === button && lastPress.time !== time && time - lastPress.time < DOUBLE_MS
-    return isSecond || (this.isAnswerTurning && deck.nearest !== (deck.owed ?? deck.here))
-  }
-
-  #pressed(button, event) {
-    if (!this.#isOfPoint(button)) return
-    if (this.#refuses(button, event.timeStamp)) {
-      this.refused = button
-      event.stopPropagation()
-      return
-    }
-    this.refused = null
-    this.lastPress = { button, time: event.timeStamp }
-    const { deck } = this
-    // The picture that fills most of the screen is the one a button means, so a turn by hand ends there.
-    const isBetween = !this.isAnswerTurning && deck.nearest !== deck.here
-    if (isBetween && deck.turn.isMoving) deck.turnTo(deck.nearest, { speed: deck.turn.v[0], isByHand: true })
-    else if (isBetween) deck.tellPage(deck.nearest)
-    deck.tellUntold()
-    // The page can lag behind the pictures, so each press names the one it is for.
-    deck.say(`on:${deck.here}`)
-  }
-
-  #clicked(event) {
-    const button = this.#buttonAt(event)
-    const isRefused = button !== null && button === this.refused
-    this.refused = null
-    if (!isRefused) return
-    event.preventDefault()
-    event.stopImmediatePropagation()
-  }
-
   // Fingers
 
   #at({ clientX, clientY }) {
@@ -140,15 +97,21 @@ export class PictureHand {
     return { x: clientX - left, y: clientY - top }
   }
 
+  #wordsAt(event) {
+    return [...parts.words.values()].find(part => part.contains(event.composedPath()[0]))
+  }
+
   #came(event) {
     const { deck } = this
     const isOpen = deck.phase === 'open' || deck.phase === 'opening'
-    if (!isOpen || event.button !== 0) return
-    const target = event.composedPath()[0]
-    const button = this.#buttonAt(event)
-    if (button) return this.#pressed(button, event)
     const isMouse = event.pointerType === 'mouse'
-    const words = [...parts.words.values()].find(part => part.contains(target))
+    // A Mac opens a menu on a press with Control, and may not tell of its end.
+    const isForMenu = event.button !== 0 || (isMouse && event.ctrlKey)
+    if (!isOpen || isForMenu) return
+    const target = event.composedPath()[0]
+    const button = buttonAt(event)
+    if (button) return this.press.began(button, event)
+    const words = this.#wordsAt(event)
     // A mouse selects words. A finger on them moves the page.
     const isLeftAlone = (isMouse && words) || parts.dock?.contains(target)
     if (isLeftAlone) return
@@ -189,6 +152,8 @@ export class PictureHand {
 
   #moved(event) {
     if (!this.fingers.has(event.pointerId)) return
+    const isOver = event.pointerType === 'mouse' && event.buttons === 0
+    if (isOver) return this.#left(event, true)
     const { deck, start } = this
     const at = this.#at(event)
     this.fingers.set(event.pointerId, at)
@@ -324,14 +289,18 @@ export class PictureHand {
     this.showCalm()
   }
 
+  /** A second finger ends what the first one did. Neither does more, unless they zoom. */
   #pinchBegan() {
-    const { deck } = this
+    const { deck, mode } = this
     clearTimeout(this.holdDue)
-    if (this.mode === 'pin') this.#pinEnded(true)
-    if (this.mode === 'close') deck.flight.letGo({ x: 0, y: 0 }, false)
-    if (deck.phase !== 'open' || !deck.leaf?.rest || deck.facts.isTyping) return
-    if (this.mode === 'turn' || this.isCaught) deck.turnTo(deck.nearest, { isByHand: true })
+    const isTurned = mode === 'turn' || this.isCaught
+    this.mode = ''
     this.isCaught = false
+    if (mode === 'pin') this.#pinEnded(true)
+    if (mode === 'close') deck.flight.letGo({ x: 0, y: 0 }, false)
+    if (mode === 'pan') this.#panEnded({ x: 0, y: 0 })
+    if (isTurned) deck.turnTo(deck.nearest, { isByHand: true })
+    if (deck.phase !== 'open' || !deck.leaf?.rest || deck.facts.isTyping) return
     this.mode = 'pinch'
     this.zoomBegan()
     const { middle, apart } = this.#pair()
@@ -353,9 +322,7 @@ export class PictureHand {
   }
 
   #pinchEnded() {
-    const { leaf } = this.deck
-    leaf.isPinched = false
-    leaf.letGo()
+    this.deck.leaf.endPinch()
     this.mode = ''
     this.fingers.clear()
     this.zoomEnded()
@@ -521,6 +488,23 @@ export class PictureHand {
     this.isBareByTap = false
     deck.tellUntold()
     deck.say(`${isMovedOnly ? 'spot' : 'pin'}:${here}:${spotText(spot)}`)
+  }
+
+  /** The pages moved by `by` pixels under the hand, as points before them came or went. */
+  shift(by) {
+    this.turnFrom += by
+  }
+
+  /** The page under the hand has gone, and the press on it with it. */
+  drop() {
+    const { mode } = this
+    clearTimeout(this.holdDue)
+    this.fingers.clear()
+    this.mode = ''
+    this.isCaught = false
+    this.firstTap = null
+    this.isBareByTap = false
+    if (mode === 'close') this.deck.flight.letGo({ x: 0, y: 0 }, false)
   }
 
   end() {

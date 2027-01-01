@@ -11,6 +11,9 @@ const HATCHES = ['stage', 'chrome', 'dock', 'words']
 export function partChanged({ hatch, element, data, isNew }) {
   if (!HATCHES.includes(hatch)) return
   if (isNew) resized.observe(element)
+  // Large words keep the size of their box as they get longer.
+  if (isNew && hatch === 'words')
+    queueMicrotask(() => element.firstElementChild && resized.observe(element.firstElementChild))
   if (hatch === 'words') {
     partEnded({ hatch, element })
     parts.words.set(Number(data.at), element)

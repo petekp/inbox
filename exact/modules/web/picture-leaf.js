@@ -78,11 +78,17 @@ export class PictureLeaf {
     this.#placePin()
   }
 
+  remove() {
+    this.spring.stop()
+    this.view.remove()
+  }
+
   #load(src) {
     pictureAt(src)?.settled(file => {
       const isWanted = src === this.point.picture || src === this.point.before
       if (!isWanted) return
       if (file.isBroken) return this.deck.cannotDraw(file)
+      this.deck.canDraw(file)
       if (this.arts.has(src)) return
       for (const [old, { view }] of this.arts)
         if (old !== this.point.picture && old !== this.point.before) {
@@ -90,7 +96,8 @@ export class PictureLeaf {
           this.arts.delete(old)
         }
       const view = viewOf(file)
-      view.alt = ''
+      // It gets its size once it has its place, which waits for the end of a pinch.
+      view.style.width = '0'
       this.arts.set(src, { file, view })
       // The After picture stays under the Before one, so that nothing shows through as they turn.
       if (src === this.point.before) this.sheet.append(view)
@@ -260,6 +267,13 @@ export class PictureLeaf {
     const canTurn = over !== 0 && this.deck.hasPage(this.index + Math.sign(over))
     this.#now({ ...kept, x: canTurn ? kept.x : mix(kept.x, free.x, SOFT), y: mix(kept.y, free.y, SOFT) })
     return canTurn ? over : 0
+  }
+
+  endPinch() {
+    this.isPinched = false
+    const isLate = [...this.arts.values()].some(({ view }) => view.style.height === '')
+    if (isLate) this.#fit()
+    this.letGo()
   }
 
   letGo(speed = { x: 0, y: 0 }) {

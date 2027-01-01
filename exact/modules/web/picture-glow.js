@@ -4,7 +4,7 @@ const SIDE = 64
 const BLUR = 5
 const LIGHT = 0.05
 const SATURATION = 1.25
-const LIGHT_GROUND = 'rgb(245 245 245)'
+export const LIGHT_GROUND = 'rgb(245 245 245)'
 const DARK_GROUND = 'rgb(28 28 28)'
 
 const linear = Float32Array.from({ length: 256 }, (_, n) => {

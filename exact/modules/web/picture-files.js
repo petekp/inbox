@@ -1,6 +1,15 @@
-import { glowOf, groundOf, inkShare, pixelsOf, smallCopyOf } from './picture-glow.js'
+import { glowOf, groundOf, inkShare, LIGHT_GROUND, pixelsOf, smallCopyOf } from './picture-glow.js'
 
 const LEAST_SHARE = 0.25
+
+/** Null for an SVG with HTML in it, as Mermaid draws its charts. The browser shows it, and lets no page read it. */
+function readPixels(image) {
+  try {
+    return pixelsOf(image)
+  } catch {
+    return null
+  }
+}
 
 /** A picture of a question's points, by the place of its file on this device. */
 class PictureFile {
@@ -14,7 +23,14 @@ class PictureFile {
     this.glow = null
     this.isReady = false
     this.isBroken = false
+    this.wasBroken = false
     this.waiting = []
+    this.#load()
+  }
+
+  again() {
+    this.isBroken = false
+    this.wasBroken = true
     this.#load()
   }
 
@@ -24,6 +40,11 @@ class PictureFile {
     else this.waiting.push(then)
   }
 
+  /** Calls `then` once the browser has tried a broken picture again. */
+  triedAgain(then) {
+    this.waiting.push(then)
+  }
+
   async #load() {
     try {
       this.url = await globalThis.exact.appFileURL(this.src)
@@ -31,15 +52,16 @@ class PictureFile {
       image.src = this.url
       await image.decode().catch(() => null)
       const small = await smallCopyOf(image)
-      const pixels = pixelsOf(small ?? image)
+      const pixels = readPixels(small ?? image)
       // A browser draws as much of a damaged file as it can read, and Chrome's decode() calls that a success. Only the
       // copy of such a file fails. The copy of an SVG without a size fails too.
       const isDamaged = small === null && !this.name.endsWith('.svg')
-      this.isBroken = image.naturalWidth === 0 || (isDamaged && inkShare(pixels) < LEAST_SHARE)
+      const isMissing = isDamaged && (pixels === null || inkShare(pixels) < LEAST_SHARE)
+      this.isBroken = image.naturalWidth === 0 || isMissing
       this.width = image.naturalWidth || 300
       this.height = image.naturalHeight || 150
-      this.ground = groundOf(pixels)
-      this.glow = glowOf(pixels)
+      this.ground = pixels ? groundOf(pixels) : LIGHT_GROUND
+      this.glow = pixels && glowOf(pixels)
       this.image = image
     } catch {
       this.isBroken = true
@@ -63,6 +85,11 @@ export function pictureAt(src) {
 
 export function drawsPictures(user) {
   users.add(user)
+}
+
+/** A picture can have been broken for a moment, as on a lost connection. */
+export function tryBrokenAgain() {
+  for (const file of files.values()) if (file.isBroken) file.again()
 }
 
 /** Lets go of each picture that only `user` drew. */

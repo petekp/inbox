@@ -83,18 +83,20 @@ export class PictureStack {
   #show(card, src) {
     if (card.src === src) return
     card.src = src
-    pictureAt(src)?.settled(file => {
+    const draw = file => {
       if (card.src !== src) return
       const clip = card.view.firstElementChild
       const isFirst = clip.childElementCount === 0
       if (file.isBroken) {
         clip.innerHTML = BROKEN
+        file.triedAgain(draw)
         return
       }
       const art = viewOf(file)
       clip.replaceChildren(art)
       if (isFirst) art.animate({ opacity: [0, 1] }, { duration: isReduced() ? 0 : 180, easing: 'ease-out' })
-    })
+    }
+    pictureAt(src)?.settled(draw)
   }
 
   #listen(open) {

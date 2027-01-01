@@ -79,8 +79,6 @@ export function landOk(on, x, y) {
     .finished.then(() => mark.remove())
 }
 
-const MARKS = { ok: ', OK', comment: ', commented', changed: ', changed since you answered' }
-
 /** One thin segment for each point along the top, which turns as the pages do. */
 export class Segments {
   constructor(view) {
@@ -107,10 +105,7 @@ export class Segments {
   say(points, i) {
     if (!points[i]) return
     this.view.setAttribute('aria-valuenow', String(i + 1))
-    this.view.setAttribute(
-      'aria-valuetext',
-      `${i + 1} of ${points.length}, ${points[i].name}${MARKS[points[i].mark] ?? ''}`,
-    )
+    this.view.setAttribute('aria-valuetext', `${i + 1} of ${points.length}, ${points[i].name}${points[i].said}`)
   }
 
   /** The point whose segment is at `x` on the screen. */
