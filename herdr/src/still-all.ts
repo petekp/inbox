@@ -1,4 +1,5 @@
 import type { SessionKey } from '../../core/domain/session-tree'
+import { unreadableOf } from '../../core/remote/unreadable'
 import { SUBJECT_MARKS } from '../../core/view/help'
 import { projectsPage, type Project } from '../../core/view/projects-page'
 import type { ShownOrder } from '../../core/view/scoped-cards'
@@ -16,7 +17,7 @@ import {
 } from '../../core/view/still-page'
 import { button, type Block, type Button } from './blocks'
 import { bannerBlocks, type PageBanner } from './draw-scoped-tree'
-import { withEnded } from './notice-banner'
+import { withEnded, type NoticedSession } from './notice-banner'
 import type { RowSession } from './row-inputs'
 
 /** The button that brings what waits onto All. */
@@ -70,11 +71,12 @@ type ArrangedPage = {
 
 const NONE: ReadonlySet<string> = new Set()
 
-/** Whether the look reads the session and its agent takes presses. */
-function isWorking(session: RowSession | undefined): boolean {
-  if (session === undefined || session.ended) return false
+function noticedState(session: RowSession | undefined): NoticedSession {
+  if (session === undefined || session.ended) return 'quiet'
   const { read, unreachable } = session.held
-  return unreachable === null && read?.is === 'read' && !read.isNotTakingPresses
+  if (unreachable !== null || unreadableOf(read) !== null) return 'faulty'
+  if (read?.is !== 'read') return 'quiet'
+  return read.isNotTakingPresses ? 'faulty' : 'working'
 }
 
 /** The steps a row offers, which its open form lists. */
@@ -178,7 +180,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     projects: withLiveMarks(projects, now),
     order,
     still: { ...still, view, drawnFrom },
-    banners: withEnded(still.banners, liveBanners, key => isWorking(lookup(key))),
+    banners: withEnded(still.banners, liveBanners, key => noticedState(lookup(key))),
     newRows: newRows
       ? {
           firstId: newRows.firstId,

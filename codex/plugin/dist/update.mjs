@@ -10351,8 +10351,9 @@ function repliedChoices(lastActions, now, rows) {
   return /* @__PURE__ */ new Set([...[...rows].filter(isChoiceId), ...replied]);
 }
 function cancelEndsAt({ at: at2, delivery }) {
+  const heldUntil = delivery?.state === "held" ? delivery.until : void 0;
   const leftAt = delivery && "sentAt" in delivery ? delivery.sentAt : void 0;
-  return Math.max(at2 + SETTLED_MS, leftAt ?? at2);
+  return Math.max(at2 + SETTLED_MS, heldUntil ?? at2, leftAt ?? at2);
 }
 function choiceReply(id, { lastActions, sent }, holds, now) {
   const last = lastActions[id];
@@ -10369,7 +10370,8 @@ function choiceReply(id, { lastActions, sent }, holds, now) {
   const canCancel = last.delivery?.state === "held" && (last.delivery.waitsForMessage || now < last.delivery.until);
   if (canCancel) return { key: cancelReply(id), result: { text: text3, tone: "muted" } };
   const endsAt = cancelEndsAt(last);
-  const keepsKeySpace = now < endsAt || isHeldUnderHand(endsAt, now, holds);
+  const isStillHeld = last.delivery?.state === "held";
+  const keepsKeySpace = isStillHeld || now < endsAt || isHeldUnderHand(endsAt, now, holds);
   return { key: null, result: { text: text3, tone: "muted" }, ...keepsKeySpace && { keepsKeySpace } };
 }
 

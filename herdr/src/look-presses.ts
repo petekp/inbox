@@ -26,6 +26,8 @@ type PressedPage = {
   entry: CachedSession | null
   readonly ui: Pick<UiState, 'listInput'>
   outTimer: Timer | null
+  /** The next step of the lines `fadeLines` takes away. */
+  fadeTimer: Timer | null
   isCurrent(): boolean
   /** Gives the controller how its presses ended, and draws. */
   hearPresses(cx: LookContext): void
@@ -124,12 +126,17 @@ export function sendPress(
   })
 }
 
-/** Draws each step of the tint of opens that ran with no host to tell, and takes each line away once its time ends. */
-function fadeLines(page: Pick<PressedPage, 'ui'>, queue: PressQueue, cx: LookContext): void {
+/**
+ * Draws each step of the tint of opens that ran with no host to tell, and takes each line away once its time ends. While
+ * only a pointer that rests on the note keeps a line it sets no timer, so it runs again as the pointer or the page leaves.
+ */
+export function fadeLines(page: Pick<PressedPage, 'ui' | 'fadeTimer'>, queue: PressQueue, cx: LookContext): void {
+  page.fadeTimer?.cancel()
+  page.fadeTimer = null
   const endsAt = queue.fadesAt(page.ui.listInput)
   if (endsAt === null) return
   const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt)
-  cx.timer.after(Math.max(0, at - Date.now()), cx => {
+  page.fadeTimer = cx.timer.after(Math.max(0, at - Date.now()), cx => {
     queue.fade(page.ui.listInput)
     cx.notify()
     fadeLines(page, queue, cx)

@@ -7,16 +7,25 @@ import type { PressFile } from '../../core/remote/herdr-press-file'
 import type { LastPress } from '../../core/remote/herdr-read'
 import { pressOn } from '../../core/runtime/session-presses'
 import { withLasts } from '../../core/view/pressed'
-import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { NEXT_FRAME_MS } from '../src/block-glide'
 import type { Block, RowBlock } from '../src/blocks'
 import { GIVE_UP_MS } from '../src/out'
-import { toAll, writtenPresses } from './agents'
+import { LEAD, fileOf, goTo, pathOf, terminalOf, toAll, writtenPresses } from './agents'
 import { NOW } from './fixtures'
 import { framesOf } from './frames'
 import type { Step } from './frames'
-import { allOf, hostTasks, openPanel, takenFiles, typeIn, writtenFiles } from './gpui-stand-in'
+import {
+  allOf,
+  hostTasks,
+  openPanel,
+  sessionFiles,
+  setExtraTerminals,
+  takenFiles,
+  typeIn,
+  writtenFiles,
+} from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { openOn } from './stopped-draws'
 
@@ -239,17 +248,18 @@ test('an Undo its host refuses takes its row back to its settled form, with why 
   })
 })
 
-test('an open the look ran while its host takes no presses shows how it went, then fades on its own', async () => {
+async function openedWithNoHost() {
   const panel = await openPanel()
   await panel.settle()
   await panel.publish(readOf(panel).session, { isNotTakingPresses: true })
-  const fades: ((cx: unknown) => void)[] = []
+  let timers: { isCanceled: boolean; fn: (cx: unknown) => void }[] = []
   const { timer } = panel.cx
   const { after } = timer
   timer.after = (ms: number, fn: (cx: unknown) => void) => {
     if (ms === 0) return after(ms, fn as never)
-    if (ms > 0) fades.push(fn)
-    return { cancel() {}, is_done: () => false }
+    const set = { isCanceled: false, fn }
+    if (ms > 0) timers.push(set)
+    return { cancel: () => void (set.isCanceled = true), is_done: () => false }
   }
   panel.click(
     found(
@@ -258,15 +268,50 @@ test('an open the look ran while its host takes no presses shows how it went, th
     ),
   )
   await panel.settle()
+  const runTimers = () => {
+    const due = timers.filter(t => !t.isCanceled)
+    timers = []
+    for (const t of due) t.fn(panel.cx)
+  }
   const openLine = () => allOf(panel.paint()).some(n => n.text?.startsWith('✓ Opened ') === true)
+  return { panel, openLine, runTimers }
+}
+
+test('an open the look ran while its host takes no presses shows how it went, then fades on its own', async () => {
+  const { panel, openLine, runTimers } = await openedWithNoHost()
   expect(openLine()).toBe(true)
   later(SETTLED_MS)
-  for (const fade of fades.splice(0)) fade(panel.cx)
+  runTimers()
   expect(panel.panel.page.queue.lines).toEqual({})
   panel.paint()
   later(SETTLED_MS)
   expect(openLine()).toBe(false)
 })
+
+const LEAVING = {
+  pointer: async (panel: Panel) => panel.run([{ type: 'note-pointer', isOnNote: false }]),
+  person: async (panel: Panel) => {
+    sessionFiles.set(pathOf(LEAD), fileOf(LEAD, clock))
+    setExtraTerminals([terminalOf(LEAD)])
+    await goTo(panel, LEAD)
+  },
+}
+
+for (const who of ['pointer', 'person'] as const)
+  test(`a line a pointer on the note kept past its time goes once the ${who} leaves`, async () => {
+    const { panel, runTimers } = await openedWithNoHost()
+    const { queue } = panel.panel.page
+    panel.run([{ type: 'note-pointer', isOnNote: true }])
+    later(SETTLED_MS)
+    runTimers()
+    later(SETTLED_MS)
+    runTimers()
+    expect(Object.keys(queue.lines)).toHaveLength(1)
+    await LEAVING[who](panel)
+    later(FOLD_QUIET_MS)
+    runTimers()
+    expect(queue.lines).toEqual({})
+  })
 
 const DRAWS_TO_ANSWER = 12
 

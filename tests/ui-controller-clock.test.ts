@@ -75,9 +75,11 @@ test('a press’s error stays while the pointer rests on the note since before i
   const over = { ...failed.ui, listInput: { since: T0, last: T0 + 800, isOnNote: true as const } }
   const late = T0 + SETTLED_MS + 4_000
   expect(rowErrorOf(over, 'i1', late)).toBe('Not sent.')
-  expect(readWakeAt(over, viewOf(S, over, late), late)).toBe(late + FOLD_QUIET_MS)
+  expect(readWakeAt(over, viewOf(S, over, T0 + 900), T0 + 900)).toBe(T0 + SETTLED_MS)
+  expect(readWakeAt(over, viewOf(S, over, late), late)).toBeNull()
 
   const off = { ...over, listInput: withPointerOnNote(over.listInput, false, late) }
+  expect(readWakeAt(off, viewOf(S, off, late), late)).toBe(late + FOLD_QUIET_MS)
   expect(rowErrorOf(off, 'i1', late + FOLD_QUIET_MS - 1)).toBe('Not sent.')
   expect(rowErrorOf(off, 'i1', late + FOLD_QUIET_MS)).toBeNull()
 })

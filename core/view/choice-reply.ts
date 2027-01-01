@@ -62,11 +62,15 @@ export function repliedChoices(
   return new Set([...[...rows].filter(isChoiceId), ...replied])
 }
 
-/** When Cancel's time on the reply `last` ends, or when the reply left if that is later. */
+/**
+ * When Cancel's time on the reply `last` ends, or when the reply left if that is later. A host can hold a reply for
+ * longer than `SETTLED_MS`.
+ */
 export function cancelEndsAt({ at, delivery }: LastAction): number {
+  const heldUntil = delivery?.state === 'held' ? delivery.until : undefined
   const leftAt = delivery && 'sentAt' in delivery ? delivery.sentAt : undefined
 
-  return Math.max(at + SETTLED_MS, leftAt ?? at)
+  return Math.max(at + SETTLED_MS, heldUntil ?? at, leftAt ?? at)
 }
 
 export function choiceReply(
@@ -89,7 +93,9 @@ export function choiceReply(
   const canCancel = last.delivery?.state === 'held' && (last.delivery.waitsForMessage || now < last.delivery.until)
   if (canCancel) return { key: cancelReply(id), result: { text, tone: 'muted' } }
   const endsAt = cancelEndsAt(last)
-  const keepsKeySpace = now < endsAt || isHeldUnderHand(endsAt, now, holds)
+  // Its host has yet to send it, mark it as waiting or say why it failed, and the last two bring a button back.
+  const isStillHeld = last.delivery?.state === 'held'
+  const keepsKeySpace = isStillHeld || now < endsAt || isHeldUnderHand(endsAt, now, holds)
 
   return { key: null, result: { text, tone: 'muted' }, ...(keepsKeySpace && { keepsKeySpace }) }
 }
