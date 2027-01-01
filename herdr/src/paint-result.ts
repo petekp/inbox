@@ -10,6 +10,8 @@ import { BUTTON_H, CONTROL_GAP, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import type { ResultBlock } from './result-block'
 
+const OUTLINE_PT = 1
+
 /** The button over the picture, in a ring of the page's own color, which shows its edge on any picture. */
 const cornerButtonEl = ({ buttons: [open] }: ResultBlock, p: Paint, isInert: boolean): Element =>
   div()
@@ -22,11 +24,14 @@ const cornerButtonEl = ({ buttons: [open] }: ResultBlock, p: Paint, isInert: boo
     .bg(p.t.background)
     .child(buttonEl(open, p, isInert, false, p.t.background))
 
-/** The whole picture in its own shape, which takes the press. Its box has the size it will fill before its copy is there. */
+/**
+ * The whole picture in its own shape, inside its box's outline, which takes the press. Its box has the size it will fill
+ * before its copy is there.
+ */
 function pictureEl(b: ResultBlock, drawn: NonNullable<ResultBlock['picture']>, p: Paint, isInert: boolean): Element {
   const { t } = p
   const [open] = b.buttons
-  const { box, picture } = resultPictureFit(drawn, p.rowTextRoom)
+  const { box, picture } = resultPictureFit(drawn, p.rowTextRoom - 2 * OUTLINE_PT)
   const canPress = !isInert && !open.isOut
   const fillsBox = picture.width >= box.width && picture.height >= box.height
   const art = div()
@@ -41,7 +46,7 @@ function pictureEl(b: ResultBlock, drawn: NonNullable<ResultBlock['picture']>, p
         : [
             image(drawn.copy)
               .size_full()
-              .rounded(fillsBox ? RESULT_PICTURE_RADIUS_PT : 0),
+              .rounded(fillsBox ? RESULT_PICTURE_RADIUS_PT - OUTLINE_PT : 0),
           ],
     )
 
@@ -49,8 +54,8 @@ function pictureEl(b: ResultBlock, drawn: NonNullable<ResultBlock['picture']>, p
     .id(`result ${b.id}`)
     .relative()
     .flex_none()
-    .w(box.width)
-    .h(box.height)
+    .w(box.width + 2 * OUTLINE_PT)
+    .h(box.height + 2 * OUTLINE_PT)
     .overflow_hidden()
     .rounded(RESULT_PICTURE_RADIUS_PT)
     .border_1()

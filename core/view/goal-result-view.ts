@@ -105,7 +105,8 @@ type Size = { width: number; height: number }
  */
 export function resultPictureFit({ width, height }: Size, room: number): { box: Size; picture: Size } {
   const scale = Math.min(1, room / width, RESULT_PICTURE_MAX_HEIGHT_PT / height)
-  const picture = { width: Math.round(width * scale), height: Math.round(height * scale) }
+  const drawnWidth = Math.round(width * scale)
+  const picture = { width: drawnWidth, height: (drawnWidth * height) / width }
 
   return {
     box: {
