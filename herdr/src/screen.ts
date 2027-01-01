@@ -157,7 +157,12 @@ export const undrawableReadView = (
     },
     machine === null
       ? null
-      : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies },
+      : {
+          name: machine,
+          projectFolder: read.projectFolder,
+          recordsLookCopies: read.recordsLookCopies,
+          canOpenFiles: true,
+        },
     read.published,
   )
 

@@ -7,8 +7,8 @@ export type FoldProps = {
   textAt: number
   label: string
   isUnfolded: boolean
-  /** The fold's chevron, from `foldGlyph`. */
-  chevron: string
+  /** The fold's chevron, from `foldGlyph`, or null for a line drawn with none. */
+  chevron: string | null
   /** Lines of padding above the text, and under it. */
   padY: number
   padBelow: number
@@ -29,6 +29,10 @@ export type FoldProps = {
 /** A no-break space, so a chevron never wraps onto a line of its own. */
 const NO_BREAK = '\u00a0'
 
+/** What a fold's line says: its label, then its chevron if it has one. */
+export const foldText = (label: string, chevron: string | null): string =>
+  chevron === null ? label : `${label}${NO_BREAK}${chevron}`
+
 /** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
 type State = { hover: boolean; isDown: boolean; isAll: boolean }
 
@@ -47,7 +51,7 @@ export function foldTree(
   const label = Text({
     ...(color ? { color } : {}),
     wrap: 'wrap',
-    children: `${props.label}${NO_BREAK}${props.chevron}`,
+    children: foldText(props.label, props.chevron),
   })
 
   return Box({

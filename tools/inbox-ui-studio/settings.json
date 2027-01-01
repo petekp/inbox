@@ -159,7 +159,10 @@
     "omp": ["MARKED_TITLE_CELLS"]
   },
   "hooks/pane/desktop-metrics.ts": {
-    "desktop": ["DESKTOP_CHARS_PER_CELL", "DESKTOP_WIDEST_CHAR_PT"]
+    "desktop": ["DESKTOP_CHARS_PER_CELL"]
+  },
+  "core/view/text-width.ts": {
+    "desktop codex herdr": ["WIDEST_CHAR_PT"]
   },
   "hooks/pane/desktop-svg.ts": {
     "desktop": [

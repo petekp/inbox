@@ -7,12 +7,13 @@ import { applyStatus } from '../core/domain/status-ops'
 import { rowVersion } from '../core/domain/preconditions'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import type { SendOutcome } from '../core/runtime/session-presses'
-import { noteShown } from '../core/runtime/session-presence'
+import { choicesListed, noteShown } from '../core/runtime/session-presence'
 import { pruned } from '../core/runtime/session-presses'
 import { isPrPress } from '../core/view/pr-press'
 import { lastActionKey, sessionView, type SessionView } from '../core/view/session-view'
 import { stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
-import { isNoteOpen, type NoteChoice } from '../core/view/steps-note'
+import type { StepsPage } from '../core/view/steps-left'
+import { isDecidedOpen } from '../core/view/decided-line'
 import { NO_HOLDS, SETTLED_MS, type Holds } from '../core/view/timing'
 import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
 import type { UiState } from '../core/view/ui-controller-types'
@@ -46,11 +47,14 @@ async function away(answer: SendOutcome = ACCEPTED, change: (s: Session) => Sess
   if (!choice || !other) throw new Error('the session has no two choices')
   const id = choiceId(choice)
   const view = async (holds: Holds = NO_HOLDS) => sessionView(await host.read(), clock.now, SETTLED_MS, holds)
-  const reply = async () => (await view()).steps.note?.decided.find(c => c.id === id)?.reply
+  const reply = async () => (await view()).steps.decided?.choices.find(c => c.id === id)?.reply
   const look = async () => {
     const startedAt = clock.now
     clock.now += SETTLED_MS + LOOK_MIN_MS + 1
-    await host.update(async s => noteShown(s, startedAt, clock.now))
+    await host.update(async s => {
+      const ids = (s.ledger.overview?.decided ?? []).map(choiceId)
+      return noteShown(choicesListed(s, ids), startedAt, clock.now)
+    })
   }
   const decide = (line: string) =>
     host.update(async s => {
@@ -69,19 +73,14 @@ async function away(answer: SendOutcome = ACCEPTED, change: (s: Session) => Sess
 
 function readBefore(s: Session): Session {
   const { back } = s.presence
-  const { overview } = s.ledger
-  if (!back || !overview) throw new Error('the session has no absence')
+  if (!back) throw new Error('the session has no absence')
 
-  return {
-    ...s,
-    presence: { ...s.presence, back: { ...back, read: { at: NOW - 1 } } },
-    ledger: { ...s.ledger, overview: { ...overview, decidedSeenAt: NOW - 1 } },
-  }
+  return { ...s, presence: { ...s.presence, back: { ...back, read: { at: NOW - 1 } } } }
 }
 
 const withNoAbsence = (s: Session): Session => ({ ...s, presence: { ...s.presence, back: null } })
 const holding = (...ids: string[]): Holds => ({ ...NO_HOLDS, replies: Object.fromEntries(ids.map(id => [id, NOW])) })
-const textsOf = (view: SessionView) => view.steps.note?.decided.map(c => c.text) ?? []
+const textsOf = (view: SessionView) => view.steps.decided?.choices.map(c => c.text) ?? []
 
 test('a reply to a choice the agent made alone waits for Cancel, then goes out with the choice in it, and its line says what was sent', async () => {
   const { host, delivered, choice, id, reply, settle } = await away()
@@ -114,7 +113,7 @@ test('a reply to a choice draws Cancel in its place from the press on, and press
     lastBefore: lastActionKey(await view(), id),
   } as const
   const drawn = async () =>
-    withUnshownReplies(await view(), { 1: out }).steps.note?.decided.find(c => c.id === id)?.reply
+    withUnshownReplies(await view(), { 1: out }).steps.decided?.choices.find(c => c.id === id)?.reply
   expect(await drawn()).toMatchObject({ key: { label: 'Cancel', isOut: true }, result: { text: SENDING } })
 
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
@@ -128,11 +127,13 @@ test('a choice keeps the selection after the reply to it went out', async () => 
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
   await settle()
   const targets = stepsKeyRows(await view(), () => false, true)
+  const selected = stepsSelected(targets, id)
 
-  expect(stepsSelected(targets, id)).toEqual({ id, keys: [] })
+  expect(selected?.id).toBe(id)
+  expect(selected?.keys.map(k => k.press.action)).toEqual(['toggle-fold'])
 })
 
-test('a press on another row under a look that showed the choices and a sent reply leaves no note of them', async () => {
+test('a press on another row under a look that showed the choices and a sent reply leaves no line of them', async () => {
   const { host, clock, id, view, settle } = await away()
   const startedAt = clock.now
   await host.update(async s => {
@@ -141,6 +142,7 @@ test('a press on another row under a look that showed the choices and a sent rep
     const open = { ...overview, look: { startedAt, shown: {} } }
     return { ...s, ledger: { ...s.ledger, overview: open }, presence: { ...s.presence, lastHere: { at: startedAt } } }
   })
+  await host.update(async s => choicesListed(s, (s.ledger.overview?.decided ?? []).map(choiceId)))
   const row = (await host.read()).ledger.items[0]
   if (!row) throw new Error('the session has no row to press')
   expect(textsOf(await view())).toHaveLength(2)
@@ -149,7 +151,7 @@ test('a press on another row under a look that showed the choices and a sent rep
   await settle()
   clock.now += SETTLED_MS + LOOK_MIN_MS
   await press(host, { action: 'done', id: row.id }, false, NO_HOLDS)
-  expect((await view()).steps.note).toBeNull()
+  expect((await view()).steps.decided).toBeNull()
 })
 
 test('Cancel takes back a reply to a choice, and the choice offers Change this again', async () => {
@@ -196,18 +198,20 @@ test('a choice the person has seen leaves once they looked at the result of thei
   expect(stepsSelected(targets, id)?.id).toBe(choiceId(other))
 })
 
-test('a reply to one choice leaves the rest of a note the person has read as it was', async () => {
+test('a reply to one choice holds the line and that choice open, and leaves the other choice and the note as they were', async () => {
   const { host, id, view } = await away(ACCEPTED, readBefore)
-  const read = (await view()).steps.note
-  expect(read).toMatchObject({ isOpenAtFirst: false })
-  expect(read?.decided).toHaveLength(2)
+  const shut = (await view()).steps
+  expect(shut.decided).toMatchObject({ isOpenAtFirst: false })
+  expect(shut.decided?.choices.map(c => c.isOpenAtFirst)).toEqual([false, false])
 
-  const typing = (await view(holding(id))).steps.note
+  const typing = (await view(holding(id))).steps
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
-  const sending = (await view()).steps.note
-  for (const note of [typing, sending]) {
-    expect(note).toMatchObject({ title: read?.title, sentences: read?.sentences, isOpenAtFirst: true })
-    expect(note?.decided.map(c => c.id)).toEqual(read?.decided.map(c => c.id))
+  const sending = (await view()).steps
+  for (const { decided, note } of [typing, sending]) {
+    expect(decided).toMatchObject({ text: shut.decided?.text, isOpenAtFirst: true })
+    expect(decided?.choices.map(c => c.id)).toEqual(shut.decided?.choices.map(c => c.id))
+    expect(decided?.choices.flatMap(c => (c.isOpenAtFirst ? [c.id] : []))).toEqual([id])
+    expect(note).toEqual(shut.note)
   }
 })
 
@@ -215,7 +219,7 @@ test('words typed on a choice stay on the page once the choice counts as seen', 
   const { choice, id, view, look } = await away(ACCEPTED, withNoAbsence)
   await look()
   expect(textsOf(await view())).toEqual([])
-  expect(textsOf(await view(holding(id)))).toEqual([`${choice.what}.`])
+  expect(textsOf(await view(holding(id)))).toEqual([choice.what])
 })
 
 test('a choice that turns around one the person is replying to shows beside it', async () => {
@@ -223,8 +227,8 @@ test('a choice that turns around one the person is replying to shows beside it',
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
   await decide('DECIDED: Glances stay out of photos')
   const sending = await view()
-  expect(textsOf(sending)).toEqual(expect.arrayContaining(['Glances stay out of photos.', `${choice.what}.`]))
-  expect(sending.steps.note?.decided.find(c => c.id === id)?.reply.result?.text).toBe('Sending: Keep the photos')
+  expect(textsOf(sending)).toEqual(expect.arrayContaining(['Glances stay out of photos', choice.what]))
+  expect(sending.steps.decided?.choices.find(c => c.id === id)?.reply.result?.text).toBe('Sending: Keep the photos')
 
   await settle()
   await look()
@@ -238,10 +242,10 @@ test('a choice kept for an unsent reply, and turned around since, lets newer cho
   await decide('DECIDED: Glances stay out of photos')
   clock.now += 1
   await decide('DECIDED: The colour is blue')
-  expect(textsOf(await view())).toContain('The colour is blue.')
+  expect(textsOf(await view())).toContain('The colour is blue')
 
   await look()
-  expect(textsOf(await view())).toEqual([`${choice.what}.`])
+  expect(textsOf(await view())).toEqual([choice.what])
 })
 
 test('emptying the field takes back a reply that failed, and the choice leaves after the next look', async () => {
@@ -288,46 +292,41 @@ test('newer choices never push out one whose field is open', async () => {
   const { host, choice, id, view, decide } = await away(ACCEPTED, withNoAbsence)
   await host.update(async s => ({ ...s, heldRows: [id] }))
   for (let n = 0; n < DECIDED_SAVED; n++) await decide(`DECIDED: Choice${n} kept`)
-  expect(textsOf(await view(holding(id)))).toContain(`${choice.what}.`)
+  expect(textsOf(await view(holding(id)))).toContain(choice.what)
 
   await host.update(async s => ({ ...s, heldRows: [] }))
   await decide('DECIDED: The last one')
   expect((await host.read()).ledger.overview?.decided).toHaveLength(DECIDED_SAVED)
 })
 
-test('folding the note closes the field on its choice and keeps the words', async () => {
+test('folding the line closes the field on its choice and keeps the words', async () => {
   const { host, id } = await away(ACCEPTED, readBefore)
   const s = await host.read()
-  const noteOf = (ui: UiState) => {
-    const { note } = viewOf(s, ui, NOW).steps
-    if (!note) throw new Error('the page has no note')
+  const lineOf = (ui: UiState) => {
+    const line = viewOf(s, ui, NOW).steps.decided
+    if (!line) throw new Error('the page has no choices')
 
-    return { note, isOpen: isNoteOpen(note, foldId => ui.statusUnfolded.includes(foldId)) }
+    return { line, isOpen: isDecidedOpen(line, foldId => ui.statusUnfolded.includes(foldId)) }
   }
   const { ui: opened } = openOn(s, NOW, 'overview')
-  const unfolded = send(opened, s, { type: 'status-fold', id: noteOf(opened).note.foldId, isOpen: true }, NOW).ui
-  const typing = send(unfolded, s, { type: 'open-field', id }, NOW + 1).ui
+  const typing = send(opened, s, { type: 'open-field', id }, NOW + 1).ui
   const drafted = send(typing, s, { type: 'edit-draft', id, text: 'Keep' }, NOW + 2).ui
   expect(drafted.typing).toBe(id)
-  expect(noteOf(drafted).isOpen).toBe(true)
+  expect(lineOf(drafted).isOpen).toBe(true)
 
-  const folded = send(drafted, s, { type: 'status-fold', id: noteOf(drafted).note.foldId, isOpen: true }, NOW + 3).ui
+  const folded = send(drafted, s, { type: 'status-fold', id: lineOf(drafted).line.foldId, isOpen: null }, NOW + 3).ui
   expect(folded.typing).toBeNull()
   expect(folded.drafts[id]?.text).toBe('Keep')
-  expect(noteOf(folded).isOpen).toBe(false)
-  expect(noteOf({ ...folded, drafts: {} }).isOpen).toBe(false)
+  expect(lineOf(folded).isOpen).toBe(false)
+  expect(lineOf({ ...folded, drafts: {} }).isOpen).toBe(false)
 })
 
-test('a choice from a server that sends no reply with it draws with none', async () => {
+test('a page from a server that sends no line of choices draws with none', async () => {
   const { view } = await away()
   const { steps, ...rest } = await view()
-  if (!steps.note) throw new Error('the page has no note')
-  const decided = steps.note.decided.map(({ reply: _reply, ...c }) => c as NoteChoice)
-  const older = { ...rest, steps: { ...steps, note: { ...steps.note, decided } } }
+  const { decided: _, ...older } = steps
 
-  expect(withUnshownReplies(older, {}).steps.note?.decided.map(c => c.reply)).toEqual(
-    decided.map(() => ({ key: null, result: null })),
-  )
+  expect(withUnshownReplies({ ...rest, steps: older as StepsPage }, {}).steps.decided).toBeNull()
 })
 
 test('a question about a choice goes out as a question', async () => {

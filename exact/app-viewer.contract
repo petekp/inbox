@@ -1,8 +1,17 @@
-use isMeasured, isReadable, settledRows, statusSampleVersion, ViewerAck from "./model.contract"
+use idsKey, isMeasured, isReadable, settledRows, statusSampleVersion, ViewerAck from "./model.contract"
+
+// A choice whose own line shows in the open list, since when it has.
+shape ChoiceSight
+  id: string
+  since: number
+
+// As `LOOK_MIN_MS` in `core/domain/status-children.ts`.
+fn listedAfterMs(): number = 5000
 
 members App
   state visibleStatus: string[] = []
   state statusSample = ""
+  state choiceSights: ChoiceSight[] = []
   derive statusSampleKey = statusSampleVersion(inbox, selectedSession, listRoute)
   state interaction = 0
   state recentInput = false
@@ -26,8 +35,16 @@ members App
     after(500, sampleStatus, wait=scrollend)
   task statusMoved when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown and interaction > 0 key=`${interaction}:${viewport.width}`
     after(500, sampleStatus, wait=scrollend)
+  derive isStatusInView = nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown
+  derive unlistedChoices = choiceSights.map(s => s.id).filter(id => not visibleStatus.includes(id))
+  task choicesListed when isStatusInView and unlistedChoices.length > 0 key=idsKey(unlistedChoices)
+    after(5050, sampleStatus)
+  task choicesUnseen when not isStatusInView and choiceSights.length > 0
+    after(1, dropChoiceSights)
+  action dropChoiceSights
+    choiceSights = []
   derive hasPrDue = inbox.prLines.filter(line => line.controls.filter(c => c.command == "undo").length > 0).length > 0
-  derive hasRowDue = matchingInbox and (hasPrDue or settledRows(inbox).length > 0)
+  derive hasRowDue = matchingInbox and (hasPrDue or settledRows(inbox).length > 0 or inbox.statusDecided.id != "")
   state pointedAt = 0
   // The pointer reports each step of a move, so one count stands for the next 400 ms. It counts only while a row waits to
   // leave the list, since each count sends the helper a heartbeat.
@@ -60,4 +77,9 @@ members App
     let first = max(list.y, clear.y)
     let last = min(list.y + list.height, clear.y + clear.height)
     let canRead = isMeasured(list) and isMeasured(clear) and isMeasured(rows)
-    visibleStatus = canRead ? inbox.statusRows.filter(s => isReadable(frame(`content-${listRoute}-status-${s.id}`), rows, first, last)).map(s => s.seen).flat() : []
+    let now = performanceNow()
+    let seen = canRead ? inbox.statusRows.filter(s => isReadable(frame(`content-${listRoute}-status-${s.id}`), rows, first, last)).map(s => s.seen).flat() : []
+    let listed = canRead and inbox.statusDecided.isOpen ? inbox.statusDecided.choices.map(c => c.id).filter(id => isReadable(frame(`content-${listRoute}-status-${id}`), rows, first, last)) : []
+    let sights = listed.map(id => match first(choiceSights.filter(s => s.id == id)) { case some(s) => s, case none => ChoiceSight(id=id, since=now) })
+    choiceSights = sights
+    visibleStatus = seen.concat(sights.filter(s => now - s.since >= listedAfterMs()).map(s => s.id))

@@ -1,17 +1,10 @@
 import { randomBytes } from 'node:crypto'
 import { basename } from 'node:path'
 import type { HostBinding } from './binding'
-import { comparisonIn, comparisonPage, type Comparison } from './comparison-page'
-import { besidePath, namedFiles } from './named-files'
-import {
-  besideType,
-  isPicture,
-  kindOf,
-  pageText,
-  readAgentFile,
-  TooLargeError,
-  type PreviewKind,
-} from './preview-files'
+import { comparisonIn, type Comparison } from '../../core/domain/comparison'
+import { besidePath, besideType, isPicture, namedFiles } from '../../core/domain/page-files'
+import { comparisonPage } from './comparison-page'
+import { kindOf, pageText, readAgentFile, TooLargeError, type PreviewKind } from './preview-files'
 import { endsAfter } from './time-limit'
 
 const MB = 1024 * 1024
@@ -119,7 +112,7 @@ async function readPreview(
   const isOptionPage = source.optionPreviews !== null
   const text = kind === 'page' ? pageText(bytes) : ''
   const content = new Blob([kind === 'page' ? text : new Uint8Array(bytes)])
-  const comparison = kind === 'page' ? comparisonIn(bytes) : null
+  const comparison = kind === 'page' ? comparisonIn(bytes.toString('utf8')) : null
   const { names, hasMore } = namedFiles(comparison === null ? text : '')
   const preview: Preview = {
     ...{ token, name, kind, content, isInApp, isPaired, parent, source, isOwnFolder, folder },

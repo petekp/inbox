@@ -4,8 +4,7 @@ import { resumeOf } from '../../core/view/banners'
 import type { PrLine } from '../../core/view/pr-line'
 import { prParts } from '../../core/view/pr-line-parts'
 import { leastNameRoom } from '../../core/view/steps-owner'
-import { CHOICE_FIELD } from '../../core/view/choice-reply'
-import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
+import { deliveryLabel } from '../../core/view/rows'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import type { StatusRow } from '../../core/view/status-page'
 import { goalEditOf } from '../../core/view/status-keys'
@@ -13,11 +12,12 @@ import { CONTINUE_KEYS_ID, looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsPage } from '../../core/view/steps-left'
 import type { StepsFold } from '../../core/view/steps-other'
 import { isNoteOpen } from '../../core/view/steps-note'
-import type { NoteChoice, StepsNote } from '../../core/view/steps-note'
+import type { StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
-import { faceLines, feedbackPaint, paintMark } from './panel-draw'
+import { decidedEntries } from './panel-decided'
+import { faceLines, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { goalEntries } from './panel-goal'
 import type { Entry } from './panel-lines'
@@ -32,10 +32,9 @@ import {
   partHeading,
   withTree,
 } from './panel-page'
-import { statusFieldLines } from './panel-status-field'
 import { suggestedEntries } from './panel-suggested'
 import { numberCell, numberCells, otherPrsLines, prPartLines, withEnd } from './panel-pr-line'
-import { indented, indentedWithReason, pageText, visibleLength } from './panel-text'
+import { indented, pageText, visibleLength } from './panel-text'
 import type { PanelScreen, PanelUi } from './panel'
 
 const BLANK: Entry = { kind: 'note', text: '' }
@@ -55,7 +54,10 @@ const prEntry = (
   seen: string[] = [],
 ): Entry => ({ kind: 'page', ids: [...(id === null ? [] : [id]), ...prs.map(pr => pr.id)], seen, draw })
 
-/** The Status page's lines in the shared order: the goal, the summary and note, the steps, then what else there is. */
+/**
+ * The Status page's lines in the shared order: the goal, the summary, the line of choices, the note, the steps, then what
+ * else there is.
+ */
 export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   const { steps: page, statusPage } = screen.view
   const seen = seenByLine(page)
@@ -90,7 +92,8 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
     ...suggested,
     ...goal,
     ...summaryEntries(screen, ui),
-    ...(page.note === null ? [] : [BLANK, ...noteEntries(page.note, isNoteOpen(page.note, isUnfolded), headingsAt)]),
+    ...(page.decided === null ? [] : [BLANK, ...decidedEntries(page.decided, headingsAt, isUnfolded)]),
+    ...(page.note === null ? [] : [BLANK, noteEntry(page.note, isNoteOpen(page.note, isUnfolded), headingsAt)]),
     ...steps,
     ...done,
     ...(page.needsYou === null
@@ -125,7 +128,7 @@ const gapUnder = (above: StepRow | undefined): Entry =>
 const partEntry = (text: string | null, at: number): Entry =>
   entry(null, d => ['', partHeading(text, d.width, d.style, at, text !== null)])
 
-/** The cell where the page's headings, its note and its summary start. */
+/** The cell where the page's headings, its note, its summary and the line of choices start. */
 const headingsColumn = ({ headingsAt }: StepsPage) => (headingsAt === 'text' ? PAGE_TEXT_AT : PAGE_MARK_AT)
 
 function summaryEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
@@ -178,51 +181,16 @@ function continueFailure(screen: PanelScreen, ui: PanelUi, stop: StepsStop): { t
 }
 
 /** The note about the person's absence, its title at column `column`. */
-function noteEntries(note: StepsNote, isOpen: boolean, column: number): Entry[] {
-  const title = entry(note.id, (d, isSelected) => {
+function noteEntry(note: StepsNote, isOpen: boolean, column: number): Entry {
+  return entry(note.id, (d, isSelected) => {
     const { width, style: s } = d
     const muted = (text: string) => indented(text, column, width, STATUS_TEXT_LINES, s.dim)
     if (note.isEmpty) return muted(note.title)
     const head = foldLine(d, note.title, { isOpen, isSelected, at: column, paint: t => t })
-    const decidedHead =
-      note.decided.length === 0
-        ? []
-        : [
-            ...(note.sentences.length === 0 ? [] : ['']),
-            ...(note.decidedTitle === null ? [] : muted(note.decidedTitle)),
-          ]
     const later = note.later === null ? [] : muted(note.later)
-    const body = isOpen ? [...note.sentences.flatMap(x => sentenceLines(x, d, column)), ...later, ...decidedHead] : []
+    const body = isOpen ? [...note.sentences.flatMap(x => sentenceLines(x, d, column)), ...later] : []
 
     return [...head, ...body]
-  })
-
-  return [
-    title,
-    ...(isOpen ? note.decided.flatMap((c, at) => [...(at === 0 ? [] : [BLANK]), choiceEntry(c, column)]) : []),
-  ]
-}
-
-/** A choice and its reason, then what became of the person's reply to it, then Change this or the field it opened. */
-function choiceEntry(choice: NoteChoice, column: number): Entry {
-  const { id, reply } = choice
-  const target = { id, keys: reply.key ? [reply.key] : [] }
-
-  return entry(id, (d, isSelected) => {
-    const { width, ui, style: s } = d
-    const result = reply.result
-      ? indented(
-          reply.result.text,
-          column,
-          width,
-          Infinity,
-          reply.result.tone === 'error' ? feedbackPaint('error', s) : s.dim,
-        )
-      : []
-    const field = { id, placeholder: CHOICE_FIELD.placeholder, submit: ROW_COPY.send }
-    const under = ui.typing === id ? statusFieldLines(field, column, d) : pageButtonLines(target, d, isSelected, column)
-
-    return [...indentedWithReason(choice, column, width, s), ...result, ...under]
   })
 }
 

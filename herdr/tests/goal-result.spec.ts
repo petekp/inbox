@@ -89,20 +89,6 @@ test('a picture whose file is gone leaves the button alone', async () => {
   expect(shown?.buttons[0].label).toBe('Open')
 })
 
-test('where only the picture can open, its button waits for the copy, and a picture whose file is gone offers nothing', async () => {
-  const onlyPicture = (blocks: Block[]) =>
-    blocks.map(b => (b.kind === 'result' ? { ...b, opens: 'picture' as const } : b))
-  const there = pictures()
-  const drawn = () => resultIn(there.results.drawnIn(onlyPicture(blocksOf(made())), null))
-  expect(drawn()?.buttons[0].isOut).toBe(true)
-  await there.check(made())
-  expect(drawn()?.buttons[0].isOut).toBe(false)
-
-  const gone = pictures({ problem: 'the file is missing' })
-  await gone.check(made())
-  expect(resultIn(gone.results.drawnIn(onlyPicture(blocksOf(made())), null))).toBeNull()
-})
-
 test('the button says an open is under way, then how it ended when no host took the press', () => {
   const blocks = blocksOf(made())
   const open = resultIn(blocks)?.buttons[0].does

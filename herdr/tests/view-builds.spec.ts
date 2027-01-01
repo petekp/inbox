@@ -1,4 +1,5 @@
 import { expect, mock, spyOn, test } from 'bun:test'
+import { CHOICE_KEPT_MS } from '../../core/domain/choices'
 import { closeItem } from '../../core/domain/ledger-close'
 import { demoSession } from '../../core/view/demo'
 import type { UiEvent } from '../../core/view/ui-controller-types'
@@ -73,6 +74,42 @@ test('a tab, a selection, a fold or a scroll builds no view, from the first one 
     const counted = Object.entries(moves).map(([name, event]) => [name, buildsIn(() => (run([event]), paint()))])
 
     expect(counted).toEqual(Object.keys(moves).map(name => [name, 0]))
+  } finally {
+    now.mockRestore()
+  }
+})
+
+test('a scroll builds no view while an unread choice waits for its last day to end, and the choice leaves as the day ends', async () => {
+  let clock = NOW + 60_000
+  const now = spyOn(Date, 'now').mockImplementation(() => clock)
+  try {
+    const { panel, paint, run, publish } = await openPanel()
+    const demo = demoSession(NOW, AGENT)
+    const { overview } = demo.ledger
+    if (!overview) throw new Error('the demo session has no Status')
+    const choice = { at: NOW - 2_000, what: 'Photos stay out', why: '', lineSeenAt: NOW - 1_000 }
+    await publish({ ...demo, ledger: { ...demo.ledger, overview: { ...overview, decided: [choice] } } })
+    run([{ type: 'show-tab', tab: 'overview' }])
+    paint()
+    paint()
+    const isCounted = () => panel.blocks.some(b => b.kind === 'fold' && b.text === '1 decided without you')
+    expect(isCounted()).toBe(true)
+    const scrolled = buildsIn(() => {
+      for (let step = 0; step < 20; step += 1, clock += 100) {
+        run([{ type: 'list-input' }])
+        paint()
+      }
+    })
+    expect(scrolled).toBe(0)
+
+    clock = choice.lineSeenAt + CHOICE_KEPT_MS - 1_000
+    paint()
+    paint()
+    expect(isCounted()).toBe(true)
+    clock = choice.lineSeenAt + CHOICE_KEPT_MS + 60_000
+    paint()
+    paint()
+    expect(isCounted()).toBe(false)
   } finally {
     now.mockRestore()
   }

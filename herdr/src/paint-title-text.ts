@@ -2,14 +2,12 @@ import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
 import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS } from '../../core/view/row-motion'
-import { isOpenRow } from './blocks'
-import type { RowBlock } from './blocks'
 import type { RowMotion } from './motion'
 import { panelFadeOf } from './paint-panel-fade'
 import { fadeEl } from './paint-parts'
 import type { Paint } from './paint-theme'
-import { clippedHeightOf, shortTitleOf, titleCopiesOf, wrappedTitleOf } from './title-cut'
-import type { ShortTitle } from './title-cut'
+import { clippedHeightOf, isTitleOpen, shortTitleOf, titleCopiesOf, wrappedTitleOf } from './title-cut'
+import type { ShortTitle, TitledBlock } from './title-cut'
 import type { TitleMotion } from './title-motion'
 
 /**
@@ -19,7 +17,7 @@ import type { TitleMotion } from './title-motion'
  * short form covers take their other form in one draw: the tall form's as the lower lines come and until they show under
  * `FAINT_OPACITY` as they go, else the short form's.
  */
-export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
+export function titleTextEl(r: TitledBlock, p: Paint, color: Color): Element {
   const m = p.motion.get(r.id)
   const g = m?.title ?? null
   const text = div()
@@ -30,7 +28,7 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
     .children(titleCopiesOf(r, p.heights).map(c => copyEl(c.key, c.text, p)))
   const whole = () => div().child(wrappedTitleOf(r, p.heights))
   const closed = () => shortTitleEl(shortTitleOf(r, p.heights), r)
-  if (g === null) return text.child(isOpenRow(r) ? whole() : closed())
+  if (g === null) return text.child(isTitleOpen(r) ? whole() : closed())
   const lowerId = `lower ${r.id}`
   const fade = lowerFadeOf(r, m, g, p)
   const lower = fadeEl(v_flex().id(lowerId).pt(g.low), lowerId, fade.opacity, fade, p).child(
@@ -50,9 +48,9 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
  * sooner than its panel. In a row that turns back open they take the panel's fade, which stays faint until the box is
  * nearly open (`turnBackFades`). They always go over `LEAVE_FADE_MS`, also when a press takes the panel to faint at once.
  */
-function lowerFadeOf(r: RowBlock, m: RowMotion | undefined, g: TitleMotion, p: Paint) {
+function lowerFadeOf(r: TitledBlock, m: RowMotion | undefined, g: TitleMotion, p: Paint) {
   const comesWithPanel = g.isTaller && (m?.swap ?? null) === null
-  const panelFade = comesWithPanel ? panelFadeOf(r, m, p) : null
+  const panelFade = comesWithPanel && r.kind === 'row' ? panelFadeOf(r, m, p) : null
   const isTurnedBack = (m?.panelFadeMs ?? null) !== null
   if (panelFade !== null)
     return isTurnedBack ? panelFade : { ...panelFade, startsAt: Math.max(panelFade.startsAt, g.fadesAt) }
@@ -76,7 +74,7 @@ const copyEl = (key: string, text: string, p: Paint): Element =>
     .child(text)
 
 /** A short title's text: on one line with an ellipsis, on a line and a cut line, clipped to its lines, or wrapped. */
-function shortTitleEl(s: ShortTitle, r: RowBlock): Element {
+function shortTitleEl(s: ShortTitle, r: TitledBlock): Element {
   if (s.isOneLine) return div().truncate().child(s.text)
   if (s.secondLine !== undefined) return div().child(div().child(s.text)).child(div().truncate().child(s.secondLine))
 

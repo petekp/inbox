@@ -3,7 +3,7 @@ import { isAbsolutePathOn, joinPath } from './local-paths'
 /**
  * The Herdr machine a session runs on, when a look on another computer shows it, the folder its relative paths
  * start from, when its host names one, whether its host saves the opens and copies the look ran as a press's result,
- * and whether the look itself can read files from that machine (as Exact's bridge does via file snapshots).
+ * and whether the look itself can bring files from that machine.
  */
 export type OtherMachine = {
   name: string

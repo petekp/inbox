@@ -37,7 +37,9 @@ function countMissedPosts(m: Pick<Mod, 'clock'>) {
   paneState.missedPosts = 0
   paneState.sightTimer ??= m.clock.every(SIGHT_POST_MS, () => {
     paneState.missedPosts += 1
-    if (paneState.missedPosts >= MISSED_POSTS) stopSightTimer()
+    if (paneState.missedPosts < MISSED_POSTS) return
+    stopSightTimer()
+    paneState.choicesInView.delete('desktop')
   })
 }
 

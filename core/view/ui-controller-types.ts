@@ -74,11 +74,15 @@ export type UiEvent =
   | { type: 'press-settled'; pressId: number; outcome: SettledOutcome }
   | { type: 'list-input' }
   | { type: 'note-pointer'; isOnNote: boolean }
+  /** The choices the agent made alone whose own lines are in view, as `choicesInView` says when they changed. */
+  | { type: 'choices-in-view'; ids: string[] }
   | { type: 'tick' }
 
 export type UiCommand =
   | { kind: 'press'; pressId: number; press: RowPress | PrPress; holds: Holds; when: Precondition[] }
   | { kind: 'save-collapse'; id: string; isCollapsed: boolean }
+  /** The choices the agent made alone whose own lines showed long enough to count as seen once the look ends. */
+  | { kind: 'choices-listed'; ids: string[] }
   | { kind: 'read' }
   | { kind: 'focus-field'; id: string }
   /** `isOpening` when the person opened the row where it stands, so it moves only as far as it needs to show in full. */

@@ -25,7 +25,7 @@ export function selectRestored(ui: UiState, view: SessionView, now: number): UiS
     id === restoring.id &&
     (isWaiting || (restoring.points !== undefined && isWithAgentAgain(view, id, restoring.heldAt)))
   const tab = ROW_TAB_IDS.find(t => tabWaits(ui, view, t).some(isBack))
-  const isChoiceBack = view.steps?.note?.decided.some(
+  const isChoiceBack = view.steps?.decided?.choices.some(
     c => c.id === restoring.id && c.reply.key?.press.action === 'type-choice',
   )
   if (tab === undefined && !isChoiceBack) return withCommands(ui)

@@ -28,7 +28,7 @@ type Look = RunsLook & {
   }
   /** What the last finished draw showed. */
   drawn: { runTimes: readonly number[] }
-  checkLook(): Promise<void>
+  checkLook(cx: LookContext): Promise<void>
   /** Looks for the person having gone to another tab. */
   checkTab(cx: LookContext): void
   scroll: { watch(cx: LookContext): void } | null
@@ -42,6 +42,8 @@ type App = {
   appHome(): string
   /** Waits for a change in `path`. Herdr's promise has `cancel`, which stops the watch. */
   watchFolder(path: string): Promise<readonly string[]> & { cancel?(): void }
+  /** Drops the copies of files from other machines that are too old or too many. */
+  tidyFetched(): Promise<void>
 }
 
 /**
@@ -52,6 +54,7 @@ export const checkingOf = (app: { checking?: () => boolean }) => (): boolean => 
 
 /** How long the loop that watches the sessions folder waits for its watch before it renews its lease. */
 export const WATCH_SLICE_MS = READ_LEASE_MS / 4
+const TIDY_MS = 60 * 60_000
 const WATCH = 'sessions folder watch'
 const LOOK_CHECK = 'look check'
 
@@ -62,7 +65,8 @@ const LOOK_CHECK = 'look check'
  * Herdr refused; for a session on another machine, whose folder Herdr cannot watch, checking each `REMOTE_REREAD_MS`
  * whether its file changed, while the pane is on screen; drawing again each `AGE_TICK_MS` for ages; and checking each
  * `LOOK_TICK_MS` whether another tab has focus, whether its Status is shown and where the list's edges are, which a
- * drag of the scroll bar can move without a wheel. `herdr-app check` loads the mod once and ends, so a check starts
+ * drag of the scroll bar can move without a wheel. Each `TIDY_MS` it drops old copies of files from other machines.
+ * `herdr-app check` loads the mod once and ends, so a check starts
  * none of them.
  */
 export function startBackground(look: Look, app: App, cx: LookContext): void {
@@ -86,6 +90,7 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     const machine = look.page.entry?.machine ?? null
     if (machine !== null && look.isOnScreen()) look.page.load(cx, true)
   })
+  cx.timer.every(TIDY_MS, () => void app.tidyFetched().catch(() => undefined))
   cx.timer.every(AGE_TICK_MS, cx => {
     look.page.viewCache.prepare(cx, true)
     cx.notify()
@@ -98,7 +103,7 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     const lease = lookChecks.ask(LOOK_CHECK, false, Date.now())
     if (lease === null) return
     try {
-      cx.spawn(() => look.checkLook().finally(() => lookChecks.release(lease)))
+      cx.spawn(cx => look.checkLook(cx).finally(() => lookChecks.release(lease)))
     } catch {
       lookChecks.release(lease)
     }

@@ -19,7 +19,7 @@ import { linksOfOpen } from '../domain/status-work-links'
 import { endedLinkedPrs } from '../view/pr-ended'
 import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
 import type { ListInput } from '../view/timing'
-import { heldAnswerReleased, lookInput, noteShown } from './session-presence'
+import { choicesListed, heldAnswerReleased, lookInput, noteShown } from './session-presence'
 
 /**
  * Whether a Status call made for `appliedAfter` applied turns may still write. It may not when the session now has
@@ -201,7 +201,10 @@ export function lookEndedOn<S extends Looked>(
 /** Counts a look another program reported, as the Herdr look does, and keeps the look this host has in progress. */
 export function lookReportedOn<S extends Looked>(s: S, look: ReportedLook): S {
   return noteShown(
-    statusChanged(s, o => lookReported(o, look)),
+    choicesListed(
+      statusChanged(s, o => lookReported(o, look)),
+      Object.keys(look.shown),
+    ),
     look.startedAt,
     look.endedAt,
     Math.min(look.endedAt, look.drawnWrittenAt),

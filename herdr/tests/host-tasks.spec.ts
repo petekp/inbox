@@ -46,6 +46,8 @@ test('a burst of draws while a session read is out leaves no more host tasks tha
   expect(hostTasks().outstanding).toBe(onceSettled)
 }, 30_000)
 
+const app = { isChecking: () => false, appHome: () => '/home', tidyFetched: async () => undefined }
+
 type TaskContext = {
   spawn(body: (cx: TaskContext) => unknown): unknown
   sleep(ms?: number): Promise<void>
@@ -268,7 +270,7 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
     checkLook: async () => {},
     scroll: null,
   }
-  startBackground(look, { isChecking: () => false, appHome: () => '/home', watchFolder }, cx)
+  startBackground(look, { ...app, watchFolder }, cx)
   await settle()
   expect(watches.length).toBe(2)
   const free = fillPool(tasks)
@@ -306,7 +308,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   }
   try {
     setSystemTime(0)
-    startBackground(look, { isChecking: () => false, appHome: () => '/home', watchFolder }, cx)
+    startBackground(look, { ...app, watchFolder }, cx)
     tick(1_000)
     await settle()
     setSystemTime(READ_LEASE_MS - 1)
@@ -328,7 +330,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
       return Object.assign(new Promise<readonly string[]>(() => {}), { cancel: () => (cancels += 1) })
     }
     setSystemTime(0)
-    startBackground(look, { isChecking: () => false, appHome: () => '/home', watchFolder: watchOnce }, liveCx.cx)
+    startBackground(look, { ...app, watchFolder: watchOnce }, liveCx.cx)
     for (let i = 0; i < 6; i += 1) {
       await live.advance(WATCH_SLICE_MS)
       setSystemTime(live.now)
@@ -484,7 +486,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
     runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
     home: '/home',
     projectFolder: null,
-    copiedHere: () => null,
+    fetch: async () => ({ why: 'not fetched' }),
     copy() {},
   }
   const { list, draw, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })

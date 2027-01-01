@@ -14,9 +14,9 @@ const isOnList = (target: EventTarget | null) =>
   target instanceof Element && root.contains(target) && target.closest('.list, .fold') !== null
 
 const isOnNote = (target: EventTarget | null) =>
-  target instanceof Element && root.contains(target) && target.closest('.since-box') !== null
+  target instanceof Element && root.contains(target) && target.closest('.since-box, .decided') !== null
 
-/** Tells the controller when the pointer moves onto the Status page's note, or off it, so the note stays under it. */
+/** Tells the controller when the pointer moves onto the Status page's note or its line of choices, or off them, so they stay under it. */
 function notePointer(isOver: boolean) {
   const wasOver = tabState.ui.listInput?.isOnNote === true
   if (isOver !== wasOver) dispatch([{ type: 'note-pointer', isOnNote: isOver }], { isDrawn: false })

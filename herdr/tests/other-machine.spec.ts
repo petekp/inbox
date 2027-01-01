@@ -43,18 +43,18 @@ function rowOn(machine: string | null, s = sessionWithHelps(), isOlderHost = fal
 const localLabels = (row: ReturnType<typeof rowOn>) =>
   row.actions.filter(a => a.kind === 'local').map(a => [a.label, a.press.action === 'step' ? a.press.label : null])
 
-test('a session on another machine copies the paths, loopback links and app links its steps and previews would open there', () => {
+test('a session on another machine opens its files and previews, and copies the loopback links and app links that would open there', () => {
   const row = rowOn('box')
 
   expect(localLabels(row)).toEqual([
-    ['Copy path to previews', null],
-    ['Copy path to plan.md', 'Open plan.md'],
+    ['Open previews', null],
+    ['Open plan.md', 'Open plan.md'],
     ['Copy link to Dev server', 'Open Dev server'],
     ['Open Spec', 'Open Spec'],
     ['Copy link to System Settings', 'Open System Settings'],
   ])
   expect(localEffects(row, { action: 'step', step: 0 })).toEqual([
-    { kind: 'copy', text: '/work/app/docs/plan.md', name: 'path to plan.md', isCommand: false },
+    { kind: 'open', target: 'docs/plan.md', name: 'plan.md' },
   ])
   expect(localEffects(row, { action: 'step', step: 3 })).toEqual([
     {
@@ -65,7 +65,7 @@ test('a session on another machine copies the paths, loopback links and app link
     },
   ])
   expect(localEffects(row, { action: 'previews' })).toEqual([
-    { kind: 'copy', text: '/srv/previews.html', name: 'path to previews', isCommand: false },
+    { kind: 'open', target: '/srv/previews.html', name: 'previews', shows: ['/demo/pinch.png', '/demo/flick.png'] },
   ])
   expect(localLabels(rowOn(null))).toEqual([
     ['Open previews', null],
@@ -78,7 +78,7 @@ test('a session on another machine copies the paths, loopback links and app link
 
 test('the row names the copy the look made when its host predates the recorded copies', () => {
   const s = sessionWithHelps()
-  const step = rowOn('box').actions.find(a => a.press.action === 'step')
+  const step = rowOn('box').actions.find(a => a.press.action === 'step' && a.press.label === 'Open Dev server')
   if (step?.press.action !== 'step') throw new Error('no step on row d11')
   const ctx = {
     now: NOW,
@@ -92,16 +92,16 @@ test('the row names the copy the look made when its host predates the recorded c
   const applied = applyPress(s.ledger, s.lastActions.d11, step.press, ctx)
   if ('stale' in applied || !applied.last) throw new Error('the host did not apply the press')
 
-  expect(applied.effects).toEqual([{ kind: 'open', target: 'docs/plan.md', name: 'plan.md' }])
+  expect(applied.effects).toMatchObject([{ kind: 'open', name: 'Dev server' }])
   const feedback = rowOn('box', sessionWithHelps({ d11: applied.last }), true).feedback
   expect(feedback?.is === 'local' && feedback.result.parts.map(p => [p.kind, p.name])).toEqual([
-    ['copy', 'path to plan.md'],
+    ['copy', 'link to Dev server'],
   ])
 })
 
 test('an open pressed on the machine the session runs on reads as an open, unless its host predates the recorded copies', () => {
   const s = sessionWithHelps()
-  const step = rowOn(null).actions.find(a => a.press.action === 'step')
+  const step = rowOn(null).actions.find(a => a.press.action === 'step' && a.press.label === 'Open Dev server')
   if (step?.press.action !== 'step') throw new Error('no step on row d11')
   const ctx = {
     now: NOW,
@@ -121,8 +121,8 @@ test('an open pressed on the machine the session runs on reads as an open, unles
     return feedback?.is === 'local' && feedback.result.parts.map(p => [p.kind, p.name])
   }
 
-  expect(partsOf(false)).toEqual([['open', 'plan.md']])
-  expect(partsOf(true)).toEqual([['copy', 'path to plan.md']])
+  expect(partsOf(false)).toEqual([['open', 'Dev server']])
+  expect(partsOf(true)).toEqual([['copy', 'link to Dev server']])
 })
 
 test('a command copied for a session on another machine says to run it on that machine', () => {

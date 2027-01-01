@@ -26,9 +26,11 @@ import type { StepOwner } from './steps-owner'
 import { otherPrs, otherWork, STEP_FOLD_IDS } from './steps-other'
 import type { OtherPrs, StepsFold, StepsPart } from './steps-other'
 import { textBesidePrs } from './step-text'
+import { decidedLine } from './decided-line'
+import type { DecidedLine } from './decided-line'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
-import { noteSubject } from './note-choices'
+import { shownAbsence } from './shown-absence'
 import type { NoteHolds } from './shown-absence'
 import { stepsSummary, stoppedOf } from './steps-summary'
 import type { StepsStop } from './steps-summary'
@@ -81,6 +83,8 @@ export type StepsPage = {
   summary: string | null
   /** Set while the agent's work stopped before it finished. */
   stop: StepsStop | null
+  /** Under the lines above, and the page's first line with no goal. Null while no choice stands. */
+  decided: DecidedLine | null
   note: StepsNote | null
   steps: StepRow[]
   /** The fold of finished steps, "3 done". Null with none, and on a met goal, whose bar shows them all done. */
@@ -319,7 +323,8 @@ export function stepsPage(
   const work = workOf({ o, items, now, targets, isTurnRunning })
   const { lastActions, sent } = s
   const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) }
-  const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies)
+  const decided = decidedLine(s, now, holds, replies)
+  const note = saved && stepsNote(saved, shownAbsence(s, now, holds), now)
   const milestoneOf = (row: MilestoneRow) => o.milestones.find(m => m.id === row.id)
   const all = goal?.milestones ?? []
   const openSteps = isGoalOpen
@@ -420,6 +425,7 @@ export function stepsPage(
       openDialog: sync.openDialog,
     }),
     stop,
+    decided,
     note,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,

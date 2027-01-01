@@ -31,6 +31,7 @@ function filteredGroups(query) {
 }
 
 function focusedClient() {
+  if (page.version === 'desktop') return 'desktop'
   if (page.version === 'parts' || page.version === 'states') return page.app
   if (page.version !== 'apps' || page.compare !== 'live') return null
   if (page.focused) return page.app
@@ -45,6 +46,7 @@ function clientGroups(groups, client) {
     const included = [],
       excluded = []
     for (const field of values) {
+      if (!field || !DATA.reach[field.key]) continue
       const applicable = DATA.reach[field.key].includes(client)
       if (applicable) included.push(field)
       else excluded.push(field)
@@ -59,7 +61,7 @@ function clientControls(client) {
   const groups = [...GROUPS]
   const colors = projectColors(page.mode)
   const basics = GROUPS.find(g => g.id === 'color').modes[page.mode]
-  const extra = colors.filter(s => !basics.some(b => b.key === s.key) && DATA.reach[s.key].includes(client))
+  const extra = colors.filter(s => !basics.some(b => b.key === s.key) && DATA.reach[s.key]?.includes(client))
   if (extra.length) groups.splice(2, 0, { id: 'moreColor', name: 'More colors', values: extra })
   if (client === 'herdr') {
     const index = groups.findIndex(group => group.id === 'space')
@@ -246,7 +248,7 @@ export function inspector({ setValue, finishEdit }) {
     const visibleGroups = inspection?.groups ?? (client ? clientControls(client) : GROUPS)
     const groups = search ? filteredGroups(search) : visibleGroups
     if (!search && client && !inspection) {
-      const shown = new Set(groups.flatMap(group => (group.values ?? group.modes[page.mode]).map(v => v.key)))
+      const shown = new Set(groups.flatMap(group => (group.values ?? group.modes[page.mode]).map(v => v?.key)))
       const edits = Object.keys(page.values).filter(k => !shown.has(k) && !DATA.reach[k].includes(client))
       if (edits.length) groups.push({ id: 'otherEdits', name: 'Other edits', values: edits.map(named) })
     }

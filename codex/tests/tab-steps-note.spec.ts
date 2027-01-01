@@ -32,7 +32,7 @@ test('the note on what changed opens by itself, and a press on its title fades i
     }
     const text = () =>
       [...document.querySelectorAll<HTMLElement>('main [data-motion]')].findLast(
-        el => el.querySelector(':scope > .since-sentences') !== null,
+        el => el.querySelector(':scope > .since-sentence') !== null,
       )
     const shut = text()
     assert.deepEqual(

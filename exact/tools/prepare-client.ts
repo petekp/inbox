@@ -233,6 +233,7 @@ export async function prepareClient(): Promise<void> {
     `fn textPillInset(times: number): number = times * ${TEXT_PILL_PAD_X_PT}`,
     `fn fillInset(times: number): number = times * ${FILL_INSET_PT}`,
     `fn fillPad(): number = ${FILL_PAD_X_PT}`,
+    `fn itemPad(): number = ${ITEM_GAP_PT / 2}`,
     `fn fillRadius(): number = ${FILL_RADIUS_PT}`,
     `fn heldNoteMargin(held: bool): number = held ? ${ITEM_GAP_PT - SECTION_GAP_PT} : 0`,
     `fn ageSize(): number = ${AGE_TEXT_PT}`,

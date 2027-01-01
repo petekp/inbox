@@ -186,7 +186,7 @@ export function undrawableView(
   const sendingAnswers = Object.values(lastActions).some(last => last.points || last.earlierSends) ? underWay : []
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now)
   const steps = stepsPage(s, now, linkTargets, sync, null, holds)
-  const choiceIds = steps.note?.decided.map(d => d.id) ?? []
+  const choiceIds = steps.decided?.choices.map(c => c.id) ?? []
   const page = statusPage(s, now, sync.turn, linkTargets)
   const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine)
   const rowIds = [

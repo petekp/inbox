@@ -8,8 +8,11 @@ import type { RowPress } from '../domain/presses'
 
 export type Effect =
   | { kind: 'send'; text: string; by: Press | null }
-  /** `needsServer` when a server on this computer has to answer at `target`, which is checked before the open. */
-  | { kind: 'open'; target: string; name: string; needsServer?: true }
+  /**
+   * `needsServer` when a server on this computer has to answer at `target`, which is checked before the open. `shows`
+   * lists the files a previews page shows, for a look that fetches the page from another machine.
+   */
+  | { kind: 'open'; target: string; name: string; needsServer?: true; shows?: string[] }
   | { kind: 'copy'; text: string; name: string; isCommand: boolean }
   /** Copies the text of the file at `path`, on the session's machine, read as the press runs. */
   | { kind: 'copy-file'; path: string; name: string }

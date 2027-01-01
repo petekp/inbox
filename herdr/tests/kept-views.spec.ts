@@ -3,7 +3,7 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test'
 import { buildSessionTree } from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { readSession } from '../../core/remote/herdr-read'
-import { choiceId } from '../../core/domain/choices'
+import { CHOICE_KEPT_MS, choiceId } from '../../core/domain/choices'
 import { UNREAD_NOTE_MS } from '../../core/domain/presence'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
@@ -28,6 +28,8 @@ import { NOW, demoEnvelopeText, demoScreen, dismissedSession, uiOn } from './fix
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
 import { ownContext } from './own-context'
+
+const app = { isChecking: () => false, appHome: () => '/app', tidyFetched: async () => undefined }
 
 const FILE = '/app/inbox/sessions/s1.json'
 const SELECTED: Partial<LookUi> = { selected: 'd11' }
@@ -241,6 +243,7 @@ function withCountedChoices(s: Session): Session {
   const seenAt = NOW - 4 * SECOND
   const decided = [
     { at: NOW - 3 * HOUR, what: 'Photos stay out', why: '', seenAt: NOW - 2 * HOUR },
+    { at: NOW - 2 * HOUR, what: 'Icons stay flat', why: '', lineSeenAt: seenAt - CHOICE_KEPT_MS },
     { at: NOW - HOUR, what: 'Sync runs hourly', why: '', seenAt },
     { at: NOW - SECOND, what: 'The colour is blue', why: '' },
   ]
@@ -359,7 +362,7 @@ test('the reread between draws only checks the file', () => {
     checkLook: async () => {},
     scroll: null,
   }
-  startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, ownContext(cx))
+  startBackground(look, { ...app, watchFolder: async () => [] }, ownContext(cx))
   ticks.get(REREAD_MS)?.()
 
   expect(loads).toEqual([true])
@@ -431,11 +434,7 @@ test.each(['needsYou', 'findings'] as const)(
       look.drawn.runTimes = under.times
       return JSON.stringify({ ...under, times: null })
     }
-    startBackground(
-      look,
-      { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] },
-      ownContext(cx),
-    )
+    startBackground(look, { ...app, watchFolder: async () => [] }, ownContext(cx))
     const [turned, drew]: [number[], number[]] = [[], []]
     let drawn = drawnAt(NOW)
     draws = 0

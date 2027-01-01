@@ -1,4 +1,5 @@
 use Place, placeFor, toggled, sessionName, sessionPath, sessionTab, settledRows, hasOpenRow, draftFor, replyFieldId, CollapseEntry from "./model.contract"
+use holdsChoice, isChoiceOpen, isDecidedFold, isDecidedOpen, withChoiceOpened, withDecidedReset, withDecidedTurned from "./decided-line.contract"
 
 // As `withOnePicked` in `core/view/suggested-goals.ts`: Status leads with one suggested goal, so a press on one lets go of the one before.
 fn withOnePicked(folds: string[], id: string): string[] = id.startsWith("suggested-goal:") ? folds.filter(f => f == id or not f.startsWith("suggested-goal:")) : folds
@@ -78,7 +79,7 @@ members App
   action alignRouteTab
     nav = replace(select(nav, top(nav).name), top(nav).url)
   action restoreNavigation
-    places = savedNavigation.places.map(p => Place(p, reply="", asksTop=0, statusTop=0, findsTop=0, prsTop=0))
+    places = savedNavigation.places.map(p => Place(p, folds=withDecidedReset(p.folds), reply="", asksTop=0, statusTop=0, findsTop=0, prsTop=0))
     let nextSession = searchParam(top(nav), "session") != "" ? searchParam(top(nav), "session") : savedNavigation.selected
     let keptPlace = placeFor(savedNavigation.places, nextSession)
     let nextTab = nav.tab == "asks" and searchParam(top(nav), "session") == "" ? sessionTab(keptPlace.tab) : nav.tab
@@ -196,9 +197,11 @@ members App
     interaction = interaction + 1
     // As `foldStatus` in `core/view/ui-controller.ts`: another suggested goal closes the goal's field unless the person changed its words.
     let closesGoalField = id.startsWith("suggested-goal:") and activeDraft.row == "goal" and activeDraft.text == activeDraft.start
-    let nextReply = closesGoalField ? "" : replyId
+    let isOfChoices = isDecidedFold(inbox.statusDecided, id)
+    let closesChoiceField = isOfChoices and isDecidedOpen(inbox.statusDecided, id) and holdsChoice(inbox.statusDecided, id, activeDraft.row)
+    let nextReply = closesGoalField or closesChoiceField ? "" : replyId
     replyId = nextReply
-    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=nextReply, folds=toggled(withOnePicked(activePlace.folds, id), id))])
+    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=nextReply, folds=isOfChoices ? withDecidedTurned(inbox.statusDecided, activePlace.folds, id) : toggled(withOnePicked(activePlace.folds, id), id))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
     let kept = placeFor(places, id)
@@ -248,7 +251,7 @@ members App
     pickingSession = false
     let saved = draftFor(drafts, id)
     let tab = saved.row == "goal" or saved.row.startsWith("choice-") ? "status" : inbox.findings.map(r => r.id).includes(saved.row) ? "findings" : "asks"
-    let isInFoldedNote = matchingInbox and not inbox.statusSince.isOpen and inbox.statusSince.decided.map(c => c.id).includes(saved.row)
+    let isFoldedChoice = saved.row.startsWith("choice-") and matchingInbox and not isChoiceOpen(inbox.statusDecided, saved.row)
     if matchingInbox and tab == "asks" and not inbox.asks.map(r => r.id).includes(saved.row)
       listedAsk = saved.row
       listedOn = selectedSession
@@ -258,7 +261,7 @@ members App
     replyId = id
     isReplyJustOpened = true
     apartReply = matchingInbox and settledRows(inbox).includes(saved.row) ? id : ""
-    keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, folds=isInFoldedNote ? toggled(activePlace.folds, inbox.statusSince.fold) : activePlace.folds, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)]))
+    keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, folds=isFoldedChoice ? withChoiceOpened(activePlace.folds, saved.row) : activePlace.folds, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)]))
     nav = open(nav, sessionPath(tab, selectedSession))
     let isApart = saved.row == "goal" or not matchingInbox or not hasOpenRow(inbox, saved.row)
     focus(replyFieldId(isApart, tab))

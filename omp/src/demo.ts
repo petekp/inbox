@@ -94,6 +94,7 @@ export function demoSource(deps: {
     keepUi: () => {},
     shown: () => {},
     showedRows: () => {},
+    listedChoices: () => {},
     onChange: listener => {
       listeners.add(listener)
 

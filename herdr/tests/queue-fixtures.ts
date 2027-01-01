@@ -73,6 +73,7 @@ export function outOn(onRow: string, overrides: Partial<Out> = {}): Out {
     isWritten: true,
     expiresAt: Infinity,
     waitingSince: NOW,
+    opensUntil: null,
     isTaken: false,
     shown: null,
     behind: null,

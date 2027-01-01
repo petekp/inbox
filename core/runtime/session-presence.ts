@@ -3,9 +3,9 @@ import { awayWorkOf, emptyAwayNote, hasUncoveredChange, movedAt } from '../domai
 import { isToldBy, moveThatRead, noteShownFrom } from '../domain/note-read'
 import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
-import { isChoiceId } from '../domain/choices'
+import { choiceId, isChoiceId } from '../domain/choices'
 import { isReplySent } from '../view/choice-reply'
-import { noteSubject } from '../view/note-choices'
+import { countedChoices } from '../view/counted-choices'
 import { SETTLED_MS } from '../view/timing'
 import type { ListInput } from '../view/timing'
 import type {
@@ -68,21 +68,38 @@ export function personHere<S extends Watched>(s: S, at: number, isInNote = false
   return { ...s, presence: { ...presence, ...(back ? { back } : {}), lastHere: { at } } }
 }
 
-/**
- * `s` with each choice the agent made alone counted as seen when it was made by `madeBy` and showed for `LOOK_MIN_MS`
- * before `endedAt`.
- */
-function choicesShown<S extends Watched>(s: S, endedAt: number, madeBy: number): S {
+/** `s` with each choice `ids` names marked as one whose own line showed for `LOOK_MIN_MS`. */
+export function choicesListed<S extends Pick<Watched, 'ledger'>>(s: S, ids: readonly string[]): S {
   const o = s.ledger.overview
-  const decided = o?.decided ?? []
-  const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy)
+  const isNewlyListed = (d: Decision) => d.wasListed !== true && ids.includes(choiceId(d))
+  if (!o?.decided?.some(isNewlyListed)) return s
+  const decided = o.decided.map(d => (isNewlyListed(d) ? { ...d, wasListed: true as const } : d))
+
+  return { ...s, ledger: { ...s.ledger, overview: { ...o, decided } } }
+}
+
+/**
+ * `s` after the page showed the line with the choices for which `isLineShown` holds, until `endedAt`. Each one that was
+ * listed counts as seen, and each other one starts its last day on the page.
+ */
+function choicesShown<S extends Watched>(s: S, endedAt: number, isLineShown: (d: Decision) => boolean): S {
+  const o = s.ledger.overview
   const seenBefore = o?.decidedSeenAt ?? -Infinity
-  const isNewlySeen = (d: Decision) => d.at > seenBefore && d.at <= seenUpTo
-  if (o === null || !decided.some(isNewlySeen)) return s
+  const isCounted = (d: Decision) => d.seenAt !== undefined || d.at <= seenBefore
+  const withSight = (d: Decision): Decision => {
+    if (isCounted(d) || !isLineShown(d)) return d
+    if (d.wasListed) return { ...d, seenAt: endedAt }
 
-  const counted = decided.map(d => (isNewlySeen(d) ? { ...d, seenAt: endedAt } : d))
+    return d.lineSeenAt === undefined ? { ...d, lineSeenAt: endedAt } : d
+  }
+  const decided = o?.decided?.map(withSight)
+  if (!o || !decided || decided.every((d, n) => d === o.decided?.[n])) return s
+  const firstLeft = decided.findIndex(d => !isCounted(d))
+  const lastCounted = (firstLeft < 0 ? decided : decided.slice(0, firstLeft)).at(-1)
+  const decidedSeenAt = Math.max(seenBefore, lastCounted?.at ?? -Infinity)
+  const seenTo = decidedSeenAt === -Infinity ? {} : { decidedSeenAt }
 
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, decided: counted, decidedSeenAt: seenUpTo } } }
+  return { ...s, ledger: { ...s.ledger, overview: { ...o, decided, ...seenTo } } }
 }
 
 /** `s` with each reply to a choice pressed by `pressedBy` counted as seen when it showed as sent for `LOOK_MIN_MS` before `endedAt`. */
@@ -168,18 +185,21 @@ function withNoteRead<S extends Watched>(before: Watched, after: S, startedAt: n
 type CountedLook = { startedAt: number; endedAt: number; choicesMadeBy: number; listInput: ListInput | null }
 
 /**
- * What `look` showed, counted as seen in `after`. `before` is the session the look drew. A choice that a note kept in
- * place left out `LOOK_MIN_MS` before the end was not shown long enough to count. The person can have kept the note in
- * place since an earlier look, when they left the app and came back with the pointer still on it.
+ * What `look` showed, counted as seen in `after`. `before` is the session the look drew. A choice the person's use of the
+ * page still kept out `LOOK_MIN_MS` before the end was not shown long enough to count. That use can have begun in an
+ * earlier look, when they left the app and came back with the pointer still on the page.
  */
 function lookCounted<S extends Watched>(before: Watched, after: S, look: CountedLook): S {
   const { startedAt, endedAt, choicesMadeBy, listInput } = look
   if (endedAt - startedAt < LOOK_MIN_MS) return after
-  const keptFrom = (shownSince: number): number =>
-    noteSubject(before, endedAt - LOOK_MIN_MS, { shownSince, listInput }).keptSince ?? Infinity
-  const useBegan = Math.min(startedAt, listInput?.since ?? startedAt)
-  const drawnMadeBy = Math.min(choicesMadeBy, keptFrom(startedAt), keptFrom(useBegan))
-  const seen = repliesShown(choicesShown(after, endedAt, drawnMadeBy), endedAt, choicesMadeBy)
+  const drawnBy = endedAt - LOOK_MIN_MS
+  const shownSince = Math.min(startedAt, listInput?.since ?? startedAt)
+  const isMadeInTime = (d: Decision) => d.at <= Math.min(drawnBy, choicesMadeBy)
+  const { overview } = after.ledger
+  const drawn = { ...overview, decided: (overview?.decided ?? []).filter(isMadeInTime) }
+  const counted = countedChoices(drawn, drawnBy, { shownSince, listInput })
+  const isLineShown = (d: Decision) => isMadeInTime(d) && (d.wasListed === true || counted.includes(d))
+  const seen = repliesShown(choicesShown(after, endedAt, isLineShown), endedAt, choicesMadeBy)
 
   return withNoteRead(before, seen, startedAt, endedAt)
 }

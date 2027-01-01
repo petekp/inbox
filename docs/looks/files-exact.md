@@ -77,6 +77,7 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/bridge/pr-line-keys.ts` | Exact helper host. Gives each PR number and PR button on the Status page its action key, and leaves out the buttons whose press the session's host does not take. |
 | `exact/bridge/go-there.ts` | Exact helper host. `goThereButton` builds Go to session on a row that names another session. |
 | `exact/bridge/steps-view.ts` | Exact helper host. Projects the summary, Continue button, "Since" note and Status rows, with spacing and seen ids (`projectSteps`). |
+| `exact/bridge/decided-view.ts` | Exact helper host. Projects the line of choices the agent made alone. |
 | `exact/bridge/suggested-view.ts` | Exact helper host. Projects the suggested goals and their buttons (`projectSuggested`). |
 | `exact/bridge/press-line.ts` | Exact helper host. `pressLine` writes how a PR row's presses went, for the PRs tab and for the comments under a row in Asks. |
 | `exact/bridge/pr-view.ts` | Exact helper host. Projects PR blocks, review threads, checks, order sections, readiness and PR actions (`projectPrs`). |

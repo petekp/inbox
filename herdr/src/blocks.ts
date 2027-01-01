@@ -18,6 +18,8 @@ import { withWholeFlags } from '../../core/domain/text'
 import type { LineBlock, NoteBlock } from './note-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { GoalBlock, ProjectBlock, ProjectIcon, WorkBlock } from './project-block'
+import type { ChoiceLine, ChoiceReason } from './choice-block'
+import type { AddedLines, DroppedLines } from './body-lines'
 import type { ResultBlock } from './result-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
@@ -249,12 +251,6 @@ export type RowBlock = {
   isStatusHeldUnder?: true
 }
 
-/** A run of body lines a row added, by `bodyKey` in `herdr/src/body-lines.ts`, and when. */
-export type AddedLines = { keys: string[]; at: number; cameAt: number }
-
-/** A run of body lines a row dropped, where they were in its body, the keys of the lines it kept, and when. */
-export type DroppedLines = { lines: BodyLine[]; at: number; keys: string[]; leftAt: number }
-
 /** A row drawn open, with its title wrapped and its panel under it. */
 export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapsed
 
@@ -422,11 +418,15 @@ export type Block =
       isOpen: boolean
       change: ViewChange
       gapAbove?: number
-      /** Starts at the panel's edge in the foreground color, as another suggested goal does. */
-      isAtEdge?: true
+      /** Starts at the panel's edge. */
+      isAtEdge?: boolean
+      /** In the foreground color, as another suggested goal is. */
+      isPlain?: true
     }
   | NoteBlock
   | SinceBlock
+  | ChoiceLine
+  | ChoiceReason
   | ResultBlock
   | ProjectBlock
   | GoalBlock

@@ -116,6 +116,7 @@ export async function paneClosed(m: PaneEventCalls) {
   forgetPaneBuilds()
   paneHasKeys.clear()
   paneState.runningClients.clear()
+  paneState.choicesInView.clear()
   paneState.drawsTerminal = false
   paneState.isOpenWaiting = false
   forgetSight()

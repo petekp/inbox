@@ -7,6 +7,7 @@ import { callAllowed, noteCheck, sessionStateChanged } from './mod/mod-dialogs'
 import { type Engine, modFrom } from './mod/mod-engine'
 import { conversationSwitched, switchOf } from './mod/mod-load'
 import { paneClosed, paneMessaged, panePressed, paneScrolled } from './mod/mod-pane-events'
+import { tellChoicesInView } from './mod/mod-pane-handlers'
 import { paneTree } from './mod/mod-pane-render'
 import { type Mod, PANE } from './mod/mod-ports'
 import { commandRowStored, ownMessageStored, promptEntered, promptSubmitted, replyStored } from './mod/mod-prompts'
@@ -207,6 +208,12 @@ export const register: Register = on => {
 
   on('session.attach', { surface: 'desktop' }, async ($, e, next) => {
     await ensureOn(modOf($))
+
+    return next(e)
+  })
+
+  on('session.detach', async ($, e, next) => {
+    if (e.reason === 'detach') tellChoicesInView(modOf($), e.surface, [])
 
     return next(e)
   })

@@ -15,7 +15,7 @@ export type RowTop = Lines | 'unknown'
 
 /**
  * A part of the Status as the pane draws it, with the lines it takes, or null when they are not counted. `tops` holds
- * each subject row it draws, by id, with the row's first line in the part. Every drawing function returns its element
+ * each subject row and choice it draws, by id, with the row's first line in the part. Every drawing function returns its element
  * and its lines together, so a part that draws a line counts it.
  */
 export type Drawn = { el: JSX.Element; lines: Lines | null; tops?: [string, RowTop][] }

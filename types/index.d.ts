@@ -148,6 +148,10 @@ export type Decision = {
   why: string
   /** When the session counted it as seen. Absent until then, and for one an earlier build counted. */
   seenAt?: number
+  /** Set once its own line was on the page for `LOOK_MIN_MS`, in the open list of these choices. */
+  wasListed?: true
+  /** When a look first showed the line that counts it. */
+  lineSeenAt?: number
 }
 
 /** An outcome the goal needs. The Status call writes and moves it by id, as it does a subject. */
@@ -1561,6 +1565,12 @@ export type UiState = {
    */
   repliedOn: { tab: Tab; id: string; pressId: number; by: InputKind } | null
   statusUnfolded: string[]
+  /**
+   * The choices the agent made alone that the line counting them opened to, by id: since when each one's own line has
+   * been in view, or null while it is not, and whether the host was told that it was long enough to count. Missing while
+   * there are none.
+   */
+  choiceLines?: Record<string, { since: number | null; isTold: boolean }>
   optionsShown: string[]
 
   typing: string | null
@@ -1578,7 +1588,7 @@ export type UiState = {
   errors: Record<string, { text: string; at: number; asked?: string }>
   notice: { text: string; at: number; isError: boolean } | null
 
-  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note. */
+  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note or on the choices above it. */
   listInput: { since: number; last: number; isOnNote?: true } | null
   undoSeen: Record<string, number>
 

@@ -21,6 +21,14 @@ Open the printed file URL in a desktop browser. The build writes `tools/inbox-ui
 
 The app uses the pinned [Munari](https://github.com/petekp/munari) package by default. To test a locally built Munari checkout, set `MUNARI_DIR` to its root for the build.
 
+## Check Asks in Claude desktop
+
+The optional [desktop server](desktop/README.md) runs a copy of the mod in a dedicated test VM. Open its local URL and choose **Claude desktop** from the view menu. Wait for **Native** before judging the result. While you edit, **Simulation** shows the browser's approximation. After you pause, Studio restarts Claude in the VM and replaces the simulation with a lossless capture. This takes longer than changing the browser preview.
+
+Start with the unedited design, then change a value. Press **B** to toggle between the original and edited frames. **Difference** compares matching captures. If you opened a saved design first, press **B** and wait for the original capture before switching back. **Refresh** requests a new capture. Hover over a capture for its source commit, app, OS, scale and time.
+
+This view covers the dark Asks demo with the first question open. It shows one captured pixel per display pixel. The frame establishes what the VM showed at that size. It does not verify motion, clicks or a different display configuration.
+
 ## Try an edit
 
 Inbox UI Studio opens in **Project** with all clients visible. Click **Project** to switch views. If your browser lacks WebGPU, choose **Live**.
@@ -92,9 +100,9 @@ bun tools/inbox-ui-studio/apply.mjs inbox-ui-studio.json
 bun tools/inbox-ui-studio/apply.mjs inbox-ui-studio.json --write
 ```
 
-The file holds the source expression that each edit replaces. The command checks the whole design before writing. It rejects unknown settings, invalid values and expressions that changed since export. Review the resulting Git diff before committing. Leave `dist/` out of commits.
+Each design records the full Git commit and a fingerprint of the Studio and client source files, including local edits. Studio checks both when it opens, syncs or restores a design. The apply command checks them too. A different commit, a changed source file, or a design from an older build without a fingerprint stops the import. Keep the original file and use its original Studio build to inspect those edits. Browser edits are stored separately for each source revision.
 
-Herdr position edits carry between `PATH_X` and `COLUMN_X` when the source expression matches. Review old `PATH.depth` and `PATH_MARK_CLEAR_PT` edits before opening a design in a newer build. Remove unsupported edits from a copy of the file. The app and the apply command reject the whole design if any edit needs review.
+The file holds the source expression that each edit replaces. The command checks the whole design before writing. It rejects unknown settings, invalid values and expressions that changed since export. Review the resulting Git diff before committing. Leave `dist/` out of commits.
 
 ## What the previews show
 

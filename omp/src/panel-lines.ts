@@ -153,8 +153,8 @@ export type Entry =
   | { kind: 'row'; line: Line; at?: number; isTrunkBeside?: boolean }
   /**
    * A part of the Status page. `ids` names the Status targets whose buttons or fold it draws, one for each PR on a step,
-   * and `selectedId` is the one of them the keys work on. `seen` lists the steps and work a look counts as seen while its
-   * first line shows.
+   * and `selectedId` is the one of them the keys work on. `seen` lists the steps, work and choices a look counts as in view
+   * while its first line shows.
    */
   | { kind: 'page'; ids: string[]; seen: string[]; draw: (d: Draw, selectedId: string | null) => string[] }
   | { kind: 'banner'; banner: BannerView }

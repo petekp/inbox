@@ -1,8 +1,8 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
-import { isKeyStop, isOpenRow } from './blocks'
-import type { Block, RowBlock } from './blocks'
+import { isKeyStop } from './blocks'
+import type { Block } from './blocks'
 import type { RowMotion } from './motion'
 import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
@@ -13,7 +13,8 @@ import type { PageRow, PageWork } from './paint-page'
 import { rowMark } from './paint-row-mark'
 import { isCopyId, titleId } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
-import { workOutTitle } from './title-cut'
+import { isTitleOpen, workOutTitle } from './title-cut'
+import type { TitledBlock } from './title-cut'
 import { timeEndsAt } from './time-left'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf, strokeMovesOf, workedOut } from './paint-stroke-fades'
@@ -71,10 +72,10 @@ export function fitEl(key: string, p: Paint, el: Element, isPaneSized = false): 
  * lower lines fade in once its box is nearly open, and a closing title's fade out before the box shrinks (`stepTitle`). In a draw that takes heights at once, the title box takes its content's height, as the row's box
  * does, unless the title of a row that is not open is moving between its forms, whose box holds the move's height.
  */
-export function titleEl(r: RowBlock, p: Paint, el: Element): Element {
+export function titleEl(r: TitledBlock, p: Paint, el: Element): Element {
   const key = titleId(r.id)
   const isTitleMoving = (p.motion.get(r.id)?.title ?? null) !== null
-  const isTakenAtOnce = p.isAtOnce(key) && (isOpenRow(r) || !isTitleMoving)
+  const isTakenAtOnce = p.isAtOnce(key) && (isTitleOpen(r) || !isTitleMoving)
   const height = isTakenAtOnce ? undefined : titleHeightOf(r, p)
 
   return springBox(`fit ${key}`, height)
@@ -101,7 +102,7 @@ function contentEl(
   frame: Element[],
 ): Element {
   const id = b.id
-  const isRow = b.kind === 'row'
+  const isMeasuredInParts = b.kind === 'row' || b.kind === 'choice'
   const formKey = m?.blockSwap?.formKey ?? null
   const sizeName = isCopyId(id) ? id : (m?.springId ?? id)
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken)
@@ -111,7 +112,7 @@ function contentEl(
     .when(frame.length + strokes.length + highlight.layers.length > 0, e => e.relative())
     .children(frame)
     .children(highlight.layers)
-    .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
+    .child(isMeasuredInParts ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
     .children(strokes)
 }
 
@@ -248,7 +249,7 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
     const fades = strokeFades[i]
     if (!s || !look || !fades) throw new Error(`no look for block ${i}`)
     const b = s.block
-    if (b.kind === 'row' && part.is === 'block') workOutTitle(b, p.heights)
+    if ((b.kind === 'row' || b.kind === 'choice') && part.is === 'block') workOutTitle(b, p.heights)
     const passes = passing[i] ?? []
     const fed = feeds[i] ?? []
     const f = workedOut(fades, b, passes, fed)

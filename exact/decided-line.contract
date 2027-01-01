@@ -1,0 +1,29 @@
+use DecidedLine, Inbox from "./model.contract"
+
+// The folds of the line that counts the choices the agent made alone, as `core/view/decided-line.ts` turns them. While the
+// person replies to a choice, its fold and the line's have another id, which starts with the one they have at rest.
+fn decidedId(): string = "decided-without-you"
+fn isFoldOf(fold: string, id: string): bool = fold == id or fold.startsWith(`${id} `)
+fn isRestingChoice(fold: string): bool = fold.startsWith("choice-") and not fold.includes(" ")
+// One choice is open at a time.
+fn withFoldOpened(folds: string[], id: string): string[] = folds.filter(f => not isFoldOf(f, id) and not (isRestingChoice(id) and isRestingChoice(f))).concat([id])
+fn withFoldShut(folds: string[], id: string, fold: string): string[] = folds.filter(f => not isFoldOf(f, id)).concat(fold == id ? [] : [fold])
+fn withDecidedReset(folds: string[]): string[] = folds.filter(f => f != decidedId() and not isRestingChoice(f))
+fn withChoiceOpened(folds: string[], id: string): string[] = withFoldOpened(withFoldOpened(folds, decidedId()), id)
+
+fn isDecidedFold(line: DecidedLine, fold: string): bool = line.id != "" and (line.fold == fold or line.choices.map(c => c.fold).includes(fold))
+fn isDecidedOpen(line: DecidedLine, fold: string): bool = line.fold == fold ? line.isOpen : line.choices.filter(c => c.fold == fold and c.isOpen).length > 0
+fn restingFold(line: DecidedLine, fold: string): string = match first(line.choices.filter(c => c.fold == fold)) { case some(c) => c.id, case none => line.id }
+fn withDecidedTurned(line: DecidedLine, folds: string[], fold: string): string[] = isDecidedOpen(line, fold) ? withFoldShut(folds, restingFold(line, fold), fold) : withFoldOpened(folds, restingFold(line, fold))
+// Whether fold `fold` holds the field of a reply to choice `row`.
+fn holdsChoice(line: DecidedLine, fold: string, row: string): bool = restingFold(line, fold) == row or (line.fold == fold and line.choices.map(c => c.id).includes(row))
+
+// A choice whose reply failed says why itself.
+fn hasReplyFailed(line: DecidedLine, id: string): bool = line.choices.filter(c => c.id == id and c.isFailure).length > 0
+fn isChoiceOpen(line: DecidedLine, id: string): bool = line.isOpen and line.choices.filter(c => c.id == id and c.isOpen).length > 0
+fn takeBackKeyOf(inbox: Inbox, id: string): string = match first(inbox.statusDecided.choices.filter(c => c.id == id)) { case some(c) => c.takeBackKey, case none => "" }
+fn choiceTitle(inbox: Inbox, id: string): string = match first(inbox.statusDecided.choices.filter(c => c.id == id)) { case some(c) => c.text, case none => "" }
+
+// The names of what the line draws, each of which comes and goes on its own.
+fn choicePart(id: string): string = `reason ${id}`
+fn decidedParts(line: DecidedLine): string[] = line.id == "" ? [] : [line.id].concat(line.isOpen ? line.choices.map(c => [c.id].concat(c.isOpen ? [choicePart(c.id)] : [])).flat() : [])

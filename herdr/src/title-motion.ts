@@ -1,7 +1,8 @@
-import { enterDelayMs, titleSwapMs } from '../../core/view/row-motion'
+import { LEAVE_FADE_MS, enterDelayMs, titleSwapMs } from '../../core/view/row-motion'
 import { FRAME_MS, HEIGHT_SETTLE_MS, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import { NEXT_FRAME_MS } from './block-glide'
+import type { Block } from './blocks'
 import type { TitleRest } from './title-cut'
 
 /**
@@ -150,6 +151,14 @@ export function titleMotion(g: TitleGlide | null, now: number): TitleMotion | nu
     lower: isTallShown ? 1 : 0,
     fadesAt: g.fadesAt ?? now,
   }
+}
+
+/** Until when a choice that shuts keeps its height, while its title's lower lines fade out, or 0 when it does not shut. */
+export function choiceTitleHeldUntil(was: Block | undefined, is: Block, last: TitleGlide | null, now: number): number {
+  if (was?.kind !== 'choice' || is.kind !== 'choice' || is.isOpen) return 0
+  const foldedAt = was.isOpen ? now : last?.isTaller === false ? last.since : null
+
+  return foldedAt === null ? 0 : foldedAt + NEXT_FRAME_MS + LEAVE_FADE_MS
 }
 
 /** The times a title glide changes how it draws, so the look draws again then. */

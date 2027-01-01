@@ -342,7 +342,7 @@ test('single-session projection keeps remote file opens, settled ages clear, qui
   const openPreviewsBtn = explainedRow?.allActions.find(a => a.label === 'Open previews')
   expect(openPreviewsBtn).toBeDefined()
   expect(openPreviewsBtn ? projected.allowed.get(openPreviewsBtn.key)?.localEffects : []).toEqual([
-    { kind: 'open', target: '/repo/previews.html', name: 'previews' },
+    { kind: 'open', target: '/repo/previews.html', name: 'previews', shows: ['/demo/pinch.png', '/demo/flick.png'] },
   ])
   expect(explainedRow?.allActions.some(a => a.label === 'Copy link to local preview')).toBe(true)
   expect(explainedRow?.allActions.some(a => a.label.startsWith('Copy path to '))).toBe(false)
