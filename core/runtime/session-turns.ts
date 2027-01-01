@@ -3,7 +3,7 @@ import { isAgentMessage } from '../domain/conversation'
 import { EMPTY } from '../domain/ledger'
 import { withPersonTurn } from '../domain/ledger-expiry'
 import { withOfferOlder } from '../domain/milestone-offer'
-import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
+import { applyExchangeUpdate, withoutNewAsks, withPushesNamed } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
@@ -431,7 +431,8 @@ export function applied<S extends Session>(
       pending: [{ ...next, failed: true }, ...s.pending.slice(1)],
       presence: { ...s.presence, ledgerState: 'failed', failedAttempts: s.presence.failedAttempts + 1 },
     }
-  const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
+  const named = parsed && withPushesNamed(parsed, s.ledger, s.place?.branch)
+  const update = named && isDelegate ? withoutNewAsks(named) : named
   const ledger = update
     ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s))
     : withOfferOlder(s.ledger, ex)

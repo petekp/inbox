@@ -14,6 +14,7 @@ import { checkOpeningTab } from './opening-tab-check'
 import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
 import { checkPoints } from './points-check'
 import { prepareClient } from './prepare-client'
+import { holdReplyGlide, listGlides } from './reply-glide'
 import { rewriteWebMoves } from './web-moves'
 import { rewriteWebStyles } from './web-styles'
 
@@ -28,7 +29,6 @@ const NOTE_LIMIT_MS = 5_000
 const UNASKED_SEND_WAIT_MS = 2_000
 const WIDE_WINDOW = { width: 1280, height: 800 }
 const LOW_WINDOW = { width: 390, height: 320 }
-const SCROLL_WAIT_MS = 1_000
 const REST = { stillMs: 300, limitMs: 10_000 }
 const INSTALLED_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BUILD_LIMIT_MS = 10 * 60_000
@@ -160,16 +160,6 @@ async function checkPresses(
   )
 }
 
-const listStartsScrolling = (field: Locator): Promise<boolean> =>
-  field.evaluate(
-    (element, limit) =>
-      new Promise<boolean>(done => {
-        element.ownerDocument.addEventListener('scroll', () => done(true), { capture: true, once: true })
-        setTimeout(() => done(false), limit)
-      }),
-    SCROLL_WAIT_MS,
-  )
-
 async function clickAtRest(target: Locator): Promise<void> {
   const isAtRest = await target.evaluate(
     (element, { stillMs, limitMs }) =>
@@ -195,9 +185,12 @@ async function clickAtRest(target: Locator): Promise<void> {
   await target.click()
 }
 
-async function typeReply(page: Page, origin: string, rowTitle: string, text: string): Promise<Locator> {
+async function openAsks(page: Page, origin: string): Promise<void> {
   await page.goto(origin)
   await page.getByTestId('tab-asks').click()
+}
+
+async function typeReply(page: Page, rowTitle: string, text: string): Promise<Locator> {
   const row = await openReply(page, /^row-/, rowTitle)
   const field = page.getByTestId('reply-asks')
   await field.pressSequentially(text)
@@ -216,15 +209,15 @@ async function openReply(page: Page, rowIds: RegExp, rowTitle: string): Promise<
 }
 
 async function sendReply(page: Page, origin: string, rowTitle: string, text: string, press: Press): Promise<void> {
-  await typeReply(page, origin, rowTitle, text)
+  await openAsks(page, origin)
+  if (press === 'Enter') await holdReplyGlide(page)
+  await typeReply(page, rowTitle, text)
   const field = page.getByTestId('reply-asks')
   if (press === 'click') {
     await page.getByTestId('send-asks').click()
   } else {
-    if (!(await listStartsScrolling(field)))
-      throw new Error(
-        `The list never moved within ${SCROLL_WAIT_MS / 1000} s of typing the reply, so Enter was not tried while it moves.`,
-      )
+    if (!(await listGlides(field)))
+      throw new Error('The list never moved after the reply was typed, so Enter was not tried while it moves.')
     await field.press('Enter')
   }
 }
@@ -274,7 +267,8 @@ async function controlHelper(context: BrowserContext): Promise<HelperControl> {
 }
 
 async function sendBehindExplain(page: Page, origin: string, ask: Ask, helper: HelperControl): Promise<void> {
-  const row = await typeReply(page, origin, ask.title, WAITING_REPLY)
+  await openAsks(page, origin)
+  const row = await typeReply(page, ask.title, WAITING_REPLY)
   helper.holdPresses()
   await clickAtRest(row.getByRole('button', { name: 'Explain', exact: true }))
   await clickAtRest(page.getByTestId('send-asks'))
