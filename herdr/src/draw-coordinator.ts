@@ -9,6 +9,7 @@ import { summaryAgeAt } from '../../core/view/feedback'
 import { firstWaiting } from '../../core/view/open-row'
 import { prMarkId } from '../../core/view/pr-rows'
 import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
+import { sessionGaps, type SessionGaps } from '../../core/view/scoped-nothing'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { LiveTerminal, ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
 import { coordinatorSteps, type SessionView } from '../../core/view/session-view'
@@ -59,6 +60,8 @@ export type CoordinatorRows = {
   page: CoordinatorPage
   /** Whether a session can't be read, so an empty tab can't say that nothing is needed. */
   isMissingSome: boolean
+  /** What those sessions leave unlisted on an empty tab. */
+  gaps: SessionGaps
   /** The coordinator's machine and the terminals Herdr lists, which say which session a helper in its Status is. */
   host: string
   terminals: readonly LiveTerminal[]
@@ -193,6 +196,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     prs,
     page,
     isMissingSome: sources.length > 0,
+    gaps: sessionGaps(view, rootKey),
     host: view.status.nodes[0]?.host ?? '',
     terminals: view.terminals,
   }

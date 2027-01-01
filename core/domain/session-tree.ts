@@ -151,6 +151,10 @@ export type SessionSummary = {
   counts: { needsYou: number; findings: number; prs: number }
   asks: readonly SummaryAsk[]
   findings: readonly SummaryFinding[]
+  /** What waits for the person's next message, as `unsentWords` gives it. Absent when nothing does, and from an older summary. */
+  unsent?: string
+  /** Whether `asks` and `findings` may be missing some, as `isMaybeStale` says. Absent when not, and from an older summary. */
+  mayMissRows?: true
   /** Absent from an earlier build's summary. */
   handedOff?: readonly SummaryHandedOff[]
   /** The ids of the questions and tasks settled last. Absent from an earlier build's summary. */
@@ -318,15 +322,6 @@ export function sessionDisplayName(raw: string | null | undefined, fallback?: st
   if (cleaned) return cleaned
   const cleanedFallback = cleanDisplayCandidate(fallback)
   return cleanedFallback || 'Session'
-}
-
-/** A home folder on macOS, Linux or Windows, whose name is its owner's. */
-const HOME_FOLDER = /^(([a-z]:)?[/\\](users|home)[/\\][^/\\]+|\/root)[/\\]*$/i
-
-/** What a session goes by when nothing names it: its folder, or its agent when it runs in the home folder or none. */
-export function untitledSessionName(folder: string | null | undefined, agent: string): string {
-  if (!folder || HOME_FOLDER.test(folder)) return agent
-  return folder.split(/[/\\]/).findLast(part => part !== '') ?? agent
 }
 
 /**

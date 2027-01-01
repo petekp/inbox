@@ -7,9 +7,16 @@ import type { Terminal } from './core'
 import { desktopKeyOf } from './desktop'
 import { emptyFederatedSummary } from './empty-summary'
 import { onePerSession } from './one-per-session'
+import { isReadable, scopeLabel, type RecordOf } from './scope-label'
 import { withParents, type HerdrMember } from './session-parents'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
+
+/** A Fleet of the session list. The opened Fleet draws an ended or unreachable member with no asks, so `asks` leaves it out. */
+type CoordinatorRoot = { catalogId: string; name: string } & Pick<
+  DirectoryEntry,
+  'asks' | 'state' | 'attention' | 'fresh'
+>
 
 /** A catalog entry's state as the session tree reads it, to tell a live session from an ended or unreachable one. */
 function treeState(state: DirectoryEntry['state']): SessionState {
@@ -17,12 +24,6 @@ function treeState(state: DirectoryEntry['state']): SessionState {
   if (state === 'disconnected' || state === 'unavailable' || state === 'unsupported') return 'unreachable'
 
   return state === 'waiting' ? 'waiting' : state === 'working' ? 'running' : 'idle'
-}
-
-/** Whether the opened Fleet reads a member's asks: it draws an ended or unreachable one with none. */
-const isReadable = (entry: DirectoryEntry): boolean => {
-  const state = treeState(entry.state)
-  return state !== 'ended' && state !== 'unreachable'
 }
 
 /**
@@ -41,7 +42,8 @@ export function findCoordinatorRoots(
   herdrOf: (catalogId: string) => { binding: SessionBinding; discoveryOrder: number; hasInbox?: boolean } | undefined,
   localSummaryById?: (catalogId: string) => SessionSummary | undefined,
   terminals: readonly Terminal[] = [],
-): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
+  recordOf: RecordOf = () => undefined,
+): CoordinatorRoot[] {
   const withInbox = listed.filter(entry => herdrOf(entry.id)?.hasInbox !== false)
   const keyOf = (entry: DirectoryEntry): SessionKey => {
     const binding = herdrOf(entry.id)?.binding
@@ -76,8 +78,7 @@ export function findCoordinatorRoots(
     const own = entryByKey.get(node.summary.sessionKey)
     return [...(own ? [own] : []), ...node.children.flatMap(membersOf)]
   }
-  const roots: { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] =
-    []
+  const roots: CoordinatorRoot[] = []
   for (const node of tree.roots) {
     const entry = entryByKey.get(node.summary.sessionKey)
     if (!entry) continue
@@ -92,8 +93,9 @@ export function findCoordinatorRoots(
           : readable.some(m => m.state === 'working')
             ? 'working'
             : entry.state
-      const attention = asks > 0 ? `Asks ${asks}` : isReadable(entry) ? entry.attention : ''
-      roots.push({ catalogId: entry.id, name: sessionDisplayName(entry.name), asks, state, attention })
+      const own = isReadable(entry) ? entry.attention : ''
+      const label = scopeLabel(members, { asks, state, own }, recordOf)
+      roots.push({ catalogId: entry.id, name: sessionDisplayName(entry.name), asks, state, ...label })
     }
   }
   return roots.sort((a, b) => {

@@ -22,7 +22,7 @@ export type DesktopBinding = { source: 'codex'; socket: string; profile: string;
 type Endpoint = { socket: string; profile: string; name: string }
 type Entry = Result<'loadSessions'>['entries'][number]
 /** `keyHost` is the computer's name in the chat's session key, which stays when `entry.host` changes. */
-type DesktopRecord = { binding: DesktopBinding; entry: Entry; keyHost: string }
+type DesktopRecord = { binding: DesktopBinding; entry: Entry; keyHost: string; unsent?: string }
 /** An app that does not answer and whose sessions were never listed, so nothing says whether one waits. */
 export type NeverRead = { host: string; called: string }
 type DesktopList = { entries: Entry[]; error: string; neverRead: NeverRead[] }
@@ -208,6 +208,7 @@ async function discoverDesktop(): Promise<DesktopList> {
             typeof row.available !== 'boolean' ||
             typeof row.fresh !== 'boolean' ||
             typeof row.error !== 'string' ||
+            !(row.unsent === undefined || typeof row.unsent === 'string') ||
             !['asks', 'findings', 'prs'].every(key => typeof row[key] === 'number')
           )
             throw new Error('Invalid desktop session.')
@@ -249,6 +250,7 @@ async function discoverDesktop(): Promise<DesktopList> {
           entries.set(id, {
             binding,
             keyHost,
+            unsent: row.unsent,
             entry: {
               id,
               session: row.id,
@@ -260,7 +262,7 @@ async function discoverDesktop(): Promise<DesktopList> {
               state: row.working ? 'working' : 'active',
               reason: '',
               asks: row.asks,
-              attention: entryAttention({ asks: row.asks, findings: row.findings, prs: row.prs }),
+              attention: entryAttention({ asks: row.asks, findings: row.findings, prs: row.prs }, row.unsent),
               fresh: row.fresh,
               readOnly: process.env.INBOX_EXPERIMENTAL_PROTOCOL !== '2',
               duplicate: false,
@@ -327,6 +329,9 @@ export const desktopKeyOf = ({ id, host, session }: Pick<Entry, 'id' | 'host' | 
 export function desktopEntry(id: string): Entry | undefined {
   return entries.get(id)?.entry
 }
+
+/** What waits for the person's next message in the chat, as its Codex app last said. */
+export const desktopUnsent = (id: string): string | undefined => entries.get(id)?.unsent
 
 export async function desktopBinding(id: string): Promise<DesktopBinding | null> {
   if (!entries.has(id)) await desktopDirectory()

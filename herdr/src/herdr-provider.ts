@@ -1,12 +1,6 @@
 import { withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
-import {
-  herdrSessionTitle,
-  sessionKeyOf,
-  untitledSessionName,
-  type SessionKey,
-  type SessionSummary,
-} from '../../core/domain/session-tree'
+import { herdrSessionTitle, sessionKeyOf, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { agentsPerTab, HOME_LABEL, ownPlaceOf, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import {
@@ -22,6 +16,7 @@ import type { PressOutcome } from '../../core/remote/session-provider'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { DegradedSource } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
+import { untitledSessionName } from '../../core/view/session-short-name'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { LiveTerminal } from '../../core/view/scoped-view'
 import { CachedSession } from './cached-session'

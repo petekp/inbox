@@ -51,7 +51,7 @@ export function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): n
  */
 export const NEW_SESSION_GRACE_MS = 30_000
 
-type HerdrCatalogEntry = {
+export type HerdrCatalogEntry = {
   binding: SessionBinding
   entry: Omit<DirectoryEntry, 'duplicate'>
   unreadable?: Unreadable
@@ -62,6 +62,8 @@ type HerdrCatalogEntry = {
   homeMismatch?: boolean
   /** False for an agent whose terminal has no `inbox.session` label. All leaves it out, as the Herdr pane does. */
   hasInbox?: boolean
+  /** What waits for the person's next message, as `unsentWords` gives it. */
+  unsent?: string | null
 }
 
 const herdrKeyOf = (binding: SessionBinding): SessionKey =>

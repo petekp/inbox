@@ -4,6 +4,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { NamedBy } from '../../core/view/go-there'
 import { firstWaiting } from '../../core/view/open-row'
 import { PROJECTS_COPY } from '../../core/view/projects-page'
+import { scopedNothingText } from '../../core/view/scoped-nothing'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
@@ -170,8 +171,8 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     namedBy: o.namedBy,
   }
   const resumeLine = resumeLineOf(view, live, resumeAll, clock)
-  const isAllClear = view.canSayNothingNeeded && !projects.some(p => p.isOpen)
-  const isStillClear = live.canSayNothingNeeded && newRows === null
+  const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some(p => p.isOpen)
+  const nothingText = newRows === null ? scopedNothingText(live, PROJECTS_COPY.clear) : null
   const { unreadSessions } = live
   const readingLine = unreadSessions > 0 ? PROJECTS_COPY.reading(unreadSessions) : NO_WORDS
 
@@ -179,7 +180,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     banners,
     blocks: [
       ...(resumeLine ? [resumeLine.block] : []),
-      ...(isAllClear ? [mutedLine('all-clear', isStillClear ? PROJECTS_COPY.clear : NO_WORDS)] : []),
+      ...(hasNothingLine ? [mutedLine('all-clear', nothingText ?? NO_WORDS)] : []),
       ...items.map(i => {
         const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock })
         if (!closed.has(i.id)) return block

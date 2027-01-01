@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises'
 import { publishedSessionPath } from '../../core/remote/herdr'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { summaryAskCount } from '../../core/remote/summary'
-import { isMaybeStale } from '../../core/view/band'
+import { isMaybeStale, unsentWords } from '../../core/view/band'
 import { sessionView, type SessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { SessionBinding } from './binding'
@@ -23,6 +23,8 @@ type ListedSession = {
   /** Whether the agent could not read its saved inbox, so `counts` says nothing of what waits. */
   isReadFailed: boolean
   counts: { asks: number; findings: number; prs: number }
+  /** What waits for the person's next message, as `unsentWords` gives it. */
+  unsent: string | null
 }
 
 export const viewOfRead = (read: ReadInbox, now: number): SessionView =>
@@ -49,6 +51,7 @@ export function listedSession(read: ReadInbox, now: number): ListedSession {
       findings: view.findings.count,
       prs: view.prs.count,
     },
+    unsent: unsentWords(view.lastActions),
   }
 }
 

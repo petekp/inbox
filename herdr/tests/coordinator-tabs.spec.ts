@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 
 import type { SessionSummary } from '../../core/domain/session-tree'
 import { coordinatorPage } from '../../core/view/coordinator-page'
+import { sessionGaps } from '../../core/view/scoped-nothing'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { emptySession } from '../../core/view/session-files'
 import { ask, keyOf, session, terminal } from '../../tests/scoped-sessions'
@@ -34,6 +35,7 @@ function underOf(summaries: SessionSummary[], unreadSessions = 0): CoordinatorRo
     prs: [],
     page: { ...coordinatorPage(view, root, []), unreadSessions },
     isMissingSome: false,
+    gaps: sessionGaps(view, root),
     host: 'host-a',
     terminals,
   }

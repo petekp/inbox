@@ -1,6 +1,6 @@
-import { desktopBinding, desktopDirectory, desktopEntry, type NeverRead } from './desktop'
+import { desktopBinding, desktopDirectory, desktopEntry, desktopUnsent, type NeverRead } from './desktop'
 import { findCoordinatorRoots } from './coordinator-roots'
-import { compareDirectoryEntries } from './federation'
+import { compareDirectoryEntries, type HerdrCatalogEntry } from './federation'
 import { federatedScopedView } from './opened-fleet'
 import { visitTo } from './page-visits'
 import { projectsForSession } from './project-list'
@@ -11,8 +11,8 @@ import { registerScopedActions } from './scoped-targets'
 import { buildScopeEntries, projectScopedSnapshot } from './scoped-view'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { agentNameOfApp } from '../../core/domain/client-features'
+import { unsentWords } from '../../core/view/band'
 import { agentClock, forgetRemoteClock } from './remote-clock'
-import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import { hostname } from 'node:os'
 import { saveSessions, savedSessions } from './catalog-file'
@@ -27,39 +27,32 @@ import { isSessionFile } from '../../core/view/session-files'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { terminalNamer } from './terminal-name'
-import { activeBinding, boundTerminal, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
-import type { HostBinding, SessionBinding } from './binding'
+import {
+  activeBinding,
+  boundTerminal,
+  catalogIdOf,
+  knownAgent,
+  listsAsAgent,
+  supportedAgent,
+  verifiedAgent,
+  type HostBinding,
+  type SessionBinding,
+} from './binding'
 import { coreRequest, listTerminals, SlowCoreError, type Terminal } from './core'
 import { currentView, emptySnapshot } from './view'
-import { NO_VIEW_PREFERENCES } from './collapse-view'
-import type { ViewPreferences } from './collapse-view'
+import { NO_VIEW_PREFERENCES, type ViewPreferences } from './collapse-view'
 
 import type { Result } from '../app.contract'
 
 type Directory = Result<'loadSessions'>
-type Entry = Omit<Directory['entries'][number], 'duplicate'>
-type CatalogRecord = {
-  binding: SessionBinding
-  entry: Entry
-  unreadable?: Unreadable
-  unavailable?: ScopedUnavailableCause
-  missing?: boolean
-  hadReadable?: boolean
-  /** When the file of a session that ended last changed. Undefined while it may still run. */
-  endedFileAt?: number | null
-  createdMs?: number
-  homeMismatch?: boolean
-  hasInbox?: boolean
-}
+type Entry = HerdrCatalogEntry['entry']
+/** `endedFileAt` is when the file of a session that ended last changed. Undefined while it may still run. */
+type CatalogRecord = HerdrCatalogEntry & { endedFileAt?: number | null }
 const DISCONNECTED = { state: 'disconnected', reason: 'The agent host is disconnected.' } as const
 const ENDED = { state: 'ended', reason: 'This session ended.' } as const
 const entries = new Map<string, CatalogRecord>()
 const metaById = new Map<string, ParentClaims>()
 let latestTerminals: Terminal[] = []
-const keyOf = (b: SessionBinding) =>
-  createHash('sha256')
-    .update(JSON.stringify([b.socket, b.appHome, b.terminal, b.session, ...(b.machine ? [b.machineId] : [])]))
-    .digest('hex')
 let refreshing: Promise<Directory> | null = null
 let discoveredOnce = false
 /** Whether Herdr has listed its terminals since the helper started. */
@@ -73,7 +66,7 @@ async function restoreCatalog(selected: SessionBinding) {
   if (loaded) return
   for (const { binding, named, endedFileAt } of await savedSessions(selected)) {
     const isEnded = endedFileAt !== undefined
-    const id = keyOf(binding)
+    const id = catalogIdOf(binding)
     entries.set(id, {
       binding,
       entry: {
@@ -84,7 +77,7 @@ async function restoreCatalog(selected: SessionBinding) {
         asks: 0,
         attention: '',
         fresh: false,
-        readOnly: id !== keyOf(selected),
+        readOnly: id !== catalogIdOf(selected),
       },
       endedFileAt,
     })
@@ -117,9 +110,10 @@ async function listWithoutHerdr(saved: CatalogRecord, isSlow: boolean): Promise<
   saved.entry = { ...saved.entry, fresh: false, ...(isSlow && !hadEnded ? {} : DISCONNECTED) }
   if (fromFile === null) return
   const { asks, prs } = fromFile.counts ?? { asks: 0, prs: 0 }
-  const attention = entryAttention({ asks, findings: fromFile.view.findings.count, prs })
+  const unsent = unsentWords(fromFile.view.lastActions)
+  const attention = entryAttention({ asks, findings: fromFile.view.findings.count, prs }, unsent)
   saved.entry = { ...saved.entry, asks, attention }
-  Object.assign(saved, { unreadable: undefined, missing: false, hadReadable: true })
+  Object.assign(saved, { unreadable: undefined, missing: false, hadReadable: true, unsent })
 }
 
 /** It has no host, which keeps it apart from the saved sessions, since Herdr may run some the helper never listed. */
@@ -128,7 +122,7 @@ const thisHerdr = async (): Promise<NeverRead[]> => [{ host: '', called: `Herdr 
 async function discover() {
   const selected = await activeBinding()
   if (!selected) return { entries: [], defaultId: '', error: 'No agent host is configured.' }
-  const defaultId = keyOf(selected)
+  const defaultId = catalogIdOf(selected)
   try {
     await restoreCatalog(selected)
   } catch {
@@ -163,7 +157,7 @@ async function discover() {
           session,
           ...(remote ? { appHome: remote.appHome, machine: remote.name, machineId: remote.id } : {}),
         }
-        const id = keyOf(binding)
+        const id = catalogIdOf(binding)
         metaById.set(id, parentClaims(terminal))
         const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
         const isSupportedAgent = supportedAgent(terminal, selected.source)
@@ -202,6 +196,7 @@ async function discover() {
         let unavailable: ScopedUnavailableCause | undefined =
           isLocal || connectedRemote ? 'unsupported-agent' : 'unsupported-host'
         let missing = false
+        let unsent: string | null = null
         if (remote && !connectedRemote) {
           forgetRemoteClock(binding)
           Object.assign(entry, DISCONNECTED)
@@ -241,7 +236,8 @@ async function discover() {
               const found = listed.isReadFailed ? null : { ...listed.counts, isWorking: listed.isTurnRunning }
               await noteLastRead(binding, found, changedAt)
               entry.asks = listed.counts.asks
-              entry.attention = entryAttention(listed.counts)
+              unsent = listed.unsent
+              entry.attention = entryAttention(listed.counts, unsent)
               entry.fresh = clock.reliable && listed.isLedgerCurrent
               entry.reason = ''
               entry.readOnly =
@@ -259,7 +255,7 @@ async function discover() {
         }
         entries.set(id, {
           ...{ binding, entry, unreadable, unavailable, missing },
-          ...{ hadReadable, createdMs, homeMismatch, hasInbox },
+          ...{ hadReadable, createdMs, homeMismatch, hasInbox, unsent },
         })
       }),
     )
@@ -316,6 +312,8 @@ export function sessionDirectory() {
           .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
           .sort(compareDirectoryEntries)
         const discoveryOrder = new Map([...entries.keys()].map((id, i) => [id, i]))
+        const recordOf = (id: string) =>
+          entries.get(id) ?? bridgeLocalProvider.summaryByCatalogId(id) ?? { unsent: desktopUnsent(id) }
         const coordinatorRoots = findCoordinatorRoots(
           deduped,
           metaById,
@@ -327,8 +325,9 @@ export function sessionDirectory() {
           },
           id => bridgeLocalProvider.summaryByCatalogId(id),
           latestTerminals,
+          recordOf,
         )
-        const scopeEntries = buildScopeEntries(deduped, coordinatorRoots)
+        const scopeEntries = buildScopeEntries(deduped, coordinatorRoots, recordOf)
         return {
           entries: [...scopeEntries, ...deduped],
           defaultId: directory.defaultId || desktop.entries[0]?.id || uniqueLocal[0]?.id || '',

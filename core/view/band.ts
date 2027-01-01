@@ -46,13 +46,19 @@ export function nothingText(ledger: LedgerSync, current: string = NOTHING_NEEDED
   return { text: isMaybeStale(ledger) ? MAYBE_STALE_TEXT : current, isChecking: ledger.is === 'checking' }
 }
 
-/** What waits for the person's next message, in its row's words, as "Not sent until you write: Yes". Null with nothing. */
-export function unsentText(lastActions: Record<string, LastAction>): string | null {
+/** What waits for the person's next message: its row's words, as "Yes", or "2 messages". Null with nothing. */
+export function unsentWords(lastActions: Record<string, LastAction>): string | null {
   const [first, ...others] = Object.values(lastActions).filter(isUnsent)
   if (!first) return null
-  const words = others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text))
 
-  return deliveryLabel('waiting', words)
+  return others.length > 0 ? `${others.length + 1} messages` : shortOutcome(replyLine(first.reply ?? first.text))
+}
+
+/** What waits for the person's next message, as "Not sent until you write: Yes". Null with nothing. */
+export function unsentText(lastActions: Record<string, LastAction>): string | null {
+  const words = unsentWords(lastActions)
+
+  return words === null ? null : deliveryLabel('waiting', words)
 }
 
 /** What the band reads while the agent's own dialog waits on the person, and the dialog's row when it has no text. */

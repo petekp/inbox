@@ -1,6 +1,7 @@
 import { nothingText, unsentText } from './band'
 import { ghNoticeOf } from './pr-rows'
 import type { PrRefreshView } from './pr-refresh'
+import type { SessionGaps } from './scoped-nothing'
 import type { SessionView } from './session-view'
 import { goalKeyPlan } from './status-keys'
 import type { GoalKeysPage, StatusKey } from './status-keys'
@@ -16,6 +17,9 @@ const EMPTY_TITLES = {
 
 /** What the Asks tab's title ends with while the look lists projects that wait. */
 export const TITLE_END = ' here'
+
+/** The ledger state of a tab that also shows sessions whose rows may be missing some. */
+const MISSING_ROWS = { is: 'unavailable', why: 'read-failed' } as const
 
 export type EmptyText = { title: string; hint: string | null }
 
@@ -50,6 +54,8 @@ type EmptyTabLook =
       hostText?: EmptyText | null
       /** Sessions the look shows that it has not read yet. */
       unreadSessions?: number
+      /** What the other sessions the tab shows leave unlisted. */
+      gaps?: SessionGaps
       /** How many of the person's other projects the look lists under the text. A look that lists them shows no hint. */
       listedProjects?: number
     }
@@ -146,9 +152,9 @@ export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | nul
   if (unread > 0)
     return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true }, titleEnd: '' }
   const title = EMPTY_TITLES[look.tab]
-  const unsent = look.tab === 'needsYou' ? unsentText(view.lastActions) : null
-  const { text, isChecking } =
-    unsent === null ? nothingText(view.sync.ledger, title) : { text: unsent, isChecking: false }
+  const unsent = look.tab === 'needsYou' ? (unsentText(view.lastActions) ?? look.gaps?.unsent ?? null) : null
+  const ledger = look.gaps?.mayMissRows ? MISSING_ROWS : view.sync.ledger
+  const { text, isChecking } = unsent === null ? nothingText(ledger, title) : { text: unsent, isChecking: false }
   const isSaidOfHere = text === EMPTY_TITLES.needsYou && (look.listedProjects ?? 0) > 0
 
   return {

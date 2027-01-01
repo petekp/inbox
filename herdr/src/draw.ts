@@ -322,6 +322,7 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
     drawn: shown.length,
     hasBlocker: top.length > 0 || under?.isMissingSome === true,
     unreadSessions,
+    gaps: under?.gaps,
     listedProjects: listedCount(projects),
   })
   if (empty) return [emptyBlock(tab, empty, null, projects?.isWhole)]
