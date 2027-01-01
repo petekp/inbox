@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import net from 'node:net'
-import { mkdtemp, rm, writeFile, lstat } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, lstat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { startCompanion } from '../src/companion-listener'
 
 function request(path: string, value: unknown): Promise<{ ok: boolean; result?: unknown; error?: string }> {
@@ -68,4 +68,51 @@ test('companion socket uses the current handler, enforces its chat scope, and pr
     await stop()
     await rm(root, { recursive: true, force: true })
   }
+})
+
+async function sharedRoot(t: TestContext) {
+  const root = await mkdtemp(process.platform === 'darwin' ? '/private/tmp/inbox-companion-' : '/tmp/inbox-companion-')
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'companion.json'), JSON.stringify({ enabled: true, sessions: [] }), { mode: 0o600 })
+  const start = (name: string) =>
+    startCompanion(
+      root,
+      async () => async () => name,
+      () => {},
+    )
+
+  return { path: join(root, 'companion/bridge.sock'), start }
+}
+
+const answeredBy = (path: string) =>
+  request(path, { version: 1, operation: 'list' }).then(
+    r => r.result,
+    () => null,
+  )
+
+test('a waiting server answers within seconds once the one that listened ends', async t => {
+  const { path, start } = await sharedRoot(t)
+  const stopFirst = await start('first')
+  const stopSecond = await start('second')
+  assert.equal(await answeredBy(path), 'first')
+
+  await stopFirst()
+  const until = Date.now() + 5000
+  while ((await answeredBy(path)) === null && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 50))
+
+  assert.equal(await answeredBy(path), 'second')
+  await stopSecond()
+})
+
+test('a server that ends leaves the socket another one put in its place', async t => {
+  const { path, start } = await sharedRoot(t)
+  const stop = await start('first')
+  await unlink(path)
+  const other = net.createServer()
+  await new Promise<void>(resolve => other.listen(path, resolve))
+
+  await stop()
+
+  assert.equal((await lstat(path)).isSocket(), true)
+  await new Promise(resolve => other.close(resolve))
 })

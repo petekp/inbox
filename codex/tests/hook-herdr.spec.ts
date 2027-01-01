@@ -81,6 +81,37 @@ test("a session's end in a terminal another session took leaves that session's f
   assert.equal(existsSync(join(appHome, 'inbox/sessions/second.json')), true)
 })
 
+test("a run no person chats in, and another process of the session, leave the terminal's session alone", async () => {
+  const dir = tempDir()
+  const appHome = tempDir()
+  const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person', CODEX_CLI_PATH: '/apps/codex' }
+  const calls: string[][] = []
+  const run = async (args: string[]) => (calls.push(args), { code: 0, stdout: '', stderr: '' })
+  const onWrite = herdrOnWrite(env, run, dir, () => 1000, quiet)
+  const depsAt = (pid: number) => ({
+    ...hookDeps(dir),
+    env,
+    run,
+    onWrite,
+    herdrTerminal: herdrTerminal(env, 'codex', run, dir, pid, quiet),
+  })
+  const published = () => existsSync(join(appHome, 'inbox/sessions/s1.json'))
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), depsAt(process.pid))
+  calls.length = 0
+
+  const execResume = { ...depsAt(process.pid), isInExecResume: async () => true }
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'resume' }), execResume)
+  await handleHook(input('SessionEnd', { cwd: '/repo' }), execResume)
+  assert.deepEqual([published(), calls, (await readState(dir, 's1')).endedAt], [true, [], null])
+
+  await handleHook(input('SessionEnd', { cwd: '/repo' }), depsAt(process.ppid))
+  assert.deepEqual([published(), calls], [true, []])
+
+  await handleHook(input('SessionEnd', { cwd: '/repo' }), depsAt(process.pid))
+  assert.equal(published(), false)
+  assert.notDeepEqual(calls, [])
+})
+
 function terminalWorld() {
   const dir = tempDir()
   const appHome = tempDir()

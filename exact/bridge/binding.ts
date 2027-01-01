@@ -65,6 +65,14 @@ export async function activeBinding(): Promise<SessionBinding | null> {
   return { ...demoEndpoint, appHome, session, terminal: terminal.address }
 }
 
+/** Herdr answers, and the terminal no longer runs the session. */
+export class SessionLeftError extends Error {
+  constructor() {
+    super('This agent session is no longer connected. Replies remain attached to it.')
+    this.name = 'SessionLeftError'
+  }
+}
+
 export async function boundTerminal(binding: SessionBinding, fresh = false): Promise<Terminal> {
   let terminal: Terminal | undefined
   if (binding.machine) {
@@ -84,8 +92,7 @@ export async function boundTerminal(binding: SessionBinding, fresh = false): Pro
     terminal?.state === 'live' &&
     (verifiedAgent(terminal) ||
       (!binding.machine && binding.source === 'demo' && terminal.status?.app === 'claude-code'))
-  if (!terminal || !sameSession || !runningAgent)
-    throw new Error('This agent session is no longer connected. Replies remain attached to it.')
+  if (!terminal || !sameSession || !runningAgent) throw new SessionLeftError()
   return terminal
 }
 

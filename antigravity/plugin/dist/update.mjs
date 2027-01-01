@@ -8832,8 +8832,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat7 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat7.slice(stat7.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat8 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat8.slice(stat8.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -12162,8 +12162,10 @@ var OPEN_HERE_COMMAND = "/inbox here";
 var HERDR_SIZE_TEXT = "Herdr can only read files up to 1\xA0MB";
 var WINDOWS_TEXT = "Reading an inbox on a Windows machine from another machine is not supported yet.";
 var UPDATE_PANEL_TEXT = "Update the inbox on this computer, then start an agent in Herdr to update this panel.";
-function openThereText(isOne, canOpen) {
-  if (canOpen)
+function openThereText(isOne, opens) {
+  if (opens === "codex-app")
+    return isOne ? "To see what its agent needs, open the chat in Codex." : "To see what each agent needs, open its chat in Codex.";
+  if (opens === "own-inbox")
     return isOne ? `In its terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : `In each terminal, type "${OPEN_HERE_COMMAND}" to open it there.`;
   return isOne ? "To see what its agent needs, read its terminal." : "To see what each agent needs, read its terminal.";
 }
@@ -12178,43 +12180,43 @@ var UNREADABLE_NOTICES = {
     lead: `This panel is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names2}.`,
     body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`
   },
-  "too-large": ({ names: names2, isOne, canOpen, surface }) => ({
+  "too-large": ({ names: names2, isOne, opens, surface }) => ({
     lead: isOne ? `The inbox for ${names2} is too large to show here.` : `The inboxes for ${names2} are too large to show here.`,
-    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
+    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, opens)}`
   }),
   damaged: ({ names: names2, isOne }) => ({
     lead: isOne ? `The inbox file for ${names2} is damaged.` : `The inbox files for ${names2} are damaged.`,
     body: `${MAY_MISS_ROWS} ${isOne ? "Send its agent a message, and it writes a new file after it replies." : "Send each agent a message, and it writes a new file after it replies."}`
   }),
-  "read-failed": ({ names: names2, isOne, canOpen, surface }) => ({
+  "read-failed": ({ names: names2, isOne, opens, surface }) => ({
     lead: surface === "exact" ? `Couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names2}.` : `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names2}.`,
-    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, opens)}`
   }),
-  unsupported: ({ names: names2, isOne, canOpen, surface }) => ({
-    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names2} from this Mac.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names2} from this computer.`,
-    body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`
+  unsupported: ({ names: names2, isOne, opens, surface }) => ({
+    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names2}.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names2} from this computer.`,
+    body: `${WINDOWS_TEXT} ${openThereText(isOne, opens)}`
   })
 };
 var SCOPED_UNAVAILABLE_NOTICES = {
-  missing: ({ names: names2, isOne, canOpen }) => ({
+  missing: ({ names: names2, isOne, opens }) => ({
     lead: isOne ? `No inbox file was found for ${names2}.` : `No inbox files were found for ${names2}.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "no-identity": ({ names: names2, isOne, canOpen }) => ({
+  "no-identity": ({ names: names2, isOne, opens }) => ({
     lead: isOne ? `${names2} hasn't published a valid Inbox identity.` : `${names2} haven't published valid Inbox identities.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "unverified-agent": ({ names: names2, isOne, canOpen }) => ({
+  "unverified-agent": ({ names: names2, isOne, opens }) => ({
     lead: isOne ? `Couldn't verify that the agent in ${names2} is running.` : `Couldn't verify that the agents in ${names2} are running.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
   "unsupported-agent": ({ names: names2, isOne }) => ({
     lead: isOne ? `${names2} runs an agent that Inbox doesn't support yet.` : `${names2} run agents that Inbox doesn't support yet.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, "terminal")}`
   }),
-  "unsupported-host": ({ names: names2, isOne, canOpen }) => ({
+  "unsupported-host": ({ names: names2, isOne, opens }) => ({
     lead: isOne ? `Can't read the inbox for ${names2} on this remote host.` : `Can't read the inboxes for ${names2} on this remote host.`,
-    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   })
 };
 var ALL_NOTICES = {
@@ -15404,8 +15406,8 @@ function openPanelIn(run2, target2, outside, takesFocus = true) {
 }
 
 // ../node-host/herdr-terminal.ts
-import { readdir as readdir7, readFile as readFile9, rm as rm3 } from "node:fs/promises";
-import { join as join12 } from "node:path";
+import { readdir as readdir7, readFile as readFile9, rm as rm3, stat as stat7 } from "node:fs/promises";
+import { basename as basename2, join as join12 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;

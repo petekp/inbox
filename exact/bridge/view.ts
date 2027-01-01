@@ -3,6 +3,9 @@ import { projectInbox, type OtherSessions, type ViewAt } from './inbox-projectio
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 import { agentClock } from './remote-clock'
+import { fileChangedAt, noteLastRead } from './last-read'
+import { summaryAskCount } from '../../core/remote/summary'
+import type { LastRead } from '../../core/view/degraded'
 import { LEGACY_REMOTE_ACTIONS, REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import type { ReadEnvelope } from '../../core/remote/herdr-read'
 import type { OpenDialog } from '../../core/view/dialog-row'
@@ -26,6 +29,10 @@ import { isHooksTrust } from '../../core/view/hooks-trust'
 import { listTerminals } from './core'
 import { terminalNamer } from './terminal-name'
 
+/** Whether the session's host could not read its saved inbox, so the view lists no rows. */
+export const isReadFailed = ({ sync: { ledger } }: SessionView): boolean =>
+  ledger.is === 'unavailable' && ledger.why === 'read-failed'
+
 type Snapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion' | 'prVersion'>
 type AllowedPress = AllowedAction
 export type CurrentView = {
@@ -46,12 +53,26 @@ export type CurrentView = {
   pointFiles: Map<string, string>
 }
 
-/** One session's inbox as it is now. A device can then name the files of its points. */
+/**
+ * One session's inbox as it is now. A device can then name the files of its points, and `lastReadOf` says what waited
+ * in it once it can no longer be read.
+ */
 export async function currentView(...input: Parameters<typeof readView>): Promise<CurrentView | null> {
+  const [, binding] = input
+  const changedAt = binding ? await fileChangedAt(binding) : null
   const current = await readView(...input)
-  if (current) keepPointFiles(current.pointFiles, current)
+  if (current) {
+    keepPointFiles(current.pointFiles, current)
+    await noteLastRead(current.binding, countsOf(current), changedAt)
+  }
 
   return current
+}
+
+function countsOf({ session, view, openDialog, envelope }: CurrentView): LastRead | null {
+  if (isReadFailed(view)) return null
+
+  return { asks: summaryAskCount(session, view, openDialog ?? null, envelope.agent), prs: view.prs.count }
 }
 
 async function readView(

@@ -5,7 +5,7 @@ import { runtimeRoot } from '../tools/paths'
 import { publishedSessionPath } from '../../core/remote/herdr'
 import { PUBLISH_LIMIT_BYTES } from '../../core/remote/publish-limit'
 import { isTooLargeError } from '../../core/remote/herdr-read'
-import { coreRequest } from './core'
+import { coreRequest, SlowCoreError } from './core'
 import type { SessionBinding } from './binding'
 
 type Remote = { name: string; id: string; appHome: string }
@@ -91,6 +91,7 @@ function classifyRemoteReadError(error: unknown): Error {
     error instanceof SessionReadError
   )
     return error
+  if (error instanceof SlowCoreError) return new SessionReadError('Herdr took too long to answer')
   if (isRemoteTooLarge(error)) return new TooLargeSessionError()
   if (isRemoteMissing(error)) return new MissingSessionError()
   if (isRemoteUnreachable(error)) return new HostUnreachableError()
@@ -130,9 +131,9 @@ export async function readPublished(
     let machines: { id: string; name: string; state: string }[]
     try {
       ;({ machines } = await coreRequest('machine.list', {}, binding))
-    } catch {
+    } catch (error) {
       forgetRemoteClock(binding)
-      throw new HostUnreachableError()
+      throw error instanceof SlowCoreError ? classifyRemoteReadError(error) : new HostUnreachableError()
     }
     if (!machines.some(m => m.name === binding.machine && m.id === machineId && m.state === 'connected')) {
       forgetRemoteClock(binding)

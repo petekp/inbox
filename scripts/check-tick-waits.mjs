@@ -107,6 +107,13 @@ const ALLOWED = [
     count: 1,
     why: 'eventually() helper polling for async server side effects outside a settled() promise',
   },
+  {
+    file: 'antigravity/tests/resumed.spec.ts',
+    text: 'await new Promise(resolve => setTimeout(resolve, 5))',
+    exact: true,
+    count: 1,
+    why: 'polls for a published session file, which the server writes after its look for a resumed conversation. makeServer returns no settled() promise',
+  },
 ]
 
 const TICK_PROMISE = /new\s+Promise(<[^>]*>)?\(.*\b(setImmediate|setTimeout)\b|\bBun\.sleep\(/

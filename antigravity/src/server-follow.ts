@@ -7,6 +7,7 @@ import type { Background } from '../../node-host/background'
 import type { OpenWork } from './open-work'
 import type { ServerDeps } from './server'
 import type { AgySessions } from './server-host'
+import type { ResumedSession } from './server-resumed'
 import { followTerminal } from './server-terminal'
 import { withClock, withTerminalStatus } from './session'
 import type { TerminalStatus } from './terminal-status'
@@ -16,12 +17,22 @@ const CLOCK_MS = 1_000
 const HC_GET_TIMEOUT_MS = 5_000
 
 export type Running =
-  | { mode: 'herdr'; sessions: AgySessions; terminal: string; hc: string | null; trackerPath: string }
+  | { mode: 'herdr'; sessions: AgySessions; terminal: string; hc: string | null; resumed: ResumedSession }
   | { mode: 'desktop'; sessions: AgySessions }
 
 type InHerdr = Extract<Running, { mode: 'herdr' }>
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+
+/** The session the hooks last named in the tracker at `path`, or null before one ran in this agy process. */
+export async function hookSession(path: string): Promise<string | null> {
+  const saved: unknown = await readFile(path, 'utf8')
+    .then(t => JSON.parse(t))
+    .catch(() => null)
+  const root = isRecord(saved) ? saved.root : null
+
+  return typeof root === 'string' && root !== '' ? root : null
+}
 
 /** What the server follows once its process runs the host: presses, saved sessions, the clock and the terminal. */
 export function serverFollowers(
@@ -58,19 +69,10 @@ export function serverFollowers(
     return null
   }
 
-  async function currentRoot(r: InHerdr): Promise<string | null> {
-    const saved: unknown = await readFile(r.trackerPath, 'utf8')
-      .then(t => JSON.parse(t))
-      .catch(() => null)
-    const root = isRecord(saved) ? saved.root : null
-
-    return typeof root === 'string' && root !== '' ? root : null
-  }
-
   async function applyStatus(r: InHerdr, status: TerminalStatus, foregroundPid: number | null): Promise<void> {
     if (status.reading.state === 'unreadable')
       deps.log(`agy ${deps.version}: terminal status not read: ${JSON.stringify(status.reading.raw)}`)
-    const id = await currentRoot(r)
+    const id = await r.resumed.current()
     if (id === null || isStopped) return
     prepare(r, id)
     const at = { now: now(), agyPid: deps.agyPid, foregroundPid }
@@ -88,7 +90,7 @@ export function serverFollowers(
     if (isStopped || isTicking) return
     isTicking = true
     try {
-      const id = await currentRoot(r)
+      const id = await r.resumed.current()
       if (id === null || isStopped) return
       prepare(r, id)
       const s = await r.sessions.storeOf(id, 'existing').read()
@@ -117,6 +119,8 @@ export function serverFollowers(
       deps.every(CLOCK_MS, () => work.track(tick(r))),
       deps.every(AWAY_CHECK_MS, () => work.track(sessions.checkAllAway())),
     ]
+    work.track(r.resumed.follow())
+    started.push(r.resumed.stop)
     const { spawn } = deps
     if (spawn) {
       const hcs = r.hc === null ? deps.hcs : [r.hc, ...deps.hcs.filter(hc => hc !== r.hc)]
@@ -142,7 +146,6 @@ export function serverFollowers(
 
   return {
     findHc,
-    currentRoot,
     follow,
     stop: () => {
       isStopped = true

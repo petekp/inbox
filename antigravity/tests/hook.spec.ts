@@ -42,7 +42,11 @@ async function harness() {
       order.push('publish')
       published.push(s)
     },
-    herdrTerminal: { start: async id => void order.push(`claim ${id}`), end: async () => undefined },
+    herdrTerminal: {
+      start: async id => void order.push(`claim ${id}`),
+      end: async () => undefined,
+      isHeldElsewhere: async () => false,
+    },
     log: () => undefined,
   }
   const hook = (payload: Record<string, unknown>) =>

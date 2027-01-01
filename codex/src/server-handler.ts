@@ -21,6 +21,7 @@ import { ancestorCodex } from './cli'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { nodePreviewPages } from '../../node-host/preview-pages'
 import { herdrLog } from '../../node-host/herdr-log'
+import { publishResumedChat } from './resumed-chat'
 import { codexHerdrAsk, startCodexInHerdrApp } from './server-herdr'
 import { followHerdrPresses, followHerdrSaves, herdrClaimedSession } from '../../node-host/herdr-follow'
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
@@ -96,6 +97,11 @@ export function createHandler(
   const outcomes = pressOutcomeMap()
   const summary = summaryOnWrite(process.env, dir, Date.now, codexPid, outcomes, log)
   const herdr = herdrOnWrite(process.env, run, dir, Date.now, log)
+  const onWrite = eachOnWrite(herdr, summary, waitingOnWrite(dir))
+  if (onWrite)
+    void codexPid
+      .then(pid => publishResumedChat({ env: process.env, run, dir, codexPid: pid, now: Date.now, onWrite, log }))
+      .catch(error => log(`The resumed chat was not published: ${String(error)}`))
 
   return makeServer({
     dir,
@@ -118,7 +124,7 @@ export function createHandler(
       join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
       log,
     ),
-    onWrite: eachOnWrite(herdr, summary, waitingOnWrite(dir)),
+    onWrite,
     followHerdrPresses: following(HERDR_PRESSES, apply =>
       followHerdrPresses(
         process.env,

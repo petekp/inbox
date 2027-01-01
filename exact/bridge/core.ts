@@ -23,6 +23,14 @@ export function coreEnvironment(endpoint: CoreEndpoint = demoEndpoint): NodeJS.P
   return env
 }
 
+/** Herdr had not answered in time. It may still run, as on a busy Mac, so this is no lost connection. */
+export class SlowCoreError extends Error {
+  constructor() {
+    super('Herdr took too long to answer.')
+    this.name = 'SlowCoreError'
+  }
+}
+
 export type Terminal = {
   address: string
   parent?: string | null
@@ -76,7 +84,12 @@ export async function coreRequest(
     stdout: 'pipe',
     stderr: 'pipe',
   })
-  const timer = setTimeout(() => child.kill(), method === 'file.read' ? 3000 : 5000)
+  let isSlow = false
+  const stopSlow = () => {
+    isSlow = true
+    child.kill()
+  }
+  const timer = setTimeout(stopSlow, method === 'file.read' ? 3000 : 5000)
   try {
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n')
     child.stdin.end()
@@ -85,6 +98,7 @@ export async function coreRequest(
       limitedText(child.stderr, 64 * 1024, () => child.kill()),
       child.exited,
     ])
+    if (isSlow) throw new SlowCoreError()
     if (code !== 0) throw new Error(stderr.trim() || 'Herdr Core did not answer.')
     for (const line of stdout.split('\n').filter(Boolean)) {
       const result = JSON.parse(line) as { id?: number; result?: unknown; error?: { message: string } }

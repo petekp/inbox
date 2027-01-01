@@ -4,6 +4,7 @@ import { expect, spyOn, test } from 'bun:test'
 import { HERDR_FORMAT } from '../../core/remote/herdr'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { buildScopedView } from '../../core/view/scoped-view'
+import { emptySession } from '../../core/view/session-files'
 import { bannerBlocks, degradedBanners } from '../src/draw-scoped-tree'
 import type { Followed } from '../src/follow'
 import { HerdrProvider } from '../src/herdr-provider'
@@ -16,10 +17,11 @@ import { allOf, openPanel, setExtraTerminals } from './gpui-stand-in'
 const now = 1_700_000_000_000
 const TOO_LARGE = new Error('herdr.readTextFile: Text file exceeds 1 MiB')
 const DENIED = new Error('EACCES: permission denied')
+const NO_ROUTE = new Error('no route')
 const NEWER = JSON.stringify({ format: HERDR_FORMAT + 1 })
 
 type File = string | Error
-type Agent = { name: string; file: File; app?: string; machine?: string; appHome?: string }
+type Agent = { name: string; file: File; was?: File; app?: string; machine?: string; appHome?: string }
 
 function placesOver(files: Map<string, File>) {
   const io = {
@@ -41,7 +43,9 @@ function placesOver(files: Map<string, File>) {
     readTextFile,
     writeTextFile: async () => null,
     exec: async (_command: string, args: string[]) => {
-      const isDenied = files.get(args.at(-1)?.split('/').at(-1) ?? '') === DENIED
+      const file = files.get(args.at(-1)?.split('/').at(-1) ?? '')
+      if (file === NO_ROUTE) throw file
+      const isDenied = file === DENIED
       return isDenied
         ? { code: 1, stdout: '', stderr: 'cksum: Permission denied' }
         : { code: 0, stdout: '1 2', stderr: '' }
@@ -52,7 +56,8 @@ function placesOver(files: Map<string, File>) {
 }
 
 async function noticesOf(agents: readonly Agent[]) {
-  const provider = new HerdrProvider(placesOver(new Map(agents.map((a, n) => [`s${n}.json`, a.file]))))
+  const files = new Map(agents.map((a, n) => [`s${n}.json`, a.was ?? a.file]))
+  const provider = new HerdrProvider(placesOver(files))
   const terminals = agents.map((a, n) => ({
     address: a.machine ? `${a.machine}/t${n}` : `t${n}`,
     labels: { [HOME_LABEL]: a.appHome ?? '/app', [SESSION_LABEL]: `s${n}`, 'inbox.title': a.name },
@@ -61,6 +66,8 @@ async function noticesOf(agents: readonly Agent[]) {
     report: { app: a.app ?? 'claude-code' },
   }))
   provider.syncTerminals(terminals, now)
+  await provider.refresh(NO_WAIT, false, now)
+  agents.forEach((a, n) => files.set(`s${n}.json`, a.file))
   await provider.refresh(NO_WAIT, false, now)
   const list = provider.list(now)
   const view = buildScopedView({
@@ -108,6 +115,35 @@ test('several causes at once each get their own notice, and only a newer format 
   expect(about('"Big one"')).toHaveLength(1)
   expect(about('"Broken one"')).toHaveLength(1)
   expect(about('Update the inbox')).toEqual(about('"New one"'))
+})
+
+const WAITING = demoEnvelopeText()
+const NOTHING_OPEN = JSON.stringify({ ...JSON.parse(WAITING), session: emptySession() })
+
+test('a session with nothing open when it was last read gets no notice while it cannot be read', async () => {
+  expect(
+    await bannersOf([
+      { name: 'Quiet here', was: NOTHING_OPEN, file: DENIED },
+      { name: 'Quiet there', was: NOTHING_OPEN, file: NO_ROUTE, machine: 'box' },
+    ]),
+  ).toEqual([])
+
+  const notices = await bannersOf([
+    { name: 'Quiet there', was: NOTHING_OPEN, file: NO_ROUTE, machine: 'attic' },
+    { name: 'Asks there', was: WAITING, file: NO_ROUTE, machine: 'box' },
+    { name: 'Quiet here', was: NOTHING_OPEN, file: DENIED },
+    { name: 'Asks here', was: WAITING, file: DENIED },
+  ])
+  expect(notices).toHaveLength(2)
+  expect(notices.filter(n => n.includes("Can't reach box."))).toHaveLength(1)
+  expect(notices.filter(n => n.includes('"Asks here"'))).toHaveLength(1)
+  expect(notices.join(' ')).not.toMatch(/Quiet|attic/)
+})
+
+test('a session whose agent wrote a file this panel cannot read gets a notice, whatever it last listed', async () => {
+  const notices = await bannersOf([{ name: 'Moved on', was: NOTHING_OPEN, file: NEWER }])
+  expect(notices).toHaveLength(1)
+  expect(notices[0]).toContain('"Moved on"')
 })
 
 test('sessions with the same cause share a notice, which names three at most', async () => {

@@ -1,4 +1,4 @@
-import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
+import { desktopBinding, desktopDirectory, desktopEntry, type NeverRead } from './desktop'
 import { findCoordinatorRoots } from './coordinator-roots'
 import { compareDirectoryEntries } from './federation'
 import { federatedScopedView } from './opened-fleet'
@@ -11,26 +11,25 @@ import { registerScopedActions } from './scoped-targets'
 import { buildScopeEntries, projectScopedSnapshot } from './scoped-view'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { agentNameOfApp } from '../../core/domain/client-features'
-import { sessionDisplayName } from '../../core/domain/session-tree'
 import { agentClock, forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
-import { basename, resolve } from 'node:path'
+import { basename } from 'node:path'
 import { hostname } from 'node:os'
-import { readFile } from 'node:fs/promises'
-import { atomicWritePrivateFile } from '../../node-host/atomic-write'
-import { runtimeRoot } from '../tools/paths'
+import { saveSessions, savedSessions } from './catalog-file'
+import { macName } from './mac-name'
 import { publishedTerminal, remoteHost } from './remote'
 import { classifySessionReadFailure, UnreadableInbox } from './read-inbox'
 import { keepOnlyListed, readListedSession } from './listed-session'
+import { fileChangedAt, noteLastRead } from './last-read'
+import { hasFileHere, readWithoutHerdr } from './without-herdr'
 import { finalizeSessionSnapshot } from './inbox-projection'
 import { isSessionFile } from '../../core/view/session-files'
-import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { terminalNamer } from './terminal-name'
 import { activeBinding, boundTerminal, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
-import { coreRequest, listTerminals, type Terminal } from './core'
+import { coreRequest, listTerminals, SlowCoreError, type Terminal } from './core'
 import { currentView, emptySnapshot } from './view'
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
@@ -46,102 +45,51 @@ type CatalogRecord = {
   unavailable?: ScopedUnavailableCause
   missing?: boolean
   hadReadable?: boolean
+  /** When the file of a session that ended last changed. Undefined while it may still run. */
+  endedFileAt?: number | null
   createdMs?: number
   homeMismatch?: boolean
   hasInbox?: boolean
 }
+const DISCONNECTED = { state: 'disconnected', reason: 'The agent host is disconnected.' } as const
+const ENDED = { state: 'ended', reason: 'This session ended.' } as const
 const entries = new Map<string, CatalogRecord>()
 const metaById = new Map<string, ParentClaims>()
 let latestTerminals: Terminal[] = []
 const keyOf = (b: SessionBinding) =>
   createHash('sha256')
-    .update(
-      JSON.stringify(
-        b.machine
-          ? [b.socket, b.appHome, b.terminal, b.session, b.machineId]
-          : [b.socket, b.appHome, b.terminal, b.session],
-      ),
-    )
+    .update(JSON.stringify([b.socket, b.appHome, b.terminal, b.session, ...(b.machine ? [b.machineId] : [])]))
     .digest('hex')
 let refreshing: Promise<Directory> | null = null
 let discoveredOnce = false
+/** Whether Herdr has listed its terminals since the helper started. */
+let hasHerdrAnswered = false
+/** Herdr on this computer, until it has answered once. */
+let herdrNeverRead: NeverRead[] = []
 
-const cachePath = resolve(runtimeRoot, 'session-catalog.json')
 let loaded = false
-let persisted = ''
 
 async function restoreCatalog(selected: SessionBinding) {
   if (loaded) return
-  const raw = await readFile(cachePath, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return '[]'
-    throw error
-  })
-  const saved: unknown = JSON.parse(raw)
-  if (!Array.isArray(saved)) throw new Error('Saved sessions could not be read.')
-  for (const value of saved) {
-    if (!value || typeof value !== 'object') continue
-    const b = value.binding,
-      e = value.entry
-    if (
-      !b ||
-      !e ||
-      b.socket !== selected.socket ||
-      (b.machine
-        ? remoteHost(b.terminal)?.appHome !== b.appHome || remoteHost(b.terminal)?.id !== b.machineId
-        : b.appHome !== (selected.localAppHome ?? selected.appHome)) ||
-      typeof b.terminal !== 'string' ||
-      typeof b.session !== 'string'
-    )
-      continue
-    if (b.session !== '' && !isSessionFile(`${b.session}.json`)) continue
-    if (!['name', 'project', 'host', 'agent'].every(k => typeof e[k] === 'string')) continue
-    const binding = {
-      source: selected.source,
-      socket: selected.socket,
-      appHome: b.appHome,
-      session: b.session,
-      terminal: b.terminal,
-      ...(b.machine ? { machine: b.machine, machineId: b.machineId } : {}),
-    }
+  for (const { binding, named, endedFileAt } of await savedSessions(selected)) {
+    const isEnded = endedFileAt !== undefined
     const id = keyOf(binding)
     entries.set(id, {
       binding,
       entry: {
         id,
-        session: b.session,
-        name: sessionDisplayName(e.name, UNNAMED_SESSION),
-        project: e.project,
-        location: typeof e.location === 'string' ? e.location : '',
-        host: e.host,
-        agent: e.agent,
-        state: 'disconnected',
-        reason: 'The agent host is disconnected.',
+        session: binding.session,
+        ...named,
+        ...(isEnded ? ENDED : { state: 'unavailable', reason: 'This session has not been read yet.' }),
         asks: 0,
         attention: '',
         fresh: false,
         readOnly: id !== keyOf(selected),
       },
+      endedFileAt,
     })
   }
   loaded = true
-}
-
-async function saveCatalog() {
-  const text = JSON.stringify(
-    [...entries.values()].map(({ binding, entry }) => ({
-      binding,
-      entry: {
-        name: entry.name,
-        project: entry.project,
-        location: entry.location,
-        host: entry.host,
-        agent: entry.agent,
-      },
-    })),
-  )
-  if (text === persisted) return
-  await atomicWritePrivateFile(cachePath, text)
-  persisted = text
 }
 
 function directoryEntries() {
@@ -151,6 +99,32 @@ function directoryEntries() {
   return values.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 })).sort(compareDirectoryEntries)
 }
 
+/**
+ * Lists a saved session while Herdr does not answer, with what its file holds when that is on this computer. One that
+ * ended stays so, unless its terminal has published since. A session that moved has an entry for each terminal.
+ */
+async function listWithoutHerdr(saved: CatalogRecord, isSlow: boolean): Promise<void> {
+  const { binding, endedFileAt } = saved
+  forgetRemoteClock(binding)
+  const hadEnded = endedFileAt !== undefined
+  if (hadEnded) {
+    const changedAt = await fileChangedAt(binding)
+    if (changedAt === null || changedAt === endedFileAt) return
+  }
+  const fromFile = hasFileHere(binding) ? await readWithoutHerdr(binding).catch(() => null) : null
+  if (hadEnded && fromFile === null) return
+  saved.endedFileAt = undefined
+  saved.entry = { ...saved.entry, fresh: false, ...(isSlow && !hadEnded ? {} : DISCONNECTED) }
+  if (fromFile === null) return
+  const { asks, prs } = fromFile.counts ?? { asks: 0, prs: 0 }
+  const attention = entryAttention({ asks, findings: fromFile.view.findings.count, prs })
+  saved.entry = { ...saved.entry, asks, attention }
+  Object.assign(saved, { unreadable: undefined, missing: false, hadReadable: true })
+}
+
+/** It has no host, which keeps it apart from the saved sessions, since Herdr may run some the helper never listed. */
+const thisHerdr = async (): Promise<NeverRead[]> => [{ host: '', called: `Herdr on ${await macName()}` }]
+
 async function discover() {
   const selected = await activeBinding()
   if (!selected) return { entries: [], defaultId: '', error: 'No agent host is configured.' }
@@ -158,6 +132,7 @@ async function discover() {
   try {
     await restoreCatalog(selected)
   } catch {
+    herdrNeverRead = await thisHerdr()
     return { entries: directoryEntries(), defaultId, error: 'Saved session history could not be read.' }
   }
   try {
@@ -166,6 +141,8 @@ async function discover() {
       coreRequest('machine.list', {}, selected),
     ])
     latestTerminals = terminals
+    hasHerdrAnswered = true
+    herdrNeverRead = []
     const isListed = (terminal: Terminal) => listsAsAgent(terminal, selected.source)
     const nameOf = terminalNamer(terminals, selected.source)
     const present = new Set<string>()
@@ -227,8 +204,7 @@ async function discover() {
         let missing = false
         if (remote && !connectedRemote) {
           forgetRemoteClock(binding)
-          entry.state = 'disconnected'
-          entry.reason = 'The agent host is disconnected.'
+          Object.assign(entry, DISCONNECTED)
           unavailable = undefined
         } else if ((isLocal || connectedRemote) && knownAgent(terminal)) {
           const verified = isLocal ? isSupportedAgent : verifiedAgent(terminal)
@@ -243,6 +219,7 @@ async function discover() {
           } else {
             unavailable = undefined
             try {
+              const changedAt = await fileChangedAt(binding)
               const { envelope, projectFolder, ...listed } = await readListedSession(id, binding)
               const running = isLocal ? terminal : await boundTerminal(binding)
               if (
@@ -261,6 +238,7 @@ async function discover() {
                   : listed.isTurnRunning || terminal.status?.state === 'working'
                     ? 'working'
                     : 'active'
+              await noteLastRead(binding, listed.isReadFailed ? null : listed.counts, changedAt)
               entry.asks = listed.counts.asks
               entry.attention = entryAttention(listed.counts)
               entry.fresh = clock.reliable && listed.isLedgerCurrent
@@ -287,7 +265,7 @@ async function discover() {
     keepOnlyListed(present)
     for (const [id, saved] of entries)
       if (!present.has(id)) {
-        const offline =
+        const isOffline =
           saved.binding.machine &&
           !machineResult.machines.some(
             m => m.name === saved.binding.machine && m.id === saved.binding.machineId && m.state === 'connected',
@@ -295,16 +273,12 @@ async function discover() {
         saved.unreadable = undefined
         saved.unavailable = undefined
         saved.missing = false
-        saved.entry = {
-          ...saved.entry,
-          state: offline ? 'disconnected' : 'ended',
-          reason: offline ? 'The agent host is disconnected.' : 'This session ended.',
-          fresh: false,
-        }
+        saved.endedFileAt = isOffline ? undefined : await fileChangedAt(saved.binding)
+        saved.entry = { ...saved.entry, ...(isOffline ? DISCONNECTED : ENDED), fresh: false }
       }
     let error = ''
     try {
-      await saveCatalog()
+      await saveSessions([...entries.values()])
     } catch {
       error = 'Session history could not be saved. Keep the helper running.'
     }
@@ -313,12 +287,16 @@ async function discover() {
       defaultId,
       error,
     }
-  } catch {
-    for (const saved of entries.values()) {
-      forgetRemoteClock(saved.binding)
-      saved.entry = { ...saved.entry, state: 'disconnected', fresh: false, reason: 'The agent host is disconnected.' }
+  } catch (error) {
+    const isSlow = error instanceof SlowCoreError
+    await Promise.all([...entries.values()].map(saved => listWithoutHerdr(saved, isSlow)))
+    herdrNeverRead = hasHerdrAnswered ? [] : await thisHerdr()
+    const mac = await macName()
+    return {
+      entries: directoryEntries(),
+      defaultId,
+      error: isSlow ? `${mac} is slow to answer, so this list may be out of date.` : `Can't reach Herdr on ${mac}.`,
     }
-    return { entries: directoryEntries(), defaultId, error: 'The agent host is disconnected.' }
   }
 }
 
@@ -389,7 +367,7 @@ export async function selectedView(
   const visit = visitTo({ ...page, folds }, Date.now())
   const listed = async () => {
     if (!discoveredOnce) await sessionDirectory().catch(() => undefined)
-    return { herdrEntries: entries, metaById, terminals: latestTerminals }
+    return { herdrEntries: entries, metaById, terminals: latestTerminals, herdrNeverRead }
   }
   if (isScopeId(targetId))
     return federatedScopedView({

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-31T23:12:01.339Z. 1402755 characters follow.
+// Built at 2027-01-01T01:03:24.043Z. 1404733 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -9420,6 +9420,9 @@ var AGENT_NAMES = {
 var agentNameOfApp = (app) => typeof app === "string" && isClientId(app) ? AGENT_NAMES[app] : null;
 
 // ../core/view/degraded.ts
+var isQuiet = (last) => last !== undefined && last.asks === 0 && last.prs === 0;
+var WRITTEN_SINCE = ["newer", "damaged", "too-large"];
+var mayHideRow = ({ sessions }) => sessions.length === 0 || sessions.some((s) => !s.isQuiet);
 var OWN_INBOX_AGENTS = [AGENT_NAMES["claude-code"], AGENT_NAMES.omp];
 var opensOwnInbox = (agent) => agent !== null && OWN_INBOX_AGENTS.includes(agent);
 var OPEN_HERE_COMMAND = "/inbox here";
@@ -9429,15 +9432,19 @@ var WINDOWS_TEXT = "Reading an inbox on a Windows machine from another machine i
 var UPDATE_PANEL_TEXT = "Update the inbox on this computer, then start an agent in Herdr to update this panel.";
 var NAMES_SHOWN = 3;
 var NAME_MAX = 40;
+var listText = (parts) => parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
 function namesText(names) {
   const quoted = names.map((name) => `"${clipLabel(name, NAME_MAX)}"`);
   const shown = quoted.length > NAMES_SHOWN ? quoted.slice(0, NAMES_SHOWN - 1) : quoted;
   const hidden = quoted.length - shown.length;
-  const parts = hidden > 0 ? [...shown, `${hidden} more`] : shown;
-  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
+  return listText(hidden > 0 ? [...shown, `${hidden} more`] : shown);
 }
-function openThereText(isOne, canOpen) {
-  if (canOpen)
+var OPENS_IN = ["own-inbox", "terminal", "codex-app"];
+var opensIn = (agent, provider) => provider === "codex-desktop" ? "codex-app" : opensOwnInbox(agent) ? "own-inbox" : "terminal";
+function openThereText(isOne, opens) {
+  if (opens === "codex-app")
+    return isOne ? "To see what its agent needs, open the chat in Codex." : "To see what each agent needs, open its chat in Codex.";
+  if (opens === "own-inbox")
     return isOne ? `In its terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : `In each terminal, type "${OPEN_HERE_COMMAND}" to open it there.`;
   return isOne ? "To see what its agent needs, read its terminal." : "To see what each agent needs, read its terminal.";
 }
@@ -9452,43 +9459,43 @@ var UNREADABLE_NOTICES = {
     lead: `This panel is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
     body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`
   },
-  "too-large": ({ names, isOne, canOpen, surface }) => ({
+  "too-large": ({ names, isOne, opens, surface }) => ({
     lead: isOne ? `The inbox for ${names} is too large to show here.` : `The inboxes for ${names} are too large to show here.`,
-    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
+    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, opens)}`
   }),
   damaged: ({ names, isOne }) => ({
     lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
     body: `${MAY_MISS_ROWS} ${isOne ? "Send its agent a message, and it writes a new file after it replies." : "Send each agent a message, and it writes a new file after it replies."}`
   }),
-  "read-failed": ({ names, isOne, canOpen, surface }) => ({
+  "read-failed": ({ names, isOne, opens, surface }) => ({
     lead: surface === "exact" ? `Couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.` : `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
-    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, opens)}`
   }),
-  unsupported: ({ names, isOne, canOpen, surface }) => ({
-    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this Mac.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
-    body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`
+  unsupported: ({ names, isOne, opens, surface }) => ({
+    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names}.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
+    body: `${WINDOWS_TEXT} ${openThereText(isOne, opens)}`
   })
 };
 var SCOPED_UNAVAILABLE_NOTICES = {
-  missing: ({ names, isOne, canOpen }) => ({
+  missing: ({ names, isOne, opens }) => ({
     lead: isOne ? `No inbox file was found for ${names}.` : `No inbox files were found for ${names}.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "no-identity": ({ names, isOne, canOpen }) => ({
+  "no-identity": ({ names, isOne, opens }) => ({
     lead: isOne ? `${names} hasn't published a valid Inbox identity.` : `${names} haven't published valid Inbox identities.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "unverified-agent": ({ names, isOne, canOpen }) => ({
+  "unverified-agent": ({ names, isOne, opens }) => ({
     lead: isOne ? `Couldn't verify that the agent in ${names} is running.` : `Couldn't verify that the agents in ${names} are running.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
   "unsupported-agent": ({ names, isOne }) => ({
     lead: isOne ? `${names} runs an agent that Inbox doesn't support yet.` : `${names} run agents that Inbox doesn't support yet.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, "terminal")}`
   }),
-  "unsupported-host": ({ names, isOne, canOpen }) => ({
+  "unsupported-host": ({ names, isOne, opens }) => ({
     lead: isOne ? `Can't read the inbox for ${names} on this remote host.` : `Can't read the inboxes for ${names} on this remote host.`,
-    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   })
 };
 var ALL_NOTICES = {
@@ -9496,40 +9503,53 @@ var ALL_NOTICES = {
   ...SCOPED_UNAVAILABLE_NOTICES
 };
 var CAUSES = Object.keys(ALL_NOTICES);
-function degradedNotices(sources, surface = "herdr") {
-  const hosts = [...new Set(sources.flatMap((d) => d.cause === "unreachable" ? [d.host] : []))];
-  const unreachable = hosts.length === 0 ? [] : [
+function unreachableBody(sources, surface) {
+  const hasEveryRow = sources.every((d) => d.sessions.length > 0 && d.sessions.every((s) => s.isShown));
+  if (surface === "herdr" || hasEveryRow)
+    return "This page shows what the sessions there last published. It keeps trying.";
+  const names = [...new Set(sources.flatMap((d) => d.sessions.filter((s) => !s.isShown).map((s) => s.name)))];
+  const missing = names.length === 0 ? "rows" : `rows from ${namesText(names)}`;
+  const isCodexDown = sources.some((d) => d.provider === "codex-desktop");
+  return `This page may be missing ${missing}. ${isCodexDown ? "If Codex is closed there, open it." : "It keeps trying."}`;
+}
+function degradedNotices(degraded, surface = "herdr") {
+  const sources = degraded.filter(mayHideRow).map((source) => ({ ...source, sessions: source.sessions.filter((s) => !s.isQuiet) }));
+  const down = sources.filter((d) => d.cause === "unreachable");
+  const unreachable = down.length === 0 ? [] : [
     {
       id: "unreachable",
-      lead: `Can't reach ${hosts.join(", ")}.`,
-      body: "This page shows what the sessions there last published. It keeps trying."
+      lead: `Can't reach ${listText([...new Set(down.map((d) => d.called ?? d.host))])}.`,
+      body: unreachableBody(down, surface)
     }
   ];
   const unreadable = CAUSES.flatMap((cause) => {
     const sessions = sources.flatMap((d) => d.cause === cause ? d.sessions : []);
     const hasOneStep = cause === "newer" || cause === "damaged" || cause === "unsupported-agent";
-    const byStep = hasOneStep ? [sessions] : [sessions.filter((s) => opensOwnInbox(s.agent)), sessions.filter((s) => !opensOwnInbox(s.agent))];
+    const byStep = hasOneStep ? [sessions] : OPENS_IN.map((opens) => sessions.filter((s) => s.opens === opens));
     return byStep.flatMap(([first, ...rest]) => {
       if (first === undefined)
         return [];
       const names = namesText([first, ...rest].map((s) => s.name));
-      const canOpen = opensOwnInbox(first.agent);
-      const id = hasOneStep ? cause : `${cause}-${canOpen ? "own-inbox" : "terminal"}`;
-      return [{ id, ...ALL_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen, surface }) }];
+      const { opens } = first;
+      const id = hasOneStep ? cause : `${cause}-${opens}`;
+      return [{ id, ...ALL_NOTICES[cause]({ names, isOne: rest.length === 0, opens, surface }) }];
     });
   });
   return [...unreachable, ...unreadable];
 }
 function consolidateDegraded(explicit, scopedSummaries) {
+  const quietKeys = new Set(explicit.flatMap((d) => d.quietSessionKeys ?? []));
+  const shownKeys = new Set(explicit.flatMap((d) => d.shownSessionKeys ?? []));
   const bySource = new Map;
   const add = (d, keys) => {
-    const { provider, host, cause, why, since } = d;
+    const { provider, host, cause, why, since, called } = d;
     const id = `${provider}\x00${host}\x00${cause}`;
     const prev = bySource.get(id);
     if (!prev) {
-      bySource.set(id, { provider, host, cause, why, since, keys: new Set(keys) });
+      bySource.set(id, { provider, host, cause, why, since, called, keys: new Set(keys) });
       return;
     }
+    prev.called ??= called;
     if (why && !prev.why)
       prev.why = why;
     if (since > 0 && (prev.since === 0 || since < prev.since))
@@ -9553,8 +9573,14 @@ function consolidateDegraded(explicit, scopedSummaries) {
     cause: d.cause,
     why: d.why,
     since: d.since,
+    ...d.called === undefined ? {} : { called: d.called },
     affectedSessionKeys: [...d.keys].sort(),
-    sessions: scopedSummaries.filter((s) => d.keys.has(s.sessionKey)).map((s) => ({ name: sessionDisplayName(s.name), agent: s.agent }))
+    sessions: scopedSummaries.filter((s) => d.keys.has(s.sessionKey)).map((s) => ({
+      name: sessionDisplayName(s.name),
+      opens: opensIn(s.agent, d.provider),
+      isQuiet: quietKeys.has(s.sessionKey) && !WRITTEN_SINCE.includes(d.cause),
+      isShown: shownKeys.has(s.sessionKey)
+    }))
   })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause));
 }
 
@@ -29980,6 +30006,33 @@ class SessionHomes {
   }
 }
 
+// src/provider-degraded.ts
+function wasQuiet({ readable, summary }) {
+  return isQuiet(readable === null ? undefined : { asks: summary.counts.needsYou, prs: summary.counts.prs });
+}
+function degradedSourcesOf(entries) {
+  const bySource = new Map;
+  const add = (d, entry) => {
+    const id = `${d.host}\x00${d.cause}`;
+    const source = bySource.get(id) ?? { provider: "herdr", ...d, affectedSessionKeys: [], quietSessionKeys: [] };
+    source.since = Math.min(source.since, d.since);
+    source.affectedSessionKeys.push(entry.sessionKey);
+    if (wasQuiet(entry))
+      source.quietSessionKeys.push(entry.sessionKey);
+    bySource.set(id, source);
+  };
+  for (const entry of entries) {
+    const host = entry.machine ?? "local";
+    const { unreachable } = entry.held;
+    const unreadable = unreadableOf(entry.held.read);
+    if (unreachable)
+      add({ host, cause: "unreachable", why: unreachable.why, since: unreachable.since }, entry);
+    else if (unreadable !== null && !entry.ended)
+      add({ host, ...unreadable, since: 0 }, entry);
+  }
+  return [...bySource.values()];
+}
+
 // src/herdr-provider.ts
 var MAX_CONCURRENT_READS = 4;
 function oneTerminalPerSession(labeled, followed) {
@@ -30218,30 +30271,12 @@ class HerdrProvider {
   list(_now) {
     const summaries = [];
     const unread = [];
-    const degradedBySource = new Map;
-    const addDegraded = (d, key) => {
-      const id = `${d.host}\x00${d.cause}`;
-      const prev = degradedBySource.get(id);
-      if (!prev)
-        degradedBySource.set(id, { provider: "herdr", ...d, affectedSessionKeys: [key] });
-      else {
-        prev.since = Math.min(prev.since, d.since);
-        prev.affectedSessionKeys.push(key);
-      }
-    };
     for (const entry of this.sessions.values()) {
       summaries.push(entry.summary);
       if (isUnread(entry))
         unread.push(entry.sessionKey);
-      const host = entry.machine ?? "local";
-      const { unreachable } = entry.held;
-      const unreadable = unreadableOf(entry.held.read);
-      if (unreachable)
-        addDegraded({ host, cause: "unreachable", why: unreachable.why, since: unreachable.since }, entry.sessionKey);
-      else if (unreadable !== null && !entry.ended)
-        addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey);
     }
-    return { summaries, degraded: [...degradedBySource.values()], unread, terminals: this.terminals };
+    return { summaries, degraded: degradedSourcesOf(this.sessions.values()), unread, terminals: this.terminals };
   }
   entryOf(key) {
     return this.sessions.get(key);

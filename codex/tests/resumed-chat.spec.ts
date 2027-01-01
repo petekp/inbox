@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import type { TestContext } from 'node:test'
+
+import { childStarted } from '../../core/domain/children'
+import type { Run } from '../../core/domain/gh'
+import { statusChanged } from '../../core/runtime/session-status'
+import { turnStarted } from '../../core/runtime/session-turns'
+import { herdrTerminal, readClaim } from '../../node-host/herdr-terminal'
+import { herdrOnWrite } from '../src/host'
+import { isExecResume, isInExecResume, resumedChatOf } from '../src/codex-command'
+import { publishResumedChat } from '../src/resumed-chat'
+import { readState, updateState } from '../src/state'
+import type { SessionState } from '../src/state'
+import { turnRow } from './helpers'
+
+const CHAT = '01a2be68-0000-7000-8000-000000000001'
+const LATER_CHAT = '01a2be68-0000-7000-8000-000000000002'
+const NOW = 1_800_000_000_000
+const ENDED_PID = 999_999
+
+const metaRow = (originator: string) => JSON.stringify({ type: 'session_meta', payload: { id: CHAT, originator } })
+
+async function endedChat(
+  t: TestContext,
+  { command = `/opt/bin/codex resume ${CHAT}`, rows = [metaRow('codex_cli')], change = (s: SessionState) => s } = {},
+) {
+  const home = await mkdtemp(join(tmpdir(), 'codex-resumed-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const dir = join(home, 'data')
+  const env = { HOME: home, HERDR_APP_HOME: join(home, 'herdr'), HC_TERMINAL_ID: 't1' }
+  const run: Run = async args => ({
+    code: 0,
+    stdout: args[0] === 'ps' ? `${command}\n` : '',
+    stderr: '',
+  })
+  const log = () => undefined
+  const before = herdrTerminal(env, 'codex', run, dir, ENDED_PID, log)
+  const transcriptPath = join(home, 'rollout.jsonl')
+  await writeFile(transcriptPath, `${rows.join('\n')}\n`)
+  await before?.start(CHAT)
+  await updateState(
+    dir,
+    CHAT,
+    s => change({ ...s, transcriptPath, endedAt: NOW - 1000 }),
+    () => NOW,
+  )
+  await before?.end(CHAT)
+  const herdr = herdrOnWrite(env, run, dir, () => NOW, log)
+  const publish = () =>
+    publishResumedChat({
+      env,
+      run,
+      dir,
+      codexPid: process.pid,
+      now: () => NOW,
+      onWrite: async s => herdr?.(s),
+      log,
+    })
+
+  return {
+    dir,
+    publish,
+    claim: (id: string, pid = process.pid) => herdrTerminal(env, 'codex', run, dir, pid, log)?.start(id),
+    isPublished: () => existsSync(join(home, 'herdr', 'inbox', 'sessions', `${CHAT}.json`)),
+  }
+}
+
+test('a chat Herdr resumed is published before its first prompt', async t => {
+  const chat = await endedChat(t)
+  assert.equal(chat.isPublished(), false)
+
+  await chat.publish()
+
+  assert.equal(chat.isPublished(), true)
+  assert.equal((await readState(chat.dir, CHAT)).endedAt, null)
+  assert.deepEqual(await readClaim(chat.dir, 't1'), { sessionId: CHAT, pid: process.pid, isEnded: false })
+})
+
+test('a chat the same Codex left for another stays ended', async t => {
+  const chat = await endedChat(t)
+  await chat.claim(LATER_CHAT)
+
+  await chat.publish()
+
+  assert.equal(chat.isPublished(), false)
+  assert.equal((await readClaim(chat.dir, 't1'))?.sessionId, LATER_CHAT)
+})
+
+test('a chat stays ended while another chat runs in the terminal, or when no person chats in it', async t => {
+  const taken = await endedChat(t)
+  await taken.claim(LATER_CHAT, process.ppid)
+  await taken.publish()
+
+  assert.equal(taken.isPublished(), false)
+  assert.equal((await readClaim(taken.dir, 't1'))?.sessionId, LATER_CHAT)
+
+  for (const options of [{ rows: [metaRow('codex_exec')] }, { command: `codex exec resume ${CHAT}` }]) {
+    const chat = await endedChat(t, options)
+    await chat.publish()
+
+    assert.equal(chat.isPublished(), false)
+    assert.equal((await readState(chat.dir, CHAT)).endedAt, NOW - 1000)
+    assert.equal((await readClaim(chat.dir, 't1'))?.isEnded, true)
+  }
+})
+
+test('a chat killed in the middle of a turn comes back with neither the turn nor its helpers running', async t => {
+  const chat = await endedChat(t, {
+    rows: [metaRow('codex_cli'), turnRow('task_started', 'turn-1')],
+    change: s => {
+      const helper = { ref: 'helper', kind: 'subagent' as const, name: 'Look' }
+
+      return statusChanged(turnStarted(s, NOW - 5000), o => childStarted(o, helper, NOW - 4000))
+    },
+  })
+
+  await chat.publish()
+
+  const back = await readState(chat.dir, CHAT)
+  assert.equal(back.presence.isTurnRunning, false)
+  assert.deepEqual(
+    back.ledger.overview?.children.map(c => [c.ref, c.endedAt]),
+    [['helper', NOW]],
+  )
+  assert.equal(chat.isPublished(), true)
+})
+
+test('only a resume command names the chat it opens', () => {
+  assert.equal(resumedChatOf(`codex resume ${CHAT}`), CHAT)
+  assert.equal(resumedChatOf(`/opt/bin/codex --no-daemon resume -m some-model ${CHAT} go on`), CHAT)
+  assert.equal(resumedChatOf('codex resume --last'), null)
+  assert.equal(resumedChatOf(`codex fork ${CHAT}`), null)
+  assert.equal(resumedChatOf('codex'), null)
+  assert.equal(
+    resumedChatOf(`codex -m=some-model --add-dir /tmp resume --all ${CHAT} compare with ${LATER_CHAT}`),
+    CHAT,
+  )
+  for (const command of [
+    `codex exec resume ${CHAT}`,
+    `codex e --json resume ${CHAT}`,
+    `codex Please resume the work from chat ${CHAT}`,
+    `codex resume the work from chat ${CHAT}`,
+    `codex fork ${CHAT} then resume ${LATER_CHAT}`,
+    `codex --unknown resume ${CHAT}`,
+    `codex resume --last ${CHAT}`,
+    `vim codex resume ${CHAT}`,
+  ])
+    assert.equal(resumedChatOf(command), null, command)
+})
+
+test('options that take no word, one or several are skipped as Codex reads them', () => {
+  for (const options of [
+    '--yolo',
+    '-mgpt-5',
+    '-sread-only --yolo',
+    '-ia.png',
+    '--image=a.png',
+    '-i a.png b.png --search',
+  ]) {
+    assert.equal(resumedChatOf(`codex ${options} resume ${options} ${CHAT}`), CHAT, options)
+    assert.equal(isExecResume(`codex ${options} exec resume ${CHAT}`), true, options)
+  }
+  assert.equal(resumedChatOf(`codex -i a.png resume ${CHAT}`), null)
+  assert.equal(resumedChatOf(`codex resume -i a.png ${CHAT}`), null)
+  assert.equal(isExecResume(`codex --image a.png exec resume ${CHAT}`), false)
+})
+
+test('a resume with no person in it is told from an interactive one', () => {
+  assert.equal(isExecResume(`/opt/bin/codex exec --json resume ${CHAT} go on`), true)
+  assert.equal(isExecResume(`codex -m some-model e resume --last`), true)
+  assert.equal(isExecResume(`codex resume ${CHAT} exec the plan`), false)
+  assert.equal(isExecResume('codex exec Fix the test'), false)
+})
+
+test('a hook of a resume with no person in it knows it, however that Codex was started', async () => {
+  const under = (codex: string) =>
+    isInExecResume(
+      async args => ({
+        code: 0,
+        stdout: args.at(-1) === '300' ? '200 /bin/sh -c node hook.mjs' : `1 ${codex}`,
+        stderr: '',
+      }),
+      300,
+    )
+
+  assert.equal(await under(`codex exec resume ${CHAT}`), true)
+  assert.equal(await under(`/opt/bin/codex exec resume ${CHAT}`), true)
+  assert.equal(await under(`codex resume ${CHAT}`), false)
+  assert.equal(await under('-zsh'), false)
+})
