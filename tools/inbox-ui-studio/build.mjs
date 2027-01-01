@@ -1,15 +1,25 @@
 import { gpuPlugin, gpuStyle, licenses } from './munari.mjs'
 import { join, relative } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { checkout, revision } from './revision.mjs'
 import { readSettings, substitute } from './settings.mjs'
 
 const app = import.meta.dir
-const root = join(app, '..', '..')
+const root = process.env.STUDIO_SOURCE ?? checkout
+const ref = process.env.STUDIO_NEXT_COMMIT
+const clients = {
+  name: 'inbox-sources',
+  setup(builder) {
+    builder.onResolve({ filter: /^\.\.\/\.\.\/\.\.\/(core|hooks|codex|herdr|omp)\// }, args => {
+      if (!args.importer.startsWith(app + '/')) return
+      return { path: Bun.resolveSync('./' + args.path.slice(9), root) }
+    })
+  },
+}
 const read = path => Bun.file(join(app, path)).text()
 const inline = text => text.replace(/<\/script/gi, () => '<\\/script').replace(/<!--/g, () => '<\\!--')
+const base = revision(root, undefined, ref)
 const { sources, reach, files } = await readSettings(root)
 const version = (await Bun.file(join(root, '.claude-plugin/plugin.json')).json()).version
-const base = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
 const css = {}
 const tabStyles = join(root, 'codex/src/tab-css')
 for (const file of new Bun.Glob('*.css').scanSync(tabStyles)) {
@@ -60,6 +70,7 @@ async function preview(name) {
     format: 'iife',
     loader: { '.html': 'text', '.css': 'text' },
     plugins: [
+      clients,
       {
         name: 'preview',
         setup(builder) {
@@ -117,7 +128,7 @@ const data = JSON.stringify({ sources, reach, base, stills }).replaceAll('<', '\
 const script = await compile('src/page.js', {
   format: 'esm',
   define: { 'process.env.NODE_ENV': '"production"' },
-  plugins: [gpuPlugin],
+  plugins: [clients, gpuPlugin],
 })
 const sheet = (
   await Promise.all(['studio', 'inspector', 'compare', 'scene'].map(name => read('src/' + name + '.css')))
@@ -131,6 +142,7 @@ const html = (await read('src/page.html'))
   .replace('/*PAGE*/', () => inline(script))
 const fontLicense = await Bun.file(join(fonts, 'OFL.txt')).text()
 const notices = [licenses, fontLicense].join('\n').replaceAll('-->', '-- >')
-const out = join(app, 'dist/index.html')
+const out = process.env.STUDIO_OUTPUT ?? join(app, 'dist/index.html')
+if (revision(root, undefined, ref) !== base) throw Error('Sources changed during the build. Build Studio again.')
 await Bun.write(out, html + '\n<!-- ' + notices + ' -->')
-console.log('Open file://' + out)
+if (!process.env.STUDIO_OUTPUT) console.log('Open file://' + out)

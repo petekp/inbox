@@ -1,3 +1,4 @@
+import { drawDesktop, leaveDesktop, updateDesktop } from './desktop.js'
 import { scan, comparing, leaveComparison, mountComparison, updateComparison } from './comparison.js'
 import { $, el, btn, picker, page, original, actionIcon } from './workspace.js'
 import { appViews } from './apps.js'
@@ -6,11 +7,16 @@ import { defaults } from '../preview/host.js'
 import { inspector } from './inspector.js'
 import { drawParts } from './inspect.js'
 import { drawMotion } from './motion.js'
+import { watchSource } from './live.js'
 import { designFiles } from './files.js'
 
 function setValue(key, v) {
   if (v === undefined || v === (defaults.get(key) ?? original(key))) delete page.values[key]
   else page.values[key] = v
+  if (Object.hasOwn(page.conflicts, key)) {
+    if (Object.hasOwn(page.values, key)) page.conflicts[key].to = page.values[key]
+    else delete page.conflicts[key]
+  }
   page.isBefore = false
   remember(key)
   changed(key)
@@ -33,6 +39,7 @@ function changed(key) {
   } else saveEdits()
   syncTop()
   syncControls(key)
+  updateDesktop()
   if (comparing()) updateComparison()
   else redraw(syncControls)
 }
@@ -52,11 +59,13 @@ function syncTop() {
   $('#before').hidden = !n
   $('#before span').textContent = page.isBefore ? 'Show edits' : 'Show original'
   const review = $('#review')
-  review.hidden = !n
+  const conflicts = Object.keys(page.conflicts).length
+  review.hidden = !n && !conflicts
+  review.classList.toggle('conflict', conflicts > 0)
   review.classList.toggle('original', page.isBefore)
-  $('#review span').textContent = page.isBefore ? 'Original' : 'Changes'
-  $('#review b').textContent = String(n)
-  review.setAttribute('aria-label', 'Review changes, ' + n)
+  $('#review span').textContent = conflicts ? 'Conflicts' : page.isBefore ? 'Original' : 'Changes'
+  $('#review b').textContent = String(conflicts || n)
+  review.setAttribute('aria-label', conflicts ? 'Review conflicts, ' + conflicts : 'Review changes, ' + n)
   $('#shareButton').textContent = n ? 'Review and export…' : 'Export or open…'
   $('#reset').hidden = !n
   $('#undo').hidden = $('#redo').hidden = !past.length && !future.length
@@ -74,6 +83,7 @@ function resetHistory() {
 }
 function historyStep(from, to) {
   if (!from.length) return
+  if (Object.keys(page.conflicts).length) return $('#review').click()
   to.push(snapshot)
   page.values = from.pop()
   snapshot = { ...page.values }
@@ -103,7 +113,7 @@ const finishEdit = () => {
   editKey = null
 }
 const { drawControls, syncControls, scope, reveal, inspect, selectSetting } = inspector({ setValue, finishEdit })
-const { keep, markEdited } = designFiles({ changed, remember, resetHistory, drawControls })
+const { keep, markEdited, pause, resume } = designFiles({ changed, remember, resetHistory, drawControls })
 const zoom = picker(
   'Zoom',
   [
@@ -149,7 +159,9 @@ function syncZoom() {
 }
 let play
 function render() {
+  leaveDesktop()
   leaveComparison()
+  $('#display').hidden = page.version === 'desktop'
   const focused = document.activeElement.closest('#bar') ? document.activeElement.getAttribute('aria-label') : null
   clear()
   if (page.version !== 'parts') inspect(null)
@@ -163,7 +175,9 @@ function render() {
   stage.scrollLeft = 0
   const comparison = layout(choices)
   syncZoom()
-  const view = { apps: drawApps, states: drawStates, parts: drawParts, motion: drawMotion }[page.version]
+  const view = { apps: drawApps, states: drawStates, parts: drawParts, motion: drawMotion, desktop: drawDesktop }[
+    page.version
+  ]
   play = view({ ...comparison, render, setValue, finishEdit, scope, inspect, selectSetting })
   mountComparison(comparison, {
     render,
@@ -187,6 +201,7 @@ const flip = () => {
   if ($('#before').hidden) return
   page.isBefore = !page.isBefore
   syncTop()
+  updateDesktop()
   if (comparing()) updateComparison()
   else redraw(syncControls)
 }
@@ -202,6 +217,12 @@ function switchView(id, compare) {
     page.isWholePart = false
     page.isBefore = false
   }
+  if (id === 'desktop') {
+    page.mode = 'dark'
+    theme.querySelector('select').value = 'dark'
+    page.isBefore = false
+    page.focused = false
+  }
   page.version = id
   const group = id === 'motion' ? 'motion' : id === 'parts' ? 'space' : null
   if (group) reveal(group)
@@ -212,14 +233,15 @@ function switchView(id, compare) {
 const shortcuts = ['apps', 'states', 'parts', 'motion']
 const views = { scene: 'Project', live: 'Live', wipe: 'Wipe', overlay: 'Overlay', parts: 'Inspect', motion: 'Motion' }
 $('#mode').append(el('span'), actionIcon('down'))
+if (document.documentElement.hasAttribute('data-desktop')) views.desktop = 'Claude desktop'
 for (const [id, name] of Object.entries(views)) {
-  const comparison = id !== 'parts' && id !== 'motion'
+  const comparison = id !== 'parts' && id !== 'motion' && id !== 'desktop'
   const button = btn(name, () => {
     $('#views').hidePopover()
     if (comparison) switchView('apps', id)
     else switchView(id)
   })
-  if (!comparison) button.append(el('kbd', {}, String(shortcuts.indexOf(id) + 1)))
+  if (shortcuts.includes(id)) button.append(el('kbd', {}, String(shortcuts.indexOf(id) + 1)))
   button.dataset.view = id
   $('#views').append(button)
 }
@@ -277,6 +299,7 @@ addEventListener('click', e => {
 })
 $('#before').onclick = flip
 $('#reset').onclick = () => {
+  if (Object.keys(page.conflicts).length) return $('#review').click()
   page.values = {}
   page.isBefore = false
   remember()
@@ -328,3 +351,4 @@ if (new URLSearchParams(location.search).has('inspect')) {
 resetHistory()
 drawControls()
 render()
+watchSource({ pause, resume })

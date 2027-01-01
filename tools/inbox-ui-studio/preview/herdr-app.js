@@ -40,3 +40,5 @@ export const hc = async () => null
 export const run = () => undefined
 const herdrWindow = () => ({ active: true })
 export { herdrWindow as window }
+
+export const agents = () => []
