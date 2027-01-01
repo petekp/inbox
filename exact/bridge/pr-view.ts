@@ -245,7 +245,7 @@ export function projectPrs(
         const warning = stoppedWarningOf(isSendHeld, plan.actions, fb.feedback || null)
         return line(prCheckId(pr, c), [text.lead, text.title].filter(Boolean).join(' · '), {
           kind: 'check',
-          openDetail: [text.meta, warning].filter(Boolean).join('\n'),
+          openDetail: [text.meta, text.fold?.note, warning].filter(Boolean).join('\n'),
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
           age: c.finishedAt === undefined ? '' : shortAgo(now - c.finishedAt),
           folded: !!text.fold,

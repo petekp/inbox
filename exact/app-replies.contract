@@ -1,6 +1,7 @@
 use hasText, holdsScopedRow, listedRows, rowsIn, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, containsAction from "./model.contract"
 use hasReplyFailed, isChoiceOpen, takeBackKeyOf from "./decided-line.contract"
 use isUndoAction from "./undo-action.contract"
+use endedWhy from "./app-refused-press.contract"
 
 members App
   derive ownDrafts = drafts.filter(d => d.session == selectedSession and (not d.row.startsWith("scoped") or (matchingInbox and holdsScopedRow(inbox, d.row))))
@@ -279,7 +280,7 @@ members App
   action settlePending
     if receiptId != "" and receipt.id == receiptId
       noteRefusal()
-      pressError = receipt.error
+      pressError = endedWhy(receipt.error, hasSentReply)
       recoveredId = receiptId
       endPointsPress(receipt.error, false)
       if queuedReply != ""

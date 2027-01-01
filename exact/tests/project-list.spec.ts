@@ -12,7 +12,7 @@ import { readSessions } from '../bridge/federation'
 import { projectsForSession, projectsOnPage } from '../bridge/project-list'
 import { bridgePutAway } from '../bridge/put-away'
 import { sentProjects } from '../bridge/sent-projects'
-import { latestSessions, namedFromSession } from '../bridge/sessions-read'
+import { latestSessions, namedFromSession, noteSessionPress } from '../bridge/sessions-read'
 import { heartbeat } from '../bridge/viewers'
 import { knownProjects, knownVersions, withKnownProjects } from '../client-projects'
 import { SCOPE_ALL_ID } from '../view-limits'
@@ -334,6 +334,26 @@ test('a page opened a minute after the last read lists the projects only from a 
   await Bun.sleep(50)
 
   expect(source.list()?.projects).toEqual([])
+})
+
+test('once the computer’s clock was set back, a page lists the projects from a new read and keeps it as long as any', async () => {
+  const start = Date.now()
+  setSystemTime(start + 3_600_000)
+  noteSessionPress()
+  await publish('kiosk')
+  await all('reader')
+  setSystemTime(start)
+  await publish('ferry', { asks: [question('Which pier?')] })
+  await all('reader')
+  const page = { id: idOf('kiosk'), viewer: 'reader-of-kiosk', openRow: '' }
+  let reads = 0
+  const source = await projectsForSession(page, async () => {
+    reads += 1
+    return listed
+  })
+
+  expect(source.list()?.projects.map(p => p.name)).toEqual(['ferry'])
+  expect(reads).toBe(0)
 })
 
 test('a page whose ask names another session waits for the first read, but not for a computer that does not answer', async () => {

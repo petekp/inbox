@@ -1,3 +1,4 @@
+import { rowFeedbackText } from '../../core/view/feedback'
 import { closedMarkTone, settledMark, type RowView } from '../../core/view/rows'
 import { closedMarkClock, newRowIn } from '../../core/view/arrivals'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
@@ -34,7 +35,7 @@ export function SettledView({
   const now = Date.now()
   const seen = new Map(Object.entries(tabState.ui.closedSeen))
   const markClock = closedMarkTone(state) === 'muted' ? undefined : closedMarkClock(seen, r.id, state.at, now)
-  const error = isLeft ? (drawnErrors.get(r.id) ?? null) : errorOf(r.id)
+  const error = isLeft ? (drawnErrors.get(r.id) ?? null) : (errorOf(r.id) ?? rowFeedbackText(r, 'codex'))
   if (!isLeft) drawnErrors.set(r.id, error)
 
   return (

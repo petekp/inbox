@@ -1,5 +1,5 @@
 import { herdrSessionTitle } from '../../core/domain/session-tree'
-import { agentsPerTab } from '../../core/remote/herdr-labels'
+import { agentsPerTab, ownPlaceOf } from '../../core/remote/herdr-labels'
 import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import { listsAsAgent, type HostBinding } from './binding'
 import type { Terminal } from './core'
@@ -19,7 +19,7 @@ export function terminalNamer(
   return terminal =>
     herdrSessionTitle({
       explicitTitle: terminal.labels?.['inbox.title'],
-      where: terminal.labels?.['where'],
+      where: ownPlaceOf(terminal.labels),
       title: terminal.title,
       name: terminal.name,
       programName: terminal.status?.app,

@@ -1,4 +1,5 @@
 use LocalOpenTarget from "./app-local-actions.contract"
+use endedWhy from "./app-refused-press.contract"
 use PreviewPane from "./app-preview.contract"
 use listedRowOn from "./app-project-list.contract"
 use InboxBody from "./inbox-body.contract"
@@ -87,10 +88,12 @@ component App
   derive replyChanged = not replyIsGoal and replyAvailable and activeDraft.version != liveReplyVersion
   derive isPressOut = pending(sent) or pending(forgotten) or isOlderPressUnread
   derive canSendReply = draft.trim() != "" and not disconnected and replyAvailable and not replyWaiting and (not inbox.readOnly or openListed != "")
-  derive receiptError = failed(receipt) and (connView.helperFailed or mutationError != "") ? "" : failed(receipt) ? "Can’t check delivery. Your reply is kept." : (receipt.state == "unconfirmed" or terminalReceipt(receipt.state)) ? receipt.error : ""
+  // Words, a goal or answers to points, which the person typed or chose before the press that sent them.
+  derive hasSentReply = submittedText != "" or (submittedKey != "" and submittedKey == pointsOutKey)
+  derive receiptError = failed(receipt) and (connView.helperFailed or mutationError != "") ? "" : endedWhy((failed(receipt) ? "Can’t check delivery. Your reply is kept." : (receipt.state == "unconfirmed" or terminalReceipt(receipt.state)) ? receipt.error : ""), hasSentReply)
   derive hasConfirmedReceipt = receiptId != "" and receipt.id == receiptId and receipt.state == "confirmed"
   derive draftError = failed(stored) ? "Couldn’t save this reply on the device. Keep Inbox open." : ""
-  derive sendError = match sent { case some(r) => r.error, case none => "" }
+  derive sendError = match sent { case some(r) => endedWhy(r.error, hasSentReply), case none => "" }
   derive sentId = match sent { case some(r) => r.id, case none => "" }
   derive wasSubmitted = match sent { case some(r) => r.ok, case none => false }
   derive mutationError = submittedSession != selectedSession ? "" : failed(sent) ? "Couldn’t confirm delivery. Refresh before trying again." : pressError
