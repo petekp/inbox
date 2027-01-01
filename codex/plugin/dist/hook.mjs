@@ -378,19 +378,18 @@ function isUnderWay(s) {
 // ../core/domain/choices.ts
 var choiceId = ({ at: at2, what }) => `choice-${shortHash(`${at2} ${what}`)}`;
 var isChoiceId = (id) => id.startsWith("choice-") && /^choice-[0-9a-f]{1,14}$/.test(id);
+var CHOICE_KEPT_MS = 24 * 60 * 6e4;
 var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
-function standingChoices(decided) {
+function unreplacedChoices(decided) {
   const lastOf = new Map(decided.map((d) => [sameWordsKey(d.what), d]));
   const last = new Set(lastOf.values());
-  return decided.filter((d) => last.has(d)).slice(-DECIDED_KEPT);
+  return decided.filter((d) => last.has(d));
 }
-function shownChoices(decided, held) {
-  const standing = standingChoices(decided);
-  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
-}
+var standingChoices = (decided) => unreplacedChoices(decided).slice(-DECIDED_KEPT);
 function savedChoices(decided, held) {
-  const shown = shownChoices(decided, held);
-  return decided.filter((d, n) => n >= decided.length - DECIDED_SAVED || shown.includes(d));
+  const standing = standingChoices(decided);
+  const isNew = (n) => n >= decided.length - DECIDED_SAVED;
+  return decided.filter((d, n) => isNew(n) || standing.includes(d) || held.has(choiceId(d)));
 }
 
 // ../core/domain/local-paths.ts
@@ -5003,7 +5002,14 @@ function decisionsOf(saved, seenAt) {
     const d = raw;
     if (!isText(d?.what) || !isTime(d.at)) return [];
     return [
-      { at: d.at, what: d.what, why: isText(d.why) ? d.why : "", ...isTime(d.seenAt) ? { seenAt: d.seenAt } : {} }
+      {
+        at: d.at,
+        what: d.what,
+        why: isText(d.why) ? d.why : "",
+        ...isTime(d.seenAt) ? { seenAt: d.seenAt } : {},
+        ...d.wasListed === true ? { wasListed: true } : {},
+        ...isTime(d.lineSeenAt) ? { lineSeenAt: d.lineSeenAt } : {}
+      }
     ];
   });
   return decided.length === 0 ? {} : { decided, ...isTime(seenAt) ? { decidedSeenAt: seenAt } : {} };
@@ -10757,7 +10763,7 @@ var changeThis = (id) => ({
   label: "Change this",
   hotkey: "c",
   kind: "view",
-  emphasis: "quiet"
+  emphasis: "normal"
 });
 var cancelReply = (id) => ({
   press: { action: "undo", id },
@@ -12056,128 +12062,6 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
   return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] };
 }
 
-// ../core/view/steps-note.ts
-var NOTE_ID = "since-you-left";
-var AWAY_TEXT = "While you were away";
-var DECIDED_TEXT = "Decided without you";
-var REPLY_FORM = " reply ";
-var LATER_TEXT = "Not every change is covered here.";
-var asSentence = (text3) => /[.!?…]$/.test(text3) ? text3 : `${text3}.`;
-var choicesOf2 = (decided, now, replies) => [...decided].sort((x, y) => y.at - x.at).map((d) => {
-  const id = choiceId(d);
-  return {
-    id,
-    text: asSentence(d.what),
-    why: d.why === "" ? null : asSentence(d.why),
-    reply: choiceReply(id, replies, now)
-  };
-});
-function noteChoices(o, { isUnseen: isUnseen2, isReplyKept, keptSince }, { choices }) {
-  const isReplied = (d) => choices.has(choiceId(d)) || isReplyKept(d);
-  const isMadeInTime = (d) => keptSince === null || d.at <= keptSince;
-  const drawable = (o.decided ?? []).filter((d) => isMadeInTime(d) || isReplied(d));
-  const shown = shownChoices(drawable, choices);
-  return { shown, unseen: shown.filter(isUnseen2), replied: shown.filter(isReplied) };
-}
-function choicesNote(open3, keptSince, now, replies) {
-  if (open3.length === 0) return null;
-  return {
-    id: NOTE_ID,
-    title: DECIDED_TEXT,
-    isOpenAtFirst: true,
-    foldId: `${NOTE_ID} choices ${Math.max(...open3.map((d) => d.at))}`,
-    isEmpty: false,
-    sentences: [],
-    later: null,
-    decidedTitle: null,
-    decided: choicesOf2(open3, now, replies),
-    awaySince: null,
-    endsAt: keptSince
-  };
-}
-function stepsNote(o, subject, now, replies) {
-  const { absence, keptSince } = subject;
-  const choices = noteChoices(o, subject, replies);
-  const { shown, unseen, replied } = choices;
-  const isAbsenceUnread = absence !== null && absence.read === null;
-  const isChoiceFirst = !isAbsenceUnread && unseen.length > 0;
-  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, choices, keptSince, now, replies);
-  return absent ?? choicesNote(
-    shown.filter((d) => unseen.includes(d) || replied.includes(d)),
-    keptSince,
-    now,
-    replies
-  );
-}
-var SUMMING_UP_TEXT = "Summing up what you missed\u2026";
-var FAILED_TEXT = "Couldn't sum up what you missed.";
-function toldOf(o, absence, now) {
-  const { note } = absence;
-  const since = newSince(absence);
-  const isNewWork = (id) => {
-    const work = workCited(o, id);
-    return work !== void 0 && movedAt(work) > since;
-  };
-  const newOf = (answer) => currentSentences(answer, o).filter((x) => since === absence.at || x.cites.some(isNewWork));
-  const titled = (title) => ({ title, sentences: [], later: null, isArrived: false });
-  const hasMore = (answer) => hasUncoveredChange(o, absence, answer?.coversTo, now);
-  const laterOf = (answer) => hasMore(answer) || answer?.isPartial ? LATER_TEXT : null;
-  const readOf = (answer) => {
-    const sentences = hasMore(answer) ? currentSentences(answer, o) : [];
-    return sentences.length === 0 ? null : { title: AWAY_TEXT, sentences, later: LATER_TEXT, isArrived: false };
-  };
-  const said = newOf(note?.answer);
-  if (said.length > 0) return { title: AWAY_TEXT, sentences: said, later: laterOf(note?.answer), isArrived: false };
-  if (isAwayCallRunning(note, now)) return titled(SUMMING_UP_TEXT);
-  const arrived = newOf(note?.held);
-  if (arrived.length > 0) return { title: AWAY_TEXT, sentences: arrived, later: laterOf(note?.held), isArrived: true };
-  const newest2 = note?.held ?? note?.answer;
-  if (!hasMore(newest2)) return null;
-  const hasFailed = hasAwayCallFailed(note, now);
-  if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
-  const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []);
-  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now);
-  const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS;
-  if (isCallComing) return titled(SUMMING_UP_TEXT);
-  return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
-}
-function absenceNote(o, absence, { shown, unseen, replied }, keptSince, now, replies) {
-  const since = newSince(absence);
-  const isInAbsence = (at2) => at2 > since && at2 <= (absence.endedAt ?? now);
-  const decided = choicesOf2(
-    shown.filter((d) => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)),
-    now,
-    replies
-  );
-  const told = toldOf(o, absence, now);
-  if (told === null && decided.length === 0) return null;
-  const { title, sentences, later, isArrived } = told ?? {
-    title: AWAY_TEXT,
-    sentences: [],
-    later: null,
-    isArrived: false
-  };
-  const isUnread = absence.read === null;
-  const readForm = replied.length === 0 ? "read" : `${REPLY_FORM.trim()} ${replied.map(choiceId).join(" ")}`;
-  const unreadForm = isArrived ? "arrived" : "new";
-  return {
-    id: NOTE_ID,
-    title,
-    isOpenAtFirst: isUnread && !isArrived || replied.length > 0,
-    foldId: `${NOTE_ID} ${absence.at} ${isUnread ? unreadForm : readForm}`,
-    isEmpty: sentences.length + decided.length === 0,
-    sentences: sentences.map((x, n) => {
-      const { mark, tone } = SUBJECT_MARKS[sentenceStatus(x, o)];
-      return { id: `said-${n + 1}`, mark, tone, text: x.text };
-    }),
-    later,
-    decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
-    decided,
-    awaySince: since,
-    endsAt: keptSince ?? absence.endsAt
-  };
-}
-
 // ../core/domain/note-read.ts
 function noteShownFrom({ at: at2, endedAt }, startedAt) {
   const isOnReturn = startedAt - at2 >= AWAY_MS;
@@ -12232,32 +12116,122 @@ function shownAbsence(saved, now, holds) {
   return { ...back, read: wasUnreadUntilEnd ? null : back.read, endsAt };
 }
 
-// ../core/view/note-choices.ts
-var countedAt = (d, decidedSeenAt) => d.at <= decidedSeenAt ? d.seenAt ?? -Infinity : null;
-function noteSubject(s, now, holds) {
-  const absence = shownAbsence(s, now, holds);
-  const { decided = [], decidedSeenAt = -Infinity } = s.ledger.overview ?? {};
-  const heldCounts = decided.flatMap((d) => {
-    const at2 = countedAt(d, decidedSeenAt);
-    return at2 !== null && isHeldUnderHand(at2, now, holds) ? [at2] : [];
-  });
-  const keptReplies = Object.entries(s.lastActions).flatMap(
-    ([id, { resultSeenAt }]) => isChoiceId(id) && resultSeenAt !== void 0 && isHeldUnderHand(resultSeenAt, now, holds) ? [{ id, at: resultSeenAt }] : []
-  );
-  const absenceEnd = absence?.endsAt ?? null;
-  const isAbsenceKept = absenceEnd !== null && absenceEnd <= now;
-  const beforeHeldOut = decided.flatMap((d) => isHeldUnderHand(d.at, now, holds) ? [d.at - 1] : []);
-  const kept2 = [...heldCounts, ...keptReplies.map((r) => r.at), ...isAbsenceKept ? [absenceEnd] : [], ...beforeHeldOut];
-  const keptSince = kept2.length === 0 ? null : Math.min(...kept2);
-  const movedOn = absence === null ? readUnderLook(s, holds) : null;
-  const seenUpTo = movedOn === null ? -Infinity : Math.min(movedOn.at - LOOK_MIN_MS, movedOn.hereBefore);
-  const isUnseen2 = (d) => {
-    const counted = countedAt(d, decidedSeenAt);
-    if (d.at <= seenUpTo) return false;
-    if (keptSince === null) return counted === null;
-    return d.at <= keptSince && (counted === null || counted >= keptSince);
+// ../core/view/counted-choices.ts
+function choiceLeavesAt({ decidedSeenAt = -Infinity }, d) {
+  const countedAt = d.seenAt ?? (d.at <= decidedSeenAt ? -Infinity : null);
+  return earliestOf([countedAt, d.lineSeenAt === void 0 ? null : d.lineSeenAt + CHOICE_KEPT_MS]);
+}
+function countedChoices(o, now, holds) {
+  const arrived = (o.decided ?? []).filter((d) => !isHeldUnderHand(d.at, now, holds));
+  const isOver = (d) => {
+    const at2 = choiceLeavesAt(o, d);
+    return at2 !== null && at2 <= now && !isHeldUnderHand(at2, now, holds);
   };
-  return { absence, isUnseen: isUnseen2, isReplyKept: (d) => keptReplies.some((r) => r.id === choiceId(d)), keptSince };
+  return unreplacedChoices(arrived).filter((d) => !isOver(d)).slice(-DECIDED_KEPT);
+}
+
+// ../core/view/decided-line.ts
+var DECIDED_ID = "decided-without-you";
+var REPLY_FORM = " reply ";
+var turnedFold = (resting, replied) => ({
+  foldId: [resting, ...replied.length === 0 ? [] : [REPLY_FORM.trim(), ...replied.map((r) => r.form)]].join(" "),
+  isOpenAtFirst: replied.length > 0
+});
+var asSentence = (text3) => /[.!?…]$/.test(text3) ? text3 : `${text3}.`;
+function decidedLine(s, now, holds, replies) {
+  const o = s.ledger.overview;
+  const isReplied = (d) => {
+    const seenAt = s.lastActions[choiceId(d)]?.resultSeenAt;
+    const isResultKept = seenAt !== void 0 && isHeldUnderHand(seenAt, now, holds);
+    return replies.choices.has(choiceId(d)) || isResultKept;
+  };
+  const counted = o === null ? [] : countedChoices(o, now, holds);
+  const shown = (o?.decided ?? []).filter((d) => isReplied(d) || counted.includes(d)).sort((x, y) => y.at - x.at);
+  if (o === null || shown.length === 0) return null;
+  const replied = shown.flatMap((d) => {
+    const id = choiceId(d);
+    const isFailed = s.lastActions[id]?.delivery?.state === "failed";
+    return isReplied(d) ? [{ id, form: isFailed ? `${id}!` : id }] : [];
+  });
+  const choices = shown.map((d) => {
+    const id = choiceId(d);
+    return {
+      ...turnedFold(
+        id,
+        replied.filter((r) => r.id === id)
+      ),
+      id,
+      text: d.what,
+      why: d.why === "" ? null : asSentence(d.why),
+      reply: choiceReply(id, replies, now)
+    };
+  });
+  const ends = shown.map((d) => choiceLeavesAt(o, d)).filter((at2) => at2 !== null && at2 > now);
+  return {
+    ...turnedFold(DECIDED_ID, replied),
+    id: DECIDED_ID,
+    text: `${shown.length} decided without you`,
+    choices,
+    endsAt: earliestOf(ends)
+  };
+}
+
+// ../core/view/steps-note.ts
+var NOTE_ID = "since-you-left";
+var AWAY_TEXT = "While you were away";
+var LATER_TEXT = "Not every change is covered here.";
+var SUMMING_UP_TEXT = "Summing up what you missed\u2026";
+var FAILED_TEXT = "Couldn't sum up what you missed.";
+function toldOf(o, absence, now) {
+  const { note } = absence;
+  const since = newSince(absence);
+  const isNewWork = (id) => {
+    const work = workCited(o, id);
+    return work !== void 0 && movedAt(work) > since;
+  };
+  const newOf = (answer) => currentSentences(answer, o).filter((x) => since === absence.at || x.cites.some(isNewWork));
+  const titled = (title) => ({ title, sentences: [], later: null, isArrived: false });
+  const hasMore = (answer) => hasUncoveredChange(o, absence, answer?.coversTo, now);
+  const laterOf = (answer) => hasMore(answer) || answer?.isPartial ? LATER_TEXT : null;
+  const readOf = (answer) => {
+    const sentences = hasMore(answer) ? currentSentences(answer, o) : [];
+    return sentences.length === 0 ? null : { title: AWAY_TEXT, sentences, later: LATER_TEXT, isArrived: false };
+  };
+  const said = newOf(note?.answer);
+  if (said.length > 0) return { title: AWAY_TEXT, sentences: said, later: laterOf(note?.answer), isArrived: false };
+  if (isAwayCallRunning(note, now)) return titled(SUMMING_UP_TEXT);
+  const arrived = newOf(note?.held);
+  if (arrived.length > 0) return { title: AWAY_TEXT, sentences: arrived, later: laterOf(note?.held), isArrived: true };
+  const newest2 = note?.held ?? note?.answer;
+  if (!hasMore(newest2)) return null;
+  const hasFailed = hasAwayCallFailed(note, now);
+  if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
+  const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []);
+  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now);
+  const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS;
+  if (isCallComing) return titled(SUMMING_UP_TEXT);
+  return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
+}
+function stepsNote(o, absence, now) {
+  const told = absence && toldOf(o, absence, now);
+  if (absence === null || told === null) return null;
+  const { title, sentences, later, isArrived } = told;
+  const isUnread = absence.read === null;
+  const unreadForm = isArrived ? "arrived" : "new";
+  return {
+    id: NOTE_ID,
+    title,
+    isOpenAtFirst: isUnread && !isArrived,
+    foldId: `${NOTE_ID} ${absence.at} ${isUnread ? unreadForm : "read"}`,
+    isEmpty: sentences.length === 0,
+    sentences: sentences.map((x, n) => {
+      const { mark, tone } = SUBJECT_MARKS[sentenceStatus(x, o)];
+      return { id: `said-${n + 1}`, mark, tone, text: x.text };
+    }),
+    later,
+    awaySince: newSince(absence),
+    endsAt: absence.endsAt
+  };
 }
 
 // ../core/view/moment-text.ts
@@ -12602,7 +12576,8 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   const work = workOf({ o, items, now, targets, isTurnRunning });
   const { lastActions, sent } = s;
   const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) };
-  const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies);
+  const decided = decidedLine(s, now, holds, replies);
+  const note = saved && stepsNote(saved, shownAbsence(s, now, holds), now);
   const milestoneOf2 = (row) => o.milestones.find((m) => m.id === row.id);
   const all = goal?.milestones ?? [];
   const openSteps = isGoalOpen ? all.filter((row) => !isFinishedMilestone(row)).flatMap((row) => {
@@ -12695,6 +12670,7 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
       openDialog: sync.openDialog
     }),
     stop,
+    decided,
     note,
     steps: steps2,
     done: isGoalOpen ? doneFold(finished) : null,
@@ -13053,7 +13029,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const sendingAnswers = Object.values(lastActions).some((last) => last.points || last.earlierSends) ? underWay : [];
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
   const steps2 = stepsPage(s, now, linkTargets, sync, null, holds);
-  const choiceIds = steps2.note?.decided.map((d) => d.id) ?? [];
+  const choiceIds = steps2.decided?.choices.map((c) => c.id) ?? [];
   const page = statusPage(s, now, sync.turn, linkTargets);
   const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine);
   const rowIds = [
@@ -13355,15 +13331,22 @@ function personHere(s, at2, isInNote = false) {
   const { awayNote: _, ...presence } = s.presence;
   return { ...s, presence: { ...presence, ...back ? { back } : {}, lastHere: { at: at2 } } };
 }
-function choicesShown(s, endedAt, madeBy) {
+function choicesShown(s, endedAt, isLineShown) {
   const o = s.ledger.overview;
-  const decided = o?.decided ?? [];
-  const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy);
   const seenBefore = o?.decidedSeenAt ?? -Infinity;
-  const isNewlySeen = (d) => d.at > seenBefore && d.at <= seenUpTo;
-  if (o === null || !decided.some(isNewlySeen)) return s;
-  const counted = decided.map((d) => isNewlySeen(d) ? { ...d, seenAt: endedAt } : d);
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, decided: counted, decidedSeenAt: seenUpTo } } };
+  const isCounted = (d) => d.seenAt !== void 0 || d.at <= seenBefore;
+  const withSight = (d) => {
+    if (isCounted(d) || !isLineShown(d)) return d;
+    if (d.wasListed) return { ...d, seenAt: endedAt };
+    return d.lineSeenAt === void 0 ? { ...d, lineSeenAt: endedAt } : d;
+  };
+  const decided = o?.decided?.map(withSight);
+  if (!o || !decided || decided.every((d, n) => d === o.decided?.[n])) return s;
+  const firstLeft = decided.findIndex((d) => !isCounted(d));
+  const lastCounted = (firstLeft < 0 ? decided : decided.slice(0, firstLeft)).at(-1);
+  const decidedSeenAt = Math.max(seenBefore, lastCounted?.at ?? -Infinity);
+  const seenTo = decidedSeenAt === -Infinity ? {} : { decidedSeenAt };
+  return { ...s, ledger: { ...s.ledger, overview: { ...o, decided, ...seenTo } } };
 }
 function repliesShown(s, endedAt, pressedBy) {
   const seenUpTo = Math.min(endedAt - SETTLED_MS - LOOK_MIN_MS, pressedBy);
@@ -13404,10 +13387,14 @@ function withNoteRead(before, after, startedAt, endedAt) {
 function lookCounted(before, after, look) {
   const { startedAt, endedAt, choicesMadeBy, listInput } = look;
   if (endedAt - startedAt < LOOK_MIN_MS) return after;
-  const keptFrom2 = (shownSince) => noteSubject(before, endedAt - LOOK_MIN_MS, { shownSince, listInput }).keptSince ?? Infinity;
-  const useBegan = Math.min(startedAt, listInput?.since ?? startedAt);
-  const drawnMadeBy = Math.min(choicesMadeBy, keptFrom2(startedAt), keptFrom2(useBegan));
-  const seen = repliesShown(choicesShown(after, endedAt, drawnMadeBy), endedAt, choicesMadeBy);
+  const drawnBy = endedAt - LOOK_MIN_MS;
+  const shownSince = Math.min(startedAt, listInput?.since ?? startedAt);
+  const isMadeInTime = (d) => d.at <= Math.min(drawnBy, choicesMadeBy);
+  const { overview } = after.ledger;
+  const drawn = { ...overview, decided: (overview?.decided ?? []).filter(isMadeInTime) };
+  const counted = countedChoices(drawn, drawnBy, { shownSince, listInput });
+  const isLineShown = (d) => isMadeInTime(d) && (d.wasListed === true || counted.includes(d));
+  const seen = repliesShown(choicesShown(after, endedAt, isLineShown), endedAt, choicesMadeBy);
   return withNoteRead(before, seen, startedAt, endedAt);
 }
 var lookInput = (s) => s.ledger.overview?.look?.listInput ?? null;

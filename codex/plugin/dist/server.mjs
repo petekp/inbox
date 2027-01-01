@@ -458,6 +458,7 @@ var GOAL_RESULT_ID = "goal-result";
 
 // ../core/domain/choices.ts
 var isChoiceId = (id) => id.startsWith("choice-") && /^choice-[0-9a-f]{1,14}$/.test(id);
+var CHOICE_KEPT_MS = 24 * 60 * 6e4;
 
 // ../core/domain/conversation.ts
 var FENCE = "```";

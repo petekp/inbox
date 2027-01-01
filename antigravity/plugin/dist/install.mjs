@@ -522,6 +522,9 @@ var GH_TIMED_OUT_TEXT = timedOutText("github");
 // ../core/domain/goal-result.ts
 var NO_PATHS = { paths: /* @__PURE__ */ new Set(), inFinder: /* @__PURE__ */ new Set() };
 
+// ../core/domain/choices.ts
+var CHOICE_KEPT_MS = 24 * 60 * 6e4;
+
 // ../core/domain/away-note.ts
 var AWAY_CALL_EVERY_MS = 60 * 6e4;
 var AWAY_CALL_LIMIT_MS = 3 * 6e4;

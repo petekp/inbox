@@ -252,6 +252,9 @@ var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?
 // ../core/domain/goal-result.ts
 var NO_PATHS = { paths: /* @__PURE__ */ new Set(), inFinder: /* @__PURE__ */ new Set() };
 
+// ../core/domain/choices.ts
+var CHOICE_KEPT_MS = 24 * 60 * 6e4;
+
 // ../core/domain/conversation.ts
 var FENCE = "```";
 var CUT_END = `
