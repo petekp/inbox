@@ -40,8 +40,8 @@ component ReplyPane
     onCancel: action
     onFieldLeft: action
     onSend: action
-  // A line the field opened with fades in along with it.
-  state firstMessage = message
+  // A line the field opened with fades in along with it, and other words then take its place with no fade of their own.
+  state openedWithMessage = message != ""
   resource viewport = exactViewport() as shape Viewport
   resource page = exactPage() as shape Page
   // Safari on iPhone zooms the page to a field whose text is under 16px, which leaves Send and Discard off screen.
@@ -91,4 +91,4 @@ component ReplyPane
         if message != "" and goalReply
           text message flex=1 min-width=0 color="ink.muted" font-size=12
       for line in [message].filter(l => l != "" and not goalReply) key="message"
-        text line color="ink.muted" font-size=12 animation=rowPanelEntry(reduced, line != firstMessage, holds) -exact-exit-animation=rowExit(reduced)
+        text line color="ink.muted" font-size=12 animation=rowPanelEntry(reduced, not openedWithMessage, waits) -exact-exit-animation=rowExit(reduced)

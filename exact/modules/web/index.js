@@ -44,7 +44,8 @@ const giveSlidClick = event => {
   if (!began || event.detail !== 1 || !event.target?.closest) return
   const isStill = Math.hypot(event.clientX - began.x, event.clientY - began.y) <= 4
   const landedOnIt = began.control.contains(event.target)
-  if (landedOnIt || !isStill || !began.control.isConnected) return
+  const hasLeft = !began.control.isConnected || began.control.closest('[data-exiting]') !== null
+  if (landedOnIt || !isStill || hasLeft) return
   event.preventDefault()
   event.stopImmediatePropagation()
   const { clientX, clientY, altKey, ctrlKey, metaKey, shiftKey } = event

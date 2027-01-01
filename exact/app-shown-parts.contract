@@ -77,7 +77,7 @@ members App
   derive isSavedOpening = arrivingParts.includes(`${selectedSession} any saved`)
   task partsDrawn when idsKey(drawnParts) != partsKey key=partsKey
     after(120, noteDrawnParts)
-  // A part that arrives keeps the wait it began with, since another one would start its fade again.
+  // A part that arrives keeps the wait it began with, since another one would move its fade to another time.
   task holdNoted when holds and not hasHeld and arrivingParts.length > 0
     after(1, noteHold)
   action noteHold
