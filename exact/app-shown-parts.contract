@@ -15,7 +15,7 @@ fn notSentOn(tab: string, rows: Row[], outRow: string): string[] = rows.filter(r
 // The parts of a page that open and close apart from the motion frame's rows. A part that leaves holds the boxes under it
 // in place until it has faded out, and a part that arrives waits for its space.
 members App
-  derive shownActionError = foldErrorSession == selectedSession and foldError != "" ? foldError : replyBlocked != "" ? replyBlocked : pressRefusal != "" ? (isRefusalOnRow ? "" : pressRefusal) : pointsErrorSession == selectedSession ? pointsError : ""
+  derive shownActionError = foldErrorSession == selectedSession and foldError != "" ? foldError : replyBlocked != "" ? replyBlocked : pressRefusal != "" ? (isRefusalOnRow or isWhyInSummary ? "" : pressRefusal) : pointsErrorSession == selectedSession ? pointsError : ""
   // The error of a press that has ended shows as the press error a moment later.
   derive isReceiptEnding = (draftsLoaded or submittedDraft == "") and not failed(receipt) and terminalReceipt(receipt.state)
   derive shownReceiptError = submittedSession == selectedSession and receiptId != "" and not isReceiptEnding and not isRefusalUnread ? receiptError : ""

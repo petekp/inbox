@@ -32,6 +32,7 @@ members App
     errorSession = submittedSession
     errorRow = submittedRow
   derive isWhySaid = isWhyOnRow(inbox, nav.tab, mutationErrorRow, statusOpenAsk, mutationError)
+  derive isWhyInSummary = isWhySaid and matchingInbox and not helpShown and ["session", "goal"].includes(mutationErrorRow)
   derive pressRefusal = replyRefusal == "" and not isRefusalUnread ? mutationError : ""
   derive isRefusalOnRow = pressRefusal != "" and mutationErrorRow != "" and matchingInbox and not helpShown and isDrawnOn(inbox, nav.tab, mutationErrorRow, openListed, statusOpenAsk, activePlace.options)
   // How many opens this page had run when the press was refused. The result of a later one on the row takes the reason's place.
