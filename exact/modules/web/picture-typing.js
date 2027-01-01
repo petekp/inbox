@@ -4,6 +4,8 @@ import { isReduced } from './spring.js'
 const RISE = 'transform 380ms cubic-bezier(.2,.9,.25,1)'
 /** Safari takes the focus from the field as Done goes down, and Done then ends the comment itself. */
 const AFTER_PRESS_MS = 350
+/** The room a pin takes over its point. */
+const PIN_PX = 44
 
 const fieldIn = dock => dock?.querySelector('textarea') ?? null
 
@@ -35,7 +37,7 @@ export function watchField(deck, signal) {
   globalThis.visualViewport?.addEventListener('resize', () => roomForField(deck), { signal })
 }
 
-/** Moves the picture clear of the field. One too tall for the room shrinks, or keeps its size and its pin in view. */
+/** Moves the picture clear of the field. One with a pin keeps its size. One too tall for the room shrinks. */
 export function roomForField(deck) {
   const { facts, leaf, size, safe } = deck
   if (!leaf || !safe) return
@@ -51,10 +53,7 @@ export function roomForField(deck) {
     const { rest } = leaf
     if (!leaf.hasPicture) lift = wordsLift(deck, safe.top + 72, foot)
     else if (leaf.pin.isShown && leaf.pinPlace) {
-      const { y } = leaf.pinPlace
-      const box = leaf.shownBox
-      const clear = leaf.isZoomed ? foot - 40 - y : Math.min(foot - 40 - y, foot - box.y - box.h)
-      next = `translate(0px,${Math.min(0, Math.max(top + 44 - y, clear))}px)`
+      next = `translate(0px,${pinLift(leaf.pinPlace.y, leaf.shownBox, top, foot)}px)`
     } else if (rest && !leaf.isZoomed && rest.y + rest.h > foot) {
       const scale = Math.min(1, Math.max(0.2, (foot - top) / rest.h))
       const x = (size.w / 2 - rest.x - rest.w / 2) * scale
@@ -67,6 +66,14 @@ export function roomForField(deck) {
   if (lift === (deck.wordsLift ?? 0)) return
   deck.wordsLift = lift
   deck.moveTo(deck.x)
+}
+
+/** How far a picture moves so that its pin stands in the middle of what is clear, or as near as the picture's ends let it. */
+function pinLift(pinY, box, top, foot) {
+  const ends = [top - box.y, foot - box.y - box.h]
+  const toMiddle = (top + foot) / 2 - pinY
+  const kept = Math.min(Math.max(...ends), Math.max(Math.min(...ends), toMiddle))
+  return Math.max(top + PIN_PX - pinY, kept)
 }
 
 /** How far large words go up to stand in the middle of what the field leaves. Words too long for it keep their place. */

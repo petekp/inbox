@@ -25,7 +25,7 @@ extension DeckView {
         if !facts.isTyping { makeRoom(for: 0.25, curve: 7) }
     }
 
-    /// Moves the picture clear of the field. One too tall for the room shrinks, or keeps its size and its pin in view.
+    /// Moves the picture clear of the field. One with a pin keeps its size. One too tall for the room shrinks.
     func makeRoom(for duration: Double, curve: UInt) {
         guard let leaf else { return }
         var next = CGAffineTransform.identity
@@ -41,8 +41,7 @@ extension DeckView {
                 let box = leaf.shownRect
                 let isMoved = leaf.transform != .identity
                 let y = isMoved ? leaf.pinRest.y : box.minY + CGFloat(spot.y) * box.height
-                let clear = leaf.isZoomed ? foot - 40 - y : min(foot - 40 - y, foot - box.maxY)
-                next = CGAffineTransform(translationX: 0, y: min(0, max(top + 44 - y, clear)))
+                next = CGAffineTransform(translationX: 0, y: pinLift(of: y, in: box, from: top, to: foot))
             } else if leaf.rest.height > 0, !leaf.isZoomed {
                 let scale = min(1, max(0.2, (foot - top) / leaf.rest.height))
                 let middle = (top + foot) / 2
@@ -57,6 +56,15 @@ extension DeckView {
             leaf.transform = next
             self.scrolled()
         }
+    }
+
+    /// How far a picture moves so that its pin stands in the middle of what is clear, or as near as the picture's ends let it.
+    private func pinLift(of pinY: CGFloat, in box: CGRect, from top: CGFloat, to foot: CGFloat) -> CGFloat {
+        let ends = (top - box.minY, foot - box.maxY)
+        let toMiddle = (top + foot) / 2 - pinY
+        let kept = min(max(ends.0, ends.1), max(min(ends.0, ends.1), toMiddle))
+        let pinTall: CGFloat = 44
+        return max(top + pinTall - pinY, kept)
     }
 
     /// How far large words go up to stand in the middle of what the field leaves. Words too long for it keep their place.

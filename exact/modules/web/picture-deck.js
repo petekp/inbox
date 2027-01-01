@@ -153,7 +153,8 @@ export class PictureDeck {
     this.#follow(next.at, wasAt, hasCommented ? 450 : isOkNow ? this.hand.markTime : 0)
     this.fill()
     this.layout()
-    if (was.isTyping !== next.isTyping) this.hand.showCalm()
+    const { hand } = this
+    if (was.isTyping !== next.isTyping || hand.saidBare !== hand.isBare) hand.showCalm()
     if (isFirst) this.flight.arrive()
     if (was.leaving === '' && next.leaving !== '') this.flight.leave(next.leaving === 'sent')
     if (was.leaving !== '' && next.leaving === '' && this.phase === 'leaving') this.flight.comeBack()

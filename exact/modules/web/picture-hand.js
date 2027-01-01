@@ -346,6 +346,7 @@ export class PictureHand {
     this.mode = ''
     this.fingers.clear()
     this.zoomEnded()
+    this.deck.turnOwed()
   }
 
   #panEnded(speed) {
