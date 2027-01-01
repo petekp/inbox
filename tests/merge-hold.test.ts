@@ -6,10 +6,11 @@ import { prLineOf, pressedPrRows } from '../core/view/pr-line'
 import { prMarkId, threadSentIn } from '../core/view/pr-rows'
 import type { PrPress } from '../core/view/pr-press'
 import { prBlockActions } from '../core/view/pr-tab'
+import type { PrSync } from '../core/view/sync-state'
 import { NO_HOLDS, PRESS_GUARD_MS } from '../core/view/timing'
 import type { PrView, Session } from '../types'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
-import { blockedPrHost, pastHold } from './session-pr-helpers'
+import { blockedPrHost, pastHold, pressPastHold } from './session-pr-helpers'
 import { LOOK, openOn, send } from './ui-controller-helpers'
 
 const READY: PrView = {
@@ -23,12 +24,11 @@ const MERGE: PrPress = { action: 'pr-merge', ref: FIX_REF }
 const MARK = prMarkId(FIX_REF)
 const CANCEL = { action: 'undo' as const, id: MARK }
 
-const drawn = (s: Session, now: number) => {
+const drawn = (s: Session, now: number, sync: PrSync = { is: 'fresh' }) => {
   const pr = s.prViews.views[FIX_REF]
   if (!pr) throw new Error('the session has no view of the PR')
   const isSent = threadSentIn(s.lastActions)
   const presses = { lastActions: s.lastActions, turns: s.presence, now }
-  const sync = { is: 'fresh' as const }
   const block = prBlockActions(pr, isSent, null, presses, sync).actions
   const { line } = prLineOf(pr, { sync, isSent, presses, pressedRows: pressedPrRows(s.lastActions) })
 
@@ -80,6 +80,24 @@ test('a Merge whose PR gets a commit before its hold ends sends nothing, and the
   expect(delivered).toEqual([])
   expect(await shownOn(MARK)).toBe('Not sent: PR #12 has new commits since you pressed.')
   expect(drawn(await host.read(), await host.now()).block).toEqual(before.block)
+})
+
+test('a Merge whose PR cannot be read when its hold ends sends nothing, and the PR still offers Merge', async () => {
+  let error: string | null = null
+  const { host, delivered, shownOn } = await blockedPrHost((pr, at) => ({ ...pr, error, fetchedAt: at }), READY)
+  const before = drawn(await host.read(), await host.now())
+  await press(host, MERGE, false, NO_HOLDS)
+  error = 'gh timed out'
+  await pastHold(host)
+  const unread: PrSync = { is: 'stale', since: null, why: 'error' }
+
+  expect(delivered).toEqual([])
+  expect(await shownOn(MARK)).toBe('Not sent: PR #12 could not be read: gh timed out.')
+  expect(drawn(await host.read(), await host.now(), unread).block).toEqual(before.block)
+
+  error = null
+  await pressPastHold(host, MERGE)
+  expect(delivered.length).toBe(1)
 })
 
 test('the undo key on the PRs tab cancels a held Merge until its hold ends', async () => {

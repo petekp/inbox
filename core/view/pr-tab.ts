@@ -33,6 +33,7 @@ import { cancelKey, isCancelOffered } from './held-cancel'
 import {
   again,
   commentEffect,
+  isMergeOffered,
   lastPressOf,
   logEffect,
   PR_FIX_LABELS,
@@ -157,8 +158,8 @@ export function checkActions(
 }
 
 /**
- * The branch's own PR has no Dismiss, since the PRs tab shows it while the branch has it. Merge shows only while the
- * block reads "Ready to merge", from a fresh read. Cancel comes last, so no button moves as it comes and goes.
+ * The branch's own PR has no Dismiss, since the PRs tab shows it while the branch has it. `isMergeOffered` says
+ * when Merge shows. Cancel comes last, so no button moves as it comes and goes.
  */
 export function prBlockActions(
   pr: PrView,
@@ -169,10 +170,11 @@ export function prBlockActions(
   outside: OutsideSession | null = null,
 ): PrPlan {
   const row = prMarkPresses(pr, presses)
-  const isReadyShown = shownReadiness(pr, sync, isThreadSent, 'Claude')?.status === 'ready'
+  const retry = prRetryOf(row.sent, pr.ref, null)
+  const isMergeShown = isMergeOffered(shownReadiness(pr, sync, isThreadSent, 'Claude'), retry)
   const waitingOn = threadsOnYou(pr, isThreadSent).length
   const moves: Omit<PlannedPrAction, 'emphasis'>[] = [
-    ...(isReadyShown
+    ...(isMergeShown
       ? [
           {
             press: { action: 'pr-merge' as const, ref: pr.ref },
@@ -202,7 +204,7 @@ export function prBlockActions(
   ]
 
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.sent, pr.ref, null)),
+    ...retryAction(retry),
     ...moves.map((m, n): PlannedPrAction => ({ ...m, emphasis: n === 0 ? 'primary' : 'normal' })),
     {
       press: { action: 'pr-open', ref: pr.ref },
