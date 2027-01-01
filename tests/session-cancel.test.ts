@@ -30,6 +30,7 @@ const FIX: RowPress = { action: 'address', id: 'f1' }
 const ANSWER: RowPress = { action: 'answer', id: 'i1', option: 'Yes' }
 
 const REFUSED = 'Codex is not running'
+const NEWER_GOES = 'This Cancel was for an earlier press, so the newer one still goes.'
 const PROMPT = { text: 'Go on', isPress: false, isOpen: false }
 
 async function pressed(p: RowPress, before: Record<string, LastAction> = {}, isRefused = false) {
@@ -74,6 +75,21 @@ test('Cancel takes back a held reply whose question the agent changed or closed 
     await wakeAfterSettle(host)
     expect([error, note, sent]).toEqual([null, null, []])
   }
+})
+
+test('a Cancel takes back only the press it was drawn for, also when a newer one is held on the row', async () => {
+  const { host, clock, sent, cancel } = await pressed(REPLY)
+  clock.now += 1000
+  await press(host, CANCEL, false, NO_HOLDS)
+  await press(host, { ...REPLY, text: 'Use Bun' }, false, NO_HOLDS)
+  const { error, note } = await cancel()
+  const held = (await host.read()).lastActions.i1?.delivery?.state
+  clock.now += SETTLED_MS
+  await wakeAfterSettle(host)
+
+  expect([error, note, held]).toEqual([NEWER_GOES, null, 'held'])
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain('Use Bun')
 })
 
 test('a Cancel that comes after the reply or Fix left says it was sent', async () => {

@@ -1,7 +1,7 @@
 import type { PressKind, Session } from '../../types'
 import { demoSession } from '../../core/view/demo'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
@@ -23,7 +23,10 @@ export const AGENT = 'Claude'
 export const demoEnvelopeText = (overrides: Record<string, unknown> = {}) =>
   JSON.stringify({
     ...herdrEnvelope(
-      { host: 'claude-code', agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW },
+      {
+        ...{ host: 'claude-code', agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW },
+        remoteActions: RESUMING_REMOTE_ACTIONS,
+      },
       demoSession(NOW, AGENT),
     ),
     ...overrides,

@@ -35,7 +35,10 @@ const dialogQuestion = {
   dialog: { callId: 'call-1', index: 0, question: 'Which branch?' },
 }
 
-const withoutSource = ({ source: _source, ...v }: TabView) => v
+const asDrawn = ({ source: _source, drawnVersions: { held: _held, ...versions }, ...v }: TabView) => ({
+  ...v,
+  versions,
+})
 
 for (const press of [
   { action: 'answer', id: 'i1', option: 'Yes' },
@@ -62,7 +65,8 @@ for (const press of [
     const answered = reply.result.structuredContent.view as unknown as TabView
     const shown = viewWithPresses(before, [{ press, at: pressedAt }], at)
 
-    assert.deepEqual(withoutSource(shown), withoutSource(answered))
+    assert.deepEqual(asDrawn(shown), asDrawn(answered))
+    assert.deepEqual(shown.drawnVersions.held, {}, 'a press the server has not saved has a time')
   })
 
 const dismissing = async (isRefused: boolean) => {

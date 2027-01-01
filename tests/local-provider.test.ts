@@ -1,6 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { REMOTE_PRESS_EXPIRY_MS, refusal, rowVersion, withRemoteExpiry } from '../core/domain/preconditions'
+import type { Precondition } from '../core/domain/preconditions'
 import { sessionKeyOf, type SessionSummary } from '../core/domain/session-tree'
 import { herdrEnvelope } from '../core/remote/herdr-envelope'
 import { pressFile } from '../core/remote/herdr-press-file'
@@ -11,6 +12,7 @@ import {
   writeLocalSummary,
   type LocalProviderFiles,
 } from '../core/remote/local-provider'
+import { CANCEL_NAMES_PRESS } from '../core/remote/remote-actions'
 import { federateProviders, type SessionProvider } from '../core/remote/session-provider'
 import { sessionSummaryOf } from '../core/remote/summary'
 import type { RegistryEntry } from '../core/runtime/session-registry'
@@ -94,6 +96,31 @@ describe('local-provider', () => {
     expect(parsed.ok).toBe(true)
     if (parsed.ok && 'when' in parsed.file) {
       expect(parsed.file.when).toEqual([{ kind: 'expires-at', at: now + REMOTE_PRESS_EXPIRY_MS }])
+    }
+  })
+
+  test('a Cancel names the press it takes back only to a host that takes that check', async () => {
+    const held: Precondition = { kind: 'held-press', row: 'i1', at: 900 }
+    for (const [remoteActions, checks] of [
+      [['undo'], []],
+      [['undo', CANCEL_NAMES_PRESS], [held]],
+    ] as const) {
+      const mem = memoryFiles(new Set([101]))
+      const s = {
+        ...sampleSummary('11111111', 101),
+        capabilities: { canFocus: false, remoteActions: [...remoteActions] },
+      }
+      await writeLocalSummary(mem.files, '/state', s)
+      const provider = createLocalProvider({ files: mem.files, stateFolder: '/state' })
+      await provider.list()
+      await provider.apply(s.sessionKey, { action: 'undo', id: 'i1' }, [held], 1_000)
+      const [path = ''] = [...mem.data.keys()].filter(k => k.startsWith('/state/presses/'))
+      const written = pressFile(mem.data.get(path) ?? '')
+
+      expect(written).toMatchObject({
+        ok: true,
+        file: { when: [...checks, { kind: 'expires-at', at: 1_000 + REMOTE_PRESS_EXPIRY_MS }] },
+      })
     }
   })
 

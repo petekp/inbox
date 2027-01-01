@@ -212,6 +212,7 @@ export function undrawableView(
       versionsOf,
       rowIds,
       prs.drawn.map(d => d.pr),
+      s.lastActions,
     ),
   }
 

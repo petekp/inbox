@@ -36,6 +36,8 @@ export type RemoteCommand = {
   expiresAt?: number
   expected: string
   press: RowPress | PrPress
+  /** What `expected` does not say of the row: which held message a Cancel takes back. An older viewer writes none. */
+  when?: Precondition[]
 }
 
 const LIFETIME_MS = PRESS_LIFETIME_MS
@@ -358,6 +360,7 @@ export async function startRemoteCommand<S extends Session>(
     })
   const head = headCheck(s, command.press)
   if ('missing' in head) return refused(store, command.id, 'accepted', head.missing)
+  const when = [...head.when, ...(command.when ?? [])]
   let executing = false
   await store.update(log => {
     const c = log.commands[command.id]
@@ -409,14 +412,14 @@ export async function startRemoteCommand<S extends Session>(
   const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity)
   const expires = { kind: 'expires-at' as const, at: deadline }
   const holds = { ...NO_HOLDS, shownSince: now }
-  const started = await startPress(stamped, command.press, false, holds, command.id, [...head.when, expires]).catch(
+  const started = await startPress(stamped, command.press, false, holds, command.id, [...when, expires]).catch(
     (error: unknown) => failed(error),
   )
   if (becameStale)
     return done(await settled(host, store, command, staleOutcome('This item changed before the action.')))
   if (!('finish' in started)) return done(await settled(host, store, command, started))
   if (started.effects === null) {
-    const moved = refusal(await host.read(), head.when, now)
+    const moved = refusal(await host.read(), when, now)
     if (moved !== null) return done(await settled(host, store, command, staleOutcome(moved)))
     const outcome = await started.finish()
     const isExplained = outcome.note === 'stale' || outcome.error !== null

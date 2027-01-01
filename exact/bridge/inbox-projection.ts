@@ -274,7 +274,7 @@ export async function projectInbox(
             actions: remoteActions,
           },
           resume,
-          choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
+          choices: choiceKeys(view, { binding, actions: sessionActions, versions, allowed }),
           prKeys: prLines.keys,
           empty: statusEmpty,
           result: projectResult({
