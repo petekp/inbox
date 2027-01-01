@@ -208,12 +208,20 @@ let lastPressId = 0
 
 const newlyKept = (): Kept => ({ ui: { ...freshUi(EXACT_LOOK), nextPressId: lastPressId + 1 }, cancels: [] })
 
+/** Begins with what the device saved as `text`, and nothing else, as the app does when it opens. */
+function restore(text: string): void {
+  book = readBook(text)
+  lastSources.clear()
+  pressesOut = []
+  lastPressId = 0
+}
+
 /**
  * The points pages of the sessions in `sent` after one move of the person's, or after a read. The client saves the `book`
  * it answers with, and hands the saved one back in the `text` of its first move, `restore`.
  */
 export function movePoints([sent, move, now]: Args<'movePoints'>): Moved {
-  if (move.type === 'restore') book = readBook(move.text)
+  if (move.type === 'restore') restore(move.text)
   const isForAll = move.type === 'read' || move.type === 'restore'
   const moved = (at: Session): Session => {
     const { session } = at.known.sent

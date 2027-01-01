@@ -178,8 +178,8 @@ export type SentReply = {
   deliveryId?: string
   /** Whether its words left the row's draft while a host held them. They come back when the reply does not arrive. */
   isDraftCleared?: boolean
-  /** The points whose answers left the draft as they arrived, while the field of another of its answers was open. */
-  pointsLeft?: string[]
+  /** The point whose open field still held its answer as the answers arrived. The others have left the draft. */
+  openPoint?: string
   /** Until when its host may still take it, on a reply that an earlier run of the look sent. */
   waitsUntil?: number
 }

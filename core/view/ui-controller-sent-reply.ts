@@ -21,7 +21,7 @@ export function editsSentReply(
 }
 
 /** The item of row `id`, as the session has it. */
-export const itemOf = (view: SessionView, id: string): Item | null => allRows(view).find(r => r.id === id)?.item ?? null
+const itemOf = (view: SessionView, id: string): Item | null => allRows(view).find(r => r.id === id)?.item ?? null
 
 /** The item of row `id`, as `itemWithSent` gives it. */
 export function itemAsSent(view: SessionView, id: string): Item | null {

@@ -4,7 +4,7 @@ import { answersOn, LOST, phoneAndHost, TOO_LATE } from './points-host'
 const isDrafted = (moved: { rows: { id: string; isDrafted: boolean }[] }) => moved.rows.some(row => row.isDrafted)
 
 async function answered(answers: (string | null)[], count = answers.length) {
-  const phone = await phoneAndHost(count)
+  const phone = phoneAndHost(count)
   phone.move('open-points')
   answers.forEach((comment, i) => {
     const name = `Rule ${i + 1}`
@@ -35,7 +35,7 @@ test.each([4_000, 9_000, 120_000])(
     phone.cancel()
     phone.hostCancels()
     phone.wait(ms)
-    await phone.restart()
+    phone.restart()
     phone.read()
     expect(answersOn(phone.move('open-points'))).toEqual(['ok', 'Use blue'])
   },
@@ -47,7 +47,7 @@ test('answers whose Cancel never left are sent once when the app opens again', a
   phone.read()
   phone.cancel()
   phone.wait(9_000)
-  await phone.restart()
+  phone.restart()
   phone.arrive()
   expect(isDrafted(phone.read())).toBe(false)
   expect(phone.move('open-points').page.canSend).toBe(false)
@@ -58,7 +58,7 @@ test('answers taken back come back when the app opens before the session shows t
   phone.read()
   phone.cancel()
   phone.wait(9_000)
-  await phone.restart()
+  phone.restart()
   phone.wait(9_000)
   phone.move('read')
   phone.hostCancels()
@@ -117,7 +117,7 @@ test('a page opened again right after Cancel keeps its answers while another dev
   phone.otherDeviceAnswers({ 'Rule 3': null })
   expect(answersOn(phone.move('read'))).toEqual(['ok', 'Use blue', ''])
   phone.wait(9_000)
-  await phone.restart()
+  phone.restart()
   phone.read()
   expect(answersOn(phone.move('open-points'))).toEqual(['ok', 'Use blue', 'ok'])
   expect(phone.send().text).toContain('Use blue')
@@ -142,7 +142,7 @@ test('a Send that arrives after the app opened again is not offered again', asyn
   const phone = await answered(['Use blue'], 3)
   const sent = phone.send()
   phone.wait(9_000)
-  await phone.restart()
+  phone.restart()
   phone.read()
   phone.hostTakes(sent)
   phone.arrive()
@@ -237,7 +237,7 @@ test('an answer that the host holds stays out of the next Send after the app ope
   phone.move('open-points')
   phone.move('point-ok', { name: 'Rule 3' })
   phone.wait(9_000)
-  await phone.restart()
+  phone.restart()
   phone.hostTakes(sent)
   phone.read()
   expect(Object.keys(JSON.parse(phone.send().text))).toEqual(['Rule 3'])
@@ -301,3 +301,42 @@ test('an answer that arrived while its own field was open is not offered again o
   expect(isDrafted(phone.read())).toBe(false)
   expect(answersOn(phone.move('read'))).toEqual(['Use green', 'Use green', ''])
 })
+
+test('an answer that arrived does not come back over a newer one when its Send ends after that', async () => {
+  const phone = await sentAndHeld(['Use blue', 'Use red'], 3)
+  phone.move('open-points')
+  phone.move('point-field', { name: 'Rule 2' })
+  phone.arrive()
+  phone.read()
+  phone.otherDeviceAnswers({ 'Rule 1': 'Use green' })
+  phone.read()
+  phone.move('press-settled', { pressId: phone.sent.id, ...LOST })
+  phone.move('point-comment-done')
+  phone.read()
+  const moved = phone.read()
+  expect(answersOn(moved)).toEqual(['Use green', 'Use red', ''])
+  expect(moved.page.canSend).toBe(false)
+})
+
+test.each([true, false])(
+  'an answer changed as it arrived, and then changed back over a newer one, stays, its field closed between: %s',
+  async isClosedBetween => {
+    const phone = await sentAndHeld(['Use red', 'Use tabs'], 3)
+    phone.move('press-settled', { pressId: phone.sent.id })
+    phone.move('open-points')
+    phone.move('point-field', { name: 'Rule 1' })
+    phone.move('point-comment', { text: 'Use blue' })
+    phone.arrive()
+    phone.otherDeviceAnswers({ 'Rule 1': 'Use green' })
+    phone.read()
+    if (isClosedBetween) {
+      phone.move('point-comment-done')
+      phone.move('point-field', { name: 'Rule 1' })
+    }
+    phone.move('point-comment', { text: 'Use red' })
+    phone.move('point-comment-done')
+    phone.read()
+    expect(answersOn(phone.read())[0]).toBe('Use red')
+    expect(JSON.parse(phone.send().text)).toHaveProperty('Rule 1')
+  },
+)

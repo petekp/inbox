@@ -30,7 +30,7 @@ function withAnswersBack(at: Session, { pressId, rowId, points }: Cancel, now: n
  * `at` with each Cancel ended that the session shows the end of. Until then the answers stay ready to come back, also when
  * a Cancel on another row went out since.
  */
-export function withCancelsEnded(before: Session, now: number): Session {
+function withCancelsEnded(before: Session, now: number): Session {
   let at = before
   for (const cancel of before.cancels) {
     const { pressId, rowId, end } = cancel

@@ -6,21 +6,14 @@ import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { Delivery, Item, PointAnswer, Session } from '../../types'
 import type { Args, Result } from '../app.contract'
 import { pointsSourceOf } from '../points-source'
+import { movePoints } from '../tools/points-rules'
 
 type Move = Args<'movePoints'>[1]
 type Moved = Result<'movePoints'>
-type Rules = { movePoints: (args: Args<'movePoints'>) => Moved }
 
 const START = 1_800_000_000_000
 const SESSION = 's1'
 const ARRIVED: Delivery = { state: 'arrived' }
-let starts = 0
-
-const startedRules = (): Promise<Rules> => {
-  starts += 1
-
-  return import(`../tools/points-rules.ts?start=${starts}`) as Promise<Rules>
-}
 
 function asked(count: number): Session {
   const base = emptySession()
@@ -43,12 +36,11 @@ const withDelivery = (s: Session, delivery: Delivery): Session => {
 export const LOST = { isOn: true, text: 'Delivery is not confirmed. Your reply is kept.' }
 export const TOO_LATE = { text: 'The agent already has it.' }
 
-export async function phoneAndHost(count: number) {
+export function phoneAndHost(count: number) {
   let now = START
   let host = asked(count)
   let shown = host
   let version = 0
-  let rules = await startedRules()
   let saved = ''
   const told: string[] = []
   const move = (type: string, change: Partial<Move> = {}): Moved => {
@@ -57,7 +49,7 @@ export async function phoneAndHost(count: number) {
     now += 50
     const sent = { session: SESSION, version: String(version), source: JSON.stringify(source) }
     const all = { type, session: SESSION, id: 'q1', name: '', text: '', isOn: false, pressId: 0, ...change }
-    const moved = rules.movePoints([[sent], all, now])
+    const moved = movePoints([[sent], all, now])
     saved = moved.book
 
     return moved
@@ -122,11 +114,7 @@ export async function phoneAndHost(count: number) {
 
       return out('undo')
     },
-    restart: async () => {
-      rules = await startedRules()
-
-      return move('restore', { text: saved })
-    },
+    restart: () => move('restore', { text: saved }),
   }
 }
 

@@ -1,6 +1,6 @@
 import type { Draft, LastAction, SentReply } from '../../types'
 import { sameText } from '../domain/ask-words'
-import { holdsPart, holdsSent, withDraft, withoutSent, withPart } from './draft-parts'
+import { holdsPart, holdsSent, holdsSomeSent, withDraft, withoutSent, withPart } from './draft-parts'
 import type { SentPart } from './draft-parts'
 import type { SessionView } from './session-view'
 import { GOAL_KEYS_ID } from './status-keys'
@@ -139,18 +139,22 @@ function partToLeave(ui: UiState, row: string, sent: SentReply, last: LastAction
   const isAnswerSettled = isPageShowing && (ui.pointsPage?.field === null || hasArrived)
   if (writingOn(ui) === row && !isAnswerSettled) return null
   if (!sent.points) return sent
-  const staying = [pointInField(ui, row, sent), ...(sent.pointsLeft ?? [])]
-  const leaving = Object.entries(sent.points).filter(([name]) => !staying.includes(name))
+  const open = pointInField(ui, row, sent)
+  const isLeaving = (name: string) => name !== open && (sent.openPoint ?? name) === name
+  const leaving = Object.entries(sent.points).filter(([name]) => isLeaving(name))
 
   return { text: sent.text, points: Object.fromEntries(leaving) }
 }
 
-/** `sent`, which arrived, for as long as one of its answers is still in an open field, or null once none is. */
+/** `sent`, which arrived, for as long as an open field holds one of its answers unchanged, or null once none does. */
 function leftInField(ui: UiState, row: string, sent: SentReply): SentReply | null {
   const open = pointInField(ui, row, sent)
-  if (open === null || sent.pointsLeft?.includes(open)) return null
+  const answer = open === null ? undefined : sent.points?.[open]
+  if (open === null || answer === undefined) return null
+  const isHeld = holdsSomeSent(ui.drafts[row], { text: '', points: { [open]: answer } })
+  if (!isHeld || (sent.openPoint ?? open) !== open) return null
 
-  return sent.pointsLeft ? sent : { ...sent, pointsLeft: Object.keys(sent.points ?? {}).filter(name => name !== open) }
+  return sent.openPoint ? sent : { ...sent, openPoint: open, isDraftCleared: false }
 }
 
 /**
