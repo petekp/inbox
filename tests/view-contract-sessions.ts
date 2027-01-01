@@ -113,7 +113,11 @@ function met(now: number, agent: string): Session {
       ...s.ledger,
       overview: {
         ...o,
-        goal: o.goal && { ...o.goal, metAt: now - 20 * MIN },
+        goal: o.goal && {
+          ...o.goal,
+          metAt: now - 20 * MIN,
+          result: { open: 'https://visor.example/glances', picture: null, at: now - 20 * MIN },
+        },
         milestones: o.milestones.map(m => ({
           ...m,
           status: 'done',
