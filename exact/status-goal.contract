@@ -101,8 +101,8 @@ component StatusGoal
                   if shown.showsBar
                     column animation=rowEntry(reduced, block.isBarNew, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                       GoalBarView(segments=shown.page.statusSegments, label=shown.page.statusBarLabel, reduced=reduced)
-                  for n in shown.page.statusNotes key=n.kind
-                    text n.text color="ink.faint" animation=rowEntry(reduced, block.isNameNew and not shown.isNew, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                  for n in shown.page.statusNotes key=`${n.kind} ${n.text}`
+                    text n.text color="ink.faint" animation=rowEntry(reduced, block.newNotes.includes(n.text), waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                   if shown.page.statusDetail != ""
                     text shown.page.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced, holds)
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)

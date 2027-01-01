@@ -7,7 +7,8 @@ shape AppliedPress
 
 members App
   // A row that closes still draws the button that closed it while it fades out. Another press can start before the last
-  // one's row has closed, and the rows of several presses can close at once.
+  // one's row has closed, and the rows of several presses can close at once. Undo, or any later press on the same row,
+  // takes the place of the one before it.
   state appliedPresses: AppliedPress[] = []
   derive applied = match first(appliedPresses.slice(-1)) { case some(last) => last, case none => AppliedPress(key="", row="") }
   derive drawnKey = submittedKey != "" ? submittedKey : applied.key
@@ -19,7 +20,7 @@ members App
   state unreadKey = ""
   derive spentKeys = appliedPresses.filter(a => a.key != drawnKey and (a.key == unreadKey or not containsAction(inbox, a.row, a.key))).map(a => a.key)
   action noteApplied
-    appliedPresses = appliedPresses.filter(a => a.key != submittedKey).concat([AppliedPress(key=submittedKey, row=submittedRow)]).slice(-8)
+    appliedPresses = appliedPresses.filter(a => a.row != submittedRow).concat([AppliedPress(key=submittedKey, row=submittedRow)]).slice(-8)
   action keepLastPress
     if submittedKey != "" and isDrawnKeyOut
       noteApplied()
