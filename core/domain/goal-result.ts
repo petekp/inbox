@@ -59,9 +59,9 @@ export function resultPicturePaths(raw: Readonly<Record<string, unknown>>): stri
   return isPicture(path) ? [path] : []
 }
 
-/** Whether two targets open the same thing, whatever server or port it runs on. */
+/** Whether two targets open the same thing, as a page does when its server on this computer starts on another port. */
 export function opensSamePage(a: string, b: string): boolean {
-  const page = (target: string) => target.replace(/^https?:\/\/[^/?#]+/i, '')
+  const page = (target: string) => (isLoopbackLink(target) ? target.replace(/^https?:\/\/[^/?#]+/i, '') : target)
 
   return page(a) === page(b)
 }

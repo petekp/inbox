@@ -69,6 +69,9 @@ test('the same page on another port keeps its picture, and another page does not
     COPIED.path,
   )
   expect(madeBy(give(s, { open: 'http://localhost:5173/?scene=print' }, 2 * MIN).state)?.picture).toBeNull()
+
+  const site = met({ open: 'https://cards.example/', picture: SHOT }).state
+  expect(madeBy(give(site, { open: 'https://stamps.example/' }, 2 * MIN).state)?.picture).toBeNull()
 })
 
 test('a new goal starts with nothing to open', () => {
