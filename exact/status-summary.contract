@@ -1,14 +1,18 @@
-use StatusAction, StatusSince, StatusStop from "./model.contract"
+use StatusStop from "./goal-model.contract"
+use DecidedLine, StatusAction, StatusSince from "./model.contract"
 use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
 use MarkGlyph from "./mark-glyph.contract"
-use ReplyPane from "./reply-pane.contract"
-use fillInset, fillPad, fillRadius, heldNoteMargin, rowLayout, textPillInset from "./motion.contract"
+use StatusDecided from "./status-decided.contract"
+use fillInset, fillPad, fillRadius, heldNoteMargin, itemPad, rowLayout from "./motion.contract"
 
 component StatusSummary
   props
     summary: string
     stop: StatusStop
+    decided: DecidedLine
+    newParts: string[]
+    prefix: string
     note: StatusSince
     isNoteHeld: bool
     onNoteHover: action
@@ -38,6 +42,7 @@ component StatusSummary
     onCancel: action
     onFieldLeft: action
     onSend: action
+  derive lines = decided.id == "" ? [] : [decided]
   derive isContinued = stop.isSent or isContinueOut
   // A `disabled` button is drawn at half strength, and a press would flash it.
   action pressNote(event: MouseEvent)
@@ -51,8 +56,10 @@ component StatusSummary
         ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or readOnly), held=pending, dimmed=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
     if stop.note != "" and not isContinueOut
       text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced, holds)
+    for l in lines key=l.id
+      StatusDecided(line=l, newParts=newParts, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, reduced=reduced, holds=holds, waits=waits, onAction=onAction, onItem=onItem, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
     if note.title != ""
-      column padding-top=8 margin-bottom=heldNoteMargin(isNoteHeld) align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
+      column padding-top=(lines.length > 0 ? itemPad() - 4 : 8) margin-bottom=heldNoteMargin(isNoteHeld) align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
         column hover=onNoteHover margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
           if note.isEmpty
             text note.title color="ink.muted" padding=`8px ${fillPad()}px` testId="status-since"
@@ -76,22 +83,3 @@ component StatusSummary
                       text c.text flex=1 min-width=0 color="ink.primary"
                   if note.later != ""
                     text note.later color="ink.muted"
-              if note.decided.length > 0
-                column gap=4
-                  if note.decidedLabel != ""
-                    text note.decidedLabel color="ink.muted"
-                  column gap=12
-                    for choice in note.decided key=choice.id
-                      column align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
-                        text color="ink.primary"
-                          text choice.text
-                          if choice.why != ""
-                            text ` ${choice.why}` color="ink.muted"
-                        if choice.note != ""
-                          text choice.note color=(choice.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
-                        if replyRow == choice.id and choice.command == "reply"
-                          column padding="4px 0" align-items="stretch"
-                            ReplyPane(discardLabel=discardLabel, hint=note.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
-                        else if choice.key != ""
-                          row margin-left=textPillInset(-1)
-                            ActionPill(label=choice.label, icon="", emphasis="quiet", compact=compact, disabled=(choice.disabled or readOnly or (isSendingRow and choice.key == submittedKey)), held=pending, dimmed=false, testId="status-choice-change", onPress=onItem(StatusAction(key=choice.key, action=(choice.command == "undo" ? "press" : "type-choice"), tab="", target=choice.id, label=choice.label, text="", emphasis="quiet", disabled=choice.disabled)))

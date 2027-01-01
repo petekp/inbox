@@ -115,6 +115,8 @@ export type LiveTerminal = {
   /** What the Status of the session that started it calls it, from `delegateRef`. */
   ref: string
   sessionKey: SessionKey | null
+  /** The id of the Space Herdr shows it in, or null when it names none. */
+  space: string | null
   /** Its agent waits on the person. */
   isBlocked: boolean
   /** When its agent last changed state, or null when Herdr does not say. */

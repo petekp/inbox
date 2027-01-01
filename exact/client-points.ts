@@ -50,20 +50,27 @@ function tallOf(size: string | null): number {
 
 type Asked = { name: string; origin: string; headers: Record<string, string>; now: number }
 
-/**
- * The picture `name`, a key and its file's extension, as a file on this device. Asked again, it loads the file again
- * only when it changed on the agent's computer, and the page keeps the old one until then.
- */
-export async function loadPointPicture(storage: Storage, { name, origin, headers, now }: Asked): Promise<Picture> {
+/** A place on this device for the picture `name`, a key and its file's extension. */
+async function placeFor(storage: Storage, name: string, now: number): Promise<string> {
   const [key = '', extension = ''] = name.split('.')
-  const held = here.get(name)
   folder ??= readyFolder(storage, now).catch(error => {
     folder = null
     throw error
   })
   await folder
   loads += 1
-  const src = `${PICTURES}/${Math.round(now)}-${loads}-${key.slice(0, 16)}.${extension}`
+
+  return `${PICTURES}/${Math.round(now)}-${loads}-${key.slice(0, 16)}.${extension}`
+}
+
+/**
+ * The picture `name`, a key and its file's extension, as a file on this device. Asked again, it loads the file again
+ * only when it changed on the agent's computer, and the page keeps the old one until then.
+ */
+export async function loadPointPicture(storage: Storage, { name, origin, headers, now }: Asked): Promise<Picture> {
+  const [key = ''] = name.split('.')
+  const held = here.get(name)
+  const src = await placeFor(storage, name, now)
   const response = await fetch(`${origin}/api/point-picture/${key}`, {
     exactBodyTo: src,
     exactTimeout: PICTURE_TIMEOUT_MS,
@@ -84,4 +91,29 @@ export async function loadPointPicture(storage: Storage, { name, origin, headers
   if (held && held.picture.src !== '') void storage.fs.rm(held.picture.src).catch(() => undefined)
 
   return picture
+}
+
+/** Each project's icon on this device by its name, which is the hash of its file, so it never changes. */
+const icons = new Map<string, Picture>()
+
+/** The project icon `name` as a file on this device, or an error while it can't be had, so the letter shows. */
+export async function loadProjectIcon(storage: Storage, { name, origin, headers, now }: Asked): Promise<Picture> {
+  const held = icons.get(name)
+  if (held) return held
+  const [key = ''] = name.split('.')
+  try {
+    const src = await placeFor(storage, name, now)
+    const response = await fetch(`${origin}/api/project-icon/${key}`, {
+      exactBodyTo: src,
+      exactTimeout: PICTURE_TIMEOUT_MS,
+      redirect: 'error',
+      headers,
+    })
+    if (!response.ok) throw new Error('The icon could not be loaded.')
+    const picture: Picture = { key: name, src, tall: 1, error: '' }
+    icons.set(name, picture)
+    return picture
+  } catch {
+    return { key: name, src: '', tall: 0, error: 'No icon.' }
+  }
 }

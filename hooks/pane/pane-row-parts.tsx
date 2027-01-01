@@ -2,6 +2,7 @@ import { desktopTextPt } from './desktop-metrics'
 import { closedMarkTint, newTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import { PANE_PAD_PER_CLIENT_PAD } from './client-copy'
+import { foldText } from './fold-client'
 import { foldClient } from './pane-row-clients'
 import { TAB_COUNT_GAP } from './tabs-client'
 import { heldClients } from './held-clients'
@@ -149,21 +150,25 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
             <Text color={pal.line}>{hasChildren ? '│' : ' '}</Text>
           </Box>,
         ]
-  /** The terminal's fold control: `label`, a space and the chevron, one Button. */
-  const foldButton = (key: string, label: string, isUnfolded: boolean, toggle: () => void, isMuted = true) => (
-    <Button
-      plain
-      dimColor={isMuted}
-      key={`fold-${key}`}
-      label={`${label}\u00a0${foldGlyph(isUnfolded)}`}
-      onPress={toggle}
-    >
-      {`${label}\u00a0${foldGlyph(isUnfolded)}`}
-    </Button>
-  )
+  /** The terminal's fold control: `label`, a space and the chevron unless `hasChevron` is false, one Button. */
+  const foldButton = (
+    key: string,
+    label: string,
+    isUnfolded: boolean,
+    toggle: () => void,
+    { isMuted = true, hasChevron = true }: { isMuted?: boolean; hasChevron?: boolean } = {},
+  ) => {
+    const text = foldText(label, hasChevron ? foldGlyph(isUnfolded) : null)
+
+    return (
+      <Button plain dimColor={isMuted} key={`fold-${key}`} label={text} onPress={toggle}>
+        {text}
+      </Button>
+    )
+  }
   // On desktop a Client takes a click on every cell of the line, where a Button takes one only on its label.
   /**
-   * A fold's line: `label`, then the chevron. Desktop posts its click under `fold-` and `key`, and pads the line by
+   * A fold's line: `label`, then the chevron unless `hasChevron` is false. Desktop posts its click under `fold-` and `key`, and pads the line by
    * `pad`, as written on a pane Box. There `textAt` is the label's column, by default a row's text column. The label is muted
    * unless `isMuted` is false.
    */
@@ -176,8 +181,9 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     {
       textAt = DESKTOP_MARK_CELLS + 1,
       isMuted = true,
+      hasChevron = true,
       tellsPointer = false,
-    }: { textAt?: number; isMuted?: boolean; tellsPointer?: boolean } = {},
+    }: { textAt?: number; isMuted?: boolean; hasChevron?: boolean; tellsPointer?: boolean } = {},
   ) =>
     hasClient ? (
       <Box key={`fold-row-${key}`} position="relative" width="100%">
@@ -185,7 +191,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
           textAt,
           label,
           isUnfolded,
-          chevron: foldGlyph(isUnfolded),
+          chevron: hasChevron ? foldGlyph(isUnfolded) : null,
           padY: pad.padY / PANE_PAD_PER_CLIENT_PAD,
           padBelow: pad.padBelow / PANE_PAD_PER_CLIENT_PAD,
           tellsPointer,
@@ -201,7 +207,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       treeRow(
         null,
         null,
-        <Box flexDirection="row">{foldButton(key, label, isUnfolded, toggle, isMuted)}</Box>,
+        <Box flexDirection="row">{foldButton(key, label, isUnfolded, toggle, { isMuted, hasChevron })}</Box>,
         `fold-row-${key}`,
         0,
         ROW_COLUMNS.tree.textAt,

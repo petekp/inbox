@@ -150,7 +150,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     await show('prs')
     await clock.settle()
-    expect(await pane.find({ text: /No PRs/ })).toBeDefined()
+    expect(await pane.find({ text: /No pull requests/ })).toBeDefined()
     expect(await pane.find({ text: notice })).toBeUndefined()
   })
 
@@ -194,7 +194,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await refreshing
     await clock.settle()
     expect(await pane.find({ text: notice })).toBeUndefined()
-    expect(await pane.find({ text: /No PRs/ })).toBeDefined()
+    expect(await pane.find({ text: /No pull requests/ })).toBeDefined()
   })
 
   test(`the ${surface} PRs tab draws Refresh PRs and its press result in the notice that names why the PRs could not be read`, async ($, on) => {
@@ -273,7 +273,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     await clock.advance(GH_TIMEOUT_MS)
     expect(w.ran.some(argv => argv[0] === 'gh' && argv[1] === 'pr')).toBe(true)
-    expect(await pane.find({ text: /No PRs/ })).toBeDefined()
+    expect(await pane.find({ text: /No pull requests/ })).toBeDefined()
     expect(await pane.find({ text: /could not find gh/ })).toBeUndefined()
   })
 
@@ -312,7 +312,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     await show('prs')
     await clock.settle()
-    expect(await pane.find({ text: /No PRs/ })).toBeDefined()
+    expect(await pane.find({ text: /No pull requests/ })).toBeDefined()
     expect(await pane.find({ text: notice })).toBeUndefined()
   })
 }

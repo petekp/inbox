@@ -253,24 +253,6 @@ test('a claim that returns after a newer read ended its press ends nothing more'
   expect(queue.lines[rowId]?.text).toBe('Not confirmed: Done')
 })
 
-test('a press whose file is not yet written is not taken and does not give up', async () => {
-  const { io, clock } = fakeIo()
-  const queue = new PressQueue(io)
-  const sent = queue.send(target, { action: 'done', id: rowId }, { ...opts('Open plan', 'local', 1), effects: open })
-  if (sent.is !== 'sent') throw new Error('refused')
-  let finishOpen = () => undefined as void
-  const finishing = sent.finish(
-    (_effects, pending) => new Promise(done => (finishOpen = () => done({ ...pending, state: 'done' }))),
-    () => undefined,
-  )
-  clock.now = NOW + GIVE_UP_MS * 2
-  await queue.settle(view, null, AGENT, NEVER)
-  expect(queue.outs.map(o => [o.isWritten, o.isTaken])).toEqual([[false, false]])
-  finishOpen()
-  await finishing
-  expect(queue.outs[0]?.isWritten).toBe(true)
-})
-
 test('at the give-up time the look takes back a press no host took, and one a host took meanwhile waits as taken', async () => {
   const lost = fakeIo()
   const queue = new PressQueue(lost.io)

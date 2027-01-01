@@ -7,8 +7,7 @@ import { SUBAGENT_REFUSED } from '../../core/runtime/set-milestones-tool'
 import type { AgentTool } from '../../core/runtime/tools'
 import { type ChangeSaved, shownPersonLine, type ToolAnswer, toolCallText } from '../../core/runtime/tool-answer'
 import { summaryFiles } from '../../node-host/summary-files'
-import { nodeRecordFiles } from '../../node-host/record-files'
-import { NO_RECORD_FILES } from '../../core/domain/record-files'
+import { nodeToolFiles } from '../../node-host/tool-files'
 import { isSubagent, isUnattended, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { sessionCalls } from './host-sessions'
@@ -42,7 +41,7 @@ export function toolAnswerer(context: HostContext, calls: ToolCalls) {
         name === 'record' ? context.delegate(id).then(delegateOf) : null,
         name === 'record' ? recordMatchesNow(input, deps.now()) : [],
         name === 'record' ? asksBelow(input) : [],
-        name === 'record' ? nodeRecordFiles(input, calls.previewPages, id) : NO_RECORD_FILES,
+        nodeToolFiles(name, input, calls.previewPages, id),
       ])
       let addsPr = false
       await calls.changeByTool(id, s => {

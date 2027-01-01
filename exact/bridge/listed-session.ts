@@ -3,7 +3,7 @@ import { publishedSessionPath } from '../../core/remote/herdr'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { summaryAskCount } from '../../core/remote/summary'
 import { isMaybeStale } from '../../core/view/band'
-import { sessionView } from '../../core/view/session-view'
+import { sessionView, type SessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { SessionBinding } from './binding'
 import { readInbox } from './read-inbox'
@@ -20,12 +20,13 @@ type ListedSession = {
   projectFolder: string | null
   isTurnRunning: boolean
   isLedgerCurrent: boolean
+  /** Whether the agent could not read its saved inbox, so `counts` says nothing of what waits. */
+  isReadFailed: boolean
   counts: { asks: number; findings: number; prs: number }
 }
 
-export function listedSession(read: ReadInbox, now: number): ListedSession {
-  const { sessionId, terminal, host, agent, remoteProtocol } = read.envelope
-  const view = sessionView(read.session, now, SETTLED_MS, NO_HOLDS, {}, false, {
+export const viewOfRead = (read: ReadInbox, now: number): SessionView =>
+  sessionView(read.session, now, SETTLED_MS, NO_HOLDS, {}, false, {
     isReadFailed: read.isReadFailed,
     isFetchingPrs: read.isFetchingPrs,
     turnReadFailedAt: read.turnReadFailedAt,
@@ -33,11 +34,16 @@ export function listedSession(read: ReadInbox, now: number): ListedSession {
     isDemo: false,
   })
 
+export function listedSession(read: ReadInbox, now: number): ListedSession {
+  const { sessionId, terminal, host, agent, remoteProtocol } = read.envelope
+  const view = viewOfRead(read, now)
+
   return {
     envelope: { sessionId, terminal, host, agent, remoteProtocol },
     projectFolder: read.projectFolder,
     isTurnRunning: read.session.presence.isTurnRunning,
     isLedgerCurrent: !isMaybeStale(view.sync.ledger),
+    isReadFailed: read.isReadFailed,
     counts: {
       asks: summaryAskCount(read.session, view, read.openDialog, agent),
       findings: view.findings.count,

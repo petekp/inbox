@@ -4,11 +4,11 @@ import { test } from './test-with-timeout'
 import { EMPTY } from '../core/domain/ledger'
 import { closeItem, reopenItem } from '../core/domain/ledger-close'
 import { CLAUDE_CODE } from '../core/domain/model-text'
-import { pictureHead } from '../core/domain/point-pictures'
+import { pictureHead, pointPicturePaths } from '../core/domain/point-pictures'
 import type { PointPictures } from '../core/domain/point-pictures'
-import { NO_FOUND_PATHS } from '../core/domain/record-input'
+import { NO_TOOL_FILES } from '../core/domain/tool-files'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { copyPointPictures, PICTURES_MAX_BYTES, syncPointPictures } from '../core/runtime/point-pictures'
+import { copyPictures, PICTURES_MAX_BYTES, syncPointPictures } from '../core/runtime/point-pictures'
 import type { PictureFiles } from '../core/runtime/point-pictures'
 import { PREVIEW_PAGE_KEEP_MS, previewPlace } from '../core/runtime/preview-pages'
 import type { PreviewPlace } from '../core/runtime/preview-pages'
@@ -85,11 +85,11 @@ function world() {
     return place
   }
   const copy = (raw: Record<string, unknown>, session = 'a', fields = FIELDS.record) =>
-    copyPointPictures(memory.files, placeOf(session), raw, fields, clock.now, () => undefined)
+    copyPictures(memory.files, placeOf(session), pointPicturePaths(raw, fields), clock.now, () => undefined)
   const record = async (previews: string[], ledger: Ledger = { ...EMPTY, turn: 1 }, session = 'a') => {
     const raw = { kind: 'question', ask: 'Are the rules right?', points: ['Colors\nBlue', 'Motion\nFast'], previews }
     const pictures: PointPictures = await copy(raw, session)
-    return recordItem(CLAUDE_CODE, ledger, raw, clock.now, FIELDS, [], undefined, { paths: NO_FOUND_PATHS, pictures })
+    return recordItem(CLAUDE_CODE, ledger, raw, clock.now, FIELDS, [], undefined, { ...NO_TOOL_FILES, pictures })
   }
   const sync = (session: string, ledger: Ledger, lastActions: Session['lastActions'] = {}) =>
     syncPointPictures(memory.files, placeOf(session), { ledger, lastActions }, clock.now)

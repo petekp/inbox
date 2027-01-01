@@ -141,6 +141,7 @@ var MILESTONES_LIMITS = { goal: 120, name: 60 };
 
 // ../core/domain/point-pictures.ts
 var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+var NO_POINT_PICTURES = /* @__PURE__ */ new Map();
 var SVG_ROOT_WITHIN = 64 * 1024;
 
 // ../core/domain/ask-match.ts
@@ -218,6 +219,12 @@ var SHOWN_TYPES = types(`
   mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
 `);
 var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+var PROGRAM_TYPES = types(`
+  app action workflow command tool terminal dmg iso pkg mpkg scpt scptd applescript jar jnlp exe msi com scr deb rpm apk ipa
+  appimage run mobileconfig provisionprofile shortcut kext prefpane saver plugin qlgenerator osax definition caction wflow
+  webloc inetloc fileloc vncloc afploc ftploc mailloc newsloc atloc webbookmark url desktop
+  img cdr toast udif sparseimage sparsebundle mcpb dxt safariextz class pyc dylib
+`);
 var GONE_CODE = 3;
 var FIND = `
 is_set_in_finder() {
@@ -241,6 +248,12 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 
 // ../core/domain/reply-parse.ts
 var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
+
+// ../core/domain/goal-result.ts
+var NO_PATHS = { paths: /* @__PURE__ */ new Set(), inFinder: /* @__PURE__ */ new Set() };
+
+// ../core/domain/choices.ts
+var CHOICE_KEPT_MS = 24 * 60 * 6e4;
 
 // ../core/domain/conversation.ts
 var FENCE = "```";
@@ -456,6 +469,10 @@ var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
+var RESULT_PICTURE_MAX_HEIGHT_PT = 80 * SPACE_UNIT;
+var RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT;
+var RESULT_BUTTON_RING_PT = SPACE_UNIT / 2;
+var RESULT_BOX_MIN_PT = { width: 54 * SPACE_UNIT, height: 11 * SPACE_UNIT };
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
@@ -470,6 +487,10 @@ var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
 var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var EMPTY_TITLE = { weight: 500, scale: 1.38, linePt: 7 * SPACE_UNIT, lineShare: 1.4 };
+var PROJECT_ICON_PT = LINE_PT;
+var PROJECT_ICON_RADIUS_PT = Math.round(PROJECT_ICON_PT * 0.24);
+var PROJECT_TEXT_PT = PROJECT_ICON_PT + ITEM_GAP_PT;
 var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
@@ -649,7 +670,7 @@ var MILESTONES_SCHEMA = {
         },
         required: ["name"]
       },
-      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan. Required unless you give only open or picture.`
     },
     remove: {
       type: "array",
@@ -659,9 +680,16 @@ var MILESTONES_SCHEMA = {
     user_asked: {
       type: "boolean",
       description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    },
+    open: {
+      type: "string",
+      description: "What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An app, a program or a folder is shown in Finder, not started. An empty string takes it away."
+    },
+    picture: {
+      type: "string",
+      description: `An absolute path to a screenshot of it, with nothing private in it: a PNG, JPEG, WebP, GIF or SVG of at most ${PICTURE_MAX_BYTES / 1024 / 1024} MB.`
     }
-  },
-  required: ["milestones"]
+  }
 };
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
@@ -743,6 +771,9 @@ var NAMED_RESULTS_ASK = new RegExp(
 
 // ../core/runtime/order-prs-tool.ts
 var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
+
+// ../core/domain/tool-files.ts
+var NO_TOOL_FILES = { ...NO_PATHS, pictures: NO_POINT_PICTURES };
 
 // ../core/domain/ask-subject.ts
 var EMPTY_WORDS = new Set(

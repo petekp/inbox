@@ -18,8 +18,9 @@ import { makeBackground } from '../../node-host/background'
 import type { Activation } from './activation'
 import { agySessions } from './server-host'
 import type { HostDeps } from './server-host'
-import { serverFollowers } from './server-follow'
+import { hookSession, serverFollowers } from './server-follow'
 import type { Running } from './server-follow'
+import { leftEvent, resumedSession } from './server-resumed'
 import type { EventStream } from './server-terminal'
 import {
   agentSessionOf,
@@ -36,8 +37,7 @@ import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
-import { NO_RECORD_FILES } from '../../core/domain/record-files'
-import { nodeRecordFiles } from '../../node-host/record-files'
+import { nodeToolFiles } from '../../node-host/tool-files'
 
 /** What `OPEN_TOOL` answers. Antigravity.app opens the pane as the first arrives. */
 const OPENED = 'Inbox is open in the side pane.'
@@ -132,7 +132,7 @@ export function makeServer(given: ServerDeps): Server {
   }
 
   const followers = serverFollowers(deps, work, open, prepare)
-  const { currentRoot, findHc } = followers
+  const { findHc } = followers
 
   const pane = sidePane({ notify: deps.notify, after: open.after })
   const currentPage = async () => (await deps.devPage?.()) ?? deps.tabHtml ?? ''
@@ -166,13 +166,10 @@ export function makeServer(given: ServerDeps): Server {
     const hc = await findHc(terminal)
     const target = { mode: 'herdr' as const, terminal, hc: () => r.hc }
     const trackerPath = join(dir, 'processes', `${activation.process}.json`)
-    const r: Extract<Running, { mode: 'herdr' }> = {
-      mode: 'herdr',
-      sessions: agySessions(sessionDeps, target, work),
-      terminal,
-      hc,
-      trackerPath,
-    }
+    const sessions = agySessions(sessionDeps, target, work)
+    const isServed = (id: string) => prepared.has(id)
+    const resumed = resumedSession(deps, sessions, trackerPath, () => hookSession(trackerPath), isServed)
+    const r: Extract<Running, { mode: 'herdr' }> = { mode: 'herdr', sessions, terminal, hc, resumed }
     if (!isStopped) {
       if (deps.sweep) work.track(deps.sweep())
       if (deps.startInHerdr) work.track(deps.startInHerdr())
@@ -246,7 +243,7 @@ export function makeServer(given: ServerDeps): Server {
       if (reply !== null) return reply
     }
     if (!isAgentTool(name)) return { ...text(`Unknown tool: ${name}`), isError: true }
-    const id = agentSessionOf(params, r.mode) ?? (r.mode === 'herdr' ? await currentRoot(r) : null)
+    const id = agentSessionOf(params, r.mode) ?? (r.mode === 'herdr' ? await r.resumed.current() : null)
     if (id === null) return { ...text('Not done: this call names no conversation.'), isError: true }
     const conversation = conversationOf(params)
     if (name === 'set_milestones' && conversation !== null && conversation !== id) return text(SUBAGENT_REFUSED)
@@ -259,7 +256,7 @@ export function makeServer(given: ServerDeps): Server {
         name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
         name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
         name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-        name === 'record' ? nodeRecordFiles(args, deps.previewPages, id) : NO_RECORD_FILES,
+        nodeToolFiles(name, args, deps.previewPages, id),
       ])
       let result = ''
       let isPrAdded = false
@@ -370,10 +367,9 @@ export function makeServer(given: ServerDeps): Server {
       for (const id of prepared) await r.sessions.endDesktopTurn(id).catch(error => deps.log(message(error)))
       return
     }
-    const id = await currentRoot(r)
+    const id = await r.resumed.current()
     if (id === null) return
-    const left = { kind: 'left' as const, session: id, next: '' }
-    await r.sessions.ended(id, s => applyTurnEvent(s, left, { now: now(), isOpen: false, reply: '' }).state)
+    await r.sessions.ended(id, s => applyTurnEvent(s, leftEvent(id), { now: now(), isOpen: false, reply: '' }).state)
     await deps.herdrTerminal?.end(id)
     await deps.removeSummary?.(id)
   }

@@ -7,21 +7,28 @@ import { desktopFrameLines, exactly, plus, stackedIn } from './pane-status-tops'
 import type { Drawn, Lines } from './pane-status-tops'
 import { cellWidth } from '../../core/domain/text'
 
-/** The line that starts a part of the Status page, such as "Also needs you": its space, its title and its rule. */
-export function paneStatusPart({
-  look,
-  Box,
-  Text,
-  pal,
-  listColumns,
-  statusMarkAt,
-  desktopFrame,
-}: Pick<PaneBase, 'look' | 'Box' | 'Text' | 'pal' | 'listColumns'> &
-  Pick<PaneStatusLines, 'statusMarkAt'> &
-  Pick<PaneRowFrame, 'desktopFrame'>) {
-  // A Status part's name and rule start and end where the Goal heading does: at the mark column and the list's last
-  // column in the terminal, and at a row frame's edges on desktop.
-  const statusRuleAt = statusMarkAt
+/**
+ * The line that starts a part of the Status page, such as "Also needs you": its space, its title and its rule. The
+ * title starts where the Goal heading does, at the mark column in the terminal and a row frame's edge on desktop, or
+ * `markInset` further in, at the text column, as `headingsAt` says. The rule ends at the list's last column.
+ */
+export function paneStatusPart(
+  {
+    look,
+    Box,
+    Text,
+    pal,
+    view,
+    listColumns,
+    statusMarkAt,
+    desktopFrame,
+  }: Pick<PaneBase, 'look' | 'Box' | 'Text' | 'pal' | 'view' | 'listColumns'> &
+    Pick<PaneStatusLines, 'statusMarkAt'> &
+    Pick<PaneRowFrame, 'desktopFrame'>,
+  markInset: number,
+) {
+  const headingInset = view.steps.headingsAt === 'text' ? markInset : 0
+  const statusRuleAt = statusMarkAt + headingInset
   const statusRuleCells = Math.max(0, listColumns - statusRuleAt)
   /** A part drawn on one terminal line, and in `desktopLines` on desktop. */
   const oneLine = (el: JSX.Element, desktopLines: Lines | null): Drawn => ({
@@ -48,7 +55,7 @@ export function paneStatusPart({
           markCells: 0,
           hasSide: false,
           children: (
-            <Box flexDirection="row" alignItems="center">
+            <Box flexDirection="row" alignItems="center" paddingLeft={headingInset}>
               {text === null ? null : (
                 <Box flexShrink={0} paddingRight={1}>
                   <Text bold>{text}</Text>

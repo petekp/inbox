@@ -111,6 +111,7 @@ export const HERDR: LookTable = {
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
     'status-away-note': { kind: 'full' },
+    'decided-line': { kind: 'full' },
     'status-away-call': { kind: 'host' },
     'status-lost-turn': { kind: 'host' },
     'seen-on-screen': {
@@ -144,6 +145,7 @@ export const HERDR: LookTable = {
     'project-list': { kind: 'full' },
     'named-session': { kind: 'full' },
     'question-points': { kind: 'full' },
+    'goal-result': { kind: 'full' },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
     'suggested-goals': {

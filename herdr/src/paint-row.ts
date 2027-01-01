@@ -19,7 +19,6 @@ import {
   BOX_RADIUS,
   INSET,
   LINE_HEIGHT,
-  MARK_W,
   hoverFillOf,
   pressedFillOf,
   pressedOverOf,
@@ -54,7 +53,7 @@ import {
 import { ownPressEl } from './paint-guard'
 import { bodyLineEl } from './paint-body-line'
 import { fromLineEl } from './paint-from-line'
-import { leadEl } from './paint-lead'
+import { iconEl } from './paint-icon'
 import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import { widthCopyEl } from './paint-width-copy'
@@ -83,7 +82,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
-    .when(!r.isAtEdge, e => e.child(r.lead ? div().flex_none().w(MARK_W) : shownMark))
+    .when(!r.isAtEdge, e => e.child(r.icon ? iconEl(r, r.icon, t) : shownMark))
     .child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
     .when(ageFit !== null, e => e.child(widestWordEl(r, p)))
     .when(shown.age !== null, e => e.child(widestAgeEl(r, p)))
@@ -113,7 +112,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .pr(p.edge - fill.right)
     .py(padOf(r))
     .rounded(fill.radius)
-    .when(isPressable && !isOpen && r.lead !== undefined, e => e.accessibility_label(r.lead?.label ?? ''))
+    .when(isPressable && !isOpen && r.icon !== undefined, e => e.accessibility_label(r.icon?.label ?? ''))
     .when(isPressable, e =>
       e
         .when(!r.isSelected, h => h.hover(s => s.bg(hoverFillOf(t))))
@@ -123,7 +122,6 @@ export function rowEl(r: RowBlock, p: Paint): Element {
           if (p.takesClick(e, r.id)) p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx)
         }),
     )
-    .children(r.lead ? [leadEl(r, r.lead, shownMark, p)] : [])
     .child(titleEl(r, p, line))
     .child(
       sizeEl(

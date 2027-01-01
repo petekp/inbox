@@ -7,7 +7,7 @@ import { typedPressOf } from '../../core/view/typed-words'
 import { stamped } from '../../node-host/mcp-tab'
 import type { createDesktopHandlers } from './desktop-host'
 import { agentTools } from '../../core/runtime/tools'
-import { HOLDS_SCHEMA_PROPERTIES, MCP_TAB_ICONS, TAB_ADDRESS } from '../../core/view/mcp-tab'
+import { HOLDS_SCHEMA_PROPERTIES, MCP_TAB_ICONS, RESULT_PICTURE_TOOL, TAB_ADDRESS } from '../../core/view/mcp-tab'
 import { isSessionFile } from '../../core/view/session-files'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
 
@@ -104,6 +104,7 @@ export const DESKTOP_TOOLS = [
     inputSchema: { type: 'object', properties: {} },
     _meta: APP_ONLY,
   },
+  RESULT_PICTURE_TOOL,
 ]
 
 /**
@@ -170,16 +171,24 @@ export async function callDesktopTool(
       onDesktopPress: ReturnType<typeof createDesktopHandlers>['onPress']
       onDesktopDelivery: ReturnType<typeof createDesktopHandlers>['onDelivery']
       onDesktopTyped: ReturnType<typeof createDesktopHandlers>['onTyped']
+      onDesktopPicture: ReturnType<typeof createDesktopHandlers>['onPicture']
     }
   },
 ) {
-  if (name !== 'inbox_tab_page' && name !== 'inbox_view' && name !== 'inbox_press' && name !== 'inbox_delivery')
-    return null
+  const isPaneTool =
+    name === 'inbox_tab_page' ||
+    name === 'inbox_view' ||
+    name === 'inbox_press' ||
+    name === 'inbox_delivery' ||
+    name === RESULT_PICTURE_TOOL.name
+  if (!isPaneTool) return null
   if (isModelMeta(params)) return { ...text('Not done: pane tools cannot be called by the agent.'), isError: true }
   if (name === 'inbox_tab_page')
     return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
   const id = paneSessionOf(params)
   if (id === null) return { ...text('Not done: this call names no valid conversation.'), isError: true }
+  if (name === RESULT_PICTURE_TOOL.name)
+    return { ...text('Picture'), structuredContent: await sessions.onDesktopPicture(id) }
   if (name === 'inbox_view') {
     if (id !== '') prepare(id)
     const view = await sessions.onDesktopView(id, {

@@ -270,19 +270,18 @@ function isUnderWay(s) {
 // ../core/domain/choices.ts
 var choiceId = ({ at: at2, what }) => `choice-${shortHash(`${at2} ${what}`)}`;
 var isChoiceId = (id) => id.startsWith("choice-") && /^choice-[0-9a-f]{1,14}$/.test(id);
+var CHOICE_KEPT_MS = 24 * 60 * 6e4;
 var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
-function standingChoices(decided) {
+function unreplacedChoices(decided) {
   const lastOf = new Map(decided.map((d) => [sameWordsKey(d.what), d]));
   const last = new Set(lastOf.values());
-  return decided.filter((d) => last.has(d)).slice(-DECIDED_KEPT);
+  return decided.filter((d) => last.has(d));
 }
-function shownChoices(decided, held) {
-  const standing = standingChoices(decided);
-  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
-}
+var standingChoices = (decided) => unreplacedChoices(decided).slice(-DECIDED_KEPT);
 function savedChoices(decided, held) {
-  const shown = shownChoices(decided, held);
-  return decided.filter((d, n) => n >= decided.length - DECIDED_SAVED || shown.includes(d));
+  const standing = standingChoices(decided);
+  const isNew = (n) => n >= decided.length - DECIDED_SAVED;
+  return decided.filter((d, n) => isNew(n) || standing.includes(d) || held.has(choiceId(d)));
 }
 
 // ../core/domain/local-paths.ts
@@ -332,21 +331,6 @@ var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) 
 var OPEN_PREVIEWS_LABEL = "Open previews";
 var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
 var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
-function previewTarget(text3) {
-  return /^\/\S/.test(text3) || /^https:\/\/\S+$/i.test(text3) ? text3 : null;
-}
-function previewsOf(input, options) {
-  const given = Array.isArray(input.previews) ? input.previews : [];
-  const entries = options.map((option, i) => {
-    const raw = given[i];
-    const text3 = typeof raw === "string" ? raw.trim() : "";
-    return { option, text: text3, target: text3 === "" ? null : previewTarget(text3) };
-  });
-  return {
-    previews: Object.fromEntries(entries.flatMap((e) => e.target ? [[e.option, e.target]] : [])),
-    isAnyLeftOut: entries.some((e) => e.text !== "" && e.target === null)
-  };
-}
 var pointChoices = (points) => points.flatMap((p, i) => p.preview ? [{ name: `${i + 1}. ${p.name}`, summary: p.text, preview: p.preview }] : []);
 var previewChoices = (item) => item.points ? pointChoices(item.points) : item.options.map((name) => ({
   name,
@@ -357,7 +341,9 @@ var previewTargets = (item) => previewChoices(item).flatMap((c) => c.preview ? [
 var hasPreviews = (item) => previewTargets(item).length > 0;
 function previewEffects(item, there = null) {
   if (!item.previewPage) return [];
-  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+  const open4 = { kind: "open", target: item.previewPage, name: "previews" };
+  if (there === null) return [open4];
+  return there.canOpenFiles ? [{ ...open4, shows: previewTargets(item) }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
 function previewPageData(item) {
   const isRec = (c) => c.name === item.rec;
@@ -385,6 +371,436 @@ function capitalized(text3) {
 }
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
+
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("[")) return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4) return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
+
+// ../core/domain/text.ts
+var NL2 = "\n";
+var FENCE = /```[^\n]*\n([\s\S]*?)```/g;
+function codeBlocks(reply) {
+  return [...reply.matchAll(FENCE)].map((m) => (m[1] ?? "").replace(/\n$/, ""));
+}
+function numberBlocks(reply) {
+  let n = 0;
+  return reply.replace(FENCE, (block) => `[block ${n += 1}]${NL2}${block}`);
+}
+function dash(value) {
+  const v = (value ?? "").trim();
+  return v === "" || v === "-" ? null : v;
+}
+var TERMINAL_CONTROL = new RegExp(
+  [
+    String.raw`(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)`,
+    String.raw`(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]`,
+    String.raw`\x1b[\x20-\x2f]*[\x30-\x7e]`,
+    String.raw`[\x00-\x08\x0b-\x1f\x7f-\x9f]`
+  ].join("|"),
+  "g"
+);
+var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+function drawableText(text3) {
+  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
+}
+function isPlainObject(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+function withDrawableText(value, isKept) {
+  if (typeof value === "string") return drawableText(value);
+  if (Array.isArray(value)) {
+    let drawn2 = null;
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      const next = withDrawableText(item, isKept);
+      if (next !== item) (drawn2 ??= value.slice())[i] = next;
+    }
+    return drawn2 ?? value;
+  }
+  if (!isPlainObject(value)) return value;
+  let drawn = null;
+  for (const key of Object.keys(value)) {
+    if (isKept(key)) continue;
+    const item = value[key];
+    const next = withDrawableText(item, isKept);
+    if (next !== item) (drawn ??= { ...value })[key] = next;
+  }
+  return drawn ?? value;
+}
+function startsCharacter(text3, at2) {
+  const code = text3.charCodeAt(at2);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text3, at2) {
+  if (at2 <= 0) return { before: 0, after: 0 };
+  if (at2 >= text3.length) return { before: text3.length, after: text3.length };
+  if (startsCharacter(text3, at2)) return { before: at2, after: at2 };
+  let start = at2;
+  while (start > 0 && !startsCharacter(text3, start)) start -= 1;
+  let end = at2;
+  while (end < text3.length && !startsCharacter(text3, end)) end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text3.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at2) return { before: edge, after: edge === at2 ? at2 : next };
+    edge = next;
+  }
+  return { before: edge, after: edge };
+}
+function sliceHead(text3, max) {
+  return text3.slice(0, characterEdges(text3, max).before);
+}
+function sliceTail(text3, count) {
+  return text3.slice(characterEdges(text3, text3.length - Math.max(0, count)).after);
+}
+function clip(text3, max) {
+  return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
+}
+function clipLabel(text3, max) {
+  return text3.length > max ? `${sliceHead(text3, max - 1)}\u2026` : text3;
+}
+function cutForEllipsis(line, fits2) {
+  const parts = graphemesOf(line);
+  while (parts.length > 0 && !fits2(`${parts.join("")}\u2026`)) parts.pop();
+  return parts.join("").replace(/[\s.,;:]+$/, "");
+}
+function wordCuts(line) {
+  const words3 = line.split(" ");
+  const cuts = words3.map(
+    (_, n) => words3.slice(0, words3.length - n).join(" ").replace(/[\s.,;:]+$/, "")
+  );
+  return [...new Set(cuts.filter(Boolean).map((head) => `${head}\u2026`))];
+}
+function cutAtWord(line, fits2) {
+  return wordCuts(line).find(fits2)?.slice(0, -1) ?? null;
+}
+function cutLine(line, fits2) {
+  if (fits2(line)) return line;
+  return `${cutAtWord(line, fits2) ?? cutForEllipsis(line, fits2)}\u2026`;
+}
+var CUT = "\u2026[cut]";
+function clipMiddle(text3, max, head) {
+  if (text3.length <= max) return text3;
+  return `${sliceHead(text3, head)}${NL2}${CUT}${NL2}${sliceTail(text3, max - head)}`;
+}
+var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
+var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
+var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
+var TRAILING_JAMO = String.raw`[\u11A8-\u11FF\uD7CB-\uD7FB]`;
+var SYLLABLE = String.raw`[\uAC00-\uD7A3]`;
+var OPEN_SYLLABLE = `[${Array.from({ length: 19 * 21 }, (_, i) => String.fromCharCode(44032 + i * 28)).join("")}]`;
+var HANGUL = `(?:${LEADING_JAMO}*(?:${VOWEL_JAMO}+|${OPEN_SYLLABLE}${VOWEL_JAMO}*|${SYLLABLE})${TRAILING_JAMO}*|${LEADING_JAMO}+|${TRAILING_JAMO}+)`;
+var FLAG = String.raw`[\u{1F1E6}-\u{1F1FF}]{2}`;
+var EXTEND = String.raw`\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}‌ﾞﾟำຳ`;
+var GRAPHEME = new RegExp(
+  String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
+  "gu"
+);
+var SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/;
+function graphemesOf(text3) {
+  if (SINGLE_CELL_TEXT.test(text3)) return text3.split("");
+  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
+}
+var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
+function duration(ms) {
+  const min = Math.max(1, Math.round(ms / 6e4));
+  if (min < 60) return `${min}m`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+function ago(ms) {
+  return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
+}
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+var UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/;
+function clockTime(ms) {
+  return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
+}
+
+// ../core/domain/step-forms.ts
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text3) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text3) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== void 0 || scheme.includes("."));
+}
+var APP_NAMES = /* @__PURE__ */ new Map([["x-apple.systempreferences", "System Settings"]]);
+function linkName(url) {
+  let parsed3;
+  try {
+    parsed3 = new URL(url);
+  } catch {
+    return url;
+  }
+  const { protocol, host } = parsed3;
+  if (/^https?:$/.test(protocol)) return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
+}
+function fileLinkPath(text3) {
+  if (!/^file:\/\//i.test(text3)) return null;
+  try {
+    const url = new URL(text3);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+function linkTarget(link2) {
+  const path = fileLinkPath(link2);
+  if (path !== null) return { kind: "open", path };
+  const isAppStep = isAppLink(link2);
+  if (!isAppStep && !/^https?:\/\//i.test(link2)) return null;
+  try {
+    const url = new URL(link2);
+    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text3) => PROMPT_COMMAND.test(text3.trim());
+function promptCommandHelp(text3) {
+  const command = text3.trim();
+  return isPromptCommand(command) ? { kind: "copy", text: command, name: clipLabel(command, 64) } : null;
+}
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
+function commandStepForm(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === void 0;
+  if (!isCommandHere) return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
+  if (!isAppLink(help.command)) return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
+}
+
+// ../core/domain/open-targets.ts
+function baseName(path) {
+  return path.replace(/\/+$/, "").split("/").pop() ?? path;
+}
+var types = (names2) => new Set(names2.trim().split(/\s+/));
+var SHOWN_TYPES = types(`
+  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
+  properties lock diff patch tex bib srt vtt plist
+  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
+  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
+`);
+var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+var PROGRAM_TYPES = types(`
+  app action workflow command tool terminal dmg iso pkg mpkg scpt scptd applescript jar jnlp exe msi com scr deb rpm apk ipa
+  appimage run mobileconfig provisionprofile shortcut kext prefpane saver plugin qlgenerator osax definition caction wflow
+  webloc inetloc fileloc vncloc afploc ftploc mailloc newsloc atloc webbookmark url desktop
+  img cdr toast udif sparseimage sparsebundle mcpb dxt safariextz class pyc dylib
+`);
+var GONE_CODE = 3;
+var FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
+if [ ! -f "$real" ]; then kind=folder
+elif [ -x "$real" ]; then kind=program
+elif is_set_in_finder "$real"; then kind=own-app
+else kind=file
+fi
+printf '%s\\n%s\\nend' "$kind" "$real"
+`;
+
+// ../core/domain/field-limits.ts
+var RECORD_LIMITS = {
+  ask: 200,
+  context: 200,
+  options: 60,
+  option_notes: 120,
+  why: 120,
+  steps: 4e3,
+  title: 120,
+  detail: 240,
+  path: 300
+};
+var MIN_POINTS = 2;
+var MAX_POINTS = 12;
+var POINT_LIMITS = { name: 60, text: 600 };
+var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
+var MILESTONES_LIMITS = { goal: 120, name: 60 };
+
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+var PICTURE_MAX_SIDE = 8e3;
+var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
+var isPicture = (preview) => PICTURE_PATH.test(preview);
+var NO_POINT_PICTURES = /* @__PURE__ */ new Map();
+var asciiAt = (bytes, start, length) => Array.from(bytes.subarray(start, start + length), (byte) => String.fromCharCode(byte)).join("");
+function numberAt(bytes, start, count, isLittle = false) {
+  const part = [...bytes.subarray(start, start + count)];
+  if (part.length < count) return null;
+  return (isLittle ? part.toReversed() : part).reduce((sum, byte) => sum * 256 + byte, 0);
+}
+var plusOne = (n) => n === null ? null : n + 1;
+function webpSize(bytes) {
+  const chunk = asciiAt(bytes, 12, 4);
+  if (chunk === "VP8X")
+    return { width: plusOne(numberAt(bytes, 24, 3, true)), height: plusOne(numberAt(bytes, 27, 3, true)) };
+  if (chunk === "VP8L") {
+    const packed = numberAt(bytes, 21, 4, true);
+    if (packed === null) return { width: null, height: null };
+    return { width: packed % 16384 + 1, height: Math.floor(packed / 16384) % 16384 + 1 };
+  }
+  const side = (start) => {
+    const n = numberAt(bytes, start, 2, true);
+    return n === null ? null : n % 16384;
+  };
+  return { width: side(26), height: side(28) };
+}
+var isFrameMarker = (marker) => marker >= 192 && marker <= 207 && ![196, 200, 204].includes(marker);
+function jpegSize(bytes) {
+  let at2 = 2;
+  while (at2 + 4 <= bytes.length && bytes[at2] === 255) {
+    const marker = bytes[at2 + 1] ?? 0;
+    if (isFrameMarker(marker)) return { width: numberAt(bytes, at2 + 7, 2), height: numberAt(bytes, at2 + 5, 2) };
+    at2 += marker === 255 ? 1 : 2 + (numberAt(bytes, at2 + 2, 2) ?? 0);
+  }
+  return { width: null, height: null };
+}
+var SVG_ROOT_WITHIN = 64 * 1024;
+function pictureHead(bytes) {
+  if (asciiAt(bytes, 1, 3) === "PNG" && bytes[0] === 137)
+    return { kind: "png", width: numberAt(bytes, 16, 4), height: numberAt(bytes, 20, 4) };
+  if (asciiAt(bytes, 0, 4) === "GIF8")
+    return { kind: "gif", width: numberAt(bytes, 6, 2, true), height: numberAt(bytes, 8, 2, true) };
+  if (asciiAt(bytes, 0, 4) === "RIFF" && asciiAt(bytes, 8, 4) === "WEBP") return { kind: "webp", ...webpSize(bytes) };
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return { kind: "jpg", ...jpegSize(bytes) };
+  return isSvg(asciiAt(bytes, 0, Math.min(bytes.length, SVG_ROOT_WITHIN))) ? { kind: "svg", width: null, height: null } : null;
+}
+function svgSize(text3) {
+  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text3);
+  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text3);
+  const [, width, height] = (sides ?? box ?? []).map(Number);
+  return width && height ? { width, height } : null;
+}
+var BEFORE_ROOT = [
+  ["<?", "?>"],
+  ["<!--", "-->"],
+  ["<!", ">"]
+];
+function isSvg(text3) {
+  let at2 = text3.indexOf("<");
+  while (at2 >= 0) {
+    const skipped = BEFORE_ROOT.find(([start]) => text3.startsWith(start, at2));
+    if (!skipped) return /^<svg[\s>]/i.test(text3.slice(at2, at2 + 5));
+    const end = text3.indexOf(skipped[1], at2);
+    at2 = end < 0 ? -1 : text3.indexOf("<", end);
+  }
+  return false;
+}
+
+// ../core/domain/goal-result.ts
+var GOAL_RESULT_ID = "goal-result";
+var OPEN_MAX_CHARS = 2e3;
+var isPath = (text3) => text3.startsWith("/") || text3.startsWith("~/");
+var openOf = (help) => {
+  if (help === null || help === "refused") return null;
+  return help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
+};
+var isOneShortLine = (text3) => text3 !== "" && text3.length <= OPEN_MAX_CHARS && !/[\r\n]/.test(text3);
+function resultTarget(given) {
+  const text3 = given.trim();
+  if (!isOneShortLine(text3)) return null;
+  const target2 = isPath(text3) ? text3 : openOf(linkTarget(text3));
+  return target2 !== null && isOneShortLine(target2) ? target2 : null;
+}
+var NO_PATHS = { paths: /* @__PURE__ */ new Set(), inFinder: /* @__PURE__ */ new Set() };
+function withoutWaitingResult(o) {
+  const { resultWaiting: _, ...rest } = o;
+  return rest;
+}
+function resultForNextGoal(o, isRevision) {
+  const given = o.goal?.result;
+  const givenAt = given?.firstGivenAt ?? given?.at ?? -Infinity;
+  const isUnread = givenAt > (o.lastReplyCallReadAt ?? -Infinity);
+  const isOfMetGoal = givenAt <= (o.goal?.metAt ?? -Infinity);
+  return o.resultWaiting ?? (isRevision || isUnread && !isOfMetGoal ? given : void 0);
+}
+function withReplyCallRead(o, readAt) {
+  const isReadWaiting = o.resultWaiting !== void 0 && o.resultWaiting.at <= readAt;
+  return { ...isReadWaiting ? withoutWaitingResult(o) : o, lastReplyCallReadAt: readAt };
+}
+var shownResult = (o) => o?.goal && o.goal.metAt !== null ? o.goal.result ?? null : null;
+var keptResults = (o) => [
+  o?.goal?.result,
+  o?.resultWaiting,
+  o?.goalRemoved?.goal.result,
+  o?.goalStarted?.goal?.result,
+  o?.goalStarted?.goalRemoved?.goal.result
+].filter((r) => r !== void 0);
+function savedResult(saved) {
+  const r = saved;
+  const open4 = typeof r?.open === "string" ? resultTarget(r.open) : null;
+  if (open4 === null || typeof r?.at !== "number") return null;
+  const p = r.picture;
+  const picture = typeof p?.path === "string" && typeof p.width === "number" && typeof p.height === "number" ? { path: p.path, width: p.width, height: p.height } : null;
+  return {
+    open: open4,
+    picture,
+    at: r.at,
+    ...typeof r.firstGivenAt === "number" ? { firstGivenAt: r.firstGivenAt } : {},
+    ...r.isShownInFinder === true ? { isShownInFinder: true } : {}
+  };
+}
+function resultOpening({ open: open4, picture }, there) {
+  const isReached = isPath(open4) ? canOpenPreviews(there) : there === null || linkCopy(open4, "") === null;
+  const name = isPath(open4) ? baseName(open4) : linkName(open4);
+  const needsServer = /^https?:/i.test(open4) && isLoopbackLink(open4);
+  if (isReached)
+    return { is: "thing", effect: { kind: "open", target: open4, name, ...needsServer ? { needsServer } : {} } };
+  return picture && { is: "picture", effect: { kind: "open", target: picture.path, name: "picture" } };
+}
+var NOTHING_ANSWERS = "nothing answers there";
 
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
@@ -416,6 +832,7 @@ function fieldsOf(s, id, rows) {
     const o = l.overview;
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
+  if (id === GOAL_RESULT_ID) return [shownResult(l.overview)];
   if (isChoiceId(id)) return [choiceOf(l.overview, id)];
   const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
   return [
@@ -744,97 +1161,6 @@ function rewordsRequest(item, candidate) {
   const leavesOutDetail = onlyB.length === 0 && (isSameChoice || isDetail(onlyA));
   const addsDetail = onlyA.length === 0 && isDetail(onlyB) && namesSameNumber;
   return leavesOutDetail || addsDetail;
-}
-
-// ../core/domain/field-limits.ts
-var RECORD_LIMITS = {
-  ask: 200,
-  context: 200,
-  options: 60,
-  option_notes: 120,
-  why: 120,
-  steps: 4e3,
-  title: 120,
-  detail: 240,
-  path: 300
-};
-var MIN_POINTS = 2;
-var MAX_POINTS = 12;
-var POINT_LIMITS = { name: 60, text: 600 };
-var CLOSE_LIMITS = { answer: 80, reason: 80 };
-var MAX_OPTIONS = 8;
-var MILESTONES_LIMITS = { goal: 120, name: 60 };
-
-// ../core/domain/point-pictures.ts
-var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
-var PICTURE_MAX_SIDE = 8e3;
-var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
-var isPicture = (preview) => PICTURE_PATH.test(preview);
-var NO_POINT_PICTURES = /* @__PURE__ */ new Map();
-function pointPicturePaths(raw, fields2) {
-  const hasOptions = Array.isArray(raw.options) && raw.options.length > 0;
-  const mayHavePoints = fields2.includes("points") && !hasOptions && (Array.isArray(raw.points) || typeof raw.id === "string");
-  if (!mayHavePoints || !Array.isArray(raw.previews)) return [];
-  const names2 = raw.previews.slice(0, MAX_POINTS).map((_, i) => String(i));
-  const targets = Object.values(previewsOf(raw, names2).previews);
-  return [...new Set(targets.filter(isPicture))];
-}
-var asciiAt = (bytes, start, length) => Array.from(bytes.subarray(start, start + length), (byte) => String.fromCharCode(byte)).join("");
-function numberAt(bytes, start, count, isLittle = false) {
-  const part = [...bytes.subarray(start, start + count)];
-  if (part.length < count) return null;
-  return (isLittle ? part.toReversed() : part).reduce((sum, byte) => sum * 256 + byte, 0);
-}
-var plusOne = (n) => n === null ? null : n + 1;
-function webpSize(bytes) {
-  const chunk = asciiAt(bytes, 12, 4);
-  if (chunk === "VP8X")
-    return { width: plusOne(numberAt(bytes, 24, 3, true)), height: plusOne(numberAt(bytes, 27, 3, true)) };
-  if (chunk === "VP8L") {
-    const packed = numberAt(bytes, 21, 4, true);
-    if (packed === null) return { width: null, height: null };
-    return { width: packed % 16384 + 1, height: Math.floor(packed / 16384) % 16384 + 1 };
-  }
-  const side = (start) => {
-    const n = numberAt(bytes, start, 2, true);
-    return n === null ? null : n % 16384;
-  };
-  return { width: side(26), height: side(28) };
-}
-var isFrameMarker = (marker) => marker >= 192 && marker <= 207 && ![196, 200, 204].includes(marker);
-function jpegSize(bytes) {
-  let at2 = 2;
-  while (at2 + 4 <= bytes.length && bytes[at2] === 255) {
-    const marker = bytes[at2 + 1] ?? 0;
-    if (isFrameMarker(marker)) return { width: numberAt(bytes, at2 + 7, 2), height: numberAt(bytes, at2 + 5, 2) };
-    at2 += marker === 255 ? 1 : 2 + (numberAt(bytes, at2 + 2, 2) ?? 0);
-  }
-  return { width: null, height: null };
-}
-var SVG_ROOT_WITHIN = 64 * 1024;
-function pictureHead(bytes) {
-  if (asciiAt(bytes, 1, 3) === "PNG" && bytes[0] === 137)
-    return { kind: "png", width: numberAt(bytes, 16, 4), height: numberAt(bytes, 20, 4) };
-  if (asciiAt(bytes, 0, 4) === "GIF8")
-    return { kind: "gif", width: numberAt(bytes, 6, 2, true), height: numberAt(bytes, 8, 2, true) };
-  if (asciiAt(bytes, 0, 4) === "RIFF" && asciiAt(bytes, 8, 4) === "WEBP") return { kind: "webp", ...webpSize(bytes) };
-  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return { kind: "jpg", ...jpegSize(bytes) };
-  return isSvg(asciiAt(bytes, 0, Math.min(bytes.length, SVG_ROOT_WITHIN))) ? { kind: "svg", width: null, height: null } : null;
-}
-var BEFORE_ROOT = [
-  ["<?", "?>"],
-  ["<!--", "-->"],
-  ["<!", ">"]
-];
-function isSvg(text3) {
-  let at2 = text3.indexOf("<");
-  while (at2 >= 0) {
-    const skipped = BEFORE_ROOT.find(([start]) => text3.startsWith(start, at2));
-    if (!skipped) return /^<svg[\s>]/i.test(text3.slice(at2, at2 + 5));
-    const end = text3.indexOf(skipped[1], at2);
-    at2 = end < 0 ? -1 : text3.indexOf("<", end);
-  }
-  return false;
 }
 
 // ../core/domain/ask-match.ts
@@ -1216,152 +1542,6 @@ function withRepliesOnTheirWay(before, ledger) {
   return closed.every((c, i) => c === ledger.closed[i]) ? ledger : { ...ledger, closed };
 }
 
-// ../core/domain/text.ts
-var NL2 = "\n";
-var FENCE = /```[^\n]*\n([\s\S]*?)```/g;
-function codeBlocks(reply) {
-  return [...reply.matchAll(FENCE)].map((m) => (m[1] ?? "").replace(/\n$/, ""));
-}
-function numberBlocks(reply) {
-  let n = 0;
-  return reply.replace(FENCE, (block) => `[block ${n += 1}]${NL2}${block}`);
-}
-function dash(value) {
-  const v = (value ?? "").trim();
-  return v === "" || v === "-" ? null : v;
-}
-var TERMINAL_CONTROL = new RegExp(
-  [
-    String.raw`(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)`,
-    String.raw`(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]`,
-    String.raw`\x1b[\x20-\x2f]*[\x30-\x7e]`,
-    String.raw`[\x00-\x08\x0b-\x1f\x7f-\x9f]`
-  ].join("|"),
-  "g"
-);
-var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
-function drawableText(text3) {
-  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
-}
-function isPlainObject(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-function withDrawableText(value, isKept) {
-  if (typeof value === "string") return drawableText(value);
-  if (Array.isArray(value)) {
-    let drawn2 = null;
-    for (let i = 0; i < value.length; i++) {
-      const item = value[i];
-      const next = withDrawableText(item, isKept);
-      if (next !== item) (drawn2 ??= value.slice())[i] = next;
-    }
-    return drawn2 ?? value;
-  }
-  if (!isPlainObject(value)) return value;
-  let drawn = null;
-  for (const key of Object.keys(value)) {
-    if (isKept(key)) continue;
-    const item = value[key];
-    const next = withDrawableText(item, isKept);
-    if (next !== item) (drawn ??= { ...value })[key] = next;
-  }
-  return drawn ?? value;
-}
-function startsCharacter(text3, at2) {
-  const code = text3.charCodeAt(at2);
-  return code >= 32 && code <= 126;
-}
-function characterEdges(text3, at2) {
-  if (at2 <= 0) return { before: 0, after: 0 };
-  if (at2 >= text3.length) return { before: text3.length, after: text3.length };
-  if (startsCharacter(text3, at2)) return { before: at2, after: at2 };
-  let start = at2;
-  while (start > 0 && !startsCharacter(text3, start)) start -= 1;
-  let end = at2;
-  while (end < text3.length && !startsCharacter(text3, end)) end += 1;
-  let edge = start;
-  for (const character of graphemesOf(text3.slice(start, end))) {
-    const next = edge + character.length;
-    if (next > at2) return { before: edge, after: edge === at2 ? at2 : next };
-    edge = next;
-  }
-  return { before: edge, after: edge };
-}
-function sliceHead(text3, max) {
-  return text3.slice(0, characterEdges(text3, max).before);
-}
-function sliceTail(text3, count) {
-  return text3.slice(characterEdges(text3, text3.length - Math.max(0, count)).after);
-}
-function clip(text3, max) {
-  return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
-}
-function clipLabel(text3, max) {
-  return text3.length > max ? `${sliceHead(text3, max - 1)}\u2026` : text3;
-}
-function cutForEllipsis(line, fits2) {
-  const parts = graphemesOf(line);
-  while (parts.length > 0 && !fits2(`${parts.join("")}\u2026`)) parts.pop();
-  return parts.join("").replace(/[\s.,;:]+$/, "");
-}
-function wordCuts(line) {
-  const words3 = line.split(" ");
-  const cuts = words3.map(
-    (_, n) => words3.slice(0, words3.length - n).join(" ").replace(/[\s.,;:]+$/, "")
-  );
-  return [...new Set(cuts.filter(Boolean).map((head) => `${head}\u2026`))];
-}
-function cutAtWord(line, fits2) {
-  return wordCuts(line).find(fits2)?.slice(0, -1) ?? null;
-}
-function cutLine(line, fits2) {
-  if (fits2(line)) return line;
-  return `${cutAtWord(line, fits2) ?? cutForEllipsis(line, fits2)}\u2026`;
-}
-var CUT = "\u2026[cut]";
-function clipMiddle(text3, max, head) {
-  if (text3.length <= max) return text3;
-  return `${sliceHead(text3, head)}${NL2}${CUT}${NL2}${sliceTail(text3, max - head)}`;
-}
-var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
-var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
-var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
-var TRAILING_JAMO = String.raw`[\u11A8-\u11FF\uD7CB-\uD7FB]`;
-var SYLLABLE = String.raw`[\uAC00-\uD7A3]`;
-var OPEN_SYLLABLE = `[${Array.from({ length: 19 * 21 }, (_, i) => String.fromCharCode(44032 + i * 28)).join("")}]`;
-var HANGUL = `(?:${LEADING_JAMO}*(?:${VOWEL_JAMO}+|${OPEN_SYLLABLE}${VOWEL_JAMO}*|${SYLLABLE})${TRAILING_JAMO}*|${LEADING_JAMO}+|${TRAILING_JAMO}+)`;
-var FLAG = String.raw`[\u{1F1E6}-\u{1F1FF}]{2}`;
-var EXTEND = String.raw`\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}‌ﾞﾟำຳ`;
-var GRAPHEME = new RegExp(
-  String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
-  "gu"
-);
-var SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/;
-function graphemesOf(text3) {
-  if (SINGLE_CELL_TEXT.test(text3)) return text3.split("");
-  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
-}
-var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
-function duration(ms) {
-  const min = Math.max(1, Math.round(ms / 6e4));
-  if (min < 60) return `${min}m`;
-  const h = Math.round(min / 60);
-  if (h < 48) return `${h}h`;
-  return `${Math.round(h / 24)}d`;
-}
-function ago(ms) {
-  return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
-}
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
-}
-var UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/;
-function clockTime(ms) {
-  return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
-}
-
 // ../core/domain/earlier-answers.ts
 var K1 = 1.2;
 var B = 0.75;
@@ -1686,132 +1866,6 @@ function clipboardStep(help) {
   return { kind: "copy", text: text3, name: `the text \u201C${shown}\u201D` };
 }
 
-// ../core/domain/private-host.ts
-function ipv4Of(host) {
-  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  return parts ? parts.slice(1).map(Number) : null;
-}
-function isPrivateIpv4([a = 0, b = 0]) {
-  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
-}
-function isPrivateIpv6(address) {
-  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
-}
-function isPrivateHost(host) {
-  const name = host.toLowerCase();
-  if (name.startsWith("[")) return isPrivateIpv6(name.slice(1, -1));
-  const ipv4 = ipv4Of(name);
-  if (ipv4) return isPrivateIpv4(ipv4);
-  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
-}
-function isUsableLink(url) {
-  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
-  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
-}
-
-// ../core/domain/step-forms.ts
-var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
-var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
-function isAppLink(text3) {
-  const [, scheme = "", slashes] = APP_LINK.exec(text3) ?? [];
-  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
-  return isOtherScheme && (slashes !== void 0 || scheme.includes("."));
-}
-var APP_NAMES = /* @__PURE__ */ new Map([["x-apple.systempreferences", "System Settings"]]);
-function linkName(url) {
-  let parsed3;
-  try {
-    parsed3 = new URL(url);
-  } catch {
-    return url;
-  }
-  const { protocol, host } = parsed3;
-  if (/^https?:$/.test(protocol)) return host;
-  const scheme = protocol.slice(0, -1);
-  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
-}
-function fileLinkPath(text3) {
-  if (!/^file:\/\//i.test(text3)) return null;
-  try {
-    const url = new URL(text3);
-    const isThisComputer = url.host === "" || url.host === "localhost";
-    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
-  } catch {
-    return null;
-  }
-}
-function linkTarget(link2) {
-  const path = fileLinkPath(link2);
-  if (path !== null) return { kind: "open", path };
-  const isAppStep = isAppLink(link2);
-  if (!isAppStep && !/^https?:\/\//i.test(link2)) return null;
-  try {
-    const url = new URL(link2);
-    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
-  } catch {
-    return "refused";
-  }
-}
-var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
-var isPromptCommand = (text3) => PROMPT_COMMAND.test(text3.trim());
-function promptCommandHelp(text3) {
-  const command = text3.trim();
-  return isPromptCommand(command) ? { kind: "copy", text: command, name: clipLabel(command, 64) } : null;
-}
-var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
-function onComputer(step) {
-  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
-  return computer && rest ? { computer: computer.trim(), step: rest } : null;
-}
-function commandStepForm(help) {
-  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === void 0;
-  if (!isCommandHere) return help;
-  const elsewhere = onComputer(help.command);
-  if (elsewhere !== null)
-    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
-  if (!isAppLink(help.command)) return help;
-  try {
-    return { kind: "link", url: new URL(help.command).href, name: help.name };
-  } catch {
-    return help;
-  }
-}
-
-// ../core/domain/open-targets.ts
-function baseName(path) {
-  return path.replace(/\/+$/, "").split("/").pop() ?? path;
-}
-var types = (names2) => new Set(names2.trim().split(/\s+/));
-var SHOWN_TYPES = types(`
-  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
-  properties lock diff patch tex bib srt vtt plist
-  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
-  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
-  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
-  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
-`);
-var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
-var GONE_CODE = 3;
-var FIND = `
-is_set_in_finder() {
-  [ -x /usr/bin/xattr ] || return 1
-  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
-  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
-  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
-  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
-  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
-}
-real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
-real=\${real%end}
-[ -e "$real" ] || exit ${GONE_CODE}
-if [ ! -f "$real" ]; then kind=folder
-elif [ -x "$real" ]; then kind=program
-elif is_set_in_finder "$real"; then kind=own-app
-else kind=file
-fi
-printf '%s\\n%s\\nend' "$kind" "$real"
-`;
-
 // ../core/domain/point-answers.ts
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
@@ -2095,9 +2149,9 @@ function readHelp(kind, value, name, blocks, source) {
   const isFromReply = (text3) => !text3.includes(CUT) && (block !== null || isQuoted(text3));
   if (kind === "open") {
     const path = value.replace(/^`|`$/g, "");
-    const isPath = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300;
+    const isPath2 = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300;
     const standsAlone = (text3) => new RegExp(`(?<![\\w.~-])${escaped(path)}(?![\\w/-])`).test(text3);
-    return isPath && (source === null || standsAlone(source)) ? { kind, path } : null;
+    return isPath2 && (source === null || standsAlone(source)) ? { kind, path } : null;
   }
   if (kind === "copy") {
     return quoted2.trim() !== "" && quoted2.length <= 8e3 && isFromReply(quoted2) ? { kind, text: quoted2, name } : null;
@@ -3781,8 +3835,8 @@ function withoutOutdatedSteps(o, last, now) {
 var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
 function withoutAnsweredSteps(o, links, openAsks) {
   const isOpenAsk = (ask) => openAsks.has(ask);
-  const isAnswered2 = (m) => m.step?.who[0] === "person" && isHeldByAsk(o, m, links, (ask) => !isOpenAsk(ask)) && !isHeldByAsk(o, m, o.askSubjects, isOpenAsk);
-  return withoutStepsOf(o, isAnswered2);
+  const isAnswered3 = (m) => m.step?.who[0] === "person" && isHeldByAsk(o, m, links, (ask) => !isOpenAsk(ask)) && !isHeldByAsk(o, m, o.askSubjects, isOpenAsk);
+  return withoutStepsOf(o, isAnswered3);
 }
 function writeStillNeeds(w, needs = "") {
   const before = w.stillNeeds ?? "";
@@ -3848,6 +3902,58 @@ function stepBlocks(o) {
   const choices = standingChoices(o.decided ?? []).map((d) => `${d.what} | ${d.why || "-"}`);
   const block = (tag, lines) => lines.length === 0 ? [] : [`<${tag}>${NL}${lines.join(NL)}${NL}</${tag}>`];
   return [...block("steps", steps2), ...block("not-in", notIn), ...block("decided", choices)];
+}
+
+// ../core/domain/status-inferred-goal.ts
+function inferredGoal(o, text3, named2, now, isRevision) {
+  const isCarriedFrom = (m) => isRevision ? m.status !== "dropped" : isOpen(m);
+  const earlier = (name) => o.milestones.find((m) => isCarriedFrom(m) && nameKey(m.name) === nameKey(name));
+  const carried = /* @__PURE__ */ new Map();
+  const milestones = named2.map((m, n) => {
+    const id = `m${o.nextMilestoneId + n}`;
+    const was = isCarriedFrom(m) ? earlier(m.name) : void 0;
+    const isSame2 = was !== void 0 && was.status === m.status;
+    const isKeptOpen = isRevision && was !== void 0 && isOpen(m);
+    if (was) carried.set(was.id, id);
+    return {
+      id,
+      name: m.name,
+      status: m.status,
+      text: m.text || (isSame2 ? was.text : ""),
+      was: null,
+      changedAt: now,
+      closedAt: isOpen(m) ? null : isSame2 ? was.closedAt : now,
+      ...isKeptOpen ? { keptOpenAt: now } : {},
+      ...isSame2 && was.stillNeeds ? { stillNeeds: was.stillNeeds } : {}
+    };
+  });
+  const result = resultForNextGoal(o, isRevision);
+  const goal = {
+    text: text3,
+    setAt: now,
+    metAt: null,
+    was: o.goal?.text ?? null,
+    isAwaitingMilestones: false,
+    source: "inferred",
+    ...result ? { result } : {}
+  };
+  const serves = o.subjects.flatMap((s) => {
+    const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? "") : void 0;
+    return to ? [[s.id, to]] : [];
+  });
+  return withoutLinksTo(
+    {
+      ...withFinishedKept(withoutWaitingResult(o)),
+      goal,
+      goalRemoved: null,
+      goalRefused: null,
+      milestones,
+      nextMilestoneId: o.nextMilestoneId + milestones.length,
+      serves: Object.fromEntries(serves),
+      ...withWorkLinks(o, (ids) => ids.map((id) => carried.get(id) ?? id))
+    },
+    milestones
+  );
 }
 
 // ../core/domain/status-goal-ops.ts
@@ -3955,54 +4061,6 @@ function withRestatedGoalAsMilestones(o, ops, readSetAt) {
   if (!isReadJustSet) return ops;
   return ops.flatMap(
     (op) => op.kind === "goal" && restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), g.text) ? op.milestones.map((m) => ({ kind: "milestone", status: m.status, name: m.name, text: m.text })) : [op]
-  );
-}
-function inferredGoal(o, text3, named2, now, isRevision) {
-  const isCarriedFrom = (m) => isRevision ? m.status !== "dropped" : isOpen(m);
-  const earlier = (name) => o.milestones.find((m) => isCarriedFrom(m) && nameKey(m.name) === nameKey(name));
-  const carried = /* @__PURE__ */ new Map();
-  const milestones = named2.map((m, n) => {
-    const id = `m${o.nextMilestoneId + n}`;
-    const was = isCarriedFrom(m) ? earlier(m.name) : void 0;
-    const isSame2 = was !== void 0 && was.status === m.status;
-    const isKeptOpen = isRevision && was !== void 0 && isOpen(m);
-    if (was) carried.set(was.id, id);
-    return {
-      id,
-      name: m.name,
-      status: m.status,
-      text: m.text || (isSame2 ? was.text : ""),
-      was: null,
-      changedAt: now,
-      closedAt: isOpen(m) ? null : isSame2 ? was.closedAt : now,
-      ...isKeptOpen ? { keptOpenAt: now } : {},
-      ...isSame2 && was.stillNeeds ? { stillNeeds: was.stillNeeds } : {}
-    };
-  });
-  const goal = {
-    text: text3,
-    setAt: now,
-    metAt: null,
-    was: o.goal?.text ?? null,
-    isAwaitingMilestones: false,
-    source: "inferred"
-  };
-  const serves = o.subjects.flatMap((s) => {
-    const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? "") : void 0;
-    return to ? [[s.id, to]] : [];
-  });
-  return withoutLinksTo(
-    {
-      ...withFinishedKept(o),
-      goal,
-      goalRemoved: null,
-      goalRefused: null,
-      milestones,
-      nextMilestoneId: o.nextMilestoneId + milestones.length,
-      serves: Object.fromEntries(serves),
-      ...withWorkLinks(o, (ids) => ids.map((id) => carried.get(id) ?? id))
-    },
-    milestones
   );
 }
 function namesGoal(o, op, held = o) {
@@ -4296,7 +4354,7 @@ var MILESTONES_SCHEMA = {
         },
         required: ["name"]
       },
-      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan. Required unless you give only open or picture.`
     },
     remove: {
       type: "array",
@@ -4306,9 +4364,16 @@ var MILESTONES_SCHEMA = {
     user_asked: {
       type: "boolean",
       description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    },
+    open: {
+      type: "string",
+      description: "What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An app, a program or a folder is shown in Finder, not started. An empty string takes it away."
+    },
+    picture: {
+      type: "string",
+      description: `An absolute path to a screenshot of it, with nothing private in it: a PNG, JPEG, WebP, GIF or SVG of at most ${PICTURE_MAX_BYTES / 1024 / 1024} MB.`
     }
-  },
-  required: ["milestones"]
+  }
 };
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
@@ -4411,6 +4476,8 @@ ${isQuestionBack(words3) ? "My question about it" : "What to do instead"}: ${wor
   startedGoalChanged: (from, to) => `I changed the goal "${from}" to "${to}". Work toward the new goal from here.`,
   /** The person took a goal they had started off again. */
   goalTakenOff: (text3) => `I took the goal "${text3}" off again, so stop work on it. Tell me in one line what you already changed for it.`,
+  /** The person pressed Open on what their goal made, and nothing answered at its address. */
+  startResult: (open4) => `I pressed Open on what you made for the goal, and nothing answers at ${open4}. Start its server again, then open that page in my browser once it is up. If its address changed, also give the new one to the inbox's set_milestones tool in open.`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join("\n")}`,
   /**
@@ -5071,7 +5138,14 @@ function decisionsOf(saved, seenAt) {
     const d = raw;
     if (!isText(d?.what) || !isTime(d.at)) return [];
     return [
-      { at: d.at, what: d.what, why: isText(d.why) ? d.why : "", ...isTime(d.seenAt) ? { seenAt: d.seenAt } : {} }
+      {
+        at: d.at,
+        what: d.what,
+        why: isText(d.why) ? d.why : "",
+        ...isTime(d.seenAt) ? { seenAt: d.seenAt } : {},
+        ...d.wasListed === true ? { wasListed: true } : {},
+        ...isTime(d.lineSeenAt) ? { lineSeenAt: d.lineSeenAt } : {}
+      }
     ];
   });
   return decided.length === 0 ? {} : { decided, ...isTime(seenAt) ? { decidedSeenAt: seenAt } : {} };
@@ -5113,6 +5187,7 @@ function goalOf(saved) {
   const agentSetAt = time(g?.agentSetAt);
   const releasedSetAt = time(g?.releasedSetAt);
   const editedFrom = nonEmpty(g?.editedFrom);
+  const result = savedResult(g?.result);
   const isAgentGoal = g?.source === "agent" && agentSetAt !== null;
   return {
     text: text3,
@@ -5124,7 +5199,8 @@ function goalOf(saved) {
     ...agentSetAt === null ? {} : { agentSetAt },
     ...agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true } : {},
     ...agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {},
-    ...editedFrom === null ? {} : { editedFrom }
+    ...editedFrom === null ? {} : { editedFrom },
+    ...result === null ? {} : { result }
   };
 }
 function milestoneOf(saved) {
@@ -5230,6 +5306,7 @@ function goalFields(o, subjects) {
   const goalStarted = goalStartedOf(o.goalStarted);
   const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT);
   const goalRemoved = goalRemovedOf(o.goalRemoved);
+  const resultWaiting = savedResult(o.resultWaiting);
   const isRemovedUnnoted = goal === null && goalRemoved !== null;
   const removedFor = typeof o.goalRemovedFor === "string" ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null;
   return {
@@ -5245,7 +5322,8 @@ function goalFields(o, subjects) {
     ...removedFor === null ? {} : { goalRemovedFor: removedFor },
     ...suggestions.length === 0 ? {} : { suggestions },
     ...goalStarted === void 0 ? {} : { goalStarted },
-    ...undoneGoals.length === 0 ? {} : { undoneGoals }
+    ...undoneGoals.length === 0 ? {} : { undoneGoals },
+    ...goal !== null || resultWaiting === null ? {} : { resultWaiting }
   };
 }
 
@@ -5394,6 +5472,7 @@ function upgradeStatus(saved) {
     ),
     look: lookOf(o.look),
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
+    ...typeof o.lastReplyCallReadAt === "number" ? { lastReplyCallReadAt: o.lastReplyCallReadAt } : {},
     changedAt: time2(o.changedAt),
     quietCalls: time2(o.quietCalls) ?? 0,
     ...goal,
@@ -5590,6 +5669,10 @@ var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
+var RESULT_PICTURE_MAX_HEIGHT_PT = 80 * SPACE_UNIT;
+var RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT;
+var RESULT_BUTTON_RING_PT = SPACE_UNIT / 2;
+var RESULT_BOX_MIN_PT = { width: 54 * SPACE_UNIT, height: 11 * SPACE_UNIT };
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
@@ -5604,6 +5687,10 @@ var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
 var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var EMPTY_TITLE = { weight: 500, scale: 1.38, linePt: 7 * SPACE_UNIT, lineShare: 1.4 };
+var PROJECT_ICON_PT = LINE_PT;
+var PROJECT_ICON_RADIUS_PT = Math.round(PROJECT_ICON_PT * 0.24);
+var PROJECT_TEXT_PT = PROJECT_ICON_PT + ITEM_GAP_PT;
 var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
@@ -6908,7 +6995,8 @@ var REMOTE_ACTIONS = [
   "remove-goal",
   "restore-goal",
   "start-goal",
-  "resume"
+  "resume",
+  "open-result"
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
 var REPLY_TO_CHOICE = "reply-to-choice";
@@ -6949,7 +7037,8 @@ var WORKING_LABELS = {
   "pr-merge-order": "Merging\u2026",
   "pr-merge-first": "Merging\u2026",
   "thread-address": "Addressing\u2026",
-  "check-fix": "Fixing\u2026"
+  "check-fix": "Fixing\u2026",
+  "start-result": "Starting\u2026"
 };
 var workingLabel = (action, text3) => action === "pr-fix-all" && text3.startsWith("Address") ? "Addressing\u2026" : WORKING_LABELS[action];
 var DONE_LABELS = {
@@ -7030,7 +7119,7 @@ function pressStatus(id, last, turns, now, reportedAt) {
     return { is: "unconfirmed", label: pressLabel("unconfirmed", last), at: last.at, ...retry ? { retry } : {} };
   }
   if (delivery?.state === "failed") return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
-  const isAwaiting = isAwaitingReply(last, turns);
+  const isAwaiting = last.repliedAt === void 0 && isAwaitingReply(last, turns);
   const isUnreported = last.action === "compare" && !(reportedAt !== void 0 && reportedAt >= last.at);
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS;
   const working = workingLabel(last.action, last.text);
@@ -7723,6 +7812,7 @@ function goalPage(o, items, isTurnRunning) {
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
       milestonesLine: null,
       bar: null,
+      result: null,
       milestones
     },
     canRestoreGoal: false
@@ -8418,8 +8508,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat10 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat10.slice(stat10.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat11 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat11.slice(stat11.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -8954,6 +9044,9 @@ function remoteViewerReceipts(leases) {
     ])
   );
 }
+
+// ../core/domain/tool-files.ts
+var NO_TOOL_FILES = { ...NO_PATHS, pictures: NO_POINT_PICTURES };
 
 // ../core/domain/pr-ask.ts
 var MERGE_ASKED_AFTER_MS = 24 * 60 * 6e4;
@@ -10154,7 +10247,7 @@ var changeThis = (id) => ({
   label: "Change this",
   hotkey: "c",
   kind: "view",
-  emphasis: "quiet"
+  emphasis: "normal"
 });
 var cancelReply = (id) => ({
   press: { action: "undo", id },
@@ -10623,10 +10716,10 @@ function inboxView({
   const stateOf = (id, prAsk) => {
     const last = lastActions[id];
     const finding = last?.action === "address" ? placed.findings.find((f) => f.id === id) : void 0;
-    const pressedLabel = finding ? fixLabel(finding) : last?.text;
+    const pressedLabel2 = finding ? fixLabel(finding) : last?.text;
     const isRowsOwn = !prAsk || last !== void 0 && isWholePrSend(last.action);
-    if (last && pressedLabel !== void 0 && isRowsOwn && isHeldHandoff(last))
-      return handedOffState(last, pressedLabel);
+    if (last && pressedLabel2 !== void 0 && isRowsOwn && isHeldHandoff(last))
+      return handedOffState(last, pressedLabel2);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
       const at2 = closedAt(closed);
@@ -11453,128 +11546,6 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
   return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] };
 }
 
-// ../core/view/steps-note.ts
-var NOTE_ID = "since-you-left";
-var AWAY_TEXT = "While you were away";
-var DECIDED_TEXT = "Decided without you";
-var REPLY_FORM = " reply ";
-var LATER_TEXT = "Not every change is covered here.";
-var asSentence = (text3) => /[.!?…]$/.test(text3) ? text3 : `${text3}.`;
-var choicesOf2 = (decided, now, replies) => [...decided].sort((x, y) => y.at - x.at).map((d) => {
-  const id = choiceId(d);
-  return {
-    id,
-    text: asSentence(d.what),
-    why: d.why === "" ? null : asSentence(d.why),
-    reply: choiceReply(id, replies, now)
-  };
-});
-function noteChoices(o, { isUnseen, isReplyKept, keptSince }, { choices }) {
-  const isReplied = (d) => choices.has(choiceId(d)) || isReplyKept(d);
-  const isMadeInTime = (d) => keptSince === null || d.at <= keptSince;
-  const drawable = (o.decided ?? []).filter((d) => isMadeInTime(d) || isReplied(d));
-  const shown = shownChoices(drawable, choices);
-  return { shown, unseen: shown.filter(isUnseen), replied: shown.filter(isReplied) };
-}
-function choicesNote(open4, keptSince, now, replies) {
-  if (open4.length === 0) return null;
-  return {
-    id: NOTE_ID,
-    title: DECIDED_TEXT,
-    isOpenAtFirst: true,
-    foldId: `${NOTE_ID} choices ${Math.max(...open4.map((d) => d.at))}`,
-    isEmpty: false,
-    sentences: [],
-    later: null,
-    decidedTitle: null,
-    decided: choicesOf2(open4, now, replies),
-    awaySince: null,
-    endsAt: keptSince
-  };
-}
-function stepsNote(o, subject, now, replies) {
-  const { absence, keptSince } = subject;
-  const choices = noteChoices(o, subject, replies);
-  const { shown, unseen, replied } = choices;
-  const isAbsenceUnread = absence !== null && absence.read === null;
-  const isChoiceFirst = !isAbsenceUnread && unseen.length > 0;
-  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, choices, keptSince, now, replies);
-  return absent ?? choicesNote(
-    shown.filter((d) => unseen.includes(d) || replied.includes(d)),
-    keptSince,
-    now,
-    replies
-  );
-}
-var SUMMING_UP_TEXT = "Summing up what you missed\u2026";
-var FAILED_TEXT = "Couldn't sum up what you missed.";
-function toldOf(o, absence, now) {
-  const { note } = absence;
-  const since = newSince(absence);
-  const isNewWork = (id) => {
-    const work = workCited(o, id);
-    return work !== void 0 && movedAt(work) > since;
-  };
-  const newOf = (answer) => currentSentences(answer, o).filter((x) => since === absence.at || x.cites.some(isNewWork));
-  const titled = (title) => ({ title, sentences: [], later: null, isArrived: false });
-  const hasMore = (answer) => hasUncoveredChange(o, absence, answer?.coversTo, now);
-  const laterOf = (answer) => hasMore(answer) || answer?.isPartial ? LATER_TEXT : null;
-  const readOf = (answer) => {
-    const sentences = hasMore(answer) ? currentSentences(answer, o) : [];
-    return sentences.length === 0 ? null : { title: AWAY_TEXT, sentences, later: LATER_TEXT, isArrived: false };
-  };
-  const said = newOf(note?.answer);
-  if (said.length > 0) return { title: AWAY_TEXT, sentences: said, later: laterOf(note?.answer), isArrived: false };
-  if (isAwayCallRunning(note, now)) return titled(SUMMING_UP_TEXT);
-  const arrived = newOf(note?.held);
-  if (arrived.length > 0) return { title: AWAY_TEXT, sentences: arrived, later: laterOf(note?.held), isArrived: true };
-  const newest2 = note?.held ?? note?.answer;
-  if (!hasMore(newest2)) return null;
-  const hasFailed = hasAwayCallFailed(note, now);
-  if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
-  const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []);
-  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now);
-  const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS;
-  if (isCallComing) return titled(SUMMING_UP_TEXT);
-  return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
-}
-function absenceNote(o, absence, { shown, unseen, replied }, keptSince, now, replies) {
-  const since = newSince(absence);
-  const isInAbsence = (at2) => at2 > since && at2 <= (absence.endedAt ?? now);
-  const decided = choicesOf2(
-    shown.filter((d) => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)),
-    now,
-    replies
-  );
-  const told = toldOf(o, absence, now);
-  if (told === null && decided.length === 0) return null;
-  const { title, sentences, later, isArrived } = told ?? {
-    title: AWAY_TEXT,
-    sentences: [],
-    later: null,
-    isArrived: false
-  };
-  const isUnread = absence.read === null;
-  const readForm = replied.length === 0 ? "read" : `${REPLY_FORM.trim()} ${replied.map(choiceId).join(" ")}`;
-  const unreadForm = isArrived ? "arrived" : "new";
-  return {
-    id: NOTE_ID,
-    title,
-    isOpenAtFirst: isUnread && !isArrived || replied.length > 0,
-    foldId: `${NOTE_ID} ${absence.at} ${isUnread ? unreadForm : readForm}`,
-    isEmpty: sentences.length + decided.length === 0,
-    sentences: sentences.map((x, n) => {
-      const { mark, tone } = SUBJECT_MARKS[sentenceStatus(x, o)];
-      return { id: `said-${n + 1}`, mark, tone, text: x.text };
-    }),
-    later,
-    decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
-    decided,
-    awaySince: since,
-    endsAt: keptSince ?? absence.endsAt
-  };
-}
-
 // ../core/domain/note-read.ts
 function noteShownFrom({ at: at2, endedAt }, startedAt) {
   const isOnReturn = startedAt - at2 >= AWAY_MS;
@@ -11629,32 +11600,122 @@ function shownAbsence(saved, now, holds) {
   return { ...back, read: wasUnreadUntilEnd ? null : back.read, endsAt };
 }
 
-// ../core/view/note-choices.ts
-var countedAt = (d, decidedSeenAt) => d.at <= decidedSeenAt ? d.seenAt ?? -Infinity : null;
-function noteSubject(s, now, holds) {
-  const absence = shownAbsence(s, now, holds);
-  const { decided = [], decidedSeenAt = -Infinity } = s.ledger.overview ?? {};
-  const heldCounts = decided.flatMap((d) => {
-    const at2 = countedAt(d, decidedSeenAt);
-    return at2 !== null && isHeldUnderHand(at2, now, holds) ? [at2] : [];
-  });
-  const keptReplies = Object.entries(s.lastActions).flatMap(
-    ([id, { resultSeenAt }]) => isChoiceId(id) && resultSeenAt !== void 0 && isHeldUnderHand(resultSeenAt, now, holds) ? [{ id, at: resultSeenAt }] : []
-  );
-  const absenceEnd = absence?.endsAt ?? null;
-  const isAbsenceKept = absenceEnd !== null && absenceEnd <= now;
-  const beforeHeldOut = decided.flatMap((d) => isHeldUnderHand(d.at, now, holds) ? [d.at - 1] : []);
-  const kept2 = [...heldCounts, ...keptReplies.map((r) => r.at), ...isAbsenceKept ? [absenceEnd] : [], ...beforeHeldOut];
-  const keptSince = kept2.length === 0 ? null : Math.min(...kept2);
-  const movedOn = absence === null ? readUnderLook(s, holds) : null;
-  const seenUpTo = movedOn === null ? -Infinity : Math.min(movedOn.at - LOOK_MIN_MS, movedOn.hereBefore);
-  const isUnseen = (d) => {
-    const counted = countedAt(d, decidedSeenAt);
-    if (d.at <= seenUpTo) return false;
-    if (keptSince === null) return counted === null;
-    return d.at <= keptSince && (counted === null || counted >= keptSince);
+// ../core/view/counted-choices.ts
+function choiceLeavesAt({ decidedSeenAt = -Infinity }, d) {
+  const countedAt = d.seenAt ?? (d.at <= decidedSeenAt ? -Infinity : null);
+  return earliestOf([countedAt, d.lineSeenAt === void 0 ? null : d.lineSeenAt + CHOICE_KEPT_MS]);
+}
+function countedChoices(o, now, holds) {
+  const arrived = (o.decided ?? []).filter((d) => !isHeldUnderHand(d.at, now, holds));
+  const isOver = (d) => {
+    const at2 = choiceLeavesAt(o, d);
+    return at2 !== null && at2 <= now && !isHeldUnderHand(at2, now, holds);
   };
-  return { absence, isUnseen, isReplyKept: (d) => keptReplies.some((r) => r.id === choiceId(d)), keptSince };
+  return unreplacedChoices(arrived).filter((d) => !isOver(d)).slice(-DECIDED_KEPT);
+}
+
+// ../core/view/decided-line.ts
+var DECIDED_ID = "decided-without-you";
+var REPLY_FORM = " reply ";
+var turnedFold = (resting, replied) => ({
+  foldId: [resting, ...replied.length === 0 ? [] : [REPLY_FORM.trim(), ...replied.map((r) => r.form)]].join(" "),
+  isOpenAtFirst: replied.length > 0
+});
+var asSentence = (text3) => /[.!?…]$/.test(text3) ? text3 : `${text3}.`;
+function decidedLine(s, now, holds, replies) {
+  const o = s.ledger.overview;
+  const isReplied = (d) => {
+    const seenAt = s.lastActions[choiceId(d)]?.resultSeenAt;
+    const isResultKept = seenAt !== void 0 && isHeldUnderHand(seenAt, now, holds);
+    return replies.choices.has(choiceId(d)) || isResultKept;
+  };
+  const counted = o === null ? [] : countedChoices(o, now, holds);
+  const shown = (o?.decided ?? []).filter((d) => isReplied(d) || counted.includes(d)).sort((x, y) => y.at - x.at);
+  if (o === null || shown.length === 0) return null;
+  const replied = shown.flatMap((d) => {
+    const id = choiceId(d);
+    const isFailed = s.lastActions[id]?.delivery?.state === "failed";
+    return isReplied(d) ? [{ id, form: isFailed ? `${id}!` : id }] : [];
+  });
+  const choices = shown.map((d) => {
+    const id = choiceId(d);
+    return {
+      ...turnedFold(
+        id,
+        replied.filter((r) => r.id === id)
+      ),
+      id,
+      text: d.what,
+      why: d.why === "" ? null : asSentence(d.why),
+      reply: choiceReply(id, replies, now)
+    };
+  });
+  const ends = shown.map((d) => choiceLeavesAt(o, d)).filter((at2) => at2 !== null && at2 > now);
+  return {
+    ...turnedFold(DECIDED_ID, replied),
+    id: DECIDED_ID,
+    text: `${shown.length} decided without you`,
+    choices,
+    endsAt: earliestOf(ends)
+  };
+}
+
+// ../core/view/steps-note.ts
+var NOTE_ID = "since-you-left";
+var AWAY_TEXT = "While you were away";
+var LATER_TEXT = "Not every change is covered here.";
+var SUMMING_UP_TEXT = "Summing up what you missed\u2026";
+var FAILED_TEXT = "Couldn't sum up what you missed.";
+function toldOf(o, absence, now) {
+  const { note } = absence;
+  const since = newSince(absence);
+  const isNewWork = (id) => {
+    const work = workCited(o, id);
+    return work !== void 0 && movedAt(work) > since;
+  };
+  const newOf = (answer) => currentSentences(answer, o).filter((x) => since === absence.at || x.cites.some(isNewWork));
+  const titled = (title) => ({ title, sentences: [], later: null, isArrived: false });
+  const hasMore = (answer) => hasUncoveredChange(o, absence, answer?.coversTo, now);
+  const laterOf = (answer) => hasMore(answer) || answer?.isPartial ? LATER_TEXT : null;
+  const readOf = (answer) => {
+    const sentences = hasMore(answer) ? currentSentences(answer, o) : [];
+    return sentences.length === 0 ? null : { title: AWAY_TEXT, sentences, later: LATER_TEXT, isArrived: false };
+  };
+  const said = newOf(note?.answer);
+  if (said.length > 0) return { title: AWAY_TEXT, sentences: said, later: laterOf(note?.answer), isArrived: false };
+  if (isAwayCallRunning(note, now)) return titled(SUMMING_UP_TEXT);
+  const arrived = newOf(note?.held);
+  if (arrived.length > 0) return { title: AWAY_TEXT, sentences: arrived, later: laterOf(note?.held), isArrived: true };
+  const newest2 = note?.held ?? note?.answer;
+  if (!hasMore(newest2)) return null;
+  const hasFailed = hasAwayCallFailed(note, now);
+  if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
+  const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []);
+  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now);
+  const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS;
+  if (isCallComing) return titled(SUMMING_UP_TEXT);
+  return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
+}
+function stepsNote(o, absence, now) {
+  const told = absence && toldOf(o, absence, now);
+  if (absence === null || told === null) return null;
+  const { title, sentences, later, isArrived } = told;
+  const isUnread = absence.read === null;
+  const unreadForm = isArrived ? "arrived" : "new";
+  return {
+    id: NOTE_ID,
+    title,
+    isOpenAtFirst: isUnread && !isArrived,
+    foldId: `${NOTE_ID} ${absence.at} ${isUnread ? unreadForm : "read"}`,
+    isEmpty: sentences.length === 0,
+    sentences: sentences.map((x, n) => {
+      const { mark, tone } = SUBJECT_MARKS[sentenceStatus(x, o)];
+      return { id: `said-${n + 1}`, mark, tone, text: x.text };
+    }),
+    later,
+    awaySince: newSince(absence),
+    endsAt: absence.endsAt
+  };
 }
 
 // ../core/view/moment-text.ts
@@ -11742,8 +11803,10 @@ var OPEN_HERE_COMMAND = "/inbox here";
 var HERDR_SIZE_TEXT = "Herdr can only read files up to 1\xA0MB";
 var WINDOWS_TEXT = "Reading an inbox on a Windows machine from another machine is not supported yet.";
 var UPDATE_PANEL_TEXT = "Update the inbox on this computer, then start an agent in Herdr to update this panel.";
-function openThereText(isOne, canOpen) {
-  if (canOpen)
+function openThereText(isOne, opens) {
+  if (opens === "codex-app")
+    return isOne ? "To see what its agent needs, open the chat in Codex." : "To see what each agent needs, open its chat in Codex.";
+  if (opens === "own-inbox")
     return isOne ? `In its terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : `In each terminal, type "${OPEN_HERE_COMMAND}" to open it there.`;
   return isOne ? "To see what its agent needs, read its terminal." : "To see what each agent needs, read its terminal.";
 }
@@ -11758,43 +11821,43 @@ var UNREADABLE_NOTICES = {
     lead: `This panel is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names2}.`,
     body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`
   },
-  "too-large": ({ names: names2, isOne, canOpen, surface }) => ({
+  "too-large": ({ names: names2, isOne, opens, surface }) => ({
     lead: isOne ? `The inbox for ${names2} is too large to show here.` : `The inboxes for ${names2} are too large to show here.`,
-    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
+    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, opens)}`
   }),
   damaged: ({ names: names2, isOne }) => ({
     lead: isOne ? `The inbox file for ${names2} is damaged.` : `The inbox files for ${names2} are damaged.`,
     body: `${MAY_MISS_ROWS} ${isOne ? "Send its agent a message, and it writes a new file after it replies." : "Send each agent a message, and it writes a new file after it replies."}`
   }),
-  "read-failed": ({ names: names2, isOne, canOpen, surface }) => ({
+  "read-failed": ({ names: names2, isOne, opens, surface }) => ({
     lead: surface === "exact" ? `Couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names2}.` : `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names2}.`,
-    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, opens)}`
   }),
-  unsupported: ({ names: names2, isOne, canOpen, surface }) => ({
-    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names2} from this Mac.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names2} from this computer.`,
-    body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`
+  unsupported: ({ names: names2, isOne, opens, surface }) => ({
+    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names2}.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names2} from this computer.`,
+    body: `${WINDOWS_TEXT} ${openThereText(isOne, opens)}`
   })
 };
 var SCOPED_UNAVAILABLE_NOTICES = {
-  missing: ({ names: names2, isOne, canOpen }) => ({
+  missing: ({ names: names2, isOne, opens }) => ({
     lead: isOne ? `No inbox file was found for ${names2}.` : `No inbox files were found for ${names2}.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "no-identity": ({ names: names2, isOne, canOpen }) => ({
+  "no-identity": ({ names: names2, isOne, opens }) => ({
     lead: isOne ? `${names2} hasn't published a valid Inbox identity.` : `${names2} haven't published valid Inbox identities.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
-  "unverified-agent": ({ names: names2, isOne, canOpen }) => ({
+  "unverified-agent": ({ names: names2, isOne, opens }) => ({
     lead: isOne ? `Couldn't verify that the agent in ${names2} is running.` : `Couldn't verify that the agents in ${names2} are running.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   }),
   "unsupported-agent": ({ names: names2, isOne }) => ({
     lead: isOne ? `${names2} runs an agent that Inbox doesn't support yet.` : `${names2} run agents that Inbox doesn't support yet.`,
-    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, "terminal")}`
   }),
-  "unsupported-host": ({ names: names2, isOne, canOpen }) => ({
+  "unsupported-host": ({ names: names2, isOne, opens }) => ({
     lead: isOne ? `Can't read the inbox for ${names2} on this remote host.` : `Can't read the inboxes for ${names2} on this remote host.`,
-    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, opens)}`
   })
 };
 var ALL_NOTICES = {
@@ -11997,7 +12060,8 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   const work = workOf({ o, items, now, targets, isTurnRunning });
   const { lastActions, sent } = s;
   const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) };
-  const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies);
+  const decided = decidedLine(s, now, holds, replies);
+  const note = saved && stepsNote(saved, shownAbsence(s, now, holds), now);
   const milestoneOf2 = (row) => o.milestones.find((m) => m.id === row.id);
   const all = goal?.milestones ?? [];
   const openSteps = isGoalOpen ? all.filter((row) => !isFinishedMilestone(row)).flatMap((row) => {
@@ -12068,6 +12132,7 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     ...otherRows.flatMap((r) => r.kind === "subject" ? r.prs ?? [] : [])
   ];
   return withStatesOnce({
+    headingsAt: goal?.mark ? "text" : "mark",
     goal: goal && { text: goal.text, isMet: goal.isMet, was: goal.was, bar: goalBar(barRows, goal.isMet) },
     summary: stepsSummary({
       s,
@@ -12089,6 +12154,7 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
       openDialog: sync.openDialog
     }),
     stop,
+    decided,
     note,
     steps: steps2,
     done: isGoalOpen ? doneFold(finished) : null,
@@ -12097,6 +12163,62 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
     other,
     otherPrs: otherPrs(targets, shownPrs)
   });
+}
+
+// ../core/view/goal-result-view.ts
+var OPEN_WORDS = { open: "Open", opening: "Opening\u2026", opened: "\u2713 Opened" };
+var OPEN_PICTURE_WORDS = { ...OPEN_WORDS, open: "Open picture" };
+var FINDER_WORDS = { open: "Show in Finder", opening: "Showing\u2026", opened: "\u2713 Shown in Finder" };
+var STARTING_RESULT = "Starting\u2026";
+var APP_NAME_CHARS = 16;
+function wordsFor({ open: open4, isShownInFinder: isShownInFinder2 }, is) {
+  if (is === "picture") return OPEN_PICTURE_WORDS;
+  if (isShownInFinder2) return FINDER_WORDS;
+  return isAppLink(open4) ? { ...OPEN_WORDS, open: `Open ${clipLabel(linkName(open4), APP_NAME_CHARS)}` } : OPEN_WORDS;
+}
+var isSilent = (f) => f?.is === "local" && f.result.parts.some((p) => p.error === NOTHING_ANSWERS);
+function pressedLabel(f, { open: open4, opening, opened }) {
+  if (f === null || f.is === "done") return `${open4} again`;
+  if (f.is === "working" || f.is === "sending" || f.is === "queued" || isSilent(f)) return STARTING_RESULT;
+  if (f.is !== "local" || f.result.state === "failed") return null;
+  return f.result.state === "pending" ? opening : opened;
+}
+function resultKey(words3, f) {
+  const isOut = f != null && (isPressOut(f) || isSilent(f)) && f.is !== "unconfirmed";
+  const isNoted = f != null && !isSilent(f) && (isFailure(f) || f.is === "unconfirmed");
+  return {
+    key: {
+      press: { action: "open-result" },
+      label: (f === void 0 ? null : pressedLabel(f, words3)) ?? words3.open,
+      outLabel: words3.opening,
+      hotkey: "o",
+      kind: "local",
+      emphasis: "primary",
+      ...isOut ? { isOut: true } : {}
+    },
+    note: isNoted ? { text: feedbackText(f, "codex"), tone: isFailure(f) ? "error" : "muted" } : null
+  };
+}
+function isPressOf(last, result, f) {
+  const pressedAt = Math.max(...pressesOf(last).map((p) => p.at));
+  return pressedAt >= result.at || f !== null && f.is !== "local" && isPressOut(f);
+}
+function goalResultView(o, last, turns, now, there) {
+  const result = shownResult(o);
+  const opening = result && resultOpening(result, there);
+  if (result === null || opening === null) return null;
+  const f = last && feedbackOf(GOAL_RESULT_ID, last, void 0, turns, now);
+  const words3 = wordsFor(result, opening.is);
+  const pressed2 = last && f !== void 0 && isPressOf(last, result, f) ? f : void 0;
+  return {
+    id: GOAL_RESULT_ID,
+    givenAt: result.at,
+    opens: opening.is,
+    words: words3,
+    picture: result.picture,
+    effects: [opening.effect],
+    ...resultKey(words3, pressed2)
+  };
 }
 
 // ../core/view/pr-ended.ts
@@ -12348,7 +12470,9 @@ var STORED_KEYS = /* @__PURE__ */ new Set([
   "sendingAnswers",
   "item",
   "finding",
-  "option"
+  "option",
+  "effects",
+  "picture"
 ]);
 function sessionView(...session) {
   return drawableView(undrawableView(...session));
@@ -12389,8 +12513,16 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const sendingAnswers = Object.values(lastActions).some((last) => last.points || last.earlierSends) ? underWay : [];
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
   const steps2 = stepsPage(s, now, linkTargets, sync, null, holds);
-  const choiceIds = steps2.note?.decided.map((d) => d.id) ?? [];
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];
+  const choiceIds = steps2.decided?.choices.map((c) => c.id) ?? [];
+  const page = statusPage(s, now, sync.turn, linkTargets);
+  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine);
+  const rowIds = [
+    ...allRows(inbox).map((r) => r.id),
+    GOAL_KEYS_ID,
+    ...result ? [GOAL_RESULT_ID] : [],
+    ...choiceIds,
+    "session"
+  ];
   const undrawable = {
     ...sendingReplies.length > 0 && { sendingReplies },
     ...sendingAnswers.length > 0 && { sendingAnswers },
@@ -12398,7 +12530,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, linkTargets),
+    statusPage: { ...page, goal: page.goal && { ...page.goal, result } },
     steps: steps2,
     sync,
     drawnVersions: drawnVersions(
@@ -12918,7 +13050,10 @@ function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overvi
   const overview = applied2 && withLateAnswers(s, applied2, readAt ?? now, askIds);
   return {
     ...s,
-    ledger: { ...s.ledger, overview: overview && { ...overview, lastCallReadAt: readAt } },
+    ledger: {
+      ...s.ledger,
+      overview: overview && { ...overview, lastCallReadAt: readAt }
+    },
     overviewFailure: isCatchUp ? null : s.overviewFailure,
     lastOverviewCallAt: now,
     overviewTurn: appliedAfter
@@ -13889,7 +14024,7 @@ function statusRetry(input, prompt, reads) {
     const askIds = new Set(input.asks.map((a) => a.id));
     const prs = { ...NO_PRS2, open: input.prs ?? [], ended: new Set(input.endedPrs?.map((pr) => pr.ref)) };
     const applied2 = (a) => applyStatus(input.last, a, input.now, askIds, void 0, void 0, prs);
-    const isAnswered2 = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
+    const isAnswered3 = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
     const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some((op) => op.kind === "no-goal" || op.kind === "suggest");
     const judged = isUnaskedNoGoal ? { kind: "ops", ops: ops.filter((op) => op.kind !== "no-goal" && op.kind !== "suggest") } : answer;
     const after = applied2(judged);
@@ -13906,7 +14041,7 @@ function statusRetry(input, prompt, reads) {
     const named2 = leftOut === null && unserved.length === 0 ? subjectNamedMilestones(input.last, after) : [];
     const finishedFor = finishedForWithNoLine(input, after, firstOps);
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter(
-      (s) => !isAnswered2(s) && !finishedFor.some((w) => w.id === s.id)
+      (s) => !isAnswered3(s) && !finishedFor.some((w) => w.id === s.id)
     );
     const activity = activityRows(input.last, after, input.now);
     const hasActivity = hasActivityRows(activity);
@@ -14156,7 +14291,9 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
       input.last?.goal?.releasedSetAt ?? null
     );
     if (!isWritten2) return applied2;
-    const overview = withChangeNoted(before, applied2.ledger.overview, isActiveReply(call.exchange), now);
+    const noticed = withChangeNoted(before, applied2.ledger.overview, isActiveReply(call.exchange), now);
+    const isMidTurn = call.exchange.kind === "mid-turn";
+    const overview = noticed && !isMidTurn ? withReplyCallRead(noticed, readAt) : noticed;
     const written = { ...applied2, ledger: { ...applied2.ledger, overview } };
     return call.exchange.kind === "reply" ? withReplyKept(before, written, call.exchange.exchange, now) : written;
   });
@@ -14716,10 +14853,10 @@ function dialogAnswersOf(text3) {
 
 // src/dialogs.ts
 function dialogLines(d, isDismissed2 = false) {
-  const isAnswered2 = (index) => d.answers[index] !== void 0;
-  const answered2 = d.questions.filter((_, index) => isAnswered2(index));
-  const open4 = d.questions.filter((_, index) => !isAnswered2(index));
-  const pairs = d.questions.flatMap((q, index) => isAnswered2(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
+  const isAnswered3 = (index) => d.answers[index] !== void 0;
+  const answered2 = d.questions.filter((_, index) => isAnswered3(index));
+  const open4 = d.questions.filter((_, index) => !isAnswered3(index));
+  const pairs = d.questions.flatMap((q, index) => isAnswered3(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
   return [
     ...answered2.length > 0 ? [dialogActivity(answered2, { kind: "answered", answer: pairs.join(", ") })] : [],
     ...open4.length > 0 ? [dialogActivity(open4, { kind: isDismissed2 ? "dismissed" : "open" })] : []
@@ -15016,8 +15153,7 @@ var PRS_HIDDEN_REFRESH_MS = 10 * 6e4;
 // ../core/remote/press-file-checks.ts
 var PRESS_FILE_LIMIT_BYTES = 64 * 1024;
 
-// ../core/remote/publish-limit.ts
-var PUBLISH_LIMIT_BYTES = 1024 * 1024;
+// ../core/domain/utf8-bytes.ts
 function utf8Bytes(text3) {
   let bytes = 0;
   for (const char of text3) {
@@ -15026,6 +15162,9 @@ function utf8Bytes(text3) {
   }
   return bytes;
 }
+
+// ../core/remote/publish-limit.ts
+var PUBLISH_LIMIT_BYTES = 1024 * 1024;
 var isOverPublishLimit = (text3) => text3.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text3) > PUBLISH_LIMIT_BYTES;
 
 // ../core/remote/herdr-app.ts
@@ -15289,8 +15428,8 @@ function openPanelIn(run2, target2, outside, takesFocus = true) {
 }
 
 // ../node-host/herdr-terminal.ts
-import { readdir as readdir4, readFile as readFile7, rm as rm3 } from "node:fs/promises";
-import { join as join10 } from "node:path";
+import { readdir as readdir4, readFile as readFile7, rm as rm3, stat as stat5 } from "node:fs/promises";
+import { basename as basename2, join as join10 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
@@ -15426,13 +15565,13 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir5, readFile as readFile8, stat as stat5 } from "node:fs/promises";
+import { readdir as readdir5, readFile as readFile8, stat as stat6 } from "node:fs/promises";
 import { join as join12 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
     const names2 = (await readdir5(folder).catch(missingAsNull) ?? []).filter((name) => name.endsWith(".json"));
     const listed = await mapFiles(names2, async (name) => {
-      const info = await stat5(join12(folder, name)).catch(() => null);
+      const info = await stat6(join12(folder, name)).catch(() => null);
       return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
     });
     return listed.filter((x) => x !== null);
@@ -15613,7 +15752,7 @@ function sessionsBelowReads(target2, run2, files2, stateFolder) {
 
 // src/update.ts
 import { createHash as createHash2, randomUUID as randomUUID3 } from "node:crypto";
-import { access, copyFile as copyFile2, lstat as lstat2, mkdir as mkdir3, readFile as readFile9, readlink as readlink2, rename as rename5, rm as rm4, stat as stat8, symlink as symlink2 } from "node:fs/promises";
+import { access, copyFile as copyFile2, lstat as lstat2, mkdir as mkdir3, readFile as readFile9, readlink as readlink2, rename as rename5, rm as rm4, stat as stat9, symlink as symlink2 } from "node:fs/promises";
 import { join as join14 } from "node:path";
 
 // ../core/runtime/away-calls.ts
@@ -15730,8 +15869,8 @@ var savedViewers = (dir, sessionId) => ({
 });
 
 // src/transcript.ts
-import { readdir as readdir6, stat as stat7 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, join as join13 } from "node:path";
+import { readdir as readdir6, stat as stat8 } from "node:fs/promises";
+import { basename as basename3, dirname as dirname4, join as join13 } from "node:path";
 
 // ../node-host/transcript-file.ts
 import { open } from "node:fs/promises";
@@ -15755,7 +15894,7 @@ function transcriptText({ buf, start }) {
 
 // src/rollout-file.ts
 import { createReadStream } from "node:fs";
-import { open as open2, stat as stat6 } from "node:fs/promises";
+import { open as open2, stat as stat7 } from "node:fs/promises";
 import * as zlib from "node:zlib";
 var canReadZstd = typeof zlib.createZstdDecompress === "function";
 var isCompressed = (path) => path.endsWith(".zst");
@@ -15790,7 +15929,7 @@ var TAIL_KEPT_BYTES = 8 * 1024 * 1024;
 async function bytesBefore(path, bytes, end = Infinity) {
   if (!isCompressed(path)) return plainBytesBefore(path, bytes, end);
   if (end !== Infinity || bytes > TAIL_KEPT_BYTES) return compressedBytesBefore(path, bytes, end);
-  const info = await stat6(path);
+  const info = await stat7(path);
   const version = `${info.size}:${info.mtimeMs}`;
   let known = tails.get(path);
   if (known?.version !== version) {
@@ -16178,9 +16317,9 @@ async function newestRollout(codexHome, isWanted) {
 }
 function codexHomeOf(path) {
   const folder = dirname4(path);
-  if (basename2(folder) === "archived_sessions") return dirname4(folder);
+  if (basename3(folder) === "archived_sessions") return dirname4(folder);
   const sessions = dirname4(dirname4(dirname4(folder)));
-  return basename2(sessions) === "sessions" ? dirname4(sessions) : null;
+  return basename3(sessions) === "sessions" ? dirname4(sessions) : null;
 }
 async function rolloutFor(codexHome, threadId) {
   if (threadId === "") return null;
@@ -16195,7 +16334,7 @@ async function rolloutFor(codexHome, threadId) {
 }
 async function withCurrentRollout(s) {
   const saved = s.transcriptPath;
-  if (saved === null || await stat7(saved).catch(() => null) !== null) return s;
+  if (saved === null || await stat8(saved).catch(() => null) !== null) return s;
   const codexHome = codexHomeOf(saved);
   const found = codexHome === null ? null : await rolloutFor(codexHome, s.sessionId);
   return found === null || found.path === saved ? s : { ...s, transcriptPath: found.path };
@@ -16303,7 +16442,7 @@ async function modelHome(dir, personHome, keepSignIn) {
 async function keepNewerSignIn(link2, auth) {
   const saved = await lstat2(link2).catch(() => null);
   if (!saved?.isFile()) return;
-  const theirs = await stat8(auth);
+  const theirs = await stat9(auth);
   if (saved.mtimeMs > theirs.mtimeMs) await copyFile2(link2, auth);
 }
 function codexAsk(exec, cli, dir, personHome, opts = {}) {
@@ -16467,7 +16606,7 @@ var nodeStatusRecords = (host, dir, sessionId) => ({
 
 // ../node-host/preview-pages.ts
 import { createHash as createHash3 } from "node:crypto";
-import { open as open3, readdir as readdir8, readFile as readFile10, rename as rename6, stat as stat9 } from "node:fs/promises";
+import { open as open3, readdir as readdir8, readFile as readFile10, rename as rename6, stat as stat10 } from "node:fs/promises";
 
 // ../core/runtime/point-pictures.ts
 var PICTURES_MAX_BYTES = 250 * 1024 * 1024;
@@ -16484,22 +16623,26 @@ var STAGED = "new-";
 var stagedCount = 0;
 var stagedPath = (folder, now) => `${folder}/${STAGED}${now}-${Math.random().toString(36).slice(2, 10)}-${stagedCount++}`;
 async function stage(files2, place, from, now) {
-  const size = await files2.size(from);
-  if (size === null) return { problem: "the file is missing" };
-  if (size > PICTURE_MAX_BYTES) return { problem: "it is over 5 MB" };
+  const bytes = await files2.size(from);
+  if (bytes === null) return { problem: "the file is missing" };
+  if (bytes > PICTURE_MAX_BYTES) return { problem: "it is over 5 MB" };
   const path = stagedPath(place.pictures, now);
   const refused = async (problem) => {
     await files2.remove(path);
     return { problem };
   };
   await files2.copy(from, path);
-  const short = pictureHead(await files2.head(path, SHORT_HEAD));
+  const start = await files2.head(path, SHORT_HEAD);
+  const short = pictureHead(start);
   const isCutShort = short === null ? /\.svg$/i.test(from) : short.kind === "jpg" && short.height === null;
-  const head = isCutShort ? pictureHead(await files2.head(path, LONG_HEAD)) : short;
+  const read = isCutShort ? await files2.head(path, LONG_HEAD) : start;
+  const head = isCutShort ? pictureHead(read) : short;
   if (head === null) return refused("it is not a PNG, JPEG, WebP, GIF or SVG");
   if (head.kind !== "svg" && !(head.width && head.height)) return refused("its size could not be read");
   if (Math.max(head.width ?? 0, head.height ?? 0) > PICTURE_MAX_SIDE) return refused("a side is over 8,000 pixels");
-  return { path, name: `${await files2.contentId(path)}-${size}.${head.kind}`, size };
+  const { width, height } = head;
+  const size = width && height ? { width, height } : svgSize(String.fromCharCode(...read.subarray(0, SHORT_HEAD)));
+  return { path, name: `${await files2.contentId(path)}-${bytes}.${head.kind}`, bytes, size };
 }
 var NO_COPY_HOLDS = { open: null, closed: null };
 function holdsIn(listed) {
@@ -16544,7 +16687,7 @@ async function keepStaged(files2, place, staged, now) {
   let total = sizeOf(copies.values());
   const kept2 = /* @__PURE__ */ new Map();
   for (const s of staged) {
-    const added = copies.has(s.name) ? 0 : s.size;
+    const added = copies.has(s.name) ? 0 : s.bytes;
     const canFit = total + added - sizeOf(removable) <= PICTURES_MAX_BYTES;
     while (canFit && total + added > PICTURES_MAX_BYTES) {
       const oldest = removable.shift();
@@ -16558,14 +16701,13 @@ async function keepStaged(files2, place, staged, now) {
     }
     await files2.write(`${folder}/${holdName(place, s.name, "open")}`, "");
     await files2.move(s.path, `${folder}/${s.name}`);
-    copies.set(s.name, { name: s.name, size: s.size, mtimeMs: now, open: now, closed: null });
+    copies.set(s.name, { name: s.name, size: s.bytes, mtimeMs: now, open: now, closed: null });
     total += added;
-    kept2.set(s, { path: `${folder}/${s.name}` });
+    kept2.set(s, { path: `${folder}/${s.name}`, size: s.size });
   }
   return kept2;
 }
-async function copyPointPictures(files2, place, raw, fields2, now, log) {
-  const paths = pointPicturePaths(raw, fields2);
+async function copyPictures(files2, place, paths, now, log) {
   if (paths.length === 0) return NO_POINT_PICTURES;
   const failed = (error) => {
     log(pictureFailure(error));
@@ -16590,10 +16732,8 @@ var answeredOn = (answer) => answer ? [answer.on.preview, ...answeredOn(answer.b
 var sentOn = (last) => [last?.points, ...(last?.earlierSends ?? []).map((s) => s.points)].flatMap(
   (points) => Object.values(points ?? {}).map((a) => a.on.preview)
 );
-function copiesIn(folder, points = [], last) {
-  const shown = [...points.flatMap((p) => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)];
-  return shown.flatMap((path) => path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []);
-}
+var copyNames = (folder, paths) => paths.flatMap((path) => path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []);
+var copiesIn = (folder, points = [], last) => copyNames(folder, [...points.flatMap((p) => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)]);
 var sweptAt2 = /* @__PURE__ */ new Map();
 var stagedAt = (name) => Number(name.slice(STAGED.length).split("-")[0]);
 async function sweep(files2, folder, now) {
@@ -16610,7 +16750,11 @@ async function sweep(files2, folder, now) {
 }
 async function syncPointPictures(files2, place, { ledger, lastActions }, now) {
   const folder = place.pictures;
-  const open4 = new Set(ledger.items.flatMap((i) => copiesIn(folder, i.points, lastActions[i.id])));
+  const ofResults = copyNames(
+    folder,
+    keptResults(ledger.overview).map((r) => r.picture?.path)
+  );
+  const open4 = /* @__PURE__ */ new Set([...ofResults, ...ledger.items.flatMap((i) => copiesIn(folder, i.points, lastActions[i.id]))]);
   const hasClosed = ledger.closed.some((c) => copiesIn(folder, c.item?.points).length > 0);
   await inOrder3(folder, async () => {
     const isSweepDue = now - (sweptAt2.get(folder) ?? 0) >= SWEEP_MS;
@@ -16641,7 +16785,7 @@ var files = {
     const names2 = await readdir8(folder).catch(() => []);
     const found = await Promise.all(
       names2.map(
-        (name) => stat9(`${folder}/${name}`).then(
+        (name) => stat10(`${folder}/${name}`).then(
           (s) => [{ name, mtimeMs: s.mtimeMs, size: s.size }],
           () => []
         )
@@ -16652,7 +16796,7 @@ var files = {
   read: (path) => readFile10(path, "utf8").catch(missingAsNull),
   write: writePrivateFile,
   remove: removeFile,
-  size: (path) => stat9(path).then(
+  size: (path) => stat10(path).then(
     (s) => s.isFile() ? s.size : null,
     () => null
   ),
@@ -16678,7 +16822,7 @@ function nodePreviewPages(env, host, template, log) {
       );
       await syncPointPictures(files, place, s, Date.now()).catch((error) => log(pictureFailure(error)));
     },
-    copyPictures: (place, raw) => copyPointPictures(files, place, raw, TOOL_FIELDS.record, Date.now(), log)
+    copyPictures: (place, paths) => copyPictures(files, place, paths, Date.now(), log)
   };
 }
 

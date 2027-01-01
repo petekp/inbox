@@ -2,23 +2,27 @@ import { resumeNoteHere } from '../mod/mod-state'
 import type { PaneStatusCtx, StatusTarget } from './pane-context'
 import type { KeyAction } from './pane-keys'
 import { foldKey } from './fold-keys'
-import { DESKTOP_CELL_PT, STATUS_PAD_Y, desktopPad } from './pane-sizes'
+import { NO_APP_MARGIN } from './pane-nested-rows'
+import { DESKTOP_CELL_PT, STATUS_PAD_Y } from './pane-sizes'
 import type { PaneStatusBlocks } from './pane-status-block'
+import { paneStatusDecided } from './pane-status-decided'
 import type { paneStatusField } from './pane-status-field'
 import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { resumeOf } from '../../core/view/banners'
 import { foldGlyph } from '../../core/view/fold-chevron'
-import { CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT, LIST_GAP_PT } from '../../core/view/layout'
-import { CHOICE_FIELD } from '../../core/view/choice-reply'
-import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
+import { DESKTOP_LINE_PT, ITEM_GAP_PT, LIST_GAP_PT } from '../../core/view/layout'
+import { deliveryLabel } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
 import { isNoteOpen } from '../../core/view/steps-note'
-import type { NoteChoice, NoteSentence, StepsNote } from '../../core/view/steps-note'
+import type { NoteSentence, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
 
-/** What the Status page shows between the goal and its steps: the summary with Tell the agent to continue, and the note. */
+/**
+ * What the Status page shows between the goal and its steps: the summary with Tell the agent to continue,
+ * the choices the agent made alone, and the note.
+ */
 export function paneStatusSummary(
   {
     look,
@@ -46,7 +50,7 @@ export function paneStatusSummary(
     | 'Input'
     | 'typing'
   >,
-  { isBlockSelected, block, blockWidth, markInset, insetWidth, inset, wrapped, paragraph, space }: PaneStatusBlocks,
+  blocks: PaneStatusBlocks,
   {
     keysRow,
     statusKeys,
@@ -61,9 +65,9 @@ export function paneStatusSummary(
     statusField: ReturnType<typeof paneStatusField>
   },
 ) {
+  const { isBlockSelected, block, blockWidth, markInset, insetWidth, inset, wrapped, paragraph, space } = blocks
   const page = view.steps
-  // Under a met goal these lines sit in the goal's text column, past its mark.
-  const isInset = view.statusPage.goal?.mark != null
+  const isInset = page.headingsAt === 'text'
   const width = isInset ? insetWidth : blockWidth
   const placed = (key: string, parts: Drawn[]) => (isInset && parts.length > 0 ? [inset(key, parts)] : parts)
   /** Tell the agent to continue, or the same button out once it was pressed, which keeps its place. */
@@ -109,7 +113,8 @@ export function paneStatusSummary(
     const key = foldKey(note.foldId)
     const toggle = () => toggleFold(note.foldId)
     const line = `${note.title} ${foldGlyph(isOpen)}`
-    if (look === 'terminal') return wrapped(foldButton(key, note.title, isOpen, toggle, false), line, width)
+    if (look === 'terminal')
+      return wrapped(foldButton(key, note.title, isOpen, toggle, { isMuted: false }), line, width)
     const pad = { padY: STATUS_PAD_Y, padBelow: STATUS_PAD_Y }
 
     return {
@@ -141,21 +146,6 @@ export function paneStatusSummary(
       lines: text.lines,
     }
   }
-  /** A choice and its reason, then what became of the person's reply to it, then Change this or the field it opened. */
-  const choiceLines = ({ id, text, why, reply }: NoteChoice): Drawn[] => {
-    const isTyping = Input !== null && typing === id
-    const line = statusSpans(
-      `status-note-${id}`,
-      [{ text }, ...(why === null ? [] : [{ text: ` ${why}`, isMuted: true as const }])],
-      width,
-    )
-    const color = reply.result?.tone === 'error' ? (pal.tone.error ?? pal.mark.error) : pal.muted
-    const result = reply.result ? [paragraph(`status-note-${id}-reply`, reply.result.text, width, color)] : []
-    const field = { id, placeholder: CHOICE_FIELD.placeholder, submit: ROW_COPY.send }
-    const keys = keysRow(id, statusKeys({ id, keys: reply.key ? [reply.key] : [] }), width)
-
-    return [line, ...result, ...(isTyping ? statusField(isInset ? markInset : 0, field) : keys)]
-  }
   /** A note with nothing under its title: the title alone, muted, with no press. */
   const titleOnly = (note: StepsNote): Drawn => {
     const key = `status-${note.id}`
@@ -182,45 +172,16 @@ export function paneStatusSummary(
     if (note.isEmpty) return titleOnly(note)
     const isOpen = isNoteOpen(note, isUnfolded)
     const title = noteTitle(note, isOpen)
-    const decidedHead =
-      note.decided.length === 0
-        ? []
-        : [
-            ...(note.sentences.length === 0 ? [] : [space('status-note-space', CONTROL_GAP_PT)]),
-            ...(note.decidedTitle === null ? [] : [paragraph('status-note-decided', note.decidedTitle, width)]),
-          ]
-    const choices = note.decided.map((c, at) => ({
-      id: c.id,
-      gap: at === 0 ? [] : [space(`status-${c.id}-gap`, ITEM_GAP_PT)],
-      lines: choiceLines(c),
-    }))
     const later = note.later === null ? [] : [paragraph('status-note-later', note.later, width)]
     const said = [...note.sentences.map(sentenceLine), ...later]
     const spaced = said.flatMap((line, at) =>
       at === 0 || look === 'terminal' ? [line] : [space(`status-note-gap-${at}`, LIST_GAP_PT), line],
     )
-    const body = isOpen ? [...spaced, ...decidedHead] : []
+    const body = isOpen ? spaced : []
     const key = `status-${note.id}`
-    if (look === 'terminal') {
-      const head = block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))
-      const choiceBlocks = choices.flatMap(({ id, gap, lines }) => [
-        ...gap,
-        block(`status-${id}`, placed(`status-${id}-inset`, lines), isBlockSelected(id)),
-      ])
-
-      return stackedIn(
-        <Box key={`${key}-blocks`} flexDirection="column">
-          {[head, ...(isOpen ? choiceBlocks : [])].map(p => p.el)}
-        </Box>,
-        [head, ...(isOpen ? choiceBlocks : [])],
-      )
-    }
-    const opened = [...body, ...choices.flatMap(c => [...c.gap, ...c.lines])]
-    const parts = [title, ...(isOpen ? [block('status-note-body', placed('status-note-inset', opened))] : [])]
-    const lastChoice = note.decided.at(-1)
-    const endsInButton = lastChoice !== undefined && (lastChoice.reply.key !== null || typing === lastChoice.id)
-    const openPadBelow = endsInButton ? desktopPad(CONTROL_GAP_PT) : STATUS_PAD_Y
-    const padBelow = isOpen ? openPadBelow : 0
+    if (look === 'terminal') return block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))
+    const parts = [title, ...(isOpen ? [block('status-note-body', placed('status-note-inset', body))] : [])]
+    const padBelow = isOpen ? STATUS_PAD_Y : 0
 
     return stackedIn(
       <Box key={key} flexDirection="column" paddingBottom={padBelow} backgroundColor={pal.selection}>
@@ -229,12 +190,26 @@ export function paneStatusSummary(
       [...parts, { el: <Box key={`${key}-pad`} />, lines: exactly(desktopSpaceLines(padBelow)) }],
     )
   }
-  /** The space above the note, in whole lines in the terminal. */
-  const noteGapLines = look === 'desktop' ? ITEM_GAP_PT / DESKTOP_LINE_PT : 1
-  const noteGap: Drawn = {
-    el: <Box key="status-note-gap" height={noteGapLines} flexShrink={0} />,
-    lines: exactly(noteGapLines),
-  }
+  const decidedLine = paneStatusDecided({ look, Box, pal, foldRow, foldButton, Input, typing }, blocks, {
+    isInset,
+    width,
+    placed,
+    keysRow,
+    statusKeys,
+    isUnfolded,
+    toggleFold,
+    statusField,
+  })
+  /** The space above the line of choices and above the note, in whole lines in the terminal. */
+  const gapLines = look === 'desktop' ? ITEM_GAP_PT / DESKTOP_LINE_PT : 1
+  const gapAbove = (id: string): Drawn => ({
+    el: <Box key={`status-${id}-gap-above`} height={gapLines} flexShrink={0} {...NO_APP_MARGIN} />,
+    lines: exactly(gapLines),
+  })
 
-  return (): Drawn[] => [...summaryBlock(), ...(page.note === null ? [] : [noteGap, noteBlock(page.note)])]
+  return (): Drawn[] => [
+    ...summaryBlock(),
+    ...(page.decided === null ? [] : [gapAbove(page.decided.id), decidedLine(page.decided)]),
+    ...(page.note === null ? [] : [gapAbove(page.note.id), noteBlock(page.note)]),
+  ]
 }

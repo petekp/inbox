@@ -1,5 +1,6 @@
 import type { GoalSuggestion, Milestone, SessionStatus } from '../../types'
 import type { Op } from './status'
+import { withoutWaitingResult } from './goal-result'
 import { restatesGoal, setTypedGoal } from './status-goal-ops'
 import {
   clipWords,
@@ -128,7 +129,7 @@ export function startSuggestion(o: SessionStatus, { text, steps }: GoalSuggestio
 
   return withoutLinksTo(
     {
-      ...withFinishedKept(withoutUndoneGoal(o, text)),
+      ...withFinishedKept(withoutWaitingResult(withoutUndoneGoal(o, text))),
       goal: {
         text,
         setAt: now,

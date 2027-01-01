@@ -116,6 +116,7 @@ export const CLAUDE_CODE: Client = {
         "Desktop and the ANSI themes draw supporting text in the muted theme key. A theme key cannot be mixed, and no one color sits between the desktop app's muted and text colors in both its themes.",
     },
     'status-away-note': { kind: 'full' },
+    'decided-line': { kind: 'full' },
     'status-away-call': { kind: 'full' },
     'status-lost-turn': { kind: 'full' },
     'seen-on-screen': { kind: 'full' },
@@ -173,6 +174,11 @@ export const CLAUDE_CODE: Client = {
     'question-points': {
       kind: 'different',
       reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',
+    },
+    'goal-result': {
+      kind: 'different',
+      reason:
+        'Draws the Open button with no picture: the Claude pane has no element for a picture file, and only some terminals draw one, never inside tmux.',
     },
     'agent-milestones': { kind: 'full' },
     'milestone-offer': { kind: 'full' },

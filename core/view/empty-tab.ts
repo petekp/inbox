@@ -1,5 +1,4 @@
 import { nothingText, unsentText } from './band'
-import { NOTHING_NEEDED_TEXT } from './banners'
 import { ghNoticeOf } from './pr-rows'
 import type { PrRefreshView } from './pr-refresh'
 import type { SessionView } from './session-view'
@@ -9,18 +8,14 @@ import { screenTabOf } from './tabs'
 
 /** Each empty tab's title. The Status tab's is its own name. */
 const EMPTY_TITLES = {
-  needsYou: NOTHING_NEEDED_TEXT,
-  findings: 'No findings yet',
-  prs: 'No PRs',
+  needsYou: 'All caught up',
+  findings: 'Nothing spotted yet',
+  prs: 'No pull requests yet',
   prsFetching: 'Checking for PRs…',
 } as const
 
-/** The title of an empty tab, on two lines, in a look that lists the person's other projects there. */
-const TITLES_IN_SESSION = {
-  needsYou: 'Nothing needed\nin this session',
-  findings: 'Nothing found\nin this session',
-  prs: 'No PRs\nin this session',
-} as const
+/** What the Asks tab's title ends with while the look lists projects that wait. */
+export const TITLE_END = ' here'
 
 export type EmptyText = { title: string; hint: string | null }
 
@@ -33,8 +28,13 @@ type EmptyUnder =
 /**
  * `titleMark`: the place after an empty Asks or Findings tab's title for the running mark `nothingText` asks for while
  * an update checks the asks. The look keeps the place while no mark shows, so the title stays put. Null on other tabs.
+ * `titleEnd`: the words after the title that go once the last project the look lists does, or ''.
  */
-export type EmptyTab = EmptyText & { under: EmptyUnder | null; titleMark: { isRunning: boolean } | null }
+export type EmptyTab = EmptyText & {
+  under: EmptyUnder | null
+  titleMark: { isRunning: boolean } | null
+  titleEnd: string
+}
 
 /** What a look knows about a tab that the shared view does not. */
 type EmptyTabLook =
@@ -50,8 +50,8 @@ type EmptyTabLook =
       hostText?: EmptyText | null
       /** Sessions the look shows that it has not read yet. */
       unreadSessions?: number
-      /** Whether the look lists the person's other projects under the text, so its title names the session and no hint follows. */
-      listsProjects?: boolean
+      /** How many of the person's other projects the look lists under the text. A look that lists them shows no hint. */
+      listedProjects?: number
     }
   | {
       tab: 'prs'
@@ -61,7 +61,7 @@ type EmptyTabLook =
       drawn: number
       isFetchingPrs: boolean
       unreadSessions?: number
-      listsProjects?: boolean
+      listedProjects?: number
     }
   | { tab: 'overview'; isGoalFieldOpen: boolean }
 
@@ -86,7 +86,7 @@ export type EmptyTabView = {
   sync: Pick<SessionView['sync'], 'ledger'>
   lastActions: SessionView['lastActions']
   statusPage: GoalKeysPage
-  steps: Pick<SessionView['steps'], 'summary' | 'note' | 'needsYou' | 'notIn' | 'other'>
+  steps: Pick<SessionView['steps'], 'summary' | 'decided' | 'note' | 'needsYou' | 'notIn' | 'other'>
   prs: Pick<SessionView['prs'], 'gh' | 'refresh'>
 }
 
@@ -94,6 +94,7 @@ export type EmptyTabView = {
 export const isStatusEmpty = ({ statusPage, steps }: Pick<EmptyTabView, 'statusPage' | 'steps'>): boolean =>
   statusPage.isEmpty &&
   steps.summary === null &&
+  steps.decided === null &&
   steps.note === null &&
   steps.needsYou === null &&
   steps.notIn === null &&
@@ -115,43 +116,46 @@ export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | nul
         isFieldOpen: look.isGoalFieldOpen,
       },
       titleMark: null,
+      titleEnd: '',
     }
   }
   if (look.tab === 'prs') {
     if (look.drawn > 0) return null
     const { refresh } = view.prs
-    const { listsProjects = false, unreadSessions: unread = 0 } = look
-    const none = listsProjects ? TITLES_IN_SESSION.prs : EMPTY_TITLES.prs
+    const { listedProjects, unreadSessions: unread = 0 } = look
 
     return {
-      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : none,
-      hint: ghNoticeOf(view.prs.gh)?.text ?? (listsProjects ? null : prsEmptyHint(look.place)),
+      title:
+        unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
+      hint: ghNoticeOf(view.prs.gh)?.text ?? (listedProjects === undefined ? prsEmptyHint(look.place) : null),
       under: refresh ? { is: 'pr-refresh', refresh } : null,
       titleMark: null,
+      titleEnd: '',
     }
   }
   if (look.drawn > 0 || look.hasBlocker) return null
-  if (look.tab === 'needsYou' && look.hostText) return { ...look.hostText, under: null, titleMark: null }
-  const hint =
+  if (look.tab === 'needsYou' && look.hostText) return { ...look.hostText, under: null, titleMark: null, titleEnd: '' }
+  const explained =
     look.tab === 'needsYou'
       ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.`
       : look.agent === null
         ? 'Agents flag issues and opportunities they spot beyond your task.'
         : `${look.agent} flags issues and opportunities it spots beyond your task.`
+  const hint = look.listedProjects === undefined ? explained : null
   const unread = look.unreadSessions ?? 0
   if (unread > 0)
-    return {
-      title: readingSessionsText(unread),
-      hint: look.listsProjects ? null : hint,
-      under: null,
-      titleMark: { isRunning: true },
-    }
-  const shown = look.listsProjects
-    ? { title: TITLES_IN_SESSION[look.tab], hint: null }
-    : { title: EMPTY_TITLES[look.tab], hint }
+    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true }, titleEnd: '' }
+  const title = EMPTY_TITLES[look.tab]
   const unsent = look.tab === 'needsYou' ? unsentText(view.lastActions) : null
   const { text, isChecking } =
-    unsent === null ? nothingText(view.sync.ledger, shown.title) : { text: unsent, isChecking: false }
+    unsent === null ? nothingText(view.sync.ledger, title) : { text: unsent, isChecking: false }
+  const isSaidOfHere = text === EMPTY_TITLES.needsYou && (look.listedProjects ?? 0) > 0
 
-  return { title: text, hint: shown.hint, under: null, titleMark: { isRunning: isChecking } }
+  return {
+    title: text,
+    hint,
+    under: null,
+    titleMark: { isRunning: isChecking },
+    titleEnd: isSaidOfHere ? TITLE_END : '',
+  }
 }

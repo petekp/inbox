@@ -15,7 +15,7 @@ The page shows one point at a time. On the iPhone the row shows a small stack of
 | `exact/app-points.contract` | Part of the app: runs the shared page's moves, keeps the answers on the device, and loads the pictures of the points nearest the one on screen first. |
 | `exact/app-points-page.contract` | Part of the app: the fingers, keys and pointer on the open page, its route on the web, and the row it opens from. |
 | `exact/points-source.ts` | Shared client/bridge helper. The part of a session the page reads, with a name in place of each path on the agent's computer. |
-| `exact/client-points.ts` | Exact client adapter. Saves the answers (`app:/data/points.json`), and loads each picture into a file on the device. It asks again whether a picture changed, and empties the folder of pictures that are a day old. |
+| `exact/client-points.ts` | Exact client adapter. Saves the answers (`app:/data/points.json`), and loads each picture into a file on the device. It asks again whether a picture changed, and empties the folder of pictures that are a day old. It loads each project's icon the same way, once. |
 | `exact/bridge/points-view.ts` | Exact helper host. Gives the app a question's points without the paths of their files, and the row's Answer each point button. |
 | `exact/bridge/scoped-points.ts` | Exact helper host. The same for a question in All sessions, a group or a coordinator's page. |
 | `exact/bridge/point-pictures.ts` | Exact helper host. Serves a picture by a key that only a view it has sent can name, with its size, and says why one cannot be drawn. |

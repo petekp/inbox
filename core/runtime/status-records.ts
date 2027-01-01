@@ -1,6 +1,7 @@
 import { askStatus, parseStatus } from '../domain/status'
 import { statusPrompt, statusMidTurnPrompt, statusCatchUpPrompt, hostStatusSystem } from '../domain/status-prompt'
 import type { StatusCallInput } from '../domain/status-prompt'
+import { withReplyCallRead } from '../domain/goal-result'
 import { withoutInboxRows } from '../domain/inbox-rows'
 import { EVIDENCE_READ } from '../domain/status-prompt-suggest'
 import { openStatusPrs } from '../domain/status-prs'
@@ -248,7 +249,9 @@ export async function askAndWriteStatus<S extends Session>(
       input.last?.goal?.releasedSetAt ?? null,
     )
     if (!isWritten) return applied
-    const overview = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now)
+    const noticed = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now)
+    const isMidTurn = call.exchange.kind === 'mid-turn'
+    const overview = noticed && !isMidTurn ? withReplyCallRead(noticed, readAt) : noticed
 
     const written = { ...applied, ledger: { ...applied.ledger, overview } }
 

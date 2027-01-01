@@ -41,7 +41,7 @@ members App
   derive rowPictureNames = match first(pointsNear) { case some(r) => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => n.pictures).flat(), case none => [] }
   // A question closed elsewhere leaves the lists before its page has closed, and the page still draws its pictures.
   derive pagePictureNames = isPointsOpen or not isPointsGone ? drawnPoints.points.map(p => [p.picture, p.beforePicture]).flat().filter(n => n != "") : []
-  derive pointPictureNames = rowPictureNames.concat(pagePictureNames.filter(n => not rowPictureNames.includes(n)))
+  derive pointPictureNames = rowPictureNames.concat(pagePictureNames.filter(n => not rowPictureNames.includes(n))).concat(resultPictureNames)
   resource pointPictures = loadPointPicture(name) for name in pointPictureNames as shape PictureHere
 
   action movePointsBy(move: PointsMove)

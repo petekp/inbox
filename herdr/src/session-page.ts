@@ -6,10 +6,10 @@ import type { ShownTab } from '../../core/view/tabs'
 import { closed, opened, recordTabs } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
-import type { CollapseSaves } from './collapse'
 import { HERDR_LOOK, UNDRAWN_EVENTS, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
-import { checkOuts, sendPress, timePress, type LookContext, type PressPane, type PressedButton } from './look-presses'
+import { checkOuts, sendPress, timePress, type LookContext, type PressedButton } from './look-presses'
+import type { PagePane } from './page-pane'
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
@@ -21,29 +21,6 @@ import { scheduleWake } from './wake'
 
 type Timer = { cancel(): void }
 type Read = Extract<ReadSession, { is: 'read' }>
-
-/** What a page uses of the pane, which draws one page at a time. */
-export interface PagePane extends PressPane {
-  collapses: CollapseSaves
-  /** `typed` brings a page the words and answers its session has unsent. */
-  readonly scopes: PressPane['scopes'] & { typed: { sync(cx: LookContext): void } | null }
-  /** The queue of a page with no session, which sends nothing. */
-  readonly idleQueue: PressQueue
-  /** Whether `page` is on top in the last finished draw, or in the draw to come. */
-  isCurrent(page: SessionPage): boolean
-  /** Runs before a move of the person's changes `page`. */
-  moving(page: SessionPage, now: number): void
-  /** Runs once `page` took a read, before its controller hears of it. */
-  tookRead(page: SessionPage, now: number): void
-  /** Runs once the person's events changed `page`, before their commands. `isPress` says they only pressed a button. */
-  applied(page: SessionPage, isPress: boolean, now: number): void
-  /** Scrolls `tab` of `page` to its top. */
-  startOver(page: SessionPage, tab: ShownTab): void
-  /** Reads the session of a page the pane has just come to. */
-  entered(page: SessionPage, cx: LookContext): void
-  /** Reads session `key`. With `isCheck`, an unchanged file changes nothing. */
-  read(key: SessionKey, cx: LookContext, isCheck: boolean): void
-}
 
 /**
  * One session's own page: the shared controller's state for it, over the session as the provider holds it. Everything
@@ -71,6 +48,8 @@ export class SessionPage {
   /** The row or PR the controller moved to, until a draw shows its tab. */
   revealed: { tab: ShownTab; id: string } | null = null
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
+  /** The note or choice the pointer is on. */
+  private pointedAt: string | null = null
   readonly viewCache = new ViewCache(() => {
     const read = this.comingRead ?? this.readSession
     return read && this.shownFor(read)
@@ -430,7 +409,15 @@ export class SessionPage {
     if (c.kind === 'save-collapse') this.saveCollapse(c.id, c.isCollapsed, cx)
     else if (c.kind === 'read') this.load(cx)
     else if (c.kind === 'reveal') this.revealed = { tab: c.tab, id: c.id }
+    else if (c.kind === 'choices-listed' && this.entry) this.pane.look.status.choicesListed(this.entry.sessionId, c.ids)
     else if (c.kind === 'tab-shown' && c.startsOver && this.isCurrent()) this.pane.startOver(this, c.tab)
+  }
+
+  /** The pointer moved onto the note or choice `id`, or off it. Moving from one onto the next can tell of both in either order. */
+  pointAt(id: string, isOver: boolean, cx: LookContext): void {
+    if (!isOver && this.pointedAt !== id) return
+    this.pointedAt = isOver ? id : null
+    this.apply([{ type: 'note-pointer', isOnNote: isOver }], cx)
   }
 
   /**

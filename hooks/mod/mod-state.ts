@@ -1,4 +1,4 @@
-import type { Timer } from 'claude-code'
+import type { RenderSurface, Timer } from 'claude-code'
 import type { PendingUndoScroll } from '../pane/pane-selection'
 import type { DemoSent } from '../../core/runtime/press-effects'
 import type { ModLook } from '../../core/view/rows'
@@ -68,6 +68,8 @@ class PaneState {
   focusedKey: string | null = null
   focusHint: string | null = null
   paneLook: ModLook = 'terminal'
+  /** The choices the agent made alone that were in view at each surface's last draw, for the surfaces that show the pane. */
+  choicesInView = new Map<RenderSurface, readonly string[]>()
   paneClosesOnEscape = true
   /** The keys of the desktop Clients that have posted since they were drawn, which draw themselves (`client-copy.tsx`). */
   runningClients = new Set<string>()

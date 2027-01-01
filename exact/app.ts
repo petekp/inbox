@@ -33,7 +33,7 @@ import {
 } from './client-shared.js'
 import { withDrawnGoals } from './client-goal-blocks'
 import { expectPdf, localEffects, previewPathOf, showFile } from './client-local-work'
-import { loadPointPicture, loadPoints, savePoints } from './client-points'
+import { loadPointPicture, loadPoints, loadProjectIcon, savePoints } from './client-points'
 import { knownProjects, knownVersions, withKnownProjects } from './client-projects'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { heartbeat, ownViewerId, shownSince, viewerFor, visitTo } from './client-viewer'
@@ -252,6 +252,11 @@ const sources: Sources = {
     const origin = await resolveApi()
     const headers = deviceKeyHeader(deviceStore, origin)
     return loadPointPicture(storage, { name, origin, headers, now: helperNow })
+  },
+  loadProjectIcon: async ([name], _store, storage) => {
+    const origin = await resolveApi()
+    const headers = deviceKeyHeader(deviceStore, origin)
+    return loadProjectIcon(storage, { name, origin, headers, now: helperNow })
   },
   loadRecovery: async ([session, active], _store, storage) =>
     nextRecovery(storage, session, active, async pending => {

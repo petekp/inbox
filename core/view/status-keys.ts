@@ -10,7 +10,7 @@ import type { StatusAskRow } from './status-page-parts'
 /**
  * A press on the Status page. `show-row` opens the row's tab with that row selected. `type-goal` opens Reply's field for the
  * goal, prefilled with `text`, and `type-choice` opens it for a choice the agent made alone. `remove-goal` removes the goal, and `restore-goal` is its Undo. `start-goal` starts
- * the suggested goal `text`. `toggle-fold` opens a work fold, or shuts it again, in the look that drew it, and leads the
+ * the suggested goal `text`. `open-result` opens what a met goal made. `toggle-fold` opens a work fold, or shuts it again, in the look that drew it, and leads the
  * page with another suggested goal. `undo` takes off the goal a person started, or is Cancel, which takes back a reply to
  * a choice while its host still holds it.
  * A `PrLinePress` is a PR's own press, and all but `pr-open` and `check-rerun` send the agent a message.
@@ -23,6 +23,7 @@ type StatusPress =
   | { action: 'remove-goal' }
   | { action: 'restore-goal' }
   | { action: 'start-goal'; text: string }
+  | { action: 'open-result' }
   | { action: 'toggle-fold'; foldId: string }
   | PrLinePress
 
@@ -129,7 +130,7 @@ const setAGoal = (emphasis: StatusKey['emphasis']): StatusKey => ({
  * Remove. On the empty page Set a goal is primary, since it is the page's one action. Elsewhere Set a goal with no
  * goal, Edit and Remove are quiet, since a missing goal holds up no work and a set one needs no change. Set a goal is
  * left out while the page suggests goals, whose last line sets another. Undo stands in for Remove while it can take off
- * the suggestion the person started.
+ * the suggestion the person started. Set a goal goes quiet under a met goal that offers something to open.
  */
 export function goalKeyPlan(page: GoalKeysPage): StatusKey[] {
   const g = page.goal
@@ -139,7 +140,7 @@ export function goalKeyPlan(page: GoalKeysPage): StatusKey[] {
 
     return isSuggesting ? undo : [...undo, setAGoal(page.isEmpty ? 'primary' : 'quiet')]
   }
-  if (g.isMet) return isSuggesting ? [REMOVE_GOAL] : [setAGoal('normal'), REMOVE_GOAL]
+  if (g.isMet) return isSuggesting ? [REMOVE_GOAL] : [setAGoal(g.result ? 'quiet' : 'normal'), REMOVE_GOAL]
 
   return [
     { press: { action: 'type-goal', text: g.text }, label: 'Edit', hotkey: 'e', kind: 'view', emphasis: 'quiet' },

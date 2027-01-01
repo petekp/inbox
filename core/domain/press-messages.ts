@@ -142,6 +142,9 @@ export const messages = {
   /** The person took a goal they had started off again. */
   goalTakenOff: (text: string) =>
     `I took the goal "${text}" off again, so stop work on it. Tell me in one line what you already changed for it.`,
+  /** The person pressed Open on what their goal made, and nothing answered at its address. */
+  startResult: (open: string) =>
+    `I pressed Open on what you made for the goal, and nothing answers at ${open}. Start its server again, then open that page in my browser once it is up. If its address changed, also give the new one to the inbox's set_milestones tool in open.`,
   done: (asks: string[]) => (asks.length === 1 ? `Done: ${asks[0]}` : `Done:\n${asks.map(a => `- ${a}`).join('\n')}`),
   /**
    * A close reason over 80 characters is refused, so filing asks for the issue's key there.

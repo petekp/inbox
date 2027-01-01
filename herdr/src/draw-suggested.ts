@@ -69,6 +69,7 @@ export function suggestedBlocks(
       text,
       isOpen: false,
       isAtEdge: true,
+      isPlain: true,
       change: { toggleFold: id },
     })),
     fieldAt === 'something-else' && field

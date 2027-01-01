@@ -1,5 +1,3 @@
-import { clipLabel } from '../../core/domain/text'
-import { capitalized } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
@@ -34,8 +32,9 @@ import { POLL_MS } from './settle'
 import { closingFolds, copies, drawnRows, formHolds, entering, instanceAbort, localOuts, tabState } from './tab-state'
 import { callTool, cancelTimer, later, READ_TIMEOUT_MS } from './tab-host'
 import { revealRow } from './tab-wake'
+import { failureText } from './tab-failure-text'
 import { PAGE, swapPage } from './tab-swap'
-import { takeShownRows } from './tab-shown'
+import { noteShownRows, takeShownRows } from './tab-shown'
 import { noteReadDrawn, noteSight } from './tab-sight'
 import { startOver } from './tab-places'
 import { leaveTyped, saveTyped, takeTyped, typedChanged } from './tab-typed'
@@ -189,6 +188,7 @@ function run(c: UiCommand) {
     void read()
   } else if (c.kind === 'focus-field') tabState.focusField = c.id
   else if (c.kind === 'reveal') pendingReveal = { id: c.id, closedId: c.closedId }
+  else if (c.kind === 'choices-listed') noteShownRows(c.ids, Date.now())
   else if (c.kind === 'tab-shown' && c.startsOver) startOver(c.tab)
 }
 
@@ -458,24 +458,6 @@ export async function read() {
     else tabState.readError = failureText(err)
     tabState.draw()
   }
-}
-
-/** The host rejects with its JSON-RPC error object, not an Error. */
-function failureText(err: unknown): string {
-  const message =
-    typeof err === 'object' && err !== null && typeof (err as { message?: unknown }).message === 'string'
-      ? (err as { message: string }).message
-      : String(err)
-  const reason =
-    clipLabel(
-      message
-        .replace(/^(Failed|Not done): /, '')
-        .replace(/\s+/g, ' ')
-        .trim(),
-      120,
-    ) || 'No reason given'
-
-  return capitalized(/[.!?…]$/.test(reason) ? reason : `${reason}.`)
 }
 
 export async function poll() {

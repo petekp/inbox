@@ -6,7 +6,7 @@ import { holdsUpLineOf } from '../../core/view/rows'
 import { SESSION_CARD_COPY, type CardRow } from '../../core/view/scoped-cards'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
-import { SETTLED_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, SETTLED_MS, type ListInput } from '../../core/view/timing'
 import { button, isKeyStop, isOpenRow, type Block, type BodyLine, type Button, type RowBlock } from './blocks'
 import { addReplyTarget } from './draw-ask-groups'
 import { blockedAgentBlock } from './draw-blocked-agent'
@@ -15,8 +15,8 @@ import type { ScopedActionTarget } from './draw-scoped'
 import { askRowBlock } from './draw-scoped-ask'
 import type { PageRows } from './draw-scoped-rows'
 import { scopedSettledBlock } from './draw-scoped-settled'
-import type { ProjectLead } from './project-block'
 import type { PutAwayDraw, PutAwayPress, SettlingAway } from './put-away'
+import { iconOf, type SpaceIconsDraw } from './space-icons'
 
 /** A waiting row of the project list, by its block, and the session it is from. */
 export type ListedRow = { id: string; sessionKey: SessionKey }
@@ -37,6 +37,18 @@ export type DrawnProjects = {
 
 export const NO_PROJECTS: DrawnProjects = { tab: null, projects: [], isHeld: false, rows: [], stops: [] }
 
+/**
+ * Whether the person uses the list now: when they will have been quiet for `FOLD_QUIET_MS`, or null while they don't use
+ * it. `holdsLeft` says that the list drew a project where nothing waits any more, which goes at that time.
+ */
+export type ListUse = { quietAt: number | null; holdsLeft: boolean }
+
+export function listUseOf(listInput: ListInput | null, { projects }: DrawnProjects, now: number): ListUse {
+  const quietAt = (listInput?.last ?? -Infinity) + FOLD_QUIET_MS
+
+  return { quietAt: projects.length > 0 && now < quietAt ? quietAt : null, holdsLeft: projects.some(p => p.hasLeft) }
+}
+
 /** The person's projects with something for them, as the page of one session draws them. */
 export type ProjectRows = {
   /** Whether the tab shows the whole list, under its empty text. */
@@ -50,8 +62,6 @@ export type ProjectRows = {
   gone: readonly string[]
   drawn: DrawnProjects
 }
-
-const leadOf = ({ name, words, label }: ListedProject): ProjectLead => ({ name, words, label })
 
 /** Under an open question: that only its terminal can answer a dialog, the work it holds up, or its session's goal. */
 const contextOf = ({ ask, goal }: ScopedAskRow): string | null =>
@@ -132,8 +142,8 @@ function rowOf(project: ListedProject, pageKey: SessionKey, putAway: PutAwayDraw
   return { ...block, buttons: [...block.buttons, ...notNowButtons(row, block, putAway, o.actions)] }
 }
 
-/** A project where nothing waits any more, in the place it had. */
-const overBlock = (project: ListedProject): RowBlock => ({
+/** A project the person can't press: one whose session can't be read, or one where nothing waits any more. */
+const stillBlock = (project: ListedProject): RowBlock => ({
   kind: 'row',
   id: project.row.id,
   depth: 0,
@@ -142,7 +152,7 @@ const overBlock = (project: ListedProject): RowBlock => ({
   age: null,
   feedback: null,
   settled: null,
-  isDim: true,
+  isDim: project.isUnread,
   isSelectable: false,
   isSelected: false,
   body: [],
@@ -151,21 +161,23 @@ const overBlock = (project: ListedProject): RowBlock => ({
 })
 
 /**
- * `block` as a project's row on an empty tab. While it is closed it shows nothing under its line but why a message was
- * not sent. Open, it has the line under its title, such as what a pull request needs, among its other lines.
+ * `block` as a project's row on an empty tab, with the project's icon for its mark. While it is closed it shows nothing
+ * under its title but why a message was not sent. Open, it has the project's name, then the line under its title, such as
+ * what a pull request needs, among its other lines.
  */
-function listedBlock(project: ListedProject, block: RowBlock): RowBlock {
+function listedBlock(project: ListedProject, block: RowBlock, icons: SpaceIconsDraw): RowBlock {
   const { source, ...row } = block
   const isOpen = isOpenRow(row)
   const isLineLeftOut = !isOpen && row.settled === null && row.feedback?.tone !== 'error'
-  const sourceLine: BodyLine[] = isOpen && source ? [{ part: 'context', text: source, tone: 'muted' }] : []
+  const lines = isOpen ? [project.name, source].filter(text => text !== undefined) : []
+  const muted = lines.map((text): BodyLine => ({ part: 'context', text, tone: 'muted' }))
 
   return {
     ...row,
     age: null,
-    body: [...sourceLine, ...row.body],
+    body: [...muted, ...row.body],
     feedback: isLineLeftOut ? null : row.feedback,
-    lead: leadOf(project),
+    icon: iconOf(project, icons),
   }
 }
 
@@ -186,16 +198,27 @@ export function drawProjectList(
     inUse: ReadonlySet<string>
     isKeptOnly: boolean
     putAway: PutAwayDraw
+    listUse: ListUse
+    icons: SpaceIconsDraw
   },
   rows: PageRows,
 ): ProjectRows {
-  const { view, pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway } = o
+  const { view, pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway, listUse, icons } = o
   const away: readonly PutAway[] = putAway.rows
   const isSorting = isOpening || isReading
-  const list = projectList(view, pageKey, { last: last.projects, isSorting, inUse, putAway: away })
-  const isStillUsed = (p: ListedProject) => !p.isOver && inUse.has(p.row.id)
+  const spaces = new Map(view.terminals.flatMap(t => (t.sessionKey && t.space ? [[t.sessionKey, t.space]] : [])))
+  const list = projectList(view, pageKey, {
+    last: last.projects,
+    isSorting,
+    inUse,
+    isListInUse: listUse.quietAt !== null,
+    putAway: away,
+    spaceOf: key => spaces.get(key) ?? null,
+  })
+  const isStill = (p: ListedProject) => p.isUnread || p.hasLeft
+  const isStillUsed = (p: ListedProject) => !isStill(p) && inUse.has(p.row.id)
   const projects = isKeptOnly ? list.projects.filter(isStillUsed) : list.projects
-  const blocks = projects.map(p => listedBlock(p, p.isOver ? overBlock(p) : rowOf(p, pageKey, putAway, rows)))
+  const blocks = projects.map(p => listedBlock(p, isStill(p) ? stillBlock(p) : rowOf(p, pageKey, putAway, rows), icons))
   const waiting = projects.map(({ row }) => ({ id: row.id, sessionKey: sessionOf(row) }))
 
   return {
@@ -214,9 +237,13 @@ export function drawProjectList(
   }
 }
 
-/** A tab's blocks, then its projects after a rule. */
+/** How many projects a tab lists that has nothing of its own to show. */
+export const listedCount = (projects: ProjectRows | null | undefined): number =>
+  projects?.isWhole ? projects.blocks.length : 0
+
+/** A tab's blocks, then its projects, which stand apart from rows of its own. */
 export function withProjects(blocks: Block[], projects: ProjectRows | null): Block[] {
   if (projects === null || projects.blocks.length === 0) return blocks
 
-  return [...blocks, { kind: 'rule', id: 'rule projects', text: null }, ...projects.blocks]
+  return [...blocks, ...(projects.isWhole ? [] : [{ kind: 'gap', id: 'gap projects' } as const]), ...projects.blocks]
 }

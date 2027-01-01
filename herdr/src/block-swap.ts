@@ -37,11 +37,7 @@ function partTextsOf(s: Parted): Partial<Record<StatusPart, string>> {
   if (s.kind === 'since')
     return {
       name: s.title,
-      under: [
-        ...s.sentences.map(x => `${x.mark.text} ${x.text}`),
-        s.later ?? '',
-        ...s.decided.map(c => `${c.text} ${c.why ?? ''}`),
-      ].join('\n'),
+      under: [...s.sentences.map(x => `${x.mark.text} ${x.text}`), s.later ?? ''].join('\n'),
     }
   if (s.kind === 'project') return { name: s.name, owner: s.owner ?? '' }
   if (s.kind === 'goal') return { name: s.text, owner: s.origin ?? '' }
@@ -122,7 +118,9 @@ const wordsOf = (b: Block): string | null =>
         ? (b.cause ?? `${b.banner.lead}\n${b.banner.body ?? ''}`)
         : b.kind === 'empty'
           ? `${b.empty.title}\n${b.empty.hint ?? ''}`
-          : null
+          : b.kind === 'result'
+            ? `${b.picture?.path ?? ''} ${b.givenAt}`
+            : null
 
 /**
  * The parts of `was` that change in `b`: null when the whole block changes, as when it changes kind or a note's or a
@@ -255,7 +253,6 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
       title: held('name') ? from.title : b.title,
       sentences: held('under') ? from.sentences : b.sentences,
       later: held('under') ? from.later : b.later,
-      decided: held('under') ? from.decided : b.decided,
     }
   }
   if (b.kind === 'heading' || from.kind === 'heading') {

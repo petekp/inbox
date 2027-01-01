@@ -1,6 +1,4 @@
-import { LINE_PT } from '../../core/view/layout'
-import { isOpenRow } from './blocks'
-import type { Block, RowBlock } from './blocks'
+import type { Block } from './blocks'
 import type { BlockSwapMotion } from './block-swap'
 import { addedRise, droppedDrop } from './body-lines'
 import { panelId, prHeadId, restId, titleId } from './heights'
@@ -11,7 +9,8 @@ import { padOf } from './paint-gaps'
 import type { Paint } from './paint-theme'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
 import { settledLabelRise } from './settled-label'
-import { shortTitleOf } from './title-cut'
+import { isTitleOpen, shortTitleOf } from './title-cut'
+import type { TitledBlock } from './title-cut'
 import { undoDrop } from './undo-left'
 import { underId } from './under-line'
 import { warningBoxId, warningRise } from './warning-line'
@@ -21,11 +20,11 @@ import { warningBoxId, warningRise } from './warning-line'
  * is undefined until its first measure, and never under the height its short form rests at. Else that height, which
  * is undefined until the whole title is measured (`shortTitleOf`), or its measure in the draw after a page formed.
  */
-export const titleHeightOf = (r: RowBlock, p: Paint): number | undefined => {
+export const titleHeightOf = (r: TitledBlock, p: Paint): number | undefined => {
   const m = p.motion.get(r.id)
   const rest = shortTitleOf(r, p.heights).height
   const measured = p.heights.get(titleId(r.id))
-  if (!isOpenRow(r) && m?.isHeightHeld !== true) return p.heights.wasForming ? (measured ?? rest) : rest
+  if (!isTitleOpen(r) && m?.isHeightHeld !== true) return p.heights.wasForming ? (measured ?? rest) : rest
 
   return measured === undefined || rest === undefined ? measured : Math.max(measured, rest)
 }
@@ -33,7 +32,7 @@ export const titleHeightOf = (r: RowBlock, p: Paint): number | undefined => {
 /**
  * The height a block's content box moves to: its measured height, less a closing row's panel while `isPanelLeftOut`.
  * A row's height is its padding, its project's line, its title's and the rest's, the last two each measured on its own, so the row's box springs in step
- * with its title's box. A PR's is its title's, its status line box's and the lines' under it, so its box springs in step
+ * with its title's box. A choice's is its padding and its title's. A PR's is its title's, its status line box's and the lines' under it, so its box springs in step
  * with its status line's box. A block that changed kind takes its former form's height until its new form measures, so its
  * box glides between the two. Undefined until the block's first measure.
  */
@@ -51,6 +50,11 @@ export function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number 
     const lines = tail.reduce((sum: number, h) => sum + (h ?? 0), warning + warningRise(b, m, p))
 
     return head + (prStatusHeight(b, m, p) ?? status) + lines
+  }
+  if (b.kind === 'choice') {
+    const title = titleHeightOf(b, p)
+
+    return title === undefined ? former() : 2 * padOf(b) + title
   }
   if (b.kind !== 'row') {
     const formKey = m?.blockSwap?.formKey ?? null
@@ -71,9 +75,7 @@ export function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number 
     droppedDrop(b, p.now, p.heights) +
     undoDrop(id, m?.undoLeft ?? null, p.now, p.heights)
 
-  const lead = b.lead ? LINE_PT : 0
-
-  return 2 * padOf(b) + lead + title + rest - panel - drop + rise
+  return 2 * padOf(b) + title + rest - panel - drop + rise
 }
 
 /** The name of the box block `id`'s content sits in, whose height springs. */
@@ -88,7 +90,8 @@ export function contentBoxHeight(
   measured: number | undefined,
   p: Paint,
 ): number | undefined {
-  const isAtOnce = b.kind === 'row' ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id)
+  const ownKeys = b.kind === 'row' ? [titleId(b.id), restId(b.id)] : [b.kind === 'choice' ? titleId(b.id) : b.id]
+  const isAtOnce = ownKeys.some(key => p.isAtOnce(key))
   const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
   const isOpeningFromNone = m?.box === 'open' && !isAtOnce && !p.wasLeftOut(b.id)
   const height = m?.box === 'shut' ? 0 : isOpeningFromNone ? (measured ?? 0) : atRest

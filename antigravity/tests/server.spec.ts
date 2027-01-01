@@ -117,7 +117,11 @@ async function harness(options: Options = {}) {
       captured.heard = heard
       return () => void stopped.push('saves')
     },
-    herdrTerminal: { start: async () => undefined, end: async id => void ended.push(id) },
+    herdrTerminal: {
+      start: async () => undefined,
+      end: async id => void ended.push(id),
+      isHeldElsewhere: async () => false,
+    },
     removeSummary: async id => void removed.push(id),
     startInHerdr: async () => void (captured.herdrStarts += 1),
     log: () => undefined,

@@ -9,8 +9,8 @@ import { withRepliesOnTheirWay } from '../domain/closed-answers'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import type { AskBelow } from '../domain/ask-match'
-import { NO_RECORD_FILES } from '../domain/record-files'
-import type { RecordFiles } from '../domain/record-files'
+import { NO_TOOL_FILES } from '../domain/tool-files'
+import type { ToolFiles } from '../domain/tool-files'
 import { closedAt, pruneClosed } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
@@ -284,7 +284,7 @@ function completedAttempt<S extends Session>(
  * the host cannot verify its parent. `earlier` are the earlier answers the
  * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
  * under this one, from `core/remote/asks-below.ts:asksBelowReader`. `files` are what the host
- * found on this computer for a `record` call.
+ * found on this computer for a `record` or `set_milestones` call.
  */
 export function recorded<S extends Session>(
   host: Host,
@@ -296,7 +296,7 @@ export function recorded<S extends Session>(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
   below: readonly AskBelow[] = [],
-  files: RecordFiles = NO_RECORD_FILES,
+  files: ToolFiles = NO_TOOL_FILES,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, sent: s.sent, turnStartedAt: s.presence.turnStartedAt }
   const read = withoutInboxRows(s.ledger)

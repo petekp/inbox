@@ -6,6 +6,7 @@ import { noteOf, said } from './away-helpers'
 import { test } from './test-with-timeout'
 import { SESSION_VERSION } from '../core/domain/session-version'
 import { choiceId } from '../core/domain/choices'
+import { DECIDED_ID } from '../core/view/decided-line'
 import { demoSession } from '../core/view/demo'
 import { SETTLED_MS } from '../core/view/timing'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../core/view/steps-summary'
@@ -63,6 +64,15 @@ async function statusOf($: Engine, on: On, look: Look, session: Session, answerG
   return { clock, pane }
 }
 
+async function pressFold(pane: Awaited<ReturnType<typeof statusOf>>['pane'], look: Look, key: string) {
+  if (look === 'terminal') {
+    await pane.press({ key })
+    return
+  }
+  const { isUnfolded } = (await pane.find({ key }))?.props.props as FoldProps
+  await pane.post({ isUnfolded: !isUnfolded }, { in: key })
+}
+
 const noteKeyOf = async (pane: Pick<Mounted, 'findAll'>) => {
   const fold = (await pane.findAll({})).find(n => n.key?.startsWith('fold-status-since-you-left'))
   if (!fold?.key) throw new Error('the page draws no note')
@@ -93,11 +103,7 @@ for (const look of ['terminal', 'desktop'] as const)
     const key = await noteKeyOf(pane)
     const isOpen = async () => (await pane.find({ key: 'status-note-said-1' })) !== undefined
     const pressTitle = async () => {
-      if (look === 'terminal') await pane.press({ key })
-      else {
-        const { isUnfolded } = (await pane.find({ key }))?.props.props as FoldProps
-        await pane.post({ isUnfolded: !isUnfolded }, { in: key })
-      }
+      await pressFold(pane, look, key)
       await clock.settle()
     }
     expect(await isOpen()).toBe(true)
@@ -108,13 +114,21 @@ for (const look of ['terminal', 'desktop'] as const)
   })
 
 for (const look of ['terminal', 'desktop'] as const)
-  test(`in the ${look} look, Change this opens a field under the choice, and Send puts what was sent in its place`, async ($, on) => {
+  test(`in the ${look} look, the line opens to the choice, the choice to Change this and its field, and Send puts what was sent in its place`, async ($, on) => {
     const s = awaySession()
     const { overview } = s.ledger
     const choice = { at: NOW - HOUR, what: 'Photos stay out of glances', why: 'They slowed the fade' }
     const decided = { ...s, ledger: { ...s.ledger, overview: overview && { ...overview, decided: [choice] } } }
     const id = choiceId(choice)
     const { clock, pane } = await statusOf($, on, look, decided)
+    const why = async () => pane.find({ text: /They slowed the fade/ })
+    expect(await pane.find({ key: `fold-status-${id}` })).toBeUndefined()
+    for (const key of [DECIDED_ID, id]) {
+      expect(await why()).toBeUndefined()
+      await pressFold(pane, look, `fold-status-${key}`)
+      await clock.settle()
+    }
+    expect(await why()).toBeDefined()
     if (look === 'terminal')
       for (let n = 0; n < 20 && !(await pane.find({ key: `type-choice-${id}-key` })); n++) {
         await pane.press({ key: 'next' })
@@ -128,7 +142,7 @@ for (const look of ['terminal', 'desktop'] as const)
 
     await pane.input({ key: await replyKey(pane, id), text: 'Keep them in' })
     await clock.settle()
-    const line = async () => (await pane.find({ key: `status-note-${id}-reply` }))?.text
+    const line = async () => (await pane.find({ key: `status-${id}-reply` }))?.text
     expect(await replyField(pane, id)).toBeUndefined()
     expect(await line()).toBe('Sending: Keep them in')
     expect(w.sent).toEqual([])

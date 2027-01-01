@@ -108,6 +108,24 @@ export type StatusGoal = {
   releasedSetAt?: number
   /** The goal's words before the person edited them over the agent's milestones, until the agent has read of the change. */
   editedFrom?: string
+  /** What the work made, for the person to open once the goal is met. Absent when the agent gave none. */
+  result?: GoalResult
+}
+
+/** The picture of what the work made, as the host copied it, with its size in pixels. */
+export type ResultPicture = { path: string; width: number; height: number }
+
+/** What the work made that the person can open: a web link, an app's link or a file, as the agent gave it with `set_milestones`. */
+export type GoalResult = {
+  open: string
+  /** Null when the agent gave none, or its host could not keep the one given. */
+  picture: ResultPicture | null
+  /** When the agent last gave any of it. */
+  at: number
+  /** When the agent first gave this page, once it gives a new address of it with no new picture. */
+  firstGivenAt?: number
+  /** Set for an app, a program, a folder or a file that Inbox only shows in Finder. */
+  isShownInFinder?: true
 }
 
 /** What is left of an open milestone, which the page shows as a step. The Status call writes it. */
@@ -130,6 +148,10 @@ export type Decision = {
   why: string
   /** When the session counted it as seen. Absent until then, and for one an earlier build counted. */
   seenAt?: number
+  /** Set once its own line was on the page for `LOOK_MIN_MS`, in the open list of these choices. */
+  wasListed?: true
+  /** When a look first showed the line that counts it. */
+  lineSeenAt?: number
 }
 
 /** An outcome the goal needs. The Status call writes and moves it by id, as it does a subject. */
@@ -297,6 +319,16 @@ export type SessionStatus = {
    * the next call, so every finish reaches the call once. Null before the first.
    */
   lastCallReadAt: number | null
+  /**
+   * `lastCallReadAt` of the last such call that read a finished reply, not one that ran during a turn. Absent before the
+   * first. Only these calls decide which goal a `GoalResult` belongs to, since a turn's goal is often named after it ends.
+   */
+  lastReplyCallReadAt?: number
+  /**
+   * What the agent made while the session had no goal. The next goal the Status call or the agent sets takes it. Absent
+   * once one did, or once a Status call that read it after a reply set none.
+   */
+  resultWaiting?: GoalResult
   /** When a Status call last changed what the page says. Null before the first change this build saw. */
   changedAt: number | null
   /** The Status calls since `changedAt` that read agent activity and changed nothing on the page. */
@@ -562,7 +594,7 @@ export type LastAction = {
   pressOrder?: number
   /** The turns started when it was pressed, so a handed-off row folds until the update for a later turn applies. */
   turnsStarted?: number
-  /** When the turn that followed a hand-off press ended, answered or not. A PR's hand-off button reads "… again" only once a fetch has read the PR after it. */
+  /** When the turn that followed a hand-off press, or a press that asked for a stopped server, ended, answered or not. A PR's hand-off button reads "… again" only once a fetch has read the PR after it. */
   repliedAt?: number
   /** That turn was cancelled or failed, where the host can tell, so the agent may not have done what was asked. */
   isTurnCutOff?: true
@@ -1533,6 +1565,12 @@ export type UiState = {
    */
   repliedOn: { tab: Tab; id: string; pressId: number; by: InputKind } | null
   statusUnfolded: string[]
+  /**
+   * The choices the agent made alone that the line counting them opened to, by id: since when each one's own line has
+   * been in view, or null while it is not, and whether the host was told that it was long enough to count. Missing while
+   * there are none.
+   */
+  choiceLines?: Record<string, { since: number | null; isTold: boolean }>
   optionsShown: string[]
 
   typing: string | null
@@ -1550,7 +1588,7 @@ export type UiState = {
   errors: Record<string, { text: string; at: number; asked?: string }>
   notice: { text: string; at: number; isError: boolean } | null
 
-  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note. */
+  /** When the person's use of the list began and when it last went on, and whether the pointer rests on the Status page's note or on the choices above it. */
   listInput: { since: number; last: number; isOnNote?: true } | null
   undoSeen: Record<string, number>
 
@@ -1647,9 +1685,11 @@ declare module 'claude-code' {
     }
     mcp__inbox__set_milestones: {
       goal?: string
-      milestones: { id?: string; name: string; status?: 'done' | 'working' | 'queued' }[]
+      milestones?: { id?: string; name: string; status?: 'done' | 'working' | 'queued' }[]
       remove?: string[]
       user_asked?: boolean
+      open?: string
+      picture?: string
     }
   }
 }

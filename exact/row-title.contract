@@ -9,12 +9,13 @@ fn leftTitleInset(fromAged: bool, hasAge: bool, ageGap: number): number = fromAg
 // the first frames it shows.
 fn unseen(): number = 0.001
 
-// A row's title: whole and bold while the row is open, else at most two lines. A title that moves between two forms
+// A row's title: whole and bold while the row is open, else at most `lines` lines. A title that moves between two forms
 // changes the lines both have in one draw, and only the lower lines of the taller form fade, as `titleChange` in
 // `core/view/row-fade.ts` times them. The taller form is the open title, or the one that leaves room for an age.
 component RowTitle
   props
     parts: InlineSpan[]
+    lines: number
     isOpen: bool
     isMoving: bool
     fromWhole: bool
@@ -37,26 +38,26 @@ component RowTitle
     // The space around a line under the title reaches over it, so the title stays on top for its links.
     column position="relative" z-index=1
       column opacity=(moves ? unseen() : 1)
-        ClampedInlineText(parts=parts, maxLines=(isOpen ? 0 : 2), bold=isOpen)
+        ClampedInlineText(parts=parts, maxLines=(isOpen ? 0 : lines), bold=isOpen)
       if isOpen or moves
         column position="absolute" top=0 left=0 right=0 inert=true aria-hidden=true opacity=(moves ? 1 : unseen())
           column opacity=0 margin-right=tallInset
-            ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : 2), bold=isTallWhole)
+            ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : lines), bold=isTallWhole)
           column position="absolute" top=0 right=0 bottom=0 left=0
             column position="relative" flex-shrink=0 overflow="hidden" margin-right=shortInset
               column opacity=(grows and changes ? 1 : 0) animation=(moves and changes ? titleUpper(not grows, isOpen, waits) : "none")
-                ClampedInlineText(parts=parts, maxLines=2, bold=false)
+                ClampedInlineText(parts=parts, maxLines=lines, bold=false)
               column position="absolute" top=0 right=(tallInset - shortInset) left=0 opacity=(grows and changes ? 0 : 1) animation=(moves and changes ? titleUpper(grows, isOpen, waits) : "none")
-                ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : 2), bold=isTallWhole)
+                ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : lines), bold=isTallWhole)
             // This box shows only the lines below the shorter form's. It stays while a title in it fades out, since the web
             // measures a leaving element before the row beside it has its new widths.
             column flex=1 min-height=0 position="relative" overflow="hidden"
               column position="absolute" right=0 bottom=0 left=0
                 column opacity=0 margin-right=tallInset
-                  ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : 2), bold=isTallWhole)
+                  ClampedInlineText(parts=parts, maxLines=(isTallWhole ? 0 : lines), bold=isTallWhole)
                 if isOpen
                   column position="absolute" top=0 right=0 left=0 animation=titleLowerEntry(reduced, isMoving, fromWhole, waits) -exact-exit-animation=rowExit(reduced)
                     ClampedInlineText(parts=parts, maxLines=0, bold=true)
                 else if moves and ageChanges and not fromWhole
                   column position="absolute" top=0 right=tallInset left=0 animation=(grows ? rowSettledEntry(reduced, true) : rowExit(reduced)) -exact-exit-animation=rowExit(reduced)
-                    ClampedInlineText(parts=parts, maxLines=2, bold=false)
+                    ClampedInlineText(parts=parts, maxLines=lines, bold=false)

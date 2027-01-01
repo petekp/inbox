@@ -4,7 +4,7 @@ import { countLeftTimes } from './count-left'
 import { fieldTimes } from './field-wait'
 import { swapTimes } from './form-swap'
 import { prTailTimes } from './pr-status'
-import { titleTimes } from './title-motion'
+import { choiceTitleHeldUntil, titleTimes } from './title-motion'
 import type { Tracked } from './tracks'
 import { underTimes } from './under-line'
 import { undoLeftTimes } from './undo-left'
@@ -17,6 +17,7 @@ export const trackedTimes = (t: Tracked): number[] => [
   ...(isMoving(t.track.state) ? [t.track.since + moveMs(t.track)] : []),
   ...(t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : []),
   ...titleTimes(t.title),
+  choiceTitleHeldUntil(t.block, t.block, t.title, t.track.since),
   ...underTimes(t.under),
   ...underTimes(t.status),
   ...underTimes(t.label),

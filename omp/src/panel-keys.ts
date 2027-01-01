@@ -381,17 +381,14 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
       patch: { focus: null, pageReveal: row.id },
     }
 
-  if (press.action === 'undo')
-    return {
-      events: [select(row.id), { type: 'press', press: { action: 'undo', id: press.id }, by: 'key' }],
-      patch: { focus: null, pageReveal: row.id },
-    }
+  if (press.action === 'undo' || press.action === 'open-result' || isPrLinePress(press)) {
+    const own = press.action === 'open-result' ? { ...press, id: row.id } : press
 
-  if (isPrLinePress(press))
     return {
-      events: [select(row.id), { type: 'press', press, by: 'key' }],
+      events: [select(row.id), { type: 'press', press: own, by: 'key' }],
       patch: { focus: null, pageReveal: row.id },
     }
+  }
 
   // The goal's buttons change with the press, so the goal's place keeps the selection: Undo after Remove.
   return {

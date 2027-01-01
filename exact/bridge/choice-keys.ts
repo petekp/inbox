@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
 import { takesChoiceReply } from '../../core/remote/remote-actions'
-import type { NoteChoice } from '../../core/view/steps-note'
+import type { DecidedChoice } from '../../core/view/decided-line'
 import type { AllowedAction, ViewIdentity } from './row-view'
 
 type ChoiceSource = {
@@ -19,7 +19,7 @@ export type ChoiceKeys = { key: string; takeBackKey: string }
 
 /** The keys of each choice the agent made alone that has a button, for a host that takes a reply to one. */
 export function choiceKeys(
-  decided: readonly NoteChoice[],
+  decided: readonly DecidedChoice[],
   { binding, actions, versions, allowed }: ChoiceSource,
 ): Map<string, ChoiceKeys> {
   const keys = new Map<string, ChoiceKeys>()

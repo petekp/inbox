@@ -27,6 +27,7 @@ const ENTRY_POINTS = {
     names: [
       'View',
       'div',
+      'image',
       'h_flex',
       'v_flex',
       'Textarea',
@@ -48,6 +49,7 @@ const ENTRY_POINTS = {
       'setShared',
       'focused',
       'spaces',
+      'agents',
       'terminals',
       'theme',
       'settings',

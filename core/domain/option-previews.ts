@@ -81,13 +81,19 @@ export const hasPreviews = (item: Previewed): boolean => previewTargets(item).le
 
 /**
  * What Open previews opens: the item's page, which its host wrote. None when the host wrote no page. A look on another
- * computer, `there`, copies the page's path instead.
+ * computer, `there`, also hears which files the page shows, or copies the page's path when it can open no file from there.
  */
-export function previewEffects(item: Pick<Item, 'previewPage'>, there: OtherMachine | null = null): Effect[] {
+export function previewEffects(
+  item: Previewed & Pick<Item, 'previewPage'>,
+  there: OtherMachine | null = null,
+): Effect[] {
   if (!item.previewPage) return []
 
-  return there === null || there.canOpenFiles
-    ? [{ kind: 'open', target: item.previewPage, name: 'previews' }]
+  const open = { kind: 'open' as const, target: item.previewPage, name: 'previews' }
+  if (there === null) return [open]
+
+  return there.canOpenFiles
+    ? [{ ...open, shows: previewTargets(item) }]
     : [{ kind: 'copy', ...pathCopy(item.previewPage, 'previews', there), isCommand: false }]
 }
 

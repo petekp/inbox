@@ -18,3 +18,4 @@ Part of [the look map](../looks.md#files), beside [the mod's files](files-mod.md
 | `hooks/pane/pane-status-pr.tsx` | Mod only. A Status line's PR number, and a name's lines and buttons. |
 | `hooks/pane/pane-status-steps.tsx` | Mod only. The steps, the done fold, Also needs you and other work, with the gaps between them. |
 | `hooks/pane/pane-status-summary.tsx` | Mod only. The summary, Tell the agent to continue, and the note of what changed. |
+| `hooks/pane/pane-status-decided.tsx` | Mod only. The line that counts the choices the agent made alone, and while it is open each choice with its reason and its reply. |

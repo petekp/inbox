@@ -64,7 +64,7 @@ type InboxRenderHost = DrawnFields & {
   steps: PaneSteps
   sight: PaneSight
   look: LookReports
-  scopes: Pick<ScopeController, 'putAway'>
+  scopes: Pick<ScopeController, 'putAway' | 'results'>
   reducedMotion: ReducedMotion
   scroll: ListScroll | null
   /** Whether the open text field went while the person typed in it. */
@@ -131,6 +131,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     projects,
     isCursorElsewhere: runRows !== null && runRows.selectedKey !== null,
     named: pages.named,
+    results: host.scopes.results,
     paneWidth: host.paneWidth,
     listHeight: next.listHeight,
   }

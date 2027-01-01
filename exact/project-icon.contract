@@ -1,0 +1,22 @@
+use ProjectLine from "./model.contract"
+use PictureHere from "./points-model.contract"
+use projectIcon, projectIconRadius from "./motion.contract"
+
+// A project's picture, or its letter where it has none. The place stays empty until one of them is known.
+component ProjectIcon
+  props
+    project: ProjectLine
+    pictures: PictureHere[]
+  derive here = pictures.filter(p => p.key == project.icon)
+  derive source = match first(here) { case some(p) => p.src, case none => "" }
+  state failedSource = ""
+  derive isDrawable = source != "" and source != failedSource
+  derive showsLetter = project.letter != "" and (project.icon == "" or (here.length > 0 and not isDrawable))
+  action failed(reason: string)
+    failedSource = source
+  view
+    column width=projectIcon() height=projectIcon() flex-shrink=0 border-radius=projectIconRadius() overflow="hidden" align-items="center" justify-content="center" title=project.name opacity=(project.isUnread ? 0.45 : 1) background-color=(showsLetter ? "surface.soft" : "transparent") aria-hidden=true testId=`icon-${project.id}`
+      if isDrawable
+        image source error=failed aria-hidden=true width="100%" height="100%" object-fit="cover"
+      else if showsLetter
+        text project.letter font-size=12 font-weight=600 line-height="20px" color="ink.muted"

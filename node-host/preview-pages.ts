@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto'
 import { open, readdir, readFile, rename, stat } from 'node:fs/promises'
 
 import type { ClientId } from '../core/domain/client-features'
-import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { copyPointPictures, pictureFailure, syncPointPictures } from '../core/runtime/point-pictures'
+import { copyPictures, pictureFailure, syncPointPictures } from '../core/runtime/point-pictures'
 import type { PictureFiles } from '../core/runtime/point-pictures'
 import { previewFailure, previewPlace, writePreviewPages } from '../core/runtime/preview-pages'
 import type { PreviewPages } from '../core/runtime/preview-pages'
@@ -64,6 +63,6 @@ export function nodePreviewPages(
       )
       await syncPointPictures(files, place, s, Date.now()).catch((error: unknown) => log(pictureFailure(error)))
     },
-    copyPictures: (place, raw) => copyPointPictures(files, place, raw, TOOL_FIELDS.record, Date.now(), log),
+    copyPictures: (place, paths) => copyPictures(files, place, paths, Date.now(), log),
   }
 }

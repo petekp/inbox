@@ -852,3 +852,30 @@ input.scrub {
     padding-inline: 3px;
   }
 }
+
+#stage[data-tool='desktop'] {
+  display: flex;
+  padding: 12px;
+}
+.desktopPane {
+  margin: auto;
+}
+.desktopPixels {
+  isolation: isolate;
+  position: relative;
+}
+.desktopPixels img {
+  display: block;
+  image-rendering: pixelated;
+}
+.desktopPixels img + img {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: difference;
+}
+#bar [role='status'] {
+  font-size: 11px;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

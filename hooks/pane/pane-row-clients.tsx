@@ -1,6 +1,6 @@
 import { inPaneUnits, isClientNew, PANE_PAD_PER_CLIENT_PAD, roundedFill, withCopy } from './client-copy'
 import { desktopTextPt } from './desktop-metrics'
-import { foldTree, type FoldProps } from './fold-client'
+import { foldText, foldTree, type FoldProps } from './fold-client'
 import { noteShown } from './held-clients'
 import { linksTree, type LinksProps } from './links-client'
 import type { PaneClient } from './pane-context'
@@ -53,7 +53,7 @@ export function foldClient(
   const { Box, Text } = elements
   const props: FoldProps = {
     ...line,
-    labelCells: desktopTextPt(`${line.label}\u00a0${line.chevron}`) / DESKTOP_CELL_PT,
+    labelCells: desktopTextPt(foldText(line.label, line.chevron)) / DESKTOP_CELL_PT,
     pad: DESKTOP_PILL_PAD_CELLS,
     fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
     frameInsetCells: DESKTOP_FRAME_BORDER_CELLS + FRAME_INSET_PT / DESKTOP_CELL_PT,

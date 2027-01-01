@@ -109,18 +109,45 @@ function isStatusStop(value: unknown): boolean {
     ['isSent', 'disabled', 'isFailure'].every(key => typeof value[key] === 'boolean')
   )
 }
+function isStatusResult(value: unknown): boolean {
+  return (
+    record(value) &&
+    strings(value, [
+      'id',
+      'version',
+      'picture',
+      'hostKey',
+      'hostLabel',
+      'note',
+      'key',
+      'label',
+      'viewerFile',
+      'viewerName',
+      'pendingText',
+    ]) &&
+    ['wide', 'tall', 'boxWide', 'boxTall'].every(key => typeof value[key] === 'number') &&
+    ['isHostOut', 'isFailure', 'opensFile'].every(key => typeof value[key] === 'boolean')
+  )
+}
 function isStatusSince(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['title', 'fold', 'later', 'decidedLabel', 'replyHint']) &&
+    strings(value, ['title', 'fold', 'later']) &&
     ['isOpen', 'isEmpty'].every(key => typeof value[key] === 'boolean') &&
-    list(value.sentences, x => record(x) && strings(x, ['id', 'mark', 'color', 'text'])) &&
+    list(value.sentences, x => record(x) && strings(x, ['id', 'mark', 'color', 'text']))
+  )
+}
+function isDecidedLine(value: unknown): boolean {
+  return (
+    record(value) &&
+    strings(value, ['id', 'fold', 'text', 'replyHint']) &&
+    typeof value.isOpen === 'boolean' &&
     list(
-      value.decided,
+      value.choices,
       choice =>
         record(choice) &&
-        strings(choice, ['id', 'text', 'why', 'key', 'takeBackKey', 'label', 'note']) &&
-        ['disabled', 'isFailure'].every(k => typeof choice[k] === 'boolean'),
+        strings(choice, ['id', 'fold', 'text', 'why', 'key', 'takeBackKey', 'label', 'command', 'note']) &&
+        ['isOpen', 'disabled', 'isFailure'].every(k => typeof choice[k] === 'boolean'),
     )
   )
 }
@@ -214,6 +241,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'statusTitle',
       'statusDetail',
       'asksEmptyTitle',
+      'asksEmptyTitleEnd',
       'asksEmptyHint',
       'findsEmptyTitle',
       'findsEmptyHint',
@@ -299,13 +327,16 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     list(value.statusSegments, s => record(s) && strings(s, ['id', 'state', 'color'])) &&
     isStatusStop(value.statusStop) &&
     isStatusSince(value.statusSince) &&
+    isDecidedLine(value.statusDecided) &&
+    list(value.statusResult, isStatusResult) &&
     list(value.statusNotes, note => record(note) && strings(note, ['kind', 'text'])) &&
     list(
       value.projects,
       project =>
         record(project) &&
-        strings(project, ['id', 'name', 'label', 'words', 'mark', 'markColor', 'opens']) &&
-        typeof project.isOver === 'boolean' &&
+        strings(project, ['id', 'name', 'label', 'letter', 'icon', 'opens']) &&
+        list(project.words, isSpan) &&
+        typeof project.isUnread === 'boolean' &&
         list(project.rows, isRow),
     ) &&
     isPoints(value.points) &&

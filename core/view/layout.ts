@@ -101,6 +101,21 @@ export const SECTION_GAP_PT = 6 * SPACE_UNIT
 /** The space between the panel's edges and its content. */
 export const EDGE_PT = 4 * SPACE_UNIT
 
+/** The tallest a met goal's picture draws. A taller one narrows, so it keeps its shape. */
+export const RESULT_PICTURE_MAX_HEIGHT_PT = 80 * SPACE_UNIT
+
+/** The corner of a met goal's picture. */
+export const RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT
+
+/** From the picture's right and bottom edges to the button on its corner. */
+export const RESULT_BUTTON_INSET_PT = CONTROL_GAP_PT
+
+/** The ring of the page's own color around that button, which parts a pale button from a pale picture. */
+export const RESULT_BUTTON_RING_PT = SPACE_UNIT / 2
+
+/** The least box a small picture stands in, so the button on its corner stays inside, as "Open System Settings again". */
+export const RESULT_BOX_MIN_PT = { width: 54 * SPACE_UNIT, height: 11 * SPACE_UNIT }
+
 /** The widest an empty tab's text and controls draw, centred. The terminal and omp draw it in their own columns. */
 export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 
@@ -269,8 +284,13 @@ export const EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT } as const
 /** One step of the bar beside a goal on All, with the space after it. */
 export const SMALL_SEGMENT_PT = 4 * SPACE_UNIT
 
-/** The most of its line a project's name takes on an empty tab, while what waits in the project follows it. */
-export const LEAD_NAME_SHARE = 0.5
+/** The text of an empty tab: its weight, how many times the body text's size it is, and its line, also as a share of its size. */
+export const EMPTY_TITLE = { weight: 500, scale: 1.38, linePt: 7 * SPACE_UNIT, lineShare: 1.4 } as const
+
+/** A project's icon on an empty tab, how round its corners are, and where the project's text starts after it. */
+export const PROJECT_ICON_PT = LINE_PT
+export const PROJECT_ICON_RADIUS_PT = Math.round(PROJECT_ICON_PT * 0.24)
+export const PROJECT_TEXT_PT = PROJECT_ICON_PT + ITEM_GAP_PT
 
 /** Between the name of a project or session on one line and what it does now. */
 export const NAME_TO_TEXT_PT = 2 * SPACE_UNIT

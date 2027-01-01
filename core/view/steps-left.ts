@@ -26,9 +26,11 @@ import type { StepOwner } from './steps-owner'
 import { otherPrs, otherWork, STEP_FOLD_IDS } from './steps-other'
 import type { OtherPrs, StepsFold, StepsPart } from './steps-other'
 import { textBesidePrs } from './step-text'
+import { decidedLine } from './decided-line'
+import type { DecidedLine } from './decided-line'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
-import { noteSubject } from './note-choices'
+import { shownAbsence } from './shown-absence'
 import type { NoteHolds } from './shown-absence'
 import { stepsSummary, stoppedOf } from './steps-summary'
 import type { StepsStop } from './steps-summary'
@@ -71,11 +73,18 @@ export type LooseAskRow = {
 
 /** What the Status tab shows: what is left of the goal, whom each step waits on, and what needs the person. */
 export type StepsPage = {
+  /**
+   * Where the page's headings under the goal's own start: at the `text` column, as the goal's name does, while the
+   * goal's heading hangs a mark before it, else at the `mark` column. The note and the summary start there too.
+   */
+  headingsAt: 'mark' | 'text'
   goal: { text: string; isMet: boolean; was: string | null; bar: GoalBar | null } | null
   /** The lines under the bar, as one paragraph that code writes from saved facts. Null when the page shows it all. */
   summary: string | null
   /** Set while the agent's work stopped before it finished. */
   stop: StepsStop | null
+  /** Under the lines above, and the page's first line with no goal. Null while no choice stands. */
+  decided: DecidedLine | null
   note: StepsNote | null
   steps: StepRow[]
   /** The fold of finished steps, "3 done". Null with none, and on a met goal, whose bar shows them all done. */
@@ -314,7 +323,8 @@ export function stepsPage(
   const work = workOf({ o, items, now, targets, isTurnRunning })
   const { lastActions, sent } = s
   const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, Object.keys(holds.replies)) }
-  const note = saved && stepsNote(saved, noteSubject(s, now, holds), now, replies)
+  const decided = decidedLine(s, now, holds, replies)
+  const note = saved && stepsNote(saved, shownAbsence(s, now, holds), now)
   const milestoneOf = (row: MilestoneRow) => o.milestones.find(m => m.id === row.id)
   const all = goal?.milestones ?? []
   const openSteps = isGoalOpen
@@ -393,6 +403,7 @@ export function stepsPage(
   ]
 
   return withStatesOnce({
+    headingsAt: goal?.mark ? 'text' : 'mark',
     goal: goal && { text: goal.text, isMet: goal.isMet, was: goal.was, bar: goalBar(barRows, goal.isMet) },
     summary: stepsSummary({
       s,
@@ -414,6 +425,7 @@ export function stepsPage(
       openDialog: sync.openDialog,
     }),
     stop,
+    decided,
     note,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
@@ -427,11 +439,14 @@ export function stepsPage(
   })
 }
 
+/** The parts after the steps, and where their headings start. */
+export type StepsParts = Pick<StepsPage, 'headingsAt' | 'needsYou' | 'notIn' | 'other'>
+
 const NO_TURN: StepsSync = { turn: { is: 'fresh' }, openDialog: null }
 
 /** What the sessions a coordinator runs hold, for its page while its own Status can't be read. */
-export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'notIn' | 'other'> {
-  const { needsYou, notIn, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
+export function teamParts(team: StepsTeam): StepsParts {
+  const { headingsAt, needsYou, notIn, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
 
-  return { needsYou, notIn, other }
+  return { headingsAt, needsYou, notIn, other }
 }

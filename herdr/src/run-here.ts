@@ -1,11 +1,13 @@
 import type { Run } from '../../core/domain/gh'
 import { copyFileText } from '../../core/domain/file-text'
-import { openTarget } from '../../core/domain/open-targets'
+import { NOTHING_ANSWERS } from '../../core/domain/goal-result'
+import { ANSWER_ARGV, isAnswered, openTarget } from '../../core/domain/open-targets'
 import { isLoopbackLink } from '../../core/domain/other-machine'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
 import type { RanPart } from '../../core/remote/herdr-press-file'
 import { isAbsolutePathOn } from '../../core/domain/local-paths'
+import type { Fetched, Wanted } from './fetched-files'
 
 /** An open or a copy, the effects the look can run itself. */
 export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' | 'copy-file' }>
@@ -41,16 +43,15 @@ export function isRunHere(
   )
 }
 
-/**
- * Whether only the session's machine can open `target`: a path, or a loopback link. The shared plan copies these for a
- * session on another machine, so none reaches here from a step. Refusing one keeps a file of the same name here from
- * opening in its place.
- */
-const isOnlyThere = (target: string) => !/^https?:\/\//i.test(target) || isLoopbackLink(target)
+/** Whether any computer can open the link `target`. */
+const isPublicLink = (target: string) => /^https?:\/\//i.test(target) && !isLoopbackLink(target)
+
+const isAnyLink = (target: string) => /^[a-z][a-z0-9+.-]+:/i.test(target)
 
 /**
  * What the look runs effects with: Herdr's programs, here and on the machine the session's host runs on, the home
- * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer.
+ * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer. `fetch` brings
+ * a file from that machine, or says why not. `stillRunning` hears how long the next step of a fetch may take.
  */
 export type HereIo = {
   machine: string | null
@@ -58,8 +59,19 @@ export type HereIo = {
   runThere: Run
   home: string
   projectFolder: string | null
+  fetch: (wanted: Pick<Wanted, 'path' | 'shows' | 'stillRunning'>) => Promise<Fetched>
   copy: (text: string) => void
+  stillRunning?: (withinMs: number) => void
 }
+
+/** What runs the opens and copies of a press the look does itself, from the result its row reads meanwhile. */
+export type RunHere = (
+  effects: readonly HereEffect[],
+  pending: LocalResult,
+  stillRunning: HereIo['stillRunning'] & {},
+) => Promise<LocalResult>
+
+const ANSWER_TIMEOUT_MS = 5_000
 
 /** Runs one open or copy, and gives why it could not, or null. */
 async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
@@ -69,9 +81,19 @@ async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
   }
   if (e.kind === 'copy') return copy(e.text)
   if (e.kind === 'copy-file') return copyFileText(io.runThere, e.path, io.projectFolder, copy)
-  const isElsewhere = io.machine !== null && isOnlyThere(e.target)
+  const isElsewhere = io.machine !== null && !isPublicLink(e.target)
+  if (isElsewhere) {
+    // The shared plan copies a link only that machine can open, so one comes here only from a mistake.
+    if (isAnyLink(e.target)) return `it is on ${io.machine}`
+    const stillRunning = io.stillRunning ?? (() => undefined)
+    const fetched = await io.fetch({ path: e.target, shows: e.shows ?? [], stillRunning })
+    return 'why' in fetched ? fetched.why : openTarget(io.run, fetched.path, '/', io.home)
+  }
+  const answer =
+    e.needsServer === true ? await io.run(ANSWER_ARGV(e.target), { cwd: '/', timeoutMs: ANSWER_TIMEOUT_MS }) : null
+  const isSilent = answer !== null && !isAnswered(answer.code, answer.stdout)
 
-  return isElsewhere ? `it is on ${io.machine}` : openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
+  return isSilent ? NOTHING_ANSWERS : openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
 }
 
 /**
@@ -89,6 +111,17 @@ export async function runHere(effects: readonly HereEffect[], pending: LocalResu
 
   return { ...pending, state: 'done', parts }
 }
+
+/** `pending` ended as failed for `error`. */
+export const failedResult = (pending: LocalResult, error: string): LocalResult => ({
+  ...pending,
+  state: 'failed',
+  parts: pending.parts.slice(0, 1).map(p => ({ ...p, error })),
+})
+
+/** `pending` ended as failed, since its opens and copies still ran at `until`. */
+export const unfinished = (pending: LocalResult, until: number): LocalResult =>
+  failedResult(pending, `it did not finish within ${Math.round((until - pending.at) / 1000)} seconds`)
 
 /** The first reason a finished result gives, which the press file carries for the host, or null when all ran. */
 export const firstError = (r: LocalResult): string | null => r.parts.find(p => p.error !== null)?.error ?? null

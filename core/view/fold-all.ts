@@ -2,6 +2,7 @@ import { listWaits } from './action-plan'
 import { needsYouRows } from './needs-you'
 import { openPrViews } from './pr-views'
 import { prRowWaits } from './pr-rows'
+import { isDecidedFold, withDecidedFoldedAll } from './decided-line'
 import type { SessionView } from './session-view'
 import { stepsFolds } from './steps-rows'
 import type { ShownTab } from './tabs'
@@ -29,12 +30,10 @@ type FoldAllChange = {
 }
 
 const statusFoldsOf = ({ steps }: SessionView): Omit<TabFolds, 'rows'> => {
-  const { note } = steps
+  const turned = [steps.decided, steps.note].filter(fold => fold !== null)
+  const idsOf = (isOpenAtFirst: boolean) => turned.filter(f => f.isOpenAtFirst === isOpenAtFirst).map(f => f.foldId)
 
-  return {
-    statusFolds: [...(note && !note.isOpenAtFirst ? [note.foldId] : []), ...stepsFolds(steps).map(f => f.id)],
-    openAtFirst: note?.isOpenAtFirst ? [note.foldId] : [],
-  }
+  return { statusFolds: [...idsOf(false), ...stepsFolds(steps).map(f => f.id)], openAtFirst: idsOf(true) }
 }
 
 /** The folds `tab` draws in `view`. A row that has settled draws no collapse, so it is left out. */
@@ -84,16 +83,19 @@ export function isFoldAllOpening(isAnyOpen: boolean, isOpening: boolean | null):
 
 /**
  * What it takes to open every fold of the tab, or fold every one. The lists keep the folds of other tabs as they were,
- * and `collapses` holds only the rows whose state changes.
+ * and `collapses` holds only the rows whose state changes. The choices under the line that counts them fold with it, and
+ * stay as they are when it opens.
  */
 export function foldAll(folds: TabFolds, state: FoldState, isOpening: boolean | null): FoldAllChange {
   const opening = isFoldAllOpening(isAnyFoldOpen(folds, state), isOpening)
   const pressed = opening ? folds.statusFolds : (folds.openAtFirst ?? [])
   const unpressed = opening ? (folds.openAtFirst ?? []) : folds.statusFolds
   const kept = state.statusUnfolded.filter(id => !unpressed.includes(id))
+  const statusUnfolded = [...kept, ...pressed.filter(id => !kept.includes(id))]
+  const hasChoices = [...pressed, ...unpressed].some(isDecidedFold)
 
   return {
-    statusUnfolded: [...kept, ...pressed.filter(id => !kept.includes(id))],
+    statusUnfolded: hasChoices ? withDecidedFoldedAll(statusUnfolded, opening) : statusUnfolded,
     collapses: folds.rows.flatMap(id =>
       state.collapsed.includes(id) === opening ? [{ id, isCollapsed: !opening }] : [],
     ),

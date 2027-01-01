@@ -8,6 +8,7 @@ import { PUBLISH_LIMIT_BYTES } from '../../core/remote/publish-limit'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { NEW_SESSION_GRACE_MS } from '../bridge/federation'
+import { noteLastRead } from '../bridge/last-read'
 import { federatedScopedView } from '../bridge/opened-fleet'
 import { localCatalogId } from '../bridge/local-sessions'
 import { MissingInbox, readInbox, UnreadableInbox } from '../bridge/read-inbox'
@@ -111,7 +112,42 @@ test('All names each unreadable, unavailable, and unsupported cause with its tru
   expect(naming('Unsupported host')).toHaveLength(1)
   expect(naming('Unsupported host')[0]).toContain('remote host needs its own Inbox connection')
   expect(notices.filter(n => n.includes("Can't reach"))).toEqual(naming('buildbox'))
-  expect(all.asksEmptyTitle).not.toBe('Nothing needed')
+  expect(all.asksEmptyTitle).not.toBe('All caught up')
+})
+
+test('All warns about a session it cannot read only when an ask or a PR may wait there', async () => {
+  const bannersOf = async (...sessions: ReturnType<typeof listed>[]) => {
+    const all = await federatedScopedView({
+      ...{ scopeId: SCOPE_ALL_ID, mode: 'mobile', herdrEntries: new Map(sessions) },
+      ...{ metaById: new Map(), terminals: [], now: 20_000 },
+    })
+    expect(all.asksEmptyTitle).not.toBe('All caught up')
+    return all.banners.map(b => `${b.title} ${b.body}`)
+  }
+  const lastRead = async (asks: number, prs: number, ...[, { binding }]: ReturnType<typeof listed>) =>
+    noteLastRead(binding, { asks, prs }, null)
+  const quietAway = listed('Quiet away', 'disconnected', { machine: 'attic' })
+  const quietLost = listed('Quiet lost', 'unavailable', { missing: true, hadReadable: true })
+  const asksAway = listed('Asks away', 'disconnected', { machine: 'buildbox' })
+  const hasPr = listed('Has a PR', 'disconnected')
+  const wroteSince = listed('Wrote since', 'unavailable', { unreadable: { cause: 'newer', why: 'format 99' } })
+  await lastRead(0, 0, ...quietAway)
+  await lastRead(0, 0, ...quietLost)
+  await lastRead(0, 0, ...wroteSince)
+  await lastRead(1, 0, ...asksAway)
+  await lastRead(0, 1, ...hasPr)
+
+  expect(await bannersOf(quietAway, quietLost)).toEqual([])
+
+  const [ask, ...others] = await bannersOf(quietAway, asksAway)
+  expect(others).toEqual([])
+  expect(ask).toContain("Can't reach buildbox.")
+  expect(ask).toContain('"Asks away"')
+  expect(ask).not.toMatch(/attic|Quiet/)
+
+  expect(await bannersOf(hasPr)).toHaveLength(1)
+  expect(await bannersOf(listed('Never read', 'disconnected'))).toHaveLength(1)
+  expect(await bannersOf(wroteSince)).toHaveLength(1)
 })
 
 test('All keeps new unwritten sessions quiet as reading while flagging stale, previously-read, and mismatched missing files', async () => {
@@ -166,7 +202,7 @@ test('All keeps new unwritten sessions quiet as reading while flagging stale, pr
   expect(notices[0]).toContain('Stale missing')
   expect(notices[0]).toContain('Vanished file')
   expect(notices[0]).toContain('Wrong home')
-  expect(staleOrBroken.asksEmptyTitle).not.toBe('Nothing needed')
+  expect(staleOrBroken.asksEmptyTitle).not.toBe('All caught up')
   expect(staleOrBroken.statusDetail).toContain('3 sessions')
 })
 

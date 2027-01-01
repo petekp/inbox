@@ -99,18 +99,15 @@ test('finished work the person does not have yet is listed once, with what must 
   expect(stepsOf(sessionOf(o)).notIn).toBeNull()
 })
 
-test('the note gives each choice the agent made alone in the absence with its reason, also when nothing else changed', () => {
+test('choices the agent made alone in an absence draw no note when nothing else changed', () => {
   const decided = [
     { at: LEFT - 1000, what: 'Icons stay flat', why: '' },
     { at: LEFT + 1000, what: 'Photo import is out', why: 'It still crashed.' },
     { at: LEFT + 2000, what: 'Help comes later', why: '' },
   ]
   const o = statusOf(START)
-  const { note } = stepsOf(sessionOf({ ...o, decided, decidedSeenAt: LEFT - 500 }, o))
+  const { note, decided: line } = stepsOf(sessionOf({ ...o, decided, decidedSeenAt: LEFT - 500 }, o))
 
-  expect(note?.sentences).toEqual([])
-  expect(note?.decided).toEqual([
-    expect.objectContaining({ text: 'Help comes later.', why: null }),
-    expect.objectContaining({ text: 'Photo import is out.', why: 'It still crashed.' }),
-  ])
+  expect(note).toBeNull()
+  expect(line?.choices.map(c => c.text)).toEqual(['Help comes later', 'Photo import is out'])
 })

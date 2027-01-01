@@ -114,14 +114,14 @@ function stalledName(
   ]
 }
 
-/** A sentence in the note about the person's absence, after its mark. */
-export function sentenceLines({ mark, tone, text }: NoteSentence, d: Draw): string[] {
+/** A sentence in the note about the person's absence, after its mark at column `at`. */
+export function sentenceLines({ mark, tone, text }: NoteSentence, d: Draw, at: number): string[] {
   const { width, now, style: s } = d
-  const [first = '', ...rest] = wrapText(text, pageRoom(PAGE_MARK_AT, width))
+  const [first = '', ...rest] = wrapText(text, pageRoom(at, width))
 
   return [
-    `${' '.repeat(PAGE_MARK_AT)}${paintMark({ mark, tone, isRunning: false }, now, s)} ${first}`,
-    ...rest.map(l => ' '.repeat(PAGE_TEXT_AT) + l),
+    `${' '.repeat(at)}${paintMark({ mark, tone, isRunning: false }, now, s)} ${first}`,
+    ...rest.map(l => ' '.repeat(at + PAGE_TEXT_AT - PAGE_MARK_AT) + l),
   ]
 }
 
@@ -154,7 +154,7 @@ export function pageRuleCells(width: number, textAt = PAGE_TEXT_AT): number {
 }
 
 /**
- * A section's heading, such as Goal or "Also needs you": its name at `at`, the mark column, then a solid rule.
+ * A section's heading, such as Goal or "Also needs you": its name at column `at`, then a solid rule.
  * With no text, the rule alone.
  */
 export function partHeading(text: string | null, width: number, s: Style, at = PAGE_MARK_AT, isTitle = false): string {

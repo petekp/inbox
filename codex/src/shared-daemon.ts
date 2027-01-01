@@ -1,24 +1,10 @@
 import type { Run } from '../../core/domain/gh'
 import { isSharedDaemon } from '../../core/remote/codex-daemon'
-
-const PS_TIMEOUT_MS = 5000
-
-const INIT_PID = 1
-
-/** How many parent processes to look through. A hook or server runs a few levels under Codex's app server. */
-const MAX_ANCESTORS = 6
+import { commandsAbove } from './ancestor-commands'
 
 /** Whether `pid` runs under the shared daemon, whichever process started it. */
 export async function isUnderSharedDaemon(pid: number, run: Run): Promise<boolean> {
-  let current = pid
-  for (let level = 0; level < MAX_ANCESTORS && current > INIT_PID; level++) {
-    const r = await run(['ps', '-o', 'ppid=,command=', '-p', String(current)], { cwd: '/', timeoutMs: PS_TIMEOUT_MS })
-    const match = r.code === 0 ? /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim()) : null
-    if (!match) return false
-    const [, parent, command] = match
-    if (isSharedDaemon(command ?? '')) return true
-    current = Number(parent)
-  }
+  for await (const command of commandsAbove(run, pid)) if (isSharedDaemon(command)) return true
 
   return false
 }

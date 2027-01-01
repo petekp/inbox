@@ -1,3 +1,4 @@
+import { isDecidedFold } from '../../core/view/decided-line'
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import { foldMove } from './tab-motion'
 import { tabState } from './tab-state'
@@ -7,11 +8,13 @@ import { dispatch } from './tab-ui'
 export const foldMotion = (id: string) => `status-${id}`
 
 /**
- * The motion keys of the open folds' lists. The note on what changed is left out: its text is a line of its own, which
- * `stepStatus` steps.
+ * The motion keys of the open folds' lists. The note on what changed and the line of choices are left out: what they
+ * open to are lines of their own, which `stepStatus` steps.
  */
 const openLists = (ui: UiState) =>
-  new Set(ui.statusUnfolded.filter(id => id !== tabState.view?.steps.note?.foldId).map(foldMotion))
+  new Set(
+    ui.statusUnfolded.filter(id => id !== tabState.view?.steps.note?.foldId && !isDecidedFold(id)).map(foldMotion),
+  )
 
 /** Sends `events` to the controller, and moves the list of each fold they opened or shut as it draws. */
 function sendFolds(events: UiEvent[]) {

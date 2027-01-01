@@ -9,6 +9,7 @@ import { remoteRowDigest, remoteRowDigests } from '../../core/remote/remote-comm
 import { emptyTab } from '../../core/view/empty-tab'
 import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import { withDialogRow, type OpenDialog } from '../../core/view/dialog-row'
+import { GOAL_RESULT_ID } from '../../core/domain/goal-result'
 import type { OtherMachine } from '../../core/domain/other-machine'
 import { sessionDisplayName } from '../../core/domain/session-tree'
 import type { HooksTrust } from '../../core/view/hooks-trust'
@@ -16,7 +17,7 @@ import { footerError } from '../../core/view/view'
 import { projectRowGroups, reachesAgent } from './row-view'
 import type { AllowedAction, NamedFrom, ViewIdentity } from './row-view'
 import { isSentElsewhere } from '../../core/domain/named-asks'
-import { sessionView } from '../../core/view/session-view'
+import { sessionView, type SessionView } from '../../core/view/session-view'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -29,6 +30,7 @@ import { joinedPoints, NO_POINTS, pointsOf, projectPoints } from './points-view'
 import { keyedPrLines } from './pr-line-keys'
 import type { ProjectSource } from './project-list'
 import { resumePress } from './resume-press'
+import { projectResult } from './result-view'
 import { projectStatus } from './status-view'
 import { renderVersion, sessionRowsVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
@@ -37,7 +39,7 @@ import type { Result } from '../app.contract'
 /** What a page reads of the person's other sessions, each only while it draws something from it. */
 export type OtherSessions = ProjectSource & {
   /** For an open ask that reads as naming one. Null while the sessions are not read. */
-  readNamed: () => NamedFrom | null
+  readNamed: () => Promise<NamedFrom | null>
 }
 
 type ProjectionSource = {
@@ -68,6 +70,9 @@ type ProjectionSource = {
   published: Session
 }
 
+/** The session's view at a time of its own clock, with what a page holds in place. */
+export type ViewAt = (now: number, holds: Holds) => SessionView
+
 export async function projectInbox(
   binding: ViewIdentity,
   state: Session,
@@ -77,27 +82,29 @@ export async function projectInbox(
   preferences: ViewPreferences,
 ) {
   const collapsedView = collapseProjection(state, preferences, now)
-  const view = withDialogRow(
-    sessionView(
-      collapsedView.state,
-      now,
-      SETTLED_MS,
-      holds,
-      {},
-      false,
-      {
-        isReadFailed: source.isReadFailed === true,
-        isFetchingPrs: source.fetching,
-        turnReadFailedAt: source.turnReadFailedAt ?? null,
-        openDialog: source.openDialog?.kind ?? null,
-        isDemo: false,
-      },
-      source.otherMachine ?? null,
-      source.published,
-    ),
-    source.openDialog ?? null,
-    source.agent,
-  )
+  const viewAt: ViewAt = (at, held) =>
+    withDialogRow(
+      sessionView(
+        collapsedView.state,
+        at,
+        SETTLED_MS,
+        held,
+        {},
+        false,
+        {
+          isReadFailed: source.isReadFailed === true,
+          isFetchingPrs: source.fetching,
+          turnReadFailedAt: source.turnReadFailedAt ?? null,
+          openDialog: source.openDialog?.kind ?? null,
+          isDemo: false,
+        },
+        source.otherMachine ?? null,
+        source.published,
+      ),
+      source.openDialog ?? null,
+      source.agent,
+    )
+  const view = viewAt(now, holds)
   const allowed = new Map<string, AllowedAction>()
   const { items, findings, closed, closedFindings } = state.ledger
   const rowIds = new Set<string>()
@@ -105,7 +112,8 @@ export async function projectInbox(
     for (const row of list) rowIds.add(row.id)
   }
   rowIds.add('goal')
-  const decided = view.steps.note?.decided ?? []
+  rowIds.add(GOAL_RESULT_ID)
+  const decided = view.steps.decided?.choices ?? []
   for (const choice of decided) rowIds.add(choice.id)
   const versions = await remoteRowDigests(source.published, rowIds)
   const prVersion = await remoteRowDigest(source.published, 'pr:remote')
@@ -132,7 +140,7 @@ export async function projectInbox(
     collapsedView.offer,
     source.agent,
     source.isSendHeld === true,
-    namesAnother ? (source.others?.readNamed() ?? null) : null,
+    namesAnother ? ((await source.others?.readNamed()) ?? null) : null,
   )
   const { points, pointFiles } = projectPoints({
     state,
@@ -151,6 +159,7 @@ export async function projectInbox(
     view.prs.drawn.length === 0 ||
     [groups.asks, groups.findings].some(rows => rows.length === 0)
   const others = hasEmptyTab || source.others?.hasOpenRow ? source.others?.list() : null
+  const listedProjects = source.others?.isOfSession ? (others?.projects.length ?? 0) : undefined
   const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
@@ -158,7 +167,7 @@ export async function projectInbox(
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
       hasBlocker: tab === 'needsYou' && (source.waiting || isCutOff),
-      listsProjects: source.others?.isOfSession,
+      listedProjects,
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)
@@ -177,6 +186,7 @@ export async function projectInbox(
   })
   return {
     view,
+    viewAt,
     versions,
     allowed,
     pointFiles,
@@ -233,7 +243,7 @@ export async function projectInbox(
           actions: sessionActions,
         },
         source.isSendHeld === true,
-        source.others?.isOfSession,
+        listedProjects,
       ),
       projects: others?.projects ?? [],
       points: joinedPoints(others?.points ?? NO_POINTS, points),
@@ -247,6 +257,7 @@ export async function projectInbox(
         tabBadge('prs', { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }) ?? '',
 
       asksEmptyTitle: asksEmpty?.title ?? '',
+      asksEmptyTitleEnd: asksEmpty?.titleEnd ?? '',
       asksEmptyHint: asksEmpty?.hint ?? '',
       findsEmptyTitle: findsEmpty?.title ?? '',
       findsEmptyHint: findsEmpty?.hint ?? '',
@@ -266,6 +277,16 @@ export async function projectInbox(
           choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
           prKeys: prLines.keys,
           empty: statusEmpty,
+          result: projectResult({
+            state,
+            result: view.statusPage.goal?.result ?? null,
+            binding,
+            actions: sessionActions,
+            versions,
+            allowed,
+            otherMachine: source.otherMachine ?? null,
+            files: pointFiles,
+          }),
         },
       ),
       questionCount: waitingCount(view.needsYou.questions),
@@ -311,9 +332,10 @@ function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
     })),
     statusGoalKey: '',
     statusStop: { ...snapshot.statusStop, disabled: true },
-    statusSince: {
-      ...snapshot.statusSince,
-      decided: snapshot.statusSince.decided.map(choice => ({
+    statusResult: snapshot.statusResult.map(result => ({ ...result, hostKey: '' })).filter(result => result.key !== ''),
+    statusDecided: {
+      ...snapshot.statusDecided,
+      choices: snapshot.statusDecided.choices.map(choice => ({
         ...choice,
         key: '',
         takeBackKey: '',

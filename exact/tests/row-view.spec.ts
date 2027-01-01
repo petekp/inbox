@@ -1,5 +1,5 @@
 import { MAX_POINTS } from '../../core/domain/field-limits'
-import { comparisonIn } from '../bridge/comparison-page'
+import { comparisonIn } from '../../core/domain/comparison'
 import { projectBanners } from '../bridge/banner-view'
 import { renderVersion } from '../bridge/render-version'
 import { projectFolds } from '../bridge/fold-view'
@@ -123,7 +123,7 @@ test('a question lists its points under its context', async () => {
 
 test('a previews page has room for every point of a question with the most points', () => {
   const choices = Array.from({ length: MAX_POINTS }, (_, n) => ({ name: `Rule ${n + 1}`, preview: '' }))
-  const page = Buffer.from('<plaintext id="compare-data" hidden>' + JSON.stringify({ pick: '', choices }))
+  const page = '<plaintext id="compare-data" hidden>' + JSON.stringify({ pick: '', choices })
   expect(comparisonIn(page)?.choices).toHaveLength(MAX_POINTS)
 })
 

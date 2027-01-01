@@ -12,6 +12,7 @@ import { paneStatusSuggested } from './pane-status-suggested'
 import { paneStatusSummary } from './pane-status-summary'
 import { desktopButtonLines, desktopSpaceLines, exactly, stacked, stackedIn } from './pane-status-tops'
 import type { Drawn, RowTop } from './pane-status-tops'
+import { GOAL_RESULT_ID } from '../../core/domain/goal-result'
 import { GOAL_KEYS_ID, isPrLinePress, isStatusField } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import { isSuggestionId, suggestionId } from '../../core/view/suggested-goals'
@@ -98,6 +99,7 @@ export function paneStatus(
     if (press.action === 'toggle-fold') return toggleFold(press.foldId)
     if (press.action === 'resume') return resume()
     if (isPrLinePress(press)) return runPress(press, via, kind)
+    if (press.action === 'open-result') return runPress({ action: press.action, id: GOAL_RESULT_ID }, via, kind)
     return pressGoal(press, via)
   }
   const isTypingHere = typing !== null && isStatusField(typing)
@@ -120,10 +122,10 @@ export function paneStatus(
   const blocks = paneStatusBlocks(ctx)
   const statusField = paneStatusField(ctx, handlers, blocks.paragraph)
   const goalFns = paneStatusGoal(ctx, blocks, { ...keyFns, statusField })
-  const { goalBlock, setGoalBare } = goalFns
+  const { goalBlock, resultBlock, setGoalBare } = goalFns
   const suggestedBlocks = paneStatusSuggested(ctx, blocks, goalFns, keyFns)
   const summaryBlocks = paneStatusSummary(ctx, blocks, { ...keyFns, statusField })
-  const stepsList = paneStatusSteps(ctx, { ...paneStatusRow(ctx, keyFns), ...keyFns })
+  const stepsList = paneStatusSteps(ctx, { ...paneStatusRow(ctx, keyFns), ...keyFns, markInset: blocks.markInset })
   /** The padding a desktop section starts with, above its first part, in cells as written. */
   const sectionPadCells = isInline ? 0 : 1
   /** The Status page, and the first line of each step's, subject's and delegate's row, from the page's top. */
@@ -145,7 +147,7 @@ export function paneStatus(
     const list = stepsList()
     const suggested = suggestedBlocks()
     const isSuggestedAlone = page.goal === null && suggested.length > 0
-    const goalLines = isSuggestedAlone ? [] : [goalBlock(page, view.steps.goal?.bar ?? null)]
+    const goalLines = isSuggestedAlone ? [] : [goalBlock(page, view.steps.goal?.bar ?? null), ...resultBlock(page)]
     const shown = [
       { lines: suggested, padTop: sectionPadCells },
       { lines: [...goalLines, ...summaryBlocks()], padTop: sectionPadCells },

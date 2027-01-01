@@ -13,8 +13,8 @@ import { previewsLeftOutText } from '../domain/option-previews'
 import { bodyChanges, commandStepProblem, missingText, questionBody, withBody } from '../domain/question-checks'
 import { picturesLeftOutText } from '../domain/point-pictures'
 import { choicesOf } from '../domain/question-points'
-import { NO_RECORD_FILES } from '../domain/record-files'
-import type { RecordFiles } from '../domain/record-files'
+import { NO_TOOL_FILES } from '../domain/tool-files'
+import type { ToolFiles } from '../domain/tool-files'
 import {
   fieldList,
   ignoredText,
@@ -146,7 +146,7 @@ export function recordItem(
   fields: ToolFields,
   earlier: readonly AnswerDoc[] = [],
   reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
-  files: RecordFiles = NO_RECORD_FILES,
+  files: ToolFiles = NO_TOOL_FILES,
   answers: ClosedAnswers = NO_CLOSED_ANSWERS,
 ): ToolAnswer {
   const read = readRecordInput(raw, null, files.paths, fields)

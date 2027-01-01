@@ -37,7 +37,8 @@ function doesOf(k: StatusKey): Does {
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
   if (p.action === 'type-choice') return { is: 'type', rowId: p.id, text: '', hint: CHOICE_FIELD.placeholder }
   if (p.action === 'undo') return { is: 'press', press: { action: 'undo', id: p.id }, effects: [], kind: k.kind }
-  if (isPrLinePress(p)) return { is: 'nothing' }
+  const isDrawnElsewhere = isPrLinePress(p) || p.action === 'open-result'
+  if (isDrawnElsewhere) return { is: 'nothing' }
   if (p.action === 'start-goal') return { is: 'press', press: { ...p, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
 
   return { is: 'press', press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
@@ -201,7 +202,7 @@ export type StatusUi = {
   goalField: Field | null
   /** The first words of the open goal field, or null while it is shut. */
   goalDraft: Pick<Draft, 'seed'> | null
-  /** The field open on a choice of the note, or null. */
+  /** The field open on a choice the agent made alone, or null. */
   choiceField: Field | null
 }
 

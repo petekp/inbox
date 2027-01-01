@@ -111,6 +111,11 @@ export const EXACT_IOS: LookTable = {
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
     'status-away-note': { kind: 'full' },
+    'decided-line': {
+      kind: 'different',
+      reason:
+        'The system cuts a choice too long for one line with its ellipsis, which can fall inside a word, and a pointer at rest on the choices does not keep them in place.',
+    },
     'status-away-call': { kind: 'host' },
     'status-lost-turn': { kind: 'host' },
     'seen-on-screen': { kind: 'full' },
@@ -148,6 +153,10 @@ export const EXACT_IOS: LookTable = {
     'project-list': { kind: 'full' },
     'named-session': { kind: 'full' },
     'question-points': { kind: 'full' },
+    'goal-result': {
+      kind: 'different',
+      reason: 'A page on the session\'s computer opens as its picture, and the button reads "Open picture".',
+    },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
     'suggested-goals': {

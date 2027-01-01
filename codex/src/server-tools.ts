@@ -4,6 +4,7 @@ import {
   HOLDS_SCHEMA_PROPERTIES,
   holdsOf,
   MCP_TAB_ICONS,
+  RESULT_PICTURE_TOOL,
   shownRowsOf,
   shownTabOf,
   TAB_ADDRESS,
@@ -63,6 +64,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: {} },
     _meta: APP_ONLY,
   },
+  RESULT_PICTURE_TOOL,
 ]
 
 const LISTED_FIELDS = Symbol.for('inbox.listedToolFields')

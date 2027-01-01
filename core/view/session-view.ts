@@ -31,6 +31,8 @@ import { stepsPage } from './steps-left'
 import type { StepsHolds, StepsPage } from './steps-left'
 import { hasRunningStep } from './steps-rows'
 import type { StepsTeam } from './steps-team'
+import { goalResultView } from './goal-result-view'
+import { GOAL_RESULT_ID } from '../domain/goal-result'
 import { linkTargetsOf } from './link-targets'
 import type { InboxView } from './view'
 import type { StatusPage } from './status-page'
@@ -100,6 +102,8 @@ const STORED_KEYS: ReadonlySet<string> = new Set([
   'item',
   'finding',
   'option',
+  'effects',
+  'picture',
 ])
 
 /** A view whose text can still hold terminal controls, which `drawableView` takes out before a look draws it. */
@@ -182,8 +186,16 @@ export function undrawableView(
   const sendingAnswers = Object.values(lastActions).some(last => last.points || last.earlierSends) ? underWay : []
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now)
   const steps = stepsPage(s, now, linkTargets, sync, null, holds)
-  const choiceIds = steps.note?.decided.map(d => d.id) ?? []
-  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, ...choiceIds, 'session']
+  const choiceIds = steps.decided?.choices.map(c => c.id) ?? []
+  const page = statusPage(s, now, sync.turn, linkTargets)
+  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine)
+  const rowIds = [
+    ...allRows(inbox).map(r => r.id),
+    GOAL_KEYS_ID,
+    ...(result ? [GOAL_RESULT_ID] : []),
+    ...choiceIds,
+    'session',
+  ]
   const undrawable: SessionView = {
     ...(sendingReplies.length > 0 && { sendingReplies }),
     ...(sendingAnswers.length > 0 && { sendingAnswers }),
@@ -191,7 +203,7 @@ export function undrawableView(
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, linkTargets),
+    statusPage: { ...page, goal: page.goal && { ...page.goal, result } },
     steps,
     sync,
     drawnVersions: drawnVersions(

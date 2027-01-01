@@ -43,20 +43,40 @@ type Found = { path: string; kind: (typeof KINDS)[number] }
 const KINDS = ['file', 'program', 'own-app', 'folder'] as const
 
 /**
- * The commands that open what a path leads to. A file of a type in `SHOWN_TYPES` opens in the app macOS
- * assigns it, and `fallback` opens one with no assigned app in the default text editor. A script and a file with no type
- * open in that editor. A folder and any other file is shown in Finder.
+ * Where what a path leads to opens. A file of a type in `SHOWN_TYPES` opens in the app macOS assigns it. A script and a
+ * file with no type open in the default text editor. A folder, a program and any other file is shown in Finder.
  */
-function openCommands({ path, kind }: Found): { argv: string[]; fallback: string[] | null } {
-  const inFinder = { argv: ['open', '-R', path], fallback: null }
-  const inEditor = ['open', '-t', path]
-  if (kind !== 'file') return inFinder
+function openerOf({ path, kind }: Found): 'app' | 'editor' | 'finder' {
+  if (kind !== 'file') return 'finder'
   const type = typeOf(path)
-  if (type !== null && SHOWN_TYPES.has(type)) return { argv: ['open', path], fallback: inEditor }
+  if (type !== null && SHOWN_TYPES.has(type)) return 'app'
   const isHiddenFile = baseName(path).startsWith('.')
 
-  return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? { argv: inEditor, fallback: null } : inFinder
+  return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? 'editor' : 'finder'
 }
+
+/** The command that opens what a path leads to, and `fallback` for a file whose type has no assigned app. */
+function openCommands(found: Found): { argv: string[]; fallback: string[] | null } {
+  const inEditor = ['open', '-t', found.path]
+  const opener = openerOf(found)
+  if (opener === 'app') return { argv: ['open', found.path], fallback: inEditor }
+
+  return { argv: opener === 'editor' ? inEditor : ['open', '-R', found.path], fallback: null }
+}
+
+/** The types that install, start or set up something when they open. */
+const PROGRAM_TYPES = types(`
+  app action workflow command tool terminal dmg iso pkg mpkg scpt scptd applescript jar jnlp exe msi com scr deb rpm apk ipa
+  appimage run mobileconfig provisionprofile shortcut kext prefpane saver plugin qlgenerator osax definition caction wflow
+  webloc inetloc fileloc vncloc afploc ftploc mailloc newsloc atloc webbookmark url desktop
+  img cdr toast udif sparseimage sparsebundle mcpb dxt safariextz class pyc dylib
+`)
+
+/** Whether a file of this name is a program, or starts one when it opens, whatever its mode says. */
+export const isProgramType = (path: string): boolean => PROGRAM_TYPES.has(typeOf(path.replace(/[\s.]+$/, '')) ?? '')
+
+/** Whether `openTarget` only shows a plain file of this name in Finder. */
+export const isShownInFinderByType = (path: string): boolean => openerOf({ path, kind: 'file' }) === 'finder'
 
 const GONE_CODE = 3
 
@@ -86,6 +106,35 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 `
 
 const OPEN_TIMEOUT_MS = 10_000
+const ANSWER_SECONDS = 2
+/** The code `curl` ends with when it could not connect. A page that only takes long has a server. */
+const NO_CONNECTION_CODE = 7
+/** What a proxy on this computer answers for a server behind it that stopped. */
+const STOPPED_BEHIND_PROXY = new Set(['502', '503', '504'])
+
+/**
+ * What asks the page at `url` for its head and prints the HTTP status, for `isAnswered`. It uses no proxy set for the
+ * shell, takes a certificate the server signed itself and, with `-q` first, reads no `~/.curlrc`.
+ */
+export const ANSWER_ARGV = (url: string): string[] => [
+  'curl',
+  ...['-q', '-s', '-k', '-g', '-I', '-o', '/dev/null', '-w', '%{http_code}', '--noproxy', '*'],
+  ...['--connect-timeout', `${ANSWER_SECONDS}`, '--max-time', `${ANSWER_SECONDS}`, url],
+]
+
+/** Whether a server answers, from how `ANSWER_ARGV` ended and what it printed. One it cannot tell of counts as answering. */
+export const isAnswered = (code: number, printed: string): boolean =>
+  code !== NO_CONNECTION_CODE && !STOPPED_BEHIND_PROXY.has(printed.trim())
+
+const look = (run: Run, path: string) => run(['sh', '-c', FIND, 'sh', path], { cwd: '/', timeoutMs: OPEN_TIMEOUT_MS })
+
+/** Whether `openTarget` only shows the file or folder at the full `path` in Finder. False when it cannot tell. */
+export async function isShownInFinder(run: Run, path: string): Promise<boolean> {
+  const looked = await look(run, path)
+  const found = looked.code === 0 ? readFound(looked.stdout) : null
+
+  return found !== null && openerOf(found) === 'finder'
+}
 
 /**
  * Opens a web link or a link that opens an app, or a path as `openCommands` decides. A path is followed to the real file
@@ -99,7 +148,7 @@ export async function openTarget(run: Run, target: string, root: string, home: s
     return r.code === 0 ? null : failure(r)
   }
   const path = localPath(target, root || '/', home)
-  const looked = await start(['sh', '-c', FIND, 'sh', path])
+  const looked = await look(run, path)
   if (looked.code === GONE_CODE) return 'it no longer exists'
   const found = looked.code === 0 ? readFound(looked.stdout) : null
   if (!found) return looked.stderr.trim() || 'the inbox could not check it'

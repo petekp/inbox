@@ -2,11 +2,16 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { GoalBar } from '../../core/view/goal-bar'
 import type { Button, TreeStroke } from './blocks'
 
-/** The first line of a project's row on an empty tab: its name, then what waits in it until the row opens. */
-export type ProjectLead = {
+/** The icon of a project's row on an empty tab, in place of a mark. */
+export type ProjectIcon = {
+  /** Its picture's path in the app home, or null for its letter. */
+  picture: string | null
+  /** Whether the look still reads the picture, so the icon's place is empty. */
+  isReading: boolean
+  letter: string
+  /** The letter's tile: a color of the theme or a hex color, or null for a quiet tile. */
+  color: string | null
   name: string
-  /** What waits in it, or that nothing does any more. */
-  words: string
   /** What a screen reader says of the closed row. */
   label: string
 }

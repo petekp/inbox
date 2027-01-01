@@ -6,7 +6,7 @@ import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
 import { GIVE_UP_MS, outAction } from './out'
 import { PressStart } from './press-start'
-import { runHere, type HereEffect, type HereIo } from './run-here'
+import { failedResult, runHere, unfinished, type HereEffect, type HereIo } from './run-here'
 import type { ScopeContext } from './scope-context'
 
 type RowSession = Pick<CachedSession, 'queue' | 'view'>
@@ -54,8 +54,8 @@ export function dropPassed(results: Map<string, HereResult>): void {
  * went under `key`, from "Opening x…" to "✓ Opened x" or why one could not run, and the row draws it until
  * `SETTLED_MS` after. A press of a button starts nothing while its last one runs. `start` starts the task that runs
  * them, and gives false when Herdr refused to start it. Opens whose task has not begun by `START_BY_MS` end as failed.
- * So do those with no result by `GIVE_UP_MS`, since Herdr can stop their task midway with no error. A result that comes
- * after that takes the failure's place.
+ * So do those with no result by `GIVE_UP_MS`, since Herdr can stop their task midway with no error. A fetch from another
+ * machine has until `GIVE_UP_MS` after the time its step may take. A result that comes after that takes the failure's place.
  */
 export function openHere(
   results: Map<string, HereResult>,
@@ -73,6 +73,7 @@ export function openHere(
   if (isRunningHere(results.get(key), action)) return false
   const pending = { ...pendingResult(opens, Date.now()), action }
   let shown: HereResult = pending
+  let waitsMs = GIVE_UP_MS
   const end = (result: LocalResult, cx: ScopeContext): boolean => {
     if (results.get(key) !== shown) return false
     if (result.state === 'done') {
@@ -84,18 +85,18 @@ export function openHere(
     cx.notify()
     return true
   }
-  const failed = (error: string): LocalResult => ({
-    ...pending,
-    state: 'failed',
-    parts: pending.parts.slice(0, 1).map(p => ({ ...p, error })),
-  })
   const begun = new PressStart<ScopeContext>(null, on.cx, (later, how) => {
-    if (how === 'not-sent') end(failed('Herdr was too busy'), later)
+    if (how === 'not-sent') end(failedResult(pending, 'Herdr was too busy'), later)
   })
   const isStarted = on.start(async runCx => {
     if (begun.isOver) return
     begun.taken()
-    const result = await runHere(opens, pending, on.ioOf(runCx)).catch((e: unknown) => failed(String(e)))
+    const stillRunning = (withinMs: number) => {
+      waitsMs = Math.max(waitsMs, Date.now() - pending.at + withinMs + GIVE_UP_MS)
+    }
+    const result = await runHere(opens, pending, { ...on.ioOf(runCx), stillRunning }).catch((e: unknown) =>
+      failedResult(pending, String(e)),
+    )
     if (!end(result, runCx)) return
     try {
       await runCx.sleep(SETTLED_MS)
@@ -106,10 +107,16 @@ export function openHere(
   })
   if (!isStarted) return false
   results.set(key, pending)
-  try {
-    on.cx.timer.after(GIVE_UP_MS, later => {
-      if (shown === pending) end(failed(`it did not finish within ${GIVE_UP_MS / 1000} seconds`), later)
+  const giveUpWhenDue = (cx: ScopeContext, waitedMs: number) => {
+    const dueMs = waitsMs
+    cx.timer.after(dueMs - waitedMs, later => {
+      if (shown !== pending) return
+      if (waitsMs > dueMs) giveUpWhenDue(later, dueMs)
+      else end(unfinished(pending, pending.at + dueMs), later)
     })
+  }
+  try {
+    giveUpWhenDue(on.cx, 0)
   } catch {
     // Herdr refuses a timer once too many calls wait. The opens then end only with their task.
   }

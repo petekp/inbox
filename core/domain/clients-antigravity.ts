@@ -177,6 +177,7 @@ export const ANTIGRAVITY: Client = {
     },
     'goal-bar': { kind: 'full' },
     'status-away-note': { kind: 'full' },
+    'decided-line': { kind: 'full' },
     'status-away-call': { kind: 'full' },
     'status-lost-turn': {
       kind: 'different',
@@ -231,6 +232,7 @@ export const ANTIGRAVITY: Client = {
       kind: 'different',
       reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',
     },
+    'goal-result': { kind: 'full' },
     'agent-milestones': { kind: 'full' },
     'milestone-offer': { kind: 'full' },
     'suggested-goals': {

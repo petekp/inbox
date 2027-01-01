@@ -223,7 +223,7 @@ test('a stop does not come back when the next turn starts before its transcript 
   expect(await isStopShown()).toBe(false)
 })
 
-test('while a permission prompt is open, the band says Claude waits and the Asks tab lists the prompt, then Nothing needed once it clears', async ($, on) => {
+test('while a permission prompt is open, the band says Claude waits and the Asks tab lists the prompt, then that nothing waits once it clears', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
 
@@ -237,15 +237,15 @@ test('while a permission prompt is open, the band says Claude waits and the Asks
     expect(await band.find({ text: /^Claude is waiting for your permission$/ })).toBeDefined()
   expect(await pane.find({ text: /Allow Claude to run git push\?/ })).toBeDefined()
   expect(await pane.find({ text: /^Answer in Claude's dialog\.$/ })).toBeDefined()
-  for (const drawn of [pane, terminalBand, desktopBand])
-    expect(await drawn.find({ text: /^Nothing needed$/ })).toBeUndefined()
+  for (const band of [terminalBand, desktopBand]) expect(await band.find({ text: /^Nothing needed$/ })).toBeUndefined()
+  expect(await pane.find({ text: /^All caught up$/ })).toBeUndefined()
   await $.tool.call({ tool: 'Bash', command: 'git push', tool_use_id: 'u1' } as never)
   await clock.settle()
   expect(await pane.find({ text: /Allow Claude to run git push\?/ })).toBeUndefined()
-  for (const drawn of [pane, terminalBand, desktopBand]) {
+  for (const drawn of [pane, terminalBand, desktopBand])
     expect(await drawn.find({ text: /^Claude is waiting for your permission$/ })).toBeUndefined()
-    expect(await drawn.find({ text: /^Nothing needed$/ })).toBeDefined()
-  }
+  for (const band of [terminalBand, desktopBand]) expect(await band.find({ text: /^Nothing needed$/ })).toBeDefined()
+  expect(await pane.find({ text: /^All caught up$/ })).toBeDefined()
 })
 
 test('while a permission prompt is open and a row waits, the band keeps its counts and the Asks tab lists the prompt above the row, which stays open', async ($, on) => {

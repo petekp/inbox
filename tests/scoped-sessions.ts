@@ -62,6 +62,7 @@ export const terminal = (ref: string, id: string | null, isBlocked: boolean): Li
   host: 'host-a',
   ref,
   sessionKey: id === null ? null : keyOf(id),
+  space: null,
   isBlocked,
   stateSince: null,
 })

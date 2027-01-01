@@ -15,6 +15,7 @@ const page = {
   version: 'apps',
   compare: 'scene',
   values: {},
+  conflicts: {},
   isBefore: false,
   mode: 'dark',
   scale: 'fit',

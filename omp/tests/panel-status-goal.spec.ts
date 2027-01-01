@@ -82,7 +82,7 @@ const metGoal = (names: readonly string[] = ['Fixes built', 'Announced']) =>
     nextMilestoneId: 3,
   })
 
-test('a met goal hangs a green ✓ beside Goal met, starts its text at the text column, and Set a goal opens its field there', () => {
+test('a met goal hangs a green ✓ beside Goal met, starts its text and the headings below at the text column, and Set a goal opens its field there', () => {
   const screen = metGoal()
   const lines = text(screen, onPage, 60).split('\n')
   const heading = lines[lineAt(lines, 'Goal met')] ?? ''
@@ -90,9 +90,38 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text at the text 
   expect(drawn(screen, onPage, 60).find(l => strip(l).includes('Goal met'))).toContain(style.tone('done', '✓'))
   const textColumn = heading.indexOf('Goal met')
   expect(lines[lineAt(lines, 'Pilot ready to announce')]?.indexOf('Pilot')).toBe(textColumn)
+  const underWay = lines[lineAt(lines, 'Under way')] ?? ''
+  expect(underWay.indexOf('Under way')).toBe(textColumn)
+  expect(underWay).toMatch(/─$/)
+  expect(underWay.length).toBe(59)
 
   const typing = text(screen, keys(screen, withCursorOn(onPage, 'goal'), 's'), 60).split('\n')
   expect(typing[lineAt(typing, GOAL_FIELD.placeholder)]?.indexOf('What should')).toBe(textColumn)
+})
+
+test('Open stands under a met goal that made something, o presses it, and a goal that made nothing has none', () => {
+  const overview = metGoal().view
+  const result = { open: 'http://localhost:5173/?scene=paint', picture: null, at: NOW - 2 * MIN }
+  const screen = screenWith({
+    goal: {
+      text: 'Pilot ready to announce',
+      setAt: NOW - 60 * MIN,
+      metAt: NOW - MIN,
+      was: null,
+      isAwaitingMilestones: false,
+      source: 'inferred',
+      result,
+    },
+  })
+  const lines = text(screen, onPage, 60).split('\n')
+  const openAt = lines.findIndex(l => /\bOpen$/.test(l.trimEnd()))
+  expect(openAt).toBeGreaterThan(lineAt(lines, 'Pilot ready to announce'))
+  expect(keyed(screen, withCursorOn(onPage, 'goal-result'), 'o', NOW).press).toEqual({
+    action: 'open-result',
+    id: 'goal-result',
+  })
+  expect(overview.statusPage.goal?.result ?? null).toBeNull()
+  expect(text(metGoal(), onPage, 60)).not.toMatch(/\bOpen\s*$/m)
 })
 
 test('a set goal draws Edit and Remove at the right end of its heading row', () => {

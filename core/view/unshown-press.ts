@@ -9,9 +9,10 @@ import { lastActionKey, type SessionView } from './session-view'
 import type { RowView } from './rows'
 import { isPrLinePress } from './status-keys'
 import type { StatusKey } from './status-keys'
+import type { StatusPage } from './status-page'
 import type { StepsPage } from './steps-left'
 import { withPrLines } from './steps-rows'
-import type { NoteChoice, StepsNote } from './steps-note'
+import type { DecidedChoice, DecidedLine } from './decided-line'
 import type { PressOut } from './ui-controller-types'
 
 /** What a press that sends reads on its row from the moment of the press until the host records it. */
@@ -58,17 +59,15 @@ function unshownReplyFeedback(
 }
 
 /**
- * `note` with each choice whose reply is out reading `SENDING`, until its host records it. Cancel is drawn out from
+ * `line` with each choice whose reply is out reading `SENDING`, until its host records it. Cancel is drawn out from
  * then on, and while it is out itself, so no line under it moves.
  */
 function withUnshownChoices(
-  note: StepsNote,
+  line: DecidedLine,
   view: Pick<SessionView, 'lastActions'>,
   pressesOut: Readonly<Record<number, PressOut>>,
-): StepsNote {
-  const withPressOut = (c: NoteChoice): NoteChoice => {
-    // An older server sends a newer tab a choice with no reply.
-    if (!('reply' in c)) return { ...(c as Omit<NoteChoice, 'reply'>), reply: { key: null, result: null } }
+): DecidedLine {
+  const withPressOut = (c: DecidedChoice): DecidedChoice => {
     const cancelOut: StatusKey = { ...cancelReply(c.id), isOut: true }
     if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
       return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: 'muted' } } }
@@ -78,7 +77,7 @@ function withUnshownChoices(
     return isCancelOut && !isTakenBack ? { ...c, reply: { ...c.reply, key: cancelOut } } : c
   }
 
-  return { ...note, decided: note.decided.map(withPressOut) }
+  return { ...line, choices: line.choices.map(withPressOut) }
 }
 
 /** `steps` with each PR press that is out drawn so, until its host records it. */
@@ -104,22 +103,37 @@ function withUnshownPrPresses(
   })
 }
 
-/** `steps` with no PR lines where an older server sent none. It still sends each PR as a row under its step. */
-const withPrsKnown = (steps: StepsPage): StepsPage => ({
+/** `page` with the button that opens what its met goal made drawn out while its press is out, until its host records it. */
+function withUnshownOpen(
+  page: StatusPage,
+  view: Pick<SessionView, 'lastActions'>,
+  pressesOut: Readonly<Record<number, PressOut>>,
+): StatusPage {
+  const { goal } = page
+  const result = goal?.result
+  if (!result || unshownPressOut(pressesOut, view, result.id, result.key.press.action) === null) return page
+  const key = { ...result.key, label: result.key.outLabel ?? result.key.label, isOut: true as const }
+
+  return { ...page, goal: { ...goal, result: { ...result, key, note: null } } }
+}
+
+/** `steps` with no line of choices and no PR lines where an older server sent none. It still sends each PR as a row under its step. */
+const withPartsKnown = (steps: StepsPage): StepsPage => ({
   ...steps,
+  decided: steps.decided ?? null,
   steps: steps.steps.map(s => ({ ...s, prs: s.prs ?? [] })),
   otherPrs: steps.otherPrs ?? null,
 })
 
 /**
- * `view` with each PR press that is out as `withUnshownPrPresses` gives it, and each row whose reply is out
+ * `view` with each PR press that is out as `withUnshownPrPresses` gives it, an open of what the met goal made as
+ * `withUnshownOpen` gives it, and each row whose reply is out
  * reading `unshownReplyFeedback` in place of its own status. The row keeps its age until its host records the reply, as
  * `rowAgeAt` gives it.
  */
-export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings' | 'steps'>>(
-  view: V,
-  pressesOut: Readonly<Record<number, PressOut>>,
-): V {
+export function withUnshownReplies<
+  V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings' | 'statusPage' | 'steps'>,
+>(view: V, pressesOut: Readonly<Record<number, PressOut>>): V {
   const sending = (r: RowView): RowView => {
     const feedback = unshownReplyFeedback(pressesOut, view, r.id)
     if (feedback?.is !== 'sending') return r
@@ -128,10 +142,11 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
   }
 
   // An older Codex server sends a view with no steps to a newer tab.
-  const steps = view.steps && withUnshownPrPresses(withPrsKnown(view.steps), view, pressesOut)
+  const steps = view.steps && withUnshownPrPresses(withPartsKnown(view.steps), view, pressesOut)
 
   return {
     ...view,
+    statusPage: withUnshownOpen(view.statusPage, view, pressesOut),
     needsYou: {
       ...view.needsYou,
       questions: view.needsYou.questions.map(sending),
@@ -140,7 +155,7 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
     },
     findings: { ...view.findings, rows: view.findings.rows.map(sending) },
     ...(steps && {
-      steps: { ...steps, note: steps.note && withUnshownChoices(steps.note, view, pressesOut) },
+      steps: { ...steps, decided: steps.decided && withUnshownChoices(steps.decided, view, pressesOut) },
     }),
   }
 }

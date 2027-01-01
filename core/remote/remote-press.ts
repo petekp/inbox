@@ -1,4 +1,5 @@
 import { isChoiceId } from '../domain/choices'
+import { GOAL_RESULT_ID } from '../domain/goal-result'
 import { MAX_POINTS } from '../domain/field-limits'
 import { arePointAnswers } from '../domain/point-answers'
 import type { RowPress } from '../domain/presses'
@@ -107,12 +108,15 @@ export function isRemoteCommandPress(value: unknown): value is RowPress | PrPres
     'restore-goal',
     'start-goal',
     'resume',
+    'open-result',
   ]
   if (p.action === 'answer-points') return isRemoteAnswers(p)
   if (typeof p.action !== 'string' || !actions.includes(p.action) || typeof p.id !== 'string') return false
   const goal = p.id === 'goal' && ['type', 'remove-goal', 'restore-goal', 'start-goal', 'undo'].includes(p.action)
   const resume = p.id === 'session' && p.action === 'resume'
   if (p.action === 'resume' && !resume) return false
+  const isResult = p.id === GOAL_RESULT_ID && p.action === 'open-result'
+  if (isResult) return hasOnly(p, ['action', 'id'])
   const choice = isChoiceId(p.id) && (p.action === 'type' || p.action === 'undo')
   const prAsk = isPrAskDismissal({ action: p.action, id: p.id })
   if (!goal && !resume && !choice && !prAsk && !/^[if]\d{1,16}$/.test(p.id)) return false

@@ -5,32 +5,46 @@ import type { Block } from './blocks'
 import { CONTROL_GAP, EDGE, HEAD_LINE, HEAD_TEXT, TEXT_X, colorOf, faintOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { goalBarEl } from './paint-goal-bar'
+import { HEIGHT_SPRING } from '../../core/view/springs'
 import { nestedEl } from './paint-parts'
 
 /** A rule's line, filling the space beside its text. */
 export const ruleLine = (t: Theme): Element => div().flex_1().border_t(1).border_color(t.border)
 
-/** A rule, with its text, such as Later or the head's title, at the mark column, where the Goal heading starts. */
+/**
+ * A rule, with its text, such as Later or the head's title, at the mark column, where the Goal heading starts, or at the
+ * text column, where a met goal's heading does. The space before the text springs from one to the other, so the text
+ * slides while the line grows or shrinks at its left end.
+ */
 export function ruleEl(b: Extract<Block, { kind: 'rule' }>, p: Paint): Element {
   const { t } = p
-  if (b.text === null) return h_flex().pl(p.edge).pr(p.edge).child(ruleLine(t))
+  const space = div()
+    .id(`indent ${b.id}`)
+    .flex_none()
+    .w(lineInsetOf(b.isAtText !== true))
+    .spring('width', HEIGHT_SPRING)
+  const text =
+    b.text === null
+      ? []
+      : [
+          div()
+            .flex_none()
+            .pr(CONTROL_GAP)
+            .text_color(b.isTitle ? t.foreground : t.muted)
+            .when(b.isTitle, e => e.font_semibold())
+            .child(b.text),
+        ]
 
   return h_flex()
     .pl(p.edge)
     .pr(p.edge)
-    .gap(CONTROL_GAP)
-    .items_center()
-    .child(
-      div()
-        .flex_none()
-        .text_color(b.isTitle ? t.foreground : t.muted)
-        .when(b.isTitle, e => e.font_semibold())
-        .child(b.text),
-    )
+    .when(b.text !== null, e => e.items_center())
+    .child(space)
+    .children(text)
     .child(ruleLine(t))
 }
 
-/** How far a note or a field starts in from the edge: none at the edge, else to the text column. */
+/** How far a note, a rule or a field starts in from the edge: none at the edge, else to the text column. */
 export const lineInsetOf = (isAtEdge: boolean): number => (isAtEdge ? 0 : TEXT_X - EDGE)
 
 export function noteEl(

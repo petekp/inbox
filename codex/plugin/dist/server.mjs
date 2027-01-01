@@ -1,10 +1,182 @@
 // Built by codex/build.mjs from codex/src and core/. Do not edit.
 
 // src/companion-listener.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import net from "node:net";
-import { chmod, lstat, mkdir, readFile, unlink, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, lstat as lstat2, mkdir as mkdir2, readFile, realpath as realpath2, rename as rename2, rm, unlink as unlink2 } from "node:fs/promises";
+import { join as join2 } from "node:path";
+
+// ../node-host/lock.ts
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { lstat, mkdir, readdir, readlink, realpath, rename, rmdir, symlink, unlink } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+
+// ../node-host/pid.ts
+import { readlinkSync } from "node:fs";
+import { hostname } from "node:os";
+var PID_NAMESPACE = "/proc/self/ns/pid";
+function pidNamespace() {
+  try {
+    return readlinkSync(PID_NAMESPACE);
+  } catch {
+    return "";
+  }
+}
+var THIS_MACHINE = `${hostname()} ${pidNamespace()}`.trim();
+function isPidRunning(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+
+// ../node-host/lock.ts
+var LOCK_WAIT_MS = 1e4;
+var LOCK_CHILD = "held";
+var sleep = (ms) => new Promise((resolve3) => setTimeout(resolve3, ms));
+var LockBusyError = class extends Error {
+};
+var bootSession = null;
+var ownIdentity = null;
+function lockOwner(suffix) {
+  const match = /^(\d+)-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(?:-([a-f\d]{32}))?$/.exec(suffix);
+  const pid = Number(match?.[1]);
+  return Number.isSafeInteger(pid) && pid > 0 ? { pid, identity: match?.[2] ?? null } : null;
+}
+function processIdentity(pid) {
+  if (pid === process.pid && ownIdentity) return ownIdentity;
+  try {
+    const options = {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+      stdio: "pipe",
+      timeout: 1e3
+    };
+    const isLinux = process.platform === "linux";
+    const boot = bootSession ?? (isLinux ? readFileSync("/proc/sys/kernel/random/boot_id", "utf8") : execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], options)).trim();
+    const started = isLinux ? linuxStartTime(pid) : execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], options).trim();
+    if (!boot || !started) return null;
+    bootSession = boot;
+    const identity = createHash("sha256").update(boot).update("\0").update(started).digest("hex").slice(0, 32);
+    if (pid === process.pid) ownIdentity = identity;
+    return identity;
+  } catch {
+    return null;
+  }
+}
+function linuxStartTime(pid) {
+  const stat4 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat4.slice(stat4.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+}
+function isLive(owner, generation, observedLiveAt) {
+  if (!isPidRunning(owner.pid)) return false;
+  if (owner.identity === null) return true;
+  const checkedAt = observedLiveAt.get(generation);
+  if (checkedAt !== void 0 && Date.now() - checkedAt < 250) return true;
+  const identity = processIdentity(owner.pid);
+  if (identity !== null && identity !== owner.identity) return false;
+  observedLiveAt.set(generation, Date.now());
+  return true;
+}
+async function lockTarget(path) {
+  return readlink(path).catch((err) => {
+    if (err.code === "ENOENT" || err.code === "EINVAL") return null;
+    throw err;
+  });
+}
+async function removeOwnedLock(path, target, owner, source) {
+  const identity = processIdentity(process.pid);
+  const claimed = `${owner}.recover-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
+  const isDirectory = await lstat(source).then(
+    (s) => s.isDirectory(),
+    (err) => {
+      if (err.code === "ENOENT") return false;
+      throw err;
+    }
+  );
+  if (!isDirectory) return false;
+  try {
+    await rename(source, claimed);
+  } catch (err) {
+    if (err.code === "ENOENT") return false;
+    throw err;
+  }
+  if (await lockTarget(path) === target) await unlink(path);
+  await rmdir(claimed);
+  return true;
+}
+async function recoverLock(path, observedLiveAt) {
+  const target = await lockTarget(path);
+  if (!target || !isAbsolute(target)) return false;
+  const owner = basename(target) === LOCK_CHILD ? dirname(target) : target;
+  if (target !== owner && target !== join(owner, LOCK_CHILD)) return false;
+  const prefix = `${basename(path)}.owner-`;
+  if (!basename(owner).startsWith(prefix)) return false;
+  if (await realpath(dirname(owner)).catch(() => null) !== dirname(path)) return false;
+  const holder = lockOwner(basename(owner).slice(prefix.length));
+  if (!holder || isLive(holder, owner, observedLiveAt)) return false;
+  if (await removeOwnedLock(path, target, owner, owner)) return true;
+  const recoverPrefix = `${basename(owner)}.recover-`;
+  const entries = await readdir(dirname(path));
+  for (const entry of entries) {
+    if (!entry.startsWith(recoverPrefix)) continue;
+    const recovering = lockOwner(entry.slice(recoverPrefix.length));
+    if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
+    if (await removeOwnedLock(path, target, owner, join(dirname(path), entry))) return true;
+  }
+  return false;
+}
+async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
+  path = resolve(path);
+  await mkdir(dirname(path), { recursive: true });
+  path = join(await realpath(dirname(path)), basename(path));
+  const identity = processIdentity(process.pid);
+  const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
+  const target = join(owner, LOCK_CHILD);
+  await mkdir(owner);
+  const until = Date.now() + waitMs;
+  const observedLiveAt = /* @__PURE__ */ new Map();
+  try {
+    for (; ; ) {
+      try {
+        await symlink(target, path);
+        break;
+      } catch (err) {
+        if (err.code !== "EEXIST") throw err;
+        if (await recoverLock(path, observedLiveAt)) continue;
+        if (Date.now() > until) throw new LockBusyError(`Timed out waiting for ${path}`);
+        await sleep(15);
+      }
+    }
+    return await fn();
+  } finally {
+    await removeOwnedLock(path, target, owner, owner);
+  }
+}
+async function tryWithLock(path, fn, waitMs = 0) {
+  let acquired = false;
+  try {
+    return {
+      acquired: true,
+      value: await withLock(
+        path,
+        () => {
+          acquired = true;
+          return fn();
+        },
+        waitMs
+      )
+    };
+  } catch (err) {
+    if (!acquired && err instanceof LockBusyError) return { acquired: false };
+    throw err;
+  }
+}
 
 // ../core/domain/status-limits.ts
 var DECIDED_KEPT = 10;
@@ -251,6 +423,12 @@ var SHOWN_TYPES = types(`
   mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
 `);
 var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+var PROGRAM_TYPES = types(`
+  app action workflow command tool terminal dmg iso pkg mpkg scpt scptd applescript jar jnlp exe msi com scr deb rpm apk ipa
+  appimage run mobileconfig provisionprofile shortcut kext prefpane saver plugin qlgenerator osax definition caction wflow
+  webloc inetloc fileloc vncloc afploc ftploc mailloc newsloc atloc webbookmark url desktop
+  img cdr toast udif sparseimage sparsebundle mcpb dxt safariextz class pyc dylib
+`);
 var GONE_CODE = 3;
 var FIND = `
 is_set_in_finder() {
@@ -275,8 +453,12 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 // ../core/domain/reply-parse.ts
 var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
+// ../core/domain/goal-result.ts
+var GOAL_RESULT_ID = "goal-result";
+
 // ../core/domain/choices.ts
 var isChoiceId = (id) => id.startsWith("choice-") && /^choice-[0-9a-f]{1,14}$/.test(id);
+var CHOICE_KEPT_MS = 24 * 60 * 6e4;
 
 // ../core/domain/conversation.ts
 var FENCE = "```";
@@ -528,6 +710,10 @@ var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
+var RESULT_PICTURE_MAX_HEIGHT_PT = 80 * SPACE_UNIT;
+var RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT;
+var RESULT_BUTTON_RING_PT = SPACE_UNIT / 2;
+var RESULT_BOX_MIN_PT = { width: 54 * SPACE_UNIT, height: 11 * SPACE_UNIT };
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
@@ -542,6 +728,10 @@ var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var EMPTY_AREA = { share: 0.46, leastPt: 38 * SPACE_UNIT };
 var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var EMPTY_TITLE = { weight: 500, scale: 1.38, linePt: 7 * SPACE_UNIT, lineShare: 1.4 };
+var PROJECT_ICON_PT = LINE_PT;
+var PROJECT_ICON_RADIUS_PT = Math.round(PROJECT_ICON_PT * 0.24);
+var PROJECT_TEXT_PT = PROJECT_ICON_PT + ITEM_GAP_PT;
 var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
@@ -721,7 +911,7 @@ var MILESTONES_SCHEMA = {
         },
         required: ["name"]
       },
-      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan. Required unless you give only open or picture.`
     },
     remove: {
       type: "array",
@@ -731,9 +921,16 @@ var MILESTONES_SCHEMA = {
     user_asked: {
       type: "boolean",
       description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    },
+    open: {
+      type: "string",
+      description: "What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An app, a program or a folder is shown in Finder, not started. An empty string takes it away."
+    },
+    picture: {
+      type: "string",
+      description: `An absolute path to a screenshot of it, with nothing private in it: a PNG, JPEG, WebP, GIF or SVG of at most ${PICTURE_MAX_BYTES / 1024 / 1024} MB.`
     }
-  },
-  required: ["milestones"]
+  }
 };
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
@@ -844,13 +1041,16 @@ function isRemoteCommandPress(value) {
     "remove-goal",
     "restore-goal",
     "start-goal",
-    "resume"
+    "resume",
+    "open-result"
   ];
   if (p.action === "answer-points") return isRemoteAnswers(p);
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string") return false;
   const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "start-goal", "undo"].includes(p.action);
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume) return false;
+  const isResult = p.id === GOAL_RESULT_ID && p.action === "open-result";
+  if (isResult) return hasOnly(p, ["action", "id"]);
   const choice = isChoiceId(p.id) && (p.action === "type" || p.action === "undo");
   const prAsk = isPrAskDismissal({ action: p.action, id: p.id });
   if (!goal && !resume && !choice && !prAsk && !/^[if]\d{1,16}$/.test(p.id)) return false;
@@ -917,6 +1117,8 @@ var PRESS_TARGETS = {
   step: "id",
   previews: "id",
   "open-point": "id",
+  "open-result": "id",
+  "start-result": "id",
   "remove-goal": "id",
   "restore-goal": "id",
   "start-goal": "id",
@@ -1019,8 +1221,8 @@ function pressFile(text) {
 
 // src/companion-listener.ts
 async function scope(dir2) {
-  const path = join(dir2, "companion.json");
-  const info = await lstat(path);
+  const path = join2(dir2, "companion.json");
+  const info = await lstat2(path);
   if (!info.isFile() || info.isSymbolicLink() || info.size > 16384 || info.uid !== process.getuid?.() || (info.mode & 63) !== 0)
     throw new Error("The companion configuration must be a private file owned by this user.");
   const value = JSON.parse(await readFile(path, "utf8"));
@@ -1051,49 +1253,30 @@ function parse(value) {
   }
   throw new Error("Invalid companion operation.");
 }
-async function liveSocket(path) {
-  return new Promise((resolve2) => {
+var HOLDER_CHECK_MS = 2e3;
+var socketAt = (path) => lstat2(path).catch((error) => {
+  if (error.code === "ENOENT") return null;
+  throw error;
+});
+async function isUnanswered(path) {
+  const existing = await socketAt(path);
+  if (!existing) return true;
+  if (!existing.isSocket() || existing.uid !== process.getuid?.()) return false;
+  return new Promise((resolve3) => {
     const client = net.createConnection(path);
-    const finish = (live) => {
+    const finish = (isDead) => {
       client.destroy();
-      resolve2(live);
+      resolve3(isDead);
     };
-    client.once("connect", () => finish(true));
-    client.once("error", () => finish(false));
-    client.setTimeout(500, () => finish(true));
+    client.once("connect", () => finish(false));
+    client.once(
+      "error",
+      (error) => finish(["ECONNREFUSED", "ENOENT"].includes(error.code ?? ""))
+    );
+    client.setTimeout(500, () => finish(false));
   });
 }
-async function startCompanion(dir2, handler, log2) {
-  try {
-    await scope(dir2);
-  } catch (error) {
-    if (error.code !== "ENOENT")
-      log2(error instanceof Error ? error.message : "Companion configuration failed.");
-    return async () => {
-    };
-  }
-  const profile = createHash("sha256").update(await realpath(dir2)).digest("hex");
-  const folder = join(dir2, "companion");
-  await mkdir(folder, { mode: 448 }).catch((error) => {
-    if (error.code !== "EEXIST") throw error;
-  });
-  const folderInfo = await lstat(folder);
-  if (!folderInfo.isDirectory() || folderInfo.isSymbolicLink() || folderInfo.uid !== process.getuid?.() || (folderInfo.mode & 63) !== 0)
-    throw new Error("The companion socket folder must be private.");
-  const path = join(folder, "bridge.sock");
-  if (Buffer.byteLength(path) > 103) throw new Error("The companion socket path is too long.");
-  const existing = await lstat(path).catch((error) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
-  if (existing) {
-    if (!existing.isSocket() || existing.uid !== process.getuid?.() || await liveSocket(path)) return async () => {
-    };
-    const current = await lstat(path);
-    if (current.ino !== existing.ino) return async () => {
-    };
-    await unlink(path);
-  }
+async function listenAt(path, folder, answer, log2) {
   const clients = /* @__PURE__ */ new Set();
   const maxRequest = 65536;
   let active = 0;
@@ -1141,73 +1324,143 @@ async function startCompanion(dir2, handler, log2) {
         return;
       }
       active++;
-      void (async () => {
-        try {
-          if (input.subarray(end + 1).toString().trim() !== "")
-            throw new Error("Use one request per connection.");
-          const request = parse(JSON.parse(input.subarray(0, end).toString("utf8")));
-          const sessions = await scope(dir2);
-          if ("session" in request && !sessions.some((s) => s.id === request.session))
-            throw new Error("This chat is not shared with the companion.");
-          const result = await (await handler())(request, sessions);
-          const response = JSON.stringify({ ok: true, profile, result });
-          if (Buffer.byteLength(response) > 4 * 1024 * 1024) throw new Error("The companion response is too large.");
-          client.end(response + "\n");
-        } catch (error) {
-          client.end(
-            JSON.stringify({ ok: false, error: error instanceof Error ? error.message : "Companion request failed." }) + "\n"
-          );
-        } finally {
-          active--;
-        }
-      })();
+      void answer(input, end).then((response) => client.end(response + "\n")).finally(() => {
+        active--;
+      });
     });
   });
-  await new Promise((resolve2, reject) => {
+  const bound = join2(folder, `${process.pid}.s`);
+  await rm(bound, { force: true });
+  await new Promise((resolve3, reject) => {
     server.once("error", reject);
-    server.listen(path, () => {
+    server.listen(bound, () => {
       server.off("error", reject);
-      resolve2();
+      resolve3();
     });
   });
   server.on("error", (error) => log2(error.message));
-  const close = async () => {
+  const stop = async () => {
     for (const client of clients) client.destroy();
-    await new Promise((resolve2) => server.close(() => resolve2()));
+    await new Promise((resolve3) => server.close(() => resolve3()));
   };
   try {
-    await chmod(path, 384);
-    const owned = await lstat(path);
-    return async () => {
-      await close();
-      const current = await lstat(path).catch(() => null);
-      if (current?.ino === owned.ino) await unlink(path);
+    await chmod(bound, 384);
+    const { ino } = await lstat2(bound);
+    await rename2(bound, path);
+    const isHeld = async () => (await socketAt(path))?.ino === ino;
+    return {
+      isHeld,
+      close: async () => {
+        await stop();
+        if (await isHeld()) await unlink2(path);
+      }
     };
   } catch (error) {
-    await close();
+    await stop();
     throw error;
   }
 }
+async function startCompanion(dir2, handler, log2) {
+  try {
+    await scope(dir2);
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      log2(error instanceof Error ? error.message : "Companion configuration failed.");
+    return async () => {
+    };
+  }
+  const profile = createHash2("sha256").update(await realpath2(dir2)).digest("hex");
+  const folder = join2(dir2, "companion");
+  await mkdir2(folder, { mode: 448 }).catch((error) => {
+    if (error.code !== "EEXIST") throw error;
+  });
+  const folderInfo = await lstat2(folder);
+  if (!folderInfo.isDirectory() || folderInfo.isSymbolicLink() || folderInfo.uid !== process.getuid?.() || (folderInfo.mode & 63) !== 0)
+    throw new Error("The companion socket folder must be private.");
+  const path = join2(folder, "bridge.sock");
+  if (Buffer.byteLength(path) > 103) throw new Error("The companion socket path is too long.");
+  const answer = async (input, end) => {
+    try {
+      if (input.subarray(end + 1).toString().trim() !== "")
+        throw new Error("Use one request per connection.");
+      const request = parse(JSON.parse(input.subarray(0, end).toString("utf8")));
+      const sessions = await scope(dir2);
+      if ("session" in request && !sessions.some((s) => s.id === request.session))
+        throw new Error("This chat is not shared with the companion.");
+      const result = await (await handler())(request, sessions);
+      const response = JSON.stringify({ ok: true, profile, result });
+      if (Buffer.byteLength(response) > 4 * 1024 * 1024) throw new Error("The companion response is too large.");
+      return response;
+    } catch (error) {
+      return JSON.stringify({ ok: false, error: error instanceof Error ? error.message : "Companion request failed." });
+    }
+  };
+  let isStopped = false;
+  let endPause = () => {
+  };
+  const pause = () => new Promise((resolve3) => {
+    if (isStopped) return resolve3();
+    const timer = setTimeout(resolve3, HOLDER_CHECK_MS);
+    timer.unref();
+    endPause = () => {
+      clearTimeout(timer);
+      resolve3();
+    };
+  });
+  return new Promise((started) => {
+    let lastFailure = "";
+    const hold = async () => {
+      if (isStopped || !await isUnanswered(path)) return;
+      const bridge = await listenAt(path, folder, answer, log2);
+      lastFailure = "";
+      started(stop);
+      try {
+        while (!isStopped && await bridge.isHeld()) await pause();
+      } finally {
+        await bridge.close();
+      }
+    };
+    const follow = async () => {
+      while (!isStopped) {
+        try {
+          if (await isUnanswered(path)) await tryWithLock(join2(folder, "holder"), hold);
+        } catch (error) {
+          const failure = error instanceof Error ? error.message : "Companion could not start.";
+          if (failure !== lastFailure) log2(failure);
+          lastFailure = failure;
+        }
+        started(stop);
+        await pause();
+      }
+    };
+    const following = follow();
+    const stop = async () => {
+      isStopped = true;
+      endPause();
+      await following;
+    };
+  });
+}
 
 // src/server-main.ts
-import { readdir, stat as stat3 } from "node:fs/promises";
-import { dirname as dirname2, join as join4 } from "node:path";
+import { readdir as readdir2, stat as stat3 } from "node:fs/promises";
+import { dirname as dirname3, join as join5 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/data-dir.ts
 import { readFile as readFile2 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 function dataDir(env, pluginRoot2) {
   const fromEnv = env.INBOX_DATA || env.PLUGIN_DATA;
   if (fromEnv) return fromEnv;
   const m = pluginRoot2.match(/^(.*)\/plugins\/cache\/([^/]+)\/([^/]+)\/[^/]+$/);
   if (m) return `${m[1]}/plugins/data/${m[3]}-${m[2]}`;
-  return join2(homedir(), ".codex", "inbox-dev");
+  return join3(homedir(), ".codex", "inbox-dev");
 }
 async function devBuild(dir2) {
   try {
-    const d = JSON.parse(await readFile2(join2(dir2, "dev.json"), "utf8"));
+    const d = JSON.parse(await readFile2(join3(dir2, "dev.json"), "utf8"));
     if (typeof d.pid !== "number") return null;
     process.kill(d.pid, 0);
     return d;
@@ -1218,22 +1471,22 @@ async function devBuild(dir2) {
 
 // ../node-host/detached-update.ts
 import { spawn } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import { dirname as dirname2, resolve as resolve2 } from "node:path";
 
 // ../node-host/herdr-log.ts
 import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 
 // ../node-host/atomic-write.ts
-import { mkdir as mkdir2, rename, rm, unlink as unlink2, writeFile } from "node:fs/promises";
+import { mkdir as mkdir3, rename as rename3, rm as rm2, unlink as unlink3, writeFile } from "node:fs/promises";
 async function ensurePrivateDir(dir2) {
-  await mkdir2(dir2, { recursive: true, mode: 448 });
+  await mkdir3(dir2, { recursive: true, mode: 448 });
 }
 
 // ../node-host/herdr-log.ts
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir2) {
-  const path = join3(dir2, "herdr.log");
+  const path = join4(dir2, "herdr.log");
   return (text) => void (async () => {
     const size = await stat(path).then(
       (s) => s.size,
@@ -1248,10 +1501,10 @@ function herdrLog(dir2) {
 
 // ../node-host/detached-update.ts
 function detachedUpdate(dir2, env, script) {
-  const path = resolve(script);
+  const path = resolve2(script);
   return (sessionId, mode) => {
     const child = spawn(process.execPath, [path, sessionId, ...mode ? [mode] : []], {
-      cwd: dirname(path),
+      cwd: dirname2(path),
       detached: true,
       stdio: "ignore",
       env: { ...env, INBOX_DATA: dir2 }
@@ -1355,7 +1608,7 @@ function serveLines(current) {
 
 // ../node-host/run.ts
 import { execFile } from "node:child_process";
-var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve2) => {
+var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve3) => {
   const [file = "", ...rest] = args;
   try {
     const child = execFile(
@@ -1373,7 +1626,7 @@ var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve
         const signal2 = err?.killed ? void 0 : err?.signal ?? void 0;
         const errorCode = typeof err?.code === "string" ? err.code : void 0;
         const error = errorCode && !stderr ? err.message : String(stderr);
-        resolve2({
+        resolve3({
           code: exitCodeOf(err),
           stdout: String(stdout),
           stderr: error,
@@ -1387,7 +1640,7 @@ var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve
     child.stdin?.end(input);
   } catch (err) {
     const errorCode = err.code;
-    resolve2({
+    resolve3({
       code: UNSTARTABLE_CODE,
       stdout: "",
       stderr: err instanceof Error ? err.message : String(err),
@@ -1404,20 +1657,27 @@ function exitCodeOf(err) {
 // ../core/remote/codex-daemon.ts
 var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
 
-// src/shared-daemon.ts
+// src/ancestor-commands.ts
 var PS_TIMEOUT_MS = 5e3;
 var INIT_PID = 1;
 var MAX_ANCESTORS = 6;
-async function isUnderSharedDaemon(pid, run2) {
+async function* commandsAbove(run2, pid) {
   let current = pid;
   for (let level = 0; level < MAX_ANCESTORS && current > INIT_PID; level++) {
-    const r = await run2(["ps", "-o", "ppid=,command=", "-p", String(current)], { cwd: "/", timeoutMs: PS_TIMEOUT_MS });
-    const match = r.code === 0 ? /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim()) : null;
-    if (!match) return false;
-    const [, parent, command] = match;
-    if (isSharedDaemon(command ?? "")) return true;
+    const r = await run2(["ps", "-ww", "-o", "ppid=,command=", "-p", String(current)], {
+      cwd: "/",
+      timeoutMs: PS_TIMEOUT_MS
+    });
+    const [, parent, command = ""] = r.code === 0 && /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim()) || [];
+    if (parent === void 0) return;
+    yield command;
     current = Number(parent);
   }
+}
+
+// src/shared-daemon.ts
+async function isUnderSharedDaemon(pid, run2) {
+  for await (const command of commandsAbove(run2, pid)) if (isSharedDaemon(command)) return true;
   return false;
 }
 async function withoutSharedTerminal(env, run2, pid, log2) {
@@ -1436,11 +1696,11 @@ async function withoutSharedTerminal(env, run2, pid, log2) {
 }
 
 // src/server-main.ts
-var here = dirname2(fileURLToPath(import.meta.url));
-var pluginRoot = dirname2(here);
+var here = dirname3(fileURLToPath(import.meta.url));
+var pluginRoot = dirname3(here);
 var dir = dataDir(process.env, pluginRoot);
 var log = herdrLog(dir);
-var BUNDLE = join4("dist", "server-handler.mjs");
+var BUNDLE = join5("dist", "server-handler.mjs");
 await withoutSharedTerminal(process.env, run, process.ppid, log);
 var exists = (path) => stat3(path).then(
   () => true,
@@ -1456,11 +1716,11 @@ function compareVersions(a, b) {
   return 0;
 }
 async function installedBundle() {
-  const own = join4(pluginRoot, BUNDLE);
+  const own = join5(pluginRoot, BUNDLE);
   if (await exists(own)) return own;
-  const versions = (await readdir(dirname2(pluginRoot)).catch(() => [])).filter((name) => /^\d/.test(name));
+  const versions = (await readdir2(dirname3(pluginRoot)).catch(() => [])).filter((name) => /^\d/.test(name));
   for (const version of versions.sort(compareVersions).reverse()) {
-    const bundle = join4(dirname2(pluginRoot), version, BUNDLE);
+    const bundle = join5(dirname3(pluginRoot), version, BUNDLE);
     if (await exists(bundle)) return bundle;
   }
   return null;
@@ -1468,7 +1728,7 @@ async function installedBundle() {
 function startUpdate(sessionId, mode) {
   void installedBundle().then((path) => {
     if (!path) throw new Error("The installed Inbox plugin is missing.");
-    detachedUpdate(dir, process.env, join4(dirname2(path), "update.mjs"))(sessionId, mode);
+    detachedUpdate(dir, process.env, join5(dirname3(path), "update.mjs"))(sessionId, mode);
   }).catch((error) => log(`Could not start the inbox update: ${String(error)}`));
 }
 async function handlerPath() {
@@ -1478,7 +1738,7 @@ async function handlerPath() {
 }
 var loader = handlerLoader({
   bundle: handlerPath,
-  missing: `no ${BUNDLE} in ${dirname2(pluginRoot)}`,
+  missing: `no ${BUNDLE} in ${dirname3(pluginRoot)}`,
   create: (module) => module.createHandler(dir, loader.loadError, loader.isBundleGone, startUpdate)
 });
 var companion = herdrTarget(process.env) ? Promise.resolve(async () => {
