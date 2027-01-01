@@ -212,6 +212,8 @@ export async function prepareClient(): Promise<void> {
     `fn titleLowerEntry(still: bool, opening: bool, fromWhole: bool, waits: bool): string = opening and fromWhole and not still ? "panelEnter ${titleChange(true).lower.ms}ms ease-out both" : rowPanelEntry(still, opening, waits)`,
     // The line under a closing title waits for the open form to leave, when that form showed.
     `fn closedLineEntry(still: bool, closing: bool, waits: bool): string = still or not closing ? "none" : waits ? rowSettledEntry(still, true) : "panelEnter ${ENTER_FADE_MS}ms ease-out both"`,
+    // A kept line cut for its ending says less than the closed line, so it leaves once that line shows.
+    `fn keptLineLeave(closing: bool): string = closing ? "inboxLeave ${LEAVE_FADE_MS}ms ease-out ${LEAVE_FADE_MS + ENTER_FADE_MS}ms both" : "none"`,
     // An animation keeps its delay when the button is drawn anew. A transition would dim it at once.
     `fn heldDim(held: bool): string = held ? "heldFade ${ENTER_FADE_MS}ms ease-out 1000ms both" : "none"`,
     `fn rowBgFade(still: bool): string = still ? "none" : "background-color ${LEAVE_FADE_MS}ms ease-out"`,

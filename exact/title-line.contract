@@ -1,5 +1,5 @@
 use ClampedInlineText, InlineText from "./inline-text.contract"
-use rowExit from "./motion.contract"
+use keptLineLeave, rowExit from "./motion.contract"
 use InlineSpan from "./model.contract"
 use TitleText from "./title-text.contract"
 
@@ -99,10 +99,11 @@ component KeptLine
     line: InlineSpan[]
     fromName: string
     fromOrigin: string
+    isClosing: bool
     onSelection: action
   derive hasEnding = fromName != "" or fromOrigin != ""
   view
-    column position="absolute" top=0 right=0 left=0 inert=true aria-hidden=true
+    column position="absolute" top=0 right=0 left=0 inert=true aria-hidden=true animation=keptLineLeave(isClosing and hasEnding)
       column opacity=0
         ClampedInlineText(parts=title, maxLines=2, bold=false)
       column position="relative" overflow="hidden"
