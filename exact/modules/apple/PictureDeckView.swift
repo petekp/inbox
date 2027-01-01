@@ -9,6 +9,7 @@ final class DeckView: UIView, UIScrollViewDelegate {
     var facts = DeckFacts()
     var phase = Phase.opening
     let veil = DeckVeil(frame: .zero)
+    let head = DeckHead(frame: .zero)
     let pager = DeckPager()
     /// Stands still over the pages while they turn. A swipe that starts on its buttons still turns the page.
     let still = PassingView()
@@ -88,6 +89,7 @@ final class DeckView: UIView, UIScrollViewDelegate {
         addSubview(pager)
         pager.addSubview(still)
         still.layer.zPosition = 1
+        still.addSubview(head)
         still.addSubview(calm)
         calm.addSubview(segments)
         calm.alpha = 0
@@ -260,6 +262,7 @@ final class DeckView: UIView, UIScrollViewDelegate {
         }
         pager.contentSize = CGSize(width: pageWidth * CGFloat(max(1, facts.points.count)), height: bounds.height)
         calm.frame = bounds
+        head.frame = CGRect(x: 0, y: 0, width: bounds.width, height: safeArea.top + 76)
         for holder in wordHolders.values {
             holder.bounds = bounds
             holder.center = CGPoint(x: bounds.midX, y: bounds.midY)

@@ -297,6 +297,7 @@ extension DeckView: UIGestureRecognizerDelegate {
         UIView.animate(withDuration: isBare ? (isTap ? 0.26 : 0.12) : 0.18, delay: 0, options: [isBare && isTap ? .curveEaseIn : .curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
             self.calm.alpha = isBare ? 0 : 1
             self.veil.setBare(isBare)
+            self.head.alpha = self.facts.isTyping && self.leaf?.isZoomed == true ? 1 : 0
             self.leaf?.pin.alpha = pinAlpha
         }
     }
