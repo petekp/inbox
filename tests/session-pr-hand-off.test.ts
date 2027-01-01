@@ -17,7 +17,7 @@ import { notePrompt, turnEnded } from '../core/runtime/session-turns'
 import { NO_HOLDS, PR_READ_WAIT_MS, timedChangeAt } from '../core/view/timing'
 import type { LastAction, PrThread, PrView, Session } from '../types'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
-import { blockedPrHost, readingIn, repliedTo, turnAnswered } from './session-pr-helpers'
+import { blockedPrHost, pastHold, pressPastHold, readingIn, repliedTo, turnAnswered } from './session-pr-helpers'
 
 const waiting = (id: string): PrThread => ({
   id,
@@ -135,7 +135,7 @@ for (const kind of KINDS) {
     const plan = async () => kind.plan(await t.host.read(), await t.host.now())
     expect(await plan()).toEqual({ label: kind.button, isOut: false })
 
-    await press(t.host, kind.press, false, NO_HOLDS)
+    await pressPastHold(t.host, kind.press)
     expect(await plan()).toEqual({ label: kind.button, isOut: true })
     const sent = t.delivered.length
 
@@ -188,7 +188,7 @@ for (const kind of KINDS) {
 
   test(`${kind.name} pressed on the Status page reads ${kind.working} there until the reply, whatever a read shows meanwhile`, async () => {
     const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...kind.start, fetchedAt: 1 })
-    await press(t.host, kind.press, false, NO_HOLDS)
+    await pressPastHold(t.host, kind.press)
     await press(t.host, kind.open ?? { action: 'pr-open', ref: FIX_REF }, false, NO_HOLDS)
 
     const now = await t.host.now()
@@ -358,11 +358,10 @@ test('a hand-off button waits for a fetch only until PR_READ_WAIT_MS after the r
 
 for (const kind of KINDS.filter(k => ['Merge', 'Address all', 'Address'].includes(k.name))) {
   test(`${kind.name} pressed after the wait reads the PR first, and sends nothing once the problem is gone`, async () => {
-    const t = await blockedPrHost((pr, at) => ({ ...pr, ...kind.problemGone, fetchedAt: at }), {
-      ...kind.start,
-      fetchedAt: 1,
-    })
-    await press(t.host, kind.press, false, NO_HOLDS)
+    let change: Partial<PrView> = {}
+    const t = await blockedPrHost((pr, at) => ({ ...pr, ...change, fetchedAt: at }), { ...kind.start, fetchedAt: 1 })
+    await pressPastHold(t.host, kind.press)
+    change = kind.problemGone
     await t.host.update(async s => repliedTo(s, t.delivered[0]!, await t.host.now()))
     const clock = t.host.now
     t.host.now = async () => (await clock()) + PR_READ_WAIT_MS
@@ -392,6 +391,7 @@ test('Merge pressed on the head the PR still has, or with no head drawn, sends a
   for (const when of [DRAWN_HEAD, []]) {
     const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...READY, headSha: 'a1', fetchedAt: 1 })
     const outcome = await press(t.host, MERGE, false, NO_HOLDS, undefined, when)
+    await pastHold(t.host)
     expect([outcome.error, t.delivered.length]).toEqual([null, 1])
     expect(t.delivered[0]).toContain('`--match-head-commit a1`')
   }

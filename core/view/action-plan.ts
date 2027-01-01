@@ -1,4 +1,4 @@
-import type { Item, PressKind, Finding, Tab } from '../../types'
+import type { Item, PressKind, Finding } from '../../types'
 import { actionId, ISSUE_LABEL, SHOW_EXPLANATION_LABEL } from '../domain/press-labels'
 import { stepIconKind } from '../domain/help-steps'
 import { canOpenPreviews, previewsLabel } from '../domain/option-previews'
@@ -8,7 +8,6 @@ import type { RowPress } from '../domain/presses'
 import { prAskActions } from './pr-ask-press'
 import { commentCount, commentRowIds, commentsLabel } from './pr-ask-row'
 import type { PrAction, PrPress } from './pr-press'
-import type { DrawnPr } from './pr-views'
 import { FINDING_GROUPS } from './help'
 import { connectorOf, type Connector } from './row-parts'
 import {
@@ -68,35 +67,6 @@ const COMMENTS_KEY = 'c'
 
 /** The button that opens the page of a question's points, before the row's Reply. */
 export const ANSWER_POINTS = { label: 'Answer each point', hotkey: 'a' } as const
-
-export type ShownUndo = { press: RowPress | PrPress; at: number }
-
-/** The Undo the undo key presses: the one of the shown tab's Undos whose row closed last. */
-export function latestUndo<U extends { at: number }>(undos: readonly U[]): U | null {
-  return undos.reduce<U | null>((latest, u) => (latest === null || u.at >= latest.at ? u : latest), null)
-}
-
-/** The Undos a row tab draws: one on each settled row or PR that still offers it. */
-export function tabUndos(tab: Tab, lists: DrawnLists<unknown>, prs: readonly DrawnPr[]): ShownUndo[] {
-  return tab === 'prs' ? prUndos(prs) : listUndos(tab === 'needsYou' ? askEntries(lists) : lists.findings)
-}
-
-const askEntries = <R>({ questions, tasks, prs }: DrawnLists<R>): DrawnEntry<R>[] => [...questions, ...tasks, ...prs]
-
-function listUndos(entries: readonly DrawnEntry<unknown>[]): ShownUndo[] {
-  return entries.flatMap(x => {
-    const undo = 'settled' in x ? x.settled.actions.find(a => a.press.action === 'undo') : undefined
-    return undo && 'settled' in x ? [{ press: undo.press, at: x.state.at }] : []
-  })
-}
-
-function prUndos(prs: readonly DrawnPr[]): ShownUndo[] {
-  return prs.flatMap(d =>
-    d.state.is === 'settled' && d.state.canUndo
-      ? [{ press: { action: 'pr-undo', ref: d.pr.ref }, at: d.state.at }]
-      : [],
-  )
-}
 
 const prActionView = ({ isRetry: _isRetry, ...a }: PrAction): ActionView => ({
   isFollowUp: false,
@@ -262,6 +232,12 @@ export function drawnLists<R>(
     byTab: { needsYou: rowsIn([...questions, ...tasks, ...prs]), findings: rowsIn(findings) },
   }
 }
+
+export const askEntries = <R>({ questions, tasks, prs }: DrawnLists<R>): DrawnEntry<R>[] => [
+  ...questions,
+  ...tasks,
+  ...prs,
+]
 
 export function entryId(x: DrawnEntry<{ id: string }>): string {
   return 'row' in x ? x.row.id : x.settled.id

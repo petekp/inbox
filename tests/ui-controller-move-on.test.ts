@@ -1,6 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { isWithAgent } from '../core/view/feedback'
 import { PRESS_TIMEOUT_MS } from '../core/view/session-view'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, QUEUED_AFTER_MS } from '../core/view/timing'
 import { collapsedOf, isGuardedPress, openRowOf } from '../core/view/ui-controller-selection'
@@ -129,6 +130,50 @@ test('a question the person explained stays closed when one read brings the expl
 test('answering a question passes over one whose reply waits and opens the next one', () => {
   const { closed, ui } = closeFirst(withLastAction(THREE, 'i2', queuedReply))
   expect(openRow(closed, ui, LATER)).toBe('i3')
+})
+
+const replied = (s: Session): Session => ({ ...s, presence: { ...s.presence, turnsStarted: 1, turnsApplied: 1 } })
+
+test('a question the person asked about is passed over until the agent replies, then opens in the run, and one they answered stays passed over', () => {
+  const askedAbout = { ...discussed(question('i2')), action: 'explain', text: 'Explain' }
+  const explained = withLastAction(THREE, 'i2', askedAbout)
+  const waiting = closeFirst(explained)
+  expect(openRow(waiting.closed, waiting.ui, LATER)).toBe('i3')
+  const back = closeFirst(replied(explained))
+  expect(openRow(back.closed, back.ui, LATER)).toBe('i2')
+  expect(viewOf(back.closed, back.ui, LATER).needsYou.count).toBe(2)
+  for (const last of [
+    { ...askedAbout, delivery: { state: 'failed', reason: 'No session' } },
+    { ...askedAbout, delivery: { state: 'unconfirmed', id: 'd1', message: 'Explain' } },
+    { ...discussed(question('i2')), kind: 'handoff', action: 'type', text: 'Reply', reply: 'go with B' },
+  ] satisfies LastAction[]) {
+    const passed = closeFirst(replied(withLastAction(THREE, 'i2', last)))
+    expect(openRow(passed.closed, passed.ui, LATER)).toBe('i3')
+  }
+})
+
+test('a task folds while the agent works on its step, and opens with its results once the reply leaves it open', () => {
+  const task: Item = {
+    ...question('i2'),
+    kind: 'task',
+    options: ['Passed', 'Failed'],
+    helps: [{ kind: 'run', command: 'npm test', name: null }],
+  }
+  const ran: LastAction = { ...discussed(task), kind: 'handoff', action: 'step-0', text: 'Run npm test' }
+  const s = withLastAction(sessionWith({ items: [question('i1'), task, question('i3')] }), 'i2', ran)
+  const rowOf = (at: Session, ui: UiState) => {
+    const view = viewOf(at, ui, LATER)
+    const row = view.needsYou.tasks.find(r => r.id === 'i2')
+    if (!row) throw new Error('the task is not listed')
+    return { row, isWithAgent: isWithAgent(row, at.lastActions) }
+  }
+  const working = openOn(s, T0).ui
+  expect(rowOf(s, working)).toMatchObject({ row: { state: { is: 'handedOff' } }, isWithAgent: true })
+  const after = replied(s)
+  const { ui } = read(working, after, LATER)
+  const { row, isWithAgent: isStillWithAgent } = rowOf(after, ui)
+  expect([row.state.is, row.hasResponse, isStillWithAgent]).toEqual(['open', false, false])
+  expect(row.actions.flatMap(a => (a.press.action === 'answer' ? [a.label] : []))).toEqual(['Passed', 'Failed'])
 })
 
 test('a question whose answer was not sent opens again when no other row is open', () => {

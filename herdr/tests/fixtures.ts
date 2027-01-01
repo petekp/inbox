@@ -96,7 +96,7 @@ export function dismissedPr(ref: string, at = NOW - 500, undoOut: string[] = [],
     s.prViews,
     s.lastActions,
     { action: 'pr-dismiss', ref },
-    { now: at, turnsStarted: 0 },
+    { now: at, turnsStarted: 0, holdMs: SETTLED_MS },
   )
   if ('stale' in r) throw new Error('the Dismiss was stale')
   const listInput = at < NOW - SETTLED_MS ? { since: at, last: NOW - 100 } : null

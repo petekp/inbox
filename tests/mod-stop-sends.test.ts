@@ -10,20 +10,29 @@ import { recorded } from '../core/runtime/session-presses'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import type { RowPress } from '../core/domain/presses'
+import { withFetchedPrs } from '../core/runtime/fetched-prs'
+import { isPrPress, pressRowId, type PrPress } from '../core/view/pr-press'
+import { drawnPreconditions, drawnVersions } from '../core/view/press-preconditions'
 import { emptySession } from '../core/view/session-files'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
-import type { Session } from '../types'
+import type { PrView, Session } from '../types'
+import { cleanPr } from './pr-asks-world'
 
 const ACT_WORDS = 'Pressed a button or sent a reply in the inbox pane'
 
 type Sent = { text: string; act: string | null; at: number }
 
-function stoppedSession(records: Record<string, unknown>[]) {
+function stoppedSession(records: Record<string, unknown>[], { pr, readMs = 0 }: { pr?: PrView; readMs?: number } = {}) {
   let now = 1_000_000
   let pressIds = 0
   let isHolding = true
   let state: Session = emptySession()
   for (const args of records) state = recorded(CLAUDE_CODE, state, 'record', args, now, TOOL_FIELDS, null).state
+  const readPr = () => {
+    if (pr) state = withFetchedPrs(state, { [pr.ref]: { ...pr, fetchedAt: now } }, null, false, now)
+  }
+  if (pr) state = { ...state, ledger: { ...state.ledger, prs: [pr.ref], madePrs: [pr.ref] } }
+  readPr()
   const sleepers: { at: number; wake: () => void }[] = []
   const sent: Sent[] = []
   const running: Promise<unknown>[] = []
@@ -58,7 +67,10 @@ function stoppedSession(records: Record<string, unknown>[]) {
     saves: {},
     sendUi: async () => [],
     publishStatus: async () => {},
-    fetchPrs: async () => {},
+    fetchPrs: async () => {
+      if (readMs > 0) await m.clock.sleep(readMs)
+      readPr()
+    },
     hostOf: (owner: Parameters<typeof hostOf>[1]) => hostOf(m as unknown as Parameters<typeof hostOf>[0], owner),
   }
   const pressMod = m as unknown as Parameters<typeof runPress>[0] & Pick<Mod, 'atoms' | 'clock'>
@@ -82,15 +94,20 @@ function stoppedSession(records: Record<string, unknown>[]) {
     now = until
     await flush()
   }
-  const press = async (p: RowPress) => {
+  const press = async (p: RowPress | PrPress) => {
     const pressId = ++pressIds
+    const when = drawnPreconditions({ drawnVersions: drawnVersions(state, [], pr ? [pr] : []) }, p)
     const isUndo = p.action === 'undo'
     running.push(
-      pressSending(pressMod, { kind: isUndo ? 'view' : 'mark', rowId: p.id, isUndo }, async started => {
-        started(pressId)
-        running.push(runPress(pressMod, pressId, p, NO_HOLDS))
-        return true
-      }),
+      pressSending(
+        pressMod,
+        { kind: isUndo ? 'view' : isPrPress(p) ? 'handoff' : 'mark', rowId: pressRowId(p), isUndo },
+        async started => {
+          started(pressId)
+          running.push(runPress(pressMod, pressId, p, NO_HOLDS, undefined, when))
+          return true
+        },
+      ),
     )
     await flush()
   }
@@ -167,4 +184,14 @@ test('after a stop, undoing the later of two Done marks tells the agent about th
   expect(run.sent[0]?.text).toContain('Sign in to npm')
   expect(run.sent[0]?.text).not.toContain('Rotate the deploy key')
   expect(run.sent[0]?.act).toBe(ACT_WORDS)
+})
+
+test('after a stop, a Merge goes with the act of its press, though its PR is read before and after its hold', async () => {
+  const pr = cleanPr(1)
+  const run = stoppedSession([], { pr, readMs: 1_500 })
+
+  await run.press({ action: 'pr-merge', ref: pr.ref })
+  await run.finish()
+
+  expect(run.sent.map(s => s.act)).toEqual([ACT_WORDS])
 })

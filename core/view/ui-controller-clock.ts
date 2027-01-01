@@ -103,6 +103,7 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
         ? []
         : [l.result.state === 'pending' ? l.result.at + PRESS_TIMEOUT_MS : messageWake(l.result)],
     ),
+    ...lasts.flatMap(l => (l.delivery?.state === 'held' && !l.delivery.waitsForMessage ? [l.delivery.until] : [])),
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) =>
       state.canUndo ? [isFirstRead ? (ui.undoSeen[id] ?? now) + SETTLED_MS : state.at + SETTLED_MS] : [],

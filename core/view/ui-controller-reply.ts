@@ -1,4 +1,5 @@
-import { drawnLists, latestUndo, tabUndos } from './action-plan'
+import { drawnLists } from './action-plan'
+import { latestUndo, tabUndos } from './shown-undos'
 import { notSentOf } from './feedback'
 import { prRowIds } from './arrivals'
 import { pressRowId, type PrPress } from './pr-press'
@@ -10,13 +11,23 @@ import type { RowPress } from '../domain/presses'
 import { answersLabel, givenAnswers } from '../domain/point-answers'
 import { withDraft, withoutPart, isSamePart } from './draft-parts'
 import type { SentPart } from './draft-parts'
+import { isCancelOffered } from './held-cancel'
 import { isHeldHandoff, isHeldSend } from './pressed'
 import type { Draft, LastAction } from '../../types'
 import { allRows, type SettledState } from './rows'
 import type { SessionView } from './session-view'
 import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
-import { draftedRows, hasTypedWords, hasWords, heldReplies, keptDiscards, SETTLED_MS, writingOn } from './timing'
+import {
+  draftedRows,
+  hasTypedWords,
+  hasWords,
+  heldReplies,
+  keptDiscards,
+  PRESS_GUARD_MS,
+  SETTLED_MS,
+  writingOn,
+} from './timing'
 import type { Holds } from './timing'
 import { withEditedSuggestion } from './suggested-goals'
 import { selectRestored } from './ui-controller-restored'
@@ -181,6 +192,14 @@ function isSendingReply(ui: UiState, id: string): boolean {
   return ui.pressesOut[sentId] !== undefined && !isCancelled
 }
 
+/** Whether `p` is the second click of a double-click on a PR's button on the Status page, where Cancel takes its place. */
+function isSecondClickOnPrLine(ui: UiState, view: SessionView, p: RowPress | PrPress, by: InputKind, now: number) {
+  const last = p.action === 'undo' ? view.lastActions[p.id] : undefined
+  const isOnStatus = by === 'click' && !isRowTab(ui.tab)
+
+  return isOnStatus && last?.kind === 'handoff' && now < last.at + PRESS_GUARD_MS
+}
+
 /**
  * Sends a press, unless it repeats an action still out on its row, falls in the guard of the input that opened the
  * row, speaks for a row whose own reply is still out, or is a reply with no words. A press on the goal repeats only the
@@ -199,7 +218,8 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(isSameOut)
   const isBlank = reply !== null && (reply.points ? Object.keys(reply.points).length === 0 : reply.text === '')
   const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId)
-  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now)) return withCommands(ui)
+  const isGuarded = isGuardedPress(ui, ui.tab, rowId, by, now) || isSecondClickOnPrLine(ui, view, p, by, now)
+  if (isRepeat || isBlank || isOverReply || isGuarded) return withCommands(ui)
   const holds = holdsOf(ui, now)
   const pressId = ui.nextPressId
   const atBefore = view.lastActions[rowId]?.at ?? null
@@ -266,7 +286,8 @@ function settledOf(view: SessionView, id: string): SettledState | null {
  */
 function isUndoShown(ui: UiState, view: SessionView, id: string, now: number): boolean {
   const settled = settledOf(view, id)
-  if (settled?.delivery === 'waiting') return true
+  const last = view.lastActions[id]
+  if (settled?.delivery === 'waiting' || (last && isCancelOffered(last, now))) return true
   const at = ui.config.undoClock === 'first-read' ? (ui.undoSeen[id] ?? null) : (settled?.at ?? null)
 
   return at !== null && now < at + SETTLED_MS
@@ -281,7 +302,9 @@ export function undoKey(ui: UiState, view: SessionView, now: number): UiStep {
     r => r,
   )
   const isStillShown = (id: string) => ui.config.undoClock === 'session' || isUndoShown(ui, view, id, now)
-  const undos = tabUndos(ui.tab, lists, view.prs.drawn).filter(u => isStillShown(pressRowId(u.press)))
+  const undos = tabUndos(ui.tab, lists, view.prs.drawn, view.lastActions, now).filter(u =>
+    isStillShown(pressRowId(u.press)),
+  )
   const latest = latestUndo(undos)
 
   return latest === null ? withCommands(ui) : press(ui, view, latest.press, 'key', now)

@@ -1,8 +1,12 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { feedbackText } from '../core/view/feedback'
+import { allRows } from '../core/view/rows'
+import { sessionView } from '../core/view/session-view'
+import { SETTLED_MS } from '../core/view/timing'
 import type { PrView } from '../types'
-import { cleanPr, comment, DAY, failing, MINUTE, prAsksWorld, question } from './pr-asks-world'
+import { cleanPr, comment, DAY, failing, MINUTE, passing, prAsksWorld, question } from './pr-asks-world'
 
 const REF = 'acme/app#12'
 const ID = `pr:${REF}`
@@ -17,6 +21,19 @@ const showing = (pr: PrView) => {
   w.turn()
   w.fetch([pr])
   return w
+}
+
+const readyFor = (ms: number) => {
+  const w = showing(cleanPr(12))
+  w.wait(ms)
+  w.fetch([cleanPr(12)])
+  expect(w.rows()).toHaveLength(1)
+  return w
+}
+
+const shownIn = (w: ReturnType<typeof prAsksWorld>) => {
+  const row = allRows(sessionView(w.read(), w.now(), SETTLED_MS)).find(r => r.id.startsWith('pr:'))
+  return row?.feedback ? feedbackText(row.feedback, 'terminal') : null
 }
 
 const setOrder = (w: ReturnType<typeof prAsksWorld>) =>
@@ -119,4 +136,126 @@ test('a conflict GitHub works out again keeps its row, and leaves it once the ag
   w.end()
   w.fetch([conflicted({ mergeable: 'UNKNOWN' })])
   expect(w.rows()).toEqual([])
+})
+
+for (const [what, show, press] of [
+  ['a PR', () => readyFor(DAY), { action: 'pr-merge', ref: REF }],
+  ['an order', ordered, { action: 'pr-merge-order', ref: REF }],
+] as const) {
+  test(`a Merge of ${what} that a new commit stops keeps its row, which says why, until the agent's next turn`, async () => {
+    const w = show()
+    const row = w.rows()
+    await w.press(press)
+    w.fetch([cleanPr(12, { headSha: 'new', checks: [{ ...passing, bucket: 'pending' }] })])
+    expect(w.rows()).toEqual(row)
+    w.wait(MINUTE)
+    await w.sent()
+
+    expect(w.delivered).toEqual([])
+    expect(w.rows()).toEqual(row)
+    expect(shownIn(w)).toMatch(/^Not sent: .* new commits since you pressed\.$/)
+    w.turn()
+    expect(w.rows()).toEqual([])
+  })
+}
+
+test('a Merge all that a merge stops says so on the row of the PR that is left, also when it is not ready', async () => {
+  const w = ordered()
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.fetch([cleanPr(12, { state: 'MERGED' }), cleanPr(13, { checks: [{ ...passing, bucket: 'pending' }] })])
+  w.start()
+  w.end()
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toEqual([])
+  expect(w.rows()).toEqual(['order pr:merge-order: Merge “Work 13”?'])
+  expect(shownIn(w)).toBe('Not sent: PR #12 was merged.')
+})
+
+test('a Merge that a draft stops keeps its row, which says why', async () => {
+  const w = readyFor(DAY)
+  const row = w.rows()
+  await w.press({ action: 'pr-merge', ref: REF })
+  w.fetch([cleanPr(12, { isDraft: true })])
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toEqual([])
+  expect(w.rows()).toEqual(row)
+  expect(shownIn(w)).toBe('Not sent: PR #12 now reads "Draft".')
+})
+
+test('a Merge all goes when a closed PR of the order has the same commits as an open one', async () => {
+  const w = ordered()
+  const refs = [REF, 'acme/app#13', 'acme/app#14']
+  w.set(s => ({
+    ...s,
+    ledger: { ...s.ledger, madePrs: refs, prOrder: s.ledger.prOrder && { ...s.ledger.prOrder, refs } },
+  }))
+  w.fetch([cleanPr(12, { headSha: 'same', state: 'CLOSED' }), cleanPr(13, { headSha: 'same' }), cleanPr(14)])
+  w.wait(DAY)
+  await w.press({ action: 'pr-merge-order', ref: 'acme/app#13' })
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toHaveLength(1)
+})
+
+test('a Merge all goes when two PRs of the order have the same commits', async () => {
+  const w = ordered()
+  w.fetch([cleanPr(13, { headSha: 'same' }), cleanPr(12, { headSha: 'same' })])
+  w.set(s => ({
+    ...s,
+    prViews: { ...s.prViews, views: Object.fromEntries(Object.entries(s.prViews.views).reverse()) },
+  }))
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toHaveLength(1)
+})
+
+test('a Merge all goes when a dismissed PR of the order has the same commits as another', async () => {
+  const w = ordered()
+  const refs = ['acme/app#13', 'acme/app#14', REF]
+  w.set(s => ({
+    ...s,
+    ledger: { ...s.ledger, madePrs: refs, prOrder: s.ledger.prOrder && { ...s.ledger.prOrder, refs } },
+  }))
+  w.fetch([cleanPr(12, { headSha: 'same' }), cleanPr(13, { headSha: 'same' }), cleanPr(14)])
+  await w.press({ action: 'pr-dismiss', ref: REF })
+  w.wait(DAY)
+  await w.press({ action: 'pr-merge-order', ref: 'acme/app#13' })
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toHaveLength(1)
+})
+
+test('a Merge of the first PR of an order that is dismissed sends nothing, also when another PR has the same commits', async () => {
+  const w = prAsksWorld({ made: [...ORDER, 'acme/app#14'] })
+  setOrder(w)
+  w.turn()
+  const prs = [cleanPr(12, { headSha: 'same' }), cleanPr(13), cleanPr(14, { headSha: 'same' })]
+  w.fetch(prs)
+  w.wait(DAY)
+  await w.press({ action: 'pr-merge-first', ref: REF })
+  await w.press({ action: 'pr-dismiss', ref: REF })
+  w.fetch(prs)
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toEqual([])
+})
+
+test('a Merge all that another merge stops names the PR that merged', async () => {
+  const w = ordered()
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.fetch([cleanPr(13, { state: 'MERGED' })])
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toEqual([])
+  expect(shownIn(w)).toBe('Not sent: PR #13 was merged.')
 })

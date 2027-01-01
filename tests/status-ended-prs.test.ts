@@ -6,6 +6,7 @@ import { demoSession } from '../core/view/demo'
 import { prMarkId } from '../core/view/pr-rows'
 import { applyPrPress } from '../core/view/pr-tab'
 import { sessionView } from '../core/view/session-view'
+import { SETTLED_MS } from '../core/view/timing'
 import { statusKeyPlan } from '../core/view/status-keys'
 import { withChild } from '../core/domain/status-children'
 import type { Session, SessionStatus } from '../types'
@@ -233,7 +234,11 @@ describe('a linked PR that merged or closed', () => {
     }
     const cleared = (['pr-clear-finished', 'pr-dismiss'] as const).map(action => {
       const press = action === 'pr-dismiss' ? { action, ref: REF } : { action }
-      const r = applyPrPress(tracked.ledger, tracked.prViews, {}, press, { now: NOW, turnsStarted: 0 })
+      const r = applyPrPress(tracked.ledger, tracked.prViews, {}, press, {
+        now: NOW,
+        turnsStarted: 0,
+        holdMs: SETTLED_MS,
+      })
       if ('stale' in r) throw new Error('the press is stale')
 
       return { ...tracked, ledger: r.ledger, lastActions: r.lasts, prViews: { ...tracked.prViews, views: {} } }

@@ -19,15 +19,19 @@ const PAGES = [
 ]
 
 for (const { page, isGroup } of PAGES)
-  test(`${page} opens no ask the person responded to until the agent changes it`, async () => {
+  test(`${page} opens no ask the person discussed until the agent replies or changes it`, async () => {
     const [untouched, responded] = demoSession(NOW, AGENT).ledger.items.filter(i => i.kind === 'question')
     if (!untouched || !responded) throw new Error('expected two questions')
-    const last = { kind: 'talk', action: 'discuss', text: 'Discuss', at: NOW, asked: askedOf(responded) } as const
+    const asked = askedOf(responded)
+    const last = { kind: 'talk', action: 'discuss', text: 'Discuss', at: NOW, turnsStarted: 0, asked } as const
+    let turnsApplied = 0
     const openedWith = async (...items: Item[]) => {
       const w = await world(isGroup)
       const base = emptySession()
       for (const id of ['lead', 'halted']) w.publish(id, base)
-      w.publish('worker', { ...base, ledger: { ...base.ledger, items }, lastActions: { [responded.id]: last } })
+      const presence = { ...base.presence, turnsStarted: turnsApplied, turnsApplied }
+      const ledger = { ...base.ledger, items }
+      w.publish('worker', { ...base, ledger, presence, lastActions: { [responded.id]: last } })
       await w.read()
       expect(w.draw().drawn.rowIds.toSorted()).toEqual(items.map(i => `scoped:${WORKER}/${i.id}`).toSorted())
       return w.list.selectedKey
@@ -36,6 +40,8 @@ for (const { page, isGroup } of PAGES)
     expect(await openedWith(untouched, responded)).toBe(`scoped:${WORKER}/${untouched.id}`)
     expect(await openedWith(responded)).toBe(null)
     expect(await openedWith({ ...responded, ask: 'Which one ships now?' })).toBe(`scoped:${WORKER}/${responded.id}`)
+    turnsApplied = 1
+    expect(await openedWith(responded)).toBe(`scoped:${WORKER}/${responded.id}`)
   })
 
 for (const { page, isGroup } of PAGES)
