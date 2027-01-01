@@ -45,26 +45,20 @@ test('the older-PRs line starts where a PR title starts', () => {
   expect(startOf(lines, OLDER)).toBe(startOf(lines, first.pr.title))
 })
 
-test('an empty Asks or Finds tab’s centred title has growing room on each side that differs only in its least width, whether its running mark shows or hides, and the room after it never narrows below the gap and the mark', () => {
+test('an empty Asks or Finds tab’s title is one element a word, so no line breaks inside one, and its running mark takes no width, so the words alone stand at the centre', () => {
   const textUnder = (n: Painted): string => (n.text ?? '') + n.kids.map(textUnder).join('')
-  for (const tab of ['needsYou', 'findings'] as const) {
-    const sides = (['fresh', 'checking'] as const).map(is => {
-      const text = { title: 'All caught up', hint: null }
-      const empty = { ...text, under: null, titleMark: { isRunning: is === 'checking' }, titleEnd: '' }
+  for (const tab of ['needsYou', 'findings'] as const)
+    for (const isRunning of [false, true]) {
+      const empty = { title: 'All caught up', hint: null, under: null, titleMark: { isRunning }, titleEnd: '' }
       const { placed } = layoutAtRest([emptyBlock(tab, empty)])
-      const title = [...placed.keys()].find(n => n.text === text.title)
-      const [before, at, after, ...more] = title?.parent?.kids ?? []
-      if (!title || !before || !after || at !== title || more.length > 0)
-        throw new Error(`no title between two spaces on the empty ${tab} tab`)
-      expect([before.style.isGrowing, after.style.isGrowing], `${tab} ${is}`).toEqual([true, true])
-      expect({ ...before.style, minW: 0 }, `${tab} ${is}`).toEqual({ ...after.style, minW: 0 })
-      expect(before.style.minW ?? 0, `${tab} ${is}`).toBe(0)
-      const [gap] = after.kids
-      expect(after.style.minW, `${tab} ${is}`).toBe((gap?.style.pl ?? 0) + (gap?.kids[0]?.style.w ?? 0))
-      expect(textUnder(after), `${tab} ${is}`).toBe(is === 'checking' ? RUNNING_MARK : '')
-
-      return JSON.stringify([before.style, after.style])
-    })
-    expect(new Set(sides).size, tab).toBe(1)
-  }
+      const title = [...placed.keys()].find(n => n.text === 'All')?.parent
+      const words = title?.kids.slice(0, -1) ?? []
+      const mark = title?.kids.at(-1)
+      expect(words.map(textUnder), `${tab} ${isRunning}`).toEqual(['All', ' caught', ' up'])
+      expect([mark?.style.w, mark && textUnder(mark)], `${tab} ${isRunning}`).toEqual([
+        0,
+        isRunning ? RUNNING_MARK : '',
+      ])
+      expect(title?.parent?.kids.length, `${tab} ${isRunning}`).toBe(1)
+    }
 })

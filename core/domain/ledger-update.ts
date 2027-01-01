@@ -13,7 +13,7 @@ import {
 } from './ask-match'
 import type { AskBelow } from './ask-match'
 import { pointedAtBelow } from './ask-pointer'
-import { namesSubject } from './ask-subject'
+import { asksToPush, namesSubject, withPushNamed } from './ask-subject'
 import { withStopsWork } from './ask-order'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
@@ -113,6 +113,21 @@ export function withoutNewAsks(u: Update): Update {
   const { offer: _offer, ...rest } = u
 
   return { ...rest, added: [], todos: [] }
+}
+
+/**
+ * `u` with the session's `branch` named in the first question or task it adds that asks to push and names nothing,
+ * which `applyUpdate` would drop. Nothing is named while an open item of `ledger`, or another line of `u`, asks to push
+ * something it names, so no push is asked twice.
+ */
+export function withPushesNamed(u: Update, ledger: Ledger, branch: string | null | undefined): Update {
+  const asks = [...u.added.map(a => a.ask), ...u.todos]
+  const isPushAsked = [...ledger.items.map(i => i.ask), ...asks.filter(namesSubject)].some(asksToPush)
+  if (!branch || isPushAsked) return u
+  const first = asks.find(ask => withPushNamed(ask, branch) !== ask)
+  const named = (ask: string) => (ask === first ? withPushNamed(ask, branch) : ask)
+
+  return { ...u, added: u.added.map(a => ({ ...a, ask: named(a.ask) })), todos: u.todos.map(named) }
 }
 
 /**
