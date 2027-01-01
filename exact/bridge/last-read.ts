@@ -12,7 +12,7 @@ type Found = LastRead & { isWorking: boolean }
 
 /**
  * `changedAt` is when the session's file had last changed as it was read. Null when no file here was read. `readAt` is when
- * it was last read, which is saved only with a change of the rest.
+ * it was last read. Once saved, it can be up to `SAVE_WORKING_MS` behind for an agent at work, and further for one at rest.
  */
 type Kept = Found & { changedAt: number | null; readAt: number }
 
@@ -21,11 +21,14 @@ type Kept = Found & { changedAt: number | null; readAt: number }
  * asked something. A connection that drops for less raises no warning.
  */
 export const MAY_HAVE_ASKED_MS = 2 * 60_000
+/** How often a working agent's `readAt` is saved, so the helper's next start does not take its session for unread. */
+const SAVE_WORKING_MS = 30_000
 
 const path = resolve(runtimeRoot, 'last-reads.json')
 const MAX_KEPT = 1024
 
-const keyOf = (b: HostBinding): string =>
+/** Names the session that `b` reads. */
+export const keyOf = (b: HostBinding): string =>
   JSON.stringify(
     b.source === 'codex' ? [b.socket, b.profile, b.session] : [b.socket, b.machineId ?? '', b.terminal, b.session],
   )
@@ -60,11 +63,13 @@ async function saved(): Promise<Map<string, Kept>> {
 
 const reads = await saved()
 let isUnsaved = false
+let savedAt = 0
 let saving: Promise<void> | null = null
 
 async function saveAll(): Promise<void> {
   while (isUnsaved) {
     isUnsaved = false
+    savedAt = Date.now()
     await atomicWritePrivateFile(path, JSON.stringify([...reads])).catch(() => undefined)
   }
   saving = null
@@ -110,7 +115,8 @@ export async function noteLastRead(binding: HostBinding, found: Found | null, ch
     before?.asks === asks && before.prs === prs && before.isWorking === isWorking && before.changedAt === changedAt
   reads.delete(key)
   reads.set(key, { asks, prs, isWorking, changedAt, readAt: Date.now() })
-  if (isSame) return
+  const isSaveDue = isWorking && Date.now() - savedAt >= SAVE_WORKING_MS
+  if (isSame && !isSaveDue) return
   for (const oldest of reads.keys()) {
     if (reads.size <= MAX_KEPT) break
     reads.delete(oldest)

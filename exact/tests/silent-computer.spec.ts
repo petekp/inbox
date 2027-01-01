@@ -33,7 +33,7 @@ async function twoComputers() {
     `#!${process.execPath}
 import { existsSync, readFileSync } from 'node:fs';
 const [command, ...args] = process.argv.slice(2);
-const ifFar = async () => { if (existsSync(${JSON.stringify(join(root, 'silent'))})) await Bun.sleep(30_000); };
+const ifFar = async () => { if (existsSync(${JSON.stringify(join(root, 'silent'))})) await Bun.sleep(Number(readFileSync(${JSON.stringify(join(root, 'silent'))}, 'utf8')) || 30_000); };
 if (command === 'exec') {
   await ifFar();
   const ran = Bun.spawnSync(args.slice(args.indexOf('--') + 1));
@@ -95,4 +95,28 @@ process.exit(0);`,
   expect(before.far).toBeGreaterThan(0)
   expect(after).toEqual({ here: before.far, far: before.far, banners: before.banners })
   expect(tookMs).toBeLessThan(SETTLED_MS / 2)
+}, 40_000)
+
+test('a row pressed on a slow computer does not come back as it was before the press', async () => {
+  const { writeFar } = await twoComputers()
+  const far = await writeFar(emptySession())
+  const pressed = await Bun.file(far).text()
+  await writeFar(fixtureSession(Date.now()))
+  const { before, after } = await outputOf(
+    root,
+    `import { writeFileSync } from 'node:fs';
+import { selectedView } from ${bridge('catalog.ts')};
+import { notePressedElsewhere } from ${bridge('federation.ts')};
+const rows = async () => (await selectedView('scope:all', 0, 'phone')).asks.filter(a => a.id.includes('${FAR_SESSION}')).length;
+const before = await rows();
+writeFileSync(${JSON.stringify(join(root, 'silent'))}, '1500');
+await Bun.sleep(1100);
+writeFileSync(${JSON.stringify(far)}, ${JSON.stringify(pressed)});
+notePressedElsewhere({ socket: ${JSON.stringify(join(root, 's'))}, machineId: 'studio-id', terminal: 'studio/t2', session: '${FAR_SESSION}' });
+console.log(JSON.stringify({ before, after: await rows() }));
+process.exit(0);`,
+    `${root}:/usr/bin:/bin`,
+  )
+  expect(before).toBeGreaterThan(0)
+  expect(after).toBe(0)
 }, 40_000)

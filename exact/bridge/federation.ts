@@ -11,6 +11,7 @@ import { SessionLeftError, type HostBinding, type SessionBinding } from './bindi
 import type { Terminal } from './core'
 import { desktopBinding, desktopDirectory, desktopKeyOf, desktopSource, type NeverRead } from './desktop'
 import { emptyFederatedSummary } from './empty-summary'
+import { keyOf } from './last-read'
 import { lateReads } from './late-reads'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { macName } from './mac-name'
@@ -107,6 +108,9 @@ async function readOwnPage(binding: HostBinding): Promise<OwnPage> {
 const elsewhere = lateReads<OwnPage>()
 const codexLists = lateReads<Awaited<ReturnType<typeof desktopDirectory>>>()
 
+/** Says that a press changed the session `binding` reads, so no read from before it shows the row as it was. */
+export const notePressedElsewhere = (binding: HostBinding): void => elsewhere.forget(keyOf(binding))
+
 /** The sessions to read. `herdrEntries` lists the Herdr ones in the order the helper first found them. */
 export type ListedSessions = {
   herdrEntries: ReadonlyMap<string, HerdrCatalogEntry>
@@ -182,7 +186,8 @@ export async function readSessions(opts: ListedSessions, now: number) {
 
   const localSummaries: SessionSummary[] = []
   const readElsewhere = new Set<string>()
-  const readOnItsOwn = (id: string, binding: HostBinding): Promise<OwnPage> => {
+  const readOnItsOwn = (binding: HostBinding): Promise<OwnPage> => {
+    const id = keyOf(binding)
     readElsewhere.add(id)
     return elsewhere.read(id, () => readOwnPage(binding))
   }
@@ -255,7 +260,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
         return addDegradedSession('read-failed', entry.reason || 'session is unavailable')
 
       try {
-        const own = await (binding.machine ? readOnItsOwn(catalogId, binding) : readOwnPage(binding))
+        const own = await (binding.machine ? readOnItsOwn(binding) : readOwnPage(binding))
         const { current } = own
         expectedDigests.set(sessionKey, current.versions)
         keepOwn(sessionKey, own)
@@ -314,7 +319,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
               return
             }
             try {
-              const own = await readOnItsOwn(entry.id, binding)
+              const own = await readOnItsOwn(binding)
               const { current } = own
               expectedDigests.set(sessionKey, current.versions)
               keepOwn(sessionKey, own)
