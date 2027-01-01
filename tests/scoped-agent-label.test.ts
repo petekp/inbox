@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import { AGENT_NAMES, agentNameOfApp } from '../core/domain/client-features'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import { DOT } from '../core/view/rows'
-import { rowFrom, rowFromText } from '../core/view/scoped-from'
+import { fromParts, rowFrom } from '../core/view/scoped-from'
 import { buildScopedView, type ScopedView } from '../core/view/scoped-view'
 
 const ask = (id: string, at: number): SummaryAsk => ({
@@ -69,7 +69,7 @@ describe('the agent label on pages of several sessions', () => {
     ])
   })
 
-  test('an open row’s From line takes its session’s name, else the title of its Status, then the agent and machine that differ', () => {
+  test('the line under an open row’s title ends with its session’s name, else the title of its Status, then the agent and machine that differ', () => {
     const head = { title: ' Design tool ', description: null }
     const named = session('✳ Design planner', 'Claude', { head })
     const titled = session('', 'Claude', {
@@ -89,19 +89,27 @@ describe('the agent label on pages of several sessions', () => {
       summaries: [named, titled, titledOnWeb, namelessOnWeb, ...namesNothing, untitled],
       scope: { kind: 'all' },
     })
-    const textOf = (s: SessionSummary, localHost?: string) => {
+    const textOf = (
+      s: SessionSummary,
+      { localHost, lead = null }: { localHost?: string; lead?: string | null } = {},
+    ) => {
       const row = view.asks.find(r => r.sessionKey === s.sessionKey)
       if (!row) throw new Error(`no row for ${s.name}`)
-      return rowFromText(rowFrom(row, { localHost }))
+      return Object.values(fromParts(lead, rowFrom(row, { localHost }))).join('')
     }
-    expect(textOf(named)).toBe(`From Design planner${DOT}Claude`)
-    expect(textOf(titled)).toBe(`From Design tool${DOT}Claude`)
-    expect(textOf(titledOnWeb)).toBe(`From Design tool${DOT}Claude`)
-    for (const s of namesNothing) expect(textOf(s)).toBe(`From Design tool${DOT}Claude`)
-    expect(textOf(namelessOnWeb)).toBe(`From Agent session${DOT}Claude`)
-    expect(textOf(untitled)).toBe(`From Worker session${DOT}Codex · box`)
-    expect(textOf(untitled, 'box')).toBe(`From Worker session${DOT}Codex`)
-    expect(rowFromText({ name: null, origin: null })).toBeNull()
+    expect(textOf(named)).toBe(`Design planner${DOT}Claude`)
+    expect(textOf(titled)).toBe(`Design tool${DOT}Claude`)
+    expect(textOf(titledOnWeb)).toBe(`Design tool${DOT}Claude`)
+    for (const s of namesNothing) expect(textOf(s)).toBe(`Design tool${DOT}Claude`)
+    expect(textOf(namelessOnWeb)).toBe(`Agent session${DOT}Claude`)
+    expect(textOf(untitled)).toBe(`Worker session${DOT}Codex · box`)
+    expect(textOf(untitled, { localHost: 'box' })).toBe(`Worker session${DOT}Codex`)
+    expect(textOf(named, { lead: 'Holds up Ship' })).toBe(`Holds up Ship${DOT}Design planner${DOT}Claude`)
+    expect(textOf(named, { lead: 'Design planner' })).toBe(`Design planner${DOT}Claude`)
+    expect(textOf(named, { lead: `petekp/Design planner${DOT}main` })).toBe(
+      `petekp/Design planner${DOT}main${DOT}Claude`,
+    )
+    expect(fromParts(null, { name: null, origin: null })).toEqual({ lead: '', name: '', origin: '' })
   })
 
   test('a host’s reported app names its agent, and an app no host reports names none', () => {

@@ -72,7 +72,8 @@ shape Row
   replyHint: string
   fileLabel: string
   fileName: string
-  source: string
+  fromName: string
+  fromOrigin: string
   age: string
   markTone: string
   markColor: string

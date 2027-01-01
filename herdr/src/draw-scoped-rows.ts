@@ -64,8 +64,8 @@ export function findingRowBlock(
   const { detail } = row.finding
   const body: BodyLine[] = isOpen
     ? [
-        ...(detail ? [{ part: 'detail' as const, text: detail, ...spansOf(detail), tone: null }] : []),
         ...fromLines(rowFrom(row)),
+        ...(detail ? [{ part: 'detail' as const, text: detail, ...spansOf(detail), tone: null }] : []),
       ]
     : []
 

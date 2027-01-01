@@ -1,7 +1,7 @@
 import { FINDING_GROUPS } from '../../core/view/help'
 import { shortAgo, type RowView } from '../../core/view/rows'
 import { scopedWithGoThere } from '../../core/view/go-there'
-import { rowFrom, rowFromText } from '../../core/view/scoped-from'
+import { fromParts, rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { prName } from '../../core/domain/forge'
 import { actionId } from '../../core/domain/press-labels'
@@ -209,12 +209,17 @@ function ownPageButton(
   return button.disabled ? button : { ...button, key: ownPageKey(button, press, o, actions) }
 }
 
-/** The words of an open row's "From" line, or none. */
-function fromTextOf(
+/** What the line under an open row's title ends with, after `lead`, or nothing off a page of several sessions. */
+function fromFieldsOf(
   row: ScopedAskRow | ScopedFindingRow,
-  { group, localHost }: { group?: ScopedGroup; localHost?: string | null } = {},
-): string {
-  return group === undefined ? '' : (rowFromText(rowFrom(row, { group, localHost })) ?? '')
+  lead: string,
+  { group, openLead, localHost }: { group?: ScopedGroup; openLead?: string; localHost?: string | null } = {},
+): Pick<ScopedRow, 'fromName' | 'fromOrigin'> {
+  const isAmongSessions = group !== undefined || openLead !== undefined
+  if (!isAmongSessions) return { fromName: '', fromOrigin: '' }
+  const { name, origin } = fromParts(openLead ?? lead, rowFrom(row, { group, localHost }))
+
+  return { fromName: name, fromOrigin: origin }
 }
 
 export function askRowToInboxRow(
@@ -227,6 +232,8 @@ export function askRowToInboxRow(
     readOnly?: boolean
     expectedDigest?: string
     group?: ScopedGroup
+    /** What the line under the open row's title says first in place of the row's own words: its project's name. */
+    openLead?: string
     localHost?: string | null
     own?: OwnRow
     sessions?: NamedSessions
@@ -343,7 +350,7 @@ export function askRowToInboxRow(
     replyHint: `Reply to ${row.shortName}…`,
     fileLabel: opts?.own?.fileLabel ?? '',
     fileName: opts?.own?.fileName ?? '',
-    source: fromTextOf(row, opts),
+    ...fromFieldsOf(row, lineUnder, opts),
     age: ageText,
     markTone: tone,
     markColor: toneColor(tone),
@@ -445,7 +452,7 @@ export function findingRowToInboxRow(
     replyHint: `Reply to ${f.shortName}…`,
     fileLabel: opts?.own?.fileLabel ?? '',
     fileName: opts?.own?.fileName ?? '',
-    source: fromTextOf(f, opts),
+    ...fromFieldsOf(f, '', opts),
     age: f.finding.at > 0 ? shortAgo(Math.max(0, now - f.finding.at)) : '',
     markTone: groupInfo.tone,
     markColor: toneColor(groupInfo.tone),

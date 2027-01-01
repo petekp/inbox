@@ -144,7 +144,7 @@ export function buildForma(): string {
   ].join('\n')
 }
 
-const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
+const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText'] as const)
   .filter(part => !isSteppedIn(part, 'answers'))
   .map(part => `part == "${part}"`)
   .join(' or ')

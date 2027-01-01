@@ -8,22 +8,13 @@ import {
   OPEN_TRUNK_TOP_PT,
   WIDEST_AGES,
 } from '../../core/view/layout'
-import { HELD_STEP_LINES } from '../../core/view/projects-page'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { BodyLine, Field, RowBlock } from './blocks'
-import {
-  BOX_RADIUS,
-  INSET,
-  LINE_HEIGHT,
-  hoverFillOf,
-  pressedFillOf,
-  pressedOverOf,
-  selectedFillOf,
-} from './paint-theme'
+import { BOX_RADIUS, INSET, hoverFillOf, pressedFillOf, pressedOverOf, selectedFillOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { controlsOpening, fieldEl } from './paint-field'
 import { boxOpensAt, buttonsEl, fadeEl, markEl } from './paint-parts'
@@ -50,11 +41,10 @@ import {
   isSideBySide,
   trunkEl,
 } from './paint-tree'
-import { ownPressEl } from './paint-guard'
 import { bodyLineEl } from './paint-body-line'
-import { fromLineEl } from './paint-from-line'
 import { iconEl } from './paint-icon'
 import { panelFadeEl } from './paint-panel-fade'
+import { openFromLineEl, sourceLineEl } from './paint-source-line'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import { widthCopyEl } from './paint-width-copy'
 import { contentWidth, partX, rowColumns, rowStep } from './row-columns'
@@ -75,7 +65,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const ageFit = ageFitOf(r, shown, widestAge, p)
   const shownMark = swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark
   const isAgeUnder = ageFit === 'under'
-  const under = [...sourceEls(r, shown, swap, p), ...(isAgeUnder ? ageEls(r, shown, swap, p, null) : [])]
+  const under = isAgeUnder ? ageEls(r, shown, swap, p, null) : []
   const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, widestAge ?? 0)
   const fill = ROW_FILL
   const isMeasuring = ageFit === 'measuring'
@@ -87,8 +77,9 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .when(ageFit !== null, e => e.child(widestWordEl(r, p)))
     .when(shown.age !== null, e => e.child(widestAgeEl(r, p)))
     .children(beside.map(a => unseenWhile(isMeasuring, a)))
-  const sourceLine =
-    under.length > 0 ? h_flex().id(`source line ${r.id}`).relative().min_w(0).pl(x.text).children(under) : null
+  const ageRoom = isAgeUnder ? (widestAge ?? 0) + INSET : 0
+  const place = { left: x.text, ageRoom, age: under }
+  const sourceLine = sourceLineEl(r, shown, swap, m, p, place, el => ageSwappedEl(swap, el))
   const { lines, over } = titleLineEls(
     r,
     shown,
@@ -195,37 +186,6 @@ const ageSwappedEl = (swap: SwapMotion | null, el: Element): Element =>
     : el.opacity(1).transition('opacity', { duration: ENTER_FADE_MS, easing: 'ease-out' })
 
 /**
- * The source of a row, muted, on the line under its title. A session's name keeps to one line. A step it
- * holds up wraps, to `HELD_STEP_LINES` lines while the row is closed.
- */
-function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint): Element[] {
-  const { source, opens } = shown
-  if (source === undefined) return []
-  const opensSession = opens !== undefined && !shown.isPlainSource
-  const isWrapped = shown.isPlainSource === true
-  const el = div()
-    .id(`source ${r.id}`)
-    .flex_shrink_1()
-    .min_w(0)
-    .when(!isWrapped, e => e.truncate())
-    .when(isWrapped, e => e.whitespace_normal())
-    .when(isWrapped && !isOpenRow(r), e => e.max_h(HELD_STEP_LINES * LINE_HEIGHT).overflow_hidden())
-    .text_color(p.t.muted)
-    .when(opensSession, e =>
-      ownPressEl(e, p)
-        .hover(s => s.text_color(p.t.foreground))
-        .active(s => s.text_color(p.t.foreground))
-        .on_click((e, cx) => {
-          cx.stop_propagation()
-          if (p.takesClick(e, null) && opens !== undefined) p.open(opens, cx)
-        }),
-    )
-    .child(source)
-
-  return [ageSwappedEl(swap, el)]
-}
-
-/**
  * A row's age, muted, beside its title, or on the line under it where the title's widest word would not fit beside the
  * age (`ageFitOf`), after the row's source when it has one. A hidden age keeps its room beside the title, and takes
  * none under it. `besideRoom` is that room's least width, the widest age's, so a title wraps at the same words as its
@@ -299,7 +259,7 @@ function bodyEls(
     const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0
     isWarned ||= isFirstAnswer
     end = l.part
-    if (l.from) return [fromLineEl(l.from, above, p, x)]
+    if (l.from) return [openFromLineEl(l.from.lead, l.from, above, partX(l.part, x), p)]
     if (!optionIds) {
       const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null
 

@@ -228,10 +228,10 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
   )
   const row = drawn.blocks.find(b => b.kind === 'row')
   expect(row?.kind === 'row' ? row.source : null).toBeUndefined()
-  expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain(`From Worker${DOT}m2`)
+  expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain(`Worker${DOT}m2`)
 })
 
-test('an open row of another session names it on its From line, with no Go there button', () => {
+test('an open row of another session names it on the line under its title, with no Go there button', () => {
   const now = 25_000
   const placeOn = (machine: string | null) => ({
     machine,
@@ -373,8 +373,8 @@ test('an open row of another session names it on its From line, with no Go there
   expect(findRow?.kind === 'row' ? findRow.mark : null).toEqual({ text: '▲', tone: 'issue', isRunning: false })
   expect(findRow?.kind === 'row' ? findRow.source : null).toBeUndefined()
   expect(findRow?.kind === 'row' ? findRow.body.map(l => l.text) : []).toEqual([
+    'Worker',
     'Observed during tree audit.',
-    'From Worker',
   ])
   expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
     ['Fix', 'a'],

@@ -1,7 +1,39 @@
-use ClampedInlineText from "./inline-text.contract"
+use ClampedInlineText, InlineText from "./inline-text.contract"
 use rowExit from "./motion.contract"
 use InlineSpan from "./model.contract"
 use TitleText from "./title-text.contract"
+
+// The text over the room a line under an open title takes: every line of `line`, or one where the line has an ending.
+component OpenLineRoom
+  props
+    line: InlineSpan[]
+    hasEnding: bool
+  view
+    if hasEnding
+      text "·"
+    else
+      ClampedInlineText(parts=line, maxLines=0, bold=false)
+
+// The line under an open title, ending with where the row came from: the session's name, then its agent and machine. Where
+// the line is too long, what it says first is cut, then the name, and the agent and machine stay whole.
+component FromLine
+  props
+    line: InlineSpan[]
+    name: string
+    origin: string
+    isEndingSeen: bool
+    onSelection: action
+  view
+    row min-width=0
+      if line.length > 0
+        column flex-shrink=1000000 min-width=0
+          text selectionchange=onSelection("holdsUp") line-clamp=1 text-overflow="ellipsis"
+            InlineText(parts=line)
+      if name != ""
+        column flex-shrink=1 min-width=0 opacity=(isEndingSeen ? 1 : 0)
+          text name selectionchange=onSelection("fromName") line-clamp=1 text-overflow="ellipsis"
+      if origin != ""
+        text origin selectionchange=onSelection("fromOrigin") flex-shrink=0 white-space="nowrap" opacity=(isEndingSeen ? 1 : 0)
 
 // The one-line text under a closed row's title. It is drawn over the space it takes, under a copy of the closed title that
 // stays while the row moves, so a line that fades out keeps its place when the title changes height. `OpenLine` does the
@@ -33,24 +65,31 @@ component OpenLine
   props
     title: InlineSpan[]
     line: InlineSpan[]
+    fromName: string
+    fromOrigin: string
     isOpen: bool
     isMoving: bool
     inset: number
     entry: string
     reduced: bool
     onSelection: action
+  derive hasEnding = fromName != "" or fromOrigin != ""
+  derive hasLine = isOpen and (line.length > 0 or hasEnding)
   view
-    if isOpen and line.length > 0
+    if hasLine
       column opacity=0 inert=true aria-hidden=true
-        ClampedInlineText(parts=line, maxLines=0, bold=false)
-    if isMoving or (isOpen and line.length > 0)
+        OpenLineRoom(line=line, hasEnding=hasEnding)
+    if isMoving or hasLine
       column position="absolute" top=0 right=0 left=0
         column opacity=0 inert=true aria-hidden=true margin-right=inset
           ClampedInlineText(parts=title, maxLines=0, bold=true)
         column position="relative"
-          if isOpen and line.length > 0
-            column animation=entry -exact-exit-animation=rowExit(reduced)
-              TitleText(parts=line, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
+          if hasLine
+            column color="ink.supporting" animation=entry -exact-exit-animation=rowExit(reduced)
+              if hasEnding
+                FromLine(line=line, name=fromName, origin=fromOrigin, isEndingSeen=true, onSelection=onSelection)
+              else
+                TitleText(parts=line, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
 
 // The line under a title, kept in its closed color while the row opens or closes, under the two copies that fade. It shows
 // only when both forms of the row draw it in the same place: the title is as tall in both, and the line fits on one line.
@@ -58,6 +97,10 @@ component KeptLine
   props
     title: InlineSpan[]
     line: InlineSpan[]
+    fromName: string
+    fromOrigin: string
+    onSelection: action
+  derive hasEnding = fromName != "" or fromOrigin != ""
   view
     column position="absolute" top=0 right=0 left=0 inert=true aria-hidden=true
       column opacity=0
@@ -74,6 +117,9 @@ component KeptLine
               ClampedInlineText(parts=title, maxLines=0, bold=true)
             column position="relative"
               column opacity=0
-                ClampedInlineText(parts=line, maxLines=0, bold=false)
+                OpenLineRoom(line=line, hasEnding=hasEnding)
               column position="absolute" right=0 bottom=0 left=0 color="ink.muted"
-                ClampedInlineText(parts=line, maxLines=1, bold=false)
+                if hasEnding
+                  FromLine(line=line, name=fromName, origin=fromOrigin, isEndingSeen=false, onSelection=onSelection)
+                else
+                  ClampedInlineText(parts=line, maxLines=1, bold=false)

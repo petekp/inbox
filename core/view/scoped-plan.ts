@@ -138,8 +138,8 @@ const openPrButton = (ref: string, hotkey: string | null) => ({
  * The buttons of a scoped ask, in the order every look draws them: its answers, with the recommended one first, or
  * Done for a task, then the way to the page of its points, Reply, Explain where supported, Go to session and Dismiss. A stopped session offers Resume and Go to session. A dialog or
  * permission prompt offers Go to session, or its answers in a look that cannot show the session, which passes
- * `canGoToSession` false. A question or task whose open row names its session on a line of its own (`rowFrom`) passes
- * false too, since the name on that line is the way there. Keys are the ones every other look's rows use: the choice letters for answers and the action
+ * `canGoToSession` false. A question or task whose open row names its session under its title (`rowFrom`) passes false
+ * too. Keys are the ones every other look's rows use: the choice letters for answers and the action
  * letters for the rest. Go to session has none, as elsewhere. With `isAllShown` false, a long list of answers ends in
  * "All N options", which stands for those `rowKeyPlan` folds on the session's own page. `own` is the row from
  * `ownRowOf`, whose steps go where that page has them: before a task's answers and after a question's. A summary says
@@ -260,7 +260,7 @@ const GO_TO_SESSION: ScopedPlanButton = {
   hotkey: null,
 }
 
-/** The buttons of a scoped finding. The way to its session is the name on its row's "From" line (`rowFrom`). */
+/** The buttons of a scoped finding. Its open row names its session under its title (`rowFrom`). */
 export function scopedFindingButtons(row: ScopedFindingRow): ScopedPlanButton[] {
   const { id } = row.finding
   return [

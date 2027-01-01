@@ -153,14 +153,14 @@ export type BodyLine = {
   tone: Tone
   isOptionNote?: true
   optionIds?: string[]
-  /** A `from` line's parts. */
-  from?: RowFrom
+  /** On the line under an open row's title: what it says first, and where the row came from. */
+  from?: RowFrom & { lead: string | null }
 }
 
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
+  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason'
 >
 
 export type RowBlock = {
@@ -184,6 +184,8 @@ export type RowBlock = {
   isAgeHidden?: true
   /** The line under its title, such as the step it holds up on All, or its session. */
   source?: string
+  /** Where an open row came from, at the end of its `source`. */
+  from?: RowFrom
   /** The session a scoped row comes from, whose page enter and its `source` open. */
   opens?: SessionKey
   /** Whether `source` names no session, so a press on it is a press on the row. */
