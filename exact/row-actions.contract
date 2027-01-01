@@ -7,6 +7,8 @@ use RowPoints from "./points-model.contract"
 
 // The shared plans draw every follow-up quiet, and the "All N options" button too, which is not one.
 fn isFollowUp(button: Button): bool = button.emphasis == "quiet" and button.command != "options"
+// A button's own key changes with its row, so one that stays is known by its label, counted when two share it.
+fn placeOf(buttons: Button[], at: number): string = `${buttons.slice(at, at + 1).map(b => b.label).join("")} ${buttons.slice(0, at).filter(b => buttons.slice(at, at + 1).map(x => x.label).includes(b.label)).length}`
 fn trunkLeft(): number = openTrunk() - 0.75
 fn armWidth(): number = openArmEnd() - openTrunk() + 0.75
 // Past the tallest connector and the widest page.
@@ -41,9 +43,7 @@ component RowActions
   derive isStacked = item.kind != "task"
   derive answerGap = controlGap()
   derive othersGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
-  // A button that leaves fades in place, then the ones after it slide together.
   derive slide = rowLayout(reduced, holds)
-  derive exit = rowExit(reduced)
   derive endsAtAnswers = others.length == 0 and not fieldFollows
   derive endsAtOthers = item.hasTree and not fieldFollows
   view
@@ -74,22 +74,22 @@ component RowActions
           if item.hasTree and fieldFollows
             Trunk(top=(answers.length == 0 ? openTrunkTop() : 0))
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
-            for a, ai in keys key=a.key
+            for a, ai in keys key=placeOf(keys, ai)
               if a.command == "points" and stack.length > 0
                 // The pictures have a line of their own, with the other buttons under them.
                 row appearance="none" width="100%"
-                  Branched(slide=slide, exit=exit, hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=false)
+                  Branched(slide=slide, exit=(a.icon == "retry" ? rowExit(reduced) : "none"), hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=false)
                     RowPictures(a=a, item=item, stack=stack, onChoose=onChoose)
               else
-                Branched(slide=slide, exit=exit, hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
+                Branched(slide=slide, exit=(a.icon == "retry" ? rowExit(reduced) : "none"), hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
                   RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
               for p in rowPoints.filter(p => a.command == "points" and p.row == item.id and p.count != "" and p.sending == "") key=p.row
                 text p.count color="ink.muted" font-variant-numeric="tabular-nums" margin-right=textPillInset(2) testId=`points-count-${item.id}`
             if followUps.length > 0
               // This box moves whole to the next line when it does not fit, and wraps inside when it is wider than that line.
               row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap() min-width=0 max-width="100%"
-                for a, ai in followUps key=a.key
-                  Branched(slide=slide, exit=exit, hasArm=item.hasTree, isLast=(ai == followUps.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
+                for a, ai in followUps key=placeOf(followUps, ai)
+                  Branched(slide=slide, exit=(a.icon == "retry" ? rowExit(reduced) : "none"), hasArm=item.hasTree, isLast=(ai == followUps.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
                     RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
 
 // Cuts the last part's trunk, which runs up from its last button, at `top` and nowhere else.
