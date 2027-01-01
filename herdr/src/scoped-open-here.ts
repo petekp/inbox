@@ -6,7 +6,7 @@ import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
 import { GIVE_UP_MS, outAction } from './out'
 import { PressStart } from './press-start'
-import { runHere, type HereEffect, type HereIo } from './run-here'
+import { failedResult, runHere, unfinished, type HereEffect, type HereIo } from './run-here'
 import type { ScopeContext } from './scope-context'
 
 type RowSession = Pick<CachedSession, 'queue' | 'view'>
@@ -85,13 +85,8 @@ export function openHere(
     cx.notify()
     return true
   }
-  const failed = (error: string): LocalResult => ({
-    ...pending,
-    state: 'failed',
-    parts: pending.parts.slice(0, 1).map(p => ({ ...p, error })),
-  })
   const begun = new PressStart<ScopeContext>(null, on.cx, (later, how) => {
-    if (how === 'not-sent') end(failed('Herdr was too busy'), later)
+    if (how === 'not-sent') end(failedResult(pending, 'Herdr was too busy'), later)
   })
   const isStarted = on.start(async runCx => {
     if (begun.isOver) return
@@ -100,7 +95,7 @@ export function openHere(
       waitsMs = Math.max(waitsMs, Date.now() - pending.at + withinMs + GIVE_UP_MS)
     }
     const result = await runHere(opens, pending, { ...on.ioOf(runCx), stillRunning }).catch((e: unknown) =>
-      failed(String(e)),
+      failedResult(pending, String(e)),
     )
     if (!end(result, runCx)) return
     try {
@@ -117,7 +112,7 @@ export function openHere(
     cx.timer.after(dueMs - waitedMs, later => {
       if (shown !== pending) return
       if (waitsMs > dueMs) giveUpWhenDue(later, dueMs)
-      else end(failed(`it did not finish within ${Math.round(dueMs / 1000)} seconds`), later)
+      else end(unfinished(pending, pending.at + dueMs), later)
     })
   }
   try {

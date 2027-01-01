@@ -64,6 +64,13 @@ export type HereIo = {
   stillRunning?: (withinMs: number) => void
 }
 
+/** What runs the opens and copies of a press the look does itself, from the result its row reads meanwhile. */
+export type RunHere = (
+  effects: readonly HereEffect[],
+  pending: LocalResult,
+  stillRunning: HereIo['stillRunning'] & {},
+) => Promise<LocalResult>
+
 const ANSWER_TIMEOUT_MS = 5_000
 
 /** Runs one open or copy, and gives why it could not, or null. */
@@ -104,6 +111,17 @@ export async function runHere(effects: readonly HereEffect[], pending: LocalResu
 
   return { ...pending, state: 'done', parts }
 }
+
+/** `pending` ended as failed for `error`. */
+export const failedResult = (pending: LocalResult, error: string): LocalResult => ({
+  ...pending,
+  state: 'failed',
+  parts: pending.parts.slice(0, 1).map(p => ({ ...p, error })),
+})
+
+/** `pending` ended as failed, since its opens and copies still ran at `until`. */
+export const unfinished = (pending: LocalResult, until: number): LocalResult =>
+  failedResult(pending, `it did not finish within ${Math.round((until - pending.at) / 1000)} seconds`)
 
 /** The first reason a finished result gives, which the press file carries for the host, or null when all ran. */
 export const firstError = (r: LocalResult): string | null => r.parts.find(p => p.error !== null)?.error ?? null

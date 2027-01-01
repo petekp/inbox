@@ -51,15 +51,18 @@ done
 rm -f "$all"`
 
 /**
- * Moves the files named after $4 that the fetch's folder $1 holds into the copy's folder $2, for reading only, drops the
- * copy's files that are not named, and saves the states $3. With $4 set, macOS treats each as a download, so it asks
- * before anything in it runs.
+ * Moves the files named after $4 that the fetch's folder $1 holds into the copy's folder $2, for reading only, each in place
+ * of a file or folder in its way. Drops the copy's files that are not named, and saves the states $3. With $4 set, macOS
+ * treats each as a download, so it asks before anything in it runs.
  */
 const PLACE = `${NUMBER_OF}
 umask 077; from=$1; copy=$2; states=$3; download=$4; keep=; shift 4
 for name in "$@"; do
   file=$from/files/$name; to=$copy/files/$name
   if [ -e "$file" ]; then
+    above=$(dirname "$to")
+    while [ "$above" != "$copy/files" ]; do [ -d "$above" ] || rm -f "$above"; above=$(dirname "$above"); done
+    [ ! -d "$to" ] || rm -rf "$to"
     [ -z "$download" ] || xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Inbox;" "$file" || exit 1
     chmod 400 "$file" && mkdir -p "$(dirname "$to")" && mv -f "$file" "$to" || exit 1
   fi

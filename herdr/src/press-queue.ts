@@ -1,6 +1,5 @@
 import type { Effect } from '../../core/view/press-reducer'
-import { isPrPress, pressRowId } from '../../core/view/pr-press'
-import { savesLastAction } from '../../core/view/pressed'
+import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
@@ -13,18 +12,18 @@ import {
   GIVE_UP_MS,
   isButtonOut,
   NEVER_STARTED,
-  nextOutCheckAt,
+  newOut,
   notAppliedLine,
   notAppliedText,
   notSentLine,
-  outAction,
   refusedOutcome,
+  resultLine,
   rowSignature,
-  settleOuts,
   untoldLine,
 } from './out'
 import type { Ended, Out, PressSender, RowLine } from './out'
-import { newPressId, pressPath } from './press-file'
+import { nextOutCheckAt, settleOuts } from './settle-outs'
+import { newPressId } from './press-file'
 import type { ReadClock } from './place'
 import type { LatePress, UnstartedEnd } from './press-start'
 import type { QueueIo } from './queue-io'
@@ -33,16 +32,12 @@ import type { TypedFile } from './typed-files'
 import { READ_LEASE_MS, endsWithin } from './reads'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, ranParts } from './run-here'
-import type { HereEffect } from './run-here'
-import { isShownAtPress } from '../../core/view/shown-press'
+import type { RunHere } from './run-here'
 import { unshownPressFeedback } from '../../core/view/unshown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { notTakingPressesReason } from '../../core/view/press-reading'
 import type { NoTarget, PressTarget } from './press-target'
 import { CommandCopies } from './draw-press-reading'
-
-/** Runs the opens and copies of a press the look does itself, from the result its row reads meanwhile. */
-type RunHere = (effects: readonly HereEffect[], pending: LocalResult) => Promise<LocalResult>
 
 /** `finish` takes what runs the look's own opens, and what draws the row again once they ran. */
 export type Sent =
@@ -146,31 +141,23 @@ export class PressQueue {
     const deadlines = target.when.flatMap(c => (c.kind === 'expires-at' ? [c.at] : []))
     const expiresAt = Math.min(now + PRESS_LIFETIME_MS, ...deadlines)
     this.lastExpiresAt = Math.max(this.lastExpiresAt, expiresAt)
-    const out: Out = {
-      pressId,
-      sender,
-      uiPressId,
-      rowId,
-      path: pressPath(target.appHome, target.sessionId, pressId),
-      action: outAction(press),
-      kind,
-      label,
-      ...(reply !== undefined ? { reply } : {}),
-      pending,
-      result: null,
-      machine: target.machine,
-      before: rowSignature(target.view, rowId),
-      isStarted: false,
-      isWritten: false,
-      expiresAt,
-      waitingSince: null,
-      isTaken: false,
-      shown: isShownAtPress(press, kind) ? { press, at: now } : null,
-      behind: onRow.at(-1)?.pressId ?? null,
-      ...(!isPrPress(press) && savesLastAction(press)
-        ? { lastAtPress: target.view.lastActions[rowId]?.at ?? null }
-        : {}),
-    }
+    const behind = onRow.at(-1)?.pressId ?? null
+    const out = newOut(
+      target,
+      press,
+      {
+        pressId,
+        sender,
+        uiPressId,
+        kind,
+        label,
+        ...(reply !== undefined ? { reply } : {}),
+        pending,
+        expiresAt,
+        behind,
+      },
+      now,
+    )
     this.keep([...this.outs, out])
     const key = endKey(sender, uiPressId)
     if (kind === 'local') this.opens.set(rowId, key)
@@ -200,10 +187,14 @@ export class PressQueue {
     try {
       if (pending && isRunHere(effects, target.projectFolder, target.machine, target.appHome)) {
         out.isStarted = true
-        out.waitingSince = this.io.now()
-        out.result = await runHere(effects, pending)
+        const stillRunning = (withinMs: number) => {
+          out.opensUntil = Math.max(out.opensUntil ?? 0, this.io.now() + withinMs + GIVE_UP_MS)
+        }
+        stillRunning(0)
+        out.result = await runHere(effects, pending, stillRunning)
+        out.opensUntil = null
         ran()
-        if (!this.outs.includes(out)) return
+        if (!this.outs.includes(out)) return this.endLate(out, out.result)
       }
       if (target.isNotTakingPresses) return this.endUntold(out, target.agent)
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
@@ -228,8 +219,20 @@ export class PressQueue {
   /** Ends `out`, which its host can't be told of. */
   private endUntold(out: Out, agent: string): void {
     const line = untoldLine(out, agent)
-    const isDone = this.end(out, line) && out.result && firstError(out.result) === null
-    if (isDone) this.rowLines.fadeAt(out.rowId, line, this.io.now() + SETTLED_MS)
+    if (this.end(out, line) && out.result) this.fadeDone(out.rowId, line, out.result)
+  }
+
+  /** Puts how the opens of `out` went on its row, if that still says they did not finish in time. */
+  private endLate({ rowId, machine }: Out, result: LocalResult): void {
+    const shown = this.lines[rowId]?.source
+    if (shown?.is !== 'local' || shown.result.at !== result.at) return
+    const line = resultLine(result, machine)
+    this.rowLines.set(rowId, line)
+    this.fadeDone(rowId, line, result)
+  }
+
+  private fadeDone(rowId: string, line: RowLine, result: LocalResult): void {
+    if (firstError(result) === null) this.rowLines.fadeAt(rowId, line, this.io.now() + SETTLED_MS)
   }
 
   /** Names the last press taken that was `press` or made it again. */
@@ -395,9 +398,7 @@ export class PressQueue {
     const own = { since: this.io.now() }
     this.settlingNow = own
     try {
-      const isRunningHere = (o: Out) =>
-        o.pending?.is === 'local' && o.result === null && !o.isWritten && own.since - (o.waitingSince ?? 0) < GIVE_UP_MS
-      const checked = new Set(this.outs.filter(o => !isRunningHere(o)))
+      const checked = new Set(this.outs)
       for (const out of checked) {
         if (!out.isWritten && !out.isUnsure) continue
         const isGone = await this.io.isGone(out.path)
@@ -416,7 +417,9 @@ export class PressQueue {
       for (const { rowId } of checked) if (!remainingRows.has(rowId)) this.rowLines.set(rowId, null)
       const remainingIds = new Set(remaining.map(o => o.pressId))
       for (const out of remaining) {
-        if (out.behind === null || remainingIds.has(out.behind)) continue
+        const isFirst = out.behind === null || !remainingIds.has(out.behind)
+        const isBeforeHost = out.behind !== null || out.opensUntil !== null
+        if (!isFirst || !isBeforeHost) continue
         out.behind = null
         out.before = rowSignature(view, out.rowId)
       }

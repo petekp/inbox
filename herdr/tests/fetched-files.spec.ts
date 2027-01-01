@@ -138,6 +138,7 @@ test('a page brings the files it and its styles name beside it, and nothing else
     'up/private.png',
     'notes.txt',
     outside,
+    '😀'.repeat(200) + 'a.png',
   ]
   const page = names.map(name => '<img src="' + name + '">').join('') + '<link href="css/main.css?v=1">'
   const copy = await copyOf(await putThere('site/index.html', page))
@@ -161,6 +162,20 @@ test('a page built again with new names keeps only the files it names now', asyn
   await copyOf(await putThere('site/index.html', '<img src="chart-1.png"><img src="logo.png">'))
   const copy = await copyOf(await putThere('site/index.html', '<img src="chart-2.png"><img src="logo.png">'))
   expect((await readdir(dirname(copy))).sort()).toEqual(['chart-2.png', 'index.html', 'logo.png'])
+})
+
+test('a page built again takes a folder where a file was, and a file where a folder was', async () => {
+  const page = (name: string) => putThere('site/index.html', `<script src="${name}"></script>`)
+  const old = await putThere('site/a.js', 'file')
+  await copyOf(await page('a.js'))
+  await rm(old)
+  await putThere('site/a.js/b.js', 'below')
+  const copy = await copyOf(await page('a.js/b.js'))
+  expect(await readFile(join(dirname(copy), 'a.js/b.js'), 'utf8')).toBe('below')
+  await rm(old, { recursive: true })
+  await putThere('site/a.js', 'file again')
+  await copyOf(await page('a.js'))
+  expect(await readFile(join(dirname(copy), 'a.js'), 'utf8')).toBe('file again')
 })
 
 test('files of one name from two folders have a copy each', async () => {

@@ -61,7 +61,7 @@ at,_=opened(sys.argv[1],sys.argv[2])
 found=[]
 for name in json.loads(sys.argv[3]):
  try: fd=below(at,name)
- except OSError: continue
+ except (OSError,ValueError): continue
  s=os.fstat(fd);os.close(fd)
  if stat.S_ISREG(s.st_mode): found.append({'name':name,'size':s.st_size,'state':':'.join(map(str,fields(s)))})
 print(json.dumps(found))`
