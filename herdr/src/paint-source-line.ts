@@ -38,7 +38,7 @@ export function openFromLineEl(
   place: { above: number; left: number; room: number },
   p: Paint,
 ): Element {
-  const shares = lineShares(lead, from, place.room, p.heights)
+  const shares = lineShares(lead, from, { room: place.room }, p.heights)
 
   return h_flex()
     .min_w(0)
@@ -91,7 +91,10 @@ export function sourceLineEl(
   const isUnmeasured = lines === null
   const lastText = lines?.last ?? source
   const { from } = m?.closing ?? shown
-  const shares = from && !isUnmeasured ? lineShares(lastText, from, room - ageRoom, p.heights) : null
+  const shares =
+    from && lines !== null
+      ? lineShares(lastText, from, { room: room - ageRoom, isContinued: lines.above !== null }, p.heights)
+      : null
   const isSharing = shares !== null && !isClosingOn(m)
   const isLastShown = !isSharing || shares.hasLead
   const opensSession = opens !== undefined && !isWrapped

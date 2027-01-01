@@ -115,7 +115,7 @@ describe('the agent label on pages of several sessions', () => {
 
   test('a line says how little each long part keeps, and the room below which it leaves out a part', () => {
     const origin = `${DOT}Claude`
-    const roomOf = (lead: string, name: string, scale?: number) => fromLineRoom({ lead, name, origin }, scale)
+    const roomOf = (lead: string, name: string, scale?: number) => fromLineRoom({ lead, name, origin }, { scale })
     const short = roomOf('inbox', `${DOT}Genie`)
     expect(short).toMatchObject({ leadLeast: 0, nameLeast: 0 })
     const long = roomOf('Holds up the flick is decided', `${DOT}Genie lift for everyone`)

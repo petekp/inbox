@@ -223,7 +223,7 @@ function fromFieldsOf(
   if (!isAmongSessions) return { fromName: '', fromOrigin: '', ...NO_LINE_ROOM }
   const parts = fromParts(openLead ?? lead, rowFrom(row, { group, localHost }))
 
-  return { fromName: parts.name, fromOrigin: parts.origin, ...fromLineRoom(parts, PHONE_TEXT_SCALE) }
+  return { fromName: parts.name, fromOrigin: parts.origin, ...fromLineRoom(parts, { scale: PHONE_TEXT_SCALE }) }
 }
 
 export function askRowToInboxRow(

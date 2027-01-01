@@ -7,8 +7,8 @@ const CUT_PART_PT = 56
 /** `DOT` in the 13 pt system font, as AppKit measures it. */
 const DOT_PT = 19
 
-const textPt = (text: string): number =>
-  text.split(DOT).reduce((pt, part, n) => pt + systemTextPt(part) + (n === 0 ? 0 : DOT_PT), 0)
+const textPt = (text: string, dotPt: number): number =>
+  text.split(DOT).reduce((pt, part, n) => pt + systemTextPt(part) + (n === 0 ? 0 : dotPt), 0)
 
 /**
  * How the line under an open row's title shares its room, in points. Where the line is too long, its first part and the
@@ -20,14 +20,17 @@ export type FromLineRoom = { leadLeast: number; nameLeast: number; nameNeeds: nu
 
 export const NO_LINE_ROOM: FromLineRoom = { leadLeast: 0, nameLeast: 0, nameNeeds: 0, firstNeeds: 0 }
 
-/** The line's room in text `scale` times as large as the 13 pt system font. */
-export function fromLineRoom({ lead, name, origin }: ReturnType<typeof fromParts>, scale = 1): FromLineRoom {
-  const leadPt = textPt(lead)
-  const namePt = textPt(name)
-  const nameMost = CUT_PART_PT + (lead && name ? DOT_PT : 0)
+/** The line's room in text `scale` times as large as the 13 pt system font, with `dotPt` the width of `DOT` at 13 pt. */
+export function fromLineRoom(
+  { lead, name, origin }: ReturnType<typeof fromParts>,
+  { scale = 1, dotPt = DOT_PT }: { scale?: number; dotPt?: number } = {},
+): FromLineRoom {
+  const leadPt = textPt(lead, dotPt)
+  const namePt = textPt(name, dotPt)
+  const nameMost = CUT_PART_PT + (lead && name ? dotPt : 0)
   const leadKept = Math.min(leadPt, CUT_PART_PT)
   const nameKept = Math.min(namePt, nameMost)
-  const originPt = textPt(origin)
+  const originPt = textPt(origin, dotPt)
   const scaled = (pt: number) => Math.ceil(pt * scale)
 
   return {
@@ -42,5 +45,8 @@ export function fromLineRoom({ lead, name, origin }: ReturnType<typeof fromParts
 export const aloneOrigin = (origin: string): string => (origin.startsWith(DOT) ? origin.slice(DOT.length) : origin)
 
 /** How many times its own length the first part is cut by, for each time `ending`, the name with the agent and machine, is. */
-export const leadCutShare = ({ name, origin }: { name: string; origin: string }): number =>
-  (textPt(name) + textPt(origin)) / Math.max(1, textPt(name))
+export function leadCutShare({ name, origin }: { name: string; origin: string }, dotPt = DOT_PT): number {
+  const namePt = textPt(name, dotPt)
+
+  return (namePt + textPt(origin, dotPt)) / Math.max(1, namePt)
+}

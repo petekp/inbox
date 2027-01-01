@@ -4,6 +4,7 @@ import { LINE_PT } from '../../core/view/layout'
 import { DOT } from '../../core/view/rows'
 import type { RowBlock } from '../src/blocks'
 import { Heights } from '../src/heights'
+import { lineShares } from '../src/line-shares'
 import { sourceCopiesOf, sourceLinesOf } from '../src/source-lines'
 import { layoutAtRest } from './frames'
 
@@ -126,6 +127,14 @@ test('a line too narrow for six letters of its first part says only the agent, w
   const texts = [...layoutAtRest([row], {}, 90).placed.keys()].flatMap(({ text }) => (text === null ? [] : [text]))
   expect(texts).toContain('Claude')
   expect(texts).not.toContain('glasses-trial')
+})
+
+test('the last line of a wrapped source is never left out, so the source shows that it goes on', () => {
+  const from = { name: 'Genie lift', origin: 'Claude' }
+  const sharesIn = (isContinued: boolean) => lineShares('glasses-trial', from, { room: 90, isContinued }, new Heights())
+  expect(sharesIn(false).hasLead).toBe(false)
+  expect(sharesIn(true).hasLead).toBe(true)
+  expect(sharesIn(true).name).toBe('')
 })
 
 test('an open row says where it came from only once the line it ends is measured', () => {
