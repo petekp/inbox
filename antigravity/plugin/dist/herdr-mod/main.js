@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T10:28:33.454Z. 1455229 characters follow.
+// Built at 2027-01-01T11:39:23.888Z. 1464490 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -6688,8 +6688,7 @@ var TITLE_LEVEL_PARTS = [
   "context",
   "detail",
   "file",
-  "prText",
-  "from"
+  "prText"
 ];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
@@ -6703,12 +6702,11 @@ var UNDER_TITLE = gap("inside");
 var UNDER_TEXT = gap("control", 1);
 var GAP_ABOVE = {
   titleStatus: () => UNDER_TITLE,
-  command: () => UNDER_TITLE,
+  command: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
   holdsUp: () => UNDER_TITLE,
   context: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
   detail: () => gap("list"),
   prText: () => UNDER_TITLE,
-  from: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
   file: (above) => above === "detail" ? gap("list") : UNDER_TITLE,
   answer: (above) => TITLE_PARTS.includes(above) ? gap("control") : above === "answer" || above === "note" ? gap("item") : gap("child"),
   note: () => gap("list"),
@@ -10375,13 +10373,9 @@ function agentName(agent) {
   const lower = name.toLowerCase();
   return name && lower !== "agent" && lower !== "unknown agent" ? name : null;
 }
-function scopedRowOrigin(host, shownAgent, localHost) {
-  const parts = [];
-  if (shownAgent)
-    parts.push(shownAgent);
-  if (host && !isDefaultHost(host, localHost))
-    parts.push(host.trim());
-  return parts.length > 0 ? parts.join(" · ") : null;
+function scopedRowOrigin(host, shownAgent, localHost, dot = " · ") {
+  const machine = host && !isDefaultHost(host, localHost) ? host.trim() : null;
+  return [shownAgent, machine].filter(Boolean).join(dot) || null;
 }
 
 // ../core/view/scoped-plan.ts
@@ -15022,18 +15016,18 @@ var resultsLine = (buttons) => ({
 var sideBySideOf = (answers, answerRow) => answerRow ? { sideBySide: { optionIds: answers.map((a) => a.buttonId), recLine: answerRow.recLine } } : {};
 
 // ../core/view/scoped-from.ts
-var FROM = "From";
-function rowFrom(row, { group, nameAbove, localHost } = {}) {
+var isNamedIn = (line, name) => line.split(DOT).some((part) => part === name || part.endsWith(`/${name}`));
+function rowFrom(row, { group, localHost } = {}) {
   const isNamedByGroup = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey);
-  const isNamedByProject = nameAbove === row.shortName || nameAbove?.endsWith(`/${row.shortName}`) === true;
   return {
-    name: isNamedByGroup || isNamedByProject ? null : row.shortName,
-    origin: scopedRowOrigin(row.host, row.shownAgent, localHost)
+    name: isNamedByGroup ? null : row.shortName,
+    origin: scopedRowOrigin(row.host, row.shownAgent, localHost, DOT)
   };
 }
-function rowFromText({ name, origin }) {
-  const parts = [name, origin].filter((part) => part !== null);
-  return parts.length > 0 ? `${FROM} ${parts.join(DOT)}` : null;
+function fromParts(lead, from) {
+  const name = lead !== null && from.name !== null && isNamedIn(lead, from.name) ? null : from.name;
+  const after = (isFirst, text) => text === null ? "" : isFirst ? text : `${DOT}${text}`;
+  return { lead: lead ?? "", name: after(!lead, name), origin: after(!lead && name === null, from.origin) };
 }
 
 // ../core/domain/file-text.ts
@@ -15333,9 +15327,10 @@ function plannedButtons(planned, o) {
     };
   });
 }
-function fromLines(from) {
-  const text = rowFromText(from);
-  return text === null ? [] : [{ part: "from", text, tone: "muted", from }];
+function fromLines(from, lead = null) {
+  const parts = fromParts(lead, from);
+  const text = `${parts.lead}${parts.name}${parts.origin}`;
+  return text === "" ? [] : [{ part: "holdsUp", text, tone: "muted", from: { lead, ...from } }];
 }
 function rowPreconditions(rowId, rowVersion, entry) {
   const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
@@ -15343,7 +15338,7 @@ function rowPreconditions(rowId, rowVersion, entry) {
 }
 
 // src/draw-blocked-agent.ts
-function blockedAgentBlock(agent, holderKey, under, o) {
+function blockedAgentBlock(agent, holderKey, under, o, openLead) {
   const { id, startedBy } = agent;
   const sessionKey = agent.opens ?? holderKey;
   const isSelected = id === o.ui.selectedKey;
@@ -15359,7 +15354,8 @@ function blockedAgentBlock(agent, holderKey, under, o) {
       preconditions: [],
       focusTerminal: terminal
     });
-  const starter = startedBy === null || startedBy.sessionKey === holderKey ? null : startedBy;
+  const isStartedElsewhere = startedBy !== null && startedBy.sessionKey !== holderKey;
+  const from = isStartedElsewhere ? startedBy.from : { name: null, origin: null };
   return {
     kind: "row",
     id,
@@ -15368,7 +15364,7 @@ function blockedAgentBlock(agent, holderKey, under, o) {
     mark: agent.mark,
     title: agent.title,
     age: null,
-    ...under === null ? {} : { source: under, isPlainSource: true },
+    ...under === null ? {} : { source: under, isPlainSource: true, ...isOpen ? { from } : {} },
     ...agent.opens === null ? {} : { opens: agent.opens },
     feedback: null,
     settled: null,
@@ -15377,8 +15373,8 @@ function blockedAgentBlock(agent, holderKey, under, o) {
     isSelected,
     ...isCollapsed ? { isCollapsed: true } : {},
     body: [
-      ...isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : [],
-      ...starter && isOpen ? fromLines(starter.from) : []
+      ...isOpen && under === null ? fromLines(from, openLead) : [],
+      ...isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : []
     ],
     buttons: isOpen && terminal ? [button(buttonId, GO_THERE, "normal", { is: "focusTerminal" })] : [],
     field: null
@@ -15450,9 +15446,11 @@ function askRowBlock(row, o) {
   const connector = isOpen ? scopedConnector(row, isAllShown) : null;
   const answerTree = scopedAnswerTree(row, isAllShown);
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }));
-  const isNamedByFromLine = isOpen && card?.isOwn === false && !card.isPlainSource;
   const { pr } = row.ask;
-  const source = pr ? row.ask.context : isNamedByFromLine ? null : card?.source ?? null;
+  const source = (pr ? row.ask.context : card?.source) || null;
+  const isSourceFirst = source !== null && o.openLead === undefined;
+  const lead = isSourceFirst ? source : o.openLead ?? null;
+  const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group }) : null;
   const contextLine = (text) => text ? [{ part: "context", text, tone: "muted" }] : [];
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
   const buttons = isOpen ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, isAllShown, own, true), named), {
@@ -15472,11 +15470,11 @@ function askRowBlock(row, o) {
   }).filter((b) => !isTyping || b.isOption) : [];
   const reasonLines = row.ask.recReason && !answerTree ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : [];
   const body = isOpen ? [
+    ...from && !isSourceFirst ? fromLines(from, lead) : [],
     ...row.ask.command ? [commandLine(row.ask.command)] : [],
     ...contextLine(o.context),
     ...contextLine(pr ? null : row.ask.context),
     ...connector === "results" ? [] : reasonLines,
-    ...card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group, nameAbove: o.nameAbove })),
     ...connector === "results" ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)
   ] : [];
   return {
@@ -15486,8 +15484,8 @@ function askRowBlock(row, o) {
     mark: scopedAskMark(row),
     title: row.ask.title,
     age: o.age,
-    ...source ? { source } : {},
-    ...pr || card?.isPlainSource ? { isPlainSource: true } : {},
+    ...source ? { source, isPlainSource: true } : {},
+    ...from && isSourceFirst ? { from } : {},
     ...o.opens ? { opens: o.opens } : {},
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, local, row.ask.feedback) ?? stopLineOf(row),
     settled: null,
@@ -15837,8 +15835,8 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
   const { mark, tone } = FINDING_GROUPS[row.finding.kind];
   const { detail } = row.finding;
   const body = isOpen ? [
-    ...detail ? [{ part: "detail", text: detail, ...spansOf(detail), tone: null }] : [],
-    ...fromLines(rowFrom(row))
+    ...fromLines(rowFrom(row)),
+    ...detail ? [{ part: "detail", text: detail, ...spansOf(detail), tone: null }] : []
   ] : [];
   return {
     kind: "row",
@@ -17765,7 +17763,7 @@ function listUseOf(listInput, { projects }, now) {
   return { quietAt: projects.length > 0 && now < quietAt ? quietAt : null, holdsLeft: projects.some((p) => p.hasLeft) };
 }
 var contextOf = ({ ask, goal }) => ask.kind === "dialog" ? SESSION_CARD_COPY.waitsInItsTerminal : holdsUpLineOf(ask.holdsUp) ?? goal;
-function askBlock(row, nameAbove, o) {
+function askBlock(row, openLead, o) {
   if (row.settled)
     return scopedSettledBlock(row, row.settled, o);
   const entry = o.lookup(row.sessionKey);
@@ -17776,13 +17774,12 @@ function askBlock(row, nameAbove, o) {
     actions: o.actions,
     entry,
     age: null,
-    card: { source: null, isOwn: false, isPlainSource: true },
-    nameAbove,
+    openLead,
     opens: row.sessionKey,
     context: contextOf(row)
   });
 }
-var waitingBlock = ({ row, name }, pageKey, o) => row.is === "ask" ? askBlock(row.row, name, o) : blockedAgentBlock(row.agent, pageKey, null, o);
+var waitingBlock = ({ row, name }, pageKey, o) => row.is === "ask" ? askBlock(row.row, name, o) : blockedAgentBlock(row.agent, pageKey, null, o, name);
 var unpressedBlock = (project, o) => waitingBlock(project, null, { ...o, ui: { ...o.ui, selectedKey: null }, actions: new Map, replyTargets: new Map });
 function putAwayTarget(id, row, is, closedAt) {
   const sessionKey = sessionOf(row);
@@ -17846,12 +17843,12 @@ function listedBlock(project, block, icons) {
   const { source, ...row } = block;
   const isOpen = isOpenRow2(row);
   const isLineLeftOut = !isOpen && row.settled === null && row.feedback?.tone !== "error";
-  const lines = isOpen ? [project.name, source].filter((text) => text !== undefined) : [];
-  const muted = lines.map((text) => ({ part: "context", text, tone: "muted" }));
+  const [first, ...rest] = row.body;
+  const need = isOpen && source !== undefined ? [{ part: "context", text: source, tone: "muted" }] : [];
   return {
     ...row,
     age: null,
-    body: [...muted, ...row.body],
+    body: [...first ? [first] : [], ...need, ...rest],
     feedback: isLineLeftOut ? null : row.feedback,
     icon: iconOf(project, icons)
   };
@@ -20653,6 +20650,171 @@ function kindSizeOf(b, m, s, p) {
 }
 var takesSizes = (motion, { isPageDue, newlySized }) => !isPageDue && [...motion].every(([id, m]) => !m.isPanelLeftOut && !(m.box && newlySized.has(id)));
 
+// ../core/view/text-width.ts
+var CHAR_GROUPS = [
+  ["ijl|I ',.:;/\\! ", 4],
+  ["ftr()[]{}", 4.9],
+  ['aceksvxyz-*"`?1J', 7.4],
+  ["bdghnopqu_EFL27›", 7.95],
+  ["ABKPRSTVXYZ0345689#$+<=>^~", 8.8],
+  ["CDGHNOQUw&", 10]
+];
+var CHAR_PT = new Map(CHAR_GROUPS.flatMap(([chars, pt]) => [...chars].map((c) => [c, pt])));
+var WIDEST_CHAR_PT = 12.6;
+var WIDE_CHAR_PT = 17;
+function systemTextPt(text) {
+  let pt = 0;
+  for (const segment of graphemesOf(text)) {
+    const cells = cellWidth(segment);
+    pt += cells === 0 ? 0 : cells === 2 ? WIDE_CHAR_PT : CHAR_PT.get(segment) ?? WIDEST_CHAR_PT;
+  }
+  return pt;
+}
+
+// ../core/view/from-line-room.ts
+var CUT_PART_PT = 56;
+var KEPT_SHARE = 0.75;
+var DOT_PT = 19;
+var textPt = (text, dotPt) => text.split(DOT).reduce((pt, part, n) => pt + systemTextPt(part) + (n === 0 ? 0 : dotPt), 0);
+var leastPt = (wordsPt) => wordsPt > CUT_PART_PT ? Math.min(CUT_PART_PT, KEPT_SHARE * wordsPt) : 0;
+function fromLineRoom({ lead, name, origin }, { scale = 1, dotPt = DOT_PT } = {}) {
+  const leadPt = textPt(lead, dotPt);
+  const namePt = textPt(name, dotPt);
+  const nameDotPt = lead && name ? dotPt : 0;
+  const leadLeast = leastPt(leadPt);
+  const nameWordsLeast = leastPt(namePt - nameDotPt);
+  const nameLeast = nameWordsLeast > 0 ? nameWordsLeast + nameDotPt : 0;
+  const leadKept = leadLeast || leadPt;
+  const nameKept = nameLeast || namePt;
+  const originPt = textPt(origin, dotPt);
+  const scaled = (pt) => Math.ceil(pt * scale);
+  return {
+    leadLeast: scaled(leadLeast),
+    nameLeast: scaled(nameLeast),
+    nameNeeds: scaled(leadKept + nameKept + originPt),
+    firstNeeds: lead || name ? scaled((lead ? leadKept : nameKept) + originPt) : 0
+  };
+}
+var aloneOrigin = (origin) => origin.startsWith(DOT) ? origin.slice(DOT.length) : origin;
+function leadCutShare({ name, origin }, dotPt = DOT_PT) {
+  const namePt = textPt(name, dotPt);
+  return (namePt + textPt(origin, dotPt)) / Math.max(1, namePt);
+}
+
+// src/line-shares.ts
+var HERDR_DOT_PT = 12;
+var NOT_CUT = { shrink: 0, least: 0 };
+var CUT_ALONE = { shrink: 1, least: 0 };
+var everyShares = (first, from, sizes) => sizes.once(JSON.stringify([first, from.name, from.origin]), () => workOut(first, from));
+function workOut(first, from) {
+  const parts = fromParts(first, from);
+  const { name, origin } = parts;
+  const { leadLeast, nameLeast, nameNeeds, firstNeeds } = fromLineRoom(parts, { dotPt: HERDR_DOT_PT });
+  const isLeadCut = leadLeast > 0;
+  const isNameCut = nameLeast > 0;
+  const isCutTogether = isLeadCut && isNameCut;
+  const isNameCutAlone = isNameCut && !isLeadCut;
+  return {
+    whole: {
+      hasLead: Boolean(first),
+      name,
+      origin,
+      nameLeast,
+      lead: isCutTogether ? { shrink: leadCutShare(parts, HERDR_DOT_PT), least: leadLeast } : isNameCutAlone ? NOT_CUT : CUT_ALONE,
+      ending: isCutTogether ? { shrink: 1, least: nameNeeds - leadLeast } : isNameCut ? CUT_ALONE : NOT_CUT
+    },
+    nameless: { hasLead: Boolean(first), name: "", origin, nameLeast: 0, lead: CUT_ALONE, ending: NOT_CUT },
+    alone: { hasLead: false, name: "", origin: aloneOrigin(origin), nameLeast: 0, lead: NOT_CUT, ending: NOT_CUT },
+    nameNeeds,
+    firstNeeds
+  };
+}
+function lineShares(first, from, { room, isContinued = false }, sizes) {
+  const { whole, nameless, alone, nameNeeds, firstNeeds } = everyShares(first, from, sizes);
+  if (room < firstNeeds && !isContinued)
+    return alone;
+  return room < nameNeeds ? nameless : whole;
+}
+var workOutShares = (first, from, sizes) => void everyShares(first, from, sizes);
+
+// src/source-lines.ts
+var wholeKey = (id) => `whole source ${id}`;
+var startKey = (id, start) => `source start "${start}" ${id}`;
+var LINE_LETTERS = 24;
+var isWide = (char) => cellWidth(char) > 1;
+var isWordBreak = (before, after) => before === "/" && after !== "/" || (isWide(before) || isWide(after)) && /[\p{L}\p{N}]/u.test(after) && !/\p{Ps}/u.test(before);
+function piecesOf(source) {
+  const pieces = [];
+  let before = " ";
+  for (const char of graphemesOf(source)) {
+    const isNewPiece = char !== " " && (before === " " || isWordBreak(before, char));
+    if (isNewPiece)
+      pieces.push(char);
+    else
+      pieces.push(`${pieces.pop() ?? ""}${char}`);
+    before = char;
+  }
+  return pieces;
+}
+var startsOf = (source, sizes) => sizes.once(`starts ${source}`, () => findStarts(source));
+function findStarts(source) {
+  const betweenPieces = [];
+  const insidePieces = [];
+  let done = "";
+  for (const piece of piecesOf(source)) {
+    if (done.trim())
+      betweenPieces.unshift(done.trimEnd());
+    const chars = graphemesOf(piece.trimEnd());
+    if (chars.length > LINE_LETTERS)
+      chars.slice(1).forEach((_, n) => insidePieces.unshift(`${done}${chars.slice(0, n + 1).join("")}`));
+    done += piece;
+  }
+  return { betweenPieces, insidePieces, all: [...betweenPieces, ...insidePieces] };
+}
+var fitsIn = (height, lines) => height <= lines * LINE_PT + 0.5;
+function areStartsMeasured(r, source, sizes) {
+  const width = sizes.widthOf(wholeKey(r.id));
+  return width !== undefined && startsOf(source, sizes).all.every((start) => sizes.widthOf(startKey(r.id, start)) === width);
+}
+function startIn(lines, { betweenPieces, insidePieces }, heightOf) {
+  const fits = (start) => fitsIn(heightOf(start), lines);
+  const between = betweenPieces.find(fits);
+  const isEveryLineUsed = between !== undefined && !fitsIn(heightOf(between), lines - 1);
+  return isEveryLineUsed ? between : insidePieces.find(fits) ?? between;
+}
+var sourceLinesOf = (r, source, sizes) => sizes.once(`source ${isOpenRow2(r)} ${r.id} ${source}`, () => {
+  const whole = sizes.get(wholeKey(r.id));
+  if (whole === undefined)
+    return null;
+  if (fitsIn(whole, 1))
+    return { above: null, last: source };
+  if (!areStartsMeasured(r, source, sizes))
+    return null;
+  const lines = Math.round(whole / LINE_PT);
+  const linesAbove = (isOpenRow2(r) ? lines : Math.min(lines, HELD_STEP_LINES)) - 1;
+  const above = startIn(linesAbove, startsOf(source, sizes), (start) => sizes.get(startKey(r.id, start)) ?? Infinity);
+  return above === undefined ? { above: null, last: source } : { above, last: source.slice(above.length).trimStart() };
+});
+var sourceCopiesOf = (r, source, sizes) => sizes.once(`source copies ${r.id} ${source}`, () => copySource(r, source, sizes));
+function copySource(r, source, sizes) {
+  const whole = sizes.get(wholeKey(r.id));
+  const isStartDrawn = whole !== undefined && !fitsIn(whole, 1) && !areStartsMeasured(r, source, sizes);
+  const starts = isStartDrawn ? startsOf(source, sizes).all.map((start) => ({ key: startKey(r.id, start), text: start })) : [];
+  return [{ key: wholeKey(r.id), text: source }, ...starts];
+}
+function workOutSource(r, rowFrom, sizes) {
+  for (const { from } of r.body)
+    if (from)
+      workOutShares(from.lead, from, sizes);
+  if (r.source === undefined)
+    return;
+  const lines = r.isPlainSource ? sourceLinesOf(r, r.source, sizes) : null;
+  if (r.isPlainSource)
+    sourceCopiesOf(r, r.source, sizes);
+  if (rowFrom)
+    workOutShares(lines?.last ?? r.source, rowFrom, sizes);
+}
+
 // src/stroke-columns.ts
 function depthsOn(b, by) {
   const tree = "tree" in b ? b.tree ?? [] : [];
@@ -21227,6 +21389,10 @@ function* spacedRows(blocks, p, el) {
     const b = s.block;
     if ((b.kind === "row" || b.kind === "choice") && part.is === "block")
       workOutTitle(b, p.heights);
+    if (b.kind === "row" && part.is === "block") {
+      const shown = look.m?.swap?.from ?? b;
+      workOutSource(shown, (look.m?.closing ?? shown).from, p.heights);
+    }
     const passes = passing[i] ?? [];
     const fed = feeds[i] ?? [];
     const f = workedOut(fades, b, passes, fed);
@@ -27049,7 +27215,7 @@ var sizeReportsOf = (host, memory, zoom) => (key, isWidthDrawn, blockId) => {
 
 // src/paint-blocks.ts
 import { div as div42 } from "gpui-kit";
-import { h_flex as h_flex24, v_flex as v_flex21 } from "gpui-base";
+import { h_flex as h_flex24, v_flex as v_flex22 } from "gpui-base";
 
 // src/paint-empty.ts
 import { div as div21 } from "gpui-kit";
@@ -27216,27 +27382,6 @@ function pressLayers({ b, label, press, turns, isSelected, isCameFrom }, bright,
 import { div as div27 } from "gpui-kit";
 import { h_flex as h_flex12, v_flex as v_flex13 } from "gpui-base";
 
-// ../core/view/text-width.ts
-var CHAR_GROUPS = [
-  ["ijl|I ',.:;/\\! ", 4],
-  ["ftr()[]{}", 4.9],
-  ['aceksvxyz-*"`?1J', 7.4],
-  ["bdghnopqu_EFL27›", 7.95],
-  ["ABKPRSTVXYZ0345689#$+<=>^~", 8.8],
-  ["CDGHNOQUw&", 10]
-];
-var CHAR_PT = new Map(CHAR_GROUPS.flatMap(([chars, pt]) => [...chars].map((c) => [c, pt])));
-var WIDEST_CHAR_PT = 12.6;
-var WIDE_CHAR_PT = 17;
-function systemTextPt(text) {
-  let pt = 0;
-  for (const segment of graphemesOf(text)) {
-    const cells = cellWidth(segment);
-    pt += cells === 0 ? 0 : cells === 2 ? WIDE_CHAR_PT : CHAR_PT.get(segment) ?? WIDEST_CHAR_PT;
-  }
-  return pt;
-}
-
 // src/paint-notes.ts
 import { div as div24 } from "gpui-kit";
 import { h_flex as h_flex9, v_flex as v_flex11 } from "gpui-base";
@@ -27336,7 +27481,7 @@ function labelEl2(b, p, isInert) {
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
   const isNameCut = p.isNarrow && b.isNameCut === true;
   const name = labelTextEl(b.text, b.count, isNameCut);
-  return h_flex12().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex12().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
+  return h_flex12().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge + (b.mark === null ? 0 : MARK_W)).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex12().min_w(0).items_center().when(b.mark !== null, (e) => e.ml(-MARK_W).child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
 }
 function sessionLabelEl(b, opens, buttons, p, isInert) {
   const { t } = p;
@@ -27443,7 +27588,7 @@ function workEl(b, p, isInert) {
 
 // src/paint-row.ts
 import { div as div38 } from "gpui-kit";
-import { h_flex as h_flex20, v_flex as v_flex17 } from "gpui-base";
+import { h_flex as h_flex20, v_flex as v_flex18 } from "gpui-base";
 
 // src/paint-title-text.ts
 import { div as div29 } from "gpui-kit";
@@ -27833,16 +27978,8 @@ var bodyLineEl = (l, above, p, x, isSelected) => {
   return line.relative().children(l.trunk ? [l.trunk] : []);
 };
 
-// src/paint-from-line.ts
-import { div as div34 } from "gpui-kit";
-import { h_flex as h_flex18 } from "gpui-base";
-function fromLineEl({ name, origin }, above, { t }, x) {
-  const cutEl = (text) => div34().min_w(0).truncate().child(text);
-  return h_flex18().min_w(0).items_center().pl(partX("from", x)).pt(above).text_color(t.muted).child(div34().flex_none().mr(SMALL_GAP).child(FROM)).children(name === null ? [] : [cutEl(name)]).children(origin === null ? [] : [name === null ? cutEl(origin) : div34().flex_none().child(`${DOT}${origin}`)]);
-}
-
 // src/paint-icon.ts
-import { div as div35, image } from "gpui-kit";
+import { div as div34, image } from "gpui-kit";
 var LETTER_TEXT = 12;
 var DIM_OPACITY = 0.45;
 var HEX = /^#[0-9a-f]{6}$/i;
@@ -27857,11 +27994,61 @@ var letterEl = ({ letter, color }, t) => {
   const tile = tileOf(color, t);
   const isLight = tile !== null && contrastRatio("#ffffff", tile) < contrastRatio("#000000", tile);
   const ink = tile === null ? t.muted : isLight ? "#000000" : "#ffffff";
-  return div35().size_full().rounded(PROJECT_ICON_RADIUS_PT).bg(tile ?? t.raised).text_color(ink).text_size(LETTER_TEXT).line_height(LINE).font_weight(600).text_center().child(letter);
+  return div34().size_full().rounded(PROJECT_ICON_RADIUS_PT).bg(tile ?? t.raised).text_color(ink).text_size(LETTER_TEXT).line_height(LINE).font_weight(600).text_center().child(letter);
 };
 function iconEl(r, icon, t) {
   const drawn = icon.picture === null ? letterEl(icon, t) : image(icon.picture).size_full().rounded(PROJECT_ICON_RADIUS_PT);
-  return div35().id(`icon ${r.id}`).flex_none().w(PROJECT_TEXT_PT).child(div35().id(`icon tile ${r.id}`).size(PROJECT_ICON_PT).tooltip(icon.name).accessibility_label(icon.name).when(r.isDim, (e) => e.opacity(DIM_OPACITY)).children(icon.isReading ? [] : [drawn]));
+  return div34().id(`icon ${r.id}`).flex_none().w(PROJECT_TEXT_PT).child(div34().id(`icon tile ${r.id}`).size(PROJECT_ICON_PT).tooltip(icon.name).accessibility_label(icon.name).when(r.isDim, (e) => e.opacity(DIM_OPACITY)).children(icon.isReading ? [] : [drawn]));
+}
+
+// src/paint-source-line.ts
+import { div as div35 } from "gpui-kit";
+import { h_flex as h_flex18, v_flex as v_flex17 } from "gpui-base";
+var FIRST_TO_SHRINK = 1e9;
+var cutEl = (text, { shrink, least }) => div35().flex_shrink(shrink).min_w(least).truncate().child(text);
+var fromEls = ({ name, origin, nameLeast }) => [
+  ...name ? [cutEl(name, { shrink: 1, least: nameLeast })] : [],
+  ...origin ? [div35().flex_none().child(origin)] : []
+];
+var endingBoxEl = (shares) => h_flex18().flex_shrink(shares.ending.shrink).min_w(shares.ending.least).children(fromEls(shares));
+function openFromLineEl({ lead, ...from }, place, p) {
+  const shares = lineShares(lead, from, { room: place.room }, p.heights);
+  return h_flex18().min_w(0).pl(place.left).pt(place.above).text_color(p.t.muted).children(lead && shares.hasLead ? [cutEl(lead, shares.lead)] : []).child(endingBoxEl(shares));
+}
+var isClosingOn = (m) => Boolean(m?.closing);
+function endingEl(r, shares, swap, m, p) {
+  if (shares === null || !(shares.name || shares.origin))
+    return [];
+  const id = `from ${r.id}`;
+  const el = endingBoxEl(shares).id(id).when(isClosingOn(m), (e) => e.flex_shrink(FIRST_TO_SHRINK).min_w(0).overflow_hidden());
+  if (swap !== null)
+    return [el.opacity(swap.opacity).transition("opacity", { duration: swap.fadeMs, easing: "ease-out" })];
+  const fade = panelFadeOf(r, m, p);
+  return [fade === null ? el : fadeEl(el, id, fade.opacity, fade, p)];
+}
+function sourceLineEl(r, shown, swap, m, p, place, faded) {
+  const { source, opens } = shown;
+  const { left, room, ageRoom, age } = place;
+  const line = h_flex18().id(`source line ${r.id}`).relative().min_w(0).pl(left);
+  if (source === undefined)
+    return age.length > 0 ? line.children(age) : null;
+  const isWrapped = shown.isPlainSource === true;
+  const lines = isWrapped ? sourceLinesOf(shown, source, p.heights) : { above: null, last: source };
+  const isUnmeasured = lines === null;
+  const lastText = lines?.last ?? source;
+  const { from } = m?.closing ?? shown;
+  const shares = from && lines !== null ? lineShares(lastText, from, { room: room - ageRoom, isContinued: lines.above !== null }, p.heights) : null;
+  const isSharing = shares !== null && !isClosingOn(m);
+  const isLastShown = !isSharing || shares.hasLead;
+  const opensSession = opens !== undefined && !isWrapped;
+  const sourceEl = div35().id(`source ${r.id}`).flex_shrink(isSharing ? shares.lead.shrink : 1).min_w(isSharing ? shares.lead.least : 0).when(!isUnmeasured, (e) => e.truncate()).when(isUnmeasured, (e) => e.whitespace_normal()).when(isUnmeasured && !isOpenRow2(r), (e) => e.max_h(HELD_STEP_LINES * LINE_HEIGHT).overflow_hidden()).when(opensSession, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
+    cx.stop_propagation();
+    if (p.takesClick(e, null) && opens !== undefined)
+      p.open(opens, cx);
+  })).child(lastText);
+  const copies = isWrapped ? sourceCopiesOf(shown, source, p.heights) : [];
+  const copyEl = ({ key, text }) => div35().id(`copy ${key}`).absolute().top(0).left(0).right(ageRoom).opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
+  return line.child(v_flex17().flex_1().min_w(0).relative().text_color(p.t.muted).children(copies.map(copyEl)).children(lines?.above ? [faded(div35().id(`source above ${r.id}`).pr(ageRoom).child(lines.above))] : []).child(h_flex18().min_w(0).children(isLastShown ? [faded(sourceEl)] : []).children(endingEl(r, shares, swap, m, p)).children(age)));
 }
 
 // src/paint-warning.ts
@@ -27945,12 +28132,14 @@ function rowEl(r, p) {
   const ageFit = ageFitOf(r, shown, widestAge, p);
   const shownMark = swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark;
   const isAgeUnder = ageFit === "under";
-  const under = [...sourceEls(r, shown, swap, p), ...isAgeUnder ? ageEls(r, shown, swap, p, null) : []];
+  const under = isAgeUnder ? ageEls(r, shown, swap, p, null) : [];
   const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, widestAge ?? 0);
   const fill = ROW_FILL;
   const isMeasuring = ageFit === "measuring";
   const line = h_flex20().id(`title ${r.id}`).items_start().when(!r.isAtEdge, (e) => e.child(r.icon ? iconEl(r, r.icon, t) : shownMark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p))).when(shown.age !== null, (e) => e.child(widestAgeEl(r, p))).children(beside.map((a) => unseenWhile(isMeasuring, a)));
-  const sourceLine = under.length > 0 ? h_flex20().id(`source line ${r.id}`).relative().min_w(0).pl(x.text).children(under) : null;
+  const ageRoom = isAgeUnder ? (widestAge ?? 0) + INSET : 0;
+  const place = { left: x.text, room: contentWidth(r, p) - x.text, ageRoom, age: under };
+  const sourceLine = sourceLineEl(r, shown, swap, m, p, place, (el) => ageSwappedEl(swap, el));
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n, fade = (el) => el) => {
     const above = partPt(n === 0 ? "title" : "titleStatus", "titleStatus");
     const el = div38().child(fade(bodyLineEl({ ...l, part: "titleStatus" }, above, p, x, r.isSelected)));
@@ -27958,11 +28147,11 @@ function rowEl(r, p) {
   }, (el) => panelFadeEl(r, m, p, el));
   const titleOrSource = shown.source !== undefined && shown.isPlainSource ? "holdsUp" : "title";
   const titleEnd = lines.length > 0 ? "titleStatus" : titleOrSource;
-  return v_flex17().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable && !isOpen && r.icon !== undefined, (e) => e.accessibility_label(r.icon?.label ?? "")).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(hoverFillOf(t)))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, selectedFillOf(t)) : pressedFillOf(t))).on_click((e, cx) => {
+  return v_flex18().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable && !isOpen && r.icon !== undefined, (e) => e.accessibility_label(r.icon?.label ?? "")).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(hoverFillOf(t)))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, selectedFillOf(t)) : pressedFillOf(t))).on_click((e, cx) => {
     const isFold = isOpen || r.isCollapsed === true;
     if (p.takesClick(e, r.id))
       p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx);
-  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex17().children(sourceLine ? [sourceLine] : []).child(v_flex17().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines.slice(0, 1)).children(undoLineEls(shown, m, p, x, isInert || shown !== r)).children(lines.slice(1)).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
+  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex18().children(sourceLine ? [sourceLine] : []).child(v_flex18().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines.slice(0, 1)).children(undoLineEls(shown, m, p, x, isInert || shown !== r)).children(lines.slice(1)).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
 }
 var titleBoxEl = (r, text) => h_flex20().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
@@ -27981,19 +28170,6 @@ function ageFitOf(r, shown, widestAge, p) {
   return word > titleRoom - INSET - widestAge + 0.5 ? "under" : "beside";
 }
 var ageSwappedEl = (swap, el) => swap?.isAgeSwapped ? swapFadeEl(swap, el) : el.opacity(1).transition("opacity", { duration: ENTER_FADE_MS, easing: "ease-out" });
-function sourceEls(r, shown, swap, p) {
-  const { source, opens } = shown;
-  if (source === undefined)
-    return [];
-  const opensSession = opens !== undefined && !shown.isPlainSource;
-  const isWrapped = shown.isPlainSource === true;
-  const el = div38().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isWrapped, (e) => e.truncate()).when(isWrapped, (e) => e.whitespace_normal()).when(isWrapped && !isOpenRow2(r), (e) => e.max_h(HELD_STEP_LINES * LINE_HEIGHT).overflow_hidden()).text_color(p.t.muted).when(opensSession, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
-    cx.stop_propagation();
-    if (p.takesClick(e, null) && opens !== undefined)
-      p.open(opens, cx);
-  })).child(source);
-  return [ageSwappedEl(swap, el)];
-}
 function ageEls(r, shown, swap, p, besideRoom) {
   const { isAgeHidden } = shown;
   const isUnderTitle = besideRoom === null;
@@ -28034,8 +28210,10 @@ function bodyEls(from, isSelected, p, x, isInert, titleEnd, warn, hasControls, c
     const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0;
     isWarned ||= isFirstAnswer;
     end = l.part;
-    if (l.from)
-      return [fromLineEl(l.from, above, p, x)];
+    if (l.from) {
+      const left = partX(l.part, x);
+      return [openFromLineEl(l.from, { above, left, room: contentWidth(from, p) - left }, p)];
+    }
     if (!optionIds) {
       const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null;
       return [bodyLineEl({ ...l, trunk }, above, p, x, isSelected)];
@@ -28110,14 +28288,14 @@ function panelEl(r, shown, m, p, columns, isLeaving, titleEnd) {
     ...body.els,
     ...warning ? [warning] : [],
     ...under.length && controls.length ? [
-      div38().relative().pt(gapOf(firstControl)).children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : []).child(fitEl(controlsKey, p, v_flex17().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT))
+      div38().relative().pt(gapOf(firstControl)).children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : []).child(fitEl(controlsKey, p, v_flex18().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT))
     ] : controls,
     ...under
   ];
   if (parts.length === 0)
     return [];
   const key = panelId(r.id);
-  return [panelFadeEl(r, m, p, v_flex17().id(key).on_size_change(p.sizeReport(key)).children(parts))];
+  return [panelFadeEl(r, m, p, v_flex18().id(key).on_size_change(p.sizeReport(key)).children(parts))];
 }
 function underEls2(r, from, m, p, x, above) {
   const line = isStatusUnder(from) ? from.feedback : null;
@@ -28139,7 +28317,7 @@ function underEls2(r, from, m, p, x, above) {
 
 // src/paint-choice.ts
 import { div as div39 } from "gpui-kit";
-import { h_flex as h_flex21, v_flex as v_flex18 } from "gpui-base";
+import { h_flex as h_flex21, v_flex as v_flex19 } from "gpui-base";
 function choiceEl(b, p, isInert) {
   const press = {
     id: b.id,
@@ -28161,13 +28339,13 @@ function choiceReasonEl(b, p, isInert) {
   const opening = { isOpen: height > 0, startsAt: boxOpensAt(p, key, height, enterDelayMs(height)) };
   const field = b.field ? div39().w_full().pt(CONTROL_GAP).child(fieldEl(b.field, p, 0, isInert, opening, b.id)) : div39();
   const buttons = b.field === null ? b.buttons : [];
-  const text = v_flex18().flex_1().min_w(0).children(b.why === null ? [] : [div39().whitespace_normal().text_color(p.t.muted).child(b.why)]).children(b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, CONTROL_GAP)] : []);
+  const text = v_flex19().flex_1().min_w(0).children(b.why === null ? [] : [div39().whitespace_normal().text_color(p.t.muted).child(b.why)]).children(b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, CONTROL_GAP)] : []);
   return nestedEl(h_flex21(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).items_start().when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(text);
 }
 
 // src/paint-result.ts
 import { div as div40, image as image2 } from "gpui-kit";
-import { h_flex as h_flex22, v_flex as v_flex19 } from "gpui-base";
+import { h_flex as h_flex22, v_flex as v_flex20 } from "gpui-base";
 var OUTLINE_PT = 1;
 var cornerButtonEl = ({ buttons: [open] }, p, isInert) => div40().absolute().right(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).bottom(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).p(RESULT_BUTTON_RING_PT).rounded(BUTTON_H / 2 + RESULT_BUTTON_RING_PT).shadow_md().bg(p.t.background).child(buttonEl(open, p, isInert, false, p.t.background));
 function pictureEl(b, drawn, p, isInert) {
@@ -28187,12 +28365,12 @@ function pictureEl(b, drawn, p, isInert) {
 function resultEl2(b, p, isInert) {
   const { note, picture } = b;
   const shown = picture === null ? h_flex22().child(buttonEl(b.buttons[0], p, isInert)) : h_flex22().child(pictureEl(b, picture, p, isInert));
-  return nestedEl(v_flex19(), `indent ${b.id}`, 0, p, lineInsetOf(false)).pl(p.edge).child(shown).children(note === null ? [] : [lineEl(note.text, colorOf(p.t, note.tone), 0).pt(CONTROL_GAP)]);
+  return nestedEl(v_flex20(), `indent ${b.id}`, 0, p, lineInsetOf(false)).pl(p.edge).child(shown).children(note === null ? [] : [lineEl(note.text, colorOf(p.t, note.tone), 0).pt(CONTROL_GAP)]);
 }
 
 // src/paint-since.ts
 import { div as div41 } from "gpui-kit";
-import { h_flex as h_flex23, v_flex as v_flex20 } from "gpui-base";
+import { h_flex as h_flex23, v_flex as v_flex21 } from "gpui-base";
 var sentenceEl = ({ mark, text }, t) => h_flex23().items_start().child(markEl(mark, t)).child(div41().flex_1().min_w(0).whitespace_normal().child(text));
 function sinceEl(b, p, isInert) {
   const { t } = p;
@@ -28206,8 +28384,8 @@ function sinceEl(b, p, isInert) {
     if (toggle !== null && p.takesClick(e, foldOf(toggle.does)))
       p.press(toggle, cx, e.modifiers.alt);
   })).child(slidEl(titleLine, `indent ${b.id} title`, inset, p));
-  const sentences = v_flex20().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div41().text_color(t.muted).child(b.later)]);
-  return v_flex20().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(title).child(partEl("under", div41().when(b.sentences.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(sentences, `indent ${b.id} text`, inset, p)))));
+  const sentences = v_flex21().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div41().text_color(t.muted).child(b.later)]);
+  return v_flex21().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx))).child(title).child(partEl("under", div41().when(b.sentences.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(sentences, `indent ${b.id} text`, inset, p)))));
 }
 
 // src/paint-blocks.ts
@@ -28225,11 +28403,11 @@ function prEl(b, p, isInert) {
     result: (f) => feedbackEl(b.id, f, p)
   });
   const warning = warningBoxEl(b.id, b.warning, p, (text) => lineEl(text, colorOf(t, "error"), 0).pt(CONTROL_GAP));
-  return v_flex21().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div42().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
+  return v_flex22().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div42().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex21().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex24().gap(CONTROL_GAP).items_center().when(b.areButtonsFirst !== true, (e) => e.child(div42().flex_1().min_w(0).whitespace_normal().child(b.text ?? ""))).when(b.buttons.length > 0, (e) => e.child(h_flex24().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex22().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex24().gap(CONTROL_GAP).items_center().when(b.areButtonsFirst !== true, (e) => e.child(div42().flex_1().min_w(0).whitespace_normal().child(b.text ?? ""))).when(b.buttons.length > 0, (e) => e.child(h_flex24().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
@@ -31216,7 +31394,7 @@ function rowBlock2(r, g, o) {
     entry,
     opens: row.sessionKey,
     age: o.clock.ageOf(row.ask.at),
-    card: { source: under, isOwn: row.sessionKey === g.sessionKey, isPlainSource: true },
+    card: { source: under, isOwn: row.sessionKey === g.sessionKey },
     context: null
   });
   return { ...block, isTitleWhole: true };
@@ -32636,7 +32814,7 @@ import { div as div49 } from "gpui-kit";
 
 // src/paint-points-art.ts
 import { div as div44, image as image3 } from "gpui-kit";
-import { v_flex as v_flex22 } from "gpui-base";
+import { v_flex as v_flex23 } from "gpui-base";
 
 // src/point-layers.ts
 var LAYER_FADE_MS = 180;
@@ -32881,22 +33059,22 @@ function pictureEl2(key, { path, small, size, edge }, { art }) {
   const { width, height, isScrolled } = fitIn(size, art);
   const box = div44().relative().flex_none().w(width).h(height).when(edge !== null, (e) => e.child(image3(small).absolute().left(SMALL_INSET).top(SMALL_INSET).w(width - 2 * SMALL_INSET).h(height - 2 * SMALL_INSET))).child(image3(path).absolute().left(0).top(0).w(width).h(height));
   if (isScrolled)
-    return room.child(v_flex22().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
-  return room.child(v_flex22().size_full().items_center().justify_center().child(box));
+    return room.child(v_flex23().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
+  return room.child(v_flex23().size_full().items_center().justify_center().child(box));
 }
 function wordsEl(art, { art: room }, t) {
   const width = room.width * WORDS_WIDTH;
   const sizes = wordSizes(art, { width, height: room.height });
   const { ink } = inkOver(art, t);
   const lineEl = (text, size, line) => div44().w_full().text_size(size).line_height(`${Math.round(size * line)}px`).whitespace_normal().child(text);
-  return div44().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex22().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex22().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
+  return div44().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex23().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex23().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
 }
 function innerEl(art, layout, t, isWaitTold) {
   if (art.is === "picture")
     return pictureEl2(art.key, art.picture, layout);
   if (art.is === "words")
     return wordsEl(art, layout, t);
-  return v_flex22().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
+  return v_flex23().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
 }
 function pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold, open }) {
   const height = layout.height - layout.bandHeight;
@@ -32905,7 +33083,7 @@ function pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold, open }) {
 
 // src/paint-points-band.ts
 import { div as div46, image as image4 } from "gpui-kit";
-import { Textarea as Textarea3, h_flex as h_flex26, v_flex as v_flex23 } from "gpui-base";
+import { Textarea as Textarea3, h_flex as h_flex26, v_flex as v_flex24 } from "gpui-base";
 
 // src/paint-points-parts.ts
 import { div as div45 } from "gpui-kit";
@@ -32995,7 +33173,7 @@ function pointsBandEl(band) {
   const { controls, thumb } = layout;
   const inks = { ink: t.foreground, paper: flatten(t.background, t.background) };
   const hasSides = Boolean(page.points[page.at]?.before);
-  return v_flex23().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex26().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
+  return v_flex24().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex26().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
     id: "points open",
     label: opening.button.label,
     maxW: OPEN_MAX_W,
@@ -33024,7 +33202,7 @@ function pointsBarEl(page, left, inks, acts) {
 
 // src/paint-points-caption.ts
 import { div as div48 } from "gpui-kit";
-import { h_flex as h_flex28, v_flex as v_flex24 } from "gpui-base";
+import { h_flex as h_flex28, v_flex as v_flex25 } from "gpui-base";
 var PAD_Y = 4;
 var ZOOM_SLACK = 0.5;
 var FADE_H = 18;
@@ -33037,8 +33215,8 @@ function pointsCaptionEl({ key, number, name, lines, height, layout, t, measured
   const { width, bottom, height: room } = layout.caption;
   const isLonger = height !== null && height > room + ZOOM_SLACK;
   const paper = flatten(t.background, t.background);
-  const words = v_flex24().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex28().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div48().flex_none().text_color(t.muted).child(String(number)))).child(div48().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
-  return div48().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex24().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
+  const words = v_flex25().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex28().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div48().flex_none().text_color(t.muted).child(String(number)))).child(div48().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
+  return div48().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex25().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
 }
 
 // src/points-caption.ts
@@ -34033,6 +34211,7 @@ var COPY_MS = 1e4;
 var FETCH_MS = 60000;
 var RETRY_MS = 30000;
 var TIDY2 = 'umask 077; mkdir -p "$1" && chmod 700 "$1" && find "$1" -type f -mtime +1 -delete';
+var NAME2 = 'printf %s "$1" | shasum -a 256 | cut -c 1-32';
 var COPY2 = `umask 077; if [ -s "$2" ]; then touch "$2"; else [ -f "$1" ] || exit ${MISSING_CODE}; cp "$1" "$2.$$" && mv "$2.$$" "$2"; fi`;
 var DECODE = 'umask 077; base64 -d < "$1" > "$2.$$" && mv "$2.$$" "$2"; code=$?; rm -f "$1"; exit $code';
 var DESCRIBE = `file -b "$1"; case "$1" in *.svg) head -c 2048 "$1" ;; *.webp) sips -g pixelWidth -g pixelHeight "$1" | awk '/pixel/ { print $2 }' | paste -s -d x - ;; esac`;
@@ -34045,12 +34224,6 @@ function describedSize(text) {
     return svgSize(text);
   const size = { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) };
   return size.width > 0 && size.height > 0 ? size : null;
-}
-function hashOf(text) {
-  let hash = 5381;
-  for (const char of text)
-    hash = Math.imul(hash, 33) + (char.codePointAt(0) ?? 0) >>> 0;
-  return hash.toString(36);
 }
 var nameOf = (path) => path.split("/").at(-1) ?? "";
 var keyOf5 = (path, machine, givenAt) => [machine ?? "", path, ...givenAt === undefined ? [] : [givenAt]].join(" ");
@@ -34075,14 +34248,17 @@ class PointPictures {
   }
   async copy(path, machine, givenAt) {
     const key = keyOf5(path, machine, givenAt);
-    const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`;
-    const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine));
+    const shown = await this.copied(path, machine, key).catch(() => notCopied(machine));
     this.kept.set(key, { shown, at: Date.now() });
   }
-  async copied(path, machine, drawn) {
+  async copied(path, machine, key) {
     const { io } = this;
-    const copy = joinPath(io.home(), drawn);
     const opts = { cwd: "/", timeoutMs: COPY_MS };
+    const name = (await io.run(script2(NAME2, key), opts)).stdout.trim();
+    if (name === "")
+      return notCopied(machine);
+    const drawn = `${FOLDER}/${name}-${nameOf(path)}`;
+    const copy = joinPath(io.home(), drawn);
     if (!this.isTidy)
       await io.run(script2(TIDY2, joinPath(io.home(), FOLDER)), opts);
     this.isTidy = true;

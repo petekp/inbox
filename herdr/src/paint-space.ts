@@ -15,6 +15,7 @@ import { isCopyId, titleId } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { isTitleOpen, workOutTitle } from './title-cut'
 import type { TitledBlock } from './title-cut'
+import { workOutSource } from './source-lines'
 import { timeEndsAt } from './time-left'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf, strokeMovesOf, workedOut } from './paint-stroke-fades'
@@ -250,6 +251,10 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
     if (!s || !look || !fades) throw new Error(`no look for block ${i}`)
     const b = s.block
     if ((b.kind === 'row' || b.kind === 'choice') && part.is === 'block') workOutTitle(b, p.heights)
+    if (b.kind === 'row' && part.is === 'block') {
+      const shown = look.m?.swap?.from ?? b
+      workOutSource(shown, (look.m?.closing ?? shown).from, p.heights)
+    }
     const passes = passing[i] ?? []
     const fed = feeds[i] ?? []
     const f = workedOut(fades, b, passes, fed)

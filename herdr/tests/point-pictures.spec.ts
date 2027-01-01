@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -72,6 +72,20 @@ for (const { place, machine } of [
     await rm(path)
     expect((await lookPictures().shown(path, machine)).then).toEqual(then)
   })
+
+test('two pictures of one name whose folders differ by two letters each get a copy of their own', async () => {
+  const { shown } = lookPictures()
+  const copies = []
+  for (const folder of ['Ab', 'BA']) {
+    await mkdir(join(agentFolder, folder))
+    const path = join(agentFolder, folder, 'rule.png')
+    await writeFile(path, Buffer.concat([Buffer.from(PIXEL, 'base64'), Buffer.from(folder)]))
+    const { then } = await shown(path)
+    if (then === null || !('path' in then)) throw new Error('no copy was made')
+    copies.push((await readFile(join(appHome, then.path))).subarray(-folder.length).toString())
+  }
+  expect(copies).toEqual(['Ab', 'BA'])
+})
 
 test('two pages open at once each get the picture from another machine', async () => {
   const path = await agentPicture()
