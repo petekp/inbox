@@ -58,13 +58,15 @@ extension DeckView {
         }
     }
 
-    /// How far a picture moves so that its pin stands in the middle of what is clear, or as near as the picture's ends let it.
+    /// How far a picture the field covers goes up, so that its pin stands in the middle of what is clear or as near as the
+    /// picture's ends let it.
     private func pinLift(of pinY: CGFloat, in box: CGRect, from top: CGFloat, to foot: CGFloat) -> CGFloat {
         let ends = (top - box.minY, foot - box.maxY)
+        guard ends.1 < 0 else { return 0 }
         let toMiddle = (top + foot) / 2 - pinY
         let kept = min(max(ends.0, ends.1), max(min(ends.0, ends.1), toMiddle))
         let pinTall: CGFloat = 44
-        return max(top + pinTall - pinY, kept)
+        return min(0, max(top + pinTall - pinY, kept))
     }
 
     /// How far large words go up to stand in the middle of what the field leaves. Words too long for it keep their place.

@@ -68,12 +68,13 @@ export function roomForField(deck) {
   deck.moveTo(deck.x)
 }
 
-/** How far a picture moves so that its pin stands in the middle of what is clear, or as near as the picture's ends let it. */
+/** How far a picture the field covers goes up, so that its pin stands in the middle of what is clear or as near as the picture's ends let it. */
 function pinLift(pinY, box, top, foot) {
   const ends = [top - box.y, foot - box.y - box.h]
+  if (ends[1] >= 0) return 0
   const toMiddle = (top + foot) / 2 - pinY
   const kept = Math.min(Math.max(...ends), Math.max(Math.min(...ends), toMiddle))
-  return Math.max(top + PIN_PX - pinY, kept)
+  return Math.min(0, Math.max(top + PIN_PX - pinY, kept))
 }
 
 /** How far large words go up to stand in the middle of what the field leaves. Words too long for it keep their place. */
