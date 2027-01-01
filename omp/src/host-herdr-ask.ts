@@ -72,6 +72,7 @@ export function ompHerdrAsk(
       check = null
       clear = null
       memory.herdrAsk = null
+      listInput = () => null
     },
     started: result => {
       memory.herdrModFailure = result?.is === 'failed' ? result.text : null

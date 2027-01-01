@@ -128,7 +128,7 @@ export function sendPress(
 
 /**
  * Draws each step of the tint of opens that ran with no host to tell, and takes each line away once its time ends. While
- * only a pointer that rests on the note keeps a line it sets no timer, so it runs again as the pointer leaves.
+ * only a pointer that rests on the note keeps a line it sets no timer, so it runs again as the pointer or the page leaves.
  */
 export function fadeLines(page: Pick<PressedPage, 'ui' | 'fadeTimer'>, queue: PressQueue, cx: LookContext): void {
   page.fadeTimer?.cancel()
