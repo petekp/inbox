@@ -18,6 +18,8 @@ export type SinceBlock = {
   kind: 'since'
   id: string
   title: string
+  /** Whether its title and text start at the text column, as they do under a met goal, rather than at the edge. */
+  isAtText: boolean
   isOpen: boolean
   toggle: Button | null
   sentences: { id: string; mark: Mark; text: string }[]

@@ -123,7 +123,7 @@ export function paneStatus(
   const { goalBlock, setGoalBare } = goalFns
   const suggestedBlocks = paneStatusSuggested(ctx, blocks, goalFns, keyFns)
   const summaryBlocks = paneStatusSummary(ctx, blocks, { ...keyFns, statusField })
-  const stepsList = paneStatusSteps(ctx, { ...paneStatusRow(ctx, keyFns), ...keyFns })
+  const stepsList = paneStatusSteps(ctx, { ...paneStatusRow(ctx, keyFns), ...keyFns, markInset: blocks.markInset })
   /** The padding a desktop section starts with, above its first part, in cells as written. */
   const sectionPadCells = isInline ? 0 : 1
   /** The Status page, and the first line of each step's, subject's and delegate's row, from the page's top. */
