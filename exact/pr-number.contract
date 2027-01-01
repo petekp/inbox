@@ -18,11 +18,11 @@ component PrNumber
     if n.key == ""
       text n.text title=n.title flex-shrink=0 color="ink.muted" white-space="nowrap"
     else
-      button press=onLocal(Button(key=n.key, label=n.text, emphasis="quiet", primary=false, out=isOpening, disabled=false, input=false, opensFile=false, viewerFile="", viewerName="", reason="", command="local", icon="open", hotkey="", pendingText=n.pendingText), session, n.row, n.version) aria-disabled=(held or isOpening) aria-label=`Open ${n.text}` title=n.title testId=`pr-number-${n.row}` appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` border-radius=6 flex-shrink=0 opacity=(isOpening ? 0.4 : 1)
+      button press=onLocal(Button(key=n.key, label=n.text, emphasis="quiet", primary=false, out=isOpening, disabled=false, input=false, opensFile=false, viewerFile="", viewerName="", reason="", command="local", icon="open", hotkey="", pendingText=n.pendingText), session, n.row, n.version) aria-disabled=(held or isOpening) aria-label=`Open ${n.text}` title=n.title testId=`pr-number-${n.row}` appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` border-radius=6 flex-shrink=0
         :hover
           background-color="surface.hover"
         :active
           background-color="surface.pressed"
         row gap=4 align-items="center"
-          text n.text color="ink.muted" white-space="nowrap"
-          ActionIcon(name=(isOpened ? "done" : "open"), color="ink.muted", size=12)
+          text n.text color=(isOpening ? "ink.faint" : "ink.muted") white-space="nowrap"
+          ActionIcon(name=(isOpened ? "done" : "open"), color=(isOpening ? "ink.faint" : "ink.muted"), size=12)

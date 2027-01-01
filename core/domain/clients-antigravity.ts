@@ -87,7 +87,7 @@ export const ANTIGRAVITY: Client = {
     'dim-pressed-button': {
       kind: 'different',
       reason:
-        'In agy CLI (Herdr), an out button loses its fill and border and draws its label muted. In Antigravity.app, the shared MCP App side pane dims out buttons as the Codex tab does.',
+        'In agy CLI (Herdr), an out button draws as the Herdr look draws it. In Antigravity.app, the shared MCP App side pane draws it as the Codex tab does.',
     },
     'pressed-state': { kind: 'full' },
     'herdr-sidebar': {

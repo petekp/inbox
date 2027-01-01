@@ -3,7 +3,7 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { TASK_MARK } from '../../core/view/help'
-import { BUTTON_LABEL } from '../../core/view/tones'
+import { BUTTON_LABEL, waitingOver } from '../../core/view/tones'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { actionLabel } from '../../core/view/rows'
@@ -23,9 +23,12 @@ import {
   colorOf,
   filledHoverOf,
   filledPressedOf,
+  flatten,
   hoverFillOf,
   pressedFillOf,
   quietLabelOf,
+  selectedFillOf,
+  timeLeftFillOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { terminalArrowEl } from './paint-chevron'
@@ -38,19 +41,19 @@ import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 
 /**
- * A button takes the look of its emphasis: `primary` filled, `normal` outlined, `quiet` a bare label. A pill centers its
- * label. A quiet button's padding is cancelled by an equal negative margin, and its label starts at that padding, so a
- * quiet button that starts a line puts its label where the text above it starts. A timed button is a pill like any
- * other, and its fill spans it inside the border. A button whose press is out keeps its size, loses its fill and border,
- * and is the quietest thing in its row. A timed button's time left stays drawn and pauses while its press is out. A
- * timed button carries a fade from its first draw, so once it is spent it fades out from where it shows, in the shape it
- * had, and leaves its place empty. One in a form that is leaving holds the opacity it shows, so it goes with that form
- * and never sooner. A row can be drawn after its page was worked out, as when a hidden pane comes back, so a timed
- * button whose time ended since draws spent. A button of a block that is leaving draws but takes no clicks, so the block
- * keeps its height as it fades. A button that takes no clicks shows no hover or pressed change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
- * each. A timed button keeps one line, since its time left fills it. A button on a tinted fill, such as a banner's, names
- * that fill as `under`: its label while its press is out draws muted and does not fade, since a faded muted label is
- * hard to read there. A recommended answer on a line `room` wide draws its label as `shownLabel` says.
+ * A button takes the look of its emphasis: `primary` filled, `normal` outlined, `quiet` a bare label. A pill centers
+ * its label. A quiet button's padding is cancelled by an equal negative margin, and its label starts at that padding,
+ * so a quiet button that starts a line puts its label where the text above it starts. A timed button is a pill like any
+ * other, and its fill spans it inside the border. A button whose press is out keeps its size and its outline, and loses
+ * its fill. A timed button's time left stays drawn and pauses while its press is out. A timed button carries a fade
+ * from its first draw, so once it is spent it fades out from where it shows, in the shape it had, and leaves its place
+ * empty. One in a form that is leaving holds the opacity it shows, so it goes with that form and never sooner. A row
+ * can be drawn after its page was worked out, as when a hidden pane comes back, so a timed button whose time ended
+ * since draws spent. A button of a block that is leaving draws but takes no clicks, so the block keeps its height as it
+ * fades. A button that takes no clicks shows no hover or pressed change. A button that `canWrap` narrows to its line
+ * and wraps its label onto more lines, growing a line's height for each. A timed button keeps one line, since its time
+ * left fills it. A button on a tinted fill, such as a banner's, names that fill as `under`. A recommended answer on a
+ * line `room` wide draws its label as `shownLabel` says.
  */
 export function buttonEl(
   planned: Button,
@@ -70,7 +73,7 @@ export function buttonEl(
   const left = b.isSpent ? undefined : p.timeLeft.get(b.id)
   const isWrapping = canWrap && runsOutAt === undefined
   const labelColor = b.isOut
-    ? t.muted
+    ? waitingOf(t, under ?? selectedFillOf(t), left !== undefined)
     : b.emphasis === 'primary'
       ? t.solid_foreground
       : isPill
@@ -107,8 +110,8 @@ export function buttonEl(
     runsOutAt === undefined
       ? el.opacity(opacity)
       : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom)
-  if (b.isOut && under) return shaped.border_color(t.input).text_color(labelColor).disabled(true)
-  if (b.isOut) return timedEl(shaped.border_color(t.input).text_color(labelColor), OUT_OPACITY, 0).disabled(true)
+  const shownEl = (el: Element) => (runsOutAt === undefined ? el : timedEl(el, 1, 0))
+  if (b.isOut) return shownEl(shaped.border_color(t.input).text_color(labelColor)).disabled(true)
   const inTone =
     b.emphasis === 'primary'
       ? shaped.border_color(t.solid).bg(t.solid).text_color(labelColor)
@@ -116,7 +119,6 @@ export function buttonEl(
         ? shaped.border_color(t.input).text_color(labelColor)
         : shaped.text_color(labelColor)
   if (b.isSpent) return timedEl(inTone, 0, LEAVE_FADE_MS)
-  const shownEl = (el: Element) => (runsOutAt === undefined ? el : timedEl(el, 1, 0))
   if (isInert) return shownEl(inTone)
   const live =
     b.emphasis === 'primary'
@@ -218,8 +220,13 @@ function labelEl(b: Button): Element | string {
     .child(div().flex_none().child(b.labelEnd))
 }
 
-/** How far a button whose press is out fades back, so it is the quietest thing in its row. */
-const OUT_OPACITY = 0.5
+/** A button's label while its press is out, over `under` and, in a timed button, over the fill of its time left. */
+function waitingOf(t: Theme, under: Theme[keyof Theme], isTimed: boolean): Theme[keyof Theme] {
+  const box = flatten(under, t.background)
+  const page = isTimed ? flatten(timeLeftFillOf(t), box) : box
+
+  return waitingOver(flatten(t.muted, page), flatten(t.foreground, page), page) as Theme[keyof Theme]
+}
 
 /**
  * The buttons wrap by line, and a button wider than its line wraps its label. The quiet buttons that come last stay on

@@ -1,5 +1,5 @@
 use HostBanner from "./model.contract"
-use buttonWeight, heldDim, rowExit, rowPanelEntry from "./motion.contract"
+use buttonWeight, heldDim, heldStrength, rowExit, rowPanelEntry from "./motion.contract"
 
 component ErrorBanner
   props
@@ -21,6 +21,7 @@ component ActionBanner
     testId: string
     onPress: action
   derive isUnavailable = disabled or held
+  derive isHeld = held and not disabled
   action pressIfAvailable
     if not isUnavailable
       onPress()
@@ -32,11 +33,11 @@ component ActionBanner
         if body != ""
           text body color="ink.muted"
       if label != ""
-        button press=pressIfAvailable aria-disabled=isUnavailable appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" flex-shrink=0 opacity=(isUnavailable ? 0.4 : 1) animation=heldDim(held and not disabled)
+        button press=pressIfAvailable aria-disabled=isUnavailable appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color=(disabled ? "ink.waiting" : "ink.primary") padding="3px 12px" min-height=28 box-sizing="border-box" flex-shrink=0 opacity=heldStrength(isHeld) pointer-events=(disabled ? "none" : "auto") animation=heldDim(isHeld)
           :hover
             background-color="surface.bg-hover"
           :active
-            background-color=(isUnavailable ? "surface.bg" : "surface.bg-pressed")
+            background-color=(held ? "surface.bg" : "surface.bg-pressed")
           text label font-weight=buttonWeight() white-space="nowrap"
 
 component InboxHeader

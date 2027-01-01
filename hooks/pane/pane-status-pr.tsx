@@ -81,15 +81,8 @@ export function paneStatusPr(
     const hover = { color: pal.muted, inverse: true }
 
     return (
-      <Button
-        plain
-        key={key.key}
-        label={label}
-        {...(key.isOut ? { dimColor: true } : {})}
-        hover={hover}
-        onPress={key.onPress}
-      >
-        <Text {...(isPrSelected(pr) ? {} : { color: pal.muted })} hover={hover}>
+      <Button plain key={key.key} label={label} hover={hover} onPress={key.onPress}>
+        <Text {...(isPrSelected(pr) && !key.isOut ? {} : { color: pal.muted })} hover={hover}>
           {label}
         </Text>
       </Button>

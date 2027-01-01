@@ -63,7 +63,7 @@ export const OMP: Client = {
     'dim-pressed-button': {
       kind: 'different',
       reason:
-        'The panel already draws a follow-up such as Discuss dim, and has no dimmer style, so an out follow-up looks as it does at rest until it is focused. Its key still does nothing.',
+        "The panel's buttons are text with no outline, so an out button draws its cell in omp's muted color. Its key does nothing.",
     },
     'pressed-state': {
       kind: 'unsupported',

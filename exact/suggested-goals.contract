@@ -19,7 +19,7 @@ component SuggestedChoices
   action setAnother(a: StatusAction)
     if not (a.disabled or pending or readOnly)
       onItem(a)
-  // A `disabled` button is drawn at half strength, and a press would flash it.
+  // A `disabled` button is drawn as one whose press is out, and a press would flash it.
   action pickAnother(a: StatusAction, event: MouseEvent)
     if not pending
       onAction(a, event)
@@ -27,7 +27,7 @@ component SuggestedChoices
     column gap=6 padding="4px 16px 0 16px" animation=rowPanelEntry(reduced, isNew, waits) -exact-exit-animation=rowExit(reduced)
       row gap=8 padding-top=4
         for a in suggested.actions key=a.action
-          ActionPill(label=a.label, icon="", emphasis=a.emphasis, compact=compact, disabled=(a.disabled or readOnly), held=pending, dimmed=false, testId=`suggested-${a.action}`, onPress=onItem(a))
+          ActionPill(label=a.label, icon="", emphasis=a.emphasis, compact=compact, disabled=(a.disabled or readOnly), held=pending, waiting=false, testId=`suggested-${a.action}`, onPress=onItem(a))
       if suggested.othersLabel != ""
         column padding-top=12
           StatusHeading(label=suggested.othersLabel, form="", isChanged=false, isFieldAbove=false, mark="", color="ink.muted", isMet=false, actions=[], compact=compact, pending=pending, readOnly=readOnly, saving=false, reduced=reduced, onItem=onItem)
@@ -43,9 +43,9 @@ component SuggestedChoices
                 text a.label color="ink.primary"
                 ActionIcon(name="chevron-right", color="ink.muted", size=12)
           else
-            button press=setAnother(a) aria-disabled=(a.disabled or pending or readOnly) appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 opacity=(a.disabled or readOnly ? 0.4 : 1) testId="suggested-something-else"
+            button press=setAnother(a) aria-disabled=(a.disabled or pending or readOnly) appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 testId="suggested-something-else"
               :hover
                 background-color="transparent"
               :active
                 background-color="surface.pressed"
-              text a.label color=quietLabelInk() font-weight=buttonWeight()
+              text a.label color=(a.disabled or readOnly ? "ink.waiting" : quietLabelInk()) font-weight=buttonWeight()

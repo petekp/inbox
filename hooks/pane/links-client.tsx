@@ -2,7 +2,7 @@ import type { ClientElements, ClientModule } from 'claude-code'
 
 import type { FillBox, OverCopy } from './client-copy'
 
-/** `isOut`: its press is out, so it draws dim and does not highlight under the pointer. */
+/** `isOut`: its press is out, so it does not highlight under the pointer. */
 type ClientLink = { key: string; label: string; width: number; isOut?: boolean }
 
 export type LinksProps = {
@@ -111,7 +111,6 @@ export function linksTree(
             ...(isPressed && props.colors.pressed ? { backgroundColor: props.colors.pressed } : {}),
             children: Text({
               ...(color ? { color } : {}),
-              ...(link.isOut ? { dimColor: true } : {}),
               wrap: 'truncate-end',
               children: link.label,
             }),

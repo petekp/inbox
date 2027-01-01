@@ -54,7 +54,7 @@ export const HERDR: LookTable = {
     'dim-pressed-button': {
       kind: 'different',
       reason:
-        'An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work.',
+        "An out button's label takes its color from the person's Herdr theme, and the Herdr app dims it with everything else in a pane that is not focused.",
     },
     'pressed-state': { kind: 'full' },
     'herdr-sidebar': { kind: 'host' },

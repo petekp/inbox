@@ -32,7 +32,7 @@ export function numberCell(pr: PrLine, d: Draw, selectedId: string | null): stri
   const text = numberText(pr)
   const blank = ' '.repeat(KEY_CELLS)
   if (open === null || pr.id !== selectedId) return s.dim(`${blank}${text} `)
-  if (open.isOut) return s.dim(`${blank}${text} `)
+  if (open.isOut) return s.tint('muted', 1, `${blank}${text} `)
   const isFocused = prLineKeys(pr)[focusIn(pr, d, selectedId)] === open
 
   return isFocused ? s.inverse(s.bold(` ↵ ${text} `)) : ` ${s.bold(open.hotkey)} ${text} `

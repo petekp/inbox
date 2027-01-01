@@ -1,4 +1,4 @@
-use heldDim, quietLabelInk, rowExit, rowLayout, rowPanelEntry, scrollFadeBottom, textPillInset from "./motion.contract"
+use heldDim, heldStrength, quietLabelInk, rowExit, rowLayout, rowPanelEntry, scrollFadeBottom, textPillInset from "./motion.contract"
 use ButtonLabel from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use Page, Viewport, replyFieldId from "./model.contract"
@@ -67,7 +67,7 @@ component ReplyPane
               background-color=(isSendUnavailable ? "ink.primary" : "surface.primary-pressed")
             ButtonLabel(label=submitLabel, icon="", color="ink.on-primary")
         PressGuard(answer=false, isText=false)
-          button press=discardIfAvailable aria-disabled=isDiscardUnavailable appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=(isPressOut ? 0.4 : 1) animation=heldDim(isPressOut) testId=`discard-${tab}`
+          button press=discardIfAvailable aria-disabled=isDiscardUnavailable appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=heldStrength(isPressOut) animation=heldDim(isPressOut) testId=`discard-${tab}`
             :hover
               background-color="surface.hover"
             :active
