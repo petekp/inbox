@@ -175,8 +175,8 @@ export class SessionPage {
     return this.isBack || this.opening.runsOthers ? { ...ui, isOpening: false } : ui
   }
 
-  /** Stops the page's timers and closes what is open on it. Its drafts and presses stay. */
-  leave(now: number): void {
+  /** Closes what is open on the page, and ends the lines only the person's use of it kept. Its drafts and presses stay. */
+  leave(now: number, cx: LookContext): void {
     this.ui = { ...closed(this.ui, now), isVisible: true }
     this.shownAt = now
     this.isOpened = false
@@ -187,6 +187,7 @@ export class SessionPage {
     this.viewCache.rest()
     this.comingRead = null
     this.waitingSteps = []
+    fadeLines(this, this.queue, cx)
   }
 
   private shownFor(read: Read): NonNullable<Shown> {

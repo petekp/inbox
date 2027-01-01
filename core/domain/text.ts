@@ -247,6 +247,10 @@ export function graphemesOf(text: string): string[] {
   if (SINGLE_CELL_TEXT.test(text)) return text.split('')
   return segmenter ? Array.from(segmenter.segment(text), s => s.segment) : (text.match(GRAPHEME) ?? [])
 }
+
+/** `text` without the last character a reader sees, as Backspace at its end leaves it. */
+export const withoutLast = (text: string): string => graphemesOf(text).slice(0, -1).join('')
+
 const ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cc}\p{Cf}]+$/u
 const EMOJI = /\p{Emoji_Presentation}|\uFE0F/u
 const WIDE =

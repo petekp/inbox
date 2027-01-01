@@ -1,6 +1,6 @@
 import { isPrPress } from '../../core/view/pr-press'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
-import { drawableText } from '../../core/domain/text'
+import { drawableText, withoutLast } from '../../core/domain/text'
 import { fieldExit } from '../../core/view/rows'
 import { CLEAR_FINISHED_ID, PR_REFRESH_ID, RANK_AGAIN_ID } from '../../core/view/pr-rows'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
@@ -174,7 +174,7 @@ function typingKey(ui: PanelUi, line: Line | undefined, id: string, key: string,
   const isDiscard = line?.row ? fieldExit(line.row) === 'discard' : false
   if (key === 'escape') return { events: [{ type: 'close-field', id, isDiscard }] }
   if (key === 'enter') return { events: [{ type: 'press', press: { action: 'type', id, text: draft }, by: 'key' }] }
-  if (key === 'backspace') return edit([...draft].slice(0, -1).join(''))
+  if (key === 'backspace') return edit(withoutLast(draft))
   if (NEW_LINE_KEYS.includes(key)) return edit(`${draft}\n`)
   if (text !== undefined) return edit(draft + drawableText(text.replace(/\r\n?/g, '\n')))
 

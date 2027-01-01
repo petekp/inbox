@@ -1,6 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { Textarea, TextareaState, v_flex } from 'gpui-base'
+import { withoutLast } from '../../core/domain/text'
 import { ENTER_FADE_MS, FAINT_OPACITY, enterDelayMs } from '../../core/view/row-motion'
 import { REPLY_FIELD_LINES, TEXT_FIELD_MAX_WIDTH_PT } from '../../core/view/layout'
 import type { Field } from './blocks'
@@ -48,7 +49,7 @@ export function typeAhead(of: Drafted, { keystroke, key_char }: TypedKey, cx: Pa
   const draft = draftOf(of)
   const isBackspace = keystroke === 'backspace'
   const isLetter = key_char !== undefined && key_char >= ' '
-  if (isBackspace) editDraft(of, [...draft].slice(0, -1).join(''), cx)
+  if (isBackspace) editDraft(of, withoutLast(draft), cx)
   else if (isLetter) editDraft(of, draft + key_char, cx)
   return isBackspace || isLetter
 }

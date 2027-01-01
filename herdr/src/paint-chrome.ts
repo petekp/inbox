@@ -28,10 +28,11 @@ import {
 import type { Paint, Theme } from './paint-theme'
 
 /**
- * A session's tabs with their counts. The first tab's fill starts where the rows' fills do, with its label on the panel's edge. A tab is a pill of a button's size, and only the
- * selected tab's label is bold. The tabs show their words where the row in words fits on one line, else their symbols,
- * as `fitTabs` decides. The words never wrap, so a draw before the copy's new width reaches the look cuts the row instead
- * of changing its height.
+ * A session's tabs with their counts. The first tab's fill starts where the rows' fills do, with its label on the
+ * panel's edge. A tab is a pill of a button's size, and only the selected tab's label is bold. Every tab takes the hover
+ * color. A tab that took it only while not selected would keep it after the next selection, until the pointer moves.
+ * The tabs show their words where the row in words fits on one line, else their symbols, as `fitTabs` decides. The
+ * words never wrap, so a draw before the copy's new width reaches the look cuts the row instead of changing its height.
  */
 export function tabsEl(tabs: DrawnTab[], p: Paint): Element {
   const { t } = p
@@ -60,13 +61,9 @@ export function tabsEl(tabs: DrawnTab[], p: Paint): Element {
           .items_center()
           .rounded(FILL_RADIUS)
           .accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label)
+          .hover(s => s.text_color(t.foreground))
           .when(isTabSelected, e => e.bg(t.raised).text_color(t.foreground).font_semibold())
-          .when(!isTabSelected, e =>
-            e
-              .text_color(t.muted)
-              .hover(s => s.text_color(t.foreground))
-              .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
-          )
+          .when(!isTabSelected, e => e.text_color(t.muted).active(s => s.text_color(t.foreground).bg(pressedFillOf(t))))
           .when(naming === 'symbols', e => e.tooltip(tab.label))
           .on_click((e, cx) => {
             if (p.takesClick(e, null)) p.pick(tab.id, cx)
