@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T17:19:12.892Z. 1475939 characters follow.
+// Built at 2027-01-01T19:07:01.314Z. 1477489 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1460,7 +1460,7 @@ async function openTarget(run, target, root, home) {
   const path = localPath(target, root || "/", home);
   const looked = await look(run, path);
   if (looked.code === GONE_CODE)
-    return "it no longer exists";
+    return "it is not on this computer";
   const found = looked.code === 0 ? readFound(looked.stdout) : null;
   if (!found)
     return looked.stderr.trim() || "the inbox could not check it";
@@ -23840,6 +23840,26 @@ review mark ready use take add remove delete update change apply land rebase ins
 edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
 pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
 code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\s+/));
+var TO_PUSH = [
+  "^",
+  "[,;:.]\\s*",
+  "\\b(?:and|or|then|start on|please|just)\\s+",
+  "\\b(?:should|can|could|may|shall|do)\\s+(?:i|we)\\s+(?:now\\s+|just\\s+)?",
+  "\\b(?:ready|ok|okay|safe|time|good|me|you|us|want|like|need)\\s+to\\s+"
+].join("|");
+var ASKS_TO_PUSH = new RegExp(`(?:${TO_PUSH})push\\b(?!\\s+(?:back|on|ahead|is|was|notifications?|alerts?|messages?)\\b)`, "i");
+var OPENS_WITH_PUSH = [
+  "^(?:ready to start on\\s+)?(?:(?:so|ok|okay|now|please),?\\s+)?",
+  "(?:(?:should|can|could|may|shall|do)\\s+(?:i|we)\\s+(?:now\\s+|just\\s+)?|(?:(?:do|would)\\s+you\\s+)?(?:want|like)\\s+(?:me|us)\\s+to\\s+|(?:is it\\s+|are (?:you|we)\\s+)?(?:ready|ok|okay|safe|time|good)\\s+to\\s+)?",
+  "(?:commit(?:\\s+(?:it|this|these|them|everything|(?:the|these|my|your|all)(?:\\s+the)?\\s+changes))?(?:,?\\s+(?:and\\s+)?(?:then\\s+)?|,\\s*))?",
+  "push"
+].join("");
+var PUSHED = [
+  "it|this|these|them|those|everything|all|all of (?:it|this|these|them)",
+  "(?:all\\s+)?(?:(?:the|this|these|those|my|your|our)\\s+)?(?:(?:new|latest|current|remaining|pending)\\s+)?(?:changes?|commits?|work|code|fix|fixes|edits?|pr)"
+].join("|");
+var OWN = "(?:the|this|my|your|our)(?:\\s+(?:current|latest|same|own))?\\s+";
+var PUSH_TO_NAME = new RegExp(`(${OPENS_WITH_PUSH})(\\s+${OWN}branch|(?:\\s+(?:${PUSHED}))?(?:\\s+to\\s+the\\s+pr)?)` + "(?=(?:\\s+(?:now|yet|again|today|first|next|later|too|as is))?(?:\\s*(?:$|[,;:.?!/—])|\\s+(?:and|or|then|when|once|after|before|if)\\b))" + "(?!.*\\bbranch(?:es)?\\b)", "i");
 
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
@@ -27445,7 +27465,7 @@ function emptyEl(b, p, isInert) {
   const least = b.isOverList ? Math.min(room, Math.max(room * EMPTY_AREA.share, EMPTY_AREA.leastPt)) : room;
   const content = p.heights.get(key);
   const height = content === undefined || p.isAtOnce(key) ? undefined : Math.max(least, content + 2 * END_SPACE);
-  return springBox(`area ${b.id} ${room}`, height).items_center().justify_center().min_h(height === undefined ? least : 0).p(END_SPACE).child(fitEl(key, p, emptyContentEl(b, p, isInert)).w_full().max_w(EMPTY_STATE_MAX_WIDTH_PT + 2 * TEXT_PILL_PAD_X));
+  return springBox(`area ${b.id} ${room}`, height).items_center().justify_center().min_h(height === undefined ? least : 0).py(END_SPACE).child(fitEl(key, p, emptyContentEl(b, p, isInert)).w_full().max_w(EMPTY_STATE_MAX_WIDTH_PT + 2 * END_SPACE));
 }
 function underEls(b, p, isInert) {
   const feedback = feedbackEls(b, p);
@@ -27469,27 +27489,26 @@ function controlsEl(b, p, isInert, hasFeedback) {
   const fieldBox = field ? div21().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, hasFeedback ? controlsOpening(`controls ${b.id}`, opening, p, isInert) : opening, b.id)) : div21();
   return v_flex10().w_full().items_center().child(sizeEl(key, p, fieldBox).w_full()).when(buttons.length > 0, (e) => e.child(h_flex8().flex_wrap().justify_center().gap(CONTROL_GAP).pt(CONTROL_GAP).children(buttons.map((x) => buttonEl(x, p, isInert)))));
 }
-function titleEl2({ id, empty, titleEnd }, p) {
+function titleEl2({ id, empty, titleEnd, titleMark }, p) {
   const key = `title end ${id}`;
   const width = p.heights.widthOf(key);
-  const isShown = titleEnd !== "";
-  const title = div21().min_w(0).text_center().whitespace_normal().child(empty.title);
-  if (!isShown && width === undefined)
-    return title;
-  const fade = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: p.now };
+  const hasEnd = titleEnd !== "" || width !== undefined;
   const words = empty.title.split(/(?= )/);
-  return h_flex8().min_w(0).flex_wrap().justify_center().relative().children(words.map((word) => div21().flex_none().child(word))).child(widthCopyEl(`${key} copy`, key, TITLE_END, p)).child(div21().id(`${key} box`).flex_none().overflow_hidden().whitespace_nowrap().spring("width", HEIGHT_SPRING).when(width !== undefined, (e) => e.w(isShown ? width ?? 0 : 0)).child(fadeEl(div21().id(key).child(TITLE_END), key, isShown ? 1 : 0, fade, p)));
+  return h_flex8().min_w(0).flex_wrap().justify_center().relative().children(words.map((word) => div21().min_w(0).text_center().whitespace_normal().child(word))).when(hasEnd, (e) => e.child(widthCopyEl(`${key} copy`, key, TITLE_END, p)).child(titleEndEl(key, titleEnd !== "", width, p))).when(titleMark !== undefined, (e) => e.child(titleMarkEl(titleMark?.isRunning === true, p)));
 }
-function titleWithMarkEl(title, isRunning, p) {
+function titleEndEl(key, isShown, width, p) {
+  const fade = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: p.now };
+  return div21().id(`${key} box`).flex_none().overflow_hidden().whitespace_nowrap().spring("width", HEIGHT_SPRING).when(width !== undefined, (e) => e.w(isShown ? width ?? 0 : 0)).child(fadeEl(div21().id(key).child(TITLE_END), key, isShown ? 1 : 0, fade, p));
+}
+function titleMarkEl(isRunning, p) {
   const mark = { text: isRunning ? RUNNING_MARK : "", tone: null, isRunning };
-  return h_flex8().w_full().child(div21().flex_1().min_w(0)).child(title).child(div21().flex_1().min_w(CONTROL_GAP + MARK_W).child(div21().pl(CONTROL_GAP).child(markEl(mark, p.t))));
+  return div21().flex_none().relative().w(0).h(EMPTY_TITLE.linePt).child(div21().absolute().top(0).left(CONTROL_GAP).child(markEl(mark, p.t)));
 }
 function emptyContentEl(b, p, isInert) {
   const { t } = p;
   const { empty, under } = b;
-  const title = titleEl2(b, p);
   const centred = (text, color = t.foreground) => div21().text_center().whitespace_normal().text_color(color).child(text);
-  return v_flex10().w_full().items_center().gap(INSIDE_GAP).child(div21().w_full().text_size(Math.round(TEXT * EMPTY_TITLE.scale)).line_height(`${EMPTY_TITLE.linePt}px`).font_weight(EMPTY_TITLE.weight).text_color(t.foreground).child(b.titleMark ? titleWithMarkEl(title, b.titleMark.isRunning, p) : h_flex8().justify_center().child(title))).when(empty.hint !== null, (e) => e.child(centred(empty.hint ?? "", t.muted))).when(under?.text != null, (e) => e.child(centred(under?.text ?? "").pt(CONTROL_GAP))).children(underEls(b, p, isInert));
+  return v_flex10().w_full().px(END_SPACE - TEXT_PILL_PAD_X).items_center().gap(INSIDE_GAP).child(div21().w_full().text_size(Math.round(TEXT * EMPTY_TITLE.scale)).line_height(`${EMPTY_TITLE.linePt}px`).font_weight(EMPTY_TITLE.weight).text_color(t.foreground).child(h_flex8().w_full().justify_center().child(titleEl2(b, p)))).when(empty.hint !== null, (e) => e.child(centred(empty.hint ?? "", t.muted))).when(under?.text != null, (e) => e.child(centred(under?.text ?? "").pt(CONTROL_GAP))).children(underEls(b, p, isInert));
 }
 function feedbackEls(b, p) {
   const feedback = b.under?.feedback ?? null;

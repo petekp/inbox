@@ -65,6 +65,10 @@ const leavesForm = (before: Drawn, target: RowTarget) =>
 const losesUndo = (before: Visual['row'], row: Visual['row']) =>
   before.state === 'settled' && row.state === 'settled' && before.shownActions.length > 0 && !row.shownActions.length
 
+/** Whether an open row that stays open draws fewer buttons, as when its Try again goes. */
+const losesButton = (before: Pick<Visual, 'target' | 'row'>, now: Pick<Visual, 'target' | 'row'>) =>
+  before.target === 'open' && now.target === 'open' && now.row.shownActions.length < before.row.shownActions.length
+
 /** Each line with the pull request it is drawn under, whose own line comes first. */
 const linesByPr = (lines: { row: PrLine; form: string }[]) => {
   let group = ''
@@ -156,6 +160,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
         const wasSettled = prior?.target === 'settled' || prior?.target === 'undoing'
         const leavesSettled = prior?.since === stepped?.since ? prior?.leavesSettled === true : wasSettled
         if (prior && losesUndo(prior.row, row)) isLeaving = true
+        if (prior && stepped && losesButton(prior, stepped)) isLeaving = true
         if (stepped) rows.push({ ...stepped, leavesSettled, place: (prior?.place ?? 0) + (isCrossing ? 1 : 0) })
       }
       const { id, title, mark, tone, color, count, actions, result } = group

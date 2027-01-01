@@ -15,6 +15,8 @@ import { NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
 import { helpView } from '../bridge/help-view'
 import { projectInbox } from '../bridge/inbox-projection'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
+import type { Terminal } from '../bridge/core'
+import { terminalNamer } from '../bridge/terminal-name'
 import { fixtureSession } from '../tools/fixture-state'
 import { SCOPE_ALL_ID } from '../view-limits'
 import { startFixture } from './fixture-server'
@@ -493,4 +495,15 @@ test('two agents in one Herdr tab keep their own names in the header and in the 
   } finally {
     await fixture.stop()
   }
+})
+
+test('a helper with no tab of its own goes by its own title, not by the tab of the terminal that started it', () => {
+  const terminal = (labels: Record<string, string>, title: string): Terminal => ({
+    ...{ address: 't-' + title, state: 'live', labels, title },
+  })
+  const parent = terminal({ where: 'Inbox / Releases', 'herdr.tab': 'tab-1' }, 'Plan the release')
+  const helper = terminal({ where: 'Inbox / Releases' }, 'Check the links')
+  const nameOf = terminalNamer([parent, helper], 'herdr')
+
+  expect([parent, helper].map(nameOf)).toEqual(['Releases', 'Check the links'])
 })

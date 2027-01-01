@@ -8,7 +8,7 @@ use ResultText from "./result-text.contract"
 use AskComments from "./ask-comments.contract"
 use RowPanel from "./row-panel.contract"
 use buttonsLine, isButtonsLineFailed, notSentLine from "./not-sent.contract"
-use InlineSpan, Row from "./model.contract"
+use InlineSpan, LocalFeedback, Row from "./model.contract"
 use pointsSendingOn, RowPoints from "./points-model.contract"
 use isGroupNew, isGroupWaiting, VisualGroup, VisualPr, VisualRow from "./visual.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
@@ -89,6 +89,7 @@ component InboxRows
     waiting: bool
     selected: string
     rowPoints: RowPoints[]
+    refusals: LocalFeedback[]
     submittedKey: string
     isSendingRow: bool
     disconnected: bool
@@ -140,6 +141,9 @@ component InboxRows
                     text part.text font-size=(compact ? 13 : 14) color=part.color white-space="nowrap"
               for a in g.actions key=a.label
                 ActionPill(label=(a.key == submittedKey and isSendingRow and a.pendingText != "" ? a.pendingText : a.label), icon=a.icon, emphasis=a.emphasis, compact=true, disabled=(a.disabled or disconnected or (a.key == submittedKey and isSendingRow)), held=pending, waiting=(a.out or (a.key == submittedKey and isSendingRow)), testId=`group-action-${g.id}`, onPress=onChoose(a.key, false, g.id, g.title))
+            for f in refusals.filter(x => x.row == g.id) key="refused"
+              column id=`${prefix}-result-${g.id}` padding=`0 16px 4px ${16 + centeredMarkLeft()}px` animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                ResultText(line=f.text, color="tone.error", testId=`feedback-${g.id}`)
             for r in g.rows key=`${r.id}:${r.place}`
               column id=`${prefix}-row-${r.id}` press=pressRow(isRowOpen(r, replyRow), r.row.id, r.row.collapse, `${prefix}-select-${r.id}`) pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" gap=0 padding="6px 16px" background-color=(isRowOpen(r, replyRow) and r.phase != "opening" ? "surface.selected" : "transparent") position="relative" z-index=0 overflow="hidden" animation=rowEntry(reduced, r.arriving, r.waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) testId=`row-${r.row.id}`
                 :hover
@@ -175,13 +179,14 @@ component InboxRows
                 // This box holds a leaving panel in place when the title above it changes height.
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
-                    if isRowOpen(r, replyRow)
-                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+                    // A form that leaves keeps its own row, so nothing in it changes while it fades.
+                    for o in [r].filter(x => isRowOpen(x, replyRow)) key="open"
+                      RowPanel(panel=o.row, opening=(o.phase != "open" and o.phase != "closing"), waits=o.waits, retryArriving=arrivingNotSent.includes(o.id), replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(o.id), guarded=o.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == o.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
                 // This box holds a leaving result in place while the panel above it comes or goes.
                 if hasResultBox(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow))
                   column id=`${prefix}-result-${r.id}` position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                     // A result and its button leave as one box: Exact's web runtime measures a leaving view after those before it have gone.
-                    for f in rowResults(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow)) key=f.form
+                    for f in rowResults(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow)) key=(f.row.row.state == "settled" ? "settled" : "line")
                       column -exact-exit-animation=rowExit(reduced)
                         if feedbackLine(f.row, f.points, f.isOpen) != ""
                           row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(f.row.row.state == "settled" ? rowSettledEntry(reduced, f.row.phase == "settling") : rowPanelEntry(reduced, f.form == "sending", false)) -exact-exit-animation=rowExit(reduced)
@@ -189,7 +194,7 @@ component InboxRows
                               RowFeedback(row=f.row, points=f.points, isOpen=f.isOpen)
                         if f.row.row.state == "settled" and f.row.row.shownActions.length > 0
                           column padding-left=(24 + resultWords(f.row.row.feedback)) padding-top=undoGap() padding-bottom=undoRoom() animation=afterRoomEntry(reduced, f.row.phase == "settling") -exact-exit-animation=rowExit(reduced)
-                            RowActions(item=f.row.row, optionsShown=optionsShown.includes(f.row.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or f.row.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+                            RowActions(item=f.row.row, optionsShown=optionsShown.includes(f.row.id), reduced=reduced, holds=holds, retryArriving=false, waits=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or f.row.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
                 if r.row.comments.length > 0 and optionsShown.includes(r.id) and (isRowOpen(r, replyRow) or r.row.state == "settled")
                   column position="relative" animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                     AskComments(comments=r.row.comments, prs=prs, opened=optionsShown, session=session, holds=holds, waits=partsWait, arrivingNotSent=arrivingNotSent, reduced=reduced, compact=compact, guarded=r.guarded, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)

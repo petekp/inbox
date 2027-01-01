@@ -1,6 +1,6 @@
 use SelectableText from "./inline-text.contract"
 use PressGuard from "./press-guard.contract"
-use controlGap, openArmEnd, openTrunk, openTrunkTop, partStep, textPillInset from "./motion.contract"
+use controlGap, openArmEnd, openTrunk, openTrunkTop, partStep, rowExit, rowLayout, rowPanelEntry, textPillInset from "./motion.contract"
 use ActionPill from "./action-button.contract"
 use Button, Row from "./model.contract"
 use RowPoints from "./points-model.contract"
@@ -16,6 +16,10 @@ component RowActions
   props
     item: Row
     optionsShown: bool
+    reduced: bool
+    holds: bool
+    retryArriving: bool
+    waits: bool
     compact: bool
     session: string
     isListGliding: bool
@@ -32,20 +36,29 @@ component RowActions
   derive buttons = optionsShown ? item.allActions : item.shownActions
   derive answers = optionsShown ? item.allOptions : item.options
   derive answerKeys = answers.map(option => option.button.key)
-  derive others = buttons.filter(button => not answerKeys.includes(button.key))
+  derive beside = buttons.filter(button => not answerKeys.includes(button.key))
+  // Try again comes and goes while the row stays, so it has a line of its own and the buttons under it slide as one.
+  derive linesEnd = beside.map(button => button.icon).indexOf("retry") + 1
+  derive lines = beside.slice(0, linesEnd)
+  derive others = beside.slice(linesEnd)
   derive keys = others.filter(button => not isFollowUp(button))
   derive followUps = others.filter(button => isFollowUp(button))
   derive stack = rowPoints.filter(p => p.row == item.id).map(p => p.stack).flat()
   derive isStacked = item.kind != "task"
   derive answerGap = controlGap()
-  derive othersGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
-  derive endsAtAnswers = others.length == 0 and not fieldFollows
+  derive answersEnd = isStacked and beside.length > 0 ? 12 - controlGap() : 0
+  derive partGap = answers.length == 0 and not item.hasTree ? 0 : controlGap()
+  // The last line leaves with its own gap, so the buttons under it stay where they are until that space closes.
+  derive gapUnderLines = controlGap() - partGap
+  derive isOthersFirst = answers.length == 0 and lines.length == 0
+  derive endsAtAnswers = beside.length == 0 and not fieldFollows
+  derive endsAtLines = item.hasTree and others.length == 0 and not fieldFollows
   derive endsAtOthers = item.hasTree and not fieldFollows
   view
     column gap=0
       if isStacked
         for option, oi in answers key=option.id
-          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) clip-path=clipAbove(oi == answers.length - 1 and endsAtAnswers, oi == 0 ? openTrunkTop() : 0)
+          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) padding-bottom=(oi == answers.length - 1 ? answersEnd : 0) clip-path=clipAbove(oi == answers.length - 1 and endsAtAnswers, oi == 0 ? openTrunkTop() : 0)
             if oi < answers.length - 1 or not endsAtAnswers
               Trunk(top=(oi == 0 ? openTrunkTop() : 0))
             Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=true, isText=(option.button.emphasis == "quiet"))
@@ -64,10 +77,16 @@ component RowActions
             for option, oi in answers key=option.id
               Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=false, isText=(option.button.emphasis == "quiet"))
                 RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+      for a, ai in lines key=`${a.command} ${a.icon}`
+        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=(ai == 0 ? partGap : controlGap()) margin-bottom=(others.length > 0 and ai == lines.length - 1 ? gapUnderLines : 0) clip-path=clipAbove(endsAtLines and ai == lines.length - 1, ai == 0 and answers.length == 0 ? openTrunkTop() : 0) animation=rowPanelEntry(reduced, retryArriving, waits) -exact-exit-animation=rowExit(reduced)
+          if item.hasTree and not (endsAtLines and ai == lines.length - 1)
+            Trunk(top=(ai == 0 and answers.length == 0 ? openTrunkTop() : 0))
+          Branched(hasArm=item.hasTree, isLast=(endsAtLines and ai == lines.length - 1), answer=false, isText=(a.emphasis == "quiet"))
+            RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       if others.length > 0
-        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=othersGap clip-path=clipAbove(endsAtOthers, answers.length == 0 ? openTrunkTop() : 0)
+        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=partGap clip-path=clipAbove(endsAtOthers, isOthersFirst ? openTrunkTop() : 0) -exact-layout-transition=rowLayout(reduced, holds)
           if item.hasTree and fieldFollows
-            Trunk(top=(answers.length == 0 ? openTrunkTop() : 0))
+            Trunk(top=(isOthersFirst ? openTrunkTop() : 0))
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
             for a, ai in keys key=a.key
               if a.command == "points" and stack.length > 0
