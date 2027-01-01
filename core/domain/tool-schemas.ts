@@ -1,4 +1,5 @@
 import { CLOSE_LIMITS, MAX_POINTS, MILESTONES_LIMITS, MIN_POINTS, POINT_LIMITS, RECORD_LIMITS } from './field-limits'
+import { PICTURE_MAX_BYTES } from './point-pictures'
 import { MAX_ORDERED_PRS } from './pr-fetch'
 import { AGENT_STATUSES } from './status-agent-goal'
 import { AGENT_MILESTONES_MAX, MILESTONES_MIN } from './status-limits'
@@ -176,7 +177,7 @@ export const MILESTONES_SCHEMA = {
         },
         required: ['name'],
       },
-      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`,
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan. Required unless you give only open or picture.`,
     },
     remove: {
       type: 'array',
@@ -189,8 +190,16 @@ export const MILESTONES_SCHEMA = {
       description:
         'True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request.',
     },
+    open: {
+      type: 'string',
+      description:
+        'What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An empty string takes it away.',
+    },
+    picture: {
+      type: 'string',
+      description: `An absolute path to a screenshot of it, with nothing private in it: a PNG, JPEG, WebP, GIF or SVG of at most ${PICTURE_MAX_BYTES / 1024 / 1024} MB.`,
+    },
   },
-  required: ['milestones'],
 }
 
 /** The input fields of each inbox tool in this build. */

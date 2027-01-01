@@ -1,11 +1,11 @@
 import { NO_POINT_PICTURES } from '../../core/domain/point-pictures'
-import type { RecordFiles } from '../../core/domain/record-files'
-import { foundPathSteps } from '../../core/domain/record-input'
-import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
-import { copyPointPictures, pictureFailure, syncPointPictures } from '../../core/runtime/point-pictures'
+import { foundToolPaths, toolPicturePaths } from '../../core/domain/tool-files'
+import type { ToolFiles } from '../../core/domain/tool-files'
+import { copyPictures, pictureFailure, syncPointPictures } from '../../core/runtime/point-pictures'
 import type { PictureFiles } from '../../core/runtime/point-pictures'
 import { previewFailure, previewPlace, writePreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPlace, PreviewSource, SessionPreviews } from '../../core/runtime/preview-pages'
+import type { AgentTool } from '../../core/runtime/tools'
 import { comparePagePath } from './mod-plugin-files'
 import type { Mod } from './mod-ports'
 
@@ -62,24 +62,22 @@ export async function modPreviewPlace(m: PreviewCalls, id: string): Promise<Prev
   return previewPlace(await m.history.stateEnv(), 'claude-code', id)
 }
 
-/**
- * What a `record` call names on this computer: its steps that are a file or folder, and the copies of its points'
- * pictures.
- */
-export async function modRecordFiles(
+/** What a call of `tool` names on this computer, and the copies of its pictures. */
+export async function modToolFiles(
   m: PreviewCalls,
   id: string,
+  tool: AgentTool,
   input: Record<string, unknown>,
-): Promise<RecordFiles> {
+): Promise<ToolFiles> {
   const copied = async () => {
     const place = await modPreviewPlace(m, id)
     const log = (text: string) => m.herdr.log(text)
     return place
-      ? copyPointPictures(previewFiles(m), place, input, TOOL_FIELDS.record, Date.now(), log)
+      ? copyPictures(previewFiles(m), place, toolPicturePaths(tool, input), Date.now(), log)
       : NO_POINT_PICTURES
   }
   const [paths, pictures] = await Promise.all([
-    foundPathSteps(input, m.commands),
+    foundToolPaths(tool, input, m.commands),
     copied().catch(() => NO_POINT_PICTURES),
   ])
 

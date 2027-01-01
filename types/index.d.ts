@@ -1666,9 +1666,11 @@ declare module 'claude-code' {
     }
     mcp__inbox__set_milestones: {
       goal?: string
-      milestones: { id?: string; name: string; status?: 'done' | 'working' | 'queued' }[]
+      milestones?: { id?: string; name: string; status?: 'done' | 'working' | 'queued' }[]
       remove?: string[]
       user_asked?: boolean
+      open?: string
+      picture?: string
     }
   }
 }

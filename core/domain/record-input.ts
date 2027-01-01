@@ -167,7 +167,7 @@ function pathToFind(step: string): string | null {
 }
 
 /** A host's calls that find a file or folder: whether a path exists, and the home folder a leading "~/" stands for. */
-type PathCalls = { exists: (path: string) => Promise<boolean>; home: () => Promise<string | null | undefined> }
+export type PathCalls = { exists: (path: string) => Promise<boolean>; home: () => Promise<string | null | undefined> }
 
 /** The paths `pathToFind` reads from a record call's steps that exist on this computer as a file or folder. */
 export async function foundPathSteps(raw: Record<string, unknown>, calls: PathCalls): Promise<ReadonlySet<string>> {

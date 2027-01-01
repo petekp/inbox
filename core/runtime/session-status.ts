@@ -1,4 +1,5 @@
 import { linkDialogs } from '../domain/dialogs'
+import { withReadResultDropped } from '../domain/goal-result'
 import { isBlankLedger } from '../domain/ledger'
 import { reopenItem } from '../domain/ledger-close'
 import { answersInFlight, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
@@ -94,7 +95,10 @@ export function appliedStatus<S extends Session>(
 
   return {
     ...s,
-    ledger: { ...s.ledger, overview: overview && { ...overview, lastCallReadAt: readAt } },
+    ledger: {
+      ...s.ledger,
+      overview: overview && { ...withReadResultDropped(overview, readAt ?? now), lastCallReadAt: readAt },
+    },
     overviewFailure: isCatchUp ? null : s.overviewFailure,
     lastOverviewCallAt: now,
     overviewTurn: appliedAfter,

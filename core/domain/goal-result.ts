@@ -2,6 +2,7 @@
 
 import type { GoalResult, Help, SessionStatus } from '../../types'
 import { isPicture } from './point-pictures'
+import type { PathCalls } from './record-input'
 import { linkTarget } from './step-forms'
 
 /** The most characters an address or path may have. */
@@ -29,9 +30,6 @@ function resultPath(raw: Readonly<Record<string, unknown>>): string | null {
 
   return target !== null && isPath(target) ? target : null
 }
-
-/** A host's calls that find a file or folder, as `foundPathSteps` takes them. */
-type PathCalls = { exists: (path: string) => Promise<boolean>; home: () => Promise<string | null | undefined> }
 
 /** The path a `set_milestones` call opens, when something is there on this computer. */
 export async function foundResultPath(

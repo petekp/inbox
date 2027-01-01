@@ -18,8 +18,8 @@ import type { ByIdCall } from './record-by-id'
 import { closeIdText, closedHow, recordItem, repeatedBelowRefusal } from './record-tool'
 import { closedAnswers } from '../domain/closed-answers'
 import type { ClosedAnswers } from '../domain/closed-answers'
-import { NO_RECORD_FILES } from '../domain/record-files'
-import type { RecordFiles } from '../domain/record-files'
+import { NO_TOOL_FILES } from '../domain/tool-files'
+import type { ToolFiles } from '../domain/tool-files'
 import type { Closed, ClosedFinding, Item, LastAction, Ledger, PrViews, Session, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
@@ -29,7 +29,7 @@ function recordDescription(host: Host): string {
 - question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". When they must judge several things of one kind one by one, such as design rules, give each as one of its points instead of options. An act you hold, such as a merge, is never a point, nor is a choice between answers or another subject: ask each as its own question. Ask about a whole plan once, with options. A question you can offer no answers to, such as what they saw, goes in your reply only.
 - task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
 - finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it in your reply. In detail, say why it matters, then what you would do and where, in at most 25 words. The user reads it under the title. When they ask for the fix, you may have only the title, these words and path to go on. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
-Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work that need no answer.`
+Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work that need no answer. When you finish something the user can open, give it to ${host.milestonesTool} instead.`
 }
 
 const CLOSE_DESCRIPTION = `Close an open item or finding by its id, such as i35 or f12, as listed in the latest "inbox:" text beside the user's prompt. Pass the user's answer when their message answered it, and a reason otherwise.`
@@ -79,7 +79,7 @@ function delegateRefusal(delegate: DelegateSession): string {
  * `record` call asks, as `core/runtime/history-store.ts:recordMatches` finds them, which the answer lists after a new question.
  * `below` are the open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelowReader` reads them. `record`
  * refuses a question or task that repeats one of them, as `repeatedBelowRefusal` says. `files` are what
- * the host found on this computer for a `record` call.
+ * the host found on this computer for a `record` or `set_milestones` call.
  */
 export function toolAnswer(
   host: Host,
@@ -93,7 +93,7 @@ export function toolAnswer(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
   below: readonly AskBelow[] = [],
-  files: RecordFiles = NO_RECORD_FILES,
+  files: ToolFiles = NO_TOOL_FILES,
 ): ToolAnswer {
   const answers = closedAnswers(ledger.closed, presses.lastActions)
   switch (tool) {
@@ -119,7 +119,7 @@ export function toolAnswer(
     case 'order_prs':
       return orderPrs(host, ledger, input, now, presses.lastActions, prViews)
     case 'set_milestones':
-      return setMilestones(host, ledger, input, now, prViews)
+      return setMilestones(host, ledger, input, now, prViews, files)
   }
 }
 
@@ -180,7 +180,7 @@ function recordReopened(
   input: Record<string, unknown>,
   now: number,
   fields: ToolFields,
-  files: RecordFiles,
+  files: ToolFiles,
   answers: ClosedAnswers,
   reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
 ): ToolAnswer | null {
@@ -201,7 +201,7 @@ function recordAfterCompare(
   now: number,
   presses: Presses,
   fields: ToolFields,
-  files: RecordFiles,
+  files: ToolFiles,
   answers: ClosedAnswers,
 ): ToolAnswer | null {
   const isClosedAfterCompare = (c: Closed) =>
@@ -225,7 +225,7 @@ function recordAfterOwnClose(
   now: number,
   presses: Presses,
   fields: ToolFields,
-  files: RecordFiles,
+  files: ToolFiles,
   answers: ClosedAnswers,
 ): ToolAnswer | null {
   const { turnStartedAt } = presses

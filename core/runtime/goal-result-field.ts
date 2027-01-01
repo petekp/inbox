@@ -1,0 +1,81 @@
+import type { GoalResult, ResultPicture, SessionStatus } from '../../types'
+import { givenResult, opensSamePage, resultPicturePaths, resultTarget, withResultGiven } from '../domain/goal-result'
+import type { ToolFiles } from '../domain/tool-files'
+
+type Input = Readonly<Record<string, unknown>>
+
+/** What a `set_milestones` call says the work made: the result to keep, or null for none, and why its picture was left out. */
+type GivenResult = { result: GoalResult | null; noPicture: string | null }
+
+/** Whether the call says what the work made. An empty string takes it away, and a field left out keeps it. */
+export const namesResult = (input: Input): boolean =>
+  typeof input.open === 'string' || typeof input.picture === 'string'
+
+const isPath = (target: string) => /^[~/]/.test(target)
+
+/** What `open` opens, or a sentence that says what to fix. */
+function targetOf(open: string, files: ToolFiles): { target: string } | string {
+  const target = resultTarget(open)
+  if (target === null)
+    return `"${open}" is no full address. Give open as the whole link, such as http://localhost:5173/?scene=paint, or as an absolute path.`
+  if (isPath(target) && !files.paths.has(target)) return `nothing is at ${target}. Give open as what the user can open now.`
+
+  return { target }
+}
+
+function pictureOf(input: Input, files: ToolFiles): { picture: ResultPicture | null; problem: string | null } {
+  const [path] = resultPicturePaths(input)
+  if (path === undefined)
+    return { picture: null, problem: 'it is no absolute path to a PNG, JPEG, WebP, GIF or SVG' }
+  const copy = files.pictures.get(path) ?? { problem: 'it could not be copied' }
+  if ('problem' in copy) return { picture: null, problem: copy.problem }
+
+  return copy.size === null
+    ? { picture: null, problem: 'its size could not be read' }
+    : { picture: { path: copy.path, ...copy.size }, problem: null }
+}
+
+/**
+ * What a call that `namesResult` leaves the goal with, or a sentence that says what to fix. A new address keeps the
+ * picture only while it opens the same page, as when a server starts again on another port.
+ */
+export function readResult(input: Input, o: SessionStatus, files: ToolFiles, now: number): GivenResult | string {
+  const before = givenResult(o)
+  const open = typeof input.open === 'string' ? input.open.trim() : null
+  if (open === '') return { result: null, noPicture: null }
+  const read = open === null ? null : targetOf(open, files)
+  if (typeof read === 'string') return read
+  const target = read?.target ?? before?.open
+  if (target === undefined) return 'give open as well, with what the picture shows.'
+  const kept = before && opensSamePage(before.open, target) ? before.picture : null
+  const given = typeof input.picture === 'string' ? input.picture.trim() : null
+  const { picture, problem } =
+    given === null
+      ? { picture: kept, problem: null }
+      : given === ''
+        ? { picture: null, problem: null }
+        : pictureOf(input, files)
+
+  return { result: { open: target, picture, at: now }, noPicture: problem }
+}
+
+/** What the answer tells the agent the user sees of the result `next` holds. */
+function resultText(next: SessionStatus, { result, noPicture }: GivenResult): string {
+  if (result === null) return 'The user has nothing to open under the goal now.'
+  const shown = result.picture ? 'the picture, and a press on it opens' : 'a button that opens'
+  const when =
+    next.goal === null
+      ? 'Once the next goal is met, the user sees'
+      : next.goal.metAt === null
+        ? 'Once the goal is met, the user sees'
+        : 'Under the met goal, the user now sees'
+
+  return `${when} ${shown} ${result.open}.${noPicture === null ? '' : ` No picture: ${noPicture}.`}`
+}
+
+/** `o` with what the call says the work made, and the answer's line about it. */
+export function withReadResult(o: SessionStatus, given: GivenResult): { next: SessionStatus; text: string } {
+  const next = withResultGiven(o, given.result)
+
+  return { next, text: resultText(next, given) }
+}

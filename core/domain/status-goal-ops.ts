@@ -25,6 +25,7 @@ import {
   stems,
   TEXT_KEPT,
 } from './status-limits'
+import { withoutWaitingResult } from './goal-result'
 import { inferredGoal } from './status-inferred-goal'
 import { withFinishedKept, writeStillNeeds } from './status-steps'
 import { linksWith, withWorkMoved } from './status-work-links'
@@ -360,7 +361,7 @@ export function restoreGoal(o: SessionStatus): SessionStatus {
   const serves = Object.fromEntries(Object.entries(r.serves).filter(([id]) => subjectIds.has(id)))
 
   return {
-    ...o,
+    ...withoutWaitingResult(o),
     goal: r.goal,
     milestones: r.milestones,
     serves,
@@ -394,5 +395,5 @@ export function setTypedGoal(o: SessionStatus, text: string, now: number): Sessi
     source: 'typed',
   }
 
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} }
+  return { ...withoutWaitingResult(o), goal, goalRemoved: null, goalRefused: null, serves: {} }
 }

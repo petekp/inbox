@@ -17,7 +17,6 @@ import { claudeTasksAfter } from '../../core/domain/host-tasks'
 import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
 import { modDelegate, modSessionsBelow } from './mod-delegate'
 import { modRecordMatches } from './mod-history'
-import { NO_RECORD_FILES } from '../../core/domain/record-files'
 import type { Mod } from './mod-ports'
 import { linkPrs, noteWorkPaths } from './mod-prs'
 import { isPrsTabShown } from './mod-drawn'
@@ -39,7 +38,7 @@ import {
   toolRecord,
   workflowTasks,
 } from './mod-records'
-import { modPreviewPlace, modRecordFiles, writeModPreviewPages } from './mod-preview-pages'
+import { modPreviewPlace, modToolFiles, writeModPreviewPages } from './mod-preview-pages'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import { answerToolCall, currentOwner, isCurrent } from './mod-sessions'
 import { mod, sessionState } from './mod-state'
@@ -112,7 +111,7 @@ async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown
     tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
     tool === 'record' && mayRecordAsk(input) ? modSessionsBelow(m).then(b => b.asks) : [],
-    tool === 'record' ? modRecordFiles(m, owner.id, input) : NO_RECORD_FILES,
+    modToolFiles(m, owner.id, tool, input),
     modPreviewPlace(m, owner.id).catch(() => null),
   ])
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }

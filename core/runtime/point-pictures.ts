@@ -4,9 +4,10 @@ import {
   PICTURE_MAX_BYTES,
   PICTURE_MAX_SIDE,
   pictureHead,
-  pointPicturePaths,
+  svgSize,
 } from '../domain/point-pictures'
-import type { PictureCopy, PointPictures } from '../domain/point-pictures'
+import type { PictureCopy, PictureSize, PointPictures } from '../domain/point-pictures'
+import { keptResults } from '../domain/goal-result'
 import { inOrder, PREVIEW_PAGE_KEEP_MS, PREVIEW_PAGE_NEW_MS } from './preview-pages'
 import type { PreviewFiles, PreviewPlace, PreviewSource } from './preview-pages'
 
@@ -57,7 +58,7 @@ let stagedCount = 0
 const stagedPath = (folder: string, now: number) =>
   `${folder}/${STAGED}${now}-${Math.random().toString(36).slice(2, 10)}-${stagedCount++}`
 
-type Staged = { path: string; name: string; size: number }
+type Staged = { path: string; name: string; bytes: number; size: PictureSize | null }
 
 /** Copies `from` into `folder` under a passing name and checks the copy, which the agent cannot change meanwhile. */
 async function stage(
@@ -66,23 +67,28 @@ async function stage(
   from: string,
   now: number,
 ): Promise<Staged | { problem: string }> {
-  const size = await files.size(from)
-  if (size === null) return { problem: 'the file is missing' }
-  if (size > PICTURE_MAX_BYTES) return { problem: 'it is over 5 MB' }
+  const bytes = await files.size(from)
+  if (bytes === null) return { problem: 'the file is missing' }
+  if (bytes > PICTURE_MAX_BYTES) return { problem: 'it is over 5 MB' }
   const path = stagedPath(place.pictures, now)
   const refused = async (problem: string) => {
     await files.remove(path)
     return { problem }
   }
   await files.copy(from, path)
-  const short = pictureHead(await files.head(path, SHORT_HEAD))
+  const start = await files.head(path, SHORT_HEAD)
+  const short = pictureHead(start)
   const isCutShort = short === null ? /\.svg$/i.test(from) : short.kind === 'jpg' && short.height === null
-  const head = isCutShort ? pictureHead(await files.head(path, LONG_HEAD)) : short
+  const read = isCutShort ? await files.head(path, LONG_HEAD) : start
+  const head = isCutShort ? pictureHead(read) : short
   if (head === null) return refused('it is not a PNG, JPEG, WebP, GIF or SVG')
   if (head.kind !== 'svg' && !(head.width && head.height)) return refused('its size could not be read')
   if (Math.max(head.width ?? 0, head.height ?? 0) > PICTURE_MAX_SIDE) return refused('a side is over 8,000 pixels')
 
-  return { path, name: `${await files.contentId(path)}-${size}.${head.kind}`, size }
+  const { width, height } = head
+  const size = width && height ? { width, height } : svgSize(String.fromCharCode(...read.subarray(0, SHORT_HEAD)))
+
+  return { path, name: `${await files.contentId(path)}-${bytes}.${head.kind}`, bytes, size }
 }
 
 /** When a session last held a copy for an open question and for a closed one, or null when none does. */
@@ -157,7 +163,7 @@ async function keepStaged(files: PictureFiles, place: PreviewPlace, staged: read
   let total = sizeOf(copies.values())
   const kept = new Map<Staged, PictureCopy>()
   for (const s of staged) {
-    const added = copies.has(s.name) ? 0 : s.size
+    const added = copies.has(s.name) ? 0 : s.bytes
     const canFit = total + added - sizeOf(removable) <= PICTURES_MAX_BYTES
     while (canFit && total + added > PICTURES_MAX_BYTES) {
       const oldest = removable.shift()
@@ -171,28 +177,26 @@ async function keepStaged(files: PictureFiles, place: PreviewPlace, staged: read
     }
     await files.write(`${folder}/${holdName(place, s.name, 'open')}`, '')
     await files.move(s.path, `${folder}/${s.name}`)
-    copies.set(s.name, { name: s.name, size: s.size, mtimeMs: now, open: now, closed: null })
+    copies.set(s.name, { name: s.name, size: s.bytes, mtimeMs: now, open: now, closed: null })
     total += added
-    kept.set(s, { path: `${folder}/${s.name}` })
+    kept.set(s, { path: `${folder}/${s.name}`, size: s.size })
   }
 
   return kept
 }
 
 /**
- * Copies the pictures a `record` call gives its points into the pictures folder of `place`, since an agent often deletes or overwrites its
- * own files, and an OK stays tied to the picture the person saw. A copy is named by its content, so a file
- * the agent overwrote reads as a changed picture. A picture that cannot be kept says why.
+ * Copies the pictures at `paths`, which a tool call names, into the pictures folder of `place`, since an agent often
+ * deletes or overwrites its own files, and an OK stays tied to the picture the person saw. A copy is named by its
+ * content, so a file the agent overwrote reads as a changed picture. A picture that cannot be kept says why.
  */
-export async function copyPointPictures(
+export async function copyPictures(
   files: PictureFiles,
   place: PreviewPlace,
-  raw: Readonly<Record<string, unknown>>,
-  fields: readonly string[],
+  paths: readonly string[],
   now: number,
   log: (text: string) => void,
 ): Promise<PointPictures> {
-  const paths = pointPicturePaths(raw, fields)
   if (paths.length === 0) return NO_POINT_PICTURES
   const failed = (error: unknown): { problem: string } => {
     log(pictureFailure(error))
@@ -227,12 +231,13 @@ const sentOn = (last?: LastAction): (string | undefined)[] =>
     Object.values(points ?? {}).map(a => a.on.preview),
   )
 
-/** The copies in `folder` that points show or that the answers sent on them were given to. */
-function copiesIn(folder: string, points: readonly Point[] = [], last?: LastAction): string[] {
-  const shown = [...points.flatMap(p => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)]
+/** The names of the copies in `folder` among `paths`. */
+const copyNames = (folder: string, paths: readonly (string | undefined)[]): string[] =>
+  paths.flatMap(path => (path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []))
 
-  return shown.flatMap(path => (path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []))
-}
+/** The copies in `folder` that points show or that the answers sent on them were given to. */
+const copiesIn = (folder: string, points: readonly Point[] = [], last?: LastAction): string[] =>
+  copyNames(folder, [...points.flatMap(p => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)])
 
 const sweptAt = new Map<string, number>()
 
@@ -254,7 +259,7 @@ async function sweep(files: PictureFiles, folder: string, now: number): Promise<
 }
 
 /**
- * Holds the copies that the session's open questions name, or the answers sent on them, and marks its others as those of closed ones, which starts
+ * Holds the copies that the session's open questions name, or the answers sent on them, and those of what its goal made, and marks its others as those of closed ones, which starts
  * their `PREVIEW_PAGE_KEEP_MS`. Once a day it also removes every session's old copies. An open hold newer than
  * `PREVIEW_PAGE_NEW_MS` stays, since its record may not be saved yet, or the session given may be older than it.
  */
@@ -265,7 +270,11 @@ export async function syncPointPictures(
   now: number,
 ): Promise<void> {
   const folder = place.pictures
-  const open = new Set(ledger.items.flatMap(i => copiesIn(folder, i.points, lastActions[i.id])))
+  const ofResults = copyNames(
+    folder,
+    keptResults(ledger.overview).map(r => r.picture?.path),
+  )
+  const open = new Set([...ofResults, ...ledger.items.flatMap(i => copiesIn(folder, i.points, lastActions[i.id]))])
   const hasClosed = ledger.closed.some(c => copiesIn(folder, c.item?.points).length > 0)
   await inOrder(folder, async () => {
     const isSweepDue = now - (sweptAt.get(folder) ?? 0) >= SWEEP_MS

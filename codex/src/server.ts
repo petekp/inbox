@@ -54,8 +54,7 @@ import { CODEX, inboxToolText } from './texts'
 import type { CodexHerdrAsk } from './server-herdr'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
-import { NO_RECORD_FILES } from '../../core/domain/record-files'
-import { nodeRecordFiles } from '../../node-host/record-files'
+import { nodeToolFiles } from '../../node-host/tool-files'
 
 export type ServerDeps = {
   dir: string
@@ -197,7 +196,7 @@ export function makeServer(given: ServerDeps): Server {
             name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
             name === 'record' ? recordMatchesNow(args, now()) : [],
             name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-            name === 'record' ? nodeRecordFiles(args, deps.previewPages, id) : NO_RECORD_FILES,
+            nodeToolFiles(name, args, deps.previewPages, id),
           ])
           const place = deps.previewPages?.placeOf(id) ?? null
           const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
