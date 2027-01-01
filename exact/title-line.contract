@@ -26,6 +26,9 @@ fn dotOffset(needs: number): string = `clamp(-19px, calc((100% - ${needs}px) * 1
 // A part too short to cut gives up so small a share that it rounds to nothing.
 fn cutShare(least: number): number = least > 0 ? 1000000 : 1
 
+// The machine gives up so large a share that the parts before it are cut only once it is at its least width.
+fn originCutShare(least: number): number = least > 0 ? 1000000000000 : 0
+
 // The line under an open title, ending with where the row came from: the session's name, then its agent and machine.
 // `FromLineRoom` says how they share a narrow line.
 component FromLine
@@ -44,7 +47,7 @@ component FromLine
         column flex-shrink=cutShare(row.nameLeast) min-width=whereFits(row.nameNeeds, `${row.nameLeast}px`) max-width=whereFits(row.nameNeeds, "100%") overflow="hidden" opacity=(isEndingSeen ? 1 : 0)
           text row.fromName selectionchange=onSelection("fromName") white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
       if row.fromOrigin != ""
-        text row.fromOrigin selectionchange=onSelection("fromOrigin") flex-shrink=0 margin-left=(line.length > 0 or row.fromName != "" ? dotOffset(row.firstNeeds) : "0px") max-width="100%" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" opacity=(isEndingSeen ? 1 : 0)
+        text row.fromOrigin selectionchange=onSelection("fromOrigin") flex-shrink=originCutShare(row.originLeast) min-width=whereFits(row.firstNeeds, `${row.originLeast}px`) margin-left=(line.length > 0 or row.fromName != "" ? dotOffset(row.firstNeeds) : "0px") max-width="100%" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" opacity=(isEndingSeen ? 1 : 0)
 
 // The one-line text under a closed row's title. It is drawn over the space it takes, under a copy of the closed title that
 // stays while the row moves, so a line that fades out keeps its place when the title changes height. `OpenLine` does the

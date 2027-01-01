@@ -92,7 +92,7 @@ test('a source with no space at its line end fills each line and loses no charac
 })
 
 const lineIn = (room: number, source: string, name: string) => {
-  const row = { ...rowOf(true), source, from: { name, origin: 'Claude' } }
+  const row = { ...rowOf(true), source, from: { name, agent: 'Claude', machine: null } }
   const nodes = [...layoutAtRest([row], {}, room).placed.keys()]
   const styleOf = (text: string) => nodes.find(n => n.text === text)?.style
 
@@ -123,23 +123,44 @@ test('a line too narrow for six letters of both leaves the session’s name out 
 })
 
 test('a line too narrow for six letters of its first part says only the agent, with no dot before it', () => {
-  const row = { ...rowOf(true), source: 'glasses-trial', from: { name: 'Genie lift', origin: 'Claude' } }
+  const row = { ...rowOf(true), source: 'glasses-trial', from: { name: 'Genie lift', agent: 'Claude', machine: null } }
   const texts = [...layoutAtRest([row], {}, 90).placed.keys()].flatMap(({ text }) => (text === null ? [] : [text]))
   expect(texts).toContain('Claude')
   expect(texts).not.toContain('glasses-trial')
 })
 
 test('the last line of a wrapped source is never left out, so the source shows that it goes on', () => {
-  const from = { name: 'Genie lift', origin: 'Claude' }
+  const from = { name: 'Genie lift', agent: 'Claude', machine: null }
   const sharesIn = (isContinued: boolean) => lineShares('glasses-trial', from, { room: 90, isContinued }, new Heights())
   expect(sharesIn(false).hasLead).toBe(false)
   expect(sharesIn(true).hasLead).toBe(true)
   expect(sharesIn(true).name).toBe('')
 })
 
+test('a long computer name is cut before the words of a line and its session’s name, and its agent never is', () => {
+  const words = 'Holds up lens pinch'
+  const from = { name: 'Genie lift', agent: 'Claude', machine: 'Somebodys-MacBook-Pro-2' }
+  const sharesAt = (room: number) => lineShares(words, from, { room }, new Heights())
+
+  const roomy = sharesAt(330)
+  expect([roomy.hasLead, roomy.name]).toEqual([true, `${DOT}Genie lift`])
+  expect([roomy.lead.shrink, roomy.nameShare.shrink]).toEqual([0, 0])
+  expect(roomy.originShare.shrink).toBeGreaterThan(0)
+  expect(roomy.originShare.least).toBeGreaterThan(100)
+
+  const phone = sharesAt(200)
+  expect([phone.hasLead, phone.name]).toEqual([true, ''])
+  expect(phone.originShare.most).toBe(roomy.originShare.least)
+})
+
 test('an open row says where it came from only once the line it ends is measured', () => {
   const source = 'Holds up Flick'
-  const row = { ...rowOf(true), source, isPlainSource: true as const, from: { name: 'Genie lift', origin: 'Claude' } }
+  const row = {
+    ...rowOf(true),
+    source,
+    isPlainSource: true as const,
+    from: { name: 'Genie lift', agent: 'Claude', machine: null },
+  }
   const textsWith = (measured: Record<string, number>) =>
     [...layoutAtRest([row], measured).placed.keys()].flatMap(({ text, style }) =>
       text === null || style.isAbsolute ? [] : [text],
@@ -152,7 +173,7 @@ test('an open row says where it came from only once the line it ends is measured
 
 test('as a row closes, where it came from gives its room back before the line it ends is cut', () => {
   const source = 'Holds up Flick'
-  const from = { name: 'Genie lift', origin: 'Claude' }
+  const from = { name: 'Genie lift', agent: 'Claude', machine: null }
   const open = { ...rowOf(true), source, isPlainSource: true as const, from }
   const closed = { ...rowOf(false), source, isPlainSource: true as const }
   const stylesIn = (row: RowBlock, before?: RowBlock[]) => {

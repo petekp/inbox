@@ -12,21 +12,28 @@ import { panelFadeOf } from './paint-panel-fade'
 import { fadeEl } from './paint-parts'
 import { LINE_HEIGHT } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { lineShares } from './line-shares'
+import { lineShares, type Share } from './line-shares'
 import { sourceCopiesOf, sourceLinesOf } from './source-lines'
 
 /** How much more the end of a closing row's line gives way than its first part, so that only the end does. */
 const FIRST_TO_SHRINK = 1e9
 
-const cutEl = (text: string, { shrink, least }: { shrink: number; least: number }): Element =>
-  div().flex_shrink(shrink).min_w(least).truncate().child(text)
+const cutEl = (text: string, { shrink, least, most }: Share): Element =>
+  div()
+    .flex_shrink(shrink)
+    .min_w(least)
+    .when(most !== undefined, e => e.max_w(most ?? 0))
+    .truncate()
+    .child(text)
+
+const isCut = ({ shrink, most }: Share): boolean => shrink > 0 || most !== undefined
 
 type LineShares = ReturnType<typeof lineShares>
 
 /** Where a row came from, after what its line says first. */
-const fromEls = ({ name, origin, nameLeast }: LineShares): Element[] => [
-  ...(name ? [cutEl(name, { shrink: 1, least: nameLeast })] : []),
-  ...(origin ? [div().flex_none().child(origin)] : []),
+const fromEls = ({ name, origin, nameShare, originShare }: LineShares): Element[] => [
+  ...(name ? [cutEl(name, nameShare)] : []),
+  ...(origin ? [isCut(originShare) ? cutEl(origin, originShare) : div().flex_none().child(origin)] : []),
 ]
 
 const endingBoxEl = (shares: LineShares): Element =>

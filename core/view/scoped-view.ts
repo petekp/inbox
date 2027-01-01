@@ -492,11 +492,11 @@ export function buildScopedView(
   }
 }
 
-function isDefaultHost(host: string, localHost?: string | null): boolean {
+/** `host`, or null when it is this machine. */
+export function shownMachine(host: string, localHost?: string | null): string | null {
   const h = host.trim().toLowerCase()
-  if (!h || h === 'local' || h === 'localhost') return true
-  const lh = localHost?.trim().toLowerCase()
-  return Boolean(lh && h === lh)
+  const isThisMachine = ['', 'local', 'localhost', localHost?.trim().toLowerCase()].includes(h)
+  return isThisMachine ? null : host.trim()
 }
 
 /** The agent's name, or null when the session names none, as a placeholder such as "Unknown agent" says. */
@@ -507,14 +507,8 @@ function agentName(agent: string): string | null {
 }
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
-export function scopedRowOrigin(
-  host: string,
-  shownAgent: string | null,
-  localHost?: string | null,
-  dot = ' · ',
-): string | null {
-  const machine = host && !isDefaultHost(host, localHost) ? host.trim() : null
-  return [shownAgent, machine].filter(Boolean).join(dot) || null
+export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {
+  return [shownAgent, shownMachine(host, localHost)].filter(Boolean).join(' · ') || null
 }
 
 /** A status node's session name, with its agent when the page names it and its host when it is not this machine. */

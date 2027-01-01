@@ -4,7 +4,7 @@ import { AGENT_NAMES, agentNameOfApp } from '../core/domain/client-features'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import { fromLineRoom } from '../core/view/from-line-room'
 import { DOT } from '../core/view/rows'
-import { fromParts, rowFrom } from '../core/view/scoped-from'
+import { FROM_NOWHERE, fromParts, rowFrom } from '../core/view/scoped-from'
 import { buildScopedView, type ScopedView } from '../core/view/scoped-view'
 
 const ask = (id: string, at: number): SummaryAsk => ({
@@ -110,12 +110,12 @@ describe('the agent label on pages of several sessions', () => {
     expect(textOf(named, { lead: `petekp/Design planner${DOT}main` })).toBe(
       `petekp/Design planner${DOT}main${DOT}Claude`,
     )
-    expect(fromParts(null, { name: null, origin: null })).toEqual({ lead: '', name: '', origin: '' })
+    expect(Object.values(fromParts(null, FROM_NOWHERE)).join('')).toBe('')
   })
 
   test('a line says how little each long part keeps, and the room below which it leaves out a part', () => {
-    const origin = `${DOT}Claude`
-    const roomOf = (lead: string, name: string, scale?: number) => fromLineRoom({ lead, name, origin }, { scale })
+    const roomOf = (lead: string, name: string, scale?: number) =>
+      fromLineRoom({ lead, name, agent: `${DOT}Claude`, machine: '' }, { scale })
     const short = roomOf('inbox', `${DOT}Genie`)
     expect(short).toMatchObject({ leadLeast: 0, nameLeast: 0 })
     const long = roomOf('Holds up the flick is decided', `${DOT}Genie lift for everyone`)
@@ -132,6 +132,17 @@ describe('the agent label on pages of several sessions', () => {
     expect(justCut.nameLeast).toBeGreaterThan(35)
     expect(justCut.nameLeast).toBeLessThan(GENIE_LIFT_PT)
     expect(justCut.nameNeeds).toBeLessThan(long.firstNeeds)
+  })
+
+  test('a long computer name keeps about six letters, and a line counts only that much of it', () => {
+    const roomWith = (machine: string) =>
+      fromLineRoom({ lead: 'Holds up lens pinch', name: '', agent: `${DOT}Claude`, machine })
+    const long = roomWith(`${DOT}Somebodys-MacBook-Pro-2`)
+    const longer = roomWith(`${DOT}Somebodys-MacBook-Pro-2-in-the-office`)
+    expect(long.originLeast).toBeGreaterThan(100)
+    expect(longer).toEqual(long)
+    expect(long.firstNeeds).toBe(long.leadLeast + long.originLeast)
+    expect(roomWith(`${DOT}m4`).originLeast).toBe(0)
   })
 
   test('a host’s reported app names its agent, and an app no host reports names none', () => {
