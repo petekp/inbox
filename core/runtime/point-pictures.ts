@@ -1,6 +1,7 @@
 import type { LastAction, Point, SentPointAnswer } from '../../types'
 import { NO_POINT_PICTURES, PICTURE_MAX_BYTES, PICTURE_MAX_SIDE, pictureHead, svgSize } from '../domain/point-pictures'
 import type { PictureCopy, PictureSize, PointPictures } from '../domain/point-pictures'
+import { picturesUnder } from '../domain/point-answers'
 import { keptResults } from '../domain/goal-result'
 import { inOrder, PREVIEW_PAGE_KEEP_MS, PREVIEW_PAGE_NEW_MS } from './preview-pages'
 import type { PreviewFiles, PreviewPlace, PreviewSource } from './preview-pages'
@@ -215,21 +216,21 @@ export function pictureFailure(error: unknown): string {
   return `inbox: the pictures of a question's points: ${error instanceof Error ? error.message : error}`
 }
 
-/** The pictures that `answer` and each answer it took the place of were given to. */
+/** The pictures that `answer` and each answer it took the place of are about. */
 const answeredOn = (answer?: SentPointAnswer): (string | undefined)[] =>
-  answer ? [answer.on.preview, ...answeredOn(answer.before)] : []
+  answer ? [...picturesUnder(answer), ...answeredOn(answer.before)] : []
 
-/** The pictures that the answers a question's last action keeps were given to. The page shows one that did not arrive. */
+/** The pictures that the answers a question's last action keeps are about. The page shows one that did not arrive. */
 const sentOn = (last?: LastAction): (string | undefined)[] =>
   [last?.points, ...(last?.earlierSends ?? []).map(s => s.points)].flatMap(points =>
-    Object.values(points ?? {}).map(a => a.on.preview),
+    Object.values(points ?? {}).flatMap(picturesUnder),
   )
 
 /** The names of the copies in `folder` among `paths`. */
 const copyNames = (folder: string, paths: readonly (string | undefined)[]): string[] =>
   paths.flatMap(path => (path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []))
 
-/** The copies in `folder` that points show or that the answers sent on them were given to. */
+/** The copies in `folder` that points show or that the answers sent on them are about. */
 const copiesIn = (folder: string, points: readonly Point[] = [], last?: LastAction): string[] =>
   copyNames(folder, [...points.flatMap(p => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)])
 

@@ -4668,7 +4668,35 @@ var CLIENTS = {
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
 var pointAsSeen = ({ text, preview }) => ({ text, ...preview ? { preview } : {} });
-var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore;
+function shownSpot(point, { on, spot }) {
+  if (!spot || isSameOn(on, point))
+    return spot ?? null;
+  const picture = spot.picture ?? (spot.isOnBefore ? undefined : on.preview);
+  return picture ? { ...spot, isOnBefore: true, picture } : null;
+}
+function beforeOf(point, answers, field) {
+  const answer = pointStates([point], answers)[0]?.answer ?? null;
+  const about = field ?? answer;
+  const outdated = [field, answer].find((a) => a && !isSameOn(a.on, point))?.on ?? null;
+  const pinned = about && shownSpot(point, about);
+  if (pinned?.isOnBefore && pinned.picture) {
+    const { picture } = pinned;
+    const seen = [outdated, point.answer?.on].find((on) => on?.preview === picture);
+    return { text: seen?.text ?? point.text, preview: picture };
+  }
+  const { text, beforePreview } = point;
+  return outdated ?? (beforePreview && isPicture(beforePreview) ? { text, preview: beforePreview } : null);
+}
+function pinnedAt(point, before, { x, y, isOnBefore }) {
+  const picture = isOnBefore ? before?.preview : point.preview;
+  return { x, y, ...isOnBefore ? { isOnBefore } : {}, ...picture ? { picture } : {} };
+}
+var picturesUnder = ({ on, spot }) => [on.preview, spot?.picture];
+function spotWords({ x, y, isOnBefore }) {
+  const percent = (share) => `${Math.round(share * 100)}%`;
+  return `${percent(x)} from the left and ${percent(y)} from the top of its ${isOnBefore ? "earlier " : ""}picture`;
+}
+var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore && a?.picture === b?.picture;
 var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on) && isSameSpot(a.spot, b.spot);
 var asGiven = ({ comment, on, spot }) => ({ comment, on, ...spot ? { spot } : {} });
 var isBlank = ({ comment }) => comment?.trim() === "";
@@ -4687,11 +4715,12 @@ var withoutBlanks = (answers) => Object.fromEntries(Object.entries(answers).flat
 }));
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isShare = (v) => typeof v === "number" && v >= 0 && v <= 1;
-var isPointSpot = (s) => isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true);
+var isPointSpot = (s) => isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true) && (s.picture === undefined || typeof s.picture === "string");
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string") && (a.spot === undefined || isPointSpot(a.spot));
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === undefined || isPointAnswer(a.replaced));
 var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
-var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spot ?? null]).sort(([a], [b]) => a < b ? -1 : 1));
+var spotInOrder = (spot) => spot ? [spot.x, spot.y, spot.isOnBefore ?? null, spot.picture ?? null] : null;
+var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spotInOrder(spot)]).sort(([a], [b]) => a < b ? -1 : 1));
 var isSameAnswers = (a, b) => inOrder(a) === inOrder(b);
 var answerKey = (answers, name) => Object.keys(answers).find((key) => sameText(key, name));
 function pointStates(points, answers) {
@@ -7815,6 +7844,13 @@ My question about it: ${answer}`;
 }
 var steppedIn = (text) => text.trim().replace(/\n/g, `
   `);
+function placeOf({ answer, point, isCurrent }) {
+  if (!answer?.spot)
+    return "";
+  const before = isCurrent ? point.beforePreview : undefined;
+  const picture = answer.spot.picture ?? (answer.spot.isOnBefore ? before : answer.on.preview);
+  return `, about the place ${spotWords(answer.spot)}${picture ? ` (${picture})` : ""}`;
+}
 function pointLines(item, answers) {
   const points = item.points ?? [];
   const states = pointStates(points, answers);
@@ -7826,7 +7862,9 @@ function pointLines(item, answers) {
   const outdated = states.filter((s) => s.answer?.comment === null && !s.isCurrent).map((s) => String(s.number));
   return [
     ...oks.length > 0 ? [`OK: ${oks.map(label).join(", ")}.`] : [],
-    ...states.flatMap((s) => s.isNew && s.answer && s.answer.comment !== null ? [`Comment on ${label(s)}${s.isCurrent ? "" : ", from before you changed it"}: ${steppedIn(s.answer.comment)}`] : []),
+    ...states.flatMap((s) => s.isNew && s.answer && s.answer.comment !== null ? [
+      `Comment on ${label(s)}${s.isCurrent ? "" : ", from before you changed it"}${placeOf(s)}: ${steppedIn(s.answer.comment)}`
+    ] : []),
     ...removedComments(points, answers).map((r) => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),
     ...open.length > 0 ? [
       `Not answered: ${open.map(label).join(", ")}.${outdated.length > 0 ? ` You changed ${fieldList(outdated)} after my OK.` : ""}`
@@ -9942,7 +9980,7 @@ function latestBatch(ledger) {
 }
 function pointText({ number, point, answer, isAnswered }) {
   const comment = answer?.comment?.replace(/\s+/g, " ");
-  const given = isAnswered ? comment ? `comment: ${comment}` : "OK" : "not answered";
+  const given = isAnswered ? comment ? `comment${answer?.spot ? ` about the place ${spotWords(answer.spot)}` : ""}: ${comment}` : "OK" : "not answered";
   const said = point.isAnswerComing ? "their answer is on its way to you" : given;
   return `${number} ${point.name} (${said})`;
 }
@@ -11408,7 +11446,7 @@ var AFTER_SPLIT_BUDGET_MS = 6000;
 var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
 var NO_SUCH_PANE = "no such pane";
 var NO_PANE = /^no pane "/;
-function placeOf(ls, terminal) {
+function placeOf2(ls, terminal) {
   const list = (value) => Array.isArray(value) ? value : [];
   try {
     const spaces = list(JSON.parse(ls)?.spaces);
@@ -11491,7 +11529,7 @@ async function openHerdrPanel(allCalls, target, remembered, takesFocus) {
     return notOpened(`no herdr-app started. Tried ${target.herdrApp.join(", then ")}`);
   if (ls.r.code !== 0)
     return notOpened(`herdr-app ls failed: ${failure(ls.r)}`);
-  const place = placeOf(ls.r.stdout, target.terminal);
+  const place = placeOf2(ls.r.stdout, target.terminal);
   if (!place)
     return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`);
   const doIn = (within) => (command, args) => runFor(within, [ls.command, "do", command, JSON.stringify(args)]);
@@ -12101,8 +12139,8 @@ async function copyPictures(files, place, paths, now, log) {
 function pictureFailure(error) {
   return `inbox: the pictures of a question's points: ${error instanceof Error ? error.message : error}`;
 }
-var answeredOn = (answer) => answer ? [answer.on.preview, ...answeredOn(answer.before)] : [];
-var sentOn = (last) => [last?.points, ...(last?.earlierSends ?? []).map((s) => s.points)].flatMap((points) => Object.values(points ?? {}).map((a) => a.on.preview));
+var answeredOn = (answer) => answer ? [...picturesUnder(answer), ...answeredOn(answer.before)] : [];
+var sentOn = (last) => [last?.points, ...(last?.earlierSends ?? []).map((s) => s.points)].flatMap((points) => Object.values(points ?? {}).flatMap(picturesUnder));
 var copyNames = (folder, paths) => paths.flatMap((path) => path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []);
 var copiesIn = (folder, points = [], last) => copyNames(folder, [...points.flatMap((p) => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)]);
 var sweptAt = new Map;
@@ -20237,13 +20275,20 @@ function movedTo(page, point, spot) {
   const key = answerKey(answers, point.name) ?? point.name;
   const given = answers[key] ?? point.answer;
   const isTyped = field !== null && sameText(field.name, point.name);
-  const isComment = given !== undefined && given.comment !== null;
-  const { on, comment = null } = given ?? {};
+  const comment = given?.comment ?? null;
+  const before = beforeOf(point, givenAnswers(answers), isTyped ? field : null);
+  const pinned = { on: pointAsSeen(point), spot: pinnedAt(point, before, spot) };
   return {
     ...page,
-    field: isTyped ? { ...field, ...spot ? { spot } : {} } : field,
-    answers: isComment && on && spot ? { ...answers, [key]: { ...answers[key], comment, on, spot } } : answers
+    field: isTyped ? { ...field, ...pinned } : field,
+    answers: comment === null ? answers : { ...answers, [key]: { ...answers[key], comment, ...pinned } }
   };
+}
+function spotKept(point, had, isBefore) {
+  const isInView = !point || isAnswerCurrent(point, had) || isBefore;
+  if (!isInView)
+    return;
+  return point ? shownSpot(point, had) ?? undefined : had.spot;
 }
 var showing = ({ answers }, name) => ({
   at: name,
@@ -20277,10 +20322,9 @@ function pointsAfter(page, item, e) {
       const point = pointCalled(e.name);
       const key = answerKey(shown.answers, e.name);
       const given = key === undefined ? undefined : shown.answers[key];
-      const on = point ? pointAsSeen(point) : given?.on;
       const had = given ?? point?.answer;
-      const isPlaceKept = !point || !had || isAnswerCurrent(point, had);
-      const spot = e.spot ?? (isPlaceKept ? had?.spot : undefined);
+      const on = point ? pointAsSeen(point) : had?.on;
+      const spot = had && spotKept(point, had, page.isBefore);
       const field = on ? { name: point?.name ?? e.name, on, ...spot ? { spot } : {} } : null;
       const opened = { ...shown, isBefore: page.isBefore, field };
       return point && e.spot ? movedTo(opened, point, e.spot) : opened;
