@@ -6,6 +6,7 @@ import {
   LEAD,
   SAME_ID,
   WORKER,
+  found,
   keyOf,
   type Agent,
   type Panel,
@@ -167,6 +168,25 @@ test('coming back to All lights one line of a session that also holds a reply', 
   if (own === undefined) throw new Error('The session has no line of its own')
   expect(litLinks(panel)).toEqual([own.id])
 })
+
+for (const isCursorElsewhere of [false, true])
+  test(`coming back to a coordinator’s Asks lights ${isCursorElsewhere ? 'the cursor’s line alone' : 'the line that was opened'}`, async () => {
+    const panel = await onQuietSessions()
+    toTab(panel, 'needsYou')
+    for (const a of [WORKER, SAME_ID]) await change(panel, a, () => ({ lastActions: { f1: fixOnFinding } }))
+    textOn(panel)
+    if (isCursorElsewhere) panel.press('j')
+    panel.paint()
+    const opened = unsentOn(panel).find(b => b.opens === keyOf(WORKER))
+    if (opened === undefined) throw new Error('The line is not drawn')
+    panel.click(labelled(panel, opened.text))
+    textOn(panel)
+    panel.click(found(panel.paint(), 'back'))
+    textOn(panel)
+    const cursor = unsentOn(panel).flatMap(b => (b.isSelected ? [b.opens] : []))
+    expect(cursor).toEqual(isCursorElsewhere ? [keyOf(SAME_ID)] : [])
+    expect(litLinks(panel)).toEqual(isCursorElsewhere ? [] : [opened.id])
+  })
 
 test('the cursor leaves the line of a reply that went', async () => {
   const panel = await onQuietSessions()

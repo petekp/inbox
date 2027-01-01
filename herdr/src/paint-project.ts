@@ -164,8 +164,10 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   const { partEl } = partsOf('work', b.id, null, p)
   const { opens, toggle } = b
   const isSentenceLink = b.isLink && b.name === null
+  const isStep = b.name === null && !b.isLink
+  const isSentenceToPress = isSentenceLink && opens !== null
   const text = div()
-    .text_color(isSentenceLink ? supportingOf(t) : b.name === null ? t.foreground : t.muted)
+    .text_color(isStep ? t.foreground : isSentenceToPress ? supportingOf(t) : t.muted)
     .child(b.text)
   const nameEl = (name: string) =>
     div()
@@ -224,7 +226,7 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   if (!isPressable) return line
   const activity = isSentenceLink ? null : b.isWorking ? 'working' : 'not working'
   const label = [b.name, b.aside, b.text, activity].filter(Boolean).join(', ')
-  const isCameFrom = opens !== null && p.leftKey === opens && b.hasOtherLine !== true
+  const isCameFrom = opens !== null && p.leftKey === opens && b.isMarkedElsewhere !== true
   const turns = foldOf(toggle?.does)
   const layers = pressLayers({ b, label, press, turns, isSelected: b.isSelected, isCameFrom }, [], p, isInert)
 

@@ -173,7 +173,9 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     return closedElsewhere(block, Boolean(o.drafts?.get(i.id)?.trim()))
   })
   const nothingLines =
-    unsentLines.length > 0 ? besideLines(unsentLines, projectBlocks) : [mutedLine('all-clear', nothingText ?? NO_WORDS)]
+    unsentLines.length > 0
+      ? besideLines(unsentLines, projectBlocks, effectiveSelected)
+      : [mutedLine('all-clear', nothingText ?? NO_WORDS)]
 
   return {
     banners,
