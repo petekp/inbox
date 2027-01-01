@@ -395,11 +395,11 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         : tab === 'prs'
           ? prsView()
           : needsYouView()
-  // Claude Code 2.1.358 scrolls the pane when the focus moves up from this Button to a field, or to this Button inside a
-  // scrolling Box. So it comes before every field and outside that Box. Tab stops on it unseen, so it comes after the tabs.
+  // Claude Code 2.1.358 scrolls the pane to this Button as it takes the focus, and up from it to a field. So it stands at
+  // the top line in view, before every field and outside a scrolling Box. Tab stops on it unseen, after the tabs.
   const restingFocus =
     look === 'desktop' ? null : (
-      <Box display="none">
+      <Box position="absolute" top={areTabsFixed ? 0 : e.props.scroll.offset} width={1} height={0} overflow="hidden">
         <Button key={FOCUS_REST_KEY} plain label="Inbox" onPress={() => undefined} />
       </Box>
     )
