@@ -62,6 +62,8 @@ export type CoordinatorRows = {
   isMissingSome: boolean
   /** What those sessions leave unlisted on an empty tab. */
   gaps: SessionGaps
+  /** What an empty Asks draws in place of its text: a line for each session that holds a message. */
+  unsentLines: Block[]
   /** The coordinator's machine and the terminals Herdr lists, which say which session a helper in its Status is. */
   host: string
   terminals: readonly LiveTerminal[]
@@ -197,6 +199,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     page,
     isMissingSome: sources.length > 0,
     gaps: sessionGaps(view, rootKey),
+    unsentLines: [],
     host: view.status.nodes[0]?.host ?? '',
     terminals: view.terminals,
   }

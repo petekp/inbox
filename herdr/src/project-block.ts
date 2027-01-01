@@ -49,7 +49,7 @@ export type WorkBlock = {
   depth: number
   tree: TreeStroke[]
   isWorking: boolean
-  /** The project or session, or null for a step. */
+  /** The project or session, or null for a step or for a link whose text names its session. */
   name: string | null
   /** What follows the name, such as the project's owner or the session's app. */
   aside: string | null

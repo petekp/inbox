@@ -6,6 +6,7 @@ import {
   LEAD,
   SAME_ID,
   WORKER,
+  keyOf,
   type Agent,
   type Panel,
   openedOn,
@@ -17,7 +18,7 @@ import {
   toTab,
 } from './agents'
 import { allOf, sessionFiles } from './gpui-stand-in'
-import { save } from './project-pages'
+import { labelled, save } from './project-pages'
 
 beforeEach(startedAfresh)
 
@@ -56,10 +57,12 @@ async function onQuietSessions() {
   return panel
 }
 
-for (const [page, open] of [
+const PAGES = [
   ['All', toAll],
   ['a coordinator’s Asks', (panel: Panel) => toTab(panel, 'needsYou')],
-] as const)
+] as const
+
+for (const [page, open] of PAGES)
   test(`${page} names the reply that waits for the person’s next message, and no longer once it went`, async () => {
     const panel = await onQuietSessions()
     open(panel)
@@ -101,4 +104,56 @@ test('a coordinator’s Asks names its own reply that waits while a session it r
   const beside = textOn(panel)
   expect(beside.join(' ')).toContain('is damaged.')
   expect(beside).toContain('Not sent until you write: Use the smaller anchor')
+})
+
+const unsentOn = (panel: Panel) =>
+  panel.panel.blocks.flatMap(b => (b.kind === 'work' && b.text.startsWith('Not sent until') ? [b] : []))
+
+for (const [page, open] of PAGES)
+  test(`${page} opens each session that holds a reply, by click and by key`, async () => {
+    const panel = await onQuietSessions()
+    open(panel)
+    await change(panel, WORKER, () => ({ lastActions: { f1: fixOnFinding } }))
+    await change(panel, SAME_ID, () => ({ lastActions: { f1: fixOnFinding } }))
+    textOn(panel)
+    expect(unsentOn(panel).map(b => b.opens)).toEqual([SAME_ID, WORKER].map(keyOf))
+
+    for (const a of [SAME_ID, WORKER]) {
+      const line = unsentOn(panel).find(b => b.opens === keyOf(a))
+      if (line === undefined) throw new Error('The line is not drawn')
+      panel.click(labelled(panel, line.text))
+      textOn(panel)
+      expect(panel.panel.page.key).toBe(keyOf(a))
+      panel.press('backspace')
+      textOn(panel)
+      open(panel)
+      textOn(panel)
+    }
+
+    const isOnLine = () => unsentOn(panel).some(b => b.opens === keyOf(WORKER) && b.isSelected)
+    for (let presses = 0; !isOnLine() && presses < 20; presses += 1) {
+      panel.press('j')
+      panel.paint()
+    }
+    expect(isOnLine()).toBe(true)
+    panel.press('enter')
+    textOn(panel)
+    expect(panel.panel.page.key).toBe(keyOf(WORKER))
+  })
+
+test('the cursor leaves the line of a reply that went', async () => {
+  const panel = await onQuietSessions()
+  toTab(panel, 'needsYou')
+  await change(panel, WORKER, () => ({ lastActions: { f1: fixOnFinding } }))
+  textOn(panel)
+  panel.press('j')
+  panel.paint()
+  expect(unsentOn(panel).map(b => b.isSelected)).toEqual([true])
+
+  await change(panel, WORKER, () => ({ lastActions: {} }))
+  expect(textOn(panel).some(text => NOTHING.includes(text))).toBe(true)
+  expect(unsentOn(panel)).toEqual([])
+  panel.press('enter')
+  textOn(panel)
+  expect(panel.panel.page.key).toBe(keyOf(LEAD))
 })

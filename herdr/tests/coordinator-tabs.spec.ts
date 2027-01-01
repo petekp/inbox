@@ -36,6 +36,7 @@ function underOf(summaries: SessionSummary[], unreadSessions = 0): CoordinatorRo
     page: { ...coordinatorPage(view, root, []), unreadSessions },
     isMissingSome: false,
     gaps: sessionGaps(view, root),
+    unsentLines: [],
     host: 'host-a',
     terminals,
   }

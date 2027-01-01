@@ -12,6 +12,26 @@ export type SessionGaps = {
   mayMissRows: boolean
 }
 
+type Unsent = ScopedView['unsent'][number]
+
+/** The sessions that hold a message, each with its own line, and the line that counts those past `UNSENT_LINES_MAX`. */
+export type UnsentLines = { named: { sessionKey: SessionKey; text: string }[]; rest: string | null }
+
+const UNSENT_LINES_MAX = 3
+
+const unsentIn = ({ name, words }: Unsent): string => `Not sent until you write in ${name}: ${words}`
+
+/** What waits for the person's next message, for a page whose lines each open the session they name. */
+export function unsentLines({ unsent }: Pick<ScopedView, 'unsent'>, ownKey?: SessionKey): UnsentLines {
+  const all = unsent.filter(s => s.sessionKey !== ownKey)
+  const more = all.length - UNSENT_LINES_MAX
+
+  return {
+    named: all.slice(0, UNSENT_LINES_MAX).map(s => ({ sessionKey: s.sessionKey, text: unsentIn(s) })),
+    rest: more > 0 ? `Not sent until you write in ${more} more ${more === 1 ? 'session' : 'sessions'}` : null,
+  }
+}
+
 /** The gaps of the sessions in `view`. A coordinator's page says its own, so `ownKey` leaves that session out. */
 export function sessionGaps(view: Pick<ScopedView, 'unsent' | 'mayMissRows'>, ownKey?: SessionKey): SessionGaps {
   const [first, ...others] = view.unsent.filter(s => s.sessionKey !== ownKey)
@@ -19,7 +39,7 @@ export function sessionGaps(view: Pick<ScopedView, 'unsent' | 'mayMissRows'>, ow
     ? null
     : others.length > 0
       ? `Not sent until you write in ${others.length + 1} sessions`
-      : `Not sent until you write in ${first.name}: ${first.words}`
+      : unsentIn(first)
 
   return { unsent, mayMissRows: view.mayMissRows }
 }

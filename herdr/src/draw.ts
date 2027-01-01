@@ -328,6 +328,8 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
     gaps: under?.gaps,
     listedProjects: listedCount(projects),
   })
+  const unsentLines = under?.unsentLines ?? []
+  if (empty && unsentLines.length > 0) return [...unsentLines, { kind: 'gap', id: 'gap unsent' }]
   if (empty) return [emptyBlock(tab, empty, null, projects?.isWhole)]
   const mayGetGroup = unreadSessions > 0 && shown.length < groups.length
 

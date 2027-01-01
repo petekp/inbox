@@ -4,7 +4,7 @@ import { test } from './test-with-timeout'
 import { sessionKeyOf } from '../core/domain/session-tree'
 import { sessionSummaryOf } from '../core/remote/summary'
 import { emptyTab } from '../core/view/empty-tab'
-import { scopedNothingText, sessionGaps } from '../core/view/scoped-nothing'
+import { scopedNothingText, sessionGaps, unsentLines } from '../core/view/scoped-nothing'
 import { buildScopedView } from '../core/view/scoped-view'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
@@ -79,6 +79,21 @@ describe('a page of several sessions with no ask', () => {
       CLEAR,
       true,
     ])
+  })
+
+  test('gives three sessions that hold a message a line each, and counts the rest', () => {
+    const names = ['dock', 'harbor', 'lock', 'pier', 'quay']
+    const linesOf = (count: number) => {
+      const held = names.slice(0, count).map(name => summaryOf(name, holding('Fix')))
+      const { named, rest } = unsentLines(pageOf(...held, summaryOf('lead', holding('Explain'))), keyOf('lead'))
+      return [...named.map(line => [line.sessionKey, line.text]), rest]
+    }
+    const lineOf = (name: string) => [keyOf(name), `Not sent until you write in ${name}: Fix`]
+
+    expect(linesOf(0)).toEqual([null])
+    expect(linesOf(3)).toEqual([...names.slice(0, 3).map(lineOf), null])
+    expect(linesOf(4)).toEqual([...names.slice(0, 3).map(lineOf), 'Not sent until you write in 1 more session'])
+    expect(linesOf(5)).toEqual([...names.slice(0, 3).map(lineOf), 'Not sent until you write in 2 more sessions'])
   })
 
   test('names the message that waits also while another session cannot be read', () => {
