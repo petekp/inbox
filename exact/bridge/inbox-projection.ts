@@ -176,10 +176,10 @@ export async function projectInbox(
     { state, published: source.published, binding, actions: sessionActions, versions, allowed },
     view.steps.stop?.isContinueSent === true,
   )
-  const prLines = keyedPrLines(view.steps, {
+  const prLines = keyedPrLines({
     binding,
     actions: sessionActions,
-    drawn: view.prs.drawn,
+    view,
     prVersion,
     versions,
     allowed,
@@ -274,7 +274,7 @@ export async function projectInbox(
             actions: remoteActions,
           },
           resume,
-          choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
+          choices: choiceKeys(view, { binding, actions: sessionActions, versions, allowed }),
           prKeys: prLines.keys,
           empty: statusEmpty,
           result: projectResult({

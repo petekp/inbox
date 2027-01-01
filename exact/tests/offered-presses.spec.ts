@@ -88,6 +88,23 @@ test("a PR's row offers Dismiss and Undo only to a session that takes them, and 
   expect(await offered(dismissed, older)).toEqual([])
 })
 
+test('the button of a Cancel drawn for an earlier press takes back no newer one', async () => {
+  const state = fixtureSession(NOW)
+  const held = (at: number): Session => {
+    const delivery = { state: 'held' as const, message: 'Merge it.', until: NOW + 5000, by: null }
+    const last = { kind: 'handoff' as const, action: 'pr-merge', text: 'Merge', turnsStarted: 0, at, delivery }
+    return { ...state, lastActions: { ...state.lastActions, ['pr:acme/visor#31']: last } }
+  }
+  const cancels = async (at: number) => {
+    const { allowed } = await pageOf(held(at))
+    return [...allowed].flatMap(([key, { press }]) => (press.action === 'undo' ? [key] : []))
+  }
+  const [earlier, newer] = [await cancels(NOW - 2000), await cancels(NOW - 1000)]
+
+  expect(earlier.length).toBeGreaterThan(0)
+  expect(newer.filter(key => earlier.includes(key))).toEqual([])
+})
+
 test("Dismiss and Undo take a PR's row and a merge order's, and no other row takes them", () => {
   const taken = (id: string) => ['dismiss', 'undo'].map(action => isRemoteCommandPress({ action, id }))
 

@@ -1,5 +1,5 @@
 import { localStateFolder } from '../../core/remote/local-provider'
-import { DISMISS_PR_ASK, REMOTE_ACTIONS, REPLY_TO_CHOICE } from '../../core/remote/remote-actions'
+import { CANCEL_NAMES_PRESS, DISMISS_PR_ASK, REMOTE_ACTIONS, REPLY_TO_CHOICE } from '../../core/remote/remote-actions'
 import { sweepLocalState } from '../../core/remote/session-summary'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import { herdrLog } from '../../node-host/herdr-log'
@@ -16,6 +16,7 @@ export const CODEX_REMOTE_ACTIONS: readonly string[] = [
   ...REMOTE_ACTIONS.filter(action => action !== 'resume'),
   REPLY_TO_CHOICE,
   DISMISS_PR_ASK,
+  CANCEL_NAMES_PRESS,
 ]
 
 /**
