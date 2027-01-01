@@ -112,7 +112,8 @@ test('a second press takes an unchanged file from its copy, and a changed file o
   expect(await fetchesMade()).toBe(2)
   await chmod(copy, 0o600)
   await writeFile(copy, 'edited')
-  await utimes(copy, new Date(Date.now() + 5_000), new Date(Date.now() + 5_000))
+  const later = new Date('2100-01-01')
+  await utimes(copy, later, later)
   expect(await readFile(await copyOf(path), 'utf8')).toBe('second')
 })
 
