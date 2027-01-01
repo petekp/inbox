@@ -267,6 +267,10 @@ describe('what a model update may close', () => {
     expect(asksAfter('NEW: decide | - | Proceed? | yes / no | -', 'fix')).toEqual([])
     for (const ask of [
       'Push to the new branch?',
+      'Push to next?',
+      'Push that branch too?',
+      'Push is done, continue?',
+      'Which branch should I push?',
       'Delete the old branch before you push?',
       'Should I fix the tests before pushing?',
       'Is the push done?',

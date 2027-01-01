@@ -56,29 +56,52 @@ export function namesSubject(ask: string): boolean {
   return (ask.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some(w => !isEmptyWord(w))
 }
 
-/** An ask to push, as in "Push it?", "Ready to push?" and "Merge it, then push". "Is the push done?" asks for none. */
-const ASKS_TO_PUSH = /(?:^|[,;:.]\s*|\b(?:and|or|then|to|on|i|we|now|just|please)\s+)push\b(?!\s+back\b)/i
+/** What stands before "push" where an ask is to push, as in "Push it?", "Should I push?" and "Merge it, then push". */
+const TO_PUSH = [
+  '^',
+  '[,;:.]\\s*',
+  '\\b(?:and|or|then|start on|please|just)\\s+',
+  '\\b(?:should|can|could|may|shall|do)\\s+(?:i|we)\\s+(?:now\\s+|just\\s+)?',
+  '\\b(?:ready|ok|okay|safe|time|good|me|you|us|want|like|need)\\s+to\\s+',
+].join('|')
+const ASKS_TO_PUSH = new RegExp(
+  `(?:${TO_PUSH})push\\b(?!\\s+(?:back|on|ahead|is|was|notifications?|alerts?|messages?)\\b)`,
+  'i',
+)
 /** A push that only dates another act, as in "Fix the tests before you push?". */
 const DATED_BY_PUSH = /\b(?:before|after|until|once|when|while|unless)\b[^,;.]*\bpush/i
-const PUSHES_THE_BRANCH = /\bpush\s+(?:the|this|that|my|your|our)(?:\s+(?:new|current|latest|same|own))*\s+branch\b/i
-/** A branch that may be another than the session's. */
-const OTHER_BRANCH = /\b(?:a|an|new|other|another|old|previous|remaining|each|every)\s+branch\b|\bbranches\b/i
-/** "push" and what it pushes, up to the word that says when, or to the next clause. */
-const PUSH_CLAUSE =
-  /\bpush\b.*?(?=\s+(?:and|or|then|if|when|once|after|before|so|as|now|yet|again|today|first|next|later)\b|\s*[,;:.?!/—]|\s*$)/i
+/** "Did I push?" and "Which branch should I push?" ask about a push, and for none. */
+const ASKS_ABOUT = /^(?:did|have|has|had|was|were|which|what|where|when|why|how|who)\b/i
 
-export const asksToPush = (ask: string): boolean => ASKS_TO_PUSH.test(ask) && !DATED_BY_PUSH.test(ask)
+const OWN_BRANCH = '(?:the|this|my|your|our)(?:\\s+(?:current|latest|same|own))?\\s+branch'
+const PUSHED = [
+  'it|this|these|them|those|everything|all|all of (?:it|this|these|them)',
+  '(?:all\\s+)?(?:(?:the|this|these|those|my|your|our)\\s+)?(?:(?:new|latest|current|remaining|pending)\\s+)?(?:changes?|commits?|work|code|fix|fixes|edits?|pr)',
+].join('|')
+/**
+ * A push whose sentence can take a branch's name: one that pushes the branch or its work, and then ends, says when, or
+ * goes on to another act. In any other, such as "Push to the new branch?", the name could land wrong.
+ */
+const PUSH_TO_NAME = new RegExp(
+  `((?:${TO_PUSH})push)(\\s+${OWN_BRANCH}|(?:\\s+(?:${PUSHED}))?(?:\\s+to\\s+the\\s+pr)?)` +
+    '(?=(?:\\s+(?:now|yet|again|today|first|next|later|too|as is))?(?:\\s*(?:$|[,;:.?!/—])|\\s+(?:and|or|then|when|once|after|before|if)\\b))',
+  'i',
+)
+
+export const asksToPush = (ask: string): boolean =>
+  ASKS_TO_PUSH.test(ask) && !DATED_BY_PUSH.test(ask) && !ASKS_ABOUT.test(ask)
 
 /**
  * `ask` with the session's branch named in it, when it asks to push and names no subject, so the person can tell what
  * they would push: "Push the branch now?" becomes "Push the branch `login-form` now?". The code marks keep the name as
- * written. Any other ask stays as it is, and so does one that may mean another branch.
+ * written. Any other ask stays as it is.
  */
 export function withPushNamed(ask: string, branch: string): string {
   if (!asksToPush(ask) || namesSubject(ask)) return ask
-  const name = `\`${branch}\``
-  if (PUSHES_THE_BRANCH.test(ask)) return ask.replace(PUSHES_THE_BRANCH, words => `${words} ${name}`)
-  if (OTHER_BRANCH.test(ask)) return ask
 
-  return ask.replace(PUSH_CLAUSE, words => `${words} from branch ${name}`)
+  return ask.replace(PUSH_TO_NAME, (_, push: string, pushed: string) => {
+    const isBranch = /branch$/i.test(pushed)
+
+    return `${push}${pushed} ${isBranch ? '' : 'from branch '}\`${branch}\``
+  })
 }
