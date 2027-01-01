@@ -94,8 +94,6 @@ test('the built tab keeps an open row’s ✓ Explained after its title while Ex
     [...(row()?.querySelectorAll('.panel button') ?? [])].find(b => /^Explain/.test(b.textContent ?? ''))
   const pressLine = () => row()?.querySelector('.panel [data-motion^="press-"]')?.textContent ?? null
   try {
-    await tab.until(() => row() !== undefined)
-    ;(row()?.querySelector('button.line') as { click(): void } | null | undefined)?.click()
     await tab.until(() => explain() !== undefined && /✓ Explained/.test(row()?.textContent ?? ''))
     const button = explain() as { click(): void } | undefined
     if (!button) throw new Error('the open row has no Explain button')

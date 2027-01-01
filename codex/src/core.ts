@@ -219,7 +219,9 @@ export function viewWithPresses(v: TabView, shown: readonly ShownPress[], now: n
   const source = v.source
   if (shown.length === 0 || source === undefined) return v
   const session = withPressesShown(source.session, shown, PRESS_HOST)
-  const view = sessionView(session, now, SETTLE_WINDOW_MS, holds ?? source.holds, {}, false, source.inputs)
+  const checkedAgainst = { ...session, lastActions: source.session.lastActions }
+  const inputs = [holds ?? source.holds, {}, false, source.inputs, null, checkedAgainst] as const
+  const view = sessionView(session, now, SETTLE_WINDOW_MS, ...inputs)
 
   return {
     ...v,

@@ -7,6 +7,7 @@ import type { EffectHost } from '../../core/runtime/press-effects'
 import { pendingResult, withLasts } from '../../core/view/pressed'
 import type { RowPress } from '../../core/domain/presses'
 import { applyPrPress } from '../../core/view/pr-tab'
+import { SETTLED_MS } from '../../core/view/timing'
 import { demoView } from '../../core/view/demo'
 import type { LastAction } from '../../types'
 import { pressed, withItems } from './press-fixtures'
@@ -105,7 +106,7 @@ test('a review thread that stopped waiting rejects a stale Address press', () =>
       prViews,
       {},
       { action: 'thread-address', ref: pr.ref, thread: thread.id },
-      { now: 200, turnsStarted: 0 },
+      { now: 200, turnsStarted: 0, holdMs: SETTLED_MS },
     ),
     { stale: true },
   )

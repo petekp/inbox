@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { takesPrPress } from '../../core/remote/remote-actions'
 import { prName, prPageOf } from '../../core/domain/forge'
 import { feedbackText } from '../../core/view/feedback'
+import { isPrKeyPress } from '../../core/view/held-cancel'
+import type { CancelPress } from '../../core/view/held-cancel'
 import type { PrLinePress } from '../../core/view/pr-line'
 import { pressRowId } from '../../core/view/pr-press'
 import type { DrawnPr } from '../../core/view/pr-views'
@@ -24,9 +26,9 @@ type PressSource = {
 /** What the client sends for a press on a PR's line, and what it says while an open is under way. */
 export type PrLineKey = { key: string; version: string; pendingText: string }
 
-const pressId = (press: PrLinePress): string => `${press.action} ${pressRowId(press)}`
+const pressId = (press: PrLinePress | CancelPress): string => `${press.action} ${pressRowId(press)}`
 
-export const prLineKeyOf = (keys: ReadonlyMap<string, PrLineKey>, press: PrLinePress): PrLineKey | null =>
+export const prLineKeyOf = (keys: ReadonlyMap<string, PrLineKey>, press: PrLinePress | CancelPress): PrLineKey | null =>
   keys.get(pressId(press)) ?? null
 
 /** `page` with only the PR buttons its host takes, and the key of each press on a PR's line. The client opens a PR itself. */
@@ -35,7 +37,11 @@ export function keyedPrLines(
   { binding, actions, drawn, prVersion, versions, allowed }: PressSource,
 ): { page: StepsPage; keys: Map<string, PrLineKey> } {
   const keys = new Map<string, PrLineKey>()
-  const allow = (press: PrLinePress, values: Pick<AllowedAction, 'localEffects'>, pendingText: string) => {
+  const allow = (
+    press: PrLinePress | CancelPress,
+    values: Pick<AllowedAction, 'localEffects'>,
+    pendingText: string,
+  ) => {
     const key = createHash('sha256')
       .update(JSON.stringify([binding, prVersion, press]))
       .digest('hex')
@@ -52,7 +58,7 @@ export function keyedPrLines(
       const pendingText = feedbackText({ is: 'local', result: pendingResult(localEffects, 0) }, 'codex')
       allow(open.press, { localEffects }, pendingText)
     }
-    if (key && isPrLinePress(key.press)) allow(key.press, {}, '')
+    if (key && isPrKeyPress(key.press)) allow(key.press, {}, '')
   }
 
   return { page: taken, keys }

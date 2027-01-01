@@ -219,7 +219,7 @@ test('what the list keeps of a session holds at any later time', () => {
     prViews,
     lastActions,
     { action: 'pr-dismiss', ref: merged.ref },
-    { now: at, turnsStarted },
+    { now: at, turnsStarted, holdMs: SETTLED_MS },
   )
   if ('stale' in settled) throw new Error('the merged PR is not on the tab')
   const changed = { ...session, prViews, ledger: settled.ledger, lastActions: { ...lastActions, ...settled.lasts } }

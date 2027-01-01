@@ -163,7 +163,9 @@ export function makeScopedButton(o: {
 }): ScopedButton {
   // Try again sends the press of another button of its row, and a client tells the two apart by their keys.
   const slot = o.icon === RETRY_ICON ? [RETRY_ICON] : []
-  const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, o.press, o.version, o.expectedDigest ?? null, ...slot])
+  const cancelled = (o.checks ?? []).filter(check => check.kind === 'held-press')
+  const drawn = [o.version, o.expectedDigest ?? null, ...slot, ...cancelled]
+  const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, o.press, ...drawn])
   const blockedReadOnly = Boolean(o.readOnly) && o.command !== 'local'
   const disabled = Boolean(o.disabled || o.out) || blockedReadOnly
   if (!disabled) {

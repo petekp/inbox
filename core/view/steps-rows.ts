@@ -1,4 +1,4 @@
-import { isPrLinePress } from './status-keys'
+import { isPrKeyPress } from './held-cancel'
 import { seenWorkIds } from './status-page'
 import type { StatusRow } from './status-page'
 import type { PrLine, PrLinePress } from './pr-line'
@@ -58,10 +58,13 @@ export function withStatesOnce(page: StepsPage): StepsPage {
 }
 
 /** `page` with only the PR buttons whose press the session's host takes. Each look opens a PR itself, so its number stays. */
-export const withPrButtons = (page: StepsPage, isTaken: (action: PrLinePress['action']) => boolean): StepsPage =>
+export const withPrButtons = (
+  page: StepsPage,
+  isTaken: (action: PrLinePress['action'] | 'undo') => boolean,
+): StepsPage =>
   withPrLines(page, pr => {
     const press = pr.key?.press
-    const isShown = press !== undefined && isPrLinePress(press) && isTaken(press.action)
+    const isShown = press !== undefined && isPrKeyPress(press) && isTaken(press.action)
 
     return isShown ? pr : { ...pr, key: null }
   })

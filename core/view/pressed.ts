@@ -194,7 +194,7 @@ function canComeBack(last: LastAction): boolean {
 }
 
 /** `last` with its message held until Cancel ends. Nothing leaves until the host releases it. */
-function held(
+export function held(
   last: LastAction,
   message: string,
   by: Press | null,

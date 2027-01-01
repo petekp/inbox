@@ -3,7 +3,7 @@ import { forgeName, forgeOfRef, prName } from '../domain/forge'
 import { pressesOf } from '../domain/kept-presses'
 import { capitalized } from '../domain/press-labels'
 import { isReadyToMerge } from '../domain/pr-ask'
-import { checkKey, headNamedIn, headsNamedIn, prompts, readiness, waitsForApproval } from '../domain/prs'
+import { checkKey, headNamedIn, mergesNamedIn, prompts, readiness, waitsForApproval } from '../domain/prs'
 import { orderGap } from './merge-order'
 import { MERGE_ORDER_ID, prRowOf, threadSentIn } from './pr-rows'
 import { trackedPrRefs } from './pr-views'
@@ -108,13 +108,14 @@ export function prPressRefusal(s: Session, press: CheckedPress, readSince: numbe
 
 /** The same for the merges of the agent's order, which go as one message, so one that must not go holds back all. */
 function orderRefusal(s: Session, press: CheckedPress, readSince: number): string | null {
-  const tracked = [...trackedPrRefs(s.prViews, s.ledger)].flatMap(ref => s.prViews.views[ref] ?? [])
-  const heads = headsNamedIn(press.message)
-  if (heads.length === 0) return 'The PRs could not be checked for new commits.'
+  const merges = mergesNamedIn(press.message)
+  if (merges.length === 0) return 'The PRs could not be checked for new commits.'
+  const views = Object.values(s.prViews.views)
   const going: string[] = []
-  for (const head of heads) {
-    const pr = tracked.find(({ headSha }) => headSha === head)
-    if (!pr) return 'A PR in this order has new commits since you pressed.'
+  for (const { url, head } of merges) {
+    const named = views.filter(view => view.url === url)
+    const pr = named.find(({ ref }) => s.ledger.prOrder?.refs.includes(ref)) ?? named[0]
+    if (!pr) return 'A PR in this order is no longer tracked in this session.'
     const refusal = onePrRefusal(s, { ...press, ref: pr.ref, action: 'pr-merge' }, head, readSince)
     if (refusal !== null) return refusal
     going.push(pr.ref)

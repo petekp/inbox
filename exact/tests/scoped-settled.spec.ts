@@ -22,15 +22,19 @@ const buttonOf = (row: Row, label: string) => {
   if (!button) throw new Error(row.title + ' has no button named ' + label)
   return button
 }
-const press = async (row: Row, label: string) => {
+const pressKey = async (key: string, text = '') => {
   const operation = crypto.randomUUID().replaceAll('-', '')
-  const body = { session: SCOPE_ALL_ID, key: buttonOf(row, label).key, operation, text: '', shownSince: 0 }
+  const body = { session: SCOPE_ALL_ID, key, operation, text, shownSince: 0 }
   const answer = await fixture.fetch('/api/press', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
-  expect(await answer.json()).toMatchObject({ ok: true })
+
+  return (await answer.json()) as { ok: boolean }
+}
+const press = async (row: Row, label: string, text = '') => {
+  expect(await pressKey(buttonOf(row, label).key, text)).toMatchObject({ ok: true })
 }
 const once = async (session: string, id: string, isDue: (row: Row) => boolean): Promise<Row> => {
   const giveUpAt = Date.now() + 4_000
@@ -70,4 +74,24 @@ test('a question, a task and a finding dismissed on All sessions keep their plac
     )
     expect(buttonOf(await once(SCOPE_ALL_ID, '/' + ownId, r => r.state === 'open'), 'Dismiss').disabled).toBe(false)
   }
+})
+
+test('a Cancel drawn on All sessions for one reply leaves a newer reply to the same row held', async () => {
+  const row = (await viewOf(SCOPE_ALL_ID)).asks.find(
+    r => r.kind === 'question' && r.allActions.some(a => a.label === 'Reply'),
+  )
+  if (!row) throw new Error('The fixture has no open question to reply to')
+  const id = row.id.slice(row.id.lastIndexOf('/'))
+  const canCancel = (r: Row) => r.allActions.some(a => a.label === 'Cancel' && !a.disabled)
+
+  await press(row, 'Reply', 'Use Node')
+  const first = buttonOf(await once(SCOPE_ALL_ID, id, canCancel), 'Cancel').key
+  await pressKey(first)
+  await press(await once(SCOPE_ALL_ID, id, r => r.state === 'open'), 'Reply', 'Use Bun')
+  const newer = buttonOf(await once(SCOPE_ALL_ID, id, canCancel), 'Cancel').key
+  await pressKey(first)
+  await Bun.sleep(200)
+
+  expect(newer).not.toBe(first)
+  expect(await once(SCOPE_ALL_ID, id, canCancel)).toMatchObject({ state: 'settled' })
 })

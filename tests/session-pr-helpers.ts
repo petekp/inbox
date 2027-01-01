@@ -2,7 +2,10 @@ import { feedbackOf, feedbackText } from '../core/view/feedback'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { checkRowId, prMarkId } from '../core/view/pr-rows'
 import { withFetchedPrs } from '../core/runtime/fetched-prs'
+import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { applied, endTurn, notePrompt, turnEnded, turnStarted } from '../core/runtime/session-turns'
+import type { PrPress } from '../core/view/pr-press'
+import { NO_HOLDS } from '../core/view/timing'
 import type { PrView, Session } from '../types'
 import { fakeHost } from './session-fake-host'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
@@ -30,6 +33,19 @@ export async function blockedPrHost(refreshed: (pr: PrView, at: number) => PrVie
   }
 
   return { host, delivered, shownWhileRefreshing, shownOn }
+}
+
+type PrHost = Awaited<ReturnType<typeof blockedPrHost>>['host']
+
+export const pastHold = async (host: PrHost) => {
+  const clock = host.now
+  host.now = async () => (await clock()) + host.settleWindowMs
+  await wakeAfterSettle(host)
+}
+
+export const pressPastHold = async (host: PrHost, p: PrPress) => {
+  const { wakesAfterSettle } = await press(host, p, false, NO_HOLDS)
+  if (wakesAfterSettle) await pastHold(host)
 }
 
 const NO_UPDATE = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }

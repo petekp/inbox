@@ -1,5 +1,5 @@
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
-import { takesRemoteResume } from '../../core/remote/remote-actions'
+import { checksTaken, takesRemoteResume } from '../../core/remote/remote-actions'
 import { missingAsNull } from '../../core/view/session-files'
 import { orderedKeys } from '../../core/runtime/session-host'
 import { drawnPreconditions } from '../../core/view/press-preconditions'
@@ -243,7 +243,9 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       return refuse('refused', 'Replies are paused until this host’s clock can be read.')
     now = clock.now
     fileId = `${now.toString(36)}-${id}`
+    when = [...checksTaken(current.envelope.remoteActions, when)]
     if (isRemote) when = withRemoteExpiry(when, now)
+    const cancelled = when.filter(c => c.kind === 'held-press')
     prepared = {
       ...(useProtocol && {
         protocol: 2 as const,
@@ -256,6 +258,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
           expiresAt: now + REMOTE_PRESS_EXPIRY_MS,
           expected: expectedDigest ?? current.versions.get(pressRowId(press)),
           press,
+          ...(cancelled.length > 0 && { when: cancelled }),
         }),
       }),
       binding: current.binding,

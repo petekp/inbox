@@ -6,6 +6,8 @@ import { withoutNoPrs } from '../core/runtime/fetched-prs'
 import { checkedPressOf, prPressRefusal } from '../core/view/held-pr-press'
 import { prAskLines } from '../core/view/pr-ask-row'
 import { DOT } from '../core/view/rows'
+import { sessionView } from '../core/view/session-view'
+import { SETTLED_MS } from '../core/view/timing'
 import type { PrView } from '../types'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
 import { cleanPr, DAY, MINUTE, prAsksWorld } from './pr-asks-world'
@@ -129,6 +131,8 @@ test('a waiting Merge all is refused once an earlier PR of the order is open aga
   const w = ranked()
   w.fetch([cleanPr(1, { state: 'CLOSED' })])
   await w.press({ action: 'pr-merge-order', ref: SECOND })
+  w.wait(MINUTE)
+  await w.sent()
   expect(refusalOfSent(w)).toBeNull()
   w.fetch([cleanPr(1)])
   expect(refusalOfSent(w)).toBe('PR #1 comes first in the merge order and has not merged.')
@@ -137,9 +141,24 @@ test('a waiting Merge all is refused once an earlier PR of the order is open aga
 test('a waiting Merge all is refused once the agent ranks another open PR first', async () => {
   const w = ranked()
   await w.press({ action: 'pr-merge-order', ref: FIRST })
+  w.wait(MINUTE)
+  await w.sent()
   expect(refusalOfSent(w)).toBeNull()
   setOrder(w, ['acme/app#4', ...REFS])
   expect(refusalOfSent(w)).toBe('PR #4 comes first in the merge order and has not merged.')
+})
+
+test('a Merge all folds its row with Cancel while it is held, and Cancel opens the row again and sends nothing', async () => {
+  const w = ranked()
+  const row = () => sessionView(w.read(), w.now(), SETTLED_MS).needsYou.prs.find(r => r.id === 'pr:merge-order')
+  await w.press({ action: 'pr-merge-order', ref: FIRST })
+  expect(w.delivered).toEqual([])
+  expect(row()?.state).toMatchObject({ is: 'settled', canUndo: true, undoLabel: 'Cancel' })
+  await w.press({ action: 'undo', id: 'pr:merge-order' })
+  expect(row()?.state).toEqual({ is: 'open' })
+  w.wait(MINUTE)
+  await w.sent()
+  expect(w.delivered).toEqual([])
 })
 
 test('a number that GitHub says is no PR leaves the merge order', () => {

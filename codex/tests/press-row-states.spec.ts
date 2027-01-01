@@ -8,7 +8,7 @@ import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
 import type { TabView } from '../src/core'
 import { POLL_MS } from '../src/settle'
-import { NO_HOLDS } from '../../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { FAINT_OPACITY, ROW_STATE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { LINE_PT } from '../../core/view/layout'
@@ -125,6 +125,7 @@ test('in the Codex tab, j and k wrap between a tab’s first and last rows, a PR
       const applied = applyPrPress(state.ledger, state.prViews, state.lastActions, press, {
         now: Date.now(),
         turnsStarted: 0,
+        holdMs: SETTLED_MS,
       })
       assert.ok(!('stale' in applied), press.action)
       state.ledger = applied.ledger

@@ -1,3 +1,4 @@
+import { checksTaken } from '../../core/remote/remote-actions'
 import { withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { herdrSessionTitle, sessionKeyOf, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
@@ -84,7 +85,9 @@ function targetOf(entry: CachedSession | undefined, terms: PressTerms): PressTar
   const { read } = entry.held
   if (read?.is !== 'read' || view === null) return { refusal: "this session can't be read now." }
 
-  return { appHome: place.appHome(), sessionId, machine, view, ...readTarget(read), ...terms }
+  const when = [...checksTaken(read.envelope.remoteActions, terms.when)]
+
+  return { appHome: place.appHome(), sessionId, machine, view, ...readTarget(read), ...terms, when }
 }
 
 /**

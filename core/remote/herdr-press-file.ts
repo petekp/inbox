@@ -218,7 +218,8 @@ export function pressFile(text: string): { ok: true; file: HerdrFile } | { ok: f
         (isTime(file.expiresAt) && Number.isSafeInteger(file.expiresAt) && file.expiresAt >= 0)) &&
       typeof file.expected === 'string' &&
       file.expected.length <= 16000 &&
-      isRemoteCommandPress(file.press)
+      isRemoteCommandPress(file.press) &&
+      preconditionsOf(file.when) !== null
     return valid ? { ok: true, file: file as RemoteCommand } : { ok: false, reason: 'invalid remote command' }
   }
   if (file.format !== HERDR_FORMAT) return { ok: false, reason: `unknown format ${String(file.format)}` }
