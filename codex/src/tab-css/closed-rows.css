@@ -65,7 +65,7 @@
   background: var(--rest-fill);
 }
 .key.undo.undoing {
-  color: var(--muted);
+  color: var(--waiting);
 }
 .key.undo.spent {
   opacity: 0;

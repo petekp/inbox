@@ -55,7 +55,7 @@ export const CLAUDE_CODE: Client = {
     'dim-pressed-button': {
       kind: 'different',
       reason:
-        "The desktop app's Button has no disabled state. `dimColor` fades only its label, and a click still shows the native press highlight before the shared press path ignores it.",
+        "The desktop app's Button has no disabled state and takes no color. An out one keeps the app's own gray fill with a dimmed label, and a click still shows the native press highlight before the shared press path ignores it.",
     },
     'pressed-state': {
       kind: 'different',

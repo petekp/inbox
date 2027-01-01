@@ -14,15 +14,11 @@ import { levelSpan } from './terminal-text'
 import type { TerminalSpan } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import { ITEM_GAP_PT } from '../../core/view/layout'
-import { OPENED_MARK, OPENS_MARK } from '../../core/view/marks'
 import type { PrLine } from '../../core/view/pr-line'
-import { prLineKeys } from '../../core/view/pr-line-parts'
+import { numberText, prLineKeys } from '../../core/view/pr-line-parts'
 import type { PrPart } from '../../core/view/pr-line-parts'
 import type { NameLevel } from '../../core/view/status-page-parts'
 import type { OtherPrs } from '../../core/view/steps-other'
-
-const numberText = ({ number, open, opening }: PrLine) =>
-  open === null ? number : `${number} ${opening === 'opened' ? OPENED_MARK : OPENS_MARK}`
 
 /** The PRs of the Status page's rows, in the terminal and desktop looks. */
 export function paneStatusPr(
@@ -81,15 +77,8 @@ export function paneStatusPr(
     const hover = { color: pal.muted, inverse: true }
 
     return (
-      <Button
-        plain
-        key={key.key}
-        label={label}
-        {...(key.isOut ? { dimColor: true } : {})}
-        hover={hover}
-        onPress={key.onPress}
-      >
-        <Text {...(isPrSelected(pr) ? {} : { color: pal.muted })} hover={hover}>
+      <Button plain key={key.key} label={label} hover={hover} onPress={key.onPress}>
+        <Text {...(isPrSelected(pr) && !key.isOut ? {} : { color: pal.muted })} hover={hover}>
           {label}
         </Text>
       </Button>

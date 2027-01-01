@@ -149,15 +149,19 @@ export const FAINT_TEXT_CONTRAST = 3
  * less.
  */
 export function faintAtContrast(muted: string, under: string, minContrast: number): string {
-  if (contrastRatio(muted, under) <= minContrast) return muted
+  return contrastRatio(muted, under) <= minContrast ? muted : mixAtContrast(muted, under, under, minContrast)
+}
+
+/** `from` moved toward `to` by the least that reads at `minContrast` over `under`. */
+function mixAtContrast(to: string, from: string, under: string, minContrast: number): string {
   let [weaker, stronger] = [0, 1]
   for (let step = 0; step < 16; step++) {
     const share = (weaker + stronger) / 2
-    if (contrastRatio(fadedOver(muted, under, share), under) >= minContrast) stronger = share
+    if (contrastRatio(fadedOver(to, from, share), under) >= minContrast) stronger = share
     else weaker = share
   }
 
-  return fadedOver(muted, under, stronger)
+  return fadedOver(to, from, stronger)
 }
 
 /**
@@ -184,6 +188,19 @@ export const SUPPORTING_TEXT_SHARE = 0.45
 
 /** The supporting text level: `muted` moved `SUPPORTING_TEXT_SHARE` of the way toward `text`. */
 export const supportingOver = (muted: string, text: string): string => fadedOver(text, muted, SUPPORTING_TEXT_SHARE)
+
+/** The least contrast a button's label reads at over what is under it while the button's press is out. */
+export const WAITING_TEXT_CONTRAST = 4.5
+
+/**
+ * A button's label over `under` while its press is out: `muted`, or where that reads below `WAITING_TEXT_CONTRAST`,
+ * `muted` moved toward `text` by the least that reaches it.
+ */
+export function waitingOver(muted: string, text: string, under: string): string {
+  return contrastRatio(muted, under) >= WAITING_TEXT_CONTRAST
+    ? muted
+    : mixAtContrast(text, muted, under, WAITING_TEXT_CONTRAST)
+}
 
 /**
  * How a button's label draws in every look that sets a button's own type: how heavy each label is, and the text level
