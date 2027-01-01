@@ -1,6 +1,6 @@
 // What Status shows of what a met goal made: its picture, and the button that opens the thing itself.
 
-import type { GoalResult, LastAction, SessionStatus, Turns } from '../../types'
+import type { GoalResult, LastAction, SessionStatus } from '../../types'
 import { GOAL_RESULT_ID, NOTHING_ANSWERS, resultOpening, shownResult } from '../domain/goal-result'
 import type { ResultOpening } from '../domain/goal-result'
 import { pressesOf } from '../domain/kept-presses'
@@ -9,6 +9,7 @@ import { isAppLink, linkName } from '../domain/step-forms'
 import { clipLabel } from '../domain/text'
 import { feedbackOf, feedbackText, isFailure, isPressOut } from './feedback'
 import type { Feedback, FeedbackTone } from './feedback'
+import type { PressTurns } from './message-ends'
 import { RESULT_BOX_MIN_PT, RESULT_PICTURE_MAX_HEIGHT_PT } from './layout'
 import type { StatusKey } from './status-keys'
 
@@ -91,7 +92,7 @@ function isPressOf(last: LastAction, result: GoalResult, f: Feedback | null): bo
 export function goalResultView(
   o: SessionStatus | null,
   last: LastAction | undefined,
-  turns: Turns,
+  turns: PressTurns,
   now: number,
   there: OtherMachine | null,
 ): GoalResultView | null {

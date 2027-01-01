@@ -4927,8 +4927,9 @@ function pendingDeliveryAt(last, now) {
   return isQueuedAt(last, now) ? "queued" : "sending";
 }
 var FOLD_QUIET_MS = 1e3;
+var listUseEndsAt = ({ last, isOnNote }, now) => (isOnNote ? Math.max(last, now) : last) + FOLD_QUIET_MS;
 function isListInUseSince(input, at2, now) {
-  return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at2;
+  return input !== null && now < listUseEndsAt(input, now) && input.since <= at2;
 }
 function isUnseenAt(at2, timesAway) {
   return timesAway?.some(({ from, to }) => at2 >= from && (to === null || at2 < to)) ?? false;
@@ -7261,6 +7262,10 @@ var sendsWithId = (lastActions, id) => Object.entries(lastActions).flatMap(
     ({ at: at2, delivery }) => delivery && "id" in delivery && delivery.id === id ? [{ row, at: at2 }] : []
   )
 );
+function arrivedOf(delivery) {
+  const sentAt = "sentAt" in delivery ? delivery.sentAt : void 0;
+  return { state: "arrived", ...sentAt !== void 0 && { sentAt } };
+}
 function withArrival(lastActions, message2, pressedAt, deliveryId) {
   const isWaiting3 = (d) => (d?.state === "queued" || d?.state === "unconfirmed") && (deliveryId ? d.id === deliveryId : d.message === message2);
   let at2 = pressedAt;
@@ -7273,7 +7278,7 @@ function withArrival(lastActions, message2, pressedAt, deliveryId) {
   let next = lastActions;
   for (const [id, action] of Object.entries(lastActions)) {
     const isArriving = ({ at: sentAt, delivery }) => isWaiting3(delivery) && (!!deliveryId || delivery.id === void 0 && sentAt === at2);
-    const arrived = withDeliveries(action, (send) => isArriving(send) ? { state: "arrived" } : send.delivery);
+    const arrived = withDeliveries(action, (send) => isArriving(send) ? arrivedOf(send.delivery) : send.delivery);
     const prior = action.priorReply;
     const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null;
     if (arrived === action && !earlier) continue;
@@ -7340,6 +7345,24 @@ function withRewrite(lastActions, rows, at2, message2, entered, deliveryId) {
       ) : action
     ])
   );
+}
+
+// ../core/view/message-ends.ts
+function messageEndsAt(at2, listInput, now) {
+  const endsAt = at2 + SETTLED_MS;
+  if (now < endsAt) return endsAt;
+  return listInput !== null && isListInUseSince(listInput, endsAt, now) ? listUseEndsAt(listInput, now) : null;
+}
+var messageDueTimes = (lastActions, notes) => [
+  ...Object.values(notes).map((n) => n.at + SETTLED_MS),
+  ...Object.values(lastActions).flatMap(
+    (last) => pressesOf(last).flatMap(({ result }) => result?.state === "done" ? [result.at + SETTLED_MS] : [])
+  )
+];
+function pressTurnsOf({ presence, lastActions }, { listInput }, notes, now) {
+  const keepsMessage = messageDueTimes(lastActions, notes).some((at2) => at2 <= now && isListInUseSince(listInput, at2, now));
+  const turns = { turnsStarted: presence.turnsStarted, turnsApplied: presence.turnsApplied };
+  return keepsMessage && listInput !== null ? { ...turns, listInput } : turns;
 }
 
 // ../core/view/press-words.ts
@@ -7413,7 +7436,8 @@ function shownOf(statuses) {
   return (failed ?? earlier ?? newest2).f;
 }
 function feedbackOf(id, last, note, turns, now, reportedAt) {
-  if (note && now - note.at < SETTLED_MS && note.at >= Math.max(last?.at ?? 0, last?.result?.at ?? 0))
+  const isNoteShown = note !== void 0 && messageEndsAt(note.at, turns.listInput ?? null, now) !== null;
+  if (isNoteShown && note.at >= Math.max(last?.at ?? 0, last?.result?.at ?? 0))
     return { is: "note", note: note.note, at: note.at };
   const statuses = pressesOf(last).flatMap((press) => {
     const f = pressStatus(id, press, turns, now, reportedAt);
@@ -7429,7 +7453,8 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
 function pressStatus(id, last, turns, now, reportedAt) {
   if (last.kind === "local") {
     const { result } = last;
-    return result && (result.state !== "done" || now - result.at < SETTLED_MS) ? { is: "local", result } : null;
+    const isOver = result?.state === "done" && messageEndsAt(result.at, turns.listInput ?? null, now) === null;
+    return result && !isOver ? { is: "local", result } : null;
   }
   const delivery = last.delivery;
   const pending = pendingDeliveryAt(last, now);
@@ -10770,6 +10795,58 @@ function settledRefusal(record2, answers2, fields) {
   return record2.how === "dismissed" ? dismissedRefusal(record2.id, fields) : `Not recorded: ${closedHow(record2, answers2)}. ${ASK_SETTLED_IN_REPLY}`;
 }
 
+// ../core/domain/note-read.ts
+function noteShownFrom({ at: at2, endedAt }, startedAt) {
+  const isOnReturn = startedAt - at2 >= AWAY_MS;
+  return isOnReturn ? startedAt : Math.max(startedAt, endedAt ?? startedAt);
+}
+function isToldBy(note, absence, { ledger }, at2) {
+  const cameAt = note?.call?.endedAt ?? -Infinity;
+  const isStillWriting = Boolean(note?.held) || isAwayCallRunning(note, at2) || at2 - cameAt < LOOK_MIN_MS;
+  const hasChange = ledger.overview !== null && hasUncoveredChange(ledger.overview, absence, null, at2);
+  return !isStillWriting && (!hasChange || Boolean(note?.answer) || hasAwayCallFailed(note, at2));
+}
+function moveThatRead(s, back, shownFrom) {
+  const o = s.ledger.overview;
+  const isReadBy = ({ at: at2 }) => {
+    const startedAt = shownFrom(at2);
+    if (startedAt === null || at2 - noteShownFrom(back, startedAt) < LOOK_MIN_MS) return false;
+    const isReturn = at2 === back.endedAt;
+    const hasNews = o !== null && hasUncoveredChange(o, back, back.note?.answer?.coversTo ?? at2, at2);
+    return isToldBy(back.note, back, s, at2) && !(isReturn && hasNews);
+  };
+  return movesOf(s, back).find(isReadBy) ?? null;
+}
+
+// ../core/view/shown-absence.ts
+function readUnderLook(s, holds) {
+  const back = s.presence.back ?? null;
+  if (back === null || back.read !== null) return null;
+  return moveThatRead(s, back, (at2) => seenFrom(at2, holds));
+}
+function withReadUnderLook(s, holds) {
+  const move = readUnderLook(s, holds);
+  const { back } = s.presence;
+  if (move === null || !back) return s;
+  return { ...s, presence: { ...s.presence, back: { ...back, read: { at: move.at } } } };
+}
+function isHeldUnderHand(endedAt, now, holds) {
+  return isSeenAt(endedAt, holds) && isListInUseSince(holds.listInput, endedAt, now);
+}
+function shownAbsence(saved, now, holds) {
+  const { shownSince } = holds;
+  const s = withReadUnderLook(saved, holds);
+  const back = s.presence.back ?? null;
+  const endsAt = back && noteEndsAt(s, back);
+  const absence = absenceOf(s, now);
+  if (absence !== null) return { ...absence, endsAt: absence.endedAt === void 0 ? null : endsAt };
+  if (back === null || endsAt === null || !isSeenAt(endsAt, holds)) return null;
+  const isBeingRead = back.read === null && shownSince !== null && shownSince > (lastHereOf(s)?.at ?? -Infinity);
+  if (!isBeingRead && !isHeldUnderHand(endsAt, now, holds)) return null;
+  const wasUnreadUntilEnd = back.read?.at === endsAt;
+  return { ...back, read: wasUnreadUntilEnd ? null : back.read, endsAt };
+}
+
 // ../core/view/choice-reply.ts
 var changeThis = (id) => ({
   press: { action: "type-choice", id },
@@ -10792,7 +10869,11 @@ function repliedChoices(lastActions, now, rows) {
   const replied = Object.entries(lastActions).flatMap(([id, last]) => isChoiceId(id) && !isSettled(last) ? [id] : []);
   return /* @__PURE__ */ new Set([...[...rows].filter(isChoiceId), ...replied]);
 }
-function choiceReply(id, { lastActions, sent }, now) {
+function cancelEndsAt({ at: at2, delivery }) {
+  const leftAt = delivery && "sentAt" in delivery ? delivery.sentAt : void 0;
+  return Math.max(at2 + SETTLED_MS, leftAt ?? at2);
+}
+function choiceReply(id, { lastActions, sent }, holds, now) {
   const last = lastActions[id];
   const isTakenBack = last?.action === "undo";
   if (last === void 0 || isTakenBack) return { key: changeThis(id), result: null };
@@ -10803,12 +10884,12 @@ function choiceReply(id, { lastActions, sent }, now) {
   const isUnconfirmed2 = pending === "unconfirmed" && !isUnconfirmedSendRunning(last, sent);
   if (isUnconfirmed2)
     return { key: changeThis(id), result: { text: deliveryLabel("unconfirmed", words3), tone: "muted" } };
-  if (pending === null) return { key: null, result: { text: `\u2713 Sent: ${words3}`, tone: "muted" } };
+  const text3 = pending === null ? `\u2713 Sent: ${words3}` : deliveryLabel(pending === "held" ? "sending" : pending, words3);
   const canCancel = last.delivery?.state === "held" && (last.delivery.waitsForMessage || now < last.delivery.until);
-  return {
-    key: canCancel ? cancelReply(id) : null,
-    result: { text: deliveryLabel(pending === "held" ? "sending" : pending, words3), tone: "muted" }
-  };
+  if (canCancel) return { key: cancelReply(id), result: { text: text3, tone: "muted" } };
+  const endsAt = cancelEndsAt(last);
+  const keepsKeySpace = now < endsAt || isHeldUnderHand(endsAt, now, holds);
+  return { key: null, result: { text: text3, tone: "muted" }, ...keepsKeySpace && { keepsKeySpace } };
 }
 
 // ../core/view/draft-parts.ts
@@ -12075,60 +12156,6 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
   return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] };
 }
 
-// ../core/domain/note-read.ts
-function noteShownFrom({ at: at2, endedAt }, startedAt) {
-  const isOnReturn = startedAt - at2 >= AWAY_MS;
-  return isOnReturn ? startedAt : Math.max(startedAt, endedAt ?? startedAt);
-}
-function isToldBy(note, absence, { ledger }, at2) {
-  const cameAt = note?.call?.endedAt ?? -Infinity;
-  const isStillWriting = Boolean(note?.held) || isAwayCallRunning(note, at2) || at2 - cameAt < LOOK_MIN_MS;
-  const hasChange = ledger.overview !== null && hasUncoveredChange(ledger.overview, absence, null, at2);
-  return !isStillWriting && (!hasChange || Boolean(note?.answer) || hasAwayCallFailed(note, at2));
-}
-function moveThatRead(s, back, shownFrom) {
-  const o = s.ledger.overview;
-  const isReadBy = ({ at: at2 }) => {
-    const startedAt = shownFrom(at2);
-    if (startedAt === null || at2 - noteShownFrom(back, startedAt) < LOOK_MIN_MS) return false;
-    const isReturn = at2 === back.endedAt;
-    const hasNews = o !== null && hasUncoveredChange(o, back, back.note?.answer?.coversTo ?? at2, at2);
-    return isToldBy(back.note, back, s, at2) && !(isReturn && hasNews);
-  };
-  return movesOf(s, back).find(isReadBy) ?? null;
-}
-
-// ../core/view/shown-absence.ts
-function readUnderLook(s, holds) {
-  const back = s.presence.back ?? null;
-  if (back === null || back.read !== null) return null;
-  return moveThatRead(s, back, (at2) => seenFrom(at2, holds));
-}
-function withReadUnderLook(s, holds) {
-  const move = readUnderLook(s, holds);
-  const { back } = s.presence;
-  if (move === null || !back) return s;
-  return { ...s, presence: { ...s.presence, back: { ...back, read: { at: move.at } } } };
-}
-function isHeldUnderHand(endedAt, now, holds) {
-  const { listInput } = holds;
-  const isPointerOnNote = listInput?.isOnNote === true && listInput.since <= endedAt;
-  return isSeenAt(endedAt, holds) && (isPointerOnNote || isListInUseSince(listInput, endedAt, now));
-}
-function shownAbsence(saved, now, holds) {
-  const { shownSince } = holds;
-  const s = withReadUnderLook(saved, holds);
-  const back = s.presence.back ?? null;
-  const endsAt = back && noteEndsAt(s, back);
-  const absence = absenceOf(s, now);
-  if (absence !== null) return { ...absence, endsAt: absence.endedAt === void 0 ? null : endsAt };
-  if (back === null || endsAt === null || !isSeenAt(endsAt, holds)) return null;
-  const isBeingRead = back.read === null && shownSince !== null && shownSince > (lastHereOf(s)?.at ?? -Infinity);
-  if (!isBeingRead && !isHeldUnderHand(endsAt, now, holds)) return null;
-  const wasUnreadUntilEnd = back.read?.at === endsAt;
-  return { ...back, read: wasUnreadUntilEnd ? null : back.read, endsAt };
-}
-
 // ../core/view/counted-choices.ts
 function choiceLeavesAt({ decidedSeenAt = -Infinity }, d) {
   const countedAt = d.seenAt ?? (d.at <= decidedSeenAt ? -Infinity : null);
@@ -12176,7 +12203,7 @@ function decidedLine(s, now, holds, replies) {
       id,
       text: d.what,
       why: d.why === "" ? null : asSentence(d.why),
-      reply: choiceReply(id, replies, now)
+      reply: choiceReply(id, replies, holds, now)
     };
   });
   const ends = shown.map((d) => choiceLeavesAt(o, d)).filter((at2) => at2 !== null && at2 > now);
@@ -13014,13 +13041,14 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
   const collapsed = collapsedRows(s);
+  const turns = pressTurnsOf({ presence: s.presence, lastActions }, holds, notes, now);
   const linked = sessionPrs(s);
   const inbox = inboxView({
     ledger: l,
     lastActions,
     sent: s.sent,
     notes,
-    turns: s.presence,
+    turns,
     sessionPrs: linked,
     prViews: s.prViews.views,
     settleWindowMs,
@@ -13032,7 +13060,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     canScrollConversation,
     otherMachine
   });
-  const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
+  const prs = prTabOf(s, lastActions, turns, now, holds, settleWindowMs, sync.gh);
   const sendingReplies = s.sent.flatMap((send) => {
     const last = send.row ? lastActions[send.row] : void 0;
     const isSending = send.phase === "attempting" && last !== void 0 && isReplyAction(last.action) && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
@@ -13040,11 +13068,11 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   });
   const underWay = sendingIds(s.sent);
   const sendingAnswers = Object.values(lastActions).some((last) => last.points || last.earlierSends) ? underWay : [];
-  const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
+  const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns }, now);
   const steps2 = stepsPage(s, now, linkTargets, sync, null, holds);
   const choiceIds = steps2.decided?.choices.map((c) => c.id) ?? [];
   const page = statusPage(s, now, sync.turn, linkTargets);
-  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine);
+  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], turns, now, otherMachine);
   const rowIds = [
     ...allRows(inbox).map((r) => r.id),
     GOAL_KEYS_ID,
@@ -13057,7 +13085,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     ...sendingAnswers.length > 0 && { sendingAnswers },
     ...inbox,
     lastActions,
-    turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
+    turns,
     prs,
     statusPage: { ...page, goal: page.goal && { ...page.goal, result } },
     steps: steps2,
@@ -13070,10 +13098,10 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   };
   return { undrawable };
 }
-function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoShown, undoOut }, settleWindowMs, gh) {
+function prTabOf(s, lastActions, turns, now, { shownSince, timesAway, listInput, undoShown, undoOut }, settleWindowMs, gh) {
   const pressOutSince = earliestOf(
     Object.entries(lastActions).map(
-      ([id, last]) => isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, void 0, s.presence, now)) : null
+      ([id, last]) => isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, void 0, turns, now)) : null
     )
   );
   const placing = {
@@ -13095,17 +13123,12 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
     branchRef: s.prViews.branchRef,
     count: drawn.filter((d) => d.state.is === "open" && prNeedsYou(d.pr, isSent) && !asked.has(d.pr.ref)).length,
     olderText: olderPrsText(s.prViews, s.ledger),
-    order: prOrderView(
-      s.ledger.prOrder,
-      drawn,
-      { lastActions, turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied }, now },
-      shownSince
-    ),
+    order: prOrderView(s.ledger.prOrder, drawn, { lastActions, turns, now }, shownSince),
     gh,
     refresh: prRefreshView(
       { ...s.prViews, isGhMissing: s.prViews.isGhMissing === true },
       s.ledger,
-      { lastActions, turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied }, now },
+      { lastActions, turns, now },
       shownSince
     ),
     clear: prClearActions(s.prViews, s.ledger),

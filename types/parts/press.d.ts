@@ -103,7 +103,7 @@ export type Delivery =
   | { state: 'held'; message: string; until: number; by: Press | null; previous?: LastAction; waitsForMessage?: true }
   | { state: 'queued'; message: string; id?: string; sentAt?: number }
   | { state: 'unconfirmed'; message: string; id?: string; sentAt?: number }
-  | { state: 'arrived' }
+  | { state: 'arrived'; sentAt?: number }
   | { state: 'failed'; reason: string; id?: string }
 
 /** Row `row` as it was while its message waited for Cancel, so a message the agent never read can wait again. */

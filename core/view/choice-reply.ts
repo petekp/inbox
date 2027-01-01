@@ -4,8 +4,10 @@ import { isUnconfirmedSendRunning } from '../domain/last-actions'
 import type { FeedbackTone } from './feedback'
 import { UNDO_KEY } from './help'
 import { deliveryLabel, ROW_COPY } from './rows'
+import { isHeldUnderHand } from './shown-absence'
+import type { NoteHolds } from './shown-absence'
 import type { StatusKey } from './status-keys'
-import { pendingDeliveryAt } from './timing'
+import { pendingDeliveryAt, SETTLED_MS } from './timing'
 
 /** The text field that Change this opens: its label, which is also its placeholder. */
 export const CHOICE_FIELD = { placeholder: 'What should it do instead?' } as const
@@ -13,8 +15,13 @@ export const CHOICE_FIELD = { placeholder: 'What should it do instead?' } as con
 /**
  * What follows a choice the agent made alone: Change this until the person replies to it, then their words and how far
  * they got. A button is drawn with them while the reply is held, to cancel it, and once it can be sent again.
+ * `keepsKeySpace` says that Cancel has gone and its space stays, so nothing under it moves while the person uses the page.
  */
-export type ChoiceReply = { key: StatusKey | null; result: { text: string; tone: FeedbackTone } | null }
+export type ChoiceReply = {
+  key: StatusKey | null
+  result: { text: string; tone: FeedbackTone } | null
+  keepsKeySpace?: true
+}
 
 const changeThis = (id: string): StatusKey => ({
   press: { action: 'type-choice', id },
@@ -55,9 +62,17 @@ export function repliedChoices(
   return new Set([...[...rows].filter(isChoiceId), ...replied])
 }
 
+/** When Cancel's time on the reply `last` ends, or when the reply left if that is later. */
+export function cancelEndsAt({ at, delivery }: LastAction): number {
+  const leftAt = delivery && 'sentAt' in delivery ? delivery.sentAt : undefined
+
+  return Math.max(at + SETTLED_MS, leftAt ?? at)
+}
+
 export function choiceReply(
   id: string,
   { lastActions, sent }: Pick<Session, 'lastActions' | 'sent'>,
+  holds: NoteHolds,
   now: number,
 ): ChoiceReply {
   const last: LastAction | undefined = lastActions[id]
@@ -70,12 +85,11 @@ export function choiceReply(
   const isUnconfirmed = pending === 'unconfirmed' && !isUnconfirmedSendRunning(last, sent)
   if (isUnconfirmed)
     return { key: changeThis(id), result: { text: deliveryLabel('unconfirmed', words), tone: 'muted' } }
-  if (pending === null) return { key: null, result: { text: `✓ Sent: ${words}`, tone: 'muted' } }
-
+  const text = pending === null ? `✓ Sent: ${words}` : deliveryLabel(pending === 'held' ? 'sending' : pending, words)
   const canCancel = last.delivery?.state === 'held' && (last.delivery.waitsForMessage || now < last.delivery.until)
+  if (canCancel) return { key: cancelReply(id), result: { text, tone: 'muted' } }
+  const endsAt = cancelEndsAt(last)
+  const keepsKeySpace = now < endsAt || isHeldUnderHand(endsAt, now, holds)
 
-  return {
-    key: canCancel ? cancelReply(id) : null,
-    result: { text: deliveryLabel(pending === 'held' ? 'sending' : pending, words), tone: 'muted' },
-  }
+  return { key: null, result: { text, tone: 'muted' }, ...(keepsKeySpace && { keepsKeySpace }) }
 }

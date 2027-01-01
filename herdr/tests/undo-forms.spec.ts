@@ -61,6 +61,29 @@ test.each(undoTimings)(
   },
 )
 
+test.each([8, 16, 64])(
+  'a result with more lines than the one Undo took back shows whole when the agent closes the row %i ms after it comes back',
+  closedAfter => {
+    const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
+    const dismissed = tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' }))
+    const label = `Answered by the agent: ${'glances stay off while walking '.repeat(6)}`
+    const closed = dismissed.map(b =>
+      b.kind === 'row' && b.id === 'd13' && b.settled ? { ...b, buttons: [], settled: { ...b.settled, label } } : b,
+    )
+    const steps: Step[] = [
+      [0, open],
+      [0, outOn(open, 'd13', 'dismiss', 'Dismiss', 'mark'), 'input'],
+      [16, dismissed],
+      [32, outOn(dismissed, 'd13', 'undo', 'Undo', 'view'), 'input'],
+      [232, open],
+      [232 + closedAfter, closed],
+    ]
+    const { cuts, shown } = framesOf(steps, 1400)
+    expect(shown.findLast(s => s.text === label)).toMatchObject({ opacity: 1, share: 1 })
+    expect(cuts.filter(c => c.text === label)).toEqual([])
+  },
+)
+
 function tallerSettledForm() {
   const session = withQuestion('d13', { ask: 'Show glances while walking or driving?', options: ['No'], rec: 'No' })
   const open = tabBlocks(demoScreen(session), uiOn('needsYou', { selected: 'd13' }))

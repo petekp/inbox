@@ -46,6 +46,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.status-page .decided-key.spent {
+  opacity: 0;
+  transition: opacity var(--fade);
+}
 /* What is under an open choice. Its padding keeps the fields' and buttons' margins inside, so they move with it. */
 .status-page .decided-reason {
   display: flow-root;

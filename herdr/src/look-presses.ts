@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { pressRowId } from '../../core/view/pr-press'
 import { drawnPreconditions } from '../../core/view/press-preconditions'
 import type { SessionView } from '../../core/view/session-view'
-import type { UiCommand } from '../../core/view/ui-controller-types'
+import type { UiCommand, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import { buttonOf, pressSending } from './controller'
 import type { CachedSession } from './cached-session'
@@ -24,6 +24,7 @@ export type PressedButton = { button: Button; view: SessionView | null }
 /** What the presses use of the page they were made on. */
 type PressedPage = {
   entry: CachedSession | null
+  readonly ui: Pick<UiState, 'listInput'>
   outTimer: Timer | null
   isCurrent(): boolean
   /** Gives the controller how its presses ended, and draws. */
@@ -111,7 +112,7 @@ export function sendPress(
         runHere(effects, pending, { ...pane.hereIo(projectFolder, machine, cx), stillRunning }),
       () => cx.notify(),
     )
-    fadeLines(queue, cx)
+    fadeLines(page, queue, cx)
     tellIfAway()
     if (!page.isCurrent()) return cx.notify()
     page.hearPresses(cx)
@@ -124,14 +125,14 @@ export function sendPress(
 }
 
 /** Draws each step of the tint of opens that ran with no host to tell, and takes each line away once its time ends. */
-function fadeLines(queue: PressQueue, cx: LookContext): void {
-  const endsAt = queue.fadesAt()
+function fadeLines(page: Pick<PressedPage, 'ui'>, queue: PressQueue, cx: LookContext): void {
+  const endsAt = queue.fadesAt(page.ui.listInput)
   if (endsAt === null) return
   const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt)
   cx.timer.after(Math.max(0, at - Date.now()), cx => {
-    queue.fade()
+    queue.fade(page.ui.listInput)
     cx.notify()
-    fadeLines(queue, cx)
+    fadeLines(page, queue, cx)
   })
 }
 

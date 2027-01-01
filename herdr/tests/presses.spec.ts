@@ -103,7 +103,7 @@ test('an open that ran while its session’s machine can’t be reached ends wit
   expect(endedOf(queue).map(e => e.outcome.error)).toEqual(['box can’t be reached'])
   await pressAs(2, null)
   expect(queue.lines[rowId]?.text).toBe('✓ Opened plan.md')
-  expect(queue.fadesAt()).toBe(NOW + SETTLED_MS)
+  expect(queue.fadesAt(null)).toBe(NOW + SETTLED_MS)
 })
 
 test('keys switch tabs, step rows, press a selected row’s hotkey, go back, open and close Help, and leave the look', () => {
