@@ -2027,7 +2027,10 @@ var hasPreviews = (item) => previewTargets(item).length > 0;
 function previewEffects(item, there = null) {
   if (!item.previewPage)
     return [];
-  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+  const open = { kind: "open", target: item.previewPage, name: "previews" };
+  if (there === null)
+    return [open];
+  return there.canOpenFiles ? [{ ...open, shows: previewTargets(item) }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
 function previewPageData(item) {
   const isRec = (c) => c.name === item.rec;
@@ -3182,6 +3185,12 @@ function openCommands(found) {
     return { argv: ["open", found.path], fallback: inEditor };
   return { argv: opener === "editor" ? inEditor : ["open", "-R", found.path], fallback: null };
 }
+var PROGRAM_TYPES = types(`
+  app action workflow command tool terminal dmg iso pkg mpkg scpt scptd applescript jar jnlp exe msi com scr deb rpm apk ipa
+  appimage run mobileconfig provisionprofile shortcut kext prefpane saver plugin qlgenerator osax definition caction wflow
+  webloc inetloc fileloc vncloc afploc ftploc mailloc newsloc atloc webbookmark url desktop
+  img cdr toast udif sparseimage sparsebundle mcpb dxt safariextz class pyc dylib
+`);
 var GONE_CODE = 3;
 var FIND = `
 is_set_in_finder() {
@@ -31969,8 +31978,7 @@ function pressFileProblem(info) {
   return info.size > PRESS_FILE_LIMIT_BYTES ? `over ${PRESS_FILE_LIMIT_BYTES} bytes` : null;
 }
 
-// ../core/remote/publish-limit.ts
-var PUBLISH_LIMIT_BYTES = 1024 * 1024;
+// ../core/domain/utf8-bytes.ts
 function utf8Bytes(text) {
   let bytes = 0;
   for (const char of text) {
@@ -31979,6 +31987,9 @@ function utf8Bytes(text) {
   }
   return bytes;
 }
+
+// ../core/remote/publish-limit.ts
+var PUBLISH_LIMIT_BYTES = 1024 * 1024;
 var isOverPublishLimit = (text) => text.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text) > PUBLISH_LIMIT_BYTES;
 
 // ../core/remote/herdr-app.ts
