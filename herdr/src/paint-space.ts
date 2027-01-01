@@ -288,6 +288,7 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
       return v_flex()
         .id(`box ${key}`)
         .flex_none()
+        .on_size_change(p.boxMoved)
         .child(spaceEl(s, p, spaceColumns(key)))
         .child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, surface))
     }

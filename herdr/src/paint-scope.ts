@@ -139,6 +139,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     takesClick: (e, turns) => steps.clicks.takes(e.click_count, turns),
     isLocked: isLockedNow,
     partSize: key => size => host.scroll?.arrivals.places.measured(key, size.height),
+    boxMoved: () => host.scroll?.holdFollowed(),
     notePanel: row => host.scroll?.arrivals.places.drew(row, zoom),
     pressBegins: button => steps.pressStart.begins(isLockedNow(button)),
     takesPress: (e, button) =>

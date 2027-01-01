@@ -339,6 +339,8 @@ export type Paint = {
   isLocked: (button: Button) => boolean
   /** Takes the height of the part of a row's panel named `key`. */
   partSize: (key: string) => (size: { height: number }) => void
+  /** Takes each change of the height a block's box is drawn at, as its springs run. */
+  boxMoved: () => void
   /** Notes what the panel of the open row draws. */
   notePanel: (row: OpenPanel) => void
   /** Notes that the pointer went down on `button`. */

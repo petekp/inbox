@@ -30,6 +30,7 @@ export function paintOf(
     takesClick: () => true,
     isLocked: () => false,
     partSize: () => noop,
+    boxMoved: noop,
     notePanel: noop,
     pressBegins: noop,
     takesPress: () => true,

@@ -129,6 +129,19 @@ test('the next answer stays where the last one was once Cancel has gone from the
   expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(1)
 }, 60_000)
 
+test('the open question holds still while Cancel leaves the line above, when the page draws in every fifth frame', async () => {
+  const { panel, list, openRow } = await onElevenQuestions(400)
+  const framesMoved: number[] = []
+  for (const id of NINE.slice(0, -1)) {
+    expect(openRow()).toBe(id)
+    panel.click(answerOn(panel, idOf(HERE, id)))
+    await list.frames(SETTLED_FRAMES)
+    const tops = (await list.frames(CANCEL_GONE_FRAMES, 5)).map(frame => frame.top)
+    framesMoved.push(tops.filter(top => Math.abs(top - (tops[0] ?? NaN)) > 1).length)
+  }
+  expect(Math.max(...framesMoved.slice(4))).toBeLessThanOrEqual(1)
+}, 60_000)
+
 test.each([
   ['in every frame', 1],
   ['in every fifth frame, after its rows', 5],

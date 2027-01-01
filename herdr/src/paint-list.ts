@@ -232,12 +232,17 @@ export class ListScroll {
     this.handles.get(place)?.scroll_to_item(child)
   }
 
+  /** Asks again for the row the list follows as boxes spring. A timer can miss frames. */
+  holdFollowed(): void {
+    if (this.followed?.place === this.shown) this.handles.get(this.followed.place)?.scroll_to_item(this.followed.child)
+  }
+
   /** Asks again for the row the list follows, and gives whether it still does in the next frame. */
   private keepUp(): boolean {
     const { followed } = this
     if (followed === null || followed.place !== this.shown || followed.framesLeft === 0) return false
     this.followed = { ...followed, framesLeft: followed.framesLeft - 1 }
-    this.handles.get(followed.place)?.scroll_to_item(followed.child)
+    this.holdFollowed()
 
     return true
   }
