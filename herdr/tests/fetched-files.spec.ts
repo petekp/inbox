@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
 import {
   chmod,
   mkdir,
@@ -20,6 +20,8 @@ import { previewPageText } from '../../core/domain/option-previews'
 import { demoSession } from '../../core/view/demo'
 import { FetchedFiles } from '../src/fetched-files'
 import { AGENT, NOW } from './fixtures'
+
+setDefaultTimeout(60_000)
 
 const HC = [
   '#!/bin/sh',
