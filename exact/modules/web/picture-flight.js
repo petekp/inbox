@@ -197,7 +197,12 @@ export class PictureFlight {
       this.last = place
       this.#coverWith(stack.front.src)
     }
-    const gone = { x: (deck.size.w - CARD.width) / 2, y: deck.size.h * 0.4 - CARD.height / 2, w: CARD.width, h: CARD.height }
+    const gone = {
+      x: (deck.size.w - CARD.width) / 2,
+      y: deck.size.h * 0.4 - CARD.height / 2,
+      w: CARD.width,
+      h: CARD.height,
+    }
     this.spring.go(this.#values(place ?? this.last ?? gone, 1, 0, 0, place ? 1 : 0), {
       stiffness: 300,
       damping: 33,

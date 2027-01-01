@@ -42,7 +42,8 @@ export class PictureHand {
     const { deck } = this
     this.stage = stage
     stage.style.touchAction = 'none'
-    const on = (name, then, options) => stage.addEventListener(name, then, { signal: this.listening.signal, ...options })
+    const on = (name, then, options) =>
+      stage.addEventListener(name, then, { signal: this.listening.signal, ...options })
     on('pointerdown', event => this.#came(event), { capture: true })
     on('pointermove', event => {
       this.#neared(event)
@@ -168,7 +169,8 @@ export class PictureHand {
     const isOnPin = deck.leaf?.pin.view.contains(target) === true
     this.start.isOnPin = isOnPin
     const canPin = deck.phase === 'open' && !words && !deck.facts.isTyping && !this.isCaught && deck.owed === null
-    if (canPin && (isOnPin || deck.leaf?.holds(at.x, at.y))) this.holdDue = setTimeout(() => this.#pinBegan(at), HOLD_MS)
+    if (canPin && (isOnPin || deck.leaf?.holds(at.x, at.y)))
+      this.holdDue = setTimeout(() => this.#pinBegan(at), HOLD_MS)
   }
 
   #track({ timeStamp }, at) {
@@ -273,7 +275,8 @@ export class PictureHand {
       const isClosing = !isCancelled && (speed.y > CLOSE_SPEED || (moved > CLOSE_PX && speed.y > -200))
       deck.flight.letGo(speed, isClosing)
     }
-    if (mode === 'wait' && wasCaught) deck.turnTo(deck.isTurnByHand ? deck.nearest : deck.here, { isByHand: deck.isTurnByHand })
+    if (mode === 'wait' && wasCaught)
+      deck.turnTo(deck.isTurnByHand ? deck.nearest : deck.here, { isByHand: deck.isTurnByHand })
     deck.turnOwed()
   }
 

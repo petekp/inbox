@@ -78,9 +78,21 @@ export function watchWheel(hand) {
     event.preventDefault()
     if (canZoom() && !hand.isDown) then(event)
   }
-  document.addEventListener('gesturestart', gesture(() => (from = deck.leaf.place.scale)), options)
-  document.addEventListener('gesturechange', gesture(event => zoom(from * event.scale, event)), options)
-  document.addEventListener('gestureend', gesture(() => undefined), options)
+  document.addEventListener(
+    'gesturestart',
+    gesture(() => (from = deck.leaf.place.scale)),
+    options,
+  )
+  document.addEventListener(
+    'gesturechange',
+    gesture(event => zoom(from * event.scale, event)),
+    options,
+  )
+  document.addEventListener(
+    'gestureend',
+    gesture(() => undefined),
+    options,
+  )
 
   const steps = { '+': 1.5, '=': 1.5, '-': 1 / 1.5, 0: 0 }
   document.addEventListener(

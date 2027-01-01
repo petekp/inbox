@@ -106,7 +106,8 @@ export class PictureLeaf {
     const after = this.arts.get(this.point.picture)
     const before = this.arts.get(this.point.before)
     if (before) before.view.style.opacity = this.isBeforeShown ? '1' : '0'
-    const isOtherShape = before && after && before.file.width * after.file.height !== after.file.width * before.file.height
+    const isOtherShape =
+      before && after && before.file.width * after.file.height !== after.file.width * before.file.height
     if (after) after.view.style.opacity = this.isBeforeShown && isOtherShape ? '0' : '1'
   }
 
@@ -214,7 +215,13 @@ export class PictureLeaf {
     this.spring.stop()
     this.view.classList.add('moves')
     const { place } = this
-    this.grip = { x: (x - place.x) / place.scale, y: (y - place.y) / place.scale, scale: place.scale, from: { x, y }, place }
+    this.grip = {
+      x: (x - place.x) / place.scale,
+      y: (y - place.y) / place.scale,
+      scale: place.scale,
+      from: { x, y },
+      place,
+    }
   }
 
   /** The place under the fingers stays under them, softly past the picture's edges. */

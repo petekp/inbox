@@ -1,4 +1,4 @@
-import { glowOf, groundOf, inkShare, pixelsOf } from './picture-glow.js'
+import { glowOf, groundOf, inkShare, pixelsOf, smallCopyOf } from './picture-glow.js'
 
 const LEAST_SHARE = 0.25
 
@@ -29,13 +29,13 @@ class PictureFile {
       this.url = await globalThis.exact.appFileURL(this.src)
       const image = new Image()
       image.src = this.url
-      const isWhole = await image.decode().then(
-        () => true,
-        () => false,
-      )
-      const pixels = await pixelsOf(image)
-      // A browser draws as much of a damaged file as it can read, which can be a few lines at the top.
-      this.isBroken = !isWhole && inkShare(pixels) < LEAST_SHARE
+      await image.decode().catch(() => null)
+      const small = await smallCopyOf(image)
+      const pixels = pixelsOf(small ?? image)
+      // A browser draws as much of a damaged file as it can read, and Chrome's decode() calls that a success. Only the
+      // copy of such a file fails. The copy of an SVG without a size fails too.
+      const isDamaged = small === null && !this.name.endsWith('.svg')
+      this.isBroken = image.naturalWidth === 0 || (isDamaged && inkShare(pixels) < LEAST_SHARE)
       this.width = image.naturalWidth || 300
       this.height = image.naturalHeight || 150
       this.ground = groundOf(pixels)

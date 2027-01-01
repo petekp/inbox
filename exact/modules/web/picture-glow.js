@@ -13,16 +13,16 @@ const linear = Float32Array.from({ length: 256 }, (_, n) => {
 })
 const encoded = light => 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055)
 
-/** The browser makes the small copy off the main thread, except of an SVG, which has no pixels of its own. */
-export async function pixelsOf(image) {
-  const small = await createImageBitmap(image, { resizeWidth: SIDE, resizeHeight: SIDE, resizeQuality: 'medium' }).catch(
-    () => image,
-  )
+/** A small copy, which the browser makes off the main thread. Null when it cannot read the whole picture. */
+export const smallCopyOf = image =>
+  createImageBitmap(image, { resizeWidth: SIDE, resizeHeight: SIDE, resizeQuality: 'medium' }).catch(() => null)
+
+export function pixelsOf(image) {
   const canvas = document.createElement('canvas')
   canvas.width = SIDE
   canvas.height = SIDE
   const drawing = canvas.getContext('2d', { willReadFrequently: true })
-  drawing.drawImage(small, 0, 0, SIDE, SIDE)
+  drawing.drawImage(image, 0, 0, SIDE, SIDE)
   return drawing.getImageData(0, 0, SIDE, SIDE).data
 }
 

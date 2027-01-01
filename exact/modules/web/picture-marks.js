@@ -65,16 +65,18 @@ export function landOk(on, x, y) {
   on.append(mark)
   const from = isReduced() ? 1 : 0.4
   const to = isReduced() ? 1 : 1.12
-  mark.animate(
-    [
-      { opacity: 0, transform: `scale(${from})`, easing: 'cubic-bezier(.3,1.7,.5,1)' },
-      { opacity: 1, offset: 0.13 },
-      { opacity: 1, transform: 'scale(1)', offset: 0.58 },
-      { opacity: 1, transform: 'scale(1)', offset: 0.68, easing: 'ease-in' },
-      { opacity: 0, transform: `scale(${to})` },
-    ],
-    { duration: 620, fill: 'both' },
-  ).finished.then(() => mark.remove())
+  mark
+    .animate(
+      [
+        { opacity: 0, transform: `scale(${from})`, easing: 'cubic-bezier(.3,1.7,.5,1)' },
+        { opacity: 1, offset: 0.13 },
+        { opacity: 1, transform: 'scale(1)', offset: 0.58 },
+        { opacity: 1, transform: 'scale(1)', offset: 0.68, easing: 'ease-in' },
+        { opacity: 0, transform: `scale(${to})` },
+      ],
+      { duration: 620, fill: 'both' },
+    )
+    .finished.then(() => mark.remove())
 }
 
 const MARKS = { ok: ', OK', comment: ', commented', changed: ', changed since you answered' }
@@ -105,7 +107,10 @@ export class Segments {
   say(points, i) {
     if (!points[i]) return
     this.view.setAttribute('aria-valuenow', String(i + 1))
-    this.view.setAttribute('aria-valuetext', `${i + 1} of ${points.length}, ${points[i].name}${MARKS[points[i].mark] ?? ''}`)
+    this.view.setAttribute(
+      'aria-valuetext',
+      `${i + 1} of ${points.length}, ${points[i].name}${MARKS[points[i].mark] ?? ''}`,
+    )
   }
 
   /** The point whose segment is at `x` on the screen. */

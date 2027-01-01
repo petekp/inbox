@@ -315,7 +315,12 @@ export class PictureDeck {
     if (isSideways) {
       const left = safe.left + gutter
       const right = isHere ? box.x - (gutter || 20) : w * 0.56
-      return { x: left, y: top, w: Math.max(80, right - left), h: Math.max(80, h - top - Math.max(12, safe.bottom, edge)) }
+      return {
+        x: left,
+        y: top,
+        w: Math.max(80, right - left),
+        h: Math.max(80, h - top - Math.max(12, safe.bottom, edge)),
+      }
     }
     const foot = isHere ? box.y - 14 : h - safe.bottom - 190
     return { x: 0, y: top, w, h: Math.max(80, foot - top) }
