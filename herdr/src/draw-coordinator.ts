@@ -179,9 +179,11 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     selectedKey: selected,
     times: [
       ...(tab === 'needsYou'
-        ? openRows([...page.stops, ...page.questions, ...page.tasks, ...page.prAsks]).map(r => r.ask.at)
+        ? openRows([...page.stops, ...page.questions, ...page.tasks, ...page.prAsks]).map(r => summaryAgeAt(r.ask))
         : []),
-      ...(tab === 'findings' ? openRows([...page.issues, ...page.opportunities]).map(r => r.finding.at) : []),
+      ...(tab === 'findings'
+        ? openRows([...page.issues, ...page.opportunities]).map(r => summaryAgeAt(r.finding))
+        : []),
     ],
     rowIdsByTab,
     ids: new Set(blocks.flatMap(idsIn)),

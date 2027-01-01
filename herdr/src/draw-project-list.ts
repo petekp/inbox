@@ -193,7 +193,7 @@ function listedBlock(project: ListedProject, block: RowBlock, icons: SpaceIconsD
  * The person's projects with something for them, on empty `tab` of session `pageKey`'s page, out of `view`, which
  * holds every session. `last` is the list as it was last drawn, and `inUse` its rows that the person has open or has
  * just pressed. It is sorted afresh as the person comes to it, which `isOpening` says, and while `isReading`. With
- * `isKeptOnly`, the tab has something of its own, so only the rows in use stay.
+ * `keptOnly`, the tab has something of its own, and only those rows may stay.
  */
 export function drawProjectList(
   o: {
@@ -204,7 +204,7 @@ export function drawProjectList(
     isOpening: boolean
     isReading: boolean
     inUse: ReadonlySet<string>
-    isKeptOnly: boolean
+    keptOnly: ReadonlySet<string> | null
     isUnderMessage: boolean
     putAway: PutAwayDraw
     listUse: ListUse
@@ -212,8 +212,8 @@ export function drawProjectList(
   },
   rows: PageRows,
 ): ProjectRows {
-  const { view, pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, isUnderMessage, putAway, listUse, icons } =
-    o
+  const { view, pageKey, tab, last, isOpening, isReading, inUse, keptOnly, isUnderMessage, putAway, listUse, icons } = o
+  const isKeptOnly = keptOnly !== null
   const away: readonly PutAway[] = putAway.rows
   const isSorting = isOpening || isReading
   const spaces = new Map(view.terminals.flatMap(t => (t.sessionKey && t.space ? [[t.sessionKey, t.space]] : [])))
@@ -226,8 +226,7 @@ export function drawProjectList(
     spaceOf: key => spaces.get(key) ?? null,
   })
   const isStill = (p: ListedProject) => p.isUnread || p.hasLeft
-  const isStillUsed = (p: ListedProject) => !isStill(p) && inUse.has(p.row.id)
-  const projects = isKeptOnly ? list.projects.filter(isStillUsed) : list.projects
+  const projects = keptOnly ? list.projects.filter(p => !isStill(p) && keptOnly.has(p.row.id)) : list.projects
   const blocks = projects.map(p => listedBlock(p, isStill(p) ? stillBlock(p) : rowOf(p, pageKey, putAway, rows), icons))
   const waiting = projects.map(({ row }) => ({ id: row.id, sessionKey: sessionOf(row) }))
 

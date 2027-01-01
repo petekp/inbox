@@ -131,10 +131,10 @@ function drawPageRows(
   const isUnderMessage = projectsUse === 'under-message'
   const isKeptOnly = projectsUse !== 'all' || mayRunsHaveRows
   const isEveryRowKept = isUnderMessage && last.isUnderMessage
-  const isUsed = (r: ListedRow) =>
-    isEveryRowKept || r.id === selectedKey || r.id === inputs.typing || isSettling(inputs, r)
+  const isUsed = (r: ListedRow) => r.id === selectedKey || r.id === inputs.typing || isSettling(inputs, r)
   const inUse = new Set(last.rows.filter(isUsed).map(r => r.id))
-  const isNoneKept = isKeptOnly && ((last.tab !== tab && !isEveryRowKept) || inUse.size === 0)
+  const kept = isEveryRowKept ? new Set(last.rows.map(r => r.id)) : inUse
+  const isNoneKept = isKeptOnly && ((last.tab !== tab && !isEveryRowKept) || kept.size === 0)
   if (projectsUse === 'none' || isNoneKept) return runs
   const { collapsedRows = new Set(), optionsShown = new Set(), typing = null, drafts } = screen
   const { pressErrors = new Map(), localResults = new Map(), namedBy } = screen
@@ -150,7 +150,7 @@ function drawPageRows(
       isOpening,
       isReading,
       inUse,
-      isKeptOnly,
+      keptOnly: isKeptOnly ? kept : null,
       isUnderMessage,
       putAway,
       listUse,
