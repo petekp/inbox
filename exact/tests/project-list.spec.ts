@@ -12,7 +12,7 @@ import { readSessions } from '../bridge/federation'
 import { projectsForSession, projectsOnPage } from '../bridge/project-list'
 import { bridgePutAway } from '../bridge/put-away'
 import { sentProjects } from '../bridge/sent-projects'
-import { latestSessions } from '../bridge/sessions-read'
+import { latestSessions, namedFromSession } from '../bridge/sessions-read'
 import { heartbeat } from '../bridge/viewers'
 import { knownProjects, knownVersions, withKnownProjects } from '../client-projects'
 import { SCOPE_ALL_ID } from '../view-limits'
@@ -334,4 +334,15 @@ test('a page opened a minute after the last read lists the projects only from a 
   await Bun.sleep(50)
 
   expect(source.list()?.projects).toEqual([])
+})
+
+test('a page whose ask names another session waits for the first read, but not for a computer that does not answer', async () => {
+  setSystemTime(Date.now() + 400_000)
+  await publish('kiosk')
+  const slow = Promise.withResolvers<typeof listed>()
+  const named = () => namedFromSession(idOf('kiosk'), () => slow.promise)
+  expect(await named()).toBeNull()
+  const waiting = named()
+  slow.resolve(listed)
+  expect(await waiting).not.toBeNull()
 })
