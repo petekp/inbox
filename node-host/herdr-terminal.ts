@@ -1,4 +1,4 @@
-import { readdir, readFile, rm } from 'node:fs/promises'
+import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
 import type { ClientId } from '../core/domain/client-features'
@@ -28,7 +28,7 @@ const END_LOCK_WAIT_MS = 1500
 /** The longest a hook waits for another session's start or end to finish with the terminal's claim. */
 const CLAIM_LOCK_WAIT_MS = 1000
 
-const claimPath = (dir: string, terminal: string) =>
+export const claimPath = (dir: string, terminal: string) =>
   join(dir, 'herdr-terminals', `${encodeURIComponent(terminal)}.json`)
 
 const isPid = (value: unknown): value is number | null => value === null || Number.isSafeInteger(value)
@@ -83,8 +83,8 @@ const files: SweepFiles = {
 export type HerdrTerminal = {
   start: (sessionId: string) => Promise<void>
   end: (sessionId: string) => Promise<void>
-  /** Whether another terminal claims the session too, as after its conversation was opened there. */
-  isHeldElsewhere: (sessionId: string) => Promise<boolean>
+  /** Whether another terminal claimed the session after `since`, as when its conversation was opened there. */
+  isHeldElsewhere: (sessionId: string, since: number) => Promise<boolean>
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
@@ -161,14 +161,22 @@ export function herdrTerminal(
           return ended()
         })
       }),
-    isHeldElsewhere: async sessionId => {
+    isHeldElsewhere: async (sessionId, since) => {
       const folder = await readdir(join(dir, 'herdr-terminals')).catch(() => [])
       const others = folder
         .filter(name => name.endsWith('.json') && name !== basename(claimPath(dir, terminal)))
         .map(name => decodeURIComponent(name.slice(0, -'.json'.length)))
-      const claims = await Promise.all(others.map(other => readClaim(dir, other)))
+      const isHeldBy = async (other: string): Promise<boolean> => {
+        const claimedAt = await stat(claimPath(dir, other)).then(
+          info => info.mtimeMs,
+          () => 0,
+        )
+        const claim = await readClaim(dir, other)
 
-      return claims.some(claim => claim?.sessionId === sessionId && !hasLeft(claim, isPidRunning))
+        return claimedAt > since && claim?.sessionId === sessionId && !hasLeft(claim, isPidRunning)
+      }
+
+      return (await Promise.all(others.map(isHeldBy))).includes(true)
     },
   }
 }

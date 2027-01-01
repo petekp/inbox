@@ -34,6 +34,7 @@ export function resumedSession(
 ) {
   const { dir, now } = deps
   let resumed: string | null = null
+  let resumedAt = 0
   let isStopped = false
   let cancelLook: (() => void) | null = null
 
@@ -64,6 +65,7 @@ export function resumedSession(
         await sessions.storeOf(id, 'existing').update(started)
       }
       resumed = id
+      resumedAt = now()
       return true
     })
   }
@@ -85,7 +87,11 @@ export function resumedSession(
      */
     current: async (): Promise<string | null> => {
       const named = await hookSession()
-      if (resumed !== null && resumed !== named && (await deps.herdrTerminal?.isHeldElsewhere(resumed))) resumed = null
+      const hasMoved =
+        resumed !== null &&
+        resumed !== named &&
+        (await deps.herdrTerminal?.isHeldElsewhere(resumed, resumedAt)) === true
+      if (hasMoved) resumed = null
       if (named === null) return resumed
       const replaced = resumed
       resumed = null

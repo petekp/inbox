@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { herdrTerminal, readClaim } from '../../node-host/herdr-terminal'
+import { claimPath, herdrTerminal, readClaim } from '../../node-host/herdr-terminal'
 import type { RunWithInput } from '../../node-host/run'
 import { herdrOnWrite } from '../src/host'
 import { makeServer } from '../src/server'
@@ -76,8 +76,16 @@ async function resumedTerminal(saved: (s: AgyState) => AgyState) {
     open,
     server,
     terminal,
-    openIn: (terminalId: string, id: string) =>
-      herdrTerminal({ ...env, HC_TERMINAL_ID: terminalId }, 'antigravity', run, dir, process.ppid, log)?.start(id),
+    openIn: async (terminalId: string, id: string, at: number) => {
+      const other = herdrTerminal({ ...env, HC_TERMINAL_ID: terminalId }, 'antigravity', run, dir, process.ppid, log)
+      await other?.start(id)
+      await utimes(claimPath(dir, terminalId), new Date(at), new Date(at))
+    },
+    name: async (id: string) => {
+      await terminal?.start(id)
+      await mkdir(join(dir, 'processes'), { recursive: true })
+      await writeFile(join(dir, 'processes', '1-start.json'), JSON.stringify({ root: id, running: null }))
+    },
     isPublished: (id: string) => existsSync(published(id)),
     published: async (id: string) => JSON.parse(await readFile(published(id), 'utf8')) as Record<string, unknown>,
     later: () => {
@@ -125,9 +133,7 @@ test('the session a hook names keeps the terminal, and a resumed one it replaced
   await server.ready
   await eventually(() => t.isPublished(ROOT))
 
-  await t.terminal?.start(OTHER)
-  await mkdir(join(t.dir, 'processes'), { recursive: true })
-  await writeFile(join(t.dir, 'processes', '1-start.json'), JSON.stringify({ root: OTHER, running: null }))
+  await t.name(OTHER)
   await server.end()
 
   expect((await agyStore.readState(t.dir, ROOT)).endedAt).toBe(NOW)
@@ -142,15 +148,28 @@ test('a conversation another terminal opened since stays open when this one name
     await server.ready
     await eventually(() => t.isPublished(ROOT))
 
-    await t.openIn('t2', ROOT)
-    if (next !== null) {
-      await t.terminal?.start(next)
-      await mkdir(join(t.dir, 'processes'), { recursive: true })
-      await writeFile(join(t.dir, 'processes', '1-start.json'), JSON.stringify({ root: next, running: null }))
-    }
+    await t.openIn('t2', ROOT, NOW + 1_000)
+    if (next !== null) await t.name(next)
     await server.end()
 
     expect((await agyStore.readState(t.dir, ROOT)).endedAt).toBeNull()
     expect(await readClaim(t.dir, 't2')).toEqual({ sessionId: ROOT, pid: process.ppid, isEnded: false })
+  }
+})
+
+test('a conversation this terminal opened after another one ends here, whatever this one names next', async () => {
+  for (const next of [OTHER, null]) {
+    const t = await resumedTerminal(s => ({ ...s, endedAt: NOW - 1_000 }))
+    await t.openIn('t2', ROOT, NOW - 500)
+    t.open.ids = [ROOT]
+    const server = t.server()
+    await server.ready
+    await eventually(() => t.isPublished(ROOT))
+
+    if (next !== null) await t.name(next)
+    await server.end()
+
+    expect(t.isPublished(ROOT)).toBe(false)
+    expect((await agyStore.readState(t.dir, ROOT)).endedAt).toBe(NOW)
   }
 })
