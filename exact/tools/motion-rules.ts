@@ -100,8 +100,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
     const track = stepRow(prior && trackOf(prior), target, now, added, reduced)
     if (!track) return null
     if (prior && leavesForm(prior, target) && !isOpenFormUnseen(prior, now)) isLeaving = true
-    const isSending = pendingRow === row.id
-    const note = isSending ? undefined : feedbackFor(row.id, row.version)
+    const note = feedbackFor(row.id, row.version)
     const isSameMove = prior?.since === track.since && prior.phase === track.state
     const titleLeft = isSameMove
       ? { fromWhole: prior.fromWhole, fromAged: prior.fromAged }
@@ -119,7 +118,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
       arriving: track.state === 'entering',
       waits: prior?.since === track.since && prior.waits,
       ...titleLeft,
-      isSending,
+      isSending: pendingRow === row.id,
       localText: note?.text ?? '',
       localFailed: note?.failed ?? false,
     }

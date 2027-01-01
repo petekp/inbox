@@ -17,6 +17,7 @@ fn notSentLine(feedback: string, sending: string): string = sending == "" and is
 // The result of an open that another look ran after the message was refused.
 fn openPart(feedback: string): string = feedback.includes(statusDot()) ? feedback.slice(feedback.indexOf(statusDot()) + statusDot().length) : ""
 
-// A closed row draws no result of an open beside a message that was not sent.
-fn buttonsLine(feedback: string, local: string, sending: string, isOpen: bool): string = local != "" ? (isOpen or not isNotSent(feedback) ? local : "") : sending != "" ? sending : isNotSent(feedback) ? (isOpen ? openPart(feedback) : "") : feedback
+// The result of an open pressed while a message is out takes the place of "Sending…". A closed row draws no result of an
+// open beside a message that was not sent.
+fn buttonsLine(feedback: string, local: string, sending: string, isOpen: bool): string = local != "" ? (isOpen or sending != "" or not isNotSent(feedback) ? local : "") : sending != "" ? sending : isNotSent(feedback) ? (isOpen ? openPart(feedback) : "") : feedback
 fn isButtonsLineFailed(feedback: string, local: string, hasLocalFailed: bool, sending: string, hasFailed: bool): bool = local != "" ? hasLocalFailed : sending != "" ? false : isNotSent(feedback) ? openPart(feedback).includes("Could not ") : hasFailed

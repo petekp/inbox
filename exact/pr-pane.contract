@@ -20,11 +20,11 @@ fn isPrOpen(v: VisualPr): bool = isPrRow(v.row) and v.target == "open"
 
 fn isSendingPr(v: VisualPr, sending: bool, key: string): bool = sending and v.row.controls.map(c => c.key).includes(key)
 
-fn sendingPrLine(v: VisualPr, sending: bool, key: string): string = v.localText == "" and isSendingPr(v, sending, key) ? "Sending…" : ""
+fn sendingPrLine(v: VisualPr, sending: bool, key: string): string = isSendingPr(v, sending, key) ? "Sending…" : ""
 
 // A pull request's own status has one line. Its comments and checks are rows, with a place under the title and one under the buttons.
-fn resultLine(v: VisualPr, sending: string): string = isPrRow(v.row) ? buttonsLine(v.row.feedback, v.localText, sending, isPrOpen(v)) : v.localText != "" ? besideNotSent(v.row.feedback, v.localText) : sending != "" ? sending : v.row.feedback
-fn hasResultFailed(v: VisualPr, sending: string): bool = isButtonsLineFailed(isPrRow(v.row) ? v.row.feedback : "", v.localText, v.localFailed or (not isPrRow(v.row) and isNotSent(v.row.feedback)), sending, v.row.failed)
+fn resultLine(v: VisualPr, sending: string): string = isPrRow(v.row) ? buttonsLine(v.row.feedback, v.localText, sending, isPrOpen(v)) : v.localText != "" ? (sending != "" ? v.localText : besideNotSent(v.row.feedback, v.localText)) : sending != "" ? sending : v.row.feedback
+fn hasResultFailed(v: VisualPr, sending: string): bool = isButtonsLineFailed(isPrRow(v.row) ? v.row.feedback : "", v.localText, v.localFailed or (not isPrRow(v.row) and sending == "" and isNotSent(v.row.feedback)), sending, v.row.failed)
 
 component PrPane
   props

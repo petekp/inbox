@@ -34,7 +34,7 @@ const EDITS: (Edit & { file: string })[] = [
     ].join('\n'),
   },
   // A tapped row closes while its press still shows. As the press ends, the framework clips the row to its closed height,
-  // which cuts off the form that is fading there. Every other style change in the framework draws the held size again.
+  // which cuts off the form that is fading there.
   {
     file: `${KIT}/PressPaint.swift`,
     from: '        applyStyle(s)\n        guard isParagraph else { return }\n',
