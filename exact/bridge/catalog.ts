@@ -238,7 +238,8 @@ async function discover() {
                   : listed.isTurnRunning || terminal.status?.state === 'working'
                     ? 'working'
                     : 'active'
-              await noteLastRead(binding, listed.isReadFailed ? null : listed.counts, changedAt)
+              const found = listed.isReadFailed ? null : { ...listed.counts, isWorking: listed.isTurnRunning }
+              await noteLastRead(binding, found, changedAt)
               entry.asks = listed.counts.asks
               entry.attention = entryAttention(listed.counts)
               entry.fresh = clock.reliable && listed.isLedgerCurrent
@@ -282,11 +283,7 @@ async function discover() {
     } catch {
       error = 'Session history could not be saved. Keep the helper running.'
     }
-    return {
-      entries: directoryEntries(),
-      defaultId,
-      error,
-    }
+    return { entries: directoryEntries(), defaultId, error }
   } catch (error) {
     const isSlow = error instanceof SlowCoreError
     await Promise.all([...entries.values()].map(saved => listWithoutHerdr(saved, isSlow)))
@@ -324,13 +321,9 @@ export function sessionDirectory() {
           metaById,
           id => {
             const saved = entries.get(id)
-            return (
-              saved && {
-                binding: saved.binding,
-                discoveryOrder: discoveryOrder.get(id) ?? 0,
-                hasInbox: saved.hasInbox,
-              }
-            )
+            if (!saved) return undefined
+            const { binding, hasInbox } = saved
+            return { binding, hasInbox, discoveryOrder: discoveryOrder.get(id) ?? 0 }
           },
           id => bridgeLocalProvider.summaryByCatalogId(id),
           latestTerminals,

@@ -7,8 +7,20 @@ import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { runtimeRoot } from '../tools/paths'
 import type { HostBinding } from './binding'
 
-/** `changedAt` is when the session's file had last changed as it was read. Null when no file here was read. */
-type Kept = LastRead & { changedAt: number | null }
+/** What a read found. `isWorking` is whether the agent's turn ran then. */
+type Found = LastRead & { isWorking: boolean }
+
+/**
+ * `changedAt` is when the session's file had last changed as it was read. Null when no file here was read. `readAt` is when
+ * it was last read, which is saved only with a change of the rest.
+ */
+type Kept = Found & { changedAt: number | null; readAt: number }
+
+/**
+ * How long a session on another computer, or a Codex chat, can go unread after its agent worked before the agent may have
+ * asked something. A connection that drops for less raises no warning.
+ */
+export const MAY_HAVE_ASKED_MS = 2 * 60_000
 
 const path = resolve(runtimeRoot, 'last-reads.json')
 const MAX_KEPT = 1024
@@ -23,8 +35,12 @@ function keptOf(value: unknown): Kept | null {
   if (!('asks' in value) || !('prs' in value) || !('changedAt' in value)) return null
   const { asks, prs, changedAt } = value
   const isTime = changedAt === null || typeof changedAt === 'number'
+  const isWorking = 'isWorking' in value && value.isWorking === true
+  const readAt = 'readAt' in value && typeof value.readAt === 'number' ? value.readAt : 0
 
-  return typeof asks === 'number' && typeof prs === 'number' && isTime ? { asks, prs, changedAt } : null
+  return typeof asks === 'number' && typeof prs === 'number' && isTime
+    ? { asks, prs, changedAt, isWorking, readAt }
+    : null
 }
 
 async function saved(): Promise<Map<string, Kept>> {
@@ -82,21 +98,19 @@ export async function fileChangedAt(binding: HostBinding): Promise<number | null
  * Keeps how much waited in a session as the list or a page read it, also for the helper's next start. With null, as when
  * the agent could not read its saved inbox, what waits there is not known.
  */
-export async function noteLastRead(
-  binding: HostBinding,
-  counts: LastRead | null,
-  changedAt: number | null,
-): Promise<void> {
+export async function noteLastRead(binding: HostBinding, found: Found | null, changedAt: number | null): Promise<void> {
   const key = keyOf(binding)
   const before = reads.get(key)
-  if (counts === null) {
+  if (found === null) {
     if (reads.delete(key)) await save()
     return
   }
-  const { asks, prs } = counts
-  if (before?.asks === asks && before.prs === prs && before.changedAt === changedAt) return
+  const { asks, prs, isWorking } = found
+  const isSame =
+    before?.asks === asks && before.prs === prs && before.isWorking === isWorking && before.changedAt === changedAt
   reads.delete(key)
-  reads.set(key, { asks, prs, changedAt })
+  reads.set(key, { asks, prs, isWorking, changedAt, readAt: Date.now() })
+  if (isSame) return
   for (const oldest of reads.keys()) {
     if (reads.size <= MAX_KEPT) break
     reads.delete(oldest)
@@ -104,10 +118,13 @@ export async function noteLastRead(
   await save()
 }
 
-/** Whether the agent wrote the session's file since `changedAt`. A file that is gone was not written. */
-async function isWrittenSince(binding: HostBinding, changedAt: number | null): Promise<boolean> {
+/**
+ * Whether the agent wrote the session's file since it was read, or may have when that file is on no disk here. A file that
+ * is gone was not written.
+ */
+async function isWrittenSince(binding: HostBinding, { changedAt, isWorking, readAt }: Kept): Promise<boolean> {
   const file = localFileOf(binding)
-  if (file === null) return false
+  if (file === null) return isWorking && Date.now() - readAt >= MAY_HAVE_ASKED_MS
 
   return stat(file).then(
     info => info.mtimeMs !== changedAt,
@@ -115,10 +132,10 @@ async function isWrittenSince(binding: HostBinding, changedAt: number | null): P
   )
 }
 
-/** What waited in a session when it was last read, or undefined when that is not known or its agent has written since. */
+/** What waited in a session when it was last read, or undefined when that is not known or may no longer hold. */
 export async function lastReadOf(binding: HostBinding): Promise<LastRead | undefined> {
   const kept = reads.get(keyOf(binding))
-  if (!kept || (await isWrittenSince(binding, kept.changedAt))) return undefined
+  if (!kept || (await isWrittenSince(binding, kept))) return undefined
 
   return { asks: kept.asks, prs: kept.prs }
 }

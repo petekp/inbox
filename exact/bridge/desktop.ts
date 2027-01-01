@@ -245,7 +245,7 @@ async function discoverDesktop(): Promise<DesktopList> {
             })
             continue
           }
-          await noteLastRead(binding, { asks: row.asks, prs: row.prs }, null)
+          await noteLastRead(binding, { asks: row.asks, prs: row.prs, isWorking: row.working }, null)
           entries.set(id, {
             binding,
             keyHost,
