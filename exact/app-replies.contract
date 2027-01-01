@@ -261,20 +261,25 @@ members App
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
+  // The answer to a send and then its receipt can both say the same refusal, which is noted once.
   action noteRefusal
+    if pressError == ""
+      refusedAfter = localSequence
+      isRefusalFollowed = scrolledDuring != submittedKey
+      scrolledDuring = ""
     refusedRow = submittedDraft != "" ? submittedRow : ""
   action sentPress
-    pressError = sendError
     if not wasSubmitted
       noteRefusal()
       refresh recovery
       endPointsPress(sendError, sentId != "")
+    pressError = sendError
     if sentId != ""
       receiptId = sentId
   action settlePending
     if receiptId != "" and receipt.id == receiptId
-      pressError = receipt.error
       noteRefusal()
+      pressError = receipt.error
       recoveredId = receiptId
       endPointsPress(receipt.error, false)
       if queuedReply != ""
@@ -294,6 +299,7 @@ members App
   action finishPress
     if hasConfirmedReceipt
       pressError = ""
+      scrolledDuring = ""
       recoveredId = receiptId
       endPointsPress("", false)
       let submitted = draftFor(drafts, submittedDraft)

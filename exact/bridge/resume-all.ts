@@ -15,6 +15,7 @@ import type { ListInput } from '../../core/view/timing'
 import type { Result } from '../app.contract'
 import { atomicWrite, publicReceipt, type Receipt, type SavedReceipt } from './receipt-store'
 import { NO_VIEWER_FILE } from './device-effects'
+import { listInputsOn } from './page-visits'
 import { toneColor } from './row-view'
 import type { ScopedActionTarget } from './scoped-targets'
 
@@ -75,11 +76,16 @@ const lookOf = (s: ScopeResume, now: number, isLive: (key: SessionKey) => boolea
 const resumeOf = (actions: ReadonlyMap<string, ScopedActionTarget>, key: SessionKey): ScopedActionTarget | undefined =>
   [...actions.values()].find(t => t.sessionKey === key && t.press.action === 'resume')
 
-/** Whether the scope's last Resume all press has a result to show, dropping the press once its result has shown. */
+/**
+ * Whether the scope's last Resume all press has a result to show on the device with `listInput`. The press is dropped
+ * once no device on the page shows it.
+ */
 export function isResumeResultDue(scopeId: string, now: number, listInput: ListInput | null): boolean {
   const s = scopes.get(scopeId)
   if (!s?.press) return false
-  if (showsResumeResult(s.press, now, listInput)) return true
+  const { press } = s
+  if (showsResumeResult(press, now, listInput)) return true
+  if (listInputsOn(scopeId).some(other => showsResumeResult(press, now, other))) return false
   s.press = null
   s.sentAt.clear()
   return false
@@ -119,7 +125,7 @@ export function resumeAllGroupFields(
   )
   const heading = resumeAllHeading(pressable, s.press, lookOf(s, now, isLive), now, listInput)
   if (heading.isResultShown && s.press && s.press.resultShownAt === null) s.press = { ...s.press, resultShownAt: now }
-  for (const [key, offer] of offers) if (offer.scopeId === scopeId) offers.delete(key)
+  if (!heading.isResultShown) for (const [key, offer] of offers) if (offer.scopeId === scopeId) offers.delete(key)
   const button = heading.button
   const resumes = button && !button.isOut ? button.sessionKeys.flatMap(k => resumeOf(actions, k) ?? []) : []
   const key =

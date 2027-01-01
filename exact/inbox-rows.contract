@@ -28,8 +28,9 @@ fn isTitleMoving(row: VisualRow, replyRow: string, still: bool): bool = not stil
 
 fn sendingLine(row: VisualRow, points: string): string = row.row.state == "settled" ? "" : points != "" ? points : row.isSending ? "Sending…" : ""
 fn rowNotSent(row: VisualRow, points: string): string = row.row.state == "settled" ? "" : notSentLine(row.row.feedback, sendingLine(row, points))
-fn feedbackLine(row: VisualRow, points: string, isOpen: bool): string = row.row.state == "settled" ? row.row.feedback : buttonsLine(row.row.feedback, row.localText, sendingLine(row, points), isOpen)
-fn hasFeedbackFailed(row: VisualRow, points: string): bool = row.row.state == "settled" ? row.row.feedbackTone == "error" : isButtonsLineFailed(row.row.feedback, row.localText, row.localFailed, sendingLine(row, points), row.row.feedbackTone == "error")
+// A settled row keeps the words of its answer, except for why its Undo was refused or an open of it failed.
+fn feedbackLine(row: VisualRow, points: string, isOpen: bool): string = row.row.state == "settled" ? (row.localFailed ? row.localText : row.row.feedback) : buttonsLine(row.row.feedback, row.localText, sendingLine(row, points), isOpen)
+fn hasFeedbackFailed(row: VisualRow, points: string): bool = row.row.state == "settled" ? row.localFailed or row.row.feedbackTone == "error" : isButtonsLineFailed(row.row.feedback, row.localText, row.localFailed, sendingLine(row, points), row.row.feedbackTone == "error")
 // The row a result draws from. A result that leaves keeps its own, so nothing in it moves while it fades.
 shape RowResult
   form: string
@@ -178,7 +179,7 @@ component InboxRows
                       RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
                 // This box holds a leaving result in place while the panel above it comes or goes.
                 if hasResultBox(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow))
-                  column position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                  column id=`${prefix}-result-${r.id}` position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                     // A result and its button leave as one box: Exact's web runtime measures a leaving view after those before it have gone.
                     for f in rowResults(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow)) key=f.form
                       column -exact-exit-animation=rowExit(reduced)

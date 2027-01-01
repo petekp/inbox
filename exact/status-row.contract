@@ -1,12 +1,13 @@
 use ActionPill from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use ClampedInlineText from "./inline-text.contract"
-use Row, StatusAction, StatusLine, isFold from "./model.contract"
+use LocalFeedback, Row, StatusAction, StatusLine, isFold from "./model.contract"
 use RowPoints from "./points-model.contract"
 use VisualPr from "./visual.contract"
 use PrNumber from "./pr-number.contract"
+use ResultText from "./result-text.contract"
 use RowPanel from "./row-panel.contract"
-use changedTint, nameBasis, partSlide, rowBgFade, rowExit, rowLayout, rowLeave, rowPanelEntry, textPillInset, trunkClear from "./motion.contract"
+use changedTint, nameBasis, partSlide, partStep, rowBgFade, rowExit, rowLayout, rowLeave, rowPanelEntry, textPillInset, trunkClear from "./motion.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
@@ -78,6 +79,8 @@ component StatusRowView
     disconnected: bool
     localActive: bool
     rowPoints: RowPoints[]
+    // Why the last press was refused, with the row it was made on.
+    refusals: LocalFeedback[]
     submittedKey: string
     isSendingRow: bool
     onChoose: action
@@ -124,6 +127,8 @@ component StatusRowView
   derive foldActions = s.actions.filter(a => a.action == "toggle-fold")
   derive askToggles = s.actions.filter(a => a.action == "toggle-ask")
   derive keyActions = s.actions.filter(a => a.action != "toggle-fold" and a.action != "toggle-ask")
+  // A question says it under its own buttons, and a step or a pull request under the button of its line.
+  derive refusedHere = refusals.filter(f => (open and f.row == s.ask) or keyActions.filter(a => a.key != "" and a.target == f.row).length > 0)
   derive indent = s.depth * 24
   derive openFailure = match first(opens.filter(v => v.localFailed and s.numbers.map(n => n.row).includes(v.id))) { case some(v) => v.localText, case none => "" }
   derive parentX = (s.depth - 1) * 24 + 7
@@ -212,3 +217,6 @@ component StatusRowView
               for panel in asks.filter(r => open and r.state != "settled") key=panel.id
                 column margin-left=-24 -exact-exit-animation=rowExit(reduced)
                   RowPanel(panel=panel, opening=opening, waits=waits, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == panel.id), replyArriving=replyArriving, replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+              for f in refusedHere key=f.row
+                row id=`${prefix}-result-${f.row}` padding-top=2 min-height=20 box-sizing="content-box" margin-left=(match first(asks) { case some(r) => partStep("result", r.hasTree), case none => 0 }) animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced)
+                  ResultText(line=f.text, color="tone.error", testId=`feedback-${f.row}`)

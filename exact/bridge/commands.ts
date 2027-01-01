@@ -15,6 +15,7 @@ import { resolveScopedAction } from './scoped-targets'
 import { pressedOn } from './page-visits'
 import { publishPutAway, resolvePutAway } from './project-list'
 import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from './resume-all'
+import { notePressedElsewhere } from './federation'
 import { noteSessionPress } from './sessions-read'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
@@ -292,6 +293,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
     )
   } catch {
     return publicReceipt(prepared)
+  } finally {
+    notePressedElsewhere(publicationBinding)
   }
   const latest = await readFile(path, 'utf8')
     .then(raw => JSON.parse(raw) as SavedReceipt)
@@ -351,6 +354,11 @@ async function reconcileReceiptLocked(id: string): Promise<Receipt> {
       state: 'unconfirmed',
       error: 'The agent session changed. Your reply is kept.',
     }
+  // A read from before the host ran the press can have ended after it.
+  const saveEnd = (completed: PreparedReceipt) => {
+    if (isFinalState(completed.state)) notePressedElsewhere(binding)
+    return saveOutcome(path, receipt, completed)
+  }
   if (receipt.protocol === 2) {
     const outcome = current.envelope.receipts?.[receipt.sent.pressId]
     if (!outcome) {
@@ -376,13 +384,13 @@ async function reconcileReceiptLocked(id: string): Promise<Receipt> {
       state,
       error: outcome.error ?? (state === 'unconfirmed' ? 'Delivery is not confirmed. Your reply is kept.' : ''),
     }
-    return saveOutcome(path, receipt, completed)
+    return saveEnd(completed)
   }
   const acknowledgement = current.envelope.lastPress
   if (acknowledgement?.id !== receipt.sent.pressId) return pendingReceipt(receipt)
   const completed = acknowledgedReceipt(receipt, acknowledgement, current.view.lastActions[receipt.sent.rowId])
   if (!completed) return pendingReceipt(receipt)
-  return saveOutcome(path, receipt, completed)
+  return saveEnd(completed)
 }
 
 export function readReceipt(id: string): Promise<Receipt> {

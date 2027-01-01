@@ -27,7 +27,8 @@ export async function readWithoutHerdr(binding: SessionBinding): Promise<FromFil
   const view = viewOfRead(read, Date.now())
   const asks = summaryAskCount(read.session, view, read.openDialog, agent)
   const counts = read.isReadFailed ? null : { asks, prs: view.prs.count }
-  await noteLastRead(binding, counts, changedAt)
+  const isWorking = read.session.presence.isTurnRunning
+  await noteLastRead(binding, counts && { ...counts, isWorking }, changedAt)
 
   return { read, view, counts }
 }
