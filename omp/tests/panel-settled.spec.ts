@@ -10,11 +10,17 @@ import { drawn, firstQuestion, NOW, screenOf, strip } from './panel-harness'
 
 const HELD: Delivery = { state: 'held', message: 'Pinch', until: NOW + SETTLED_MS, by: null }
 
-const settledScreen = (how: 'answered' | 'dismissed', width: number, delivery: Delivery | null = HELD) => {
+const settledScreen = (
+  how: 'answered' | 'dismissed',
+  width: number,
+  delivery: Delivery | null = HELD,
+  turnsSinceClose = 0,
+) => {
   const { id } = firstQuestion(screenOf())
   const words = 'Pinch'
   const state = demoState(NOW)
   state.ledger = closeItem(state.ledger, id, { how, outcome: how === 'answered' ? words : 'Dismissed' }, NOW)
+  state.ledger = { ...state.ledger, turn: state.ledger.turn + turnsSinceClose }
   if (how === 'answered')
     state.lastActions = {
       [id]: {
@@ -67,8 +73,9 @@ test('a numbered question keeps its title, number and result in place at every w
     const open = drawn(screenOf(), INITIAL_UI, width)
       .map(strip)
       .find(l => l.includes(words))
-    const places = steps.map(step => {
-      const lines = settledScreen('answered', width, step)
+    const turnsLater = [...steps.map(step => ({ step, turns: 0 })), ...steps.map(step => ({ step, turns: 1 }))]
+    const places = turnsLater.map(({ step, turns }) => {
+      const lines = settledScreen('answered', width, step, turns)
       const titleAt = lines.findIndex(l => l.includes(words))
 
       return {

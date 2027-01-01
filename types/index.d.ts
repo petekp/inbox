@@ -531,6 +531,8 @@ export type Closed = {
   kind: Item['kind']
   ask: string
   label?: string
+  /** The number the question's title had as it closed, which its settled row keeps. Missing when it had none. */
+  number?: number
   outcome: string
   /**
    * How it closed: the person answered it, marked a task done or ran its

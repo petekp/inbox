@@ -94,7 +94,8 @@ test('a press during a turn reads Queued until its prompt enters, a refused repl
   await arrive($)
   await clock.settle()
   await selectRow(pane, 'i1')
-  expect(await pane.find({ text: new RegExp(`^[${RUNNING_FRAMES.join('')}] Explaining…$`) })).toBeDefined()
+  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(new RegExp(`^[${RUNNING_FRAMES.join('')}]`))
+  expect(await pane.find({ text: /^Explaining…$/ })).toBeDefined()
   expect(await pane.find({ text: /Queued/ })).toBeUndefined()
 
   w.submitAnswer = { drop: 'a hook refused it' }

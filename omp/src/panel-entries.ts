@@ -18,6 +18,7 @@ import {
   prThreadId,
   threadMeta,
   threadRowText,
+  treeThreadMark,
   threadSentIn,
   prSyncOf,
   shownReadiness,
@@ -170,7 +171,7 @@ function threadEntryOf(screen: PanelScreen, pr: PrView, t: PrThread, now: number
     line: {
       ...blankLine(id),
       depth: 1,
-      lead: markLead(text.mark, now),
+      lead: markLead(treeThreadMark(text.mark), now),
       title: text.title,
       isDim: text.fold !== null,
       body: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS) || null,

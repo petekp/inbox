@@ -367,3 +367,29 @@ test('an answered question keeps its result beside its title or under it at ever
     [false, true],
   ])
 })
+
+test('a dismissed question keeps its number in the terminal when a typed message starts a turn before it leaves', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  w.paneState = { isShown: true, isFocused: true }
+  const pane = await $.ui.mount(PANE)
+  await clock.settle()
+
+  await pane.press({ key: 'dismiss-i1' })
+  await clock.settle()
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toContain('1) Use Node or Python?')
+  await $.prompt.submit({ text: 'keep going', wait: false, origin: { kind: 'composer' } })
+  await clock.settle()
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toContain('1) Use Node or Python?')
+})

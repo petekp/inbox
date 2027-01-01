@@ -402,6 +402,32 @@ test('the PRs tab opens on the first thread that waits, and its press goes throu
   expect(keyed(screen, ui, 'enter', NOW).press).toMatchObject({ action: 'thread-address' })
 })
 
+test('a thread whose message is unconfirmed keeps its icon, so its line never ends at an empty spot', () => {
+  const state = demoState(NOW)
+  const open = screenOf()
+  const { pr } = open.view.prs.drawn[0]!
+  const thread = waitingThreads(pr).find(t => !threadSentIn(open.view.lastActions)(pr, t))
+  if (!thread) throw new Error('Expected a thread in the demo that waits')
+  const id = prThreadId(pr, thread)
+  state.lastActions = {
+    ...state.lastActions,
+    [id]: {
+      kind: 'handoff',
+      action: 'thread-address',
+      text: 'Address',
+      at: NOW,
+      delivery: { state: 'unconfirmed', message: 'Address it' },
+    },
+  }
+  const screen = { ...open, view: sessionView(state, NOW, SETTLED_MS, NO_HOLDS) }
+  const { title } = threadRowText(pr, thread, state.lastActions, NOW)
+  const line = drawn(screen, { ...INITIAL_UI, tab: 'prs' })
+    .map(strip)
+    .find(l => l.includes(title.slice(0, 20)))
+
+  expect(line).toMatch(/[├└]─ ◆ /)
+})
+
 test('the PRs tab says when gh is missing, when gh is not signed in, and when there are no PRs', () => {
   const withGh = (s: PanelScreen, gh: PanelScreen['view']['prs']['gh']): PanelScreen => ({
     ...s,

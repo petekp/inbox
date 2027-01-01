@@ -5,6 +5,7 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `core/domain/question-checks.ts` | Shared module. A recorded question's body: its context, a note on each option and each option's preview, and how a record of the open question replaces them. What a recorded question or task lacks, which the record tool's answer names so the agent can record it again, including an approval with nothing to look at. It names only fields the agent's record tool has. |
+| `core/domain/question-numbers.ts` | Shared module. The number of each question in the agent's latest batch, which a typed answer such as "1 yes" refers to and a row's title starts with. |
 | `core/domain/question-points.ts` | Shared module. Reads the points of a `record` call, and keeps the answers sent on them when a record replaces them. |
 | `core/domain/point-answers.ts` | Shared module. The answers to a question's points: which count, which a press sends, what its row reads, and how its host saves them on the points and takes them back. |
 | `core/domain/point-sends.ts` | Shared module. The sends of answers that a row's last action keeps: which stay through a later press, and which answers did not reach the agent. |

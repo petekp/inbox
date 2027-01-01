@@ -12,7 +12,7 @@ import type {
 } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
 import { heldWorkOf } from './status-goal-page'
-import { closedQuestionNumber, questionNumbers } from '../domain/inbox-text'
+import { questionNumbers } from '../domain/question-numbers'
 import { capitalized } from '../domain/press-labels'
 import { isReplyAction } from '../domain/presses'
 import { baseName } from '../domain/open-targets'
@@ -355,7 +355,7 @@ export function inboxView({
     return rowOf({
       id: item.id,
       type: item.prAsk ? 'pr' : item.kind,
-      number: closed ? closedQuestionNumber(ledger, closed, ledger.turn + 1) : (numbers.get(item.id) ?? null),
+      number: (closed ? closed.number : numbers.get(item.id)) ?? null,
       title: item.ask,
       at: item.at,
       detail: null,
