@@ -84,8 +84,8 @@ async function call(mode: string, timeoutMs?: number, isCheck = false) {
     return { answer, reports, received, left, personData, person, agent, kills }
   } finally {
     if (timeoutMs !== undefined) jest.useRealTimers()
-    for (const helper of helpers) process.kill(helper)
     rmSync(dir, { recursive: true, force: true })
+    for (const helper of helpers) process.kill(helper)
   }
 }
 

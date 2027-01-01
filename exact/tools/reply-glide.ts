@@ -5,7 +5,8 @@ const GLIDE_LIMIT_MS = 10_000
 
 /**
  * Holds the glide that brings an opened reply into view until `listGlides` lets it go. The page starts it about 0.4 s
- * after Reply is pressed, which a busy computer can take longer than to type a reply.
+ * after Reply is pressed, which a busy computer can take longer than to type a reply. The app's own `isListGliding` does
+ * not wait with it, so on a computer that slow it is over before the list moves.
  */
 export const holdReplyGlide = (page: Page): Promise<void> =>
   page.evaluate(typed => {
