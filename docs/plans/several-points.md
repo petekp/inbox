@@ -85,7 +85,7 @@ An open field keeps its words and its caret, and the point being typed in stays 
 
 Every app shows one point at a time. The picture takes all the room it can, and never moves while a comment is typed. The color of its border fills what is left around it. The point's name and words, the strip and the buttons sit under it, each in a place of its own. Longer words scroll there. A thumbnail without a picture reads the first words of the point's name. A point without a picture sets its words large in its place, and one whose picture is missing says so. The next pictures load ahead, and one fades in over the last.
 
-On the iPhone the words and buttons lie over the picture instead, so that it can be as wide as the screen. A dark copy of the picture fills the rest.
+On the iPhone and the web the words and buttons lie over the picture instead, so that it can be as wide as the screen. A dark copy of it fills the rest, and segments along the top replace the strip. In a wide window the words stand beside the picture.
 
 No line repeats what a mark or a button's label shows. The count is only in Send's label.
 
@@ -96,7 +96,7 @@ No line repeats what a mark or a button's label shows. The count is only in Send
 | Claude desktop app | The same page, by clicks. Its keys do nothing there, and Enter in a field reaches Inbox, which saves the comment. | Open picture ↗. The app draws SVG only, and a photo inside an SVG is unchecked. |
 | Codex tab, and Antigravity's app | Covers the tab. | In the page, as data the page holds. Antigravity's app is unchecked, and falls back to Open picture ↗. |
 | omp | Takes the tab's place, by keys. | Open picture ↗. |
-| Web (Exact) | A page over the list, which keeps its place under it. It opens out of the question's row, and Back, the browser's Back, an edge swipe or a drag down closes it. The comment field stays above the keyboard. | From the Mac, through the bridge that serves previews today. |
+| Web (Exact) | The iPhone's row and page. The browser's Back closes it. A mouse works as a finger. The keys are Herdr's. | From the Mac, through the bridge that serves previews today. |
 | iPhone (Exact) | The pictures, edge to edge. The row shows up to three as a stack, which the page opens out of and closes into. A swipe turns the page and a pinch zooms. A tap hides the words and buttons. A double tap is OK. A hold pins a comment. | As on the web, kept at three sizes: a card, the screen, and its own pixels while zoomed. |
 
 A look with no page yet lists the points as lines under the question, with Reply. See `point-lines.ts`.

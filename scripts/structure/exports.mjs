@@ -79,8 +79,20 @@ const ENTRY_POINTS = {
   'omp/src/host.ts': { names: ['default'], why: 'omp loads the built bundle and calls its default export.' },
   'exact/app.ts': { names: ['answer', 'grants'], why: 'Exact loads the client data module.' },
   'exact/modules/web/index.js': {
-    names: ['app', 'appEnded', 'connect', 'element', 'elementEnded', 'later'],
-    why: 'Exact Web loads the page module.',
+    names: [
+      'app',
+      'appEnded',
+      'connect',
+      'element',
+      'elementEnded',
+      'later',
+      'abi',
+      'roster',
+      'create',
+      'setProps',
+      'destroy',
+    ],
+    why: 'Exact Web loads the page module, which also makes the tags its roster names.',
   },
   'exact/tools/client-rules.ts': {
     names: [

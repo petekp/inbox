@@ -58,6 +58,8 @@ final class PictureLeaf: UIView, UIScrollViewDelegate {
     /// The name of the picture that shows now.
     var shownName: String { (showsBefore && point.before != "") || point.picture == "" ? point.before : point.picture }
     var hasPicture: Bool { store.best(shownName) != nil }
+    /// Whether nothing stands where the picture would, so that the words are all there is to see.
+    var isEmpty: Bool { [point.picture, point.before].allSatisfy { $0 == "" || store.isBroken($0) } }
 
     func show(_ point: DeckFacts.Point, showsBefore: Bool) {
         let isTurned = showsBefore != self.showsBefore && self.point.name == point.name

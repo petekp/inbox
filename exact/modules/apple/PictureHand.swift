@@ -296,7 +296,8 @@ extension DeckView: UIGestureRecognizerDelegate {
 
     var isBare: Bool {
         let isZooming = leaf.map { $0.isZoomed || $0.isPinched } ?? false
-        return !facts.isTyping && (isBareByTap || isZooming)
+        let isHidden = isBareByTap && leaf?.isEmpty != true
+        return !facts.isTyping && (isHidden || isZooming)
     }
 
     /// The fade starts on the frame of the first tap, and starts slowly, so that a second tap finds the page as it was.
