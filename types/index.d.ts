@@ -577,7 +577,7 @@ export type LastAction = {
   text: string
   /** The words the person typed, on a reply. Missing on a reply saved before the inbox kept them, which reads without them. */
   reply?: string
-  /** The number its question's title showed at a reply. The row keeps it while it waits for the reply's turn. */
+  /** The number its question's title showed when a reply handed it off. The row keeps it while it waits for the reply's turn. */
   number?: number
   /** The answers a reply to a question's points carried, by point name. Its `reply` then says how many points are answered. */
   points?: Record<string, PointAnswer>

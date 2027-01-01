@@ -289,7 +289,7 @@ function lineOfRow(row: RowView, isAllShown: boolean, now: number): Line {
             label: settledLabel(state),
             labels: settledLabels(state),
             mark: null,
-            markTint: closedMarkTone(state) === 'done' ? 'done' : null,
+            markTint: closedMarkTone(state) === 'done' && !mark.tone ? 'done' : null,
             undo: undo ? undo.press : null,
             undoLabel: state.undoLabel,
             keepsUndoSpace: state.keepsUndoSpace === true,

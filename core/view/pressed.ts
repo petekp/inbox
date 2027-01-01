@@ -283,7 +283,8 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
       ...recorded,
       ...(entry ? { asked: askedOf(entry) } : {}),
       ...(last && setsAge(last) ? { priorAgeAt: last.at } : {}),
-      ...(p.action === 'type' ? { reply: p.text.trim(), ...(number ? { number } : {}) } : {}),
+      ...(p.action === 'type' ? { reply: p.text.trim() } : {}),
+      ...(kind === 'handoff' && number ? { number } : {}),
       ...(replaces.length > 0 ? { replaces } : {}),
     }
   }
