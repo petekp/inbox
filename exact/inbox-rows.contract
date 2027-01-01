@@ -186,7 +186,7 @@ component InboxRows
                 if hasResultBox(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow))
                   column id=`${prefix}-result-${r.id}` position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                     // A result and its button leave as one box: Exact's web runtime measures a leaving view after those before it have gone.
-                    for f in rowResults(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow)) key=f.form
+                    for f in rowResults(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow)) key=(f.row.row.state == "settled" ? "settled" : "line")
                       column -exact-exit-animation=rowExit(reduced)
                         if feedbackLine(f.row, f.points, f.isOpen) != ""
                           row padding-left=24 padding-top=2 min-height=20 box-sizing="content-box" animation=(f.row.row.state == "settled" ? rowSettledEntry(reduced, f.row.phase == "settling") : rowPanelEntry(reduced, f.form == "sending", false)) -exact-exit-animation=rowExit(reduced)
