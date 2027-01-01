@@ -101,6 +101,11 @@ export type ServerDeps = {
    * the PRs when the save shows a PR on the tab that no read has tried, and follows a turn that runs until it ends.
    */
   followSaves?: (heard: (sessionId: string) => void) => void
+  /**
+   * Starts calling `look` on a timer with each chat whose summary says that a turn runs in this Codex. The server then
+   * reads the chat's log, and ends a turn the person stopped, which runs no hook.
+   */
+  followRunning?: (look: (sessionId: string) => void) => void
   /** Starts calling `fn` each `AWAY_CHECK_MS`. Without it, only a save or a view checks whether to tell the person what changed. */
   followClock?: (fn: () => void) => void
   /** The question before the tab installs the inbox's Herdr mod. Without it, the tab never asks. */
@@ -161,6 +166,7 @@ export function makeServer(given: ServerDeps): Server {
     checkDelegatesWhenDue,
     checkAway,
     watchTurnWhenDue,
+    lookAtTurn,
     watchAway,
     served,
     onPress,
@@ -176,6 +182,7 @@ export function makeServer(given: ServerDeps): Server {
     background.track(watchTurnWhenDue(id))
     checkAway(id)
   })
+  deps.followRunning?.(id => background.track(lookAtTurn(id)))
 
   async function callTool(
     name: string,

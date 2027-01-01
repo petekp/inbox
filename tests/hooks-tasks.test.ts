@@ -48,13 +48,13 @@ test('a task handed to Claude folds and leaves the count until Claude’s reply 
   ).toBeDefined()
   await pane.press({ key: 'help-i1-2' })
   await clock.settle()
-  const red = (await pane.find({ type: 'Text', text: /^\s*Could not open load\.md: it no longer exists$/ }))?.props
-    .color
+  const red = (await pane.find({ type: 'Text', text: /^\s*Could not open load\.md: it is not on this computer$/ }))
+    ?.props.color
   expect(red).toBeDefined()
   expect(w.toasts).toEqual([])
   expect(await band.find({ text: /Asks 1/ })).toBeDefined()
   await clock.advance(SETTLED_MS)
-  expect(await pane.find({ text: 'Could not open load.md: it no longer exists' })).toBeDefined()
+  expect(await pane.find({ text: 'Could not open load.md: it is not on this computer' })).toBeDefined()
 
   w.files = ['/tmp/project/.env.local']
   await selectRow(pane, 'i2')
