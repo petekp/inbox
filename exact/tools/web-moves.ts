@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 const KEEPS_LAST = /(\w+)=\{\.\.\.\w+,fill:`both`\}/
 const STAND_IN_SIZE = /(\.box\.animate\((?:(?!\.animate\().)*?height:`\$\{\w+\}px`\}\}\),)(\w+)\)/
 
-export function withHeldStandIns(script: string): string {
+function withHeldStandIns(script: string): string {
   const keepsLast = KEEPS_LAST.exec(script)?.[1]
   if (keepsLast === undefined || !STAND_IN_SIZE.test(script))
     throw new Error('The framework draws a size move another way. Update exact/tools/web-moves.ts, or delete it.')

@@ -8,6 +8,7 @@ await prepareClient()
 const args = process.argv.slice(2)
 if (args[0] === 'web-build') await buildWeb(args)
 else {
-  if (args[0] === 'ios') await keepLeavingDrawings(sdkRoot)
+  const canBuildPhoneApp = args.includes('ios') || args[0] === 'share'
+  if (canBuildPhoneApp) await keepLeavingDrawings(sdkRoot)
   await command([process.execPath, resolve(appRoot, 'exact.mjs'), ...args])
 }

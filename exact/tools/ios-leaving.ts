@@ -3,11 +3,13 @@ import { resolve } from 'node:path'
 
 const KIT = 'host/apple/Sources/ExactKit'
 
+type Edit = { from: string; to: string }
+
 /**
  * A leaving view stays on screen until it has faded, but the framework removes the drawing of each `svg` in it at the
  * start of the fade. These edits keep the drawing until the view itself goes.
  */
-const EDITS: { file: string; from: string; to: string }[] = [
+const EDITS: (Edit & { file: string })[] = [
   {
     file: `${KIT}/IOS/PresenceIOS.swift`,
     from: '            release(member.id) { _ in }\n',
@@ -35,18 +37,23 @@ const EDITS: { file: string; from: string; to: string }[] = [
   },
 ]
 
-export function withEdit(source: string, { file, from, to }: { file: string; from: string; to: string }): string {
+function withEdit(source: string, file: string, { from, to }: Edit): string {
   if (source.includes(to)) return source
   if (source.split(from).length !== 2)
     throw new Error(`The framework changed ${file}. Update exact/tools/ios-leaving.ts, or delete it.`)
   return source.replace(from, () => to)
 }
 
+/** Writes nothing unless every edit fits, since the two files only compile together. */
 export async function keepLeavingDrawings(sdk: string): Promise<void> {
-  for (const edit of EDITS) {
-    const path = resolve(sdk, edit.file)
-    const source = await readFile(path, 'utf8')
-    const edited = withEdit(source, edit)
-    if (edited !== source) await writeFile(path, edited)
-  }
+  const files = await Promise.all(
+    [...new Set(EDITS.map(edit => edit.file))].map(async file => {
+      const path = resolve(sdk, file)
+      const source = await readFile(path, 'utf8')
+      const edits = EDITS.filter(edit => edit.file === file)
+
+      return { path, source, edited: edits.reduce((text, edit) => withEdit(text, file, edit), source) }
+    }),
+  )
+  for (const { path, source, edited } of files) if (edited !== source) await writeFile(path, edited)
 }
