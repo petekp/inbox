@@ -131,7 +131,7 @@ test('a new row’s title keeps its tint in the terminal and on desktop as the r
         expect(row?.text).toContain('Use Node or Python?')
         const drawn = JSON.stringify(row)
 
-        return /"color":"(\w+)"[^[]*"children":\["Use Node or Python\?"\]/.exec(drawn)?.[1] ?? null
+        return /"color":"(\w+)"[^[]*"children":\["(?:1\) )?Use Node or Python\?"\]/.exec(drawn)?.[1] ?? null
       }),
     )
   await pane.press({ key: 'answer-i1-0' })

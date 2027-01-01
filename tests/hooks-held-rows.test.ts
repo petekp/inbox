@@ -1,6 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
 import { BAND, PANE, openTitle, selectRow, replyField, replyKey } from './hooks-helpers'
 
@@ -106,7 +106,7 @@ test('in the terminal, Cancel starts under the first word of a result on its own
   }
   expect(await lineCells()).toBe(0)
   await pane.redraw({ ...PANE.props, bodyColumns: 40 })
-  expect(await lineCells()).toBe('◌ ↳ '.length)
+  expect(await lineCells()).toBe('↳ '.length)
 })
 
 test('a held row and the rows that closed while the tab shows stay in place, and the reply still sends, after more items close than the ledger keeps', async ($, on) => {
@@ -252,9 +252,9 @@ test('a held row’s label that does not fit beside its title takes its own line
   const titleLines = async () =>
     ((await pane.find({ key: 'collapse-i2' }))?.text ?? '').split('\n').map(l => l.replace(/\s+/g, ' ').trim())
 
-  expect(await titleLines()).toEqual(['Name the command now', 'greet?', 'Answered: --shout ·', 'Your draft is kept'])
-  await pane.redraw({ ...PANE.props, bodyColumns: 80 })
-  expect(await titleLines()).toEqual(['Name the command greet? · Answered: --shout · Your draft is kept now'])
+  expect(await titleLines()).toEqual(['2) Name the command now', 'greet?', 'Answered: --shout ·', 'Your draft is kept'])
+  await pane.redraw({ ...PANE.props, bodyColumns: 90 })
+  expect(await titleLines()).toEqual(['2) Name the command greet? · Answered: --shout · Your draft is kept now'])
   await pane.unmount()
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
   await selectRow(desktop, 'i2')
@@ -301,4 +301,132 @@ test('a new ask takes the cursor from a held row, which stays in place saying it
   expect(await pane.find({ key: 'send-i2' })).toBeDefined()
   expect(await pane.find({ key: 'discard-i2' })).toBeDefined()
   expect(w.sent).toEqual([])
+})
+
+test('an answered question keeps its result beside its title or under it at every width while its answer goes out, and in the terminal keeps its number until Undo opens it', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  w.paneState = { isShown: true, isFocused: true }
+  const pane = await $.ui.mount(PANE)
+  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await clock.settle()
+  const widths = Array.from({ length: 50 }, (_, n) => 34 + n)
+  const textAt = {
+    terminal: async (bodyColumns: number) => {
+      await pane.redraw({ ...PANE.props, bodyColumns })
+      return (await pane.find({ key: 'settled-i1' }))?.text ?? ''
+    },
+    desktop: async (bodyColumns: number) => {
+      await desktop.redraw({ ...PANE.props, bodyColumns })
+      return (await desktop.find({ key: 'settled-i1' }))?.text ?? ''
+    },
+  }
+  const isBesideAt = async (look: keyof typeof textAt) => {
+    const places: boolean[] = []
+    for (const width of widths) {
+      const text = await textAt[look](width)
+      expect(text).toMatch(/Sending|Queued/)
+      places.push(/·[\s↳]*(Sending|Queued)/.test(text))
+    }
+
+    return places
+  }
+  const openTitleText = (await pane.find({ key: 'row-i1' }))?.text
+  expect(openTitleText).toContain('1) Use Node or Python?')
+
+  const blankLineAbove = '│\n├─'
+  expect(openTitleText).toContain(blankLineAbove)
+  await pane.press({ key: 'answer-i1-0' })
+  await clock.settle()
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toMatch(/^\S.*1\) Use Node or Python\?/)
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toContain(blankLineAbove)
+  await pane.press({ key: 'undo-i1' })
+  await clock.advance(PRESS_GUARD_MS)
+  expect((await pane.find({ key: 'row-i1' }))?.text).toContain('1) Use Node or Python?')
+
+  w.submitAnswer = 'hold'
+  await pane.press({ key: 'answer-i1-0' })
+  await clock.settle()
+  const sending = [await isBesideAt('terminal'), await isBesideAt('desktop')]
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toContain('Sending')
+  await clock.advance(SETTLED_MS)
+  await clock.advance(QUEUED_AFTER_MS)
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toContain('Queued')
+  expect([await isBesideAt('terminal'), await isBesideAt('desktop')]).toEqual(sending)
+  expect(sending.map(places => [places[0], places.at(-1)])).toEqual([
+    [false, true],
+    [false, true],
+  ])
+})
+
+test('a dismissed question keeps its number in the terminal when a typed message starts a turn before it leaves', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  w.paneState = { isShown: true, isFocused: true }
+  const pane = await $.ui.mount(PANE)
+  await clock.settle()
+
+  await pane.press({ key: 'dismiss-i1' })
+  await clock.settle()
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toContain('1) Use Node or Python?')
+  await $.prompt.submit({ text: 'keep going', wait: false, origin: { kind: 'composer' } })
+  await clock.settle()
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toContain('1) Use Node or Python?')
+})
+
+test('a question the person types a reply to keeps its number in the terminal through the reply’s turn and as it closes', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  const drawnTitle = async () =>
+    (await pane.find({ key: 'settled-i1' }))?.text ?? (await pane.find({ key: 'row-i1' }))?.text ?? 'gone'
+  await selectRow(pane, 'i1')
+  await clock.advance(PRESS_GUARD_MS)
+  await pane.press({ key: 'typekey-i1' })
+  await pane.input({ key: await replyKey(pane, 'i1'), text: 'Deno', kind: 'change' })
+  await pane.press({ key: 'send-i1' })
+  await clock.settle()
+  const titles = [await drawnTitle()]
+  await clock.advance(9000)
+  await $.prompt.submit({ text: w.sent.at(-1) ?? '', wait: false, origin: { kind: 'composer' } })
+  await clock.settle()
+  titles.push(await drawnTitle())
+  await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', reason: 'answered: Deno' } as never)
+  await clock.settle()
+  titles.push(await drawnTitle())
+  for (const title of titles) expect(title).toContain('1) Use Node or Python?')
 })

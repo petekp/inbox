@@ -14,6 +14,8 @@ A press that tells the agent something, such as an answer, sends one message. Tr
 | Not confirmed | `unconfirmed` | `uncertain` | "Not confirmed: Yes" | open | no | yes |
 | Not sent | `failed` | none | "Not sent:" and why | open | no | yes |
 
+A settled row's label changes with the state, and the longest one is several words longer than the shortest. So the terminal, desktop, omp, the Codex tab and Antigravity's pane put the result beside the title only where every label of that row fits there, and under it otherwise. The row then keeps its form until it leaves. `core/view/settled-state.ts:settledLabels` lists the labels. The Codex tab and Antigravity's pane lay them out unseen in `codex/src/tab-settled-line.tsx:SettledLine`. The other looks measure them.
+
 | Move | Function | When |
 | --- | --- | --- |
 | New to Held | `core/view/pressed.ts:pressed` | The person presses an answer, or Try again. The row's press before it is kept as `previous`. |

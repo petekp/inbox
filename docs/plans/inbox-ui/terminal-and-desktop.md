@@ -107,7 +107,7 @@ A desktop row Client reserves a side column for the age at narrow widths too. Th
 | Keys drawer, "1 2 3", "j k", "ctrl+x tab" | Shown | Not drawn | Nothing to press. |
 | Closing the pane | Esc | The app's own ✕ on the pane's title bar | The app draws it, so a [Close] in the pane would be a second close. |
 | Tree lines and dividers | `│ ├─ └─` and a `─` rule between rows | None. Closed rows sit flush, each padded a quarter line above and below. A PR's status block starts at the title's column, so only its check and thread rows are indented. | Desktop text is proportional and its lines differ in height, so stacked glyphs break into bars and a rule sized in columns wraps. A rail drawn as a Box is a full cell wide and makes the separator too heavy. |
-| Title cut | By columns | By a measured characters-per-column estimate, `DESKTOP_CLIP_CHARS_PER_CELL` | A column of `bodyColumns` holds more than one character of desktop text. |
+| Title cut | By columns | In points, from each character's measured width, `desktopTextPt` | A column of `bodyColumns` holds more than one character of desktop text. |
 | Links | `Link` | `Link` for https. A button that runs `open` for local files and folders. | `Link` is live only for https. `$.process` works on desktop. |
 
 **Typing.** The engine types list `Input` for desktop, so `$.ui.resolve(e)` returns it there. The pane drops the Reply field's key when `Input` does not resolve. Typing, Enter and focus need current-build native verification. The person can then type in the composer, and Claude already holds the item through carry text. The inbox cannot prefill the composer, because `$.prompt.fill` does nothing in a headless session.

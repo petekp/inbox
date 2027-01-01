@@ -21,7 +21,7 @@ export function rowClient(elements: Elements, key: string, props: RowProps) {
     Box,
     isNew,
     <elements.Client key={key} module="./row-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => rowTree(props, { Box, Text }, AT_REST, props.fallbackColumns, PANE_PAD_PER_CLIENT_PAD),
+    () => rowTree(props, { Box, Text }, AT_REST, PANE_PAD_PER_CLIENT_PAD),
   )
 }
 

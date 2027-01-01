@@ -23,6 +23,7 @@ import { withOfferCaughtUp, withOfferRead } from './milestone-offer'
 import { plainUpdate } from './plain-rows'
 import { plainText } from './plain-text'
 import { hasUnansweredPoint } from './point-answers'
+import { questionNumbers } from './question-numbers'
 import { changesDialogQuestion, withOptions } from './record-update'
 import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
 import type { Update } from './reply-parse'
@@ -169,6 +170,7 @@ export function applyUpdate(
       .map(c => [c.id, c.outcome]),
   )
   const updated = u.updated.filter(c => !recordedSince.has(c.id))
+  const numbers = questionNumbers(ledger, ledger.turn + 1)
   const closed = [...ledger.closed]
   const items: Item[] = []
   for (const item of ledger.items) {
@@ -182,7 +184,7 @@ export function applyUpdate(
       !isAsking(item) &&
       !repeatsEarlierOutcome(closed, { id: item.id, outcome }) &&
       (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== 'record')
-    if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now))
+    if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now, numbers.get(item.id)))
     else items.push(withUpdate({ ...item, helps }, updated))
   }
   const closedForNew = closed.filter(

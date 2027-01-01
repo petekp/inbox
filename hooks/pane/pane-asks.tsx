@@ -18,16 +18,18 @@ import type { PaneRows } from './pane-rows'
 import { DESKTOP_CELL_PT, ROW_COLUMNS } from './pane-sizes'
 import {
   DOT,
-  openMark,
+  isHandedOffDone,
   replyHint,
   resumeLabel,
   ROW_COPY,
   rowTitle,
+  treeRowMark,
   type RowView,
   waitingCount,
 } from '../../core/view/rows'
 import { type TerminalSpan, terminalTextLines } from './terminal-text'
 import { ago } from '../../core/domain/text'
+import { resultGlyph } from '../../core/view/timing'
 
 export function paneAskRows(
   {
@@ -46,12 +48,16 @@ export function paneAskRows(
   >,
   { rowKeyActions }: Pick<PaneHandlers, 'rowKeyActions'>,
 ) {
-  /** The terminal's mark column: an open row's icon. A row that is not open keeps the column blank, so its title stays put. */
-  const handleOf = (r: RowView): Pick<Row, 'handle' | 'handleTone'> => {
+  /** The terminal's mark column. Desktop draws its own from the row's view. */
+  const handleOf = (r: RowView): Pick<Row, 'handle' | 'handleTone' | 'isMarkDone'> => {
     if (look !== 'terminal') return { handle: '' }
-    const mark = r.state.is === 'open' ? openMark(r) : null
+    const mark = treeRowMark(r)
 
-    return { handle: mark?.text ?? ' ', ...(mark?.tone ? { handleTone: mark.tone } : {}) }
+    return {
+      handle: resultGlyph(mark, now),
+      ...(mark.tone ? { handleTone: mark.tone } : {}),
+      isMarkDone: isHandedOffDone(r),
+    }
   }
   const itemRow = (r: RowView): Row => {
     const asked = r.at === null ? undefined : `${DOT}${ago(now - r.at)}`

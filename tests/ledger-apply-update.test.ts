@@ -1,7 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { latestBatch } from '../core/domain/inbox-text'
+import { latestBatch } from '../core/domain/question-numbers'
 import { EMPTY } from '../core/domain/ledger'
 import { closeItem } from '../core/domain/ledger-close'
 import { addAgentItem, applyExchangeUpdate, applyUpdate } from '../core/domain/ledger-update'
