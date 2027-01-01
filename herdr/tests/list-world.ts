@@ -1,3 +1,5 @@
+import { setSystemTime } from 'bun:test'
+
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
@@ -42,6 +44,7 @@ export const stopped = (): Session => ({
 })
 
 export async function world(isGroup: boolean) {
+  setSystemTime(NOW)
   const files = new Map<string, string>()
   const publish = (id: string, session: Session, changes = {}) =>
     files.set(
@@ -115,7 +118,16 @@ export async function world(isGroup: boolean) {
 
   const scope = isGroup ? groupScope(LEAD) : ({ kind: 'all' } as const)
   const list = isGroup ? controller.runBy(LEAD) : controller.all
-  const at = { now: NOW, followedKey: null as string | null, tab: 'needsYou' as ShownTab }
+  const at = {
+    get now() {
+      return Date.now()
+    },
+    set now(ms: number) {
+      setSystemTime(ms)
+    },
+    followedKey: null as string | null,
+    tab: 'needsYou' as ShownTab,
+  }
   const tabRows = () => ({
     tab: at.tab,
     hasOwnRow: false,

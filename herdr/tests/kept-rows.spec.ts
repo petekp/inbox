@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
@@ -11,6 +11,8 @@ import { AGENT, NOW } from './fixtures'
 import { groupScope } from './list-on'
 import { HALTED, LEAD, shownBy, stopped, world, WORKER, type World } from './list-world'
 import { opts } from './queue-fixtures'
+
+afterEach(() => setSystemTime())
 
 const ROW = `scoped:${WORKER}/d12`
 
