@@ -148,7 +148,7 @@ export function buildForma(): string {
   ].join('\n')
 }
 
-const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
+const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText'] as const)
   .filter(part => !isSteppedIn(part, 'answers'))
   .map(part => `part == "${part}"`)
   .join(' or ')
@@ -216,6 +216,7 @@ export async function prepareClient(): Promise<void> {
     `fn titleLowerEntry(still: bool, opening: bool, fromWhole: bool, waits: bool): string = opening and fromWhole and not still ? "panelEnter ${titleChange(true).lower.ms}ms ease-out both" : rowPanelEntry(still, opening, waits)`,
     // The line under a closing title waits for the open form to leave, when that form showed.
     `fn closedLineEntry(still: bool, closing: bool, waits: bool): string = still or not closing ? "none" : waits ? rowSettledEntry(still, true) : "panelEnter ${ENTER_FADE_MS}ms ease-out both"`,
+    `fn keptLineChange(closing: bool, shows: bool): string = not closing ? "none" : shows ? "closedTitleShow ${2 * LEAVE_FADE_MS}ms step-end both" : "closedTitleHide ${2 * LEAVE_FADE_MS}ms step-end both"`,
     // An animation keeps its delay when the button is drawn anew. A transition would dim it at once.
     `fn heldDim(held: bool): string = held ? "heldFade ${ENTER_FADE_MS}ms ease-out 1000ms both" : "none"`,
     `fn heldStrength(held: bool): number = held ? ${HELD_STRENGTH} : 1`,

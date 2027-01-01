@@ -59,7 +59,7 @@ component AskComments
               column flex=1 min-width=0 gap=0 position="relative"
                 column color="ink.primary"
                   ClampedInlineText(parts=plainText("title", v.row.title), maxLines=(opened.includes(v.row.id) ? 0 : 2), bold=opened.includes(v.row.id))
-                ClosedLine(title=plainText("title", v.row.title), line=plainText("detail", v.row.detail), color="ink.age", isOpen=opened.includes(v.row.id), isMoving=false, inset=0, entry="none", reduced=reduced)
+                ClosedLine(title=plainText("title", v.row.title), line=plainText("detail", v.row.detail), color="ink.age", isOpen=opened.includes(v.row.id), isMoving=false, inset=0, entry="none", exit=rowExit(reduced))
               RowAge(age=v.row.age, isKept=false, gap=8, entry="none", reduced=reduced)
           if opened.includes(v.row.id)
             column gap=6 padding-left=24 animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced)
