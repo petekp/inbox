@@ -19,6 +19,8 @@ export const INBOX_MODEL = 'claude-sonnet-5-5'
 export const INBOX_THOUGHT_LEVEL = 'low'
 
 const EXIT_GRACE_MS = 1500
+/** How long a process that exited may leave its output open, as when a helper it started still holds it. */
+const OUTPUT_GRACE_MS = 500
 const STDERR_KEPT = 2000
 
 /** ACP's error code for a call that needs a sign-in. */
@@ -210,14 +212,18 @@ async function inAcpSession<T>(
       child.on('error', (err: { code?: string }) =>
         resolve({ kind: 'ended', code: UNSTARTABLE_CODE, signal: null, errorCode: err.code ?? null }),
       )
-      child.on('close', (code, signal) =>
-        resolve({
-          kind: 'ended',
-          code: isTimedOut ? TIMED_OUT_CODE : (code ?? UNSTARTABLE_CODE),
-          signal,
-          errorCode: null,
-        }),
-      )
+      child.on('exit', (code, signal) => {
+        clearTimeout(timer)
+        const exitCode = isTimedOut ? TIMED_OUT_CODE : (code ?? UNSTARTABLE_CODE)
+        const closeOutput = setTimeout(() => {
+          child.stdout.destroy()
+          child.stderr.destroy()
+        }, OUTPUT_GRACE_MS)
+        child.on('close', () => {
+          clearTimeout(closeOutput)
+          resolve({ kind: 'ended', code: exitCode, signal, errorCode: null })
+        })
+      })
     })
     let forceKill: ReturnType<typeof setTimeout> | undefined
     const killHard = () => {
