@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T11:39:23.888Z. 1464490 characters follow.
+// Built at 2027-01-01T12:00:05.601Z. 1466504 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2301,7 +2301,34 @@ onto in on of for with it use`.split(/\s+/));
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
 var pointAsSeen = ({ text, preview }) => ({ text, ...preview ? { preview } : {} });
-var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore;
+function shownSpot(point, { on, spot }) {
+  if (!spot || isSameOn(on, point))
+    return spot ?? null;
+  const picture = spot.picture ?? (spot.isOnBefore ? undefined : on.preview);
+  return picture ? { ...spot, isOnBefore: true, picture } : null;
+}
+function beforeOf(point, answers, field) {
+  const answer = pointStates([point], answers)[0]?.answer ?? null;
+  const about = field ?? answer;
+  const outdated = [field, answer].find((a) => a && !isSameOn(a.on, point))?.on ?? null;
+  const pinned = about && shownSpot(point, about);
+  if (pinned?.isOnBefore && pinned.picture) {
+    const { picture } = pinned;
+    const seen = [outdated, point.answer?.on].find((on) => on?.preview === picture);
+    return { text: seen?.text ?? point.text, preview: picture };
+  }
+  const { text, beforePreview } = point;
+  return outdated ?? (beforePreview && isPicture(beforePreview) ? { text, preview: beforePreview } : null);
+}
+function pinnedAt(point, before, { x, y, isOnBefore }) {
+  const picture = isOnBefore ? before?.preview : point.preview;
+  return { x, y, ...isOnBefore ? { isOnBefore } : {}, ...picture ? { picture } : {} };
+}
+function spotWords({ x, y, isOnBefore }) {
+  const percent = (share) => `${Math.round(share * 100)}%`;
+  return `${percent(x)} from the left and ${percent(y)} from the top of its ${isOnBefore ? "earlier " : ""}picture`;
+}
+var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore && a?.picture === b?.picture;
 var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on) && isSameSpot(a.spot, b.spot);
 var asGiven = ({ comment, on, spot }) => ({ comment, on, ...spot ? { spot } : {} });
 var isBlank = ({ comment }) => comment?.trim() === "";
@@ -2320,11 +2347,12 @@ var withoutBlanks = (answers) => Object.fromEntries(Object.entries(answers).flat
 }));
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isShare = (v) => typeof v === "number" && v >= 0 && v <= 1;
-var isPointSpot = (s) => isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true);
+var isPointSpot = (s) => isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true) && (s.picture === undefined || typeof s.picture === "string");
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string") && (a.spot === undefined || isPointSpot(a.spot));
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === undefined || isPointAnswer(a.replaced));
 var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
-var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spot ?? null]).sort(([a], [b]) => a < b ? -1 : 1));
+var spotInOrder = (spot) => spot ? [spot.x, spot.y, spot.isOnBefore ?? null, spot.picture ?? null] : null;
+var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spotInOrder(spot)]).sort(([a], [b]) => a < b ? -1 : 1));
 var isSameAnswers = (a, b) => inOrder(a) === inOrder(b);
 function withRestOk(points, answers) {
   const rest = pointStates(points, givenAnswers(answers)).filter((s) => s.answer === null);
@@ -3355,6 +3383,13 @@ My question about it: ${answer}`;
 }
 var steppedIn = (text) => text.trim().replace(/\n/g, `
   `);
+function placeOf({ answer, point, isCurrent }) {
+  if (!answer?.spot)
+    return "";
+  const before = isCurrent ? point.beforePreview : undefined;
+  const picture = answer.spot.picture ?? (answer.spot.isOnBefore ? before : answer.on.preview);
+  return `, about the place ${spotWords(answer.spot)}${picture ? ` (${picture})` : ""}`;
+}
 function pointLines(item, answers) {
   const points = item.points ?? [];
   const states = pointStates(points, answers);
@@ -3366,7 +3401,9 @@ function pointLines(item, answers) {
   const outdated = states.filter((s) => s.answer?.comment === null && !s.isCurrent).map((s) => String(s.number));
   return [
     ...oks.length > 0 ? [`OK: ${oks.map(label).join(", ")}.`] : [],
-    ...states.flatMap((s) => s.isNew && s.answer && s.answer.comment !== null ? [`Comment on ${label(s)}${s.isCurrent ? "" : ", from before you changed it"}: ${steppedIn(s.answer.comment)}`] : []),
+    ...states.flatMap((s) => s.isNew && s.answer && s.answer.comment !== null ? [
+      `Comment on ${label(s)}${s.isCurrent ? "" : ", from before you changed it"}${placeOf(s)}: ${steppedIn(s.answer.comment)}`
+    ] : []),
     ...removedComments(points, answers).map((r) => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),
     ...open.length > 0 ? [
       `Not answered: ${open.map(label).join(", ")}.${outdated.length > 0 ? ` You changed ${fieldList(outdated)} after my OK.` : ""}`
@@ -13014,13 +13051,20 @@ function movedTo(page, point, spot) {
   const key = answerKey(answers, point.name) ?? point.name;
   const given = answers[key] ?? point.answer;
   const isTyped = field !== null && sameText(field.name, point.name);
-  const isComment = given !== undefined && given.comment !== null;
-  const { on, comment = null } = given ?? {};
+  const comment = given?.comment ?? null;
+  const before = beforeOf(point, givenAnswers(answers), isTyped ? field : null);
+  const pinned = { on: pointAsSeen(point), spot: pinnedAt(point, before, spot) };
   return {
     ...page,
-    field: isTyped ? { ...field, ...spot ? { spot } : {} } : field,
-    answers: isComment && on && spot ? { ...answers, [key]: { ...answers[key], comment, on, spot } } : answers
+    field: isTyped ? { ...field, ...pinned } : field,
+    answers: comment === null ? answers : { ...answers, [key]: { ...answers[key], comment, ...pinned } }
   };
+}
+function spotKept(point, had, isBefore) {
+  const isInView = !point || isAnswerCurrent(point, had) || isBefore;
+  if (!isInView)
+    return;
+  return point ? shownSpot(point, had) ?? undefined : had.spot;
 }
 var showing = ({ answers }, name) => ({
   at: name,
@@ -13054,10 +13098,9 @@ function pointsAfter(page, item, e) {
       const point = pointCalled(e.name);
       const key = answerKey(shown.answers, e.name);
       const given = key === undefined ? undefined : shown.answers[key];
-      const on = point ? pointAsSeen(point) : given?.on;
       const had = given ?? point?.answer;
-      const isPlaceKept = !point || !had || isAnswerCurrent(point, had);
-      const spot = e.spot ?? (isPlaceKept ? had?.spot : undefined);
+      const on = point ? pointAsSeen(point) : had?.on;
+      const spot = had && spotKept(point, had, page.isBefore);
       const field = on ? { name: point?.name ?? e.name, on, ...spot ? { spot } : {} } : null;
       const opened = { ...shown, isBefore: page.isBefore, field };
       return point && e.spot ? movedTo(opened, point, e.spot) : opened;
@@ -14874,27 +14917,25 @@ function markOf(s, isOutdated) {
     return isOutdated ? "changed" : null;
   return isOk(s) ? "ok" : "comment";
 }
-function pointView(s, field, row, look) {
-  const { name, text, preview, noPicture, beforePreview } = s.point;
+function pointView(s, field, before, row, look) {
+  const { name, text, preview, noPicture } = s.point;
   const { answer } = s;
   const comment = answer?.comment ?? null;
   const isOutdated = answer !== null && !s.isCurrent;
   const open = wordsIn(field, name);
-  const spot = open === null ? comment !== null && s.isCurrent && answer?.spot : fieldOf(field, name)?.spot;
-  const earlier = pictureIn(beforePreview);
-  const agentsBefore = earlier === null ? null : { text, picture: earlier };
+  const pinned = fieldOf(field, name) ?? answer;
   return {
     name,
     number: s.number,
     text,
     picture: pictureIn(preview),
-    before: isOutdated ? asWas(answer.on) : agentsBefore,
+    before: before && asWas(before),
     open: openButton(row, s.point, look),
     noPicture: noPicture ? `No picture: ${noPicture}` : null,
     mark: markOf(s, isOutdated),
     isSent: answer !== null && !s.isNew,
     comment,
-    spot: spot || null,
+    spot: pinned && shownSpot(s.point, pinned),
     field: open,
     hint: `Comment on point ${s.number}`,
     change: isOutdated ? comment === null ? "Changed after your OK" : "Changed after your comment" : null,
@@ -14954,11 +14995,12 @@ function failedSendText(ui, row, look) {
   return unsent && feedbackText(unsent, look);
 }
 function openField2(ui, views, unsent) {
-  const { name, spot = null } = ui.pointsPage?.field ?? {};
-  if (name === undefined)
+  const open = ui.pointsPage?.field;
+  if (!open)
     return null;
+  const { name } = open;
   const typed = Object.entries(unsent).find(([n]) => sameText(n, name))?.[1].comment;
-  return { name, words: typed ?? views.find((v) => sameText(v.name, name))?.comment ?? "", spot };
+  return { ...open, words: typed ?? views.find((v) => sameText(v.name, name))?.comment ?? "" };
 }
 function pointsPage(ui, view, look) {
   const row = allRows(view).find((r) => r.id === ui.pointsPage?.id);
@@ -14973,7 +15015,11 @@ function pointsPage(ui, view, look) {
   const removed = removedComments(points, unsent).filter((r) => r.comment.trim() !== "" || wordsIn(field, r.name) !== null);
   const hasRest = states.some((s) => s.answer === null);
   const isAllAnsweredByRest = hasRest && states.every((s) => s.answer === null || s.isAnswered);
-  const views = [...states.map((s) => pointView(s, field, row, look)), ...removed.map((r) => removedView(r, field))];
+  const before = (s) => beforeOf(s.point, answers, fieldOf(field, s.point.name));
+  const views = [
+    ...states.map((s) => pointView(s, field, before(s), row, look)),
+    ...removed.map((r) => removedView(r, field))
+  ];
   const shownName = ui.pointsPage?.at ?? states.find((s) => !s.isAnswered)?.point.name ?? "";
   const at = Math.max(0, views.findIndex((v) => sameText(v.name, shownName)));
   return {
