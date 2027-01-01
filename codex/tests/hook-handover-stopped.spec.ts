@@ -104,8 +104,8 @@ test('a turn stopped in the app ends in its summary within a minute with its tab
   const summary = async () => JSON.parse(await readFile(summaryPath('s1'), 'utf8')) as SessionSummary
   const lookAgain = async () => {
     t.pass(RUNNING_LOOK_MS)
-    tick()
-    await sleep(200)
+    await tick()
+    await t.settled()
   }
   await t.start('Build it')
   await onWrite?.(await t.state())

@@ -36,7 +36,7 @@ export function followRunningChats(
       if (!isStopped && summary && isRunningHere(summary)) look(summary.sessionId)
     }
   }
-  const stop = every(RUNNING_LOOK_MS, () => void check())
+  const stop = every(RUNNING_LOOK_MS, check)
 
   return () => {
     isStopped = true
