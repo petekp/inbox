@@ -1,5 +1,5 @@
 import { FINDING_GROUPS } from '../../core/view/help'
-import { shortAgo, type RowView } from '../../core/view/rows'
+import { shortAgo, type ActionIcon, type RowView } from '../../core/view/rows'
 import { scopedWithGoThere } from '../../core/view/go-there'
 import { fromLineRoom, NO_LINE_ROOM, type FromLineRoom } from '../../core/view/from-line-room'
 import { fromParts, rowFrom } from '../../core/view/scoped-from'
@@ -103,10 +103,11 @@ export function ancestorRailsOf(ancestors: readonly boolean[]): string {
   return `rails:,${depths.join(',')},`
 }
 
-/** A row on its own session's page: the row as planned there, its steps' buttons by `actionId`, and the file it names. */
+/** A row on its own session's page: the row as planned there, its steps' buttons by `actionId`, its Try again, and the file it names. */
 export type OwnRow = Pick<ScopedRow, 'fileLabel' | 'fileName'> & {
   row: RowView | null
   steps: ReadonlyMap<string, ScopedButton>
+  retry: { press: RowPress | PrPress; button: ScopedButton } | null
   points: OwnPoints | null
 }
 
@@ -116,6 +117,8 @@ type OwnPage = {
   allowed: ReadonlyMap<string, AllowedAction>
 }
 
+const RETRY_ICON: ActionIcon = 'retry'
+
 export function ownRowsOf({ snapshot, view, allowed }: OwnPage): Map<string, OwnRow> {
   return new Map(
     [...snapshot.asks, ...snapshot.findings].map(({ id, allActions, fileLabel, fileName }) => {
@@ -124,8 +127,11 @@ export function ownRowsOf({ snapshot, view, allowed }: OwnPage): Map<string, Own
         const isStep = press?.action === 'step' || press?.action === 'previews'
         return isStep ? [[actionId(press), button] as const] : []
       })
+      const button = allActions.find(({ icon }) => icon === RETRY_ICON)
+      const press = button && allowed.get(button.key)?.press
+      const retry = button && press ? { press, button } : null
       const points = ownPointsOf(snapshot.points, id)
-      return [id, { fileLabel, fileName, row: ownRowOf(view, id), steps: new Map(steps), points }]
+      return [id, { fileLabel, fileName, row: ownRowOf(view, id), steps: new Map(steps), retry, points }]
     }),
   )
 }
@@ -155,7 +161,9 @@ export function makeScopedButton(o: {
   icon?: string
   out?: boolean
 }): ScopedButton {
-  const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, o.press, o.version, o.expectedDigest ?? null])
+  // Try again sends the press of another button of its row, and a client tells the two apart by their keys.
+  const slot = o.icon === RETRY_ICON ? [RETRY_ICON] : []
+  const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, o.press, o.version, o.expectedDigest ?? null, ...slot])
   const blockedReadOnly = Boolean(o.readOnly) && o.command !== 'local'
   const disabled = Boolean(o.disabled || o.out) || blockedReadOnly
   if (!disabled) {
@@ -282,12 +290,17 @@ export function askRowToInboxRow(
     opts?.points?.sessions.push(...points.sessions)
     opts?.points?.rows.push(...points.rows)
   }
-  const planned = scopedWithGoThere(scopedAskButtons(row, false, true, opts?.own?.row, points !== null), named)
+  const retry = opts?.own?.retry ?? null
+  const planned = scopedWithGoThere(
+    scopedAskButtons(row, false, true, opts?.own?.row, points !== null, retry?.press),
+    named,
+  )
   const buttons = planned.map(planned => {
     if (planned.is === 'go-to-ask' && opts?.sessions) return goThereButton(planned, opts.sessions.idOf)
     if (planned.is === 'answer-points') return answerPointsButton(drawnRow, planned.emphasis)
     const press = planned.is === 'press' ? planned.press : { action: 'type' as const, id: ask.id, text: '' }
-    const step = opts?.own?.steps.get(actionId(press))
+    const isRetry = planned.is === 'press' && planned.icon === RETRY_ICON
+    const step = isRetry ? retry?.button : opts?.own?.steps.get(actionId(press))
     const opensPr = press.action === 'pr-open'
     const isRefused = isDismissRefused(press)
     if (step?.command === 'local' && !isPrPress(press))
@@ -389,8 +402,10 @@ export function findingRowToInboxRow(
   const version = scopedVersion(['finding', scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
   const isRemote = f.host !== '' && f.host !== 'local'
   const drawnRow = `scoped:${f.key}`
-  const planned = scopedFindingButtons(f).map(planned =>
-    makeScopedButton({
+  const retry = opts?.own?.retry ?? null
+  const planned = scopedFindingButtons(f, retry?.press).map(planned => {
+    const own = planned.is === 'press' && planned.icon === RETRY_ICON ? retry?.button : undefined
+    return makeScopedButton({
       drawnRow,
       scopeId,
       sessionKey: f.sessionKey,
@@ -406,11 +421,14 @@ export function findingRowToInboxRow(
       command: planned.is === 'reply' ? 'reply' : 'press',
       hotkey: planned.hotkey ?? '',
       out: planned.is === 'press' && planned.pending,
+      icon: own?.icon,
+      disabled: own?.disabled,
+      reason: own?.reason || undefined,
       isRemote,
       readOnly,
       actions,
-    }),
-  )
+    })
+  })
   const target = {
     scopeId,
     sessionKey: f.sessionKey,

@@ -1,0 +1,83 @@
+import { expect, test } from 'bun:test'
+import { sessionKeyOf } from '../../core/domain/session-tree'
+import { remoteRowDigest } from '../../core/remote/remote-commands'
+import { sessionSummaryOf } from '../../core/remote/summary'
+import { ROW_COPY } from '../../core/view/rows'
+import { sessionView } from '../../core/view/session-view'
+import type { LastAction, Session } from '../../types'
+import { NO_POINTS } from '../bridge/points-view'
+import { projectRowGroups, type AllowedAction } from '../bridge/row-view'
+import { ownRowsOf } from '../bridge/scoped-actions'
+import { resolveScopedAction, registerScopedActions } from '../bridge/scoped-targets'
+import { projectScopedSnapshot } from '../bridge/scoped-view'
+import { isSnapshot } from '../client-view'
+import { fixtureSession } from '../tools/fixture-state'
+import { SCOPE_ALL_ID } from '../view-limits'
+
+const KEY = sessionKeyOf('herdr', 'local', 's1')
+const binding = { source: 'demo' as const, socket: '/core.sock', appHome: '/app', session: 's1', terminal: 't1' }
+const now = Date.now()
+
+async function onEveryProject(s: Session, id: string, last: LastAction, isReadOnly = false) {
+  const session = { ...s, lastActions: { [id]: last } }
+  const view = sessionView(session, now, 1000)
+  const allowed = new Map<string, AllowedAction>()
+  const { askGroups, findingGroups } = projectRowGroups(
+    binding,
+    view,
+    new Map([[id, await remoteRowDigest(session, id)]]),
+    allowed,
+  )
+  const asks = askGroups.flatMap(g => g.rows)
+  const findings = findingGroups.flatMap(g => g.rows)
+  const own = ownRowsOf({ snapshot: { asks, findings, points: NO_POINTS }, view, allowed })
+  const summary = sessionSummaryOf({
+    ...{ sessionKey: KEY, sessionId: 's1', provider: 'herdr', client: 'claude-code', host: 'local', name: 'Builds' },
+    ...{ project: '/repo', agent: 'Claude', writtenAt: now, session, view },
+    remoteActions: ['answer', 'address', 'discuss', 'explain', 'dismiss', 'type'],
+  })
+  const { view: page, actions } = projectScopedSnapshot({
+    ...{ scopeId: SCOPE_ALL_ID, summaries: [summary], now, isReadOnlySession: () => isReadOnly },
+    ownRowOf: (_, row) => own.get(row),
+  })
+  registerScopedActions(actions)
+  if (!isSnapshot(page)) throw new Error('expected a page')
+  const row = [...page.asks, ...page.findings].find(r => r.id.endsWith(id))
+  if (!row) throw new Error('The page does not list ' + id)
+
+  return { row, buttons: row.shownActions, keys: new Set(row.shownActions.map(b => b.key)) }
+}
+
+const failed = { state: 'failed', reason: 'the chat is closed' } as const
+
+test('a question whose answer was not sent offers Try again after its answers, and it sends the same answer', async () => {
+  const s = fixtureSession(now)
+  const question = s.ledger.items.find(i => i.kind === 'question' && i.options.length > 1)
+  const option = question?.options[1]
+  if (!question || option === undefined) throw new Error('The fixture has no question with answers')
+  const last: LastAction = { kind: 'handoff', action: 'answer', text: option, at: now, delivery: failed }
+  const { row, buttons, keys } = await onEveryProject(s, question.id, last)
+  const retry = buttons[row.options.length]
+
+  expect(row.feedback).toStartWith('Not sent')
+  expect(retry).toMatchObject({ label: ROW_COPY.retry, icon: 'retry', disabled: false })
+  expect(keys.size).toBe(buttons.length)
+  expect(resolveScopedAction(retry?.key ?? '', SCOPE_ALL_ID)?.press).toEqual({
+    ...{ action: 'answer', id: question.id, option },
+  })
+  const readOnly = await onEveryProject(s, question.id, last, true)
+  expect(readOnly.buttons[row.options.length]).toMatchObject({ label: ROW_COPY.retry, disabled: true })
+})
+
+test('a finding whose Fix was not sent offers Try again first', async () => {
+  const s = fixtureSession(now)
+  const [finding] = s.ledger.findings
+  if (!finding) throw new Error('The fixture has no finding')
+  const { id } = finding
+  const last: LastAction = { kind: 'handoff', action: 'address', text: 'Fix', at: now, delivery: failed }
+  const { buttons, keys } = await onEveryProject(s, id, last)
+
+  expect(buttons[0]).toMatchObject({ label: ROW_COPY.retry, disabled: false })
+  expect(keys.size).toBe(buttons.length)
+  expect(resolveScopedAction(buttons[0]?.key ?? '', SCOPE_ALL_ID)?.press).toEqual({ action: 'address', id })
+})

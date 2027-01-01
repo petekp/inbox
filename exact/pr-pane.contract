@@ -107,7 +107,7 @@ component PrPane
               text `${v.row.number} ` font-weight=400 color="ink.muted"
               text v.row.title font-weight=600 color="ink.primary"
           else
-            text v.row.title font-weight=(v.row.kind == "heading" or v.row.kind == "group" ? 600 : 400) color=(v.row.failed ? "tone.error" : v.row.kind == "group" or v.row.kind == "heading" ? "ink.primary" : "ink.muted")
+            text v.row.title font-weight=(v.row.kind == "heading" or v.row.kind == "group" ? 600 : 400) color=(v.row.failed and v.row.feedback == "" ? "tone.error" : v.row.kind == "group" or v.row.kind == "heading" ? "ink.primary" : "ink.muted")
           if v.row.detail != "" and not isPrRow(v.row)
             if v.row.kind == "block" and v.row.unlisted != ""
               text
