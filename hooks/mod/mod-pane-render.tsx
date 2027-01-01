@@ -383,8 +383,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       scroll,
       now: at,
     })
-    const hasChoices = [...tops.keys()].some(isChoiceId)
-    if (hasChoices) tellChoicesInView(m, e.surface, inView)
+
+    return inView.filter(isChoiceId)
   }
   const tabView = isHelpShown
     ? helpView()
@@ -467,7 +467,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   )
   endClientDrawing()
   const place = (scroll: SiteScroll, at: number) => {
-    if (isStatusShown && !isHelpShown && !isDemo) noteStatus(scroll, at)
+    const isStatusDrawn = isStatusShown && !isHelpShown && !isDemo
+    tellChoicesInView(m, e.surface, isStatusDrawn ? noteStatus(scroll, at) : [])
     if (hasRail) followRailOffset(m)
     const placedTree = tree(scroll)
     if (look === 'desktop') restoreDesktopFocus(m, placedTree)

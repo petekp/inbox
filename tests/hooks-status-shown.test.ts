@@ -173,6 +173,7 @@ for (const surface of ['terminal', 'desktop'] as const)
 type Surface = 'terminal' | 'desktop'
 
 const MOST_WRITES = 200
+const MOST_UI_READS = 500
 const MINUTE_MS = 60_000
 
 const openLists = async (
@@ -186,6 +187,20 @@ const openLists = async (
   w.paneState = { isShown: true, isFocused: true }
   let seen: unknown = null
   let writes = 0
+  let uiReads = 0
+  let isEmptied = false
+  on('state.get', { plugin: 'inbox', key: 'ui' } as const, (_$, e, next) => {
+    uiReads += 1
+    return uiReads > MOST_UI_READS ? new Promise<never>(() => undefined) : next(e)
+  })
+  on('state.get', { plugin: 'inbox', key: 'session' } as const, async (_$, e, next) => {
+    const read = await next(e)
+    const saved = read.value?.value as { ledger: { overview: SessionStatus } } | undefined
+    if (!isEmptied || !read.value || !saved) return read
+    const overview = { ...saved.ledger.overview, decided: [] }
+
+    return { value: { ...read.value, value: { ...saved, ledger: { ...saved.ledger, overview } } } }
+  })
   on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
     seen = (e.value as { ledger: { overview: unknown } }).ledger.overview
     return next(e)
@@ -221,9 +236,29 @@ const openLists = async (
   else await pane.press({ key: line })
   await clock.settle()
 
+  const showTab = (tab: 'needsYou' | 'overview' | 'help') => {
+    if (surface === 'desktop') return pane.post({ tab }, { in: 'tabs' })
+    return pane.press({ key: tab === 'help' ? 'tab-help-above' : `tab-key-${tab}` })
+  }
+
   return {
     panes: mounted,
     writes: () => writes,
+    uiReads: () => uiReads,
+    shut: async () => {
+      if (surface === 'desktop') await pane.post({ isUnfolded: false }, { in: line })
+      else await pane.press({ key: line })
+      await clock.settle()
+    },
+    show: async (tab: 'needsYou' | 'overview' | 'help') => {
+      await showTab(tab)
+      await clock.settle()
+    },
+    empty: async () => {
+      isEmptied = true
+      await clock.advance(LOOK_MIN_MS)
+      await clock.settle()
+    },
     settle: () => clock.settle(),
     addWithSlowSave: async (what: string) => {
       let release = () => {}
@@ -320,3 +355,32 @@ test('a pane whose app left the session no longer holds its choices in view', as
   expect(read).toContain(`Choice ${DECIDED_KEPT} stays`)
   expect(read).not.toContain('Choice 1 stays')
 })
+
+type OpenLists = Awaited<ReturnType<typeof openLists>>
+
+const LIST_LEFT: readonly [string, (lists: OpenLists) => Promise<void>][] = [
+  ['the list is shut', lists => lists.shut()],
+  ['the list empties', lists => lists.empty()],
+  ['another tab is shown', lists => lists.show('needsYou')],
+  ['help is shown', lists => lists.show('help')],
+]
+
+for (const surface of ['terminal', 'desktop'] as const)
+  for (const [when, leave] of LIST_LEFT) {
+    test(`the ${surface} pane stops sending events once ${when}`, async ($, on) => {
+      const lists = await openLists($, on, [{ surface, bodyRows: 400 }])
+      await leave(lists)
+      expect(lists.uiReads()).toBeLessThan(MOST_UI_READS)
+    })
+
+    test(`the ${surface} pane beside a hidden one stops sending events once ${when}`, async ($, on) => {
+      const other = surface === 'terminal' ? 'desktop' : 'terminal'
+      const lists = await openLists($, on, [
+        { surface, bodyRows: 400 },
+        { surface: other, bodyRows: 400 },
+      ])
+      await lists.panes[1]?.unmount()
+      await leave(lists)
+      expect(lists.uiReads()).toBeLessThan(MOST_UI_READS)
+    })
+  }

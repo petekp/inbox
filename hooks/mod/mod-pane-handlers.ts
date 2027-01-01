@@ -186,6 +186,8 @@ export function noteStatusTop(p: {
  * undo what another told.
  */
 export function tellChoicesInView(m: Mod, surface: RenderSurface, inView: readonly string[]) {
+  const hadNone = (paneState.choicesInView.get(surface) ?? []).length === 0
+  if (hadNone && inView.length === 0) return
   paneState.choicesInView.set(surface, inView)
   later(m, 0, async () => {
     const events = untoldInView(await readUi(m))
