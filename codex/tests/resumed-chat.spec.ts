@@ -153,6 +153,23 @@ test('only a resume command names the chat it opens', () => {
     assert.equal(resumedChatOf(command), null, command)
 })
 
+test('options that take no word, one or several are skipped as Codex reads them', () => {
+  for (const options of [
+    '--yolo',
+    '-mgpt-5',
+    '-sread-only --yolo',
+    '-ia.png',
+    '--image=a.png',
+    '-i a.png b.png --search',
+  ]) {
+    assert.equal(resumedChatOf(`codex ${options} resume ${options} ${CHAT}`), CHAT, options)
+    assert.equal(isExecResume(`codex ${options} exec resume ${CHAT}`), true, options)
+  }
+  assert.equal(resumedChatOf(`codex -i a.png resume ${CHAT}`), null)
+  assert.equal(resumedChatOf(`codex resume -i a.png ${CHAT}`), null)
+  assert.equal(isExecResume(`codex --image a.png exec resume ${CHAT}`), false)
+})
+
 test('a resume with no person in it is told from an interactive one', () => {
   assert.equal(isExecResume(`/opt/bin/codex exec --json resume ${CHAT} go on`), true)
   assert.equal(isExecResume(`codex -m some-model e resume --last`), true)

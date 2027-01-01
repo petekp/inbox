@@ -13,18 +13,30 @@ const VALUE_OPTIONS = new Set(
 )
 
 const FLAGS = new Set(
-  '--strict-config --cloud --oss --approve-for-me --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust --worktree --search --no-alt-screen --no-daemon --all --include-non-interactive'.split(
+  '--strict-config --cloud --oss --approve-for-me --dangerously-bypass-approvals-and-sandbox --yolo --dangerously-bypass-hook-trust --worktree --search --no-alt-screen --no-daemon --all --include-non-interactive'.split(
     ' ',
   ),
 )
+
+/** They take every word up to the next option, so `codex -i a.png resume` opens a new chat with two images. */
+const IMAGE_OPTIONS = new Set(['-i', '--image'])
+
+/** An option with its value in the same word, such as `-mgpt-5` or `--model=gpt-5`. */
+function isJoined(word: string): boolean {
+  const name = word.startsWith('--') ? word.split('=', 1).join('') : word.slice(0, 2)
+
+  return word.length > name.length && (VALUE_OPTIONS.has(name) || IMAGE_OPTIONS.has(name))
+}
 
 /** The words from the first one that is no option, or null when an option before it is unknown. */
 function afterOptions(words: string[]): string[] | null {
   let at = 0
   for (let word = words[at]; word?.startsWith('-'); word = words[at]) {
-    const [name = ''] = word.split('=')
     if (VALUE_OPTIONS.has(word)) at += 2
-    else if (FLAGS.has(word) || (word.includes('=') && VALUE_OPTIONS.has(name))) at += 1
+    else if (FLAGS.has(word) || isJoined(word)) at += 1
+    else if (IMAGE_OPTIONS.has(word))
+      do at += 1
+      while (words[at]?.startsWith('-') === false)
     else return null
   }
 
