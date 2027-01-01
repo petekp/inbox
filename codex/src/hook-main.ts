@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import { detachedUpdate, STATUS_REFRESH } from '../../node-host/detached-update'
 import { ancestorCodex } from './cli'
+import { isInExecResume } from './codex-command'
 import { herdrOnWrite } from './host'
 import { summaryOnWrite } from './summary'
 import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
@@ -33,12 +34,13 @@ async function main() {
   useQuestionHistory(questionHistoryPlace(process.env, dir, 'codex', readState))
   const startUpdate = detachedUpdate(dir, process.env, join(dist, 'update.mjs'))
   const input = JSON.parse(raw) as HookInput
-  const codexPid =
-    input.hook_event_name === 'SessionStart' ? ((await ancestorCodex(run, process.ppid))?.pid ?? null) : null
+  const isStartOrEnd = ['SessionStart', 'SessionEnd'].includes(input.hook_event_name)
+  const codexPid = isStartOrEnd ? ((await ancestorCodex(run, process.ppid))?.pid ?? null) : null
   const out = await handleHook(input, {
     dir,
     env: process.env,
     now: Date.now,
+    isInExecResume: () => isInExecResume(run, process.ppid),
     turnRunner: () => turnRunner(run, process.ppid),
     startUpdate: id => startUpdate(id),
     startStatusRefresh: id => startUpdate(id, STATUS_REFRESH),

@@ -1,7 +1,10 @@
 import type { ActiveTurn } from '../../types'
 import type { Run } from '../../core/domain/gh'
 import { lostTurn, openTurn, RUNNER_START_SLACK_MS } from '../../core/domain/presence'
+import { childrenCutOff } from '../../core/domain/children'
 import { turnSeen } from '../../core/runtime/session-presence'
+import { statusChanged } from '../../core/runtime/session-status'
+import { cutOffTurn, turnEnded } from '../../core/runtime/session-turns'
 import { isPidRunning, isProcessRunning, processStartedAt, THIS_MACHINE } from '../../node-host/pid'
 import { ancestorCodex } from './cli'
 import type { TurnEvent } from './rollout-turns'
@@ -69,6 +72,24 @@ export async function lastTurnEnd(saved: SessionState, rolloutPath: string | nul
     isStopped: (s: SessionState) =>
       newest?.kind === 'aborted' || (s.presence.isTurnRunning && newest?.kind !== 'completed' && !isLost(s)),
   }
+}
+
+/**
+ * A chat as a new run of Codex opens it: the turn it was saved in and the helpers of that turn no longer run. `saved`
+ * is the chat before `/clear` emptied it.
+ */
+export function chatReopened(
+  s: SessionState,
+  lastTurn: Awaited<ReturnType<typeof lastTurnEnd>>,
+  now: number,
+  saved = s,
+): SessionState {
+  const noted = lastTurn.isStopped(saved) ? { ...s, stopped: true as const } : s
+  const ended = noted.presence.isTurnRunning
+    ? cutOffTurn(noted, now, lastTurn.isLost(noted))
+    : turnEnded(noted, null, now)
+
+  return statusChanged(ended, o => childrenCutOff(o, now))
 }
 
 /**

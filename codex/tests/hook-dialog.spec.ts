@@ -20,7 +20,11 @@ const DATABASE = { title: 'Which database should the API use?', options: ['Postg
 
 const herdrDeps = (dir: string): HookDeps => ({
   ...hookDeps(dir),
-  herdrTerminal: { start: async () => undefined, end: async () => undefined },
+  herdrTerminal: {
+    start: async () => undefined,
+    end: async () => undefined,
+    isHeldElsewhere: async () => false,
+  },
 })
 
 const closeFirst = (dir: string, how: 'answered' | 'dismissed', outcome: string) =>

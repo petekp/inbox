@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { SessionSummary } from '../../core/domain/session-tree'
 import type { ParentClaims } from '../../core/remote/session-parent'
-import { emptyFederatedSummary } from '../bridge/federation'
+import { emptyFederatedSummary } from '../bridge/empty-summary'
 import { withParents, type HerdrMember } from '../bridge/session-parents'
 
 const claims = (role: ParentClaims['role'], labels: string[] = []): ParentClaims => ({

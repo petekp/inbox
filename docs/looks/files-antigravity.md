@@ -26,6 +26,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/server-follow.ts` | Antigravity host. `serverFollowers`: what the server follows, which are the terminal's status, the hooks' saves, presses and the clock. |
 | `antigravity/src/open-work.ts` | Antigravity host. `openWork`: counts the calls, timers and presses the server began and has not finished, so a newer build waits for them. |
 | `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |
+| `antigravity/src/server-resumed.ts` | Antigravity host. `resumedSession`: publishes the session of a conversation agy opened again, since agy runs no hook until the next message. It finds the conversation by the lock agy holds. It does not end one that another terminal opened since. |
 | `antigravity/src/server-terminal.ts` | Antigravity host. `followTerminal`: runs `hc events` for the terminal, and starts it again when it ends. |
 | `antigravity/src/server-main.ts` | Antigravity host. `server.mjs`, the loader agy starts. It passes each message to the handler it reloads, and ends the session when agy closes its input. |
 | `antigravity/src/server-handler.ts` | Antigravity host. `server-handler.mjs`, the MCP server the loader reloads. Once its agy process runs the host in a Herdr app terminal, it keeps the inbox's Herdr mod current from `dist/herdr-mod/` and sweeps old published sessions, with `startInHerdrApp`. |

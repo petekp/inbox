@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import {
-  childrenCutOff,
   childStarted,
   childWorked,
   delegatesSettled,
@@ -49,7 +48,7 @@ import { DIALOG_TOOL } from './dialog-reply'
 import { dialogAnswer } from './dialog-taken'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
-import { lastTurnEnd, turnStillSeen } from './lost-turn'
+import { chatReopened, lastTurnEnd, turnStillSeen } from './lost-turn'
 import { turnSeen } from '../../core/runtime/session-presence'
 import type { HookInput } from './hook-input'
 import { NAMES_PATCH, withoutActivity, withoutShellLine } from './shell-lines'
@@ -73,6 +72,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   const id = input.session_id
   const { dir, env, now } = deps
   if (!id) return null
+  const meta = await rolloutMeta(input.transcript_path)
+  const isNonInteractive = meta.isNonInteractive || ((await deps.isInExecResume?.().catch(() => false)) ?? false)
+  // INBOX_IN_EXEC lets a test drive a whole session through `codex exec`.
+  if (!env.INBOX_IN_EXEC && isNonInteractive) return null
   if (input.hook_event_name === 'SessionEnd') {
     if (existsSync(statePath(dir, id))) await updateState(dir, id, s => ({ ...s, endedAt: now() }), now)
     await Promise.all([
@@ -83,9 +86,6 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
     return null
   }
-  const meta = await rolloutMeta(input.transcript_path)
-  // INBOX_IN_EXEC lets a test drive a whole session through `codex exec`.
-  if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null
   const store = sessionStore(dir, id, now, deps.onWrite)
   const { update: write, read } = store
   const named = namedCli(env)
@@ -152,13 +152,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const isNewRun = input.source !== 'compact'
       const lastTurn = isNewRun ? await lastTurnEnd(await read(), rolloutPath) : null
       // Codex runs SessionStart after compacting too, in the middle of a turn.
-      const endsTurn = (s: SessionState) =>
-        isNewRun
-          ? statusChanged(
-              s.presence.isTurnRunning ? cutOffTurn(s, now(), lastTurn?.isLost(s)) : turnEnded(s, null, now()),
-              o => childrenCutOff(o, now()),
-            )
-          : s
+      const reopened = (s: SessionState, saved: SessionState) =>
+        lastTurn === null ? s : chatReopened(s, lastTurn, now(), saved)
       const folder = rolloutPath === null ? null : meta.folder
       const [git, withHistory] = await Promise.all([
         folder === null ? null : gitPlaceIn(deps.run, folder),
@@ -174,16 +169,16 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         noteHook(
           withHost(
             await withHistory(
-              endsTurn(
+              reopened(
                 withPlace({
                   ...unreported(isNewRun ? reopenable(input.source === 'clear' ? cleared(s) : s) : s),
                   root,
                   endedAt: null,
-                  ...(lastTurn?.isStopped(s) ? { stopped: true as const } : {}),
                   ...(input.source === 'clear'
                     ? { untaggedPrompts: [], draftGeneration: (s.draftGeneration ?? 0) + 1 }
                     : {}),
                 }),
+                s,
               ),
             ),
           ),

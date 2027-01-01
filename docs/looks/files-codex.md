@@ -16,6 +16,9 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/server.ts` | Codex host. The MCP server: `makeServer`, which takes `ServerDeps` and answers each JSON-RPC call. Its `settled` resolves once the PR fetches, their state updates, the prune and the delegate check it started have ended. |
 | `codex/src/server-tools.ts` | Codex host. The tools and tab page the server lists, the tool fields of the last list it gave, and the readers of a call's session, turn and arguments. |
 | `codex/src/server-herdr.ts` | Codex host. `startCodexInHerdrApp`: in a Herdr app terminal, keeps the inbox's mod in the app current and removes the published sessions no live terminal can show. `codexHerdrAsk`: the question the Codex tab asks before it installs the Herdr mod, and its answer. |
+| `codex/src/resumed-chat.ts` | Codex host. `publishResumedChat`: publishes the chat `codex resume <id>` opened in a Herdr app terminal, since Codex runs no hook until the chat's first prompt. It leaves a terminal alone while another chat runs there. |
+| `codex/src/codex-command.ts` | Codex host. What a `codex` command line does: `resumedChatOf` gives the chat it resumes, and `isInExecResume` says whether a hook runs under `codex exec resume`, where the hooks do nothing. |
+| `codex/src/ancestor-commands.ts` | Codex host. `commandsAbove`: the command lines of a process and its ancestors, nearest first. |
 | `codex/src/server-host.ts` | Codex host. The bindings `core/runtime/session-host.ts` runs on for presses, opening, sending a press's message and the session's background PR fetch. Also the tab view each answer carries, with the session it was built from. |
 | `codex/src/message-queue.ts` | Codex host. Codex's queue of messages for a chat: adds one with `codex queue`, and reads through the app-server when the person typed into it. |
 | `codex/src/app-server.ts` | Codex host. Runs a short-lived `codex app-server` over stdio for a few calls. |
@@ -46,7 +49,7 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/rollout-file.ts` | Codex host. Reads a rollout file's bytes: its start, or its end before an offset. Streams a rollout Codex compressed with zstd, and keeps the end of a few once read. |
 | `codex/src/rollout-rows.ts` | Codex host. The rollout's row types and the readers of a row's payload and text. Also reads the first row, `session_meta`. |
 | `codex/src/rollout-turns.ts` | Codex host. Finds the turns in the rollout's lines: a turn's dialogs, commands and plan, the conversation, and where each turn starts and ends. |
-| `codex/src/lost-turn.ts` | Codex host. The Codex process that runs a turn, and whether a turn with no end in the rollout was lost with it. |
+| `codex/src/lost-turn.ts` | Codex host. The Codex process that runs a turn, and whether a turn with no end in the rollout was lost with it. `chatReopened` ends the turn a chat was saved in, and that turn's helpers, as a new Codex opens the chat. |
 | `codex/src/rollout-commands.ts` | Codex host. Reads the shell commands, patches and tool calls in rollout rows, and words them as activity lines. |
 | `codex/src/rollout-unran.ts` | Codex host. Finds the tool calls of a turn that did not run, because the person declined them or a hook blocked them, and gives their activity lines and the delegates their herdr commands name. |
 | `codex/src/rollout-arrivals.ts` | Codex host. Marks a press arrived when the rollout holds its message as a user message and no prompt hook matched it. A message `codex queue` puts into a running turn can arrive that way. |
@@ -58,5 +61,5 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/dialog-reply.ts` | Codex host and adapter. The name of Codex's dialog tool, the dialog's reply form, the answers a reply in that form gives, and an inbox answer worded in it. It imports nothing from Node, so the tab bundles it to word an answer it draws applied. |
 | `codex/src/history.ts` | Codex host. On the first sight of a session, takes a forked chat's ledger from its parent, or marks a session with earlier turns `behind`. At each later hook, marks it `behind` when the rollout holds turns that ended after `coveredTurn`, the newest turn the inbox covered. |
 | `codex/src/hook-trust.ts` | Codex host. Whether Codex trusts the inbox's hooks, from the hooks Codex lists. |
-| `codex/src/companion-listener.ts` | Codex host. Private socket, explicit chat scope and bounded requests. |
+| `codex/src/companion-listener.ts` | Codex host. Private socket, explicit chat scope and bounded requests. Codex runs a server for each chat, and one of them listens. It holds a lock until it stops, and a waiting one takes over within seconds once it ends, however it ended. |
 | `codex/src/server-companion.ts` | Codex host. Companion access through the existing state and effects. |
