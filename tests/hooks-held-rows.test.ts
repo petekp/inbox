@@ -393,3 +393,37 @@ test('a dismissed question keeps its number in the terminal when a typed message
   await clock.settle()
   expect((await pane.find({ key: 'settled-i1' }))?.text).toContain('1) Use Node or Python?')
 })
+
+test('a question the person types a reply to keeps its number in the terminal through the reply’s turn and as it closes', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  const drawnTitle = async () =>
+    (await pane.find({ key: 'settled-i1' }))?.text ?? (await pane.find({ key: 'row-i1' }))?.text ?? 'gone'
+  await selectRow(pane, 'i1')
+  await clock.advance(PRESS_GUARD_MS)
+  await pane.press({ key: 'typekey-i1' })
+  await pane.input({ key: await replyKey(pane, 'i1'), text: 'Deno', kind: 'change' })
+  await pane.press({ key: 'send-i1' })
+  await clock.settle()
+  const titles = [await drawnTitle()]
+  await clock.advance(9000)
+  await $.prompt.submit({ text: w.sent.at(-1) ?? '', wait: false, origin: { kind: 'composer' } })
+  await clock.settle()
+  titles.push(await drawnTitle())
+  await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', reason: 'answered: Deno' } as never)
+  await clock.settle()
+  titles.push(await drawnTitle())
+  for (const title of titles) expect(title).toContain('1) Use Node or Python?')
+})

@@ -232,8 +232,8 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const cursor = isSelected ? s.tone('accent', '❯') : ' '
   // A row on its group's tree puts its arm under the heading's first letter, in the column the cursor takes on other lines, so
   // its cursor moves one cell left. The group's other lines move one cell right, to keep their place under its titles.
-  const markTint = line.settled ? settledMarkTint : line.lead?.isDone ? resultTint : undefined
-  const lead = leadText(line.lead, s, newRowTint ?? markTint)
+  const openMarkTint = newRowTint ?? (line.lead?.isDone ? resultTint : undefined)
+  const lead = leadText(line.lead, s, line.settled ? settledMarkTint : openMarkTint)
   const head = isOnTree
     ? `${cursor}${s.dim(line.tree === 'mid' ? '├─' : '└─')} ${lead}`
     : ` ${' '.repeat(pad)}${cursor} ${lead}`

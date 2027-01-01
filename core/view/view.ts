@@ -349,13 +349,21 @@ export function inboxView({
       ...(prAsk && state.is !== 'settled' ? prAskLines(prAsk, prViews) : {}),
     }
   }
+  /** The number a question had when the person replied to it, until a turn after the reply's own. */
+  const repliedNumber = (id: string, isClosed: boolean): number | undefined => {
+    const last = lastActions[id]
+    const isReplysTurn = turns.turnsStarted <= (last?.turnsStarted ?? -Infinity) + 1
+
+    return isHandedOff(last, turns) || (isClosed && isReplysTurn) ? last?.number : undefined
+  }
   const itemRow = (item: Item): RowView => {
     const closed = placedItems.get(item.id)
+    const number = closed ? closed.number : numbers.get(item.id)
 
     return rowOf({
       id: item.id,
       type: item.prAsk ? 'pr' : item.kind,
-      number: (closed ? closed.number : numbers.get(item.id)) ?? null,
+      number: number ?? repliedNumber(item.id, closed !== undefined) ?? null,
       title: item.ask,
       at: item.at,
       detail: null,
