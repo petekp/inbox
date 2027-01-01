@@ -10,7 +10,7 @@ import type { PrSync } from '../core/view/sync-state'
 import { NO_HOLDS, PRESS_GUARD_MS } from '../core/view/timing'
 import type { PrView, Session } from '../types'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
-import { blockedPrHost, pastHold, pressPastHold } from './session-pr-helpers'
+import { blockedPrHost, pastHold } from './session-pr-helpers'
 import { LOOK, openOn, send } from './ui-controller-helpers'
 
 const READY: PrView = {
@@ -95,8 +95,13 @@ test('a Merge whose PR cannot be read when its hold ends sends nothing, and the 
   expect(await shownOn(MARK)).toBe('Not sent: PR #12 could not be read: gh timed out.')
   expect(drawn(await host.read(), await host.now(), unread).block).toEqual(before.block)
 
+  await press(host, MERGE, false, NO_HOLDS)
+  expect(drawn(await host.read(), await host.now(), unread).block).toEqual([
+    ...before.block.map(([label]) => [label, label === 'Merge']),
+    ['Cancel', false],
+  ])
   error = null
-  await pressPastHold(host, MERGE)
+  await pastHold(host)
   expect(delivered.length).toBe(1)
 })
 
