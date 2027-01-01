@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T10:28:33.454Z. 1455229 characters follow.
+// Built at 2027-01-01T11:28:51.956Z. 1455284 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -27336,7 +27336,7 @@ function labelEl2(b, p, isInert) {
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
   const isNameCut = p.isNarrow && b.isNameCut === true;
   const name = labelTextEl(b.text, b.count, isNameCut);
-  return h_flex12().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex12().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
+  return h_flex12().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge + (b.mark === null ? 0 : MARK_W)).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex12().min_w(0).items_center().when(b.mark !== null, (e) => e.ml(-MARK_W).child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
 }
 function sessionLabelEl(b, opens, buttons, p, isInert) {
   const { t } = p;
@@ -34033,6 +34033,7 @@ var COPY_MS = 1e4;
 var FETCH_MS = 60000;
 var RETRY_MS = 30000;
 var TIDY2 = 'umask 077; mkdir -p "$1" && chmod 700 "$1" && find "$1" -type f -mtime +1 -delete';
+var NAME2 = 'printf %s "$1" | shasum -a 256 | cut -c 1-32';
 var COPY2 = `umask 077; if [ -s "$2" ]; then touch "$2"; else [ -f "$1" ] || exit ${MISSING_CODE}; cp "$1" "$2.$$" && mv "$2.$$" "$2"; fi`;
 var DECODE = 'umask 077; base64 -d < "$1" > "$2.$$" && mv "$2.$$" "$2"; code=$?; rm -f "$1"; exit $code';
 var DESCRIBE = `file -b "$1"; case "$1" in *.svg) head -c 2048 "$1" ;; *.webp) sips -g pixelWidth -g pixelHeight "$1" | awk '/pixel/ { print $2 }' | paste -s -d x - ;; esac`;
@@ -34045,12 +34046,6 @@ function describedSize(text) {
     return svgSize(text);
   const size = { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) };
   return size.width > 0 && size.height > 0 ? size : null;
-}
-function hashOf(text) {
-  let hash = 5381;
-  for (const char of text)
-    hash = Math.imul(hash, 33) + (char.codePointAt(0) ?? 0) >>> 0;
-  return hash.toString(36);
 }
 var nameOf = (path) => path.split("/").at(-1) ?? "";
 var keyOf5 = (path, machine, givenAt) => [machine ?? "", path, ...givenAt === undefined ? [] : [givenAt]].join(" ");
@@ -34075,14 +34070,17 @@ class PointPictures {
   }
   async copy(path, machine, givenAt) {
     const key = keyOf5(path, machine, givenAt);
-    const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`;
-    const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine));
+    const shown = await this.copied(path, machine, key).catch(() => notCopied(machine));
     this.kept.set(key, { shown, at: Date.now() });
   }
-  async copied(path, machine, drawn) {
+  async copied(path, machine, key) {
     const { io } = this;
-    const copy = joinPath(io.home(), drawn);
     const opts = { cwd: "/", timeoutMs: COPY_MS };
+    const name = (await io.run(script2(NAME2, key), opts)).stdout.trim();
+    if (name === "")
+      return notCopied(machine);
+    const drawn = `${FOLDER}/${name}-${nameOf(path)}`;
+    const copy = joinPath(io.home(), drawn);
     if (!this.isTidy)
       await io.run(script2(TIDY2, joinPath(io.home(), FOLDER)), opts);
     this.isTidy = true;
