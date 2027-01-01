@@ -52,9 +52,9 @@ component StatusHeading
                 for a, ai in f.actions key=a.action
                   if ai > 0
                     text "·" font-size=(compact ? 13 : 14) color="ink.faint"
-                  button press=pressHeading(a) aria-disabled=(a.disabled or f.isPending or (a.key != "" and f.isReadOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or (a.key != "" and f.isReadOnly) ? 0.4 : 1)
+                  button press=pressHeading(a) aria-disabled=(a.disabled or f.isPending or (a.key != "" and f.isReadOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box"
                     :hover
                       background-color="transparent"
                     :active
                       background-color="surface.pressed"
-                    text a.label color=quietLabelInk() font-weight=buttonWeight() font-size=(compact ? 13 : 14)
+                    text a.label color=(a.disabled or (a.key != "" and f.isReadOnly) ? "ink.waiting" : quietLabelInk()) font-weight=buttonWeight() font-size=(compact ? 13 : 14)

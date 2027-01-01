@@ -48,12 +48,15 @@ import {
   supportingOver,
   THEME_BACKGROUND,
   THEME_TEXT,
+  waitingOver,
 } from '../../core/view/tones'
 import { systemTextPt } from '../../core/view/text-width'
 import { panelWaitMs, SPACE_OPEN_MS } from './motion-rules'
 import { resolve } from 'node:path'
 
 const MIN_TEXT_CONTRAST = 4.5
+/** How strong a button draws while another button's press holds it. Every label still reads at 4.5:1. */
+const HELD_STRENGTH = 0.75
 const AGE_TEXT_PT = 12
 /** `systemTextPt` measures 13-point text. */
 const AGE_ROOM_PT = Math.ceil((Math.max(...WIDEST_AGES.map(systemTextPt)) * AGE_TEXT_PT) / 13)
@@ -135,6 +138,7 @@ export function buildForma(): string {
     `  ink.supporting = ${lightDark(supportingOver(lightMuted, lightInk), supportingOver(darkMuted, darkInk))}`,
     `  ink.muted = ${lightDark(lightMuted, darkMuted)}`,
     `  ink.faint = ${lightDark(faintAtContrast(lightMuted, lightSelected, MIN_TEXT_CONTRAST), faintAtContrast(darkMuted, darkSelected, MIN_TEXT_CONTRAST))}`,
+    `  ink.waiting = ${lightDark(waitingOver(lightMuted, lightInk, lightSelected), waitingOver(darkMuted, darkInk, darkSelected))}`,
     `  ink.age = ${lightDark(fadedOver(lightMuted, lightBg, 0.9), fadedOver(darkMuted, darkBg, 0.85))}`,
     `  ink.on-primary = ${lightDark(lightBg, darkBg)}`,
     `  ink.changed = ${lightDark(fadedOver(LIGHT_TONES.key, lightInk, TITLE_TINT), fadedOver(DARK_TONES.key, darkInk, TITLE_TINT))}`,
@@ -216,6 +220,7 @@ export async function prepareClient(): Promise<void> {
     `fn keptLineLeave(closing: bool): string = closing ? "inboxLeave ${LEAVE_FADE_MS}ms ease-out ${LEAVE_FADE_MS + ENTER_FADE_MS}ms both" : "none"`,
     // An animation keeps its delay when the button is drawn anew. A transition would dim it at once.
     `fn heldDim(held: bool): string = held ? "heldFade ${ENTER_FADE_MS}ms ease-out 1000ms both" : "none"`,
+    `fn heldStrength(held: bool): number = held ? ${HELD_STRENGTH} : 1`,
     `fn rowBgFade(still: bool): string = still ? "none" : "background-color ${LEAVE_FADE_MS}ms ease-out"`,
     `fn rowEntry(still: bool, arriving: bool, waits: bool): string = still or not arriving ? "none" : waits ? "inboxEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + SPACE_OPEN_MS}ms both" : "inboxEnter ${ENTER_FADE_MS}ms ease-out ${SPACE_OPEN_MS}ms both"`,
     `fn rowFillEntry(still: bool): string = still ? "none" : "fadeIn ${LEAVE_FADE_MS}ms ease-out both"`,

@@ -34,6 +34,7 @@ component StatusSummary
     discardLabel: string
     replyText: string
     canSend: bool
+    isReplyOut: bool
     replyArriving: bool
     waits: bool
     replyMessage: string
@@ -53,11 +54,11 @@ component StatusSummary
       text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced, holds)
     if stop.key != ""
       row padding-top=4 -exact-layout-transition=rowLayout(reduced, holds)
-        ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or readOnly), held=pending, dimmed=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
+        ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or readOnly), held=pending, waiting=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
     if stop.note != "" and not isContinueOut
       text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced, holds)
     for l in lines key=l.id
-      StatusDecided(line=l, newParts=newParts, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, reduced=reduced, holds=holds, waits=waits, onAction=onAction, onItem=onItem, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+      StatusDecided(line=l, newParts=newParts, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, isListGliding=isListGliding, reduced=reduced, holds=holds, waits=waits, onAction=onAction, onItem=onItem, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
     if note.title != ""
       column padding-top=(lines.length > 0 ? itemPad() - 4 : 8) margin-bottom=heldNoteMargin(isNoteHeld) align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
         column hover=onNoteHover margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
