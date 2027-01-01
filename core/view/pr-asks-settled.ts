@@ -5,7 +5,7 @@ import type { Closed, Item, Ledger, PrAsk, PrView, Session } from '../../types'
 import { isAgentStill } from '../domain/ask-order'
 import { closeItem } from '../domain/ledger-close'
 import { forgeOfRef } from '../domain/forge'
-import { isMessageOnItsWay } from '../domain/last-actions'
+import { isMessageOnItsWay, isTurnDoneSince } from '../domain/last-actions'
 import { pressesOf } from '../domain/kept-presses'
 import { sessionPrs } from '../domain/pr-fetch'
 import {
@@ -108,9 +108,22 @@ const isMergeDue = (f: Facts, pr: PrView): boolean =>
 const isAsked = (f: Facts, asks: readonly Item[], pr: PrView): boolean =>
   asks.some(item => isAboutPr(item, pr.ref, f.repo, f.s.ledger.overview))
 
-/** Whether the agent has the press of the row's merge button and still works, so the pull request may change under it. */
-const isMerging = ({ s, isStill }: Facts, id: string, action: string): boolean =>
-  !isStill && s.lastActions[id]?.action === action
+/**
+ * Whether the press of the row's merge button is held or on its way, or the agent has it and still works, so the pull
+ * request may change under it.
+ */
+const isMerging = ({ s, isStill }: Facts, id: string, action: string): boolean => {
+  const last = s.lastActions[id]
+
+  return last?.action === action && (!isStill || isMessageOnItsWay(last, s))
+}
+
+/** Whether the press of the row's merge button was not sent, which the row says with why until the agent's next turn ends. */
+const isMergeUnsent = ({ s }: Facts, id: string, action: string): boolean => {
+  const last = s.lastActions[id]
+
+  return last?.action === action && last.delivery?.state === 'failed' && !isTurnDoneSince(last, s.presence)
+}
 
 const openRow = (ledger: Ledger, id: string): Item | undefined => ledger.items.find(i => i.id === id && i.prAsk)
 
@@ -149,6 +162,9 @@ function mergeVerdict(f: Facts, pr: PrView, open: Item | undefined, order: Merge
   if (isWanted && !isInOrder && !isMergeAnswered(f, pr) && !isAsked(f, f.tasks, pr))
     return { is: 'show', ask: mergeAsk(pr), prAsk: { is: 'merge', refs: [pr.ref], needs: [mergeNeed(pr)] } }
 
+  const isUnsent = isShown && !isInOrder && isMergeUnsent(f, prMarkId(pr.ref), 'pr-merge')
+  if (isUnsent && !isReadyToMerge(pr, f.isSent)) return STAY
+
   return isShown ? OVER : HANDLED
 }
 
@@ -167,7 +183,9 @@ function prVerdict(f: Facts, ref: string, order: MergeOrder): Verdict {
   if (view?.state === 'MERGED') return MERGED
   if (view && view.state !== 'OPEN') return CLOSED
   const pr = f.own.get(ref)
-  if (!pr) return view || !isTracked ? OVER : STAY
+  const isMergePressed = isMerging(f, prMarkId(ref), 'pr-merge') || isMergeUnsent(f, prMarkId(ref), 'pr-merge')
+  const isMergeKept = open?.prAsk?.is === 'merge' && isMergePressed
+  if (!pr) return isTracked && (!view || isMergeKept) ? STAY : OVER
   if (isAsked(f, f.questions, pr)) return REPLACED
   if (open && isConflictUnread(pr, open.prAsk?.needs ?? []) && !isHandedOver(f, open)) return STAY
   const isRead = isCurrent(f, pr)
@@ -175,8 +193,10 @@ function prVerdict(f: Facts, ref: string, order: MergeOrder): Verdict {
   if (needs.length === 0) return mergeVerdict(f, pr, open, order)
   if (isRead) return { is: 'show', ask: pr.title, prAsk: { is: 'work', refs: [ref], needs } }
 
-  return open?.prAsk?.is === 'merge' && !isMerging(f, prMarkId(ref), 'pr-merge') ? OVER : STAY
+  return open?.prAsk?.is === 'merge' && !isMergeKept ? OVER : STAY
 }
+
+const ORDER_PRESSES = ['pr-merge-order', 'pr-merge-first']
 
 function orderVerdict(f: Facts, order: MergeOrder): Verdict {
   const open = openRow(f.s.ledger, MERGE_ORDER_ID)
@@ -186,27 +206,30 @@ function orderVerdict(f: Facts, order: MergeOrder): Verdict {
     return states.includes('MERGED') ? MERGED : OVER
   }
   if (order.prs.some(pr => isAsked(f, f.questions, pr))) return REPLACED
-  const isOut = ['pr-merge-order', 'pr-merge-first'].some(action => isMerging(f, MERGE_ORDER_ID, action))
+  const isOut = ORDER_PRESSES.some(action => isMerging(f, MERGE_ORDER_ID, action))
   if (open && isOut) return STAY
   const [first] = order.ready
   const [next = ''] = order.refs
   const isNextUnread = order.holds[next] === 'unread' || order.holds[next] === 'unreadable'
   if (isNextUnread && open?.prAsk?.refs[0] === next) return STAY
-  if (!first) return OVER
+  const isUnsent = ORDER_PRESSES.some(action => isMergeUnsent(f, MERGE_ORDER_ID, action))
+  const unready = open && isUnsent ? f.s.prViews.views[next] : undefined
+  const lead = first ?? unready
+  if (!lead) return OVER
   const isAnyHandedOver = order.prs.some(pr => isHandOffOut(f, pr))
-  const isWanted = open !== undefined || (isMergeDue(f, first) && !isAnyHandedOver)
-  const isAskedElsewhere = isMergeAnswered(f, first) || order.prs.some(pr => isAsked(f, f.tasks, pr))
+  const isWanted = open !== undefined || (isMergeDue(f, lead) && !isAnyHandedOver)
+  const isAskedElsewhere = isMergeAnswered(f, lead) || order.prs.some(pr => isAsked(f, f.tasks, pr))
   if (!isWanted || isAskedElsewhere) return OVER
   const { refs, holds } = order
   const ready = order.ready.map(({ ref, headSha = '' }) => ({ ref, headSha }))
 
   return {
     is: 'show',
-    ask: orderAsk(first, refs.length),
+    ask: orderAsk(lead, refs.length),
     prAsk: {
       is: 'order',
       refs,
-      needs: [orderNeed(order.ranked, first)],
+      needs: [orderNeed(order.ranked, lead)],
       ready,
       ...(Object.keys(holds).length > 0 ? { holds } : {}),
     },

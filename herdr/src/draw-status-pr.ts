@@ -1,4 +1,6 @@
 import type { Effect } from '../../core/view/press-reducer'
+import { isPrKeyPress } from '../../core/view/held-cancel'
+import type { CancelPress } from '../../core/view/held-cancel'
 import type { PrLine, PrLinePress } from '../../core/view/pr-line'
 import { prParts } from '../../core/view/pr-line-parts'
 import type { PrPart } from '../../core/view/pr-line-parts'
@@ -12,12 +14,13 @@ import { CHILD_GAP, INSIDE_GAP } from './paint-theme'
 import type { PrNumber } from './pr-number'
 
 /** What a PR press on the Status page opens or refreshes first. */
-export type PrEffectsOf = (press: PrLinePress) => Effect[]
+export type PrEffectsOf = (press: PrLinePress | CancelPress) => Effect[]
 
 export const prEffectsOf =
   (drawn: readonly DrawnPr[]): PrEffectsOf =>
   press => {
-    const effect = prPressEffect(drawn.find(d => d.pr.ref === press.ref)?.pr ?? null, press)
+    const pr = 'ref' in press ? drawn.find(d => d.pr.ref === press.ref)?.pr : undefined
+    const effect = prPressEffect(pr ?? null, press)
 
     return effect ? [effect] : []
   }
@@ -27,7 +30,7 @@ function prButton(
   { press, label, outLabel, emphasis, kind, isOut }: StatusKey,
   effectsOf: PrEffectsOf,
 ): Button {
-  const does = 'ref' in press ? ({ is: 'press', press, effects: effectsOf(press), kind } as const) : undefined
+  const does = isPrKeyPress(press) ? ({ is: 'press', press, effects: effectsOf(press), kind } as const) : undefined
 
   return { ...button(id, label, emphasis, does), ...(outLabel ? { outLabel } : {}), isOut: isOut === true }
 }

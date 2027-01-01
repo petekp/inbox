@@ -1,6 +1,7 @@
 import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { Effect } from './press-reducer'
 import type { WholePrAction } from '../domain/pr-ask'
+import type { CancelPress } from './held-cancel'
 import type { PrActionId, RowPress } from '../domain/presses'
 import { workingLabel } from './press-words'
 import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
@@ -197,7 +198,8 @@ export function readFirstEffect(pr: { ref: string; number?: number }): Effect {
  * for a press that reads the PR first. Null for a press that only sends or marks, or whose row is gone. `pr` is null
  * for a press of the tab's own lines, which belongs to no PR.
  */
-export function prPressEffect(pr: PrView | null, p: PrPress): Effect | null {
+export function prPressEffect(pr: PrView | null, p: PrPress | CancelPress): Effect | null {
+  if (p.action === 'undo') return null
   if (p.action === 'pr-refresh') return PR_REFRESH
   if (!pr) return null
   if (isPrReadFirstPress(p)) return readFirstEffect(pr)
@@ -264,7 +266,7 @@ export function prRetryOf(
  * A plan lists its buttons in the order every look shows them. A follow-up is drawn after the row's other buttons, as Discuss is.
  */
 export type PrAction = {
-  press: PrPress
+  press: PrPress | CancelPress
   label: string
   kind: PressKind
   emphasis: ActionEmphasis
@@ -308,8 +310,21 @@ export function prPlan(row: RowPresses, actions: PrAction[], outside: OutsideSes
   return { actions: shown, sessionKey: sessionKeyOf(reason, outside) }
 }
 
-export function retryAction(retry: { press: PrPress; kind: PressKind } | null): PlannedPrAction[] {
-  return retry
+type PrRetry = { press: PrPress; kind: PressKind } | null
+
+/**
+ * Whether a PR block offers Merge, by the status line it shows. Without one, the saved view is ready but not fresh. Then
+ * Merge stays only while its press is out, so no button moves, and after a Merge that was not sent.
+ */
+export function isMergeOffered(shown: { status: string } | null, row: RowPresses, retry: PrRetry): boolean {
+  const isPressed = row.out.includes('pr-merge') || (retry !== null && isMergePress(retry.press))
+
+  return shown === null ? isPressed : shown.status === 'ready'
+}
+
+/** Try again, for a hand-off that was not sent. A merge has none, since its own button sends the same message. */
+export function retryAction(retry: PrRetry): PlannedPrAction[] {
+  return retry && !isMergePress(retry.press)
     ? [{ press: retry.press, label: 'Try again', kind: retry.kind, emphasis: 'normal', icon: 'retry', isRetry: true }]
     : []
 }

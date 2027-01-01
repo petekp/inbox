@@ -1,3 +1,4 @@
+import { checksTaken } from './remote-actions'
 import { withRemoteExpiry, type Precondition } from '../domain/preconditions'
 import type { RowPress } from '../domain/presses'
 import { inboxStateFolder } from '../domain/question-history'
@@ -387,7 +388,7 @@ export function createLocalProvider(opts: {
       const pressId = `${now}-${Math.floor(random() * 1e9).toString(16)}-${HERDR_FORMAT}`
       const targetPath = `${pressesDir}/${summary.sessionId}/${pressId}.json`
       const tmpPath = `${targetPath}.tmp`
-      const when = withRemoteExpiry(preconditions, now)
+      const when = withRemoteExpiry(checksTaken(summary.capabilities.remoteActions, preconditions), now)
       const body = pressFileText(pressId, now, press, NO_HOLDS, null, when)
 
       try {

@@ -89,11 +89,21 @@ test('the quiet buttons of a row, other than All options, are its follow-ups and
   }
 })
 
-test('a question the person responded to does not open by itself until the agent changes it', () => {
+test('a question the person asked about does not open by itself until the agent replies or changes it', () => {
   const s = fixtureSession(Date.now())
+  const { turnsApplied } = s.presence
   const question = s.ledger.items.find(item => item.kind === 'question')
   if (!question) throw new Error('The fixture has no question')
-  const last = { kind: 'talk', action: 'discuss', text: 'Discuss', at: 1, asked: askedOf(question) } as const
+  const asked = askedOf(question)
+  const replied = {
+    kind: 'talk',
+    action: 'discuss',
+    text: 'Discuss',
+    at: 1,
+    turnsStarted: turnsApplied - 1,
+    asked,
+  } as const
+  const last = { ...replied, turnsStarted: turnsApplied }
   const opensWith = (lastActions: Session['lastActions']) =>
     projectRowGroups(binding, sessionView({ ...s, lastActions }, Date.now(), 1000), new Map(), new Map())
       .askGroups.flatMap(group => group.rows)
@@ -101,6 +111,7 @@ test('a question the person responded to does not open by itself until the agent
 
   expect(opensWith({})).toBe(true)
   expect(opensWith({ [question.id]: last })).toBe(false)
+  expect(opensWith({ [question.id]: replied })).toBe(true)
   question.ask = 'Which gesture clears a glance now?'
   expect(opensWith({ [question.id]: last })).toBe(true)
 })

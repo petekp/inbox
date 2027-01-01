@@ -385,6 +385,8 @@ async function mergeOf(drawn: PrView, read: Partial<PrView> | null = {}) {
     expected: await remoteRowDigest(f.state(), pressRowId(MERGE)),
   }
   await f.run(command)
+  f.advance(SETTLED_MS)
+  await wakeAfterSettle(f.host)
 
   return { receipt: await f.receipt(command.id), delivered: f.delivered }
 }

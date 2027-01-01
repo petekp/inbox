@@ -9,7 +9,7 @@ import { recordClose } from '../../core/runtime/tools'
 import { feedbackText } from '../../core/view/feedback'
 import { listWaits } from '../../core/view/action-plan'
 import { firstWaiting } from '../../core/view/open-row'
-import { QUEUED_AFTER_MS } from '../../core/view/timing'
+import { QUEUED_AFTER_MS, SETTLED_MS } from '../../core/view/timing'
 import { rowHandle, settledLabel, settledMark } from '../../core/view/rows'
 import { endTurn, notePrompt, viewOf } from '../src/core'
 import { emptyState } from '../src/state'
@@ -39,7 +39,7 @@ test('a fetch that finds tab PRs merged settles each but the branch’s own as M
   )
 
   const prViews = { ...d.prViews, views: inState('MERGED') }
-  const ctx = { now: 200, turnsStarted: 0 }
+  const ctx = { now: 200, turnsStarted: 0, holdMs: SETTLED_MS }
   const undone = applyPrPress(r.ledger, prViews, r.lastActions, { action: 'pr-undo', ref: 'acme/visor#29' }, ctx)
   assert.ok(!('stale' in undone))
   assert.deepEqual(undone.ledger.prs, ['acme/visor#31', 'acme/visor#29'])
@@ -71,7 +71,7 @@ function undone(s: SessionState, ref: string): SessionState {
     s.prViews,
     s.lastActions,
     { action: 'pr-undo', ref },
-    { now: SETTLE_NOW, turnsStarted: 0 },
+    { now: SETTLE_NOW, turnsStarted: 0, holdMs: SETTLED_MS },
   )
   assert.ok(!('stale' in r))
 
@@ -123,7 +123,7 @@ test('Clear merged and closed dismisses every merged and closed PR but the branc
     },
   }
   const ledger = { ...d.ledger, prs: [...d.ledger.prs, open.ref] }
-  const ctx = { now: 200, turnsStarted: 0 }
+  const ctx = { now: 200, turnsStarted: 0, holdMs: SETTLED_MS }
 
   const r = applyPrPress(ledger, prViews, {}, { action: 'pr-clear-finished' }, ctx)
   assert.ok(!('stale' in r))

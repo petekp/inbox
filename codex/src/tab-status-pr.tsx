@@ -2,7 +2,7 @@ import { useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import type { PrLine } from '../../core/view/pr-line'
 import type { PrPart } from '../../core/view/pr-line-parts'
-import { isPrLinePress } from '../../core/view/status-keys'
+import { isPrKeyPress } from '../../core/view/held-cancel'
 import type { StatusKey } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import type { OtherPrs } from '../../core/view/steps-other'
@@ -12,7 +12,7 @@ import { ChangedText } from './tab-status-name'
 import { pressRow } from './tab-ui'
 
 function pressPr({ press, kind }: StatusKey, by: InputKind) {
-  if (isPrLinePress(press)) pressRow(press, by, { pending: null, kind })
+  if (isPrKeyPress(press)) pressRow(press, by, { pending: null, kind })
 }
 
 /** A PR's number, which opens it. Its arrow pulses while the PR opens, and turns to a check once it has. */

@@ -191,6 +191,7 @@ test('Merge all keeps its whole order in one message after the first merge was r
   const { deliver } = w.host
   w.host.deliver = async () => ({ state: 'rejected', reason: 'the session is closed' })
   await w.press({ action: 'pr-merge-first', ref: REF })
+  await delivered(w)
   w.host.deliver = deliver
   await w.press({ action: 'pr-merge-order', ref: REF })
   await delivered(w)

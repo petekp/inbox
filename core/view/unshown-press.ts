@@ -1,13 +1,12 @@
 import type { PressKind } from '../../types'
 import { holdsStatusWhileOut, rowAgeAt } from './feedback'
 import type { Feedback } from './feedback'
-import { cancelReply } from './choice-reply'
+import { cancelKey, isPrKeyPress } from './held-cancel'
 import { pressRowId } from './pr-press'
 import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
 import type { RowView } from './rows'
-import { isPrLinePress } from './status-keys'
 import type { StatusKey } from './status-keys'
 import type { StatusPage } from './status-page'
 import type { StepsPage } from './steps-left'
@@ -68,7 +67,7 @@ function withUnshownChoices(
   pressesOut: Readonly<Record<number, PressOut>>,
 ): DecidedLine {
   const withPressOut = (c: DecidedChoice): DecidedChoice => {
-    const cancelOut: StatusKey = { ...cancelReply(c.id), isOut: true }
+    const cancelOut: StatusKey = { ...cancelKey(c.id), isOut: true }
     if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
       return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: 'muted' } } }
     const isCancelOut = Object.values(pressesOut).some(p => p.rowId === c.id && p.action === 'undo')
@@ -89,7 +88,7 @@ function withUnshownPrPresses(
   return withPrLines(steps, pr => {
     const isOut = (key: StatusKey | null): key is StatusKey => {
       const press = key?.press
-      if (press === undefined || !isPrLinePress(press)) return false
+      if (press === undefined || !isPrKeyPress(press)) return false
 
       return unshownPressOut(pressesOut, view, pressRowId(press), press.action) !== null
     }

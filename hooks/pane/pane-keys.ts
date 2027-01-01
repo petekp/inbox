@@ -3,7 +3,8 @@ import type { Draft, InputKind, PressKind } from '../../types'
 import type { PrPress } from '../../core/view/pr-press'
 import { ROW_COPY } from '../../core/view/rows'
 import type { ActionEmphasis, ActionIcon } from '../../core/view/rows'
-import type { AnswerRow, ShownUndo } from '../../core/view/action-plan'
+import type { AnswerRow } from '../../core/view/action-plan'
+import type { ShownUndo } from '../../core/view/shown-undos'
 import type { Connector } from '../../core/view/row-parts'
 import { UNDO_KEY } from '../../core/view/help'
 import { OPENS_MARK } from '../../core/view/marks'
@@ -109,7 +110,7 @@ export function closeKeysWithoutRow(statusRowKeys: KeyAction[]): KeyAction[] {
 }
 
 /** The undo key, bound apart from the selection, which leaves a row as it closes. It stays bound with no Undo shown. */
-export function undoKey(
+function undoKey(
   undo: ShownUndo | null,
   run: (press: ShownUndo['press'], surface: UiPressArgument['surface']) => Promise<void>,
 ): KeyAction {
@@ -120,6 +121,18 @@ export function undoKey(
     kind: 'view',
     onPress: p => (undo ? run(undo.press, p.surface) : undefined),
   }
+}
+
+/** `keys` with the undo key bound once: to `last`, or to the one `keys` has, such as the goal's, while `last` is null. */
+export function withUndoKey(
+  keys: KeyAction[],
+  last: ShownUndo | null,
+  run: Parameters<typeof undoKey>[1],
+): KeyAction[] {
+  const isUndo = (k: KeyAction) => k.hotkey === UNDO_KEY
+  if (last === null && keys.some(isUndo)) return keys
+
+  return [...keys.filter(k => !isUndo(k)), undoKey(last, run)]
 }
 
 export const ACTION_GLYPHS: Partial<Record<ActionIcon, string>> = { run: '▶', copy: '⧉', open: OPENS_MARK, retry: '↻' }

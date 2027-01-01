@@ -144,6 +144,23 @@ test('a choice the agent made alone takes a reply only on a host that lists it, 
   expect(readOnly.statusDecided.choices[0]).toMatchObject({ key: '', takeBackKey: '', disabled: true })
 })
 
+test('the Cancel of a reply to a choice has another key once a newer reply is held', async () => {
+  const s = sessionNamed('agent decided alone while the person was away')
+  const keysAt = async (at: number) => {
+    const [choice] = (await project(s)).snapshot.statusDecided.choices
+    if (!choice) throw new Error('the snapshot has no choice')
+    const delivery = { state: 'held' as const, message: 'Keep it', until: NOW + 5000, by: null }
+    const reply: LastAction = { kind: 'handoff', action: 'type', text: 'Reply', reply: 'Keep it', at, delivery }
+    const { allowed } = await project({ ...s, lastActions: { [choice.id]: reply } })
+
+    return [...allowed].flatMap(([key, { press }]) => (press.action === 'undo' && press.id === choice.id ? [key] : []))
+  }
+  const [earlier, newer] = [await keysAt(NOW - 2000), await keysAt(NOW - 1000)]
+
+  expect([earlier.length, newer.length]).toEqual([1, 1])
+  expect(newer).not.toEqual(earlier)
+})
+
 test('Asks shows the stop its count is for, with Resume, when the agent closed in the middle of a turn', async () => {
   const s = lostTurn()
   const { snapshot, allowed } = await project({ ...s, ledger: { ...s.ledger, items: [] } })

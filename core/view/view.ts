@@ -339,7 +339,7 @@ export function inboxView({
       state,
       openAgeAt: state.is === 'settled' ? openAgeAt : null,
       feedback,
-      hasResponse: prAsk ? state.is === 'handedOff' : hasResponded(lastActions[row.id], row.item ?? row.finding),
+      hasResponse: prAsk ? state.is === 'handedOff' : hasResponded(lastActions[row.id], row.item ?? row.finding, turns),
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       commandLine: null,

@@ -104,7 +104,9 @@ export function isWithAgent(row: RowView, lastActions: SessionView['lastActions'
   if (row.type === 'pr') return isMessageUnderWay(row.feedback)
   const last = lastActions[row.id]
 
-  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered(last, row.item))
+  const hasMessage = row.state.is === 'handedOff' || isMessageUnderWay(row.feedback)
+
+  return !isAskedAbout(last) && (hasMessage || isAnswered(last, row.item))
 }
 
 /**
@@ -176,7 +178,8 @@ export function pressStatus(
   const isUnreported = last.action === 'compare' && !(reportedAt !== undefined && reportedAt >= last.at)
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS
   const working = workingLabel(last.action, last.text)
-  const isHandoffWorking = last.kind === 'handoff' && isPrRowId(id) && last.repliedAt === undefined
+  const isHeld = pending === 'held'
+  const isHandoffWorking = last.kind === 'handoff' && isPrRowId(id) && !isHeld
   const isWorking = last.kind === 'talk' || isHandoffWorking
   if (isWorking && working && (isAwaiting || (isUnreported && !isPastLimit)))
     return {
@@ -185,7 +188,7 @@ export function pressStatus(
       at: last.at,
       ...(last.kind === 'handoff' ? { isHandoff: true as const } : {}),
     }
-  if (pending === 'sending')
+  if (pending === 'sending' || (isHeld && isPrRowId(id)))
     return {
       is: 'sending',
       label: pressLabel('sending', last),
@@ -262,22 +265,8 @@ export function isDoneResult(f: Feedback | null): f is DoneResult {
   return f?.is === 'done' || (f?.is === 'local' && f.result.state === 'done' && f.unsent === undefined)
 }
 
-export function hasAge(
-  f: Feedback,
-): f is Extract<
-  Feedback,
-  { is: 'done' | 'working' | 'stillOpen' | 'noComparison' | 'sending' | 'queued' | 'unconfirmed' | 'closed' }
-> {
-  return (
-    f.is === 'done' ||
-    f.is === 'working' ||
-    f.is === 'stillOpen' ||
-    f.is === 'noComparison' ||
-    f.is === 'sending' ||
-    f.is === 'queued' ||
-    f.is === 'unconfirmed' ||
-    f.is === 'closed'
-  )
+export function hasAge(f: Feedback): f is Exclude<Feedback, { is: 'notSent' | 'local' | 'note' }> {
+  return f.is !== 'notSent' && f.is !== 'local' && f.is !== 'note'
 }
 
 /**
