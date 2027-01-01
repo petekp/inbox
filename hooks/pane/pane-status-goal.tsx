@@ -180,6 +180,19 @@ export function paneStatusGoal(
       isBlockSelected(GOAL_KEYS_ID),
     )
   }
+  /** The button that opens what the met goal made, and why its last press opened nothing. */
+  const resultBlock = ({ goal }: StatusPage): Drawn[] => {
+    const result = goal?.result
+    if (!result || !isGoalBarShown(goalEdit)) return []
+    const { id, key, note } = result
+    const color = note?.tone === 'error' ? (pal.tone.error ?? pal.mark.error) : pal.muted
+    const parts = [
+      ...keysRow(id, statusKeys({ id, keys: [key] }), insetWidth),
+      ...(note === null ? [] : [paragraph('goal-result-note', note.text, insetWidth, color)]),
+    ]
+
+    return [block(`status-${id}`, [inset('goal-result-under', parts)], isBlockSelected(id))]
+  }
   const goalBarLine = (bar: GoalBar, width: number) =>
     paneGoalBar({ Box, Text, pal, look, svgCell }, bar, width / markCellWidth, isBlockSelected(GOAL_KEYS_ID))
   /** Set a goal, or the field it opened, with no frame, for the empty page's centred column. */
@@ -194,5 +207,5 @@ export function paneStatusGoal(
         ]
       : keysRow(GOAL_KEYS_ID, statusKeys({ id: GOAL_KEYS_ID, keys: setGoal.keys }), blockWidth)
 
-  return { goalBlock, goalHeading, goalField: field, setGoalBare }
+  return { goalBlock, resultBlock, goalHeading, goalField: field, setGoalBare }
 }

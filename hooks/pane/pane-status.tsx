@@ -122,7 +122,7 @@ export function paneStatus(
   const blocks = paneStatusBlocks(ctx)
   const statusField = paneStatusField(ctx, handlers, blocks.paragraph)
   const goalFns = paneStatusGoal(ctx, blocks, { ...keyFns, statusField })
-  const { goalBlock, setGoalBare } = goalFns
+  const { goalBlock, resultBlock, setGoalBare } = goalFns
   const suggestedBlocks = paneStatusSuggested(ctx, blocks, goalFns, keyFns)
   const summaryBlocks = paneStatusSummary(ctx, blocks, { ...keyFns, statusField })
   const stepsList = paneStatusSteps(ctx, { ...paneStatusRow(ctx, keyFns), ...keyFns, markInset: blocks.markInset })
@@ -147,7 +147,7 @@ export function paneStatus(
     const list = stepsList()
     const suggested = suggestedBlocks()
     const isSuggestedAlone = page.goal === null && suggested.length > 0
-    const goalLines = isSuggestedAlone ? [] : [goalBlock(page, view.steps.goal?.bar ?? null)]
+    const goalLines = isSuggestedAlone ? [] : [goalBlock(page, view.steps.goal?.bar ?? null), ...resultBlock(page)]
     const shown = [
       { lines: suggested, padTop: sectionPadCells },
       { lines: [...goalLines, ...summaryBlocks()], padTop: sectionPadCells },

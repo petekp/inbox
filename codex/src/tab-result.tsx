@@ -1,26 +1,21 @@
 import { GOAL_RESULT_ID } from '../../core/domain/goal-result'
 import type { GoalResultView } from '../../core/view/goal-result-view'
 import { resultPictureFit } from '../../core/view/goal-result-view'
+import type { InputKind } from '../../core/view/ui-controller-types'
 import { ActionButton, inputOf, keyClass } from './row-actions'
 import { lineMotion } from './tab-line-steps'
-import { outOn } from './tab-press'
 import { resultPictureSrc } from './tab-result-picture'
 import { resultMotion } from './tab-status-steps'
 import type { ResultLine } from './tab-status-steps'
 import { errorOf, pressRow } from './tab-ui'
 
-type OpenButton = { label: string; isOut: boolean; run: (by: 'key' | 'click') => void }
+type OpenButton = { label: string; isOut: boolean; run: (by: InputKind) => void }
 
-/** The button as it draws now. It reads what it does while its press is on its way. */
-function openButton({ key }: GoalResultView): OpenButton {
-  const isOnItsWay = outOn(GOAL_RESULT_ID) !== null
-
-  return {
-    label: isOnItsWay ? (key.outLabel ?? key.label) : key.label,
-    isOut: isOnItsWay || key.isOut === true,
-    run: by => pressRow({ action: 'open-result', id: GOAL_RESULT_ID }, by, { pending: null, kind: key.kind }),
-  }
-}
+const openButton = ({ key }: GoalResultView): OpenButton => ({
+  label: key.label,
+  isOut: key.isOut === true,
+  run: by => pressRow({ action: 'open-result', id: GOAL_RESULT_ID }, by, { pending: null, kind: key.kind }),
+})
 
 /** The whole picture, which takes the press, with the button on its corner. Its box has its size before the picture is there. */
 function Picture({
