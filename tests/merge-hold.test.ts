@@ -72,12 +72,14 @@ test('Cancel on a held Merge sends nothing and offers Merge again', async () => 
 test('a Merge whose PR gets a commit before its hold ends sends nothing, and the PR says why', async () => {
   let headSha = 'a1b2c3'
   const { host, delivered, shownOn } = await blockedPrHost((pr, at) => ({ ...pr, headSha, fetchedAt: at }), READY)
+  const before = drawn(await host.read(), await host.now())
   await press(host, MERGE, false, NO_HOLDS)
   headSha = 'd4e5f6'
   await pastHold(host)
 
   expect(delivered).toEqual([])
   expect(await shownOn(MARK)).toBe('Not sent: PR #12 has new commits since you pressed.')
+  expect(drawn(await host.read(), await host.now()).block).toEqual(before.block)
 })
 
 test('the undo key on the PRs tab cancels a held Merge until its hold ends', async () => {
