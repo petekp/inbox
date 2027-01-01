@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, readdirSync, readlinkSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -30,6 +31,11 @@ log({
     mode: (statSync(geminiDir).mode & 0o777).toString(8),
   },
 })
+
+if (mode === 'leaves-helper') {
+  const helper = spawn('sleep', ['60'], { stdio: ['ignore', 'inherit', 'inherit'] })
+  process.send?.({ helper: helper.pid })
+}
 
 if (mode === 'ignores-sigterm') process.on('SIGTERM', () => process.send?.('ignored'))
 
@@ -86,7 +92,7 @@ process.stdin.on('data', (data: string) => {
       case 'session/prompt':
         promptId = m.id
         if (mode === 'hang' || mode === 'ignores-sigterm') process.send?.('waiting')
-        if (mode === 'answer' || mode === 'refuses-thought-level')
+        if (mode === 'answer' || mode === 'refuses-thought-level' || mode === 'leaves-helper')
           send({
             id: 'perm-1',
             method: 'session/request_permission',
