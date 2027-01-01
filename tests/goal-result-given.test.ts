@@ -118,6 +118,13 @@ test('a met goal’s page given again on another port stays with it, and a new p
   expect(nextResult(give(again, { open: PAGE, picture: SHOT }, 2 * MIN + 1).state)?.open).toBe(PAGE)
 })
 
+test('more work on a met goal’s page, given at the same address, is the next goal’s', () => {
+  const again = give(met({ open: PAGE, picture: SHOT }).state, { open: PAGE }, 2 * MIN).state
+
+  expect(nextResult(again)?.open).toBe(PAGE)
+  expect(nextResult(upgradeSession(JSON.parse(JSON.stringify(again))))?.open).toBe(PAGE)
+})
+
 const EXCHANGE: Exchange = {
   person: 'go',
   trigger: null,

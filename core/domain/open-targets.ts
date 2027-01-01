@@ -100,11 +100,11 @@ const STOPPED_BEHIND_PROXY = new Set(['502', '503', '504'])
 
 /**
  * What asks the page at `url` for its head and prints the HTTP status, for `isAnswered`. It uses no proxy set for the
- * shell and takes a certificate the server signed itself.
+ * shell, takes a certificate the server signed itself and, with `-q` first, reads no `~/.curlrc`.
  */
 export const ANSWER_ARGV = (url: string): string[] => [
   'curl',
-  ...['-s', '-k', '-g', '-I', '-o', '/dev/null', '-w', '%{http_code}', '--noproxy', '*'],
+  ...['-q', '-s', '-k', '-g', '-I', '-o', '/dev/null', '-w', '%{http_code}', '--noproxy', '*'],
   ...['--connect-timeout', `${ANSWER_SECONDS}`, '--max-time', `${ANSWER_SECONDS}`, url],
 ]
 

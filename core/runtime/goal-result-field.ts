@@ -40,8 +40,8 @@ function pictureOf(input: Input, files: ToolFiles): { picture: ResultPicture | n
 
 /**
  * What a call that `namesResult` leaves the goal with, or a sentence that says what to fix. A new address keeps the
- * picture only while it opens the same page, as when a server starts again on another port. The same page given again is
- * the work the agent gave first, unless the call shows new work with a new picture.
+ * picture only while it opens the same page, as when a server starts again on another port. That page is then still the
+ * work the agent gave first. The same address given again, or a new picture, is new work.
  */
 export function readResult(input: Input, o: SessionStatus, files: ToolFiles, now: number): GivenResult | string {
   const before = givenResult(o)
@@ -60,7 +60,8 @@ export function readResult(input: Input, o: SessionStatus, files: ToolFiles, now
         ? { picture: null, problem: null }
         : pictureOf(input, files)
 
-  const isNewWork = read !== null && given !== null && picture !== null
+  const isSameAddress = before !== null && target === before.open
+  const isNewWork = read !== null && (isSameAddress || (given !== null && picture !== null))
   const firstGivenAt = same && !isNewWork ? (same.firstGivenAt ?? same.at) : undefined
   const isShownInFinder = read ? read.isShownInFinder : same?.isShownInFinder === true
 

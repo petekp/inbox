@@ -122,7 +122,7 @@ export type GoalResult = {
   picture: ResultPicture | null
   /** When the agent last gave any of it. */
   at: number
-  /** When the agent first gave this page, once it gives the same page again with no new picture. */
+  /** When the agent first gave this page, once it gives a new address of it with no new picture. */
   firstGivenAt?: number
   /** Set for an app, a program, a folder or a file that Inbox only shows in Finder. */
   isShownInFinder?: true
