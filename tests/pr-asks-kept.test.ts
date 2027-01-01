@@ -202,6 +202,37 @@ test('a Merge all goes when a closed PR of the order has the same commits as an 
   expect(w.delivered).toHaveLength(1)
 })
 
+test('a Merge all goes when two PRs of the order have the same commits', async () => {
+  const w = ordered()
+  w.fetch([cleanPr(13, { headSha: 'same' }), cleanPr(12, { headSha: 'same' })])
+  w.set(s => ({
+    ...s,
+    prViews: { ...s.prViews, views: Object.fromEntries(Object.entries(s.prViews.views).reverse()) },
+  }))
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toHaveLength(1)
+})
+
+test('a Merge all goes when a dismissed PR of the order has the same commits as another', async () => {
+  const w = ordered()
+  const refs = ['acme/app#13', 'acme/app#14', REF]
+  w.set(s => ({
+    ...s,
+    ledger: { ...s.ledger, madePrs: refs, prOrder: s.ledger.prOrder && { ...s.ledger.prOrder, refs } },
+  }))
+  w.fetch([cleanPr(12, { headSha: 'same' }), cleanPr(13, { headSha: 'same' }), cleanPr(14)])
+  await w.press({ action: 'pr-dismiss', ref: REF })
+  w.wait(DAY)
+  await w.press({ action: 'pr-merge-order', ref: 'acme/app#13' })
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toHaveLength(1)
+})
+
 test('a Merge all that another merge stops names the PR that merged', async () => {
   const w = ordered()
   await w.press({ action: 'pr-merge-order', ref: REF })

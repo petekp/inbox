@@ -106,16 +106,27 @@ export function prPressRefusal(s: Session, press: CheckedPress, readSince: numbe
     : onePrRefusal(s, { ...press, ref: press.ref }, headNamedIn(press.message), readSince)
 }
 
+/**
+ * The session's PRs, those a merge order can send first and in its order. PRs of one branch have the same head, which
+ * is all a message names them by.
+ */
+function likeliestFirst({ prViews, ledger }: Session): PrView[] {
+  const tracked = trackedPrRefs(prViews, ledger)
+  const canGo = ({ state, ref }: PrView) => state === 'OPEN' && tracked.has(ref)
+  const order = ledger.prOrder?.refs ?? []
+  const rank = ({ ref }: PrView) => (order.includes(ref) ? order.indexOf(ref) : order.length)
+
+  return Object.values(prViews.views).sort((a, b) => Number(canGo(b)) - Number(canGo(a)) || rank(a) - rank(b))
+}
+
 /** The same for the merges of the agent's order, which go as one message, so one that must not go holds back all. */
 function orderRefusal(s: Session, press: CheckedPress, readSince: number): string | null {
-  const all = Object.values(s.prViews.views)
-  // Two PRs of one branch can have the same head, and only the open one can go.
-  const views = [...all.filter(({ state }) => state === 'OPEN'), ...all]
   const heads = headsNamedIn(press.message)
   if (heads.length === 0) return 'The PRs could not be checked for new commits.'
+  const views = likeliestFirst(s)
   const going: string[] = []
   for (const head of heads) {
-    const pr = views.find(({ headSha }) => headSha === head)
+    const pr = views.find(({ ref, headSha }) => headSha === head && !going.includes(ref))
     if (!pr) return 'A PR in this order has new commits since you pressed.'
     const refusal = onePrRefusal(s, { ...press, ref: pr.ref, action: 'pr-merge' }, head, readSince)
     if (refusal !== null) return refusal
