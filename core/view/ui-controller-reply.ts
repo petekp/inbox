@@ -340,8 +340,9 @@ export function pressSettled(
   const sent = next.sentReplies[row]
   if (sent?.pressId === pressId) {
     const isRefused = outcome.error !== null || outcome.note !== null
+    const mayHaveArrived = outcome.isUnconfirmed === true && sent.points !== undefined
     next = isRefused
-      ? replyKept(next, view, row, true, now)
+      ? replyKept(next, view, row, !mayHaveArrived, now)
       : { ...next, sentReplies: { ...next.sentReplies, [row]: { ...sent, isConfirmed } } }
   }
   if (takesBackReply(out.action, row)) next = undoEnded(next, row, isConfirmed, now)

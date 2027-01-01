@@ -1241,18 +1241,49 @@ function withAnswersTakenBack(ledger, id, at2) {
 }
 var hasUnansweredPoint = (item) => pointStates(item.points ?? [], {}).some((s) => !s.isAnswered);
 
+// ../core/domain/is-inbox-row.ts
+var isInboxRow = (item) => item?.startsMilestone !== void 0 || item?.prAsk !== void 0;
+
+// ../core/domain/question-numbers.ts
+function latestBatch(ledger) {
+  return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn && !isInboxRow(i));
+}
+function numberOf(label) {
+  const m = label?.match(/(?:^|[^A-Za-z\d])(?:[QqDd#]\s?)?(\d{1,2})(?!\d)/);
+  return m ? Number(m[1]) : null;
+}
+function answerableBatch(ledger, promptTurn) {
+  return ledger.batchTurn === promptTurn - 1 ? latestBatch(ledger) : [];
+}
+function batchNumbers(batch) {
+  const hasLabels = batch.some((i) => numberOf(i.label) !== null);
+  const byNumber = /* @__PURE__ */ new Map();
+  batch.forEach((item, at2) => {
+    const n = hasLabels ? numberOf(item.label) : at2 + 1;
+    if (n !== null && !byNumber.has(n)) byNumber.set(n, item);
+  });
+  return byNumber;
+}
+function questionNumbers(ledger, promptTurn) {
+  const numbers = /* @__PURE__ */ new Map();
+  for (const [n, item] of batchNumbers(answerableBatch(ledger, promptTurn)))
+    if (item.kind === "question") numbers.set(item.id, n);
+  return numbers;
+}
+
 // ../core/domain/ledger-close.ts
 var MAX_CLOSED = 12;
-function closedRecord(item, closing, now) {
+function closedRecord(item, closing, now, number) {
   const { id, kind, ask, label } = item;
-  return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
+  return { id, kind, ask, ...label ? { label } : {}, ...number ? { number } : {}, ...closing, at: now, item };
 }
 function closedFindingRecord(finding, closing, now, askedAs) {
   const { askedAs: _earlier, ...rest } = finding;
   return { ...rest, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
 }
 function closeItem(ledger, id, closing, now) {
-  const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
+  const number = questionNumbers(ledger, ledger.turn + 1).get(id);
+  const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now, number));
   return reopenAskedFindings(
     { ...ledger, items: ledger.items.filter((i) => i.id !== id), closed: [...ledger.closed, ...records] },
     records
@@ -4224,13 +4255,20 @@ function sendWithout(s, isOut) {
   if (left.length === Object.keys(s.points).length) return [s];
   return left.length > 0 ? [{ ...s, points: Object.fromEntries(left) }] : [];
 }
+var MOST_ARRIVED_ANSWERS = 100;
+function latestArrived(sends) {
+  const arrived = sends.filter(hasArrived);
+  const answersFrom = (i) => arrived.slice(i).flatMap((s) => Object.keys(s.points)).length;
+  return arrived.filter((_, i) => answersFrom(i) <= MOST_ARRIVED_ANSWERS);
+}
 function sendsToKeep(last, sending = []) {
   const isReplaced = (name) => last?.delivery?.state !== "held" && isReplacedBy(last, name, sending);
   const sends = sendsOf(last).filter((s) => s.delivery.state !== "held").flatMap((s) => sendWithout(s, isReplaced));
   const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived(later) && answers(later, name)));
   const isMissing = (s, i) => !hasArrived(s) && !isAnsweredOver(s, i);
   const answersOver = (s, i) => sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some((name) => answers(s, name)));
-  return sends.filter((s, i) => isMissing(s, i) || hasArrived(s) && answersOver(s, i));
+  const latest2 = latestArrived(sends);
+  return sends.filter((s, i) => isMissing(s, i) || latest2.includes(s) || hasArrived(s) && answersOver(s, i));
 }
 var sendingIds = (sent) => sent.flatMap((x) => x.phase === "attempting" && x.deliveryId !== null ? [x.deliveryId] : []);
 function wentOf(send, name, last, sending) {
@@ -5106,15 +5144,6 @@ function howFromOutcome(outcome) {
 }
 var CLOSED_BY_CLAUDE = "closed by Claude";
 
-// ../core/domain/inbox-rows.ts
-var isInboxRow = (item) => item?.startsMilestone !== void 0 || item?.prAsk !== void 0;
-function withoutInboxRows(ledger) {
-  const items = ledger.items.filter((i) => !isInboxRow(i));
-  const closed = ledger.closed.filter((c) => !isInboxRow(c.item));
-  const hasNone = items.length === ledger.items.length && closed.length === ledger.closed.length;
-  return hasNone ? ledger : { ...ledger, items, closed };
-}
-
 // ../core/domain/inbox-text.ts
 var START_TITLE = 'inbox: where this session stands, as of the last reply. An "inbox:" text beside a later prompt replaces this.';
 function surfaceAtStart(host) {
@@ -5125,9 +5154,6 @@ function screenText(host, isOpen2, tab) {
   if (tab?.isPage)
     return `${surfaceAtStart(host)} is open beside the conversation, on its ${tab.label} tab, which shows a guide to the session's work, not rows.`;
   return `${surfaceAtStart(host)} is open beside the conversation, ${tab ? `on its ${tab.label} tab, ` : ""}listing every open item.`;
-}
-function latestBatch(ledger) {
-  return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn && !isInboxRow(i));
 }
 function pointText({ number, point, answer, isAnswered: isAnswered3 }) {
   const comment = answer?.comment?.replace(/\s+/g, " ");
@@ -5143,28 +5169,6 @@ function describe(item) {
   if (item.rec) parts.push(`recommended: ${item.rec}${item.recReason ? `, because ${item.recReason}` : ""}`);
   if (item.kind === "task") parts.push("an action for the user");
   return parts.join("; ");
-}
-function numberOf(label) {
-  const m = label?.match(/(?:^|[^A-Za-z\d])(?:[QqDd#]\s?)?(\d{1,2})(?!\d)/);
-  return m ? Number(m[1]) : null;
-}
-function answerableBatch(ledger, promptTurn) {
-  return ledger.batchTurn === promptTurn - 1 ? latestBatch(ledger) : [];
-}
-function batchNumbers(batch) {
-  const hasLabels = batch.some((i) => numberOf(i.label) !== null);
-  const byNumber = /* @__PURE__ */ new Map();
-  batch.forEach((item, at2) => {
-    const n = hasLabels ? numberOf(item.label) : at2 + 1;
-    if (n !== null && !byNumber.has(n)) byNumber.set(n, item);
-  });
-  return byNumber;
-}
-function questionNumbers(ledger, promptTurn) {
-  const numbers = /* @__PURE__ */ new Map();
-  for (const [n, item] of batchNumbers(answerableBatch(ledger, promptTurn)))
-    if (item.kind === "question") numbers.set(item.id, n);
-  return numbers;
 }
 var LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g;
 var INLINE_ANSWER = /\s(?:[QqDd#]\s?)?(\d{1,2})\s*[.)]\s+\S/g;
@@ -6368,6 +6372,14 @@ function pressFolder(appHome, sessionId) {
 // ../core/domain/session-tree.ts
 function sessionKeyOf2(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
+}
+
+// ../core/domain/inbox-rows.ts
+function withoutInboxRows(ledger) {
+  const items = ledger.items.filter((i) => !isInboxRow(i));
+  const closed = ledger.closed.filter((c) => !isInboxRow(c.item));
+  const hasNone = items.length === ledger.items.length && closed.length === ledger.closed.length;
+  return hasNone ? ledger : { ...ledger, items, closed };
 }
 
 // ../core/domain/closed-answers.ts
@@ -8124,7 +8136,7 @@ function withReplyLinks(s, links) {
 }
 
 // ../core/view/settled-state.ts
-function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAnswer = false) {
+function closedRowState(closed, at2, now, settleWindowMs, delivery, { isPressedAnswer = false, sendsMessage = false } = {}) {
   const isResponse2 = closed.how === "answered" && closed.askedAs === void 0;
   const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at2, now, settleWindowMs);
   return {
@@ -8136,7 +8148,8 @@ function closedRowState(closed, at2, now, settleWindowMs, delivery, isPressedAns
     undoLabel: isPressedAnswer ? ROW_COPY.cancel : ROW_COPY.undo,
     closedAs: closedState(closed),
     delivery,
-    ...isResponse2 ? { isResponse: isResponse2 } : {}
+    ...isResponse2 ? { isResponse: isResponse2 } : {},
+    ...sendsMessage ? { sendsMessage } : {}
   };
 }
 var handOffState = (last, label, delivery, { now, settleWindowMs }) => ({
@@ -8148,6 +8161,7 @@ var handOffState = (last, label, delivery, { now, settleWindowMs }) => ({
   undoLabel: ROW_COPY.cancel,
   delivery,
   closedAs: "handled",
+  sendsMessage: true,
   ...last.reply !== void 0 ? { reply: last.reply } : {}
 });
 var withSentAt = (state, send) => {
@@ -9753,11 +9767,28 @@ function isSamePart(a, b) {
   if (a.points === void 0 || b.points === void 0) return a.points === b.points && a.text === b.text;
   return isSameAnswers(a.points, b.points);
 }
+var holdsSent = (draft, sent) => draft !== void 0 && isSamePart({ text: draft.text.trim(), ...sent.points ? { points: givenAnswers(draft.points) } : {} }, sent);
 var orNoDraft = (draft) => hasWords(draft) || Object.keys(draft.tookBack ?? {}).length > 0 ? draft : void 0;
 function withoutPart(draft, sent) {
   if (draft === void 0) return void 0;
   const { points, seed: _seed, ...rest } = draft;
   return orNoDraft(sent.points ? { ...draft, points: {} } : { ...rest, text: "", ...points ? { points } : {} });
+}
+function isAsSent(points, name, answer) {
+  const sentTo = points[answerKey(points, name) ?? name];
+  return sentTo !== void 0 && isSameAnswer(sentTo, answer);
+}
+var holdsSomeSent = (draft, sent) => {
+  const { points } = sent;
+  return points ? Object.entries(draft?.points ?? {}).some(([name, answer]) => isAsSent(points, name, answer)) : holdsSent(draft, sent);
+};
+function withoutSent(draft, sent) {
+  if (draft === void 0) return void 0;
+  if (!holdsSomeSent(draft, sent)) return draft;
+  const { points } = sent;
+  if (!points) return withoutPart(draft, sent);
+  const left = Object.entries(draft.points ?? {}).filter(([name, answer]) => !isAsSent(points, name, answer));
+  return orNoDraft({ ...draft, points: Object.fromEntries(left) });
 }
 function withDraft(drafts, row, draft) {
   const { [row]: _before, ...others } = drafts;
@@ -9785,12 +9816,13 @@ function isReplyWaiting(sent, last) {
 
 // ../core/view/ui-controller-sent-drafts.ts
 function replyFate(sent, last, isOut) {
-  if (last === void 0) return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
+  const unseen = sent.points ? "unconfirmed" : "keep";
+  if (last === void 0) return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : unseen;
   const earlier = earlierFate(sent, last);
   if (earlier !== null) return earlier;
   if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
     return last.priorReply.arrived ? "release" : "unconfirmed";
-  if (!isReplySaved(sent, last)) return isOut ? "wait" : "keep";
+  if (!isReplySaved(sent, last)) return isOut ? "wait" : unseen;
   if (isReplyWaiting(sent, last)) return "wait";
   const state = last.delivery?.state;
   if (state === "unconfirmed") return state;
@@ -9819,7 +9851,8 @@ function settledTyped(typed, lastActions) {
   let drafts = typed.drafts;
   const sent = { ...typed.sent };
   for (const [row, reply] of arrived) {
-    const left = isInDraft(reply) ? withoutPart(drafts[row], reply) : drafts[row];
+    const part = sentPartOf(typed, row);
+    const left = part && isInDraft(reply) ? withoutSent(drafts[row], part) : drafts[row];
     drafts = withDraft(drafts, row, left && hasWords(left) ? left : void 0);
     delete sent[row];
   }
@@ -10327,7 +10360,10 @@ function inboxView({
       if (isHeld(closed))
         return { is: "held", label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at: at2 };
       const send = pressedSend(closed);
-      const state = closedRowState(closed, at2, now, settleWindowMs, deliveryOf(send), isPressedAnswer(closed));
+      const state = closedRowState(closed, at2, now, settleWindowMs, deliveryOf(send), {
+        isPressedAnswer: isPressedAnswer(closed),
+        sendsMessage: send !== void 0
+      });
       return withSentAt(state, send);
     }
     if (finding && isFixSent(last, sent)) return withSentAt(handedOffState(last, fixLabel(finding)), last);
@@ -10369,12 +10405,18 @@ function inboxView({
       ...prAsk && state.is !== "settled" ? prAskLines(prAsk, prViews) : {}
     };
   };
+  const repliedNumber = (id, isClosed) => {
+    const last = lastActions[id];
+    const isReplysTurn = turns.turnsStarted <= (last?.turnsStarted ?? -Infinity) + 1;
+    return isHandedOff(last, turns) || isClosed && isReplysTurn ? last?.number : void 0;
+  };
   const itemRow = (item) => {
-    const n = numbers.get(item.id);
+    const closed = placedItems.get(item.id);
+    const number = closed ? closed.number : numbers.get(item.id);
     return rowOf({
       id: item.id,
       type: item.prAsk ? "pr" : item.kind,
-      number: n ?? null,
+      number: number ?? repliedNumber(item.id, closed !== void 0) ?? null,
       title: item.ask,
       at: item.at,
       detail: null,
