@@ -183,7 +183,7 @@ export function noteStatusTop(p: {
 /**
  * Notes that `surface` has the rows `inView` in view, and tells the controller which choices the agent made alone are in
  * view on any surface, when that changed. The surfaces share one controller, so each telling only of its own rows would
- * undo what another told, and redraw it, without end.
+ * undo what another told.
  */
 export function tellChoicesInView(m: Mod, surface: RenderSurface, inView: readonly string[]) {
   paneState.choicesInView.set(surface, inView)

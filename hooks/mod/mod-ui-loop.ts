@@ -55,7 +55,8 @@ function inUiQueue<T>(work: () => Promise<T>): Promise<T> {
   return run
 }
 
-const withoutListInput = (ui: UiState) => JSON.stringify({ ...ui, listInput: null })
+/** The part of `ui` that a change to saves and redraws. `paneState` keeps the rest, which no look draws. */
+const savedPart = ({ listInput: _, choiceLines: __, ...saved }: UiState) => JSON.stringify(saved)
 
 /**
  * Runs `events` through the shared controller on the drawn view, one batch at a time, saves its state, and runs its
@@ -84,8 +85,9 @@ async function applyUi(
   const view = isPaintedHere ? { ...drawn.view, drawnVersions: painted.versions } : drawn.view
   const applied = applyUiEvents(drawn.ui, view, all, drawn.now)
   paneState.listInput = applied.ui.listInput
+  paneState.choiceLines = { lines: applied.ui.choiceLines }
   paneState.nextPressId = applied.ui.nextPressId
-  if (withoutListInput(applied.ui) !== withoutListInput(drawn.ui)) await m.atoms.ui.update(() => applied.ui)
+  if (savedPart(applied.ui) !== savedPart(drawn.ui)) await m.atoms.ui.update(() => applied.ui)
   typedChanged(m, drawn.ui, applied.ui, surface === 'desktop')
   scheduleUiWake(m, applied.ui, drawn.view, applied.nextWakeAt, drawn.now)
   for (const c of applied.commands) void runUiCommand(m, c, surface).catch(() => undefined)
@@ -159,6 +161,7 @@ export function leaveUi(m: UiLoopCalls, id: string) {
     const left = { ...withoutDemo(ui), leftAt: leftAtOf(ui, now), shownSince: null }
     paneState.keptUi = keptUiStates({ ...paneState.keptUi, [id]: { ui: left, shownAt: now } }, null, now)
     paneState.listInput = null
+    paneState.choiceLines = null
     forgetPaneBuilds()
     await m.atoms.ui.update(() => freshUi(ui.config, ui.tab))
   })
@@ -199,6 +202,7 @@ export function enterUi(m: UiLoopCalls, id: string, typed: TypedWords | null | u
     const ui = restoredUi(kept?.ui ?? withTypedWords(current, typed))
     paneState.nextPressId = Math.max(paneState.nextPressId, ui.nextPressId)
     openFields.clear()
+    paneState.choiceLines = null
     await m.atoms.ui.update(() => ({ ...ui, leftAt: leftAtOf(ui, now), shownSince: null }))
   })
 }

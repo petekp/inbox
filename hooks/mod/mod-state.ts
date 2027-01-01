@@ -47,6 +47,11 @@ class PaneState {
   /** The last list input, kept out of the saved state so a pointer move writes nothing and redraws nothing. */
   listInput: UiState['listInput'] = null
   /**
+   * The controller's `choiceLines`, kept out of the saved state as `listInput` is, since no look draws them. Null while
+   * those in the saved state stand, as after a load.
+   */
+  choiceLines: { lines: UiState['choiceLines'] } | null = null
+  /**
    * The lowest id the next press may take. `$.state` starts over on `/clear`, `/resume` and `/branch`, and this does
    * not, so a late answer from the conversation left never matches a press in the next.
    */

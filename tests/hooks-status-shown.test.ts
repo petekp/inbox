@@ -174,7 +174,12 @@ type Surface = 'terminal' | 'desktop'
 
 const MOST_WRITES = 200
 
-const openLists = async ($: Engine, on: On, panes: readonly { surface: Surface; bodyRows: number }[]) => {
+const openLists = async (
+  $: Engine,
+  on: On,
+  panes: readonly { surface: Surface; bodyRows: number }[],
+  choiceWord = 'Choice',
+) => {
   const clock = mock.clock(on, { now: NOW })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -192,7 +197,7 @@ const openLists = async ($: Engine, on: On, panes: readonly { surface: Surface; 
   const now = clock.now()
   const decided = Array.from({ length: DECIDED_KEPT }, (_, n) => ({
     at: now - DECIDED_KEPT + n,
-    what: `Choice ${n + 1} stays`,
+    what: `${choiceWord} ${n + 1} stays`,
     why: '',
   }))
   const session = {
@@ -218,6 +223,7 @@ const openLists = async ($: Engine, on: On, panes: readonly { surface: Surface; 
   return {
     panes: mounted,
     writes: () => writes,
+    settle: () => clock.settle(),
     readAfter: async (ms: number) => {
       await clock.advance(ms)
       await clock.settle()
@@ -250,12 +256,31 @@ for (const surface of ['terminal', 'desktop'] as const)
     expect(await listedIn($, on, surface, 400)).toHaveLength(DECIDED_KEPT)
   })
 
+test('the terminal pane counts as read the choices below one written in wide characters', async ($, on) => {
+  const lists = await openLists($, on, [{ surface: 'terminal', bodyRows: 400 }], '選択 🔍')
+  expect(await lists.readAfter(LOOK_MIN_MS)).toHaveLength(DECIDED_KEPT)
+})
+
 test('two panes of one session with different heights settle, and a choice in view in either counts as read', async ($, on) => {
   const lists = await openLists($, on, SHORT_AND_TALL)
   expect(lists.writes()).toBeLessThan(MOST_WRITES)
   expect(await lists.readAfter(LOOK_MIN_MS)).toHaveLength(DECIDED_KEPT)
   expect(lists.writes()).toBeLessThan(MOST_WRITES)
 })
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`a ${surface} pane drawn at one height after another writes nothing as choices come into view and leave it`, async ($, on) => {
+    const lists = await openLists($, on, [{ surface, bodyRows: 400 }])
+    const opened = lists.writes()
+    for (const bodyRows of [surface === 'terminal' ? 14 : 20, 400, surface === 'terminal' ? 14 : 20]) {
+      await lists.panes[0]?.redraw({ ...PANE.props, scroll: { offset: 0, bodyRows } })
+      await lists.settle()
+    }
+    expect(lists.writes()).toBe(opened)
+    const read = await lists.readAfter(LOOK_MIN_MS)
+    expect(read).toContain(`Choice ${DECIDED_KEPT} stays`)
+    expect(read).not.toContain('Choice 1 stays')
+  })
 
 test('a pane whose app left the session no longer holds its choices in view', async ($, on) => {
   const lists = await openLists($, on, SHORT_AND_TALL)
