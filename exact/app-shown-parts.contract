@@ -1,4 +1,5 @@
-use idsKey, terminalReceipt from "./model.contract"
+use idsKey, Row, terminalReceipt from "./model.contract"
+use isNotSent from "./not-sent.contract"
 use listedTitle from "./project-list.contract"
 use hasSettled, isBlockPart, statusBlockParts, statusBlocks from "./status-blocks.contract"
 
@@ -8,6 +9,8 @@ fn isElsewhere(part: string, session: string, tab: string): bool = part.startsWi
 // A part of another tab stays settled while it is out of sight. The Status page's blocks are read on every tab, so one that is gone is known to be gone.
 fn staysSettled(part: string, session: string, tab: string, isRead: bool): bool = isElsewhere(part, session, tab) and not (isRead and isBlockPart(part.slice(session.length + 1)))
 
+fn notSentOn(tab: string, rows: Row[]): string[] = rows.filter(r => isNotSent(r.feedback)).map(r => `${tab} unsent ${r.id}`)
+
 // The parts of a page that open and close apart from the motion frame's rows. A part that leaves holds the boxes under it
 // in place until it has faded out, and a part that arrives waits for its space.
 members App
@@ -16,13 +19,15 @@ members App
   derive isReceiptEnding = (draftsLoaded or submittedDraft == "") and not failed(receipt) and terminalReceipt(receipt.state)
   derive shownReceiptError = submittedSession == selectedSession and receiptId != "" and not isReceiptEnding and not isRefusalUnread ? receiptError : ""
   derive shownBanners = [readError != "" ? "read" : "", shownActionError != "" ? "press" : "", shownReceiptError != "" ? "receipt" : ""].filter(b => b != "").concat(matchingInbox ? inbox.banners.map(b => b.id) : [])
-  derive shownResults = inbox.prLines.filter(p => p.feedback != "").map(p => p.id)
+  derive shownResults = inbox.prLines.filter(p => p.feedback != "").map(p => `prs result ${p.id}`)
+  derive shownNotSent = inbox.prLines.filter(p => isNotSent(p.feedback)).map(p => `prs unsent ${p.id}`).concat(notSentOn("asks", inbox.asks)).concat(notSentOn("findings", inbox.findings))
+  derive openComments = inbox.asks.map(r => r.comments).flat().map(c => c.id).filter(c => activePlace.options.includes(c))
   derive shownProjects = isListing ? inbox.projects.map(p => p.id) : []
   derive settledProjects = isListing ? inbox.projects.filter(p => p.rows.filter(r => r.state == "settled").length > 0).map(p => p.id) : []
   derive replyPart = `${replyIsDetached ? "any" : nav.tab} reply ${replyId}`
   derive blockParts = matchingInbox ? statusBlockParts(inbox, drawnNote, isGoalBarShown) : []
   derive openTitles = openListed == "" ? [] : inbox.projects.filter(p => p.rows.map(r => r.id).includes(openListed)).map(p => listedTitle(p))
-  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(shownProjects.map(p => `any project ${p}`)).concat(settledProjects.map(p => `any settled ${p}`)).concat(openTitles.map(t => `any title ${t}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
+  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : "", openListed != "" ? `any listed ${openListed}` : ""].filter(p => p != "").concat(blockParts).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults).concat(shownNotSent).concat(openComments.map(c => `asks comment ${c}`)).concat(shownProjects.map(p => `any project ${p}`)).concat(settledProjects.map(p => `any settled ${p}`)).concat(openTitles.map(t => `any title ${t}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
   derive partsKey = idsKey(shownParts)
   // Rows slide as one box only when a part above them comes or goes. That box holds every row, so sliding it is slow.
   derive hasPartAbove = shownBanners.length > 0 or connectionLabel != "Connected" or (matchingInbox and inbox.readOnly) or replyPlan.lines.length > 0 or (replyVisible and (replyIsDetached or replyIsGoal))
@@ -56,7 +61,8 @@ members App
   // A list that has just come fades in whole.
   derive hasSettledProject = settledHere.filter(p => p.startsWith("any project ")).length > 0
   derive arrivingProjects = hasSettledProject ? shownProjects.filter(p => arrivingParts.includes(`${selectedSession} any project ${p}`)) : []
-  derive arrivingResults = shownResults.filter(r => arrivingParts.includes(`${selectedSession} prs result ${r}`))
+  derive arrivingResults = shownResults.filter(r => arrivingParts.includes(`${selectedSession} ${r}`)).map(r => r.slice(11))
+  derive arrivingNotSent = shownNotSent.filter(r => arrivingParts.includes(`${selectedSession} ${r}`)).map(r => r.slice(r.indexOf(" unsent ") + 8))
   derive settledHere = settledParts.filter(p => p.startsWith(`${selectedSession} `)).map(p => p.slice(selectedSession.length + 1))
   derive hasSettledStatus = hasSettled(settledHere)
   derive drawnBlocks = statusBlocks(inbox, drawnNote, settledHere)

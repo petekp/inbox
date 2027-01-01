@@ -1,4 +1,4 @@
-use rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry from "./motion.contract"
+use afterRoomEntry, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry from "./motion.contract"
 use Button, CommentLine, InlineSpan, PrControl from "./model.contract"
 use VisualPr from "./visual.contract"
 use ClosedLine from "./title-line.contract"
@@ -8,8 +8,8 @@ use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use ResultText from "./result-text.contract"
-use isSendingPr from "./pr-pane.contract"
-use besideNotSent, isNotSent from "./not-sent.contract"
+use sendingPrLine from "./pr-pane.contract"
+use buttonsLine, isButtonsLineFailed, notSentLine from "./not-sent.contract"
 
 fn plainText(id: string, words: string): InlineSpan[] = words == "" ? [] : [InlineSpan(id=id, text=words, bold=false, italic=false, code=false, strike=false, href="")]
 
@@ -18,8 +18,6 @@ fn asButton(control: PrControl): Button = Button(key=control.key, label=control.
 // The middle of a pull request's mark, where the connector to its comments starts, and of a comment's mark on its first line.
 fn trunkMiddle(): number = 8
 fn markMiddle(): number = 10
-
-fn commentResult(c: CommentLine, v: VisualPr, sending: bool, key: string): string = v.localText != "" ? besideNotSent(c.feedback, v.localText) : isSendingPr(v, sending, key) ? "Sending…" : c.feedback
 
 // The comments under the row of a pull request. Each opens by itself, and draws what its line on the PRs tab holds.
 component AskComments
@@ -40,16 +38,21 @@ component AskComments
     onChoose: action
     onLocal: action
     onSelection: action
+  // The comment pressed last. Once it has closed, the line under its title waits until the lines below have made its room.
+  state pressed = ""
   derive ids = comments.map(c => c.id)
   derive failed = comments.filter(c => c.failed).map(c => c.id)
   derive lines = prs.filter(v => ids.includes(v.row.id))
+  action pressComment(id: string, title: string)
+    pressed = id
+    onChoose(`options:${id}`, false, id, title)
   view
     column gap=8 padding-top=8 -exact-layout-transition=rowLayout(reduced, holds)
       for v, i in lines key=v.id
         column position="relative" gap=0 padding-left=24 animation=rowEntry(reduced, v.arriving, v.waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
           box position="absolute" left=(trunkMiddle() - 0.75) top=(i == 0 ? -4 : 0) bottom=(i < lines.length - 1 ? "-8px" : `calc(100% - ${markMiddle()}px)`) border-left="1.5px solid tree.row"
           box position="absolute" left=(trunkMiddle() - 0.75) top=(markMiddle() - 0.75) width=17 border-top="1.5px solid tree.row"
-          button press=onChoose(`options:${v.row.id}`, false, v.row.id, v.row.title) appearance="none" background-color="transparent" border-width=0 display="flex" width="100%" min-height=(compact ? 24 : 36) padding=0 text-align="left" align-items="start" aria-expanded=opened.includes(v.row.id) testId=`comment-${v.row.id}`
+          button press=pressComment(v.row.id, v.row.title) appearance="none" background-color="transparent" border-width=0 display="flex" width="100%" min-height=(opened.includes(v.row.id) ? 0 : compact ? 24 : 36) padding=0 text-align="left" align-items="start" aria-expanded=opened.includes(v.row.id) testId=`comment-${v.row.id}`
             :hover
               background-color="transparent"
             row gap=8 align-items="start" width="100%"
@@ -59,26 +62,32 @@ component AskComments
               column flex=1 min-width=0 gap=0 position="relative"
                 column color="ink.primary"
                   ClampedInlineText(parts=plainText("title", v.row.title), maxLines=(opened.includes(v.row.id) ? 0 : 2), bold=opened.includes(v.row.id))
-                ClosedLine(title=plainText("title", v.row.title), line=plainText("detail", v.row.detail), color="ink.age", isOpen=opened.includes(v.row.id), isMoving=false, inset=0, entry="none", exit=rowExit(reduced))
+                ClosedLine(title=plainText("title", v.row.title), line=plainText("detail", v.row.detail), color="ink.age", isOpen=opened.includes(v.row.id), isMoving=false, inset=0, entry=afterRoomEntry(reduced, pressed == v.row.id), exit=rowExit(reduced))
               RowAge(age=v.row.age, isKept=false, gap=8, entry="none", reduced=reduced)
-          if opened.includes(v.row.id)
-            column gap=6 padding-left=24 animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced)
-              if v.row.quote.length > 0
-                column white-space="pre-line" color="ink.primary"
-                  SelectableText(para=`${v.row.id}-quote`, parts=v.row.quote, onSelection=onSelection)
-              if v.row.openDetail != ""
-                text v.row.openDetail selectionchange=onSelection(`${v.row.id}-detail`) color="ink.muted" white-space="pre-line"
-              if v.row.reply.length > 0
-                column white-space="pre-line" color="ink.primary"
-                  SelectableText(para=`${v.row.id}-reply`, parts=v.row.reply, onSelection=onSelection)
-              if v.row.controls.length > 0
-                row appearance="none" gap=8 flex-wrap="wrap" align-items="center" padding-top=2
-                  for control in v.row.controls.filter(x => x.icon != "retry" or failed.includes(v.row.id)) key=control.key
-                    PressGuard(answer=false, isText=(control.emphasis == "quiet"))
-                      if control.command == "local"
-                        ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected), held=(pending or localActive), waiting=control.out, testId=`comment-action-${control.key}`, onPress=onLocal(asButton(control), session, control.row, control.version))
-                      else
-                        ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected or (isSendingRow and submittedKey == control.key)), held=(pending or guarded), waiting=control.out, testId=`comment-action-${control.key}`, onPress=onChoose(control.key, false, control.row, control.label))
-          for c in comments.filter(x => x.id == v.row.id and commentResult(x, v, isSendingRow, submittedKey) != "") key=c.id
-            row margin-left=24 animation=rowPanelEntry(reduced, v.localText == "", false) -exact-exit-animation=rowExit(reduced)
-              ResultText(line=commentResult(c, v, isSendingRow, submittedKey), color=(v.localText != "" and (v.localFailed or isNotSent(c.feedback)) or v.localText == "" and c.failed ? "tone.error" : "ink.muted"), testId="")
+          for c in comments.filter(x => x.id == v.row.id and notSentLine(x.feedback, sendingPrLine(v, isSendingRow, submittedKey)) != "") key=`not-sent ${c.id}`
+            row margin-left=24 padding="2px 0" animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+              ResultText(line=notSentLine(c.feedback, sendingPrLine(v, isSendingRow, submittedKey)), color="tone.error", testId=`not-sent-${c.id}`)
+          // Each of these two boxes holds what leaves it in place while the lines above change height.
+          column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
+            if opened.includes(v.row.id)
+              column gap=6 padding-left=24 animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced)
+                if v.row.quote.length > 0
+                  column white-space="pre-line" color="ink.primary"
+                    SelectableText(para=`${v.row.id}-quote`, parts=v.row.quote, onSelection=onSelection)
+                if v.row.openDetail != ""
+                  text v.row.openDetail selectionchange=onSelection(`${v.row.id}-detail`) color="ink.muted" white-space="pre-line"
+                if v.row.reply.length > 0
+                  column white-space="pre-line" color="ink.primary"
+                    SelectableText(para=`${v.row.id}-reply`, parts=v.row.reply, onSelection=onSelection)
+                if v.row.controls.length > 0
+                  row appearance="none" gap=8 flex-wrap="wrap" align-items="center" padding-top=2
+                    for control in v.row.controls.filter(x => x.icon != "retry" or failed.includes(v.row.id)) key=control.key
+                      PressGuard(answer=false, isText=(control.emphasis == "quiet"))
+                        if control.command == "local"
+                          ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected), held=(pending or localActive), waiting=control.out, testId=`comment-action-${control.key}`, onPress=onLocal(asButton(control), session, control.row, control.version))
+                        else
+                          ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected or (isSendingRow and submittedKey == control.key)), held=(pending or guarded), waiting=control.out, testId=`comment-action-${control.key}`, onPress=onChoose(control.key, false, control.row, control.label))
+          column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
+            for c in comments.filter(x => x.id == v.row.id and buttonsLine(x.feedback, v.localText, sendingPrLine(v, isSendingRow, submittedKey), opened.includes(x.id)) != "") key=c.id
+              row margin-left=24 animation=rowPanelEntry(reduced, v.localText == "", false) -exact-exit-animation=rowExit(reduced)
+                ResultText(line=buttonsLine(c.feedback, v.localText, sendingPrLine(v, isSendingRow, submittedKey), opened.includes(c.id)), color=(isButtonsLineFailed(c.feedback, v.localText, v.localFailed, sendingPrLine(v, isSendingRow, submittedKey), c.failed) ? "tone.error" : "ink.muted"), testId="")

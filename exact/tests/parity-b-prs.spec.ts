@@ -161,6 +161,29 @@ describe('Parity PR B — the PRs tab', () => {
     expect(settledFrame.holds).toBe(false)
   })
 
+  test('a thread whose lines changed since its comment says so once, in its closed row and in its open one', () => {
+    const now = 1_700_000_000_000
+    const state = fixtureSession(now)
+    const view = sessionView(state, now, SETTLED_MS, NO_HOLDS)
+    const drawn = view.prs.drawn.map(d => ({
+      ...d,
+      pr: { ...d.pr, threads: d.pr.threads.map(t => ({ ...t, isWaiting: true, isLinesChanged: true })) },
+    }))
+    const { prLines } = projectPrs(
+      { ...view, lastActions: {}, prs: { ...view.prs, drawn } },
+      state.prViews,
+      'Claude',
+      now,
+    )
+    const threads = prLines.filter(line => line.kind === 'thread')
+
+    expect(threads.length).toBeGreaterThan(0)
+    for (const { detail, openDetail } of threads) {
+      expect(detail.match(/lines changed/gi)).toHaveLength(1)
+      expect(openDetail.match(/lines changed/gi)).toHaveLength(1)
+    }
+  })
+
   test('a PR opened from Status opens none of its rows, j and k step to the rows beside it, and the cursor moves to a row once the PR is gone', () => {
     const now = 1_700_000_000_000
     const state = fixtureSession(now)

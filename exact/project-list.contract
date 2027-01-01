@@ -1,5 +1,6 @@
 use Inbox, InlineSpan, ProjectLine, Row, StatusAction from "./model.contract"
 use PictureHere, pointsSendingOn, RowPoints from "./points-model.contract"
+use buttonsLine, isButtonsLineFailed, notSentLine from "./not-sent.contract"
 use PressGuard from "./press-guard.contract"
 use ProjectIcon from "./project-icon.contract"
 use ResultText from "./result-text.contract"
@@ -80,7 +81,8 @@ component ListedProject
   derive isClosing = not isOpen and closingTitles.includes(listedTitle(p))
   derive presses = projectPress(p)
   derive edge = compact ? projectPad() : 12
-  derive resultRows = p.rows.filter(r => r.state == "settled" or pointsSendingOn(rowPoints, r.id) != "" or (r.feedback != "" and (isOpen or r.feedbackTone == "error")))
+  derive unsentRows = p.rows.filter(r => r.state != "settled" and notSentLine(r.feedback, pointsSendingOn(rowPoints, r.id)) != "")
+  derive resultRows = p.rows.filter(r => r.state == "settled" or (buttonsLine(r.feedback, "", pointsSendingOn(rowPoints, r.id), isOpen) != "" and (isOpen or pointsSendingOn(rowPoints, r.id) != "" or r.feedbackTone == "error")))
   action noteSelection(para: string, selection: Selection)
     if selection.text != ""
       selectedPara = para
@@ -120,6 +122,9 @@ component ListedProject
               for r in p.rows.filter(row => isOpen) key=r.id
                 column color="ink.muted" animation=rowPanelEntry(reduced, isOpening, waits) -exact-exit-animation=rowExit(reduced)
                   FromLine(line=nameSpans(p.name), row=r, isEndingSeen=true, onSelection=noteSelection)
+      for r in unsentRows key=`not-sent ${r.id}`
+        column padding=`0 16px 6px ${16 + projectText()}px` animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+          ResultText(line=notSentLine(r.feedback, pointsSendingOn(rowPoints, r.id)), color="tone.error", testId=`not-sent-${r.id}`)
       // This box holds a leaving panel in place when the question above it goes.
       column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
         for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id
@@ -131,7 +136,7 @@ component ListedProject
         for r in resultRows key=`result ${r.id}`
           column padding=`0 16px 6px ${16 + projectText()}px` min-height=20 box-sizing="content-box" animation=rowSettledEntry(reduced, true) -exact-exit-animation=rowExit(reduced)
             column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree)
-              ResultText(line=(pointsSendingOn(rowPoints, r.id) != "" and r.state != "settled" ? pointsSendingOn(rowPoints, r.id) : r.feedback), color=(r.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
+              ResultText(line=(r.state == "settled" ? r.feedback : buttonsLine(r.feedback, "", pointsSendingOn(rowPoints, r.id), isOpen)), color=((r.state == "settled" ? r.feedbackTone == "error" : isButtonsLineFailed(r.feedback, "", false, pointsSendingOn(rowPoints, r.id), r.feedbackTone == "error")) ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
             if r.state == "settled" and r.shownActions.length > 0
               column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree) padding-left=resultWords(r.feedback) padding-top=undoGap() padding-bottom=undoRoom()
                 RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)

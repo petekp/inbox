@@ -172,7 +172,7 @@ function threadEntryOf(screen: PanelScreen, pr: PrView, t: PrThread, now: number
       title: text.title,
       isDim: text.fold !== null,
       body: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS) || null,
-      detail: [text.meta, text.fold?.note].filter(Boolean).join(' · ') || null,
+      detail: [text.metaBesideNote, text.fold?.note].filter(Boolean).join(' · ') || null,
       age: doneAt(feedback) ?? t.at,
       feedback,
       buttons: prButtons(threadActions(pr, t, { lastActions, turns, now }, null, isUnderAsk).actions),

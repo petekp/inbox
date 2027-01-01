@@ -6,6 +6,17 @@ fn statusDot(): string = "\u{2007}·\u{2002}"
 
 fn firstPart(feedback: string): string = feedback.includes(statusDot()) ? feedback.slice(0, feedback.indexOf(statusDot())) : feedback
 
-// A row's line while an open this page ran shows: the message that was not sent before it stays in front, and the open's
-// result replaces that of an open another look ran.
+// The one line of a pull request while an open this page ran shows: the message that was not sent before it stays in front,
+// and the open's result replaces that of an open another look ran.
 fn besideNotSent(feedback: string, local: string): string = isNotSent(feedback) ? `${firstPart(feedback)}${statusDot()}${local}` : local
+
+// A row has two places for its status, as `statusPlaces` in core/view/feedback.ts gives them: a message that was not sent
+// stands under the title, and everything else under the buttons. `sending` is the line of a press that is out, or "".
+fn notSentLine(feedback: string, sending: string): string = sending == "" and isNotSent(feedback) ? firstPart(feedback) : ""
+
+// The result of an open that another look ran after the message was refused.
+fn openPart(feedback: string): string = feedback.includes(statusDot()) ? feedback.slice(feedback.indexOf(statusDot()) + statusDot().length) : ""
+
+// A closed row draws no result of an open beside a message that was not sent.
+fn buttonsLine(feedback: string, local: string, sending: string, isOpen: bool): string = local != "" ? (isOpen or not isNotSent(feedback) ? local : "") : sending != "" ? sending : isNotSent(feedback) ? (isOpen ? openPart(feedback) : "") : feedback
+fn isButtonsLineFailed(feedback: string, local: string, hasLocalFailed: bool, sending: string, hasFailed: bool): bool = local != "" ? hasLocalFailed : sending != "" ? false : isNotSent(feedback) ? openPart(feedback).includes("Could not ") : hasFailed

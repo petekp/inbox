@@ -193,6 +193,8 @@ type ThreadRowText = {
   fold: { note?: string } | null
   title: string
   meta: string
+  /** `meta` for a look that draws it beside the fold's note, which says that the lines changed. */
+  metaBesideNote: string
   /** The presses whose state the row shows. Under a row in Asks, one that sent the whole pull request shows on that row alone. */
   last: LastAction | undefined
 }
@@ -209,6 +211,8 @@ export function threadRowText(
   const saved = lastActions[prThreadId(pr, t)]
   const last = isUnderAsk ? withoutPrSends(saved) : saved
   const handOff = handOffPressOf(last)
+  const where = threadWhere(t, baseName(t.path))
+  const newest = t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
   const isResting = isUnderAsk && (!isSent || handOff === undefined)
 
   return {
@@ -221,13 +225,8 @@ export function threadRowText(
           : {}
         : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
-    meta: [
-      threadWhere(t, baseName(t.path)),
-      isChanged ? 'Lines changed' : '',
-      t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`,
-    ]
-      .filter(Boolean)
-      .join(DOT),
+    meta: [where, isChanged ? 'Lines changed' : '', newest].filter(Boolean).join(DOT),
+    metaBesideNote: [where, newest].join(DOT),
   }
 }
 

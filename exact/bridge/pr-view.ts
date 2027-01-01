@@ -35,7 +35,7 @@ import { readiness, commentParts, readableComment, threadWhere } from '../../cor
 import { otherPrsStart, OTHER_PRS_TEXT, rankAgainPlan } from '../../core/view/pr-order'
 import { feedbackText } from '../../core/view/feedback'
 import { prStoppedWarningOf, stoppedWarningOf } from '../../core/view/stopped-warning'
-import { ROW_COPY, settledLabel, shortAgo, type OutsideSession, type SettledState } from '../../core/view/rows'
+import { DOT, ROW_COPY, settledLabel, shortAgo, type OutsideSession, type SettledState } from '../../core/view/rows'
 import { clipLabel } from '../../core/domain/text'
 import { parseInline } from '../../core/domain/inline'
 import { emptyTab } from '../../core/view/empty-tab'
@@ -221,11 +221,11 @@ export function projectPrs(
         const warning = stoppedWarningOf(isSendHeld, plan.actions, fb.feedback || null)
         return line(prThreadId(pr, t), text.title, {
           kind: 'thread',
-          detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
+          detail: text.meta,
           age: t.at === null ? '' : shortAgo(now - t.at),
           folded: !!text.fold,
           quote: parts(clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS)),
-          openDetail: [`${threadWhere(t)} · @${t.author}`, warning].filter(Boolean).join('\n'),
+          openDetail: [`${threadWhere(t)}${DOT}@${t.author}`, text.fold?.note, warning].filter(Boolean).join('\n'),
           reply: parts(
             t.reply ? `**@${t.reply.author}:** ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : '',
           ),
