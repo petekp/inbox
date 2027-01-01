@@ -116,17 +116,18 @@ export function withoutNewAsks(u: Update): Update {
 }
 
 /**
- * `u` with the session's `branch` named in each question or task it adds about a push that names none, which
- * `applyUpdate` would drop. While an open item of `ledger` asks about a push, nothing is named, so no push is asked twice.
+ * `u` with the session's `branch` named in the first question or task it adds that asks to push and names nothing,
+ * which `applyUpdate` would drop. Nothing is named while an open item of `ledger`, or another line of `u`, asks to push
+ * something it names, so no push is asked twice.
  */
 export function withPushesNamed(u: Update, ledger: Ledger, branch: string | null | undefined): Update {
-  if (!branch || ledger.items.some(i => asksToPush(i.ask))) return u
+  const asks = [...u.added.map(a => a.ask), ...u.todos]
+  const isPushAsked = [...ledger.items.map(i => i.ask), ...asks.filter(namesSubject)].some(asksToPush)
+  if (!branch || isPushAsked) return u
+  const first = asks.find(ask => withPushNamed(ask, branch) !== ask)
+  const named = (ask: string) => (ask === first ? withPushNamed(ask, branch) : ask)
 
-  return {
-    ...u,
-    added: u.added.map(a => ({ ...a, ask: withPushNamed(a.ask, branch) })),
-    todos: u.todos.map(work => withPushNamed(work, branch)),
-  }
+  return { ...u, added: u.added.map(a => ({ ...a, ask: named(a.ask) })), todos: u.todos.map(named) }
 }
 
 /**

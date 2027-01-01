@@ -241,7 +241,7 @@ describe('what a model update may close', () => {
     expect(only(appliedCatchUp(s, s, answer, 2, false).ledger).id).toBe('i1')
   })
 
-  test('a question to push that names no branch gets the session’s branch, and is left out with no branch known or while an open question asks about a push', () => {
+  test('a question to push that names no branch gets the session’s branch, and is left out with no branch known, while an open question asks to push, and when it may mean another branch', () => {
     const asksAfter = (line: string, branch: string | null, open: Ledger = EMPTY) => {
       const pending = [{ turnsStarted: 1, ex: exchange('go', 'Done. Ready to push whenever you want.') }]
       const s: Session = { ...emptySession(), ledger: open, pending, place: { folder: '/work', branch } }
@@ -252,7 +252,9 @@ describe('what a model update may close', () => {
     }
     for (const [ask, named] of [
       ['Push the branch now?', 'Push the branch fix/login_form now?'],
-      ['Merge the branch and push?', 'Merge the branch fix/login_form and push?'],
+      ['Merge it and push the branch?', 'Merge it and push the branch fix/login_form?'],
+      ['Commit and push it now?', 'Commit and push it from branch fix/login_form now?'],
+      ['Push all changes?', 'Push all changes from branch fix/login_form?'],
       ['Ready to push?', 'Ready to push from branch fix/login_form?'],
       ['Should I push it, or wait?', 'Should I push it from branch fix/login_form, or wait?'],
       ['Push the latest changes now?', 'Push the latest changes from branch fix/login_form now?'],
@@ -263,6 +265,21 @@ describe('what a model update may close', () => {
     expect(asksAfter('TODO: Push the branch', 'fix')).toEqual(['Ready to start on Push the branch fix?'])
     expect(asksAfter('NEW: decide | - | Push the branch now? | yes / no | -', null)).toEqual([])
     expect(asksAfter('NEW: decide | - | Proceed? | yes / no | -', 'fix')).toEqual([])
+    for (const ask of [
+      'Push to the new branch?',
+      'Delete the old branch before you push?',
+      'Should I fix the tests before pushing?',
+      'Is the push done?',
+      'Push back on the review?',
+    ])
+      expect(asksAfter(`NEW: decide | - | ${ask} | yes / no | -`, 'fix')).toEqual([])
+    const twice = ['Push the branch now?', 'Ready to push?'].map(ask => `NEW: decide | - | ${ask} | yes / no | -`)
+    expect(asksAfter(twice.join('\n'), 'fix')).toEqual(['Push the branch fix now?'])
+    const notice = recorded('Should customers get a push when the car ships?', ['Yes', 'No'], null)
+    expect(asksAfter('NEW: decide | - | Ready to push? | yes / no | -', 'fix', notice)).toEqual([
+      'Should customers get a push when the car ships?',
+      'Ready to push from branch fix?',
+    ])
     const open = recorded('Push the login fix?', ['Yes', 'No'], null)
     expect(asksAfter('NEW: decide | - | Push the branch now? | yes / no | -', 'fix', open)).toEqual([
       'Push the login fix?',

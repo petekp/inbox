@@ -56,25 +56,29 @@ export function namesSubject(ask: string): boolean {
   return (ask.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some(w => !isEmptyWord(w))
 }
 
-const ADJECTIVE = '(?:new|old|latest|current|remaining|pending|last|proposed|suggested|same|own|green)'
-const THE_BRANCH = new RegExp(`\\b(?:the|this|that|my|your|our)(?:\\s+${ADJECTIVE})*\\s+branch\\b`, 'i')
-/** "push" with the words it pushes, as in "push it", "pushing the latest changes" and "ready to push". */
-const PUSH = new RegExp(
-  `\\bpush(?:es|ed|ing)?\\b(?:\\s+(?:it|this|that|them|these|everything)\\b(?!\\s+\\w)|\\s+(?:the|this|that|these|my|your|our)(?:\\s+${ADJECTIVE})*\\s+\\w+)?`,
-  'i',
-)
+/** An ask to push, as in "Push it?", "Ready to push?" and "Merge it, then push". "Is the push done?" asks for none. */
+const ASKS_TO_PUSH = /(?:^|[,;:.]\s*|\b(?:and|or|then|to|on|i|we|now|just|please)\s+)push\b(?!\s+back\b)/i
+/** A push that only dates another act, as in "Fix the tests before you push?". */
+const DATED_BY_PUSH = /\b(?:before|after|until|once|when|while|unless)\b[^,;.]*\bpush/i
+const PUSHES_THE_BRANCH = /\bpush\s+(?:the|this|that|my|your|our)(?:\s+(?:new|current|latest|same|own))*\s+branch\b/i
+/** A branch that may be another than the session's. */
+const OTHER_BRANCH = /\b(?:a|an|new|other|another|old|previous|remaining|each|every)\s+branch\b|\bbranches\b/i
+/** "push" and what it pushes, up to the word that says when, or to the next clause. */
+const PUSH_CLAUSE =
+  /\bpush\b.*?(?=\s+(?:and|or|then|if|when|once|after|before|so|as|now|yet|again|today|first|next|later)\b|\s*[,;:.?!/—]|\s*$)/i
 
-export const asksToPush = (ask: string): boolean => PUSH.test(ask)
+export const asksToPush = (ask: string): boolean => ASKS_TO_PUSH.test(ask) && !DATED_BY_PUSH.test(ask)
 
 /**
- * `ask` with the session's branch named in it, when it asks about a push and names no subject, so the person can tell
- * what they would push: "Push the branch now?" becomes "Push the branch `login-form` now?". The code marks keep the
- * name as written. Any other ask stays as it is.
+ * `ask` with the session's branch named in it, when it asks to push and names no subject, so the person can tell what
+ * they would push: "Push the branch now?" becomes "Push the branch `login-form` now?". The code marks keep the name as
+ * written. Any other ask stays as it is, and so does one that may mean another branch.
  */
 export function withPushNamed(ask: string, branch: string): string {
   if (!asksToPush(ask) || namesSubject(ask)) return ask
   const name = `\`${branch}\``
-  if (THE_BRANCH.test(ask)) return ask.replace(THE_BRANCH, words => `${words} ${name}`)
+  if (PUSHES_THE_BRANCH.test(ask)) return ask.replace(PUSHES_THE_BRANCH, words => `${words} ${name}`)
+  if (OTHER_BRANCH.test(ask)) return ask
 
-  return ask.replace(PUSH, words => `${words} from branch ${name}`)
+  return ask.replace(PUSH_CLAUSE, words => `${words} from branch ${name}`)
 }
