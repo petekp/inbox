@@ -270,12 +270,15 @@ describe('the pictures folder', () => {
     const [point, ...others] = item?.points ?? []
     if (!item || !point) throw new Error('no point')
     const on = (preview: string) => ({ comment: 'Bluer', on: { text: point.text, preview } })
-    const first = { ...on(picture), at: 1 }
-    const answer = { ...on('/b.png'), at: 3, before: { ...on('/c.png'), at: 2, before: first } }
-    const shown = { ...point, preview: '/d.png', answer }
-    await w.sync('a', { ...ledger, items: [{ ...item, points: [shown, ...others] }] })
-    await fill(w, 'full', range(1, 63), true)
-    expect(w.copies()).toContain(picture)
+    const pinned = { ...on('/e.png'), spot: { x: 0.5, y: 0.5, isOnBefore: true as const, picture } }
+    for (const given of [on(picture), pinned]) {
+      const first = { ...given, at: 1 }
+      const answer = { ...on('/b.png'), at: 3, before: { ...on('/c.png'), at: 2, before: first } }
+      const shown = { ...point, preview: '/d.png', answer }
+      await w.sync('a', { ...ledger, items: [{ ...item, points: [shown, ...others] }] })
+      await fill(w, 'full', range(1, 63), true)
+      expect(w.copies()).toContain(picture)
+    }
   })
 
   test('keeps a picture for an hour after its question closes, while a fork or a refused message can still show it', async () => {

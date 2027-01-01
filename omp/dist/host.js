@@ -3935,7 +3935,7 @@ var ANTIGRAVITY = {
     "tab-symbols": { kind: "full" },
     "dim-pressed-button": {
       kind: "different",
-      reason: "In agy CLI (Herdr), an out button loses its fill and border and draws its label muted. In Antigravity.app, the shared MCP App side pane dims out buttons as the Codex tab does."
+      reason: "In agy CLI (Herdr), an out button draws as the Herdr look draws it. In Antigravity.app, the shared MCP App side pane draws it as the Codex tab does."
     },
     "pressed-state": { kind: "full" },
     "herdr-sidebar": {
@@ -4127,7 +4127,7 @@ var CLAUDE_CODE = {
     "tab-symbols": { kind: "full" },
     "dim-pressed-button": {
       kind: "different",
-      reason: "The desktop app's Button has no disabled state. `dimColor` fades only its label, and a click still shows the native press highlight before the shared press path ignores it."
+      reason: "The desktop app's Button has no disabled state and takes no color. An out one keeps the app's own gray fill with a dimmed label, and a click still shows the native press highlight before the shared press path ignores it."
     },
     "pressed-state": {
       kind: "different",
@@ -4533,7 +4533,7 @@ var OMP = {
     "tab-symbols": { kind: "full" },
     "dim-pressed-button": {
       kind: "different",
-      reason: "The panel already draws a follow-up such as Discuss dim, and has no dimmer style, so an out follow-up looks as it does at rest until it is focused. Its key still does nothing."
+      reason: "The panel's buttons are text with no outline, so an out button draws its cell in omp's muted color. Its key does nothing."
     },
     "pressed-state": {
       kind: "unsupported",
@@ -9077,6 +9077,7 @@ function replyToClosed(ledger, p, answerMessage) {
 
 // ../core/view/marks.ts
 var OPENS_MARK = "\u2197";
+var OPENING_MARK = "\u2026";
 var OPENED_MARK = "\u2713";
 var NO_BREAK_SPACE = String.fromCharCode(160);
 var opensLabel = (label) => `${label}${NO_BREAK_SPACE}${OPENS_MARK}`;
@@ -20671,6 +20672,12 @@ function prParts(text, prs) {
     ]
   };
 }
+var openMark2 = (opening) => {
+  if (opening === "opening")
+    return OPENING_MARK;
+  return opening === "opened" ? OPENED_MARK : OPENS_MARK;
+};
+var numberText = ({ number, open, opening }) => open === null ? number : `${number} ${openMark2(opening)}`;
 var prLineKeys = ({ open, key }) => [
   ...open === null ? [] : [open],
   ...key === null ? [] : [key]
@@ -21523,9 +21530,9 @@ function buttonCellLines(b, isFocused, s, mark, room) {
     const lead = n === 0 ? head : " ".repeat(head.length);
     const padded = `${l}${" ".repeat(widest - cellWidth(l))} `;
     if (isFocused)
-      return s.inverse(b.isOut ? s.dim(lead + padded) : s.bold(lead + padded));
+      return s.inverse(b.isOut ? s.tint("muted", 1, lead + padded) : s.bold(lead + padded));
     if (b.isOut)
-      return s.dim(lead + padded);
+      return s.tint("muted", 1, lead + padded);
     if (isQuiet)
       return lead + padded;
     const markPart = n === lines.length - 1 && mark && l.endsWith(mark.trim()) ? mark.trim() : "";
@@ -21864,7 +21871,6 @@ function nameBeforeStall(name, stall, measure) {
 // src/panel-pr-line.ts
 var KEY_CELLS = 3;
 var EDGE_CELLS = 1;
-var numberText = ({ number, open, opening }) => open === null ? number : `${number} ${opening === "opened" ? OPENED_MARK : OPENS_MARK}`;
 var numberCells = (pr) => KEY_CELLS + cellWidth(numberText(pr)) + EDGE_CELLS;
 var focusIn = (pr, d, selectedId) => pr.id === selectedId ? pageFocus({ id: pr.id, keys: prLineKeys(pr) }, d.ui) : -1;
 function numberCell(pr, d, selectedId) {
@@ -21875,7 +21881,7 @@ function numberCell(pr, d, selectedId) {
   if (open === null || pr.id !== selectedId)
     return s.dim(`${blank}${text} `);
   if (open.isOut)
-    return s.dim(`${blank}${text} `);
+    return s.tint("muted", 1, `${blank}${text} `);
   const isFocused = prLineKeys(pr)[focusIn(pr, d, selectedId)] === open;
   return isFocused ? s.inverse(s.bold(` \u21B5 ${text} `)) : ` ${s.bold(open.hotkey)} ${text} `;
 }
@@ -28834,17 +28840,18 @@ function contrastRatio(a, b) {
 var SELECTED_FILL_CONTRAST = { min: 1.09, max: 1.3 };
 var FAINT_TEXT_CONTRAST = 3;
 function faintAtContrast(muted, under, minContrast) {
-  if (contrastRatio(muted, under) <= minContrast)
-    return muted;
+  return contrastRatio(muted, under) <= minContrast ? muted : mixAtContrast(muted, under, under, minContrast);
+}
+function mixAtContrast(to, from, under, minContrast) {
   let [weaker, stronger] = [0, 1];
   for (let step = 0;step < 16; step++) {
     const share = (weaker + stronger) / 2;
-    if (contrastRatio(fadedOver(muted, under, share), under) >= minContrast)
+    if (contrastRatio(fadedOver(to, from, share), under) >= minContrast)
       stronger = share;
     else
       weaker = share;
   }
-  return fadedOver(muted, under, stronger);
+  return fadedOver(to, from, stronger);
 }
 function faintOver(muted, under) {
   return faintAtContrast(muted, under, FAINT_TEXT_CONTRAST);

@@ -32,6 +32,7 @@ import { desktopTextPt } from './desktop-metrics'
 import { glued, partedLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import type { PanePrRows } from './pane-pr-rows'
+import { desktopWaitingButton } from './waiting-button'
 
 export function panePrBlocks({
   look,
@@ -192,16 +193,22 @@ export function panePrBlocks({
           {prActions.map(a =>
             a.emphasis === 'quiet' ? (
               <Button key={a.key} plain dimColor label={a.label} onPress={a.onPress} />
+            ) : look === 'desktop' && a.isOut ? (
+              desktopWaitingButton(
+                { Box, Button },
+                { key: a.key, label: desktopLabel(a), isPrimary: a.emphasis === 'primary', onPress: a.onPress },
+              )
             ) : look === 'desktop' ? (
               <Button
                 key={a.key}
                 label={desktopLabel(a)}
                 {...(a.emphasis === 'primary' ? { variant: 'primary' as const } : {})}
-                {...(a.isOut ? { dimColor: true } : {})}
                 onPress={a.onPress}
               />
             ) : (
-              <Button key={a.key} label={a.label} {...(a.isOut ? { dimColor: true } : {})} onPress={a.onPress} />
+              <Button key={a.key} label={a.label} onPress={a.onPress}>
+                {a.isOut ? <Text color={pal.muted}>{a.label}</Text> : a.label}
+              </Button>
             ),
           )}
         </Box>

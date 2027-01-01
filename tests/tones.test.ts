@@ -19,6 +19,8 @@ import {
   STATE_FILL_SHARE,
   THEME_BACKGROUND,
   THEME_TEXT,
+  WAITING_TEXT_CONTRAST,
+  waitingOver,
 } from '../core/view/tones'
 import { paletteFor } from '../hooks/pane/palettes'
 import { UNDO_FILL } from '../hooks/pane/pane-undo'
@@ -96,6 +98,18 @@ test('faint text reads at the faint contrast, under muted text, and is muted whe
     expect(ratio < contrast(MUTED_TEXT[mode], THEME_BACKGROUND[mode])).toBe(true)
   }
   expect(faintOver('#999999', '#ffffff')).toBe('#999999')
+})
+
+test('a waiting button’s label is muted where muted reads at 4.5:1, and otherwise moves toward the text just far enough to', () => {
+  expect(waitingOver('#595959', '#1f1f1f', '#ffffff')).toBe('#595959')
+  for (const [muted, text, under] of [
+    ['#8c8d8f', '#1a1c1f', '#ffffff'],
+    ['#6b6b6b', '#ffffff', '#181818'],
+  ] as const) {
+    const ratio = contrast(waitingOver(muted, text, under), under)
+    expect(contrast(muted, under) < WAITING_TEXT_CONTRAST).toBe(true)
+    expect(ratio >= WAITING_TEXT_CONTRAST && ratio < WAITING_TEXT_CONTRAST + 0.1).toBe(true)
+  }
 })
 
 test('a selected row’s fill stands off the page by about as much in every look', () => {

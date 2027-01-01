@@ -476,9 +476,10 @@ export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'pr
 
 /**
  * The place on a point's picture that a comment is about, as shares of its width and height from its top left corner.
- * `isOnBefore` is a place on the picture of the point as it was.
+ * `isOnBefore` is a place on the picture that Before showed. `picture` is the file of the picture it was put on, which a
+ * place saved by an earlier version does not have.
  */
-export type PointSpot = { x: number; y: number; isOnBefore?: true }
+export type PointSpot = { x: number; y: number; isOnBefore?: true; picture?: string }
 
 /** An answer sent by the press at `at`. `before` is the one it took the place of, which its Cancel or refusal puts back. */
 export type SentPointAnswer = PointAnswer & { at: number; before?: SentPointAnswer }

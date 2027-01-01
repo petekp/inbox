@@ -7,7 +7,7 @@ import { STALL_GAP } from '../../core/view/status-page-parts'
 import { nameWords } from '../../core/domain/status-limits'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { Block, StatusLine } from './blocks'
-import { CONTROL_GAP, END_SPACE, LINK_PAD, SMALL_GAP, colorOf, faintOf, nestedButtonsX } from './paint-theme'
+import { CONTROL_GAP, END_SPACE, LINK_PAD, MARK_W, SMALL_GAP, colorOf, faintOf, nestedButtonsX } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { buttonsEl, fadeEl, lineEl, lineEndButtonEls, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
@@ -84,9 +84,9 @@ const labelTextEl = (text: string, count: number | null, isCut: boolean): Elemen
     .children(count === null ? [] : [div().flex_none().pl(SMALL_GAP).child(`${count}`)])
 
 /**
- * A label heading, as the goal's: its mark and label, ruled to its buttons. The buttons go to the next line when they do
- * not fit, unless `isNameCut` cuts the label in a narrow pane. While its parts change, the parts that change fade out,
- * and then the new ones fade in (`partsOf`).
+ * A label heading, as the goal's: its mark and label, ruled to its buttons. The buttons go to the next line, under the
+ * label, when they do not fit, unless `isNameCut` cuts the label in a narrow pane. While its parts change, the parts
+ * that change fade out, and then the new ones fade in (`partsOf`).
  */
 export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
   const { t } = p
@@ -105,7 +105,7 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
 
   return h_flex()
     .when(!isNameCut, e => e.flex_wrap())
-    .pl(p.edge)
+    .pl(p.edge + (b.mark === null ? 0 : MARK_W))
     .pr(p.edge)
     .gap(CONTROL_GAP)
     .items_center()
@@ -113,7 +113,7 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
       h_flex()
         .min_w(0)
         .items_center()
-        .when(b.mark !== null, e => e.child(partEl('mark', markEl(b.mark, t))))
+        .when(b.mark !== null, e => e.ml(-MARK_W).child(partEl('mark', markEl(b.mark, t))))
         .child(partEl('name', name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
     )
     .child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE))

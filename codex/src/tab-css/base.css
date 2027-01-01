@@ -19,6 +19,10 @@
   /* A step brighter than muted: muted moved toward the text by --supporting-share, SUPPORTING_TEXT_SHARE in
      core/view/tones.ts. */
   --supporting: color-mix(in srgb, var(--text) var(--supporting-share), var(--muted));
+  /* A button's label while its press is out. The share is the least that reaches WAITING_TEXT_CONTRAST in
+     core/view/tones.ts on Codex's colors, over a selected row or a banner too. */
+  --waiting-share: 30%;
+  --waiting: color-mix(in srgb, var(--text) var(--waiting-share), var(--muted));
   --soft-share: 8%;
   --soft: color-mix(in oklab, var(--text) var(--soft-share), transparent);
   /* The fill of any control under the pointer, held down, and held down over a fill of its own. The shares are
@@ -43,6 +47,7 @@
     --age: color-mix(in srgb, var(--muted) 85%, var(--bg));
     /* 3:1 on Codex's dark colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */
     --faint-share: 51%;
+    --waiting-share: 0%;
     --soft-share: 12%;
   }
 }
@@ -52,6 +57,7 @@
   --raised: color-mix(in srgb, var(--text) 11%, var(--bg));
   --age: color-mix(in srgb, var(--muted) 85%, var(--bg));
   --faint-share: 51%;
+  --waiting-share: 0%;
   --soft-share: 12%;
 }
 * {
@@ -207,7 +213,7 @@ button {
 .banner .pr-last {
   padding: 0;
 }
-.banner .key:not(.primary) {
+.banner .key:not(.primary, .out) {
   color: var(--text);
 }
 .banner .key {

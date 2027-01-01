@@ -503,7 +503,13 @@ code {
   background: var(--held-fill);
   color: var(--text);
 }
-.key.out,
+.key.out {
+  background: none;
+  color: var(--waiting);
+}
+.key.primary.out {
+  border-color: color-mix(in oklab, var(--text) 28%, transparent);
+}
 .panel.guarded .key {
   opacity: 0.4;
 }

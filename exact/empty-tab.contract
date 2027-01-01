@@ -51,5 +51,5 @@ component EmptyTab
         if actions.length > 0
           row gap=8 padding-top=4 flex-wrap="wrap" justify-content="center"
             for a in actions key=a.action
-              ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and isReadOnly)), held=pending, dimmed=false, testId=`status-empty-${a.action}`, onPress=onItem(a))
+              ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and isReadOnly)), held=pending, waiting=false, testId=`status-empty-${a.action}`, onPress=onItem(a))
         children

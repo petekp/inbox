@@ -1,14 +1,15 @@
-import type { Draft, DraftPointAnswer, Item, Point, PointSpot, PointsPageUi } from '../../types'
+import type { Draft, DraftPointAnswer, Item, Point, PointAnswer, PointSpot, PointsPageUi } from '../../types'
 import { sameText } from '../domain/ask-words'
 import {
   answerKey,
+  beforeOf,
   givenAnswers,
   isAnswerCurrent,
   isSameAnswer,
-  outdatedOn,
-  pinnedOn,
+  pinnedAt,
   pointAsSeen,
   pointStates,
+  shownSpot,
   withoutBlanks,
 } from '../domain/point-answers'
 import type { LatestAnswers } from '../domain/point-sends'
@@ -98,13 +99,22 @@ function movedTo(page: Answering, point: Point, spot: PointSpot): Answering {
   const given = answers[key] ?? point.answer
   const isTyped = field !== null && sameText(field.name, point.name)
   const comment = given?.comment ?? null
-  const pinned = pinnedOn(point, outdatedOn(point, givenAnswers(answers), isTyped ? field.on : undefined), spot)
+  const before = beforeOf(point, givenAnswers(answers), isTyped ? field : null)
+  const pinned = { on: pointAsSeen(point), spot: pinnedAt(point, before, spot) }
 
   return {
     ...page,
     field: isTyped ? { ...field, ...pinned } : field,
     answers: comment === null ? answers : { ...answers, [key]: { ...answers[key], comment, ...pinned } },
   }
+}
+
+/** The place that the comment `had` on `point` leaves to the words typed over it, while the page shows the picture it is on. */
+function spotKept(point: Point | undefined, had: PointAnswer, isBefore: boolean): PointSpot | undefined {
+  const isInView = !point || isAnswerCurrent(point, had) || isBefore
+  if (!isInView) return undefined
+
+  return point ? (shownSpot(point, had) ?? undefined) : had.spot
 }
 
 type Shown = Omit<PointsPageUi, 'id'>
@@ -153,11 +163,8 @@ function pointsAfter(
       const key = answerKey(shown.answers, e.name)
       const given = key === undefined ? undefined : shown.answers[key]
       const had = given ?? point?.answer
-      // Before shows the pin of a comment on the point as it was, so the words typed there stay with that picture.
-      const isPinInView = had?.spot !== undefined && !had.spot.isOnBefore && page.isBefore
-      const isKept = had !== undefined && (!point || isAnswerCurrent(point, had) || isPinInView)
-      const on = isKept ? had.on : point && pointAsSeen(point)
-      const spot = isKept ? had.spot : undefined
+      const on = point ? pointAsSeen(point) : had?.on
+      const spot = had && spotKept(point, had, page.isBefore)
       const field = on ? { name: point?.name ?? e.name, on, ...(spot ? { spot } : {}) } : null
       const opened = { ...shown, isBefore: page.isBefore, field }
 

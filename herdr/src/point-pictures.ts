@@ -35,6 +35,12 @@ const RETRY_MS = 30_000
 /** Makes the folder `$1` for this user alone, and drops the copies in it that no page used for two days. */
 const TIDY = 'umask 077; mkdir -p "$1" && chmod 700 "$1" && find "$1" -type f -mtime +1 -delete'
 
+/**
+ * Prints the first 128 bits of the SHA-256 of `$1`, as hex. It names a copy, so pictures of one name in two folders, or
+ * on two machines, get two copies.
+ */
+const NAME = 'printf %s "$1" | shasum -a 256 | cut -c 1-32'
+
 /** Copies the picture `$1` to `$2`. A copy that is there already is kept, and marked as used. */
 const COPY = `umask 077; if [ -s "$2" ]; then touch "$2"; else [ -f "$1" ] || exit ${MISSING_CODE}; cp "$1" "$2.$$" && mv "$2.$$" "$2"; fi`
 
@@ -59,14 +65,6 @@ export function describedSize(text: string): PictureSize | null {
   const size = { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) }
 
   return size.width > 0 && size.height > 0 ? size : null
-}
-
-/** A short name for `text`, so pictures of one name in two folders, or on two machines, get two copies. */
-function hashOf(text: string): string {
-  let hash = 5381
-  for (const char of text) hash = (Math.imul(hash, 33) + (char.codePointAt(0) ?? 0)) >>> 0
-
-  return hash.toString(36)
 }
 
 const nameOf = (path: string): string => path.split('/').at(-1) ?? ''
@@ -107,15 +105,17 @@ export class PointPictures {
   /** Copies the picture at `path` on `machine`. `shownOf` then gives the copy, or why there is none. */
   async copy(path: string, machine: string | null, givenAt?: number): Promise<void> {
     const key = keyOf(path, machine, givenAt)
-    const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`
-    const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine))
+    const shown = await this.copied(path, machine, key).catch(() => notCopied(machine))
     this.kept.set(key, { shown, at: Date.now() })
   }
 
-  private async copied(path: string, machine: string | null, drawn: string): Promise<Kept['shown']> {
+  private async copied(path: string, machine: string | null, key: string): Promise<Kept['shown']> {
     const { io } = this
-    const copy = joinPath(io.home(), drawn)
     const opts = { cwd: '/', timeoutMs: COPY_MS }
+    const name = (await io.run(script(NAME, key), opts)).stdout.trim()
+    if (name === '') return notCopied(machine)
+    const drawn = `${FOLDER}/${name}-${nameOf(path)}`
+    const copy = joinPath(io.home(), drawn)
     if (!this.isTidy) await io.run(script(TIDY, joinPath(io.home(), FOLDER)), opts)
     this.isTidy = true
     const code =

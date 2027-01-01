@@ -1,6 +1,7 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
+import { MUTED_TEXT } from '../core/view/tones'
 import { w, arrive, world } from './hooks-world'
 import { PANE, sidebarTokens } from './hooks-helpers'
 
@@ -270,7 +271,7 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   w.inFlight.push(pane.press({ key: 'address-T1-key' }))
   await clock.settle()
   expect(w.held).toHaveLength(1)
-  expect((await pane.find({ key: 'address-T1' }))?.props.dimColor).toBe(true)
+  expect((await pane.find({ type: 'Text', text: /: Address$/ }))?.props.color).toBe(MUTED_TEXT.dark)
   await arrive($)
   await clock.settle()
   expect(await pane.find({ text: /Addressing…/ })).toBeDefined()

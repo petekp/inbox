@@ -149,9 +149,9 @@ component RowActionButton
   derive isHeld = not opensPoints and ((isListGliding and actsAtOnce) or (pending and a.command != "options" and a.command != "session") or (a.command == "local" and localActive))
   view
     if a.command == "local"
-      ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, held=isHeld, dimmed=isOutState, testId=`action-${a.key}`, onPress=onLocal(a, session, item.id, item.version))
+      ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, held=isHeld, waiting=isOutState, testId=`action-${a.key}`, onPress=onLocal(a, session, item.id, item.version))
     else
-      ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, held=isHeld, dimmed=isOutState, testId=`action-${a.key}`, onPress=onChoose(a.key, a.input, item.id, item.title))
+      ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, held=isHeld, waiting=isOutState, testId=`action-${a.key}`, onPress=onChoose(a.key, a.input, item.id, item.title))
 
 // A question's pictures as a small stack, in the place of the button that opens its page.
 component RowPictures

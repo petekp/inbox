@@ -193,7 +193,7 @@ test('a second Explain press while the first is out sends nothing, and the first
   w.submitAnswer = 'hold'
   w.inFlight.push(pane.press({ key: 'explain-i1-key' }))
   await clock.advance(PRESS_GUARD_MS)
-  expect((await pane.find({ key: 'explain-i1' }))?.props.dimColor).toBe(true)
+  expect((await pane.find({ type: 'Text', text: /: Explain$/ }))?.props.color).toBe('inactive')
   w.inFlight.push(pane.press({ key: 'explain-i1-key' }))
   await clock.settle()
   expect(w.held).toHaveLength(1)

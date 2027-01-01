@@ -5,6 +5,7 @@ import { openPointEffects, openPointLabel } from '../core/domain/point-opens'
 import { messages } from '../core/domain/press-messages'
 import type { RowPress } from '../core/domain/presses'
 import { sessionSummaryOf } from '../core/remote/summary'
+import { withMessageArrived } from '../core/runtime/message-moves'
 import { pointsButton } from '../core/view/points-page'
 import { allRows } from '../core/view/rows'
 import { ownRowOf, scopedAskButtons } from '../core/view/scoped-plan'
@@ -180,47 +181,76 @@ test('a comment is about the point as it was when its field opened', () => {
   })
 })
 
-test('a pin names the picture it was put on, before and after the agent changed the point', () => {
-  const pictured = (now: string, was: string) =>
-    changed(S, points => points.map(p => ({ ...p, preview: `/p/${now}.png`, beforePreview: `/p/${was}.png` })))
-  const first = pictured('b', 'a')
-  const second = pictured('c', 'mock')
+test('a pin keeps the picture it was put on, and its comment answers the point as it is now', () => {
   const name = 'Rule 3'
   const spot = { x: 0.5, y: 0.25 }
   const onBefore = { ...spot, isOnBefore: true as const }
+  const pictured = (now: string, was: string, s = S) =>
+    changed(s, points => points.map(p => ({ ...p, preview: `/p/${now}.png`, beforePreview: `/p/${was}.png` })))
+  const first = pictured('b', 'a')
+  const second = pictured('c', 'mock')
+  const closed: UiEvent = { type: 'point-field', name: null }
+  const held = (at: PointSpot): UiEvent[] => [{ type: 'point-field', name, spot: at }, closed]
   const flip: UiEvent[] = [
     { type: 'point-show', name },
     { type: 'point-flip', isBefore: true },
   ]
-  const closed: UiEvent = { type: 'point-field', name: null }
-  const held = (at: PointSpot): UiEvent[] => [{ type: 'point-field', name, spot: at }, closed]
   const pinIn = (ui: UiState, s: Session) => {
-    const { spot: place, before } = shown(ui, s).points[2] ?? {}
+    const { spot: place, before, mark } = shown(ui, s).points[2] ?? {}
     const press = sending(ui, 'send', s)
     const item = s.ledger.items.find(i => i.id === 'i1')
     if (press.action !== 'answer-points' || !item) throw new Error('Send sends no answers')
     const sentPlace = /top of its (.*?): /.exec(messages.points(item, press.answers))?.[1]
 
-    return { place, before: before?.picture, sentPlace }
+    return { place, before: before?.picture, mark, sentPlace }
   }
+  const on = (file: string, place: PointSpot, mark = 'comment') => ({
+    ...{ place: { ...place, picture: `/p/${file}.png` }, mark },
+    sentPlace: `${place.isOnBefore ? 'earlier ' : ''}picture (/p/${file}.png)`,
+  })
   const commented = after(opened(first), first, comment(name, 'Bigger'))
   const later = read(commented, second, T0 + 30).ui
+  const onAgents = after(commented, first, held(onBefore))
+  expect(pinIn(onAgents, first)).toEqual({ ...on('a', onBefore), before: '/p/a.png' })
+  expect(pinIn(onAgents, pictured('b', 'mock'))).toEqual({ ...on('a', onBefore), before: '/p/a.png' })
+  expect(pinIn(read(onAgents, second, T0 + 30).ui, second)).toEqual({ ...on('a', onBefore), before: '/p/a.png' })
+  expect(pinIn(after(later, second, held(spot)), second)).toEqual({ ...on('c', spot), before: '/p/mock.png' })
 
-  expect(pinIn(after(commented, first, held(onBefore)), first)).toEqual({
-    ...{ place: onBefore, before: '/p/a.png', sentPlace: 'earlier picture (/p/a.png)' },
-  })
-  expect(pinIn(after(later, second, held(spot)), second)).toEqual({
-    ...{ place: spot, before: '/p/mock.png', sentPlace: 'picture (/p/c.png)' },
-  })
-  const old = { place: onBefore, before: '/p/b.png', sentPlace: 'picture (/p/b.png)' }
   const onOld = after(later, second, [...flip, ...held(onBefore)])
+  const old = { ...on('b', onBefore), before: '/p/b.png' }
   expect(pinIn(onOld, second)).toEqual(old)
-  expect(pinIn(after(onOld, second, [...flip, ...comment(name, 'Much bigger')]), second)).toEqual(old)
   expect(pinIn(after(onOld, second, [{ type: 'point-spot', name, spot: onBefore }]), second)).toEqual(old)
-  expect(pinIn(read(after(commented, first, held(spot)), second, T0 + 30).ui, second)).toEqual(old)
-  expect(pinIn(read(after(commented, first, held(onBefore)), second, T0 + 30).ui, second)).toEqual({
-    ...{ place: null, before: '/p/b.png', sentPlace: 'earlier picture' },
-  })
+  const reworded = after(onOld, second, [...flip, ...comment(name, 'Much bigger')])
+  expect(pinIn(reworded, second)).toEqual(old)
+
+  const { ui, held: waiting } = sent(reworded, 'send', second)
+  const arrived = withMessageArrived(deliveredAs(waiting, 'queued'), 'd1')
+  const page = shown(after(read(ui, arrived, T0 + 90).ui, arrived, [{ type: 'open-points', id: 'i1' }]), arrived)
+  expect(page.points[2]).toMatchObject({ ...{ mark: 'comment', isSent: true, change: null }, spot: old.place })
+  expect(page.points[2]?.before?.picture).toBe('/p/b.png')
+})
+
+test('a pin saved without its picture shows on Before once the agent changed the point', () => {
+  const spot = { x: 0.5, y: 0.25 }
+  const answer = { comment: 'Bigger', on: { text: 'Text 3', preview: '/p/b.png' }, at: T0 }
+  const withPin = (at: PointSpot, now: string) =>
+    changed(S, points =>
+      points.map((p, i) => ({
+        ...{ ...p, preview: `/p/${now}.png`, beforePreview: '/p/a.png' },
+        ...(i === 2 ? { text: 'Text 3', answer: { ...answer, spot: at } } : {}),
+      })),
+    )
+  const pinOn = (at: PointSpot, now: string) => {
+    const s = withPin(at, now)
+    const { spot: place, before } = shown(opened(s), s).points[2] ?? {}
+
+    return [place, before?.picture]
+  }
+  const onBefore = { ...spot, isOnBefore: true as const }
+  expect(pinOn(spot, 'b')).toEqual([spot, '/p/a.png'])
+  expect(pinOn(spot, 'c')).toEqual([{ ...onBefore, picture: '/p/b.png' }, '/p/b.png'])
+  expect(pinOn(onBefore, 'b')).toEqual([onBefore, '/p/a.png'])
+  expect(pinOn(onBefore, 'c')).toEqual([null, '/p/b.png'])
 })
 
 test('taking an OK back brings the comment back as one on the point as it was', () => {
