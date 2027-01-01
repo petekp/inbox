@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T19:07:01.314Z. 1477489 characters follow.
+// Built at 2027-01-01T19:41:34.323Z. 1477954 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -4968,9 +4968,9 @@ function pressStatus(id, last, turns, now, reportedAt) {
   };
 }
 function feedbackIn(id, state, last, note, turns, now, reportedAt) {
-  if (state.is === "settled")
-    return null;
   const f = feedbackOf(id, last, note, turns, now, reportedAt);
+  if (state.is === "settled")
+    return f?.is === "local" && f.result.state === "failed" ? f : null;
   if (state.is !== "held")
     return f;
   const isReplySince = last !== undefined && isReplyAction(last.action) && last.at >= state.at;
@@ -10498,7 +10498,8 @@ function prAskPage({ pr }, schemes) {
   const [ref] = pr?.refs ?? [];
   return ref === undefined || pr?.url === undefined ? "" : prPageOf(pr.url, ref, schemes);
 }
-function prAskButtons({ ask }) {
+var retryButtons = (press) => press ? [{ is: "press", press, label: ROW_COPY.retry, emphasis: "normal", hotkey: null, icon: "retry" }] : [];
+function prAskButtons({ ask }, retry) {
   const { id, pr } = ask;
   const [ref] = pr?.refs ?? [];
   return [
@@ -10509,7 +10510,8 @@ function prAskButtons({ ask }) {
       emphasis,
       hotkey,
       kind: "handoff",
-      pending: isOut === true
+      pending: isOut === true,
+      ...retry && label === ROW_COPY.retry ? { icon: "retry" } : {}
     })),
     ...ref !== undefined && prAskPage(ask) ? [openPrButton(ref, "o")] : [],
     dismissButton(id)
@@ -10530,10 +10532,10 @@ var openPrButton = (ref, hotkey) => ({
   hotkey,
   icon: "open"
 });
-function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, hasPointsPage = false) {
+function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, hasPointsPage = false, retry = null) {
   const { ask } = row;
   if (ask.kind === "pr")
-    return prAskButtons(row);
+    return prAskButtons(row, retry);
   const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
   if (ask.kind === "stop") {
     const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
@@ -10572,10 +10574,12 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, ha
   const answerPoints = canAnswerPoints ? [{ is: "answer-points", ...ANSWER_POINTS, emphasis: hasDirectAnswer ? "normal" : "primary" }] : [];
   const allOptions = shown.length < options.length ? [{ is: "all-options", label: ROW_COPY.allOptions(options.length), emphasis: "quiet", hotkey: null }] : [];
   const isResults = scopedConnector(row, isAllShown) === "results";
-  const choices = [...isTask ? steps : [], ...answers, ...allOptions];
+  const results = isResults ? [...steps, ...answers, ...allOptions].map((b) => ({ ...b, isResult: true })) : [];
+  const plain = isTask ? [...steps, ...answers] : [...allOptions, ...steps];
   return [
-    ...isResults ? choices.map((b) => ({ ...b, isResult: true })) : choices,
-    ...isTask ? [] : steps,
+    ...isTask ? results : answers,
+    ...retryButtons(retry),
+    ...isResults ? [] : plain,
     ...answerPoints,
     {
       is: "reply",
@@ -10610,9 +10614,10 @@ var GO_TO_SESSION = {
   emphasis: "normal",
   hotkey: null
 };
-function scopedFindingButtons(row) {
+function scopedFindingButtons(row, retry = null) {
   const { id } = row.finding;
   return [
+    ...retryButtons(retry),
     {
       is: "press",
       press: { action: "address", id },
@@ -14624,7 +14629,7 @@ function withGoThere(plan, named) {
     keys: plan.keys.map(steppedBack)
   };
 }
-var isAnswer2 = (b) => b.is === "all-options" || b.is === "press" && (b.isResult === true || b.press.action === "answer");
+var isAnswer2 = (b) => b.is === "all-options" || b.is === "press" && b.icon !== "retry" && (b.isResult === true || b.press.action === "answer");
 function scopedWithGoThere(buttons, named) {
   if (named === null)
     return buttons;
