@@ -2,6 +2,7 @@ use ActionIcon from "./action-icon.contract"
 use Button, StatusNumber from "./model.contract"
 use VisualPr from "./visual.contract"
 use textPillInset from "./motion.contract"
+use PressGuard from "./press-guard.contract"
 
 fn openText(opens: VisualPr[], row: string): string = match first(opens.filter(v => v.id == row and not v.localFailed)) { case some(v) => v.localText, case none => "" }
 
@@ -14,19 +15,13 @@ component PrNumber
     onLocal: action
   derive isOpening = n.opening == "opening" or openText(opens, n.row) == n.pendingText
   derive isOpened = n.opening == "opened" or (not isOpening and openText(opens, n.row) != "")
-  action keepRow
-    stopPropagation()
   view
     if n.key == ""
       text n.text title=n.title flex-shrink=0 color="ink.muted" white-space="nowrap"
     else
-      // A number that is opening takes no pointer, so it draws no hover fill, and this keeps a click on it from its row.
-      row press=keepRow tabindex=-1 outline="none" flex-shrink=0 margin=`0 ${textPillInset(-1)}px`
-        :hover
-          box-shadow="none"
-        :active
-          background-color="transparent"
-        button press=onLocal(Button(key=n.key, label=n.text, emphasis="quiet", primary=false, out=isOpening, disabled=false, input=false, opensFile=false, viewerFile="", viewerName="", reason="", command="local", icon="open", hotkey="", pendingText=n.pendingText), session, n.row, n.version) aria-disabled=(held or isOpening) aria-label=`Open ${n.text}` title=n.title testId=`pr-number-${n.row}` appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` border-radius=6 flex-shrink=0 pointer-events=(isOpening ? "none" : "auto")
+      // A number that is opening takes no pointer, so it draws no hover fill, and the guard keeps a click on it from its row.
+      PressGuard(answer=false, isText=false)
+        button press=onLocal(Button(key=n.key, label=n.text, emphasis="quiet", primary=false, out=isOpening, disabled=false, input=false, opensFile=false, viewerFile="", viewerName="", reason="", command="local", icon="open", hotkey="", pendingText=n.pendingText), session, n.row, n.version) aria-disabled=(held or isOpening) aria-label=`Open ${n.text}` title=n.title testId=`pr-number-${n.row}` appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` border-radius=6 flex-shrink=0 pointer-events=(isOpening ? "none" : "auto")
           :hover
             background-color="surface.hover"
           :active
