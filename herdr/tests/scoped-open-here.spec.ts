@@ -11,10 +11,11 @@ import { fakeIo, opts, rowId, target, view } from './queue-fixtures'
 const KEY = `scoped:s1/${rowId}`
 const press = { action: 'step', id: rowId, step: 0, label: 'Open plan' } as const
 const opens: HereEffect[] = [{ kind: 'open', target: 'https://example.com/plan', name: 'the plan' }]
+const openFile: HereEffect[] = [{ kind: 'open', target: '/work/plan.md', name: 'plan.md' }]
 
 type Opening = (error: string | null) => void
 
-function listOn(queue: PressQueue, machine: string | null = null) {
+function listOn(queue: PressQueue, machine: string | null = null, effects = opens) {
   const results = new Map<string, LocalResult>()
   const timers: { ms: number; run: (cx: ScopeContext) => void }[] = []
   const running: Opening[] = []
@@ -41,11 +42,15 @@ function listOn(queue: PressQueue, machine: string | null = null) {
     runThere: opening('there'),
     home: '/home',
     projectFolder: null,
-    copiedHere: () => null,
+    fetch: async ({ stillRunning }: { stillRunning: (withinMs: number) => void }) => {
+      stillRunning(60_000)
+      const { code, stderr } = await opening('there')()
+      return code === 0 ? { path: '/home/copy/plan.md' } : { why: stderr }
+    },
     copy: () => {},
   }
   const open = () =>
-    openHere(results, KEY, press, opens, {
+    openHere(results, KEY, press, effects, {
       entry: { queue, view },
       cx,
       ioOf: () => io,
@@ -55,6 +60,7 @@ function listOn(queue: PressQueue, machine: string | null = null) {
       },
     })
   const pass = (ms: number) => timers.filter(t => t.ms === ms).forEach(t => t.run(cx))
+  const passLater = () => timers.at(-1)?.run(cx)
   const end = async (error: string | null) => {
     running.shift()?.(error)
     await new Promise(done => setTimeout(done, 0))
@@ -64,7 +70,7 @@ function listOn(queue: PressQueue, machine: string | null = null) {
     return results.get(KEY)
   }
 
-  return { open, pass, end, shown, calls }
+  return { open, pass, passLater, end, shown, calls }
 }
 
 test('an open whose task Herdr stopped midway gives its button back at the give-up time, and its late result still shows', async () => {
@@ -132,6 +138,32 @@ test('a link of a session on another computer opens on this one', async () => {
   await list.end(null)
   expect(list.calls).toEqual({ here: 1, there: 0 })
   expect(list.shown()?.state).toBe('done')
+})
+
+test('a file still coming from another computer keeps its button out past the give-up time, until its step is overdue', async () => {
+  const list = listOn(new PressQueue(fakeIo().io), 'box-2', openFile)
+  list.open()
+  list.pass(GIVE_UP_MS)
+  expect(isRunningHere(list.shown(), 'step-0')).toBe(true)
+  list.passLater()
+  expect(list.shown()?.parts[0]?.error).toMatch(/^it did not finish within \d+ seconds$/)
+  await list.end("box-2 can't be reached")
+  expect(list.shown()?.parts[0]?.error).toBe("box-2 can't be reached")
+})
+
+test('opens that ran for minutes reach the host as made when they ended, so it still takes them', async () => {
+  const { io, files, clock } = fakeIo()
+  const queue = new PressQueue(io)
+  const sent = queue.send(target, press, { ...opts('Open plan', 'local', 1), effects: openFile })
+  if (sent.is !== 'sent') throw new Error('The open was refused.')
+  await sent.finish(
+    async (_effects, pending): Promise<LocalResult> => {
+      clock.now += 5 * 60_000
+      return { ...pending, state: 'done' }
+    },
+    () => undefined,
+  )
+  expect([...files.values()].map(text => JSON.parse(text).pressedAt)).toEqual([clock.now])
 })
 
 test('a message Herdr never started says so though an open was pressed on its row after it', () => {

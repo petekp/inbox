@@ -73,6 +73,7 @@ export function timePress(page: PressedPage, pane: PressPane, c: PressCommand, c
   const start = new PressStart(press, cx, (later, end) => {
     isMadeAgain = end === 'made-again'
     if (end !== 'went-out') tellEnd(later)
+    else if (page.isCurrent()) checkOuts(page, queue, later)
   })
 
   return { start, tellIfAway, tellEnd }
@@ -106,7 +107,8 @@ export function sendPress(
   const send = async (cx: LookContext) => {
     await pane.scopes.saveTyped(entry.sessionKey, cx)
     await sent.finish(
-      (effects, pending) => runHere(effects, pending, pane.hereIo(projectFolder, machine, cx)),
+      (effects, pending, stillRunning) =>
+        runHere(effects, pending, { ...pane.hereIo(projectFolder, machine, cx), stillRunning }),
       () => cx.notify(),
     )
     fadeLines(queue, cx)

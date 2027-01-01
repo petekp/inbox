@@ -342,7 +342,9 @@ var previewTargets = (item) => previewChoices(item).flatMap((c) => c.preview ? [
 var hasPreviews = (item) => previewTargets(item).length > 0;
 function previewEffects(item, there = null) {
   if (!item.previewPage) return [];
-  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+  const open4 = { kind: "open", target: item.previewPage, name: "previews" };
+  if (there === null) return [open4];
+  return there.canOpenFiles ? [{ ...open4, shows: previewTargets(item) }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
 function previewPageData(item) {
   const isRec = (c) => c.name === item.rec;
@@ -622,6 +624,12 @@ var SHOWN_TYPES = types(`
   mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
 `);
 var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+var PROGRAM_TYPES = types(`
+  app action workflow command tool terminal dmg iso pkg mpkg scpt scptd applescript jar jnlp exe msi com scr deb rpm apk ipa
+  appimage run mobileconfig provisionprofile shortcut kext prefpane saver plugin qlgenerator osax definition caction wflow
+  webloc inetloc fileloc vncloc afploc ftploc mailloc newsloc atloc webbookmark url desktop
+  img cdr toast udif sparseimage sparsebundle mcpb dxt safariextz class pyc dylib
+`);
 var GONE_CODE = 3;
 var FIND = `
 is_set_in_finder() {
@@ -15169,8 +15177,7 @@ var PRS_HIDDEN_REFRESH_MS = 10 * 6e4;
 // ../core/remote/press-file-checks.ts
 var PRESS_FILE_LIMIT_BYTES = 64 * 1024;
 
-// ../core/remote/publish-limit.ts
-var PUBLISH_LIMIT_BYTES = 1024 * 1024;
+// ../core/domain/utf8-bytes.ts
 function utf8Bytes(text3) {
   let bytes = 0;
   for (const char of text3) {
@@ -15179,6 +15186,9 @@ function utf8Bytes(text3) {
   }
   return bytes;
 }
+
+// ../core/remote/publish-limit.ts
+var PUBLISH_LIMIT_BYTES = 1024 * 1024;
 var isOverPublishLimit = (text3) => text3.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text3) > PUBLISH_LIMIT_BYTES;
 
 // ../core/remote/herdr-app.ts

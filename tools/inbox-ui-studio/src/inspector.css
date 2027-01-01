@@ -620,3 +620,38 @@ dialog::backdrop {
 #share .file {
   min-height: 24px;
 }
+
+#sourceStatus:not(:empty) {
+  padding: 5px 12px;
+  font-size: 11px;
+  color: #ffb497;
+  border-bottom: 1px solid var(--border);
+}
+#review.conflict,
+#review.conflict b {
+  color: #ffb497;
+}
+#conflicts:not(:empty) {
+  max-height: 36vh;
+  overflow: auto;
+}
+#conflicts > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+#conflicts > div > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+#conflicts span {
+  display: block;
+  color: var(--sub);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+#conflicts button:first-of-type {
+  color: var(--accent);
+}

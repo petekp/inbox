@@ -24,7 +24,8 @@ import { readSession } from '../../core/remote/herdr-read'
 import { screenOf } from '../src/screen'
 import { timeLeftDraws, timeLeftShare } from '../src/time-left'
 import { AGENT, NOW, demoScreen, dismissedPr, lookPresses, uiOn } from './fixtures'
-import { outOn } from './queue-fixtures'
+import { PressQueue } from '../src/press-queue'
+import { endedOf, fakeIo, open, opts, outOn, rowId, target } from './queue-fixtures'
 
 const rowsOf = (blocks: Block[]) => blocks.filter((b): b is RowBlock => b.kind === 'row')
 
@@ -79,6 +80,30 @@ test('a press keeps its status under an open row’s buttons until it ends, even
   expect(sources.map(s => isStatusUnderActions(s, true))).toEqual([true, true, true])
   const ended = rowsOf(drawOuts(blocks, [], { [row.id]: notAppliedText('no answer.') })).find(b => b.id === row.id)!
   expect(isStatusUnderActions(ended.feedback!.source, true)).toBe(false)
+})
+
+test('an open that ran while its session’s machine can’t be reached ends with how it ran, and its button takes a press again', async () => {
+  const queue = new PressQueue(fakeIo({ write: async () => ({ unsure: 'box is unreachable' }) }).io)
+  const press = { action: 'done' as const, id: rowId }
+  const pressAs = async (uiPressId: number, error: string | null) => {
+    const sent = queue.send(target, press, { ...opts('Open plan', 'local', uiPressId), effects: open })
+    if (sent.is !== 'sent') throw new Error('refused')
+    await sent.finish(
+      async (_effects, pending) => ({
+        ...pending,
+        state: error === null ? 'done' : 'failed',
+        parts: pending.parts.map(p => ({ ...p, error })),
+      }),
+      () => undefined,
+    )
+  }
+  await pressAs(1, 'box can’t be reached')
+  expect(queue.outs).toEqual([])
+  expect(queue.lines[rowId]?.text).toBe('Could not open plan.md: box can’t be reached')
+  expect(endedOf(queue).map(e => e.outcome.error)).toEqual(['box can’t be reached'])
+  await pressAs(2, null)
+  expect(queue.lines[rowId]?.text).toBe('✓ Opened plan.md')
+  expect(queue.fadesAt()).toBe(NOW + SETTLED_MS)
 })
 
 test('keys switch tabs, step rows, press a selected row’s hotkey, go back, open and close Help, and leave the look', () => {

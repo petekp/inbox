@@ -23,14 +23,14 @@ test('a relative open runs in the look against the session’s project folder, a
     runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
     home: '/home/me',
     projectFolder: '/work/app',
-    copiedHere: () => null,
+    fetch: async () => ({ why: 'not fetched' }),
     copy: () => undefined,
   }
   expect((await runHere([...open], pendingResult([...open], NOW), io)).state).toBe('done')
   expect(ran.at(-1)).toEqual(['open', '/work/app/docs/plan.md'])
 })
 
-test('for a session on another machine, the look runs every open, and opens only a link that names no machine', async () => {
+test('for a session on another machine, the look opens its own copy of a file, and no link that only that machine can open', async () => {
   const open = (target: string) => [{ kind: 'open', target, name: target }] as const
   expect(isRunHere([...open('docs/plan.md')], null, 'box')).toBe(true)
   const ran: string[][] = []
@@ -43,23 +43,31 @@ test('for a session on another machine, the look runs every open, and opens only
     runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
     home: '/home/me',
     projectFolder: '/work/app',
-    copiedHere: () => null,
+    fetch: async () => ({ why: 'not fetched' }),
     copy: () => undefined,
   }
   const run = async (target: string) =>
     (await runHere([...open(target)], pendingResult([...open(target)], NOW), io)).parts[0]?.error
-  expect(await run('/work/app/plan.md')).toBe('it is on box')
-  expect(await run('docs/plan.md')).toBe('it is on box')
-  expect(await run('http://localhost:3000/')).toBe('it is on box')
-  expect(await run('http://app.localhost:1355/')).toBe('it is on box')
-  expect(await run('http://127.0.0.2:3000/')).toBe('it is on box')
-  expect(await run('http://[::1]:8080/')).toBe('it is on box')
+  expect(await run('/work/app/plan.md')).toBe('not fetched')
+  for (const there of [
+    'http://localhost:3000/',
+    'http://app.localhost:1355/',
+    'http://127.0.0.2:3000/',
+    'http://[::1]:8080/',
+    'vscode://file/work/app/a.ts',
+    'file:///work/app/plan.md',
+  ])
+    expect(await run(there)).toBe('it is on box')
   expect(await run('https://example.com/pr/1')).toBeNull()
   expect(ran).toEqual([['open', 'https://example.com/pr/1']])
-  io.copiedHere = path => (path === '/work/app/shot.png' ? '/home/me/app/inbox/shot.png' : null)
-  expect(await run('/work/app/shot.png')).toBeNull()
-  expect(ran.at(-1)).toEqual(['open', '/home/me/app/inbox/shot.png'])
-  expect(await run('/work/app/plan.md')).toBe('it is on box')
+  const asked: string[] = []
+  io.fetch = async ({ path }) => {
+    asked.push(path)
+    return { path: '/home/me/app/inbox/plan.md' }
+  }
+  expect(await run('docs/plan.md')).toBeNull()
+  expect(asked).toEqual(['docs/plan.md'])
+  expect(ran.at(-1)).toEqual(['open', '/home/me/app/inbox/plan.md'])
 })
 
 test('a page on this computer opens only once its server answers, and a public one opens unasked', async () => {
@@ -78,7 +86,7 @@ test('a page on this computer opens only once its server answers, and a public o
       runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
       home: '/home/me',
       projectFolder: '/work/app',
-      copiedHere: () => null,
+      fetch: async () => ({ why: 'not fetched' }),
       copy: () => undefined,
     }
     return (await runHere([...open], pendingResult([...open], NOW), io)).parts[0]?.error
@@ -110,7 +118,7 @@ test("a file's text is read on the session's machine and copied here, and a file
     },
     home: '/home/me',
     projectFolder: '/work/app',
-    copiedHere: () => null,
+    fetch: async () => ({ why: 'not fetched' }),
     copy: text => copied.push(text),
   })
   const run = (answer: { code: number; stdout: string }) =>
