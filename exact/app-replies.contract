@@ -38,8 +38,8 @@ members App
         settlingKey = ""
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
-  // A send that is still on its way reads as unconfirmed, and a refused reply is back on its row only with the next read
-  // of the list. For 3 seconds, neither brings the words to the page's top.
+  // A send that is still on its way reads as unconfirmed, and only the next read of the list brings a refused reply back to
+  // its row, or the reason under Continue. Until then, neither goes to the page's top.
   state doubtedId = ""
   state refusedRow = ""
   derive isReceiptInDoubt = receiptId != "" and receipt.id == receiptId and (receipt.state == "unconfirmed" or terminalReceipt(receipt.state))
@@ -52,7 +52,7 @@ members App
     after(1000, forgetRefusal)
   action forgetRefusal
     refusedRow = ""
-  derive isDeliveryStuck = disconnected or (not isRefusalUnread and (mutationError != "" or (submittedSession == selectedSession and receiptId != "" and receiptError != "")))
+  derive isDeliveryStuck = disconnected or (not isRefusalUnread and (isSendUnconfirmed or (mutationError != "" and errorPress == receiptId) or (submittedSession == selectedSession and receiptId != "" and receiptError != "")))
   resource replyPlan = planReplies(ReplyInput(drafts=drafts, sent=savedReplies.sent.concat(submittedReply), session=selectedSession, openDraft=(replyVisible or isGoalFieldDone or isRefusalUnread ? replyId : closedGoalDraft), isDeliveryStuck=isDeliveryStuck, settled=(matchingInbox ? settledFeedback(inbox) : []))) as shape ReplyPlan else empty() transient
   state apartReply = ""
   state focusedField = ""
@@ -266,16 +266,10 @@ members App
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
-  // The answer to a send and then its receipt can both say the same refusal, which is noted once.
-  action noteRefusal(id: string)
-    if pressError == "" or errorPress != id
-      refusedAfter = localSequence
-      isRefusalFollowed = scrolledDuring != submittedKey
-      scrolledDuring = ""
-    refusedRow = submittedDraft != "" ? submittedRow : ""
   action sentPress
     if not wasSubmitted
       noteRefusal(sentId)
+      refusedRow = submittedDraft != "" ? submittedRow : ""
       refresh recovery
       endPointsPress(sendError, sentId != "")
     notePressError(sendError, sentId)
@@ -286,6 +280,7 @@ members App
       if receipt.error != "" or errorPress == receiptId
         noteRefusal(receiptId)
         notePressError(endedWhy(receipt.error, hasSentReply), receiptId)
+      refusedRow = submittedDraft != "" or submittedRow == "session" ? submittedRow : ""
       recoveredId = receiptId
       endPointsPress(receipt.error, false)
       if queuedReply != ""

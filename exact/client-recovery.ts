@@ -1,5 +1,5 @@
 import { isScopeId } from './view-limits'
-import { noteChangedDrafts, noteReadDrafts, withNewerWords } from './client-draft-times'
+import { forgetRemovedDrafts, noteChangedDrafts, noteReadDrafts, withNewerWords } from './client-draft-times'
 import type { SavedDraft } from './client-draft-times'
 import { isFinalState, record, strings } from './client-view'
 import { submissionId, legacySubmissionId, MAX_ANSWERS_LENGTH, MAX_REPLY_LENGTH } from './submission-id'
@@ -237,9 +237,11 @@ async function recoverDrafts(storage: Storage, saved: Drafts): Promise<Drafts> {
 
 export async function storeDrafts(storage: Storage, ownDrafts: Drafts, now: number) {
   const eligible = new Set(seenSettled.get(storage))
-  noteChangedDrafts(storage, ownDrafts, now)
-  const drafts = withNewerWords(storage, ownDrafts, await readDraftsFile(storage))
+  const onDevice = await readDraftsFile(storage)
+  noteChangedDrafts(storage, ownDrafts, onDevice, now)
+  const drafts = withNewerWords(storage, ownDrafts, onDevice)
   await storage.fs.atomicWriteFile(DRAFTS, new TextEncoder().encode(JSON.stringify(drafts)))
+  forgetRemovedDrafts(storage, ownDrafts)
   if (eligible.size === 0) return
   for (const action of await readAll(storage)) {
     if (!action.settled || !eligible.has(action.journal)) continue

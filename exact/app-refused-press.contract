@@ -33,12 +33,24 @@ members App
     errorRow = submittedRow
   derive isWhySaid = isWhyOnRow(inbox, nav.tab, mutationErrorRow, statusOpenAsk, mutationError)
   derive isWhyInSummary = isWhySaid and matchingInbox and not helpShown and ["session", "goal"].includes(mutationErrorRow)
-  derive pressRefusal = replyRefusal == "" and not isRefusalUnread ? mutationError : ""
+  // The line under Continue keeps the reason, and a turn that starts later takes it away.
+  task continueWhySaid when isWhyInSummary and errorRow == "session" and pressError != ""
+    after(1, leaveWhyToContinue)
+  action leaveWhyToContinue
+    if isWhyInSummary and errorRow == "session"
+      pressError = ""
+  derive pressRefusal = replyRefusal == "" and not isRefusalUnread and refusedRow != "session" ? mutationError : ""
   derive isRefusalOnRow = pressRefusal != "" and mutationErrorRow != "" and matchingInbox and not helpShown and isDrawnOn(inbox, nav.tab, mutationErrorRow, openListed, statusOpenAsk, activePlace.options)
   // How many opens this page had run when the press was refused. The result of a later one on the row takes the reason's place.
   state refusedAfter = 0
   derive hasNewerResult = localFeedbacks.filter(f => f.session == selectedSession and f.row == mutationErrorRow and f.sequence > refusedAfter).length > 0
   derive refusals = isRefusalOnRow and not hasNewerResult and not isWhySaid ? [LocalFeedback(sequence=0, session=selectedSession, row=mutationErrorRow, version=refusedVersion(inbox, mutationErrorRow), text=pressRefusal, pending=false, failed=true)] : []
+  // The answer to a send and then its receipt can both say the same refusal, which is noted once.
+  action noteRefusal(id: string)
+    if pressError == "" or errorPress != id
+      refusedAfter = localSequence
+      isRefusalFollowed = scrolledDuring != submittedKey
+      scrolledDuring = ""
   // The line can stand under the list's fade, or past its end. A person who scrolled while the press was out is left where they are.
   state scrolledDuring = ""
   state isRefusalFollowed = false
