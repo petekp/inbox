@@ -208,13 +208,14 @@ test("a finding's detail draws its inline Markdown: bold and code stand out, and
   expect(lines.join('')).toContain(`${ESC}35monGesture${ESC}39m`)
 })
 
-test('a quiet button looks different from one whose press is out, and only the one that is out draws dim', () => {
+test('a quiet button looks different from one whose press is out, and only the one that is out draws muted', () => {
   const screen = screenOf()
   const row = firstQuestion(screen)
   const explainIn = (ui: PanelUi) => {
-    const line = drawn(screen, ui).find(l => strip(l).includes(' Explain'))
+    const marked = { ...style, tint: (tone: string, _share: number, s: string) => `<${tone}>${s}</>` }
+    const line = render(screen, ui, 200, NOW, marked).find(l => strip(l).includes(' Explain'))
     if (!line) throw new Error('Missing Explain button')
-    return { isDim: [...line.matchAll(/\x1b\[2m(.*?)\x1b\[22m/g)].some(m => m[1]?.includes('Explain')) }
+    return { isMuted: /<muted>[^<]*Explain/.test(strip(line)) }
   }
   const pressed = keyed(screen, onRow(row), 'e').ui
   const [explain] = Object.values(pressed.pressesOut)
@@ -222,9 +223,9 @@ test('a quiet button looks different from one whose press is out, and only the o
   const later = { ...explain, pressId: explain.pressId + 1, action: 'discuss' }
   const pressedAfter = { ...pressed, pressesOut: { ...pressed.pressesOut, [later.pressId]: later } }
   expect(Object.keys(pressed.pressesOut)).toHaveLength(1)
-  expect(explainIn(onRow(row))).toEqual({ isDim: false })
-  expect(explainIn(pressed)).toEqual({ isDim: true })
-  expect(explainIn(pressedAfter)).toEqual({ isDim: true })
+  expect(explainIn(onRow(row))).toEqual({ isMuted: false })
+  expect(explainIn(pressed)).toEqual({ isMuted: true })
+  expect(explainIn(pressedAfter)).toEqual({ isMuted: true })
 })
 
 test('Asks and Finds draw a heading only for a section with rows', () => {

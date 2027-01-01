@@ -188,7 +188,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const refreshing = pane.press({ key: 'refresh-prs' })
     await clock.settle()
     expect(await pane.find({ text: notice })).toBeDefined()
-    expect((await pane.find({ key: 'refresh-prs' }))?.props.dimColor).toBe(true)
+    if (surface === 'terminal')
+      expect((await pane.find({ type: 'Text', text: /Refresh PRs$/ }))?.props.color).toBe('inactive')
+    else expect((await pane.find({ key: 'refresh-prs' }))?.props).toMatchObject({ dimColor: true })
 
     release()
     await refreshing

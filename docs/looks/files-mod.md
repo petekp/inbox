@@ -68,6 +68,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-goal-bar.tsx` | Mod only. The bar under the goal. |
 | `hooks/pane/pane-text.tsx` | Mod only. The pane's formatted text: inline Markdown, and lines already wrapped into spans. |
 | `hooks/pane/pane-help.tsx` | Mod only. The Help page: the key list and the mark legend. |
+| `hooks/pane/waiting-button.tsx` | Mod only. A desktop button whose press is out, at the size of the button it replaces. |
 | `hooks/pane/pane-sizes.ts` | Mod only. The terminal and desktop looks' sizes in cells, lines and points: row columns, padding, tree lines, tab layouts and the inline tab column. `desktopTabSizes` fits the desktop tab bar to the pane's width. |
 | `hooks/pane/pane-field.tsx` | Mod only. Lays a text field over the row of its buttons in the terminal and desktop looks. On desktop it clips away the submit button the Claude app's Input draws beside the field. |
 | `hooks/pane/palettes.ts` | Mod only. The pane's colors for each Claude Code theme and for desktop. `lookOf` picks a surface's look, and `paletteFor` picks the palette for a theme and look. |

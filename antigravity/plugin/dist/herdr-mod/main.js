@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T09:03:17.975Z. 1454789 characters follow.
+// Built at 2027-01-01T11:28:51.956Z. 1455284 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -16034,17 +16034,18 @@ var SELECTED_FILL_CONTRAST = { min: 1.09, max: 1.3 };
 var SELECTED_FILL_SHARE = { light: 0.06, dark: 0.08 };
 var FAINT_TEXT_CONTRAST = 3;
 function faintAtContrast(muted, under, minContrast) {
-  if (contrastRatio(muted, under) <= minContrast)
-    return muted;
+  return contrastRatio(muted, under) <= minContrast ? muted : mixAtContrast(muted, under, under, minContrast);
+}
+function mixAtContrast(to, from, under, minContrast) {
   let [weaker, stronger] = [0, 1];
   for (let step = 0;step < 16; step++) {
     const share = (weaker + stronger) / 2;
-    if (contrastRatio(fadedOver(muted, under, share), under) >= minContrast)
+    if (contrastRatio(fadedOver(to, from, share), under) >= minContrast)
       stronger = share;
     else
       weaker = share;
   }
-  return fadedOver(muted, under, stronger);
+  return fadedOver(to, from, stronger);
 }
 function faintOver(muted, under) {
   return faintAtContrast(muted, under, FAINT_TEXT_CONTRAST);
@@ -16056,6 +16057,10 @@ function fadedOver(hex, under, share) {
 }
 var SUPPORTING_TEXT_SHARE = 0.45;
 var supportingOver = (muted, text) => fadedOver(text, muted, SUPPORTING_TEXT_SHARE);
+var WAITING_TEXT_CONTRAST = 4.5;
+function waitingOver(muted, text, under) {
+  return contrastRatio(muted, under) >= WAITING_TEXT_CONTRAST ? muted : mixAtContrast(text, muted, under, WAITING_TEXT_CONTRAST);
+}
 var BUTTON_LABEL = { weight: 500, quietLevel: "supporting" };
 var STATE_FILL_STEP = 1.06;
 var STATE_FILL_CONTRAST = {
@@ -19954,21 +19959,19 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
   const runsOutAt = b.runsOutAt;
   const left = b.isSpent ? undefined : p.timeLeft.get(b.id);
   const isWrapping = canWrap && runsOutAt === undefined;
-  const labelColor = b.isOut ? t.muted : b.emphasis === "primary" ? t.solid_foreground : isPill ? t.foreground : quietLabelOf(t, under);
+  const labelColor = b.isOut ? waitingOf(t, under ?? selectedFillOf(t), left !== undefined) : b.emphasis === "primary" ? t.solid_foreground : isPill ? t.foreground : quietLabelOf(t, under);
   const box = h_flex3().id(`button ${b.id}`);
   const sized = isWrapping ? box.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y) : b.labelEnd === undefined ? box.flex_none().h(BUTTON_H) : box.flex_shrink_1().min_w(0).h(BUTTON_H);
   const base = sized.items_center().font_weight(BUTTON_LABEL.weight).when(isPill, (e) => e.justify_center()).when(!b.isSpent, (e) => e.accessibility_label(b.label)).when(runsOutAt !== undefined, (e) => b.isSpent ? e.relative() : e.relative().on_size_change(p.sizeReport(timedWidthKey(b.id), true))).when(left !== undefined, (e) => left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t, p.heights.widthOf(timedWidthKey(b.id)))) : e).child(isWrapping ? div5().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label })).when(b.isOpening === true, (e) => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)));
   const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1();
   const fadesFrom = { fades: p.fades, now: isTimeOver ? Math.max(p.now, drawnAt) : p.now };
   const timedEl = (el, opacity, duration) => runsOutAt === undefined ? el.opacity(opacity) : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom);
-  if (b.isOut && under)
-    return shaped.border_color(t.input).text_color(labelColor).disabled(true);
+  const shownEl = (el) => runsOutAt === undefined ? el : timedEl(el, 1, 0);
   if (b.isOut)
-    return timedEl(shaped.border_color(t.input).text_color(labelColor), OUT_OPACITY, 0).disabled(true);
+    return shownEl(shaped.border_color(t.input).text_color(labelColor)).disabled(true);
   const inTone = b.emphasis === "primary" ? shaped.border_color(t.solid).bg(t.solid).text_color(labelColor) : isPill ? shaped.border_color(t.input).text_color(labelColor) : shaped.text_color(labelColor);
   if (b.isSpent)
     return timedEl(inTone, 0, LEAVE_FADE_MS);
-  const shownEl = (el) => runsOutAt === undefined ? el : timedEl(el, 1, 0);
   if (isInert)
     return shownEl(inTone);
   const live = b.emphasis === "primary" ? inTone.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? inTone.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t))) : inTone.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
@@ -20002,7 +20005,11 @@ function labelEl(b) {
     return b.label;
   return h_flex3().min_w(0).child(div5().min_w(0).truncate().text_right().child(b.label)).child(div5().flex_none().child(b.labelEnd));
 }
-var OUT_OPACITY = 0.5;
+function waitingOf(t, under, isTimed) {
+  const box = flatten(under, t.background);
+  const page = isTimed ? flatten(timeLeftFillOf(t), box) : box;
+  return waitingOver(flatten(t.muted, page), flatten(t.foreground, page), page);
+}
 var buttonsEl = (buttons, p, indent, isInert = false, above = CONTROL_GAP, shown = (_, el) => el, width, endGap) => {
   const inertOf = (b) => typeof isInert === "boolean" ? isInert : isInert(b);
   const followUps = buttons.filter((b) => b.isFollowUp);
@@ -27329,7 +27336,7 @@ function labelEl2(b, p, isInert) {
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
   const isNameCut = p.isNarrow && b.isNameCut === true;
   const name = labelTextEl(b.text, b.count, isNameCut);
-  return h_flex12().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex12().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
+  return h_flex12().when(!isNameCut, (e) => e.flex_wrap()).pl(p.edge + (b.mark === null ? 0 : MARK_W)).pr(p.edge).gap(CONTROL_GAP).items_center().child(h_flex12().min_w(0).items_center().when(b.mark !== null, (e) => e.ml(-MARK_W).child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
 }
 function sessionLabelEl(b, opens, buttons, p, isInert) {
   const { t } = p;
@@ -32903,7 +32910,7 @@ import { Textarea as Textarea3, h_flex as h_flex26, v_flex as v_flex23 } from "g
 // src/paint-points-parts.ts
 import { div as div45 } from "gpui-kit";
 import { h_flex as h_flex25 } from "gpui-base";
-var OUT_OPACITY2 = 0.35;
+var OUT_OPACITY = 0.35;
 var EDGE_SHARE = 0.3;
 function pillFills({ ink, paper }, isFilled, isOn) {
   if (isFilled) {
@@ -32921,7 +32928,7 @@ function pillEl({ id, label, tip, isFilled = false, isPlain = false, isOn = fals
   const fills = pillFills({ ink, paper }, isFilled, isOn);
   const el = h_flex25().id(id).flex_none().h(PILL_H).px(isPlain ? 12 : 15).items_center().justify_center().rounded_full().border_1().border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, EDGE_SHARE)).when(isFilled || isOn, (e) => e.bg(fills.rest)).text_color(isFilled ? paper : ink).text_size(TEXT).font_weight(500).whitespace_nowrap().accessibility_label(label).when(tip !== undefined, (e) => e.tooltip(tip ?? "")).when(maxW === undefined, (e) => e.child(label)).when(maxW !== undefined, (e) => e.flex_shrink_1().min_w(0).max_w(maxW ?? 0).child(div45().min_w(0).truncate().child(label)));
   if (press === null)
-    return el.opacity(OUT_OPACITY2).disabled(true);
+    return el.opacity(OUT_OPACITY).disabled(true);
   return el.hover((s) => s.bg(fills.hover)).active((s) => s.bg(fills.held)).on_click(press);
 }
 function badgeEl(sign, fill, ink) {
@@ -34026,6 +34033,7 @@ var COPY_MS = 1e4;
 var FETCH_MS = 60000;
 var RETRY_MS = 30000;
 var TIDY2 = 'umask 077; mkdir -p "$1" && chmod 700 "$1" && find "$1" -type f -mtime +1 -delete';
+var NAME2 = 'printf %s "$1" | shasum -a 256 | cut -c 1-32';
 var COPY2 = `umask 077; if [ -s "$2" ]; then touch "$2"; else [ -f "$1" ] || exit ${MISSING_CODE}; cp "$1" "$2.$$" && mv "$2.$$" "$2"; fi`;
 var DECODE = 'umask 077; base64 -d < "$1" > "$2.$$" && mv "$2.$$" "$2"; code=$?; rm -f "$1"; exit $code';
 var DESCRIBE = `file -b "$1"; case "$1" in *.svg) head -c 2048 "$1" ;; *.webp) sips -g pixelWidth -g pixelHeight "$1" | awk '/pixel/ { print $2 }' | paste -s -d x - ;; esac`;
@@ -34038,12 +34046,6 @@ function describedSize(text) {
     return svgSize(text);
   const size = { width: Number(pixels[1]) + (pixels[2] ? 1 : 0), height: Number(pixels[3]) + (pixels[4] ? 1 : 0) };
   return size.width > 0 && size.height > 0 ? size : null;
-}
-function hashOf(text) {
-  let hash = 5381;
-  for (const char of text)
-    hash = Math.imul(hash, 33) + (char.codePointAt(0) ?? 0) >>> 0;
-  return hash.toString(36);
 }
 var nameOf = (path) => path.split("/").at(-1) ?? "";
 var keyOf5 = (path, machine, givenAt) => [machine ?? "", path, ...givenAt === undefined ? [] : [givenAt]].join(" ");
@@ -34068,14 +34070,17 @@ class PointPictures {
   }
   async copy(path, machine, givenAt) {
     const key = keyOf5(path, machine, givenAt);
-    const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`;
-    const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine));
+    const shown = await this.copied(path, machine, key).catch(() => notCopied(machine));
     this.kept.set(key, { shown, at: Date.now() });
   }
-  async copied(path, machine, drawn) {
+  async copied(path, machine, key) {
     const { io } = this;
-    const copy = joinPath(io.home(), drawn);
     const opts = { cwd: "/", timeoutMs: COPY_MS };
+    const name = (await io.run(script2(NAME2, key), opts)).stdout.trim();
+    if (name === "")
+      return notCopied(machine);
+    const drawn = `${FOLDER}/${name}-${nameOf(path)}`;
+    const copy = joinPath(io.home(), drawn);
     if (!this.isTidy)
       await io.run(script2(TIDY2, joinPath(io.home(), FOLDER)), opts);
     this.isTidy = true;

@@ -22,6 +22,7 @@ import { wrapped } from './terminal-text'
 import { cellWidth, cutLine } from '../../core/domain/text'
 import { roundedFill } from './client-copy'
 import { BUTTON_LABEL } from '../../core/view/tones'
+import { desktopWaitingButton } from './waiting-button'
 
 const NO_BRANCHES = { options: [], results: [], answerRow: null, connector: null }
 
@@ -103,32 +104,46 @@ export function paneRowKeys(
     (rowId: string, isFollowUp = false, width = Infinity, isPrimaryBold = false) =>
     ({ hotkey, kind: _kind, emphasis, icon, isOut = false, note: _note, opens = false, ...action }: KeyAction) => {
       const { label: _label, ...unlabeled } = action
-      const isDim = isRowGuarded(rowId) || isOut
+      const isGuarded = isRowGuarded(rowId)
       const label = terminalLabel({ ...action, isOut, opens, ...(hotkey ? { hotkey } : {}) }, width)
+
+      const desktopText = fittedDesktopLabel({ ...action, isOut, ...(icon ? { icon } : {}) }, width)
+      const onPress: KeyAction['onPress'] = press => unlessGuarded(rowId, press, action.onPress)
+      if (look === 'desktop' && isOut && !isFollowUp)
+        return desktopWaitingButton(
+          { Box, Button },
+          { key: action.key, label: desktopText, isPrimary: emphasis === 'primary', onPress },
+        )
 
       return look === 'desktop' ? (
         <Button
           {...action}
           {...(isFollowUp ? { plain: true } : emphasis === 'primary' ? { variant: 'primary' as const } : {})}
-          label={fittedDesktopLabel({ ...action, isOut, ...(icon ? { icon } : {}) }, width)}
-          {...(isDim || isFollowUp ? { dimColor: true } : {})}
-          onPress={press => unlessGuarded(rowId, press, action.onPress)}
+          label={desktopText}
+          {...(isGuarded || isFollowUp ? { dimColor: true } : {})}
+          onPress={onPress}
         />
       ) : (
         <Box key={`keyed-${action.key}`} flexDirection="row">
           <Button
             plain
             {...unlabeled}
-            {...(isDim ? { dimColor: true } : {})}
+            {...(isGuarded ? { dimColor: true } : {})}
             hover={{ color: pal.muted, inverse: true }}
-            onPress={press => unlessGuarded(rowId, press, action.onPress)}
+            onPress={onPress}
           >
             {hotkey ? (
-              <Text color={pal.key} dimColor={isDim} hover={{ color: pal.muted, inverse: true }}>
+              <Text
+                color={isOut ? pal.muted : pal.key}
+                dimColor={isGuarded}
+                hover={{ color: pal.muted, inverse: true }}
+              >
                 {hotkey}
               </Text>
             ) : null}
-            {hotkey ? (
+            {isOut ? (
+              <Text color={pal.muted}>{hotkey ? `${HOTKEY_SEPARATOR}${label}` : label}</Text>
+            ) : hotkey ? (
               `${HOTKEY_SEPARATOR}${label}`
             ) : isPrimaryBold && emphasis === 'primary' ? (
               <Text bold>{label}</Text>
