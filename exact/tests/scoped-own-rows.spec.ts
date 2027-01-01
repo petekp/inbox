@@ -81,3 +81,18 @@ test('a finding whose Fix was not sent offers Try again first', async () => {
   expect(keys.size).toBe(buttons.length)
   expect(resolveScopedAction(buttons[0]?.key ?? '', SCOPE_ALL_ID)?.press).toEqual({ action: 'address', id })
 })
+
+test('a question and a finding explained two minutes ago count their age from then, as on their session’s own page', async () => {
+  const s = fixtureSession(now)
+  const item = s.ledger.items.find(i => i.kind === 'question')
+  const [finding] = s.ledger.findings
+  if (!item || !finding) throw new Error('The fixture has no question or no finding')
+  item.at = now - 12 * 60_000
+  finding.at = now - 12 * 60_000
+  const explained: LastAction = { kind: 'talk', action: 'explain', text: 'Explain', at: now - 2 * 60_000 }
+
+  for (const { id } of [item, finding]) {
+    const { row } = await onEveryProject(s, id, { ...explained, repliedAt: now - 60_000 })
+    expect(row.age).toBe('2m')
+  }
+})

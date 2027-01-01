@@ -1,5 +1,6 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { UNDO_KEY } from '../../core/view/help'
+import { feedbackTone, rowFeedbackText } from '../../core/view/feedback'
 import { rowMark, settledLabel } from '../../core/view/rows'
 import { settledRowsOf, type SettledRow } from '../../core/view/scoped-settled'
 import type { ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
@@ -82,8 +83,8 @@ function withUndo(
     ...shown,
     state: 'settled',
     hasTree: false,
-    feedback: settledLabel(state),
-    feedbackTone: 'muted',
+    feedback: rowFeedbackText(row, 'codex') ?? settledLabel(state),
+    feedbackTone: feedbackTone(row.feedback),
     mark: mark?.text ?? '',
     markTone: mark?.tone ?? '',
     markColor: toneColor(mark?.tone ?? null),

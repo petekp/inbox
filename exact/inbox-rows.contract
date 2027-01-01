@@ -8,7 +8,7 @@ use ResultText from "./result-text.contract"
 use AskComments from "./ask-comments.contract"
 use RowPanel from "./row-panel.contract"
 use buttonsLine, isButtonsLineFailed, notSentLine from "./not-sent.contract"
-use InlineSpan, Row from "./model.contract"
+use InlineSpan, LocalFeedback, Row from "./model.contract"
 use pointsSendingOn, RowPoints from "./points-model.contract"
 use isGroupNew, isGroupWaiting, VisualGroup, VisualPr, VisualRow from "./visual.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
@@ -89,6 +89,7 @@ component InboxRows
     waiting: bool
     selected: string
     rowPoints: RowPoints[]
+    refusals: LocalFeedback[]
     submittedKey: string
     isSendingRow: bool
     disconnected: bool
@@ -140,6 +141,9 @@ component InboxRows
                     text part.text font-size=(compact ? 13 : 14) color=part.color white-space="nowrap"
               for a in g.actions key=a.label
                 ActionPill(label=(a.key == submittedKey and isSendingRow and a.pendingText != "" ? a.pendingText : a.label), icon=a.icon, emphasis=a.emphasis, compact=true, disabled=(a.disabled or disconnected or (a.key == submittedKey and isSendingRow)), held=pending, waiting=(a.out or (a.key == submittedKey and isSendingRow)), testId=`group-action-${g.id}`, onPress=onChoose(a.key, false, g.id, g.title))
+            for f in refusals.filter(x => x.row == g.id) key="refused"
+              column id=`${prefix}-result-${g.id}` padding=`0 16px 4px ${16 + centeredMarkLeft()}px` animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                ResultText(line=f.text, color="tone.error", testId=`feedback-${g.id}`)
             for r in g.rows key=`${r.id}:${r.place}`
               column id=`${prefix}-row-${r.id}` press=pressRow(isRowOpen(r, replyRow), r.row.id, r.row.collapse, `${prefix}-select-${r.id}`) pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" gap=0 padding="6px 16px" background-color=(isRowOpen(r, replyRow) and r.phase != "opening" ? "surface.selected" : "transparent") position="relative" z-index=0 overflow="hidden" animation=rowEntry(reduced, r.arriving, r.waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) testId=`row-${r.row.id}`
                 :hover

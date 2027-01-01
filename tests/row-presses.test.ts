@@ -9,13 +9,13 @@ import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { withTextArrived } from '../core/runtime/message-moves'
 import { recorded, type SendOutcome } from '../core/runtime/session-presses'
 import { finishedResult } from '../core/runtime/press-effects'
-import { feedbackOf, feedbackText, statusPlaces } from '../core/view/feedback'
+import { feedbackOf, feedbackText, rowFeedbackText, statusPlaces } from '../core/view/feedback'
 import { localLast, pendingResult } from '../core/view/pressed'
 import { allRows, DOT } from '../core/view/rows'
 import { upgradeSession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
-import type { LastAction, Session, Turns } from '../types'
+import type { LastAction, LocalResult, Session, Turns } from '../types'
 import { fakeHost } from './session-fake-host'
 import { readingIn, repliedTo, turnAnswered } from './session-pr-helpers'
 
@@ -45,6 +45,26 @@ async function recordedHost(...asks: Record<string, unknown>[]) {
 }
 
 const FINDING = { kind: 'finding', title: 'Retry delay is hardcoded', detail: 'The delay ignores the config.' }
+
+test('an open that fails after its question was answered says so on the answered row', async () => {
+  const { host, clock } = await recordedHost({ kind: 'question', ask: 'Ship it?', options: ['Yes', 'No'] })
+  const id = (await host.read()).ledger.items[0]?.id ?? ''
+  await press(host, { action: 'answer', id, option: 'Yes' }, false, NO_HOLDS)
+  const answered = await host.read()
+  const openedWith = (result: LocalResult) => {
+    const last = localLast(answered.lastActions[id], { action: 'step-0', text: 'Open' }, result)
+    const s = { ...answered, lastActions: { ...answered.lastActions, [id]: last } }
+    const row = allRows(sessionView(s, clock.now, host.settleWindowMs)).find(r => r.id === id)
+    return [row?.state.is, row && rowFeedbackText(row, 'codex')]
+  }
+  const opening = pendingResult([{ kind: 'open', target: 'plan.md', name: 'plan.md' }], clock.now)
+  expect(openedWith(opening)).toEqual(['settled', null])
+  expect(openedWith(finishedResult(opening, [null], clock.now))).toEqual(['settled', null])
+  expect(openedWith(finishedResult(opening, ['no such file'], clock.now))).toEqual([
+    'settled',
+    'Could not open plan.md: no such file',
+  ])
+})
 
 test('Explain, Discuss and an open on one finding each stay out until their own work ends, also in a saved session', async () => {
   const { host, clock, sent, button } = await recordedHost(FINDING)

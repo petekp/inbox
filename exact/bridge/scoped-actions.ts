@@ -12,7 +12,7 @@ import type { Precondition } from '../../core/domain/preconditions'
 import { takesPress } from '../../core/remote/remote-actions'
 import { isPrAskDismissal } from '../../core/remote/remote-press'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { feedbackText } from '../../core/view/feedback'
+import { feedbackText, summaryAgeAt } from '../../core/view/feedback'
 import { isPrPress, type PrPress } from '../../core/view/pr-press'
 import { askHeadCheck } from '../../core/view/press-preconditions'
 import { pendingResult } from '../../core/view/pressed'
@@ -218,6 +218,12 @@ function ownPageButton(
   return button.disabled ? button : { ...button, key: ownPageKey(button, press, o, actions) }
 }
 
+function scopedAge(row: Parameters<typeof summaryAgeAt>[0], now: number): string {
+  const at = summaryAgeAt(row)
+
+  return at > 0 ? shortAgo(Math.max(0, now - at)) : ''
+}
+
 /** The iPhone's text is 14 pt. The web's is 13 pt, so there the name goes a few points early. */
 const PHONE_TEXT_SCALE = 14 / 13
 
@@ -324,7 +330,6 @@ export function askRowToInboxRow(
   })
 
   const { text: mark, tone } = scopedAskMark(row)
-  const ageText = ask.at > 0 ? shortAgo(Math.max(0, now - ask.at)) : ''
   const choices =
     connector === 'results'
       ? planned.map(p => (p.is === 'press' && p.isResult ? p.label : null))
@@ -372,7 +377,7 @@ export function askRowToInboxRow(
     fileLabel: opts?.own?.fileLabel ?? '',
     fileName: opts?.own?.fileName ?? '',
     ...fromFieldsOf(row, lineUnder, opts),
-    age: ageText,
+    age: scopedAge(ask, now),
     markTone: tone,
     markColor: toneColor(tone),
     waiting: !hasAskResponse(ask),
@@ -479,7 +484,7 @@ export function findingRowToInboxRow(
     fileLabel: opts?.own?.fileLabel ?? '',
     fileName: opts?.own?.fileName ?? '',
     ...fromFieldsOf(f, '', opts),
-    age: f.finding.at > 0 ? shortAgo(Math.max(0, now - f.finding.at)) : '',
+    age: scopedAge(f.finding, now),
     markTone: groupInfo.tone,
     markColor: toneColor(groupInfo.tone),
     waiting: !f.finding.hasResponse,
