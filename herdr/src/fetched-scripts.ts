@@ -4,6 +4,9 @@
 import { COMPARISON_MARKER, MOST_COMPARISON_BYTES } from '../../core/domain/comparison'
 import { BESIDE_ENDINGS, MOST_NAMES } from '../../core/domain/page-files'
 
+/** Prints the number on disk of the file or folder $1. */
+const NUMBER_OF = `number_of() { ls -di "$1" | awk 'NR == 1 { print $1 }'; }`
+
 const script = (text: string, args: (string | number)[]): string[] => ['sh', '-c', text, 'sh', ...args.map(String)]
 
 const STALE_MINUTES = 24 * 60
@@ -35,14 +38,14 @@ cat "$copy/states.json" && echo && cd "$copy/files" && find . -type f ! -newer .
 const FETCH = `umask 077; machine=$1; seconds=$2; all=$3; shift 3
 hc=$(command -v hc) || hc=$HOME/.local/bin/hc
 "$hc" exec --on "$machine" --timeout "$seconds" python3 -c "$@" >> "$all" </dev/null || exit
-stat -f %z "$all"`
+wc -c < "$all"`
 
 /** Cuts the file $1 into files under the folder $2, each given by its name, where it starts and its size. */
 const SPLIT = `umask 077; all=$1; into=$2; shift 2
 while [ $# -gt 0 ]; do
   mkdir -p "$(dirname "$into/$1")" || exit 1
   if [ "$3" -eq 0 ]; then : > "$into/$1"; else tail -c "+$2" "$all" | head -c "$3" > "$into/$1"; fi || exit 1
-  [ "$(stat -f %z "$into/$1")" -eq "$3" ] || exit 1
+  [ "$(($(wc -c < "$into/$1")))" -eq "$3" ] || exit 1
   shift 3
 done
 rm -f "$all"`
@@ -52,14 +55,15 @@ rm -f "$all"`
  * copy's files that are not named, and saves the states $3. With $4 set, macOS treats each as a download, so it asks
  * before anything in it runs.
  */
-const PLACE = `umask 077; from=$1; copy=$2; states=$3; download=$4; keep=; shift 4
+const PLACE = `${NUMBER_OF}
+umask 077; from=$1; copy=$2; states=$3; download=$4; keep=; shift 4
 for name in "$@"; do
   file=$from/files/$name; to=$copy/files/$name
   if [ -e "$file" ]; then
     [ -z "$download" ] || xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Inbox;" "$file" || exit 1
     chmod 400 "$file" && mkdir -p "$(dirname "$to")" && mv -f "$file" "$to" || exit 1
   fi
-  number=$(stat -f %i "$to") || exit 1
+  number=$(number_of "$to"); [ -n "$number" ] || exit 1
   keep="$keep ! -inum $number"
 done
 find "$copy/files" -type f $keep -delete || exit 1
@@ -90,11 +94,12 @@ print $at, "\\n", substr($text, $at);`
  * Writes the first $2 bytes of the page $1 and then the data in $3 to the page $4, for reading only. Drops what is beside
  * it, other than the folders after $4.
  */
-const REDRAW = `umask 077; page=$4; beside=$(dirname "$4"); keep=
+const REDRAW = `${NUMBER_OF}
+umask 077; page=$4; beside=$(dirname "$4"); keep=
 mkdir -p "$beside" && { head -c "$2" "$1" && cat "$3"; } > "$3.html" && chmod 400 "$3.html" && mv -f "$3.html" "$page" || exit 1
 shift 4
 for name in "$page" "$@"; do
-  number=$(stat -f %i "$name") || exit 1
+  number=$(number_of "$name"); [ -n "$number" ] || exit 1
   keep="$keep ! -inum $number"
 done
 find "$beside" -mindepth 1 -maxdepth 1 $keep -exec rm -rf {} +`
