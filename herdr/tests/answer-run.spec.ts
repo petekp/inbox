@@ -31,6 +31,7 @@ beforeEach(startedAfresh)
 
 const SETTLED_FRAMES = 60
 const CANCEL_GONE_FRAMES = 480
+const READING_FRAMES = 180
 const ANSWER = 'Leave it gone (recommended)'
 
 const names = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`)
@@ -141,6 +142,24 @@ test('the open question holds still while Cancel leaves the line above, when the
   }
   expect(Math.max(...framesMoved.slice(4))).toBeLessThanOrEqual(1)
 }, 60_000)
+
+test.each([400, 640])(
+  'the open question in a %i pt pane never goes back down as the lines above it lose Cancel',
+  async height => {
+    const { panel, list, openRow } = await onElevenQuestions(height)
+    const wentDown: { id: string; by: number }[] = []
+    for (const id of NINE.slice(0, -1)) {
+      expect(openRow()).toBe(id)
+      panel.click(answerOn(panel, idOf(HERE, id)))
+      await list.frames(SETTLED_FRAMES)
+      const tops = (await list.frames(READING_FRAMES)).map(frame => frame.top)
+      const by = Math.round(Math.max(...tops.slice(1).map((top, i) => top - Math.min(...tops.slice(0, i + 1)))))
+      wentDown.push({ id, by })
+    }
+    expect(wentDown.filter(({ by }) => by > 1)).toEqual([])
+  },
+  60_000,
+)
 
 test.each([
   ['in every frame', 1],

@@ -44,6 +44,8 @@ export type Arrival = {
   height: number
   y: number
   restsAt: number
+  /** Whether its slide has ended. The open row then keeps its height in the window as the lines around it change. */
+  hasArrived: boolean
 }
 
 type Span = { top: number; bottom: number }
@@ -121,7 +123,7 @@ class ScrollRange {
  * How far down the list is scrolled once the row at `at` rests, or null while it has not measured. A row the look opened
  * shows its main button, then its title and its project's name, then the line just answered, and only then puts the
  * button where the last press was. A button a key asked for comes into view with the least scroll, and the whole row where
- * it fits.
+ * it fits. A row that has arrived stays at `heldAt`, unless its button would go out of view there.
  */
 function restingY(
   cause: ArrivalCause,
@@ -129,6 +131,7 @@ function restingY(
   at: number,
   window: { y: number; height: number },
   places: ButtonPlaces,
+  heldAt: number | null,
 ): number | null {
   const row = placed[at]
   if (row?.block.kind !== 'row') return null
@@ -139,6 +142,7 @@ function restingY(
   if (button === null) return null
   const range = new ScrollRange(0, Math.max(0, end - window.height), window.height)
   range.show(button)
+  if (heldAt !== null) return range.at(row.top - heldAt)
   if (cause.is === 'button') {
     range.show(row)
     return range.at(window.y)
@@ -207,6 +211,7 @@ export function beginArrival(start: ArrivalStart, view: ArrivalView): Arrival | 
     height: window.height,
     y,
     restsAt: row.top - y,
+    hasArrived: false,
   }
 }
 
@@ -224,9 +229,9 @@ export function aimArrival(before: Arrival, view: ArrivalView): Arrival | null {
   const at = rows.placed.findIndex(({ block }) => block.id === before.id)
   const row = rows.placed[at]
   if (row === undefined) return null
-  const resting = restingY(before.cause, rows, at, view.window, view.places)
-  const isSlideOver = before.to !== null && view.now >= before.aimedAt + HEIGHT_SETTLE_MS
-  const changesAnchor = isSlideOver && before.anchorId !== before.id
+  const hasArrived = before.hasArrived || (before.to !== null && view.now >= before.aimedAt + HEIGHT_SETTLE_MS)
+  const resting = restingY(before.cause, rows, at, view.window, view.places, hasArrived ? before.restsAt : null)
+  const changesAnchor = hasArrived && before.anchorId !== before.id
   const held = changesAnchor ? undefined : rows.placed.find(({ block }) => block.id === before.anchorId)
   const last = held ? before : anchoredOnRow(before, row, resting)
   const anchor = held ?? row
@@ -244,6 +249,7 @@ export function aimArrival(before: Arrival, view: ArrivalView): Arrival | null {
     height: view.window.height,
     y,
     restsAt: row.top - y,
+    hasArrived,
   }
 }
 
