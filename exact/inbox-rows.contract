@@ -44,7 +44,8 @@ fn rowResults(row: VisualRow, points: string, isOpen: bool): RowResult[] = row.r
 fn settledResults(row: VisualRow, points: string, isOpen: bool): RowResult[] = row.row.state == "settled" ? [RowResult(form="result", row=row, points=points, isOpen=isOpen)] : []
 
 fn hasKey(row: Row, key: string): bool = key != "" and row.allActions.concat(row.shownActions).concat(row.allOptions.map(o => o.button)).map(a => a.key).includes(key)
-fn keyOn(row: Row, spent: string, submitted: string): string = hasKey(row, spent) ? spent : submitted
+fn isSpent(row: Row, spent: string[]): bool = spent.filter(k => hasKey(row, k)).length > 0
+fn keyOn(row: Row, spent: string[], submitted: string): string = match first(spent.filter(k => hasKey(row, k))) { case some(k) => k, case none => submitted }
 
 fn hasSettledBox(row: VisualRow): bool = row.row.state == "settled" or (row.leavesSettled and ["opening", "closing"].includes(row.phase))
 
@@ -102,7 +103,7 @@ component InboxRows
     rowPoints: RowPoints[]
     refusals: LocalFeedback[]
     submittedKey: string
-    spentKey: string
+    spentKeys: string[]
     isSendingRow: bool
     disconnected: bool
     pending: bool
@@ -200,13 +201,13 @@ component InboxRows
                               RowFeedback(row=f.row, points=f.points, isOpen=f.isOpen)
                         if f.row.row.shownActions.length > 0
                           column padding-left=(24 + resultWords(f.row.row.feedback)) padding-top=undoGap() padding-bottom=undoRoom() animation=afterRoomEntry(reduced, f.row.phase == "settling") -exact-exit-animation=rowExit(reduced)
-                            RowActions(item=f.row.row, optionsShown=optionsShown.includes(f.row.id), reduced=reduced, holds=holds, retryArriving=false, waits=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or f.row.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=keyOn(f.row.row, spentKey, submittedKey), isSendingRow=(isSendingRow or hasKey(f.row.row, spentKey)), fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+                            RowActions(item=f.row.row, optionsShown=optionsShown.includes(f.row.id), reduced=reduced, holds=holds, retryArriving=false, waits=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or f.row.guarded), localActive=localActive, rowPoints=rowPoints, submittedKey=keyOn(f.row.row, spentKeys, submittedKey), isSendingRow=(isSendingRow or isSpent(f.row.row, spentKeys)), fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
                 // This box holds a leaving panel in place when the title above it changes height.
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
                     // A form that leaves keeps its own row, so nothing in it changes while it fades.
                     for o in [r].filter(x => isRowOpen(x, replyRow)) key="open"
-                      RowPanel(panel=o.row, opening=(o.phase != "open" and o.phase != "closing"), waits=o.waits, retryArriving=arrivingNotSent.includes(o.id), replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(o.id), guarded=o.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=keyOn(o.row, spentKey, submittedKey), isSendingRow=(isSendingRow or hasKey(o.row, spentKey)), onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == o.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onCaret=onCaret, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+                      RowPanel(panel=o.row, opening=(o.phase != "open" and o.phase != "closing"), waits=o.waits, retryArriving=arrivingNotSent.includes(o.id), replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(o.id), guarded=o.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=keyOn(o.row, spentKeys, submittedKey), isSendingRow=(isSendingRow or isSpent(o.row, spentKeys)), onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == o.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onCaret=onCaret, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
                 // This box holds a leaving result in place while the panel above it comes or goes.
                 if hasResultBox(r, pointsSendingOn(rowPoints, r.row.id), isRowOpen(r, replyRow))
                   column id=(r.row.state == "settled" ? "" : `${prefix}-result-${r.id}`) position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)

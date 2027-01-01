@@ -32,8 +32,7 @@ members App
       goalSettles = false
       continueSettles = false
       if isPressSettled and submittedKey == settlingKey and receiptId == "" and not pending(sent)
-        appliedKey = submittedKey
-        appliedRow = submittedRow
+        noteApplied()
         submittedKey = ""
       if isPressSettled
         settlingKey = ""

@@ -61,7 +61,7 @@ component RowActions
     column gap=0 clip-path=(hasTrunk ? clipAbove(openTrunkTop()) : "none")
       if isStacked
         for option, oi in answers key=option.id
-          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) padding-bottom=(oi == answers.length - 1 ? answersEnd : 0) animation=rowPanelEntry(reduced, not firstAnswers.includes(option.id), holds)
+          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) padding-bottom=(oi == answers.length - 1 ? answersEnd : 0) animation=rowPanelEntry(reduced, not firstAnswers.includes(option.id), waits or holds)
             if oi == answers.length - 1 and passes == "answers"
               Trunk()
             Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAt == "answers"), answer=true, isText=(option.button.emphasis == "quiet"))
