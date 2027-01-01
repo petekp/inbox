@@ -432,8 +432,12 @@ export type Block =
    * column under a met goal's label.
    */
   | { kind: 'field'; id: string; field: Field; isAtEdge: boolean }
-  /** A rule between two groups or two PRs, or with `text`, the label of the Status part that follows, such as Later. With `isTitle`, the label is the head's title, in the foreground color and semibold. */
-  | { kind: 'rule'; id: string; text: string | null; isTitle?: true }
+  /**
+   * A rule between two groups or two PRs, or with `text`, the label of the Status part that follows, such as Later. With
+   * `isTitle`, the label is the head's title, in the foreground color and semibold. With `isAtText`, it starts at the
+   * text column, as the headings under a met goal do.
+   */
+  | { kind: 'rule'; id: string; text: string | null; isTitle?: true; isAtText?: true }
   /** A section's space above the block after it. */
   | { kind: 'gap'; id: string }
   /** A muted line at the edge that names the blocks under it, as Other PRs. */

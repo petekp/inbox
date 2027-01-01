@@ -83,22 +83,31 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   const goal = isSuggesting ? (statusPage.goal === null ? [] : [BLANK, ...goalBlock]) : goalBlock
   const { otherPrs } = page
   const lastStep = page.steps.at(-1)
+  const headingsAt = headingsColumn(page)
   const done = page.done === null ? [] : [lastStep ? gapUnder(lastStep) : BLANK, ...foldEntries(page.done)]
 
   return [
     ...suggested,
     ...goal,
     ...summaryEntries(screen, ui),
-    ...(page.note === null ? [] : [BLANK, ...noteEntries(page.note, isNoteOpen(page.note, isUnfolded))]),
+    ...(page.note === null ? [] : [BLANK, ...noteEntries(page.note, isNoteOpen(page.note, isUnfolded), headingsAt)]),
     ...steps,
     ...done,
     ...(page.needsYou === null
       ? []
-      : [partEntry(page.needsYou.text), ...page.needsYou.asks.map(looseAskEntry), ...rowEntries(page.needsYou.rows)]),
-    ...(page.notIn === null ? [] : [partEntry(page.notIn.text), ...rowEntries(page.notIn.rows)]),
+      : [
+          partEntry(page.needsYou.text, headingsAt),
+          ...page.needsYou.asks.map(looseAskEntry),
+          ...rowEntries(page.needsYou.rows),
+        ]),
+    ...(page.notIn === null ? [] : [partEntry(page.notIn.text, headingsAt), ...rowEntries(page.notIn.rows)]),
     ...(page.other === null
       ? []
-      : [partEntry(page.other.text), ...rowEntries(page.other.rows), ...page.other.folds.flatMap(foldEntries)]),
+      : [
+          partEntry(page.other.text, headingsAt),
+          ...rowEntries(page.other.rows),
+          ...page.other.folds.flatMap(foldEntries),
+        ]),
     ...(otherPrs === null
       ? []
       : [BLANK, prEntry(null, otherPrs.prs, (d, selectedId) => otherPrsLines(otherPrs, PAGE_TEXT_AT, d, selectedId))]),
@@ -113,16 +122,16 @@ const gapUnder = (above: StepRow | undefined): Entry =>
     return isTall ? [''] : []
   })
 
-const partEntry = (text: string | null): Entry =>
-  entry(null, d => ['', partHeading(text, d.width, d.style, PAGE_MARK_AT, text !== null)])
+const partEntry = (text: string | null, at: number): Entry =>
+  entry(null, d => ['', partHeading(text, d.width, d.style, at, text !== null)])
 
-/** Where the summary and Tell the agent to continue start: a met goal's lines sit at its text column. */
-const summaryAt = (page: StepsPage) => (page.goal?.isMet ? PAGE_TEXT_AT : PAGE_MARK_AT)
+/** The cell where the page's headings, its note and its summary start. */
+const headingsColumn = ({ headingsAt }: StepsPage) => (headingsAt === 'text' ? PAGE_TEXT_AT : PAGE_MARK_AT)
 
 function summaryEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   const page = screen.view.steps
   const { summary, stop } = page
-  const at = summaryAt(page)
+  const at = headingsColumn(page)
   const out: Entry[] = []
   if (summary !== null) out.push(entry(null, d => indented(summary, at, d.width, Infinity, t => t)))
   if (stop === null) return out
@@ -168,12 +177,13 @@ function continueFailure(screen: PanelScreen, ui: PanelUi, stop: StepsStop): { t
   return stop.isUnconfirmed ? { text: deliveryLabel('unconfirmed', CONTINUE_LABEL), isError: false } : null
 }
 
-function noteEntries(note: StepsNote, isOpen: boolean): Entry[] {
+/** The note about the person's absence, its title at column `column`. */
+function noteEntries(note: StepsNote, isOpen: boolean, column: number): Entry[] {
   const title = entry(note.id, (d, isSelected) => {
     const { width, style: s } = d
-    const muted = (text: string) => indented(text, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)
+    const muted = (text: string) => indented(text, column, width, STATUS_TEXT_LINES, s.dim)
     if (note.isEmpty) return muted(note.title)
-    const head = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
+    const head = foldLine(d, note.title, { isOpen, isSelected, at: column, paint: t => t })
     const decidedHead =
       note.decided.length === 0
         ? []
@@ -182,16 +192,19 @@ function noteEntries(note: StepsNote, isOpen: boolean): Entry[] {
             ...(note.decidedTitle === null ? [] : muted(note.decidedTitle)),
           ]
     const later = note.later === null ? [] : muted(note.later)
-    const body = isOpen ? [...note.sentences.flatMap(x => sentenceLines(x, d)), ...later, ...decidedHead] : []
+    const body = isOpen ? [...note.sentences.flatMap(x => sentenceLines(x, d, column)), ...later, ...decidedHead] : []
 
     return [...head, ...body]
   })
 
-  return [title, ...(isOpen ? note.decided.flatMap((c, at) => [...(at === 0 ? [] : [BLANK]), choiceEntry(c)]) : [])]
+  return [
+    title,
+    ...(isOpen ? note.decided.flatMap((c, at) => [...(at === 0 ? [] : [BLANK]), choiceEntry(c, column)]) : []),
+  ]
 }
 
 /** A choice and its reason, then what became of the person's reply to it, then Change this or the field it opened. */
-function choiceEntry(choice: NoteChoice): Entry {
+function choiceEntry(choice: NoteChoice, column: number): Entry {
   const { id, reply } = choice
   const target = { id, keys: reply.key ? [reply.key] : [] }
 
@@ -200,17 +213,16 @@ function choiceEntry(choice: NoteChoice): Entry {
     const result = reply.result
       ? indented(
           reply.result.text,
-          PAGE_MARK_AT,
+          column,
           width,
           Infinity,
           reply.result.tone === 'error' ? feedbackPaint('error', s) : s.dim,
         )
       : []
     const field = { id, placeholder: CHOICE_FIELD.placeholder, submit: ROW_COPY.send }
-    const under =
-      ui.typing === id ? statusFieldLines(field, PAGE_MARK_AT, d) : pageButtonLines(target, d, isSelected, PAGE_MARK_AT)
+    const under = ui.typing === id ? statusFieldLines(field, column, d) : pageButtonLines(target, d, isSelected, column)
 
-    return [...indentedWithReason(choice, PAGE_MARK_AT, width, s), ...result, ...under]
+    return [...indentedWithReason(choice, column, width, s), ...result, ...under]
   })
 }
 

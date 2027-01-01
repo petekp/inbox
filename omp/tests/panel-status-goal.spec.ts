@@ -82,7 +82,7 @@ const metGoal = (names: readonly string[] = ['Fixes built', 'Announced']) =>
     nextMilestoneId: 3,
   })
 
-test('a met goal hangs a green ✓ beside Goal met, starts its text at the text column, and Set a goal opens its field there', () => {
+test('a met goal hangs a green ✓ beside Goal met, starts its text and the headings below at the text column, and Set a goal opens its field there', () => {
   const screen = metGoal()
   const lines = text(screen, onPage, 60).split('\n')
   const heading = lines[lineAt(lines, 'Goal met')] ?? ''
@@ -90,6 +90,10 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text at the text 
   expect(drawn(screen, onPage, 60).find(l => strip(l).includes('Goal met'))).toContain(style.tone('done', '✓'))
   const textColumn = heading.indexOf('Goal met')
   expect(lines[lineAt(lines, 'Pilot ready to announce')]?.indexOf('Pilot')).toBe(textColumn)
+  const underWay = lines[lineAt(lines, 'Under way')] ?? ''
+  expect(underWay.indexOf('Under way')).toBe(textColumn)
+  expect(underWay).toMatch(/─$/)
+  expect(underWay.length).toBe(59)
 
   const typing = text(screen, keys(screen, withCursorOn(onPage, 'goal'), 's'), 60).split('\n')
   expect(typing[lineAt(typing, GOAL_FIELD.placeholder)]?.indexOf('What should')).toBe(textColumn)

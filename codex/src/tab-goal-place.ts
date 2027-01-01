@@ -6,8 +6,9 @@ import { drawnRows, root, tabState } from './tab-state'
 import { drawsAtRest } from './tab-sight'
 
 /**
- * Where the goal's lines sit. A met goal's sit at the text column, a mark further in, so they wrap narrower. An open
- * goal's sit at the mark column. The page reads the place from `data-goal-at` on the document.
+ * Where the goal's lines, the note's and the headings under them sit, as `StepsPage.headingsAt` says. Under a met goal
+ * they sit at the text column, a mark further in, so they wrap narrower. Else they sit at the mark column. The page
+ * reads the place from `data-goal-at` on the document.
  *
  * When a draw meets or reopens the goal, the lines slide to their new place over the settle time. A line that wraps to
  * more lines on the way would be cut by its box while the box opened, so the move waits in three phases:
@@ -53,9 +54,9 @@ export function setPageWidth(width: number) {
  * a move, which holds the lines where they are until `holdGoalSpace` has measured what grows.
  */
 export function placeGoal() {
-  const page = tabState.view?.statusPage
+  const page = tabState.view?.steps
   if (!page) return
-  const isMet = page.goal?.isMet === true
+  const isMet = page.headingsAt === 'text'
   if (hold?.isMet === isMet) return
   if (hold) return turnBack(hold)
   const isFlip = placedMet !== null && placedMet !== isMet

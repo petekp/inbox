@@ -10,14 +10,16 @@ import { nestedEl } from './paint-parts'
 /** A rule's line, filling the space beside its text. */
 export const ruleLine = (t: Theme): Element => div().flex_1().border_t(1).border_color(t.border)
 
-/** A rule, with its text, such as Later or the head's title, at the mark column, where the Goal heading starts. */
+/**
+ * A rule, with its text, such as Later or the head's title, at the mark column, where the Goal heading starts, or at the
+ * text column, where a met goal's heading does. It slides from one to the other and keeps its right end.
+ */
 export function ruleEl(b: Extract<Block, { kind: 'rule' }>, p: Paint): Element {
   const { t } = p
-  if (b.text === null) return h_flex().pl(p.edge).pr(p.edge).child(ruleLine(t))
+  const line = nestedEl(h_flex(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtText !== true)).pl(p.edge)
+  if (b.text === null) return line.child(ruleLine(t))
 
-  return h_flex()
-    .pl(p.edge)
-    .pr(p.edge)
+  return line
     .gap(CONTROL_GAP)
     .items_center()
     .child(
@@ -30,7 +32,7 @@ export function ruleEl(b: Extract<Block, { kind: 'rule' }>, p: Paint): Element {
     .child(ruleLine(t))
 }
 
-/** How far a note or a field starts in from the edge: none at the edge, else to the text column. */
+/** How far a note, a rule or a field starts in from the edge: none at the edge, else to the text column. */
 export const lineInsetOf = (isAtEdge: boolean): number => (isAtEdge ? 0 : TEXT_X - EDGE)
 
 export function noteEl(

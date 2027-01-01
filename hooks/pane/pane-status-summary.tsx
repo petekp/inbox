@@ -62,8 +62,7 @@ export function paneStatusSummary(
   },
 ) {
   const page = view.steps
-  // Under a met goal these lines sit in the goal's text column, past its mark.
-  const isInset = view.statusPage.goal?.mark != null
+  const isInset = page.headingsAt === 'text'
   const width = isInset ? insetWidth : blockWidth
   const placed = (key: string, parts: Drawn[]) => (isInset && parts.length > 0 ? [inset(key, parts)] : parts)
   /** Tell the agent to continue, or the same button out once it was pressed, which keeps its place. */
