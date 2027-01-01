@@ -53,6 +53,7 @@ component InboxRows
     replyArriving: bool
     replyText: string
     canSend: bool
+    isReplyOut: bool
     replyMessage: string
     onEdit: action
     onDiscard: action
@@ -157,7 +158,7 @@ component InboxRows
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
                     if isRowOpen(r, replyRow)
-                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
                 // This box holds a leaving result in place while the panel above it comes or goes.
                 if hasResultBox(r, pointsSendingOn(rowPoints, r.row.id))
                   column position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)

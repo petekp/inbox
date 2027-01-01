@@ -31,6 +31,7 @@ component StatusDecided
     discardLabel: string
     replyText: string
     canSend: bool
+    isReplyOut: bool
     replyMessage: string
     onEdit: action
     onDiscard: action
@@ -85,7 +86,7 @@ component StatusDecided
                     text open.note color=(open.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
                   if replyRow == open.id and open.command == "reply"
                     column padding-top=8 align-items="stretch"
-                      ReplyPane(discardLabel=discardLabel, hint=line.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+                      ReplyPane(discardLabel=discardLabel, hint=line.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isReplyOut=isReplyOut, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
                   else if open.key != ""
                     row padding-top=8
                       PressGuard(answer=false, isText=false)

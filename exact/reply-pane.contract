@@ -14,6 +14,8 @@ component ReplyPane
     title: string
     draft: string
     canSend: bool
+    // The reply was sent, or waits behind another press. The page empties `draft` once the words are on their way.
+    isReplyOut: bool
     // Another press is out. Discard waits for it, and a sent reply goes after it.
     isPressOut: bool
     // The row or the list moves under the pointer, so for a moment the buttons take no press. Enter does.
@@ -35,8 +37,7 @@ component ReplyPane
   // On iPhone, Exact scrolls this section to 8 points above the keyboard, where the list's fade would cover Send.
   derive fadeRoom = page.navigationType == "" ? scrollFadeBottom() - 8 : 0
   derive isSendUnavailable = isMoving or not canSend
-  // The words in the field wait to go: a reply is out or behind another press, or the page is not connected.
-  derive isSendOut = not canSend and draft.trim() != ""
+  derive isSendOut = isReplyOut or (not canSend and draft.trim() != "")
   derive isDiscardUnavailable = isMoving or isPressOut
   action sendIfAvailable
     if not isSendUnavailable
