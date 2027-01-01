@@ -11,19 +11,35 @@ npm ci --ignore-scripts
 npm ci --prefix tools/inbox-ui-studio --ignore-scripts
 ```
 
-Build the app from the same directory.
+For the latest merged Inbox design, start the live server from the same directory.
 
 ```sh
-npm run inbox-ui-studio
+npm run inbox-ui-studio:next
 ```
 
-Open the printed file URL in a desktop browser. The build writes `tools/inbox-ui-studio/dist/index.html` with the demo data, scripts, fonts and reference images inside. No server is needed. Rebuild and reload the page after changing the source.
+Open the local URL it prints in a desktop browser. Leave the server running while you design. It checks `origin/next` every minute and builds previews from a separate copy of the client sources. Your working files stay untouched. The browser tab shows the source and commit. Press Ctrl-C in the terminal to stop the server.
+
+To preview uncommitted changes in this checkout, use `npm run inbox-ui-studio:watch` instead. Both servers refresh the previews automatically. The **Live** view in Studio lets you interact with individual clients. You can stay in **Project** and still receive updates.
+
+### When the source changes
+
+Studio waits for you to finish editing and close any open dialog before reloading. It restores your view and carries your edits forward. A reload starts a new undo history. If a build fails, Studio shows a warning and keeps the last working preview.
+
+If the source now matches your edit, Studio removes the override. If Inbox changed a setting you edited to a different value, open **Conflicts**. Compare the previous value, the new source value and yours. This includes calculated values such as a row gap that depends on base spacing.
+
+Choose **Keep mine** or **Use source** for each conflict. If a setting disappears, Studio keeps your edit for review. You can copy its value before choosing **Discard edit**. Studio pauses writes to the linked design file and disables export until you resolve all conflicts.
+
+### Offline snapshot
+
+Run `npm run inbox-ui-studio` and open the printed file URL. The build writes `tools/inbox-ui-studio/dist/index.html` with the demo data, scripts, fonts and reference images inside. No server is needed. Rebuild and reload the page after changing the source.
 
 The app uses the pinned [Munari](https://github.com/petekp/munari) package by default. To test a locally built Munari checkout, set `MUNARI_DIR` to its root for the build.
 
 ## Check Asks in Claude desktop
 
-The optional [desktop server](desktop/README.md) runs a copy of the mod in a dedicated test VM. Open its local URL and choose **Claude desktop** from the view menu. Wait for **Native** before judging the result. While you edit, **Simulation** shows the browser's approximation. After you pause, Studio restarts Claude in the VM and replaces the simulation with a lossless capture. This takes longer than changing the browser preview.
+The optional [desktop server](desktop/README.md) runs a copy of the mod in a dedicated test VM. After setup, use `npm run inbox-ui-studio:desktop -- --next` to follow `origin/next`. Omit `-- --next` to watch the current checkout.
+
+Open its local URL and choose **Claude desktop** from the view menu. Wait for **Native** before judging the result. While you edit, **Simulation** shows the browser's approximation. After you pause, Studio restarts Claude in the VM and replaces the simulation with a lossless capture. This takes longer than changing the browser preview.
 
 Start with the unedited design, then change a value. Press **B** to toggle between the original and edited frames. **Difference** compares matching captures. If you opened a saved design first, press **B** and wait for the original capture before switching back. **Refresh** requests a new capture. Hover over a capture for its source commit, app, OS, scale and time.
 
@@ -100,7 +116,7 @@ bun tools/inbox-ui-studio/apply.mjs inbox-ui-studio.json
 bun tools/inbox-ui-studio/apply.mjs inbox-ui-studio.json --write
 ```
 
-Each design records the full Git commit and a fingerprint of the Studio and client source files, including local edits. Studio checks both when it opens, syncs or restores a design. The apply command checks them too. A different commit, a changed source file, or a design from an older build without a fingerprint stops the import. Keep the original file and use its original Studio build to inspect those edits. Browser edits are stored separately for each source revision.
+Each design records the full Git commit and a fingerprint of the Studio and client source files, including local edits. Studio checks both when it opens or syncs a design file. The apply command checks them too. A different commit, a changed source file, or a design from an older build without a fingerprint stops the import. Keep the original file and use its original Studio build to inspect those edits. The live server can carry your open browser draft across revisions through [conflict review](#when-the-source-changes).
 
 The file holds the source expression that each edit replaces. The command checks the whole design before writing. It rejects unknown settings, invalid values and expressions that changed since export. Review the resulting Git diff before committing. Leave `dist/` out of commits.
 
