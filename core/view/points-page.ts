@@ -21,7 +21,7 @@ import type { RowPress } from '../domain/presses'
 import { ANSWER_POINTS } from './action-plan'
 import { feedbackText, feedbackTone, notSentOf, statusPlaces } from './feedback'
 import type { Feedback, FeedbackTone } from './feedback'
-import { replyTooLongError } from './mcp-tab'
+import { MAX_MCP_REPLY_CHARS } from './mcp-tab'
 import { noteText } from './press-reducer'
 import { allRows } from './rows'
 import type { Look, RowView } from './rows'
@@ -177,8 +177,15 @@ function removedView(r: { name: string; comment: string; on: PointAnswer['on'] }
   }
 }
 
-const tooLongText = (item: Item, answers: PointAnswers) =>
-  replyTooLongError({ action: 'type', id: item.id, text: messages.points(item, answers) })
+/** Why `answers` cannot go together, or null when their message is as short as a reply has to be. */
+function tooLongText(item: Item, answers: PointAnswers): string | null {
+  const { length } = messages.points(item, answers)
+  const count = (n: number) => n.toLocaleString('en-US')
+
+  return length > MAX_MCP_REPLY_CHARS
+    ? `Your answers have ${count(length)} characters. One message holds ${count(MAX_MCP_REPLY_CHARS)}.`
+    : null
+}
 
 function sendOf(item: Item, label: string, answers: PointAnswers): PointsSend {
   const canSend = newAnswerCount(item.points ?? [], answers) > 0 && tooLongText(item, answers) === null
