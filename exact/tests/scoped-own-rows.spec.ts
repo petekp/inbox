@@ -17,6 +17,7 @@ import { SCOPE_ALL_ID } from '../view-limits'
 const KEY = sessionKeyOf('herdr', 'local', 's1')
 const binding = { source: 'demo' as const, socket: '/core.sock', appHome: '/app', session: 's1', terminal: 't1' }
 const now = Date.now()
+const REMOTE_ACTIONS = ['answer', 'address', 'discuss', 'explain', 'dismiss', 'type', 'step', 'pr-fix-all']
 
 async function onEveryProject(s: Session, id: string, last: LastAction, isReadOnly = false) {
   const session = { ...s, lastActions: { [id]: last } }
@@ -27,6 +28,7 @@ async function onEveryProject(s: Session, id: string, last: LastAction, isReadOn
     view,
     new Map([[id, await remoteRowDigest(session, id)]]),
     allowed,
+    REMOTE_ACTIONS,
   )
   const asks = askGroups.flatMap(g => g.rows)
   const findings = findingGroups.flatMap(g => g.rows)
@@ -34,7 +36,7 @@ async function onEveryProject(s: Session, id: string, last: LastAction, isReadOn
   const summary = sessionSummaryOf({
     ...{ sessionKey: KEY, sessionId: 's1', provider: 'herdr', client: 'claude-code', host: 'local', name: 'Builds' },
     ...{ project: '/repo', agent: 'Claude', writtenAt: now, session, view },
-    remoteActions: ['answer', 'address', 'discuss', 'explain', 'dismiss', 'type'],
+    remoteActions: REMOTE_ACTIONS,
   })
   const { view: page, actions } = projectScopedSnapshot({
     ...{ scopeId: SCOPE_ALL_ID, summaries: [summary], now, isReadOnlySession: () => isReadOnly },
@@ -92,21 +94,22 @@ test('a step or a pull request’s Fix that was not sent stays beside its Try ag
   const pr = allRows(sessionView(s, now, 1000)).find(row => row.item?.prAsk)
   if (!task || !pr) throw new Error('The fixture has no task with a step to run, or no pull request that asks')
   task.options = ['It works', 'It fails']
-  for (const [id, action] of [
-    [task.id, 'step-0'],
-    [pr.id, 'pr-fix-all'],
+  for (const [id, action, text] of [
+    [task.id, 'step-0', 'Run gesture tests'],
+    [pr.id, 'pr-fix-all', 'Address all'],
   ] as const) {
-    const last: LastAction = { kind: 'handoff', action, text: 'Run', at: now, delivery: failed }
+    const last: LastAction = { kind: 'handoff', action, text, at: now, delivery: failed }
     const { buttons, keys } = await onEveryProject(s, id, last)
     const sentBy = ({ key }: { key: string }) => resolveScopedAction(key, SCOPE_ALL_ID)?.press
     const retries = buttons.filter(b => b.icon === 'retry')
     const [retry] = retries
     if (!retry) throw new Error('The row has no Try again')
-    const sendsSame = buttons.filter(b => Bun.deepEquals(sentBy(b), sentBy(retry)))
+    const first = buttons.find(b => b.label === text)
 
-    expect(retries.map(b => b.label)).toEqual([ROW_COPY.retry])
+    expect(retries).toMatchObject([{ label: ROW_COPY.retry, disabled: false }])
     expect(keys.size).toBe(buttons.length)
-    expect(sendsSame).toHaveLength(2)
+    expect(sentBy(retry)?.action).toBe(action === 'step-0' ? 'step' : action)
+    expect(first && sentBy(first)).toEqual(sentBy(retry))
   }
 })
 
