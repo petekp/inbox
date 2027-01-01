@@ -84,6 +84,6 @@ export class Arrivals {
   drew(arrival: Arrival | null, isMoving: boolean): void {
     if (arrival !== null && !this.isHeld(arrival)) return
     this.asked = arrival === null ? this.asked : null
-    this.shown = arrival !== null && (isMoving || arrival.to === null) ? arrival : null
+    this.shown = arrival !== null && (isMoving || arrival.to === null) ? { ...arrival, isDrawn: true } : null
   }
 }

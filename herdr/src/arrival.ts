@@ -1,4 +1,5 @@
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
+import { NEXT_FRAME_MS } from './block-glide'
 import type { Block, Button, RowBlock } from './blocks'
 import type { ButtonPlaces } from './button-places'
 import type { ListPlace } from './list-places'
@@ -15,7 +16,8 @@ export type ArrivalCause =
 
 /**
  * The open row on its way to its place in the list's window. `from` and `to` are how far down the window its top is as
- * the move starts and once it rests. `to` is null until the row has measured.
+ * the move starts and once it rests. `to` is null until the row has measured and the
+ * answered row starts to shrink, so the list slides as that row's space shuts and turns back nowhere.
  */
 export type Arrival = {
   place: ListPlace
@@ -30,6 +32,12 @@ export type Arrival = {
   movedAt: number
   /** Whether the list goes there with no slide, as when the person asked macOS to reduce motion. */
   isAtOnce: boolean
+  /** When it began, which names its mark. */
+  begunAt: number
+  /** Whether the list scrolls down to get there. */
+  isDown: boolean
+  /** Whether a finished draw showed it. A slide starts no sooner, since a spring starts at the first place it is given. */
+  isDrawn: boolean
   /** How tall the window is, and how far down the list is scrolled once the row rests. */
   height: number
   y: number
@@ -151,6 +159,8 @@ export type ArrivalView = {
   isGoing: (id: string) => boolean
   window: { y: number; height: number }
   places: ButtonPlaces
+  /** Whether a row that closes still keeps its open height, so the rows under it have not begun to move. */
+  isHeightHeld: (id: string) => boolean
   /** Where the last draw had a block come to rest. */
   lastSpan: (id: string) => Span | undefined
   now: number
@@ -170,7 +180,17 @@ export function beginArrival(start: ArrivalStart, view: ArrivalView): Arrival | 
   const shift = above ? (lastSpan(above.block.id)?.bottom ?? above.bottom) - above.bottom : 0
   const from = row.top + shift - window.y
 
-  return { ...start, from, to: null, aimedAt: view.now, height: window.height, y: Math.max(0, row.top - from) }
+  return {
+    ...start,
+    begunAt: view.now,
+    isDown: false,
+    isDrawn: false,
+    from,
+    to: null,
+    aimedAt: view.now,
+    height: window.height,
+    y: Math.max(0, row.top - from),
+  }
 }
 
 /** `last` with its row's place worked out from what has measured since. */
@@ -180,12 +200,15 @@ export function aimArrival(last: Arrival, view: ArrivalView): Arrival | null {
   const row = rows.placed[at]
   if (row === undefined) return null
   const resting = restingY(last.cause, rows, at, view.window, view.places)
-  const to = resting === null ? last.to : row.top - resting
+  const isAnsweredHeld = last.to === null && last.cause.is === 'opened' && view.isHeightHeld(last.cause.answeredId)
+  const waits = !last.isAtOnce && (!last.isDrawn || isAnsweredHeld)
+  const to = resting === null || waits ? last.to : row.top - resting
   const isMovedOn = to !== last.to
 
   return {
     ...last,
     to,
+    isDown: isMovedOn && resting !== null ? resting > view.window.y : last.isDown,
     aimedAt: isMovedOn ? view.now : last.aimedAt,
     height: view.window.height,
     y: resting ?? Math.max(0, row.top - (last.to ?? last.from)),
@@ -196,9 +219,11 @@ export function aimArrival(last: Arrival, view: ArrivalView): Arrival | null {
 export const isSliding = ({ from, to, height, isAtOnce }: Arrival): boolean =>
   to !== null && !isAtOnce && Math.abs(to - from) <= height
 
-/** When the row rests, or null when it does already. */
+/** When the list needs its next draw for `arrival`: for its slide to start, or once the row rests. */
 export const arrivesAt = (arrival: Arrival | null, now: number): number | null => {
-  const at = arrival === null ? now : arrival.aimedAt + HEIGHT_SETTLE_MS
+  if (arrival === null) return null
+  if (!arrival.isDrawn && !arrival.isAtOnce) return now + NEXT_FRAME_MS
+  const at = arrival.aimedAt + HEIGHT_SETTLE_MS
 
   return at > now ? at : null
 }

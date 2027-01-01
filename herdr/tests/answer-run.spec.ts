@@ -109,8 +109,23 @@ test('a click on each answer goes through the same questions, with the next answ
     await list.frames(SETTLED_FRAMES)
   }
   const middle = heights.slice(3, 8)
-  expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(3)
+  expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(1)
   expect(answeredRows()).toEqual(NINE)
+}, 60_000)
+
+test('the list slides one way from each question to the next', async () => {
+  const { panel, list, openRow } = await onElevenQuestions(400)
+  const turnsBack: { id: string; by: number }[] = []
+  for (const id of NINE) {
+    expect(openRow()).toBe(id)
+    panel.click(answerOn(panel, idOf(HERE, id)))
+    const ys = (await list.frames(SETTLED_FRAMES)).map(frame => frame.y)
+    const [from, to] = [ys[0] ?? NaN, ys.at(-1) ?? NaN]
+    const past = to >= from ? Math.max(...ys) - to : to - Math.min(...ys)
+    const before = to >= from ? from - Math.min(...ys) : Math.max(...ys) - from
+    turnsBack.push({ id, by: Math.round(Math.max(past, before)) })
+  }
+  expect(turnsBack).toEqual(NINE.map(id => ({ id, by: 0 })))
 }, 60_000)
 
 function isIn(n: Painted, id: string): boolean {

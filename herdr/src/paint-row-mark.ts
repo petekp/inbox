@@ -33,9 +33,6 @@ export function rowMark({ block, above, height = 0, isSettled }: ListItem, room:
       div()
         .id(MARK)
         .flex_none()
-        .relative()
-        .top(0)
-        .spring('top', AT_ONCE_SPRING)
         .mt(top)
         .h(tall)
         .mb(-top - tall),
@@ -45,20 +42,22 @@ export function rowMark({ block, above, height = 0, isSettled }: ListItem, room:
 /**
  * The mark of a row on its way to its place (`Arrival`). It is as tall as the window, so scrolling to it puts the row as
  * far down the window as it is down the mark. The mark slides, and the list with it, while the row's own place holds. A
- * spring starts at the first place it is given, so a mark that does not slide keeps its spring at 0 for the next slide.
+ * list that scrolls down stops at the mark's end, so what the mark is short of the window goes above it there. Each
+ * arrival has a mark of its own, since a spring goes on from where the last slide of its element ended.
  */
 export function arrivalMark({ above }: ListItem, arrival: Arrival): RowMark {
   const { from, to, height } = arrival
   const slide = to !== null && isSliding(arrival) ? from - to : 0
-  const top = above - (slide === 0 ? (to ?? from) : from)
   const tall = Math.max(0, Math.floor(height) - ROUNDING)
+  const shortBy = arrival.isDown ? height - tall : 0
+  const top = above - (slide === 0 ? (to ?? from) : from) + shortBy
 
   return {
     key: MARK,
     isMeasured: to !== null,
     draw: () =>
       div()
-        .id(MARK)
+        .id(`${MARK} ${arrival.begunAt}`)
         .flex_none()
         .relative()
         .top(slide)

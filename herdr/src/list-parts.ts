@@ -52,7 +52,15 @@ export class ListParts {
       return m?.state === 'leaving' && m.box === 'shut'
     }
     const { places } = scroll.arrivals
-    this.arrive({ items, isGoing, window: { y, height }, places, lastSpan: id => lastUnseen.spanOf(id), now })
+    this.arrive({
+      items,
+      isGoing,
+      window: { y, height },
+      places,
+      isHeightHeld: id => moved.motion.get(id)?.isHeightHeld ?? false,
+      lastSpan: id => lastUnseen.spanOf(id),
+      now,
+    })
     const { arrival } = this
     if (this.near === null) return { parts: wholeParts(items), arrival }
     const view = { place, y, height, start: EDGE, end: END_SPACE, aim: arrival ? null : aim(), wrapsAt }
