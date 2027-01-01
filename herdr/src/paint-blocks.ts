@@ -13,7 +13,6 @@ import {
   INSET,
   INSIDE_GAP,
   LIST_GAP,
-  MARK_W,
   SMALL_GAP,
   colorOf,
   faintOf,
@@ -218,8 +217,8 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     )
     .child(text)
 
-  return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)
-    .pl(p.edge + (b.isAtEdge ? 0 : MARK_W))
+  return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge === true))
+    .pl(p.edge)
     .py(padOf(b))
     .when(b.id === DECIDED_ID && !isInert, e => e.on_hover((isOver, cx) => p.overNote(b.id, isOver, cx)))
     .items_start()
