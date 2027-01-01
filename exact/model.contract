@@ -76,6 +76,7 @@ shape Row
   fromOrigin: string
   leadLeast: number
   nameLeast: number
+  originLeast: number
   nameNeeds: number
   firstNeeds: number
   age: string

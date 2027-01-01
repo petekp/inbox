@@ -1,4 +1,4 @@
-import type { BannerView } from '../../core/view/banners'
+import type { SessionKey } from '../../core/domain/session-tree'
 import { emptyTab } from '../../core/view/empty-tab'
 import { degradedNotices } from '../../core/view/degraded'
 import type { ScopedView } from '../../core/view/scoped-view'
@@ -7,12 +7,13 @@ import { sessionView, type SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Block } from './blocks'
 import { emptyBlock } from './blocks'
+import type { NoticeBanner } from './notice-banner'
 
 /**
- * A notice on a page of several sessions. Its `id` holds while its text changes and other notices come and go. `cause`
- * is its block's, for a text with a passing time.
+ * A notice on a page of several sessions. Its `id` holds while its text changes and other notices come and go.
+ * `sessionKeys` are the sessions it names. `cause` is its block's, for a text with a passing time. `over` is its banner's.
  */
-export type PageBanner = BannerView & { id: string; cause?: string }
+export type PageBanner = NoticeBanner & { id: string; sessionKeys: readonly SessionKey[]; cause?: string }
 
 /** A page's notices as the first blocks of its list, so a tall stack of them scrolls with the rows and the bar stays. */
 export const bannerBlocks = (banners: readonly PageBanner[]): Block[] =>
@@ -30,7 +31,7 @@ export function degradedBanners(view: ScopedView): PageBanner[] {
 }
 
 /** A banner whose kind the page shows once, which its kind identifies. */
-export const onlyOfItsKind = (banner: BannerView): PageBanner => ({ ...banner, id: banner.kind })
+export const onlyOfItsKind = (banner: Omit<PageBanner, 'id'>): PageBanner => ({ ...banner, id: banner.kind })
 
 function emptyScopedSessionView(view: ScopedView, now: number): SessionView {
   const base = sessionView(emptySession(), now, 5_000, NO_HOLDS)

@@ -1,5 +1,4 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import type { BannerView } from '../../core/view/banners'
 import type { ScopedStatusNode } from '../../core/view/scoped-view'
 import { notTakingPressesBanner, resumeCommand, scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -94,7 +93,7 @@ export function pressReadingBlocks(s: PressReadingScreen | null): Block[] {
 export function notTakingPressesBanners(
   nodes: readonly ScopedStatusNode[],
   lookup: (key: SessionKey) => RowSession | undefined,
-): BannerView[] {
+): ReturnType<typeof scopedNotTakingPressesBanners> {
   return scopedNotTakingPressesBanners(nodes, key => {
     const entry = lookup(key)
     return entry !== undefined && isHeldNotTakingPresses(entry)

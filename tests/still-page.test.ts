@@ -141,6 +141,33 @@ describe('still-page', () => {
     expect(marked.find(p => p.name === 'Harbor')?.now.isWorking).toBe(true)
   })
 
+  test('drops a session that can be read again, and no words that need more room come', () => {
+    const shownWith = (down: string[]) =>
+      projectsIn(
+        viewOf([
+          session('Harbor', null, { goal: 'Owners book', hasCoordinatorLabel: true, asks: [ask('i1', 10)] }),
+          ...['Tides', 'Docks'].map(name =>
+            session(name, 'Harbor', down.includes(name) ? { state: 'unreachable' } : {}),
+          ),
+        ]),
+      )
+    const unreadIn = (down: string[], live: string[]) =>
+      withLiveMarks(shownWith(down), shownWith(live)).flatMap(p => p.goals.map(g => [g.unread, g.unreadRoom]))
+    const both = 'unreachable: Docks, Tides'
+
+    expect(unreadIn(['Tides', 'Docks'], ['Docks'])).toEqual([['unreachable: Docks', both]])
+    expect(unreadIn(['Tides', 'Docks'], [])).toEqual([[null, both]])
+    expect(unreadIn(['Docks'], ['Tides', 'Docks'])).toEqual([['unreachable: Docks', undefined]])
+  })
+
+  test('a project on one line that said only that it cannot be read gains no words once it can', () => {
+    const shownAs = (given: Partial<SessionSummary>) => projectsIn(viewOf([session('Harbor', null, given)]))
+    const nowIn = (projects: ReturnType<typeof projectsIn>) => projects.map(p => [p.now.unread, p.now.text])
+
+    expect(nowIn(shownAs({}))).toEqual([[null, 'Working']])
+    expect(nowIn(withLiveMarks(shownAs({ state: 'unreachable' }), shownAs({})))).toEqual([[null, null]])
+  })
+
   test('names one project on the button, and counts the rest', () => {
     const labels = [['Harbor'], ['Harbor', 'Tides'], ['Harbor', 'Tides', 'Docks']].map(newRowsLabel)
     expect(labels.map(({ label, end }) => label + end)).toEqual([

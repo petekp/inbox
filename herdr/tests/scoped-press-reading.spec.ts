@@ -80,6 +80,7 @@ test('a coordinator’s page and All name each session, child sessions included,
       tone: 'warning',
       lead: "Helper isn't picking up what you press here.",
       body: 'Go to it to see how to fix it.',
+      sessionKeys: ['herdr:local:helper'],
     },
   ])
 

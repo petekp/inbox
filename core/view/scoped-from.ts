@@ -1,4 +1,4 @@
-import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow } from './scoped-view'
+import { shownMachine, type ScopedAskRow, type ScopedFindingRow } from './scoped-view'
 import { DOT } from './rows'
 import type { ScopedGroup } from './scoped-groups'
 
@@ -6,7 +6,9 @@ import type { ScopedGroup } from './scoped-groups'
  * What the line under the title of an open row of another session ends with: the session's name, or null where the
  * heading above the row already gives the name, then the session's agent and machine, with the same dot between each part.
  */
-export type RowFrom = { name: string | null; origin: string | null }
+export type RowFrom = { name: string | null; agent: string | null; machine: string | null }
+
+export const FROM_NOWHERE: RowFrom = { name: null, agent: null, machine: null }
 
 /** Whether `line` gives `name` as one of its parts, alone or after its project's owner. */
 const isNamedIn = (line: string, name: string): boolean =>
@@ -24,17 +26,26 @@ export function rowFrom(
 
   return {
     name: isNamedByGroup ? null : row.shortName,
-    origin: scopedRowOrigin(row.host, row.shownAgent, localHost, DOT),
+    agent: row.shownAgent,
+    machine: shownMachine(row.host, localHost),
   }
 }
+
+export type FromParts = { lead: string; name: string; agent: string; machine: string }
 
 /**
  * The parts of that line in order, each after the first led by a dot. `lead` is what the line says first, and `name` is
  * empty where `lead` already gives it. `fromLineRoom` says how they share a line too narrow for them.
  */
-export function fromParts(lead: string | null, from: RowFrom): { lead: string; name: string; origin: string } {
+export function fromParts(lead: string | null, from: RowFrom): FromParts {
   const name = lead !== null && from.name !== null && isNamedIn(lead, from.name) ? null : from.name
-  const after = (isFirst: boolean, text: string | null) => (text === null ? '' : isFirst ? text : `${DOT}${text}`)
+  const after = (text: string | null, ...before: (string | null)[]) =>
+    text === null ? '' : before.some(Boolean) ? `${DOT}${text}` : text
 
-  return { lead: lead ?? '', name: after(!lead, name), origin: after(!lead && name === null, from.origin) }
+  return {
+    lead: lead ?? '',
+    name: after(name, lead),
+    agent: after(from.agent, lead, name),
+    machine: after(from.machine, lead, name, from.agent),
+  }
 }
