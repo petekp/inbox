@@ -396,9 +396,8 @@ export default class Inbox extends View implements PagePane {
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
   async checkLook(cx: LookContext | null): Promise<void> {
-    const { isInboxShown, page } = this.pages
-    const isShown = cx !== null && isInboxShown && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
-    await this.look.check(isShown, page, Date.now(), cx, this.scroll?.statusY(page.homeKey))
+    const isShown = cx !== null && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
+    await this.look.check(isShown, this.pages, Date.now(), cx, this.scroll)
   }
 
   override async close(): Promise<void> {
