@@ -1,0 +1,53 @@
+/* The line that counts the choices the agent made alone, `item` under the goal's last line. Each of its lines pads half
+   of `item` on both sides, so a press takes the whole of it. The last line's lower padding reaches past the box, so what
+   follows keeps its place. */
+.status-page .decided {
+  display: flow-root;
+  padding-top: calc(var(--item-gap) / 2);
+}
+.status-page .decided::after {
+  content: '';
+  display: block;
+  height: calc(var(--item-gap) / 2);
+  margin-top: calc(-1 * var(--item-gap));
+  pointer-events: none;
+}
+.status-page .fold.decided-title {
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding-block: calc(var(--item-gap) / 2);
+  text-align: left;
+}
+.status-page .decided-list,
+.status-page .decided-choice {
+  display: flow-root;
+}
+.status-page .decided-press {
+  display: block;
+  width: calc(100% + 2 * var(--pill-pad-x));
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding: calc(var(--item-gap) / 2) var(--pill-pad-x);
+  border-radius: var(--fill-radius);
+  text-align: left;
+}
+.status-page .decided-press:hover {
+  background: var(--hover-fill);
+}
+.still .status-page .decided-press:not(:active):hover {
+  background: none;
+}
+.status-page .decided-press:active {
+  background: var(--held-fill);
+}
+.status-page .decided-text {
+  display: block;
+}
+.status-page .decided-text.one-line {
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* What is under an open choice. Its padding keeps the fields' and buttons' margins inside, so they move with it. */
+.status-page .decided-reason {
+  display: flow-root;
+  padding-bottom: calc(var(--item-gap) / 2);
+}

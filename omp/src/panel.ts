@@ -230,7 +230,7 @@ export function drawPanel(
           ui.statusSelection,
         )
   let pageSelectedAt: number[] | null = null
-  /** The line each step, subject and delegate a Status line stands for starts on. */
+  /** The line each choice, and each step, subject and delegate a Status line stands for, starts on. */
   const subjectAt: [string, number][] = []
   for (const e of entries) {
     if (e.kind === 'heading') {

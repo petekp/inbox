@@ -111,6 +111,11 @@ export const EXACT_IOS: LookTable = {
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
     'status-away-note': { kind: 'full' },
+    'decided-line': {
+      kind: 'different',
+      reason:
+        'The system cuts a choice too long for one line with its ellipsis, which can fall inside a word, and a pointer at rest on the choices does not keep them in place.',
+    },
     'status-away-call': { kind: 'host' },
     'status-lost-turn': { kind: 'host' },
     'seen-on-screen': { kind: 'full' },

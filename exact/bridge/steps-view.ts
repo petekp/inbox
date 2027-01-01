@@ -4,9 +4,9 @@ import {
   INSIDE_GAP_PT,
   ITEM_GAP_PT,
   LIST_GAP_PT,
+  ROW_PAD_PT,
   SECTION_GAP_PT,
 } from '../../core/view/layout'
-import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel } from '../../core/view/rows'
 import { statusRowPads } from '../../core/view/status-gaps'
 import { isPrLinePress, statusKeyPlan, toggleFold } from '../../core/view/status-keys'
@@ -29,6 +29,7 @@ import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
 import type { Result } from '../app.contract'
 import type { ChoiceKeys } from './choice-keys'
+import { NO_DECIDED, projectDecided } from './decided-view'
 import { prLineKeyOf } from './pr-line-keys'
 import type { PrLineKey } from './pr-line-keys'
 import { toneColor } from './row-view'
@@ -37,7 +38,7 @@ type Inbox = Result<'loadInbox'>
 type Line = Inbox['statusRows'][number]
 type IsUnfolded = (id: string) => boolean
 type PrKeys = ReadonlyMap<string, PrLineKey>
-type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince' | 'statusRows'>
+type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince' | 'statusDecided' | 'statusRows'>
 
 /** What Status holds for a page with no steps of its own, such as a scope's. */
 export const NO_STEPS: Omit<StepsProjection, 'statusRows'> & Pick<Inbox, 'statusResult'> = {
@@ -51,10 +52,8 @@ export const NO_STEPS: Omit<StepsProjection, 'statusRows'> & Pick<Inbox, 'status
     isEmpty: false,
     sentences: [],
     later: '',
-    decidedLabel: '',
-    replyHint: '',
-    decided: [],
   },
+  statusDecided: NO_DECIDED,
 }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
@@ -331,7 +330,8 @@ function stepLines(page: StepsPage, isUnfolded: IsUnfolded, keys: PrKeys): Line[
     if (pad === undefined) return []
     const isSectionStart = n === 0 || spacing.kind === 'part'
     const isUnderNote = n === 0 && page.note !== null
-    const gapAbove = isUnderNote ? ITEM_GAP_PT : SECTION_GAP_PT
+    const isUnderChoices = n === 0 && page.note === null && page.decided !== null
+    const gapAbove = isUnderNote ? ITEM_GAP_PT : SECTION_GAP_PT - (isUnderChoices ? ROW_PAD_PT : 0)
     const spaceAbove = isSectionStart ? Math.max(0, gapAbove - (pads[n - 1]?.below ?? 0) - pad.above) : 0
 
     const own = {
@@ -392,26 +392,9 @@ export function projectSteps(
           isEmpty: note.isEmpty,
           sentences: note.sentences.map(({ id, mark, tone, text }) => ({ id, mark, color: toneColor(tone), text })),
           later: note.later ?? '',
-          decidedLabel: note.decidedTitle ?? '',
-          replyHint: CHOICE_FIELD.placeholder,
-          decided: note.decided.map(({ id, text, why, reply }) => {
-            const { key, takeBackKey } = choiceKeys.get(id) ?? { key: '', takeBackKey: '' }
-
-            return {
-              id,
-              text,
-              why: why ?? '',
-              key,
-              takeBackKey,
-              label: key === '' ? '' : (reply.key?.label ?? ''),
-              command: key === '' ? '' : reply.key?.press.action === 'undo' ? 'undo' : 'reply',
-              disabled: key === '',
-              note: reply.result?.text ?? '',
-              isFailure: reply.result?.tone === 'error',
-            }
-          }),
         }
       : NO_STEPS.statusSince,
+    statusDecided: projectDecided(page.decided, isUnfolded, choiceKeys),
     statusRows: stepLines(page, isUnfolded, prKeys),
   }
 }

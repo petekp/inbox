@@ -113,7 +113,7 @@ export async function projectInbox(
   }
   rowIds.add('goal')
   rowIds.add(GOAL_RESULT_ID)
-  const decided = view.steps.note?.decided ?? []
+  const decided = view.steps.decided?.choices ?? []
   for (const choice of decided) rowIds.add(choice.id)
   const versions = await remoteRowDigests(source.published, rowIds)
   const prVersion = await remoteRowDigest(source.published, 'pr:remote')
@@ -333,9 +333,9 @@ function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
     statusGoalKey: '',
     statusStop: { ...snapshot.statusStop, disabled: true },
     statusResult: snapshot.statusResult.map(result => ({ ...result, hostKey: '' })).filter(result => result.key !== ''),
-    statusSince: {
-      ...snapshot.statusSince,
-      decided: snapshot.statusSince.decided.map(choice => ({
+    statusDecided: {
+      ...snapshot.statusDecided,
+      choices: snapshot.statusDecided.choices.map(choice => ({
         ...choice,
         key: '',
         takeBackKey: '',

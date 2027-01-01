@@ -1,25 +1,30 @@
 import { isChoiceId } from '../domain/choices'
 import type { SessionView } from './session-view'
-import { isNoteOpen } from './steps-note'
+import { isDecidedOpen, withChoiceOpened } from './decided-line'
 import { hasWords } from './timing'
 import { press } from './ui-controller-reply'
 import { chain } from './ui-controller-types'
 import type { UiState, UiStep } from './ui-controller-types'
 
-const choiceIn = (view: SessionView, id: string) => view.steps.note?.decided.find(c => c.id === id)
+const choiceIn = (view: SessionView, id: string) => view.steps.decided?.choices.find(c => c.id === id)
 
 /**
- * `ui` with the field on a choice closed once the page draws the choice no more, as when the person folds its note, so
+ * `ui` with the field on a choice closed once the page draws the choice no more, as when the person folds it, so
  * no key types into a field they cannot see. The draft stays, and Change this opens the field with it.
  */
 export function withChoiceFieldDrawn(ui: UiState, view: SessionView): UiState {
   if (ui.typing === null || !isChoiceId(ui.typing)) return ui
-  const { note } = view.steps
-  const isOpen = note !== null && isNoteOpen(note, id => ui.statusUnfolded.includes(id))
-  const isDrawn = isOpen && choiceIn(view, ui.typing) !== undefined
+  const isUnfolded = (id: string) => ui.statusUnfolded.includes(id)
+  const line = view.steps.decided
+  const choice = choiceIn(view, ui.typing)
+  const isDrawn = Boolean(line && choice && isDecidedOpen(line, isUnfolded) && isDecidedOpen(choice, isUnfolded))
 
   return isDrawn ? ui : { ...ui, typing: null }
 }
+
+/** `ui` with choice `id` and the line that counts it left open, for the field the person opens on it. */
+export const withChoiceFieldShown = (ui: UiState, id: string): UiState =>
+  isChoiceId(id) ? { ...ui, statusUnfolded: withChoiceOpened(ui.statusUnfolded, id) } : ui
 
 /**
  * `step`, which changed the words in row `id`'s field, with the choice's unsent reply taken back once the field holds

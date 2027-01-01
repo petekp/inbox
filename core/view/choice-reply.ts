@@ -21,7 +21,7 @@ const changeThis = (id: string): StatusKey => ({
   label: 'Change this',
   hotkey: 'c',
   kind: 'view',
-  emphasis: 'quiet',
+  emphasis: 'normal',
 })
 
 /** Takes back the reply to choice `id` while its host holds it. */

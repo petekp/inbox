@@ -57,14 +57,12 @@ const shownTexts = (s: Snapshot): string =>
     s.statusStop.note,
     ...s.statusNotes.map(n => n.text),
     s.statusSince.title,
-    ...(s.statusSince.isOpen
-      ? [
-          ...s.statusSince.sentences.map(x => x.text),
-          s.statusSince.later,
-          s.statusSince.decidedLabel,
-          ...s.statusSince.decided.flatMap(c => [c.text, c.why, c.label, c.note]),
-        ]
-      : []),
+    ...(s.statusSince.isOpen ? [...s.statusSince.sentences.map(x => x.text), s.statusSince.later] : []),
+    s.statusDecided.text,
+    ...(s.statusDecided.isOpen ? s.statusDecided.choices : []).flatMap(c => [
+      c.text,
+      ...(c.isOpen ? [c.why, c.label, c.note] : []),
+    ]),
     ...s.statusRows.flatMap(r => [
       r.title,
       r.stall,
@@ -123,10 +121,10 @@ test('Status offers Tell the agent to continue for a lost turn only when the hos
 test('a choice the agent made alone takes a reply only on a host that lists it, and says what became of the reply', async () => {
   const s = sessionNamed('agent decided alone while the person was away')
   const { snapshot, allowed } = await project(s)
-  const [choice] = snapshot.statusSince.decided
+  const [choice] = snapshot.statusDecided.choices
   if (!choice) throw new Error('the snapshot has no choice')
   expect(allowed.get(choice.key)?.press).toEqual({ action: 'type', id: choice.id, text: '' })
-  expect((await project(s, [], REMOTE_ACTIONS)).snapshot.statusSince.decided[0]).toMatchObject({ key: '', label: '' })
+  expect((await project(s, [], REMOTE_ACTIONS)).snapshot.statusDecided.choices[0]).toMatchObject({ key: '', label: '' })
 
   expect(choice.takeBackKey).toBe('')
 
@@ -139,11 +137,11 @@ test('a choice the agent made alone takes a reply only on a host that lists it, 
     delivery: { state: 'failed', reason: 'the chat is closed' },
   }
   const failed = await project({ ...s, lastActions: { [choice.id]: unsent } })
-  const takeBackKey = failed.snapshot.statusSince.decided.find(c => c.id === choice.id)?.takeBackKey ?? ''
+  const takeBackKey = failed.snapshot.statusDecided.choices.find(c => c.id === choice.id)?.takeBackKey ?? ''
   expect(failed.allowed.get(takeBackKey)?.press).toEqual({ action: 'undo', id: choice.id })
 
   const readOnly = finalizeSessionSnapshot(failed.snapshot, 'fixture', 'connected', true)
-  expect(readOnly.statusSince.decided[0]).toMatchObject({ key: '', takeBackKey: '', disabled: true })
+  expect(readOnly.statusDecided.choices[0]).toMatchObject({ key: '', takeBackKey: '', disabled: true })
 })
 
 test('Asks shows the stop its count is for, with Resume, when the agent closed in the middle of a turn', async () => {

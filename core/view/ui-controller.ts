@@ -47,7 +47,20 @@ import {
   visible,
   withSeenClosed,
 } from './ui-controller-tabs'
-import { withChoiceFieldDrawn, withEmptiedReplyTakenBack, withLeftChoiceUnselected } from './choice-field'
+import {
+  withChoiceFieldDrawn,
+  withChoiceFieldShown,
+  withEmptiedReplyTakenBack,
+  withLeftChoiceUnselected,
+} from './choice-field'
+import {
+  listedChoicesTold,
+  withChoicesInView,
+  withChoicesListed,
+  withEmptiedLineShut,
+  withNoChoiceShown,
+} from './choice-lines'
+import { withDecidedReset } from './decided-line'
 import {
   chain,
   freshUi,
@@ -89,9 +102,12 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'list-input',
 ])
 
+/** The events that start the look over, after a time it may not have drawn. */
+const STARTS_OVER: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type']>(['opened', 'reset', 'demo'])
+
 const turned = <T>(list: readonly T[], x: T): T[] => (list.includes(x) ? list.filter(y => y !== x) : [...list, x])
 
-/** The demo switched on or off: the look starts over as it opens, and keeps drafts, discards and folds. */
+/** The demo switched on or off: the look starts over as it opens, and keeps drafts, discards and every fold but the choices'. */
 function resetUi(ui: UiState, now: number): UiState {
   const fresh = freshUi(ui.config, ui.tab)
 
@@ -104,7 +120,7 @@ function resetUi(ui: UiState, now: number): UiState {
     nextPressId: ui.nextPressId,
     drafts: ui.drafts,
     discarded: ui.discarded,
-    statusUnfolded: ui.statusUnfolded,
+    statusUnfolded: withDecidedReset(ui.statusUnfolded),
     optionsShown: ui.optionsShown,
   }
 }
@@ -126,7 +142,7 @@ function demoShown(ui: UiState, isShown: boolean, now: number): UiState {
 /** The state to go on from after a reload or a page swap. No press's answer or timer survives one. */
 export function restoredUi(ui: UiState): UiState {
   return {
-    ...ui,
+    ...withNoChoiceShown(ui),
     pressesOut: {},
     demoReplies: [],
     heldArrivals: {},
@@ -140,7 +156,7 @@ export function restoredUi(ui: UiState): UiState {
 }
 
 function read(ui: UiState, view: SessionView, host: UiState['host'], now: number): UiStep {
-  const recorded = recordTabs(ui, view, host, now)
+  const recorded = recordTabs(withEmptiedLineShut(ui, view), view, host, now)
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now)
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) }
 
@@ -255,7 +271,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'fold-all':
       return foldAll(ui, view, e.isOpening, now)
     case 'open-field':
-      return openField(ui, view, e.id, e.seed ?? lostCommentsSeed(ui, view, e.id), now)
+      return openField(withChoiceFieldShown(ui, e.id), view, e.id, e.seed ?? lostCommentsSeed(ui, view, e.id), now)
     case 'edit-draft':
       return withEmptiedReplyTakenBack(withCommands(editDraft(ui, e.id, e.text, now)), view, e.id, now)
     case 'close-field':
@@ -280,6 +296,8 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return withCommands(ui)
     case 'note-pointer':
       return withCommands({ ...ui, listInput: withPointerOnNote(ui.listInput, e.isOnNote, now) })
+    case 'choices-in-view':
+      return withCommands(withChoicesInView(ui, e.ids, now))
     case 'tick':
       return withCommands(ui)
   }
@@ -297,13 +315,15 @@ export function reduceUi(
   now: number,
 ): UiStep & { nextWakeAt: number | null } {
   const used = PERSON_EVENTS.has(event.type) ? { ...ui, listInput: withListInput(ui.listInput, now) } : ui
-  // A look that takes the note off the page can send no event for the pointer leaving it.
+  // A look that takes the note and the choices off the page can send no event for the pointer leaving it.
   const isPageLeft = event.type === 'show-tab' || event.type === 'show-help'
-  const isNoteGone = isPageLeft || (event.type === 'read' && !view.steps?.note)
+  const isNoteGone = isPageLeft || (event.type === 'read' && !view.steps?.note && !view.steps?.decided)
   const isPointerLost = isNoteGone && used.listInput?.isOnNote === true
   const noted = isPointerLost ? { ...used, listInput: withPointerOnNote(used.listInput, false, now) } : used
-  const step = withHoldsRead(ui, due(handle(noted, view, event, now), view, now), now)
-  const next = withLeftChoiceUnselected(ui, step.ui, view)
+  const told = STARTS_OVER.has(event.type) ? withCommands(withNoChoiceShown(noted)) : listedChoicesTold(noted, now)
+  const handled = chain(told, toldUi => due(handle(toldUi, view, event, now), view, now))
+  const step = withHoldsRead(ui, handled, now)
+  const next = withChoicesListed(withLeftChoiceUnselected(ui, step.ui, view), view)
 
   return { ui: next, commands: step.commands, nextWakeAt: nextWakeAt(next, view, now) }
 }

@@ -28,7 +28,7 @@ type Look = RunsLook & {
   }
   /** What the last finished draw showed. */
   drawn: { runTimes: readonly number[] }
-  checkLook(): Promise<void>
+  checkLook(cx: LookContext): Promise<void>
   /** Looks for the person having gone to another tab. */
   checkTab(cx: LookContext): void
   scroll: { watch(cx: LookContext): void } | null
@@ -103,7 +103,7 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     const lease = lookChecks.ask(LOOK_CHECK, false, Date.now())
     if (lease === null) return
     try {
-      cx.spawn(() => look.checkLook().finally(() => lookChecks.release(lease)))
+      cx.spawn(cx => look.checkLook(cx).finally(() => lookChecks.release(lease)))
     } catch {
       lookChecks.release(lease)
     }

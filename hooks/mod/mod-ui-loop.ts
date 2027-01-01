@@ -13,6 +13,7 @@ import { typedChanged } from './mod-typed-words'
 import { paneState } from './mod-state'
 import { applyUiEvents, hostFactsOf, isReadWake, undoStepAt, withPaneShown } from './mod-ui'
 import { openFields } from '../pane/pane-keys'
+import { choicesListed } from '../../core/runtime/session-presence'
 import type { SessionView } from '../../core/view/session-view'
 import { withTypedWords } from '../../core/view/typed-words'
 import type { TypedWords } from '../../types'
@@ -133,10 +134,18 @@ async function wakeUi(m: UiLoopCalls) {
   await m.atoms.runningFrame.update(n => n + 1)
 }
 
+/** Marks each choice the agent made alone whose own line the pane showed for long enough. The sample saves none. */
+async function saveChoicesListed(m: UiLoopCalls, ids: string[]) {
+  const owner = currentOwner()
+  if (await m.atoms.demo.read()) return
+  await m.commit(owner, s => choicesListed(s, ids))
+}
+
 async function runUiCommand(m: UiLoopCalls, c: UiCommand, surface?: UiPressArgument['surface']) {
   if (c.kind === 'press') await runPress(m, c.pressId, c.press, c.holds, surface, c.when)
   else if (c.kind === 'save-collapse') await saveCollapse(m, c.id, c.isCollapsed).then(() => m.sendUi(['read']))
   else if (c.kind === 'read') await m.sendUi(['read'])
+  else if (c.kind === 'choices-listed') await saveChoicesListed(m, c.ids)
   else if (c.kind === 'focus-field') await focusOpenedField(m, c.id)
   else if (c.kind === 'reveal') await revealRow(m, c.tab, c.id, c.closedId, c.isOpening)
   else if (c.kind === 'tab-shown') await tabShown(m, c.tab)

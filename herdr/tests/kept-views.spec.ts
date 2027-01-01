@@ -3,7 +3,7 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test'
 import { buildSessionTree } from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { readSession } from '../../core/remote/herdr-read'
-import { choiceId } from '../../core/domain/choices'
+import { CHOICE_KEPT_MS, choiceId } from '../../core/domain/choices'
 import { UNREAD_NOTE_MS } from '../../core/domain/presence'
 import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
@@ -243,6 +243,7 @@ function withCountedChoices(s: Session): Session {
   const seenAt = NOW - 4 * SECOND
   const decided = [
     { at: NOW - 3 * HOUR, what: 'Photos stay out', why: '', seenAt: NOW - 2 * HOUR },
+    { at: NOW - 2 * HOUR, what: 'Icons stay flat', why: '', lineSeenAt: seenAt - CHOICE_KEPT_MS },
     { at: NOW - HOUR, what: 'Sync runs hourly', why: '', seenAt },
     { at: NOW - SECOND, what: 'The colour is blue', why: '' },
   ]

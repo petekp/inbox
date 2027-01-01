@@ -54,7 +54,7 @@ test('an Option-click on a Status note that starts open folds every fold, and a 
   const { view } = demoScreen()
   const note: StepsNote = {
     ...{ id: NOTE_ID, foldId: 'note fold', title: 'Since you left', isOpenAtFirst: true, isEmpty: false },
-    ...{ sentences: [], later: null, decidedTitle: null, decided: [], awaySince: null, endsAt: null },
+    ...{ sentences: [], later: null, awaySince: 0, endsAt: null },
   }
   const startsOpen = { ...view, steps: { ...view.steps, note } }
   const toggle: Does = { is: 'view', change: { toggleFold: note.foldId } }

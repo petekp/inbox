@@ -1,3 +1,6 @@
+import { isDecidedOpen } from '../../core/view/decided-line'
+import type { DecidedChoice, DecidedLine } from '../../core/view/decided-line'
+import { ITEM_GAP_PT } from '../../core/view/layout'
 import type { SessionView } from '../../core/view/session-view'
 import { goalNotes } from '../../core/view/status-goal-page'
 import { looseAskKeys } from '../../core/view/steps-keys'
@@ -26,9 +29,60 @@ type StepsUi = ListUi &
     isOverList: boolean
   }
 
-/** What the page shows between the goal's bar and its steps: the summary with Tell the agent to continue, and the note. */
+/** A choice the agent made alone, and while it is open what is under it. */
+function choiceBlocks(
+  { id, foldId, text, why, reply, isOpenAtFirst }: DecidedChoice,
+  isAtEdge: boolean,
+  ui: StepsUi,
+): Block[] {
+  const isOpen = isDecidedOpen({ foldId, isOpenAtFirst }, ui.isUnfolded)
+  const line: Block = {
+    kind: 'choice',
+    id: `line ${id}`,
+    choiceId: id,
+    title: text,
+    isOpen,
+    change: { toggleFold: foldId },
+    isAtEdge,
+  }
+  if (!isOpen) return [line]
+
+  return [
+    line,
+    {
+      kind: 'choice-reason',
+      id,
+      why,
+      buttons: keyButtons(id, reply.key && ui.canChangeChoices ? [reply.key] : []),
+      field: ui.choiceField?.rowId === id ? ui.choiceField : null,
+      feedback: reply.result,
+      isAtEdge,
+    },
+  ]
+}
+
+/** The line that counts the choices the agent made alone, and while it is open the choices. */
+function decidedBlocks(line: DecidedLine, isAtEdge: boolean, ui: StepsUi): Block[] {
+  const isOpen = isDecidedOpen(line, ui.isUnfolded)
+
+  return [
+    {
+      kind: 'fold',
+      id: line.id,
+      depth: 0,
+      text: line.text,
+      isOpen,
+      change: { toggleFold: line.foldId },
+      gapAbove: ITEM_GAP_PT,
+      isAtEdge,
+    },
+    ...(isOpen ? line.choices.flatMap(c => choiceBlocks(c, isAtEdge, ui)) : []),
+  ]
+}
+
+/** What the page shows between the goal's bar and its steps: the summary with Tell the agent to continue, the choices the agent made alone, and the note. */
 function summaryBlocks(page: StepsPage, ui: StepsUi): Block[] {
-  const { summary, stop, note } = page
+  const { summary, stop, decided, note } = page
   const isAtText = page.headingsAt === 'text'
   const label = stop?.isContinueSent ? SENT_LABEL : CONTINUE_LABEL
   const press: Button = {
@@ -54,6 +108,7 @@ function summaryBlocks(page: StepsPage, ui: StepsUi): Block[] {
     const underText = stop ? { buttons, areButtonsUnder: true as const, pressRow: STOP_ID, feedback } : {}
     blocks.push({ ...headNote('steps summary', summary, null), isAtEdge: !isAtText, ...underText })
   }
+  if (decided !== null) blocks.push(...decidedBlocks(decided, !isAtText, ui))
   if (note !== null) {
     const isOpen = isNoteOpen(note, ui.isUnfolded)
     blocks.push({
@@ -69,17 +124,6 @@ function summaryBlocks(page: StepsPage, ui: StepsUi): Block[] {
         ? note.sentences.map(({ id, mark, tone, text }) => ({ id, mark: markOf(mark, tone, false), text }))
         : [],
       later: isOpen ? note.later : null,
-      decidedTitle: note.decidedTitle,
-      decided: isOpen
-        ? note.decided.map(({ id, text, why, reply }) => ({
-            id,
-            text,
-            why,
-            buttons: keyButtons(id, reply.key && ui.canChangeChoices ? [reply.key] : []),
-            field: ui.choiceField?.rowId === id ? ui.choiceField : null,
-            feedback: reply.result,
-          }))
-        : [],
     })
   }
 

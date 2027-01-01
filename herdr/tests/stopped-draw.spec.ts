@@ -396,10 +396,10 @@ test('a Status counts as seen as the last finished draw showed it, not as a stop
     await panel.publish(session, { envelope: { ...envelope, writtenAt: envelope.writtenAt + 1_000 } })
     stopStep(panel, share, onScreen.count)
     for (let lookedMs = 0; lookedMs <= LOOK_MIN_MS; lookedMs += 1_000) {
-      await panel.panel.checkLook()
+      await panel.panel.checkLook(panel.cx as never)
       later(1_000)
     }
-    await panel.panel.checkLook(true)
+    await panel.panel.checkLook(null)
     const looks = writtenFiles.flatMap(f => {
       const written = pressFile(f.text)
       return written.ok && 'look' in written.file ? [written.file.look.drawnWrittenAt] : []
