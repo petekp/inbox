@@ -101,6 +101,8 @@ export type Project = {
 
 type ProjectsPage = {
   projects: Project[]
+  /** The row `Shown.pick` chose. */
+  pickedId: string | null
   /** Sessions no read has reached yet, which are in no project. */
   unreadSessions: number
   order: ShownOrder
@@ -257,6 +259,8 @@ type Shown = {
   isMoreShown?: (sessionKey: string) => boolean
   /** Whether the person comes to the page with this draw, which sorts it afresh. */
   isOpening?: boolean
+  /** Chooses the row to open, which shows past the limit, from each goal's shown rows and then those behind its line. */
+  pick?: (rows: readonly ProjectRow[]) => string | null
 }
 
 /**
@@ -267,7 +271,7 @@ type Shown = {
 export function projectsPage(
   view: ScopedView,
   order: ShownOrder,
-  { alwaysShown = new Set(), isMoreShown = () => false, isOpening = false }: Shown = {},
+  { alwaysShown = new Set(), isMoreShown = () => false, isOpening = false, pick = () => null }: Shown = {},
 ): ProjectsPage {
   const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
   const shownBefore = new Set(isOpening ? [] : order.map(p => p.id))
@@ -287,7 +291,8 @@ export function projectsPage(
     repoNames.filter(repo => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1
 
   type Among = { hasSeveralGoals: boolean; hasSeveralSessions: boolean }
-  type Ranked = ProjectGoal & { rank: number; at: number; writtenAt: number }
+  type Split = Pick<ProjectGoal, 'rows' | 'more'>
+  type Ranked = ProjectGoal & { rank: number; at: number; writtenAt: number; split: (picked: string) => Split }
   const goalOf = (owner: Owner, { hasSeveralGoals, hasSeveralSessions }: Among): Ranked => {
     const { node, held } = owner
     const stepNames = new Map(node.steps.filter(s => s.state !== 'done').map(s => [s.id, s.name]))
@@ -305,11 +310,15 @@ export function projectsPage(
     })
     const sorted = inShownOrder(listed, r => r.id)
     const isLineOpen = isMoreShown(node.sessionKey)
-    const showsPastLimit = (r: ProjectRow) => !isLineOpen && (!isOpenRow(r) || alwaysShown.has(r.id))
-    const isShown = (r: ProjectRow, i: number) => {
-      const wasAbove = shownBefore.has(FORM.row(r))
-      const isUnderOpenLine = isLineOpen && shownBefore.has(r.id)
-      return wasAbove || (!isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit(r)))
+    const split = (picked: string | null): Split => {
+      const isAsked = (r: ProjectRow) => alwaysShown.has(r.id) || r.id === picked
+      const isShown = (r: ProjectRow, i: number) => {
+        const wasAbove = shownBefore.has(FORM.row(r))
+        const isUnderOpenLine = isLineOpen && shownBefore.has(r.id)
+        const showsPastLimit = !isLineOpen && (!isOpenRow(r) || isAsked(r))
+        return wasAbove || (!isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit))
+      }
+      return { rows: sorted.filter(isShown), more: sorted.filter((r, i) => !isShown(r, i)) }
     }
     const waiting = listed.filter(isOpenRow)
     const isWorking = held.some(n => n.isWorking)
@@ -335,8 +344,8 @@ export function projectsPage(
       sentence: isSaidAbove ? null : sentence,
       bar: barOf(node.steps.map(s => segmentOf(s, holding.get(s.id) ?? []))),
       left: [...stepNames].map(([id, stepName]) => ({ id, name: stepName })),
-      rows: sorted.filter(isShown),
-      more: sorted.filter((r, i) => !isShown(r, i)),
+      ...split(null),
+      split,
       underWay,
       isWorking,
       rank,
@@ -387,13 +396,17 @@ export function projectsPage(
       first,
     }
   })
-  const shown = inShownOrder(
+  const sorted = inShownOrder(
     projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)),
     p => p.id,
   )
+  const pickedId = pick(sorted.flatMap(p => p.goals.flatMap(g => [...g.rows, ...g.more])))
+  const withPicked = (goals: Ranked[]) => goals.map(g => (pickedId === null ? g : { ...g, ...g.split(pickedId) }))
+  const shown = sorted.map(p => ({ ...p, goals: withPicked(p.goals) }))
 
   return {
     projects: shown,
+    pickedId,
     unreadSessions: view.unreadSessions,
     order: orderWith(
       shown.flatMap(p => [
