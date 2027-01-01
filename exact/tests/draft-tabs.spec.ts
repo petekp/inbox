@@ -148,3 +148,37 @@ test('words that a field opens with, or that a failed send puts back, do not rep
   await first.save({ ...draft('goal', 'Ship', 0), start: 'Ship' }, draft('i1', 'Use plan A', 2))
   expect(await savedWords()).toEqual(['Ship in May', 'Use plan B'])
 })
+
+test('a reply sent or discarded in a tab stays gone after another tab writes its old copy back', async () => {
+  await (await openTab()).save(draft('i1', 'Use plan A'))
+  const first = await openTab()
+  const second = await openTab()
+  await second.save()
+  await first.save(draft('i1', 'Use plan A'), draft('i2', 'Second'))
+  await second.save(draft('i3', 'Third'))
+  expect(await savedWords()).toEqual(['Second', 'Third'])
+})
+
+test('a tab whose clock is behind keeps the words typed there after a discard', async () => {
+  const slept = await openTab()
+  const second = await openTab()
+  await second.save(draft('i1', 'Use plan A'))
+  const now = Date.now()
+  jest.setSystemTime(now - 28_800_000)
+  await slept.save(draft('i1', 'Use plan B'))
+  await slept.save()
+  await slept.save(draft('i1', 'Use plan C'))
+  jest.setSystemTime(now)
+  await second.save(draft('i1', 'Use plan A'), draft('i2', 'Second'))
+  expect(await savedWords()).toEqual(['Second', 'Use plan C'])
+})
+
+test('a field opened again with the words it starts with does not replace those another tab saved', async () => {
+  const goal = (text: string, revision: number) => ({ ...draft('goal', text, revision), start: 'Ship' })
+  const first = await openTab()
+  const second = await openTab()
+  await first.save({ ...draft('goal', '', 2), start: '' })
+  await second.save(goal('Ship in May', 1))
+  await first.save(goal('Ship', 3))
+  expect(await savedWords()).toEqual(['Ship in May'])
+})

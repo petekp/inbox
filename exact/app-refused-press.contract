@@ -13,6 +13,9 @@ fn saysNotSent(feedback: string, why: string): bool = isNotSent(feedback) and fe
 // draws that line on its open question only, and says why Continue or the goal was not sent in its summary.
 fn isWhyOnRow(inbox: Inbox, tab: string, row: string, statusAsk: string, why: string): bool = why != "" and (((tab != "status" or row == statusAsk) and rowsIn(inbox).filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab != "status" and rowsIn(inbox).map(r => r.comments).flat().filter(c => c.id == row and saysNotSent(c.feedback, why)).length > 0) or (tab == "prs" and inbox.prLines.filter(r => r.id == row and saysNotSent(r.feedback, why)).length > 0) or (tab == "status" and row == "session" and saysNotSent(inbox.statusStop.note, why)) or (tab == "status" and row == "goal" and saysNotSent(inbox.statusSummary, why)))
 
+// The Status says under Continue or the goal's name why their messages were not sent.
+fn isSaidInSummary(row: string): bool = ["session", "goal"].includes(row)
+
 // The line of refused row `row`, or "".
 fn refusalOn(refusals: LocalFeedback[], row: string): string = match first(refusals.filter(f => f.row == row)) { case some(f) => f.text, case none => "" }
 
@@ -32,14 +35,15 @@ members App
     errorSession = submittedSession
     errorRow = submittedRow
   derive isWhySaid = isWhyOnRow(inbox, nav.tab, mutationErrorRow, statusOpenAsk, mutationError)
-  derive isWhyInSummary = isWhySaid and matchingInbox and not helpShown and ["session", "goal"].includes(mutationErrorRow)
-  // The line under Continue keeps the reason, and a turn that starts later takes it away.
-  task continueWhySaid when isWhyInSummary and errorRow == "session" and pressError != ""
-    after(1, leaveWhyToContinue)
-  action leaveWhyToContinue
-    if isWhyInSummary and errorRow == "session"
+  derive isWhyInSummary = isWhySaid and matchingInbox and not helpShown and isSaidInSummary(mutationErrorRow)
+  // The Status keeps the reason, and a turn that starts later takes it away. An open goal field still needs it after that.
+  derive isWhyLeftToStatus = isWhyInSummary and isSaidInSummary(errorRow) and pressError != "" and not (replyOpen and replyIsGoal)
+  task statusWhySaid when isWhyLeftToStatus
+    after(1, leaveWhyToStatus)
+  action leaveWhyToStatus
+    if isWhyLeftToStatus
       pressError = ""
-  derive pressRefusal = replyRefusal == "" and not isRefusalUnread and refusedRow != "session" ? mutationError : ""
+  derive pressRefusal = replyRefusal == "" and not isRefusalUnread and not isSaidInSummary(refusedRow) ? mutationError : ""
   derive isRefusalOnRow = pressRefusal != "" and mutationErrorRow != "" and matchingInbox and not helpShown and isDrawnOn(inbox, nav.tab, mutationErrorRow, openListed, statusOpenAsk, activePlace.options)
   // How many opens this page had run when the press was refused. The result of a later one on the row takes the reason's place.
   state refusedAfter = 0
