@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T15:04:52.617Z. 1473362 characters follow.
+// Built at 2027-01-01T15:36:37.800Z. 1474798 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -4570,6 +4570,10 @@ function messageEndsAt(at, listInput, now) {
     return endsAt;
   return listInput !== null && isListInUseSince(listInput, endsAt, now) ? listUseEndsAt(listInput, now) : null;
 }
+function messageWakeAt(at, listInput, now) {
+  const waitsForPointer = now >= at + SETTLED_MS && listInput?.isOnNote === true;
+  return waitsForPointer ? null : messageEndsAt(at, listInput, now);
+}
 var messageDueTimes = (lastActions, notes) => [
   ...Object.values(notes).map((n) => n.at + SETTLED_MS),
   ...Object.values(lastActions).flatMap((last) => pressesOf(last).flatMap(({ result }) => result?.state === "done" ? [result.at + SETTLED_MS] : []))
@@ -5307,8 +5311,9 @@ function repliedChoices(lastActions, now, rows) {
   return new Set([...[...rows].filter(isChoiceId), ...replied]);
 }
 function cancelEndsAt({ at, delivery }) {
+  const heldUntil = delivery?.state === "held" ? delivery.until : undefined;
   const leftAt = delivery && "sentAt" in delivery ? delivery.sentAt : undefined;
-  return Math.max(at + SETTLED_MS, leftAt ?? at);
+  return Math.max(at + SETTLED_MS, heldUntil ?? at, leftAt ?? at);
 }
 function choiceReply(id, { lastActions, sent }, holds, now) {
   const last = lastActions[id];
@@ -5327,7 +5332,8 @@ function choiceReply(id, { lastActions, sent }, holds, now) {
   if (canCancel)
     return { key: cancelReply(id), result: { text, tone: "muted" } };
   const endsAt = cancelEndsAt(last);
-  const keepsKeySpace = now < endsAt || isHeldUnderHand(endsAt, now, holds);
+  const isStillHeld = last.delivery?.state === "held";
+  const keepsKeySpace = isStillHeld || now < endsAt || isHeldUnderHand(endsAt, now, holds);
   return { key: null, result: { text, tone: "muted" }, ...keepsKeySpace && { keepsKeySpace } };
 }
 
@@ -12967,10 +12973,10 @@ function readWakeAt(ui, view, now) {
   const cursor = isRowTab(ui.tab) ? ui.selection[ui.tab] : null;
   const isHolding = hasHeldArrivals(ui) || Object.keys(ui.heldClose).length > 0;
   const folding = settled.map(({ id, state }) => isFirstRead ? { ...state, at: ui.undoSeen[id] ?? now } : state);
-  const messageEnd = ({ at }) => messageEndsAt(at, ui.listInput, now);
+  const messageWake = ({ at }) => messageWakeAt(at, ui.listInput, now);
   const times = [
     ...lasts.flatMap((l) => l.delivery?.state === "queued" ? [queuedSentAt(l) + QUEUED_AFTER_MS] : []),
-    ...lasts.flatMap((l) => l.result === undefined ? [] : [l.result.state === "pending" ? l.result.at + PRESS_TIMEOUT_MS : messageEnd(l.result)]),
+    ...lasts.flatMap((l) => l.result === undefined ? [] : [l.result.state === "pending" ? l.result.at + PRESS_TIMEOUT_MS : messageWake(l.result)]),
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) => state.canUndo ? [isFirstRead ? (ui.undoSeen[id] ?? now) + SETTLED_MS : state.at + SETTLED_MS] : []),
     nextFoldAt(folding, {
@@ -12985,8 +12991,8 @@ function readWakeAt(ui, view, now) {
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,
-    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageEnd),
-    ui.notice === null ? null : messageEnd(ui.notice),
+    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageWake),
+    ui.notice === null ? null : messageWake(ui.notice),
     ui.restoring === null ? null : ui.restoring.at + SETTLED_MS,
     ...Object.values(ui.collapses).map((c) => c.at + COLLAPSE_WAIT_MS),
     ...ui.demoReplies.map((d) => d.dueAt)
@@ -17194,7 +17200,8 @@ var PROJECTS_COPY = {
   reading: (count) => `Reading ${count} more ${count === 1 ? "session" : "sessions"}`,
   readingFirst: (count) => `Reading ${count} ${count === 1 ? "session" : "sessions"}`,
   noticeWorking: "Working again",
-  noticeOver: "This is over now."
+  noticeOver: "This is over now.",
+  noticeOtherFault: "There is still a problem."
 };
 var UNREAD_NOTES = ["unreachable", "can't be read"];
 function stepsLeftText({ left, rows, more, underWay }, isMoreShown) {
@@ -20230,7 +20237,7 @@ function bannerEl(b, p, buttons = [], under = null, after, areButtonsUnder = fal
   const tone = toneOf2(b, t);
   const lead = div7().font_semibold().text_color(tone).child(b.lead);
   const body = () => div7().child(withWholeCommand(b.body ?? ""));
-  const overEl = () => div7().relative().child(body().opacity(0)).child(div7().absolute().top(0).left(0).right(0).text_color(t.muted).child(`${SUBJECT_MARKS.done.mark} ${b.over}`));
+  const overEl = () => div7().relative().child(body().opacity(0)).child(div7().absolute().top(0).left(0).right(0).text_color(t.muted).child(b.over ?? ""));
   const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex5().child(lead).child(div7().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(b.over === undefined ? body() : overEl()));
   const row = (areButtonsUnder ? v_flex3().items_start() : h_flex5().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex5().flex_none().gap(CONTROL_GAP).children(buttons)));
   return v_flex3().mx(FILL_INSET).px(FILL_PAD_X_PT - BOX_BORDER_PT).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
@@ -23355,6 +23362,89 @@ function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId,
   return v_flex6().pl(indent).child(v_flex6().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
 }
 
+// src/look-presses.ts
+function timePress(page, pane, c, cx) {
+  if (page.entry === null)
+    return null;
+  const { queue } = page.entry;
+  const rowId = pressRowId(c.press);
+  const does = buttonOf(pane.blocks, c.press)?.does;
+  const drawn = pane.viewDrawn(page) ?? page.entry.view;
+  const kind = does?.is === "press" ? does.kind : null;
+  page.entry.keepAsked(c.press, kind, drawn?.drawnVersions.rows[rowId]);
+  let isMadeAgain = false;
+  const tellIfAway = () => {
+    const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
+    if (reason !== null)
+      pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason);
+  };
+  const tellEnd = (later) => {
+    tellIfAway();
+    if (page.isCurrent())
+      page.hearPresses(later);
+    else
+      later.notify();
+  };
+  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press, kind };
+  const start = new PressStart(press, cx, (later, end) => {
+    isMadeAgain = end === "made-again";
+    if (end !== "went-out")
+      tellEnd(later);
+    else if (page.isCurrent())
+      checkOuts(page, queue, later);
+  });
+  return { start, tellIfAway, tellEnd };
+}
+function sendPress(page, pane, c, timed, from, cx) {
+  const { entry } = page;
+  if (entry === null || timed === null)
+    return;
+  const { queue, machine, readable } = entry;
+  const { start, tellIfAway, tellEnd } = timed;
+  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view);
+  const shown = from?.view ?? pane.viewDrawn(page);
+  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press);
+  const when = whenShown.length > 0 ? whenShown : c.when;
+  const sending = { ...options, onTaken: start.taken };
+  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, sending);
+  if (sent.is === "refused")
+    return tellIfAway();
+  const projectFolder = readable?.projectFolder ?? null;
+  const send = async (cx) => {
+    await pane.scopes.saveTyped(entry.sessionKey, cx);
+    await sent.finish((effects, pending, stillRunning) => runHere(effects, pending, { ...pane.hereIo(projectFolder, machine, cx), stillRunning }), () => cx.notify());
+    fadeLines(page, queue, cx);
+    tellIfAway();
+    if (!page.isCurrent())
+      return cx.notify();
+    page.hearPresses(cx);
+    checkOuts(page, queue, cx);
+  };
+  cx.startTask(send, (reason, later) => {
+    sent.drop(reason);
+    if (later !== undefined)
+      tellEnd(later);
+  });
+}
+function fadeLines(page, queue, cx) {
+  page.fadeTimer?.cancel();
+  page.fadeTimer = null;
+  const endsAt = queue.fadesAt(page.ui.listInput);
+  if (endsAt === null)
+    return;
+  const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt);
+  page.fadeTimer = cx.timer.after(Math.max(0, at - Date.now()), (cx) => {
+    queue.fade(page.ui.listInput);
+    cx.notify();
+    fadeLines(page, queue, cx);
+  });
+}
+function checkOuts(page, queue, cx) {
+  page.outTimer?.cancel();
+  const at = queue.nextCheckAt();
+  page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
+}
+
 // src/list-places.ts
 var SCROLLED_SESSIONS = 8;
 var PAGE_LISTS = [...shownTabs().map((t) => t.id), "projects"];
@@ -23720,87 +23810,6 @@ class OpeningTab {
     page.ui = shownTab(page.ui, tab, now);
     page.startOver(tab);
   }
-}
-
-// src/look-presses.ts
-function timePress(page, pane, c, cx) {
-  if (page.entry === null)
-    return null;
-  const { queue } = page.entry;
-  const rowId = pressRowId(c.press);
-  const does = buttonOf(pane.blocks, c.press)?.does;
-  const drawn = pane.viewDrawn(page) ?? page.entry.view;
-  const kind = does?.is === "press" ? does.kind : null;
-  page.entry.keepAsked(c.press, kind, drawn?.drawnVersions.rows[rowId]);
-  let isMadeAgain = false;
-  const tellIfAway = () => {
-    const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
-    if (reason !== null)
-      pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason);
-  };
-  const tellEnd = (later) => {
-    tellIfAway();
-    if (page.isCurrent())
-      page.hearPresses(later);
-    else
-      later.notify();
-  };
-  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press, kind };
-  const start = new PressStart(press, cx, (later, end) => {
-    isMadeAgain = end === "made-again";
-    if (end !== "went-out")
-      tellEnd(later);
-    else if (page.isCurrent())
-      checkOuts(page, queue, later);
-  });
-  return { start, tellIfAway, tellEnd };
-}
-function sendPress(page, pane, c, timed, from, cx) {
-  const { entry } = page;
-  if (entry === null || timed === null)
-    return;
-  const { queue, machine, readable } = entry;
-  const { start, tellIfAway, tellEnd } = timed;
-  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view);
-  const shown = from?.view ?? pane.viewDrawn(page);
-  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press);
-  const when = whenShown.length > 0 ? whenShown : c.when;
-  const sending = { ...options, onTaken: start.taken };
-  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, sending);
-  if (sent.is === "refused")
-    return tellIfAway();
-  const projectFolder = readable?.projectFolder ?? null;
-  const send = async (cx) => {
-    await pane.scopes.saveTyped(entry.sessionKey, cx);
-    await sent.finish((effects, pending, stillRunning) => runHere(effects, pending, { ...pane.hereIo(projectFolder, machine, cx), stillRunning }), () => cx.notify());
-    fadeLines(page, queue, cx);
-    tellIfAway();
-    if (!page.isCurrent())
-      return cx.notify();
-    page.hearPresses(cx);
-    checkOuts(page, queue, cx);
-  };
-  cx.startTask(send, (reason, later) => {
-    sent.drop(reason);
-    if (later !== undefined)
-      tellEnd(later);
-  });
-}
-function fadeLines(page, queue, cx) {
-  const endsAt = queue.fadesAt(page.ui.listInput);
-  if (endsAt === null)
-    return;
-  const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt);
-  cx.timer.after(Math.max(0, at - Date.now()), (cx) => {
-    queue.fade(page.ui.listInput);
-    cx.notify();
-    fadeLines(page, queue, cx);
-  });
-}
-function checkOuts(page, queue, cx) {
-  page.outTimer?.cancel();
-  const at = queue.nextCheckAt();
-  page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
 }
 
 // ../core/domain/ask-subject.ts
@@ -24654,6 +24663,7 @@ class SessionPage {
   isOpened = false;
   isBack = false;
   outTimer = null;
+  fadeTimer = null;
   revealed = null;
   wake = null;
   pointedAt = null;
@@ -24903,6 +24913,7 @@ class SessionPage {
       this.opening.isSettled = true;
       this.pane.moving(this, now);
     }
+    const wasOnNote = this.ui.listInput?.isOnNote === true;
     const applied = applyEvents(this.ui, view, events, now);
     this.ui = { ...this.ui, nextPressId: applied.ui.nextPressId };
     const sends = applied.commands.map((c) => {
@@ -24918,7 +24929,11 @@ class SessionPage {
       scheduleWake(this, applied.nextWakeAt, view, cx);
     else
       this.ui = closed(this.ui, now);
-    const isDrawn = !events.every((e) => UNDRAWN_EVENTS.has(e.type));
+    const hasLeftNote = wasOnNote && this.ui.listInput?.isOnNote !== true;
+    if (hasLeftNote)
+      fadeLines(this, this.queue, cx);
+    const isNoticeDue = hasLeftNote && this.pane.notice.waitsForPointer;
+    const isDrawn = isNoticeDue || !events.every((e) => UNDRAWN_EVENTS.has(e.type));
     return this.hearEnds(cx) || this.isShownNew || isDrawn;
   }
   get isShownNew() {
@@ -25188,7 +25203,7 @@ class PanePages {
     this.entering = null;
     page.chooseTab(cx);
   }
-  turned(from) {
+  turned(from, cx) {
     if (from.page !== this.page && from.page.isCurrent())
       return;
     const isListLeft = from.list !== this.list;
@@ -25211,6 +25226,7 @@ class PanePages {
     if (from.page === this.page)
       return;
     from.page.leave(Date.now());
+    fadeLines(from.page, from.page.queue, cx);
     this.leftPage = from.page;
   }
   leaveUnshown(list) {
@@ -25569,18 +25585,25 @@ class ReducedMotion {
 // src/refusal-notice.ts
 class RefusalNotice {
   refusal = null;
+  waitsForPointer = false;
   note(blockId, reason, now) {
     this.refusal = { blockId, reason, at: now };
   }
   forget() {
     this.refusal = null;
+    this.waitsForPointer = false;
   }
   draw(isRowDrawn, listInput, now) {
+    this.waitsForPointer = false;
     if (this.refusal === null)
       return null;
     const { blockId, reason, at } = this.refusal;
-    const endsAt = messageEndsAt(at, listInput, now);
-    return endsAt === null || isRowDrawn(blockId) ? null : { text: reason, endsAt };
+    const isOver = messageEndsAt(at, listInput, now) === null;
+    if (isOver || isRowDrawn(blockId))
+      return null;
+    const wakeAt = messageWakeAt(at, listInput, now);
+    this.waitsForPointer = wakeAt === null;
+    return { text: reason, wakeAt };
   }
 }
 
@@ -28982,7 +29005,7 @@ function* workOutPage(host, env, cx, isShort) {
       drew: () => {
         next.boxes.drew();
         next.insets.drew(now);
-        const wakes = [next.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter((at) => at !== null);
+        const wakes = [next.fades.drew(), message.nextAt, refusal?.wakeAt ?? null].filter((at) => at !== null);
         return wakes.length > 0 ? Math.min(...wakes) : null;
       }
     };
@@ -29134,7 +29157,7 @@ function* workOutPage(host, env, cx, isShort) {
         next.insets.nextAt,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
-        refusal?.endsAt ?? null
+        refusal?.wakeAt ?? null
       ]);
     }
   });
@@ -30450,7 +30473,10 @@ class RowLines {
       return null;
     const ends = Object.values(this.all).flatMap((line) => {
       const at = this.shownAtOf.get(line);
-      return at === undefined ? [] : [messageEndsAt(at, listInput, now) ?? now];
+      if (at === undefined)
+        return [];
+      const isOver = messageEndsAt(at, listInput, now) === null;
+      return isOver ? [now] : messageWakeAt(at, listInput, now) ?? [];
     });
     return ends.length > 0 ? Math.min(...ends) : null;
   }
@@ -31639,20 +31665,29 @@ function projectItems(p, folds) {
 var projectsItems = (projects, folds) => projects.flatMap((p) => projectItems(p, folds));
 
 // src/notice-banner.ts
-function withEnded(shown, live, isWorking) {
+var withDoneMark = (text) => `${SUBJECT_MARKS.done.mark} ${text}`;
+function overText(sessions) {
+  if (sessions.includes("faulty"))
+    return PROJECTS_COPY.noticeOtherFault;
+  return withDoneMark(sessions.includes("quiet") ? PROJECTS_COPY.noticeOver : PROJECTS_COPY.noticeWorking);
+}
+function withEnded(shown, live, stateOf) {
   const ids = new Set(live.map((b) => b.id));
-  const overOf = (b) => b.sessionKeys.every(isWorking) ? PROJECTS_COPY.noticeWorking : PROJECTS_COPY.noticeOver;
-  return shown.map((b) => ids.has(b.id) ? b : { ...b, over: overOf(b) });
+  return shown.map((b) => ids.has(b.id) ? b : { ...b, over: overText(b.sessionKeys.map(stateOf)) });
 }
 
 // src/still-all.ts
 var NEW_ROWS_ID = "all-new-rows";
 var NONE = new Set;
-function isWorking2(session) {
+function noticedState(session) {
   if (session === undefined || session.ended)
-    return false;
+    return "quiet";
   const { read, unreachable } = session.held;
-  return unreachable === null && read?.is === "read" && !read.isNotTakingPresses;
+  if (unreachable !== null || unreadableOf(read) !== null)
+    return "faulty";
+  if (read?.is !== "read")
+    return "quiet";
+  return read.isNotTakingPresses ? "faulty" : "working";
 }
 var stepsOf3 = (session, id) => {
   const actions = ownRowOf(session?.pressed?.view ?? session?.view, id)?.actions ?? [];
@@ -31732,7 +31767,7 @@ function arrangedPage(o) {
     projects: withLiveMarks(projects, now),
     order,
     still: { ...still, view, drawnFrom },
-    banners: withEnded(still.banners, liveBanners, (key) => isWorking2(lookup(key))),
+    banners: withEnded(still.banners, liveBanners, (key) => noticedState(lookup(key))),
     newRows: newRows ? {
       firstId: newRows.firstId,
       afterId: newRows.afterId,
@@ -35175,7 +35210,7 @@ class Inbox extends View2 {
       this.coming = null;
     const isLatest = this.coming === null;
     const isPageChosen = isLatest && this.isPageChosen;
-    pages.turned(left);
+    pages.turned(left, cx);
     this.checkField();
     const at = focusedTerminal();
     const isInTerminal = at !== null && at !== this.input?.terminal;

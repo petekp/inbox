@@ -12447,6 +12447,10 @@ function messageEndsAt(at, listInput, now) {
     return endsAt;
   return listInput !== null && isListInUseSince(listInput, endsAt, now) ? listUseEndsAt(listInput, now) : null;
 }
+function messageWakeAt(at, listInput, now) {
+  const waitsForPointer = now >= at + SETTLED_MS && listInput?.isOnNote === true;
+  return waitsForPointer ? null : messageEndsAt(at, listInput, now);
+}
 var messageDueTimes = (lastActions, notes) => [
   ...Object.values(notes).map((n) => n.at + SETTLED_MS),
   ...Object.values(lastActions).flatMap((last) => pressesOf(last).flatMap(({ result }) => result?.state === "done" ? [result.at + SETTLED_MS] : []))
@@ -15710,8 +15714,9 @@ function repliedChoices(lastActions, now, rows) {
   return new Set([...[...rows].filter(isChoiceId), ...replied]);
 }
 function cancelEndsAt({ at, delivery }) {
+  const heldUntil = delivery?.state === "held" ? delivery.until : undefined;
   const leftAt = delivery && "sentAt" in delivery ? delivery.sentAt : undefined;
-  return Math.max(at + SETTLED_MS, leftAt ?? at);
+  return Math.max(at + SETTLED_MS, heldUntil ?? at, leftAt ?? at);
 }
 function choiceReply(id, { lastActions, sent }, holds, now) {
   const last = lastActions[id];
@@ -15730,7 +15735,8 @@ function choiceReply(id, { lastActions, sent }, holds, now) {
   if (canCancel)
     return { key: cancelReply(id), result: { text, tone: "muted" } };
   const endsAt = cancelEndsAt(last);
-  const keepsKeySpace = now < endsAt || isHeldUnderHand(endsAt, now, holds);
+  const isStillHeld = last.delivery?.state === "held";
+  const keepsKeySpace = isStillHeld || now < endsAt || isHeldUnderHand(endsAt, now, holds);
   return { key: null, result: { text, tone: "muted" }, ...keepsKeySpace && { keepsKeySpace } };
 }
 
@@ -20194,10 +20200,10 @@ function readWakeAt(ui, view, now) {
   const cursor = isRowTab(ui.tab) ? ui.selection[ui.tab] : null;
   const isHolding = hasHeldArrivals(ui) || Object.keys(ui.heldClose).length > 0;
   const folding = settled.map(({ id, state }) => isFirstRead ? { ...state, at: ui.undoSeen[id] ?? now } : state);
-  const messageEnd = ({ at }) => messageEndsAt(at, ui.listInput, now);
+  const messageWake = ({ at }) => messageWakeAt(at, ui.listInput, now);
   const times = [
     ...lasts.flatMap((l) => l.delivery?.state === "queued" ? [queuedSentAt(l) + QUEUED_AFTER_MS] : []),
-    ...lasts.flatMap((l) => l.result === undefined ? [] : [l.result.state === "pending" ? l.result.at + PRESS_TIMEOUT_MS : messageEnd(l.result)]),
+    ...lasts.flatMap((l) => l.result === undefined ? [] : [l.result.state === "pending" ? l.result.at + PRESS_TIMEOUT_MS : messageWake(l.result)]),
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) => state.canUndo ? [isFirstRead ? (ui.undoSeen[id] ?? now) + SETTLED_MS : state.at + SETTLED_MS] : []),
     nextFoldAt(folding, {
@@ -20212,8 +20218,8 @@ function readWakeAt(ui, view, now) {
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,
-    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageEnd),
-    ui.notice === null ? null : messageEnd(ui.notice),
+    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageWake),
+    ui.notice === null ? null : messageWake(ui.notice),
     ui.restoring === null ? null : ui.restoring.at + SETTLED_MS,
     ...Object.values(ui.collapses).map((c) => c.at + COLLAPSE_WAIT_MS),
     ...ui.demoReplies.map((d) => d.dueAt)
@@ -23541,6 +23547,7 @@ function createPanel(deps) {
     async start() {
       if (isDisposed || stops.length > 0)
         return;
+      source.followInput?.(() => ui.listInput);
       stops.push(source.onChange(() => void refresh()));
       const prs = timers.every(() => source.fetchPrsWhenDue(ui.tab === "prs"), PR_POLL_MS);
       stops.push(() => timers.stop(prs));
@@ -32819,6 +32826,7 @@ function agentSender(pi) {
 // src/host-herdr-ask.ts
 function ompHerdrAsk(target, memory, changed) {
   const appHome = target?.kind === "terminal" ? target.appHome ?? null : null;
+  let listInput = () => null;
   let generation = 0;
   let check = null;
   let clear = null;
@@ -32837,9 +32845,17 @@ function ompHerdrAsk(target, memory, changed) {
       }, PRESS_POLL_MS);
       check.unref();
     }
-    if (ask?.is === "answered")
-      clear = setTimeout(() => isShown() && show(null), SETTLED_MS).unref();
     changed();
+  };
+  const endAnswer = (ask, shownAt) => {
+    if (memory.herdrAsk !== ask)
+      return;
+    const now = Date.now();
+    const endsAt = messageEndsAt(shownAt, listInput(), now);
+    if (endsAt === null)
+      show(null);
+    else
+      clear = setTimeout(() => endAnswer(ask, shownAt), endsAt - now).unref();
   };
   return {
     stop: () => {
@@ -32851,6 +32867,7 @@ function ompHerdrAsk(target, memory, changed) {
       check = null;
       clear = null;
       memory.herdrAsk = null;
+      listInput = () => null;
     },
     started: (result) => {
       memory.herdrModFailure = result?.is === "failed" ? result.text : null;
@@ -32858,6 +32875,9 @@ function ompHerdrAsk(target, memory, changed) {
         show(herdrAskOf(appHome, homeFolder(process.env), null));
       else
         changed();
+    },
+    followInput: (input) => {
+      listInput = input;
     },
     answer: async (isYes) => {
       const mine = generation;
@@ -32870,6 +32890,8 @@ function ompHerdrAsk(target, memory, changed) {
         return;
       memory.herdrModFailure = answered.failure;
       show(answered.ask);
+      if (answered.ask !== null)
+        endAnswer(answered.ask, Date.now());
     },
     again: async () => {
       const mine = generation;
@@ -33586,6 +33608,7 @@ function panelCalls(context, sessions, herdrAsk) {
     },
     resume: (holds) => inbox.resume(ctx, holds),
     answerHerdr: herdrAsk.answer,
+    followInput: herdrAsk.followInput,
     collapse: (id, isCollapsed) => inbox.collapse(ctx, id, isCollapsed),
     savedUi: () => inbox.savedUi(ctx),
     keepUi: (ui, holds) => inbox.keepUi(ctx, ui, holds),
