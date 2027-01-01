@@ -53,10 +53,10 @@ export type TabRows = {
   /** Whether the page's session runs others, whose rows it draws among its own. */
   hasRuns: boolean
   /**
-   * What it draws of the person's projects: none, only the rows the person uses, or on a tab with nothing of the page's
-   * session the whole list.
+   * What it draws of the person's projects: none, only the rows the person uses, on a tab with nothing of the page's
+   * session the whole list, or under the message of a page that can't show its own session the rows kept there.
    */
-  projectsUse: 'none' | 'kept' | 'all'
+  projectsUse: 'none' | 'kept' | 'under-message' | 'all'
 }
 
 /**

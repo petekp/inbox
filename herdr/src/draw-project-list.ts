@@ -33,9 +33,18 @@ export type DrawnProjects = {
   rows: readonly ListedRow[]
   /** The blocks the cursor can be on. */
   stops: readonly string[]
+  /** Whether it was drawn under the message of a page that can't show its own session. All its rows then stay. */
+  isUnderMessage: boolean
 }
 
-export const NO_PROJECTS: DrawnProjects = { tab: null, projects: [], isHeld: false, rows: [], stops: [] }
+export const NO_PROJECTS: DrawnProjects = {
+  tab: null,
+  projects: [],
+  isHeld: false,
+  rows: [],
+  stops: [],
+  isUnderMessage: false,
+}
 
 /**
  * Whether the person uses the list now: when they will have been quiet for `FOLD_QUIET_MS`, or null while they don't use
@@ -196,13 +205,15 @@ export function drawProjectList(
     isReading: boolean
     inUse: ReadonlySet<string>
     isKeptOnly: boolean
+    isUnderMessage: boolean
     putAway: PutAwayDraw
     listUse: ListUse
     icons: SpaceIconsDraw
   },
   rows: PageRows,
 ): ProjectRows {
-  const { view, pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, putAway, listUse, icons } = o
+  const { view, pageKey, tab, last, isOpening, isReading, inUse, isKeptOnly, isUnderMessage, putAway, listUse, icons } =
+    o
   const away: readonly PutAway[] = putAway.rows
   const isSorting = isOpening || isReading
   const spaces = new Map(view.terminals.flatMap(t => (t.sessionKey && t.space ? [[t.sessionKey, t.space]] : [])))
@@ -232,6 +243,7 @@ export function drawProjectList(
       isHeld: isKeptOnly ? last.isHeld : !isReading,
       rows: waiting,
       stops: blocks.filter(isKeyStop).map(b => b.id),
+      isUnderMessage,
     },
   }
 }

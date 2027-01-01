@@ -207,6 +207,20 @@ test('a notice waits behind the button too, and a press shows it and keeps the s
   expect(newRowsText(panel)).toBe('New notice')
 })
 
+test('a notice that names fewer sessions, since one of them can be read again, does not wait behind the button', async () => {
+  const panel = await onAll()
+  for (const a of [WORKER, SAME_ID]) sessionFiles.set(pathOf(a), '{ broken')
+  await reread(panel)
+  bringNewRows(panel)
+  later(1_000)
+  sessionFiles.set(pathOf(WORKER), fileOf(WORKER, now()))
+  await reread(panel)
+  expect(newRowsText(panel)).toBe('')
+  sessionFiles.set(pathOf(LEAD), '{ broken')
+  await reread(panel)
+  expect(newRowsText(panel)).toBe('New notice')
+})
+
 test('a notice says it is over once its session can be read again, and nothing moves', async () => {
   const panel = await onAll()
   const saysUnread = () => {

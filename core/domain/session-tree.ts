@@ -15,6 +15,8 @@ export type SummaryRowFeedback = {
   tone?: string | null
   isExplaining?: boolean
   explained?: boolean
+  /** When the row's last press was, once the row's age counts from it. */
+  at?: number
 }
 
 export type SummaryAsk = {

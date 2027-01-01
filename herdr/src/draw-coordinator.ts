@@ -5,6 +5,7 @@ import {
   scopedFindingId,
   type CoordinatorPage,
 } from '../../core/view/coordinator-page'
+import { summaryAgeAt } from '../../core/view/feedback'
 import { firstWaiting } from '../../core/view/open-row'
 import { prMarkId } from '../../core/view/pr-rows'
 import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
@@ -138,7 +139,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
       actions,
       entry,
       opens: row.sessionKey,
-      age: clock.ageOf(row.ask.at),
+      age: clock.ageOf(summaryAgeAt(row.ask)),
       context: row.goal,
     })
   }
