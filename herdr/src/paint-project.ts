@@ -155,8 +155,8 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
 
 /**
  * A named line says its name, then what it does now, cut before the arrow. In a narrow pane what it does goes on a line
- * of its own when it does not fit beside the name. A line that only leads to a session's page has no mark, and one with no name starts at the
- * panel's edge. A step wraps.
+ * of its own when it does not fit beside the name. A line that only leads to a session's page has no mark, and one with
+ * no name starts at the panel's edge. A step wraps.
  * The › of a page sits at the line's end, and the chevron of a fold after its words, as every fold's does.
  */
 export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {

@@ -148,6 +148,15 @@ const litLinks = (panel: Panel) =>
     n.style.isFilled && n.id?.startsWith('press ') ? [n.id.slice('press '.length)] : [],
   )
 
+test('a coordinator’s Asks names its own reply before one in a session it runs', async () => {
+  const panel = await onQuietSessions()
+  toTab(panel, 'needsYou')
+  await change(panel, WORKER, () => ({ lastActions: { f1: fixOnFinding } }))
+  await change(panel, LEAD, () => ({ lastActions: { f1: fixOnFinding } }))
+  expect(textOn(panel)).toContain('Not sent until you write: Use the smaller anchor')
+  expect(unsentOn(panel)).toEqual([])
+})
+
 test('coming back to All lights one line of a session that also holds a reply', async () => {
   const panel = await onQuietSessions()
   await change(panel, LEAD, () => ({ lastActions: { f1: fixOnFinding } }))
