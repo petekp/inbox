@@ -1,18 +1,24 @@
 import { $, page, say, DATA, plainName } from './workspace.js'
+import { restoreDraft, saveDraft, conflictRows } from './live.js'
+import { storeLink, takeLink } from './reconnect.js'
 import { diff, toFile, fromFile } from './source.js'
 export function designFiles({ remember, resetHistory, changed, drawControls }) {
   const fileText = (values = page.values) => JSON.stringify(toFile(values, DATA.sources, DATA.base), null, 2) + '\n'
   const storageKey = 'inbox-design:' + DATA.base
   let linked = null
+  let paused = false
+  let reconnecting = false
+  const unresolved = () => Object.keys(page.conflicts).length > 0
   function keep() {
     try {
-      localStorage.setItem(storageKey, fileText())
+      saveDraft()
+      if (!unresolved()) localStorage.setItem(storageKey, fileText())
     } catch {}
     try {
       history.replaceState(
         null,
         '',
-        Object.keys(page.values).length
+        !unresolved() && Object.keys(page.values).length
           ? '#' + encodeURIComponent(JSON.stringify(toFile(page.values, DATA.sources, DATA.base)))
           : location.pathname + location.search,
       )
@@ -37,6 +43,7 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
     drawControls()
   }
   function take(text, from) {
+    if (unresolved()) return say('Resolve the source conflicts before opening another design.')
     try {
       const values = parseDesign(text)
       disconnect()
@@ -62,6 +69,8 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
   const saveSync = $('#saveSync')
   const stopSync = $('#stopSync')
   const types = [{ accept: { 'application/json': ['.json'] } }]
+  const mode = document.documentElement.dataset.watch
+  if (mode) document.title += ' · ' + (mode === 'next' ? 'next' : 'Local') + ' · ' + DATA.base.slice(0, 8)
   const appTitle = document.title
   const fileStatus = $('#fileStatus')
   const syncDetails = $('#syncDetails')
@@ -82,7 +91,10 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
   }
 
   function markEdited() {
-    if (!linked?.ready || linked.saving || linked.browser === fileText()) return
+    if (!linked?.ready) return
+    if (unresolved())
+      return showFileStatus(linked.handle.name, 'Sync paused', 'Resolve source conflicts to resume syncing.')
+    if (linked.saving || linked.browser === fileText()) return
     linked.saving = true
     showFileStatus(linked.handle.name, 'Saving…')
   }
@@ -132,7 +144,12 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
   }
 
   async function poll(session) {
-    if (linked !== session) return
+    if (linked !== session || paused) return
+    if (unresolved()) {
+      session.timer = setTimeout(() => poll(session), 300)
+      return
+    }
+    session.polling = true
     try {
       const content = await read(session.handle)
       if (linked !== session) return
@@ -161,6 +178,8 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
       disconnect()
       showFileStatus(session.handle.name, unsaved ? 'Not saved' : 'Sync stopped', reason)
       if (!share.open) say('Sync stopped. ' + reason)
+    } finally {
+      session.polling = false
     }
   }
 
@@ -189,7 +208,7 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
   }
 
   async function pick(start) {
-    if (linked) return
+    if (linked || reconnecting || unresolved()) return
     const session = { ready: false }
     linked = session
     syncButtons()
@@ -211,12 +230,27 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
     }
   }
 
+  function resolve(id, mine) {
+    if (!mine) delete page.values[id]
+    delete page.conflicts[id]
+    page.isBefore = false
+    resetHistory()
+    changed()
+    drawControls()
+    refreshReview()
+  }
+
   function refreshReview() {
+    conflictRows(resolve)
+    const pending = unresolved()
+    for (const id of ['save', 'copy', 'open', 'openText', 'saveSync', 'openSync']) $('#' + id).disabled = pending
+    $('#share details').hidden = pending
+    $('#share .file').hidden = pending
     const n = Object.keys(page.values).length
     const changes = diff(page.values, DATA.sources)
     $('#share pre').textContent = changes || 'No changes yet.'
-    $('#copyDiff').disabled = !changes
-    $('#changesTitle').textContent = n ? 'Changes (' + n + ')' : 'Design file'
+    $('#copyDiff').disabled = !changes || pending
+    $('#changesTitle').textContent = pending ? 'Source conflicts' : n ? 'Changes (' + n + ')' : 'Design file'
     if (!$('#share details').open) $('#share textarea').value = n ? fileText() : ''
   }
 
@@ -292,7 +326,10 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
       start = JSON.parse(decodeURIComponent(location.hash.slice(1)))
     } catch {}
     try {
-      if (start && typeof start === 'object') {
+      if (restoreDraft()) {
+        keep()
+        reconnect()
+      } else if (start && typeof start === 'object') {
         page.values = checkedValues(fromFile(start, DATA.sources, DATA.base))
       } else {
         const t = localStorage.getItem(storageKey)
@@ -303,5 +340,47 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
     }
   }
 
-  return { keep, markEdited }
+  async function reconnect() {
+    reconnecting = true
+    try {
+      const saved = await takeLink()
+      if (!saved || linked) return
+      const { handle, disk } = saved
+      if ((await read(handle)) !== disk) throw Error(conflict)
+      if (linked) return
+      linked = { handle, disk, ready: true, browser: disk }
+      showFileStatus(handle.name, 'Saved')
+      syncButtons()
+      markEdited()
+      poll(linked)
+    } catch (error) {
+      showFileStatus('Design file', 'Sync stopped', fileError(error))
+    } finally {
+      reconnecting = false
+    }
+  }
+
+  async function pause() {
+    const transferring = linked && (!linked.ready || linked.polling || linked.committing)
+    if (reconnecting || transferring) return false
+    paused = true
+    if (linked) {
+      clearTimeout(linked.timer)
+      try {
+        await storeLink(linked)
+      } catch {
+        resume()
+        $('#sourceStatus').textContent = 'Stop file sync to load the new source.'
+        return false
+      }
+    }
+    return true
+  }
+  function resume() {
+    takeLink().catch(() => {})
+    paused = false
+    if (linked?.ready) poll(linked)
+  }
+
+  return { keep, markEdited, pause, resume }
 }

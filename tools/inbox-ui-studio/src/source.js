@@ -40,7 +40,7 @@ export function fromFile(json, sources, base) {
   return readValues(d.values, sources)
 }
 
-function readValues(entries, sources) {
+export function readValues(entries, sources) {
   const values = {},
     unknown = [],
     stale = [],

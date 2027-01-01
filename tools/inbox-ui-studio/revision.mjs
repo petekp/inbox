@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const paths = [
+export const clientPaths = [
   'core',
   'hooks',
   'codex/src',
@@ -11,6 +11,9 @@ const paths = [
   'omp/src',
   'node-host',
   '.claude-plugin/plugin.json',
+  'package-lock.json',
+]
+const studioPaths = [
   'tools/inbox-ui-studio/src',
   'tools/inbox-ui-studio/desktop/Pane.swift',
   'tools/inbox-ui-studio/desktop/capture.py',
@@ -20,17 +23,20 @@ const paths = [
   'tools/inbox-ui-studio/settings.json',
   'tools/inbox-ui-studio/package*.json',
   'tools/videos/public/fonts',
-  'package-lock.json',
 ]
 
-export function revision(root, plugin) {
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
-  const commit = git('rev-parse', 'HEAD').trim()
-  const files = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths)
+export const checkout = join(import.meta.dir, '../..')
+
+export function revision(root, plugin, ref) {
+  const git = (...args) => execFileSync('git', args, { cwd: checkout, encoding: 'utf8' }).split('\0').filter(Boolean)
+  const commit = ref ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: checkout, encoding: 'utf8' }).trim()
+  const local = paths => git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths)
+  const clientFiles = ref ? git('ls-tree', '-rz', '--name-only', ref, '--', ...clientPaths) : local(clientPaths)
+  const files = [...clientFiles, ...local(studioPaths)]
   const hash = createHash('sha256')
-  for (const path of files.split('\0').filter(Boolean).sort()) {
+  for (const path of files.sort()) {
     if (!/\.(tsx?|jsx?|mjs|html|json|css|swift|py|txt|woff2|png)$/.test(path)) continue
-    const file = join(root, path)
+    const file = join(path.startsWith('tools/') ? checkout : root, path)
     const info = lstatSync(file, { throwIfNoEntry: false })
     if (!info) continue
     if (!info.isFile()) throw Error('Expected a regular source file at ' + path)

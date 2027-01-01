@@ -50,6 +50,7 @@ export async function readSettings(root) {
         const key = file + '#' + name
         if (!oldPaths && key === PATH_MARK_CLEARANCE) continue
         const node = nodes.get(name)
+        if (!node && !primary.has(key)) continue
         if (!node || node.text.includes('\n')) throw new Error('Missing single-line initializer for ' + key)
         const color =
           /^['"]#[0-9a-f]{6}['"]$/i.test(node.text) ||

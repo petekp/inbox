@@ -7,11 +7,16 @@ import { defaults } from '../preview/host.js'
 import { inspector } from './inspector.js'
 import { drawParts } from './inspect.js'
 import { drawMotion } from './motion.js'
+import { watchSource } from './live.js'
 import { designFiles } from './files.js'
 
 function setValue(key, v) {
   if (v === undefined || v === (defaults.get(key) ?? original(key))) delete page.values[key]
   else page.values[key] = v
+  if (Object.hasOwn(page.conflicts, key)) {
+    if (Object.hasOwn(page.values, key)) page.conflicts[key].to = page.values[key]
+    else delete page.conflicts[key]
+  }
   page.isBefore = false
   remember(key)
   changed(key)
@@ -54,11 +59,13 @@ function syncTop() {
   $('#before').hidden = !n
   $('#before span').textContent = page.isBefore ? 'Show edits' : 'Show original'
   const review = $('#review')
-  review.hidden = !n
+  const conflicts = Object.keys(page.conflicts).length
+  review.hidden = !n && !conflicts
+  review.classList.toggle('conflict', conflicts > 0)
   review.classList.toggle('original', page.isBefore)
-  $('#review span').textContent = page.isBefore ? 'Original' : 'Changes'
-  $('#review b').textContent = String(n)
-  review.setAttribute('aria-label', 'Review changes, ' + n)
+  $('#review span').textContent = conflicts ? 'Conflicts' : page.isBefore ? 'Original' : 'Changes'
+  $('#review b').textContent = String(conflicts || n)
+  review.setAttribute('aria-label', conflicts ? 'Review conflicts, ' + conflicts : 'Review changes, ' + n)
   $('#shareButton').textContent = n ? 'Review and export…' : 'Export or open…'
   $('#reset').hidden = !n
   $('#undo').hidden = $('#redo').hidden = !past.length && !future.length
@@ -76,6 +83,7 @@ function resetHistory() {
 }
 function historyStep(from, to) {
   if (!from.length) return
+  if (Object.keys(page.conflicts).length) return $('#review').click()
   to.push(snapshot)
   page.values = from.pop()
   snapshot = { ...page.values }
@@ -105,7 +113,7 @@ const finishEdit = () => {
   editKey = null
 }
 const { drawControls, syncControls, scope, reveal, inspect, selectSetting } = inspector({ setValue, finishEdit })
-const { keep, markEdited } = designFiles({ changed, remember, resetHistory, drawControls })
+const { keep, markEdited, pause, resume } = designFiles({ changed, remember, resetHistory, drawControls })
 const zoom = picker(
   'Zoom',
   [
@@ -291,6 +299,7 @@ addEventListener('click', e => {
 })
 $('#before').onclick = flip
 $('#reset').onclick = () => {
+  if (Object.keys(page.conflicts).length) return $('#review').click()
   page.values = {}
   page.isBefore = false
   remember()
@@ -342,3 +351,4 @@ if (new URLSearchParams(location.search).has('inspect')) {
 resetHistory()
 drawControls()
 render()
+watchSource({ pause, resume })

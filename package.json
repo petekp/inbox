@@ -3,6 +3,8 @@
   "private": true,
   "description": "Pins the tools scripts/check.sh, antigravity/build.mjs and the pull request checks run: Prettier, TypeScript, esbuild and Preact",
   "scripts": {
+    "inbox-ui-studio:watch": "bun tools/inbox-ui-studio/serve.mjs",
+    "inbox-ui-studio:next": "bun tools/inbox-ui-studio/serve.mjs --next",
     "inbox-ui-studio:desktop": "bun tools/inbox-ui-studio/desktop/serve.mjs",
     "inbox-ui-studio": "npm --prefix tools/inbox-ui-studio run build"
   },
