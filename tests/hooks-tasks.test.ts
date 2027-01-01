@@ -176,3 +176,48 @@ test('last actions an earlier build saved convert once by the table, and a task 
   await pane.press({ key: 'tab-findings' })
   expect(await pane.find({ text: /README is stale/ })).toBeUndefined()
 })
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`the ${surface} pane says under Undo that an open failed after its task was done`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    world($, on, [])
+    w.surfaces = [surface]
+    w.files = ['load.md']
+    w.ledgerReply = ['NEW: do | - | Read the load plan | - | -', 'HELP: new 1 | open | notes/load.md | -'].join('\n')
+    let failOpen = () => {}
+    const opening = new Promise<void>(resolve => (failOpen = resolve))
+    w.ghAnswers = [{ match: argv => argv[0] === 'open', stdout: '', fails: 'no app opens it', hold: () => opening }]
+    await $.session.start({
+      cwd: '/tmp/project',
+      surface: surface === 'terminal' ? surface : null,
+      isInteractive: surface === 'terminal',
+    })
+    await $.prompt.submit({ text: 'load the data', wait: false, origin: { kind: 'composer' } })
+    await $.turn.complete({
+      answer: 'Read notes/load.md.',
+      durationMs: 5,
+      isAborted: false,
+      turnId: 't1',
+      reason: 'answer',
+    })
+    await clock.settle()
+    w.paneState = { isShown: true, isFocused: true }
+    const pane = await $.ui.mount({ ...PANE, surface })
+    await pane.press({ key: 'help-i1-0' })
+    await clock.advance(PRESS_GUARD_MS)
+    await pane.press({ key: 'done-i1' })
+    await clock.settle()
+    expect(await pane.find({ key: 'undo-i1' })).toBeDefined()
+    expect(await pane.find({ text: /Could not open/ })).toBeUndefined()
+
+    failOpen()
+    await clock.settle()
+    const said = await pane.find({ type: 'Text', text: /^Could not open load\.md: no app opens it$/ })
+    expect(said?.props.color).toBe('error')
+    const drawn = await pane.findAll({})
+    const undoAt = drawn.findIndex(e => e.key === 'undo-i1')
+    const errorAt = drawn.findLastIndex(e => e.text === said?.text)
+    expect(undoAt).toBeGreaterThan(-1)
+    expect(errorAt).toBeGreaterThan(undoAt)
+  })
+}
