@@ -2,11 +2,7 @@ import UIKit
 
 /// Holding a spot of a picture for a pin, and the pin under a finger.
 extension DeckView {
-    /// Off until the message to the agent says where a pin is.
-    static let takesPins = false
-
     func takeHold() {
-        guard Self.takesPins else { return }
         holdPress.addTarget(self, action: #selector(heldDown))
         holdPress.minimumPressDuration = 0.32
         holdPress.allowableMovement = 8
@@ -15,7 +11,6 @@ extension DeckView {
     }
 
     func takePin(of leaf: PictureLeaf) {
-        guard Self.takesPins else { return }
         let drag = UIPanGestureRecognizer(target: self, action: #selector(pinDragged))
         leaf.pin.addGestureRecognizer(drag)
         let tap = UITapGestureRecognizer(target: self, action: #selector(pinTapped))
@@ -28,10 +23,7 @@ extension DeckView {
         let place = press.location(in: leaf)
         switch press.state {
         case .began:
-            guard let spot = leaf.spot(at: place) else {
-                press.state = .cancelled
-                return
-            }
+            guard let spot = leaf.spot(at: place) else { return }
             leaf.pin.alpha = 1
             leaf.pin.hold(at: spot)
             leaf.placePin()
@@ -46,8 +38,7 @@ extension DeckView {
             if let spot = leaf.pin.spot { say("pin:\(here):\(spot.text)") }
         case .cancelled, .failed:
             leaf.pin.letGo()
-            leaf.pin.show(leaf.point.spot)
-            leaf.placePin()
+            leaf.showPin()
         default: return
         }
     }
