@@ -4,13 +4,13 @@ import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/doma
 import { buildScopedView } from '../core/view/scoped-view'
 import { groupScopedAsks } from '../core/view/scoped-groups'
 import type { ScopedAskRow } from '../core/view/scoped-view'
-import { resumeAllHeading, resumeNote, stopResumeLine } from '../core/view/scoped-resume'
+import { resumeAllHeading, resumeNote, showsResumeResult, stopResumeLine } from '../core/view/scoped-resume'
 import { isResumeRequested, RESUME_TEXT } from '../core/view/banners'
 import { refusal, rowVersion } from '../core/domain/preconditions'
 import { sessionSummaryOf, summaryAskCount } from '../core/remote/summary'
 import { sessionView } from '../core/view/session-view'
 import { emptySession } from '../core/view/session-files'
-import { SETTLED_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, SETTLED_MS } from '../core/view/timing'
 import type { SessionKey } from '../core/domain/session-tree'
 import type { LastAction, Session } from '../types'
 
@@ -220,6 +220,15 @@ describe('Resume all on a session the look cannot confirm', () => {
     isLive: () => o.isLive ?? true,
   })
   const NOT_CONFIRMED = [{ text: '1 not confirmed', tone: 'muted' }]
+
+  test('its result stays past its time while the person uses the list, and goes once they stop', () => {
+    const shown = { ...press, resultShownAt: 0 }
+    const listInput = { since: SETTLED_MS - 1_000, last: SETTLED_MS + 500 }
+    expect(showsResumeResult(shown, SETTLED_MS + 1_000)).toBe(false)
+    expect(showsResumeResult(shown, SETTLED_MS + 1_000, listInput)).toBe(true)
+    expect(resumeAllHeading([], shown, lookWith({}), SETTLED_MS + 1_000, listInput).isResultShown).toBe(true)
+    expect(showsResumeResult(shown, listInput.last + FOLD_QUIET_MS, listInput)).toBe(false)
+  })
 
   test('a Resume still out to a session the look can no longer read is not confirmed, and one it reads stays out', () => {
     expect(resumeAllHeading([row()], press, lookWith({ isOut: true, isLive: false }), 2_000).result).toEqual(

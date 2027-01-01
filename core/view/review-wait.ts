@@ -1,9 +1,10 @@
-import type { LastAction, PrView, Turns } from '../../types'
+import type { LastAction, PrView } from '../../types'
 import { reviewAskedAt } from '../domain/last-actions'
 import { waitsForApproval } from '../domain/prs'
 import type { IsThreadSent } from '../domain/prs'
 import { feedbackText, isFailure } from './feedback'
 import type { Feedback } from './feedback'
+import type { PressTurns } from './message-ends'
 import { PR_READ_FIRST_LABELS, pressOutLabel } from './pr-press'
 import { prMarkId } from './pr-rows'
 import { actionStatus } from './row-presses'
@@ -21,7 +22,7 @@ const HOUR_MS = 60 * 60_000
 type ReviewWait = { state: StatusStall; askAgain: StatusKey | null }
 
 /** What a PR's wait is read from: its row's last press, the turns that say whether that press is answered, and the time. */
-type WaitContext = { last: LastAction | undefined; turns: Turns; isSent: IsThreadSent; now: number }
+type WaitContext = { last: LastAction | undefined; turns: PressTurns; isSent: IsThreadSent; now: number }
 
 function askAgain(ref: string): StatusKey {
   const label = PR_READ_FIRST_LABELS['pr-ask-review']

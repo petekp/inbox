@@ -100,9 +100,16 @@ export function withPointerOnNote(input: ListInput | null, isOnNote: boolean, at
   return isOnNote ? { since, last, isOnNote } : { since, last }
 }
 
+/**
+ * When the person's use of the list ends if they do nothing more. A pointer that rests on the note uses it until it
+ * leaves, which is now at the earliest.
+ */
+export const listUseEndsAt = ({ last, isOnNote }: ListInput, now: number): number =>
+  (isOnNote ? Math.max(last, now) : last) + FOLD_QUIET_MS
+
 /** Whether the person has been using the list without a break since `at`, so a row due then waits to fold. */
 export function isListInUseSince(input: ListInput | null, at: number, now: number): boolean {
-  return input !== null && now - input.last < FOLD_QUIET_MS && input.since <= at
+  return input !== null && now < listUseEndsAt(input, now) && input.since <= at
 }
 
 /** A time the person could not see the tab the look shows. `to` is null while it lasts. */

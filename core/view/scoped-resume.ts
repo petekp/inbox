@@ -1,7 +1,8 @@
 import type { SessionKey } from '../domain/session-tree'
 import { deliveryLabel, resumeLabel } from './rows'
 import type { ScopedAskRow } from './scoped-view'
-import { SETTLED_MS } from './timing'
+import { messageEndsAt } from './message-ends'
+import type { ListInput } from './timing'
 import type { Resumed } from './banners'
 
 /** The Asks group of a multi-session scope that holds its sessions an API error stopped, with Resume all on its heading. */
@@ -95,10 +96,14 @@ type ResumeAllHeading = {
 }
 
 /** Whether a press's result has yet to show or still shows, so its heading stays after its last stop has gone. */
-export const showsResumeResult = (press: ResumeAllPress | null, now: number): boolean =>
+export const showsResumeResult = (
+  press: ResumeAllPress | null,
+  now: number,
+  listInput: ListInput | null = null,
+): boolean =>
   press !== null &&
   press.sessions.length > 0 &&
-  (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
+  (press.resultShownAt === null || messageEndsAt(press.resultShownAt, listInput, now) !== null)
 
 /** Resume all's labels for `count` sessions, before and while its press is out. */
 const labelsOf = (count: number): string[] => [`Resume ${count}`, `Resuming ${count}…`]
@@ -116,7 +121,7 @@ function resultOf(outcomes: readonly ResumeOutcome[]): NonNullable<ResumeAllHead
 
 /**
  * The heading of the API error group. While a press is out, its button reads "Resuming 3…" and takes no press. Once
- * every session has resumed or failed, the result reads "✓ Resumed 2" and "1 failed" for `SETTLED_MS`. Then the
+ * every session has resumed or failed, the result reads "✓ Resumed 2" and "1 failed" until `messageEndsAt`. Then the
  * button counts the sessions that can resume now, leaving out any whose own Resume the look is still sending.
  */
 export function resumeAllHeading(
@@ -124,6 +129,7 @@ export function resumeAllHeading(
   press: ResumeAllPress | null,
   look: LookResume,
   now: number,
+  listInput: ListInput | null = null,
 ): ResumeAllHeading {
   if (press && press.sessions.length > 0) {
     const outcomes = press.sessions.map(s => outcomeOf(rows, s, look))
@@ -138,7 +144,7 @@ export function resumeAllHeading(
         result: null,
         isResultShown: false,
       }
-    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
+    if (showsResumeResult(press, now, listInput))
       return { button: null, result: resultOf(outcomes), isResultShown: true }
   }
   const sessionKeys = rows

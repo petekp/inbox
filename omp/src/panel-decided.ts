@@ -48,11 +48,11 @@ function choiceEntry({ id, foldId, text, why, reply }: DecidedChoice, isOpen: bo
     const title = isOpen ? text : cutLine(text, t => cellWidth(t) <= room)
     const head = indented(title, at, width, Infinity, isSelected ? s.bold : t => t)
     if (!isOpen) return head
-    const { result, key } = reply
+    const { result, key, keepsKeySpace } = reply
     const resultPaint = result?.tone === 'error' ? feedbackPaint('error', s) : s.dim
     const field = { id, placeholder: CHOICE_FIELD.placeholder, submit: ROW_COPY.send }
     const buttons = () => {
-      if (key === null) return []
+      if (key === null) return keepsKeySpace ? [''] : []
       const focus = isSelected ? pageFocus({ id, keys: [toggleFold(foldId, text), key] }, ui) - 1 : -1
 
       return faceLines([keyFace(key, isSelected)], focus, at - 1, width, s)

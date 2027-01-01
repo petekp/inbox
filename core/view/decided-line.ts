@@ -122,7 +122,7 @@ export function decidedLine(s: NoteSource, now: number, holds: NoteHolds, replie
       id,
       text: d.what,
       why: d.why === '' ? null : asSentence(d.why),
-      reply: choiceReply(id, replies, now),
+      reply: choiceReply(id, replies, holds, now),
     }
   })
   const ends = shown.map(d => choiceLeavesAt(o, d)).filter(at => at !== null && at > now)

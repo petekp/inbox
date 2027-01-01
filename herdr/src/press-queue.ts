@@ -3,7 +3,7 @@ import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
-import { SETTLED_MS } from '../../core/view/timing'
+import type { ListInput } from '../../core/view/timing'
 import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
@@ -233,7 +233,7 @@ export class PressQueue {
   }
 
   private fadeDone(rowId: string, line: RowLine, result: LocalResult): void {
-    if (firstError(result) === null) this.rowLines.fadeAt(rowId, line, this.io.now() + SETTLED_MS)
+    if (firstError(result) === null) this.rowLines.fadeFrom(rowId, line, this.io.now())
   }
 
   /** Names the last press taken that was `press` or made it again. */
@@ -295,8 +295,8 @@ export class PressQueue {
   }
 
   /** When the next line of opens that ran with no host to tell leaves its row, or null when none waits. */
-  fadesAt(): number | null {
-    return this.rowLines.nextFadeAt()
+  fadesAt(listInput: ListInput | null): number | null {
+    return this.rowLines.nextFadeAt(listInput, this.io.now())
   }
 
   /** When the tint of such a line next takes a step, or null when none fades. */
@@ -304,9 +304,9 @@ export class PressQueue {
     return this.rowLines.nextTintStepAt(this.io.now())
   }
 
-  /** Takes away each line of opens that ran with no host to tell once its time on its row ended. */
-  fade(): void {
-    this.rowLines.fade(this.io.now())
+  /** Takes away each such line once its time ended. */
+  fade(listInput: ListInput | null): void {
+    this.rowLines.fade(listInput, this.io.now())
   }
 
   /** Whether a read can still end a press. */

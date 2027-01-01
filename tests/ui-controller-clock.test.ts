@@ -11,7 +11,7 @@ import { freshUi, MAX_KEPT_UI, type UiState } from '../core/view/ui-controller-t
 import type { LastAction, Session } from '../types'
 import { AWAY_MS, UNREAD_NOTE_MS } from '../core/domain/presence'
 import { personHere } from '../core/runtime/session-presence'
-import { FOLD_QUIET_MS } from '../core/view/timing'
+import { FOLD_QUIET_MS, withPointerOnNote } from '../core/view/timing'
 import { AWAY_TEXT, leftWithWork, noteOf, said, withNote } from './away-helpers'
 import {
   closedByAgent,
@@ -62,6 +62,24 @@ test('a look reads again when the note on what changed ends, and a second after 
   expect(readWakeAt(over.ui, viewOf(held, over.ui, endsAt + 10_000), endsAt + 10_000)).toBeNull()
   const off = send(over.ui, held, { type: 'note-pointer', isOnNote: false }, endsAt + 20_000)
   expect(off.nextWakeAt).toBe(endsAt + 20_000 + FOLD_QUIET_MS)
+})
+
+test('a press’s error stays while the pointer rests on the note since before its time ran out, and goes a second after the pointer leaves', () => {
+  const pressed = send(
+    openOn(S, T0, 'overview').ui,
+    S,
+    { type: 'press', press: { action: 'answer', id: 'i1', option: 'Yes' }, by: 'key' },
+    T0,
+  )
+  const failed = send(pressed.ui, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0)
+  const over = { ...failed.ui, listInput: { since: T0, last: T0 + 800, isOnNote: true as const } }
+  const late = T0 + SETTLED_MS + 4_000
+  expect(rowErrorOf(over, 'i1', late)).toBe('Not sent.')
+  expect(readWakeAt(over, viewOf(S, over, late), late)).toBe(late + FOLD_QUIET_MS)
+
+  const off = { ...over, listInput: withPointerOnNote(over.listInput, false, late) }
+  expect(rowErrorOf(off, 'i1', late + FOLD_QUIET_MS - 1)).toBe('Not sent.')
+  expect(rowErrorOf(off, 'i1', late + FOLD_QUIET_MS)).toBeNull()
 })
 
 test('a look whose note left while the pointer was on it holds no later note for that pointer', () => {
@@ -126,6 +144,19 @@ test('a row’s error shows for SETTLED_MS, wakes the look when it ends, and a t
   const ended = send(refused.ui, S, { type: 'tick' }, T0 + 20 + SETTLED_MS)
   expect(ended.ui.errors).toEqual({})
   expect(noticeOf(ended.ui, T0 + 20 + SETTLED_MS)).toBe(null)
+})
+
+test('a row’s error stays while the person uses the list as its time ends, and goes once they stop', () => {
+  const { ui } = openOn(S)
+  const pressed = send(ui, S, { type: 'press', press: { action: 'explain', id: 'i1' }, by: 'key' }, T0 + 10)
+  const refused = send(pressed.ui, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 20)
+  const endsAt = T0 + 20 + SETTLED_MS
+  const using = send(refused.ui, S, { type: 'list-input' }, endsAt - 10)
+  const ticked = send(using.ui, S, { type: 'tick' }, endsAt)
+  const quietAt = endsAt - 10 + FOLD_QUIET_MS
+  expect(rowErrorOf(ticked.ui, 'i1', endsAt)).toBe('Not sent.')
+  expect(ticked.nextWakeAt).toBe(quietAt)
+  expect(send(ticked.ui, S, { type: 'tick' }, quietAt).ui.errors).toEqual({})
 })
 
 test('a Fix still queued when its Undo ends wakes the look once its message has waited QUEUED_AFTER_MS past when it left', () => {
