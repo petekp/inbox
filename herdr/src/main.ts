@@ -283,9 +283,9 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** Keeps the page and tab on screen, as when a field opens there after Herdr stopped the draw of another. */
-  stay(): void {
+  stay(cx: LookContext): void {
     const { pages } = this
-    pages.stay(this.shownNext, this.drawn.lastDraw.tab)
+    pages.stay(this.shownNext, this.drawn.lastDraw.tab, cx)
     this.coming = copied(pages)
     this.isPageChosen = false
   }

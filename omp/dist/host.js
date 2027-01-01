@@ -965,6 +965,7 @@ function graphemesOf(text) {
     return text.split("");
   return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : text.match(GRAPHEME) ?? [];
 }
+var withoutLast = (text) => graphemesOf(text).slice(0, -1).join("");
 var ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cc}\p{Cf}]+$/u;
 var EMOJI = /\p{Emoji_Presentation}|\uFE0F/u;
 var WIDE = /^[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]/u;
@@ -22866,7 +22867,7 @@ function typingKey(ui, line, id, key, text) {
   if (key === "enter")
     return { events: [{ type: "press", press: { action: "type", id, text: draft }, by: "key" }] };
   if (key === "backspace")
-    return edit([...draft].slice(0, -1).join(""));
+    return edit(withoutLast(draft));
   if (NEW_LINE_KEYS.includes(key))
     return edit(`${draft}
 `);

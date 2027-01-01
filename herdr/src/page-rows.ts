@@ -147,7 +147,7 @@ type PressedPane = {
   nextPages(): PanePages
   movePage(place: string, move: (pages: PanePages) => void, cx: LookContext): void
   /** Keeps the page and tab on screen. */
-  stay(): void
+  stay(cx: LookContext): void
   focusTerminal(terminal?: string): void
   hereIo: HereIoOf
   readonly scopes: Pick<ScopeController, 'provider' | 'goToAsk'>
@@ -181,7 +181,7 @@ export function pressDrawnButton(
   }
   if (does.is === 'goToAsk') return goToNamed(pane, does.to, button, cx)
   const from = listOf(on, button.id)
-  if (does.is === 'type') pane.stay()
+  if (does.is === 'type') pane.stay(cx)
   if (from) {
     const { list, rows } = from
     list.handleButton(button, rows, cx, {

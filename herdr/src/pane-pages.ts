@@ -9,7 +9,7 @@ import type { Block } from './blocks'
 import type { NamedElsewhere } from './draw'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
-import { fadeLines, type LookContext } from './look-presses'
+import type { LookContext } from './look-presses'
 import type { ListScroll } from './paint-list'
 import { keptPages } from './kept-pages'
 import { isTabEmpty } from './page-rows'
@@ -313,7 +313,7 @@ export class PanePages {
     this.path = pathOf(stack, sessions)
     for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
     const comesAs = move === 'open' && this.isTurnedBack ? 'back' : move
-    this.show(this.top.is === 'session' ? this.top.key : null, comesAs, now)
+    this.show(this.top.is === 'session' ? this.top.key : null, comesAs, now, cx)
 
     const { page, top } = this
     const { key } = page
@@ -358,8 +358,7 @@ export class PanePages {
       from.under.list.isOpening = true
     }
     if (from.page === this.page) return
-    from.page.leave(Date.now())
-    fadeLines(from.page, from.page.queue, cx)
+    from.page.leave(Date.now(), cx)
     this.leftPage = from.page
   }
 
@@ -369,22 +368,22 @@ export class PanePages {
   }
 
   /** Stays on these pages, though `coming` was to show next. `tab` is the session's tab on screen, if one is. */
-  stay(coming: PanePages, tab: ShownTab): void {
+  stay(coming: PanePages, tab: ShownTab, cx: LookContext): void {
     const { page } = this
     const now = Date.now()
-    if (coming.page !== page) coming.page.leave(now)
+    if (coming.page !== page) coming.page.leave(now, cx)
     if (this.isInboxShown && page.ui.tab !== tab) page.ui = shownTab(page.ui, tab, now)
   }
 
   /** Puts the page of session `key` on top, or one with no session. */
-  private show(key: SessionKey | null, move: Move, now: number): void {
+  private show(key: SessionKey | null, move: Move, now: number, cx: LookContext): void {
     const { pane, page: last } = this
     const entry = key === null ? undefined : pane.scopes.provider.entryOf(key)
     const known = entry
       ? this.kept.get(entry.homeKey)
       : [...this.kept.values()].find(p => key !== null && p.key === key)
     if (known === last || (known === undefined && entry === undefined && last.key === null)) return
-    if (last !== pane.page) last.leave(now)
+    if (last !== pane.page) last.leave(now, cx)
     if (known !== undefined && known === pane.page) {
       this.page = known
       this.entering = null
