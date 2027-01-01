@@ -96,12 +96,14 @@ test.each(PAGES)('no row moves on $page under a person who types or has a reply 
   const shownAfter = async (viewer: string, minutes: number, use: Record<string, unknown>) => {
     const shown = (asks: SummaryAsk[], at: number) => shownOn(id, viewer, [session('Sails', null, { asks })], at)
     const older = ask('older', 10)
+    const answers: Promise<unknown>[] = []
     shown([older], NOW)
     for (let at = 0; at < minutes * MINUTE; at += 15 * SECOND) {
       setSystemTime(NOW + at)
-      await heartbeat({ session: id, id: viewer, ...use }).catch(() => null)
+      answers.push(heartbeat({ session: id, id: viewer, ...use }).catch(() => null))
       shown([stopping('newest', 90), older], NOW + at)
     }
+    await Promise.all(answers)
     return shown([stopping('newest', 90), older], NOW + minutes * MINUTE)
   }
 
