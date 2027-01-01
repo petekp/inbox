@@ -50,18 +50,19 @@ component RowActions
   derive partGap = answers.length == 0 and not item.hasTree ? 0 : controlGap()
   // The last line leaves with its own gap, so the buttons under it stay where they are until that space closes.
   derive gapUnderLines = controlGap() - partGap
-  derive isOthersFirst = answers.length == 0 and lines.length == 0
-  derive endsAtAnswers = beside.length == 0 and not fieldFollows
-  derive endsAtLines = item.hasTree and others.length == 0 and not fieldFollows
-  derive endsAtOthers = item.hasTree and not fieldFollows
+  derive lastPart = others.length > 0 ? "others" : lines.length > 0 ? "lines" : "answers"
+  // The last part draws the whole trunk, so the parts above it can come and go without a gap in it.
+  derive hasTrunk = item.hasTree or answers.length > 0
+  derive endsAt = hasTrunk and not fieldFollows ? lastPart : ""
+  derive passes = hasTrunk and fieldFollows ? lastPart : ""
   view
-    column gap=0
+    column gap=0 clip-path=(hasTrunk ? clipAbove(openTrunkTop()) : "none")
       if isStacked
         for option, oi in answers key=option.id
-          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) padding-bottom=(oi == answers.length - 1 ? answersEnd : 0) clip-path=clipAbove(oi == answers.length - 1 and endsAtAnswers, oi == 0 ? openTrunkTop() : 0)
-            if oi < answers.length - 1 or not endsAtAnswers
-              Trunk(top=(oi == 0 ? openTrunkTop() : 0))
-            Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=true, isText=(option.button.emphasis == "quiet"))
+          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) padding-bottom=(oi == answers.length - 1 ? answersEnd : 0)
+            if oi == answers.length - 1 and passes == "answers"
+              Trunk()
+            Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAt == "answers"), answer=true, isText=(option.button.emphasis == "quiet"))
               RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
             if option.body.length > 0 or option.reason.length > 0
               column color="ink.supporting" padding-left=13 gap=2
@@ -70,32 +71,32 @@ component RowActions
                 if option.reason.length > 0
                   SelectableText(para=`reason-${option.id}`, parts=option.reason, onSelection=onSelection)
       else if answers.length > 0
-        column position="relative" padding-left=partStep("answers", item.hasTree) padding-top=answerGap clip-path=clipAbove(endsAtAnswers, openTrunkTop())
-          if not endsAtAnswers
-            Trunk(top=openTrunkTop())
+        column position="relative" padding-left=partStep("answers", item.hasTree) padding-top=answerGap
+          if passes == "answers"
+            Trunk()
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
             for option, oi in answers key=option.id
-              Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=false, isText=(option.button.emphasis == "quiet"))
+              Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAt == "answers"), answer=false, isText=(option.button.emphasis == "quiet"))
                 RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       for a, ai in lines key=`${a.command} ${a.icon}`
-        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=(ai == 0 ? partGap : controlGap()) margin-bottom=(others.length > 0 and ai == lines.length - 1 ? gapUnderLines : 0) clip-path=clipAbove(endsAtLines and ai == lines.length - 1, ai == 0 and answers.length == 0 ? openTrunkTop() : 0) animation=rowPanelEntry(reduced, retryArriving, waits) -exact-exit-animation=rowExit(reduced)
-          if item.hasTree and not (endsAtLines and ai == lines.length - 1)
-            Trunk(top=(ai == 0 and answers.length == 0 ? openTrunkTop() : 0))
-          Branched(hasArm=item.hasTree, isLast=(endsAtLines and ai == lines.length - 1), answer=false, isText=(a.emphasis == "quiet"))
+        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=(ai == 0 ? partGap : controlGap()) margin-bottom=(others.length > 0 and ai == lines.length - 1 ? gapUnderLines : 0) animation=rowPanelEntry(reduced, retryArriving, waits) -exact-exit-animation=rowExit(reduced)
+          if ai == lines.length - 1 and passes == "lines"
+            Trunk()
+          Branched(hasArm=item.hasTree, isLast=(ai == lines.length - 1 and endsAt == "lines"), answer=false, isText=(a.emphasis == "quiet"))
             RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       if others.length > 0
-        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=partGap clip-path=clipAbove(endsAtOthers, isOthersFirst ? openTrunkTop() : 0) -exact-layout-transition=rowLayout(reduced, holds)
-          if item.hasTree and fieldFollows
-            Trunk(top=(isOthersFirst ? openTrunkTop() : 0))
+        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=partGap -exact-layout-transition=rowLayout(reduced, holds)
+          if passes == "others"
+            Trunk()
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
             for a, ai in keys key=a.key
               if a.command == "points" and stack.length > 0
                 // The pictures have a line of their own, with the other buttons under them.
                 row appearance="none" width="100%"
-                  Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=false)
+                  Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAt == "others"), answer=false, isText=false)
                     RowPictures(a=a, item=item, stack=stack, onChoose=onChoose)
               else
-                Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
+                Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAt == "others"), answer=false, isText=(a.emphasis == "quiet"))
                   RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
               for p in rowPoints.filter(p => a.command == "points" and p.row == item.id and p.count != "" and p.sending == "") key=p.row
                 text p.count color="ink.muted" font-variant-numeric="tabular-nums" margin-right=textPillInset(2) testId=`points-count-${item.id}`
@@ -103,18 +104,16 @@ component RowActions
               // This box moves whole to the next line when it does not fit, and wraps inside when it is wider than that line.
               row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap() min-width=0 max-width="100%"
                 for a, ai in followUps key=a.key
-                  Branched(hasArm=item.hasTree, isLast=(ai == followUps.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
+                  Branched(hasArm=item.hasTree, isLast=(ai == followUps.length - 1 and endsAt == "others"), answer=false, isText=(a.emphasis == "quiet"))
                     RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
 
-// Cuts the last part's trunk, which runs up from its last button, at `top` and nowhere else.
-fn clipAbove(isEnd: bool, top: number): string = isEnd ? `path('M ${-clipReach()} ${top} L ${clipReach()} ${top} L ${clipReach()} ${clipReach()} L ${-clipReach()} ${clipReach()} Z')` : "none"
+// Cuts the trunk, which runs up from the last part, at `top` and nothing else.
+fn clipAbove(top: number): string = `path('M ${-clipReach()} ${top} L ${clipReach()} ${top} L ${clipReach()} ${clipReach()} L ${-clipReach()} ${clipReach()} Z')`
 
-// The connector's trunk, from `top` to the end of its part.
+// The connector's trunk, past the last part to the reply field under it.
 component Trunk
-  props
-    top: number
   view
-    box position="absolute" left=trunkLeft() top=top bottom=0 border-left="1.5px solid tree.row"
+    box position="absolute" left=trunkLeft() top=-clipReach() bottom=0 border-left="1.5px solid tree.row"
 
 // A button with an arm to its own middle, however many lines its label takes. The strokes give no `top`, so they sit at
 // the button's middle, while `left` counts from the part around the buttons. The arms of buttons on one line meet as one.
