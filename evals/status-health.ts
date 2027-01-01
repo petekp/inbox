@@ -88,9 +88,12 @@ function replay(session: number, record: StatusRecord, previous: SessionStatus |
   const prs = { ...NO_PRS, open: record.input?.prs ?? [], ended }
   const readSetAt = record.input?.last?.goal?.setAt ?? null
   const readReleasedAt = record.input?.last?.goal?.releasedSetAt ?? null
+  const readAgentSetAt = record.input?.last?.goal?.agentSetAt ?? null
   const isApplied = answer !== null && record.isWritten
   const readRemovedAt = upgradeStatus(record.input?.last ?? null)?.goalRemoved?.removedAt ?? null
-  const after = isApplied ? applyStatus(base, answer, now, askIds, readSetAt, readRemovedAt, prs, readReleasedAt) : base
+  const after = isApplied
+    ? applyStatus(base, answer, now, askIds, readSetAt, readRemovedAt, prs, readReleasedAt, readAgentSetAt)
+    : base
 
   return { session, record, answer, base, after, now, askIds, prs, readSetAt, readRemovedAt }
 }

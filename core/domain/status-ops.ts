@@ -85,9 +85,10 @@ const MILESTONE_LINES: ReadonlySet<Op['kind']> = new Set(['milestone', 'serves',
  * removed the goal of the removal the call read, or null when it read none. Beside a GOAL line code refused that names
  * another goal, as `namesOtherGoal` says, a MILESTONE or SERVES line for a milestone the goal lacks changes nothing,
  * since it belongs to the refused goal, unless the goal waits for its milestones, which MILESTONE lines give it.
- * Nor does any line for a goal or a milestone from a call that read the Status before the agent set another goal or the
- * person started a suggested one or took it off: a milestone it calls done was done for the goal it read. A GOAL line for
- * a started goal the person took off changes nothing.
+ * Nor does any line for a goal or a milestone from a call that read the Status before the agent set another goal,
+ * edited the agent's milestones under the same goal (`readAgentSetAt`), or the person started a suggested one or took
+ * it off: a milestone it calls done was done for the goal it read. A GOAL line for a started goal the person took off
+ * changes nothing.
  */
 export function applyOps(
   last: SessionStatus | null,
@@ -97,6 +98,7 @@ export function applyOps(
   readSetAt: number | null = last?.goal?.setAt ?? null,
   readRemovedAt: number | null = last?.goalRemoved?.removedAt ?? null,
   prs: StatusPrs = NO_PRS,
+  readAgentSetAt: number | null = last?.goal?.agentSetAt ?? null,
 ): SessionStatus {
   let o: SessionStatus = {
     ...(last ?? EMPTY_SESSION_STATUS),
@@ -189,7 +191,9 @@ export function applyOps(
   const replacedMilestones = new Map<string, string>()
   const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt)
   const isPlannedGoalSetSinceRead =
-    last !== null && (isSetByAgent(last) || canUndoStart(last)) && last.goal?.setAt !== readSetAt
+    last !== null &&
+    (((isSetByAgent(last) || canUndoStart(last)) && last.goal?.setAt !== readSetAt) ||
+      (isSetByAgent(last) && last.goal?.agentSetAt !== readAgentSetAt))
   const isStartUndoneSinceRead =
     readSetAt !== null && last?.goal?.setAt !== readSetAt && (last?.undoneGoals ?? []).some(g => g.setAt >= readSetAt)
   const isOtherGoalRead = isPlannedGoalSetSinceRead || isStartUndoneSinceRead
@@ -356,6 +360,7 @@ function isRemovedSinceRead(o: SessionStatus, readRemovedAt: number | null): boo
  * An answer whose only lines are `GOAL: -` changes nothing but the note of the work it judged.
  *
  * `readReleasedAt` is the goal's `releasedSetAt` as the call read it, which `withReleaseSettled` needs.
+ * `readAgentSetAt` is the goal's `agentSetAt` as the call read it, so a same-goal `set_milestones` edit blocks stale lines.
  */
 export function applyStatus(
   read: SessionStatus | null,
@@ -366,10 +371,13 @@ export function applyStatus(
   readRemovedAt: number | null = read?.goalRemoved?.removedAt ?? null,
   prs: StatusPrs = NO_PRS,
   readReleasedAt: number | null = read?.goal?.releasedSetAt ?? null,
+  readAgentSetAt: number | null = read?.goal?.agentSetAt ?? null,
 ): SessionStatus | null {
   const releasedAt = read?.goal?.releasedSetAt
   if (read && releasedAt !== undefined) {
-    const apply = (o: SessionStatus) => applyStatus(o, answer, now, askIds, readSetAt, readRemovedAt, prs)
+    const innerAgentSetAt = readReleasedAt === releasedAt ? releasedAt : readAgentSetAt
+    const apply = (o: SessionStatus) =>
+      applyStatus(o, answer, now, askIds, readSetAt, readRemovedAt, prs, null, innerAgentSetAt)
 
     return withReleaseSettled(read, apply, readReleasedAt !== releasedAt, now)
   }
@@ -393,7 +401,7 @@ export function applyStatus(
             : {}),
         }
       : last
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs) : pruned
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs, readAgentSetAt) : pruned
   if (o === null) return null
   const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o, holdingPrRefs(prs), false)
   const isReadBeforeRemoval = isRemovedSinceRead(settled, readRemovedAt)
