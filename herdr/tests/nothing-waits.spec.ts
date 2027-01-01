@@ -143,6 +143,22 @@ for (const [page, open] of PAGES)
     expect(panel.panel.page.key).toBe(keyOf(WORKER))
   })
 
+const litLinks = (panel: Panel) =>
+  allOf(panel.paint()).flatMap(n =>
+    n.style.isFilled && n.id?.startsWith('press ') ? [n.id.slice('press '.length)] : [],
+  )
+
+test('coming back to All lights one line of a session that also holds a reply', async () => {
+  const panel = await onQuietSessions()
+  await change(panel, LEAD, () => ({ lastActions: { f1: fixOnFinding } }))
+  toAll(panel)
+  textOn(panel)
+  expect(unsentOn(panel).map(b => b.opens)).toEqual([keyOf(LEAD)])
+  const own = panel.panel.blocks.find(b => b.kind === 'work' && b.isProject && b.opens === keyOf(LEAD))
+  if (own === undefined) throw new Error('The session has no line of its own')
+  expect(litLinks(panel)).toEqual([own.id])
+})
+
 test('the cursor leaves the line of a reply that went', async () => {
   const panel = await onQuietSessions()
   toTab(panel, 'needsYou')

@@ -21,6 +21,13 @@ export function unsentBlocks(
   return [...lines, ...(rest === null ? [] : [mutedLine('unsent rest', rest)])]
 }
 
+/** `lines`, each marked when one of `others` also opens its session. */
+export function besideLines(lines: readonly Block[], others: readonly Block[]): Block[] {
+  const opened = new Set(others.flatMap(b => (b.kind === 'work' || b.kind === 'project' ? [b.opens] : [])))
+
+  return lines.map(b => (b.kind === 'work' && b.opens !== null ? { ...b, hasOtherLine: opened.has(b.opens) } : b))
+}
+
 /** Whether the cursor is on one of `lines`. */
 export const isOnLine = (lines: readonly Block[], selectedKey: string | null): boolean =>
   lines.some(b => isKeyStop(b) && b.id === selectedKey)

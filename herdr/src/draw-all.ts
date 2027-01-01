@@ -15,7 +15,7 @@ import { moreFoldId, mutedLine, projectsItems } from './draw-projects'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf } from './draw-scoped-ask'
 import { degradedBanners, emptyAsksBlock, onlyOfItsKind, type PageBanner } from './draw-scoped-tree'
-import { isOnLine, unsentBlocks } from './draw-unsent'
+import { besideLines, isOnLine, unsentBlocks } from './draw-unsent'
 import { notTakingPressesBanners } from './draw-press-reading'
 import { isResumeResultDue } from './resume-all'
 import type { RowClock } from './row-clock'
@@ -163,22 +163,24 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   }
   const resumeLine = resumeLineOf(view, live, resumeAll, clock)
   const nothingText = newRows === null ? scopedNothingText(live, PROJECTS_COPY.clear) : null
-  const nothingLines = unsentLines.length > 0 ? unsentLines : [mutedLine('all-clear', nothingText ?? NO_WORDS)]
   const { unreadSessions } = live
   const readingLine = unreadSessions > 0 ? PROJECTS_COPY.reading(unreadSessions) : NO_WORDS
+  const projectBlocks = items.map(i => {
+    const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock })
+    if (!closed.has(i.id)) return block
+    const target = replyTargets.get(i.id)
+    if (target) replyTargets.set(i.id, { ...target, isClosed: true })
+    return closedElsewhere(block, Boolean(o.drafts?.get(i.id)?.trim()))
+  })
+  const nothingLines =
+    unsentLines.length > 0 ? besideLines(unsentLines, projectBlocks) : [mutedLine('all-clear', nothingText ?? NO_WORDS)]
 
   return {
     banners,
     blocks: [
       ...(resumeLine ? [resumeLine.block] : []),
       ...(hasNothingLine ? nothingLines : []),
-      ...items.map(i => {
-        const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock })
-        if (!closed.has(i.id)) return block
-        const target = replyTargets.get(i.id)
-        if (target) replyTargets.set(i.id, { ...target, isClosed: true })
-        return closedElsewhere(block, Boolean(o.drafts?.get(i.id)?.trim()))
-      }),
+      ...projectBlocks,
       ...(view.unreadSessions > 0 ? [mutedLine('all-reading', readingLine)] : []),
     ],
     actions,

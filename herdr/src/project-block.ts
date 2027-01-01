@@ -64,5 +64,7 @@ export type WorkBlock = {
   isUnfolded: boolean
   /** Whether it only leads to a session's page, so it has no mark and does not read as a step. */
   isLink: boolean
+  /** Whether another line of the page also opens its session, so that line alone is lit when the person comes back. */
+  hasOtherLine?: boolean
   isSelected: boolean
 }

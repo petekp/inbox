@@ -224,7 +224,7 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   if (!isPressable) return line
   const activity = isSentenceLink ? null : b.isWorking ? 'working' : 'not working'
   const label = [b.name, b.aside, b.text, activity].filter(Boolean).join(', ')
-  const isCameFrom = opens !== null && p.leftKey === opens
+  const isCameFrom = opens !== null && p.leftKey === opens && b.hasOtherLine !== true
   const turns = foldOf(toggle?.does)
   const layers = pressLayers({ b, label, press, turns, isSelected: b.isSelected, isCameFrom }, [], p, isInert)
 
