@@ -207,8 +207,8 @@ export function pressStatus(
 }
 
 /**
- * The feedback a row draws in its state. A settled row draws none. A held row draws why it closed, unless a note shows
- * or a reply sent since the close failed.
+ * The feedback a row draws. A settled row draws only a failed open. A held row draws why it closed, unless a note shows
+ * or a reply since then failed.
  */
 export function feedbackIn(
   id: string,
@@ -219,8 +219,8 @@ export function feedbackIn(
   now: number,
   reportedAt?: number,
 ): Feedback | null {
-  if (state.is === 'settled') return null
   const f = feedbackOf(id, last, note, turns, now, reportedAt)
+  if (state.is === 'settled') return f?.is === 'local' && f.result.state === 'failed' ? f : null
   if (state.is !== 'held') return f
   const isReplySince = last !== undefined && isReplyAction(last.action) && last.at >= state.at
   const isFailedReply = notSentOf(f) !== null && isReplySince && isFailedPress(last)

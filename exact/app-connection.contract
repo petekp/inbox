@@ -30,7 +30,23 @@ members App
   derive isVisible = connView.isVisible
   derive isOnline = connView.isOnline
   derive disconnected = connView.disconnected
-  derive connectionLabel = connView.label
+  // A session is read within a moment, so the page says it is connecting only when that takes longer. Until then it keeps
+  // the words it had, and nothing opens and closes above the rows.
+  derive isConnecting = connView.label == "Connecting…"
+  state isConnectingSlow = false
+  state labelBefore = ""
+  derive connectionLabel = isConnecting and not isConnectingSlow ? labelBefore : connView.label
+  task connectingTakesLong when isConnecting and not isConnectingSlow key=selectedSession
+    after(600, sayConnecting)
+  action sayConnecting
+    if isConnecting
+      isConnectingSlow = true
+  task connectingEnded when not isConnecting and (isConnectingSlow or labelBefore != connView.label) key=connView.label
+    after(1, keepLabel)
+  action keepLabel
+    if not isConnecting
+      isConnectingSlow = false
+      labelBefore = connView.label
   derive readError = connView.readError
   derive dirError = connView.dirError
   derive pageReportsOutage = connView.pageReportsOutage
