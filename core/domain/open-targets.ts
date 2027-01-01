@@ -149,7 +149,7 @@ export async function openTarget(run: Run, target: string, root: string, home: s
   }
   const path = localPath(target, root || '/', home)
   const looked = await look(run, path)
-  if (looked.code === GONE_CODE) return 'it no longer exists'
+  if (looked.code === GONE_CODE) return 'it is not on this computer'
   const found = looked.code === 0 ? readFound(looked.stdout) : null
   if (!found) return looked.stderr.trim() || 'the inbox could not check it'
   const { argv, fallback } = openCommands(found)

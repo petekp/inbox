@@ -41,7 +41,7 @@ Part of [the look map](../looks.md#files).
 | `core/view/arrivals.ts` | Shared module. Which rows are new, and where a look moves for them. |
 | `core/domain/reply-parse.ts` | Shared module. The parser that reads the inbox model's answer into an `Update`: its update lines, help steps, commands, todos, and malformed `droppedLines`. |
 | `core/domain/reply-parse-help.ts` | Shared module. Parses `HELP:` lines (`open`, `copy`, `run`, `terminal`, `link`) for `reply-parse.ts`; commands that sign in, ask for a password, or run on another computer through `ssh` or `mosh` become Copy steps. |
-| `core/domain/ask-subject.ts` | Shared module. Whether an ask from the inbox model's answer names a subject, which a NEW or TODO line needs to add a question or task. |
+| `core/domain/ask-subject.ts` | Shared module. Whether an ask from the inbox model's answer names a subject, which a NEW or TODO line needs to add a question or task, and the branch name added to one that asks about a push and names none. |
 | `core/domain/ask-match.ts` | Shared module. Whether two asks say the same thing, whether a new ask repeats an open or closed one, which option a recommendation names, and whether an answer is a question back. |
 | `core/domain/ask-pointer.ts` | Shared module. Whether a task the inbox model adds only sends the person to a question open in a session below, in one fixed form. |
 | `core/domain/ask-request.ts` | Shared module. Whether a question or task from the inbox model's answer rewords one the agent recorded on the same prompt: the same action, target and choices. |

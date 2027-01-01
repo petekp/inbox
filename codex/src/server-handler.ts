@@ -17,6 +17,7 @@ import { herdrOnWrite } from './host'
 import { summaryOnWrite, sweepCodexState } from './summary'
 import { eachOnWrite } from '../../node-host/summary-publish'
 import { followLocalPresses } from '../../node-host/local-presses'
+import { followRunningChats } from '../../node-host/running-chats'
 import { ancestorCodex } from './cli'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { nodePreviewPages } from '../../node-host/preview-pages'
@@ -49,10 +50,12 @@ const HERDR_PRESSES = Symbol.for('inbox.herdrPresses')
 const LOCAL_PRESSES = Symbol.for('inbox.localPresses')
 const CODEX_SAVES = Symbol.for('inbox.codexSaves')
 const AWAY_CHECKS = Symbol.for('inbox.awayChecks')
+const RUNNING_CHATS = Symbol.for('inbox.runningChats')
 const STOPS_ON_INPUT_END = Symbol.for('inbox.stopsOnInputEnd')
 
 type Stop = (() => void) | { stop: (() => void) | null } | null | undefined
-type Following = typeof HERDR_PRESSES | typeof LOCAL_PRESSES | typeof CODEX_SAVES | typeof AWAY_CHECKS
+const FOLLOWING = [HERDR_PRESSES, LOCAL_PRESSES, CODEX_SAVES, AWAY_CHECKS, RUNNING_CHATS] as const
+type Following = (typeof FOLLOWING)[number]
 type Shared = { [key in Following]?: Stop } & { [STOPS_ON_INPUT_END]?: true }
 
 const stopIn = (stop: Stop) => (typeof stop === 'function' ? stop() : stop?.stop?.())
@@ -70,7 +73,7 @@ function following<T>(key: Following, start: (given: T) => (() => void) | null) 
     if (shared[STOPS_ON_INPUT_END]) return
     shared[STOPS_ON_INPUT_END] = true
     process.stdin.once('end', () => {
-      for (const each of [HERDR_PRESSES, LOCAL_PRESSES, CODEX_SAVES, AWAY_CHECKS] as const) {
+      for (const each of FOLLOWING) {
         stopIn(shared[each])
         shared[each] = null
       }
@@ -150,6 +153,7 @@ export function createHandler(
       ),
     ),
     followSaves: following(CODEX_SAVES, heard => followHerdrSaves(process.env, 'codex', dir, heard, log)),
+    followRunning: following(RUNNING_CHATS, look => followRunningChats(process.env, 'codex', codexPid, look)),
     followClock: following(AWAY_CHECKS, fn => unrefEvery(AWAY_CHECK_MS, fn)),
     herdrAsk: codexHerdrAsk(process.env, join(here, 'herdr-mod')),
     delegate: resolveDelegateReader({
