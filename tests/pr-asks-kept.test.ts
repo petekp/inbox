@@ -142,7 +142,7 @@ for (const [what, show, press] of [
   ['a PR', () => readyFor(DAY), { action: 'pr-merge', ref: REF }],
   ['an order', ordered, { action: 'pr-merge-order', ref: REF }],
 ] as const) {
-  test(`a Merge of ${what} that a new commit stops keeps its row, which says why, until the PR has merged`, async () => {
+  test(`a Merge of ${what} that a new commit stops keeps its row, which says why, until the agent's next turn`, async () => {
     const w = show()
     const row = w.rows()
     await w.press(press)
@@ -154,10 +154,43 @@ for (const [what, show, press] of [
     expect(w.delivered).toEqual([])
     expect(w.rows()).toEqual(row)
     expect(shownIn(w)).toMatch(/^Not sent: .* new commits since you pressed\.$/)
-    w.fetch([cleanPr(12, { state: 'MERGED' })])
-    expect(w.rows()).not.toEqual(row)
+    w.turn()
+    expect(w.rows()).toEqual([])
   })
 }
+
+test('a Merge that a draft stops keeps its row, which says why', async () => {
+  const w = readyFor(DAY)
+  const row = w.rows()
+  await w.press({ action: 'pr-merge', ref: REF })
+  w.fetch([cleanPr(12, { isDraft: true })])
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toEqual([])
+  expect(w.rows()).toEqual(row)
+  expect(shownIn(w)).toBe('Not sent: PR #12 now reads "Draft".')
+})
+
+test('a Merge all goes when a closed PR of the order has the same commits as an open one', async () => {
+  const w = ordered()
+  const [closed = '', ...open] = ['acme/app#11', REF, 'acme/app#13']
+  w.set(s => ({
+    ...s,
+    ledger: {
+      ...s.ledger,
+      madePrs: [closed, ...open],
+      prOrder: s.ledger.prOrder && { ...s.ledger.prOrder, refs: [closed, ...open] },
+    },
+  }))
+  w.fetch([cleanPr(11, { headSha: 'same', state: 'CLOSED' }), cleanPr(12, { headSha: 'same' }), cleanPr(13)])
+  w.wait(DAY)
+  await w.press({ action: 'pr-merge-order', ref: REF })
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toHaveLength(1)
+})
 
 test('a Merge all that another merge stops names the PR that merged', async () => {
   const w = ordered()
