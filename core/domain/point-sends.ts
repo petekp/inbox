@@ -1,6 +1,6 @@
 // The sends of answers to a question's points that a row's last action keeps, and which answers did not reach the agent.
 
-import type { Item, LastAction, Ledger, PointAnswer, PointSend, Session } from '../../types'
+import type { Item, LastAction, Ledger, Point, PointAnswer, PointSend, SentPointAnswer, Session } from '../../types'
 import { sameText } from './ask-words'
 import { answerKey, hasUnansweredPoint, isAllOk, isSameAnswer, withoutSends } from './point-answers'
 
@@ -127,6 +127,30 @@ export const withArrivedPoints = (ledger: Ledger, lastActions: Session['lastActi
   ...ledger,
   items: ledger.items.map(i => withArrivedAnswers(i, lastActions[i.id])),
 })
+
+/** `answer` and each one it took the place of, newest first. */
+const answersTo = (answer: SentPointAnswer | undefined): SentPointAnswer[] =>
+  answer === undefined ? [] : [answer, ...answersTo(answer.before)]
+
+/**
+ * Whether the agent got each of `answers` to question `item` from a message sent after `after`. A later message, as from
+ * another device, can take the place of that one in `last`, while each point still has its answer.
+ */
+export function hasArrivedSince(
+  item: Item | null,
+  last: LastAction | undefined,
+  answers: Readonly<Record<string, PointAnswer>>,
+  after: number | null,
+): boolean {
+  const points = item === null ? [] : (withArrivedAnswers(item, last).points ?? [])
+  const isGot = ([name, answer]: [string, PointAnswer]) =>
+    answersTo(points.find(p => sameText(p.name, name))?.answer).some(
+      (got, i) => isSameAnswer(got, answer) && (i === 0 || got.at > (after ?? -Infinity)),
+    )
+  const isNew = ({ answer }: Point) => answersTo(answer).some(({ at }) => at > (after ?? -Infinity))
+
+  return points.some(isNew) && Object.entries(answers).every(isGot)
+}
 
 /** The latest answer sent to each point of `item` that the agent is not known to have, from that send or an earlier one. */
 function answersNotArrived(item: Item, last: LastAction | undefined, sending: readonly string[]) {

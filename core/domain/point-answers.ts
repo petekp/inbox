@@ -268,7 +268,8 @@ export function withoutSends(points: readonly Point[], ats: ReadonlySet<number>)
   })
 }
 
-const isSentAt = (answer: SentPointAnswer | undefined, at: number): boolean =>
+/** Whether the press at `at` sent `answer`, or one that it took the place of. */
+export const isSentAt = (answer: SentPointAnswer | undefined, at: number): boolean =>
   answer !== undefined && (answer.at === at || isSentAt(answer.before, at))
 
 /**

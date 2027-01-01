@@ -1,5 +1,6 @@
 import type { Draft, LastAction, SentReply } from '../../types'
-import { holdsPart, holdsSent, withDraft, withoutPart, withPart } from './draft-parts'
+import { hasArrivedSince } from '../domain/point-sends'
+import { holdsPart, holdsSent, withDraft, withoutSent, withPart } from './draft-parts'
 import type { SentPart } from './draft-parts'
 import type { SessionView } from './session-view'
 import { GOAL_KEYS_ID } from './status-keys'
@@ -7,6 +8,7 @@ import { writingOn } from './timing'
 import {
   earlierFate,
   isReplySaved,
+  itemOf,
   isReplyUnsent,
   isReplyWaiting,
   mayStillBeTaken,
@@ -35,12 +37,13 @@ export function withWaitingReplyOut(
   const sent = ui.sentReplies[id]
   const draft = ui.drafts[id]
   const isOfKind = sent !== undefined && (sent.points !== undefined) === (opens === 'points')
+  const left = sent === undefined ? draft : withoutSent(draft, sent)
   const isWaiting =
-    isOfKind && isSentDraft(ui, id) && opensWithoutSentText(sent, view, id, ui.pressesOut[sent.pressId]?.rowId === id)
+    isOfKind && left !== draft && opensWithoutSentText(sent, view, id, ui.pressesOut[sent.pressId]?.rowId === id)
   if (!isWaiting) return { draft, sentReplies: ui.sentReplies }
 
   return {
-    draft: withoutPart(draft, sent),
+    draft: left,
     sentReplies: { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } },
   }
 }
@@ -54,13 +57,18 @@ export function draftSending(ui: UiState, view: SessionView, row: string, sent: 
   const prior = ui.sentReplies[row]
   const isPriorOfOtherKind = prior !== undefined && (prior.points === undefined) !== (sent.points === undefined)
   const isPriorOpen = prior?.points !== undefined && sentFate(ui, view, row, now) !== 'release'
-  const isPriorOver = isPriorOfOtherKind && !isPriorOpen && holdsSent(before, prior)
+  const isPriorOver = isPriorOfOtherKind && !isPriorOpen
   const since = before?.since ?? now
   const withPrior = prior && isPriorOpen && prior.isDraftCleared ? withPart(before, prior, since) : before
-  const draft = isPriorOver ? withoutPart(before, prior) : withPrior
+  const draft = isPriorOver ? withoutSent(before, prior) : withPrior
 
   return sent.points
-    ? { text: '', ...draft, since, points: { ...sent.points } }
+    ? {
+        text: '',
+        ...draft,
+        since,
+        points: { ...sent.points },
+      }
     : { ...withPart(draft, sent, since), since }
 }
 
@@ -75,20 +83,26 @@ export function sentFate(ui: UiState, view: SessionView, row: string, now: numbe
   const sent = ui.sentReplies[row]
   if (sent === undefined) return 'keep'
   const isGoalSaved = row === GOAL_KEYS_ID && (sent.isConfirmed || isReplySaved(sent, view.lastActions[row]))
-  if (isGoalSaved) return 'release'
+  const isAnswersIn =
+    sent.points && hasArrivedSince(itemOf(view, row), view.lastActions[row], sent.points, sent.atBefore)
+  if (isGoalSaved || isAnswersIn) return 'release'
   const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now)
+  const fate = replyFate(sent, view.lastActions[row], isOut)
+  const isQuestionGone = sent.points !== undefined && itemOf(view, row) === null
 
-  return replyFate(sent, view.lastActions[row], isOut)
+  return fate === 'unconfirmed' && isQuestionGone ? 'keep' : fate
 }
 
 /** What `last`, the row's last action as its host published it, says about `sent`, while its press `isOut` or not. */
 export function replyFate(sent: SentReply, last: LastAction | undefined, isOut: boolean): SentFate {
-  if (last === undefined) return sent.atBefore === null && isOut ? 'wait' : sent.isConfirmed ? 'release' : 'keep'
+  // Each point shows the answer that stands on it, so answers can still show as arrived later. A typed reply cannot.
+  const unseen = sent.points ? 'unconfirmed' : 'keep'
+  if (last === undefined) return sent.atBefore === null && isOut ? 'wait' : sent.isConfirmed ? 'release' : unseen
   const earlier = earlierFate(sent, last)
   if (earlier !== null) return earlier
   if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
     return last.priorReply.arrived ? 'release' : 'unconfirmed'
-  if (!isReplySaved(sent, last)) return isOut ? 'wait' : 'keep'
+  if (!isReplySaved(sent, last)) return isOut ? 'wait' : unseen
   if (isReplyWaiting(sent, last)) return 'wait'
   const state = last.delivery?.state
   if (state === 'unconfirmed') return state
@@ -119,9 +133,20 @@ export function replyKept(ui: UiState, view: SessionView, row: string, isOver: b
 }
 
 /**
- * Deletes each sent reply from its draft, unedited and with its field closed, once the view shows it queued or arrived. A
- * queued one keeps its record, which brings its words back if it fails. A saved goal keeps none, since only the message
- * about it is queued. An unconfirmed one keeps both, since a host without `isDeliveryHeldUntilRun` saves each send as
+ * Whether `sent` can leave row `row`'s draft without changing what the person is writing. An open points page shows each
+ * answer the session has saved in `last`, so its answers can leave while no comment is being typed.
+ */
+function mayLeaveDraft(ui: UiState, row: string, sent: SentReply | undefined, last: LastAction | undefined): boolean {
+  if (writingOn(ui) !== row) return true
+
+  return sent?.points !== undefined && last !== undefined && ui.pointsPage?.id === row && ui.pointsPage.field === null
+}
+
+/**
+ * Deletes each sent reply from its draft, unedited and with its field closed, once the view shows it queued or arrived.
+ * Answers on an open points page leave it once they are held too, so that Send there does not send them again. A queued
+ * one keeps its record, which brings its words back if it fails. A saved goal keeps none, since only the message about it
+ * is queued. An unconfirmed one keeps both, since a host without `isDeliveryHeldUntilRun` saves each send as
  * unconfirmed until the agent takes it. A reply whose Cancel is out keeps its draft, since the view can show the press
  * gone before the Cancel's answer comes.
  */
@@ -139,14 +164,18 @@ export function releasedDrafts(ui: UiState, view: SessionView, now: number): UiS
     if (fate === 'keep' || fate === 'unconfirmed') next = replyKept(next, view, row, fate === 'keep', now)
     const sent = next.sentReplies[row]
     const last = view.lastActions[row]
-    const isWaitingToSend = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === 'queued'
+    const state = last?.delivery?.state
+    const isHeldOnPage = state === 'held' && sent?.points !== undefined && next.pointsPage?.id === row
+    const isWaitingToSend = sent !== undefined && isReplySaved(sent, last) && (state === 'queued' || isHeldOnPage)
     const isQueued = isWaitingToSend && row !== GOAL_KEYS_ID
-    if (!(fate === 'release' || isQueued) || writingOn(next) === row) continue
-    const isCleared = !sent?.isDraftCleared && isSentDraft(next, row)
+    if (!(fate === 'release' || isQueued) || !mayLeaveDraft(next, row, sent, last)) continue
+    const draft = next.drafts[row]
+    const left = sent && !sent.isDraftCleared ? withoutSent(draft, sent) : draft
+    const isCleared = left !== draft
     if (isQueued && !isCleared) continue
     const { [row]: _sent, ...others } = next.sentReplies
     const queued = isQueued && isCleared ? { ...others, [row]: { ...sent, isDraftCleared: true } } : next.sentReplies
-    const drafts = isCleared ? withDraft(next.drafts, row, withoutPart(next.drafts[row], sent ?? {})) : next.drafts
+    const drafts = isCleared ? withDraft(next.drafts, row, left) : next.drafts
     next = { ...next, drafts, sentReplies: isQueued ? queued : others }
   }
 

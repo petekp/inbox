@@ -1,7 +1,7 @@
 // A row's draft has two parts: the words of a reply, and the answers to a question's points. A reply sends one of them.
 
-import type { Draft, SentReply } from '../../types'
-import { givenAnswers, isSameAnswers, withoutBlanks } from '../domain/point-answers'
+import type { Draft, DraftPointAnswer, SentReply } from '../../types'
+import { answerKey, givenAnswers, isSameAnswer, isSameAnswers, withoutBlanks } from '../domain/point-answers'
 import { hasAnswers, hasWords } from './timing'
 
 export type SentPart = Pick<SentReply, 'text' | 'points'>
@@ -32,6 +32,36 @@ export function withoutPart(draft: Draft | undefined, sent: Pick<SentPart, 'poin
   const { points, seed: _seed, ...rest } = draft
 
   return orNoDraft(sent.points ? { ...draft, points: {} } : { ...rest, text: '', ...(points ? { points } : {}) })
+}
+
+/** Whether `answer` to point `name` is the one that `points`, as sent, had for it. */
+function isAsSent(points: NonNullable<SentPart['points']>, name: string, answer: DraftPointAnswer): boolean {
+  const sentTo = points[answerKey(points, name) ?? name]
+
+  return sentTo !== undefined && isSameAnswer(sentTo, answer)
+}
+
+/** Whether `draft` still holds some of what `sent` carried: its words, or one of its answers. */
+export const holdsSomeSent = (draft: DraftParts | undefined, sent: SentPart): boolean => {
+  const { points } = sent
+
+  return points
+    ? Object.entries(draft?.points ?? {}).some(([name, answer]) => isAsSent(points, name, answer))
+    : holdsSent(draft, sent)
+}
+
+/**
+ * `draft` without what `sent` carried, or `draft` itself when it holds none of it. Words changed since stay, and so does
+ * each answer to a point that was given since.
+ */
+export function withoutSent(draft: Draft | undefined, sent: SentPart): Draft | undefined {
+  if (draft === undefined) return undefined
+  if (!holdsSomeSent(draft, sent)) return draft
+  const { points } = sent
+  if (!points) return withoutPart(draft, sent)
+  const left = Object.entries(draft.points ?? {}).filter(([name, answer]) => !isAsSent(points, name, answer))
+
+  return orNoDraft({ ...draft, points: Object.fromEntries(left) })
 }
 
 /**
