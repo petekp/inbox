@@ -346,9 +346,13 @@ test('an answered question keeps its result beside its title or under it at ever
   const openTitleText = (await pane.find({ key: 'row-i1' }))?.text
   expect(openTitleText).toContain('1) Use Node or Python?')
 
+  const openParts = ((await pane.find({ key: 'row-i1' }))?.children ?? []) as { props?: Record<string, unknown> }[]
+  const openTop = Math.max(...openParts.map(part => Number(part.props?.paddingY ?? 0)))
+  expect(openTop).toBe(1)
   await pane.press({ key: 'answer-i1-0' })
   await clock.settle()
   expect((await pane.find({ key: 'settled-i1' }))?.text).toMatch(/^\S.*1\) Use Node or Python\?/)
+  expect((await pane.find({ key: 'settled-i1' }))?.props.paddingTop).toBe(openTop)
   await pane.press({ key: 'undo-i1' })
   await clock.advance(PRESS_GUARD_MS)
   expect((await pane.find({ key: 'row-i1' }))?.text).toContain('1) Use Node or Python?')

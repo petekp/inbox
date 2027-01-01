@@ -96,7 +96,7 @@ export type PaneBase = {
   glued: (after: string) => string
   isInline: boolean
   blankLine: 0 | 1
-  space: { rowPad: number; settledPad: number; buttonGap: number }
+  space: { rowPad: number; buttonGap: number }
   prState: PrViews
   lastActions: Record<string, LastAction>
   notes: Record<string, RowNote>

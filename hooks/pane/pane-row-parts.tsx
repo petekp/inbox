@@ -357,7 +357,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         <Box key={`settled-${r.id}`} flexDirection="column">
           {desktopSettled(
             { id: r.id, title: r.title, state, undo },
-            { key: `settled-frame-${r.id}`, padY: space.settledPad, markColor },
+            { key: `settled-frame-${r.id}`, padY: space.rowPad, markColor },
             drawTitle,
           )}
           {undo && hasClient ? heldClients(elements, desktopFrame, r.id) : null}
@@ -365,9 +365,11 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       )
     const width = listColumns - 1 - ROW_COLUMNS.tree.textAt - (isAgeInSide ? TERMINAL_SIDE_CELLS : 0)
     const mark = treeRowMark(r)
+    /** A row the person closed was open, so its title stays under the blank line an open row draws. */
+    const padTop = state.offersUndo ? space.rowPad : 0
 
     return (
-      <Box key={`settled-${r.id}`} flexDirection="column" paddingY={space.settledPad}>
+      <Box key={`settled-${r.id}`} flexDirection="column" paddingTop={padTop}>
         {treeRow(
           pos,
           <Text color={mark.tone ? pal.mark[mark.tone] : (markColor ?? pal.muted)}>{resultGlyph(mark, now)}</Text>,
