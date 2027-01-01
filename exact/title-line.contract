@@ -27,11 +27,11 @@ component FromLine
     row min-width=0
       if line.length > 0
         column flex-shrink=1000000 min-width=0
-          text selectionchange=onSelection("holdsUp") line-clamp=1 text-overflow="ellipsis"
+          text selectionchange=onSelection("holdsUp") white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
             InlineText(parts=line)
       if name != ""
         column flex-shrink=1 min-width=0 opacity=(isEndingSeen ? 1 : 0)
-          text name selectionchange=onSelection("fromName") line-clamp=1 text-overflow="ellipsis"
+          text name selectionchange=onSelection("fromName") white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
       if origin != ""
         text origin selectionchange=onSelection("fromOrigin") flex-shrink=0 white-space="nowrap" opacity=(isEndingSeen ? 1 : 0)
 
