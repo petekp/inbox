@@ -1,4 +1,4 @@
-use endRoomClose, rowLayout, scrollFadeTop, scrollFadeBottom from "./motion.contract"
+use endRoomClose, rowLayout, rowPanelEntry, scrollFadeTop, scrollFadeBottom from "./motion.contract"
 use listStart from "./scroll-fade.contract"
 use HelpPane from "./help-pane.contract"
 use PrPane from "./pr-pane.contract"
@@ -146,7 +146,7 @@ component InboxBody
                 HelpPane(info=helpInfo, loading=helpLoading, failed=helpFailed, reduced=reduced, wideWeb=wideWeb)
               else if not matching or isReadingReplies
                 if readError == ""
-                  row gap=8 align-items="center" padding="16px"
+                  row gap=8 align-items="center" padding="16px" animation=rowPanelEntry(reduced, true, true)
                     progress aria-label="Loading Inbox"
                     text "Reading your Inbox…" color="ink.muted"
               else if tab == "prs"

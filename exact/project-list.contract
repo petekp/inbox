@@ -145,7 +145,7 @@ component ListedProject
               ResultText(line=listedResult(r, refusalOn(refusals, r.id), pointsSendingOn(rowPoints, r.id), isOpen), color=(hasListedFailed(r, refusalOn(refusals, r.id), pointsSendingOn(rowPoints, r.id)) ? "tone.error" : "ink.muted"), testId=`feedback-${r.id}`)
             if r.state == "settled" and r.shownActions.length > 0
               column margin-left=partStep(isOpen ? "result" : "titleStatus", r.hasTree) padding-left=resultWords(r.feedback) padding-top=undoGap() padding-bottom=undoRoom()
-                RowActions(item=r, optionsShown=false, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+                RowActions(item=r, optionsShown=false, reduced=reduced, holds=holds, compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
   action pressLead(event: MouseEvent)
     match first(presses)
       case some(item)

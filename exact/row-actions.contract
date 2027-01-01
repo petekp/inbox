@@ -1,6 +1,6 @@
 use SelectableText from "./inline-text.contract"
 use PressGuard from "./press-guard.contract"
-use controlGap, openArmEnd, openTrunk, openTrunkTop, partStep, textPillInset from "./motion.contract"
+use controlGap, openArmEnd, openTrunk, openTrunkTop, partStep, rowExit, rowLayout, textPillInset from "./motion.contract"
 use ActionPill from "./action-button.contract"
 use Button, Row from "./model.contract"
 use RowPoints from "./points-model.contract"
@@ -16,6 +16,8 @@ component RowActions
   props
     item: Row
     optionsShown: bool
+    reduced: bool
+    holds: bool
     compact: bool
     session: string
     isListGliding: bool
@@ -39,6 +41,9 @@ component RowActions
   derive isStacked = item.kind != "task"
   derive answerGap = controlGap()
   derive othersGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
+  // A button that leaves fades in place, then the ones after it slide together.
+  derive slide = rowLayout(reduced, holds)
+  derive exit = rowExit(reduced)
   derive endsAtAnswers = others.length == 0 and not fieldFollows
   derive endsAtOthers = item.hasTree and not fieldFollows
   view
@@ -48,7 +53,7 @@ component RowActions
           column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) clip-path=clipAbove(oi == answers.length - 1 and endsAtAnswers, oi == 0 ? openTrunkTop() : 0)
             if oi < answers.length - 1 or not endsAtAnswers
               Trunk(top=(oi == 0 ? openTrunkTop() : 0))
-            Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=true, isText=(option.button.emphasis == "quiet"))
+            Branched(slide="none", exit="none", hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=true, isText=(option.button.emphasis == "quiet"))
               RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
             if option.body.length > 0 or option.reason.length > 0
               column color="ink.supporting" padding-left=13 gap=2
@@ -62,7 +67,7 @@ component RowActions
             Trunk(top=openTrunkTop())
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
             for option, oi in answers key=option.id
-              Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=false, isText=(option.button.emphasis == "quiet"))
+              Branched(slide="none", exit="none", hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=false, isText=(option.button.emphasis == "quiet"))
                 RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       if others.length > 0
         column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=othersGap clip-path=clipAbove(endsAtOthers, answers.length == 0 ? openTrunkTop() : 0)
@@ -73,10 +78,10 @@ component RowActions
               if a.command == "points" and stack.length > 0
                 // The pictures have a line of their own, with the other buttons under them.
                 row appearance="none" width="100%"
-                  Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=false)
+                  Branched(slide=slide, exit=exit, hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=false)
                     RowPictures(a=a, item=item, stack=stack, onChoose=onChoose)
               else
-                Branched(hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
+                Branched(slide=slide, exit=exit, hasArm=item.hasTree, isLast=(ai == others.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
                   RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
               for p in rowPoints.filter(p => a.command == "points" and p.row == item.id and p.count != "" and p.sending == "") key=p.row
                 text p.count color="ink.muted" font-variant-numeric="tabular-nums" margin-right=textPillInset(2) testId=`points-count-${item.id}`
@@ -84,7 +89,7 @@ component RowActions
               // This box moves whole to the next line when it does not fit, and wraps inside when it is wider than that line.
               row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap() min-width=0 max-width="100%"
                 for a, ai in followUps key=a.key
-                  Branched(hasArm=item.hasTree, isLast=(ai == followUps.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
+                  Branched(slide=slide, exit=exit, hasArm=item.hasTree, isLast=(ai == followUps.length - 1 and endsAtOthers), answer=false, isText=(a.emphasis == "quiet"))
                     RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
 
 // Cuts the last part's trunk, which runs up from its last button, at `top` and nowhere else.
@@ -101,19 +106,23 @@ component Trunk
 // the button's middle, while `left` counts from the part around the buttons. The arms of buttons on one line meet as one.
 component Branched
   props
+    slide: string
+    exit: string
     hasArm: bool
     isLast: bool
     answer: bool
     isText: bool
   slot
   view
-    row appearance="none" align-items="center" min-width=0 max-width="100%"
+    row appearance="none" align-items="center" min-width=0 max-width="100%" -exact-exit-animation=exit
       if hasArm
-        box position="absolute" left=trunkLeft() width=armWidth() border-top="1.5px solid tree.row"
+        box position="absolute" left=trunkLeft() width=armWidth() border-top="1.5px solid tree.row" -exact-layout-transition=slide
       if isLast
-        box position="absolute" left=trunkLeft() height=clipReach() margin-bottom=clipReach() border-left="1.5px solid tree.row"
-      PressGuard(answer=answer, isText=isText)
-        children
+        box position="absolute" left=trunkLeft() height=clipReach() margin-bottom=clipReach() border-left="1.5px solid tree.row" -exact-layout-transition=slide
+      // Only what is drawn slides: a box around the strokes that moved would carry them off the trunk.
+      column min-width=0 max-width="100%" -exact-layout-transition=slide
+        PressGuard(answer=answer, isText=isText)
+          children
 
 // The connector's end at a reply field `above` under the buttons. A hidden line as tall as the field's first puts the arm
 // at its middle at any text size.
