@@ -96,16 +96,18 @@ component PicturePage
   derive side = max(18, (view.width - 560) / 2)
   derive wordsLeft = isWide ? view.width - column : isSideways ? round(view.width * 0.58) : side
   derive wordsRight = isWide ? 32 : isSideways ? view.safeAreaRight + 18 : side
+  // The large words of a point with no picture stand in the middle of the picture's place.
+  derive leadSide = isWide ? max(64, (view.width - column - 560) / 2) : side
   // The comment's field takes the whole width, unless the words have a column of their own.
   derive isBeside = isSideways and (isWide or not typing)
   derive hasBar = typing and not isWide
   derive said = match points.at(at) { case some(p) => pointWords(p, at), case none => "" }
   view
     column hatch="stage" testId="points" data-label=shown.title position="absolute" top=0 left=0 right=0 z-index=39 height=`${height}px` color-scheme="dark" status-bar-style=(leaving == "" or view.prefersColorScheme == "dark" ? "light-content" : "dark-content") system-bars-hidden=(isBare and leaving == "") status-bar-animation=(leaving == "" ? "fade" : "none") font="-exact-body" line-height="normal" color="#ffffff"
-      picture-deck testId="deck" position="absolute" inset=0 message=onDeck names=lines(points.map(p => p.name)) pictures=lines(points.map(p => pictureNamed(pictures, p.picture).src)) befores=lines(points.map(p => pictureNamed(pictures, p.beforePicture).src)) marks=lines(points.map(p => p.mark)) spots=lines(points.map(p => p.spot)) comments=lines(points.map(p => p.comment != "" ? "true" : "")) okays=lines(points.map(p => p.canOk ? "true" : "")) at=`${at}` side=(shown.isBefore ? "before" : "after") typing=(typing ? "true" : "false") sideways=(isSideways ? "true" : "false") wide=(isWide ? "true" : "false") leaving=leaving row=row
+      picture-deck testId="deck" position="absolute" inset=0 message=onDeck names=lines(points.map(p => p.name)) pictures=lines(points.map(p => pictureNamed(pictures, p.picture).src)) befores=lines(points.map(p => pictureNamed(pictures, p.beforePicture).src)) marks=lines(points.map(p => p.mark)) spots=lines(points.map(p => p.spot)) comments=lines(points.map(p => p.comment != "" ? "true" : "")) okays=lines(points.map(p => p.canOk ? "true" : "")) at=`${at}` side=(shown.isBefore ? "before" : "after") typing=(typing ? "true" : "false") sideways=(isSideways ? "true" : "false") wide=(isWide ? `${column}` : "") leaving=leaving row=row
       view hatch="chrome" testId="chrome" position="absolute" inset=0 pointer-events="none"
         for p, i in points key=p.name
-          PictureWords(point=p, n=(i + 1), pictures=pictures, isBefore=(shown.isBefore and i == at), isLead=isLeading(pictures, p), opened=(i == at ? opened : ""), isOpenFailed=isOpenFailed, left=(isLeading(pictures, p) ? side : wordsLeft), right=(isLeading(pictures, p) ? side : wordsRight), top=(view.safeAreaTop + 72), bottom=dockTall, tall=round((height - view.safeAreaTop - dockTall) * (isSideways ? 0.7 : 0.42)), onFlip=onFlip, onOpen=onOpen)
+          PictureWords(point=p, n=(i + 1), pictures=pictures, isBefore=(shown.isBefore and i == at), isLead=isLeading(pictures, p), opened=(i == at ? opened : ""), isOpenFailed=isOpenFailed, left=(isLeading(pictures, p) ? leadSide : wordsLeft), right=(isLeading(pictures, p) ? (isWide ? column : 0) + leadSide : wordsRight), top=(view.safeAreaTop + 72), bottom=dockTall, tall=round((height - view.safeAreaTop - dockTall) * (isSideways ? 0.7 : 0.42)), onFlip=onFlip, onOpen=onOpen)
         text said role="status" testId="point-said" position="absolute" left=0 top=0 width=1 height=1 overflow="hidden" opacity=0.011 pointer-events="none"
         row testId="top" position="absolute" left=max(14, view.safeAreaLeft) right=max(14, view.safeAreaRight) top=(view.safeAreaTop + 18) height=40 align-items="center" gap=8 pointer-events="none"
           button press=onBack id="points-back" testId="points-back" aria-label="Close" class=Glass width=40 flex-shrink=0 margin-right="auto" padding=0 display="flex" align-items="center" justify-content="center" pointer-events="auto"

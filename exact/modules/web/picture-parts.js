@@ -40,7 +40,7 @@ export const boxOf = ({ offsetLeft, offsetTop, offsetWidth, offsetHeight }) => (
 
 /** Exact hides the list under the open page. It has to show around the picture while the page opens and closes. */
 const shown = document.createElement('style')
-shown.textContent = `[data-page-moves] [data-testid^="screen-"]{visibility:visible!important}
+shown.textContent = `[data-page-moves] [role="tabpanel"]:not([inert])>[data-testid^="screen-"]{visibility:visible!important}
 [data-words-pass] *{pointer-events:none!important}`
 document.head.append(shown)
 

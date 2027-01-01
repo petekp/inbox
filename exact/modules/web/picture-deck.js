@@ -38,7 +38,9 @@ function factsOf(props) {
     showsBefore: props.side === 'before',
     isTyping: props.typing === 'true',
     isSideways: props.sideways === 'true',
-    isWide: props.wide === 'true',
+    isWide: props.wide !== '',
+    /** The width of the words' column beside the picture in a wide window. */
+    column: Number(props.wide),
     /** Empty while the page is open, "sent" when an answer closes it, and "back" when nothing was sent. */
     leaving: props.leaving ?? '',
     row: props.row ?? '',
@@ -304,7 +306,7 @@ export class PictureDeck {
   /** What the words leave of the page, where the whole picture is as large as it can be. */
   #roomFor(i) {
     const { w, h } = this.size
-    const { isSideways, isWide } = this.facts
+    const { isSideways, isWide, column } = this.facts
     const { safe } = this
     const edge = isWide ? 24 : 0
     const gutter = isWide ? GUTTER : 0
@@ -314,7 +316,8 @@ export class PictureDeck {
     const isHere = box && box.h > 1
     if (isSideways) {
       const left = safe.left + gutter
-      const right = isHere ? box.x - (gutter || 20) : w * 0.56
+      const beside = isHere ? box.x - 20 : w * 0.56
+      const right = isWide ? w - column - gutter : beside
       return {
         x: left,
         y: top,
