@@ -12,7 +12,7 @@ import type { Session } from '../../types'
 import { NEXT_FRAME_MS } from '../src/block-glide'
 import type { Block, RowBlock } from '../src/blocks'
 import { GIVE_UP_MS } from '../src/out'
-import { LEAD, fileOf, goTo, pathOf, terminalOf, toAll, writtenPresses } from './agents'
+import { LEAD, fileOf, goTo, pathOf, reread, terminalOf, toAll, writtenPresses } from './agents'
 import { NOW } from './fixtures'
 import { framesOf } from './frames'
 import type { Step } from './frames'
@@ -290,24 +290,38 @@ test('an open the look ran while its host takes no presses shows how it went, th
 
 const LEAVING = {
   pointer: async (panel: Panel) => panel.run([{ type: 'note-pointer', isOnNote: false }]),
-  person: async (panel: Panel) => {
-    sessionFiles.set(pathOf(LEAD), fileOf(LEAD, clock))
-    setExtraTerminals([terminalOf(LEAD)])
-    await goTo(panel, LEAD)
+  person: async (panel: Panel) => goTo(panel, LEAD),
+  'person, who had turned back before All was drawn,': async (panel: Panel) => {
+    const host = panel.panel
+    const cx = host.steps.contextOf(panel.cx as never)
+    const key = found(host.page.key, "the page's session")
+    const back = () => host.movePage(host.nextPages().place, pages => pages.back(cx), cx)
+    back()
+    panel.drawAsked()
+    const all = found(host.steps.page?.memory.pages, 'All')
+    expect([all.top.is, host.page.key]).toEqual(['all', key])
+    host.movePage(all.place, pages => pages.open(key, cx), cx)
+    panel.drawOnce()
+    back()
+    await panel.settle()
   },
 }
 
-for (const who of ['pointer', 'person'] as const)
+for (const [who, leave] of Object.entries(LEAVING))
   test(`a line a pointer on the note kept past its time goes once the ${who} leaves`, async () => {
     const { panel, runTimers } = await openedWithNoHost()
     const { queue } = panel.panel.page
+    sessionFiles.set(pathOf(LEAD), fileOf(LEAD, clock))
+    setExtraTerminals([terminalOf(LEAD)])
+    await reread(panel)
+    panel.paint()
     panel.run([{ type: 'note-pointer', isOnNote: true }])
     later(SETTLED_MS)
     runTimers()
     later(SETTLED_MS)
     runTimers()
     expect(Object.keys(queue.lines)).toHaveLength(1)
-    await LEAVING[who](panel)
+    await leave(panel)
     later(FOLD_QUIET_MS)
     runTimers()
     expect(queue.lines).toEqual({})
