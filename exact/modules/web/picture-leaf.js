@@ -15,8 +15,9 @@ function fitted(file, { w, h }) {
 
 /** One page of the deck: a point's picture, which two fingers zoom, with its pin. */
 export class PictureLeaf {
-  constructor(index, deck) {
+  constructor(index, point, deck) {
     this.index = index
+    this.point = point
     this.deck = deck
     this.view = document.createElement('div')
     this.view.className = 'leaf'
@@ -25,7 +26,8 @@ export class PictureLeaf {
     this.sheet.setAttribute('role', 'img')
     this.pin = new Pin()
     this.view.append(this.sheet, this.pin.view)
-    this.point = null
+    /** The pictures this page has asked for. */
+    this.asked = []
     this.showsBefore = false
     this.room = null
     /** The whole picture's place on the page while it has its own size. */
@@ -63,11 +65,13 @@ export class PictureLeaf {
   }
 
   show(point, showsBefore) {
-    const isOther = point.picture !== this.point?.picture || point.before !== this.point?.before
+    const asked = [point.picture, point.before]
+    const isOther = asked.some((src, i) => src !== this.asked[i])
+    this.asked = asked
     this.point = point
     this.showsBefore = showsBefore
     this.sheet.setAttribute('aria-label', point.name)
-    if (isOther) for (const src of [point.picture, point.before]) this.#load(src)
+    if (isOther) for (const src of asked) this.#load(src)
     this.#showSide()
     const { spot } = point
     this.pin.show(spot && spot.isOnBefore === this.isBeforeShown ? spot : null)

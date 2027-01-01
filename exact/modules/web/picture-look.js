@@ -15,6 +15,8 @@ export const LOOK = `
 .flying{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform,clip-path}
 .flying img{position:absolute;inset:0;width:100%;height:100%}
 .rim{position:absolute;left:0;top:0;box-sizing:border-box;border:1px solid rgb(255 255 255/.13)}
+.head{position:absolute;inset:0 0 auto;height:calc(env(safe-area-inset-top,0px) + 72px);background:linear-gradient(to bottom,rgb(0 0 0/.74),rgb(0 0 0/0));opacity:0;transition:opacity .18s ease-out;pointer-events:none}
+:host([data-typing]) .head{opacity:1}
 .segments{position:absolute;display:flex;height:3px;margin:0;outline:none}
 .segments::before{content:"";position:absolute;inset:-4px 0 -12px}
 .bar{position:relative;flex:1;min-width:1px;border-radius:1.5px;background:rgb(255 255 255/.3);transition:background-color .22s}
@@ -27,7 +29,7 @@ export const LOOK = `
 .arrow:active{background:rgb(78 78 86)}
 .arrow[hidden]{display:none}
 .arrow:focus-visible{opacity:1;outline:2px solid #fff;outline-offset:2px}
-@media (hover:hover) and (pointer:fine){:host(:hover) .arrow{opacity:1}}
+@media (hover:hover) and (pointer:fine){:host(:hover) .arrow:not([data-over]),:host([data-near="-1"]) .arrow[data-step="-1"],:host([data-near="1"]) .arrow[data-step="1"]{opacity:1}}
 @media not all and (hover:hover) and (pointer:fine){.arrow:not(:focus-visible){pointer-events:none}}
 .calm{transition:opacity .18s ease-out}
 :host([data-bare]) .calm{opacity:0!important;pointer-events:none}

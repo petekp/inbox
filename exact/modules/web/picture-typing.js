@@ -35,7 +35,7 @@ export function watchField(deck, signal) {
   globalThis.visualViewport?.addEventListener('resize', () => roomForField(deck), { signal })
 }
 
-/** Moves the page so that the pin's place stays in view above the field, or the whole picture when there is no pin. */
+/** Moves the picture clear of the field. One too tall for the room shrinks, or keeps its size and its pin in view. */
 export function roomForField(deck) {
   const { facts, leaf, size, safe } = deck
   if (!leaf || !safe) return
@@ -52,7 +52,9 @@ export function roomForField(deck) {
     if (!leaf.hasPicture) lift = wordsLift(deck, safe.top + 72, foot)
     else if (leaf.pin.isShown && leaf.pinPlace) {
       const { y } = leaf.pinPlace
-      next = `translate(0px,${Math.min(0, Math.max(top + 44 - y, foot - 40 - y))}px)`
+      const box = leaf.shownBox
+      const clear = leaf.isZoomed ? foot - 40 - y : Math.min(foot - 40 - y, foot - box.y - box.h)
+      next = `translate(0px,${Math.min(0, Math.max(top + 44 - y, clear))}px)`
     } else if (rest && !leaf.isZoomed && rest.y + rest.h > foot) {
       const scale = Math.min(1, Math.max(0.2, (foot - top) / rest.h))
       const x = (size.w / 2 - rest.x - rest.w / 2) * scale

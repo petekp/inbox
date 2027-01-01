@@ -1,4 +1,6 @@
-import { glowOf, groundOf, isBlank, pixelsOf } from './picture-glow.js'
+import { glowOf, groundOf, inkShare, pixelsOf } from './picture-glow.js'
+
+const LEAST_SHARE = 0.25
 
 /** A picture of a question's points, by the place of its file on this device. */
 class PictureFile {
@@ -32,8 +34,8 @@ class PictureFile {
         () => false,
       )
       const pixels = await pixelsOf(image)
-      // A browser draws as much of a cut file as it can read, and nothing at all of one it cannot.
-      this.isBroken = !isWhole && isBlank(pixels)
+      // A browser draws as much of a damaged file as it can read, which can be a few lines at the top.
+      this.isBroken = !isWhole && inkShare(pixels) < LEAST_SHARE
       this.width = image.naturalWidth || 300
       this.height = image.naturalHeight || 150
       this.ground = groundOf(pixels)

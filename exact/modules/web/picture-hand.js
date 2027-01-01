@@ -3,7 +3,6 @@ import { spotText } from './picture-marks.js'
 import { watchWheel } from './picture-wheel.js'
 import { isReduced } from './spring.js'
 
-const TAKES_PINS = true
 const DOUBLE_MS = 280
 const DOUBLE_PX = 48
 const HOLD_MS = 320
@@ -40,11 +39,16 @@ export class PictureHand {
   /** Listens on the part that holds the whole page, which Exact can make after the pictures. */
   attach(stage) {
     if (this.stage === stage || !stage) return
+    const { deck } = this
     this.stage = stage
     stage.style.touchAction = 'none'
     const on = (name, then, options) => stage.addEventListener(name, then, { signal: this.listening.signal, ...options })
     on('pointerdown', event => this.#came(event), { capture: true })
-    on('pointermove', event => this.#moved(event))
+    on('pointermove', event => {
+      this.#neared(event)
+      this.#moved(event)
+    })
+    on('pointerleave', () => deck.element.removeAttribute('data-near'))
     on('pointerup', event => this.#left(event, false))
     on('pointercancel', event => this.#left(event, true))
     on('click', event => this.#clicked(event), { capture: true })
@@ -69,6 +73,15 @@ export class PictureHand {
   get isAnswerTurning() {
     const { deck } = this
     return deck.owed !== null || ((deck.turn.isMoving || this.isCaught) && !deck.isTurnByHand)
+  }
+
+  /** An arrow that has to stand on the picture shows only while the pointer is near its side. */
+  #neared(event) {
+    const { deck } = this
+    const { x, w } = deck.room
+    const along = (this.#at(event).x - x) / w
+    const near = this.isDown || along > 1 ? 0 : along < 0.25 ? -1 : along > 0.75 ? 1 : 0
+    if (Number(deck.element.dataset.near ?? 0) !== near) deck.element.dataset.near = near
   }
 
   // Buttons
@@ -154,7 +167,7 @@ export class PictureHand {
     }
     const isOnPin = deck.leaf?.pin.view.contains(target) === true
     this.start.isOnPin = isOnPin
-    const canPin = TAKES_PINS && deck.phase === 'open' && !words && !deck.facts.isTyping && !this.isCaught
+    const canPin = deck.phase === 'open' && !words && !deck.facts.isTyping && !this.isCaught && deck.owed === null
     if (canPin && (isOnPin || deck.leaf?.holds(at.x, at.y))) this.holdDue = setTimeout(() => this.#pinBegan(at), HOLD_MS)
   }
 
@@ -249,7 +262,9 @@ export class PictureHand {
     const wasCaught = this.isCaught
     this.mode = ''
     this.isCaught = false
-    if (mode === 'wait' && !isCancelled && !wasCaught) this.#tapped(event.timeStamp, at)
+    // A hold that can put no pin is not a tap either.
+    const isHeld = event.timeStamp - this.start.time >= HOLD_MS && !this.start.wasTyping
+    if (mode === 'wait' && !isCancelled && !wasCaught && !isHeld) this.#tapped(event.timeStamp, at)
     if (mode === 'turn') this.#settle(speed.x)
     if (mode === 'pan') this.#panEnded(speed)
     if (mode === 'pin') this.#pinEnded(isCancelled)
@@ -357,7 +372,9 @@ export class PictureHand {
   get isBare() {
     const { facts, leaf } = this.deck
     const isZooming = leaf ? leaf.isZoomed || leaf.isPinched : false
-    return !facts.isTyping && (this.isBareByTap || isZooming)
+    // With no picture, the words are all there is to see.
+    const isHidden = this.isBareByTap && leaf?.isEmpty !== true
+    return !facts.isTyping && (isHidden || isZooming)
   }
 
   unhide() {

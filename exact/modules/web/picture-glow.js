@@ -26,7 +26,8 @@ export async function pixelsOf(image) {
   return drawing.getImageData(0, 0, SIDE, SIDE).data
 }
 
-export const isBlank = pixels => pixels.every((n, i) => i % 4 !== 3 || n === 0)
+/** How much of the picture has any ink, from 0 to 1. */
+export const inkShare = pixels => pixels.filter((n, i) => i % 4 === 3 && n > 0).length / (SIDE * SIDE)
 
 /**
  * A picture that one can see through stands on a light ground, or its dark ink is lost on the page. One with light ink

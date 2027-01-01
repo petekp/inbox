@@ -9,6 +9,9 @@ import { roomForField, watchField } from './picture-typing.js'
 import { isReduced, Spring } from './spring.js'
 
 const GAP = 20
+/** The dark space on each side of the picture in a wide window, where the arrows stand. */
+const GUTTER = 64
+const ARROW_SIZE = 44
 const REACH = 2
 /** Another page's answer to a turn by hand can come this much later. */
 const ECHO_MS = 1500
@@ -50,7 +53,7 @@ export class PictureDeck {
     const root = element.shadowRoot ?? element.attachShadow({ mode: 'open' })
     root.innerHTML = `<style>${LOOK}</style>
 <div class="veil"><canvas class="under" width="64" height="64"></canvas><canvas class="over" width="64" height="64"></canvas><div class="foot"></div><div class="dim"></div></div>
-<div class="track"></div><div class="air"></div>
+<div class="track"></div><div class="air"></div><div class="head"></div>
 <div class="segments calm" role="slider" tabindex="0" aria-label="Point" aria-valuemin="1"></div>
 <button class="arrow calm" data-step="-1" aria-label="Previous point">${ARROW('M10 2 2 10l8 8')}</button>
 <button class="arrow calm" data-step="1" aria-label="Next point">${ARROW('m2 2 8 8-8 8')}</button>
@@ -71,6 +74,8 @@ export class PictureDeck {
     this.here = 0
     this.x = 0
     this.size = { w: 0, h: 0 }
+    /** What the words leave of the page on screen for its picture. */
+    this.room = { x: 0, y: 0, w: 1, h: 1 }
     this.turn = new Spring([0], ([x]) => this.moveTo(x), { stiffness: 210, damping: 28, rest: 0.3 })
     /** The page a hand turned to, until the contract hears of it. */
     this.untold = null
@@ -124,6 +129,7 @@ export class PictureDeck {
     const isFirst = was.points.length === 0
     this.facts = next
     this.element.toggleAttribute('data-wide', next.isSideways)
+    this.element.toggleAttribute('data-typing', next.isTyping && !next.isWide)
     this.segments.show(next.points)
     if (next.points.length === 0) return
     if (isFirst) this.here = next.at
@@ -205,6 +211,7 @@ export class PictureDeck {
     if (this.saidBroken.has(file.name)) return
     this.saidBroken.add(file.name)
     this.say(`broken:${file.name}`)
+    this.hand.showCalm()
   }
 
   // Pages
@@ -226,11 +233,12 @@ export class PictureDeck {
     }
     this.segments.say(points, this.here)
     for (const arrow of this.arrows) arrow.hidden = !this.hasPage(this.here + Number(arrow.dataset.step))
+    this.#seatArrows()
     this.shade()
   }
 
   #make(i) {
-    const leaf = new PictureLeaf(i, this)
+    const leaf = new PictureLeaf(i, this.facts.points[i], this)
     this.leaves.set(i, leaf)
     this.track.append(leaf.view)
     this.#seat(leaf)
@@ -239,6 +247,7 @@ export class PictureDeck {
 
   pictureCame(leaf) {
     this.shade()
+    this.#seatArrows()
     if (leaf.index === this.here && this.phase === 'opening') this.flight.aimAtPage()
   }
 
@@ -275,11 +284,20 @@ export class PictureDeck {
   }
 
   #seatArrows() {
+    if (!this.safe) return
     const room = this.#roomFor(this.here)
+    this.room = room
+    const out = this.facts.isWide ? -GUTTER : 0
+    const beside = (GUTTER - ARROW_SIZE) / 2
+    const left = room.x + out + beside
+    const right = room.x + room.w - out - beside - ARROW_SIZE
+    const art = this.leaf?.rest
     for (const arrow of this.arrows) {
-      const isNext = arrow.dataset.step === '1'
+      const x = arrow.dataset.step === '1' ? right : left
       arrow.style.top = `${room.y + room.h / 2}px`
-      arrow.style.left = `${isNext ? room.x + room.w - 44 - 14 : room.x + 14}px`
+      arrow.style.left = `${x}px`
+      const isOver = art != null && x + ARROW_SIZE > art.x && x < art.x + art.w
+      arrow.toggleAttribute('data-over', isOver)
     }
   }
 
@@ -289,13 +307,14 @@ export class PictureDeck {
     const { isSideways, isWide } = this.facts
     const { safe } = this
     const edge = isWide ? 24 : 0
+    const gutter = isWide ? GUTTER : 0
     const top = safe.top + (isWide ? 30 : 17)
     const words = parts.words.get(i)
     const box = words && boxOf(words)
     const isHere = box && box.h > 1
     if (isSideways) {
-      const left = safe.left + edge
-      const right = isHere ? box.x - 20 - edge / 2 : w * 0.56
+      const left = safe.left + gutter
+      const right = isHere ? box.x - (gutter || 20) : w * 0.56
       return { x: left, y: top, w: Math.max(80, right - left), h: Math.max(80, h - top - Math.max(12, safe.bottom, edge)) }
     }
     const foot = isHere ? box.y - 14 : h - safe.bottom - 190
