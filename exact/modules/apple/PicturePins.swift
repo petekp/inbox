@@ -23,10 +23,7 @@ extension DeckView {
         let place = press.location(in: leaf)
         switch press.state {
         case .began:
-            guard let spot = leaf.spot(at: place) else {
-                press.state = .cancelled
-                return
-            }
+            guard let spot = leaf.spot(at: place) else { return }
             leaf.pin.alpha = 1
             leaf.pin.hold(at: spot)
             leaf.placePin()
@@ -41,8 +38,7 @@ extension DeckView {
             if let spot = leaf.pin.spot { say("pin:\(here):\(spot.text)") }
         case .cancelled, .failed:
             leaf.pin.letGo()
-            leaf.pin.show(leaf.point.spot)
-            leaf.placePin()
+            leaf.showPin()
         default: return
         }
     }

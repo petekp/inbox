@@ -14,6 +14,31 @@ export const isAnswerCurrent = (point: Point, answer: PointAnswer): boolean => i
 /** The point as an answer given to it now quotes it. */
 export const pointAsSeen = ({ text, preview }: Point): PointAnswer['on'] => ({ text, ...(preview ? { preview } : {}) })
 
+/**
+ * What Before shows of `point` because the agent changed it since: what the open comment `field` is about, else what
+ * the person's latest answer was given to. Null while that is the point as it is now.
+ */
+export function outdatedOn(point: Point, answers: PointAnswers, field?: PointAnswer['on']): PointAnswer['on'] | null {
+  if (field && !isSameOn(field, point)) return field
+  const [state] = pointStates([point], answers)
+
+  return state?.answer && !state.isCurrent ? state.answer.on : null
+}
+
+/**
+ * A comment's place `spot`, as the person picked it on the page, with what it is about. `outdated` is as `outdatedOn`
+ * gives it: a place on that picture is saved as one on the comment's own picture, which the agent's earlier one is not.
+ */
+export const pinnedOn = (point: Point, outdated: PointAnswer['on'] | null, spot: PointSpot) =>
+  outdated && spot.isOnBefore ? { on: outdated, spot: { x: spot.x, y: spot.y } } : { on: pointAsSeen(point), spot }
+
+/** Where the page shows the place `spot` that a comment on `on` is about, or null when no side has that picture now. */
+export function shownSpot(point: Point, { on, spot }: Pick<PointAnswer, 'on' | 'spot'>): PointSpot | null {
+  if (!spot || isSameOn(on, point)) return spot ?? null
+
+  return spot.isOnBefore ? null : { ...spot, isOnBefore: true }
+}
+
 /** Where `spot` is, for the agent, such as "78% from the left and 70% from the top of its picture". */
 export function spotWords({ x, y, isOnBefore }: PointSpot): string {
   const percent = (share: number) => `${Math.round(share * 100)}%`

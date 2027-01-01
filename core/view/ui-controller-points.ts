@@ -1,10 +1,12 @@
-import type { Draft, DraftPointAnswer, Item, Point, PointsPageUi } from '../../types'
+import type { Draft, DraftPointAnswer, Item, Point, PointSpot, PointsPageUi } from '../../types'
 import { sameText } from '../domain/ask-words'
 import {
   answerKey,
   givenAnswers,
   isAnswerCurrent,
   isSameAnswer,
+  outdatedOn,
+  pinnedOn,
   pointAsSeen,
   pointStates,
   withoutBlanks,
@@ -90,18 +92,18 @@ function typedOver(was: DraftPointAnswer | undefined, text: string, { on, spot }
 }
 
 /** `page` with the comment on `point` about the place `spot` of its picture: the one being typed, and the one given. */
-function movedTo(page: Answering, point: Point, spot: Field['spot']): Answering {
+function movedTo(page: Answering, point: Point, spot: PointSpot): Answering {
   const { answers, field } = page
   const key = answerKey(answers, point.name) ?? point.name
   const given = answers[key] ?? point.answer
   const isTyped = field !== null && sameText(field.name, point.name)
-  const isComment = given !== undefined && given.comment !== null
-  const { on, comment = null } = given ?? {}
+  const comment = given?.comment ?? null
+  const pinned = pinnedOn(point, outdatedOn(point, givenAnswers(answers), isTyped ? field.on : undefined), spot)
 
   return {
     ...page,
-    field: isTyped ? { ...field, ...(spot ? { spot } : {}) } : field,
-    answers: isComment && on && spot ? { ...answers, [key]: { ...answers[key], comment, on, spot } } : answers,
+    field: isTyped ? { ...field, ...pinned } : field,
+    answers: comment === null ? answers : { ...answers, [key]: { ...answers[key], comment, ...pinned } },
   }
 }
 
@@ -150,10 +152,12 @@ function pointsAfter(
       const point = pointCalled(e.name)
       const key = answerKey(shown.answers, e.name)
       const given = key === undefined ? undefined : shown.answers[key]
-      const on = point ? pointAsSeen(point) : given?.on
       const had = given ?? point?.answer
-      const isPlaceKept = !point || !had || isAnswerCurrent(point, had)
-      const spot = e.spot ?? (isPlaceKept ? had?.spot : undefined)
+      // Before shows the pin of a comment on the point as it was, so the words typed there stay with that picture.
+      const isPinInView = had?.spot !== undefined && !had.spot.isOnBefore && page.isBefore
+      const isKept = had !== undefined && (!point || isAnswerCurrent(point, had) || isPinInView)
+      const on = isKept ? had.on : point && pointAsSeen(point)
+      const spot = isKept ? had.spot : undefined
       const field = on ? { name: point?.name ?? e.name, on, ...(spot ? { spot } : {}) } : null
       const opened = { ...shown, isBefore: page.isBefore, field }
 

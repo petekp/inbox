@@ -47,7 +47,7 @@ final class DeckView: UIView, UIScrollViewDelegate {
     var owed: Int?
     var dueTurn: DispatchWorkItem?
     var touchedAt: TimeInterval = 0
-    /// A touch that began before this ends a double tap that has already done its work.
+    /// A touch that began before this is no tap: it ends a double tap that has done its work, or was held too long for one.
     var deafUntil: TimeInterval = 0
     var lastPress: (button: UIView, time: TimeInterval)?
     var okTicked: Int?

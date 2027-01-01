@@ -108,7 +108,11 @@ extension DeckView: UIGestureRecognizerDelegate {
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         if recognizer === edgeDrag { return phase != .gone && !facts.isTyping }
-        if recognizer === holdPress { return phase == .open && !facts.isTyping && !pager.isDragging }
+        if recognizer === holdPress {
+            let canPin = canPin
+            if !canPin, !facts.isTyping { deafUntil = CACurrentMediaTime() }
+            return canPin
+        }
         guard recognizer === closeDrag else { return true }
         let speed = closeDrag.velocity(in: self)
         let isDown = speed.y > 0 && speed.y > abs(speed.x) * 1.2
@@ -124,6 +128,13 @@ extension DeckView: UIGestureRecognizerDelegate {
             words.convert(words.bounds, to: calm).contains(place) && ([words as? UIScrollView].compactMap { $0 } + words.descendants(of: UIScrollView.self)).contains { $0.contentOffset.y > 0.5 }
         } ?? false
         return !isInScrolledWords
+    }
+
+    /// Whether a hold may put a pin: the page rests, no turn is due, and the finger is on the picture.
+    private var canPin: Bool {
+        let isTurning = owed != nil || turnClock.isRunning || isCaught || pager.isDragging || pager.isDecelerating
+        guard phase == .open, !facts.isTyping, !isTurning, let leaf else { return false }
+        return leaf.spot(at: holdPress.location(in: leaf)) != nil
     }
 
     // MARK: Turning
@@ -297,7 +308,7 @@ extension DeckView: UIGestureRecognizerDelegate {
         UIView.animate(withDuration: isBare ? (isTap ? 0.26 : 0.12) : 0.18, delay: 0, options: [isBare && isTap ? .curveEaseIn : .curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
             self.calm.alpha = isBare ? 0 : 1
             self.veil.setBare(isBare)
-            self.head.alpha = self.facts.isTyping && self.leaf?.isZoomed == true ? 1 : 0
+            self.head.alpha = self.facts.isTyping && self.leaf?.hasPicture == true ? 1 : 0
             self.leaf?.pin.alpha = pinAlpha
         }
     }
