@@ -1,5 +1,7 @@
 # Home: contracts, edge cases, and host parity
 
+Status: proposed (companion to `home.md`; awaiting `t24p` sign-off)
+
 Companion to [home.md](home.md). Defines the invariants `core/` must enforce before any renderer implements Home, covering zero duplication, press safety, nested routing, freshness, per-host limits, schema `40+` compatibility, and the shared replay QA trace.
 
 ## 1. Artifact, reason, and presentation disposition
