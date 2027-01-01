@@ -11,6 +11,7 @@ import { SessionLeftError, type HostBinding, type SessionBinding } from './bindi
 import type { Terminal } from './core'
 import { desktopBinding, desktopDirectory, desktopKeyOf, desktopSource, type NeverRead } from './desktop'
 import { emptyFederatedSummary } from './empty-summary'
+import { lateReads } from './late-reads'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { macName } from './mac-name'
 import { onePerSession } from './one-per-session'
@@ -93,6 +94,19 @@ const readParts = (
   ...{ openDialog: openDialog ?? null, canFocus: false, remoteActions: envelope.remoteActions ?? [] },
 })
 
+/** A session as its page shows it, and how far its computer's clock was ahead of this one at the read. */
+type OwnPage = { current: CurrentView; aheadBy: number }
+
+async function readOwnPage(binding: HostBinding): Promise<OwnPage> {
+  const current = await currentView(0, binding, false, '', undefined, false)
+  if (!current) throw new Error('The Inbox is unavailable.')
+
+  return { current, aheadBy: current.snapshot.serverNow - Date.now() }
+}
+
+const elsewhere = lateReads<OwnPage>()
+const codexLists = lateReads<Awaited<ReturnType<typeof desktopDirectory>>>()
+
 /** The sessions to read. `herdrEntries` lists the Herdr ones in the order the helper first found them. */
 export type ListedSessions = {
   herdrEntries: ReadonlyMap<string, HerdrCatalogEntry>
@@ -124,9 +138,8 @@ export async function readSessions(opts: ListedSessions, now: number) {
   const ownPoints = new Map<SessionKey, OwnPoints['session']>()
   /** Leaves out a session whose clock is unknown, since nothing then says how long ago a row of it settled. */
   const settledSources = new Map<SessionKey, SettledSource>()
-  const keepOwn = (key: SessionKey, current: CurrentView) => {
-    const { view, viewAt, snapshot, isClockKnown } = current
-    const aheadBy = snapshot.serverNow - Date.now()
+  const keepOwn = (key: SessionKey, { current, aheadBy }: OwnPage) => {
+    const { view, viewAt, isClockKnown } = current
     if (isClockKnown) settledSources.set(key, { hasSettled: settledRowsOf(view).length > 0, viewAt, aheadBy })
     ownRows.set(key, ownRowsOf(current))
     const [points] = current.snapshot.points.sessions
@@ -168,6 +181,11 @@ export async function readSessions(opts: ListedSessions, now: number) {
     addUnreadSource({ provider: 'herdr', ...source }, 'Herdr has not answered yet.')
 
   const localSummaries: SessionSummary[] = []
+  const readElsewhere = new Set<string>()
+  const readOnItsOwn = (id: string, binding: HostBinding): Promise<OwnPage> => {
+    readElsewhere.add(id)
+    return elsewhere.read(id, () => readOwnPage(binding))
+  }
   await Promise.all([
     ...herdrEntries.map(async ([catalogId, catalogRecord]) => {
       const { binding, entry, unreadable, unavailable, missing, hasInbox } = catalogRecord
@@ -237,10 +255,10 @@ export async function readSessions(opts: ListedSessions, now: number) {
         return addDegradedSession('read-failed', entry.reason || 'session is unavailable')
 
       try {
-        const current = await currentView(0, binding, false, '', undefined, false)
-        if (!current) throw new Error('The Inbox is unavailable.')
+        const own = await (binding.machine ? readOnItsOwn(catalogId, binding) : readOwnPage(binding))
+        const { current } = own
         expectedDigests.set(sessionKey, current.versions)
-        keepOwn(sessionKey, current)
+        keepOwn(sessionKey, own)
         if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
         const isReadOnly =
           process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
@@ -258,7 +276,8 @@ export async function readSessions(opts: ListedSessions, now: number) {
         await addDegradedSession('read-failed', 'could not read session')
       }
     }),
-    desktopDirectory()
+    codexLists
+      .read('codex', desktopDirectory)
       .then(async desktop => {
         for (const { host, called } of desktop.neverRead)
           addUnreadSource({ provider: 'codex-desktop', host, called }, 'The Codex app has not answered yet.')
@@ -295,10 +314,10 @@ export async function readSessions(opts: ListedSessions, now: number) {
               return
             }
             try {
-              const current = await currentView(0, binding, false, '', undefined, false)
-              if (!current) throw new Error('The desktop Inbox is unavailable.')
+              const own = await readOnItsOwn(entry.id, binding)
+              const { current } = own
               expectedDigests.set(sessionKey, current.versions)
-              keepOwn(sessionKey, current)
+              keepOwn(sessionKey, own)
               if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
               if (!current.canPublish) readOnlyKeys.add(sessionKey)
               summaries.push(sessionSummaryOf({ ...described, ...readParts(current, now), view: current.view }))
@@ -325,6 +344,8 @@ export async function readSessions(opts: ListedSessions, now: number) {
         addUnreadSource({ provider: 'local', host: 'local', called: `the sessions saved on ${mac}` }, why)
       }),
   ])
+
+  elsewhere.keepOnly(readElsewhere)
 
   for (const s of localSummaries) {
     if (knownSessionIds.has(s.sessionId)) continue
