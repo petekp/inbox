@@ -24,6 +24,7 @@ import {
   terminalOf,
   toAll,
   visitAllAgain,
+  waitForLock,
   writeAsks,
   type Agent,
   type Panel,
@@ -364,7 +365,7 @@ test('a second a on a question that changed under the first sends nothing until 
   const panel = await onAll()
   const id = idOf(WORKER, 'd12')
   panel.click(found(panel.paint(), `row ${id}`))
-  later(PRESS_GUARD_MS + 1)
+  waitForLock(panel, later)
   await changeItems(panel, WORKER, items =>
     items.map(i => (i.id === 'd12' ? { ...i, ask: 'Asked anew', options: ['Red', 'Green'] } : i)),
   )

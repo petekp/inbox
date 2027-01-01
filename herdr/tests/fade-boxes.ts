@@ -21,6 +21,7 @@ const FADE_PREFIXES = [
   'card ',
   'bright ',
   'lead words ',
+  'lit ',
 ]
 const FADE_ID = new RegExp(`^(?:${FADE_PREFIXES.join('|')})`)
 const TIMED_BUTTON_ID = /^button .* undo$/

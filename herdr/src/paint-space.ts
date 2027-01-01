@@ -8,9 +8,9 @@ import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { padOf, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
-import type { ListPart } from './near-view'
+import { wholeParts, type ListPart } from './near-view'
 import type { PageRow, PageWork } from './paint-page'
-import { rowMark } from './paint-row-mark'
+import { arrivalMark, rowMark } from './paint-row-mark'
 import { isCopyId, titleId } from './heights'
 import { contentBoxHeight, contentBoxId, fitHeight, kindSizeOf, titleHeightOf } from './box-heights'
 import { isTitleOpen, workOutTitle } from './title-cut'
@@ -304,7 +304,7 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
 
   let last: ReadonlyMap<number, PageRow> = new Map()
   const pick = function* (unseen: UnseenSpace, isStale: (id: string) => boolean): PageWork<PageRow[]> {
-    const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
+    const { parts, arrival } = p.partsOf?.(items) ?? { parts: wholeParts(items), arrival: null }
     unseen.drew(items, parts)
     p.heights.leaveOut(parts.flatMap(leftOutBy))
     const blockRows = new Map<number, PageRow>()
@@ -316,7 +316,8 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
       const row = kept ?? { key: keyOf(part), draw: drawOf(part), blockId: block?.id, endsAt: timeEndsAt(block) }
       if (part.is === 'block') blockRows.set(part.index, row)
       const item = part.is === 'block' ? items[part.index] : undefined
-      if (item && item.block.id === p.selected) rows.push(rowMark(item, p.listRoom))
+      if (item && item.block.id === p.selected)
+        rows.push(arrival ? arrivalMark(item, arrival) : rowMark(item, p.listRoom))
       rows.push(row)
     }
     last = blockRows

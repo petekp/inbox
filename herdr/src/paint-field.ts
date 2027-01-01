@@ -15,6 +15,7 @@ import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
 import { fieldGuardEl } from './paint-guard'
 import type { PaneSteps } from './paint-steps'
+import { isSendLockedOn } from './row-lock'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 
@@ -57,14 +58,12 @@ export function typeAhead(of: Drafted, { keystroke, key_char }: TypedKey, cx: Pa
 type FieldOf = Drafted & {
   hint: string | undefined
   onEdit: () => void
-  /** Runs after each Return that submits the field. */
-  onSubmit: () => void
   steps: PaneSteps
 }
 
 /** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
 export function openField(
-  { hint, onEdit, onSubmit, steps, ...of }: FieldOf,
+  { hint, onEdit, steps, ...of }: FieldOf,
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
@@ -95,10 +94,10 @@ export function openField(
       state.set_value(before)
       edited(text, cx)
     }
-    if (!field.isShown || steps.isBehind(rowId)) return
+    const isLocked = isSendLockedOn(steps.onScreen?.memory.lock ?? null, rowId, Date.now())
+    if (!field.isShown || steps.isBehind(rowId) || isLocked) return
     if (list) list.sendDraft(rowId, cx)
     else page.apply(buttonEvents({ is: 'send', rowId }, page.ui, 'key'), cx)
-    onSubmit()
   })
   state.on('focus', () => {
     field.hasKeys = true

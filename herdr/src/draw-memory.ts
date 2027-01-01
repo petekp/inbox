@@ -11,6 +11,7 @@ import { NearView } from './near-view'
 import type { DrawnOn } from './page-rows'
 import type { PanePages } from './pane-pages'
 import type { LeavingPage } from './paint-slide'
+import type { RowLock } from './row-lock'
 import { FIRST_PAGE, type Slide } from './slide'
 import { UnseenSpace } from './unseen-space'
 import { TabCounts } from './tab-counts'
@@ -58,6 +59,8 @@ export type DrawMemory = {
   insets: InsetWraps
   near: NearView
   unseen: UnseenSpace
+  /** The open row's buttons that wait, and until when. */
+  lock: RowLock | null
   /** The pages on the pane: the one on top and, during a slide, each one still leaving. */
   slide: Slide<LeavingPage>
 }
@@ -86,6 +89,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   insets: new InsetWraps(),
   near: new NearView(),
   unseen: new UnseenSpace(),
+  lock: null,
   slide: FIRST_PAGE,
 })
 

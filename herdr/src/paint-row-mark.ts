@@ -1,7 +1,10 @@
 import { div } from 'gpui-kit'
+import { HEIGHT_SPRING } from '../../core/view/springs'
+import { isSliding, type Arrival } from './arrival'
 import type { ListItem } from './near-view'
 import type { PageRow } from './paint-page'
 import { EDGE, END_SPACE } from './paint-theme'
+import { AT_ONCE_SPRING } from './unseen-space'
 
 const MARK = 'selected row mark'
 
@@ -30,6 +33,36 @@ export function rowMark({ block, above, height = 0, isSettled }: ListItem, room:
       div()
         .id(MARK)
         .flex_none()
+        .relative()
+        .top(0)
+        .spring('top', AT_ONCE_SPRING)
+        .mt(top)
+        .h(tall)
+        .mb(-top - tall),
+  }
+}
+
+/**
+ * The mark of a row on its way to its place (`Arrival`). It is as tall as the window, so scrolling to it puts the row as
+ * far down the window as it is down the mark. The mark slides, and the list with it, while the row's own place holds. A
+ * spring starts at the first place it is given, so a mark that does not slide keeps its spring at 0 for the next slide.
+ */
+export function arrivalMark({ above }: ListItem, arrival: Arrival): RowMark {
+  const { from, to, height } = arrival
+  const slide = to !== null && isSliding(arrival) ? from - to : 0
+  const top = above - (slide === 0 ? (to ?? from) : from)
+  const tall = Math.max(0, Math.floor(height) - ROUNDING)
+
+  return {
+    key: MARK,
+    isMeasured: to !== null,
+    draw: () =>
+      div()
+        .id(MARK)
+        .flex_none()
+        .relative()
+        .top(slide)
+        .spring('top', slide === 0 ? AT_ONCE_SPRING : HEIGHT_SPRING)
         .mt(top)
         .h(tall)
         .mb(-top - tall),

@@ -47,7 +47,9 @@ import type { Sizes } from './heights'
 import type { ListItem, ListPart } from './near-view'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
+import type { Arrival } from './arrival'
 import type { BoxAims } from './box-aims'
+import type { OpenPanel } from './button-places'
 import type { WrapsAt } from './inset-wraps'
 import type { HeldFades } from './held-fades'
 import type { UnseenSpace } from './unseen-space'
@@ -304,7 +306,7 @@ export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, ST
  * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, and a
  * session group's heading cuts its name to keep its buttons on its line.
  */
-const NARROW_PANE = 280
+export const NARROW_PANE = 280
 
 /** A button's and a tab's height, and the corner of a box such as a banner or the goal's input. */
 export const BUTTON_H = 7 * SPACE_UNIT
@@ -333,6 +335,16 @@ export type Paint = {
   press: (b: Button, cx: Context, isAll?: boolean) => void
   /** Whether `e` acts. `turns` is the row or fold it opens or shuts in place, or null for any other press. */
   takesClick: (e: ClickEvent, turns: string | null) => boolean
+  /** Whether `button` waits for the open row's lock (`rowLockOf`). */
+  isLocked: (button: Button) => boolean
+  /** Takes the height of the part of a row's panel named `key`. */
+  partSize: (key: string) => (size: { height: number }) => void
+  /** Notes what the panel of the open row draws. */
+  notePanel: (row: OpenPanel) => void
+  /** Notes that the pointer went down on `button`. */
+  pressBegins: (button: Button) => void
+  /** Whether a click on `button` acts: one `takesClick` takes that neither began nor ended while the button was locked. */
+  takesPress: (e: ClickEvent, button: Button) => boolean
   /** Gives the keys where a click on the list does: to an open field, else to the look. */
   takeKeys: (cx: Context) => void
   /** Opens row `id`, or folds it when it is open. With `isAll`, every row of the tab goes the way `isOpen` says it would. */
@@ -411,34 +423,7 @@ export type Paint = {
   /** The block the page shows as selected, which `rowMark` marks, or null. */
   selected: string | null
   /** The parts of the list this draw shows, or null for every block. */
-  partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
+  partsOf: ((items: readonly ListItem[]) => { parts: ListPart[]; arrival: Arrival | null }) | null
   /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */
   wasLeftOut: (id: string) => boolean
 }
-
-/**
- * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app
- * reported them, which its zoom has already scaled.
- */
-export const paneFit = (reported: { paneWidth: number; listHeight: number | null }, zoom: number) => {
-  const width = reported.paneWidth / zoom
-
-  return {
-    isNarrow: width < NARROW_PANE,
-    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-    rowTextRoom: Math.max(0, width - MARK_W - 2 * EDGE),
-    edge: EDGE,
-    step: statusStep(width),
-    tabRowRoom: Math.max(0, width - 2 * FILL_INSET),
-  }
-}
-
-/** A size callback that keeps what `read` takes from a box's size as `view[key]`, and draws again when that changed. */
-export const onSize =
-  <V, K extends keyof V>(view: V, key: K, read: (size: { width: number; height: number }) => V[K]) =>
-  (size: { width: number; height: number }, cx: { notify(): void }) => {
-    const value = read(size)
-    if (value === view[key]) return
-    view[key] = value
-    cx.notify()
-  }

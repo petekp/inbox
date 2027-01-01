@@ -171,6 +171,15 @@ export function closeHelp(panel: Panel) {
   return page
 }
 
+/** Draws until the open row's buttons take presses. `pass` moves the clock on. */
+export function waitForLock(panel: Panel, pass: (ms: number) => void): void {
+  paintPage(panel)
+  while (Date.now() < (panel.panel.drawn.lock?.until ?? 0)) {
+    pass(PRESS_GUARD_MS)
+    paintPage(panel)
+  }
+}
+
 const isDrawn = (panel: Panel, id: string) => allOf(paintPage(panel)).some(n => n.id === id)
 
 function showOnAll(panel: Panel, row: string) {
@@ -188,6 +197,7 @@ export function buttonOf(panel: Panel, row: string, label: string): Painted {
   const target = found(paintPage(panel), row)
   if (!allOf(target).some(n => n.label === label)) panel.click(target)
   later(PRESS_GUARD_MS + 1)
+  waitForLock(panel, later)
   const button = allOf(found(paintPage(panel), row)).find(n => n.label === label)
   if (button === undefined) throw new Error(`${label} is not drawn on ${row}`)
   return button

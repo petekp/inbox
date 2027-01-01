@@ -11,7 +11,9 @@ const WIDTH = 300
 
 export class ListWindow {
   private readonly springs = new Springs()
+  private readonly slides = new Springs('top')
   private readonly reports = new SizeReports()
+  private placed = new Map<Painted, { top: number; height: number }>()
 
   constructor(
     private readonly panel: Panel,
@@ -64,12 +66,20 @@ export class ListWindow {
     const root = panel.drawAsked()
     const list = found(activePage(root), 'inbox-list')
     this.springs.declare(list)
+    this.slides.declare(list)
     const shown = this.springs.shown()
+    const slid = this.slides.shown()
     const { placed, sized, floating } = layout(list, id => shown.get(id), parseFloat(LINE), WIDTH)
+    this.placed = placed
     const { scroll } = list
     if (!scroll) throw new Error('the list tracks no scroll position')
     scroll.viewport = height
-    scroll.settle(list.kids.map(kid => placed.get(kid) ?? { top: 0, height: 0 }))
+    scroll.settle(
+      list.kids.map(kid => {
+        const { top, height: tall } = placed.get(kid) ?? { top: 0, height: 0 }
+        return { top: top + (slid.get(kid.id ?? '') ?? 0), height: tall }
+      }),
+    )
     const selected = panel.panel.blocks.find(b => 'isSelected' in b && b.isSelected)
     const row = selected && allOf(list).find(n => n.id === `fit ${selected.id}`)
     const box = row && placed.get(row)
@@ -79,6 +89,7 @@ export class ListWindow {
     }))
     this.reports.report(sizes, allOf(root), panel.cx)
     this.springs.step(FRAME_MS)
+    this.slides.step(FRAME_MS)
     panel.panel.steps.startHanded(panel.panel.steps.contextOf(panel.cx as never))
     await panel.settle()
 
@@ -89,6 +100,26 @@ export class ListWindow {
     const shown = []
     for (let at = 0; at < count; at += 1) shown.push(await this.frame(at % stepsEvery === 0))
     return shown
+  }
+
+  placeOf(is: (node: Painted) => boolean) {
+    const [, box] = [...this.placed].find(([node]) => is(node)) ?? []
+    if (!box) throw new Error('the list draws no such element')
+    return { top: box.top - this.scroll.y, height: box.height }
+  }
+
+  isButtonShown(rowId: string | undefined, label: string) {
+    const row = [...this.placed.keys()].find(node => node.id === `row ${rowId}`)
+    const button = row && allOf(row).find(node => node.label === label)
+    const { top, height } = this.placeOf(node => node === button)
+    return top > EDGE - 1 && top + height < this.height - END_SPACE + 1
+  }
+
+  isKeyShown(key: string) {
+    const row = this.panel.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
+    const button = row?.kind === 'row' ? row.buttons.find(b => b.hotkey === key) : undefined
+    if (!button) throw new Error(`the selected row has no button for ${key}`)
+    return this.isButtonShown(row?.id, button.unmarkedLabel ?? button.label)
   }
 
   isWhole({ top, height }: { top: number; height: number }) {
