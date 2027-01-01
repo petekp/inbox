@@ -1,7 +1,50 @@
-use ClampedInlineText from "./inline-text.contract"
-use rowExit from "./motion.contract"
-use InlineSpan from "./model.contract"
+use ClampedInlineText, InlineText from "./inline-text.contract"
+use keptLineChange, rowExit from "./motion.contract"
+use InlineSpan, Row from "./model.contract"
 use TitleText from "./title-text.contract"
+
+// Whether the line under the row's open title ends with where the row came from.
+fn hasEndingOn(row: Row): bool = row.fromName != "" or row.fromOrigin != ""
+
+// The text over the room a line under an open title takes: every line of `line`, or one where the line has an ending.
+component OpenLineRoom
+  props
+    line: InlineSpan[]
+    hasEnding: bool
+  view
+    if hasEnding
+      text "·"
+    else
+      ClampedInlineText(parts=line, maxLines=0, bold=false)
+
+// `length` where the line is at least `needs` wide (`FromLineRoom`), and nothing where it is narrower.
+fn whereFits(needs: number, length: string): string = `clamp(0px, calc((100% - ${needs}px) * 1000), ${length})`
+
+// Takes the dot before the agent and machine off a line too narrow for the part that the dot follows.
+fn dotOffset(needs: number): string = `clamp(-19px, calc((100% - ${needs}px) * 1000), 0px)`
+
+// A part too short to cut gives up so small a share that it rounds to nothing.
+fn cutShare(least: number): number = least > 0 ? 1000000 : 1
+
+// The line under an open title, ending with where the row came from: the session's name, then its agent and machine.
+// `FromLineRoom` says how they share a narrow line.
+component FromLine
+  props
+    line: InlineSpan[]
+    row: Row
+    isEndingSeen: bool
+    onSelection: action
+  view
+    row min-width=0 overflow="hidden"
+      if line.length > 0
+        column flex-shrink=cutShare(row.leadLeast) min-width=whereFits(row.firstNeeds, `${row.leadLeast}px`) max-width=whereFits(row.firstNeeds, "100%") overflow="hidden"
+          text selectionchange=onSelection("holdsUp") white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+            InlineText(parts=line)
+      if row.fromName != ""
+        column flex-shrink=cutShare(row.nameLeast) min-width=whereFits(row.nameNeeds, `${row.nameLeast}px`) max-width=whereFits(row.nameNeeds, "100%") overflow="hidden" opacity=(isEndingSeen ? 1 : 0)
+          text row.fromName selectionchange=onSelection("fromName") white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+      if row.fromOrigin != ""
+        text row.fromOrigin selectionchange=onSelection("fromOrigin") flex-shrink=0 margin-left=(line.length > 0 or row.fromName != "" ? dotOffset(row.firstNeeds) : "0px") max-width="100%" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" opacity=(isEndingSeen ? 1 : 0)
 
 // The one-line text under a closed row's title. It is drawn over the space it takes, under a copy of the closed title that
 // stays while the row moves, so a line that fades out keeps its place when the title changes height. `OpenLine` does the
@@ -15,7 +58,7 @@ component ClosedLine
     isMoving: bool
     inset: number
     entry: string
-    reduced: bool
+    exit: string
   view
     if not isOpen and line.length > 0
       column opacity=0 inert=true aria-hidden=true
@@ -26,38 +69,64 @@ component ClosedLine
           ClampedInlineText(parts=title, maxLines=2, bold=false)
         column position="relative"
           if not isOpen and line.length > 0
-            column color=color animation=entry -exact-exit-animation=rowExit(reduced)
+            column color=color animation=entry -exact-exit-animation=exit
               ClampedInlineText(parts=line, maxLines=1, bold=false)
+
+// The closed line with the cut its open form takes. It stands in for the closed line of a row that opens, and fades out as
+// that would, so that no "…" is drawn over words that fade.
+component LeavingLine
+  props
+    title: InlineSpan[]
+    row: Row
+    inset: number
+    reduced: bool
+    onSelection: action
+  view
+    column position="absolute" top=0 right=0 left=0 inert=true aria-hidden=true color="ink.muted" animation=rowExit(reduced)
+      column opacity=0 margin-right=inset
+        ClampedInlineText(parts=title, maxLines=2, bold=false)
+      FromLine(line=row.holdsUpParts, row=row, isEndingSeen=false, onSelection=onSelection)
 
 component OpenLine
   props
     title: InlineSpan[]
     line: InlineSpan[]
+    row: Row
     isOpen: bool
     isMoving: bool
     inset: number
     entry: string
     reduced: bool
     onSelection: action
+  derive hasEnding = hasEndingOn(row)
+  derive hasLine = isOpen and (line.length > 0 or hasEnding)
   view
-    if isOpen and line.length > 0
+    if hasLine
       column opacity=0 inert=true aria-hidden=true
-        ClampedInlineText(parts=line, maxLines=0, bold=false)
-    if isMoving or (isOpen and line.length > 0)
+        OpenLineRoom(line=line, hasEnding=hasEnding)
+    if isMoving or hasLine
       column position="absolute" top=0 right=0 left=0
         column opacity=0 inert=true aria-hidden=true margin-right=inset
           ClampedInlineText(parts=title, maxLines=0, bold=true)
         column position="relative"
-          if isOpen and line.length > 0
-            column animation=entry -exact-exit-animation=rowExit(reduced)
-              TitleText(parts=line, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
+          if hasLine
+            column color="ink.supporting" animation=entry -exact-exit-animation=rowExit(reduced)
+              if hasEnding
+                FromLine(line=line, row=row, isEndingSeen=true, onSelection=onSelection)
+              else
+                TitleText(parts=line, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
 
 // The line under a title, kept in its closed color while the row opens or closes, under the two copies that fade. It shows
 // only when both forms of the row draw it in the same place: the title is as tall in both, and the line fits on one line.
+// A line cut for its ending takes its whole words back in one draw, once the ending of a closing row has faded.
 component KeptLine
   props
     title: InlineSpan[]
     line: InlineSpan[]
+    row: Row
+    isClosing: bool
+    onSelection: action
+  derive hasEnding = hasEndingOn(row)
   view
     column position="absolute" top=0 right=0 left=0 inert=true aria-hidden=true
       column opacity=0
@@ -74,6 +143,13 @@ component KeptLine
               ClampedInlineText(parts=title, maxLines=0, bold=true)
             column position="relative"
               column opacity=0
-                ClampedInlineText(parts=line, maxLines=0, bold=false)
+                OpenLineRoom(line=line, hasEnding=hasEnding)
               column position="absolute" right=0 bottom=0 left=0 color="ink.muted"
-                ClampedInlineText(parts=line, maxLines=1, bold=false)
+                if hasEnding
+                  column animation=keptLineChange(isClosing, false)
+                    FromLine(line=line, row=row, isEndingSeen=false, onSelection=onSelection)
+                  if isClosing
+                    column position="absolute" top=0 right=0 left=0 animation=keptLineChange(isClosing, true)
+                      ClampedInlineText(parts=line, maxLines=1, bold=false)
+                else
+                  ClampedInlineText(parts=line, maxLines=1, bold=false)

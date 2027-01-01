@@ -1,4 +1,4 @@
-use Inbox, ProjectLine, Row, StatusAction from "./model.contract"
+use Inbox, InlineSpan, ProjectLine, Row, StatusAction from "./model.contract"
 use PictureHere, pointsSendingOn, RowPoints from "./points-model.contract"
 use PressGuard from "./press-guard.contract"
 use ProjectIcon from "./project-icon.contract"
@@ -7,6 +7,7 @@ use RowActions from "./row-actions.contract"
 use RowFill from "./row-fill.contract"
 use RowPanel from "./row-panel.contract"
 use RowTitle from "./row-title.contract"
+use FromLine from "./title-line.contract"
 use emptyTitle from "./empty-tab.contract"
 use partStep, projectIcon, projectPad, projectText, rowEntry, rowExit, rowLayout, rowLeave, rowPanelEntry, rowSettledEntry, textPillInset, undoGap, undoRoom, resultWords from "./motion.contract"
 
@@ -20,6 +21,8 @@ fn listedTitle(p: ProjectLine): string = `${p.id} ${p.words.map(s => s.text).joi
 
 // A press on a project opens what waits in it, or the terminal's session where only that can answer.
 fn projectPress(p: ProjectLine): StatusAction[] = p.rows.length > 0 ? p.rows.filter(r => r.state != "settled").map(r => listPress("toggle-listed", r.id)) : p.opens == "" ? [] : [listPress("select-session", p.opens)]
+
+fn nameSpans(name: string): InlineSpan[] = [InlineSpan(id="name", text=name, href="", bold=false, italic=false, code=false, strike=false)]
 
 // A row with its reply field open has no Not now, which would close it over unsent words.
 fn panelOf(r: Row, replyRow: string): Row = replyRow == r.id ? Row(r, shownActions=r.shownActions.filter(a => a.command != "not-now"), allActions=r.allActions.filter(a => a.command != "not-now")) : r
@@ -115,7 +118,8 @@ component ListedProject
             // This box holds a leaving name in place when the question above it goes.
             column position="relative" -exact-layout-transition=(isOpen ? "none" : rowLayout(reduced, holds))
               for r in p.rows.filter(row => isOpen) key=r.id
-                text p.name color="ink.muted" animation=rowPanelEntry(reduced, isOpening, waits) -exact-exit-animation=rowExit(reduced)
+                column color="ink.muted" animation=rowPanelEntry(reduced, isOpening, waits) -exact-exit-animation=rowExit(reduced)
+                  FromLine(line=nameSpans(p.name), row=r, isEndingSeen=true, onSelection=noteSelection)
       // This box holds a leaving panel in place when the question above it goes.
       column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
         for r in p.rows.filter(row => isOpen and row.state != "settled") key=r.id

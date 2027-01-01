@@ -7,7 +7,8 @@ import type { RowView } from './rows'
  * - `titleStatus`: the status the Herdr look draws on its own lines under the title. The terminal and desktop looks draw
  *   a failed send there, and any other status in the title's line, where the Codex tab and omp draw every one.
  * - `command`: the command the agent's own dialog asks about.
- * - `holdsUp`, `context`: the Holds up line, and why the agent asked or where its dialog is answered.
+ * - `holdsUp`, `context`: the Holds up line, and why the agent asked or where its dialog is answered. On a page of several
+ *   sessions, `holdsUp` is the line `core/view/scoped-from.ts` ends with where the row came from.
  * - `detail`, `file`: a finding's detail, or a question's points in a look with no page for them, and a finding's file.
  * - `answer`, `note`: one answer's button, stacked, and the note under it.
  * - `answers`, `reason`: the answers side by side on one line, and the recommendation's reason under them. A task's steps
@@ -17,9 +18,9 @@ import type { RowView } from './rows'
  * - `field`: the reply field with its Send and Cancel, in place of the buttons.
  * - `result`: a press's status under the buttons that were pressed.
  * - `copy`: the Codex tab's box to copy from when the clipboard failed.
- * A PR row's lines under its title, such as a comment and its reply, are `prText`, the line that names the session
- * a row came from is `from`, and the line of a settled row's Cancel or Undo, under its result, is `undo`, which starts
- * where `core/view/response.ts:resultWordsPt` says. `rowParts` lists none of them.
+ * A PR row's lines under its title, such as a comment and its reply, are `prText`, and the line of a settled row's
+ * Cancel or Undo, under its result, is `undo`, which starts where `core/view/response.ts:resultWordsPt` says. `rowParts`
+ * lists neither of them.
  */
 export const ROW_PARTS = [
   'title',
@@ -40,7 +41,7 @@ export const ROW_PARTS = [
   'copy',
 ] as const
 
-export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'from'
+export type RowPart = (typeof ROW_PARTS)[number] | 'prText'
 /** A part that draws under another: any but the title, and a settled row's `undo`. */
 export type LowerPart = Exclude<RowPart, 'title'> | 'undo'
 
@@ -64,7 +65,6 @@ const TITLE_LEVEL_PARTS: readonly RowPart[] = [
   'detail',
   'file',
   'prText',
-  'from',
 ]
 
 /**
@@ -120,12 +120,11 @@ const UNDER_TEXT = gap('control', 1)
 /** The gap above each part, given the part above it. The title is always first, so nothing sits above it. */
 const GAP_ABOVE: Record<LowerPart, (above: RowPart) => PartGap> = {
   titleStatus: () => UNDER_TITLE,
-  command: () => UNDER_TITLE,
+  command: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   holdsUp: () => UNDER_TITLE,
   context: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   detail: () => gap('list'),
   prText: () => UNDER_TITLE,
-  from: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   file: above => (above === 'detail' ? gap('list') : UNDER_TITLE),
   answer: above =>
     TITLE_PARTS.includes(above) ? gap('control') : above === 'answer' || above === 'note' ? gap('item') : gap('child'),

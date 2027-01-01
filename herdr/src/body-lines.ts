@@ -1,9 +1,15 @@
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { isOpenRow } from './blocks'
-import type { AddedLines, Block, BodyLine, DroppedLines, RowBlock } from './blocks'
+import type { Block, BodyLine, RowBlock } from './blocks'
 import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
 import { addedId, addedLinesId, droppedId } from './heights'
 import type { Sizes } from './heights'
+
+/** A run of body lines a row added, by `bodyKey`, and when. */
+export type AddedLines = { keys: string[]; at: number; cameAt: number }
+
+/** A run of body lines a row dropped, where they were in its body, the keys of the lines it kept, and when. */
+export type DroppedLines = { lines: BodyLine[]; at: number; keys: string[]; leftAt: number }
 
 /** How long a status that comes above a row's buttons takes to come: its box opening, then the line fading in. */
 export const LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS

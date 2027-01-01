@@ -149,11 +149,11 @@ describe('Parity PR B', () => {
     const soloAsk = view.asks.find(row => row.title === 'Keep default timeout?')
     const soloFinding = view.findings.find(row => row.title === 'Unused timeout constant')
 
-    expect(permRow?.source).toBe(`From API Server${DOT}build-box`)
+    expect([permRow?.fromName, permRow?.fromOrigin]).toEqual(['API Server', `${DOT}build-box`])
     expect(permRow?.context).toBe('')
-    expect(stopRow?.source).toBe(`From API Server${DOT}build-box`)
-    expect(soloAsk?.source).toBe('')
-    expect(soloFinding?.source).toBe('')
+    expect([stopRow?.fromName, stopRow?.fromOrigin]).toEqual(['API Server', `${DOT}build-box`])
+    expect([soloAsk?.fromName, soloAsk?.fromOrigin]).toEqual(['', ''])
+    expect([soloFinding?.fromName, soloFinding?.fromOrigin]).toEqual(['', ''])
   })
 
   test('Item 2 (PARITY 9): held reply rows yield to newly arrived asks and distinguish open empty reply from drafted text', () => {
