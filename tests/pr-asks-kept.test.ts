@@ -174,18 +174,14 @@ test('a Merge that a draft stops keeps its row, which says why', async () => {
 
 test('a Merge all goes when a closed PR of the order has the same commits as an open one', async () => {
   const w = ordered()
-  const [closed = '', ...open] = ['acme/app#11', REF, 'acme/app#13']
+  const refs = [REF, 'acme/app#13', 'acme/app#14']
   w.set(s => ({
     ...s,
-    ledger: {
-      ...s.ledger,
-      madePrs: [closed, ...open],
-      prOrder: s.ledger.prOrder && { ...s.ledger.prOrder, refs: [closed, ...open] },
-    },
+    ledger: { ...s.ledger, madePrs: refs, prOrder: s.ledger.prOrder && { ...s.ledger.prOrder, refs } },
   }))
-  w.fetch([cleanPr(11, { headSha: 'same', state: 'CLOSED' }), cleanPr(12, { headSha: 'same' }), cleanPr(13)])
+  w.fetch([cleanPr(12, { headSha: 'same', state: 'CLOSED' }), cleanPr(13, { headSha: 'same' }), cleanPr(14)])
   w.wait(DAY)
-  await w.press({ action: 'pr-merge-order', ref: REF })
+  await w.press({ action: 'pr-merge-order', ref: 'acme/app#13' })
   w.wait(MINUTE)
   await w.sent()
 
