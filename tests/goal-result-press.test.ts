@@ -82,8 +82,9 @@ test('Starting… ends with the turn that was asked, also when the person stops 
     turnStarted({ ...s, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 } }, at),
   )
   const { delivery } = (await t.host.read()).lastActions['goal-result'] ?? {}
-  if (delivery?.state !== 'queued' || delivery.id === undefined) throw new Error('the message did not queue')
-  await t.host.update(s => withMessageArrived(s, delivery.id))
+  const sentId = delivery?.state === 'queued' ? delivery.id : undefined
+  if (sentId === undefined) throw new Error('the message did not queue')
+  await t.host.update(s => withMessageArrived(s, sentId))
   expect((await t.shown())?.key.label).toBe('Starting…')
   await t.host.update(s => turnEnded(s, at + 1, at + 1, 'cancelled'))
 
