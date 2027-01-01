@@ -213,8 +213,11 @@ for (const surface of ['terminal', 'desktop'] as const) {
     failOpen()
     await clock.settle()
     const said = await pane.find({ type: 'Text', text: /^Could not open load\.md: no app opens it$/ })
-    expect(said?.props.color).toBeDefined()
-    const drawn = (await pane.find({ key: 'settled-i1' }))?.text ?? ''
-    expect(drawn.indexOf('Could not open')).toBeGreaterThan(drawn.indexOf('Undo'))
+    expect(said?.props.color).toBe('error')
+    const drawn = await pane.findAll({})
+    const undoAt = drawn.findIndex(e => e.key === 'undo-i1')
+    const errorAt = drawn.findLastIndex(e => e.text === said?.text)
+    expect(undoAt).toBeGreaterThan(-1)
+    expect(errorAt).toBeGreaterThan(undoAt)
   })
 }
