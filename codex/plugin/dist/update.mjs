@@ -7186,8 +7186,8 @@ function pressStatus(id, last, turns, now, reportedAt) {
   };
 }
 function feedbackIn(id, state, last, note, turns, now, reportedAt) {
-  if (state.is === "settled") return null;
   const f = feedbackOf(id, last, note, turns, now, reportedAt);
+  if (state.is === "settled") return f?.is === "local" && f.result.state === "failed" ? f : null;
   if (state.is !== "held") return f;
   const isReplySince = last !== void 0 && isReplyAction(last.action) && last.at >= state.at;
   const isFailedReply = notSentOf(f) !== null && isReplySince && isFailedPress(last);

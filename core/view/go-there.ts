@@ -57,7 +57,8 @@ export function withGoThere(plan: RowKeyPlan, named: NamedSession<SessionKey> | 
 type AskButton = ScopedPlanButton<RowPress | PrPress>
 
 const isAnswer = (b: AskButton): boolean =>
-  b.is === 'all-options' || (b.is === 'press' && (b.isResult === true || b.press.action === 'answer'))
+  b.is === 'all-options' ||
+  (b.is === 'press' && b.icon !== 'retry' && (b.isResult === true || b.press.action === 'answer'))
 
 /** The buttons of another session's row, with the way to session `named` where `withGoThere` puts it. */
 export function scopedWithGoThere(

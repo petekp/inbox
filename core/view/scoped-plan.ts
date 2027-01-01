@@ -97,8 +97,12 @@ export function prAskPage({ pr }: Pick<SummaryAsk, 'pr'>, schemes?: readonly str
   return ref === undefined || pr?.url === undefined ? '' : prPageOf(pr.url, ref, schemes)
 }
 
+/** Try again on a row whose message was not sent: `press` sends it again. `rowKeyPlan` says when its own page has one. */
+const retryButtons = (press: RowPress | PrPress | null): ScopedPlanButton<RowPress | PrPress>[] =>
+  press ? [{ is: 'press', press, label: ROW_COPY.retry, emphasis: 'normal', hotkey: null, icon: 'retry' }] : []
+
 /** The buttons of a pull request's row, or of a merge order's, in the order its own session draws them. */
-function prAskButtons({ ask }: ScopedAskRow): ScopedPlanButton<RowPress | PrPress>[] {
+function prAskButtons({ ask }: ScopedAskRow, retry: RowPress | PrPress | null): ScopedPlanButton<RowPress | PrPress>[] {
   const { id, pr } = ask
   const [ref] = pr?.refs ?? []
 
@@ -111,6 +115,7 @@ function prAskButtons({ ask }: ScopedAskRow): ScopedPlanButton<RowPress | PrPres
       hotkey,
       kind: 'handoff' as const,
       pending: isOut === true,
+      ...(retry && label === ROW_COPY.retry ? { icon: 'retry' as const } : {}),
     })),
     ...(ref !== undefined && prAskPage(ask) ? [openPrButton(ref, 'o')] : []),
     dismissButton(id),
@@ -145,7 +150,8 @@ const openPrButton = (ref: string, hotkey: string | null) => ({
  * `ownRowOf`, whose steps go where that page has them: before a task's answers and after a question's. A summary says
  * only what a step is called, so a row with no `own` has none. A button with `isResult` is one of the steps and results
  * the row's connector leads to, as `results` of `rowKeyPlan` are. A look that draws the page of a question's points
- * passes `hasPointsPage`, and has no Open previews on such a question, since that page shows them.
+ * passes `hasPointsPage`, and has no Open previews on such a question, since that page shows them. `retry` is the press
+ * of Try again on the row's own page, which stands first after the answers, as `rowKeyPlan` has it.
  */
 export function scopedAskButtons(
   row: ScopedAskRow,
@@ -153,9 +159,10 @@ export function scopedAskButtons(
   isAllShown = true,
   own: RowView | null = null,
   hasPointsPage = false,
+  retry: RowPress | PrPress | null = null,
 ): ScopedPlanButton<RowPress | PrPress>[] {
   const { ask } = row
-  if (ask.kind === 'pr') return prAskButtons(row)
+  if (ask.kind === 'pr') return prAskButtons(row, retry)
   const goToSession: ScopedPlanButton[] = canGoToSession ? [GO_TO_SESSION] : []
   if (ask.kind === 'stop') {
     const resume: ScopedPlanButton[] = ask.actions.includes('Resume')
@@ -200,10 +207,12 @@ export function scopedAskButtons(
       ? [{ is: 'all-options', label: ROW_COPY.allOptions(options.length), emphasis: 'quiet', hotkey: null }]
       : []
   const isResults = scopedConnector(row, isAllShown) === 'results'
-  const choices = [...(isTask ? steps : []), ...answers, ...allOptions]
+  const results = isResults ? [...steps, ...answers, ...allOptions].map(b => ({ ...b, isResult: true })) : []
+  const plain = isTask ? [...steps, ...answers] : [...allOptions, ...steps]
   return [
-    ...(isResults ? choices.map(b => ({ ...b, isResult: true })) : choices),
-    ...(isTask ? [] : steps),
+    ...(isTask ? results : answers),
+    ...retryButtons(retry),
+    ...(isResults ? [] : plain),
     ...answerPoints,
     {
       is: 'reply',
@@ -260,10 +269,14 @@ const GO_TO_SESSION: ScopedPlanButton = {
   hotkey: null,
 }
 
-/** The buttons of a scoped finding. Its open row names its session under its title (`rowFrom`). */
-export function scopedFindingButtons(row: ScopedFindingRow): ScopedPlanButton[] {
+/** The buttons of a scoped finding. Its open row names its session under its title (`rowFrom`). `retry` is as in `scopedAskButtons`. */
+export function scopedFindingButtons(
+  row: ScopedFindingRow,
+  retry: RowPress | PrPress | null = null,
+): ScopedPlanButton<RowPress | PrPress>[] {
   const { id } = row.finding
   return [
+    ...retryButtons(retry),
     {
       is: 'press',
       press: { action: 'address', id },

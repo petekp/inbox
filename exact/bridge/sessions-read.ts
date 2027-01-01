@@ -26,10 +26,14 @@ export function noteSessionPress(): void {
   pressedAt = Date.now()
 }
 
+/** The last read at `now`, or null for none. A clock set back leaves one dated later, which would never grow old. */
+const lastReadAt = (now: number) => (last && last.startedAt <= now ? last : null)
+
 /** Reads every session, and keeps the read for the pages of single sessions. */
 export async function readEverySession(sessions: ListedSessions, startedAt: number): Promise<SessionsRead> {
   const read = await readSessions(sessions, startedAt)
-  if (!last || last.startedAt < startedAt) last = { startedAt, read }
+  const kept = lastReadAt(Date.now())
+  if (!kept || kept.startedAt < startedAt) last = { startedAt, read }
   return read
 }
 
@@ -48,9 +52,13 @@ function startRead(listed: () => Promise<ListedSessions>): Promise<void> {
 
 const waitAMoment = (read: Promise<void>): Promise<void> => Promise.race([read, Bun.sleep(READ_WAIT_MS)])
 
+/** When the last press changed a session, or 0. A press dated later than `now` was noted before the clock was set back. */
+const lastPressAt = (now: number): number => (pressedAt <= now ? pressedAt : 0)
+
 /** Waits a moment for the next read while a press can still change its session, so the page shows what the press did. */
 export async function readAfterPress(listed: () => Promise<ListedSessions>): Promise<void> {
-  if (Date.now() - pressedAt >= PRESS_SETTLES_MS) return
+  const now = Date.now()
+  if (now - lastPressAt(now) >= PRESS_SETTLES_MS) return
   await waitAMoment(running?.end ?? startRead(listed))
 }
 
@@ -60,12 +68,14 @@ export async function readAfterPress(listed: () => Promise<ListedSessions>): Pro
  */
 export function latestSessions(listed: () => Promise<ListedSessions>): SessionsRead | null {
   const now = Date.now()
-  const freshFor = now - pressedAt < PRESS_SETTLES_MS ? FRESH_AFTER_PRESS_MS : FRESH_MS
-  const isFresh = last !== null && last.startedAt >= pressedAt && now - last.startedAt < freshFor
-  const isOnItsWay = running !== null && running.since >= pressedAt
+  const kept = lastReadAt(now)
+  const pressed = lastPressAt(now)
+  const freshFor = now - pressed < PRESS_SETTLES_MS ? FRESH_AFTER_PRESS_MS : FRESH_MS
+  const isFresh = kept !== null && kept.startedAt >= pressed && now - kept.startedAt < freshFor
+  const isOnItsWay = running !== null && running.since >= pressed
   if (!isFresh && !isOnItsWay) void startRead(listed)
 
-  return last !== null && now - last.startedAt < TOO_OLD_MS ? last.read : null
+  return kept !== null && now - kept.startedAt < TOO_OLD_MS ? kept.read : null
 }
 
 /** The session a client opens by `ownId`, or null when it is not in `read`. */
