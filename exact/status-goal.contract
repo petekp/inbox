@@ -57,6 +57,7 @@ component StatusGoal
     isReplyOut: bool
     replyMessage: string
     onEdit: action
+    onCaret: action
     onDiscard: action
     onCancel: action
     onFieldLeft: action
@@ -108,12 +109,14 @@ component StatusGoal
                     for r in results key=r.from.id
                       column animation=rowEntry(reduced, block.isResultNew, waits) -exact-exit-animation=rowExit(reduced)
                         StatusResultView(result=r, compact=compact, pending=pending, disconnected=disconnected or (r.isOnHost and readOnly), localActive=localActive, reduced=reduced, holds=holds, onOpen=onResult)
-                  StatusSummary(summary=shown.page.statusSummary, stop=shown.page.statusStop, decided=shown.page.statusDecided, newParts=block.newRows, prefix=prefix, note=shown.note, isNoteHeld=(shown.page.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+                  StatusSummary(summary=shown.page.statusSummary, stop=shown.page.statusStop, decided=shown.page.statusDecided, newParts=block.newRows, prefix=prefix, note=shown.note, isNoteHeld=(shown.page.statusSince.title == ""), onNoteHover=onNoteHover, session=session, isListGliding=isListGliding, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, submittedKey=submittedKey, isSendingRow=isSendingRow, reduced=reduced, holds=holds, replyArriving=replyArriving, waits=waits, onFieldLeft=onFieldLeft, onAction=onAction, onItem=onItem, onChoose=onChoose, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onCaret=onCaret, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
       column gap=0 -exact-layout-transition=rowLayout(reduced, holds)
-        for run in block.runs key=run.id
+        for section in block.sections key=section.id
           column gap=0 -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
-            for s in run.rows key=s.id
-              StatusRowView(s=s, isNew=block.newRows.includes(s.id), opens=opens, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : page.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, refusals=refusals, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+            for run in section.runs key=run.id
+              column gap=0 -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                for s in run.rows key=s.id
+                  StatusRowView(s=s, isNew=block.newRows.includes(s.id), opens=opens, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : page.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, rowPoints=rowPoints, refusals=refusals, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onCaret=onCaret, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
       column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
         for shown in suggestions key="suggested"
           SuggestedChoices(suggested=shown.goals, isNew=shown.isNew, waits=waits, compact=compact, pending=shown.isPending, readOnly=shown.isReadOnly, reduced=reduced, onAction=onAction, onItem=onItem)

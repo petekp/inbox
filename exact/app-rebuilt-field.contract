@@ -1,0 +1,27 @@
+use VisualGroup from "./visual.contract"
+
+fn placeOf(groups: VisualGroup[], row: string): string = groups.map(g => g.rows.filter(r => r.id == row).map(r => `${g.id} ${r.place}`)).flat().join("")
+
+// A row that moves to another group is built again there, and its reply field with it. The new field takes the focus and the
+// caret of the one it replaces, so the person can go on typing.
+members App
+  state caretOf = ""
+  state caretStart = 0
+  state caretEnd = 0
+  derive isFieldInRow = replyVisible and not drawnReply.isApart and not replyIsGoal and (nav.tab == "asks" or nav.tab == "findings")
+  derive drawnFieldPlace = isFieldInRow ? `${replyId} ${placeOf(nav.tab == "asks" ? visualFrame.asks : visualFrame.finds, activeDraft.row)}` : ""
+  state fieldPlace = ""
+  // The new field reports a caret of its own before it takes the old one's.
+  action keepCaret(event: InputEvent)
+    if fieldPlace == drawnFieldPlace
+      caretOf = replyId
+      caretStart = event.selectionStart
+      caretEnd = event.selectionEnd
+  task fieldPlaced when fieldPlace != drawnFieldPlace key=drawnFieldPlace
+    after(1, noteFieldPlace)
+  action noteFieldPlace
+    let isRebuilt = drawnFieldPlace != "" and fieldPlace.startsWith(`${replyId} `)
+    fieldPlace = drawnFieldPlace
+    if isRebuilt and isReplyFocused
+      focus(replyField)
+      setSelectionRange(replyField, caretOf == replyId ? caretStart : draft.length, caretOf == replyId ? caretEnd : draft.length)

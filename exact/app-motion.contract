@@ -1,5 +1,6 @@
-use expandedRow from "./model.contract"
+use SavedReplyLine, expandedRow from "./model.contract"
 use VisualFrame from "./visual.contract"
+use PaneReply from "./reply-pane.contract"
 use listedRowOn from "./app-project-list.contract"
 
 // A timer takes only a fixed time, so a wait runs as a few of these steps instead of a check every 50 ms.
@@ -18,6 +19,25 @@ members App
   mutation nextFrame as shape VisualFrame queue then applyVisualFrame
   task updateMotion when matchingInbox and visualFrame.signature != motionKey key=motionKey
     after(1, updateMotion)
+  // The rows follow a change one draw after the page has read it. The reply field and the saved replies above the rows
+  // keep their last form until then, so that both move at once: the two slide apart, and a gap between them shows as a bump.
+  derive isFrameBehind = (nav.tab == "asks" or nav.tab == "findings") and openListed == "" and matchingInbox and visualFrame.session == selectedSession and visualFrame.signature != motionKey
+  derive paneReply = PaneReply(isShown=replyVisible, isApart=replyIsDetached, title=activeDraft.title, canSend=canSendReply and not isReplyQueued, isOut=replyWaiting or isReplyQueued, message=replyNotice)
+  derive topKey = `${replyId}:${paneReply.isShown}:${paneReply.isApart}:${paneReply.title}:${paneReply.canSend}:${paneReply.isOut}:${paneReply.message}:${replyPlan.lines.map(l => `${l.id} ${l.isSent} ${l.text}`).join("|")}`
+  state keptTopKey = ""
+  state keptReplyOf = ""
+  state keptReply = PaneReply(isShown=false, isApart=false, title="", canSend=false, isOut=false, message="")
+  state keptSaved: SavedReplyLine[] = []
+  derive drawnReply = isFrameBehind and keptReplyOf == replyId and replyId != "" ? keptReply : paneReply
+  derive drawnSaved = isFrameBehind ? keptSaved : replyPlan.lines
+  task topDrawn when not isFrameBehind and keptTopKey != topKey key=topKey
+    after(1, keepTop)
+  action keepTop
+    if not isFrameBehind
+      keptTopKey = topKey
+      keptReplyOf = replyId
+      keptReply = paneReply
+      keptSaved = replyPlan.lines
   state motionWait = 40
   state motionSteps = 0
   derive isMotionDue = matchingInbox and visualFrame.session == selectedSession and visualFrame.deadline > 0

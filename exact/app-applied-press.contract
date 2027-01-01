@@ -1,0 +1,24 @@
+use containsAction from "./model.contract"
+
+members App
+  // A row that closes still draws the button that closed it while it fades out.
+  state appliedKey = ""
+  state appliedRow = ""
+  derive drawnKey = submittedKey != "" ? submittedKey : appliedKey
+  derive drawnRow = submittedKey != "" ? submittedRow : appliedRow
+  derive isDrawnKeyApplied = drawnKey != "" and (hasConfirmedReceipt or drawnKey == settlingKey or drawnKey == appliedKey) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
+  derive isDrawnKeyOut = isSendingRow or isDrawnKeyApplied
+  // Another press can start before the last one's row has closed. That row draws its own button as pressed until the list
+  // no longer offers it, or for 3 seconds when it still does.
+  state isAppliedUnread = false
+  derive isAppliedKeyOut = submittedKey != appliedKey and (isAppliedUnread or not containsAction(inbox, appliedRow, appliedKey))
+  derive spentKey = appliedKey != "" and submittedKey != "" and isAppliedKeyOut ? appliedKey : ""
+  action keepLastPress
+    if submittedKey != "" and isDrawnKeyOut
+      appliedKey = submittedKey
+      appliedRow = submittedRow
+      isAppliedUnread = true
+  task lastPressWaited when isAppliedUnread key=appliedKey
+    after(3000, stopLastPressWait)
+  action stopLastPressWait
+    isAppliedUnread = false

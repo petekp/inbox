@@ -19,13 +19,6 @@ members App
   derive isSendingRow = isSendOut and not disconnected and not isSaveUnconfirmed and (not isTakenUpAgain or (receipt.id == receiptId and receipt.state == "submitted"))
   // Pressing its button again before then would reuse the old press, and the helper would not run it a second time.
   derive isOlderPressUnread = isTakenUpAgain and receiptWaiting and receipt.id != receiptId
-  // A row that closes still draws the button that closed it while it fades out.
-  state appliedKey = ""
-  state appliedRow = ""
-  derive drawnKey = submittedKey != "" ? submittedKey : appliedKey
-  derive drawnRow = submittedKey != "" ? submittedRow : appliedRow
-  derive isDrawnKeyApplied = drawnKey != "" and (hasConfirmedReceipt or drawnKey == settlingKey or drawnKey == appliedKey) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
-  derive isDrawnKeyOut = isSendingRow or isDrawnKeyApplied
   // A pressed button stays out until the list no longer offers it, or for a second when it still does.
   derive isPressSettled = settlingKey != "" and (hasSettleWaited or not hostHasNotApplied)
   task pressWaited when settlingKey != "" key=recoveredId
@@ -93,7 +86,7 @@ members App
   action forgetField
     if isFieldGone
       focusedField = ""
-  derive replyField = replyFieldId(replyIsDetached or replyIsGoal, nav.tab)
+  derive replyField = replyFieldId(drawnReply.isApart or replyIsGoal, nav.tab)
   derive isFocusLeftBehind = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
   task replyFieldMoved when isFocusLeftBehind
     after(1, followReplyField)
@@ -169,6 +162,7 @@ members App
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)
   // Every press of a button goes through this one slot, and its row shows it as sending.
   action startPress(key: string, row: string)
+    keepLastPress()
     clearLocalResult(selectedSession, row)
     receiptId = ""
     submittedDraft = ""
@@ -222,6 +216,7 @@ members App
       let sameReply = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedText == draft and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
       let previous = sameReply ? receiptId : ""
       clearLocalResult(selectedSession, activeDraft.row)
+      keepLastPress()
       receiptId = ""
       submittedSession = selectedSession
       submittedKey = liveReplyKey

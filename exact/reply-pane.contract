@@ -3,6 +3,15 @@ use ButtonLabel from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use Page, Viewport, replyFieldId from "./model.contract"
 
+// What a reply field shows, and where: at the page's top, apart from its row, or in the row.
+shape PaneReply
+  isShown: bool
+  isApart: bool
+  title: string
+  canSend: bool
+  isOut: bool
+  message: string
+
 component ReplyPane
   props
     hint: string
@@ -26,10 +35,13 @@ component ReplyPane
     message: string
     tab: string
     onEdit: action
+    onCaret: action
     onDiscard: action
     onCancel: action
     onFieldLeft: action
     onSend: action
+  // A line the field opened with fades in along with it.
+  state firstMessage = message
   resource viewport = exactViewport() as shape Viewport
   resource page = exactPage() as shape Page
   // Safari on iPhone zooms the page to a field whose text is under 16px, which leaves Send and Discard off screen.
@@ -60,7 +72,7 @@ component ReplyPane
       if title != ""
         text title font-weight=600 color="ink.primary"
       PressGuard(answer=false, isText=false)
-        textarea autofocus id=replyFieldId(detached, tab) key=typedKey blur=onFieldLeft value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" font-size=fieldSize testId=`reply-${tab}`
+        textarea autofocus id=replyFieldId(detached, tab) key=typedKey blur=onFieldLeft value=draft input=onEdit selectionchange=onCaret placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" font-size=fieldSize testId=`reply-${tab}`
       row gap=8 align-items="center"
         PressGuard(answer=false, isText=false)
           button press=sendIfAvailable aria-disabled=isSendUnavailable appearance="none" border-width=1 border-style="solid" border-color=(isSendOut ? "border.key" : "ink.primary") border-radius=14 background-color=(isSendOut ? "transparent" : "ink.primary") padding="2px 13px" min-height=28 box-sizing="border-box" opacity=(canSend or isSendOut ? 1 : 0.4) pointer-events=(isSendOut ? "none" : "auto") testId=`send-${tab}`
@@ -78,5 +90,5 @@ component ReplyPane
             ButtonLabel(label=discardLabel, icon="", color=quietLabelInk())
         if message != "" and goalReply
           text message flex=1 min-width=0 color="ink.muted" font-size=12
-      if message != "" and not goalReply
-        text message color="ink.muted" font-size=12
+      for line in [message].filter(l => l != "" and not goalReply) key="message"
+        text line color="ink.muted" font-size=12 animation=rowPanelEntry(reduced, line != firstMessage, holds) -exact-exit-animation=rowExit(reduced)

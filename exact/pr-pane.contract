@@ -18,7 +18,8 @@ fn isTakenBack(row: PrLine): bool = row.controls.filter(c => c.command == "undo"
 
 fn isPrOpen(v: VisualPr): bool = isPrRow(v.row) and v.target == "open"
 
-fn isSendingPr(v: VisualPr, sending: bool, key: string): bool = sending and v.row.controls.map(c => c.key).includes(key)
+// The motion frame gives up "Sending…" in the same draw that brings why the press failed, so the line never closes between them.
+fn isSendingPr(v: VisualPr, sending: bool, key: string): bool = v.isSending or (sending and v.row.controls.map(c => c.key).includes(key))
 
 fn sendingPrLine(v: VisualPr, sending: bool, key: string): string = isSendingPr(v, sending, key) ? "Sending…" : ""
 
@@ -48,6 +49,7 @@ component PrPane
     sending: bool
     submittedRow: string
     submittedKey: string
+    spentKey: string
   state selectedPara = ""
   state selectedIn = ""
   state hadSelection = false
@@ -135,7 +137,7 @@ component PrPane
                     row appearance="none" gap=8 flex-wrap="wrap" align-items="center" padding-top=2 padding-bottom=(isTakenBack(v.row) ? undoRoom() : 0)
                       for control in v.row.controls key=control.key
                         PressGuard(answer=false, isText=(control.emphasis == "quiet"))
-                          ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected or (sending and submittedKey == control.key)), held=(busy or (control.scope == "row" and (guarded or v.guarded)) or (control.command == "local" and localActive)), waiting=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
+                          ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected or (sending and submittedKey == control.key) or control.key == spentKey), held=(busy or (control.scope == "row" and (guarded or v.guarded)) or (control.command == "local" and localActive)), waiting=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
           // This box holds a leaving result in place while the panel above it comes or goes.
           column id=`${prefix}-result-${v.row.id}` position="relative" margin-top=(resultLine(v, sendingPrLine(v, sending, submittedKey)) == "" ? -4 : 0) -exact-layout-transition=(v.row.kind == "block" ? "none" : rowLayout(reduced, holds))
             if resultLine(v, sendingPrLine(v, sending, submittedKey)) != ""

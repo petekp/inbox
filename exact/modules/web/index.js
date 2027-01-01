@@ -29,13 +29,42 @@ const ignoreMovedClick = event => {
   event.stopImmediatePropagation()
 }
 
+let pressed = null
+
+const notePress = event => {
+  const control = event.target?.closest?.('button, a')
+  pressed = control ? { control, x: event.clientX, y: event.clientY } : null
+}
+
+// A click lands on what the pointer went down and came up on both, so a button that slid away in between gets none. The
+// press was meant for it when the pointer stayed where it was.
+const giveSlidClick = event => {
+  const began = pressed
+  pressed = null
+  if (!began || event.detail !== 1 || !event.target?.closest) return
+  const isStill = Math.hypot(event.clientX - began.x, event.clientY - began.y) <= 4
+  const landedOnIt = began.control.contains(event.target)
+  if (landedOnIt || !isStill || !began.control.isConnected) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  const { clientX, clientY, altKey, ctrlKey, metaKey, shiftKey } = event
+  const click = { bubbles: true, cancelable: true, detail: 1, clientX, clientY, altKey, ctrlKey, metaKey, shiftKey }
+  began.control.dispatchEvent(new MouseEvent('click', click))
+}
+
+const listeners = [
+  ['pointerdown', notePress],
+  ['click', giveSlidClick],
+  ['click', ignoreMovedClick],
+]
+
 export function app() {
   // The browser adds the same listener once, however often Exact calls this.
-  document.addEventListener('click', ignoreMovedClick, true)
+  for (const [kind, listener] of listeners) document.addEventListener(kind, listener, true)
 }
 
 export function appEnded() {
-  document.removeEventListener('click', ignoreMovedClick, true)
+  for (const [kind, listener] of listeners) document.removeEventListener(kind, listener, true)
 }
 
 export const element = partChanged
