@@ -2,10 +2,10 @@ import type { Item, PointAnswer, PointSpot } from '../../types'
 import {
   ALL_GOOD_LABEL,
   answeredText,
+  beforeOf,
   givenAnswers,
   isOk,
   newAnswerCount,
-  outdatedOn,
   pointStates,
   removedComments,
   shownSpot,
@@ -36,7 +36,7 @@ export type PointView = {
   text: string
   /** The file of the picture a look draws, where it can. */
   picture: string | null
-  /** The point as it was, which the person flips to: what their answer was given to, else the agent's earlier picture. */
+  /** The point as it was, which the person flips to, as `beforeOf` gives it. */
   before: { text: string; picture: string | null } | null
   /** The button that opens the page, file or link behind the point. Its `note` is what the last press did, or why not. */
   open: { label: string; press: RowPress; isOut: boolean; note: { text: string; tone: FeedbackTone } | null } | null
@@ -117,25 +117,23 @@ function markOf(s: PointState, isOutdated: boolean): PointView['mark'] {
 function pointView(
   s: PointState,
   field: OpenField,
-  outdated: PointAnswer['on'] | null,
+  before: PointAnswer['on'] | null,
   row: RowView,
   look: Look,
 ): PointView {
-  const { name, text, preview, noPicture, beforePreview } = s.point
+  const { name, text, preview, noPicture } = s.point
   const { answer } = s
   const comment = answer?.comment ?? null
   const isOutdated = answer !== null && !s.isCurrent
   const open = wordsIn(field, name)
   const pinned = fieldOf(field, name) ?? answer
-  const earlier = pictureIn(beforePreview)
-  const agentsBefore = earlier === null ? null : { text, picture: earlier }
 
   return {
     name,
     number: s.number,
     text,
     picture: pictureIn(preview),
-    before: outdated ? asWas(outdated) : agentsBefore,
+    before: before && asWas(before),
     open: openButton(row, s.point, look),
     noPicture: noPicture ? `No picture: ${noPicture}` : null,
     mark: markOf(s, isOutdated),
@@ -243,9 +241,9 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
   )
   const hasRest = states.some(s => s.answer === null)
   const isAllAnsweredByRest = hasRest && states.every(s => s.answer === null || s.isAnswered)
-  const outdated = (s: PointState) => outdatedOn(s.point, answers, fieldOf(field, s.point.name)?.on)
+  const before = (s: PointState) => beforeOf(s.point, answers, fieldOf(field, s.point.name))
   const views = [
-    ...states.map(s => pointView(s, field, outdated(s), row, look)),
+    ...states.map(s => pointView(s, field, before(s), row, look)),
     ...removed.map(r => removedView(r, field)),
   ]
   const shownName = ui.pointsPage?.at ?? states.find(s => !s.isAnswered)?.point.name ?? ''

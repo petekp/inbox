@@ -65,7 +65,7 @@ const steppedIn = (text: string) => text.trim().replace(/\n/g, '\n  ')
 function placeOf({ answer, point, isCurrent }: PointState): string {
   if (!answer?.spot) return ''
   const before = isCurrent ? point.beforePreview : undefined
-  const picture = answer.spot.isOnBefore ? before : answer.on.preview
+  const picture = answer.spot.picture ?? (answer.spot.isOnBefore ? before : answer.on.preview)
 
   return `, about the place ${spotWords(answer.spot)}${picture ? ` (${picture})` : ''}`
 }

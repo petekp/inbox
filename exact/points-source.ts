@@ -35,9 +35,13 @@ function withoutMessages(last: LastAction): LastAction {
 }
 
 function namedAnswer<A extends PointAnswer>(answer: A, nameOf: NameOf): A {
-  const { on } = answer
+  const { on, spot } = answer
 
-  return { ...answer, on: { ...on, ...(on.preview ? { preview: nameOf(on.preview) } : {}) } }
+  return {
+    ...answer,
+    on: { ...on, ...(on.preview ? { preview: nameOf(on.preview) } : {}) },
+    ...(spot?.picture ? { spot: { ...spot, picture: nameOf(spot.picture) } } : {}),
+  }
 }
 
 function namedSent(answer: SentPointAnswer, nameOf: NameOf): SentPointAnswer {

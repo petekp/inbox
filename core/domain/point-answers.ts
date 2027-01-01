@@ -2,6 +2,7 @@
 
 import type { DraftPointAnswer, Item, Ledger, Point, PointAnswer, PointSpot, SentPointAnswer } from '../../types'
 import { sameText } from './ask-words'
+import { isPicture } from './point-pictures'
 
 export type PointAnswers = Readonly<Record<string, PointAnswer>>
 type DraftPointAnswers = Readonly<Record<string, DraftPointAnswer>>
@@ -14,30 +15,47 @@ export const isAnswerCurrent = (point: Point, answer: PointAnswer): boolean => i
 /** The point as an answer given to it now quotes it. */
 export const pointAsSeen = ({ text, preview }: Point): PointAnswer['on'] => ({ text, ...(preview ? { preview } : {}) })
 
-/**
- * What Before shows of `point` because the agent changed it since: what the open comment `field` is about, else what
- * the person's latest answer was given to. Null while that is the point as it is now.
- */
-export function outdatedOn(point: Point, answers: PointAnswers, field?: PointAnswer['on']): PointAnswer['on'] | null {
-  if (field && !isSameOn(field, point)) return field
-  const [state] = pointStates([point], answers)
+/** What a comment, or the open field, is about. */
+export type About = Pick<PointAnswer, 'on' | 'spot'>
 
-  return state?.answer && !state.isCurrent ? state.answer.on : null
-}
-
-/**
- * A comment's place `spot`, as the person picked it on the page, with what it is about. `outdated` is as `outdatedOn`
- * gives it: a place on that picture is saved as one on the comment's own picture, which the agent's earlier one is not.
- */
-export const pinnedOn = (point: Point, outdated: PointAnswer['on'] | null, spot: PointSpot) =>
-  outdated && spot.isOnBefore ? { on: outdated, spot: { x: spot.x, y: spot.y } } : { on: pointAsSeen(point), spot }
-
-/** Where the page shows the place `spot` that a comment on `on` is about, or null when no side has that picture now. */
-export function shownSpot(point: Point, { on, spot }: Pick<PointAnswer, 'on' | 'spot'>): PointSpot | null {
+/** Where the page shows the place that `about` has on `point`, or null when its picture is not known. */
+export function shownSpot(point: Point, { on, spot }: About): PointSpot | null {
   if (!spot || isSameOn(on, point)) return spot ?? null
+  const picture = spot.picture ?? (spot.isOnBefore ? undefined : on.preview)
 
-  return spot.isOnBefore ? null : { ...spot, isOnBefore: true }
+  return picture ? { ...spot, isOnBefore: true, picture } : null
 }
+
+/**
+ * What Before shows of `point`, or null when it has no earlier form. The picture under the place that the open comment
+ * `field`, or else the latest answer, is about comes first. Then comes what either was given to, if the agent changed
+ * the point since, and then the agent's own earlier picture.
+ */
+export function beforeOf(point: Point, answers: PointAnswers, field: About | null): PointAnswer['on'] | null {
+  const answer = pointStates([point], answers)[0]?.answer ?? null
+  const about = field ?? answer
+  const outdated = [field, answer].find(a => a && !isSameOn(a.on, point))?.on ?? null
+  const pinned = about && shownSpot(point, about)
+  if (pinned?.isOnBefore && pinned.picture) {
+    const { picture } = pinned
+    const seen = [outdated, point.answer?.on].find(on => on?.preview === picture)
+
+    return { text: seen?.text ?? point.text, preview: picture }
+  }
+  const { text, beforePreview } = point
+
+  return outdated ?? (beforePreview && isPicture(beforePreview) ? { text, preview: beforePreview } : null)
+}
+
+/** The place `spot` of `point`, as the person picked it on the page, with the file of the picture there. */
+export function pinnedAt(point: Point, before: PointAnswer['on'] | null, { x, y, isOnBefore }: PointSpot): PointSpot {
+  const picture = isOnBefore ? before?.preview : point.preview
+
+  return { x, y, ...(isOnBefore ? { isOnBefore } : {}), ...(picture ? { picture } : {}) }
+}
+
+/** The files of the pictures that `answer` is about: the one its point had, and the one under its place. */
+export const picturesUnder = ({ on, spot }: About): (string | undefined)[] => [on.preview, spot?.picture]
 
 /** Where `spot` is, for the agent, such as "78% from the left and 70% from the top of its picture". */
 export function spotWords({ x, y, isOnBefore }: PointSpot): string {
@@ -47,7 +65,7 @@ export function spotWords({ x, y, isOnBefore }: PointSpot): string {
 }
 
 const isSameSpot = (a: PointSpot | undefined, b: PointSpot | undefined) =>
-  a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore
+  a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore && a?.picture === b?.picture
 
 export const isSameAnswer = (a: PointAnswer, b: PointAnswer): boolean =>
   a.comment === b.comment && isSameOn(a.on, b.on) && isSameSpot(a.spot, b.spot)
@@ -85,7 +103,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isShare = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 1
 
 const isPointSpot = (s: unknown): s is PointSpot =>
-  isRecord(s) && isShare(s.x) && isShare(s.y) && (s.isOnBefore === undefined || s.isOnBefore === true)
+  isRecord(s) &&
+  isShare(s.x) &&
+  isShare(s.y) &&
+  (s.isOnBefore === undefined || s.isOnBefore === true) &&
+  (s.picture === undefined || typeof s.picture === 'string')
 
 const isPointAnswer = (a: unknown): a is PointAnswer =>
   isRecord(a) &&
@@ -102,10 +124,13 @@ const isDraftAnswer = (a: unknown): a is DraftPointAnswer =>
 export const arePointAnswers = (answers: unknown): answers is Record<string, DraftPointAnswer> =>
   isRecord(answers) && Object.values(answers).every(isDraftAnswer)
 
+const spotInOrder = (spot: PointSpot | undefined) =>
+  spot ? [spot.x, spot.y, spot.isOnBefore ?? null, spot.picture ?? null] : null
+
 const inOrder = (answers: PointAnswers) =>
   JSON.stringify(
     Object.entries(answers)
-      .map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spot ?? null] as const)
+      .map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spotInOrder(spot)] as const)
       .sort(([a], [b]) => (a < b ? -1 : 1)),
   )
 
