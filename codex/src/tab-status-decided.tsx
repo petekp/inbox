@@ -14,6 +14,7 @@ import {
 import type { DrawnDecided } from './tab-decided-steps'
 import { clickFold, toggleStatusFold } from './tab-fold-all'
 import { lineMotion } from './tab-line-steps'
+import { CHOICE_ATTRIBUTE } from './tab-shown'
 import { tabState } from './tab-state'
 import { StatusField } from './tab-status-field'
 import { Keys } from './tab-status-line'
@@ -87,7 +88,12 @@ export function DecidedLines({ title, list, choices, reasons }: DrawnDecided) {
           {list.map(l => (
             <div key={l.id} class="decided-list" {...lineMotion(decidedListMotion(l.id))}>
               {choices.map(c => (
-                <div key={c.id} class="decided-choice" {...lineMotion(choiceMotion(c.id))}>
+                <div
+                  key={c.id}
+                  class="decided-choice"
+                  {...{ [CHOICE_ATTRIBUTE]: c.id }}
+                  {...lineMotion(choiceMotion(c.id))}
+                >
                   <button
                     type="button"
                     class="decided-press"

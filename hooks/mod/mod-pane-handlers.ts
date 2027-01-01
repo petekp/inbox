@@ -5,7 +5,7 @@ import type { PressKind } from '../../types'
 import { COLLAPSE_KEY, FOLD_ALL_KEY } from '../../core/view/help'
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import { pressSending } from './mod-consent'
-import { later } from './mod-drawn'
+import { later, readUi } from './mod-drawn'
 import { readAgain } from './mod-load'
 import {
   closeField,
@@ -30,6 +30,7 @@ import { fieldKey, focusKeys, type KeyAction, pressedBy, type PressVia } from '.
 import { DESKTOP_OFFSET_ROUNDING, DOCKED_TAB_ROWS, INLINE_TAB_ROWS, REST_COUNT_ROWS } from '../pane/pane-sizes'
 import { noteStatusDrawn } from '../pane/pane-status-shown'
 import { desktopSpaceLines } from '../pane/pane-status-tops'
+import { choicesInView } from '../../core/view/choice-lines'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { rowKeyActions } from '../pane/row-key-actions'
@@ -145,7 +146,10 @@ export function paneViewKeys(
   return [...tabKeys, ...moveKeys]
 }
 
-/** Notes where the drawn Status starts in the pane, when the lines above it are known, for the Status look. */
+/**
+ * Notes where the drawn Status starts in the pane, when the lines above it are known, for the Status look. Gives the
+ * rows surely in view.
+ */
 export function noteStatusTop(p: {
   look: Look
   hasRail: boolean
@@ -160,7 +164,7 @@ export function noteStatusTop(p: {
   tops: StatusDrawn['tops']
   scroll: StatusDrawn['scroll']
   now: number
-}) {
+}): string[] {
   const { look, hasRail, blankLine } = p
   // The lines above the Status: the tabs, unless the rail draws them beside it, and the space under them, which
   // desktop counts in half lines.
@@ -173,8 +177,15 @@ export function noteStatusTop(p: {
   const scroll = { ...p.scroll, bodyRows: p.scroll.bodyRows - rowsAbove }
   const rounding = look === 'desktop' ? DESKTOP_OFFSET_ROUNDING : 0
   const pageTop = top === null ? null : { least: top - rounding, most: top + rounding }
-  noteStatusDrawn({ pageTop, tops: p.tops, scroll, now: p.now, isUnplacedShown: look === 'terminal' })
+  return noteStatusDrawn({ pageTop, tops: p.tops, scroll, now: p.now, isUnplacedShown: look === 'terminal' })
 }
+
+/** Tells the controller which choices the agent made alone are in view, of the rows `inView`, when that changed. */
+export const tellChoicesInView = (m: Mod, inView: readonly string[]) =>
+  later(m, 0, async () => {
+    const events = choicesInView(await readUi(m), inView)
+    if (events.length > 0) await m.sendUi(events)
+  })
 
 /** On desktop, moves the focus to the hint once the focused key is gone from `tree`, or once a field opened. */
 export function restoreDesktopFocus(m: Mod, tree: RenderElement) {

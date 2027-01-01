@@ -39,6 +39,7 @@ function choiceBlocks(
   const line: Block = {
     kind: 'choice',
     id: `line ${id}`,
+    choiceId: id,
     title: text,
     isOpen,
     change: { toggleFold: foldId },

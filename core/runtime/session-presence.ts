@@ -5,7 +5,7 @@ import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
 import { choiceId, isChoiceId } from '../domain/choices'
 import { isReplySent } from '../view/choice-reply'
-import { isHeldUnderHand } from '../view/shown-absence'
+import { countedChoices } from '../view/counted-choices'
 import { SETTLED_MS } from '../view/timing'
 import type { ListInput } from '../view/timing'
 import type {
@@ -79,8 +79,8 @@ export function choicesListed<S extends Pick<Watched, 'ledger'>>(s: S, ids: read
 }
 
 /**
- * `s` after the page showed the line that counts the choices for which `isLineShown` holds, until `endedAt`. Each one
- * that was listed counts as seen, and each other one starts its last day on the page.
+ * `s` after the page showed the line with the choices for which `isLineShown` holds, until `endedAt`. Each one that was
+ * listed counts as seen, and each other one starts its last day on the page.
  */
 function choicesShown<S extends Watched>(s: S, endedAt: number, isLineShown: (d: Decision) => boolean): S {
   const o = s.ledger.overview
@@ -194,8 +194,11 @@ function lookCounted<S extends Watched>(before: Watched, after: S, look: Counted
   if (endedAt - startedAt < LOOK_MIN_MS) return after
   const drawnBy = endedAt - LOOK_MIN_MS
   const shownSince = Math.min(startedAt, listInput?.since ?? startedAt)
-  const isLineShown = (d: Decision) =>
-    d.at <= Math.min(drawnBy, choicesMadeBy) && !isHeldUnderHand(d.at, drawnBy, { shownSince, listInput })
+  const isMadeInTime = (d: Decision) => d.at <= Math.min(drawnBy, choicesMadeBy)
+  const { overview } = after.ledger
+  const drawn = { ...overview, decided: (overview?.decided ?? []).filter(isMadeInTime) }
+  const counted = countedChoices(drawn, drawnBy, { shownSince, listInput })
+  const isLineShown = (d: Decision) => isMadeInTime(d) && (d.wasListed === true || counted.includes(d))
   const seen = repliesShown(choicesShown(after, endedAt, isLineShown), endedAt, choicesMadeBy)
 
   return withNoteRead(before, seen, startedAt, endedAt)

@@ -1,7 +1,8 @@
 import type { Decision, Session } from '../../types'
-import { CHOICE_KEPT_MS, choiceId, isChoiceId, shownChoices } from '../domain/choices'
+import { choiceId, isChoiceId } from '../domain/choices'
 import { choiceReply } from './choice-reply'
 import type { ChoiceReply } from './choice-reply'
+import { choiceLeavesAt, countedChoices } from './counted-choices'
 import { isHeldUnderHand } from './shown-absence'
 import type { NoteHolds, NoteSource } from './shown-absence'
 import { earliestOf } from './timing'
@@ -89,33 +90,20 @@ type DecidedReply = { id: string; form: string }
 const asSentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`)
 
 /**
- * The line for the choices the agent made alone that still stand, or null with none. A choice leaves once the session
- * counts it as seen, and `CHOICE_KEPT_MS` after a look first showed the line with it. It stays while `isHeldUnderHand`
- * holds, and a choice made under the person's hand waits by the same rule, so the page moves only once they stop. One
- * the person replies to stays until they have seen how that ended.
+ * The line for the choices the agent made alone that still stand, as `countedChoices` says, or null with none. One the
+ * person replies to stays until they have seen how that ended.
  */
 export function decidedLine(s: NoteSource, now: number, holds: NoteHolds, replies: ChoiceReplies): DecidedLine | null {
-  const { decided = [], decidedSeenAt = -Infinity } = s.ledger.overview ?? {}
-  const countedAt = (d: Decision) => d.seenAt ?? (d.at <= decidedSeenAt ? -Infinity : null)
-  const leavesAt = (d: Decision) =>
-    earliestOf([countedAt(d), d.lineSeenAt === undefined ? null : d.lineSeenAt + CHOICE_KEPT_MS])
+  const o = s.ledger.overview
   const isReplied = (d: Decision) => {
     const seenAt = s.lastActions[choiceId(d)]?.resultSeenAt
     const isResultKept = seenAt !== undefined && isHeldUnderHand(seenAt, now, holds)
 
     return replies.choices.has(choiceId(d)) || isResultKept
   }
-  const isStanding = (d: Decision) => {
-    const at = leavesAt(d)
-    const isOver = at !== null && at <= now && !isHeldUnderHand(at, now, holds)
-
-    return !isOver && !isHeldUnderHand(d.at, now, holds)
-  }
-  const shown = shownChoices(
-    decided.filter(d => isReplied(d) || isStanding(d)),
-    replies.choices,
-  ).sort((x, y) => y.at - x.at)
-  if (shown.length === 0) return null
+  const counted = o === null ? [] : countedChoices(o, now, holds)
+  const shown = (o?.decided ?? []).filter(d => isReplied(d) || counted.includes(d)).sort((x, y) => y.at - x.at)
+  if (o === null || shown.length === 0) return null
 
   const replied = shown.flatMap((d): DecidedReply[] => {
     const id = choiceId(d)
@@ -137,7 +125,7 @@ export function decidedLine(s: NoteSource, now: number, holds: NoteHolds, replie
       reply: choiceReply(id, replies, now),
     }
   })
-  const ends = shown.map(leavesAt).filter(at => at !== null && at > now)
+  const ends = shown.map(d => choiceLeavesAt(o, d)).filter(at => at !== null && at > now)
 
   return {
     ...turnedFold(DECIDED_ID, replied),

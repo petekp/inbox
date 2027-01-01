@@ -3,6 +3,9 @@ import { isFirstLineClear } from '../../core/view/scroll-fades'
 /** The attribute a Status row carries, naming the subjects and delegates it stands for, by id, separated by spaces. */
 export const WORK_ATTRIBUTE = 'data-work'
 
+/** The attribute the line of a choice the agent made alone carries, naming the choice. */
+export const CHOICE_ATTRIBUTE = 'data-choice'
+
 /**
  * The subjects and delegates of the rows whose first line can be read: it lies whole in `view`, the part of the list's
  * window clear of the fades that show. `work` is the row's `WORK_ATTRIBUTE`.

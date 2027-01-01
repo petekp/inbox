@@ -37,9 +37,9 @@ export const placingTimes = ({ ledger, lastActions }: Session): PlacingTime[] =>
 ]
 
 /**
- * The times `noteSubject` compares `shownSince` and `listInput` with: when the Status page's note ended, by `now`, what
- * the person did up to then, when the agent made each choice alone, when those or the replies to them were counted as
- * seen, and when each choice's last day on the page ends.
+ * The times `shownAbsence` and `decidedLine` compare `shownSince` and `listInput` with: when the Status page's note
+ * ended, by `now`, what the person did up to then, when the agent made each choice alone, when those or the replies to
+ * them were counted as seen, and when each choice's last day on the page ended, by `now`.
  */
 export function noteEndTimes(s: Session, now: number): PlacingTime[] {
   const { back } = s.presence
@@ -47,12 +47,10 @@ export function noteEndTimes(s: Session, now: number): PlacingTime[] {
   const here = lastHereOf(s)
   const ends = endedAt === null || endedAt > now || here === null ? [] : [endedAt, here.at]
   const moves = back ? movesOf(s, back).map(m => m.at) : []
+  const dayEndOf = (lineSeenAt = Infinity) =>
+    lineSeenAt + CHOICE_KEPT_MS <= now ? lineSeenAt + CHOICE_KEPT_MS : undefined
   const choices = [
-    ...(s.ledger.overview?.decided ?? []).flatMap(({ at, seenAt, lineSeenAt }) => [
-      at,
-      seenAt,
-      lineSeenAt === undefined ? undefined : lineSeenAt + CHOICE_KEPT_MS,
-    ]),
+    ...(s.ledger.overview?.decided ?? []).flatMap(({ at, seenAt, lineSeenAt }) => [at, seenAt, dayEndOf(lineSeenAt)]),
     ...Object.values(s.lastActions).map(last => last.resultSeenAt),
   ]
   const known = choices.filter(at => at !== undefined)

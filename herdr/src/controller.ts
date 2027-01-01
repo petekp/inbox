@@ -154,7 +154,12 @@ export function pressSending(
 const TYPING_EVENTS: ReadonlySet<UiEvent['type']> = new Set(['edit-draft', 'point-comment'])
 
 /** The events that change nothing the look draws at once. */
-export const UNDRAWN_EVENTS: ReadonlySet<UiEvent['type']> = new Set([...TYPING_EVENTS, 'list-input', 'note-pointer'])
+export const UNDRAWN_EVENTS: ReadonlySet<UiEvent['type']> = new Set([
+  ...TYPING_EVENTS,
+  'list-input',
+  'note-pointer',
+  'choices-in-view',
+])
 
 /**
  * Whether `e` is the person's own key or click in the look, which may give the keys to a field it opens. A pointer

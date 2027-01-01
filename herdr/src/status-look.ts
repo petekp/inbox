@@ -87,9 +87,10 @@ export function isTabInFront(
 
 /**
  * The Status rows as the list lays them out at rest: each row's first line, from the list's first block, with the
- * subjects and delegates it stands for, by id, and the height of all the blocks. `room` is the list's height between its edge fades.
+ * subjects and delegates it stands for, by id, or the choice it is the line of, and the height of all the blocks.
+ * `room` is the list's height between its edge fades.
  */
-type StatusPlaced = { rows: { top: number; work: string[] }[]; height: number; room: number }
+type StatusPlaced = { rows: { top: number; work: string[]; choiceId?: string }[]; height: number; room: number }
 
 /** A block's height at rest, where a choice's line measures only its title. */
 function restingHeightOf(b: Block, heightOf: (id: string) => number | undefined): number | undefined {
@@ -118,16 +119,19 @@ export function statusPlaced(
     y += above
     const ids = work.get(block.id) ?? []
     if (ids.length > 0) rows.push({ top: y + padOf(block), work: ids })
+    if (block.kind === 'choice') rows.push({ top: y + padOf(block), work: [], choiceId: block.choiceId })
     y += height
   }
 
   return { rows, height: y, room }
 }
 
+const rowsInView = ({ rows, room }: StatusPlaced, scrollY: number) =>
+  rows.filter(r => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room)
+
 /** The subjects and delegates whose row's first line lies between the edge fades with the list scrolled `scrollY` down. */
-export function inViewAt({ rows, room }: StatusPlaced, scrollY: number): string[] {
-  return rows.filter(r => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap(r => r.work)
-}
+export const inViewAt = (placed: StatusPlaced, scrollY: number): string[] =>
+  rowsInView(placed, scrollY).flatMap(r => r.work)
 
 /** Where a report on a session goes: the place its host publishes, and the terminal its file names. */
 export type Host = { sessionId: string; place: Pick<Place, 'appHome'> & { io: LookIo }; terminal: string }
@@ -185,6 +189,7 @@ function samePlaces(a: StatusPlaced | null, b: StatusPlaced | null): boolean {
     return (
       other !== undefined &&
       row.top === other.top &&
+      row.choiceId === other.choiceId &&
       row.work.length === other.work.length &&
       row.work.every((id, j) => id === other.work[j])
     )
@@ -222,6 +227,22 @@ export class StatusLook {
     this.drawn = drawn
   }
 
+  /**
+   * The choices whose own line lies between the edge fades with the list scrolled `scrollY` down: none while the pane is
+   * not shown, and null while the drawn rows have not rested.
+   */
+  choicesInView(isPaneShown: boolean, now: number, scrollY = 0): string[] | null {
+    if (!isPaneShown || this.drawn === null) return []
+    const { placed } = this.drawn
+    if (placed === null || !this.isAtRest(now)) return null
+
+    return rowsInView(placed, scrollY).flatMap(r => r.choiceId ?? [])
+  }
+
+  private isAtRest(now: number): boolean {
+    return now - this.restsFrom >= HEIGHT_SETTLE_MS
+  }
+
   /** Has the next look at session `sessionId` that ends say that the person saw the choices `ids`. */
   choicesListed(sessionId: string, ids: readonly string[]): void {
     this.listed.set(sessionId, [...(this.listed.get(sessionId) ?? []), ...ids])
@@ -249,9 +270,8 @@ export class StatusLook {
       this.run.lastShownAt = now
       this.run.drawnWrittenAt = d.writtenAt
       this.run.listInput = listInput
-      const isAtRest = d.placed !== null && now - this.restsFrom >= HEIGHT_SETTLE_MS
       const shownAt = Math.min(now, d.writtenAt)
-      for (const id of isAtRest && d.placed ? inViewAt(d.placed, scrollY) : []) this.run.shown[id] = shownAt
+      for (const id of d.placed && this.isAtRest(now) ? inViewAt(d.placed, scrollY) : []) this.run.shown[id] = shownAt
     }
 
     return ended

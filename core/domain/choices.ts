@@ -14,30 +14,25 @@ export const CHOICE_KEPT_MS = 24 * 60 * 60_000
 export const choiceOf = (o: Pick<SessionStatus, 'decided'> | null | undefined, id: string): Decision | null =>
   o?.decided?.find(d => choiceId(d) === id) ?? null
 
-/** The choices that stand: the newest `DECIDED_KEPT`, without each one that a later one says again or turns around. */
-export function standingChoices(decided: readonly Decision[]): Decision[] {
+/** `decided` without each choice that a later one says again or turns around. */
+export function unreplacedChoices(decided: readonly Decision[]): Decision[] {
   const lastOf = new Map(decided.map(d => [sameWordsKey(d.what), d]))
   const last = new Set(lastOf.values())
 
-  return decided.filter(d => last.has(d)).slice(-DECIDED_KEPT)
+  return decided.filter(d => last.has(d))
 }
 
-/**
- * The choices the page can show: those that stand, and those `held` names, which the person is replying to. A held one
- * shows beside a later one that turns it around.
- */
-export function shownChoices(decided: readonly Decision[], held: ReadonlySet<string>): Decision[] {
-  const standing = standingChoices(decided)
-
-  return decided.filter(d => standing.includes(d) || held.has(choiceId(d)))
-}
+/** The choices that stand: the newest `DECIDED_KEPT` that no later one replaced. */
+export const standingChoices = (decided: readonly Decision[]): Decision[] =>
+  unreplacedChoices(decided).slice(-DECIDED_KEPT)
 
 /**
- * The choices a save keeps: those the page can show, and the newest `DECIDED_SAVED`. A page that a pointer keeps in
- * place can still show one that a later choice replaced.
+ * The choices a save keeps: those that stand, those `held` names, which the person is replying to, and the newest
+ * `DECIDED_SAVED`. A page that a pointer keeps in place can still show one that a later choice replaced.
  */
 export function savedChoices(decided: readonly Decision[], held: ReadonlySet<string>): Decision[] {
-  const shown = shownChoices(decided, held)
+  const standing = standingChoices(decided)
+  const isNew = (n: number) => n >= decided.length - DECIDED_SAVED
 
-  return decided.filter((d, n) => n >= decided.length - DECIDED_SAVED || shown.includes(d))
+  return decided.filter((d, n) => isNew(n) || standing.includes(d) || held.has(choiceId(d)))
 }

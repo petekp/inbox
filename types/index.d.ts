@@ -1566,9 +1566,9 @@ export type UiState = {
   repliedOn: { tab: Tab; id: string; pressId: number; by: InputKind } | null
   statusUnfolded: string[]
   /**
-   * The choices the agent made alone that the line counting them opened to, by id: since when the look has shown each
-   * one's own line, or null while it does not, and whether the host was told that it showed long enough to count. Missing
-   * while there are none.
+   * The choices the agent made alone that the line counting them opened to, by id: since when each one's own line has
+   * been in view, or null while it is not, and whether the host was told that it was long enough to count. Missing while
+   * there are none.
    */
   choiceLines?: Record<string, { since: number | null; isTold: boolean }>
   optionsShown: string[]

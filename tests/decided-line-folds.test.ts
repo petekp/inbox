@@ -1,6 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { choiceId } from '../core/domain/choices'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
+import { choicesInView } from '../core/view/choice-lines'
 import { DECIDED_ID, isDecidedOpen } from '../core/view/decided-line'
 import type { UiState } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
@@ -33,6 +34,9 @@ const pressing = (s: Session, ui: UiState, id: string, now = NOW): UiState => {
 }
 
 const onStatus = (s: Session) => openOn(s, NOW, 'overview').ui
+
+const inView = (ui: UiState, s: Session, now: number, ...choices: Choice[]): UiState =>
+  choicesInView(ui, choices.map(choiceId)).reduce((on, event) => send(on, s, event, now).ui, ui)
 
 const listed = (run: ReturnType<typeof read>) => run.commands.flatMap(c => (c.kind === 'choices-listed' ? [c.ids] : []))
 
@@ -68,22 +72,50 @@ test('the host hears once of each choice the open list showed for long enough, a
   const shut = onStatus(s)
   expect(listed(read(shut, s, NOW + 10 * LOOK_MIN_MS))).toEqual([])
 
-  const open = pressing(s, shut, DECIDED_ID)
+  const open = inView(pressing(s, shut, DECIDED_ID), s, NOW, PHOTOS, SYNC)
   expect(listed(read(open, s, NOW + LOOK_MIN_MS - 1))).toEqual([])
   const due = read(open, s, NOW + LOOK_MIN_MS)
   expect(listed(due).map(ids => ids.toSorted())).toEqual([[choiceId(PHOTOS), choiceId(SYNC)].toSorted()])
   expect(listed(read(due.ui, s, NOW + 2 * LOOK_MIN_MS))).toEqual([])
 
   const more = choosing(PHOTOS, SYNC, ICONS)
-  const arrived = read(due.ui, more, NOW + 2 * LOOK_MIN_MS)
-  expect(listed(read(arrived.ui, more, NOW + 3 * LOOK_MIN_MS))).toEqual([[choiceId(ICONS)]])
+  const arrived = read(due.ui, more, NOW + 2 * LOOK_MIN_MS).ui
+  const seen = inView(arrived, more, NOW + 2 * LOOK_MIN_MS, PHOTOS, SYNC, ICONS)
+  expect(listed(read(seen, more, NOW + 3 * LOOK_MIN_MS))).toEqual([[choiceId(ICONS)]])
+})
+
+test('a choice counts only the time its own line was in view without a break', () => {
+  const s = choosing(PHOTOS, SYNC)
+  const open = inView(pressing(s, onStatus(s), DECIDED_ID), s, NOW, SYNC)
+  const due = read(open, s, NOW + LOOK_MIN_MS)
+  expect(listed(due)).toEqual([[choiceId(SYNC)]])
+
+  const scrolled = inView(due.ui, s, NOW + LOOK_MIN_MS, PHOTOS)
+  const away = inView(scrolled, s, NOW + 2 * LOOK_MIN_MS - 1)
+  expect(listed(read(away, s, NOW + 9 * LOOK_MIN_MS))).toEqual([])
+  const back = inView(away, s, NOW + 9 * LOOK_MIN_MS, PHOTOS)
+  expect(listed(read(back, s, NOW + 10 * LOOK_MIN_MS - 1))).toEqual([])
+  expect(listed(read(back, s, NOW + 10 * LOOK_MIN_MS))).toEqual([[choiceId(PHOTOS)]])
+})
+
+test('a look says which choices are in view only when that changes, while the open list shows', () => {
+  const s = choosing(PHOTOS)
+  const shut = onStatus(s)
+  const ids = [choiceId(PHOTOS), 'another row']
+  expect(choicesInView(shut, ids)).toEqual([])
+  const open = pressing(s, shut, DECIDED_ID)
+  expect(choicesInView(open, ids)).toEqual([{ type: 'choices-in-view', ids: [choiceId(PHOTOS)] }])
+  expect(choicesInView(inView(open, s, NOW, PHOTOS), ids)).toEqual([])
+  const elsewhere = send(open, s, { type: 'show-tab', tab: 'needsYou' }, NOW).ui
+  expect(choicesInView(elsewhere, ids)).toEqual([])
 })
 
 test('time on another tab counts for no choice', () => {
   const s = choosing(PHOTOS)
-  const open = pressing(s, onStatus(s), DECIDED_ID)
+  const open = inView(pressing(s, onStatus(s), DECIDED_ID), s, NOW, PHOTOS)
   const elsewhere = send(open, s, { type: 'show-tab', tab: 'needsYou' }, NOW + LOOK_MIN_MS - 1).ui
-  const back = send(elsewhere, s, { type: 'show-tab', tab: 'overview' }, NOW + 9 * LOOK_MIN_MS).ui
+  const shown = send(elsewhere, s, { type: 'show-tab', tab: 'overview' }, NOW + 9 * LOOK_MIN_MS).ui
+  const back = inView(shown, s, NOW + 9 * LOOK_MIN_MS, PHOTOS)
   expect(listed(read(back, s, NOW + 9 * LOOK_MIN_MS + 1))).toEqual([])
   expect(listed(read(back, s, NOW + 10 * LOOK_MIN_MS))).toEqual([[choiceId(PHOTOS)]])
 })

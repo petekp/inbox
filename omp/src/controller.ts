@@ -6,6 +6,7 @@ import type { Precondition } from '../../core/domain/preconditions'
 import { asksStop, READING_TEXT } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { ShownTab } from '../../core/view/tabs'
+import { choicesInView } from '../../core/view/choice-lines'
 import { notesOf, restoredUi } from '../../core/view/ui-controller'
 import { expirePresses, holdsOf } from '../../core/view/ui-controller-reply'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
@@ -276,6 +277,8 @@ export function createPanel(deps: PanelDeps): Panel {
       const drawn = drawPanel(screen, ui, width, now, style, maxHeight, Math.min(heldHeight, maxHeight ?? Infinity))
       heldHeight = Math.max(heldHeight, drawn.lines.length)
       if (drawn.shownSubjects.length > 0) source.showedRows(drawn.shownSubjects)
+      const inView = choicesInView(ui, drawn.shownSubjects)
+      if (inView.length > 0) apply(inView, now)
       // A reveal waits for a draw that has its target, as after Remove, whose Undo and Set a goal buttons come with the next screen.
       const { pageTop, rowScroll } = drawn
       ui = { ...ui, pageTop, rowScroll, pageReveal: drawn.isRevealed ? null : ui.pageReveal }

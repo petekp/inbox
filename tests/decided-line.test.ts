@@ -1,6 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { CHOICE_KEPT_MS, choiceId } from '../core/domain/choices'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
+import { DECIDED_KEPT } from '../core/domain/status-limits'
 import { choicesListed, heldAnswerReleased, personPressed } from '../core/runtime/session-presence'
 import { pruned } from '../core/runtime/session-presses'
 import { lookReportedOn, withLook } from '../core/runtime/session-status'
@@ -185,3 +186,24 @@ test('a Status an older build saved keeps its choices, those it counted as seen 
   expect(opened.ledger.overview?.decided).toEqual([PHOTOS, SYNC])
   expect(textsIn(opened, NOW + MINUTE)).toEqual(['Sync runs hourly'])
 })
+
+for (const [host, start, end] of HOSTS) {
+  test(`a choice a later one turned around stays gone once the person read the later one, in ${host}`, () => {
+    const on = { at: NOW + 1, what: 'Sync runs on, not off', why: '' }
+    const off = { at: NOW + 2, what: 'Sync runs off, not on', why: '' }
+    const s = deciding(here(), on, off)
+    expect(textsIn(s, NOW + MINUTE)).toEqual(['Sync runs off, not on'])
+    const read = end(listing(start(s, NOW + MINUTE), off), NOW + 2 * MINUTE, NOW + MINUTE)
+
+    expect(lineIn(read, NOW + 3 * MINUTE, { shownSince: NOW + 3 * MINUTE })).toBeNull()
+  })
+
+  test(`a look starts the last day only of the choices the line counted, in ${host}`, () => {
+    const names = Array.from({ length: DECIDED_KEPT + 2 }, (_, n) => `Choice${n} kept`)
+    const s = deciding(here(), ...names.map((what, n) => ({ at: NOW + n + 1, what, why: '' })))
+    const looked = end(start(s, NOW + MINUTE), NOW + 2 * MINUTE, NOW + MINUTE)
+    const started = (looked.ledger.overview?.decided ?? []).filter(d => d.lineSeenAt !== undefined)
+
+    expect(started.map(d => d.what)).toEqual(names.slice(2))
+  })
+}

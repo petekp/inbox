@@ -17,7 +17,8 @@ let covered: { from: number; to: number; since: number; layout: string } | null 
  * subject row's first line from there, as the drawing counts them. A row counts as shown at `now` when its first line
  * is surely whole in the window. A row whose first line is surely in the lines the windows covered counts as shown at
  * `since`, since a draw showed it after then. A row whose line is not counted, and every row when `pageTop` is not
- * counted, counts as shown when `isUnplacedShown`, and is left out otherwise.
+ * counted, counts as shown when `isUnplacedShown`, and is left out otherwise. Gives the rows whose first line is surely
+ * whole in the window now.
  */
 export function noteStatusDrawn(d: {
   pageTop: Lines | null
@@ -25,7 +26,7 @@ export function noteStatusDrawn(d: {
   scroll: SiteScroll
   now: number
   isUnplacedShown: boolean
-}) {
+}): string[] {
   const { pageTop, scroll, now } = d
   const from = scroll.offset
   const to = scroll.offset + scroll.bodyRows
@@ -40,6 +41,7 @@ export function noteStatusDrawn(d: {
       ? { from: Math.min(from, covered.from), to: Math.max(to, covered.to), since: covered.since, layout }
       : { from, to, since: now, layout }
   covered = window
+  const inWindow: string[] = []
   for (const [id, top] of d.tops) {
     if (top === 'unknown' || pageTop === null) {
       if (d.isUnplacedShown) rows.set(id, now)
@@ -49,9 +51,13 @@ export function noteStatusDrawn(d: {
     const most = pageTop.most + top.most
     const isInWindow = least >= from && most + 1 <= to
     const isCovered = least >= window.from && most + 1 <= window.to
-    if (isInWindow) rows.set(id, now)
-    else if (isCovered) rows.set(id, Math.max(rows.get(id) ?? 0, window.since))
+    if (isInWindow) {
+      rows.set(id, now)
+      inWindow.push(id)
+    } else if (isCovered) rows.set(id, Math.max(rows.get(id) ?? 0, window.since))
   }
+
+  return inWindow
 }
 
 /** The rows the look that just ended showed. The next look starts with none. */

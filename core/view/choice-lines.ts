@@ -4,9 +4,9 @@ import { DECIDED_ID, isDecidedOpen, withDecidedReset } from './decided-line'
 import type { SessionView } from './session-view'
 import { earliestOf } from './timing'
 import { withCommands } from './ui-controller-types'
-import type { UiStep } from './ui-controller-types'
+import type { UiEvent, UiStep } from './ui-controller-types'
 
-const linesOf = (ui: UiState) => Object.entries(ui.choiceLines ?? {})
+const linesOf = (ui: Pick<UiState, 'choiceLines'>) => Object.entries(ui.choiceLines ?? {})
 
 const withLines = (ui: UiState, lines: ReturnType<typeof linesOf>): UiState => {
   const { choiceLines: _, ...rest } = ui
@@ -34,7 +34,7 @@ export function withEmptiedLineShut(ui: UiState, view: SessionView): UiState {
   return isOpen && hasNoneLeft ? withLines({ ...ui, statusUnfolded: withDecidedReset(ui.statusUnfolded) }, []) : ui
 }
 
-/** Tells the host of each choice whose own line has shown for `LOOK_MIN_MS` by `now`, once. */
+/** Tells the host of each choice whose own line has been in view for `LOOK_MIN_MS` by `now`, once. */
 export function listedChoicesTold(ui: UiState, now: number): UiStep {
   const isDue = ([, { since, isTold }]: ReturnType<typeof linesOf>[number]) =>
     !isTold && since !== null && now - since >= LOOK_MIN_MS
@@ -48,22 +48,41 @@ export function listedChoicesTold(ui: UiState, now: number): UiStep {
   return withCommands(told, { kind: 'choices-listed', ids })
 }
 
-/** `ui` with since when the look has shown each choice's own line, in the open list. */
-export function withChoicesShown(ui: UiState, view: SessionView, now: number): UiState {
+type Look = Pick<UiState, 'choiceLines' | 'tab' | 'isHelpShown' | 'shownSince' | 'isVisible'>
+
+const isStatusShown = (ui: Look): boolean =>
+  ui.tab === 'overview' && !ui.isHelpShown && ui.shownSince !== null && ui.isVisible
+
+/** `ui` with the choices the open list holds. Each counts as out of view until the look says otherwise. */
+export function withChoicesListed(ui: UiState, view: SessionView): UiState {
   const line = view.steps?.decided ?? null
   const isOpen = line !== null && isDecidedOpen(line, id => ui.statusUnfolded.includes(id))
-  const isShown = isOpen && ui.tab === 'overview' && !ui.isHelpShown && ui.shownSince !== null && ui.isVisible
-  if (!isShown) return ui.choiceLines === undefined ? ui : withNoChoiceShown(ui)
+  if (!isOpen || !isStatusShown(ui)) return ui.choiceLines === undefined ? ui : withNoChoiceShown(ui)
 
   return withLines(
     ui,
-    line.choices.map(({ id }) => {
-      const before = ui.choiceLines?.[id]
-      return [id, { since: before?.since ?? now, isTold: before?.isTold ?? false }]
-    }),
+    line.choices.map(({ id }) => [id, ui.choiceLines?.[id] ?? { since: null, isTold: false }]),
   )
 }
 
-/** When the next choice's line will have shown for `LOOK_MIN_MS`, or null. */
+/** `ui` with the listed choices `ids` in view, each since `now` or since it came into view before, and the others out of it. */
+export const withChoicesInView = (ui: UiState, ids: readonly string[], now: number): UiState =>
+  withLines(
+    ui,
+    linesOf(ui).map(([id, line]) => [id, { ...line, since: ids.includes(id) ? (line.since ?? now) : null }]),
+  )
+
+/**
+ * What a look tells the controller once it knows that the rows `ids` are in view, or nothing when the listed choices
+ * among them are those it last told of.
+ */
+export function choicesInView(ui: Look, ids: readonly string[]): UiEvent[] {
+  const isChanged = linesOf(ui).some(([id, { since }]) => ids.includes(id) !== (since !== null))
+  if (!isChanged || !isStatusShown(ui)) return []
+
+  return [{ type: 'choices-in-view', ids: linesOf(ui).flatMap(([id]) => (ids.includes(id) ? [id] : [])) }]
+}
+
+/** When the next choice's line will have been in view for `LOOK_MIN_MS`, or null. */
 export const choiceListedAt = (ui: UiState): number | null =>
   earliestOf(linesOf(ui).map(([, { since, isTold }]) => (isTold || since === null ? null : since + LOOK_MIN_MS)))

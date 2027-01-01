@@ -74,6 +74,8 @@ export type UiEvent =
   | { type: 'press-settled'; pressId: number; outcome: SettledOutcome }
   | { type: 'list-input' }
   | { type: 'note-pointer'; isOnNote: boolean }
+  /** The choices the agent made alone whose own lines are in view, as `choicesInView` says when they changed. */
+  | { type: 'choices-in-view'; ids: string[] }
   | { type: 'tick' }
 
 export type UiCommand =

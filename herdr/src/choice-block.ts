@@ -6,6 +6,7 @@ import type { PressLine } from './press-line'
 export type ChoiceLine = {
   kind: 'choice'
   id: string
+  choiceId: string
   title: string
   isOpen: boolean
   change: ViewChange

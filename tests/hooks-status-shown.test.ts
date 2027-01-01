@@ -2,8 +2,12 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { SESSION_VERSION } from '../core/domain/session-version'
 import { isSubjectSeen, LOOK_MIN_MS } from '../core/domain/status-children'
+import { DECIDED_KEPT } from '../core/domain/status-limits'
+import { DECIDED_ID } from '../core/view/decided-line'
 import type { SessionStatus } from '../types'
+import { NOW, sessionOf, START, statusOf } from './steps-helpers'
 import { w, world } from './hooks-world'
 import { PANE } from './hooks-helpers'
 
@@ -164,4 +168,59 @@ for (const surface of ['terminal', 'desktop'] as const)
 for (const surface of ['terminal', 'desktop'] as const)
   test(`a look at the ${surface} Status with the fold of finished steps shut leaves them unseen`, async ($, on) => {
     expect(await isFinishedStepSeen($, on, surface, false)).toBe(false)
+  })
+
+const listedIn = async ($: Engine, on: On, surface: 'terminal' | 'desktop', bodyRows: number) => {
+  const clock = mock.clock(on, { now: NOW })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+  let seen: unknown = null
+  on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
+    seen = (e.value as { ledger: { overview: unknown } }).ledger.overview
+    return next(e)
+  })
+  w.surfaces = [surface]
+  const now = clock.now()
+  const decided = Array.from({ length: DECIDED_KEPT }, (_, n) => ({
+    at: now - DECIDED_KEPT + n,
+    what: `Choice ${n + 1} stays`,
+    why: '',
+  }))
+  const session = {
+    ...sessionOf({ ...statusOf(START), decided }),
+    place: { folder: '/tmp/project', branch: null },
+  }
+  w.stored.set('s:session-1', JSON.stringify({ version: SESSION_VERSION, savedAt: now, ...session }))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({
+    ...PANE,
+    surface,
+    props: { ...PANE.props, scroll: { offset: 0, bodyRows } },
+  })
+  if (surface === 'desktop') await pane.post({ tab: 'overview' }, { in: 'tabs' })
+  else await pane.press({ key: 'tab-key-overview' })
+  await clock.settle()
+  const line = `fold-status-${DECIDED_ID}`
+  if (surface === 'desktop') await pane.post({ isUnfolded: true }, { in: line })
+  else await pane.press({ key: line })
+  await clock.settle()
+  await clock.advance(LOOK_MIN_MS)
+  await clock.settle()
+  const o = seen as unknown as SessionStatus
+
+  return (o.decided ?? []).filter(d => d.wasListed === true).map(d => d.what)
+}
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`the ${surface} pane counts as read only the choices whose own line was in its window`, async ($, on) => {
+    const short = await listedIn($, on, surface, surface === 'terminal' ? 14 : 20)
+    expect(short.length).toBeGreaterThan(0)
+    expect(short.length).toBeLessThan(DECIDED_KEPT)
+    expect(short).toContain(`Choice ${DECIDED_KEPT} stays`)
+    expect(short).not.toContain('Choice 1 stays')
+  })
+
+for (const surface of ['terminal', 'desktop'] as const)
+  test(`the ${surface} pane counts as read every choice of an open list its window holds`, async ($, on) => {
+    expect(await listedIn($, on, surface, 400)).toHaveLength(DECIDED_KEPT)
   })

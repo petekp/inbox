@@ -53,7 +53,13 @@ import {
   withEmptiedReplyTakenBack,
   withLeftChoiceUnselected,
 } from './choice-field'
-import { listedChoicesTold, withChoicesShown, withEmptiedLineShut, withNoChoiceShown } from './choice-lines'
+import {
+  listedChoicesTold,
+  withChoicesInView,
+  withChoicesListed,
+  withEmptiedLineShut,
+  withNoChoiceShown,
+} from './choice-lines'
 import { withDecidedReset } from './decided-line'
 import {
   chain,
@@ -290,6 +296,8 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return withCommands(ui)
     case 'note-pointer':
       return withCommands({ ...ui, listInput: withPointerOnNote(ui.listInput, e.isOnNote, now) })
+    case 'choices-in-view':
+      return withCommands(withChoicesInView(ui, e.ids, now))
     case 'tick':
       return withCommands(ui)
   }
@@ -315,7 +323,7 @@ export function reduceUi(
   const told = STARTS_OVER.has(event.type) ? withCommands(withNoChoiceShown(noted)) : listedChoicesTold(noted, now)
   const handled = chain(told, toldUi => due(handle(toldUi, view, event, now), view, now))
   const step = withHoldsRead(ui, handled, now)
-  const next = withChoicesShown(withLeftChoiceUnselected(ui, step.ui, view), view, now)
+  const next = withChoicesListed(withLeftChoiceUnselected(ui, step.ui, view), view)
 
   return { ui: next, commands: step.commands, nextWakeAt: nextWakeAt(next, view, now) }
 }

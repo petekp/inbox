@@ -4,7 +4,7 @@ import { COLLAPSE_KEY, FOLD_ALL_KEY, helpVersionText, UNDO_KEY } from '../../cor
 import { DEMO_NOTICE, bannerOf, READING_TEXT } from '../../core/view/banners'
 import { isRowTab, shownTabs } from '../../core/view/tabs'
 import { tabState, handoff, root, instanceAbort } from './tab-state'
-import { noteShownRows, rowsInView, WORK_ATTRIBUTE } from './tab-shown'
+import { CHOICE_ATTRIBUTE, noteShownRows, rowsInView, WORK_ATTRIBUTE } from './tab-shown'
 import type { Kept, Lists } from './tab-state'
 import type { DrawnPrs } from './tab-pr-steps'
 import { NO_STATUS } from './tab-status-steps'
@@ -35,6 +35,7 @@ import { ClickRun } from '../../core/view/click-run'
 import { NeedsYou, Findings } from './tab-groups'
 import { prClearKeys, prOrderKeys, Prs } from './tab-prs'
 import { StatusTab } from './tab-status'
+import { choicesInView } from '../../core/view/choice-lines'
 import { settleAnswers, watchAnswerWidths } from './tab-ask-tree'
 import { BannerStack, HelpPage, Status, TabBar, toggleDemo } from './tab-chrome'
 
@@ -160,7 +161,10 @@ function endPageSwitch() {
 }
 const watchAnswers = watchAnswerWidths(root, draw, instanceAbort.signal)
 
-/** Notes the Status subject rows on screen now, while the tab shows the real Status, for the look under way. The demo's ids name sample rows. */
+/**
+ * Notes the Status subject rows on screen now, while the tab shows the real Status, for the look under way, and tells
+ * the controller which choices are. The demo's ids name sample rows.
+ */
 function noteStatusInView() {
   const isVisibleStatus =
     tabState.isActive &&
@@ -169,11 +173,17 @@ function noteStatusInView() {
     tabState.ui.tab === 'overview' &&
     !tabState.ui.isHelpShown
   if (!isVisibleStatus) return
-  const rows = Array.from(root.querySelectorAll(`[${WORK_ATTRIBUTE}]`), el => ({
-    work: el.getAttribute(WORK_ATTRIBUTE) ?? '',
-    top: el.getBoundingClientRect().top,
-  }))
-  noteShownRows(rowsInView(rows, readableWindow()), Date.now())
+  const readable = readableWindow()
+  const inViewBy = (attribute: string) =>
+    rowsInView(
+      Array.from(root.querySelectorAll(`[${attribute}]`), el => ({
+        work: el.getAttribute(attribute) ?? '',
+        top: el.getBoundingClientRect().top,
+      })),
+      readable,
+    )
+  noteShownRows(inViewBy(WORK_ATTRIBUTE), Date.now())
+  dispatch(choicesInView(tabState.ui, inViewBy(CHOICE_ATTRIBUTE)), { isDrawn: false })
 }
 watchListEdges()
 window.addEventListener('scroll', noteStatusInView, { passive: true, signal: instanceAbort.signal })

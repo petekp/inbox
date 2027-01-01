@@ -2,10 +2,10 @@ import type { PaneStatusCtx, StatusTarget } from './pane-context'
 import type { KeyAction } from './pane-keys'
 import { foldKey } from './fold-keys'
 import { NO_APP_MARGIN } from './pane-nested-rows'
-import { DESKTOP_CELL_PT, desktopPad } from './pane-sizes'
+import { DESKTOP_CELL_PT, desktopFrameEdge, desktopPad } from './pane-sizes'
 import type { PaneStatusBlocks } from './pane-status-block'
 import type { paneStatusField } from './pane-status-field'
-import { desktopFrameLines, desktopTextLines, plus, stackedIn } from './pane-status-tops'
+import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { desktopSpanLines } from './terminal-text'
 import { cellWidth, cutLine } from '../../core/domain/text'
@@ -55,14 +55,14 @@ export function paneStatusDecided(
   },
 ) {
   const textAt = isInset ? markInset : 0
-  /** `text` on one line, cut at a word when it is too long. */
+  /** `text` on one line, cut at a word when it is too long, with a cell to spare since the line's width may differ by one. */
   const onOneLine = (text: string): string => {
     if (look === 'desktop')
       return desktopSpanLines([{ text }], width - DESKTOP_CELL_PT, 1, { isCutAtWord: true })
         .map(s => s.text)
         .join('')
 
-    return cutLine(text, t => cellWidth(t) <= width)
+    return cutLine(text, t => cellWidth(t) < width)
   }
   /** `part` without the space the Claude app adds above what holds a button or a field. */
   const flush = (key: string, part: Drawn): Drawn =>
@@ -94,7 +94,11 @@ export function paneStatusDecided(
     const key = foldKey(c.foldId)
     const toggle = () => toggleFold(c.foldId)
     const text = isOpen ? c.text : onOneLine(c.text)
-    if (look === 'terminal') return wrapped(foldButton(key, text, isOpen, toggle, CHOICE_LOOK), text, width)
+    if (look === 'terminal')
+      return {
+        ...wrapped(foldButton(key, text, isOpen, toggle, CHOICE_LOOK), text, width),
+        tops: [[c.id, exactly(0)]],
+      }
     const padBelow = isLast && !isOpen ? 0 : LINE_PAD_Y
 
     return flush(`${key}-title`, {
@@ -107,6 +111,7 @@ export function paneStatusDecided(
         { textAt, tellsPointer: true, ...CHOICE_LOOK },
       ),
       lines: plus(desktopTextLines(text, width), desktopFrameLines(LINE_PAD_Y, padBelow)),
+      tops: [[c.id, exactly(desktopSpaceLines(desktopFrameEdge(LINE_PAD_Y)))]],
     })
   }
   /** Under an open choice: its reason, what became of the person's reply to it, then Change this or the field it opened. */

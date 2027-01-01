@@ -52,7 +52,8 @@ Part of [the look map](../looks.md#files).
 | `core/view/steps-note.ts` | Shared module. The note on what changed while the person was away: at most three sentences, or one line that says they are being written or failed. |
 | `core/view/shown-absence.ts` | Shared module. The absence the note tells of, and what keeps a note that ended on an open page: the pointer on it, the page in use, or the person reading it. |
 | `core/view/decided-line.ts` | Shared module. The line that counts the choices the agent made alone, each choice under it, which of them stand, and the folds that open them. |
-| `core/view/choice-lines.ts` | Shared module. How long a look has shown each choice's own line, when it tells the host, and when the line shuts. |
+| `core/view/counted-choices.ts` | Shared module. Which choices the agent made alone the line counts now, and when each one leaves. |
+| `core/view/choice-lines.ts` | Shared module. How long each choice's own line has been in a look's view, when the look tells its host, and when the line shuts. |
 | `core/view/choice-reply.ts` | Shared module. What follows a choice the agent made alone: Change this, or the person's reply and how far it got. |
 | `core/view/steps-rows.ts` | Shared module. The page's folds in draw order, the rows outside them, what each line shows for the look's record of what was seen, and whether a mark on the page runs. |
 | `core/view/steps-keys.ts` | Shared module. Everything on the page with a press, in draw order, and which one is selected. |

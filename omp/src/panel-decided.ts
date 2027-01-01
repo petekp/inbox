@@ -12,10 +12,10 @@ import { foldLine } from './panel-page'
 import { statusFieldLines } from './panel-status-field'
 import { indented } from './panel-text'
 
-const pageEntry = (id: string, draw: (d: Draw, isSelected: boolean) => string[]): Entry => ({
+const pageEntry = (id: string, seen: string[], draw: (d: Draw, isSelected: boolean) => string[]): Entry => ({
   kind: 'page',
   ids: [id],
-  seen: [],
+  seen,
   draw: (d, selectedId) => draw(d, selectedId !== null),
 })
 
@@ -25,7 +25,7 @@ const pageEntry = (id: string, draw: (d: Draw, isSelected: boolean) => string[])
  */
 export function decidedEntries(line: DecidedLine, at: number, isUnfolded: (id: string) => boolean): Entry[] {
   const isOpen = isDecidedOpen(line, isUnfolded)
-  const head = pageEntry(line.id, (d, isSelected) =>
+  const head = pageEntry(line.id, [], (d, isSelected) =>
     foldLine(d, line.text, { isOpen, isSelected, at, paint: d.style.dim }),
   )
   const choices = line.choices.flatMap((c, n): Entry[] => {
@@ -42,7 +42,7 @@ const BLANK: Entry = { kind: 'note', text: '' }
 
 /** A choice on one line, and while it is open its reason, what became of the person's reply, then Change this or its field. */
 function choiceEntry({ id, foldId, text, why, reply }: DecidedChoice, isOpen: boolean, at: number): Entry {
-  return pageEntry(id, (d, isSelected) => {
+  return pageEntry(id, [id], (d, isSelected) => {
     const { width, ui, style: s } = d
     const room = Math.max(1, width - at - 1)
     const title = isOpen ? text : cutLine(text, t => cellWidth(t) <= room)

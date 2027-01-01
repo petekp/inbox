@@ -395,10 +395,10 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
-  async checkLook(isClosing = false): Promise<void> {
+  async checkLook(cx: LookContext | null): Promise<void> {
     const { isInboxShown, page } = this.pages
-    const isShown = !isClosing && isInboxShown && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
-    await this.look.check(isShown, page, Date.now(), this.scroll?.statusY(page.homeKey))
+    const isShown = cx !== null && isInboxShown && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
+    await this.look.check(isShown, page, Date.now(), cx, this.scroll?.statusY(page.homeKey))
   }
 
   override async close(): Promise<void> {
@@ -406,7 +406,7 @@ export default class Inbox extends View implements PagePane {
     this.points.close()
     this.width.close()
     this.steps.close()
-    await Promise.all([this.scopes.typed?.close(), this.checkLook(true)])
+    await Promise.all([this.scopes.typed?.close(), this.checkLook(null)])
   }
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
