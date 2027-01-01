@@ -366,7 +366,7 @@ test('an open row of another session names it on the line under its title, with 
   const askRow = asksDraw.blocks.find(b => b.kind === 'row')
   expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Dismiss'])
   const askFrom = askRow?.kind === 'row' ? askRow.body.find(l => l.from)?.from : undefined
-  expect([askFrom?.name, askFrom?.origin]).toEqual(['Worker', null])
+  expect([askFrom?.name, askFrom?.agent, askFrom?.machine]).toEqual(['Worker', null, null])
 
   const findsDraw = drawOn('findings')
   const findRow = findsDraw.blocks.find(b => b.kind === 'row')

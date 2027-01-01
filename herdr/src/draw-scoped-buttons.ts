@@ -158,8 +158,8 @@ export function plannedButtons(
  * the row came from. It takes no press, since the row is answered where it stands.
  */
 export function fromLines(from: RowFrom, lead: string | null = null): BodyLine[] {
-  const parts = fromParts(lead, from)
-  const text = `${parts.lead}${parts.name}${parts.origin}`
+  const { lead: first, name, agent, machine } = fromParts(lead, from)
+  const text = `${first}${name}${agent}${machine}`
 
   return text === '' ? [] : [{ part: 'holdsUp', text, tone: 'muted', from: { lead, ...from } }]
 }
