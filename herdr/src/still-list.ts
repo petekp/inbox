@@ -17,6 +17,7 @@ const STAYS: ReadonlySet<string> = new Set<(RowPress | PrPress)['action']>([
   'step',
   'previews',
   'open-point',
+  'open-result',
   'pr-open',
   'thread-open',
   'log',

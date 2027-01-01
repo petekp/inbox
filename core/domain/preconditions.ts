@@ -2,6 +2,7 @@ import type { Session } from '../../types'
 import { prName } from './forge'
 import { choiceOf, isChoiceId } from './choices'
 import { capitalized } from './press-labels'
+import { GOAL_RESULT_ID, shownResult } from './goal-result'
 import { shortHash } from './short-hash'
 
 /**
@@ -73,7 +74,8 @@ function indexedRows(ledger: RowSource['ledger']) {
  * copies, its finding, and its newest closed record and closed finding. Its last press is left out, so a second press
  * on the row acts. The goal's row holds only the goal's text and the removed goal, since the Status
  * call rewrites the goal's other fields routinely. The session's row, which Resume presses, holds its stop and how
- * many turns started, so a Resume drawn for one stop never continues past another. A choice's row holds the choice.
+ * many turns started, so a Resume drawn for one stop never continues past another. A choice's row holds the choice,
+ * and the row of what a met goal made holds that.
  */
 export function rowFields(s: RowSource, id: string): unknown[] {
   return fieldsOf(s, id)
@@ -87,6 +89,7 @@ function fieldsOf(s: RowSource, id: string, rows?: ReturnType<typeof indexedRows
 
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null]
   }
+  if (id === GOAL_RESULT_ID) return [shownResult(l.overview)]
   if (isChoiceId(id)) return [choiceOf(l.overview, id)]
   const item = rows ? rows.items.get(id) : l.items.find(row => row.id === id)
 

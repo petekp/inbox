@@ -54,6 +54,7 @@ const ROW_PLAIN_ACTIONS = new Set([
   'remove-goal',
   'restore-goal',
   'resume',
+  'open-result',
 ])
 const PR_TAB_ACTIONS = new Set(['pr-rank-again', 'pr-refresh', 'pr-clear-finished'])
 const PR_THREAD_ACTIONS = new Set(['thread-address', 'thread-draft', 'thread-discuss', 'thread-open'])

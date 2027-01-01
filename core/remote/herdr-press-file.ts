@@ -96,6 +96,8 @@ const PRESS_TARGETS: Record<RowPress['action'] | PrPress['action'], 'id' | 'ref'
   step: 'id',
   previews: 'id',
   'open-point': 'id',
+  'open-result': 'id',
+  'start-result': 'id',
   'remove-goal': 'id',
   'restore-goal': 'id',
   'start-goal': 'id',

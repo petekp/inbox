@@ -1,6 +1,7 @@
 import type { Run } from '../../core/domain/gh'
 import { copyFileText } from '../../core/domain/file-text'
-import { openTarget } from '../../core/domain/open-targets'
+import { NOTHING_ANSWERS } from '../../core/domain/goal-result'
+import { ANSWER_ARGV, isAnswered, openTarget } from '../../core/domain/open-targets'
 import { isLoopbackLink } from '../../core/domain/other-machine'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
@@ -61,6 +62,8 @@ export type HereIo = {
   copy: (text: string) => void
 }
 
+const ANSWER_TIMEOUT_MS = 5_000
+
 /** Runs one open or copy, and gives why it could not, or null. */
 async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
   const copy = (text: string) => {
@@ -70,8 +73,12 @@ async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
   if (e.kind === 'copy') return copy(e.text)
   if (e.kind === 'copy-file') return copyFileText(io.runThere, e.path, io.projectFolder, copy)
   const isElsewhere = io.machine !== null && isOnlyThere(e.target)
+  if (isElsewhere) return `it is on ${io.machine}`
+  const isSilent =
+    e.needsServer === true &&
+    !isAnswered((await io.run(ANSWER_ARGV(e.target), { cwd: '/', timeoutMs: ANSWER_TIMEOUT_MS })).code)
 
-  return isElsewhere ? `it is on ${io.machine}` : openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
+  return isSilent ? NOTHING_ANSWERS : openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
 }
 
 /**

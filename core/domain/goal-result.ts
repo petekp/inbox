@@ -1,9 +1,17 @@
 // What the session's work made, for the person to open once its goal is met.
 
 import type { GoalResult, Help, SessionStatus } from '../../types'
+import type { Effect } from '../view/press-reducer'
+import { baseName } from './open-targets'
+import { canOpenPreviews } from './option-previews'
+import { isLoopbackLink, linkCopy } from './other-machine'
+import type { OtherMachine } from './other-machine'
 import { isPicture } from './point-pictures'
 import type { PathCalls } from './record-input'
-import { linkTarget } from './step-forms'
+import { linkName, linkTarget } from './step-forms'
+
+/** The id of the presses on what a met goal made. */
+export const GOAL_RESULT_ID = 'goal-result'
 
 /** The most characters an address or path may have. */
 const OPEN_MAX_CHARS = 2000
@@ -117,3 +125,23 @@ export function savedResult(saved: unknown): GoalResult | null {
 
   return { open, picture, at: r.at }
 }
+
+/** What a press on a result opens: the thing itself, or its picture where a look cannot reach the thing. */
+export type ResultOpening = { is: 'thing' | 'picture'; effect: Extract<Effect, { kind: 'open' }> }
+
+/**
+ * What `result` opens in a look on `there`, the computer the session runs on, or null for a look on that computer.
+ * Null when the look can reach neither the thing nor a picture of it.
+ */
+export function resultOpening({ open, picture }: GoalResult, there: OtherMachine | null): ResultOpening | null {
+  const isReached = isPath(open) ? canOpenPreviews(there) : there === null || linkCopy(open, '') === null
+  const name = isPath(open) ? baseName(open) : linkName(open)
+  const needsServer = /^https?:/i.test(open) && isLoopbackLink(open)
+  if (isReached)
+    return { is: 'thing', effect: { kind: 'open', target: open, name, ...(needsServer ? { needsServer } : {}) } }
+
+  return picture && { is: 'picture', effect: { kind: 'open', target: picture.path, name: 'picture' } }
+}
+
+/** What a look gives as the error of an open when no server answers at the page. Its host then has the agent start it. */
+export const NOTHING_ANSWERS = 'nothing answers there'

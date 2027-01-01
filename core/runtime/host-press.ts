@@ -44,6 +44,7 @@ import type { SessionHost } from './session-host'
 import type { PressFile } from '../remote/herdr-press-file'
 import { checkPrFirst, isPlanRunByLook, withoutCheck } from './host-press-checks'
 import { personPressed } from './session-presence'
+import { withServerStarted } from './result-server'
 
 /**
  * Runs what waited for the settle window to pass: the messages held for Cancel, then the Done message.
@@ -146,22 +147,25 @@ const refusedPress = (why: string): StartedPress => ({
  * are the reply holds the look draws the rows with, so a press whose button draws as out sends nothing. A press whose
  * `when` no longer holds on the saved session saves and sends nothing, and its outcome's `error` says why. A Merge
  * that checks the PR's head reads the PR first. A press a look made at `pressedAt` is timed then, so the row the look
- * drew closed at the press keeps its close time and its Undo. `ran` is how the opens and copies a look ran for the
- * press went, which its result then names. A press that does more than open or copy is refused with it.
+ * drew closed at the press keeps its close time and its Undo. `ranByLook` is how the opens and copies a look ran for
+ * the press went, which its result then names. A press that does more than open or copy is refused with it.
  */
 export async function startPress<S extends Session>(
   host: PressHost<S>,
-  p: RowPress | PrPress,
+  asked: RowPress | PrPress,
   isStale: boolean,
   holds: Holds,
   commandId?: string,
   when: readonly Precondition[] = [],
   pressedAt?: number,
-  ran?: PressFile['result'],
+  ranByLook?: PressFile['result'],
 ): Promise<StartedPress> {
-  const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), p, when, await host.now())
+  const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), asked, when, await host.now())
   if (early) return refusedPress(early)
-  if (ran && !isStale && !(await isPlanRunByLook(host, p, holds))) return refusedPress(NOT_RUN_BY_LOOK)
+  if (ranByLook && !isStale && !(await isPlanRunByLook(host, asked, holds))) return refusedPress(NOT_RUN_BY_LOOK)
+  const { press: p, ran } = isStale
+    ? { press: asked, ran: ranByLook }
+    : await withServerStarted(host, { press: asked, ran: ranByLook })
   const rowId = pressRowId(p)
   const replacesRow = !isPrPress(p) && p.action !== 'undo'
   const localPressId = commandId ?? host.newId()

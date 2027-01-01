@@ -26,6 +26,7 @@ export const REMOTE_ACTIONS: readonly (RowPress | PrPress)['action'][] = [
   'restore-goal',
   'start-goal',
   'resume',
+  'open-result',
 ]
 
 /** What a host lists beside its remote actions once its Resume also continues past a turn whose process ended. */

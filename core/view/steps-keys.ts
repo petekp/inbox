@@ -1,4 +1,5 @@
 import { isChoiceId } from '../domain/choices'
+import { GOAL_RESULT_ID } from '../domain/goal-result'
 import type { SessionView } from './session-view'
 import { GOAL_KEYS_ID, goalKeyPlan, statusKeyPlan, toggleFold } from './status-keys'
 import type { StatusKey, StatusKeyTarget } from './status-keys'
@@ -77,8 +78,10 @@ export function stepsKeyRows(
   ]
   const goalKeys = { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) }
   const suggested = suggestedTargets(statusPage, isUnfolded)
+  const result = statusPage.goal?.result
   const targets: StepsKeyTarget[] = [
     ...(statusPage.goal === null ? [goalKeys, ...suggested] : [...suggested, goalKeys]),
+    ...(result ? [{ id: result.id, keys: [result.key] }] : []),
     ...(isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : []),
     ...(note ? noteTargets(note, isUnfolded) : []),
     ...page.steps.flatMap(s => [...prsOf(s.prs), ...rowsOf(s.rows)]),
@@ -93,18 +96,20 @@ export function stepsKeyRows(
   return targets.filter(t => t.keys.length > 0 || choiceIds.has(t.id))
 }
 
+const ABOVE_NOTE: ReadonlySet<string> = new Set([GOAL_KEYS_ID, GOAL_RESULT_ID, CONTINUE_KEYS_ID])
+
 /** Where the selection goes once choice `id` left the page: the last of the note it was in, else what follows the note. */
 function besideLeftChoice(targets: readonly StepsKeyTarget[], id: string | null): StepsKeyTarget | undefined {
   if (id === null || !isChoiceId(id)) return undefined
-  const isAboveNote = (t: StepsKeyTarget) => t.id === GOAL_KEYS_ID || t.id === CONTINUE_KEYS_ID
+  const isAboveNote = (t: StepsKeyTarget) => ABOVE_NOTE.has(t.id)
 
   return targets.findLast(t => t.id === NOTE_ID || isChoiceId(t.id)) ?? targets.find(t => !isAboveNote(t))
 }
 
 /**
  * The target whose keys work: the selected one while the page still has it, else the one beside a choice that left, else
- * Tell the agent to continue, else the first that opens an ask, else the suggested goal the page leads with, else the
- * first that is not a fold, else the first.
+ * Tell the agent to continue, else the first that opens an ask, else what a met goal made, else the suggested goal the
+ * page leads with, else the first that is not a fold, else the first.
  */
 export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: string | null): StepsKeyTarget | null {
   const opensAsk = (t: StepsKeyTarget) => t.keys.some(k => k.press.action === 'show-row' && k.press.tab === 'needsYou')
@@ -116,6 +121,7 @@ export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: st
     besideLeftChoice(targets, selectedId) ??
     targets.find(t => t.id === CONTINUE_KEYS_ID) ??
     targets.find(opensAsk) ??
+    targets.find(t => t.id === GOAL_RESULT_ID) ??
     targets.find(startsGoal) ??
     targets.find(t => !isFold(t)) ??
     targets[0] ??

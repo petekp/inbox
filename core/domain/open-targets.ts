@@ -86,6 +86,19 @@ printf '%s\\n%s\\nend' "$kind" "$real"
 `
 
 const OPEN_TIMEOUT_MS = 10_000
+const ANSWER_SECONDS = 2
+/** The code `curl` ends with when it could not connect. A page that only takes long has a server. */
+const NO_CONNECTION_CODE = 7
+
+/** What asks the page at `url` for its head, for `isAnswered`. It goes past any proxy and takes a certificate the server signed itself. */
+export const ANSWER_ARGV = (url: string): string[] => [
+  'curl',
+  ...['-s', '-k', '-g', '-I', '-o', '/dev/null', '--noproxy', '*'],
+  ...['--connect-timeout', `${ANSWER_SECONDS}`, '--max-time', `${ANSWER_SECONDS}`, url],
+]
+
+/** Whether a server answers, from the code `ANSWER_ARGV` ended with. One it cannot tell of counts as answering. */
+export const isAnswered = (code: number): boolean => code !== NO_CONNECTION_CODE
 
 /**
  * Opens a web link or a link that opens an app, or a path as `openCommands` decides. A path is followed to the real file

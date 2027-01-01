@@ -3,6 +3,7 @@ import { isSetByAgent } from '../domain/status-agent-plan'
 import { workSeenAt } from '../domain/status-children'
 import { isOpen as isOpenStatus } from '../domain/status-limits'
 import type { GoalBar } from './goal-bar'
+import type { GoalResultView } from './goal-result-view'
 import { heldToneOf, IDLE_MARK, SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
 import type { StatusRow } from './status-page'
@@ -70,6 +71,8 @@ export type GoalBlock = {
   milestonesLine: string | null
   /** The progress bar on the line under the goal's text, or null while the goal has no milestones. `statusPage` fills it. */
   bar: GoalBar | null
+  /** What a met goal made, under the bar, or null when there is nothing to open. `undrawableView` fills it. */
+  result: GoalResultView | null
   milestones: MilestoneRow[]
 }
 
@@ -227,6 +230,7 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[], isTurn
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
       milestonesLine: null,
       bar: null,
+      result: null,
       milestones,
     },
     canRestoreGoal: false,
