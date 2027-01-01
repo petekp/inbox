@@ -1,5 +1,5 @@
 import { readdir, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import type { ClientId } from '../core/domain/client-features'
 import type { Run } from '../core/domain/gh'
@@ -9,6 +9,7 @@ import { unpublishOthersHere } from '../core/remote/herdr-sweep'
 import type { SweepFiles } from '../core/remote/herdr-sweep'
 import { atomicWritePrivateFile } from './atomic-write'
 import { withLock } from './lock'
+import { isPidRunning } from './pid'
 import { savePressReadAt } from './press-reads-file'
 import { statePath } from './session-state'
 
@@ -79,7 +80,12 @@ const files: SweepFiles = {
 }
 
 /** What a session's hooks do to the Herdr app terminal it runs in, as it starts and as it ends. */
-export type HerdrTerminal = { start: (sessionId: string) => Promise<void>; end: (sessionId: string) => Promise<void> }
+export type HerdrTerminal = {
+  start: (sessionId: string) => Promise<void>
+  end: (sessionId: string) => Promise<void>
+  /** Whether another terminal claims the session too, as after its conversation was opened there. */
+  isHeldElsewhere: (sessionId: string) => Promise<boolean>
+}
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -100,7 +106,8 @@ const isNewRun = (before: TerminalClaim | null, sessionId: string, pid: number |
  * that claimed the terminal after it. A start in a new or unknown host process, or of another session, first saves its
  * time as the terminal's last press read, so the session's file never carries the read time of a server that ran before
  * it. `end` runs only while the session holds the terminal, or published from it before any claim: it marks the claim
- * ended, removes the session's file and clears the terminal's labels. It runs under the session's Herdr lock, as each
+ * ended, removes the session's file and clears the terminal's labels. While another process runs the session there, it does
+ * nothing. It runs under the session's Herdr lock, as each
  * report does, so no report of the session lands after it. Both change the claim under the terminal's lock, so an end
  * never marks ended a session that started there since.
  */
@@ -138,7 +145,8 @@ export function herdrTerminal(
           const isHere = await withClaim(async () => {
             const claim = await readClaim(dir, terminal)
             if (!claim) return isPublishedHere(files.read, appHome, sessionId, host, terminal)
-            if (claim.sessionId !== sessionId || claim.isEnded) return false
+            const isAnotherRun = pid !== null && claim.pid !== null && claim.pid !== pid && isPidRunning(claim.pid)
+            if (claim.sessionId !== sessionId || claim.isEnded || isAnotherRun) return false
             await writeClaim(dir, terminal, { ...claim, isEnded: true })
             return true
           })
@@ -153,5 +161,14 @@ export function herdrTerminal(
           return ended()
         })
       }),
+    isHeldElsewhere: async sessionId => {
+      const folder = await readdir(join(dir, 'herdr-terminals')).catch(() => [])
+      const others = folder
+        .filter(name => name.endsWith('.json') && name !== basename(claimPath(dir, terminal)))
+        .map(name => decodeURIComponent(name.slice(0, -'.json'.length)))
+      const claims = await Promise.all(others.map(other => readClaim(dir, other)))
+
+      return claims.some(claim => claim?.sessionId === sessionId && !hasLeft(claim, isPidRunning))
+    },
   }
 }

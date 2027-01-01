@@ -13,6 +13,8 @@ export type HookDeps = {
   run: Run
   /** The hook's parent process, where the search for the running codex starts. */
   parentPid: number
+  /** Whether `codex exec resume` runs the hook. That rollout still names the chat's first, interactive run. */
+  isInExecResume?: () => Promise<boolean>
   /** The Codex process that runs the prompt's turn. */
   turnRunner?: () => Promise<ActiveTurn['runner']>
   startUpdate: (sessionId: string) => void
