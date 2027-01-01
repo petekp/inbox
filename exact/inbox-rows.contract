@@ -45,7 +45,7 @@ fn settledResults(row: VisualRow, points: string, isOpen: bool): RowResult[] = r
 
 fn hasKey(row: Row, key: string): bool = key != "" and row.allActions.concat(row.shownActions).concat(row.allOptions.map(o => o.button)).map(a => a.key).includes(key)
 fn isSpent(row: Row, spent: string[]): bool = spent.filter(k => hasKey(row, k)).length > 0
-fn keyOn(row: Row, spent: string[], submitted: string): string = match first(spent.filter(k => hasKey(row, k))) { case some(k) => k, case none => submitted }
+fn keyOn(row: Row, spent: string[], submitted: string): string = match first(spent.filter(k => hasKey(row, k) and not hasKey(row, submitted)).slice(-1)) { case some(k) => k, case none => submitted }
 
 fn hasSettledBox(row: VisualRow): bool = row.row.state == "settled" or (row.leavesSettled and ["opening", "closing"].includes(row.phase))
 
