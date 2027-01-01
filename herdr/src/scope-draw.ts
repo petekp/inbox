@@ -163,8 +163,9 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const held = { ...listed, tree, followedKey, same, rowless }
   const view = scopedViewOf(held, scope, settled)
   const lookup = (key: SessionKey) => sessions.get(key)
-  const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
-  const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
+  const isShown = (id: string, r: LocalResult) =>
+    r.state !== 'done' || inputs.resultsInUse.has(id) || clock.of(now => now - r.at < SETTLED_MS)
+  const localResults = new Map([...inputs.localResults].filter(([id, r]) => isShown(id, r)))
   const namedBy = namedIn(tree)
   let everySession: ScopedView | null = null
   const every = () => (everySession ??= scopedViewOf(held, { kind: 'all' }, settled))
@@ -250,7 +251,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const nextKey = goneKey === null ? (selectedKey ?? backKey()) : drawnAfter(goneKey)
   const result = nextKey === selectedKey && goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
-  const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
+  const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll, offered, isResultShown, clock)
   const readsWakeAt = result.isReading || result.projects?.isReading ? inputs.firstReadsUntil : null
   const leavesAt = result.projects?.drawn.projects.some(p => p.hasLeft) ? inputs.listUse.quietAt : null
   const wakes = [resumeWakeAt, readsWakeAt, leavesAt, ...inputs.putAway.settling.map(s => s.wakeAt)].filter(

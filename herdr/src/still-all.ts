@@ -16,6 +16,7 @@ import {
 } from '../../core/view/still-page'
 import { button, type Block, type Button } from './blocks'
 import { bannerBlocks, type PageBanner } from './draw-scoped-tree'
+import { withEnded } from './notice-banner'
 import type { RowSession } from './row-inputs'
 
 /** The button that brings what waits onto All. */
@@ -56,6 +57,8 @@ type ArrangedPage = {
   projects: Project[]
   order: ShownOrder
   still: StillPage
+  /** Its notices, with the ones that are over marked so. */
+  banners: PageBanner[]
   newRows: NewRowsButton | null
   /** Its rows that closed elsewhere. */
   closed: ReadonlySet<string>
@@ -66,6 +69,13 @@ type ArrangedPage = {
 }
 
 const NONE: ReadonlySet<string> = new Set()
+
+/** Whether the look reads the session and its agent takes presses. */
+function isWorking(session: RowSession | undefined): boolean {
+  if (session === undefined || session.ended) return false
+  const { read, unreachable } = session.held
+  return unreachable === null && read?.is === 'read' && !read.isNotTakingPresses
+}
 
 /** The steps a row offers, which its open form lists. */
 const stepsOf = (session: RowSession | undefined, id: string): string => {
@@ -111,11 +121,13 @@ export function arrangedPage(o: Arranging): ArrangedPage {
         return session ? [[scopedAskId(row), session] as const] : []
       }),
     )
+    const banners = o.bannersOf(live)
     return {
       view: live,
       projects,
       order,
-      still: { view: live, drawnFrom, banners: o.bannersOf(live) },
+      still: { view: live, drawnFrom, banners },
+      banners,
       newRows: null,
       closed: NONE,
       pressed: pressesGoingOn(o.pressed),
@@ -151,6 +163,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     }),
   )
   const { newRows, closed } = waitingFor(projects, now, held)
+  const liveBanners = o.bannersOf(live)
   const { label, end } = newRowsLabel(newRows?.names ?? [])
   const lookupFor =
     (id: string): Lookup =>
@@ -165,6 +178,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     projects: withLiveMarks(projects, now),
     order,
     still: { ...still, view, drawnFrom },
+    banners: withEnded(still.banners, liveBanners, key => isWorking(lookup(key))),
     newRows: newRows
       ? {
           firstId: newRows.firstId,
@@ -172,7 +186,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
           button: { ...button(NEW_ROWS_ID, label, 'normal'), labelEnd: end },
           isRow: true,
         }
-      : newNoticeOf(still.banners, o.bannersOf(live)),
+      : newNoticeOf(still.banners, liveBanners),
     closed,
     pressed,
     lookupFor,

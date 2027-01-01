@@ -179,6 +179,12 @@ export const sendsWithId = (lastActions: Record<string, LastAction>, id: string)
     ),
   )
 
+function arrivedOf(delivery: Delivery): Delivery {
+  const sentAt = 'sentAt' in delivery ? delivery.sentAt : undefined
+
+  return { state: 'arrived', ...(sentAt !== undefined && { sentAt }) }
+}
+
 /** A known delivery id acknowledges its press; old id-less receipts match only old id-less actions by time. */
 export function withArrival(
   lastActions: Record<string, LastAction>,
@@ -199,7 +205,7 @@ export function withArrival(
   for (const [id, action] of Object.entries(lastActions)) {
     const isArriving = ({ at: sentAt, delivery }: SentAt) =>
       isWaiting(delivery) && (!!deliveryId || (delivery.id === undefined && sentAt === at))
-    const arrived = withDeliveries(action, send => (isArriving(send) ? { state: 'arrived' } : send.delivery))
+    const arrived = withDeliveries(action, send => (isArriving(send) ? arrivedOf(send.delivery) : send.delivery))
     const prior = action.priorReply
     const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null
     if (arrived === action && !earlier) continue

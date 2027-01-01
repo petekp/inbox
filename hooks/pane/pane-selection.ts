@@ -5,7 +5,8 @@ import type { DrawnPr } from '../../core/view/pr-views'
 import { drawnLists } from '../../core/view/action-plan'
 import { needsYouRows } from '../../core/view/needs-you'
 import { type InboxView } from '../../core/view/view'
-import { SETTLED_MS } from '../../core/view/timing'
+import type { SessionView } from '../../core/view/session-view'
+import { messageEndsAt } from '../../core/view/message-ends'
 
 export const RESIZE_SCROLL_MS = 100
 /**
@@ -30,7 +31,7 @@ export function undoBlockOf(ids: string[], closedId: string, openId: string | nu
 
 export function settledLayoutId(
   tab: Tab,
-  view: InboxView,
+  view: InboxView & Pick<SessionView, 'turns'>,
   prs: DrawnPr[],
   lastActions: Record<string, LastAction>,
   notes: Record<string, RowNote>,
@@ -38,15 +39,16 @@ export function settledLayoutId(
   size: string | null,
 ): string {
   const rows = tab === 'needsYou' ? needsYouRows(view) : tab === 'findings' ? view.findings.rows : []
+  const isShown = (at: number) => messageEndsAt(at, view.turns.listInput ?? null, now) !== null
   return JSON.stringify([
     size,
     ...rows.map(r => r.id),
     ...rows.flatMap(r => (r.state.is === 'settled' ? [[r.id, r.state.at]] : [])),
     ...(tab === 'prs' ? prs.map(x => [x.pr.ref, x.state.is === 'settled' ? x.state.at : null]) : []),
     ...Object.entries(lastActions).flatMap(([id, action]) =>
-      action.result ? [[id, action.result.at, now - action.result.at < SETTLED_MS]] : [],
+      action.result ? [[id, action.result.at, isShown(action.result.at)]] : [],
     ),
-    ...Object.entries(notes).map(([id, note]) => [id, note.at, now - note.at < SETTLED_MS]),
+    ...Object.entries(notes).map(([id, note]) => [id, note.at, isShown(note.at)]),
   ])
 }
 

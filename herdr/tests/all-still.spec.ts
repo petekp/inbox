@@ -206,6 +206,45 @@ test('a notice waits behind the button too, and a press shows it and keeps the s
   expect(newRowsText(panel)).toBe('New notice')
 })
 
+test('a notice says it is over once its session can be read again, and nothing moves', async () => {
+  const panel = await onAll()
+  const saysUnread = () => {
+    panel.paint()
+    return panel.panel.blocks.some(
+      b => (b.kind === 'goal' && b.origin?.includes("can't be read")) || (b.kind === 'work' && b.aside !== null),
+    )
+  }
+  const overIn = () => {
+    panel.paint()
+    return panel.panel.blocks.flatMap(b => (b.kind === 'banner' ? [b.banner.over] : []))
+  }
+  sessionFiles.set(pathOf(WORKER), '{ broken')
+  await reread(panel)
+  bringNewRows(panel)
+  later(1_000)
+  const before = linesOn(panel)
+  expect(overIn()).toEqual([undefined])
+  expect(saysUnread()).toBe(true)
+
+  sessionFiles.set(pathOf(WORKER), fileOf(WORKER, now()))
+  await reread(panel)
+  expect(linesOn(panel)).toEqual(before)
+  expect(overIn()).toEqual(['Working again'])
+  expect(saysUnread()).toBe(false)
+
+  sessionFiles.set(pathOf(WORKER), '{ broken')
+  await reread(panel)
+  expect(linesOn(panel)).toEqual(before)
+  expect(overIn()).toEqual([undefined])
+  expect(saysUnread()).toBe(true)
+  expect(newRowsText(panel)).toBe('')
+
+  sessionFiles.set(pathOf(WORKER), JSON.stringify({ ...JSON.parse(fileOf(WORKER, now())), format: 999 }))
+  await reread(panel)
+  expect(linesOn(panel)).toEqual(before)
+  expect(overIn()).toEqual(['This is over now.'])
+})
+
 test('Resume all counts only the stops that go on, and keeps its place when none does', async () => {
   const panel = await onAll()
   const stopped = [WORKER, HERE, SAME_ID]

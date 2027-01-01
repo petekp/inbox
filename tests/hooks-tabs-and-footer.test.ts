@@ -1,5 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { FOCUS_REST_KEY } from '../hooks/pane/pane-keys'
 import { TAB_HEIGHT, tabLinesOf, type TabsProps } from '../hooks/pane/tabs-client'
 import { cellWidth } from '../core/domain/text'
 import { shownTabs } from '../core/view/tabs'
@@ -324,6 +325,31 @@ test('an empty Asks tab’s title keeps its place at the centre when its running
   })
   expect(inlineRunning.hasMark).toBe(true)
   expect([inlineHidden.before, inlineRunning.before]).toEqual([0, 0])
+})
+
+test('the unseen Button that takes the focus in the inline pane stands at the top line in view after a scroll', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.engineVersion = '2.1.358'
+  w.paneState = { isShown: true, isFocused: true }
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'inbox', args: 'demo' } as never)
+  await clock.settle()
+  const propsAt = (offset: number) => ({
+    ...PANE.props,
+    ...{ placement: 'inline' as const, bodyColumns: 100, scroll: { offset, bodyRows: 20 } },
+  })
+  const pane = await $.ui.mount({ ...PANE, props: propsAt(0) })
+  const restingTop = async () => {
+    const holds = (b: { children?: unknown[] }) =>
+      (b.children ?? []).some(k => (k as { props?: { key?: string } } | null)?.props?.key === FOCUS_REST_KEY)
+    return (await pane.findAll({ type: 'Box' })).find(holds)?.props.top
+  }
+  expect(await restingTop()).toBe(0)
+  for (const offset of [7, 9]) {
+    await pane.redraw(propsAt(offset))
+    expect(await restingTop()).toBe(offset)
+  }
 })
 
 for (const surface of ['terminal', 'desktop'] as const)

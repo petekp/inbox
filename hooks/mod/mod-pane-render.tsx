@@ -395,11 +395,11 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         : tab === 'prs'
           ? prsView()
           : needsYouView()
-  // Claude Code 2.1.358 scrolls the pane when the focus moves up from this Button to a field, or to this Button inside a
-  // scrolling Box. So it comes before every field and outside that Box. Tab stops on it unseen, so it comes after the tabs.
-  const restingFocus =
+  // Claude Code 2.1.358 scrolls the pane to this Button as it takes the focus, and up from it to a field. So it stands at
+  // the top line in view, before every field and outside a scrolling Box. Tab stops on it, unseen.
+  const restingFocus = (top: number) =>
     look === 'desktop' ? null : (
-      <Box display="none">
+      <Box position="absolute" top={top} width={1} height={0} overflow="hidden">
         <Button key={FOCUS_REST_KEY} plain label="Inbox" onPress={() => undefined} />
       </Box>
     )
@@ -421,7 +421,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
           <Box flexDirection="column" flexGrow={1} flexShrink={1}>
             {demoNotice}
             {statusBlock}
-            {restingFocus}
+            {restingFocus(scroll.offset)}
             <Box flexDirection="column" paddingRight={1} flexGrow={1}>
               {tabView}
             </Box>
@@ -431,7 +431,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         [
           demoNotice,
           tabs,
-          restingFocus,
+          restingFocus(0),
           <Box key="list" flexDirection="column" {...SCROLL_BOX}>
             {statusBlock}
             <Box
@@ -449,7 +449,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         [
           demoNotice,
           tabs,
-          restingFocus,
+          restingFocus(scroll.offset),
           statusBlock,
           <Box flexDirection="column" paddingX={1} paddingTop={blankLine} flexGrow={1}>
             {tabView}

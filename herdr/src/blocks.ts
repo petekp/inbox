@@ -1,5 +1,5 @@
 import type { PressKind, Tab } from '../../types'
-import type { BannerView } from '../../core/view/banners'
+import type { NoticeBanner } from './notice-banner'
 import type { Feedback } from '../../core/view/feedback'
 import type { Effect } from '../../core/view/press-reducer'
 import type { PrPress } from '../../core/view/pr-press'
@@ -454,7 +454,7 @@ export type Block =
   | {
       kind: 'banner'
       id: string
-      banner: BannerView
+      banner: NoticeBanner
       after?: string
       cause?: string
       areButtonsUnder?: true

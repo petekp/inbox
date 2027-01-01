@@ -1,7 +1,8 @@
 import type { RowPress } from '../../core/domain/presses'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import { pendingResult } from '../../core/view/pressed'
-import { SETTLED_MS } from '../../core/view/timing'
+import { messageEndsAt } from '../../core/view/message-ends'
+import type { ListInput } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
 import { GIVE_UP_MS, outAction } from './out'
@@ -17,6 +18,14 @@ type HereResult = LocalResult & { isPassed?: () => boolean }
 /** Whether the opens and copies of the button with action id `action` still run, as `result` of its row says. */
 export const isRunningHere = (result: LocalResult | undefined, action: string): boolean =>
   result?.state === 'pending' && result.action === action
+
+/** The rows whose result stays past its time, while the person uses the list as `listInput` says. */
+export const resultsInUse = (
+  results: ReadonlyMap<string, LocalResult>,
+  listInput: ListInput | null,
+  now: number,
+): ReadonlySet<string> =>
+  new Set([...results].flatMap(([id, { at }]) => (messageEndsAt(at, listInput, now) === null ? [] : [id])))
 
 /** What session `entry` says of the presses on the row of `press`. */
 function newsOf(entry: RowSession | undefined, press: RowPress | PrPress) {
@@ -52,7 +61,7 @@ export function dropPassed(results: Map<string, HereResult>): void {
 /**
  * Runs the opens and copies of `press` on this computer, without sending it to its host. `results` holds how they
  * went under `key`, from "Opening x…" to "✓ Opened x" or why one could not run, and the row draws it until
- * `SETTLED_MS` after. A press of a button starts nothing while its last one runs. `start` starts the task that runs
+ * `messageEndsAt`. A press of a button starts nothing while its last one runs. `start` starts the task that runs
  * them, and gives false when Herdr refused to start it. Opens whose task has not begun by `START_BY_MS` end as failed.
  * So do those with no result by `GIVE_UP_MS`, since Herdr can stop their task midway with no error. A fetch from another
  * machine has until `GIVE_UP_MS` after the time its step may take. A result that comes after that takes the failure's place.
@@ -67,6 +76,8 @@ export function openHere(
     cx: ScopeContext
     ioOf: (cx: ScopeContext) => HereIo
     start: (body: (cx: ScopeContext) => Promise<void>) => boolean
+    /** The person's use of the list now. */
+    listInput: () => ListInput | null
   },
 ): boolean {
   const action = outAction(press)
@@ -99,7 +110,12 @@ export function openHere(
     )
     if (!end(result, runCx)) return
     try {
-      await runCx.sleep(SETTLED_MS)
+      const endsAt = () => messageEndsAt(result.at, on.listInput(), Date.now())
+      let sleptTo = 0
+      for (let next = endsAt(); next !== null && next > sleptTo; next = endsAt()) {
+        await runCx.sleep(Math.max(0, next - Date.now()))
+        sleptTo = next
+      }
     } catch {
       return
     }

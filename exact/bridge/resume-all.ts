@@ -11,6 +11,7 @@ import {
   type ResumeAllPress,
 } from '../../core/view/scoped-resume'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
+import type { ListInput } from '../../core/view/timing'
 import type { Result } from '../app.contract'
 import { atomicWrite, publicReceipt, type Receipt, type SavedReceipt } from './receipt-store'
 import { NO_VIEWER_FILE } from './device-effects'
@@ -75,10 +76,10 @@ const resumeOf = (actions: ReadonlyMap<string, ScopedActionTarget>, key: Session
   [...actions.values()].find(t => t.sessionKey === key && t.press.action === 'resume')
 
 /** Whether the scope's last Resume all press has a result to show, dropping the press once its result has shown. */
-export function isResumeResultDue(scopeId: string, now: number): boolean {
+export function isResumeResultDue(scopeId: string, now: number, listInput: ListInput | null): boolean {
   const s = scopes.get(scopeId)
   if (!s?.press) return false
-  if (showsResumeResult(s.press, now)) return true
+  if (showsResumeResult(s.press, now, listInput)) return true
   s.press = null
   s.sentAt.clear()
   return false
@@ -108,6 +109,7 @@ export function resumeAllGroupFields(
   actions: ReadonlyMap<string, ScopedActionTarget>,
   now: number,
   isLive: (key: SessionKey) => boolean,
+  listInput: ListInput | null,
 ): Pick<Group, 'actions' | 'result'> {
   const s = scopeOf(scopeId)
   const pressable = rows.map(r =>
@@ -115,7 +117,7 @@ export function resumeAllGroupFields(
       ? { ...r, ask: { ...r.ask, actions: r.ask.actions.filter(a => a !== 'Resume') } }
       : r,
   )
-  const heading = resumeAllHeading(pressable, s.press, lookOf(s, now, isLive), now)
+  const heading = resumeAllHeading(pressable, s.press, lookOf(s, now, isLive), now, listInput)
   if (heading.isResultShown && s.press && s.press.resultShownAt === null) s.press = { ...s.press, resultShownAt: now }
   for (const [key, offer] of offers) if (offer.scopeId === scopeId) offers.delete(key)
   const button = heading.button

@@ -2,10 +2,18 @@ import type { PaneStatusCtx, StatusTarget } from './pane-context'
 import type { KeyAction } from './pane-keys'
 import { foldKey } from './fold-keys'
 import { NO_APP_MARGIN } from './pane-nested-rows'
-import { DESKTOP_CELL_PT, desktopFrameEdge, desktopPad } from './pane-sizes'
+import { DESKTOP_BUTTON_PT, DESKTOP_CELL_PT, DESKTOP_LINE_PT, desktopFrameEdge, desktopPad } from './pane-sizes'
 import type { PaneStatusBlocks } from './pane-status-block'
 import type { paneStatusField } from './pane-status-field'
-import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
+import {
+  DESKTOP_BUTTON_LINES,
+  desktopFrameLines,
+  desktopSpaceLines,
+  desktopTextLines,
+  exactly,
+  plus,
+  stackedIn,
+} from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { desktopSpanLines } from './terminal-text'
 import { cellWidth, cutLine } from '../../core/domain/text'
@@ -114,13 +122,22 @@ export function paneStatusDecided(
       tops: [[c.id, exactly(desktopSpaceLines(desktopFrameEdge(LINE_PAD_Y)))]],
     })
   }
+  /** The space of the button that went, as tall as a line of them. */
+  const keySpace = (key: string): Drawn =>
+    look === 'terminal'
+      ? { el: <Box key={key} height={1} flexShrink={0} />, lines: exactly(1) }
+      : {
+          el: <Box key={key} height={DESKTOP_BUTTON_PT / DESKTOP_LINE_PT} flexShrink={0} />,
+          lines: exactly(DESKTOP_BUTTON_LINES),
+        }
   /** Under an open choice: its reason, what became of the person's reply to it, then Change this or the field it opened. */
   const underChoice = ({ id, why, reply }: DecidedChoice): Drawn[] => {
     const isTyping = Input !== null && typing === id
     const color = reply.result?.tone === 'error' ? (pal.tone.error ?? pal.mark.error) : pal.muted
     const field = { id, placeholder: CHOICE_FIELD.placeholder, submit: ROW_COPY.send }
     const keys = statusKeys({ id, keys: reply.key ? [reply.key] : [] })
-    const controls = isTyping ? statusField(textAt, field) : keysRow(id, keys, width)
+    const buttons = reply.keepsKeySpace ? [keySpace(`status-${id}-keys-space`)] : keysRow(id, keys, width)
+    const controls = isTyping ? statusField(textAt, field) : buttons
     const gapKey = `status-${id}-keys-gap`
     const gap = look === 'desktop' && controls.length > 0 ? [flush(gapKey, space(gapKey, CONTROL_GAP_PT))] : []
 

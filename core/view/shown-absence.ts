@@ -37,10 +37,7 @@ function withReadUnderLook(s: NoteSource, holds: NoteHolds): NoteSource {
  * then and since, so what ended stays and nothing moves under a click.
  */
 export function isHeldUnderHand(endedAt: number, now: number, holds: NoteHolds): boolean {
-  const { listInput } = holds
-  const isPointerOnNote = listInput?.isOnNote === true && listInput.since <= endedAt
-
-  return isSeenAt(endedAt, holds) && (isPointerOnNote || isListInUseSince(listInput, endedAt, now))
+  return isSeenAt(endedAt, holds) && isListInUseSince(holds.listInput, endedAt, now)
 }
 
 /**

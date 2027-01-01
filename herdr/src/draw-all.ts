@@ -146,8 +146,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     alwaysShown: view => alwaysShownRows(view, o),
     bannersOf,
   })
-  const { view, projects, order, newRows, closed } = page
-  const { banners } = page.still
+  const { view, projects, order, banners, newRows, closed } = page
   const kept = { still: page.still, pressedRows: page.pressed, newRows }
 
   if (projects.length === 0) {

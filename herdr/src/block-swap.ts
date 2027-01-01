@@ -115,7 +115,7 @@ const wordsOf = (b: Block): string | null =>
     : b.kind === 'line'
       ? `${b.text ?? ''}\n${b.under ?? ''}`
       : b.kind === 'banner'
-        ? (b.cause ?? `${b.banner.lead}\n${b.banner.body ?? ''}`)
+        ? `${b.cause ?? `${b.banner.lead}\n${b.banner.body ?? ''}`}\n${b.banner.over ?? ''}`
         : b.kind === 'empty'
           ? `${b.empty.title}\n${b.empty.hint ?? ''}`
           : b.kind === 'result'
@@ -234,15 +234,18 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
   }
   if (b.kind === 'goal' || from.kind === 'goal') {
     if (b.kind !== 'goal' || from.kind !== 'goal') return from
-    return { ...b, text: held('name') ? from.text : b.text, origin: held('owner') ? from.origin : b.origin }
+    const { origin, originRoom } = held('owner') ? from : b
+    return { ...b, text: held('name') ? from.text : b.text, origin, originRoom }
   }
   if (b.kind === 'work' || from.kind === 'work') {
     if (b.kind !== 'work' || from.kind !== 'work') return from
+    const { aside, asideRoom } = held('owner') ? from : b
     return {
       ...b,
       isWorking: held('mark') ? from.isWorking : b.isWorking,
       name: held('name') ? from.name : b.name,
-      aside: held('owner') ? from.aside : b.aside,
+      aside,
+      asideRoom,
       text: held('under') ? from.text : b.text,
     }
   }
