@@ -233,6 +233,22 @@ test('a Merge all goes when a dismissed PR of the order has the same commits as 
   expect(w.delivered).toHaveLength(1)
 })
 
+test('a Merge of the first PR of an order that is dismissed sends nothing, also when another PR has the same commits', async () => {
+  const w = prAsksWorld({ made: [...ORDER, 'acme/app#14'] })
+  setOrder(w)
+  w.turn()
+  const prs = [cleanPr(12, { headSha: 'same' }), cleanPr(13), cleanPr(14, { headSha: 'same' })]
+  w.fetch(prs)
+  w.wait(DAY)
+  await w.press({ action: 'pr-merge-first', ref: REF })
+  await w.press({ action: 'pr-dismiss', ref: REF })
+  w.fetch(prs)
+  w.wait(MINUTE)
+  await w.sent()
+
+  expect(w.delivered).toEqual([])
+})
+
 test('a Merge all that another merge stops names the PR that merged', async () => {
   const w = ordered()
   await w.press({ action: 'pr-merge-order', ref: REF })

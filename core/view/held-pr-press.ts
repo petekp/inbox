@@ -3,7 +3,7 @@ import { forgeName, forgeOfRef, prName } from '../domain/forge'
 import { pressesOf } from '../domain/kept-presses'
 import { capitalized } from '../domain/press-labels'
 import { isReadyToMerge } from '../domain/pr-ask'
-import { checkKey, headNamedIn, headsNamedIn, prompts, readiness, waitsForApproval } from '../domain/prs'
+import { checkKey, headNamedIn, mergesNamedIn, prompts, readiness, waitsForApproval } from '../domain/prs'
 import { orderGap } from './merge-order'
 import { MERGE_ORDER_ID, prRowOf, threadSentIn } from './pr-rows'
 import { trackedPrRefs } from './pr-views'
@@ -106,28 +106,15 @@ export function prPressRefusal(s: Session, press: CheckedPress, readSince: numbe
     : onePrRefusal(s, { ...press, ref: press.ref }, headNamedIn(press.message), readSince)
 }
 
-/**
- * The session's PRs, those a merge order can send first and in its order. PRs of one branch have the same head, which
- * is all a message names them by.
- */
-function likeliestFirst({ prViews, ledger }: Session): PrView[] {
-  const tracked = trackedPrRefs(prViews, ledger)
-  const canGo = ({ state, ref }: PrView) => state === 'OPEN' && tracked.has(ref)
-  const order = ledger.prOrder?.refs ?? []
-  const rank = ({ ref }: PrView) => (order.includes(ref) ? order.indexOf(ref) : order.length)
-
-  return Object.values(prViews.views).sort((a, b) => Number(canGo(b)) - Number(canGo(a)) || rank(a) - rank(b))
-}
-
 /** The same for the merges of the agent's order, which go as one message, so one that must not go holds back all. */
 function orderRefusal(s: Session, press: CheckedPress, readSince: number): string | null {
-  const heads = headsNamedIn(press.message)
-  if (heads.length === 0) return 'The PRs could not be checked for new commits.'
-  const views = likeliestFirst(s)
+  const merges = mergesNamedIn(press.message)
+  if (merges.length === 0) return 'The PRs could not be checked for new commits.'
+  const views = Object.values(s.prViews.views)
   const going: string[] = []
-  for (const head of heads) {
-    const pr = views.find(({ ref, headSha }) => headSha === head && !going.includes(ref))
-    if (!pr) return 'A PR in this order has new commits since you pressed.'
+  for (const { url, head } of merges) {
+    const pr = views.find(view => view.url === url)
+    if (!pr) return 'A PR in this order is no longer tracked in this session.'
     const refusal = onePrRefusal(s, { ...press, ref: pr.ref, action: 'pr-merge' }, head, readSince)
     if (refusal !== null) return refusal
     going.push(pr.ref)
