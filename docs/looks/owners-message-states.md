@@ -18,7 +18,7 @@ A settled row's label changes with the state, and the longest one is several wor
 
 | Move | Function | When |
 | --- | --- | --- |
-| New to Held | `core/view/pressed.ts:pressed` | The person presses an answer, or Try again. The row's press before it is kept as `previous`. |
+| New to Held | `core/view/pressed.ts:pressed` | The person presses an answer, Merge, or Try again. The row's press before it is kept as `previous`. |
 | Held to what the row read before | `core/view/pressed.ts:pressed` | Cancel. After a lost message that is Not confirmed, and the question opens. |
 | Held to Being sent | `core/runtime/held-sends.ts:releaseRows` | Its Cancel time ends, or the person types a message. A PR press goes only after [a read of its PR](#a-held-press-on-a-pr). |
 | Held to Waiting | `core/runtime/held-waits.ts:withWaitsMarked` | Its Cancel time ends after the person stopped the agent. Codex only. |
@@ -71,6 +71,8 @@ A Done message leaves out a task the person replied on after Done, since the rep
 ## A held press on a PR
 
 A PR can change while its message is held. As the hold ends, `core/runtime/held-sends.ts:releaseRows` reads the PR through the host's `refreshPrs`, and `core/view/held-pr-press.ts:heldPrRefusal` says whether the press still applies. When it does not, or the PR or its comments could not be read, nothing is sent. The row reads Not sent with the reason, such as "PR #12 has new commits since you pressed.", and its button can be pressed again. A PR that merged or closed settles its block instead, and the press goes with it.
+
+On the PRs tab and the Status page, only Merge is held. `core/view/pr-tab.ts:prBlockActions` draws its Cancel last in the PR's block, so no other button moves. On the Status page's PR line, which has one button, Cancel takes Merge's place, and a click within `PRESS_GUARD_MS` of the press does not count as Cancel (`core/view/ui-controller-reply.ts:press`).
 
 | Press | It goes only while |
 | --- | --- |

@@ -9,7 +9,7 @@ import { sessionView } from '../core/view/session-view'
 import type { PrView, Session } from '../types'
 import { isPrFetchDue, prFetchTracker, PRS_HIDDEN_REFRESH_MS } from '../core/runtime/host-prs'
 import { DOT } from '../core/view/rows'
-import { NO_HOLDS } from '../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import { applyPrPress } from '../core/view/pr-tab'
 import { MAX_PRS } from '../core/domain/pr-fetch'
 import { otherPrsStart } from '../core/view/pr-order'
@@ -73,7 +73,7 @@ test('an order_prs call ranks its PRs above the rest, tracks one the session lac
   expect(ranks(merged).map(([n]) => n)).not.toContain(3)
 
   const press = (x: Session, p: Parameters<typeof applyPrPress>[3]) => {
-    const r = applyPrPress(x.ledger, x.prViews, x.lastActions, p, { now: at, turnsStarted: 0 })
+    const r = applyPrPress(x.ledger, x.prViews, x.lastActions, p, { now: at, turnsStarted: 0, holdMs: SETTLED_MS })
     if ('stale' in r) throw new Error('stale press')
     return { ...x, ledger: r.ledger, lastActions: { ...x.lastActions, ...r.lasts } }
   }
@@ -204,7 +204,7 @@ test('a new order takes the PRs only the order it replaces ranked off the tab, a
 })
 
 const pressed = (s: Session, p: Parameters<typeof applyPrPress>[3], at: number) => {
-  const r = applyPrPress(s.ledger, s.prViews, s.lastActions, p, { now: at, turnsStarted: 0 })
+  const r = applyPrPress(s.ledger, s.prViews, s.lastActions, p, { now: at, turnsStarted: 0, holdMs: SETTLED_MS })
   if ('stale' in r) return null
   const lastActions = Object.fromEntries(
     Object.entries({ ...s.lastActions, ...r.lasts }).filter(([id]) => !r.drop.includes(id)),
@@ -320,6 +320,7 @@ test('an order reads as changed once a ranked open PR is newly blocked, gains a 
     {
       now: at + 60_000,
       turnsStarted: 0,
+      holdMs: SETTLED_MS,
     },
   )
   if ('stale' in r) throw new Error('stale press')
@@ -363,6 +364,7 @@ test('an order reads as changed once a ranked open PR is newly blocked, gains a 
       {
         now: at,
         turnsStarted: 0,
+        holdMs: SETTLED_MS,
       },
     ),
   ).toEqual({ stale: true })

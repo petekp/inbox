@@ -1,5 +1,5 @@
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
-import { latestUndo } from '../../core/view/action-plan'
+import { latestUndo } from '../../core/view/shown-undos'
 import { scopedFindingId } from '../../core/view/coordinator-page'
 import { askKindRank, findingKindRank, groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'

@@ -1,6 +1,7 @@
 import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { Effect } from './press-reducer'
 import type { WholePrAction } from '../domain/pr-ask'
+import type { CancelPress } from './held-cancel'
 import type { PrActionId, RowPress } from '../domain/presses'
 import { workingLabel } from './press-words'
 import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
@@ -197,7 +198,8 @@ export function readFirstEffect(pr: { ref: string; number?: number }): Effect {
  * for a press that reads the PR first. Null for a press that only sends or marks, or whose row is gone. `pr` is null
  * for a press of the tab's own lines, which belongs to no PR.
  */
-export function prPressEffect(pr: PrView | null, p: PrPress): Effect | null {
+export function prPressEffect(pr: PrView | null, p: PrPress | CancelPress): Effect | null {
+  if (p.action === 'undo') return null
   if (p.action === 'pr-refresh') return PR_REFRESH
   if (!pr) return null
   if (isPrReadFirstPress(p)) return readFirstEffect(pr)
@@ -264,7 +266,7 @@ export function prRetryOf(
  * A plan lists its buttons in the order every look shows them. A follow-up is drawn after the row's other buttons, as Discuss is.
  */
 export type PrAction = {
-  press: PrPress
+  press: PrPress | CancelPress
   label: string
   kind: PressKind
   emphasis: ActionEmphasis

@@ -2,7 +2,8 @@ import { prNumberText, prPageOf } from '../../core/domain/forge'
 import { pendingResult } from '../../core/view/pressed'
 import { opensByItself } from '../../core/view/open-row'
 import { openPrViews } from '../../core/view/pr-views'
-import { latestUndo, steppedIndex } from '../../core/view/action-plan'
+import { steppedIndex } from '../../core/view/action-plan'
+import { latestUndo, prUndos } from '../../core/view/shown-undos'
 import { createHash } from 'node:crypto'
 import { pressRowId } from '../../core/view/pr-press'
 import { toneColor } from './row-view'
@@ -45,6 +46,14 @@ import type { PrViews } from '../../types'
 import type { Result } from '../app.contract'
 
 type Line = Result<'loadInbox'>['prLines'][number]
+
+const scopeOf = (press: PrAction['press']): Line['controls'][number]['scope'] => {
+  if (press.action === 'undo') return 'block'
+  if (!('ref' in press)) return 'tab'
+
+  return 'thread' in press || 'check' in press ? 'row' : 'block'
+}
+
 const safeLink = (text: string) => {
   try {
     const url = new URL(text)
@@ -100,7 +109,7 @@ export function projectPrs(
         command.allowed.set(key, { press: a.press, disabled, ...(localEffects ? { localEffects } : {}) })
       }
       return {
-        command: local ? 'local' : a.press.action === 'pr-undo' ? 'undo' : 'press',
+        command: local ? 'local' : ['pr-undo', 'undo'].includes(a.press.action) ? 'undo' : 'press',
         label: a.label,
         href,
         key,
@@ -110,7 +119,7 @@ export function projectPrs(
         disabled,
         primary: a.emphasis === 'primary',
         version: command?.version ?? '',
-        scope: !('ref' in a.press) ? 'tab' : 'thread' in a.press || 'check' in a.press ? 'row' : 'block',
+        scope: scopeOf(a.press),
         hotkey: a.hotkey ?? '',
         icon: a.icon ?? '',
         pendingText: localEffects ? feedbackText({ is: 'local', result: pendingResult(localEffects, 0) }, 'codex') : '',
@@ -154,11 +163,7 @@ export function projectPrs(
   })
   const feedback = (id: string, shown = true): Pick<Line, 'feedback' | 'failed'> =>
     pressLine(id, shown ? view.lastActions[id] : undefined, view.turns, now)
-  const undo = latestUndo(
-    view.prs.drawn.flatMap(drawn =>
-      drawn.state.is === 'settled' && drawn.state.canUndo ? [{ ref: drawn.pr.ref, at: drawn.state.at }] : [],
-    ),
-  )
+  const undo = latestUndo(prUndos(view.prs.drawn, view.lastActions, now))
   const rows: Line[] = []
   if (view.prs.refresh)
     rows.push(
@@ -203,7 +208,7 @@ export function projectPrs(
         kind: 'block',
         number: prNumberText(pr.ref, pr.number),
         isFirstBlock: drawn === view.prs.drawn[0],
-        latestUndo: undo?.ref === pr.ref,
+        latestUndo: undo !== null && pressRowId(undo.press) === prMarkId(pr.ref),
         href: prPageOf(pr.url, pr.ref, ['https:']),
         color: toneColor(settled ? null : PR_TONES[ready.status]),
         detail: settled ? settledLabel(state) : (shown?.head ?? ''),

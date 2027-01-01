@@ -362,7 +362,13 @@ test('Refresh PRs at the top reads Refreshing, then why it could not refresh, in
       feedbackOf(PR_REFRESH_ID, state().lastActions[PR_REFRESH_ID], undefined, state().presence, NOW)!,
       'terminal',
     )
-  const pending = applyPrPress(start.ledger, start.prViews, {}, { action: 'pr-refresh' }, { now: NOW, turnsStarted: 0 })
+  const pending = applyPrPress(
+    start.ledger,
+    start.prViews,
+    {},
+    { action: 'pr-refresh' },
+    { now: NOW, turnsStarted: 0, holdMs: SETTLED_MS },
+  )
   expect('stale' in pending ? null : pending.lasts[PR_REFRESH_ID]?.result?.state).toBe('pending')
   const out = 'stale' in pending ? start : { ...start, lastActions: { ...pending.lasts } }
   expect(sessionView(out, NOW, 1000, NO_HOLDS).prs.refresh?.actions.map(a => [a.label, a.isOut])).toEqual([

@@ -3,7 +3,7 @@ import type { PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { PaneBase, PaneHandlers, Row } from './pane-context'
 import { ACTION_GLYPHS, type KeyAction, PR_KEYS } from './pane-keys'
 import { commentEffect } from '../../core/view/pr-press'
-import type { PrAction, PrPress } from '../../core/view/pr-press'
+import type { PrAction } from '../../core/view/pr-press'
 import {
   checkRowText,
   PR_QUOTE_CHARS,
@@ -38,13 +38,13 @@ export function panePrRows(
   >,
   { runPress }: Pick<PaneHandlers, 'runPress'>,
 ) {
-  const prPress = (p: PrPress, kind: PressKind) => (press: UiPressArgument) => runPress(p, press, kind)
+  const prPress = (p: PrAction['press'], kind: PressKind) => (press: UiPressArgument) => runPress(p, press, kind)
   const prKeyAction = (a: PrAction, row: string): KeyAction => {
     // A failed send's Try again repeats its button's press, so it needs a key of its own.
     const isResend = a.isRetry === true
 
     return {
-      key: `${isResend ? 'retry' : PR_KEYS[a.press.action]}-${row}`,
+      key: `${isResend ? 'retry' : a.press.action === 'undo' ? 'undo' : PR_KEYS[a.press.action]}-${row}`,
       label: a.label,
       emphasis: a.emphasis,
       kind: a.kind,

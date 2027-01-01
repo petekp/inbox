@@ -1,6 +1,7 @@
 import type { NamedSession } from '../../core/domain/named-session'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { drawnLists, latestUndo, steppedIndex, tabUndos } from '../../core/view/action-plan'
+import { drawnLists, steppedIndex } from '../../core/view/action-plan'
+import { latestUndo, tabUndos } from '../../core/view/shown-undos'
 import { isScopedRowId } from '../../core/view/scoped-plan'
 import type { SessionView } from '../../core/view/session-view'
 import { isStatusEmpty } from '../../core/view/empty-tab'
@@ -224,7 +225,8 @@ function undoLast({ page, view, all, runs }: DrawnOn, event: UiEvent, cx: LookCo
         r => r,
       )
     : null
-  const own = isOwnShown && ownLists ? latestUndo(tabUndos(tab, ownLists, view.prs.drawn)) : null
+  const own =
+    isOwnShown && ownLists ? latestUndo(tabUndos(tab, ownLists, view.prs.drawn, view.lastActions, Date.now())) : null
   const isTheirsLast = theirs !== null && (!own || theirs.at > own.at)
   if (from !== null && isTheirsLast) from.list.pressTarget(theirs.target, from.rows, cx)
   else if (all === null) page.apply([event], cx)

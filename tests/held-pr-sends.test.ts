@@ -8,7 +8,7 @@ import { givePressedBefore } from '../core/runtime/pressed-before-typed'
 import { checkRowId, prMarkId, threadRowId } from '../core/view/pr-rows'
 import type { PrPress } from '../core/view/pr-press'
 import { applyPrPress } from '../core/view/pr-tab'
-import { NO_HOLDS } from '../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { PrThread, PrView, Session } from '../types'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
 import { blockedPrHost } from './session-pr-helpers'
@@ -51,11 +51,13 @@ const THREAD = threadRowId(FIX_REF, 't1')
 const CHECK = checkRowId(FIX_REF, 'test')
 
 const withHeld = (s: Session, p: PrPress, now: number): Session => {
-  const r = applyPrPress(s.ledger, s.prViews, s.lastActions, p, { now, turnsStarted: 0 })
+  const r = applyPrPress(s.ledger, s.prViews, s.lastActions, p, { now, turnsStarted: 0, holdMs: SETTLED_MS })
   if ('stale' in r) throw new Error(`${p.action} is stale`)
-  const send = r.effects.find(e => e.kind === 'send')
-  if (send?.kind !== 'send') throw new Error(`${p.action} sends nothing`)
-  const delivery = { state: 'held' as const, message: send.text, until: now, by: null }
+  const sends = r.effects.flatMap(e => (e.kind === 'send' ? [e.text] : []))
+  const holds = Object.values(r.lasts).flatMap(l => (l.delivery?.state === 'held' ? [l.delivery.message] : []))
+  const [message] = [...sends, ...holds]
+  if (message === undefined) throw new Error(`${p.action} sends nothing`)
+  const delivery = { state: 'held' as const, message, until: now, by: null }
   const held = Object.entries(r.lasts).map(([id, last]) => [id, { ...last, delivery }])
 
   return { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(held) } }
