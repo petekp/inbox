@@ -193,7 +193,7 @@ export const MILESTONES_SCHEMA = {
     open: {
       type: 'string',
       description:
-        'What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An empty string takes it away.',
+        'What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An app, a program or a folder is shown in Finder, not started. An empty string takes it away.',
     },
     picture: {
       type: 'string',

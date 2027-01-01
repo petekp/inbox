@@ -79,9 +79,9 @@ async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
     const copied = io.copiedHere(e.target)
     return copied === null ? `it is on ${io.machine}` : openTarget(io.run, copied, '/', io.home)
   }
-  const isSilent =
-    e.needsServer === true &&
-    !isAnswered((await io.run(ANSWER_ARGV(e.target), { cwd: '/', timeoutMs: ANSWER_TIMEOUT_MS })).code)
+  const answer =
+    e.needsServer === true ? await io.run(ANSWER_ARGV(e.target), { cwd: '/', timeoutMs: ANSWER_TIMEOUT_MS }) : null
+  const isSilent = answer !== null && !isAnswered(answer.code, answer.stdout)
 
   return isSilent ? NOTHING_ANSWERS : openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
 }

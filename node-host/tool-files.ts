@@ -6,6 +6,7 @@ import { foundToolPaths, toolPicturePaths } from '../core/domain/tool-files'
 import type { ToolFiles } from '../core/domain/tool-files'
 import type { PreviewPages } from '../core/runtime/preview-pages'
 import type { AgentTool } from '../core/runtime/tools'
+import { run } from './run'
 
 /** What a call of `tool` names on this computer, and the copies `pages` makes of its pictures. */
 export async function nodeToolFiles(
@@ -15,10 +16,10 @@ export async function nodeToolFiles(
   sessionId: string,
 ): Promise<ToolFiles> {
   const place = pages?.placeOf(sessionId) ?? null
-  const [paths, pictures] = await Promise.all([
-    foundToolPaths(tool, raw, { exists: path => stat(path).then(() => true), home: async () => homedir() }),
+  const [found, pictures] = await Promise.all([
+    foundToolPaths(tool, raw, { exists: path => stat(path).then(() => true), home: async () => homedir(), run }),
     (place && pages?.copyPictures(place, toolPicturePaths(tool, raw))) ?? NO_POINT_PICTURES,
   ])
 
-  return { paths, pictures }
+  return { ...found, pictures }
 }

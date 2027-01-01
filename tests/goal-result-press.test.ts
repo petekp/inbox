@@ -30,12 +30,12 @@ const made = (given: GoalResult, metAt: number | null = 1) => ({
   },
 })
 
-async function metGoal(given: GoalResult, curlCode = 0) {
+async function metGoal(given: GoalResult, curlCode = 0, printed = '200') {
   const t = fakeHost(async () => null)
   const asked: string[] = []
   t.host.gh.run = () => async args => {
     asked.push(args.at(-1) ?? '')
-    return { exitCode: curlCode, stdout: '', stderr: '' }
+    return { exitCode: curlCode, stdout: printed, stderr: '' }
   }
   await t.host.update(s => ({ ...s, ledger: { ...s.ledger, overview: made(given) } }))
   const shown = async (s?: Session) => {
@@ -72,6 +72,36 @@ test('Open on a page whose server stopped opens nothing, and asks the agent to s
 
   await press(t.host, OPEN, false, NO_HOLDS)
   expect(t.delivered).toHaveLength(1)
+})
+
+test('a page whose proxy answers that its server stopped is started again, and one that answers with its own error opens', async () => {
+  const proxied = await metGoal(result({ open: 'http://postcards.localhost:1355/' }), 0, '502')
+  await press(proxied.host, OPEN, false, NO_HOLDS)
+  expect(proxied.performed).toEqual([])
+  expect((await proxied.shown())?.key.label).toBe('Starting…')
+
+  const refusesHead = await metGoal(result(), 0, '405')
+  await press(refusesHead.host, OPEN, false, NO_HOLDS)
+  expect(refusesHead.performed).toHaveLength(1)
+})
+
+test('the button says what it does for an app that Finder shows, and names the app a link starts', async () => {
+  const labels = async (given: GoalResult) => {
+    const t = await metGoal(given)
+    const before = (await t.shown())?.key.label
+    await press(t.host, OPEN, false, NO_HOLDS)
+    return [before, (await t.shown())?.key.label]
+  }
+
+  expect(await labels(result({ open: '/work/Postcards.app', isShownInFinder: true }))).toEqual([
+    'Show in Finder',
+    '✓ Shown in Finder',
+  ])
+  expect(await labels(result({ open: 'x-apple.systempreferences:com.apple.preference.security' }))).toEqual([
+    'Open System Settings',
+    '✓ Opened',
+  ])
+  expect((await labels(result({ open: 'ssh://build.example.com' })))[0]).toBe('Open ssh link')
 })
 
 test('Starting… ends with the turn that was asked, also when the person stops it', async () => {

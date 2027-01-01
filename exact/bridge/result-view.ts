@@ -4,7 +4,7 @@ import { GOAL_RESULT_ID } from '../../core/domain/goal-result'
 import { canOpenPreviews } from '../../core/domain/option-previews'
 import type { OtherMachine } from '../../core/domain/other-machine'
 import type { RowPress } from '../../core/domain/presses'
-import { resultKey, resultPictureFit } from '../../core/view/goal-result-view'
+import { OPEN_PICTURE_WORDS, OPEN_WORDS, resultPictureFit } from '../../core/view/goal-result-view'
 import type { GoalResultView } from '../../core/view/goal-result-view'
 import type { Session } from '../../types'
 import type { Result } from '../app.contract'
@@ -36,13 +36,13 @@ const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 function deviceOpening(
   { opens, effects, picture }: GoalResultView,
   there: OtherMachine | null,
-): { is: GoalResultView['opens']; effects: DeviceEffect[] } | null {
+): { label: string; effects: DeviceEffect[] } | null {
   const own = opens === 'thing' ? deviceEffectsOf(effects) : null
   const isShown = own?.every(e => e.kind !== 'open' || !isFilePath(e.target) || mayPreview(basename(e.target)))
-  if (own && isShown) return { is: 'thing', effects: own }
+  if (own && isShown) return { label: OPEN_WORDS.open, effects: own }
 
   return picture && canOpenPreviews(there)
-    ? { is: 'picture', effects: [{ kind: 'open', target: picture.path, name: 'picture' }] }
+    ? { label: OPEN_PICTURE_WORDS.open, effects: [{ kind: 'open', target: picture.path, name: 'picture' }] }
     : null
 }
 
@@ -84,7 +84,7 @@ export function projectResult(input: ResultInput): StatusResult[] {
       note: result.note?.text ?? '',
       isFailure: result.note?.tone === 'error',
       key,
-      label: resultKey(device?.is ?? result.opens, undefined).key.label,
+      label: device?.label ?? result.words.open,
       ...(device ? deviceButton(device.effects) : { opensFile: false, ...NO_VIEWER_FILE, pendingText: '' }),
     },
   ]

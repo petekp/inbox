@@ -7,7 +7,10 @@ import type { ToolFiles } from '../core/domain/tool-files'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recorded } from '../core/runtime/session-presses'
 import { upgradeSession } from '../core/view/session-files'
-import type { Session } from '../types'
+import { askAndWriteStatus, readForStatus } from '../core/runtime/status-records'
+import type { StatusExchange } from '../core/runtime/status-records'
+import type { Exchange, Session } from '../types'
+import { fakeHost } from './session-fake-host'
 import { holding, statusOf } from './set-milestones-world'
 import { MIN } from './status-helpers'
 
@@ -15,10 +18,11 @@ const PAGE = 'http://localhost:5173/?scene=paint'
 const SHOT = '/work/shots/paint.png'
 const COPIED = { path: '/data/pictures/paint.png', size: { width: 1520, height: 856 } }
 
-const files = (paths: string[] = [], pictures: ToolFiles['pictures'] = new Map([[SHOT, COPIED]])): ToolFiles => ({
-  paths: new Set(paths),
-  pictures,
-})
+const files = (
+  paths: string[] = [],
+  pictures: ToolFiles['pictures'] = new Map([[SHOT, COPIED]]),
+  inFinder: string[] = [],
+): ToolFiles => ({ paths: new Set(paths), inFinder: new Set(inFinder), pictures })
 
 const give = (s: Session, args: Record<string, unknown>, now: number, found: ToolFiles = files()) =>
   recorded(CLAUDE_CODE, s, 'set_milestones', args, now, TOOL_FIELDS, null, [], [], found)
@@ -32,6 +36,9 @@ const met = (args: Record<string, unknown>) =>
   give(holding(null), { goal: 'Postcards can be painted', milestones: DONE, ...args }, MIN)
 
 const madeBy = (s: Session) => statusOf(s).goal?.result ?? null
+
+const nextResult = (s: Session) =>
+  inferredGoal({ ...statusOf(s), lastReplyCallReadAt: 0 }, 'Postcards can be printed', [], 3 * MIN, false).goal?.result
 
 test('a met goal keeps the address and the copied picture its agent gives, through a save and a load', () => {
   const { state, result } = met({ open: PAGE, picture: SHOT })
@@ -95,12 +102,79 @@ test('a new goal given with a picture alone is refused, so its button never open
 })
 
 test('the next goal the Status call sets takes what came after the goal before it was met, and nothing older', () => {
-  const o = { ...statusOf(met({ open: PAGE }).state), lastCallReadAt: 0 }
-  const next = (given: typeof o) => inferredGoal(given, 'Postcards can be printed', [], 3 * MIN, false).goal?.result
+  expect(nextResult(met({ open: PAGE }).state)).toBeUndefined()
+  expect(nextResult(give(met({}).state, { open: PAGE }, 2 * MIN).state)?.open).toBe(PAGE)
+})
 
-  expect(next(o)).toBeUndefined()
-  const later = statusOf(give(met({}).state, { open: PAGE }, 2 * MIN).state)
-  expect(next({ ...later, lastCallReadAt: 0 })?.open).toBe(PAGE)
+test('a met goal’s page given again on another port stays with it, and a new picture of it is the next goal’s', () => {
+  const s = met({ open: PAGE, picture: SHOT }).state
+  const moved = 'http://localhost:5174/?scene=paint'
+  const again = give(s, { open: moved }, 2 * MIN).state
+
+  expect(madeBy(again)?.open).toBe(moved)
+  expect(nextResult(again)).toBeUndefined()
+  expect(nextResult(give(again, { open: PAGE }, 2 * MIN + 1).state)).toBeUndefined()
+  expect(nextResult(upgradeSession(JSON.parse(JSON.stringify(again))))).toBeUndefined()
+  expect(nextResult(give(again, { open: PAGE, picture: SHOT }, 2 * MIN + 1).state)?.open).toBe(PAGE)
+})
+
+const EXCHANGE: Exchange = {
+  person: 'go',
+  trigger: null,
+  activity: [],
+  reply: 'Printed.',
+  turn: 0,
+  press: null,
+  screen: '',
+  tasks: [],
+}
+
+async function afterStatusCalls(start: Session, calls: { kind: 'reply' | 'mid-turn'; answer: string }[]) {
+  let clock = 3 * MIN
+  const { host: fake } = fakeHost(async () => null)
+  const host = { ...fake, now: async () => (clock += 1) }
+  await host.update(() => start)
+  const exchanges: Record<'reply' | 'mid-turn', StatusExchange> = {
+    reply: { kind: 'reply', exchange: EXCHANGE },
+    'mid-turn': { kind: 'mid-turn', turn: { person: 'go', trigger: null, activity: ['printed a card'] } },
+  }
+  for (const { kind, answer } of calls) {
+    const read = await readForStatus(host)
+    const call = { exchange: exchanges[kind], ask: async () => answer }
+    await askAndWriteStatus(host, read, call, [], read.s.presence.turnsApplied)
+  }
+
+  return statusOf(await host.read())
+}
+
+const NAMES_NOTHING = { kind: 'mid-turn', answer: 'NEW: working | Print style | drawn' } as const
+const NAMES_GOAL = { kind: 'reply', answer: 'GOAL: Postcards can be printed | done Ink; done Tray' } as const
+
+test('a Status call during the turn leaves the page of a goal that is not named yet for the call after the reply', async () => {
+  const given = give(holding(null), { open: PAGE }, 2 * MIN).state
+  const named = await afterStatusCalls(given, [NAMES_NOTHING, NAMES_GOAL])
+
+  expect(named.goal).toMatchObject({ text: 'Postcards can be printed', result: { open: PAGE } })
+  const dropped = await afterStatusCalls(given, [{ ...NAMES_NOTHING, kind: 'reply' }])
+  expect(dropped.resultWaiting).toBeUndefined()
+})
+
+test('a Status call during the turn leaves the page given after a goal was met for the goal the next reply names', async () => {
+  const given = give(met({}).state, { open: PAGE }, 2 * MIN).state
+  const named = await afterStatusCalls(given, [NAMES_NOTHING, NAMES_GOAL])
+
+  expect(named.goal).toMatchObject({ text: 'Postcards can be printed', result: { open: PAGE } })
+})
+
+test('an app the agent gives is told apart as one that Finder shows, and a page given after it is not', () => {
+  const app = '/work/Postcards.app'
+  const { state, result } = met({})
+  const shown = give(state, { open: app }, 2 * MIN, files([app], undefined, [app]))
+
+  expect(result).not.toContain('Finder')
+  expect(shown.result).toContain(`shows ${app} in Finder`)
+  expect(madeBy(upgradeSession(JSON.parse(JSON.stringify(shown.state))))?.isShownInFinder).toBe(true)
+  expect(madeBy(give(shown.state, { open: PAGE }, 3 * MIN).state)?.isShownInFinder).toBeUndefined()
 })
 
 test('an address that grows past the limit once written out is refused, not lost at the next load', () => {

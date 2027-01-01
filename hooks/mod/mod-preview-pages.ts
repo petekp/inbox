@@ -6,6 +6,7 @@ import type { PictureFiles } from '../../core/runtime/point-pictures'
 import { previewFailure, previewPlace, writePreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPlace, PreviewSource, SessionPreviews } from '../../core/runtime/preview-pages'
 import type { AgentTool } from '../../core/runtime/tools'
+import { runOf } from './mod-commands'
 import { comparePagePath } from './mod-plugin-files'
 import type { Mod } from './mod-ports'
 
@@ -76,12 +77,12 @@ export async function modToolFiles(
       ? copyPictures(previewFiles(m), place, toolPicturePaths(tool, input), Date.now(), log)
       : NO_POINT_PICTURES
   }
-  const [paths, pictures] = await Promise.all([
-    foundToolPaths(tool, input, m.commands),
+  const [found, pictures] = await Promise.all([
+    foundToolPaths(tool, input, { ...m.commands, run: runOf(m.commands) }),
     copied().catch(() => NO_POINT_PICTURES),
   ])
 
-  return { paths, pictures }
+  return { ...found, pictures }
 }
 
 /** Writes the previews pages `s` names, removes its others, and keeps the pictures its questions name. A failure is logged. */

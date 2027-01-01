@@ -6,7 +6,7 @@ import { closeItem, reopenItem } from '../core/domain/ledger-close'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { pictureHead, pointPicturePaths } from '../core/domain/point-pictures'
 import type { PointPictures } from '../core/domain/point-pictures'
-import { NO_FOUND_PATHS } from '../core/domain/record-input'
+import { NO_TOOL_FILES } from '../core/domain/tool-files'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { copyPictures, PICTURES_MAX_BYTES, syncPointPictures } from '../core/runtime/point-pictures'
 import type { PictureFiles } from '../core/runtime/point-pictures'
@@ -89,7 +89,7 @@ function world() {
   const record = async (previews: string[], ledger: Ledger = { ...EMPTY, turn: 1 }, session = 'a') => {
     const raw = { kind: 'question', ask: 'Are the rules right?', points: ['Colors\nBlue', 'Motion\nFast'], previews }
     const pictures: PointPictures = await copy(raw, session)
-    return recordItem(CLAUDE_CODE, ledger, raw, clock.now, FIELDS, [], undefined, { paths: NO_FOUND_PATHS, pictures })
+    return recordItem(CLAUDE_CODE, ledger, raw, clock.now, FIELDS, [], undefined, { ...NO_TOOL_FILES, pictures })
   }
   const sync = (session: string, ledger: Ledger, lastActions: Session['lastActions'] = {}) =>
     syncPointPictures(memory.files, placeOf(session), { ledger, lastActions }, clock.now)

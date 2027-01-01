@@ -2,10 +2,10 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
-import { NO_POINT_PICTURES } from '../core/domain/point-pictures'
 import { stepEffects, stepsOf, NO_SESSION_PRS } from '../core/domain/help-steps'
 import { EMPTY } from '../core/domain/ledger'
 import { foundPathSteps } from '../core/domain/record-input'
+import { NO_TOOL_FILES } from '../core/domain/tool-files'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { toolAnswer } from '../core/runtime/tools'
 import type { Item, Ledger } from '../types'
@@ -19,8 +19,8 @@ const record = (
   foundPaths: ReadonlySet<string> = new Set(),
 ) =>
   toolAnswer(CLAUDE_CODE, ledger, NO_PR_VIEWS, 'record', input, now, NO_PRESSES, TOOL_FIELDS, null, [], [], {
+    ...NO_TOOL_FILES,
     paths: foundPaths,
-    pictures: NO_POINT_PICTURES,
   })
 
 const cache = {

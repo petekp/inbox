@@ -15,16 +15,16 @@ export const namesResult = (input: Input): boolean =>
 const isPath = (target: string) => /^[~/]/.test(target)
 
 /** What `open` opens, or a sentence that says what to fix. */
-function targetOf(open: string, files: ToolFiles): { target: string } | string {
+function targetOf(open: string, files: ToolFiles): { target: string; isShownInFinder: boolean } | string {
   const target = resultTarget(open)
   if (target === null && /^http:\/\/./i.test(open) && !isLoopbackLink(open))
-    return `"${open}" is not secure, and Inbox opens http only on this computer. Give open as the page's https address.`
+    return `"${open}" is not secure, and Inbox opens http only on this computer or your network. Give open as the page's https address.`
   if (target === null)
     return `"${open}" is no full address. Give open as the whole link, such as http://localhost:5173/?scene=paint, or as an absolute path.`
   if (isPath(target) && !files.paths.has(target))
     return `nothing is at ${target}. Give open as what the user can open now.`
 
-  return { target }
+  return { target, isShownInFinder: files.inFinder.has(target) }
 }
 
 function pictureOf(input: Input, files: ToolFiles): { picture: ResultPicture | null; problem: string | null } {
@@ -40,7 +40,8 @@ function pictureOf(input: Input, files: ToolFiles): { picture: ResultPicture | n
 
 /**
  * What a call that `namesResult` leaves the goal with, or a sentence that says what to fix. A new address keeps the
- * picture only while it opens the same page, as when a server starts again on another port.
+ * picture only while it opens the same page, as when a server starts again on another port. The same page given again is
+ * the work the agent gave first, unless the call shows new work with a new picture.
  */
 export function readResult(input: Input, o: SessionStatus, files: ToolFiles, now: number): GivenResult | string {
   const before = givenResult(o)
@@ -50,16 +51,29 @@ export function readResult(input: Input, o: SessionStatus, files: ToolFiles, now
   if (typeof read === 'string') return read
   const target = read?.target ?? before?.open
   if (target === undefined) return 'give open as well, with what the picture shows.'
-  const kept = before && opensSamePage(before.open, target) ? before.picture : null
+  const same = before && opensSamePage(before.open, target) ? before : null
   const given = typeof input.picture === 'string' ? input.picture.trim() : null
   const { picture, problem } =
     given === null
-      ? { picture: kept, problem: null }
+      ? { picture: same?.picture ?? null, problem: null }
       : given === ''
         ? { picture: null, problem: null }
         : pictureOf(input, files)
 
-  return { result: { open: target, picture, at: now }, noPicture: problem }
+  const isNewWork = read !== null && given !== null && picture !== null
+  const firstGivenAt = same && !isNewWork ? (same.firstGivenAt ?? same.at) : undefined
+  const isShownInFinder = read ? read.isShownInFinder : same?.isShownInFinder === true
+
+  return {
+    result: {
+      open: target,
+      picture,
+      at: now,
+      ...(firstGivenAt === undefined ? {} : { firstGivenAt }),
+      ...(isShownInFinder ? { isShownInFinder } : {}),
+    },
+    noPicture: problem,
+  }
 }
 
 /** What the answer tells the agent the user sees of the result `next` holds. */
@@ -73,7 +87,9 @@ function resultText(next: SessionStatus, { result, noPicture }: GivenResult): st
         ? 'Once the goal is met, the user sees'
         : 'Under the met goal, the user now sees'
 
-  return `${when} a button that opens ${result.open}${picture}.${noPicture === null ? '' : ` No picture: ${noPicture}.`}`
+  const does = result.isShownInFinder ? `shows ${result.open} in Finder` : `opens ${result.open}`
+
+  return `${when} a button that ${does}${picture}.${noPicture === null ? '' : ` No picture: ${noPicture}.`}`
 }
 
 /** `o` with what the call says the work made, and the answer's line about it. */

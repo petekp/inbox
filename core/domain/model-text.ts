@@ -32,7 +32,7 @@ The answer to a question is the user's to give. Close a question with their answ
 export const MAX_TOOL_DESCRIPTION = 4096
 
 const planRule = (milestonesTool: string) =>
-  `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${milestonesTool}, one milestone for each phase. A question about the plan, or a message that only names its phases, sets nothing. When you finish something the user can open, such as a page, an app or a file, give it in that turn with the same tool: its full address or path in open, and a screenshot in picture when you have one.`
+  `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${milestonesTool}, one milestone for each phase. A question about the plan, or a message that only names its phases, sets nothing. When you finish something the user can open, such as a page, a file or an app (an app is shown in Finder), give it in that turn with the same tool: its full address or path in open, and a screenshot in picture when you have one.`
 
 /** `record`'s own description leaves too little room under `MAX_TOOL_DESCRIPTION` for the guidance, so `close` carries it. */
 export function guidedCloseDescription(host: Host, description: string): string {

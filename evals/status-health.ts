@@ -237,7 +237,9 @@ function nextGoals(rs: Replayed[], isMet: boolean): { set: Rate; declined: Rate;
 
 /** A Status with the look's fields cleared, as text, so two Statuses compare by what the call can change. */
 const canon = (o: SessionStatus | null) =>
-  JSON.stringify(o && { ...o, look: null, lastLookAt: null, missedInLastLook: null, lastCallReadAt: null })
+  JSON.stringify(
+    o && { ...o, look: null, lastLookAt: null, missedInLastLook: null, lastCallReadAt: null, lastReplyCallReadAt: 0 },
+  )
 
 /** For each op kind, how many lines the answers wrote and how many changed nothing when applied after the lines before them. */
 function dropsByKind(rs: Replayed[]): Map<string, { written: number; dropped: number }> {

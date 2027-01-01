@@ -25,7 +25,7 @@ export async function withServerStarted<S extends Session>(
   const effect = resultPressEffect(s.ledger.overview, press)
   if (effect?.kind !== 'open' || !effect.needsServer) return asked
   const [bin = '', ...args] = ANSWER_ARGV(effect.target)
-  const { exitCode } = await host.gh.run(s, bin, () => undefined)(args)
+  const { exitCode, stdout } = await host.gh.run(s, bin, () => undefined)(args)
 
-  return isAnswered(exitCode) ? asked : start
+  return isAnswered(exitCode, stdout) ? asked : start
 }

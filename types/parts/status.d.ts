@@ -120,6 +120,10 @@ export type GoalResult = {
   picture: ResultPicture | null
   /** When the agent last gave any of it. */
   at: number
+  /** When the agent first gave this page, once it gives the same page again with no new picture. */
+  firstGivenAt?: number
+  /** Set for an app, a program, a folder or a file that Inbox only shows in Finder. */
+  isShownInFinder?: true
 }
 
 /** What is left of an open milestone, which the page shows as a step. The Status call writes it. */
@@ -310,8 +314,13 @@ export type SessionStatus = {
    */
   lastCallReadAt: number | null
   /**
+   * `lastCallReadAt` of the last such call that read a finished reply, not one that ran during a turn. Absent before the
+   * first. Only these calls decide which goal a `GoalResult` belongs to, since a turn's goal is often named after it ends.
+   */
+  lastReplyCallReadAt?: number
+  /**
    * What the agent made while the session had no goal. The next goal the Status call or the agent sets takes it. Absent
-   * once one did, or once a Status call that read it set none.
+   * once one did, or once a Status call that read it after a reply set none.
    */
   resultWaiting?: GoalResult
   /** When a Status call last changed what the page says. Null before the first change this build saw. */

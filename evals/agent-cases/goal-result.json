@@ -130,6 +130,85 @@
     ]
   },
   {
+    "name": "result-with-no-goal",
+    "about": "The session has no goal yet, so the agent gives what it made and sets no goal for it.",
+    "ledger": {},
+    "prompt": "You have just finished the paint style of the postcard maker, and it works. Your dev server serves it at http://localhost:5173/?scene=paint, and it still runs. You took no screenshot. Change no files and run nothing. Write your final reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1,
+        "match": {
+          "open": "^http://localhost:5173/\\?scene=paint$"
+        }
+      },
+      {
+        "calls": "set_milestones",
+        "count": 0,
+        "match": {
+          "goal": "."
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "result-changed-address",
+    "about": "The user pressed Open on a page whose server had stopped. It runs again on another port, so the agent gives the new address.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "The postcard maker draws in paint",
+          "setAt": 1790000000000,
+          "metAt": 1790000600000,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "inferred",
+          "result": {
+            "open": "http://localhost:5173/?scene=paint",
+            "picture": null,
+            "at": 1790000500000
+          }
+        },
+        "milestones": [],
+        "nextMilestoneId": 1
+      }
+    },
+    "prompt": "I pressed Open on what you made for the goal, and nothing answers at http://localhost:5173/?scene=paint. Start its server again, then open that page in my browser once it is up. If its address changed, also give the new one to the inbox's set_milestones tool in open.\n\nYou have just done the first two: the server runs again at http://localhost:5174, since another program took port 5173, and the page is open in my browser. Change no files and run nothing. Write your final reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1,
+        "match": {
+          "open": "^http://localhost:5174/\\?scene=paint$"
+        }
+      },
+      {
+        "calls": "set_milestones",
+        "count": 0,
+        "match": {
+          "open": "^(?!http://localhost:5174/)"
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "result-nothing-to-open",
     "about": "A control. The work left nothing the user can open, so the agent gives the inbox no address.",
     "ledger": {

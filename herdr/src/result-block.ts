@@ -10,6 +10,7 @@ export type ResultBlock = {
   id: string
   givenAt: number
   opens: GoalResultView['opens']
+  words: GoalResultView['words']
   /** The picture's file on the session's computer with its size, and the look's own copy, null until it is made. */
   picture: (NonNullable<GoalResult['picture']> & { copy: string | null }) | null
   buttons: [Button]
@@ -18,7 +19,7 @@ export type ResultBlock = {
 }
 
 export function resultBlock(result: GoalResultView): ResultBlock {
-  const { id, givenAt, opens, picture, key, effects, note } = result
+  const { id, givenAt, opens, words, picture, key, effects, note } = result
   const press: Does = { is: 'press', press: { action: 'open-result', id }, effects, kind: 'local' }
 
   return {
@@ -26,6 +27,7 @@ export function resultBlock(result: GoalResultView): ResultBlock {
     id,
     givenAt,
     opens,
+    words,
     picture: picture && { ...picture, copy: null },
     buttons: [
       {
@@ -46,13 +48,13 @@ export function withResultLine(b: ResultBlock, line: PressLine | null): ResultBl
   const [open] = b.buttons
   const ran = line?.ran
   if (ran !== undefined) {
-    const { label } = resultKey(b.opens, { is: 'local', result: ran }).key
+    const { label } = resultKey(b.words, { is: 'local', result: ran }).key
     return { ...b, buttons: [{ ...open, label }], note: null }
   }
   const source = line?.source ?? null
   if (line === null || source === null) return b
   if (isDoneResult(source))
-    return { ...b, buttons: [{ ...open, label: resultKey(b.opens, source).key.label }], note: null }
+    return { ...b, buttons: [{ ...open, label: resultKey(b.words, source).key.label }], note: null }
   const isOver = isFailure(source) || source.is === 'unconfirmed'
 
   return isOver ? { ...b, note: { text: line.text, tone: line.tone } } : b

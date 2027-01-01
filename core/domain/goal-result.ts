@@ -2,7 +2,8 @@
 
 import type { GoalResult, Help, SessionStatus } from '../../types'
 import type { Effect } from '../view/press-reducer'
-import { baseName } from './open-targets'
+import type { Run } from './gh'
+import { baseName, isShownInFinder } from './open-targets'
 import { canOpenPreviews } from './option-previews'
 import { isLoopbackLink, linkCopy } from './other-machine'
 import type { OtherMachine } from './other-machine'
@@ -42,18 +43,25 @@ function resultPath(raw: Readonly<Record<string, unknown>>): string | null {
   return target !== null && isPath(target) ? target : null
 }
 
-/** The path a `set_milestones` call opens, when something is there on this computer. */
+/** The path a `set_milestones` call opens, when something is there on this computer, and whether Finder shows it. */
 export async function foundResultPath(
   raw: Readonly<Record<string, unknown>>,
-  { exists, home }: PathCalls,
-): Promise<ReadonlySet<string>> {
+  { exists, home, run }: PathCalls & { run: Run },
+): Promise<FoundPaths> {
   const path = resultPath(raw)
-  if (path === null) return new Set()
+  if (path === null) return NO_PATHS
   const root = path.startsWith('~/') ? await home().catch(() => null) : ''
-  const isThere = typeof root === 'string' && (await exists(root + path.replace(/^~/, '')).catch(() => false))
+  const full = typeof root === 'string' ? root + path.replace(/^~/, '') : null
+  if (full === null || !(await exists(full).catch(() => false))) return NO_PATHS
+  const paths = new Set([path])
 
-  return new Set(isThere ? [path] : [])
+  return { paths, inFinder: (await isShownInFinder(run, full)) ? paths : NO_PATHS.inFinder }
 }
+
+/** The paths a call names that are there on this computer, and those of them that an open only shows in Finder. */
+export type FoundPaths = { paths: ReadonlySet<string>; inFinder: ReadonlySet<string> }
+
+export const NO_PATHS: FoundPaths = { paths: new Set(), inFinder: new Set() }
 
 /** The picture file a `set_milestones` call names, for its host to copy. */
 export function resultPicturePaths(raw: Readonly<Record<string, unknown>>): string[] {
@@ -88,22 +96,27 @@ export function withoutWaitingResult(o: SessionStatus): SessionStatus {
 
 /**
  * The result that the goal a Status call sets takes from the goal before it. Work often ends before the call names its
- * goal, so one given since the last call read the Status belongs to the new goal, unless the goal before it was met
- * after it came. A goal reworded keeps its own.
+ * goal, so one first given since the last call after a reply read the Status belongs to the new goal, unless the goal
+ * before it was met after it came. A goal reworded keeps its own.
  */
 export function resultForNextGoal(o: SessionStatus, isRevision: boolean): GoalResult | undefined {
   const given = o.goal?.result
-  const isUnread = given !== undefined && (o.lastCallReadAt === null || given.at > o.lastCallReadAt)
-
-  const metAt = o.goal?.metAt ?? null
-  const isOfMetGoal = given !== undefined && metAt !== null && given.at <= metAt
+  const givenAt = given?.firstGivenAt ?? given?.at ?? -Infinity
+  const isUnread = givenAt > (o.lastReplyCallReadAt ?? -Infinity)
+  const isOfMetGoal = givenAt <= (o.goal?.metAt ?? -Infinity)
 
   return o.resultWaiting ?? (isRevision || (isUnread && !isOfMetGoal) ? given : undefined)
 }
 
-/** `o` once a Status call that read it at `readAt` applied. A result it read and set no goal for waits no longer. */
-export const withReadResultDropped = (o: SessionStatus, readAt: number): SessionStatus =>
-  o.resultWaiting !== undefined && o.resultWaiting.at <= readAt ? withoutWaitingResult(o) : o
+/**
+ * `o` once a Status call that read it at `readAt`, after a reply, applied. A result it read and set no goal for waits
+ * no longer.
+ */
+export function withReplyCallRead(o: SessionStatus, readAt: number): SessionStatus {
+  const isReadWaiting = o.resultWaiting !== undefined && o.resultWaiting.at <= readAt
+
+  return { ...(isReadWaiting ? withoutWaitingResult(o) : o), lastReplyCallReadAt: readAt }
+}
 
 /** The result on the page: the met goal's own. */
 export const shownResult = (o: SessionStatus | null): GoalResult | null =>
@@ -130,7 +143,13 @@ export function savedResult(saved: unknown): GoalResult | null {
       ? { path: p.path, width: p.width, height: p.height }
       : null
 
-  return { open, picture, at: r.at }
+  return {
+    open,
+    picture,
+    at: r.at,
+    ...(typeof r.firstGivenAt === 'number' ? { firstGivenAt: r.firstGivenAt } : {}),
+    ...(r.isShownInFinder === true ? { isShownInFinder: true } : {}),
+  }
 }
 
 /** What a press on a result opens: the thing itself, or its picture where a look cannot reach the thing. */
