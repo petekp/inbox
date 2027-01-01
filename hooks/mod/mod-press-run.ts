@@ -63,7 +63,7 @@ async function pressOutcome(
   const owner = currentOwner()
   const mayStayOnRow = isPrPress(p)
     ? ['pr-open', 'pr-refresh', 'thread-open', 'log', 'check-rerun'].includes(p.action)
-    : ['step', 'previews', 'open-point'].includes(p.action)
+    : ['step', 'previews', 'open-point', 'open-result'].includes(p.action)
   const undoRevision = mayStayOnRow ? suspendUndoReveal() : cancelUndoScroll()
   const now = await m.clock.now()
   const isDemo = (await m.atoms.demo.read()) !== null

@@ -12,6 +12,7 @@ import { button } from './blocks'
 import type { Block, Button, StatusLine } from './blocks'
 import { emptyStatusBlock, goalHeadBlocks, headNote, keyButtons, listBlocks, markOf, underLines } from './draw-status'
 import type { ListUi, StatusUi } from './draw-status'
+import { resultBlock } from './result-block'
 import { otherPrsBlocks, withPrs } from './draw-status-pr'
 import { suggestedBlocks } from './draw-suggested'
 
@@ -175,6 +176,7 @@ export function stepsBlocks(view: SessionView, ui: StepsUi): Block[] {
   const goalBlocks = goalHeadBlocks(view.statusPage, page.goal?.bar ?? null, isSuggesting ? null : ui.goalField, g =>
     goalNotes(g).filter(n => n.kind === 'was'),
   )
+  const result = view.statusPage.goal?.result ?? null
   const isGoalShown = !isSuggesting || view.statusPage.goal !== null
   const steps = page.steps.flatMap(s => stepBlocks(s, ui))
   const done = page.done === null ? [] : foldBlocks(page.done, ui)
@@ -182,6 +184,7 @@ export function stepsBlocks(view: SessionView, ui: StepsUi): Block[] {
   return [
     ...suggested,
     ...(isGoalShown ? goalBlocks : []),
+    ...(result === null || ui.goalField !== null ? [] : [resultBlock(result)]),
     ...summaryBlocks(page, ui),
     ...(page.note === null && steps.length + done.length > 0 ? [{ kind: 'gap', id: 'gap steps' } as const] : []),
     ...steps,

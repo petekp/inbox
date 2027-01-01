@@ -1,4 +1,5 @@
 import type { Milestone, SessionStatus, StatusGoal } from '../../types'
+import { withoutWaitingResult } from './goal-result'
 import { restatesUndoneGoal, withoutUndoneGoal } from './goal-suggestions'
 import { restatesGoal } from './status-goal-ops'
 import { AGENT_MILESTONES_MAX, hasSameWords, nameKey, stems } from './status-limits'
@@ -169,6 +170,7 @@ export function withAgentGoal(
     : []
   const text = g !== null && !isReworded(g, call.goal) ? g.text : (call.goal ?? '')
   const isTypedText = g !== null && g.source === 'typed' && !isReworded(g, call.goal)
+  const result = g === null ? o.resultWaiting : isSameGoal ? g.result : undefined
   const goal: StatusGoal = {
     text,
     setAt: isSameList ? g.setAt : now,
@@ -177,12 +179,13 @@ export function withAgentGoal(
     isAwaitingMilestones: false,
     source: isTypedText ? 'typed' : 'agent',
     agentSetAt: now,
+    ...(result === undefined ? {} : { result }),
   }
   const linked = new Set(named.map(m => m.id))
   const serves = isSameList ? o.serves : Object.fromEntries(Object.entries(o.serves).filter(([, to]) => linked.has(to)))
   const next = withoutLinksTo(
     {
-      ...withFinishedKept(withoutUndoneGoal(o, text)),
+      ...withFinishedKept(withoutWaitingResult(withoutUndoneGoal(o, text))),
       goal,
       goalRemoved: null,
       goalRefused: null,

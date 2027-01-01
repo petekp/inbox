@@ -144,7 +144,7 @@ export type SessionHost<S extends Session> = {
     find(): Promise<string | null>
     /** Drops the gh `find` kept, so the next call looks again. */
     forget(): void
-    /** Runs `bin`, a gh, glab, git or ls, in the session's folder. `onUnstartable` is called when a run cannot start. */
+    /** Runs `bin`, a gh, glab, git, ls or curl, in the session's folder. `onUnstartable` is called when a run cannot start. */
     run(s: S, bin: string, onUnstartable: () => void): GhRun
     /** Reports whether gh was found. */
     noteMissing(isMissing: boolean): void

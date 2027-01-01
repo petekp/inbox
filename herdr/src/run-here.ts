@@ -1,6 +1,7 @@
 import type { Run } from '../../core/domain/gh'
 import { copyFileText } from '../../core/domain/file-text'
-import { openTarget } from '../../core/domain/open-targets'
+import { NOTHING_ANSWERS } from '../../core/domain/goal-result'
+import { ANSWER_ARGV, isAnswered, openTarget } from '../../core/domain/open-targets'
 import { isLoopbackLink } from '../../core/domain/other-machine'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
@@ -50,7 +51,8 @@ const isOnlyThere = (target: string) => !/^https?:\/\//i.test(target) || isLoopb
 
 /**
  * What the look runs effects with: Herdr's programs, here and on the machine the session's host runs on, the home
- * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer.
+ * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer. `copiedHere`
+ * gives the look's own copy of a picture on that machine, or null while it has none.
  */
 export type HereIo = {
   machine: string | null
@@ -58,8 +60,11 @@ export type HereIo = {
   runThere: Run
   home: string
   projectFolder: string | null
+  copiedHere: (path: string) => string | null
   copy: (text: string) => void
 }
+
+const ANSWER_TIMEOUT_MS = 5_000
 
 /** Runs one open or copy, and gives why it could not, or null. */
 async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
@@ -70,8 +75,15 @@ async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
   if (e.kind === 'copy') return copy(e.text)
   if (e.kind === 'copy-file') return copyFileText(io.runThere, e.path, io.projectFolder, copy)
   const isElsewhere = io.machine !== null && isOnlyThere(e.target)
+  if (isElsewhere) {
+    const copied = io.copiedHere(e.target)
+    return copied === null ? `it is on ${io.machine}` : openTarget(io.run, copied, '/', io.home)
+  }
+  const answer =
+    e.needsServer === true ? await io.run(ANSWER_ARGV(e.target), { cwd: '/', timeoutMs: ANSWER_TIMEOUT_MS }) : null
+  const isSilent = answer !== null && !isAnswered(answer.code, answer.stdout)
 
-  return isElsewhere ? `it is on ${io.machine}` : openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
+  return isSilent ? NOTHING_ANSWERS : openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
 }
 
 /**

@@ -128,6 +128,13 @@ export function herdrIo(calls: HerdrCalls) {
   const herdrRun = runOn(calls, null)
   const queueIo = queueIoOn(calls, null)
 
+  const pictures = new PointPictures({
+    home: () => calls.appHome(),
+    run: herdrRun,
+    runOn: machine => runOn(calls, machine),
+    write: (path, text) => calls.writeTextFile(path, text, null),
+  })
+
   /**
    * What a press's opens and copies run with: the session's project folder, the machine its host runs on, and the
    * clipboard of the task `cx`.
@@ -142,6 +149,7 @@ export function herdrIo(calls: HerdrCalls) {
     runThere: runOn(calls, machine),
     home: calls.home(),
     projectFolder,
+    copiedHere: path => pictures.copyOf(path, machine),
     copy: text => cx.write_to_clipboard(text),
   })
 
@@ -152,12 +160,7 @@ export function herdrIo(calls: HerdrCalls) {
     queueIo,
     typedIo,
     sameIo,
-    pictures: new PointPictures({
-      home: () => calls.appHome(),
-      run: herdrRun,
-      runOn: machine => runOn(calls, machine),
-      write: (path, text) => calls.writeTextFile(path, text, null),
-    }),
+    pictures,
     hereIo,
     run: herdrRun,
     placeOn: placesOn(calls, queueIo, m => queueIoOn(calls, m)),

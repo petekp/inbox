@@ -9,6 +9,7 @@ import { remoteRowDigest, remoteRowDigests } from '../../core/remote/remote-comm
 import { emptyTab } from '../../core/view/empty-tab'
 import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import { withDialogRow, type OpenDialog } from '../../core/view/dialog-row'
+import { GOAL_RESULT_ID } from '../../core/domain/goal-result'
 import type { OtherMachine } from '../../core/domain/other-machine'
 import { sessionDisplayName } from '../../core/domain/session-tree'
 import type { HooksTrust } from '../../core/view/hooks-trust'
@@ -29,6 +30,7 @@ import { joinedPoints, NO_POINTS, pointsOf, projectPoints } from './points-view'
 import { keyedPrLines } from './pr-line-keys'
 import type { ProjectSource } from './project-list'
 import { resumePress } from './resume-press'
+import { projectResult } from './result-view'
 import { projectStatus } from './status-view'
 import { renderVersion, sessionRowsVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
@@ -110,6 +112,7 @@ export async function projectInbox(
     for (const row of list) rowIds.add(row.id)
   }
   rowIds.add('goal')
+  rowIds.add(GOAL_RESULT_ID)
   const decided = view.steps.note?.decided ?? []
   for (const choice of decided) rowIds.add(choice.id)
   const versions = await remoteRowDigests(source.published, rowIds)
@@ -274,6 +277,16 @@ export async function projectInbox(
           choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
           prKeys: prLines.keys,
           empty: statusEmpty,
+          result: projectResult({
+            state,
+            result: view.statusPage.goal?.result ?? null,
+            binding,
+            actions: sessionActions,
+            versions,
+            allowed,
+            otherMachine: source.otherMachine ?? null,
+            files: pointFiles,
+          }),
         },
       ),
       questionCount: waitingCount(view.needsYou.questions),
@@ -319,6 +332,7 @@ function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
     })),
     statusGoalKey: '',
     statusStop: { ...snapshot.statusStop, disabled: true },
+    statusResult: snapshot.statusResult.map(result => ({ ...result, hostKey: '' })).filter(result => result.key !== ''),
     statusSince: {
       ...snapshot.statusSince,
       decided: snapshot.statusSince.decided.map(choice => ({

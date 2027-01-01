@@ -312,7 +312,7 @@ test('/inbox in the app runs a turn that holds back presses, and records none of
   expect(updates).toEqual([])
 })
 
-test('desktop server refuses all four pane-only tools when the call carries root_conversation_id', async () => {
+test('desktop server refuses every pane-only tool when the call carries root_conversation_id', async () => {
   const s = await makeDesktopServer(folders)
   await s.tool(
     'record',
@@ -332,11 +332,13 @@ test('desktop server refuses all four pane-only tools when the call carries root
   )?.result as { isError?: boolean }
   const rDelivery = (await s.tool('inbox_delivery', { deliveryId: 'd1', outcome: { state: 'accepted' } }, modelMeta))
     ?.result as { isError?: boolean }
+  const rPicture = (await s.tool('inbox_picture', {}, modelMeta))?.result as { isError?: boolean }
 
   expect(rTab.isError).toBe(true)
   expect(rView.isError).toBe(true)
   expect(rPress.isError).toBe(true)
   expect(rDelivery.isError).toBe(true)
+  expect(rPicture.isError).toBe(true)
 
   const after = await agyStore.readState(s.dir, CONV_A)
   expect(after.ledger.items.some(i => i.id === qid)).toBe(true)

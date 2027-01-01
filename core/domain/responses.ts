@@ -38,6 +38,7 @@ const OPENS_OR_UNDOES: ReadonlySet<string> = new Set([
   'previews',
   'thread-open',
   'log',
+  'open-result',
   'undo',
   'discard',
 ])

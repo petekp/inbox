@@ -15,6 +15,7 @@ import type { EmptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import { suggestionKeys } from '../../core/view/suggested-goals'
+import type { Result } from '../app.contract'
 
 type StatusOptions = {
   folds?: readonly string[]
@@ -32,6 +33,7 @@ type StatusOptions = {
   choices?: ReadonlyMap<string, ChoiceKeys>
   prKeys?: ReadonlyMap<string, PrLineKey>
   empty?: EmptyTab | null
+  result?: Result<'loadInbox'>['statusResult']
 }
 
 /** The goal's progress bar, with every slot the bar has, so a segment that comes or goes fades in its place. */
@@ -50,7 +52,7 @@ function segmentsOf(bar: GoalBar | null) {
 
 export function projectStatus(
   { statusPage: page, steps }: Pick<SessionView, 'statusPage' | 'steps'>,
-  { folds = [], command, resume = null, choices, prKeys, empty: emptyTab = null }: StatusOptions = {},
+  { folds = [], command, resume = null, choices, prKeys, empty: emptyTab = null, result = [] }: StatusOptions = {},
 ) {
   const hasParts = steps.needsYou !== null || steps.other !== null
   const empty = hasParts ? null : emptyTab
@@ -109,6 +111,7 @@ export function projectStatus(
     ...(empty
       ? { ...NO_STEPS, statusRows: [] }
       : projectSteps(steps, id => folds.includes(id), resume, choices, prKeys)),
+    statusResult: empty ? [] : result,
     statusSuggested,
   }
   return { ...projection, statusVersion: renderVersion(projection) }

@@ -41,6 +41,7 @@ function listOn(queue: PressQueue, machine: string | null = null) {
     runThere: opening('there'),
     home: '/home',
     projectFolder: null,
+    copiedHere: () => null,
     copy: () => {},
   }
   const open = () =>

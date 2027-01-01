@@ -50,6 +50,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [Several sessions in Exact Web and iOS](looks/files-exact-sessions.md)
 - [A row's file in Exact Web and iOS](looks/files-exact-previews.md)
 - [A question's points in Exact Web and iOS](looks/files-exact-points.md)
+- [What a met goal made](looks/files-goal-result.md)
 
 ## Who owns each rule
 
@@ -66,6 +67,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [The Status page](looks/owners-status.md)
 - [Coming back to the Status](looks/owners-status-return.md)
 - [The Status goal and the work outside it](looks/owners-status-goal.md)
+- [What a met goal made](looks/owners-goal-result.md)
 - [The Status call](looks/owners-status-call.md)
 - [The ledger, sessions and model-read texts](looks/owners-ledger-and-sessions.md)
 - [Asks in a fleet: a delegate's, and a repeat of one a session below has open](looks/owners-fleet-asks.md)
@@ -91,6 +93,7 @@ The parts below hold the main table, split by subject. The omp table is in the p
 - [Keys, clicks and replies](looks/differences-input.md)
 - [Keys on the Status](looks/differences-input-status-keys.md)
 - [The Status goal's buttons and field](looks/differences-input-goal.md)
+- [What a met goal made](looks/differences-goal-result.md)
 - [The reply field](looks/differences-input-reply-field.md)
 - [Rows, tabs, banners and motion](looks/differences-drawing.md)
 - [The tabs and the list's edges as it scrolls](looks/differences-scroll-edges.md)

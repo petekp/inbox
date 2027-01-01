@@ -12,8 +12,8 @@ import { plainAsk } from '../domain/plain-text'
 import { commandStepProblem, missingText } from '../domain/question-checks'
 import { picturesLeftOutText } from '../domain/point-pictures'
 import { choicesOf } from '../domain/question-points'
-import { NO_RECORD_FILES } from '../domain/record-files'
-import type { RecordFiles } from '../domain/record-files'
+import { NO_TOOL_FILES } from '../domain/tool-files'
+import type { ToolFiles } from '../domain/tool-files'
 import { fieldList, ignoredText, readRecordInput, refusalText, stepsLeftOutText } from '../domain/record-input'
 import { changesDialogQuestion, updatedFinding, updatedItem } from '../domain/record-update'
 import {
@@ -125,7 +125,7 @@ export type ByIdCall = {
   raw: Record<string, unknown>
   now: number
   fields: ToolFields
-  files: RecordFiles
+  files: ToolFiles
   below: readonly AskBelow[]
   answers: ClosedAnswers
 }
@@ -245,7 +245,7 @@ export function recordById(
   raw: Record<string, unknown>,
   now: number,
   fields: ToolFields,
-  files: RecordFiles = NO_RECORD_FILES,
+  files: ToolFiles = NO_TOOL_FILES,
   below: readonly AskBelow[] = [],
   answers: ClosedAnswers = NO_CLOSED_ANSWERS,
 ): ToolAnswer {

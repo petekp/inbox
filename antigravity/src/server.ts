@@ -37,8 +37,7 @@ import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
-import { NO_RECORD_FILES } from '../../core/domain/record-files'
-import { nodeRecordFiles } from '../../node-host/record-files'
+import { nodeToolFiles } from '../../node-host/tool-files'
 
 /** What `OPEN_TOOL` answers. Antigravity.app opens the pane as the first arrives. */
 const OPENED = 'Inbox is open in the side pane.'
@@ -257,7 +256,7 @@ export function makeServer(given: ServerDeps): Server {
         name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
         name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
         name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-        name === 'record' ? nodeRecordFiles(args, deps.previewPages, id) : NO_RECORD_FILES,
+        nodeToolFiles(name, args, deps.previewPages, id),
       ])
       let result = ''
       let isPrAdded = false

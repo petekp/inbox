@@ -122,7 +122,9 @@ const wordsOf = (b: Block): string | null =>
         ? (b.cause ?? `${b.banner.lead}\n${b.banner.body ?? ''}`)
         : b.kind === 'empty'
           ? `${b.empty.title}\n${b.empty.hint ?? ''}`
-          : null
+          : b.kind === 'result'
+            ? `${b.picture?.path ?? ''} ${b.givenAt}`
+            : null
 
 /**
  * The parts of `was` that change in `b`: null when the whole block changes, as when it changes kind or a note's or a

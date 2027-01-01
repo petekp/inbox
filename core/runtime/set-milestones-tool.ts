@@ -7,10 +7,15 @@ import { milestoneLines, withoutAgentToldLeft } from '../domain/status-agent-pla
 import { withChangeNoted } from '../domain/status-freshness'
 import { AGENT_MILESTONES_MAX, EMPTY_SESSION_STATUS, isOpen, MILESTONES_MIN } from '../domain/status-limits'
 import { holdingPrRefs, openStatusPrs } from '../domain/status-prs'
+import { NO_TOOL_FILES } from '../domain/tool-files'
+import type { ToolFiles } from '../domain/tool-files'
+import { namesResult, readResult, withReadResult } from './goal-result-field'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 
 export function milestonesDescription(host: Host): string {
-  return `Set this session's goal and its milestones, in order, as the user sees them in ${host.statusIn}. Call it when the user asks to set or change the goal, the milestones or the phases shown there, and when they approve a plan with phases: send one milestone for each phase, in that turn. Do not call it for the steps of your own work, or to report progress, since the inbox marks each milestone as the work goes. Each call sends the whole list. To rename, add, reorder or drop milestones later, send the list again with the ids from the last answer, so each one keeps its state and its work. The answer lists what the user sees now. In a session that coordinates others, it sets that session's own goal.`
+  return `Set this session's goal and its milestones, in order, as the user sees them in ${host.statusIn}. Call it when the user asks to set or change the goal, the milestones or the phases shown there, and when they approve a plan with phases: send one milestone for each phase, in that turn. Do not call it for the steps of your own work, or to report progress, since the inbox marks each milestone as the work goes. Each call sends the whole list. To rename, add, reorder or drop milestones later, send the list again with the ids from the last answer, so each one keeps its state and its work. The answer lists what the user sees now. In a session that coordinates others, it sets that session's own goal.
+
+Call it also when you finish something the user can open, such as a page, an app or a file, whoever set the goal, and also when none is set yet: give open, and picture when you have a screenshot, and leave goal and milestones out. Once the goal is met, the user sees the picture under it, and one press opens a page or a file, or shows an app, a program or a folder in Finder. Call it again when its address changes.`
 }
 
 /** What a subagent's call reads. It changes nothing, since a subagent knows only its own part of the plan. */
@@ -89,17 +94,34 @@ function withRefusalNoted(ledger: Ledger): Ledger {
   return o?.goal?.isAgentToldLeft === true ? { ...ledger, overview: withoutAgentToldLeft(o) } : ledger
 }
 
-/** Sets the goal and its milestones from a `set_milestones` call, as `withAgentGoal` says, and answers with what the page shows. */
+/**
+ * Sets the goal and its milestones from a `set_milestones` call, as `withAgentGoal` says, and what the work made, and
+ * answers with what the page shows. A call that gives only what the work made changes nothing else. `files` are what the
+ * host found on this computer for the call.
+ */
 export function setMilestones(
   host: Host,
   ledger: Ledger,
   input: Record<string, unknown>,
   now: number,
   prViews: Pick<PrViews, 'views' | 'branchRef'>,
+  files: ToolFiles = NO_TOOL_FILES,
 ): ToolAnswer {
   const o = ledger.overview ?? EMPTY_SESSION_STATUS
   const refused = (text: string) => unchanged(withRefusalNoted(ledger), text)
   const goal = oneLine(input.goal)
+  const hasList = Array.isArray(input.milestones) ? input.milestones.length > 0 : input.milestones !== undefined
+  if (namesResult(input) && goal === '' && !hasList) {
+    const given = readResult(input, o, files, now)
+    if (typeof given === 'string') return refused(`Not set: ${given}`)
+    const { next, text } = withReadResult(o, given)
+
+    return {
+      ledger: { ...ledger, overview: next },
+      result: `Set. ${text}`,
+      personLine: given.result ? `To open: ${given.result.open}` : 'Nothing to open',
+    }
+  }
   const tooLong = tooLongText({ goal }, MILESTONES_LIMITS, ['goal'])
   if (tooLong) return refused(`Not set: ${tooLong}`)
   const milestones = milestonesOf(input.milestones)
@@ -117,8 +139,12 @@ export function setMilestones(
     isUserAsked: input.user_asked === true,
     isCallerUnknown: !host.tellsSubagentCalls,
   }
-  const next = withAgentGoal(o, call, now, askIds, prRefs)
-  if ('why' in next) return refused(refusalText(o, next))
+  const planned = withAgentGoal(o, call, now, askIds, prRefs)
+  if ('why' in planned) return refused(refusalText(o, planned))
+  const given = namesResult(input) ? readResult(input, planned, files, now) : null
+  if (typeof given === 'string') return refused(`Not set: ${given}`)
+  const made = given && withReadResult(planned, given)
+  const next = made?.next ?? planned
 
   const shown = new Set(next.milestones.filter(m => m.status !== 'dropped').map(m => m.id))
   const dropped = o.milestones.filter(m => m.status !== 'dropped' && !shown.has(m.id))
@@ -135,6 +161,7 @@ export function setMilestones(
       ...(heldOpen.length > 0
         ? [`Still open, since an open question, task or pull request holds it up: ${quoted(heldOpen)}.`]
         : []),
+      ...(made ? [made.text] : []),
     ].join('\n'),
     personLine: `Goal: ${text}, ${milestones.length} milestones`,
   }

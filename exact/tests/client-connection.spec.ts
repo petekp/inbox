@@ -331,6 +331,7 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
         decided: [],
       },
       statusNotes: [],
+      statusResult: [],
       statusHeadingActions: [],
       statusActions: [],
       statusSuggested: NO_SUGGESTED,

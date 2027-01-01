@@ -14,6 +14,7 @@ import type { PageFollowed } from './follow'
 import type { Unreachable, HeldRead } from './reads'
 import type { PressQueue } from './press-queue'
 import type { PageWork } from './paint-page'
+import type { ResultPictures } from './result-pictures'
 import { screenOf, undrawableReadView } from './screen'
 import { paneFit } from './paint-theme'
 import { withReadShown } from './shown-press'
@@ -31,6 +32,8 @@ type Look = {
   projects?: ProjectRows | null
   isCursorElsewhere?: boolean
   named?: NamedElsewhere
+  /** The copies of the pictures of what goals made, or none where nothing is drawn. */
+  results?: Pick<ResultPictures, 'drawnIn'>
   page: {
     queue: Pick<PressQueue, 'outs' | 'lines' | 'copies' | 'shown'>
     unreachable: Unreachable | null
@@ -73,7 +76,10 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
   const shownUi = look.isCursorElsewhere ? { ...lookUi, selected: null } : lookUi
 
-  return screenOf(look.followed, read, shownUi, presses)
+  const screen = screenOf(look.followed, read, shownUi, presses)
+  if (screen.is !== 'inbox' || look.results === undefined) return screen
+
+  return { ...screen, blocks: look.results.drawnIn(screen.blocks, look.page.machine) }
 }
 
 /** How the pane fits at `zoom`, and the screen it draws for `view`. */

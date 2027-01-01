@@ -19,6 +19,8 @@ import { goalPressed, goalStartPressed, isGoalStartPress, offersGoalStartPress }
 import { previewEffects } from '../domain/option-previews'
 import { openPointEffects } from '../domain/point-opens'
 import { GOAL_KEYS_ID } from './status-keys'
+import { GOAL_RESULT_ID } from '../domain/goal-result'
+import { resultPressEffect } from './goal-result-press'
 
 export function offersUndo(c: Pick<Closed, 'how'>): boolean {
   return c.how === 'done' || c.how === 'dismissed'
@@ -292,6 +294,19 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
       : goalPressed(ledger, p, record, ctx.now, last)
   }
 
+  const pressedAs = { action: actionId(p), text: pressText(p) }
+  const locally = (effects: Effect[]) => ({
+    ledger,
+    last: localLast(last, pressedAs, pendingResult(effects, ctx.now, ctx.localPressId)),
+    effects,
+  })
+  if (p.id === GOAL_RESULT_ID) {
+    const effect = resultPressEffect(ledger.overview, p)
+    if (effect === null) return stale
+
+    return effect.kind === 'send' ? { ledger, last: record('talk'), effects: [effect] } : locally([effect])
+  }
+
   if (p.action === 'undo') {
     const isOpenFinding = ledger.findings.some(f => f.id === p.id)
     if (last && isHeldSend(last)) {
@@ -326,10 +341,8 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   if (p.action === 'show-explanation') {
     const replyId = last?.explanation?.replyId
     if (!replyId) return stale
-    const effects: Effect[] = [{ kind: 'scroll', requestId: replyId, name: 'the explanation' }]
-    const pressedAs = { action: actionId(p), text: pressText(p) }
 
-    return { ledger, last: localLast(last, pressedAs, pendingResult(effects, ctx.now, ctx.localPressId)), effects }
+    return locally([{ kind: 'scroll', requestId: replyId, name: 'the explanation' }])
   }
 
   const handOff = (text: string, by: Press | null = null) => ({

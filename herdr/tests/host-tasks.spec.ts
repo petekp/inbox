@@ -484,6 +484,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
     runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
     home: '/home',
     projectFolder: null,
+    copiedHere: () => null,
     copy() {},
   }
   const { list, draw, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })

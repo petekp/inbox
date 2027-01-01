@@ -37,6 +37,10 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--response-icon', layout.RESPONSE_ICON_PT],
   ['--response-gap', layout.RESPONSE_GAP_PT],
   ['--open-trunk-top', layout.OPEN_TRUNK_TOP_PT],
+  ['--result-min-width', layout.RESULT_BOX_MIN_PT.width],
+  ['--result-min-height', layout.RESULT_BOX_MIN_PT.height],
+  ['--result-radius', layout.RESULT_PICTURE_RADIUS_PT],
+  ['--result-ring', layout.RESULT_BUTTON_RING_PT],
   ['--scroll-fade-top', SCROLL_FADE_PT.top],
   ['--scroll-fade-bottom', SCROLL_FADE_PT.bottom],
 ]

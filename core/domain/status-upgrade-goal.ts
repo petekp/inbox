@@ -8,6 +8,7 @@ import type {
   StatusGoal,
   Subject,
 } from '../../types'
+import { savedResult } from './goal-result'
 import { SUGGESTIONS_MAX } from './goal-suggestions'
 import { MILESTONES_MIN, nameKey, namesOtherVersion, PAST_STEPS_KEPT, REMOVED_KEPT, STATUSES } from './status-limits'
 import { openWork } from './status-next-goal'
@@ -29,6 +30,7 @@ type GoalFields = Pick<
   | 'suggestions'
   | 'goalStarted'
   | 'undoneGoals'
+  | 'resultWaiting'
 >
 
 const REFUSAL_LINES: readonly GoalRefusal['line'][] = ['goal', 'retire']
@@ -78,6 +80,7 @@ function goalOf(saved: unknown): StatusGoal | null {
   const agentSetAt = time(g?.agentSetAt)
   const releasedSetAt = time(g?.releasedSetAt)
   const editedFrom = nonEmpty(g?.editedFrom)
+  const result = savedResult(g?.result)
   const isAgentGoal = g?.source === 'agent' && agentSetAt !== null
 
   return {
@@ -91,6 +94,7 @@ function goalOf(saved: unknown): StatusGoal | null {
     ...(agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true as const } : {}),
     ...(agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {}),
     ...(editedFrom === null ? {} : { editedFrom }),
+    ...(result === null ? {} : { result }),
   }
 }
 
@@ -236,6 +240,7 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
   const goalStarted = goalStartedOf(o.goalStarted)
   const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT)
   const goalRemoved = goalRemovedOf(o.goalRemoved)
+  const resultWaiting = savedResult(o.resultWaiting)
   const isRemovedUnnoted = goal === null && goalRemoved !== null
   const removedFor =
     typeof o.goalRemovedFor === 'string' ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null
@@ -254,5 +259,6 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
     ...(suggestions.length === 0 ? {} : { suggestions }),
     ...(goalStarted === undefined ? {} : { goalStarted }),
     ...(undoneGoals.length === 0 ? {} : { undoneGoals }),
+    ...(goal !== null || resultWaiting === null ? {} : { resultWaiting }),
   }
 }

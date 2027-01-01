@@ -1,0 +1,63 @@
+/* What a met goal made, under its bar. */
+.goal-result {
+  padding-top: var(--control-gap);
+}
+.goal-result > p {
+  margin: 0;
+  padding-top: var(--control-gap);
+}
+/* The picture keeps its shape and narrows with the tab. Its box keeps room for the button over a small one. */
+.result-picture {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  box-sizing: content-box;
+  width: var(--art-width);
+  min-width: min(100% - 2px, var(--result-min-width));
+  max-width: calc(100% - 2px);
+  min-height: var(--result-min-height);
+  overflow: clip;
+  border: 1px solid color-mix(in oklab, var(--text) 28%, transparent);
+  border-radius: var(--result-radius);
+  background: var(--raised);
+}
+.result-picture:not(:disabled):hover {
+  border-color: var(--muted);
+}
+.result-picture:not(:disabled):active {
+  border-color: var(--text);
+}
+.result-picture:not(:disabled):hover .key.primary {
+  background: var(--primary-hover);
+}
+.result-picture:not(:disabled):active .key.primary {
+  background: var(--primary-held);
+}
+.result-art {
+  display: block;
+  width: var(--art-width);
+  max-width: 100%;
+  aspect-ratio: var(--art-shape);
+}
+.result-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: opacity var(--page-fade);
+  @starting-style {
+    opacity: 0;
+  }
+}
+/* A ring of the page's own color shows the button's edge on any picture. */
+.result-open {
+  position: absolute;
+  right: var(--control-gap);
+  bottom: var(--control-gap);
+  display: flex;
+  border-radius: calc(3.5 * var(--unit));
+  background: var(--bg);
+  box-shadow:
+    0 0 0 var(--result-ring) var(--bg),
+    0 2px 8px 2px rgb(0 0 0 / 0.25);
+}

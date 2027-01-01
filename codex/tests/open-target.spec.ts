@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from '
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { openTarget } from '../../core/domain/open-targets'
+import { isShownInFinder, openTarget } from '../../core/domain/open-targets'
 import type { Run } from '../../core/domain/gh'
 import { ranHere, tempDir } from './helpers'
 
@@ -25,7 +25,9 @@ function opener({ hasApp = true } = {}) {
     return join(root, name)
   }
 
-  return { root, open, add }
+  const isInFinder = (name: string) => isShownInFinder(run, join(root, name))
+
+  return { root, open, add, isInFinder }
 }
 
 test('a link opens as the file it leads to, never by its own name', async () => {
@@ -112,11 +114,14 @@ test(
 )
 
 test('a folder, a pipe and a program show in Finder, whatever their names', async () => {
-  const { root, open, add } = opener()
+  const { root, open, add, isInFinder } = opener()
   mkdirSync(join(root, 'folder.md'))
   assert.deepEqual(await open('folder.md'), ['-R', join(root, 'folder.md')])
   ranHere(['mkfifo', join(root, 'pipe.md')])
   assert.deepEqual(await open('pipe.md'), ['-R', join(root, 'pipe.md')])
   chmodSync(add('run.html'), 0o755)
   assert.deepEqual(await open('run.html'), ['-R', join(root, 'run.html')])
+  for (const name of ['folder.md', 'pipe.md', 'run.html']) assert.equal(await isInFinder(name), true)
+  add('plan.md')
+  for (const name of ['plan.md', 'gone.md']) assert.equal(await isInFinder(name), false)
 })

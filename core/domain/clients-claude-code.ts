@@ -174,6 +174,11 @@ export const CLAUDE_CODE: Client = {
       kind: 'different',
       reason: 'Lists the points under the question, with Reply. It has no page to answer them on yet.',
     },
+    'goal-result': {
+      kind: 'different',
+      reason:
+        'Draws the Open button with no picture: the Claude pane has no element for a picture file, and only some terminals draw one, never inside tmux.',
+    },
     'agent-milestones': { kind: 'full' },
     'milestone-offer': { kind: 'full' },
     'suggested-goals': { kind: 'full' },

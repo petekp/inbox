@@ -94,7 +94,10 @@ export function appliedStatus<S extends Session>(
 
   return {
     ...s,
-    ledger: { ...s.ledger, overview: overview && { ...overview, lastCallReadAt: readAt } },
+    ledger: {
+      ...s.ledger,
+      overview: overview && { ...overview, lastCallReadAt: readAt },
+    },
     overviewFailure: isCatchUp ? null : s.overviewFailure,
     lastOverviewCallAt: now,
     overviewTurn: appliedAfter,

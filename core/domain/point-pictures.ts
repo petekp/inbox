@@ -10,10 +10,16 @@ const PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i
 /** Whether a point's preview is a picture file, which a look can draw. Any other file, page or link opens from a button. */
 export const isPicture = (preview: string): boolean => PICTURE_PATH.test(preview)
 
-/** Where a host copied a picture, or why it kept none, as the page and the agent read it after "No picture:". */
-export type PictureCopy = { path: string } | { problem: string }
+/** A picture's width and height, in pixels, or in an SVG's own units. */
+export type PictureSize = { width: number; height: number }
 
-/** The pictures a record call names, each by the path it gives. */
+/**
+ * Where a host copied a picture and its size, null for an SVG that gives none, or why it kept none, as the page and the
+ * agent read it after "No picture:".
+ */
+export type PictureCopy = { path: string; size: PictureSize | null } | { problem: string }
+
+/** The pictures a tool call names, each by the path it gives. */
 export type PointPictures = ReadonlyMap<string, PictureCopy>
 
 export const NO_POINT_PICTURES: PointPictures = new Map()
@@ -124,7 +130,7 @@ export function pictureHead(bytes: Uint8Array): PictureHead | null {
 }
 
 /** The size an SVG that starts with `text` gives itself, by its sides or else its view box, or null when it gives none. */
-export function svgSize(text: string): { width: number; height: number } | null {
+export function svgSize(text: string): PictureSize | null {
   const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text)
   const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text)
   const [, width, height] = (sides ?? box ?? []).map(Number)

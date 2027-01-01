@@ -40,7 +40,8 @@ type PrKeys = ReadonlyMap<string, PrLineKey>
 type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince' | 'statusRows'>
 
 /** What Status holds for a page with no steps of its own, such as a scope's. */
-export const NO_STEPS: Omit<StepsProjection, 'statusRows'> = {
+export const NO_STEPS: Omit<StepsProjection, 'statusRows'> & Pick<Inbox, 'statusResult'> = {
+  statusResult: [],
   statusSummary: '',
   statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
   statusSince: {

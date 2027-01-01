@@ -101,6 +101,7 @@ export type FeatureId =
   | 'named-session'
   | 'question-points'
   | 'agent-milestones'
+  | 'goal-result'
   | 'milestone-offer'
   | 'suggested-goals'
   | 'stopping-questions-first'
