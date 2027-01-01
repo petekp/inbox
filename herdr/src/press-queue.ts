@@ -188,6 +188,7 @@ export class PressQueue {
       if (pending && isRunHere(effects, target.projectFolder, target.machine, target.appHome)) {
         out.isStarted = true
         const stillRunning = (withinMs: number) => {
+          if (out.result) return
           out.opensUntil = Math.max(out.opensUntil ?? 0, this.io.now() + withinMs + GIVE_UP_MS)
         }
         stillRunning(0)

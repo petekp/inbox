@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import type { RowPress } from '../../core/domain/presses'
+import type { LocalResult } from '../../types'
 import { NO_SESSION_PRS } from '../../core/domain/help-steps'
 import { demoSession } from '../../core/view/demo'
 import { pressed, savesLastAction } from '../../core/view/pressed'
@@ -153,18 +154,19 @@ function fetchingOpen() {
   const queue = new PressQueue(fake.io)
   const sent = queue.send(target, { action: 'done', id: rowId }, { ...opts('Open plan', 'local', 1), effects: open })
   if (sent.is !== 'sent') throw new Error('refused')
-  const fetched = Promise.withResolvers<null>()
+  const fetched = Promise.withResolvers<LocalResult['state']>()
+  let stepStarts: (withinMs: number) => void = () => undefined
   const finishing = sent.finish(
     async (_effects, pending, stillRunning) => {
+      stepStarts = stillRunning
       stillRunning(FETCH_MS)
-      await fetched.promise
-      return { ...pending, state: 'done' }
+      return { ...pending, state: await fetched.promise }
     },
     () => undefined,
   )
-  const arrive = () => (fetched.resolve(null), finishing)
+  const arrive = (state: LocalResult['state'] = 'done') => (fetched.resolve(state), finishing)
 
-  return { ...fake, queue, arrive }
+  return { ...fake, queue, arrive, stepStarts: () => stepStarts(FETCH_MS) }
 }
 
 const discussed = { kind: 'talk' as const, action: 'discuss', text: 'Discuss', at: NOW + 1 }
@@ -202,4 +204,15 @@ test('an open whose file never comes ends as failed once its wait is over, and o
   await arrive()
   expect(queue.lines[rowId]?.tone).toBe('muted')
   expect([queue.outs.length, files.size]).toEqual([0, 0])
+})
+
+test('an open that failed ends with its press, though another file of the same page is still being fetched', async () => {
+  const { queue, arrive, stepStarts } = fetchingOpen()
+  await arrive('failed')
+  const id = queue.outs[0]?.pressId
+  if (id === undefined) throw new Error('the press is not out')
+  stepStarts()
+  expect(queue.outs.map(o => o.opensUntil)).toEqual([null])
+  await queue.settle(changedView, { id, outcome: 'applied' }, AGENT, NEVER)
+  expect(queue.outs).toEqual([])
 })
