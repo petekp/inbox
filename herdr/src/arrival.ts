@@ -8,11 +8,10 @@ import { EDGE, END_SPACE } from './paint-theme'
 
 /**
  * Why the list moves to the open row by itself: the look opened it after `answeredId`, or a key asked for a button that
- * is out of view. One that is 'held' has arrived, and stays where the person's own scroll left it. `pressedAt` is how far
- * down the window the middle of the last pressed button was, or null when that is not known.
+ * is out of view. `pressedAt` is how far down the window the middle of the last pressed button was, or null when that is
+ * not known.
  */
-type ArrivalCause =
-  { is: 'opened'; answeredId: string; pressedAt: number | null } | { is: 'button'; buttonId: string } | { is: 'held' }
+type ArrivalCause = { is: 'opened'; answeredId: string; pressedAt: number | null } | { is: 'button'; buttonId: string }
 
 /**
  * The open row on its way to its place in the list's window. The list slides by the place of its `anchorId`, the higher
@@ -129,7 +128,8 @@ class ScrollRange {
  * How far down the list is scrolled once the row at `at` rests, or null while it has not measured. A row the look opened
  * shows its main button, then its title and its project's name, then the line just answered, and only then puts the
  * button where the last press was. A button a key asked for comes into view with the least scroll, and the whole row where
- * it fits. A row that has arrived stays at `heldAt`, unless that puts its button out of view and the person did not.
+ * it fits. A row that has arrived stays at `heldAt`, also when a smaller window then leaves its button out of view. Below 0,
+ * the row moves up once the list reaches its top, as the lines above it finish closing.
  */
 function restingY(
   cause: ArrivalCause,
@@ -146,14 +146,14 @@ function restingY(
   const placedButton = buttonId === undefined ? null : buttonSpan(row.block.id, row.bottom, buttonId, places)
   const button = placedButton ?? (row.isSettled ? row : null)
   if (button === null) return null
-  const range = new ScrollRange(0, Math.max(0, end - window.height), window.height)
-  if (cause.is !== 'held') range.show(button)
-  if (heldAt !== null) return range.at(row.top - heldAt)
+  const lowest = Math.max(0, end - window.height)
+  if (heldAt !== null) return Math.min(lowest, row.top - heldAt)
+  const range = new ScrollRange(0, lowest, window.height)
+  range.show(button)
   if (cause.is === 'button') {
     range.show(row)
     return range.at(window.y)
   }
-  if (cause.is === 'held') return range.at(window.y)
   range.goNear(row.top)
   const project = placed.slice(0, at).findLast(({ block }) => block.kind === 'project')
   if (project) range.show({ top: project.top, bottom: button.bottom })
@@ -191,8 +191,7 @@ function higherOf({ placed }: PlacesAtRest, at: number, cause: ArrivalCause): Pl
 
 /**
  * The arrival `start` names, as it begins: the list stays where it is until the row has measured. The rows above the
- * anchor are still as tall as the last draw had them, so it is as far down as the nearest of those puts it. A row held
- * where the person scrolled it to has arrived already, and one they scrolled out of view is not held.
+ * anchor are still as tall as the last draw had them, so it is as far down as the nearest of those puts it.
  */
 export function beginArrival(start: ArrivalStart, view: ArrivalView): Arrival | null {
   const { window, lastSpan } = view
@@ -202,10 +201,6 @@ export function beginArrival(start: ArrivalStart, view: ArrivalView): Arrival | 
   const row = placed[at]
   const anchor = higherOf(rows, at, start.cause)
   if (row === undefined || anchor === undefined || window.height === 0) return null
-  const hasArrived = start.cause.is === 'held'
-  const was = lastSpan(start.id)
-  const wasInView = was !== undefined && was.bottom > window.y && was.top < window.y + window.height
-  if (hasArrived && !wasInView) return null
   const above = placed.slice(0, placed.indexOf(anchor)).findLast(({ block }) => lastSpan(block.id) !== undefined)
   const shift = above ? (lastSpan(above.block.id)?.bottom ?? above.bottom) - above.bottom : 0
   const from = anchor.top + shift - window.y
@@ -224,7 +219,7 @@ export function beginArrival(start: ArrivalStart, view: ArrivalView): Arrival | 
     height: window.height,
     y,
     restsAt: row.top - y,
-    hasArrived,
+    hasArrived: false,
   }
 }
 
@@ -256,7 +251,7 @@ export function aimArrival(before: Arrival, view: ArrivalView): Arrival | null {
   const isResized = hasArrived && view.window.height !== before.height
   const goesAtOnce = moved !== null && (isResized || Math.abs(moved) > view.window.height)
   const isFirstAim = last.to === null && to !== null
-  const y = resting ?? Math.max(0, anchor.top - (last.to ?? last.from))
+  const sought = resting ?? Math.max(0, anchor.top - (last.to ?? last.from))
 
   return {
     ...last,
@@ -266,15 +261,15 @@ export function aimArrival(before: Arrival, view: ArrivalView): Arrival | null {
     isDown: resting !== null && !isNear(resting, view.window.y) ? resting > view.window.y : last.isDown,
     aimedAt: isMovedOn ? view.now : last.aimedAt,
     height: view.window.height,
-    y,
-    restsAt: row.top - y,
+    y: Math.max(0, sought),
+    restsAt: row.top - sought,
     hasArrived,
   }
 }
 
 /** When the list needs its next draw for `arrival`: for its slide to start, or once the row rests. */
 export const arrivesAt = (arrival: Arrival | null, now: number): number | null => {
-  if (arrival === null || arrival.cause.is === 'held') return null
+  if (arrival === null) return null
   if (!arrival.isDrawn && !arrival.isAtOnce) return now + NEXT_FRAME_MS
   const at = arrival.aimedAt + HEIGHT_SETTLE_MS
 

@@ -1,5 +1,3 @@
-import { FOLD_QUIET_MS } from '../../core/view/timing'
-import { LIST_INPUT_STEP_MS } from './view-inputs'
 import { buttonSpan, isSpanShown, type Arrival, type ArrivalStart } from './arrival'
 import { ButtonPlaces } from './button-places'
 import type { ListPlace } from './list-places'
@@ -7,9 +5,6 @@ import type { ListPlace } from './list-places'
 type Span = { top: number; bottom: number }
 
 type Window = { y: number; height: number }
-
-/** How long after the person's scroll a row holds again: before the lines above may close, `FOLD_QUIET_MS` after it. */
-const HOLDS_AGAIN_MS = FOLD_QUIET_MS - LIST_INPUT_STEP_MS
 
 /** What a page's step says of the row it opens. */
 type Opening = {
@@ -20,20 +15,16 @@ type Opening = {
   answeredId: string | null
   movedAt: number
   isAtOnce: boolean
-  now: number
 }
 
 /**
  * The open row's way to its place in the window, from the draw that opens it. A row the look opened then holds still while
- * what is above it changes, until the person moves. Their own scroll lets go of it, and it holds again where they left it.
+ * what is above it changes, until the person scrolls or moves.
  */
 export class Arrivals {
   readonly places = new ButtonPlaces()
   /** The arrival the last finished draw showed. One a key asked for goes once it rests. */
   private shown: Arrival | null = null
-  /** The last row the look opened that came to rest. */
-  private rested: Pick<Arrival, 'place' | 'id' | 'movedAt'> | null = null
-  private stoppedAt = 0
   private asked: { rowId: string; buttonId: string } | null = null
   private pressed: { rowId: string; at: number } | null = null
   private turn = 0
@@ -65,13 +56,12 @@ export class Arrivals {
   /** Leaves the list where it is. */
   stop(): void {
     this.turn += 1
-    this.stoppedAt = Date.now()
     this.shown = null
     this.asked = null
   }
 
   /** The arrival a page's step draws: one that starts with it, the one under way, or null. */
-  next({ place, selected, answeredId, movedAt, isAtOnce, now }: Opening): ArrivalStart | Arrival | null {
+  next({ place, selected, answeredId, movedAt, isAtOnce }: Opening): ArrivalStart | Arrival | null {
     if (selected === null) return null
     const start = { place, id: selected, turn: this.turn, movedAt, isAtOnce }
     if (answeredId !== null && answeredId !== selected) {
@@ -79,12 +69,10 @@ export class Arrivals {
       return { ...start, cause: { is: 'opened', answeredId, pressedAt } }
     }
     if (this.asked?.rowId === selected) return { ...start, cause: { is: 'button', buttonId: this.asked.buttonId } }
-    const isSame = (was: Pick<Arrival, 'place' | 'id' | 'movedAt'> | null) =>
-      was?.id === selected && was.place === place && was.movedAt === movedAt
-    if (isSame(this.shown)) return this.shown
-    const isLeftAlone = now >= this.stoppedAt + HOLDS_AGAIN_MS
+    const { shown } = this
+    const isSame = shown?.id === selected && shown.place === place && shown.movedAt === movedAt
 
-    return isLeftAlone && isSame(this.rested) ? { ...start, isAtOnce: true, cause: { is: 'held' } } : null
+    return isSame ? shown : null
   }
 
   /** Whether `arrival` still holds: the person has not scrolled or moved since the step that worked it out. */
@@ -99,6 +87,5 @@ export class Arrivals {
     const isOpened = arrival?.cause.is !== 'button'
     this.shown =
       arrival !== null && (isOpened || isMoving || arrival.to === null) ? { ...arrival, isDrawn: true } : null
-    if (isOpened && this.shown?.hasArrived) this.rested = this.shown
   }
 }

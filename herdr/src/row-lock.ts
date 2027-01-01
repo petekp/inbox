@@ -34,7 +34,7 @@ const isSameAsk = (was: Asks, now: Asks): boolean =>
 /**
  * The lock on the open row of `blocks`, drawn at `now`, or null when no row is open. It holds until the row's opening
  * move ends, and for `PRESS_GUARD_MS` after `movedAt`, the person's last press or move. Its end is set in the draw that
- * opens the row. A row that asks another question under the same id locks anew, for `PRESS_GUARD_MS` from that draw.
+ * opens the row, and a row that asks another question under the same id opens anew.
  */
 export function rowLockOf(
   last: RowLock | null,
@@ -50,9 +50,8 @@ export function rowLockOf(
   if (last?.rowId === row.id && isSameAsk(last.asks, asks)) return { ...last, asks, buttonIds }
   const track = rows.get(row.id)?.track
   const opensAt = track && isMoving(track.state) ? track.since + moveMs(track) : now
-  const changedAt = last?.rowId === row.id ? now : movedAt
 
-  return { rowId: row.id, asks, buttonIds, until: Math.max(opensAt, changedAt + PRESS_GUARD_MS) }
+  return { rowId: row.id, asks, buttonIds, until: Math.max(opensAt, movedAt + PRESS_GUARD_MS) }
 }
 
 /** Tells whether the press that ends in a click began while its button was locked, which `ClickEvent` does not say. */

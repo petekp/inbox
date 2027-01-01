@@ -342,20 +342,19 @@ test('the open question holds still when the lines above it change long after it
 }, 60_000)
 
 test.each([-40, 15])(
-  'the open question stays where a scroll of %i leaves it, also once Cancel goes',
+  'the list stays where a scroll of %i leaves it right after an answer',
   async by => {
     const { list } = await answeredFive()
     const before = (await list.frames(1)).at(-1)
     list.wheelBy(by)
-    const scrolled = await list.frames(CANCEL_GONE_FRAMES)
+    const scrolled = await list.frames(SETTLED_FRAMES)
     expect(scrolled[0]?.top).toBeCloseTo((before?.top ?? NaN) - by, 0)
-    expect(list.scroll.y).toBeLessThan((scrolled[0]?.y ?? NaN) - 100)
-    expect(spread(scrolled.map(frame => frame.top))).toBeLessThan(3)
+    expect(spread(scrolled.map(frame => frame.y))).toBeLessThan(1)
   },
   60_000,
 )
 
-test('the open question never jumps while the pane changes height', async () => {
+test('the open question never jumps while the pane changes height, also where the list reaches its top', async () => {
   const { list } = await answeredFive(600)
   const tops: number[] = []
   for (const step of [-5, 5])
@@ -364,7 +363,7 @@ test('the open question never jumps while the pane changes height', async () => 
       tops.push(...(await list.frames(1)).map(frame => frame.top))
     }
   const jumps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? NaN)))
-  expect(Math.max(...jumps)).toBeLessThan(15)
+  expect(Math.max(...jumps)).toBeLessThan(10)
 }, 60_000)
 
 test('a cursor on a line opens no question, so the hidden ones stay behind theirs', async () => {
