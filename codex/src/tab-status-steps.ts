@@ -84,6 +84,8 @@ export const barMotion = (id: string) => `goal-${id}`
 export const goalHeadMotion = (id: string) => `head-${id}`
 export const noteMotion = (id: string) => `note-${id}`
 export const noteTextMotion = (id: string) => `note-text-${id}`
+/** The note's sentences, a part of their own, so a goal move holds the space they wrap to (`tab-goal-place.ts`). */
+export const sentencesMotion = (id: string) => `note-sentences-${id}`
 export const choiceMotion = (id: string) => `note-${id}`
 
 const BARE_ROW = {

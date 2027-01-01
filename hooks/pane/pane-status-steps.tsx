@@ -64,6 +64,7 @@ export function paneStatusSteps(
     keysRow,
     statusKeys,
     isUnfolded,
+    markInset,
   }: {
     statusRowLine: StatusRowLine
     statusRow: (r: StatusRow, pad: Pad) => Drawn
@@ -74,10 +75,11 @@ export function paneStatusSteps(
     keysRow: (id: string, keys: KeyAction[], width: number) => Drawn[]
     statusKeys: (t: StatusTarget) => KeyAction[]
     isUnfolded: (id: string) => boolean
+    markInset: number
   },
 ) {
   const { look, Box, view, statusKeyRow, statusStepName, statusPageText, statusTextWidth, statusTree } = ctx
-  const { statusPartLine, sectionGap } = paneStatusPart(ctx)
+  const { statusPartLine, sectionGap } = paneStatusPart(ctx, markInset)
   const tintOf = stepNameTint(ctx)
   const mutedText = (key: string, text: string | null) =>
     text === null ? [] : [statusPageText(key, [{ text, isMuted: true }], 0)]

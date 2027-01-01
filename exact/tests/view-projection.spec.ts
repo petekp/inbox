@@ -152,6 +152,9 @@ describe('schema=5 view projections', () => {
     metGoal.metAt = now - 1_000
     const met = projectStatus(sessionView(metState, now, 60_000))
     expect(met).toMatchObject({ statusHasGoal: true, statusIsMet: true, statusMark: '✓' })
+    const partDepths = (rows: typeof met.statusRows) => rows.filter(r => r.kind === 'part').map(r => r.depth)
+    expect(new Set(partDepths(met.statusRows))).toEqual(new Set([1]))
+    expect(new Set(partDepths(open.statusRows))).toEqual(new Set([0]))
 
     const noGoalState = structuredClone(state)
     if (noGoalState.ledger.overview) noGoalState.ledger.overview.goal = null

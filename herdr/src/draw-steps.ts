@@ -4,7 +4,7 @@ import { looseAskKeys } from '../../core/view/steps-keys'
 import type { StatusRow } from '../../core/view/status-page'
 import { isNoteOpen } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
-import type { LooseAskRow, StepRow, StepsPage } from '../../core/view/steps-left'
+import type { LooseAskRow, StepRow, StepsPage, StepsParts } from '../../core/view/steps-left'
 import type { StepsFold } from '../../core/view/steps-other'
 import { deliveryLabel } from '../../core/view/rows'
 import { STOP_ID } from './draw-stop'
@@ -26,8 +26,9 @@ type StepsUi = ListUi &
   }
 
 /** What the page shows between the goal's bar and its steps: the summary with Tell the agent to continue, and the note. */
-function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[] {
+function summaryBlocks(page: StepsPage, ui: StepsUi): Block[] {
   const { summary, stop, note } = page
+  const isAtText = page.headingsAt === 'text'
   const label = stop?.isContinueSent ? SENT_LABEL : CONTINUE_LABEL
   const press: Button = {
     ...button(STOP_ID, label, 'primary', {
@@ -50,7 +51,7 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
   if (summary !== null) {
     const buttons = stop?.canContinue && ui.canContinue ? [press] : []
     const underText = stop ? { buttons, areButtonsUnder: true as const, pressRow: STOP_ID, feedback } : {}
-    blocks.push({ ...headNote('steps summary', summary, null), isAtEdge: !isGoalMet, ...underText })
+    blocks.push({ ...headNote('steps summary', summary, null), isAtEdge: !isAtText, ...underText })
   }
   if (note !== null) {
     const isOpen = isNoteOpen(note, ui.isUnfolded)
@@ -58,6 +59,7 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
       kind: 'since',
       id: note.id,
       title: note.title,
+      isAtText,
       isOpen,
       toggle: note.isEmpty
         ? null
@@ -128,28 +130,39 @@ const looseAskBlock = (a: LooseAskRow): Block => ({
   buttons: keyButtons(a.id, looseAskKeys(a)),
 })
 
-const partHead = (id: string, text: string | null): Block[] => [
+const partHead = (id: string, text: string | null, { headingsAt }: Pick<StepsParts, 'headingsAt'>): Block[] => [
   { kind: 'gap', id: `gap ${id}` },
-  { kind: 'rule', id: `${id} rule`, text, ...(text === null ? {} : { isTitle: true as const }) },
+  {
+    kind: 'rule',
+    id: `${id} rule`,
+    text,
+    ...(text === null ? {} : { isTitle: true as const }),
+    ...(headingsAt === 'text' ? { isAtText: true as const } : {}),
+  },
 ]
 
 /** The parts after the steps: what else needs the person, the finished work they lack, then the other work. */
-export const partBlocks = (
-  { needsYou, notIn, other }: Pick<StepsPage, 'needsYou' | 'notIn' | 'other'>,
-  ui: ListUi,
-): Block[] => [
-  ...(needsYou === null
-    ? []
-    : [...partHead('needs you', needsYou.text), ...needsYou.asks.map(looseAskBlock), ...rowsOf(needsYou.rows, ui)]),
-  ...(notIn === null ? [] : [...partHead('not in', notIn.text), ...rowsOf(notIn.rows, ui)]),
-  ...(other === null
-    ? []
-    : [
-        ...partHead('other work', other.text),
-        ...rowsOf(other.rows, ui),
-        ...other.folds.flatMap(f => foldBlocks(f, ui)),
-      ]),
-]
+export function partBlocks(parts: StepsParts, ui: ListUi): Block[] {
+  const { needsYou, notIn, other } = parts
+
+  return [
+    ...(needsYou === null
+      ? []
+      : [
+          ...partHead('needs you', needsYou.text, parts),
+          ...needsYou.asks.map(looseAskBlock),
+          ...rowsOf(needsYou.rows, ui),
+        ]),
+    ...(notIn === null ? [] : [...partHead('not in', notIn.text, parts), ...rowsOf(notIn.rows, ui)]),
+    ...(other === null
+      ? []
+      : [
+          ...partHead('other work', other.text, parts),
+          ...rowsOf(other.rows, ui),
+          ...other.folds.flatMap(f => foldBlocks(f, ui)),
+        ]),
+  ]
+}
 
 /** The Status tab as the look draws it, in the shared page's order. */
 export function stepsBlocks(view: SessionView, ui: StepsUi): Block[] {
@@ -169,7 +182,7 @@ export function stepsBlocks(view: SessionView, ui: StepsUi): Block[] {
   return [
     ...suggested,
     ...(isGoalShown ? goalBlocks : []),
-    ...summaryBlocks(page, view.statusPage.goal?.mark != null, ui),
+    ...summaryBlocks(page, ui),
     ...(page.note === null && steps.length + done.length > 0 ? [{ kind: 'gap', id: 'gap steps' } as const] : []),
     ...steps,
     ...done,

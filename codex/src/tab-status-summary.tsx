@@ -11,7 +11,14 @@ import { tabState } from './tab-state'
 import { StatusField } from './tab-status-field'
 import { Keys } from './tab-status-line'
 import { ChangedText, levelClass, WasText } from './tab-status-name'
-import { choiceMotion, goalHeadMotion, noteMotion, noteTextMotion, SESSION_ID } from './tab-status-steps'
+import {
+  choiceMotion,
+  goalHeadMotion,
+  noteMotion,
+  noteTextMotion,
+  sentencesMotion,
+  SESSION_ID,
+} from './tab-status-steps'
 import type { HeadLine, NoteText } from './tab-status-steps'
 import { pressRow } from './tab-ui'
 
@@ -113,10 +120,14 @@ export function SinceNote({ note, isOpen, text }: { note: StepsNote; isOpen: boo
         <NoteTitle note={note} isOpen={isOpen} />
         {text.map(l => (
           <div key={l.id} class="since-text" {...lineMotion(noteTextMotion(l.id))}>
-            {l.sentences.map(x => (
-              <SentenceLine key={x.id} {...x} />
-            ))}
-            {l.later === null ? null : <div class="since-later muted">{l.later}</div>}
+            {l.sentences.length === 0 && l.later === null ? null : (
+              <div class="since-sentences" data-motion={sentencesMotion(l.id)}>
+                {l.sentences.map(x => (
+                  <SentenceLine key={x.id} {...x} />
+                ))}
+                {l.later === null ? null : <div class="since-later muted">{l.later}</div>}
+              </div>
+            )}
             {l.decided.length === 0 ? null : (
               <div class="since-decided">
                 {l.decidedTitle === null ? null : <div class="muted">{l.decidedTitle}</div>}
