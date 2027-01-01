@@ -3576,7 +3576,12 @@ function withInboxRows(ledger, before) {
 // ../core/domain/point-answers.ts
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
 var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
-var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore;
+var picturesUnder = ({ on, spot }) => [on.preview, spot?.picture];
+function spotWords({ x, y, isOnBefore }) {
+  const percent = (share) => `${Math.round(share * 100)}%`;
+  return `${percent(x)} from the left and ${percent(y)} from the top of its ${isOnBefore ? "earlier " : ""}picture`;
+}
+var isSameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y && a?.isOnBefore === b?.isOnBefore && a?.picture === b?.picture;
 var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on) && isSameSpot(a.spot, b.spot);
 var asGiven = ({ comment, on, spot }) => ({ comment, on, ...spot ? { spot } : {} });
 var isBlank = ({ comment }) => comment?.trim() === "";
@@ -3588,8 +3593,9 @@ function givenAnswers(answers2) {
     })
   );
 }
+var spotInOrder = (spot) => spot ? [spot.x, spot.y, spot.isOnBefore ?? null, spot.picture ?? null] : null;
 var inOrder2 = (answers2) => JSON.stringify(
-  Object.entries(answers2).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spot ?? null]).sort(([a], [b]) => a < b ? -1 : 1)
+  Object.entries(answers2).map(([name, { comment, on, spot }]) => [name, comment, on.text, on.preview ?? null, spotInOrder(spot)]).sort(([a], [b]) => a < b ? -1 : 1)
 );
 var isSameAnswers = (a, b) => inOrder2(a) === inOrder2(b);
 var answerKey = (answers2, name) => Object.keys(answers2).find((key) => sameText(key, name));
@@ -4971,6 +4977,12 @@ ${quotedAsk(item)}
 My question about it: ${answer}`;
 }
 var steppedIn = (text3) => text3.trim().replace(/\n/g, "\n  ");
+function placeOf({ answer, point, isCurrent: isCurrent2 }) {
+  if (!answer?.spot) return "";
+  const before = isCurrent2 ? point.beforePreview : void 0;
+  const picture = answer.spot.picture ?? (answer.spot.isOnBefore ? before : answer.on.preview);
+  return `, about the place ${spotWords(answer.spot)}${picture ? ` (${picture})` : ""}`;
+}
 function pointLines(item, answers2) {
   const points = item.points ?? [];
   const states = pointStates(points, answers2);
@@ -4982,7 +4994,9 @@ function pointLines(item, answers2) {
   return [
     ...oks.length > 0 ? [`OK: ${oks.map(label).join(", ")}.`] : [],
     ...states.flatMap(
-      (s) => s.isNew && s.answer && s.answer.comment !== null ? [`Comment on ${label(s)}${s.isCurrent ? "" : ", from before you changed it"}: ${steppedIn(s.answer.comment)}`] : []
+      (s) => s.isNew && s.answer && s.answer.comment !== null ? [
+        `Comment on ${label(s)}${s.isCurrent ? "" : ", from before you changed it"}${placeOf(s)}: ${steppedIn(s.answer.comment)}`
+      ] : []
     ),
     ...removedComments(points, answers2).map((r) => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),
     ...open3.length > 0 ? [
@@ -7312,9 +7326,9 @@ async function copyPictures(files2, place, paths, now, log) {
 function pictureFailure(error) {
   return `inbox: the pictures of a question's points: ${error instanceof Error ? error.message : error}`;
 }
-var answeredOn = (answer) => answer ? [answer.on.preview, ...answeredOn(answer.before)] : [];
+var answeredOn = (answer) => answer ? [...picturesUnder(answer), ...answeredOn(answer.before)] : [];
 var sentOn = (last) => [last?.points, ...(last?.earlierSends ?? []).map((s) => s.points)].flatMap(
-  (points) => Object.values(points ?? {}).map((a) => a.on.preview)
+  (points) => Object.values(points ?? {}).flatMap(picturesUnder)
 );
 var copyNames = (folder, paths) => paths.flatMap((path) => path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []);
 var copiesIn = (folder, points = [], last) => copyNames(folder, [...points.flatMap((p) => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)]);
@@ -8255,17 +8269,17 @@ function milestonePath(shown, isAgentOrder = false) {
   const onPathCount = open3.findLastIndex((m) => isUnderWay(m) || m === next) + 1;
   const onPath = [...done, ...open3.slice(0, onPathCount)];
   const lineBelow = (n) => n >= onPath.length - 1 ? null : onPath[n + 1] === next ? "to-next" : "continues";
-  const placeOf2 = (m) => {
+  const placeOf3 = (m) => {
     if (m === next) return "next";
     if (isUnderWay(m)) return "now";
     return m.status === "done" || m.status === "dropped" ? m.status : "later";
   };
   const afterPath = [...open3.slice(onPathCount), ...shown.filter((m) => m.status === "dropped")];
   return [
-    ...onPath.map((m, n) => ({ milestone: m, place: placeOf2(m), line: lineBelow(n), startsLater: false })),
+    ...onPath.map((m, n) => ({ milestone: m, place: placeOf3(m), line: lineBelow(n), startsLater: false })),
     ...afterPath.map((m, n) => ({
       milestone: m,
-      place: placeOf2(m),
+      place: placeOf3(m),
       line: null,
       startsLater: n === 0 && isOpen(m)
     }))
@@ -11568,8 +11582,8 @@ function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
   const isHeld = (x) => isOpen(x) && heldIds.has(x.id);
   const holdKindsOf = (x) => s.ledger.items.filter((i) => o?.askSubjects[i.id]?.includes(x.id)).map((i) => i.kind);
   const askSettingMarkOf = (x) => isHeld(x) ? askSettingMark(asksLinkedTo(s.ledger.items, o?.askSubjects ?? {}, x.id)) : null;
-  const placeOf2 = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
-  const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf2(x)) - STATUS_PLACES.indexOf(placeOf2(y)) || y.changedAt - x.changedAt;
+  const placeOf3 = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
+  const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf3(x)) - STATUS_PLACES.indexOf(placeOf3(y)) || y.changedAt - x.changedAt;
   const isTurnRunning = s.presence.isTurnRunning && turn.is === "fresh";
   const goalParts = goalPage(o, s.ledger.items, isTurnRunning);
   const finishedMilestones = (goalParts.goal?.milestones ?? []).filter(isFinishedMilestone);
@@ -15353,7 +15367,7 @@ var AFTER_SPLIT_BUDGET_MS = 6e3;
 var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
 var NO_SUCH_PANE = "no such pane";
 var NO_PANE = /^no pane "/;
-function placeOf(ls, terminal) {
+function placeOf2(ls, terminal) {
   const list2 = (value) => Array.isArray(value) ? value : [];
   try {
     const spaces = list2(JSON.parse(ls)?.spaces);
@@ -15429,7 +15443,7 @@ async function openHerdrPanel(allCalls, target2, remembered, takesFocus) {
   const ls = await firstStarted(calls, target2.herdrApp, ["ls"]);
   if (!ls) return notOpened(`no herdr-app started. Tried ${target2.herdrApp.join(", then ")}`);
   if (ls.r.code !== 0) return notOpened(`herdr-app ls failed: ${failure(ls.r)}`);
-  const place = placeOf(ls.r.stdout, target2.terminal);
+  const place = placeOf2(ls.r.stdout, target2.terminal);
   if (!place) return notOpened(`herdr-app ls lists no pane for terminal ${target2.terminal}`);
   const doIn = (within) => (command, args) => runFor(within, [ls.command, "do", command, JSON.stringify(args)]);
   const doCommand = doIn(calls);
