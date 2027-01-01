@@ -581,7 +581,7 @@ export type LastAction = {
   pressOrder?: number
   /** The turns started when it was pressed, so a handed-off row folds until the update for a later turn applies. */
   turnsStarted?: number
-  /** When the turn that followed a hand-off press ended, answered or not. A PR's hand-off button reads "… again" only once a fetch has read the PR after it. */
+  /** When the turn that followed a hand-off press, or a press that asked for a stopped server, ended, answered or not. A PR's hand-off button reads "… again" only once a fetch has read the PR after it. */
   repliedAt?: number
   /** That turn was cancelled or failed, where the host can tell, so the agent may not have done what was asked. */
   isTurnCutOff?: true

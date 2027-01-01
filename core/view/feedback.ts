@@ -169,7 +169,7 @@ export function pressStatus(
     return { is: 'unconfirmed', label: pressLabel('unconfirmed', last), at: last.at, ...(retry ? { retry } : {}) }
   }
   if (delivery?.state === 'failed') return { is: 'notSent', reason: delivery.reason, retry: retryOf(id, last) }
-  const isAwaiting = isAwaitingReply(last, turns)
+  const isAwaiting = last.repliedAt === undefined && isAwaitingReply(last, turns)
   const isUnreported = last.action === 'compare' && !(reportedAt !== undefined && reportedAt >= last.at)
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS
   const working = workingLabel(last.action, last.text)

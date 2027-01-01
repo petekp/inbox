@@ -110,10 +110,10 @@ export function setMilestones(
   const o = ledger.overview ?? EMPTY_SESSION_STATUS
   const refused = (text: string) => unchanged(withRefusalNoted(ledger), text)
   const goal = oneLine(input.goal)
-  const given = namesResult(input) ? readResult(input, o, files, now) : null
-  if (typeof given === 'string') return refused(`Not set: ${given}`)
   const hasList = Array.isArray(input.milestones) ? input.milestones.length > 0 : input.milestones !== undefined
-  if (given && goal === '' && !hasList) {
+  if (namesResult(input) && goal === '' && !hasList) {
+    const given = readResult(input, o, files, now)
+    if (typeof given === 'string') return refused(`Not set: ${given}`)
     const { next, text } = withReadResult(o, given)
 
     return {
@@ -141,6 +141,8 @@ export function setMilestones(
   }
   const planned = withAgentGoal(o, call, now, askIds, prRefs)
   if ('why' in planned) return refused(refusalText(o, planned))
+  const given = namesResult(input) ? readResult(input, planned, files, now) : null
+  if (typeof given === 'string') return refused(`Not set: ${given}`)
   const made = given && withReadResult(planned, given)
   const next = made?.next ?? planned
 

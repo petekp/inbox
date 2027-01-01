@@ -23,6 +23,7 @@ test('a relative open runs in the look against the session’s project folder, a
     runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
     home: '/home/me',
     projectFolder: '/work/app',
+    copiedHere: () => null,
     copy: () => undefined,
   }
   expect((await runHere([...open], pendingResult([...open], NOW), io)).state).toBe('done')
@@ -37,11 +38,12 @@ test('for a session on another machine, the look runs every open, and opens only
     machine: 'box',
     run: async argv => {
       ran.push(argv)
-      return { code: 0, stdout: '', stderr: '' }
+      return { code: 0, stdout: argv[0] === 'sh' ? `file\n${argv.at(-1)}\nend` : '', stderr: '' }
     },
     runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
     home: '/home/me',
     projectFolder: '/work/app',
+    copiedHere: () => null,
     copy: () => undefined,
   }
   const run = async (target: string) =>
@@ -54,6 +56,10 @@ test('for a session on another machine, the look runs every open, and opens only
   expect(await run('http://[::1]:8080/')).toBe('it is on box')
   expect(await run('https://example.com/pr/1')).toBeNull()
   expect(ran).toEqual([['open', 'https://example.com/pr/1']])
+  io.copiedHere = path => (path === '/work/app/shot.png' ? '/home/me/app/inbox/shot.png' : null)
+  expect(await run('/work/app/shot.png')).toBeNull()
+  expect(ran.at(-1)).toEqual(['open', '/home/me/app/inbox/shot.png'])
+  expect(await run('/work/app/plan.md')).toBe('it is on box')
 })
 
 test('a page on this computer opens only once its server answers, and a public one opens unasked', async () => {
@@ -72,6 +78,7 @@ test('a page on this computer opens only once its server answers, and a public o
       runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
       home: '/home/me',
       projectFolder: '/work/app',
+      copiedHere: () => null,
       copy: () => undefined,
     }
     return (await runHere([...open], pendingResult([...open], NOW), io)).parts[0]?.error
@@ -103,6 +110,7 @@ test("a file's text is read on the session's machine and copied here, and a file
     },
     home: '/home/me',
     projectFolder: '/work/app',
+    copiedHere: () => null,
     copy: text => copied.push(text),
   })
   const run = (answer: { code: number; stdout: string }) =>

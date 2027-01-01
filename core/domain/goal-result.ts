@@ -24,12 +24,15 @@ const openOf = (help: Help | null | 'refused'): string | null => {
   return help.kind === 'open' ? help.path : help.kind === 'link' ? help.url : null
 }
 
+const isOneShortLine = (text: string) => text !== '' && text.length <= OPEN_MAX_CHARS && !/[\r\n]/.test(text)
+
 /** The link or path that `given` opens, or null when it names neither in full, such as "?scene=paint". */
 export function resultTarget(given: string): string | null {
   const text = given.trim()
-  if (text === '' || text.length > OPEN_MAX_CHARS || /[\r\n]/.test(text)) return null
+  if (!isOneShortLine(text)) return null
+  const target = isPath(text) ? text : openOf(linkTarget(text))
 
-  return isPath(text) ? text : openOf(linkTarget(text))
+  return target !== null && isOneShortLine(target) ? target : null
 }
 
 /** The path that the `open` of a `set_milestones` call names, or null for a link or anything else. */
@@ -85,13 +88,17 @@ export function withoutWaitingResult(o: SessionStatus): SessionStatus {
 
 /**
  * The result that the goal a Status call sets takes from the goal before it. Work often ends before the call names its
- * goal, so one given since the last call read the Status belongs to the new goal. A goal reworded keeps its own.
+ * goal, so one given since the last call read the Status belongs to the new goal, unless the goal before it was met
+ * after it came. A goal reworded keeps its own.
  */
 export function resultForNextGoal(o: SessionStatus, isRevision: boolean): GoalResult | undefined {
   const given = o.goal?.result
   const isUnread = given !== undefined && (o.lastCallReadAt === null || given.at > o.lastCallReadAt)
 
-  return o.resultWaiting ?? (isRevision || isUnread ? given : undefined)
+  const metAt = o.goal?.metAt ?? null
+  const isOfMetGoal = given !== undefined && metAt !== null && given.at <= metAt
+
+  return o.resultWaiting ?? (isRevision || (isUnread && !isOfMetGoal) ? given : undefined)
 }
 
 /** `o` once a Status call that read it at `readAt` applied. A result it read and set no goal for waits no longer. */

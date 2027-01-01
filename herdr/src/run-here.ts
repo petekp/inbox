@@ -51,7 +51,8 @@ const isOnlyThere = (target: string) => !/^https?:\/\//i.test(target) || isLoopb
 
 /**
  * What the look runs effects with: Herdr's programs, here and on the machine the session's host runs on, the home
- * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer.
+ * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer. `copiedHere`
+ * gives the look's own copy of a picture on that machine, or null while it has none.
  */
 export type HereIo = {
   machine: string | null
@@ -59,6 +60,7 @@ export type HereIo = {
   runThere: Run
   home: string
   projectFolder: string | null
+  copiedHere: (path: string) => string | null
   copy: (text: string) => void
 }
 
@@ -73,7 +75,10 @@ async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
   if (e.kind === 'copy') return copy(e.text)
   if (e.kind === 'copy-file') return copyFileText(io.runThere, e.path, io.projectFolder, copy)
   const isElsewhere = io.machine !== null && isOnlyThere(e.target)
-  if (isElsewhere) return `it is on ${io.machine}`
+  if (isElsewhere) {
+    const copied = io.copiedHere(e.target)
+    return copied === null ? `it is on ${io.machine}` : openTarget(io.run, copied, '/', io.home)
+  }
   const isSilent =
     e.needsServer === true &&
     !isAnswered((await io.run(ANSWER_ARGV(e.target), { cwd: '/', timeoutMs: ANSWER_TIMEOUT_MS })).code)

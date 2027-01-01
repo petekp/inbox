@@ -4,6 +4,8 @@ import { test } from './test-with-timeout'
 import { NOTHING_ANSWERS } from '../core/domain/goal-result'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { press, startPress } from '../core/runtime/host-press'
+import { withMessageArrived } from '../core/runtime/message-moves'
+import { turnEnded, turnStarted } from '../core/runtime/session-turns'
 import { NO_HOLDS } from '../core/view/timing'
 import { lastActionKey, sessionView } from '../core/view/session-view'
 import { withUnshownReplies } from '../core/view/unshown-press'
@@ -70,6 +72,23 @@ test('Open on a page whose server stopped opens nothing, and asks the agent to s
 
   await press(t.host, OPEN, false, NO_HOLDS)
   expect(t.delivered).toHaveLength(1)
+})
+
+test('Starting… ends with the turn that was asked, also when the person stops it', async () => {
+  const t = await metGoal(result(), NO_CONNECTION)
+  await press(t.host, OPEN, false, NO_HOLDS)
+  const at = (await t.host.now()) + 1
+  await t.host.update(s =>
+    turnStarted({ ...s, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 } }, at),
+  )
+  const { delivery } = (await t.host.read()).lastActions['goal-result'] ?? {}
+  if (delivery?.state !== 'queued' || delivery.id === undefined) throw new Error('the message did not queue')
+  await t.host.update(s => withMessageArrived(s, delivery.id))
+  expect((await t.shown())?.key.label).toBe('Starting…')
+  await t.host.update(s => turnEnded(s, at + 1, at + 1, 'cancelled'))
+
+  expect((await t.shown())?.key).toMatchObject({ label: 'Open again' })
+  expect((await t.shown())?.key.isOut).toBeUndefined()
 })
 
 test('a press reads Opening… until its host records it, and the next Open is a new press', async () => {

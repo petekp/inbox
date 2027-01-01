@@ -2,6 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
+import { inferredGoal } from '../core/domain/status-inferred-goal'
 import type { ToolFiles } from '../core/domain/tool-files'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recorded } from '../core/runtime/session-presses'
@@ -79,4 +80,31 @@ test('a new goal starts with nothing to open', () => {
   const next = give(s, { goal: 'Postcards can be printed', milestones: [{ name: 'Ink' }, { name: 'Tray' }] }, 2 * MIN)
 
   expect(madeBy(next.state)).toBeNull()
+})
+
+test('a new goal given with a picture alone is refused, so its button never opens what the goal before it made', () => {
+  const s = met({ open: PAGE, picture: SHOT }).state
+  const milestones = [{ name: 'Ink' }, { name: 'Tray' }]
+  const next = give(s, { goal: 'Postcards can be printed', milestones, picture: SHOT }, 2 * MIN)
+
+  expect(next.result).toContain('give open as well')
+  expect(statusOf(next.state)).toEqual(statusOf(s))
+
+  const printed = give(s, { goal: 'Postcards can be printed', milestones, open: PAGE }, 2 * MIN)
+  expect(madeBy(printed.state)).toMatchObject({ open: PAGE, picture: null })
+})
+
+test('the next goal the Status call sets takes what came after the goal before it was met, and nothing older', () => {
+  const o = { ...statusOf(met({ open: PAGE }).state), lastCallReadAt: 0 }
+  const next = (given: typeof o) => inferredGoal(given, 'Postcards can be printed', [], 3 * MIN, false).goal?.result
+
+  expect(next(o)).toBeUndefined()
+  const later = statusOf(give(met({}).state, { open: PAGE }, 2 * MIN).state)
+  expect(next({ ...later, lastCallReadAt: 0 })?.open).toBe(PAGE)
+})
+
+test('an address that grows past the limit once written out is refused, not lost at the next load', () => {
+  const s = met({}).state
+  for (const open of ['https://cards.example/' + 'é'.repeat(900), 'file:///work/a%0Ab.png'])
+    expect(madeBy(give(s, { open }, 2 * MIN, files(['/work/a\nb.png'])).state)).toBeNull()
 })

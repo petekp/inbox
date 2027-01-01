@@ -1,5 +1,6 @@
 import type { GoalResult, ResultPicture, SessionStatus } from '../../types'
 import { givenResult, opensSamePage, resultPicturePaths, resultTarget, withResultGiven } from '../domain/goal-result'
+import { isLoopbackLink } from '../domain/other-machine'
 import type { ToolFiles } from '../domain/tool-files'
 
 type Input = Readonly<Record<string, unknown>>
@@ -16,6 +17,8 @@ const isPath = (target: string) => /^[~/]/.test(target)
 /** What `open` opens, or a sentence that says what to fix. */
 function targetOf(open: string, files: ToolFiles): { target: string } | string {
   const target = resultTarget(open)
+  if (target === null && /^http:\/\/./i.test(open) && !isLoopbackLink(open))
+    return `"${open}" is not secure, and Inbox opens http only on this computer. Give open as the page's https address.`
   if (target === null)
     return `"${open}" is no full address. Give open as the whole link, such as http://localhost:5173/?scene=paint, or as an absolute path.`
   if (isPath(target) && !files.paths.has(target))
