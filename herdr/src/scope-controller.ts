@@ -6,6 +6,7 @@ import { GoToAsk } from './go-to-ask'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import type { Place } from './place'
 import { PutAwayRows, type SharedValues } from './put-away'
+import type { PointPictures } from './point-pictures'
 import { ReadRound } from './read-round'
 import { ReadGate } from './reads'
 import type { ScopeContext } from './scope-context'
@@ -13,6 +14,7 @@ import type { HomeKey } from './session-homes'
 import type { SessionStore } from './session-store'
 import type { SessionPage } from './session-page'
 import type { ListHost } from './list-host'
+import { ResultPictures } from './result-pictures'
 import { ScopedList } from './scoped-list'
 import { SpaceIcons, type IconIo } from './space-icons'
 import { TypedSaves } from './typed-saves'
@@ -38,6 +40,8 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
   app?: SharedValues
   /** How the look reads the pictures of the projects. */
   iconIo?: IconIo
+  /** The copies of the pictures the look draws. */
+  pictures?: PointPictures
   /** The session pages the pane keeps. */
   pages?(): Iterable<SessionPage>
 }
@@ -48,6 +52,8 @@ export class ScopeController implements ListHost {
   readonly presses = { nextId: 1 }
   readonly putAway: PutAwayRows
   readonly icons: SpaceIcons
+  /** The pictures of what met goals made. */
+  readonly results: ResultPictures
   readonly goToAsk: GoToAsk
   readonly all = new ScopedList(this)
   private readonly runs = new Map<SessionKey, ScopedList>()
@@ -63,6 +69,7 @@ export class ScopeController implements ListHost {
     this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store)
     this.putAway = new PutAwayRows(hooks.app ?? {})
     this.icons = new SpaceIcons(hooks.app ?? {}, hooks.iconIo ?? null)
+    this.results = new ResultPictures(hooks.pictures ?? null)
     this.goToAsk = new GoToAsk(hooks.app ?? {})
     const pane = {
       provider: this.provider,
@@ -121,7 +128,8 @@ export class ScopeController implements ListHost {
   }
 
   /** Runs one part of the work that the lists on `pages` need before their next draw. Gives whether it ran one. */
-  preparePart(pages: ListPages, cx: ScopeContext): boolean {
+  preparePart(pages: ListPages & { page?: SessionPage }, cx: ScopeContext): boolean {
+    if (pages.page !== undefined) this.results.check(pages.page, cx, Date.now())
     if (this.provider.summarizePressed()) return true
     const shown = this.shownOn(pages)
     for (const list of this.lists) if (!shown.some(s => s.list === list)) list.settled.leave()

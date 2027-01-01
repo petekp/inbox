@@ -101,6 +101,18 @@ export const SECTION_GAP_PT = 6 * SPACE_UNIT
 /** The space between the panel's edges and its content. */
 export const EDGE_PT = 4 * SPACE_UNIT
 
+/** The tallest a met goal's picture draws. A taller one narrows, so it keeps its shape. */
+export const RESULT_PICTURE_MAX_HEIGHT_PT = 80 * SPACE_UNIT
+
+/** The corner of a met goal's picture. */
+export const RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT
+
+/** From the picture's right and bottom edges to the button on its corner. */
+export const RESULT_BUTTON_INSET_PT = CONTROL_GAP_PT
+
+/** The least box a small picture stands in, so the button on its corner stays inside. */
+export const RESULT_BOX_MIN_PT = { width: 42 * SPACE_UNIT, height: 11 * SPACE_UNIT }
+
 /** The widest an empty tab's text and controls draw, centred. The terminal and omp draw it in their own columns. */
 export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 

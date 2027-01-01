@@ -131,6 +131,7 @@ export default class Inbox extends View implements PagePane {
     store: Inbox.store,
     app: herdr,
     iconIo: { home: appHome, run: herdrRun },
+    pictures,
     pages: () => this.shownNext.kept.values(),
   })
   private readonly undrawn: DrawMemory = firstMemory(new PanePages(this))

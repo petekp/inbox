@@ -7,10 +7,15 @@ import { pressesOf } from '../domain/kept-presses'
 import type { OtherMachine } from '../domain/other-machine'
 import { feedbackOf, feedbackText, isFailure, isPressOut } from './feedback'
 import type { Feedback, FeedbackTone } from './feedback'
+import { RESULT_BOX_MIN_PT, RESULT_PICTURE_MAX_HEIGHT_PT } from './layout'
 import type { StatusKey } from './status-keys'
 
 export type GoalResultView = {
   id: typeof GOAL_RESULT_ID
+  /** When the agent gave it. A picture given again under the same path is another picture. */
+  givenAt: number
+  /** What a press opens: the thing itself, or its picture where the thing can't open. */
+  opens: ResultOpening['is']
   /** The picture's file on the session's computer and its size, or null when the button stands alone. */
   picture: GoalResult['picture']
   /** The one button, which the whole picture presses. Its label says how the last press went. */
@@ -82,5 +87,31 @@ export function goalResultView(
   const f = last && feedbackOf(GOAL_RESULT_ID, last, undefined, turns, now)
   const pressed = last && f !== undefined && isPressOf(last, result, f) ? f : undefined
 
-  return { id: GOAL_RESULT_ID, picture: result.picture, effects: [opening.effect], ...resultKey(opening.is, pressed) }
+  return {
+    id: GOAL_RESULT_ID,
+    givenAt: result.at,
+    opens: opening.is,
+    picture: result.picture,
+    effects: [opening.effect],
+    ...resultKey(opening.is, pressed),
+  }
+}
+
+type Size = { width: number; height: number }
+
+/**
+ * The size a picture draws at in a column `room` points wide, whole and in its own shape, and the box around it. It
+ * never draws larger than one point for each of its pixels.
+ */
+export function resultPictureFit({ width, height }: Size, room: number): { box: Size; picture: Size } {
+  const scale = Math.min(1, room / width, RESULT_PICTURE_MAX_HEIGHT_PT / height)
+  const picture = { width: Math.round(width * scale), height: Math.round(height * scale) }
+
+  return {
+    box: {
+      width: Math.min(room, Math.max(picture.width, RESULT_BOX_MIN_PT.width)),
+      height: Math.max(picture.height, RESULT_BOX_MIN_PT.height),
+    },
+    picture,
+  }
 }

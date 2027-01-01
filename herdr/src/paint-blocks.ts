@@ -36,6 +36,7 @@ import type { Paint, Theme } from './paint-theme'
 import { bannerEl, bannerFillOf } from './paint-chrome'
 import { lineInsetOf, noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
+import { resultEl } from './paint-result'
 import { sinceEl } from './paint-since'
 import { feedbackEl, wordEls } from './paint-text'
 import { warningBoxEl } from './paint-warning'
@@ -243,6 +244,7 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'empty') return emptyEl(b, p, isInert)
   if (b.kind === 'fold') return foldEl(b, p, isInert)
   if (b.kind === 'since') return sinceEl(b, p, isInert)
+  if (b.kind === 'result') return resultEl(b, p, isInert)
   if (b.kind === 'rule') return ruleEl(b, p)
   if (b.kind === 'field') {
     const isShownAsOpening = m?.state === 'entering' && m.box !== null && m.fadeMs === 0
