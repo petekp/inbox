@@ -127,6 +127,11 @@ describe('the agent label on pages of several sessions', () => {
     expect(roomOf('', '').firstNeeds).toBe(0)
     expect(roomOf('Holds up the flick', `${DOT}Genie lift for everyone`, 2).nameNeeds).toBeGreaterThan(long.nameNeeds)
     expect(roomOf('', 'Genie lift for everyone').nameLeast).toBe(long.leadLeast)
+    const GENIE_LIFT_PT = 54
+    const justCut = roomOf('', 'Genie lift')
+    expect(justCut.nameLeast).toBeGreaterThan(35)
+    expect(justCut.nameLeast).toBeLessThan(GENIE_LIFT_PT)
+    expect(justCut.nameNeeds).toBeLessThan(long.firstNeeds)
   })
 
   test('a host’s reported app names its agent, and an app no host reports names none', () => {

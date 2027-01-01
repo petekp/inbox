@@ -2,13 +2,17 @@ import { DOT } from './rows'
 import type { fromParts } from './scoped-from'
 import { systemTextPt } from './text-width'
 
-/** The least width, in points, a cut part of the line keeps: about six letters and its "…". */
+/** The widest part of the line, in points, that is never cut, and the most a longer one keeps: about six letters and its "…". */
 const CUT_PART_PT = 56
+/** The most of its estimated width a cut part keeps, so that it never keeps more than its words take. */
+const KEPT_SHARE = 0.7
 /** `DOT` in the 13 pt system font, as AppKit measures it. */
 const DOT_PT = 19
 
 const textPt = (text: string, dotPt: number): number =>
   text.split(DOT).reduce((pt, part, n) => pt + systemTextPt(part) + (n === 0 ? 0 : dotPt), 0)
+
+const leastPt = (wordsPt: number): number => (wordsPt > CUT_PART_PT ? Math.min(CUT_PART_PT, KEPT_SHARE * wordsPt) : 0)
 
 /**
  * How the line under an open row's title shares its room, in points. Where the line is too long, its first part and the
@@ -27,15 +31,18 @@ export function fromLineRoom(
 ): FromLineRoom {
   const leadPt = textPt(lead, dotPt)
   const namePt = textPt(name, dotPt)
-  const nameMost = CUT_PART_PT + (lead && name ? dotPt : 0)
-  const leadKept = Math.min(leadPt, CUT_PART_PT)
-  const nameKept = Math.min(namePt, nameMost)
+  const nameDotPt = lead && name ? dotPt : 0
+  const leadLeast = leastPt(leadPt)
+  const nameWordsLeast = leastPt(namePt - nameDotPt)
+  const nameLeast = nameWordsLeast > 0 ? nameWordsLeast + nameDotPt : 0
+  const leadKept = leadLeast || leadPt
+  const nameKept = nameLeast || namePt
   const originPt = textPt(origin, dotPt)
   const scaled = (pt: number) => Math.ceil(pt * scale)
 
   return {
-    leadLeast: leadPt > CUT_PART_PT ? scaled(CUT_PART_PT) : 0,
-    nameLeast: namePt > nameMost ? scaled(nameMost) : 0,
+    leadLeast: scaled(leadLeast),
+    nameLeast: scaled(nameLeast),
     nameNeeds: scaled(leadKept + nameKept + originPt),
     firstNeeds: lead || name ? scaled((lead ? leadKept : nameKept) + originPt) : 0,
   }

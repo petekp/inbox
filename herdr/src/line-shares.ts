@@ -24,7 +24,7 @@ const CUT_ALONE: Share = { shrink: 1, least: 0 }
 type WorkedOut = { whole: LineShares; nameless: LineShares; alone: LineShares; nameNeeds: number; firstNeeds: number }
 
 const everyShares = (first: string | null, from: RowFrom, sizes: Sizes): WorkedOut =>
-  sizes.once(`shares ${first} ${from.name} ${from.origin}`, () => workOut(first, from))
+  sizes.once(JSON.stringify([first, from.name, from.origin]), () => workOut(first, from))
 
 function workOut(first: string | null, from: RowFrom): WorkedOut {
   const parts = fromParts(first, from)
