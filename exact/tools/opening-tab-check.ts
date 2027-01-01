@@ -105,8 +105,12 @@ export async function checkOpeningTab(
     await Bun.sleep(STILL_MS)
   }
   const passTime = (ms: number) => page.evaluate(ms => (window as unknown as Clocked).passTime(ms), ms)
+  /** Opens the page again with its clock that much later. The page that closes sees none of that time. */
   const openAgainAfter = async (ms: number) => {
-    await passTime(ms)
+    await page.evaluate(
+      ms => sessionStorage.setItem('later', String(Number(sessionStorage.getItem('later') ?? 0) + ms)),
+      ms,
+    )
     await page.goto(origin)
   }
   const comeBackAfter = async (ms: number) => {
