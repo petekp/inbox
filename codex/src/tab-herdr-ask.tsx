@@ -1,6 +1,6 @@
 import { answeringOf, HERDR_ASK_BUTTONS, herdrAskBanner } from '../../core/remote/herdr-ask'
 import { PRESS_TIMEOUT_MS } from '../../core/view/session-view'
-import { SETTLED_MS } from '../../core/view/timing'
+import { messageEndsAt } from '../../core/view/message-ends'
 import type { HerdrAsk, OpenHerdrAsk } from '../../core/remote/herdr-ask'
 import type { BannerView } from '../../core/view/banners'
 import type { TabView as View } from './core'
@@ -25,11 +25,20 @@ async function answerHerdrAsk(ask: OpenHerdrAsk, isYes: boolean) {
   tabState.herdrFailure = r.failure
   tabState.draw()
   void read()
-  later(() => {
-    if (tabState.herdrAsk !== r.ask) return
-    tabState.herdrAsk = null
-    tabState.draw()
-  }, SETTLED_MS)
+  if (r.ask !== null) endAnswer(r.ask, Date.now())
+}
+
+/** Takes the answer's result off the banner once `messageEndsAt` says so, so no row moves while the person uses the page. */
+function endAnswer(ask: HerdrAsk, shownAt: number) {
+  if (tabState.isDisposed || tabState.herdrAsk !== ask) return
+  const now = Date.now()
+  const endsAt = messageEndsAt(shownAt, tabState.ui.listInput, now)
+  if (endsAt !== null) {
+    later(() => endAnswer(ask, shownAt), endsAt - now)
+    return
+  }
+  tabState.herdrAsk = null
+  tabState.draw()
 }
 
 /** Presses Install or Don't install when `key` is its hotkey and the question asks. Whether it pressed one. */

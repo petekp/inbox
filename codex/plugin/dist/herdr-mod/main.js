@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T14:35:45.915Z. 1469810 characters follow.
+// Built at 2027-01-01T15:36:37.800Z. 1474798 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -4570,6 +4570,10 @@ function messageEndsAt(at, listInput, now) {
     return endsAt;
   return listInput !== null && isListInUseSince(listInput, endsAt, now) ? listUseEndsAt(listInput, now) : null;
 }
+function messageWakeAt(at, listInput, now) {
+  const waitsForPointer = now >= at + SETTLED_MS && listInput?.isOnNote === true;
+  return waitsForPointer ? null : messageEndsAt(at, listInput, now);
+}
 var messageDueTimes = (lastActions, notes) => [
   ...Object.values(notes).map((n) => n.at + SETTLED_MS),
   ...Object.values(lastActions).flatMap((last) => pressesOf(last).flatMap(({ result }) => result?.state === "done" ? [result.at + SETTLED_MS] : []))
@@ -5307,8 +5311,9 @@ function repliedChoices(lastActions, now, rows) {
   return new Set([...[...rows].filter(isChoiceId), ...replied]);
 }
 function cancelEndsAt({ at, delivery }) {
+  const heldUntil = delivery?.state === "held" ? delivery.until : undefined;
   const leftAt = delivery && "sentAt" in delivery ? delivery.sentAt : undefined;
-  return Math.max(at + SETTLED_MS, leftAt ?? at);
+  return Math.max(at + SETTLED_MS, heldUntil ?? at, leftAt ?? at);
 }
 function choiceReply(id, { lastActions, sent }, holds, now) {
   const last = lastActions[id];
@@ -5327,7 +5332,8 @@ function choiceReply(id, { lastActions, sent }, holds, now) {
   if (canCancel)
     return { key: cancelReply(id), result: { text, tone: "muted" } };
   const endsAt = cancelEndsAt(last);
-  const keepsKeySpace = now < endsAt || isHeldUnderHand(endsAt, now, holds);
+  const isStillHeld = last.delivery?.state === "held";
+  const keepsKeySpace = isStillHeld || now < endsAt || isHeldUnderHand(endsAt, now, holds);
   return { key: null, result: { text, tone: "muted" }, ...keepsKeySpace && { keepsKeySpace } };
 }
 
@@ -9798,20 +9804,23 @@ function degradedNotices(degraded, surface = "herdr") {
     {
       id: "unreachable",
       lead: `Can't reach ${listText([...new Set(down.map((d) => d.called ?? d.host))])}.`,
-      body: unreachableBody(down, surface)
+      body: unreachableBody(down, surface),
+      sessionKeys: down.flatMap((d) => d.sessions.map((s) => s.sessionKey))
     }
   ];
   const unreadable = CAUSES.flatMap((cause) => {
     const sessions = sources.flatMap((d) => d.cause === cause ? d.sessions : []);
     const hasOneStep = cause === "newer" || cause === "damaged" || cause === "unsupported-agent";
     const byStep = hasOneStep ? [sessions] : OPENS_IN.map((opens) => sessions.filter((s) => s.opens === opens));
-    return byStep.flatMap(([first, ...rest]) => {
+    return byStep.flatMap((named) => {
+      const [first] = named;
       if (first === undefined)
         return [];
-      const names = namesText([first, ...rest].map((s) => s.name));
+      const names = namesText(named.map((s) => s.name));
       const { opens } = first;
       const id = hasOneStep ? cause : `${cause}-${opens}`;
-      return [{ id, ...ALL_NOTICES[cause]({ names, isOne: rest.length === 0, opens, surface }) }];
+      const text = ALL_NOTICES[cause]({ names, isOne: named.length === 1, opens, surface });
+      return [{ id, ...text, sessionKeys: named.map((s) => s.sessionKey) }];
     });
   });
   return [...unreachable, ...unreadable];
@@ -9855,6 +9864,7 @@ function consolidateDegraded(explicit, scopedSummaries) {
     ...d.called === undefined ? {} : { called: d.called },
     affectedSessionKeys: [...d.keys].sort(),
     sessions: scopedSummaries.filter((s) => d.keys.has(s.sessionKey)).map((s) => ({
+      sessionKey: s.sessionKey,
       name: sessionDisplayName(s.name),
       opens: opensIn(s.agent, d.provider),
       isQuiet: quietKeys.has(s.sessionKey) && !WRITTEN_SINCE.includes(d.cause),
@@ -10420,21 +10430,18 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
     chips
   };
 }
-function isDefaultHost(host, localHost) {
+function shownMachine(host, localHost) {
   const h = host.trim().toLowerCase();
-  if (!h || h === "local" || h === "localhost")
-    return true;
-  const lh = localHost?.trim().toLowerCase();
-  return Boolean(lh && h === lh);
+  const isThisMachine = ["", "local", "localhost", localHost?.trim().toLowerCase()].includes(h);
+  return isThisMachine ? null : host.trim();
 }
 function agentName(agent) {
   const name = agent.trim();
   const lower = name.toLowerCase();
   return name && lower !== "agent" && lower !== "unknown agent" ? name : null;
 }
-function scopedRowOrigin(host, shownAgent, localHost, dot = " · ") {
-  const machine = host && !isDefaultHost(host, localHost) ? host.trim() : null;
-  return [shownAgent, machine].filter(Boolean).join(dot) || null;
+function scopedRowOrigin(host, shownAgent, localHost) {
+  return [shownAgent, shownMachine(host, localHost)].filter(Boolean).join(" · ") || null;
 }
 
 // ../core/view/scoped-plan.ts
@@ -10651,7 +10658,7 @@ function blockedAgentsOf(nodes, terminals, pageKey = null) {
   const startedBy = (n) => n.sessionKey === pageKey ? null : {
     sessionKey: n.sessionKey,
     name: [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(" · "),
-    from: { name: sessionShortName(n.sessionName, n.head), origin: scopedRowOrigin(n.host, null) }
+    from: { name: sessionShortName(n.sessionName, n.head), agent: null, machine: shownMachine(n.host) }
   };
   const mark = TERMINAL_WAIT_MARK;
   const listed = terminals.flatMap((t) => {
@@ -12966,10 +12973,10 @@ function readWakeAt(ui, view, now) {
   const cursor = isRowTab(ui.tab) ? ui.selection[ui.tab] : null;
   const isHolding = hasHeldArrivals(ui) || Object.keys(ui.heldClose).length > 0;
   const folding = settled.map(({ id, state }) => isFirstRead ? { ...state, at: ui.undoSeen[id] ?? now } : state);
-  const messageEnd = ({ at }) => messageEndsAt(at, ui.listInput, now);
+  const messageWake = ({ at }) => messageWakeAt(at, ui.listInput, now);
   const times = [
     ...lasts.flatMap((l) => l.delivery?.state === "queued" ? [queuedSentAt(l) + QUEUED_AFTER_MS] : []),
-    ...lasts.flatMap((l) => l.result === undefined ? [] : [l.result.state === "pending" ? l.result.at + PRESS_TIMEOUT_MS : messageEnd(l.result)]),
+    ...lasts.flatMap((l) => l.result === undefined ? [] : [l.result.state === "pending" ? l.result.at + PRESS_TIMEOUT_MS : messageWake(l.result)]),
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) => state.canUndo ? [isFirstRead ? (ui.undoSeen[id] ?? now) + SETTLED_MS : state.at + SETTLED_MS] : []),
     nextFoldAt(folding, {
@@ -12984,8 +12991,8 @@ function readWakeAt(ui, view, now) {
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,
-    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageEnd),
-    ui.notice === null ? null : messageEnd(ui.notice),
+    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageWake),
+    ui.notice === null ? null : messageWake(ui.notice),
     ui.restoring === null ? null : ui.restoring.at + SETTLED_MS,
     ...Object.values(ui.collapses).map((c) => c.at + COLLAPSE_WAIT_MS),
     ...ui.demoReplies.map((d) => d.dueAt)
@@ -13544,17 +13551,23 @@ function notTakingPressesBanner(agent, host, sessionId) {
 }
 function scopedNotTakingPressesBanners(nodes, isNotTakingPresses) {
   const everyNode = (n) => [n, ...n.children.flatMap(everyNode)];
-  const names = nodes.flatMap(everyNode).flatMap((node) => {
+  const named = nodes.flatMap(everyNode).filter((node) => {
     const isAnswering = node.state !== "ended" && node.state !== "unreachable";
-    return isAnswering && isNotTakingPresses(node.sessionKey) ? [sessionDisplayName(node.sessionName)] : [];
+    return isAnswering && isNotTakingPresses(node.sessionKey);
   });
-  if (names.length === 0)
+  if (named.length === 0)
     return [];
+  const names = named.map((node) => sessionDisplayName(node.sessionName));
   const isOne = names.length === 1;
   const listed = isOne ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const lead = `${drawableText(listed)} ${isOne ? "isn't" : "aren't"} picking up what you press here.`;
   return [
-    { ...bannerOf("not-taking-presses", lead), lead, body: `Go to ${isOne ? "it" : "each one"} to see how to fix it.` }
+    {
+      ...bannerOf("not-taking-presses", lead),
+      lead,
+      body: `Go to ${isOne ? "it" : "each one"} to see how to fix it.`,
+      sessionKeys: named.map((node) => node.sessionKey)
+    }
   ];
 }
 
@@ -15087,18 +15100,25 @@ var resultsLine = (buttons) => ({
 var sideBySideOf = (answers, answerRow) => answerRow ? { sideBySide: { optionIds: answers.map((a) => a.buttonId), recLine: answerRow.recLine } } : {};
 
 // ../core/view/scoped-from.ts
+var FROM_NOWHERE = { name: null, agent: null, machine: null };
 var isNamedIn = (line, name) => line.split(DOT).some((part) => part === name || part.endsWith(`/${name}`));
 function rowFrom(row, { group, localHost } = {}) {
   const isNamedByGroup = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey);
   return {
     name: isNamedByGroup ? null : row.shortName,
-    origin: scopedRowOrigin(row.host, row.shownAgent, localHost, DOT)
+    agent: row.shownAgent,
+    machine: shownMachine(row.host, localHost)
   };
 }
 function fromParts(lead, from) {
   const name = lead !== null && from.name !== null && isNamedIn(lead, from.name) ? null : from.name;
-  const after = (isFirst, text) => text === null ? "" : isFirst ? text : `${DOT}${text}`;
-  return { lead: lead ?? "", name: after(!lead, name), origin: after(!lead && name === null, from.origin) };
+  const after = (text, ...before) => text === null ? "" : before.some(Boolean) ? `${DOT}${text}` : text;
+  return {
+    lead: lead ?? "",
+    name: after(name, lead),
+    agent: after(from.agent, lead, name),
+    machine: after(from.machine, lead, name, from.agent)
+  };
 }
 
 // ../core/domain/file-text.ts
@@ -15405,8 +15425,8 @@ function plannedButtons(planned, o) {
   });
 }
 function fromLines(from, lead = null) {
-  const parts = fromParts(lead, from);
-  const text = `${parts.lead}${parts.name}${parts.origin}`;
+  const { lead: first, name, agent, machine } = fromParts(lead, from);
+  const text = `${first}${name}${agent}${machine}`;
   return text === "" ? [] : [{ part: "holdsUp", text, tone: "muted", from: { lead, ...from } }];
 }
 function rowPreconditions(rowId, rowVersion, entry) {
@@ -15432,7 +15452,7 @@ function blockedAgentBlock(agent, holderKey, under, o, openLead) {
       focusTerminal: terminal
     });
   const isStartedElsewhere = startedBy !== null && startedBy.sessionKey !== holderKey;
-  const from = isStartedElsewhere ? startedBy.from : { name: null, origin: null };
+  const from = isStartedElsewhere ? startedBy.from : FROM_NOWHERE;
   return {
     kind: "row",
     id,
@@ -17178,7 +17198,10 @@ var PROJECTS_COPY = {
   idle: "Idle",
   clear: "Nothing waiting.",
   reading: (count) => `Reading ${count} more ${count === 1 ? "session" : "sessions"}`,
-  readingFirst: (count) => `Reading ${count} ${count === 1 ? "session" : "sessions"}`
+  readingFirst: (count) => `Reading ${count} ${count === 1 ? "session" : "sessions"}`,
+  noticeWorking: "Working again",
+  noticeOver: "This is over now.",
+  noticeOtherFault: "There is still a problem."
 };
 var UNREAD_NOTES = ["unreachable", "can't be read"];
 function stepsLeftText({ left, rows, more, underWay }, isMoreShown) {
@@ -17538,6 +17561,12 @@ function waitingFor(still, live, held) {
   const closed = [...shown].filter((id) => !stillWaits.has(id));
   return { newRows: first && { ...first, names }, closed: new Set(closed) };
 }
+function unreadNow({ unread }, now) {
+  if (unread === null || now.unread === unread)
+    return { unread };
+  const fits = (now.unread ?? "").length <= unread.length;
+  return fits ? { unread: now.unread, unreadRoom: unread } : { unread };
+}
 function withLiveMarks(still, live) {
   const projects = new Map(live.map((p) => [p.id, p]));
   const goals = new Map(live.flatMap((p) => [...p.goals, ...p.quiet]).map((g) => [g.sessionKey, g]));
@@ -17547,11 +17576,11 @@ function withLiveMarks(still, live) {
       return g;
     const steps = new Map(now.underWay.map((s) => [s.id, s]));
     const underWay = g.underWay.map((s) => ({ ...s, isRunning: steps.get(s.id)?.isRunning ?? now.isWorking }));
-    return { ...g, isWorking: now.isWorking, underWay };
+    return { ...g, ...unreadNow(g, now), isWorking: now.isWorking, underWay };
   };
   return still.map((p) => {
     const now = projects.get(p.id)?.now;
-    const says = now === undefined ? p.now : { ...p.now, isWorking: now.isWorking, text: now.text ?? p.now.text };
+    const says = now === undefined ? p.now : { ...p.now, ...unreadNow(p.now, now), isWorking: now.isWorking, text: p.now.text && (now.text ?? p.now.text) };
     return { ...p, now: says, goals: p.goals.map(goalOf), quiet: p.quiet.map(goalOf) };
   });
 }
@@ -19671,8 +19700,9 @@ var partKeyOf = (s, part) => partTextsOf(s)[part] ?? "";
 var changedParts = (was, b) => STATUS_PARTS.filter((part) => partKeyOf(was, part) !== partKeyOf(b, part));
 var endsAt = (s) => (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS;
 var wordsOf2 = (b) => b.kind === "note" && b.bar === undefined || b.kind === "rule" ? b.text : b.kind === "line" ? `${b.text ?? ""}
-${b.under ?? ""}` : b.kind === "banner" ? b.cause ?? `${b.banner.lead}
-${b.banner.body ?? ""}` : b.kind === "empty" ? `${b.empty.title}
+${b.under ?? ""}` : b.kind === "banner" ? `${b.cause ?? `${b.banner.lead}
+${b.banner.body ?? ""}`}
+${b.banner.over ?? ""}` : b.kind === "empty" ? `${b.empty.title}
 ${b.empty.hint ?? ""}` : b.kind === "result" ? `${b.picture?.path ?? ""} ${b.givenAt}` : null;
 function partsOf2(was, b) {
   if (was.kind !== b.kind)
@@ -19731,16 +19761,19 @@ function withPartsOf(b, from, parts) {
   if (b.kind === "goal" || from.kind === "goal") {
     if (b.kind !== "goal" || from.kind !== "goal")
       return from;
-    return { ...b, text: held("name") ? from.text : b.text, origin: held("owner") ? from.origin : b.origin };
+    const { origin, originRoom } = held("owner") ? from : b;
+    return { ...b, text: held("name") ? from.text : b.text, origin, originRoom };
   }
   if (b.kind === "work" || from.kind === "work") {
     if (b.kind !== "work" || from.kind !== "work")
       return from;
+    const { aside, asideRoom } = held("owner") ? from : b;
     return {
       ...b,
       isWorking: held("mark") ? from.isWorking : b.isWorking,
       name: held("name") ? from.name : b.name,
-      aside: held("owner") ? from.aside : b.aside,
+      aside,
+      asideRoom,
       text: held("under") ? from.text : b.text
     };
   }
@@ -20197,13 +20230,15 @@ function tabWordsEl(tabs, p) {
 }
 var withWholeCommand = (text) => text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace("/", "/⁠").replace(" ", " "));
 var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
-var toneOf2 = (b, t) => colorOf(t, BANNER_TONES2[b.tone]);
+var toneOf2 = (b, t) => colorOf(t, b.over === undefined ? BANNER_TONES2[b.tone] : "muted");
 var bannerFillOf = (b, t) => tint(toneOf2(b, t), 0.09);
 function bannerEl(b, p, buttons = [], under = null, after, areButtonsUnder = false) {
   const { t } = p;
   const tone = toneOf2(b, t);
   const lead = div7().font_semibold().text_color(tone).child(b.lead);
-  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex5().child(lead).child(div7().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div7().child(withWholeCommand(b.body ?? ""))));
+  const body = () => div7().child(withWholeCommand(b.body ?? ""));
+  const overEl = () => div7().relative().child(body().opacity(0)).child(div7().absolute().top(0).left(0).right(0).text_color(t.muted).child(b.over ?? ""));
+  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex5().child(lead).child(div7().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(b.over === undefined ? body() : overEl()));
   const row = (areButtonsUnder ? v_flex3().items_start() : h_flex5().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex5().flex_none().gap(CONTROL_GAP).children(buttons)));
   return v_flex3().mx(FILL_INSET).px(FILL_PAD_X_PT - BOX_BORDER_PT).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
 }
@@ -20764,55 +20799,72 @@ var CUT_PART_PT = 56;
 var KEPT_SHARE = 0.75;
 var DOT_PT = 19;
 var textPt = (text, dotPt) => text.split(DOT).reduce((pt, part, n) => pt + systemTextPt(part) + (n === 0 ? 0 : dotPt), 0);
+var dotPtOf = (part, dotPt) => part.startsWith(DOT) ? dotPt : 0;
 var leastPt = (wordsPt) => wordsPt > CUT_PART_PT ? Math.min(CUT_PART_PT, KEPT_SHARE * wordsPt) : 0;
-function fromLineRoom({ lead, name, origin }, { scale = 1, dotPt = DOT_PT } = {}) {
+function leastAfterDot(partPt, partDotPt) {
+  const wordsLeast = leastPt(partPt - partDotPt);
+  return wordsLeast > 0 ? wordsLeast + partDotPt : 0;
+}
+function fromLineRoom({ lead, name, agent, machine }, { scale = 1, dotPt = DOT_PT } = {}) {
   const leadPt = textPt(lead, dotPt);
   const namePt = textPt(name, dotPt);
-  const nameDotPt = lead && name ? dotPt : 0;
+  const agentPt = textPt(agent, dotPt);
+  const machinePt = textPt(machine, dotPt);
   const leadLeast = leastPt(leadPt);
-  const nameWordsLeast = leastPt(namePt - nameDotPt);
-  const nameLeast = nameWordsLeast > 0 ? nameWordsLeast + nameDotPt : 0;
+  const nameLeast = leastAfterDot(namePt, dotPtOf(name, dotPt));
+  const machineLeast = leastAfterDot(machinePt, dotPtOf(machine, dotPt));
   const leadKept = leadLeast || leadPt;
   const nameKept = nameLeast || namePt;
-  const originPt = textPt(origin, dotPt);
+  const originKept = agentPt + (machineLeast || machinePt);
+  const firstNeeds = (lead ? leadKept : nameKept) + originKept;
   const scaled = (pt) => Math.ceil(pt * scale);
   return {
     leadLeast: scaled(leadLeast),
     nameLeast: scaled(nameLeast),
-    nameNeeds: scaled(leadKept + nameKept + originPt),
-    firstNeeds: lead || name ? scaled((lead ? leadKept : nameKept) + originPt) : 0
+    originLeast: machineLeast > 0 ? scaled(originKept) : 0,
+    nameNeeds: scaled(lead ? leadPt + namePt + originKept : firstNeeds),
+    firstNeeds: scaled(firstNeeds)
   };
 }
 var aloneOrigin = (origin) => origin.startsWith(DOT) ? origin.slice(DOT.length) : origin;
-function leadCutShare({ name, origin }, dotPt = DOT_PT) {
-  const namePt = textPt(name, dotPt);
-  return (namePt + textPt(origin, dotPt)) / Math.max(1, namePt);
-}
+var onlyMachineCutNeeds = ({ lead, name }, originLeast, dotPt = DOT_PT) => textPt(lead, dotPt) + textPt(name, dotPt) + originLeast;
 
 // src/line-shares.ts
 var HERDR_DOT_PT = 12;
 var NOT_CUT = { shrink: 0, least: 0 };
 var CUT_ALONE = { shrink: 1, least: 0 };
-var everyShares = (first, from, sizes) => sizes.once(JSON.stringify([first, from.name, from.origin]), () => workOut(first, from));
+var everyShares = (first, from, sizes) => sizes.once(JSON.stringify([first, from.name, from.agent, from.machine]), () => workOut(first, from));
 function workOut(first, from) {
   const parts = fromParts(first, from);
-  const { name, origin } = parts;
-  const { leadLeast, nameLeast, nameNeeds, firstNeeds } = fromLineRoom(parts, { dotPt: HERDR_DOT_PT });
-  const isLeadCut = leadLeast > 0;
+  const { nameLeast, originLeast, nameNeeds, firstNeeds } = fromLineRoom(parts, { dotPt: HERDR_DOT_PT });
+  const origin = `${parts.agent}${parts.machine}`;
   const isNameCut = nameLeast > 0;
-  const isCutTogether = isLeadCut && isNameCut;
-  const isNameCutAlone = isNameCut && !isLeadCut;
-  return {
-    whole: {
-      hasLead: Boolean(first),
-      name,
-      origin,
-      nameLeast,
-      lead: isCutTogether ? { shrink: leadCutShare(parts, HERDR_DOT_PT), least: leadLeast } : isNameCutAlone ? NOT_CUT : CUT_ALONE,
-      ending: isCutTogether ? { shrink: 1, least: nameNeeds - leadLeast } : isNameCut ? CUT_ALONE : NOT_CUT
+  const isMachineCut = originLeast > 0;
+  const cutsOf = (tight) => ({
+    tight,
+    machineOnly: {
+      ...tight,
+      ...{ lead: NOT_CUT, ending: CUT_ALONE, nameShare: NOT_CUT },
+      originShare: { shrink: 1, least: originLeast }
     },
-    nameless: { hasLead: Boolean(first), name: "", origin, nameLeast: 0, lead: CUT_ALONE, ending: NOT_CUT },
-    alone: { hasLead: false, name: "", origin: aloneOrigin(origin), nameLeast: 0, lead: NOT_CUT, ending: NOT_CUT },
+    needs: isMachineCut ? onlyMachineCutNeeds({ ...parts, name: tight.name }, originLeast, HERDR_DOT_PT) : Infinity
+  });
+  const atLeast = isMachineCut ? { ...NOT_CUT, most: originLeast } : NOT_CUT;
+  const nameless = { hasLead: Boolean(first), name: "", origin, nameShare: NOT_CUT, originShare: atLeast };
+  const aloneShare = isMachineCut ? CUT_ALONE : NOT_CUT;
+  return {
+    whole: cutsOf({
+      ...nameless,
+      name: parts.name,
+      lead: isNameCut ? NOT_CUT : CUT_ALONE,
+      ending: isNameCut ? CUT_ALONE : NOT_CUT,
+      nameShare: { shrink: 1, least: nameLeast }
+    }),
+    nameless: cutsOf({ ...nameless, lead: CUT_ALONE, ending: NOT_CUT }),
+    alone: {
+      ...nameless,
+      ...{ hasLead: false, origin: aloneOrigin(origin), lead: NOT_CUT, ending: aloneShare, originShare: aloneShare }
+    },
     nameNeeds,
     firstNeeds
   };
@@ -20821,7 +20873,8 @@ function lineShares(first, from, { room, isContinued = false }, sizes) {
   const { whole, nameless, alone, nameNeeds, firstNeeds } = everyShares(first, from, sizes);
   if (room < firstNeeds && !isContinued)
     return alone;
-  return room < nameNeeds ? nameless : whole;
+  const { tight, machineOnly, needs } = room < nameNeeds ? nameless : whole;
+  return room < needs ? tight : machineOnly;
 }
 var workOutShares = (first, from, sizes) => void everyShares(first, from, sizes);
 
@@ -23309,6 +23362,89 @@ function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId,
   return v_flex6().pl(indent).child(v_flex6().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
 }
 
+// src/look-presses.ts
+function timePress(page, pane, c, cx) {
+  if (page.entry === null)
+    return null;
+  const { queue } = page.entry;
+  const rowId = pressRowId(c.press);
+  const does = buttonOf(pane.blocks, c.press)?.does;
+  const drawn = pane.viewDrawn(page) ?? page.entry.view;
+  const kind = does?.is === "press" ? does.kind : null;
+  page.entry.keepAsked(c.press, kind, drawn?.drawnVersions.rows[rowId]);
+  let isMadeAgain = false;
+  const tellIfAway = () => {
+    const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
+    if (reason !== null)
+      pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason);
+  };
+  const tellEnd = (later) => {
+    tellIfAway();
+    if (page.isCurrent())
+      page.hearPresses(later);
+    else
+      later.notify();
+  };
+  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press, kind };
+  const start = new PressStart(press, cx, (later, end) => {
+    isMadeAgain = end === "made-again";
+    if (end !== "went-out")
+      tellEnd(later);
+    else if (page.isCurrent())
+      checkOuts(page, queue, later);
+  });
+  return { start, tellIfAway, tellEnd };
+}
+function sendPress(page, pane, c, timed, from, cx) {
+  const { entry } = page;
+  if (entry === null || timed === null)
+    return;
+  const { queue, machine, readable } = entry;
+  const { start, tellIfAway, tellEnd } = timed;
+  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view);
+  const shown = from?.view ?? pane.viewDrawn(page);
+  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press);
+  const when = whenShown.length > 0 ? whenShown : c.when;
+  const sending = { ...options, onTaken: start.taken };
+  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, sending);
+  if (sent.is === "refused")
+    return tellIfAway();
+  const projectFolder = readable?.projectFolder ?? null;
+  const send = async (cx) => {
+    await pane.scopes.saveTyped(entry.sessionKey, cx);
+    await sent.finish((effects, pending, stillRunning) => runHere(effects, pending, { ...pane.hereIo(projectFolder, machine, cx), stillRunning }), () => cx.notify());
+    fadeLines(page, queue, cx);
+    tellIfAway();
+    if (!page.isCurrent())
+      return cx.notify();
+    page.hearPresses(cx);
+    checkOuts(page, queue, cx);
+  };
+  cx.startTask(send, (reason, later) => {
+    sent.drop(reason);
+    if (later !== undefined)
+      tellEnd(later);
+  });
+}
+function fadeLines(page, queue, cx) {
+  page.fadeTimer?.cancel();
+  page.fadeTimer = null;
+  const endsAt = queue.fadesAt(page.ui.listInput);
+  if (endsAt === null)
+    return;
+  const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt);
+  page.fadeTimer = cx.timer.after(Math.max(0, at - Date.now()), (cx) => {
+    queue.fade(page.ui.listInput);
+    cx.notify();
+    fadeLines(page, queue, cx);
+  });
+}
+function checkOuts(page, queue, cx) {
+  page.outTimer?.cancel();
+  const at = queue.nextCheckAt();
+  page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
+}
+
 // src/list-places.ts
 var SCROLLED_SESSIONS = 8;
 var PAGE_LISTS = [...shownTabs().map((t) => t.id), "projects"];
@@ -23674,87 +23810,6 @@ class OpeningTab {
     page.ui = shownTab(page.ui, tab, now);
     page.startOver(tab);
   }
-}
-
-// src/look-presses.ts
-function timePress(page, pane, c, cx) {
-  if (page.entry === null)
-    return null;
-  const { queue } = page.entry;
-  const rowId = pressRowId(c.press);
-  const does = buttonOf(pane.blocks, c.press)?.does;
-  const drawn = pane.viewDrawn(page) ?? page.entry.view;
-  const kind = does?.is === "press" ? does.kind : null;
-  page.entry.keepAsked(c.press, kind, drawn?.drawnVersions.rows[rowId]);
-  let isMadeAgain = false;
-  const tellIfAway = () => {
-    const reason = page.isCurrent() || isMadeAgain ? null : queue.refusalOf("session", c.pressId);
-    if (reason !== null)
-      pane.refused(rowId, reason === NEVER_STARTED ? neverStartedLine(c.press).text : reason);
-  };
-  const tellEnd = (later) => {
-    tellIfAway();
-    if (page.isCurrent())
-      page.hearPresses(later);
-    else
-      later.notify();
-  };
-  const press = { queue, sender: "session", uiPressId: c.pressId, press: c.press, kind };
-  const start = new PressStart(press, cx, (later, end) => {
-    isMadeAgain = end === "made-again";
-    if (end !== "went-out")
-      tellEnd(later);
-    else if (page.isCurrent())
-      checkOuts(page, queue, later);
-  });
-  return { start, tellIfAway, tellEnd };
-}
-function sendPress(page, pane, c, timed, from, cx) {
-  const { entry } = page;
-  if (entry === null || timed === null)
-    return;
-  const { queue, machine, readable } = entry;
-  const { start, tellIfAway, tellEnd } = timed;
-  const options = pressSending(c, from?.button ?? buttonOf(pane.blocks, c.press), entry.view);
-  const shown = from?.view ?? pane.viewDrawn(page);
-  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press);
-  const when = whenShown.length > 0 ? whenShown : c.when;
-  const sending = { ...options, onTaken: start.taken };
-  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, sending);
-  if (sent.is === "refused")
-    return tellIfAway();
-  const projectFolder = readable?.projectFolder ?? null;
-  const send = async (cx) => {
-    await pane.scopes.saveTyped(entry.sessionKey, cx);
-    await sent.finish((effects, pending, stillRunning) => runHere(effects, pending, { ...pane.hereIo(projectFolder, machine, cx), stillRunning }), () => cx.notify());
-    fadeLines(page, queue, cx);
-    tellIfAway();
-    if (!page.isCurrent())
-      return cx.notify();
-    page.hearPresses(cx);
-    checkOuts(page, queue, cx);
-  };
-  cx.startTask(send, (reason, later) => {
-    sent.drop(reason);
-    if (later !== undefined)
-      tellEnd(later);
-  });
-}
-function fadeLines(page, queue, cx) {
-  const endsAt = queue.fadesAt(page.ui.listInput);
-  if (endsAt === null)
-    return;
-  const at = Math.min(endsAt, queue.tintStepAt() ?? endsAt);
-  cx.timer.after(Math.max(0, at - Date.now()), (cx) => {
-    queue.fade(page.ui.listInput);
-    cx.notify();
-    fadeLines(page, queue, cx);
-  });
-}
-function checkOuts(page, queue, cx) {
-  page.outTimer?.cancel();
-  const at = queue.nextCheckAt();
-  page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
 }
 
 // ../core/domain/ask-subject.ts
@@ -24608,6 +24663,7 @@ class SessionPage {
   isOpened = false;
   isBack = false;
   outTimer = null;
+  fadeTimer = null;
   revealed = null;
   wake = null;
   pointedAt = null;
@@ -24857,6 +24913,7 @@ class SessionPage {
       this.opening.isSettled = true;
       this.pane.moving(this, now);
     }
+    const wasOnNote = this.ui.listInput?.isOnNote === true;
     const applied = applyEvents(this.ui, view, events, now);
     this.ui = { ...this.ui, nextPressId: applied.ui.nextPressId };
     const sends = applied.commands.map((c) => {
@@ -24872,7 +24929,11 @@ class SessionPage {
       scheduleWake(this, applied.nextWakeAt, view, cx);
     else
       this.ui = closed(this.ui, now);
-    const isDrawn = !events.every((e) => UNDRAWN_EVENTS.has(e.type));
+    const hasLeftNote = wasOnNote && this.ui.listInput?.isOnNote !== true;
+    if (hasLeftNote)
+      fadeLines(this, this.queue, cx);
+    const isNoticeDue = hasLeftNote && this.pane.notice.waitsForPointer;
+    const isDrawn = isNoticeDue || !events.every((e) => UNDRAWN_EVENTS.has(e.type));
     return this.hearEnds(cx) || this.isShownNew || isDrawn;
   }
   get isShownNew() {
@@ -25142,7 +25203,7 @@ class PanePages {
     this.entering = null;
     page.chooseTab(cx);
   }
-  turned(from) {
+  turned(from, cx) {
     if (from.page !== this.page && from.page.isCurrent())
       return;
     const isListLeft = from.list !== this.list;
@@ -25165,6 +25226,7 @@ class PanePages {
     if (from.page === this.page)
       return;
     from.page.leave(Date.now());
+    fadeLines(from.page, from.page.queue, cx);
     this.leftPage = from.page;
   }
   leaveUnshown(list) {
@@ -25523,18 +25585,25 @@ class ReducedMotion {
 // src/refusal-notice.ts
 class RefusalNotice {
   refusal = null;
+  waitsForPointer = false;
   note(blockId, reason, now) {
     this.refusal = { blockId, reason, at: now };
   }
   forget() {
     this.refusal = null;
+    this.waitsForPointer = false;
   }
   draw(isRowDrawn, listInput, now) {
+    this.waitsForPointer = false;
     if (this.refusal === null)
       return null;
     const { blockId, reason, at } = this.refusal;
-    const endsAt = messageEndsAt(at, listInput, now);
-    return endsAt === null || isRowDrawn(blockId) ? null : { text: reason, endsAt };
+    const isOver = messageEndsAt(at, listInput, now) === null;
+    if (isOver || isRowDrawn(blockId))
+      return null;
+    const wakeAt = messageWakeAt(at, listInput, now);
+    this.waitsForPointer = wakeAt === null;
+    return { text: reason, wakeAt };
   }
 }
 
@@ -27392,7 +27461,8 @@ function titleEl2({ id, empty, titleEnd }, p) {
   if (!isShown && width === undefined)
     return title;
   const fade = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt: p.now };
-  return h_flex8().min_w(0).relative().child(title).child(widthCopyEl(`${key} copy`, key, TITLE_END, p)).child(div21().id(`${key} box`).flex_none().overflow_hidden().whitespace_nowrap().spring("width", HEIGHT_SPRING).when(width !== undefined, (e) => e.w(isShown ? width ?? 0 : 0)).child(fadeEl(div21().id(key).child(TITLE_END), key, isShown ? 1 : 0, fade, p)));
+  const words = empty.title.split(/(?= )/);
+  return h_flex8().min_w(0).flex_wrap().justify_center().relative().children(words.map((word) => div21().flex_none().child(word))).child(widthCopyEl(`${key} copy`, key, TITLE_END, p)).child(div21().id(`${key} box`).flex_none().overflow_hidden().whitespace_nowrap().spring("width", HEIGHT_SPRING).when(width !== undefined, (e) => e.w(isShown ? width ?? 0 : 0)).child(fadeEl(div21().id(key).child(TITLE_END), key, isShown ? 1 : 0, fade, p)));
 }
 function titleWithMarkEl(title, isRunning, p) {
   const mark = { text: isRunning ? RUNNING_MARK : "", tone: null, isRunning };
@@ -27620,6 +27690,11 @@ var dotEl = (isWorking, t) => {
   const dot = div28().w(DOT_SIZE).h(DOT_SIZE).rounded(DOT_SIZE / 2);
   return h_flex13().flex_none().w(MARK_W).h(LINE_HEIGHT).items_center().child(isWorking ? dot.bg(colorOf(t, "success")).loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS }) : dot.border(1).border_color(faintOf(t)));
 };
+function asideEl(words, room, styled) {
+  if (room === undefined)
+    return styled(words ?? "");
+  return div28().relative().min_w(0).max_w_full().child(styled(room).opacity(0)).child(styled(words ?? "").absolute().top(0).left(0).right(0));
+}
 function projectEl(b, p, isInert) {
   const { t } = p;
   const { opens } = b;
@@ -27641,7 +27716,7 @@ function goalEl(b, p, isInert) {
   const { t } = p;
   const { partEl } = partsOf4("goal", b.id, null, p);
   const { toggle } = b;
-  const words = h_flex13().flex_1().min_w(0).flex_wrap().items_start().when(b.origin !== null, (e) => e.gap_x(CONTROL_GAP)).child(partEl("name", div28().min_w(0).max_w_full().whitespace_normal().text_color(supportingOf(t)).child(b.text))).child(partEl("owner", div28().min_w(0).max_w_full().whitespace_normal().text_color(t.muted).child(b.origin ?? "")));
+  const words = h_flex13().flex_1().min_w(0).flex_wrap().items_start().when((b.originRoom ?? b.origin) !== null, (e) => e.gap_x(CONTROL_GAP)).child(partEl("name", div28().min_w(0).max_w_full().whitespace_normal().text_color(supportingOf(t)).child(b.text))).child(partEl("owner", asideEl(b.origin, b.originRoom, (text) => div28().min_w(0).max_w_full().whitespace_normal().text_color(t.muted).child(text))));
   const bar = b.bar === null ? [] : [smallGoalBarEl(b.id, b.bar, p)];
   const line = p.isNarrow ? v_flex14().child(words).children(bar) : h_flex13().items_start().gap(INSET).child(words).children(bar);
   const drawn = line.pl(p.edge).pr(p.edge).py(padOf(b));
@@ -27663,7 +27738,7 @@ function workEl(b, p, isInert) {
   const { opens, toggle } = b;
   const text = div28().text_color(b.name === null ? t.foreground : t.muted).child(b.text);
   const nameEl = (name) => div28().min_w(0).truncate().when(b.isLink, (e) => e.text_color(supportingOf(t))).when(!b.isLink, (e) => e.font_medium()).child(name);
-  const words = b.name === null ? partEl("under", text.whitespace_normal()).flex_1().min_w(0) : h_flex13().flex_1().min_w(0).flex_wrap().items_start().gap_x(NAME_TO_TEXT_PT).child(h_flex13().min_w(0).max_w_full().child(partEl("name", nameEl(b.name))).child(partEl("owner", div28().min_w(0).truncate().text_color(t.muted).when(b.aside !== null, (e) => e.ml(CONTROL_GAP).child(b.aside ?? ""))))).when(b.text !== "" || toggle !== null, (e) => e.child(h_flex13().flex_1().min_w(MIN_TEXT_COLUMN_PT).child(partEl("under", text.min_w(0).truncate())).when(toggle !== null, (el) => el.child(foldChevronEl(t, { isOpen: b.isUnfolded, isLive: false }).mr(-PAGE_ARROW_W)))));
+  const words = b.name === null ? partEl("under", text.whitespace_normal()).flex_1().min_w(0) : h_flex13().flex_1().min_w(0).flex_wrap().items_start().gap_x(NAME_TO_TEXT_PT).child(h_flex13().min_w(0).max_w_full().child(partEl("name", nameEl(b.name))).child(partEl("owner", asideEl(b.aside, b.asideRoom, (text) => div28().min_w(0).truncate().text_color(t.muted).child(text)).when((b.asideRoom ?? b.aside) !== null, (e) => e.ml(CONTROL_GAP))))).when(b.text !== "" || toggle !== null, (e) => e.child(h_flex13().flex_1().min_w(MIN_TEXT_COLUMN_PT).child(partEl("under", text.min_w(0).truncate())).when(toggle !== null, (el) => el.child(foldChevronEl(t, { isOpen: b.isUnfolded, isLive: false }).mr(-PAGE_ARROW_W)))));
   const line = nestedEl(h_flex13(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).items_start().child(partEl("mark", b.isLink ? div28().flex_none().w(MARK_W) : dotEl(b.isWorking, t))).child(words).when(opens !== null, (e) => e.child(pageArrowEl(faintOf(t)).ml(INSET)));
   const press = (cx, isAll) => {
     if (toggle)
@@ -28101,10 +28176,11 @@ function iconEl(r, icon, t) {
 import { div as div35 } from "gpui-kit";
 import { h_flex as h_flex18, v_flex as v_flex17 } from "gpui-base";
 var FIRST_TO_SHRINK = 1e9;
-var cutEl = (text, { shrink, least }) => div35().flex_shrink(shrink).min_w(least).truncate().child(text);
-var fromEls = ({ name, origin, nameLeast }) => [
-  ...name ? [cutEl(name, { shrink: 1, least: nameLeast })] : [],
-  ...origin ? [div35().flex_none().child(origin)] : []
+var cutEl = (text, { shrink, least, most }) => div35().flex_shrink(shrink).min_w(least).when(most !== undefined, (e) => e.max_w(most ?? 0)).truncate().child(text);
+var isCut = ({ shrink, most }) => shrink > 0 || most !== undefined;
+var fromEls = ({ name, origin, nameShare, originShare }) => [
+  ...name ? [cutEl(name, nameShare)] : [],
+  ...origin ? [isCut(originShare) ? cutEl(origin, originShare) : div35().flex_none().child(origin)] : []
 ];
 var endingBoxEl = (shares) => h_flex18().flex_shrink(shares.ending.shrink).min_w(shares.ending.least).children(fromEls(shares));
 function openFromLineEl({ lead, ...from }, place, p) {
@@ -28929,7 +29005,7 @@ function* workOutPage(host, env, cx, isShort) {
       drew: () => {
         next.boxes.drew();
         next.insets.drew(now);
-        const wakes = [next.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter((at) => at !== null);
+        const wakes = [next.fades.drew(), message.nextAt, refusal?.wakeAt ?? null].filter((at) => at !== null);
         return wakes.length > 0 ? Math.min(...wakes) : null;
       }
     };
@@ -29081,7 +29157,7 @@ function* workOutPage(host, env, cx, isShort) {
         next.insets.nextAt,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
-        refusal?.endsAt ?? null
+        refusal?.wakeAt ?? null
       ]);
     }
   });
@@ -30397,7 +30473,10 @@ class RowLines {
       return null;
     const ends = Object.values(this.all).flatMap((line) => {
       const at = this.shownAtOf.get(line);
-      return at === undefined ? [] : [messageEndsAt(at, listInput, now) ?? now];
+      if (at === undefined)
+        return [];
+      const isOver = messageEndsAt(at, listInput, now) === null;
+      return isOver ? [now] : messageWakeAt(at, listInput, now) ?? [];
     });
     return ends.length > 0 ? Math.min(...ends) : null;
   }
@@ -31460,10 +31539,11 @@ var goalSessionItem = (g) => workItem({
   opens: g.sessionKey
 });
 var asideOf = (apart, unread) => [apart, unread].filter(Boolean).join(" · ") || null;
-var doesOf3 = ({ isWorking, unread }) => {
+var roomOf = (apart, unreadRoom) => unreadRoom === undefined ? undefined : asideOf(apart, unreadRoom) ?? undefined;
+var doesOf3 = ({ isWorking, unread, unreadRoom }) => {
   if (isWorking)
     return PROJECTS_COPY.working;
-  return unread === null ? PROJECTS_COPY.idle : "";
+  return (unreadRoom ?? unread) === null ? PROJECTS_COPY.idle : "";
 };
 var sessionItem = (g, at) => workItem({
   ...at,
@@ -31472,6 +31552,7 @@ var sessionItem = (g, at) => workItem({
   isWorking: g.isWorking,
   name: g.name,
   aside: asideOf(g.origin, g.unread),
+  asideRoom: roomOf(g.origin, g.unreadRoom),
   text: g.sentence ?? g.goal ?? doesOf3(g),
   opens: g.sessionKey
 });
@@ -31508,7 +31589,7 @@ function goalItems(g, isOnlyOne, folds) {
   const isMoreShown = folds.has(moreId);
   const stepsLeft = stepsLeftText(g, isMoreShown);
   const unfolds = stepsLeft !== null || !isOnlyOne;
-  const isNamed = !isOnlyOne || g.unread !== null;
+  const isNamed = !isOnlyOne || (g.unreadRoom ?? g.unread) !== null;
   const text = g.goal ?? g.sentence ?? (isNamed ? g.name : null);
   const isSentenceApart = g.goal !== null && g.sentence !== null;
   const holdsNothing = text === null && g.rows.length === 0 && g.more.length === 0 && g.underWay.length === 0;
@@ -31520,6 +31601,7 @@ function goalItems(g, isOnlyOne, folds) {
         id: `goal ${g.sessionKey}`,
         text,
         origin: asideOf(g.origin, g.unread),
+        originRoom: roomOf(g.origin, g.unreadRoom),
         bar: g.bar,
         toggle: unfolds ? toggleOf(leftId, text) : null
       })
@@ -31556,6 +31638,7 @@ function quietItems(p, folds) {
       isWorking: p.now.isWorking,
       name: p.name,
       aside: asideOf(p.owner, p.now.unread),
+      asideRoom: roomOf(p.owner, p.now.unreadRoom),
       text: p.now.text ?? "",
       opens: hasSeveral ? null : first?.sessionKey ?? null,
       toggle: hasSeveral ? toggleOf(foldId, p.name) : null,
@@ -31581,9 +31664,31 @@ function projectItems(p, folds) {
 }
 var projectsItems = (projects, folds) => projects.flatMap((p) => projectItems(p, folds));
 
+// src/notice-banner.ts
+var withDoneMark = (text) => `${SUBJECT_MARKS.done.mark} ${text}`;
+function overText(sessions) {
+  if (sessions.includes("faulty"))
+    return PROJECTS_COPY.noticeOtherFault;
+  return withDoneMark(sessions.includes("quiet") ? PROJECTS_COPY.noticeOver : PROJECTS_COPY.noticeWorking);
+}
+function withEnded(shown, live, stateOf) {
+  const ids = new Set(live.map((b) => b.id));
+  return shown.map((b) => ids.has(b.id) ? b : { ...b, over: overText(b.sessionKeys.map(stateOf)) });
+}
+
 // src/still-all.ts
 var NEW_ROWS_ID = "all-new-rows";
 var NONE = new Set;
+function noticedState(session) {
+  if (session === undefined || session.ended)
+    return "quiet";
+  const { read, unreachable } = session.held;
+  if (unreachable !== null || unreadableOf(read) !== null)
+    return "faulty";
+  if (read?.is !== "read")
+    return "quiet";
+  return read.isNotTakingPresses ? "faulty" : "working";
+}
 var stepsOf3 = (session, id) => {
   const actions = ownRowOf(session?.pressed?.view ?? session?.view, id)?.actions ?? [];
   const steps = actions.filter((a) => a.press.action === "step" || a.press.action === "previews");
@@ -31610,11 +31715,13 @@ function arrangedPage(o) {
       const session = sessions.get(row.sessionKey);
       return session ? [[scopedAskId(row), session]] : [];
     }));
+    const banners = o.bannersOf(live);
     return {
       view: live,
       projects,
       order,
-      still: { view: live, drawnFrom, banners: o.bannersOf(live) },
+      still: { view: live, drawnFrom, banners },
+      banners,
       newRows: null,
       closed: NONE,
       pressed: pressesGoingOn(o.pressed),
@@ -31648,6 +31755,7 @@ function arrangedPage(o) {
     return session ? [[id, session]] : [];
   }));
   const { newRows, closed } = waitingFor(projects, now, held);
+  const liveBanners = o.bannersOf(live);
   const { label, end } = newRowsLabel(newRows?.names ?? []);
   const lookupFor = (id) => (key) => {
     const was = held.has(id) ? drawnFrom.get(id) : undefined;
@@ -31659,12 +31767,13 @@ function arrangedPage(o) {
     projects: withLiveMarks(projects, now),
     order,
     still: { ...still, view, drawnFrom },
+    banners: withEnded(still.banners, liveBanners, (key) => noticedState(lookup(key))),
     newRows: newRows ? {
       firstId: newRows.firstId,
       afterId: newRows.afterId,
       button: { ...button(NEW_ROWS_ID, label, "normal"), labelEnd: end },
       isRow: true
-    } : newNoticeOf(still.banners, o.bannersOf(live)),
+    } : newNoticeOf(still.banners, liveBanners),
     closed,
     pressed,
     lookupFor
@@ -31753,8 +31862,7 @@ function drawAllScreen(o) {
     alwaysShown: (view) => alwaysShownRows(view, o),
     bannersOf
   });
-  const { view, projects, order, newRows, closed } = page;
-  const { banners } = page.still;
+  const { view, projects, order, banners, newRows, closed } = page;
   const kept = { still: page.still, pressedRows: page.pressed, newRows };
   if (projects.length === 0) {
     const empty = emptyAsksBlock(view, clock.now());
@@ -35102,7 +35210,7 @@ class Inbox extends View2 {
       this.coming = null;
     const isLatest = this.coming === null;
     const isPageChosen = isLatest && this.isPageChosen;
-    pages.turned(left);
+    pages.turned(left, cx);
     this.checkField();
     const at = focusedTerminal();
     const isInTerminal = at !== null && at !== this.input?.terminal;

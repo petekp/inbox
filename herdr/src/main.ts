@@ -242,7 +242,7 @@ export default class Inbox extends View implements PagePane {
     if (this.coming === pages) this.coming = null
     const isLatest = this.coming === null
     const isPageChosen = isLatest && this.isPageChosen
-    pages.turned(left)
+    pages.turned(left, cx)
     this.checkField()
     const at = focusedTerminal()
     const isInTerminal = at !== null && at !== this.input?.terminal

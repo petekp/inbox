@@ -24,11 +24,8 @@ members App
   // A page that closes still draws what it showed last.
   state leavingPoints: PointsPage[] = []
   state isPointsGone = true
-  // "All good" fades out with its last words, once each point has an answer.
-  state keptAllGood = ""
   derive drawnPoints = isPointsOpen ? openPoints : match leavingPoints.at(0) { case some(p) => p, case none => openPoints }
-  // Only the iPhone draws a row's pictures as a stack yet.
-  derive rowPoints = inbox.points.rows.map(r => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => RowPoints(row=r.row, count=n.count, sending=n.sending, stack=(page.navigationType == "" ? n.stack.map(name => pictureNamed(pointPictures, name).src) : [])))).flat()
+  derive rowPoints = inbox.points.rows.map(r => pointsRows.filter(n => n.session == r.session and n.id == r.id).map(n => RowPoints(row=r.row, count=n.count, sending=n.sending, stack=n.stack.map(name => pictureNamed(pointPictures, name).src)))).flat()
   derive draftedPoints = pointsRows.filter(n => n.isDrafted)
   derive heldPoints = pointsRows.filter(n => n.isDrafted or (isPointsOpen and n.session == openPoints.session and n.id == openPoints.id))
   // A page of several sessions has each session's questions under row ids of its own.
@@ -48,8 +45,6 @@ members App
     if isPointsOpen
       leavingPoints = [openPoints]
       isPointsGone = false
-      if openPoints.allGoodLabel != ""
-        keptAllGood = openPoints.allGoodLabel
     send pointsMoved = movePoints(inbox.points.sessions, move, time.epochAtZero + performanceNow() + pointsSkew)
   action movePage(type: string, name: string, text: string, isOn: bool)
     movePointsBy(PointsMove(type=type, session=openPoints.session, id=openPoints.id, name=name, text=text, isOn=isOn, pressId=0))

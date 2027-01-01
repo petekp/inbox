@@ -19,24 +19,15 @@
   "start_url": "/sessions",
   "display": "standalone",
   "env": ["API_BASE_URL"],
-  "data": ["helper", "at", "count", "turning", "typing", "leaving", "from", "label", "picture", "state"],
+  "data": ["helper", "at", "typing", "label", "picture", "state"],
   "modules": ["picture-deck", "picture-stack"],
   "hatches": {
     "preview": ["ios"],
     "stage": ["web", "ios"],
     "dock": ["web", "ios"],
-    "chrome": ["ios"],
-    "drawing": ["ios"],
-    "words": ["ios"],
-    "scrim": ["web"],
-    "card": ["web"],
-    "middle": ["web"],
-    "top": ["web"],
-    "foot": ["web"],
-    "pager": ["web"],
-    "flights": ["web"],
-    "back": ["web"],
-    "gone": ["web"]
+    "chrome": ["web", "ios"],
+    "words": ["web", "ios"],
+    "drawing": ["ios"]
   },
   "app": {
     "id": "dev.inbox.prototype",

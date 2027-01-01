@@ -9,7 +9,7 @@ import type { Block } from './blocks'
 import type { NamedElsewhere } from './draw'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
-import type { LookContext } from './look-presses'
+import { fadeLines, type LookContext } from './look-presses'
 import type { ListScroll } from './paint-list'
 import { keptPages } from './kept-pages'
 import { isTabEmpty } from './page-rows'
@@ -339,7 +339,7 @@ export class PanePages {
   }
 
   /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
-  turned(from: PanePages): void {
+  turned(from: PanePages, cx: LookContext): void {
     // The person can already have turned back while this intermediate page waited to be drawn.
     if (from.page !== this.page && from.page.isCurrent()) return
     const isListLeft = from.list !== this.list
@@ -359,6 +359,7 @@ export class PanePages {
     }
     if (from.page === this.page) return
     from.page.leave(Date.now())
+    fadeLines(from.page, from.page.queue, cx)
     this.leftPage = from.page
   }
 
