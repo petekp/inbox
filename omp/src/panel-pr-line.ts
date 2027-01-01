@@ -1,7 +1,6 @@
 import { cellWidth } from '../../core/domain/text'
-import { OPENED_MARK, OPENS_MARK } from '../../core/view/marks'
 import type { PrLine } from '../../core/view/pr-line'
-import { prLineKeys } from '../../core/view/pr-line-parts'
+import { numberText, prLineKeys } from '../../core/view/pr-line-parts'
 import type { PrPart } from '../../core/view/pr-line-parts'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import type { OtherPrs } from '../../core/view/steps-other'
@@ -14,9 +13,6 @@ import { indented, pageText } from './panel-text'
 const KEY_CELLS = 3
 /** The cell a line leaves at the panel's edge. */
 const EDGE_CELLS = 1
-
-const numberText = ({ number, open, opening }: PrLine): string =>
-  open === null ? number : `${number} ${opening === 'opened' ? OPENED_MARK : OPENS_MARK}`
 
 /** The cells a PR's number takes at a line's end. They hold its key too, so selecting it moves nothing. */
 export const numberCells = (pr: PrLine): number => KEY_CELLS + cellWidth(numberText(pr)) + EDGE_CELLS

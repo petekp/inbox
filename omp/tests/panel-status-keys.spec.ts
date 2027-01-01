@@ -8,6 +8,11 @@ import { drawPanel } from '../src/panel'
 import type { PanelUi } from '../src/panel'
 import { cursorOf, keyed, keys, NOW, onPage, screenOf, strip, style, text, withCursorOn } from './panel-harness'
 import { stoppedScreen } from './panel-steps-fixtures'
+import { demoState } from '../src/demo'
+import { localLast, pendingResult } from '../../core/view/pressed'
+import { prMarkId } from '../../core/view/pr-rows'
+import { sessionView } from '../../core/view/session-view'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 
 const DEMO_PR_ROW = 'm2-pr:acme/visor#31'
 
@@ -89,6 +94,19 @@ test('Enter or o on a step’s PR opens it and stays on the page, and its button
     expect([press, ui.tab]).toEqual([{ action: 'pr-open', ref }, onPage.tab])
   }
   expect(keyed(screen, onPr, 'r', NOW).press).toEqual({ action: 'pr-conflicts', ref })
+})
+
+test('a PR’s number draws … in place of ↗ while it opens, and nothing beside it moves', () => {
+  const opening = localLast(undefined, { action: 'pr-open', text: 'Open PR' }, pendingResult([], NOW, 'open'))
+  const lastActions = { [prMarkId('acme/visor#31')]: opening }
+  const screen = screenOf({ view: sessionView({ ...demoState(NOW), lastActions }, NOW, SETTLED_MS, NO_HOLDS) })
+  const lineOf = (shown: typeof screen) =>
+    text(shown, onPage)
+      .split('\n')
+      .find(l => l.includes('#31 '))
+
+  expect(lineOf(screen)).toContain('#31 …')
+  expect(lineOf(screen)?.replace('#31 …', '#31 ↗')).toBe(lineOf(screenOf()))
 })
 
 test('Enter or f on a fold opens it in place and f shuts it again', () => {

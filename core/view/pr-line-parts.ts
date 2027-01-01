@@ -1,3 +1,4 @@
+import { OPENED_MARK, OPENING_MARK, OPENS_MARK } from './marks'
 import type { PrLine } from './pr-line'
 import { DOT } from './rows'
 import type { StatusKey } from './status-keys'
@@ -46,6 +47,16 @@ export function prParts(text: string | null, prs: readonly PrLine[]): { number: 
         ],
       }
 }
+
+const openMark = (opening: PrLine['opening']): string => {
+  if (opening === 'opening') return OPENING_MARK
+
+  return opening === 'opened' ? OPENED_MARK : OPENS_MARK
+}
+
+/** A PR's number in a look that draws marks as text, then the mark of what its press does while it takes one. */
+export const numberText = ({ number, open, opening }: PrLine): string =>
+  open === null ? number : `${number} ${openMark(opening)}`
 
 /** The presses of one PR in the order a look draws them: its number, then its button. */
 export const prLineKeys = ({ open, key }: PrLine): StatusKey[] => [

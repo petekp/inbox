@@ -35,6 +35,8 @@ component ReplyPane
   // On iPhone, Exact scrolls this section to 8 points above the keyboard, where the list's fade would cover Send.
   derive fadeRoom = page.navigationType == "" ? scrollFadeBottom() - 8 : 0
   derive isSendUnavailable = isMoving or not canSend
+  // The words in the field wait to go: a reply is out or behind another press, or the page is not connected.
+  derive isSendOut = not canSend and draft.trim() != ""
   derive isDiscardUnavailable = isMoving or isPressOut
   action sendIfAvailable
     if not isSendUnavailable
@@ -60,12 +62,12 @@ component ReplyPane
         textarea autofocus id=replyFieldId(detached, tab) key=typedKey blur=onFieldLeft value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" font-size=fieldSize testId=`reply-${tab}`
       row gap=8 align-items="center"
         PressGuard(answer=false, isText=false)
-          button press=sendIfAvailable aria-disabled=isSendUnavailable appearance="none" border-width=0 border-radius=14 background-color="ink.primary" padding="3px 14px" min-height=28 box-sizing="border-box" opacity=(canSend ? 1 : 0.4) testId=`send-${tab}`
+          button press=sendIfAvailable aria-disabled=isSendUnavailable appearance="none" border-width=1 border-style="solid" border-color=(isSendOut ? "border.key" : "ink.primary") border-radius=14 background-color=(isSendOut ? "transparent" : "ink.primary") padding="2px 13px" min-height=28 box-sizing="border-box" opacity=(canSend or isSendOut ? 1 : 0.4) pointer-events=(isSendOut ? "none" : "auto") testId=`send-${tab}`
             :hover
               background-color="surface.primary-hover"
             :active
               background-color=(isSendUnavailable ? "ink.primary" : "surface.primary-pressed")
-            ButtonLabel(label=submitLabel, icon="", color="ink.on-primary")
+            ButtonLabel(label=submitLabel, icon="", color=(isSendOut ? "ink.waiting" : "ink.on-primary"))
         PressGuard(answer=false, isText=false)
           button press=discardIfAvailable aria-disabled=isDiscardUnavailable appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=heldStrength(isPressOut) animation=heldDim(isPressOut) testId=`discard-${tab}`
             :hover

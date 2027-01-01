@@ -23,7 +23,7 @@ component StatusResultView
   view
     column padding-top=(controlGap() - 4) gap=controlGap() align-items="flex-start" -exact-layout-transition=rowLayout(reduced, holds)
       if result.hasPicture
-        button press=openIfAvailable aria-disabled=isUnavailable aria-label=result.label testId=`action-${result.key}` appearance="none" display="flex" align-items="center" justify-content="center" position="relative" box-sizing="border-box" width=(result.from.boxWide + 2) max-width="100%" min-height=44 aspect-ratio=`${result.from.boxWide + 2} / ${result.from.boxTall + 2}` padding=0 overflow="hidden" border-width=1 border-style="solid" border-color="border.key" border-radius=resultRadius() background-color="surface.raised"
+        button press=openIfAvailable aria-disabled=isUnavailable aria-label=result.label testId=`action-${result.key}` appearance="none" display="flex" align-items="center" justify-content="center" position="relative" box-sizing="border-box" width=(result.from.boxWide + 2) max-width="100%" min-height=44 aspect-ratio=`${result.from.boxWide + 2} / ${result.from.boxTall + 2}` padding=0 overflow="hidden" border-width=1 border-style="solid" border-color="border.key" border-radius=resultRadius() background-color="surface.raised" pointer-events=(result.isOut ? "none" : "auto")
           :hover
             border-color="ink.muted"
           :active
