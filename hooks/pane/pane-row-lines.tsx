@@ -173,22 +173,19 @@ export function paneRowLines({
     pos: TreePos | null,
     marker: JSX.Element | null,
     content: JSX.Element,
-    key?: string,
-    depth = 0,
-    lead = markColumns.handleAt + markWidth * depth,
-    lineAt = TREE_LINE_AT + markWidth * depth,
+    { key, lead = markColumns.handleAt, padTop = 0 }: { key?: string; lead?: number; padTop?: number } = {},
   ) => (
     <Box key={key} flexDirection="row" alignItems="flex-start" overflow="hidden">
       <Box width={lead} flexShrink={0} />
       {marker ? (
-        <Box width={markWidth} flexShrink={0}>
+        <Box width={markWidth} flexShrink={0} paddingTop={padTop}>
           {marker}
         </Box>
       ) : null}
-      <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1}>
+      <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1} paddingTop={padTop}>
         {content}
       </Box>
-      {pos ? branch(pos, 0, lineAt) : null}
+      {pos ? branch(pos, padTop) : null}
     </Box>
   )
   const rule = (inset: number) => (

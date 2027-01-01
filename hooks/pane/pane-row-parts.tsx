@@ -217,9 +217,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
         null,
         null,
         <Box flexDirection="row">{foldButton(key, label, isUnfolded, toggle, { isMuted, hasChevron })}</Box>,
-        `fold-row-${key}`,
-        0,
-        ROW_COLUMNS.tree.textAt,
+        { key: `fold-row-${key}`, lead: ROW_COLUMNS.tree.textAt },
       )
     )
   const { undoButton, undoSpace } = paneUndo(ctx, { runPress })
@@ -369,11 +367,12 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     const padTop = state.offersUndo ? space.rowPad : 0
 
     return (
-      <Box key={`settled-${r.id}`} flexDirection="column" paddingTop={padTop}>
+      <Box key={`settled-${r.id}`} flexDirection="column">
         {treeRow(
           pos,
           <Text color={mark.tone ? pal.mark[mark.tone] : (markColor ?? pal.muted)}>{resultGlyph(mark, now)}</Text>,
           settledContent({ title: rowTitle(r, look), state, undo }, { width }, drawTitle),
+          { padTop },
         )}
       </Box>
     )
