@@ -1,4 +1,4 @@
-use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, closedLineEntry, controlReach, undoRoom from "./motion.contract"
+use rowLayout, rowPanelEntry, rowEntry, rowExit, rowLeave, closedLineEntry, afterRoomEntry, controlReach, undoRoom from "./motion.contract"
 use InlineSpan, Inbox, isPrRow, PrLine from "./model.contract"
 use VisualPr from "./visual.contract"
 use SelectableText from "./inline-text.contract"
@@ -12,7 +12,7 @@ use ActionPill from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use ResultText from "./result-text.contract"
 use ErrorBanner from "./inbox-header.contract"
-use besideNotSent, isNotSent from "./not-sent.contract"
+use besideNotSent, buttonsLine, isButtonsLineFailed, isNotSent, notSentLine from "./not-sent.contract"
 
 fn isTakenBack(row: PrLine): bool = row.controls.filter(c => c.command == "undo").length > 0
 
@@ -20,7 +20,11 @@ fn isPrOpen(v: VisualPr): bool = isPrRow(v.row) and v.target == "open"
 
 fn isSendingPr(v: VisualPr, sending: bool, key: string): bool = sending and v.row.controls.map(c => c.key).includes(key)
 
-fn resultLine(v: VisualPr, sending: bool, key: string): string = v.localText != "" ? besideNotSent(v.row.feedback, v.localText) : isSendingPr(v, sending, key) ? "Sending…" : v.row.feedback
+fn sendingPrLine(v: VisualPr, sending: bool, key: string): string = isSendingPr(v, sending, key) ? "Sending…" : ""
+
+// A pull request's own status has one line. Its comments and checks are rows, with a place under the title and one under the buttons.
+fn resultLine(v: VisualPr, sending: string): string = isPrRow(v.row) ? buttonsLine(v.row.feedback, v.localText, sending, isPrOpen(v)) : v.localText != "" ? (sending != "" ? v.localText : besideNotSent(v.row.feedback, v.localText)) : sending != "" ? sending : v.row.feedback
+fn hasResultFailed(v: VisualPr, sending: string): bool = isButtonsLineFailed(isPrRow(v.row) ? v.row.feedback : "", v.localText, v.localFailed or (not isPrRow(v.row) and sending == "" and isNotSent(v.row.feedback)), sending, v.row.failed)
 
 component PrPane
   props
@@ -29,6 +33,7 @@ component PrPane
     waits: bool
     // The rows whose result came just now.
     arrivingResults: string[]
+    arrivingNotSent: string[]
     reduced: bool
     inbox: Inbox
     selected: string
@@ -85,7 +90,7 @@ component PrPane
           if v.row.kind == "block" and not v.row.isFirstBlock
             box height=1 margin="6px 0 12px 0" background-color="surface.soft"
           if isPrRow(v.row)
-            button id=`${prefix}-pr-select-${v.row.id}` press=onFold(v.row.id, v.row.collapse) appearance="none" background-color="transparent" border-width=0 display="flex" width="100%" min-height=(compact ? 24 : 36) padding=0 text-align="left" align-items="start" pointer-events=(isPrOpen(v) ? "none" : "auto") aria-expanded=isPrOpen(v) testId=`pr-select-${v.row.id}`
+            button id=`${prefix}-pr-select-${v.row.id}` press=onFold(v.row.id, v.row.collapse) appearance="none" background-color="transparent" border-width=0 display="flex" width="100%" min-height=(isPrOpen(v) ? 0 : compact ? 24 : 36) padding=0 text-align="left" align-items="start" pointer-events=(isPrOpen(v) ? "none" : "auto") aria-expanded=isPrOpen(v) testId=`pr-select-${v.row.id}`
               :hover
                 background-color="transparent"
               row gap=8 align-items="start" width="100%"
@@ -95,7 +100,7 @@ component PrPane
                 column flex=1 min-width=0 gap=0 position="relative"
                   column color="ink.primary"
                     RowTitle(parts=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], lines=2, isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), fromWhole=v.fromWhole, fromAged=v.fromAged, hasAge=(v.row.age != ""), ageGap=8, waits=v.waits, reduced=reduced)
-                  ClosedLine(title=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], line=(v.row.detail == "" ? [] : [InlineSpan(id="detail", text=v.row.detail, bold=false, italic=false, code=false, strike=false, href="")]), color="ink.age", isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), inset=(isPrOpen(v) ? leftTitleInset(v.fromAged, v.row.age != "", 8) : 0), entry=closedLineEntry(reduced, v.phase == "closing", v.fromWhole), exit=rowExit(reduced))
+                  ClosedLine(title=[InlineSpan(id="title", text=v.row.title, bold=false, italic=false, code=false, strike=false, href="")], line=(v.row.detail == "" ? [] : [InlineSpan(id="detail", text=v.row.detail, bold=false, italic=false, code=false, strike=false, href="")]), color="ink.age", isOpen=isPrOpen(v), isMoving=(not reduced and (v.phase == "opening" or v.phase == "closing")), inset=(isPrOpen(v) ? leftTitleInset(v.fromAged, v.row.age != "", 8) : 0), entry=(isNotSent(v.row.feedback) ? afterRoomEntry(reduced, v.phase == "closing") : closedLineEntry(reduced, v.phase == "closing", v.fromWhole)), exit=rowExit(reduced))
                 RowAge(age=v.row.age, isKept=false, gap=8, entry="none", reduced=reduced)
           else if v.row.kind == "block"
             text
@@ -110,6 +115,9 @@ component PrPane
                 text ` · ${v.row.unlisted}` color="ink.muted"
             else
               text v.row.detail color=(v.row.kind == "block" ? v.row.color : "ink.muted")
+          for line in [notSentLine(v.row.feedback, sendingPrLine(v, sending, submittedKey))].filter(l => l != "" and isPrRow(v.row)) key="not-sent"
+            row margin-left=24 animation=rowPanelEntry(reduced, arrivingNotSent.includes(v.row.id), waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+              ResultText(line=line, color="tone.error", testId=`not-sent-${v.row.id}`)
           // This box holds a leaving panel in place when the title above it changes height.
           if not isPrRow(v.row) or isPrOpen(v) or v.phase == "closing"
             column position="relative" margin-top=(not isPrRow(v.row) or isPrOpen(v) ? 0 : -4) -exact-layout-transition=(isPrRow(v.row) ? rowLayout(reduced, holds) : "none")
@@ -128,6 +136,8 @@ component PrPane
                       for control in v.row.controls key=control.key
                         PressGuard(answer=false, isText=(control.emphasis == "quiet"))
                           ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or disconnected or (sending and submittedKey == control.key)), held=(busy or (control.scope == "row" and (guarded or v.guarded)) or (control.command == "local" and localActive)), waiting=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
-          if resultLine(v, sending, submittedKey) != ""
-            row margin-left=(isPrRow(v.row) ? 24 : 0) animation=rowPanelEntry(reduced, v.localText == "" and (isSendingPr(v, sending, submittedKey) or arrivingResults.includes(v.row.id)), waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=(v.row.kind == "block" ? "none" : rowLayout(reduced, holds))
-              ResultText(line=resultLine(v, sending, submittedKey), color=(v.localText != "" and (v.localFailed or isNotSent(v.row.feedback)) or v.localText == "" and v.row.failed and not isSendingPr(v, sending, submittedKey) ? "tone.error" : "ink.muted"), testId="")
+          // This box holds a leaving result in place while the panel above it comes or goes.
+          column position="relative" margin-top=(resultLine(v, sendingPrLine(v, sending, submittedKey)) == "" ? -4 : 0) -exact-layout-transition=(v.row.kind == "block" ? "none" : rowLayout(reduced, holds))
+            if resultLine(v, sendingPrLine(v, sending, submittedKey)) != ""
+              row margin-left=(isPrRow(v.row) ? 24 : 0) animation=rowPanelEntry(reduced, v.localText == "" and (isSendingPr(v, sending, submittedKey) or arrivingResults.includes(v.row.id)), waits) -exact-exit-animation=rowExit(reduced)
+                ResultText(line=resultLine(v, sendingPrLine(v, sending, submittedKey)), color=(hasResultFailed(v, sendingPrLine(v, sending, submittedKey)) ? "tone.error" : "ink.muted"), testId="")

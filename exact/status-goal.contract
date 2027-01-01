@@ -75,6 +75,8 @@ component StatusGoal
   derive suggestions = isSuggested ? [ShownSuggestion(goals=page.statusSuggested, isPending=pending, isReadOnly=readOnly, isNew=block.isChanged)] : []
   derive details = hasGoalDetails ? [ShownDetails(page=page, note=note, showsBar=showsBar, isNew=block.isChanged)] : []
   derive names = name != "" ? [ShownName(id=(isSuggested ? page.statusSuggested.nameId : page.statusNameId), text=name, isBold=isNameBold, isNew=block.isNameNew)] : []
+  // A goal that replaces another brings the note about the time away in with its name.
+  derive comesWithName = block.isNameNew and block.isNoteKept and not isFieldAbove
   derive spaceBelow = isSuggested and not hasGoalBlock(page, note) ? 6 : 0
   derive spaceAbove = isFirst ? 4 : page.statusLabel != "" ? 22 : 6
   view
@@ -93,7 +95,7 @@ component StatusGoal
               for shown in suggestions key="suggested"
                 text shown.goals.evidence padding-top=4 color="ink.muted" testId="suggested-evidence" animation=rowPanelEntry(reduced, shown.isNew, waits) -exact-exit-animation=rowExit(reduced)
               for shown in details key="details"
-                column gap=4 padding-top=(names.length > 0 ? 4 : 0) animation=rowPanelEntry(reduced, shown.isNew, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+                column gap=4 padding-top=(names.length > 0 ? 4 : 0) animation=(comesWithName ? rowSettledEntry(reduced, shown.isNew) : rowPanelEntry(reduced, shown.isNew, waits)) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                   if shown.showsBar
                     column animation=rowEntry(reduced, block.isBarNew, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                       GoalBarView(segments=shown.page.statusSegments, label=shown.page.statusBarLabel, reduced=reduced)
