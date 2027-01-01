@@ -252,7 +252,6 @@ describe('what a model update may close', () => {
     }
     for (const [ask, named] of [
       ['Push the branch now?', 'Push the branch fix/login_form now?'],
-      ['Rebase it and push the branch?', 'Rebase it and push the branch fix/login_form?'],
       ['Commit and push it now?', 'Commit and push it from branch fix/login_form now?'],
       ['Push all changes?', 'Push all changes from branch fix/login_form?'],
       ['Ready to push?', 'Ready to push from branch fix/login_form?'],
@@ -271,6 +270,7 @@ describe('what a model update may close', () => {
       'Push that branch too?',
       'Create a new branch and push it now?',
       'Merge the branch and push?',
+      'Open a new PR and push?',
       'Push is done, continue?',
       'Which branch should I push?',
       'Delete the old branch before you push?',

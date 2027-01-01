@@ -73,24 +73,26 @@ const DATED_BY_PUSH = /\b(?:before|after|until|once|when|while|unless)\b[^,;.]*\
 /** "Did I push?" and "Which branch should I push?" ask about a push, and for none. */
 const ASKS_ABOUT = /^(?:did|have|has|had|was|were|which|what|where|when|why|how|who)\b/i
 
-const OWN = '(?:the|this|my|your|our)(?:\\s+(?:current|latest|same|own))?\\s+'
+/**
+ * An ask that opens with the push, or with a commit and then the push. Any other act before it, such as "Open a new PR
+ * and push?", may move to another branch than the session's.
+ */
+const OPENS_WITH_PUSH = [
+  '^(?:ready to start on\\s+)?(?:(?:so|ok|okay|now|please),?\\s+)?',
+  '(?:(?:should|can|could|may|shall|do)\\s+(?:i|we)\\s+(?:now\\s+|just\\s+)?|(?:(?:do|would)\\s+you\\s+)?(?:want|like)\\s+(?:me|us)\\s+to\\s+|(?:is it\\s+|are (?:you|we)\\s+)?(?:ready|ok|okay|safe|time|good)\\s+to\\s+)?',
+  '(?:commit(?:\\s+(?:it|this|these|them|everything|(?:the|these|my|your|all)(?:\\s+the)?\\s+changes))?(?:,?\\s+(?:and\\s+)?(?:then\\s+)?|,\\s*))?',
+  'push',
+].join('')
 const PUSHED = [
   'it|this|these|them|those|everything|all|all of (?:it|this|these|them)',
   '(?:all\\s+)?(?:(?:the|this|these|those|my|your|our)\\s+)?(?:(?:new|latest|current|remaining|pending)\\s+)?(?:changes?|commits?|work|code|fix|fixes|edits?|pr)',
 ].join('|')
-/**
- * A push whose sentence can take a branch's name: one that pushes the branch or its work, and then ends, says when, or
- * goes on to another act. In any other, such as "Push to the new branch?", the name could land wrong.
- */
+const OWN = '(?:the|this|my|your|our)(?:\\s+(?:current|latest|same|own))?\\s+'
+/** A push of the branch or its work that then ends, says when, or goes on to another act, and names no other branch. */
 const PUSH_TO_NAME = new RegExp(
-  `((?:${TO_PUSH})push)(\\s+${OWN}branch|(?:\\s+(?:${PUSHED}))?(?:\\s+to\\s+the\\s+pr)?)` +
-    '(?=(?:\\s+(?:now|yet|again|today|first|next|later|too|as is))?(?:\\s*(?:$|[,;:.?!/—])|\\s+(?:and|or|then|when|once|after|before|if)\\b))',
-  'i',
-)
-
-/** A branch named in any other place, or a merge or checkout before the push, may mean another than the session's. */
-const MAY_MEAN_OTHER_BRANCH = new RegExp(
-  `\\b(?:merg(?:e|ed|ing)|switch|check\\s*out)\\b.*\\bpush|(?<!\\bpush\\s+${OWN})\\bbranch(?:es)?\\b`,
+  `(${OPENS_WITH_PUSH})(\\s+${OWN}branch|(?:\\s+(?:${PUSHED}))?(?:\\s+to\\s+the\\s+pr)?)` +
+    '(?=(?:\\s+(?:now|yet|again|today|first|next|later|too|as is))?(?:\\s*(?:$|[,;:.?!/—])|\\s+(?:and|or|then|when|once|after|before|if)\\b))' +
+    '(?!.*\\bbranch(?:es)?\\b)',
   'i',
 )
 
@@ -103,7 +105,7 @@ export const asksToPush = (ask: string): boolean =>
  * written. Any other ask stays as it is.
  */
 export function withPushNamed(ask: string, branch: string): string {
-  if (!asksToPush(ask) || namesSubject(ask) || MAY_MEAN_OTHER_BRANCH.test(ask)) return ask
+  if (!asksToPush(ask) || namesSubject(ask)) return ask
 
   return ask.replace(PUSH_TO_NAME, (_, push: string, pushed: string) => {
     const isBranch = /branch$/i.test(pushed)
