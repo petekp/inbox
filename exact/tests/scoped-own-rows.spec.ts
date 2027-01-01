@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { remoteRowDigest } from '../../core/remote/remote-commands'
 import { sessionSummaryOf } from '../../core/remote/summary'
-import { ROW_COPY } from '../../core/view/rows'
+import { ROW_COPY, allRows } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import type { LastAction, Session } from '../../types'
 import { NO_POINTS } from '../bridge/points-view'
@@ -83,6 +83,30 @@ test('Try again stands at the same place on both pages, for every question and t
     const expected = untilRetry(ownRow?.allActions.map(b => b.label))
     expect(expected.at(-1)).toBe(ROW_COPY.retry)
     expect(untilRetry(row.allActions.map(b => b.label))).toEqual(expected)
+  }
+})
+
+test('a step or a pull request’s Fix that was not sent stays beside its Try again, each with its own key', async () => {
+  const s = fixtureSession(now)
+  const task = s.ledger.items.find(i => i.kind === 'task' && i.helps.some(h => h.kind === 'run'))
+  const pr = allRows(sessionView(s, now, 1000)).find(row => row.item?.prAsk)
+  if (!task || !pr) throw new Error('The fixture has no task with a step to run, or no pull request that asks')
+  task.options = ['It works', 'It fails']
+  for (const [id, action] of [
+    [task.id, 'step-0'],
+    [pr.id, 'pr-fix-all'],
+  ] as const) {
+    const last: LastAction = { kind: 'handoff', action, text: 'Run', at: now, delivery: failed }
+    const { buttons, keys } = await onEveryProject(s, id, last)
+    const sentBy = ({ key }: { key: string }) => resolveScopedAction(key, SCOPE_ALL_ID)?.press
+    const retries = buttons.filter(b => b.icon === 'retry')
+    const [retry] = retries
+    if (!retry) throw new Error('The row has no Try again')
+    const sendsSame = buttons.filter(b => Bun.deepEquals(sentBy(b), sentBy(retry)))
+
+    expect(retries.map(b => b.label)).toEqual([ROW_COPY.retry])
+    expect(keys.size).toBe(buttons.length)
+    expect(sendsSame).toHaveLength(2)
   }
 })
 

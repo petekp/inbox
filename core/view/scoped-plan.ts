@@ -102,7 +102,7 @@ const retryButtons = (press: RowPress | PrPress | null): ScopedPlanButton<RowPre
   press ? [{ is: 'press', press, label: ROW_COPY.retry, emphasis: 'normal', hotkey: null, icon: 'retry' }] : []
 
 /** The buttons of a pull request's row, or of a merge order's, in the order its own session draws them. */
-function prAskButtons({ ask }: ScopedAskRow): ScopedPlanButton<RowPress | PrPress>[] {
+function prAskButtons({ ask }: ScopedAskRow, retry: RowPress | PrPress | null): ScopedPlanButton<RowPress | PrPress>[] {
   const { id, pr } = ask
   const [ref] = pr?.refs ?? []
 
@@ -115,6 +115,7 @@ function prAskButtons({ ask }: ScopedAskRow): ScopedPlanButton<RowPress | PrPres
       hotkey,
       kind: 'handoff' as const,
       pending: isOut === true,
+      ...(retry && label === ROW_COPY.retry ? { icon: 'retry' as const } : {}),
     })),
     ...(ref !== undefined && prAskPage(ask) ? [openPrButton(ref, 'o')] : []),
     dismissButton(id),
@@ -161,7 +162,7 @@ export function scopedAskButtons(
   retry: RowPress | PrPress | null = null,
 ): ScopedPlanButton<RowPress | PrPress>[] {
   const { ask } = row
-  if (ask.kind === 'pr') return prAskButtons(row)
+  if (ask.kind === 'pr') return prAskButtons(row, retry)
   const goToSession: ScopedPlanButton[] = canGoToSession ? [GO_TO_SESSION] : []
   if (ask.kind === 'stop') {
     const resume: ScopedPlanButton[] = ask.actions.includes('Resume')

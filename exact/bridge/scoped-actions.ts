@@ -125,7 +125,7 @@ export function ownRowsOf({ snapshot, view, allowed }: OwnPage): Map<string, Own
       const steps = allActions.flatMap(button => {
         const press = allowed.get(button.key)?.press
         const isStep = press?.action === 'step' || press?.action === 'previews'
-        return isStep ? [[actionId(press), button] as const] : []
+        return isStep && button.icon !== RETRY_ICON ? [[actionId(press), button] as const] : []
       })
       const button = allActions.find(({ icon }) => icon === RETRY_ICON)
       const press = button && allowed.get(button.key)?.press
