@@ -39,6 +39,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-message.ts` | Herdr adapter. The message for a terminal with no inbox, centred in the pane, in a box at its measured height that glides when the text changes, with the text faded as `herdr/src/message-swap.ts` says. |
 | `herdr/src/paint-body-line.ts` | Herdr adapter. Paints a line under a row's title with its part of the tree that starts under the text above the answers. |
 | `herdr/src/paint-source-line.ts` | Herdr adapter. Paints the line under a row's title, with where an open row came from at its end. |
+| `herdr/src/line-shares.ts` | Herdr adapter. Turns `fromLineRoom` into how far each part of that line shrinks, and which parts a narrow pane leaves out. |
 | `herdr/src/source-lines.ts` | Herdr adapter. Splits that line where it wraps, from measured hidden copies, so its last line can share its room. |
 | `herdr/src/row-columns.ts` | Herdr adapter. Where a row's parts sit across it: its text, what its connector leads to, one step in, and the connector's trunk and arms, from `openRowColumns`. |
 | `herdr/src/paint-tree.ts` | Herdr adapter. Paints a row's connector: its trunk and arms, and the buttons on each branch, with the test of whether answers fit side by side. |
