@@ -62,7 +62,7 @@ export function readResult(input: Input, o: SessionStatus, files: ToolFiles, now
 /** What the answer tells the agent the user sees of the result `next` holds. */
 function resultText(next: SessionStatus, { result, noPicture }: GivenResult): string {
   if (result === null) return 'The user has nothing to open under the goal now.'
-  const shown = result.picture ? 'the picture, and a press on it opens' : 'a button that opens'
+  const picture = result.picture ? ', with the picture where the app can draw it' : ''
   const when =
     next.goal === null
       ? 'Once the next goal is met, the user sees'
@@ -70,7 +70,7 @@ function resultText(next: SessionStatus, { result, noPicture }: GivenResult): st
         ? 'Once the goal is met, the user sees'
         : 'Under the met goal, the user now sees'
 
-  return `${when} ${shown} ${result.open}.${noPicture === null ? '' : ` No picture: ${noPicture}.`}`
+  return `${when} a button that opens ${result.open}${picture}.${noPicture === null ? '' : ` No picture: ${noPicture}.`}`
 }
 
 /** `o` with what the call says the work made, and the answer's line about it. */
