@@ -15813,6 +15813,7 @@ var CALL_TIMEOUT_MS = 12e4;
 var INBOX_MODEL = "claude-sonnet-5-5";
 var INBOX_THOUGHT_LEVEL = "low";
 var EXIT_GRACE_MS = 1500;
+var OUTPUT_GRACE_MS = 500;
 var STDERR_KEPT = 2e3;
 var AUTH_REQUIRED_CODE = -32e3;
 var SIGN_IN_REFUSED = /authentication required|not signed in|sign in required|not logged in|unauthenticated/i;
@@ -15935,15 +15936,18 @@ async function inAcpSession(config, system, tell, use) {
         "error",
         (err) => resolve2({ kind: "ended", code: UNSTARTABLE_CODE, signal: null, errorCode: err.code ?? null })
       );
-      child.on(
-        "close",
-        (code, signal) => resolve2({
-          kind: "ended",
-          code: isTimedOut ? TIMED_OUT_CODE : code ?? UNSTARTABLE_CODE,
-          signal,
-          errorCode: null
-        })
-      );
+      child.on("exit", (code, signal) => {
+        clearTimeout(timer);
+        const exitCode = isTimedOut ? TIMED_OUT_CODE : code ?? UNSTARTABLE_CODE;
+        const closeOutput = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, OUTPUT_GRACE_MS);
+        child.on("close", () => {
+          clearTimeout(closeOutput);
+          resolve2({ kind: "ended", code: exitCode, signal, errorCode: null });
+        });
+      });
     });
     let forceKill;
     const killHard = () => {
