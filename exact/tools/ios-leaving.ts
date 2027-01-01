@@ -5,11 +5,9 @@ const KIT = 'host/apple/Sources/ExactKit'
 
 type Edit = { from: string; to: string }
 
-/**
- * A leaving view stays on screen until it has faded, but the framework removes the drawing of each `svg` in it at the
- * start of the fade. These edits keep the drawing until the view itself goes.
- */
+/** A leaving view stays on screen until it has faded. These edits keep all of it drawn until then. */
 const EDITS: (Edit & { file: string })[] = [
+  // The framework removes the drawing of each `svg` in a leaving view at the start of the fade.
   {
     file: `${KIT}/IOS/PresenceIOS.swift`,
     from: '            release(member.id) { _ in }\n',
@@ -35,6 +33,13 @@ const EDITS: (Edit & { file: string })[] = [
       '        if let scene = scenes.removeValue(forKey: id)',
     ].join('\n'),
   },
+  // A tapped row closes while its press still shows. As the press ends, the framework clips the row to its closed height,
+  // which cuts off the form that is fading there. Every other style change in the framework draws the held size again.
+  {
+    file: `${KIT}/PressPaint.swift`,
+    from: '        applyStyle(s)\n        guard isParagraph else { return }\n',
+    to: '        applyStyle(s)\n        if surface != nil { applySurface() }\n        guard isParagraph else { return }\n',
+  },
 ]
 
 function withEdit(source: string, file: string, { from, to }: Edit): string {
@@ -44,7 +49,7 @@ function withEdit(source: string, file: string, { from, to }: Edit): string {
   return source.replace(from, () => to)
 }
 
-/** Writes nothing unless every edit fits, since the two files only compile together. */
+/** Writes nothing unless every edit fits, since the edits to the `svg` drawings only compile together. */
 export async function keepLeavingDrawings(sdk: string): Promise<void> {
   const files = await Promise.all(
     [...new Set(EDITS.map(edit => edit.file))].map(async file => {
