@@ -16,7 +16,7 @@ export const isAnswerCurrent = (point: Point, answer: PointAnswer): boolean => i
 export const pointAsSeen = ({ text, preview }: Point): PointAnswer['on'] => ({ text, ...(preview ? { preview } : {}) })
 
 /** What a comment, or the open field, is about. */
-export type About = Pick<PointAnswer, 'on' | 'spot'>
+type About = Pick<PointAnswer, 'on' | 'spot'>
 
 /** Where the page shows the place that `about` has on `point`, or null when its picture is not known. */
 export function shownSpot(point: Point, { on, spot }: About): PointSpot | null {
