@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T16:34:46.921Z. 1474879 characters follow.
+// Built at 2027-01-01T16:45:05.613Z. 1474946 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -4671,6 +4671,11 @@ function prBlockRows(pr, isSettled, rowOf) {
   const cancelled = isSettled ? [] : cancelledChecks(pr).map(rowOf.check);
   return { threads, checks, cancelled, rows: [...threads, ...checks, ...cancelled] };
 }
+var threadMeta = (t, saysChanged) => [
+  threadWhere(t, baseName(t.path)),
+  saysChanged && t.isLinesChanged ? "Lines changed" : "",
+  t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
+].filter(Boolean).join(DOT);
 function threadRowText(pr, t, lastActions, now, isUnderAsk = false) {
   const isSent = threadSentIn(lastActions)(pr, t);
   const isChanged = !isSent && t.isLinesChanged;
@@ -4683,11 +4688,7 @@ function threadRowText(pr, t, lastActions, now, isUnderAsk = false) {
     last,
     fold: isSent || isChanged ? t.isLinesChanged ? { note: `Lines changed since this comment${DOT}still open on ${forgeName(forgeOfRef(pr.ref))}` } : {} : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
-    meta: [
-      threadWhere(t, baseName(t.path)),
-      isChanged ? "Lines changed" : "",
-      t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
-    ].filter(Boolean).join(DOT)
+    meta: threadMeta(t, !isSent)
   };
 }
 function threadMark(isSent, last, now) {

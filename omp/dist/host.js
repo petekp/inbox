@@ -10295,6 +10295,11 @@ function prBlockRows(pr, isSettled, rowOf) {
   const cancelled = isSettled ? [] : cancelledChecks(pr).map(rowOf.check);
   return { threads, checks, cancelled, rows: [...threads, ...checks, ...cancelled] };
 }
+var threadMeta = (t, saysChanged) => [
+  threadWhere(t, baseName(t.path)),
+  saysChanged && t.isLinesChanged ? "Lines changed" : "",
+  t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
+].filter(Boolean).join(DOT);
 function threadRowText(pr, t, lastActions, now, isUnderAsk = false) {
   const isSent = threadSentIn(lastActions)(pr, t);
   const isChanged = !isSent && t.isLinesChanged;
@@ -10307,11 +10312,7 @@ function threadRowText(pr, t, lastActions, now, isUnderAsk = false) {
     last,
     fold: isSent || isChanged ? t.isLinesChanged ? { note: `Lines changed since this comment${DOT}still open on ${forgeName(forgeOfRef(pr.ref))}` } : {} : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
-    meta: [
-      threadWhere(t, baseName(t.path)),
-      isChanged ? "Lines changed" : "",
-      t.reply ? `@${t.reply.author}: ${commentLine(t.reply.body)}` : `@${t.author}`
-    ].filter(Boolean).join(DOT)
+    meta: threadMeta(t, !isSent)
   };
 }
 function threadMark(isSent, last, now) {
@@ -22546,7 +22547,7 @@ function threadEntryOf(screen, pr, t, now, isUnderAsk = false) {
       title: text.title,
       isDim: text.fold !== null,
       body: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS) || null,
-      detail: [text.meta, text.fold?.note].filter(Boolean).join(" \xB7 ") || null,
+      detail: [threadMeta(t, false), text.fold?.note].filter(Boolean).join(" \xB7 ") || null,
       age: doneAt(feedback) ?? t.at,
       feedback,
       buttons: prButtons(threadActions(pr, t, { lastActions, turns, now }, null, isUnderAsk).actions),
