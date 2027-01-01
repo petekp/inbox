@@ -6,7 +6,7 @@ use RowPoints from "./points-model.contract"
 use VisualPr from "./visual.contract"
 use PrNumber from "./pr-number.contract"
 use RowPanel from "./row-panel.contract"
-use changedTint, nameBasis, rowBgFade, rowExit, rowLayout, rowLeave, rowPanelEntry, textPillInset, trunkClear from "./motion.contract"
+use changedTint, nameBasis, partSlide, rowBgFade, rowExit, rowLayout, rowLeave, rowPanelEntry, textPillInset, trunkClear from "./motion.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
@@ -139,10 +139,12 @@ component StatusRowView
       if s.spaceAbove > 0
         box height=s.spaceAbove
       if s.kind == "part"
-        row position="relative" margin-left=indent padding-top=s.padTop padding-bottom=s.padBottom gap=8 align-items="center" -exact-layout-transition=rowLayout(reduced, holds)
+        row position="relative" padding-top=s.padTop padding-bottom=s.padBottom gap=8 align-items="center" -exact-layout-transition=rowLayout(reduced, holds)
           if s.title != ""
-            text s.title font-weight=(s.bold ? 600 : 400) color="ink.primary"
-          box flex=1 height=1 background-color="surface.soft"
+            text s.title font-weight=(s.bold ? 600 : 400) color="ink.primary" translate=`${indent}px 0px` transition=partSlide(reduced, holds)
+          // Exact cannot animate a width, so the line slides in a box that clips its right end.
+          box flex=1 min-width=indent height=1 overflow="hidden"
+            box height=1 background-color="surface.soft" translate=`${indent}px 0px` transition=partSlide(reduced, holds)
       else if isFold(s)
         row padding-left=(indent + 24) padding-top=s.padTop padding-bottom=s.padBottom
           match first(foldActions)
