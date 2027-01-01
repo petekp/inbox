@@ -10,8 +10,8 @@ import type { AgentTool, SaveFailure } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
 import type { AskBelow } from '../../core/domain/ask-match'
-import { NO_RECORD_FILES } from '../../core/domain/record-files'
-import type { RecordFiles } from '../../core/domain/record-files'
+import { NO_TOOL_FILES } from '../../core/domain/tool-files'
+import type { ToolFiles } from '../../core/domain/tool-files'
 import { exclusiveKeys, orderedKeys } from '../../core/runtime/session-host'
 import { withDemoPresence } from '../../core/view/demo'
 
@@ -119,7 +119,7 @@ export function answerToolCall(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[],
   below: readonly AskBelow[] = [],
-  files: RecordFiles = NO_RECORD_FILES,
+  files: ToolFiles = NO_TOOL_FILES,
 ) {
   const saved = sessionToolFields(s)
   const fields = withSentFields(saved, tool, input)

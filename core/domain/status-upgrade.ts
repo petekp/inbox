@@ -208,6 +208,7 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
     ),
     look: lookOf(o.look),
     lastCallReadAt: 'lastCallReadAt' in o ? time(o.lastCallReadAt) : newestEnd(children),
+    ...(typeof o.lastReplyCallReadAt === 'number' ? { lastReplyCallReadAt: o.lastReplyCallReadAt } : {}),
     changedAt: time(o.changedAt),
     quietCalls: time(o.quietCalls) ?? 0,
     ...goal,

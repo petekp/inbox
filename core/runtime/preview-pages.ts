@@ -76,7 +76,7 @@ const PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1000
  */
 export const PREVIEW_PAGE_NEW_MS = 60 * 1000
 
-/** What of a session names its previews pages and the pictures of its points. */
+/** What of a session names its previews pages and the pictures of its points and its goal. */
 export type PreviewSource = Pick<Session, 'ledger' | 'lastActions'>
 
 /** A host's previews pages and copied pictures: where a session's go, and the calls that fill them, which log a failure. */
@@ -84,8 +84,8 @@ export type PreviewPages = {
   placeOf(sessionId: string): PreviewPlace | null
   /** Writes the pages `s` names, and keeps the pictures its questions name. */
   write(place: PreviewPlace, s: PreviewSource): Promise<void>
-  /** Copies the pictures a `record` call gives its points. */
-  copyPictures(place: PreviewPlace, raw: Readonly<Record<string, unknown>>): Promise<PointPictures>
+  /** Copies the pictures a tool call names. */
+  copyPictures(place: PreviewPlace, paths: readonly string[]): Promise<PointPictures>
 }
 
 /** One session's previews pages: where they go, and the write that fills them. */

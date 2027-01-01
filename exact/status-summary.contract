@@ -1,4 +1,5 @@
-use DecidedLine, StatusAction, StatusSince, StatusStop from "./model.contract"
+use StatusStop from "./goal-model.contract"
+use DecidedLine, StatusAction, StatusSince from "./model.contract"
 use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
 use MarkGlyph from "./mark-glyph.contract"

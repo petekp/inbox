@@ -456,6 +456,330 @@ function capitalized(text3) {
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
 
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("[")) return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4) return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
+
+// ../core/domain/text.ts
+var NL2 = "\n";
+function turnReply(texts, final = "") {
+  const written = texts.filter((text3) => text3.trim() !== "");
+  const isFinalWritten = final.trim() === "" || written.at(-1)?.trim() === final.trim();
+  return (isFinalWritten ? written : [...written, final]).join(`${NL2}${NL2}`);
+}
+var TERMINAL_CONTROL = new RegExp(
+  [
+    String.raw`(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)`,
+    String.raw`(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]`,
+    String.raw`\x1b[\x20-\x2f]*[\x30-\x7e]`,
+    String.raw`[\x00-\x08\x0b-\x1f\x7f-\x9f]`
+  ].join("|"),
+  "g"
+);
+var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+function drawableText(text3) {
+  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
+}
+function isPlainObject(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+function withDrawableText(value, isKept2) {
+  if (typeof value === "string") return drawableText(value);
+  if (Array.isArray(value)) {
+    let drawn2 = null;
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      const next = withDrawableText(item, isKept2);
+      if (next !== item) (drawn2 ??= value.slice())[i] = next;
+    }
+    return drawn2 ?? value;
+  }
+  if (!isPlainObject(value)) return value;
+  let drawn = null;
+  for (const key of Object.keys(value)) {
+    if (isKept2(key)) continue;
+    const item = value[key];
+    const next = withDrawableText(item, isKept2);
+    if (next !== item) (drawn ??= { ...value })[key] = next;
+  }
+  return drawn ?? value;
+}
+function startsCharacter(text3, at2) {
+  const code = text3.charCodeAt(at2);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text3, at2) {
+  if (at2 <= 0) return { before: 0, after: 0 };
+  if (at2 >= text3.length) return { before: text3.length, after: text3.length };
+  if (startsCharacter(text3, at2)) return { before: at2, after: at2 };
+  let start = at2;
+  while (start > 0 && !startsCharacter(text3, start)) start -= 1;
+  let end = at2;
+  while (end < text3.length && !startsCharacter(text3, end)) end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text3.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at2) return { before: edge, after: edge === at2 ? at2 : next };
+    edge = next;
+  }
+  return { before: edge, after: edge };
+}
+function sliceHead(text3, max) {
+  return text3.slice(0, characterEdges(text3, max).before);
+}
+function sliceTail(text3, count) {
+  return text3.slice(characterEdges(text3, text3.length - Math.max(0, count)).after);
+}
+function clip(text3, max) {
+  return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
+}
+function clipLabel(text3, max) {
+  return text3.length > max ? `${sliceHead(text3, max - 1)}\u2026` : text3;
+}
+function cutForEllipsis(line, fits) {
+  const parts = graphemesOf(line);
+  while (parts.length > 0 && !fits(`${parts.join("")}\u2026`)) parts.pop();
+  return parts.join("").replace(/[\s.,;:]+$/, "");
+}
+function wordCuts(line) {
+  const words3 = line.split(" ");
+  const cuts = words3.map(
+    (_, n) => words3.slice(0, words3.length - n).join(" ").replace(/[\s.,;:]+$/, "")
+  );
+  return [...new Set(cuts.filter(Boolean).map((head) => `${head}\u2026`))];
+}
+function cutAtWord(line, fits) {
+  return wordCuts(line).find(fits)?.slice(0, -1) ?? null;
+}
+function cutLine(line, fits) {
+  if (fits(line)) return line;
+  return `${cutAtWord(line, fits) ?? cutForEllipsis(line, fits)}\u2026`;
+}
+var CUT = "\u2026[cut]";
+var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
+var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
+var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
+var TRAILING_JAMO = String.raw`[\u11A8-\u11FF\uD7CB-\uD7FB]`;
+var SYLLABLE = String.raw`[\uAC00-\uD7A3]`;
+var OPEN_SYLLABLE = `[${Array.from({ length: 19 * 21 }, (_, i) => String.fromCharCode(44032 + i * 28)).join("")}]`;
+var HANGUL = `(?:${LEADING_JAMO}*(?:${VOWEL_JAMO}+|${OPEN_SYLLABLE}${VOWEL_JAMO}*|${SYLLABLE})${TRAILING_JAMO}*|${LEADING_JAMO}+|${TRAILING_JAMO}+)`;
+var FLAG = String.raw`[\u{1F1E6}-\u{1F1FF}]{2}`;
+var EXTEND = String.raw`\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}‌ﾞﾟำຳ`;
+var GRAPHEME = new RegExp(
+  String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
+  "gu"
+);
+var SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/;
+function graphemesOf(text3) {
+  if (SINGLE_CELL_TEXT.test(text3)) return text3.split("");
+  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
+}
+var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
+function duration(ms) {
+  const min = Math.max(1, Math.round(ms / 6e4));
+  if (min < 60) return `${min}m`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+function ago(ms) {
+  return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
+}
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+var UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/;
+function clockTime(ms) {
+  return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
+}
+
+// ../core/domain/step-forms.ts
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text3) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text3) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== void 0 || scheme.includes("."));
+}
+var APP_NAMES = /* @__PURE__ */ new Map([["x-apple.systempreferences", "System Settings"]]);
+function linkName(url) {
+  let parsed3;
+  try {
+    parsed3 = new URL(url);
+  } catch {
+    return url;
+  }
+  const { protocol, host } = parsed3;
+  if (/^https?:$/.test(protocol)) return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
+}
+function fileLinkPath(text3) {
+  if (!/^file:\/\//i.test(text3)) return null;
+  try {
+    const url = new URL(text3);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+function linkTarget(link2) {
+  const path = fileLinkPath(link2);
+  if (path !== null) return { kind: "open", path };
+  const isAppStep = isAppLink(link2);
+  if (!isAppStep && !/^https?:\/\//i.test(link2)) return null;
+  try {
+    const url = new URL(link2);
+    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text3) => PROMPT_COMMAND.test(text3.trim());
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
+function commandStepForm(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === void 0;
+  if (!isCommandHere) return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
+  if (!isAppLink(help.command)) return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
+}
+
+// ../core/domain/open-targets.ts
+function baseName(path) {
+  return path.replace(/\/+$/, "").split("/").pop() ?? path;
+}
+var types = (names) => new Set(names.trim().split(/\s+/));
+var SHOWN_TYPES = types(`
+  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
+  properties lock diff patch tex bib srt vtt plist
+  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
+  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
+`);
+var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+var GONE_CODE = 3;
+var FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
+if [ ! -f "$real" ]; then kind=folder
+elif [ -x "$real" ]; then kind=program
+elif is_set_in_finder "$real"; then kind=own-app
+else kind=file
+fi
+printf '%s\\n%s\\nend' "$kind" "$real"
+`;
+
+// ../core/domain/field-limits.ts
+var RECORD_LIMITS = {
+  ask: 200,
+  context: 200,
+  options: 60,
+  option_notes: 120,
+  why: 120,
+  steps: 4e3,
+  title: 120,
+  detail: 240,
+  path: 300
+};
+var MIN_POINTS = 2;
+var MAX_POINTS = 12;
+var POINT_LIMITS = { name: 60, text: 600 };
+var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
+var MILESTONES_LIMITS = { goal: 120, name: 60 };
+
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
+var isPicture = (preview) => PICTURE_PATH.test(preview);
+var NO_POINT_PICTURES = /* @__PURE__ */ new Map();
+var SVG_ROOT_WITHIN = 64 * 1024;
+
+// ../core/domain/goal-result.ts
+var GOAL_RESULT_ID = "goal-result";
+var OPEN_MAX_CHARS = 2e3;
+var isPath = (text3) => text3.startsWith("/") || text3.startsWith("~/");
+var openOf = (help) => {
+  if (help === null || help === "refused") return null;
+  return help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
+};
+var isOneShortLine = (text3) => text3 !== "" && text3.length <= OPEN_MAX_CHARS && !/[\r\n]/.test(text3);
+function resultTarget(given) {
+  const text3 = given.trim();
+  if (!isOneShortLine(text3)) return null;
+  const target = isPath(text3) ? text3 : openOf(linkTarget(text3));
+  return target !== null && isOneShortLine(target) ? target : null;
+}
+var NO_PATHS = { paths: /* @__PURE__ */ new Set(), inFinder: /* @__PURE__ */ new Set() };
+var shownResult = (o) => o?.goal && o.goal.metAt !== null ? o.goal.result ?? null : null;
+function savedResult(saved) {
+  const r = saved;
+  const open3 = typeof r?.open === "string" ? resultTarget(r.open) : null;
+  if (open3 === null || typeof r?.at !== "number") return null;
+  const p = r.picture;
+  const picture = typeof p?.path === "string" && typeof p.width === "number" && typeof p.height === "number" ? { path: p.path, width: p.width, height: p.height } : null;
+  return {
+    open: open3,
+    picture,
+    at: r.at,
+    ...typeof r.firstGivenAt === "number" ? { firstGivenAt: r.firstGivenAt } : {},
+    ...r.isShownInFinder === true ? { isShownInFinder: true } : {}
+  };
+}
+function resultOpening({ open: open3, picture }, there) {
+  const isReached = isPath(open3) ? canOpenPreviews(there) : there === null || linkCopy(open3, "") === null;
+  const name = isPath(open3) ? baseName(open3) : linkName(open3);
+  const needsServer = /^https?:/i.test(open3) && isLoopbackLink(open3);
+  if (isReached)
+    return { is: "thing", effect: { kind: "open", target: open3, name, ...needsServer ? { needsServer } : {} } };
+  return picture && { is: "picture", effect: { kind: "open", target: picture.path, name: "picture" } };
+}
+var NOTHING_ANSWERS = "nothing answers there";
+
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
@@ -486,6 +810,7 @@ function fieldsOf(s, id, rows) {
     const o = l.overview;
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
+  if (id === GOAL_RESULT_ID) return [shownResult(l.overview)];
   if (isChoiceId(id)) return [choiceOf(l.overview, id)];
   const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
   return [
@@ -566,11 +891,14 @@ function isAwaitingReply(last, turns) {
 function repliedAtTurnEnd(lastActions, turns, endedAt, how) {
   const cutOff = how === "cancelled" || how === "failed" ? { isTurnCutOff: true } : {};
   const answered = (press) => {
-    const isAnswered2 = press.kind === "handoff" && press.repliedAt === void 0 && press.turnsStarted !== void 0 && press.turnsStarted < turns.turnsStarted && isAwaitingReply(press, turns);
-    return isAnswered2 ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff } : press;
+    const isAnswered3 = (press.kind === "handoff" || press.action === "start-result") && press.repliedAt === void 0 && press.turnsStarted !== void 0 && press.turnsStarted < turns.turnsStarted && isAwaitingReply(press, turns);
+    return isAnswered3 ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff } : press;
   };
   return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => [id, isPrRowId(id) ? withEachPress(last, answered) : last])
+    Object.entries(lastActions).map(([id, last]) => {
+      const canWait = isPrRowId(id) || id === GOAL_RESULT_ID;
+      return [id, canWait ? withEachPress(last, answered) : last];
+    })
   );
 }
 function isHandedOff(last, turns) {
@@ -846,31 +1174,6 @@ function rewordsRequest(item, candidate) {
   const addsDetail = onlyA.length === 0 && isDetail(onlyB) && namesSameNumber;
   return leavesOutDetail || addsDetail;
 }
-
-// ../core/domain/field-limits.ts
-var RECORD_LIMITS = {
-  ask: 200,
-  context: 200,
-  options: 60,
-  option_notes: 120,
-  why: 120,
-  steps: 4e3,
-  title: 120,
-  detail: 240,
-  path: 300
-};
-var MIN_POINTS = 2;
-var MAX_POINTS = 12;
-var POINT_LIMITS = { name: 60, text: 600 };
-var CLOSE_LIMITS = { answer: 80, reason: 80 };
-var MAX_OPTIONS = 8;
-var MILESTONES_LIMITS = { goal: 120, name: 60 };
-
-// ../core/domain/point-pictures.ts
-var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
-var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
-var isPicture = (preview) => PICTURE_PATH.test(preview);
-var SVG_ROOT_WITHIN = 64 * 1024;
 
 // ../core/domain/question-points.ts
 function choicesOf(item) {
@@ -1185,141 +1488,6 @@ function withArrivedReplies(ledger, lastActions) {
 }
 var ledgerTold = (ledger, lastActions) => withoutInboxRows(withArrivedReplies(ledger, lastActions));
 
-// ../core/domain/text.ts
-var NL2 = "\n";
-function turnReply(texts, final = "") {
-  const written = texts.filter((text3) => text3.trim() !== "");
-  const isFinalWritten = final.trim() === "" || written.at(-1)?.trim() === final.trim();
-  return (isFinalWritten ? written : [...written, final]).join(`${NL2}${NL2}`);
-}
-var TERMINAL_CONTROL = new RegExp(
-  [
-    String.raw`(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)`,
-    String.raw`(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]`,
-    String.raw`\x1b[\x20-\x2f]*[\x30-\x7e]`,
-    String.raw`[\x00-\x08\x0b-\x1f\x7f-\x9f]`
-  ].join("|"),
-  "g"
-);
-var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
-function drawableText(text3) {
-  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
-}
-function isPlainObject(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-function withDrawableText(value, isKept2) {
-  if (typeof value === "string") return drawableText(value);
-  if (Array.isArray(value)) {
-    let drawn2 = null;
-    for (let i = 0; i < value.length; i++) {
-      const item = value[i];
-      const next = withDrawableText(item, isKept2);
-      if (next !== item) (drawn2 ??= value.slice())[i] = next;
-    }
-    return drawn2 ?? value;
-  }
-  if (!isPlainObject(value)) return value;
-  let drawn = null;
-  for (const key of Object.keys(value)) {
-    if (isKept2(key)) continue;
-    const item = value[key];
-    const next = withDrawableText(item, isKept2);
-    if (next !== item) (drawn ??= { ...value })[key] = next;
-  }
-  return drawn ?? value;
-}
-function startsCharacter(text3, at2) {
-  const code = text3.charCodeAt(at2);
-  return code >= 32 && code <= 126;
-}
-function characterEdges(text3, at2) {
-  if (at2 <= 0) return { before: 0, after: 0 };
-  if (at2 >= text3.length) return { before: text3.length, after: text3.length };
-  if (startsCharacter(text3, at2)) return { before: at2, after: at2 };
-  let start = at2;
-  while (start > 0 && !startsCharacter(text3, start)) start -= 1;
-  let end = at2;
-  while (end < text3.length && !startsCharacter(text3, end)) end += 1;
-  let edge = start;
-  for (const character of graphemesOf(text3.slice(start, end))) {
-    const next = edge + character.length;
-    if (next > at2) return { before: edge, after: edge === at2 ? at2 : next };
-    edge = next;
-  }
-  return { before: edge, after: edge };
-}
-function sliceHead(text3, max) {
-  return text3.slice(0, characterEdges(text3, max).before);
-}
-function sliceTail(text3, count) {
-  return text3.slice(characterEdges(text3, text3.length - Math.max(0, count)).after);
-}
-function clip(text3, max) {
-  return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
-}
-function clipLabel(text3, max) {
-  return text3.length > max ? `${sliceHead(text3, max - 1)}\u2026` : text3;
-}
-function cutForEllipsis(line, fits) {
-  const parts = graphemesOf(line);
-  while (parts.length > 0 && !fits(`${parts.join("")}\u2026`)) parts.pop();
-  return parts.join("").replace(/[\s.,;:]+$/, "");
-}
-function wordCuts(line) {
-  const words3 = line.split(" ");
-  const cuts = words3.map(
-    (_, n) => words3.slice(0, words3.length - n).join(" ").replace(/[\s.,;:]+$/, "")
-  );
-  return [...new Set(cuts.filter(Boolean).map((head) => `${head}\u2026`))];
-}
-function cutAtWord(line, fits) {
-  return wordCuts(line).find(fits)?.slice(0, -1) ?? null;
-}
-function cutLine(line, fits) {
-  if (fits(line)) return line;
-  return `${cutAtWord(line, fits) ?? cutForEllipsis(line, fits)}\u2026`;
-}
-var CUT = "\u2026[cut]";
-var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
-var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
-var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
-var TRAILING_JAMO = String.raw`[\u11A8-\u11FF\uD7CB-\uD7FB]`;
-var SYLLABLE = String.raw`[\uAC00-\uD7A3]`;
-var OPEN_SYLLABLE = `[${Array.from({ length: 19 * 21 }, (_, i) => String.fromCharCode(44032 + i * 28)).join("")}]`;
-var HANGUL = `(?:${LEADING_JAMO}*(?:${VOWEL_JAMO}+|${OPEN_SYLLABLE}${VOWEL_JAMO}*|${SYLLABLE})${TRAILING_JAMO}*|${LEADING_JAMO}+|${TRAILING_JAMO}+)`;
-var FLAG = String.raw`[\u{1F1E6}-\u{1F1FF}]{2}`;
-var EXTEND = String.raw`\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}‌ﾞﾟำຳ`;
-var GRAPHEME = new RegExp(
-  String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
-  "gu"
-);
-var SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/;
-function graphemesOf(text3) {
-  if (SINGLE_CELL_TEXT.test(text3)) return text3.split("");
-  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
-}
-var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
-function duration(ms) {
-  const min = Math.max(1, Math.round(ms / 6e4));
-  if (min < 60) return `${min}m`;
-  const h = Math.round(min / 60);
-  if (h < 48) return `${h}h`;
-  return `${Math.round(h / 24)}d`;
-}
-function ago(ms) {
-  return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
-}
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
-}
-var UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/;
-function clockTime(ms) {
-  return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
-}
-
 // ../core/domain/earlier-answers.ts
 var K1 = 1.2;
 var B = 0.75;
@@ -1584,128 +1752,6 @@ function clipboardStep(help) {
   const shown = clipLabel(text3.trim().replace(/\s+/g, " "), LABEL_CHARS);
   return { kind: "copy", text: text3, name: `the text \u201C${shown}\u201D` };
 }
-
-// ../core/domain/private-host.ts
-function ipv4Of(host) {
-  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  return parts ? parts.slice(1).map(Number) : null;
-}
-function isPrivateIpv4([a = 0, b = 0]) {
-  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
-}
-function isPrivateIpv6(address) {
-  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
-}
-function isPrivateHost(host) {
-  const name = host.toLowerCase();
-  if (name.startsWith("[")) return isPrivateIpv6(name.slice(1, -1));
-  const ipv4 = ipv4Of(name);
-  if (ipv4) return isPrivateIpv4(ipv4);
-  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
-}
-function isUsableLink(url) {
-  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
-  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
-}
-
-// ../core/domain/step-forms.ts
-var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
-var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
-function isAppLink(text3) {
-  const [, scheme = "", slashes] = APP_LINK.exec(text3) ?? [];
-  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
-  return isOtherScheme && (slashes !== void 0 || scheme.includes("."));
-}
-var APP_NAMES = /* @__PURE__ */ new Map([["x-apple.systempreferences", "System Settings"]]);
-function linkName(url) {
-  let parsed3;
-  try {
-    parsed3 = new URL(url);
-  } catch {
-    return url;
-  }
-  const { protocol, host } = parsed3;
-  if (/^https?:$/.test(protocol)) return host;
-  const scheme = protocol.slice(0, -1);
-  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
-}
-function fileLinkPath(text3) {
-  if (!/^file:\/\//i.test(text3)) return null;
-  try {
-    const url = new URL(text3);
-    const isThisComputer = url.host === "" || url.host === "localhost";
-    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
-  } catch {
-    return null;
-  }
-}
-function linkTarget(link2) {
-  const path = fileLinkPath(link2);
-  if (path !== null) return { kind: "open", path };
-  const isAppStep = isAppLink(link2);
-  if (!isAppStep && !/^https?:\/\//i.test(link2)) return null;
-  try {
-    const url = new URL(link2);
-    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
-  } catch {
-    return "refused";
-  }
-}
-var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
-var isPromptCommand = (text3) => PROMPT_COMMAND.test(text3.trim());
-var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
-function onComputer(step) {
-  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
-  return computer && rest ? { computer: computer.trim(), step: rest } : null;
-}
-function commandStepForm(help) {
-  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === void 0;
-  if (!isCommandHere) return help;
-  const elsewhere = onComputer(help.command);
-  if (elsewhere !== null)
-    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
-  if (!isAppLink(help.command)) return help;
-  try {
-    return { kind: "link", url: new URL(help.command).href, name: help.name };
-  } catch {
-    return help;
-  }
-}
-
-// ../core/domain/open-targets.ts
-function baseName(path) {
-  return path.replace(/\/+$/, "").split("/").pop() ?? path;
-}
-var types = (names) => new Set(names.trim().split(/\s+/));
-var SHOWN_TYPES = types(`
-  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
-  properties lock diff patch tex bib srt vtt plist
-  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
-  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
-  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
-  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
-`);
-var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
-var GONE_CODE = 3;
-var FIND = `
-is_set_in_finder() {
-  [ -x /usr/bin/xattr ] || return 1
-  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
-  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
-  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
-  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
-  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
-}
-real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
-real=\${real%end}
-[ -e "$real" ] || exit ${GONE_CODE}
-if [ ! -f "$real" ]; then kind=folder
-elif [ -x "$real" ]; then kind=program
-elif is_set_in_finder "$real"; then kind=own-app
-else kind=file
-fi
-printf '%s\\n%s\\nend' "$kind" "$real"
-`;
 
 // ../core/domain/point-answers.ts
 var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
@@ -3485,7 +3531,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
     else noPrs.push(ref);
   }
   const skipped = /* @__PURE__ */ new Map();
-  let isAnswered2 = false;
+  let isAnswered3 = false;
   for (const chunk of chunks) {
     const run2 = chunk.forge === "gitlab" ? glab : gh;
     const limit = chunk.forge === "github" ? runs.ghLimit ?? null : null;
@@ -3500,7 +3546,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
       for (const ref of chunk.refs) skipped.set(ref, null);
       continue;
     }
-    isAnswered2 = true;
+    isAnswered3 = true;
     if (chunk.forge === "gitlab" && result.isSignedOut) isGlabSignedOut = true;
     for (const ref of chunk.refs) {
       const previous = state.views[ref];
@@ -3513,7 +3559,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
       else if (error) unread[ref] = error;
     }
   }
-  if (failure2 === null && !isAnswered2 && lookupFailure) failure2 = lookupFailure;
+  if (failure2 === null && !isAnswered3 && lookupFailure) failure2 = lookupFailure;
   if (failure2?.kind === "limit" && failure2.resetsAt === null && !failure2.forge && gh) {
     const limits = await gh(["api", "rate_limit"]);
     failure2 = { ...failure2, resetsAt: limits.exitCode === 0 ? limitResetOf(limits.stdout) : null };
@@ -4104,7 +4150,7 @@ var MILESTONES_SCHEMA = {
         },
         required: ["name"]
       },
-      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan. Required unless you give only open or picture.`
     },
     remove: {
       type: "array",
@@ -4114,9 +4160,16 @@ var MILESTONES_SCHEMA = {
     user_asked: {
       type: "boolean",
       description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    },
+    open: {
+      type: "string",
+      description: "What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An app, a program or a folder is shown in Finder, not started. An empty string takes it away."
+    },
+    picture: {
+      type: "string",
+      description: `An absolute path to a screenshot of it, with nothing private in it: a PNG, JPEG, WebP, GIF or SVG of at most ${PICTURE_MAX_BYTES / 1024 / 1024} MB.`
     }
-  },
-  required: ["milestones"]
+  }
 };
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
@@ -4218,6 +4271,8 @@ ${isQuestionBack(words3) ? "My question about it" : "What to do instead"}: ${wor
   startedGoalChanged: (from, to) => `I changed the goal "${from}" to "${to}". Work toward the new goal from here.`,
   /** The person took a goal they had started off again. */
   goalTakenOff: (text3) => `I took the goal "${text3}" off again, so stop work on it. Tell me in one line what you already changed for it.`,
+  /** The person pressed Open on what their goal made, and nothing answered at its address. */
+  startResult: (open3) => `I pressed Open on what you made for the goal, and nothing answers at ${open3}. Start its server again, then open that page in my browser once it is up. If its address changed, also give the new one to the inbox's set_milestones tool in open.`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join("\n")}`,
   /**
@@ -4975,6 +5030,7 @@ function goalOf(saved) {
   const agentSetAt = time(g?.agentSetAt);
   const releasedSetAt = time(g?.releasedSetAt);
   const editedFrom = nonEmpty(g?.editedFrom);
+  const result = savedResult(g?.result);
   const isAgentGoal = g?.source === "agent" && agentSetAt !== null;
   return {
     text: text3,
@@ -4986,7 +5042,8 @@ function goalOf(saved) {
     ...agentSetAt === null ? {} : { agentSetAt },
     ...agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true } : {},
     ...agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {},
-    ...editedFrom === null ? {} : { editedFrom }
+    ...editedFrom === null ? {} : { editedFrom },
+    ...result === null ? {} : { result }
   };
 }
 function milestoneOf(saved) {
@@ -5092,6 +5149,7 @@ function goalFields(o, subjects) {
   const goalStarted = goalStartedOf(o.goalStarted);
   const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT);
   const goalRemoved = goalRemovedOf(o.goalRemoved);
+  const resultWaiting = savedResult(o.resultWaiting);
   const isRemovedUnnoted = goal === null && goalRemoved !== null;
   const removedFor = typeof o.goalRemovedFor === "string" ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null;
   return {
@@ -5107,7 +5165,8 @@ function goalFields(o, subjects) {
     ...removedFor === null ? {} : { goalRemovedFor: removedFor },
     ...suggestions.length === 0 ? {} : { suggestions },
     ...goalStarted === void 0 ? {} : { goalStarted },
-    ...undoneGoals.length === 0 ? {} : { undoneGoals }
+    ...undoneGoals.length === 0 ? {} : { undoneGoals },
+    ...goal !== null || resultWaiting === null ? {} : { resultWaiting }
   };
 }
 
@@ -5256,6 +5315,7 @@ function upgradeStatus(saved) {
     ),
     look: lookOf(o.look),
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
+    ...typeof o.lastReplyCallReadAt === "number" ? { lastReplyCallReadAt: o.lastReplyCallReadAt } : {},
     changedAt: time2(o.changedAt),
     quietCalls: time2(o.quietCalls) ?? 0,
     ...goal,
@@ -5377,9 +5437,9 @@ function screenText(host, isOpen2, tab) {
 function latestBatch(ledger) {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn && !isInboxRow(i));
 }
-function pointText({ number, point, answer, isAnswered: isAnswered2 }) {
+function pointText({ number, point, answer, isAnswered: isAnswered3 }) {
   const comment = answer?.comment?.replace(/\s+/g, " ");
-  const given = isAnswered2 ? comment ? `comment: ${comment}` : "OK" : "not answered";
+  const given = isAnswered3 ? comment ? `comment: ${comment}` : "OK" : "not answered";
   const said = point.isAnswerComing ? "their answer is on its way to you" : given;
   return `${number} ${point.name} (${said})`;
 }
@@ -5614,6 +5674,10 @@ var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
+var RESULT_PICTURE_MAX_HEIGHT_PT = 80 * SPACE_UNIT;
+var RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT;
+var RESULT_BUTTON_RING_PT = SPACE_UNIT / 2;
+var RESULT_BOX_MIN_PT = { width: 54 * SPACE_UNIT, height: 11 * SPACE_UNIT };
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
@@ -7103,7 +7167,8 @@ var REMOTE_ACTIONS = [
   "remove-goal",
   "restore-goal",
   "start-goal",
-  "resume"
+  "resume",
+  "open-result"
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
 var REPLY_TO_CHOICE = "reply-to-choice";
@@ -7259,7 +7324,8 @@ var WORKING_LABELS = {
   "pr-merge-order": "Merging\u2026",
   "pr-merge-first": "Merging\u2026",
   "thread-address": "Addressing\u2026",
-  "check-fix": "Fixing\u2026"
+  "check-fix": "Fixing\u2026",
+  "start-result": "Starting\u2026"
 };
 var workingLabel = (action, text3) => action === "pr-fix-all" && text3.startsWith("Address") ? "Addressing\u2026" : WORKING_LABELS[action];
 var DONE_LABELS = {
@@ -7340,7 +7406,7 @@ function pressStatus(id, last, turns, now, reportedAt) {
     return { is: "unconfirmed", label: pressLabel("unconfirmed", last), at: last.at, ...retry ? { retry } : {} };
   }
   if (delivery?.state === "failed") return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
-  const isAwaiting = isAwaitingReply(last, turns);
+  const isAwaiting = last.repliedAt === void 0 && isAwaitingReply(last, turns);
   const isUnreported = last.action === "compare" && !(reportedAt !== void 0 && reportedAt >= last.at);
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS;
   const working = workingLabel(last.action, last.text);
@@ -7980,6 +8046,7 @@ function goalPage(o, items, isTurnRunning) {
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
       milestonesLine: null,
       bar: null,
+      result: null,
       milestones
     },
     canRestoreGoal: false
@@ -9182,6 +9249,9 @@ function remoteViewerReceipts(leases) {
   );
 }
 
+// ../core/domain/tool-files.ts
+var NO_TOOL_FILES = { ...NO_PATHS, pictures: NO_POINT_PICTURES };
+
 // ../core/domain/pr-ask.ts
 var MERGE_ASKED_AFTER_MS = 24 * 60 * 6e4;
 var CONFLICT_NEED = "conflict";
@@ -10116,8 +10186,8 @@ function withMessageReadBeside(s, id) {
   return { ...arrived, told: { ...arrived.told, closed: [.../* @__PURE__ */ new Set([...arrived.told.closed, ...given])] } };
 }
 function questionsReopened(s, lost, ids) {
-  const isAnswered2 = (row) => s.ledger.closed.some((c) => c.id === row && c.how === "answered");
-  const rows = lost.filter(({ row }) => isAnswered2(row));
+  const isAnswered3 = (row) => s.ledger.closed.some((c) => c.id === row && c.how === "answered");
+  const rows = lost.filter(({ row }) => isAnswered3(row));
   const reopened = ids.reduce(
     reopenAnswersLostIn,
     rows.reduce((l, { row, at: at2 }) => reopenOnLoss(l, row, at2), s.ledger)
@@ -11141,10 +11211,10 @@ function inboxView({
   const stateOf = (id, prAsk) => {
     const last = lastActions[id];
     const finding = last?.action === "address" ? placed2.findings.find((f) => f.id === id) : void 0;
-    const pressedLabel = finding ? fixLabel(finding) : last?.text;
+    const pressedLabel2 = finding ? fixLabel(finding) : last?.text;
     const isRowsOwn = !prAsk || last !== void 0 && isWholePrSend(last.action);
-    if (last && pressedLabel !== void 0 && isRowsOwn && isHeldHandoff(last))
-      return handedOffState(last, pressedLabel);
+    if (last && pressedLabel2 !== void 0 && isRowsOwn && isHeldHandoff(last))
+      return handedOffState(last, pressedLabel2);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
       const at2 = closedAt(closed);
@@ -12620,6 +12690,62 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   });
 }
 
+// ../core/view/goal-result-view.ts
+var OPEN_WORDS = { open: "Open", opening: "Opening\u2026", opened: "\u2713 Opened" };
+var OPEN_PICTURE_WORDS = { ...OPEN_WORDS, open: "Open picture" };
+var FINDER_WORDS = { open: "Show in Finder", opening: "Showing\u2026", opened: "\u2713 Shown in Finder" };
+var STARTING_RESULT = "Starting\u2026";
+var APP_NAME_CHARS = 16;
+function wordsFor({ open: open3, isShownInFinder: isShownInFinder2 }, is) {
+  if (is === "picture") return OPEN_PICTURE_WORDS;
+  if (isShownInFinder2) return FINDER_WORDS;
+  return isAppLink(open3) ? { ...OPEN_WORDS, open: `Open ${clipLabel(linkName(open3), APP_NAME_CHARS)}` } : OPEN_WORDS;
+}
+var isSilent = (f) => f?.is === "local" && f.result.parts.some((p) => p.error === NOTHING_ANSWERS);
+function pressedLabel(f, { open: open3, opening, opened }) {
+  if (f === null || f.is === "done") return `${open3} again`;
+  if (f.is === "working" || f.is === "sending" || f.is === "queued" || isSilent(f)) return STARTING_RESULT;
+  if (f.is !== "local" || f.result.state === "failed") return null;
+  return f.result.state === "pending" ? opening : opened;
+}
+function resultKey(words3, f) {
+  const isOut = f != null && (isPressOut(f) || isSilent(f)) && f.is !== "unconfirmed";
+  const isNoted = f != null && !isSilent(f) && (isFailure(f) || f.is === "unconfirmed");
+  return {
+    key: {
+      press: { action: "open-result" },
+      label: (f === void 0 ? null : pressedLabel(f, words3)) ?? words3.open,
+      outLabel: words3.opening,
+      hotkey: "o",
+      kind: "local",
+      emphasis: "primary",
+      ...isOut ? { isOut: true } : {}
+    },
+    note: isNoted ? { text: feedbackText(f, "codex"), tone: isFailure(f) ? "error" : "muted" } : null
+  };
+}
+function isPressOf(last, result, f) {
+  const pressedAt = Math.max(...pressesOf(last).map((p) => p.at));
+  return pressedAt >= result.at || f !== null && f.is !== "local" && isPressOut(f);
+}
+function goalResultView(o, last, turns, now, there) {
+  const result = shownResult(o);
+  const opening = result && resultOpening(result, there);
+  if (result === null || opening === null) return null;
+  const f = last && feedbackOf(GOAL_RESULT_ID, last, void 0, turns, now);
+  const words3 = wordsFor(result, opening.is);
+  const pressed2 = last && f !== void 0 && isPressOf(last, result, f) ? f : void 0;
+  return {
+    id: GOAL_RESULT_ID,
+    givenAt: result.at,
+    opens: opening.is,
+    words: words3,
+    picture: result.picture,
+    effects: [opening.effect],
+    ...resultKey(words3, pressed2)
+  };
+}
+
 // ../core/view/pr-ended.ts
 function endedLinkedPrs(s) {
   return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
@@ -12869,7 +12995,9 @@ var STORED_KEYS = /* @__PURE__ */ new Set([
   "sendingAnswers",
   "item",
   "finding",
-  "option"
+  "option",
+  "effects",
+  "picture"
 ]);
 function sessionView(...session) {
   return drawableView(undrawableView(...session));
@@ -12911,7 +13039,15 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
   const steps2 = stepsPage(s, now, linkTargets, sync, null, holds);
   const choiceIds = steps2.note?.decided.map((d) => d.id) ?? [];
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];
+  const page = statusPage(s, now, sync.turn, linkTargets);
+  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine);
+  const rowIds = [
+    ...allRows(inbox).map((r) => r.id),
+    GOAL_KEYS_ID,
+    ...result ? [GOAL_RESULT_ID] : [],
+    ...choiceIds,
+    "session"
+  ];
   const undrawable = {
     ...sendingReplies.length > 0 && { sendingReplies },
     ...sendingAnswers.length > 0 && { sendingAnswers },
@@ -12919,7 +13055,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, linkTargets),
+    statusPage: { ...page, goal: page.goal && { ...page.goal, result } },
     steps: steps2,
     sync,
     drawnVersions: drawnVersions(
@@ -13091,7 +13227,7 @@ Close with ${host.closeTool}:
 - When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it or the user asks you to close it, not when they put it off.
 The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`;
 }
-var planRule = (milestonesTool) => `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${milestonesTool}, one milestone for each phase. A question about the plan, or a message that only names its phases, sets nothing.`;
+var planRule = (milestonesTool) => `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${milestonesTool}, one milestone for each phase. A question about the plan, or a message that only names its phases, sets nothing. When you finish something the user can open, such as a page, a file or an app (an app is shown in Finder), give it in that turn with the same tool, also when no goal is set: its full address or path in open, and a screenshot in picture when you have one.`;
 var CLAUDE_CODE2 = {
   agent: AGENT_NAMES["claude-code"],
   surface: "the /inbox pane",
@@ -14091,10 +14227,10 @@ function answeredAgain2(earlier, later) {
 
 // src/dialogs.ts
 function dialogLines(d, isDismissed2 = false) {
-  const isAnswered2 = (index) => d.answers[index] !== void 0;
-  const answered = d.questions.filter((_, index) => isAnswered2(index));
-  const open3 = d.questions.filter((_, index) => !isAnswered2(index));
-  const pairs = d.questions.flatMap((q, index) => isAnswered2(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
+  const isAnswered3 = (index) => d.answers[index] !== void 0;
+  const answered = d.questions.filter((_, index) => isAnswered3(index));
+  const open3 = d.questions.filter((_, index) => !isAnswered3(index));
+  const pairs = d.questions.flatMap((q, index) => isAnswered3(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
   return [
     ...answered.length > 0 ? [dialogActivity(answered, { kind: "answered", answer: pairs.join(", ") })] : [],
     ...open3.length > 0 ? [dialogActivity(open3, { kind: isDismissed2 ? "dismissed" : "open" })] : []

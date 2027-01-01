@@ -145,6 +145,7 @@ export const HERDR: LookTable = {
     'project-list': { kind: 'full' },
     'named-session': { kind: 'full' },
     'question-points': { kind: 'full' },
+    'goal-result': { kind: 'full' },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
     'suggested-goals': {

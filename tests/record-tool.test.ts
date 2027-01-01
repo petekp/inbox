@@ -2,9 +2,9 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
-import { NO_POINT_PICTURES } from '../core/domain/point-pictures'
 import { EMPTY } from '../core/domain/ledger'
 import { addAgentItem } from '../core/domain/ledger-update'
+import { NO_TOOL_FILES } from '../core/domain/tool-files'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recordClose, toolAnswer } from '../core/runtime/tools'
 import { promptNotes } from '../core/domain/inbox-text'
@@ -22,8 +22,8 @@ const record = (
   foundPaths: ReadonlySet<string> = new Set(),
 ) =>
   toolAnswer(CLAUDE_CODE, ledger, NO_PR_VIEWS, 'record', input, now, NO_PRESSES, TOOL_FIELDS, null, [], [], {
+    ...NO_TOOL_FILES,
     paths: foundPaths,
-    pictures: NO_POINT_PICTURES,
   })
 
 const cache = {

@@ -143,7 +143,7 @@ function givenSteps(given: unknown): string[] {
   return Array.isArray(given) ? given.map(text).filter(Boolean) : []
 }
 
-export const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
+const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
 
 /** A path from the root or the home folder with whitespace in it, such as "/Users/me/My Project/notes.md". */
 const SPACED_PATH = /^(?:\/|~\/)\S*\s/
@@ -167,7 +167,7 @@ function pathToFind(step: string): string | null {
 }
 
 /** A host's calls that find a file or folder: whether a path exists, and the home folder a leading "~/" stands for. */
-type PathCalls = { exists: (path: string) => Promise<boolean>; home: () => Promise<string | null | undefined> }
+export type PathCalls = { exists: (path: string) => Promise<boolean>; home: () => Promise<string | null | undefined> }
 
 /** The paths `pathToFind` reads from a record call's steps that exist on this computer as a file or folder. */
 export async function foundPathSteps(raw: Record<string, unknown>, calls: PathCalls): Promise<ReadonlySet<string>> {

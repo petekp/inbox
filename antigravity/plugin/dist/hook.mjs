@@ -482,6 +482,10 @@ var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
+var RESULT_PICTURE_MAX_HEIGHT_PT = 80 * SPACE_UNIT;
+var RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT;
+var RESULT_BUTTON_RING_PT = SPACE_UNIT / 2;
+var RESULT_BOX_MIN_PT = { width: 54 * SPACE_UNIT, height: 11 * SPACE_UNIT };
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
@@ -1090,6 +1094,7 @@ var MILESTONES_LIMITS = { goal: 120, name: 60 };
 var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
 var isPicture = (preview) => PICTURE_PATH.test(preview);
+var NO_POINT_PICTURES = /* @__PURE__ */ new Map();
 var SVG_ROOT_WITHIN = 64 * 1024;
 
 // ../core/domain/ask-match.ts
@@ -3123,7 +3128,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
     else noPrs.push(ref);
   }
   const skipped = /* @__PURE__ */ new Map();
-  let isAnswered2 = false;
+  let isAnswered3 = false;
   for (const chunk of chunks) {
     const run2 = chunk.forge === "gitlab" ? glab : gh;
     const limit = chunk.forge === "github" ? runs.ghLimit ?? null : null;
@@ -3138,7 +3143,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
       for (const ref of chunk.refs) skipped.set(ref, null);
       continue;
     }
-    isAnswered2 = true;
+    isAnswered3 = true;
     if (chunk.forge === "gitlab" && result.isSignedOut) isGlabSignedOut = true;
     for (const ref of chunk.refs) {
       const previous = state.views[ref];
@@ -3151,7 +3156,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
       else if (error) unread[ref] = error;
     }
   }
-  if (failure2 === null && !isAnswered2 && lookupFailure) failure2 = lookupFailure;
+  if (failure2 === null && !isAnswered3 && lookupFailure) failure2 = lookupFailure;
   if (failure2?.kind === "limit" && failure2.resetsAt === null && !failure2.forge && gh) {
     const limits = await gh(["api", "rate_limit"]);
     failure2 = { ...failure2, resetsAt: limits.exitCode === 0 ? limitResetOf(limits.stdout) : null };
@@ -3186,6 +3191,47 @@ function timedOutText(forge) {
   return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
+
+// ../core/domain/goal-result.ts
+var GOAL_RESULT_ID = "goal-result";
+var OPEN_MAX_CHARS = 2e3;
+var isPath = (text3) => text3.startsWith("/") || text3.startsWith("~/");
+var openOf = (help) => {
+  if (help === null || help === "refused") return null;
+  return help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
+};
+var isOneShortLine = (text3) => text3 !== "" && text3.length <= OPEN_MAX_CHARS && !/[\r\n]/.test(text3);
+function resultTarget(given) {
+  const text3 = given.trim();
+  if (!isOneShortLine(text3)) return null;
+  const target = isPath(text3) ? text3 : openOf(linkTarget(text3));
+  return target !== null && isOneShortLine(target) ? target : null;
+}
+var NO_PATHS = { paths: /* @__PURE__ */ new Set(), inFinder: /* @__PURE__ */ new Set() };
+var shownResult = (o) => o?.goal && o.goal.metAt !== null ? o.goal.result ?? null : null;
+function savedResult(saved) {
+  const r = saved;
+  const open3 = typeof r?.open === "string" ? resultTarget(r.open) : null;
+  if (open3 === null || typeof r?.at !== "number") return null;
+  const p = r.picture;
+  const picture = typeof p?.path === "string" && typeof p.width === "number" && typeof p.height === "number" ? { path: p.path, width: p.width, height: p.height } : null;
+  return {
+    open: open3,
+    picture,
+    at: r.at,
+    ...typeof r.firstGivenAt === "number" ? { firstGivenAt: r.firstGivenAt } : {},
+    ...r.isShownInFinder === true ? { isShownInFinder: true } : {}
+  };
+}
+function resultOpening({ open: open3, picture }, there) {
+  const isReached = isPath(open3) ? canOpenPreviews(there) : there === null || linkCopy(open3, "") === null;
+  const name = isPath(open3) ? baseName(open3) : linkName(open3);
+  const needsServer = /^https?:/i.test(open3) && isLoopbackLink(open3);
+  if (isReached)
+    return { is: "thing", effect: { kind: "open", target: open3, name, ...needsServer ? { needsServer } : {} } };
+  return picture && { is: "picture", effect: { kind: "open", target: picture.path, name: "picture" } };
+}
+var NOTHING_ANSWERS = "nothing answers there";
 
 // ../core/domain/status-work-links.ts
 function savedWorkLinks(saved, gone = /* @__PURE__ */ new Set()) {
@@ -3575,7 +3621,7 @@ var MILESTONES_SCHEMA = {
         },
         required: ["name"]
       },
-      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan. Required unless you give only open or picture.`
     },
     remove: {
       type: "array",
@@ -3585,9 +3631,16 @@ var MILESTONES_SCHEMA = {
     user_asked: {
       type: "boolean",
       description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    },
+    open: {
+      type: "string",
+      description: "What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An app, a program or a folder is shown in Finder, not started. An empty string takes it away."
+    },
+    picture: {
+      type: "string",
+      description: `An absolute path to a screenshot of it, with nothing private in it: a PNG, JPEG, WebP, GIF or SVG of at most ${PICTURE_MAX_BYTES / 1024 / 1024} MB.`
     }
-  },
-  required: ["milestones"]
+  }
 };
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
@@ -3689,6 +3742,8 @@ ${isQuestionBack(words3) ? "My question about it" : "What to do instead"}: ${wor
   startedGoalChanged: (from, to) => `I changed the goal "${from}" to "${to}". Work toward the new goal from here.`,
   /** The person took a goal they had started off again. */
   goalTakenOff: (text3) => `I took the goal "${text3}" off again, so stop work on it. Tell me in one line what you already changed for it.`,
+  /** The person pressed Open on what their goal made, and nothing answered at its address. */
+  startResult: (open3) => `I pressed Open on what you made for the goal, and nothing answers at ${open3}. Start its server again, then open that page in my browser once it is up. If its address changed, also give the new one to the inbox's set_milestones tool in open.`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join("\n")}`,
   /**
@@ -3950,11 +4005,14 @@ function isAwaitingReply(last, turns) {
 function repliedAtTurnEnd(lastActions, turns, endedAt, how) {
   const cutOff2 = how === "cancelled" || how === "failed" ? { isTurnCutOff: true } : {};
   const answered = (press) => {
-    const isAnswered2 = press.kind === "handoff" && press.repliedAt === void 0 && press.turnsStarted !== void 0 && press.turnsStarted < turns.turnsStarted && isAwaitingReply(press, turns);
-    return isAnswered2 ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff2 } : press;
+    const isAnswered3 = (press.kind === "handoff" || press.action === "start-result") && press.repliedAt === void 0 && press.turnsStarted !== void 0 && press.turnsStarted < turns.turnsStarted && isAwaitingReply(press, turns);
+    return isAnswered3 ? { ...press, repliedAt: Math.max(press.at, endedAt), ...cutOff2 } : press;
   };
   return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => [id, isPrRowId(id) ? withEachPress(last, answered) : last])
+    Object.entries(lastActions).map(([id, last]) => {
+      const canWait = isPrRowId(id) || id === GOAL_RESULT_ID;
+      return [id, canWait ? withEachPress(last, answered) : last];
+    })
   );
 }
 function isHandedOff(last, turns) {
@@ -4066,6 +4124,7 @@ function fieldsOf(s, id, rows) {
     const o = l.overview;
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
+  if (id === GOAL_RESULT_ID) return [shownResult(l.overview)];
   if (isChoiceId(id)) return [choiceOf(l.overview, id)];
   const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
   return [
@@ -4619,6 +4678,7 @@ function goalOf(saved) {
   const agentSetAt = time(g?.agentSetAt);
   const releasedSetAt = time(g?.releasedSetAt);
   const editedFrom = nonEmpty(g?.editedFrom);
+  const result = savedResult(g?.result);
   const isAgentGoal = g?.source === "agent" && agentSetAt !== null;
   return {
     text: text3,
@@ -4630,7 +4690,8 @@ function goalOf(saved) {
     ...agentSetAt === null ? {} : { agentSetAt },
     ...agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true } : {},
     ...agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {},
-    ...editedFrom === null ? {} : { editedFrom }
+    ...editedFrom === null ? {} : { editedFrom },
+    ...result === null ? {} : { result }
   };
 }
 function milestoneOf(saved) {
@@ -4736,6 +4797,7 @@ function goalFields(o, subjects) {
   const goalStarted = goalStartedOf(o.goalStarted);
   const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT);
   const goalRemoved = goalRemovedOf(o.goalRemoved);
+  const resultWaiting = savedResult(o.resultWaiting);
   const isRemovedUnnoted = goal === null && goalRemoved !== null;
   const removedFor = typeof o.goalRemovedFor === "string" ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null;
   return {
@@ -4751,7 +4813,8 @@ function goalFields(o, subjects) {
     ...removedFor === null ? {} : { goalRemovedFor: removedFor },
     ...suggestions.length === 0 ? {} : { suggestions },
     ...goalStarted === void 0 ? {} : { goalStarted },
-    ...undoneGoals.length === 0 ? {} : { undoneGoals }
+    ...undoneGoals.length === 0 ? {} : { undoneGoals },
+    ...goal !== null || resultWaiting === null ? {} : { resultWaiting }
   };
 }
 
@@ -4900,6 +4963,7 @@ function upgradeStatus(saved) {
     ),
     look: lookOf(o.look),
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
+    ...typeof o.lastReplyCallReadAt === "number" ? { lastReplyCallReadAt: o.lastReplyCallReadAt } : {},
     changedAt: time2(o.changedAt),
     quietCalls: time2(o.quietCalls) ?? 0,
     ...goal,
@@ -5030,9 +5094,9 @@ function screenText(host, isOpen2, tab) {
 function latestBatch(ledger) {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn && !isInboxRow(i));
 }
-function pointText({ number, point, answer, isAnswered: isAnswered2 }) {
+function pointText({ number, point, answer, isAnswered: isAnswered3 }) {
   const comment = answer?.comment?.replace(/\s+/g, " ");
-  const given = isAnswered2 ? comment ? `comment: ${comment}` : "OK" : "not answered";
+  const given = isAnswered3 ? comment ? `comment: ${comment}` : "OK" : "not answered";
   const said = point.isAnswerComing ? "their answer is on its way to you" : given;
   return `${number} ${point.name} (${said})`;
 }
@@ -7002,7 +7066,8 @@ var WORKING_LABELS = {
   "pr-merge-order": "Merging\u2026",
   "pr-merge-first": "Merging\u2026",
   "thread-address": "Addressing\u2026",
-  "check-fix": "Fixing\u2026"
+  "check-fix": "Fixing\u2026",
+  "start-result": "Starting\u2026"
 };
 var workingLabel = (action, text3) => action === "pr-fix-all" && text3.startsWith("Address") ? "Addressing\u2026" : WORKING_LABELS[action];
 var DONE_LABELS = {
@@ -7208,7 +7273,7 @@ function pressStatus(id, last, turns, now, reportedAt) {
     return { is: "unconfirmed", label: pressLabel("unconfirmed", last), at: last.at, ...retry ? { retry } : {} };
   }
   if (delivery?.state === "failed") return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
-  const isAwaiting = isAwaitingReply(last, turns);
+  const isAwaiting = last.repliedAt === void 0 && isAwaitingReply(last, turns);
   const isUnreported = last.action === "compare" && !(reportedAt !== void 0 && reportedAt >= last.at);
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS;
   const working = workingLabel(last.action, last.text);
@@ -7705,8 +7770,8 @@ function withMessageReadBeside(s, id) {
   return { ...arrived, told: { ...arrived.told, closed: [.../* @__PURE__ */ new Set([...arrived.told.closed, ...given])] } };
 }
 function questionsReopened(s, lost, ids) {
-  const isAnswered2 = (row) => s.ledger.closed.some((c) => c.id === row && c.how === "answered");
-  const rows = lost.filter(({ row }) => isAnswered2(row));
+  const isAnswered3 = (row) => s.ledger.closed.some((c) => c.id === row && c.how === "answered");
+  const rows = lost.filter(({ row }) => isAnswered3(row));
   const reopened = ids.reduce(
     reopenAnswersLostIn,
     rows.reduce((l, { row, at: at2 }) => reopenOnLoss(l, row, at2), s.ledger)
@@ -8910,6 +8975,9 @@ function remoteViewerReceipts(leases) {
   );
 }
 
+// ../core/domain/tool-files.ts
+var NO_TOOL_FILES = { ...NO_PATHS, pictures: NO_POINT_PICTURES };
+
 // ../core/view/status-links.ts
 var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
 var LINK_ROWS = 2;
@@ -9758,6 +9826,7 @@ function goalPage(o, items, isTurnRunning) {
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
       milestonesLine: null,
       bar: null,
+      result: null,
       milestones
     },
     canRestoreGoal: false
@@ -10103,10 +10172,10 @@ function inboxView({
   const stateOf = (id, prAsk) => {
     const last = lastActions[id];
     const finding = last?.action === "address" ? placed2.findings.find((f) => f.id === id) : void 0;
-    const pressedLabel = finding ? fixLabel(finding) : last?.text;
+    const pressedLabel2 = finding ? fixLabel(finding) : last?.text;
     const isRowsOwn = !prAsk || last !== void 0 && isWholePrSend(last.action);
-    if (last && pressedLabel !== void 0 && isRowsOwn && isHeldHandoff(last))
-      return handedOffState(last, pressedLabel);
+    if (last && pressedLabel2 !== void 0 && isRowsOwn && isHeldHandoff(last))
+      return handedOffState(last, pressedLabel2);
     const closed = placedItems.get(id) ?? placedFindings.get(id);
     if (closed) {
       const at2 = closedAt(closed);
@@ -11656,6 +11725,62 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   });
 }
 
+// ../core/view/goal-result-view.ts
+var OPEN_WORDS = { open: "Open", opening: "Opening\u2026", opened: "\u2713 Opened" };
+var OPEN_PICTURE_WORDS = { ...OPEN_WORDS, open: "Open picture" };
+var FINDER_WORDS = { open: "Show in Finder", opening: "Showing\u2026", opened: "\u2713 Shown in Finder" };
+var STARTING_RESULT = "Starting\u2026";
+var APP_NAME_CHARS = 16;
+function wordsFor({ open: open3, isShownInFinder: isShownInFinder2 }, is) {
+  if (is === "picture") return OPEN_PICTURE_WORDS;
+  if (isShownInFinder2) return FINDER_WORDS;
+  return isAppLink(open3) ? { ...OPEN_WORDS, open: `Open ${clipLabel(linkName(open3), APP_NAME_CHARS)}` } : OPEN_WORDS;
+}
+var isSilent = (f) => f?.is === "local" && f.result.parts.some((p) => p.error === NOTHING_ANSWERS);
+function pressedLabel(f, { open: open3, opening, opened }) {
+  if (f === null || f.is === "done") return `${open3} again`;
+  if (f.is === "working" || f.is === "sending" || f.is === "queued" || isSilent(f)) return STARTING_RESULT;
+  if (f.is !== "local" || f.result.state === "failed") return null;
+  return f.result.state === "pending" ? opening : opened;
+}
+function resultKey(words3, f) {
+  const isOut = f != null && (isPressOut(f) || isSilent(f)) && f.is !== "unconfirmed";
+  const isNoted = f != null && !isSilent(f) && (isFailure(f) || f.is === "unconfirmed");
+  return {
+    key: {
+      press: { action: "open-result" },
+      label: (f === void 0 ? null : pressedLabel(f, words3)) ?? words3.open,
+      outLabel: words3.opening,
+      hotkey: "o",
+      kind: "local",
+      emphasis: "primary",
+      ...isOut ? { isOut: true } : {}
+    },
+    note: isNoted ? { text: feedbackText(f, "codex"), tone: isFailure(f) ? "error" : "muted" } : null
+  };
+}
+function isPressOf(last, result, f) {
+  const pressedAt = Math.max(...pressesOf(last).map((p) => p.at));
+  return pressedAt >= result.at || f !== null && f.is !== "local" && isPressOut(f);
+}
+function goalResultView(o, last, turns, now, there) {
+  const result = shownResult(o);
+  const opening = result && resultOpening(result, there);
+  if (result === null || opening === null) return null;
+  const f = last && feedbackOf(GOAL_RESULT_ID, last, void 0, turns, now);
+  const words3 = wordsFor(result, opening.is);
+  const pressed2 = last && f !== void 0 && isPressOf(last, result, f) ? f : void 0;
+  return {
+    id: GOAL_RESULT_ID,
+    givenAt: result.at,
+    opens: opening.is,
+    words: words3,
+    picture: result.picture,
+    effects: [opening.effect],
+    ...resultKey(words3, pressed2)
+  };
+}
+
 // ../core/view/pr-ended.ts
 function endedLinkedPrs(s) {
   return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
@@ -11905,7 +12030,9 @@ var STORED_KEYS = /* @__PURE__ */ new Set([
   "sendingAnswers",
   "item",
   "finding",
-  "option"
+  "option",
+  "effects",
+  "picture"
 ]);
 function sessionView(...session) {
   return drawableView(undrawableView(...session));
@@ -11947,7 +12074,15 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
   const steps2 = stepsPage(s, now, linkTargets, sync, null, holds);
   const choiceIds = steps2.note?.decided.map((d) => d.id) ?? [];
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];
+  const page = statusPage(s, now, sync.turn, linkTargets);
+  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine);
+  const rowIds = [
+    ...allRows(inbox).map((r) => r.id),
+    GOAL_KEYS_ID,
+    ...result ? [GOAL_RESULT_ID] : [],
+    ...choiceIds,
+    "session"
+  ];
   const undrawable = {
     ...sendingReplies.length > 0 && { sendingReplies },
     ...sendingAnswers.length > 0 && { sendingAnswers },
@@ -11955,7 +12090,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, linkTargets),
+    statusPage: { ...page, goal: page.goal && { ...page.goal, result } },
     steps: steps2,
     sync,
     drawnVersions: drawnVersions(
@@ -12382,7 +12517,8 @@ var REMOTE_ACTIONS = [
   "remove-goal",
   "restore-goal",
   "start-goal",
-  "resume"
+  "resume",
+  "open-result"
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
 var REPLY_TO_CHOICE = "reply-to-choice";
@@ -13007,7 +13143,7 @@ Close with ${host.closeTool}:
 - When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it or the user asks you to close it, not when they put it off.
 The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`;
 }
-var planRule = (milestonesTool) => `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${milestonesTool}, one milestone for each phase. A question about the plan, or a message that only names its phases, sets nothing.`;
+var planRule = (milestonesTool) => `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${milestonesTool}, one milestone for each phase. A question about the plan, or a message that only names its phases, sets nothing. When you finish something the user can open, such as a page, a file or an app (an app is shown in Finder), give it in that turn with the same tool, also when no goal is set: its full address or path in open, and a screenshot in picture when you have one.`;
 var CLAUDE_CODE2 = {
   agent: AGENT_NAMES["claude-code"],
   surface: "the /inbox pane",

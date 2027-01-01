@@ -38,6 +38,11 @@ export type RowPress =
   | { action: 'restore-goal'; id: string }
   /** Starts the suggested goal `text`. `id` is `GOAL_KEYS_ID`, and an `undo` press on that id takes the goal off again. */
   | { action: 'start-goal'; id: string; text: string }
+  /**
+   * Opens what a met goal made. `id` is `GOAL_RESULT_ID`. `start-result` asks the agent to start its server again and
+   * open it, which a host runs in place of `open-result` when nothing answers there.
+   */
+  | { action: 'open-result' | 'start-result'; id: string }
   /** Resumes a stopped turn from a remote Inbox client. */
   | { action: 'resume'; id: 'session' }
 

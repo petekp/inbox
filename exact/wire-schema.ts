@@ -2,7 +2,7 @@
  * Wire contract version shared between the Exact clients (`exact/app.ts`) and helper (`exact/bridge/server.ts`).
  *
  * Exact's native decoder rejects unknown fields, so any addition, removal, rename or type change in a wire `shape`
- * under `exact/model.contract` or `exact/points-model.contract` must bump `VIEW_SCHEMA`, update `WIRE_SHAPE_FINGERPRINT`, and keep older/newer client
+ * under `exact/model.contract`, `exact/goal-model.contract` or `exact/points-model.contract` must bump `VIEW_SCHEMA`, update `WIRE_SHAPE_FINGERPRINT`, and keep older/newer client
  * mismatch responses clear in `exact/bridge/client-schema.ts`.
  */
 export const VIEW_SCHEMA = 38
@@ -18,7 +18,7 @@ export const COPY_REFUSED = 'copy-refused'
 export const WIRE_ROOT_SHAPES = ['Inbox', 'Directory', 'Receipt', 'ViewerAck', 'LocalWork', 'HelpInfo'] as const
 
 /** SHA-256 hex digest of `canonicalWireSchema(wireContracts)` for `VIEW_SCHEMA`. */
-export const WIRE_SHAPE_FINGERPRINT = '758c108f489c84369b76914dd15e634da284876344dbee6fe2661b6a5a5000b4'
+export const WIRE_SHAPE_FINGERPRINT = 'd385ff7ae561264c40f2aeaf04cec7e268e83db38de24dbdbdc33de224e79c81'
 
 type ContractShapes = Record<string, Record<string, string>>
 

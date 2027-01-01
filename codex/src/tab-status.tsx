@@ -8,6 +8,7 @@ import type { TabView as View } from './core'
 import { ProgressBar } from './tab-goal-bar'
 import { connectorMotion, lineMotion } from './tab-line-steps'
 import { EmptyState, markClassOf, MarkGlyph } from './tab-parts'
+import { ResultView } from './tab-result'
 import { tabState } from './tab-state'
 import { DecidedLines } from './tab-status-decided'
 import { GoalField } from './tab-status-field'
@@ -87,6 +88,9 @@ function GoalSection({ page, drawn }: { page: StatusPage; drawn: DrawnStatus }) 
         </div>
         {drawn.bar.map(l => (
           <ProgressBar key={l.id} {...l} />
+        ))}
+        {drawn.result.map(l => (
+          <ResultView key={l.id} line={l} />
         ))}
         {drawn.head.map(l => (
           <HeadLineView key={l.id} line={l} />

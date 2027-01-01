@@ -71,7 +71,8 @@ function hashOf(text: string): string {
 
 const nameOf = (path: string): string => path.split('/').at(-1) ?? ''
 
-const keyOf = (path: string, machine: string | null): string => `${machine ?? ''} ${path}`
+const keyOf = (path: string, machine: string | null, givenAt?: number): string =>
+  [machine ?? '', path, ...(givenAt === undefined ? [] : [givenAt])].join(' ')
 
 const notCopied = (machine: string | null): { problem: string } => ({
   problem: machine === null ? 'it could not be copied' : `it could not be fetched from ${machine}`,
@@ -80,34 +81,42 @@ const notCopied = (machine: string | null): { problem: string } => ({
 type Kept = { shown: NonNullable<PictureShown>; at: number }
 
 /**
- * The pictures of the points on screen, copied into the app home, since Herdr draws a file only from there. One on
- * another machine is fetched as text, since Herdr's calls carry no bytes.
+ * The pictures on screen, copied into the app home, since Herdr draws a file only from there. One on another machine is
+ * fetched as text, since Herdr's calls carry no bytes. `givenAt` tells a picture from one given before it under the same
+ * path, so the later one gets a copy of its own.
  */
 export class PointPictures {
   private readonly kept = new Map<string, Kept>()
+  private readonly newest = new Map<string, string>()
   private isTidy = false
   private fetches = 0
 
   constructor(private readonly io: PictureIo) {}
 
   /** What the look has of the picture at `path` on `machine`, null for this computer. */
-  shownOf(path: string, machine: string | null): PictureShown {
-    return this.kept.get(keyOf(path, machine))?.shown ?? null
+  shownOf(path: string, machine: string | null, givenAt?: number): PictureShown {
+    return this.kept.get(keyOf(path, machine, givenAt))?.shown ?? null
+  }
+
+  /** The full path of the newest copy of the picture at `path` on `machine`, or null when the look has none. */
+  copyOf(path: string, machine: string | null): string | null {
+    return this.newest.get(keyOf(path, machine)) ?? null
   }
 
   /** Whether `copy` has something to do for the picture at `path` on `machine`. */
-  isDue(path: string, machine: string | null, now: number): boolean {
-    const kept = this.kept.get(keyOf(path, machine))
+  isDue(path: string, machine: string | null, now: number, givenAt?: number): boolean {
+    const kept = this.kept.get(keyOf(path, machine, givenAt))
 
     return kept === undefined || ('problem' in kept.shown && now - kept.at >= RETRY_MS)
   }
 
   /** Copies the picture at `path` on `machine`. `shownOf` then gives the copy, or why there is none. */
-  async copy(path: string, machine: string | null): Promise<void> {
-    const key = keyOf(path, machine)
+  async copy(path: string, machine: string | null, givenAt?: number): Promise<void> {
+    const key = keyOf(path, machine, givenAt)
     const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`
     const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine))
     this.kept.set(key, { shown, at: Date.now() })
+    if ('path' in shown) this.newest.set(keyOf(path, machine), joinPath(this.io.home(), shown.path))
   }
 
   private async copied(path: string, machine: string | null, drawn: string): Promise<Kept['shown']> {

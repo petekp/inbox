@@ -1,0 +1,24 @@
+use ShownResult, StatusResult from "./goal-model.contract"
+use Button, LocalFeedback from "./model.contract"
+use pictureNamed from "./point-parts.contract"
+use PictureHere from "./points-model.contract"
+
+fn onHost(r: StatusResult, picture: PictureHere, isSending: bool): ShownResult = ShownResult(from=r, isOnHost=true, key=r.hostKey, label=(isSending ? "Opening…" : r.hostLabel), isOut=(isSending or r.isHostOut), hasPicture=(r.picture != "" and picture.error == ""), src=picture.src, note=(isSending ? "" : r.note), isFailure=r.isFailure)
+fn onDevice(r: StatusResult, picture: PictureHere, label: string, isOut: bool, note: string): ShownResult = ShownResult(from=r, isOnHost=false, key=r.key, label=label, isOut=isOut, hasPicture=(r.picture != "" and picture.error == ""), src=picture.src, note=note, isFailure=(note != ""))
+fn saidOnDevice(r: StatusResult, picture: PictureHere, said: LocalFeedback[]): ShownResult = match first(said.filter(f => f.row == r.id and f.version == r.version)) { case some(f) => onDevice(r, picture, f.pending ? "Opening…" : f.failed ? r.label : "✓ Opened", f.pending, f.failed ? f.text : ""), case none => onDevice(r, picture, r.label, false, "") }
+
+// The button that opens what the met goal made, and its picture.
+members App
+  // A browser on the session's own computer can show what that computer opens. The iPhone app never can.
+  derive isOnHost = page.navigationType != "" and apiOrigin.local
+  derive resultPictureNames = matchingInbox and nav.tab == "status" ? inbox.statusResult.map(r => r.picture).filter(n => n != "") : []
+  derive drawnResults = inbox.statusResult.map(r => isOnHost and r.hostKey != "" ? onHost(r, pictureNamed(pointPictures, r.picture), isDrawnKeyOut and drawnKey == r.hostKey) : saidOnDevice(r, pictureNamed(pointPictures, r.picture), sessionFeedbacks)).filter(r => r.key != "")
+  action openResult
+    match first(drawnResults)
+      case some(r)
+        if not r.isOut and r.isOnHost
+          choose(r.key, false, r.from.id, r.label)
+        else if not r.isOut
+          startLocal(Button(key=r.key, label=r.label, emphasis="primary", primary=true, out=false, disabled=false, input=false, opensFile=r.from.opensFile, viewerFile=r.from.viewerFile, viewerName=r.from.viewerName, reason="", command="local", icon="", hotkey="", pendingText=r.from.pendingText), selectedSession, r.from.id, r.from.version)
+      case none
+        foldError = ""

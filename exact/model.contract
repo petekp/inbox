@@ -1,5 +1,6 @@
 use firstLineEnd, scrollFadeTop, scrollFadeBottom from "./motion.contract"
 use InboxPoints from "./points-model.contract"
+use SinceSentence, StatusNote, StatusResult, StatusSegment, StatusStop from "./goal-model.contract"
 
 shape Button
   key: string
@@ -105,30 +106,6 @@ shape StatusAction
   text: string
   emphasis: string
   disabled: bool
-
-shape StatusNote
-  kind: string
-  text: string
-
-shape StatusSegment
-  id: string
-  state: string
-  color: string
-
-shape StatusStop
-  key: string
-  label: string
-  sentLabel: string
-  isSent: bool
-  disabled: bool
-  note: string
-  isFailure: bool
-
-shape SinceSentence
-  id: string
-  mark: string
-  color: string
-  text: string
 
 shape DecidedChoice
   id: string
@@ -336,6 +313,7 @@ shape Inbox
   statusSegments: StatusSegment[]
   statusBarLabel: string
   statusNotes: StatusNote[]
+  statusResult: StatusResult[]
   statusSummary: string
   statusStop: StatusStop
   statusSince: StatusSince
@@ -451,7 +429,7 @@ fn sessionLabel(s: SessionEntry): string = (s.state == "active" or s.state == "w
 
 
 
-fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).concat([inbox.statusStop.key]).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or rowsIn(inbox).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.askGroups.concat(inbox.findingGroups).filter(g => g.id == row).map(g => g.actions.map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true) or inbox.statusDecided.choices.filter(c => c.id == row and (c.key == key or c.takeBackKey == key)).length > 0
+fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).concat([inbox.statusStop.key]).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.statusResult.filter(r => r.id == row and r.hostKey == key).length > 0 or rowsIn(inbox).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.askGroups.concat(inbox.findingGroups).filter(g => g.id == row).map(g => g.actions.map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true) or inbox.statusDecided.choices.filter(c => c.id == row and (c.key == key or c.takeBackKey == key)).length > 0
 
 fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[], query: string): SessionEntry[] = entries.filter(s => (s.state != "ended" or s.id == selected or drafts.includes(s.id)) and `${s.name} ${s.project} ${s.host}`.toLowerCase().includes(query.toLowerCase()))
 

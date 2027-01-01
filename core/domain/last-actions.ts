@@ -1,4 +1,5 @@
 import type { LastAction, Session, TurnEnd, Turns } from '../../types'
+import { GOAL_RESULT_ID } from './goal-result'
 import { messagePressOf, withEachPress } from './kept-presses'
 import { isPrRowId } from './presses'
 
@@ -12,8 +13,8 @@ export function isAwaitingReply(
 }
 
 /**
- * `lastActions` with `repliedAt` on each PR hand-off press that a turn started after it, as that turn ends at
- * `endedAt`. The turn ended whether or not it answered, so a press whose turn was interrupted or failed stops waiting
+ * `lastActions` with `repliedAt` on each PR hand-off press, and each press that asked for a stopped server, that a turn
+ * started after it, as that turn ends at `endedAt`. The turn ended whether or not it answered, so a press whose turn was interrupted or failed stops waiting
  * too. `repliedAt` never precedes the press. `how` is how the turn ended, when the host can tell.
  */
 export function repliedAtTurnEnd(
@@ -26,7 +27,7 @@ export function repliedAtTurnEnd(
 
   const answered = (press: LastAction): LastAction => {
     const isAnswered =
-      press.kind === 'handoff' &&
+      (press.kind === 'handoff' || press.action === 'start-result') &&
       press.repliedAt === undefined &&
       press.turnsStarted !== undefined &&
       press.turnsStarted < turns.turnsStarted &&
@@ -36,7 +37,10 @@ export function repliedAtTurnEnd(
   }
 
   return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => [id, isPrRowId(id) ? withEachPress(last, answered) : last]),
+    Object.entries(lastActions).map(([id, last]) => {
+      const canWait = isPrRowId(id) || id === GOAL_RESULT_ID
+      return [id, canWait ? withEachPress(last, answered) : last]
+    }),
   )
 }
 

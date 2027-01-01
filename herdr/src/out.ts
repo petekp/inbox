@@ -22,6 +22,7 @@ import type { Block, Button } from './blocks'
 import type { LastPress } from '../../core/remote/herdr-read'
 import type { ShownPress } from '../../core/view/shown-press'
 import { shownResultOf, type PressLine } from './press-line'
+import { withResultLine } from './result-block'
 import { joinedLine, overPublished } from './row-status'
 
 /** A press with no reread of the session file yet reads the file again then, in case a file watch was missed. */
@@ -396,6 +397,10 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
       return { ...b, buttons: withOutButtons(b.buttons ?? [], outs), feedback }
     }
     if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
+    if (b.kind === 'result') {
+      const [open] = withOutButtons(b.buttons, outs)
+      return withResultLine(open ? { ...b, buttons: [open] } : b, lineOf(b.id))
+    }
     if (b.kind === 'choice-reason') {
       const isReplyOut = byRow.get(b.id)?.action === 'type'
       const buttons = isReplyOut ? [] : withOutButtons(b.buttons, outs)

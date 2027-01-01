@@ -99,6 +99,31 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text and the head
   expect(typing[lineAt(typing, GOAL_FIELD.placeholder)]?.indexOf('What should')).toBe(textColumn)
 })
 
+test('Open stands under a met goal that made something, o presses it, and a goal that made nothing has none', () => {
+  const overview = metGoal().view
+  const result = { open: 'http://localhost:5173/?scene=paint', picture: null, at: NOW - 2 * MIN }
+  const screen = screenWith({
+    goal: {
+      text: 'Pilot ready to announce',
+      setAt: NOW - 60 * MIN,
+      metAt: NOW - MIN,
+      was: null,
+      isAwaitingMilestones: false,
+      source: 'inferred',
+      result,
+    },
+  })
+  const lines = text(screen, onPage, 60).split('\n')
+  const openAt = lines.findIndex(l => /\bOpen$/.test(l.trimEnd()))
+  expect(openAt).toBeGreaterThan(lineAt(lines, 'Pilot ready to announce'))
+  expect(keyed(screen, withCursorOn(onPage, 'goal-result'), 'o', NOW).press).toEqual({
+    action: 'open-result',
+    id: 'goal-result',
+  })
+  expect(overview.statusPage.goal?.result ?? null).toBeNull()
+  expect(text(metGoal(), onPage, 60)).not.toMatch(/\bOpen\s*$/m)
+})
+
 test('a set goal draws Edit and Remove at the right end of its heading row', () => {
   const screen = withGoal()
   expect(goalKeyPlan(screen.view.statusPage).map(k => k.label)).toEqual(['Edit', 'Remove'])

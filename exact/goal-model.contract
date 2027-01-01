@@ -1,0 +1,57 @@
+shape StatusSegment
+  id: string
+  state: string
+  color: string
+
+shape StatusNote
+  kind: string
+  text: string
+
+shape StatusStop
+  key: string
+  label: string
+  sentLabel: string
+  isSent: bool
+  disabled: bool
+  note: string
+  isFailure: bool
+
+shape SinceSentence
+  id: string
+  mark: string
+  color: string
+  text: string
+
+// What the met goal made. A press has its session's computer open it, with `hostKey`, or this device, with `key`. Either
+// is "" where that cannot open it. `picture` names the picture to load, and is "" when the button stands alone.
+shape StatusResult
+  id: string
+  version: string
+  picture: string
+  wide: number
+  tall: number
+  boxWide: number
+  boxTall: number
+  hostKey: string
+  hostLabel: string
+  isHostOut: bool
+  note: string
+  isFailure: bool
+  key: string
+  label: string
+  opensFile: bool
+  viewerFile: string
+  viewerName: string
+  pendingText: string
+
+// That result as this device draws it. `src` is "" until the picture is here.
+shape ShownResult
+  from: StatusResult
+  isOnHost: bool
+  key: string
+  label: string
+  isOut: bool
+  hasPicture: bool
+  src: string
+  note: string
+  isFailure: bool

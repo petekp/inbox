@@ -156,6 +156,11 @@ export const EXACT_WEB: LookTable = {
     'project-list': { kind: 'full' },
     'named-session': { kind: 'full' },
     'question-points': { kind: 'full' },
+    'goal-result': {
+      kind: 'different',
+      reason:
+        'Away from the session\'s computer, a page there opens as its picture, and the button reads "Open picture".',
+    },
     'agent-milestones': { kind: 'host' },
     'milestone-offer': { kind: 'host' },
     'suggested-goals': {

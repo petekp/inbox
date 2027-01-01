@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-01T04:23:18.848Z. 1405330 characters follow.
+// Built at 2027-01-01T05:28:22.067Z. 1420518 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -254,6 +254,9 @@ function pressText(p) {
       return "Undo";
     case "start-goal":
       return START_GOAL_LABEL;
+    case "open-result":
+    case "start-result":
+      return OPEN_RESULT_LABEL;
     default:
       return capitalized(p.action);
   }
@@ -262,6 +265,7 @@ function capitalized(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 var START_GOAL_LABEL = "Start this";
+var OPEN_RESULT_LABEL = "Open";
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
 
@@ -707,6 +711,11 @@ var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
+var RESULT_PICTURE_MAX_HEIGHT_PT = 80 * SPACE_UNIT;
+var RESULT_PICTURE_RADIUS_PT = 2.5 * SPACE_UNIT;
+var RESULT_BUTTON_INSET_PT = CONTROL_GAP_PT;
+var RESULT_BUTTON_RING_PT = SPACE_UNIT / 2;
+var RESULT_BOX_MIN_PT = { width: 54 * SPACE_UNIT, height: 11 * SPACE_UNIT };
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var WIDEST_AGES = ["now", "00m"];
 var MARK_PT = 6 * SPACE_UNIT;
@@ -1247,7 +1256,7 @@ function goalKeyPlan(page) {
     return isSuggesting ? undo : [...undo, setAGoal(page.isEmpty ? "primary" : "quiet")];
   }
   if (g.isMet)
-    return isSuggesting ? [REMOVE_GOAL] : [setAGoal("normal"), REMOVE_GOAL];
+    return isSuggesting ? [REMOVE_GOAL] : [setAGoal(g.result ? "quiet" : "normal"), REMOVE_GOAL];
   return [
     { press: { action: "type-goal", text: g.text }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" },
     page.canUndoStart ? UNDO_START : REMOVE_GOAL
@@ -1255,6 +1264,343 @@ function goalKeyPlan(page) {
 }
 var GOAL_FIELD = { placeholder: "What should be true when this is done?" };
 var goalSubmitLabel = (page) => page.goal === null || page.goal.isMet ? "Set" : "Save";
+
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("["))
+    return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4)
+    return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
+
+// ../core/domain/step-forms.ts
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== undefined || scheme.includes("."));
+}
+var APP_NAMES = new Map([["x-apple.systempreferences", "System Settings"]]);
+function linkName(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  const { protocol, host } = parsed;
+  if (/^https?:$/.test(protocol))
+    return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
+}
+function fileLinkPath(text) {
+  if (!/^file:\/\//i.test(text))
+    return null;
+  try {
+    const url = new URL(text);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+function linkTarget(link) {
+  const path = fileLinkPath(link);
+  if (path !== null)
+    return { kind: "open", path };
+  const isAppStep = isAppLink(link);
+  if (!isAppStep && !/^https?:\/\//i.test(link))
+    return null;
+  try {
+    const url = new URL(link);
+    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
+function commandStepForm(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
+  if (!isCommandHere)
+    return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
+  if (!isAppLink(help.command))
+    return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
+}
+
+// ../core/domain/open-targets.ts
+function baseName(path) {
+  return path.replace(/\/+$/, "").split("/").pop() ?? path;
+}
+function localPath(raw, root, home) {
+  if (raw.startsWith("~/"))
+    return home + raw.slice(1);
+  if (isAbsolutePathOn(root, raw))
+    return raw;
+  return joinPath(root, raw.replace(/^\.\//, ""));
+}
+var types = (names) => new Set(names.trim().split(/\s+/));
+var SHOWN_TYPES = types(`
+  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
+  properties lock diff patch tex bib srt vtt plist
+  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
+  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
+`);
+var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
+function typeOf(path) {
+  const name = baseName(path);
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? null : name.slice(dot + 1).toLowerCase();
+}
+var KINDS = ["file", "program", "own-app", "folder"];
+function openerOf({ path, kind }) {
+  if (kind !== "file")
+    return "finder";
+  const type = typeOf(path);
+  if (type !== null && SHOWN_TYPES.has(type))
+    return "app";
+  const isHiddenFile = baseName(path).startsWith(".");
+  return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? "editor" : "finder";
+}
+function openCommands(found) {
+  const inEditor = ["open", "-t", found.path];
+  const opener = openerOf(found);
+  if (opener === "app")
+    return { argv: ["open", found.path], fallback: inEditor };
+  return { argv: opener === "editor" ? inEditor : ["open", "-R", found.path], fallback: null };
+}
+var GONE_CODE = 3;
+var FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
+if [ ! -f "$real" ]; then kind=folder
+elif [ -x "$real" ]; then kind=program
+elif is_set_in_finder "$real"; then kind=own-app
+else kind=file
+fi
+printf '%s\\n%s\\nend' "$kind" "$real"
+`;
+var OPEN_TIMEOUT_MS = 1e4;
+var ANSWER_SECONDS = 2;
+var NO_CONNECTION_CODE = 7;
+var STOPPED_BEHIND_PROXY = new Set(["502", "503", "504"]);
+var ANSWER_ARGV = (url) => [
+  "curl",
+  ...["-q", "-s", "-k", "-g", "-I", "-o", "/dev/null", "-w", "%{http_code}", "--noproxy", "*"],
+  ...["--connect-timeout", `${ANSWER_SECONDS}`, "--max-time", `${ANSWER_SECONDS}`, url]
+];
+var isAnswered = (code, printed) => code !== NO_CONNECTION_CODE && !STOPPED_BEHIND_PROXY.has(printed.trim());
+var look = (run, path) => run(["sh", "-c", FIND, "sh", path], { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
+async function openTarget(run, target, root, home) {
+  const start = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
+  const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
+  if (/^https?:\/\//.test(target) || isAppLink(target)) {
+    const r = await start(["open", target]);
+    return r.code === 0 ? null : failure(r);
+  }
+  const path = localPath(target, root || "/", home);
+  const looked = await look(run, path);
+  if (looked.code === GONE_CODE)
+    return "it no longer exists";
+  const found = looked.code === 0 ? readFound(looked.stdout) : null;
+  if (!found)
+    return looked.stderr.trim() || "the inbox could not check it";
+  const { argv, fallback } = openCommands(found);
+  const r = await start(argv);
+  const retry = r.code !== 0 && fallback ? await start(fallback) : r;
+  return retry.code === 0 ? null : failure(retry);
+}
+function readFound(printed) {
+  const [, name, path = ""] = /^(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? [];
+  const kind = KINDS.find((k) => k === name);
+  return kind ? { path, kind } : null;
+}
+
+// ../core/domain/field-limits.ts
+var RECORD_LIMITS = {
+  ask: 200,
+  context: 200,
+  options: 60,
+  option_notes: 120,
+  why: 120,
+  steps: 4000,
+  title: 120,
+  detail: 240,
+  path: 300
+};
+var MIN_POINTS = 2;
+var MAX_POINTS = 12;
+var POINT_LIMITS = { name: 60, text: 600 };
+var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
+var MILESTONES_LIMITS = { goal: 120, name: 60 };
+
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+var PICTURE_MAX_SIDE = 8000;
+var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
+var isPicture = (preview) => PICTURE_PATH.test(preview);
+var NO_POINT_PICTURES = new Map;
+var asciiAt = (bytes, start, length) => Array.from(bytes.subarray(start, start + length), (byte) => String.fromCharCode(byte)).join("");
+function numberAt(bytes, start, count, isLittle = false) {
+  const part = [...bytes.subarray(start, start + count)];
+  if (part.length < count)
+    return null;
+  return (isLittle ? part.toReversed() : part).reduce((sum, byte) => sum * 256 + byte, 0);
+}
+var plusOne = (n) => n === null ? null : n + 1;
+function webpSize(bytes) {
+  const chunk = asciiAt(bytes, 12, 4);
+  if (chunk === "VP8X")
+    return { width: plusOne(numberAt(bytes, 24, 3, true)), height: plusOne(numberAt(bytes, 27, 3, true)) };
+  if (chunk === "VP8L") {
+    const packed = numberAt(bytes, 21, 4, true);
+    if (packed === null)
+      return { width: null, height: null };
+    return { width: packed % 16384 + 1, height: Math.floor(packed / 16384) % 16384 + 1 };
+  }
+  const side = (start) => {
+    const n = numberAt(bytes, start, 2, true);
+    return n === null ? null : n % 16384;
+  };
+  return { width: side(26), height: side(28) };
+}
+var isFrameMarker = (marker) => marker >= 192 && marker <= 207 && ![196, 200, 204].includes(marker);
+function jpegSize(bytes) {
+  let at = 2;
+  while (at + 4 <= bytes.length && bytes[at] === 255) {
+    const marker = bytes[at + 1] ?? 0;
+    if (isFrameMarker(marker))
+      return { width: numberAt(bytes, at + 7, 2), height: numberAt(bytes, at + 5, 2) };
+    at += marker === 255 ? 1 : 2 + (numberAt(bytes, at + 2, 2) ?? 0);
+  }
+  return { width: null, height: null };
+}
+var SVG_ROOT_WITHIN = 64 * 1024;
+function pictureHead(bytes) {
+  if (asciiAt(bytes, 1, 3) === "PNG" && bytes[0] === 137)
+    return { kind: "png", width: numberAt(bytes, 16, 4), height: numberAt(bytes, 20, 4) };
+  if (asciiAt(bytes, 0, 4) === "GIF8")
+    return { kind: "gif", width: numberAt(bytes, 6, 2, true), height: numberAt(bytes, 8, 2, true) };
+  if (asciiAt(bytes, 0, 4) === "RIFF" && asciiAt(bytes, 8, 4) === "WEBP")
+    return { kind: "webp", ...webpSize(bytes) };
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
+    return { kind: "jpg", ...jpegSize(bytes) };
+  return isSvg(asciiAt(bytes, 0, Math.min(bytes.length, SVG_ROOT_WITHIN))) ? { kind: "svg", width: null, height: null } : null;
+}
+function svgSize(text) {
+  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text);
+  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text);
+  const [, width, height] = (sides ?? box ?? []).map(Number);
+  return width && height ? { width, height } : null;
+}
+var BEFORE_ROOT = [
+  ["<?", "?>"],
+  ["<!--", "-->"],
+  ["<!", ">"]
+];
+function isSvg(text) {
+  let at = text.indexOf("<");
+  while (at >= 0) {
+    const skipped = BEFORE_ROOT.find(([start]) => text.startsWith(start, at));
+    if (!skipped)
+      return /^<svg[\s>]/i.test(text.slice(at, at + 5));
+    const end = text.indexOf(skipped[1], at);
+    at = end < 0 ? -1 : text.indexOf("<", end);
+  }
+  return false;
+}
+
+// ../core/domain/goal-result.ts
+var GOAL_RESULT_ID = "goal-result";
+var OPEN_MAX_CHARS = 2000;
+var isPath = (text) => text.startsWith("/") || text.startsWith("~/");
+var openOf = (help) => {
+  if (help === null || help === "refused")
+    return null;
+  return help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
+};
+var isOneShortLine = (text) => text !== "" && text.length <= OPEN_MAX_CHARS && !/[\r\n]/.test(text);
+function resultTarget(given) {
+  const text = given.trim();
+  if (!isOneShortLine(text))
+    return null;
+  const target = isPath(text) ? text : openOf(linkTarget(text));
+  return target !== null && isOneShortLine(target) ? target : null;
+}
+var NO_PATHS = { paths: new Set, inFinder: new Set };
+function withoutWaitingResult(o) {
+  const { resultWaiting: _, ...rest } = o;
+  return rest;
+}
+var shownResult = (o) => o?.goal && o.goal.metAt !== null ? o.goal.result ?? null : null;
+function savedResult(saved) {
+  const r = saved;
+  const open = typeof r?.open === "string" ? resultTarget(r.open) : null;
+  if (open === null || typeof r?.at !== "number")
+    return null;
+  const p = r.picture;
+  const picture = typeof p?.path === "string" && typeof p.width === "number" && typeof p.height === "number" ? { path: p.path, width: p.width, height: p.height } : null;
+  return {
+    open,
+    picture,
+    at: r.at,
+    ...typeof r.firstGivenAt === "number" ? { firstGivenAt: r.firstGivenAt } : {},
+    ...r.isShownInFinder === true ? { isShownInFinder: true } : {}
+  };
+}
+function resultOpening({ open, picture }, there) {
+  const isReached = isPath(open) ? canOpenPreviews(there) : there === null || linkCopy(open, "") === null;
+  const name = isPath(open) ? baseName(open) : linkName(open);
+  const needsServer = /^https?:/i.test(open) && isLoopbackLink(open);
+  if (isReached)
+    return { is: "thing", effect: { kind: "open", target: open, name, ...needsServer ? { needsServer } : {} } };
+  return picture && { is: "picture", effect: { kind: "open", target: picture.path, name: "picture" } };
+}
+var NOTHING_ANSWERS = "nothing answers there";
 
 // ../core/domain/presses.ts
 function isPrRowId(id) {
@@ -1594,7 +1940,7 @@ function restoreGoal(o) {
   const subjectIds = new Set(o.subjects.map((s) => s.id));
   const serves = Object.fromEntries(Object.entries(r.serves).filter(([id]) => subjectIds.has(id)));
   return {
-    ...o,
+    ...withoutWaitingResult(o),
     goal: r.goal,
     milestones: r.milestones,
     serves,
@@ -1623,7 +1969,7 @@ function setTypedGoal(o, text, now) {
     isAwaitingMilestones: true,
     source: "typed"
   };
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} };
+  return { ...withoutWaitingResult(o), goal, goalRemoved: null, goalRefused: null, serves: {} };
 }
 
 // ../core/domain/status-next-goal.ts
@@ -1681,7 +2027,7 @@ function startSuggestion(o, { text, steps }, now) {
   const milestones = milestonesOf(o, steps, now).map((m, n) => n === 0 ? { ...m, status: "working" } : m);
   const { goal, goalRemoved, serves, askSubjects, prSubjects } = o;
   return withoutLinksTo({
-    ...withFinishedKept(withoutUndoneGoal(o, text)),
+    ...withFinishedKept(withoutWaitingResult(withoutUndoneGoal(o, text))),
     goal: {
       text,
       setAt: now,
@@ -1754,185 +2100,6 @@ function clipboardStep(help) {
   const text = unquoted(word);
   const shown = clipLabel(text.trim().replace(/\s+/g, " "), LABEL_CHARS);
   return { kind: "copy", text, name: `the text “${shown}”` };
-}
-
-// ../core/domain/private-host.ts
-function ipv4Of(host) {
-  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  return parts ? parts.slice(1).map(Number) : null;
-}
-function isPrivateIpv4([a = 0, b = 0]) {
-  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
-}
-function isPrivateIpv6(address) {
-  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
-}
-function isPrivateHost(host) {
-  const name = host.toLowerCase();
-  if (name.startsWith("["))
-    return isPrivateIpv6(name.slice(1, -1));
-  const ipv4 = ipv4Of(name);
-  if (ipv4)
-    return isPrivateIpv4(ipv4);
-  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
-}
-function isUsableLink(url) {
-  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
-  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
-}
-
-// ../core/domain/step-forms.ts
-var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
-var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
-function isAppLink(text) {
-  const [, scheme = "", slashes] = APP_LINK.exec(text) ?? [];
-  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
-  return isOtherScheme && (slashes !== undefined || scheme.includes("."));
-}
-var APP_NAMES = new Map([["x-apple.systempreferences", "System Settings"]]);
-function linkName(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  const { protocol, host } = parsed;
-  if (/^https?:$/.test(protocol))
-    return host;
-  const scheme = protocol.slice(0, -1);
-  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
-}
-function fileLinkPath(text) {
-  if (!/^file:\/\//i.test(text))
-    return null;
-  try {
-    const url = new URL(text);
-    const isThisComputer = url.host === "" || url.host === "localhost";
-    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
-  } catch {
-    return null;
-  }
-}
-function linkTarget(link) {
-  const path = fileLinkPath(link);
-  if (path !== null)
-    return { kind: "open", path };
-  const isAppStep = isAppLink(link);
-  if (!isAppStep && !/^https?:\/\//i.test(link))
-    return null;
-  try {
-    const url = new URL(link);
-    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
-  } catch {
-    return "refused";
-  }
-}
-var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
-var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
-var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
-function onComputer(step) {
-  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
-  return computer && rest ? { computer: computer.trim(), step: rest } : null;
-}
-function commandStepForm(help) {
-  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
-  if (!isCommandHere)
-    return help;
-  const elsewhere = onComputer(help.command);
-  if (elsewhere !== null)
-    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
-  if (!isAppLink(help.command))
-    return help;
-  try {
-    return { kind: "link", url: new URL(help.command).href, name: help.name };
-  } catch {
-    return help;
-  }
-}
-
-// ../core/domain/open-targets.ts
-function baseName(path) {
-  return path.replace(/\/+$/, "").split("/").pop() ?? path;
-}
-function localPath(raw, root, home) {
-  if (raw.startsWith("~/"))
-    return home + raw.slice(1);
-  if (isAbsolutePathOn(root, raw))
-    return raw;
-  return joinPath(root, raw.replace(/^\.\//, ""));
-}
-var types = (names) => new Set(names.trim().split(/\s+/));
-var SHOWN_TYPES = types(`
-  txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
-  properties lock diff patch tex bib srt vtt plist
-  ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
-  cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
-  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
-  mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
-`);
-var SCRIPT_TYPES = types("sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed");
-function typeOf(path) {
-  const name = baseName(path);
-  const dot = name.lastIndexOf(".");
-  return dot <= 0 ? null : name.slice(dot + 1).toLowerCase();
-}
-var KINDS = ["file", "program", "own-app", "folder"];
-function openCommands({ path, kind }) {
-  const inFinder = { argv: ["open", "-R", path], fallback: null };
-  const inEditor = ["open", "-t", path];
-  if (kind !== "file")
-    return inFinder;
-  const type = typeOf(path);
-  if (type !== null && SHOWN_TYPES.has(type))
-    return { argv: ["open", path], fallback: inEditor };
-  const isHiddenFile = baseName(path).startsWith(".");
-  return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? { argv: inEditor, fallback: null } : inFinder;
-}
-var GONE_CODE = 3;
-var FIND = `
-is_set_in_finder() {
-  [ -x /usr/bin/xattr ] || return 1
-  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
-  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
-  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
-  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
-  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
-}
-real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
-real=\${real%end}
-[ -e "$real" ] || exit ${GONE_CODE}
-if [ ! -f "$real" ]; then kind=folder
-elif [ -x "$real" ]; then kind=program
-elif is_set_in_finder "$real"; then kind=own-app
-else kind=file
-fi
-printf '%s\\n%s\\nend' "$kind" "$real"
-`;
-var OPEN_TIMEOUT_MS = 1e4;
-async function openTarget(run, target, root, home) {
-  const start = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
-  const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
-  if (/^https?:\/\//.test(target) || isAppLink(target)) {
-    const r = await start(["open", target]);
-    return r.code === 0 ? null : failure(r);
-  }
-  const path = localPath(target, root || "/", home);
-  const looked = await start(["sh", "-c", FIND, "sh", path]);
-  if (looked.code === GONE_CODE)
-    return "it no longer exists";
-  const found = looked.code === 0 ? readFound(looked.stdout) : null;
-  if (!found)
-    return looked.stderr.trim() || "the inbox could not check it";
-  const { argv, fallback } = openCommands(found);
-  const r = await start(argv);
-  const retry = r.code !== 0 && fallback ? await start(fallback) : r;
-  return retry.code === 0 ? null : failure(retry);
-}
-function readFound(printed) {
-  const [, name, path = ""] = /^(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? [];
-  const kind = KINDS.find((k) => k === name);
-  return kind ? { path, kind } : null;
 }
 
 // ../core/domain/ask-words.ts
@@ -2054,101 +2221,6 @@ for (const word of ["when", "how", "why", "who"])
 var QUALIFIERS = new Set([...STATES, "live", "all"].map(meaningOf));
 var ACTIONS_LEFT_OUT = new Set(["approve", "send"].map(meaningOf));
 var PLACING = new Set(["host", "store", "put", "place", "locate", "region", "location"].map(meaningOf));
-
-// ../core/domain/field-limits.ts
-var RECORD_LIMITS = {
-  ask: 200,
-  context: 200,
-  options: 60,
-  option_notes: 120,
-  why: 120,
-  steps: 4000,
-  title: 120,
-  detail: 240,
-  path: 300
-};
-var MIN_POINTS = 2;
-var MAX_POINTS = 12;
-var POINT_LIMITS = { name: 60, text: 600 };
-var CLOSE_LIMITS = { answer: 80, reason: 80 };
-var MAX_OPTIONS = 8;
-var MILESTONES_LIMITS = { goal: 120, name: 60 };
-
-// ../core/domain/point-pictures.ts
-var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
-var PICTURE_MAX_SIDE = 8000;
-var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
-var isPicture = (preview) => PICTURE_PATH.test(preview);
-var NO_POINT_PICTURES = new Map;
-var asciiAt = (bytes, start, length) => Array.from(bytes.subarray(start, start + length), (byte) => String.fromCharCode(byte)).join("");
-function numberAt(bytes, start, count, isLittle = false) {
-  const part = [...bytes.subarray(start, start + count)];
-  if (part.length < count)
-    return null;
-  return (isLittle ? part.toReversed() : part).reduce((sum, byte) => sum * 256 + byte, 0);
-}
-var plusOne = (n) => n === null ? null : n + 1;
-function webpSize(bytes) {
-  const chunk = asciiAt(bytes, 12, 4);
-  if (chunk === "VP8X")
-    return { width: plusOne(numberAt(bytes, 24, 3, true)), height: plusOne(numberAt(bytes, 27, 3, true)) };
-  if (chunk === "VP8L") {
-    const packed = numberAt(bytes, 21, 4, true);
-    if (packed === null)
-      return { width: null, height: null };
-    return { width: packed % 16384 + 1, height: Math.floor(packed / 16384) % 16384 + 1 };
-  }
-  const side = (start) => {
-    const n = numberAt(bytes, start, 2, true);
-    return n === null ? null : n % 16384;
-  };
-  return { width: side(26), height: side(28) };
-}
-var isFrameMarker = (marker) => marker >= 192 && marker <= 207 && ![196, 200, 204].includes(marker);
-function jpegSize(bytes) {
-  let at = 2;
-  while (at + 4 <= bytes.length && bytes[at] === 255) {
-    const marker = bytes[at + 1] ?? 0;
-    if (isFrameMarker(marker))
-      return { width: numberAt(bytes, at + 7, 2), height: numberAt(bytes, at + 5, 2) };
-    at += marker === 255 ? 1 : 2 + (numberAt(bytes, at + 2, 2) ?? 0);
-  }
-  return { width: null, height: null };
-}
-var SVG_ROOT_WITHIN = 64 * 1024;
-function pictureHead(bytes) {
-  if (asciiAt(bytes, 1, 3) === "PNG" && bytes[0] === 137)
-    return { kind: "png", width: numberAt(bytes, 16, 4), height: numberAt(bytes, 20, 4) };
-  if (asciiAt(bytes, 0, 4) === "GIF8")
-    return { kind: "gif", width: numberAt(bytes, 6, 2, true), height: numberAt(bytes, 8, 2, true) };
-  if (asciiAt(bytes, 0, 4) === "RIFF" && asciiAt(bytes, 8, 4) === "WEBP")
-    return { kind: "webp", ...webpSize(bytes) };
-  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
-    return { kind: "jpg", ...jpegSize(bytes) };
-  return isSvg(asciiAt(bytes, 0, Math.min(bytes.length, SVG_ROOT_WITHIN))) ? { kind: "svg", width: null, height: null } : null;
-}
-function svgSize(text) {
-  const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text);
-  const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text);
-  const [, width, height] = (sides ?? box ?? []).map(Number);
-  return width && height ? { width, height } : null;
-}
-var BEFORE_ROOT = [
-  ["<?", "?>"],
-  ["<!--", "-->"],
-  ["<!", ">"]
-];
-function isSvg(text) {
-  let at = text.indexOf("<");
-  while (at >= 0) {
-    const skipped = BEFORE_ROOT.find(([start]) => text.startsWith(start, at));
-    if (!skipped)
-      return /^<svg[\s>]/i.test(text.slice(at, at + 5));
-    const end = text.indexOf(skipped[1], at);
-    at = end < 0 ? -1 : text.indexOf("<", end);
-  }
-  return false;
-}
 
 // ../core/domain/ask-match.ts
 var folded = (text) => text.normalize("NFKC").trim().toLowerCase();
@@ -3195,7 +3267,7 @@ var MILESTONES_SCHEMA = {
         },
         required: ["name"]
       },
-      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan. Required unless you give only open or picture.`
     },
     remove: {
       type: "array",
@@ -3205,9 +3277,16 @@ var MILESTONES_SCHEMA = {
     user_asked: {
       type: "boolean",
       description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    },
+    open: {
+      type: "string",
+      description: "What the user opens to try what the work made: the full address, such as http://localhost:5173/?scene=paint, or an absolute path. An app, a program or a folder is shown in Finder, not started. An empty string takes it away."
+    },
+    picture: {
+      type: "string",
+      description: `An absolute path to a screenshot of it, with nothing private in it: a PNG, JPEG, WebP, GIF or SVG of at most ${PICTURE_MAX_BYTES / 1024 / 1024} MB.`
     }
-  },
-  required: ["milestones"]
+  }
 };
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
@@ -3309,6 +3388,7 @@ ${isQuestionBack(words) ? "My question about it" : "What to do instead"}: ${word
 `),
   startedGoalChanged: (from, to) => `I changed the goal "${from}" to "${to}". Work toward the new goal from here.`,
   goalTakenOff: (text) => `I took the goal "${text}" off again, so stop work on it. Tell me in one line what you already changed for it.`,
+  startResult: (open) => `I pressed Open on what you made for the goal, and nothing answers at ${open}. Start its server again, then open that page in my browser once it is up. If its address changed, also give the new one to the inbox's set_milestones tool in open.`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join(`
 `)}`,
@@ -3574,6 +3654,8 @@ function fieldsOf(s, id, rows) {
     const o = l.overview;
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
+  if (id === GOAL_RESULT_ID)
+    return [shownResult(l.overview)];
   if (isChoiceId(id))
     return [choiceOf(l.overview, id)];
   const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
@@ -3620,6 +3702,7 @@ var OPENS_OR_UNDOES = new Set([
   "previews",
   "thread-open",
   "log",
+  "open-result",
   "undo",
   "discard"
 ]);
@@ -3634,7 +3717,7 @@ function isAskedAbout(last) {
   const press = pressesOf(last).find(isMessagePress);
   return press !== undefined && ASKS_ABOUT_ROW.has(press.action);
 }
-function isAnswered(last, entry) {
+function isAnswered2(last, entry) {
   const press = pressesOf(last).find(isMessagePress);
   if (press === undefined || !hasResponded(last, entry))
     return false;
@@ -3860,6 +3943,16 @@ function goalStartPressed(ledger, p, record, now, last, hold, takeBack) {
   };
 }
 
+// ../core/view/goal-result-press.ts
+function resultPressEffect(o, p) {
+  const result = shownResult(o);
+  if (result === null)
+    return null;
+  if (p.action === "open-result")
+    return resultOpening(result, null)?.effect ?? null;
+  return p.action === "start-result" ? { kind: "send", text: messages.startResult(result.open), by: null } : null;
+}
+
 // ../core/view/pressed.ts
 function offersUndo(c) {
   return c.how === "done" || c.how === "dismissed";
@@ -4028,6 +4121,18 @@ function pressed(ledger, last, p, ctx) {
     const hold = (start, message) => held(start, message, null, ctx);
     return isGoalStartPress(p) ? goalStartPressed(ledger, p, record, ctx.now, last, hold, lastBeforeHeld) : goalPressed(ledger, p, record, ctx.now, last);
   }
+  const pressedAs = { action: actionId(p), text: pressText(p) };
+  const locally = (effects) => ({
+    ledger,
+    last: localLast(last, pressedAs, pendingResult(effects, ctx.now, ctx.localPressId)),
+    effects
+  });
+  if (p.id === GOAL_RESULT_ID) {
+    const effect = resultPressEffect(ledger.overview, p);
+    if (effect === null)
+      return stale;
+    return effect.kind === "send" ? { ledger, last: record("talk"), effects: [effect] } : locally([effect]);
+  }
   if (p.action === "undo") {
     const isOpenFinding = ledger.findings.some((f) => f.id === p.id);
     if (last && isHeldSend(last)) {
@@ -4062,9 +4167,7 @@ function pressed(ledger, last, p, ctx) {
     const replyId = last?.explanation?.replyId;
     if (!replyId)
       return stale;
-    const effects = [{ kind: "scroll", requestId: replyId, name: "the explanation" }];
-    const pressedAs = { action: actionId(p), text: pressText(p) };
-    return { ledger, last: localLast(last, pressedAs, pendingResult(effects, ctx.now, ctx.localPressId)), effects };
+    return locally([{ kind: "scroll", requestId: replyId, name: "the explanation" }]);
   }
   const handOff = (text, by = null) => ({
     ledger,
@@ -4647,7 +4750,8 @@ var WORKING_LABELS = {
   "pr-merge-order": "Merging…",
   "pr-merge-first": "Merging…",
   "thread-address": "Addressing…",
-  "check-fix": "Fixing…"
+  "check-fix": "Fixing…",
+  "start-result": "Starting…"
 };
 var workingLabel = (action, text) => action === "pr-fix-all" && text.startsWith("Address") ? "Addressing…" : WORKING_LABELS[action];
 var DONE_LABELS = {
@@ -4707,7 +4811,7 @@ function isWithAgent(row, lastActions) {
   if (row.type === "pr")
     return isMessageUnderWay(row.feedback);
   const last = lastActions[row.id];
-  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered(last, row.item));
+  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered2(last, row.item));
 }
 function shownOf(statuses) {
   const [newest] = statuses;
@@ -4752,7 +4856,7 @@ function pressStatus(id, last, turns, now, reportedAt) {
   }
   if (delivery?.state === "failed")
     return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
-  const isAwaiting = isAwaitingReply(last, turns);
+  const isAwaiting = last.repliedAt === undefined && isAwaitingReply(last, turns);
   const isUnreported = last.action === "compare" && !(reportedAt !== undefined && reportedAt >= last.at);
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS;
   const working = workingLabel(last.action, last.text);
@@ -6152,6 +6256,7 @@ function goalPage(o, items, isTurnRunning) {
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
       milestonesLine: null,
       bar: null,
+      result: null,
       milestones
     },
     canRestoreGoal: false
@@ -7516,6 +7621,7 @@ function goalOf(saved) {
   const agentSetAt = time(g?.agentSetAt);
   const releasedSetAt = time(g?.releasedSetAt);
   const editedFrom = nonEmpty(g?.editedFrom);
+  const result = savedResult(g?.result);
   const isAgentGoal = g?.source === "agent" && agentSetAt !== null;
   return {
     text,
@@ -7527,7 +7633,8 @@ function goalOf(saved) {
     ...agentSetAt === null ? {} : { agentSetAt },
     ...agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true } : {},
     ...agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {},
-    ...editedFrom === null ? {} : { editedFrom }
+    ...editedFrom === null ? {} : { editedFrom },
+    ...result === null ? {} : { result }
   };
 }
 function milestoneOf(saved) {
@@ -7633,6 +7740,7 @@ function goalFields(o, subjects) {
   const goalStarted = goalStartedOf(o.goalStarted);
   const undoneGoals = undoneGoalsOf(o.undoneGoals).slice(-REMOVED_KEPT);
   const goalRemoved = goalRemovedOf(o.goalRemoved);
+  const resultWaiting = savedResult(o.resultWaiting);
   const isRemovedUnnoted = goal === null && goalRemoved !== null;
   const removedFor = typeof o.goalRemovedFor === "string" ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null;
   return {
@@ -7648,7 +7756,8 @@ function goalFields(o, subjects) {
     ...removedFor === null ? {} : { goalRemovedFor: removedFor },
     ...suggestions.length === 0 ? {} : { suggestions },
     ...goalStarted === undefined ? {} : { goalStarted },
-    ...undoneGoals.length === 0 ? {} : { undoneGoals }
+    ...undoneGoals.length === 0 ? {} : { undoneGoals },
+    ...goal !== null || resultWaiting === null ? {} : { resultWaiting }
   };
 }
 
@@ -7802,6 +7911,7 @@ function upgradeStatus(saved) {
     missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children, ...goal.milestones].map((w) => w.id))),
     look: lookOf(o.look),
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
+    ...typeof o.lastReplyCallReadAt === "number" ? { lastReplyCallReadAt: o.lastReplyCallReadAt } : {},
     changedAt: time2(o.changedAt),
     quietCalls: time2(o.quietCalls) ?? 0,
     ...goal,
@@ -11148,6 +11258,80 @@ function teamParts(team) {
   return { headingsAt, needsYou, notIn, other };
 }
 
+// ../core/view/goal-result-view.ts
+var OPEN_WORDS = { open: "Open", opening: "Opening…", opened: "✓ Opened" };
+var OPEN_PICTURE_WORDS = { ...OPEN_WORDS, open: "Open picture" };
+var FINDER_WORDS = { open: "Show in Finder", opening: "Showing…", opened: "✓ Shown in Finder" };
+var STARTING_RESULT = "Starting…";
+var APP_NAME_CHARS = 16;
+function wordsFor({ open, isShownInFinder }, is) {
+  if (is === "picture")
+    return OPEN_PICTURE_WORDS;
+  if (isShownInFinder)
+    return FINDER_WORDS;
+  return isAppLink(open) ? { ...OPEN_WORDS, open: `Open ${clipLabel(linkName(open), APP_NAME_CHARS)}` } : OPEN_WORDS;
+}
+var isSilent = (f) => f?.is === "local" && f.result.parts.some((p) => p.error === NOTHING_ANSWERS);
+function pressedLabel(f, { open, opening, opened }) {
+  if (f === null || f.is === "done")
+    return `${open} again`;
+  if (f.is === "working" || f.is === "sending" || f.is === "queued" || isSilent(f))
+    return STARTING_RESULT;
+  if (f.is !== "local" || f.result.state === "failed")
+    return null;
+  return f.result.state === "pending" ? opening : opened;
+}
+function resultKey2(words, f) {
+  const isOut = f != null && (isPressOut(f) || isSilent(f)) && f.is !== "unconfirmed";
+  const isNoted = f != null && !isSilent(f) && (isFailure(f) || f.is === "unconfirmed");
+  return {
+    key: {
+      press: { action: "open-result" },
+      label: (f === undefined ? null : pressedLabel(f, words)) ?? words.open,
+      outLabel: words.opening,
+      hotkey: "o",
+      kind: "local",
+      emphasis: "primary",
+      ...isOut ? { isOut: true } : {}
+    },
+    note: isNoted ? { text: feedbackText(f, "codex"), tone: isFailure(f) ? "error" : "muted" } : null
+  };
+}
+function isPressOf(last, result, f) {
+  const pressedAt = Math.max(...pressesOf(last).map((p) => p.at));
+  return pressedAt >= result.at || f !== null && f.is !== "local" && isPressOut(f);
+}
+function goalResultView(o, last, turns, now, there) {
+  const result = shownResult(o);
+  const opening = result && resultOpening(result, there);
+  if (result === null || opening === null)
+    return null;
+  const f = last && feedbackOf(GOAL_RESULT_ID, last, undefined, turns, now);
+  const words = wordsFor(result, opening.is);
+  const pressed = last && f !== undefined && isPressOf(last, result, f) ? f : undefined;
+  return {
+    id: GOAL_RESULT_ID,
+    givenAt: result.at,
+    opens: opening.is,
+    words,
+    picture: result.picture,
+    effects: [opening.effect],
+    ...resultKey2(words, pressed)
+  };
+}
+function resultPictureFit({ width, height }, room) {
+  const scale = Math.min(1, room / width, RESULT_PICTURE_MAX_HEIGHT_PT / height);
+  const drawnWidth = Math.round(width * scale);
+  const picture = { width: drawnWidth, height: drawnWidth * height / width };
+  return {
+    box: {
+      width: Math.min(room, Math.max(picture.width, RESULT_BOX_MIN_PT.width)),
+      height: Math.max(picture.height, RESULT_BOX_MIN_PT.height)
+    },
+    picture
+  };
+}
+
 // ../core/view/pr-ended.ts
 function endedLinkedPrs(s) {
   return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
@@ -11408,7 +11592,9 @@ var STORED_KEYS = new Set([
   "sendingAnswers",
   "item",
   "finding",
-  "option"
+  "option",
+  "effects",
+  "picture"
 ]);
 function sessionView(...session) {
   return drawableView(undrawableView(...session));
@@ -11454,7 +11640,15 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
   const steps = stepsPage(s, now, linkTargets, sync, null, holds);
   const choiceIds = steps.note?.decided.map((d) => d.id) ?? [];
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];
+  const page = statusPage(s, now, sync.turn, linkTargets);
+  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine);
+  const rowIds = [
+    ...allRows(inbox).map((r) => r.id),
+    GOAL_KEYS_ID,
+    ...result ? [GOAL_RESULT_ID] : [],
+    ...choiceIds,
+    "session"
+  ];
   const undrawable = {
     ...sendingReplies.length > 0 && { sendingReplies },
     ...sendingAnswers.length > 0 && { sendingAnswers },
@@ -11462,7 +11656,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, linkTargets),
+    statusPage: { ...page, goal: page.goal && { ...page.goal, result } },
     steps,
     sync,
     drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr))
@@ -13204,6 +13398,43 @@ function namedPart(view, id, sent) {
 var shownResultOf = (f) => f?.ran ? { is: "local", result: f.ran } : f?.source ?? null;
 var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
 
+// src/result-block.ts
+function resultBlock(result) {
+  const { id, givenAt, opens, words, picture, key, effects, note } = result;
+  const press = { is: "press", press: { action: "open-result", id }, effects, kind: "local" };
+  return {
+    kind: "result",
+    id,
+    givenAt,
+    opens,
+    words,
+    picture: picture && { ...picture, copy: null },
+    buttons: [
+      {
+        ...button(`${id} open`, key.label, key.emphasis, press),
+        ...key.outLabel === undefined ? {} : { outLabel: key.outLabel },
+        isOut: key.isOut === true
+      }
+    ],
+    note
+  };
+}
+function withResultLine(b, line) {
+  const [open] = b.buttons;
+  const ran = line?.ran;
+  if (ran !== undefined) {
+    const { label } = resultKey2(b.words, { is: "local", result: ran }).key;
+    return { ...b, buttons: [{ ...open, label }], note: null };
+  }
+  const source = line?.source ?? null;
+  if (line === null || source === null)
+    return b;
+  if (isDoneResult(source))
+    return { ...b, buttons: [{ ...open, label: resultKey2(b.words, source).key.label }], note: null };
+  const isOver = isFailure(source) || source.is === "unconfirmed";
+  return isOver ? { ...b, note: { text: line.text, tone: line.tone } } : b;
+}
+
 // src/row-status.ts
 function rowStatus(f, words) {
   const lineOf = (part) => {
@@ -13430,6 +13661,10 @@ function drawOuts(blocks, outs, lines) {
     }
     if (b.kind === "status" || b.kind === "heading")
       return { ...b, buttons: withOutButtons(b.buttons, outs) };
+    if (b.kind === "result") {
+      const [open] = withOutButtons(b.buttons, outs);
+      return withResultLine(open ? { ...b, buttons: [open] } : b, lineOf(b.id));
+    }
     if (b.kind === "since")
       return {
         ...b,
@@ -13750,6 +13985,14 @@ function withUnshownPrPresses(steps, view, pressesOut) {
     };
   });
 }
+function withUnshownOpen(page, view, pressesOut) {
+  const { goal } = page;
+  const result = goal?.result;
+  if (!result || unshownPressOut(pressesOut, view, result.id, result.key.press.action) === null)
+    return page;
+  const key = { ...result.key, label: result.key.outLabel ?? result.key.label, isOut: true };
+  return { ...page, goal: { ...goal, result: { ...result, key, note: null } } };
+}
 var withPrsKnown = (steps) => ({
   ...steps,
   steps: steps.steps.map((s) => ({ ...s, prs: s.prs ?? [] })),
@@ -13765,6 +14008,7 @@ function withUnshownReplies(view, pressesOut) {
   const steps = view.steps && withUnshownPrPresses(withPrsKnown(view.steps), view, pressesOut);
   return {
     ...view,
+    statusPage: withUnshownOpen(view.statusPage, view, pressesOut),
     needsYou: {
       ...view.needsYou,
       questions: view.needsYou.questions.map(sending),
@@ -13974,7 +14218,8 @@ var REMOTE_ACTIONS = [
   "remove-goal",
   "restore-goal",
   "start-goal",
-  "resume"
+  "resume",
+  "open-result"
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
 var REPLY_TO_CHOICE = "reply-to-choice";
@@ -14231,7 +14476,8 @@ var ROW_PLAIN_ACTIONS = new Set([
   "previews",
   "remove-goal",
   "restore-goal",
-  "resume"
+  "resume",
+  "open-result"
 ]);
 var PR_TAB_ACTIONS = new Set(["pr-rank-again", "pr-refresh", "pr-clear-finished"]);
 var PR_THREAD_ACTIONS = new Set(["thread-address", "thread-draft", "thread-discuss", "thread-open"]);
@@ -14490,6 +14736,7 @@ function isRunHere(effects, projectFolder, machine = null, appHome = null) {
   return effects.length > 0 && effects.every((e) => e.kind === "copy" || e.kind === "open" && isReachedHere(e.target) || e.kind === "copy-file" && isReachedHere(e.path));
 }
 var isOnlyThere = (target) => !/^https?:\/\//i.test(target) || isLoopbackLink(target);
+var ANSWER_TIMEOUT_MS = 5000;
 async function runEffect(e, io) {
   const copy = (text) => {
     io.copy(text);
@@ -14500,7 +14747,13 @@ async function runEffect(e, io) {
   if (e.kind === "copy-file")
     return copyFileText(io.runThere, e.path, io.projectFolder, copy);
   const isElsewhere = io.machine !== null && isOnlyThere(e.target);
-  return isElsewhere ? `it is on ${io.machine}` : openTarget(io.run, e.target, io.projectFolder ?? "/", io.home);
+  if (isElsewhere) {
+    const copied = io.copiedHere(e.target);
+    return copied === null ? `it is on ${io.machine}` : openTarget(io.run, copied, "/", io.home);
+  }
+  const answer = e.needsServer === true ? await io.run(ANSWER_ARGV(e.target), { cwd: "/", timeoutMs: ANSWER_TIMEOUT_MS }) : null;
+  const isSilent = answer !== null && !isAnswered(answer.code, answer.stdout);
+  return isSilent ? NOTHING_ANSWERS : openTarget(io.run, e.target, io.projectFolder ?? "/", io.home);
 }
 async function runHere(effects, pending, io) {
   const parts = pending.parts.map((p) => ({ ...p }));
@@ -15328,7 +15581,9 @@ function prParts(text, prs) {
 }
 
 // ../core/view/steps-keys.ts
+var CONTINUE_KEYS_ID = "continue";
 var looseAskKeys = ({ id, mark, tone, name, ask }) => statusKeyPlan({ kind: "ask", id, depth: 0, mark, tone, text: name, ask, branch: null });
+var ABOVE_NOTE = new Set([GOAL_KEYS_ID, GOAL_RESULT_ID, CONTINUE_KEYS_ID]);
 
 // ../core/view/status-gaps.ts
 function isOneLineStatusRow(r) {
@@ -15791,7 +16046,8 @@ function doesOf(k) {
     return { is: "type", rowId: p.id, text: "", hint: CHOICE_FIELD.placeholder };
   if (p.action === "undo")
     return { is: "press", press: { action: "undo", id: p.id }, effects: [], kind: k.kind };
-  if (isPrLinePress(p))
+  const isDrawnElsewhere = isPrLinePress(p) || p.action === "open-result";
+  if (isDrawnElsewhere)
     return { is: "nothing" };
   if (p.action === "start-goal")
     return { is: "press", press: { ...p, id: GOAL_KEYS_ID }, effects: [], kind: k.kind };
@@ -16133,12 +16389,14 @@ function stepsBlocks(view, ui) {
   const suggested = suggestedBlocks(view.statusPage, ui);
   const isSuggesting = suggested.length > 0;
   const goalBlocks = goalHeadBlocks(view.statusPage, page.goal?.bar ?? null, isSuggesting ? null : ui.goalField, (g) => goalNotes(g).filter((n) => n.kind === "was"));
+  const result = view.statusPage.goal?.result ?? null;
   const isGoalShown = !isSuggesting || view.statusPage.goal !== null;
   const steps = page.steps.flatMap((s) => stepBlocks(s, ui));
   const done = page.done === null ? [] : foldBlocks(page.done, ui);
   return [
     ...suggested,
     ...isGoalShown ? goalBlocks : [],
+    ...result === null || ui.goalField !== null ? [] : [resultBlock(result)],
     ...summaryBlocks(page, ui),
     ...page.note === null && steps.length + done.length > 0 ? [{ kind: "gap", id: "gap steps" }] : [],
     ...steps,
@@ -18180,7 +18438,10 @@ function screenAt(look, read, ui, sessionView, now) {
   };
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) });
   const shownUi = look.isCursorElsewhere ? { ...lookUi, selected: null } : lookUi;
-  return screenOf(look.followed, read, shownUi, presses);
+  const screen = screenOf(look.followed, read, shownUi, presses);
+  if (screen.is !== "inbox" || look.results === undefined)
+    return screen;
+  return { ...screen, blocks: look.results.drawnIn(screen.blocks, look.page.machine) };
 }
 function fittedScreen(look, ui, view, now, zoom) {
   const fit = paneFit(look, zoom);
@@ -19105,7 +19366,7 @@ var endsAt = (s) => (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + EN
 var wordsOf2 = (b) => b.kind === "note" && b.bar === undefined || b.kind === "rule" ? b.text : b.kind === "line" ? `${b.text ?? ""}
 ${b.under ?? ""}` : b.kind === "banner" ? b.cause ?? `${b.banner.lead}
 ${b.banner.body ?? ""}` : b.kind === "empty" ? `${b.empty.title}
-${b.empty.hint ?? ""}` : null;
+${b.empty.hint ?? ""}` : b.kind === "result" ? `${b.picture?.path ?? ""} ${b.givenAt}` : null;
 function partsOf2(was, b) {
   if (was.kind !== b.kind)
     return null;
@@ -26685,8 +26946,8 @@ var sizeReportsOf = (host, memory, zoom) => (key, isWidthDrawn, blockId) => {
 };
 
 // src/paint-blocks.ts
-import { div as div40 } from "gpui-kit";
-import { h_flex as h_flex22, v_flex as v_flex19 } from "gpui-base";
+import { div as div41 } from "gpui-kit";
+import { h_flex as h_flex23, v_flex as v_flex20 } from "gpui-base";
 
 // src/paint-empty.ts
 import { div as div21 } from "gpui-kit";
@@ -27774,43 +28035,68 @@ function underEls2(r, from, m, p, x, above) {
   ];
 }
 
-// src/paint-since.ts
-import { div as div39 } from "gpui-kit";
+// src/paint-result.ts
+import { div as div39, image as image2 } from "gpui-kit";
 import { h_flex as h_flex21, v_flex as v_flex18 } from "gpui-base";
-var choiceTextEl = ({ text, why }, t) => why === null ? div39().min_w(0).whitespace_normal().child(text) : h_flex21().min_w(0).flex_wrap().whitespace_normal().children([...wordEls(text, t.foreground), ...wordEls(why, t.muted)]);
+var OUTLINE_PT = 1;
+var cornerButtonEl = ({ buttons: [open] }, p, isInert) => div39().absolute().right(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).bottom(RESULT_BUTTON_INSET_PT - RESULT_BUTTON_RING_PT).p(RESULT_BUTTON_RING_PT).rounded(BUTTON_H / 2 + RESULT_BUTTON_RING_PT).shadow_md().bg(p.t.background).child(buttonEl(open, p, isInert, false, p.t.background));
+function pictureEl(b, drawn, p, isInert) {
+  const { t } = p;
+  const [open] = b.buttons;
+  const { box, picture } = resultPictureFit(drawn, p.rowTextRoom - 2 * OUTLINE_PT);
+  const canPress = !isInert && !open.isOut;
+  const fillsBox = picture.width >= box.width && picture.height >= box.height;
+  const art = div39().id(`result art ${drawn.path} ${b.givenAt}`).w(picture.width).h(picture.height).opacity(drawn.copy === null ? 0 : 1).transition("opacity", ENTER_FADE_MS).children(drawn.copy === null ? [] : [
+    image2(drawn.copy).size_full().rounded(fillsBox ? RESULT_PICTURE_RADIUS_PT - OUTLINE_PT : 0)
+  ]);
+  return div39().id(`result ${b.id}`).relative().flex_none().w(box.width + 2 * OUTLINE_PT).h(box.height + 2 * OUTLINE_PT).overflow_hidden().rounded(RESULT_PICTURE_RADIUS_PT).border_1().border_color(t.input).bg(t.raised).accessibility_label(open.label).when(canPress, (e) => e.hover((s) => s.border_color(t.muted)).active((s) => s.border_color(t.foreground)).on_click((e, cx) => {
+    if (p.takesClick(e, null))
+      p.press(open, cx, e.modifiers.alt);
+  })).child(h_flex21().size_full().items_center().justify_center().child(art)).child(cornerButtonEl(b, p, isInert));
+}
+function resultEl2(b, p, isInert) {
+  const { note, picture } = b;
+  const shown = picture === null ? h_flex21().child(buttonEl(b.buttons[0], p, isInert)) : h_flex21().child(pictureEl(b, picture, p, isInert));
+  return nestedEl(v_flex18(), `indent ${b.id}`, 0, p, lineInsetOf(false)).pl(p.edge).child(shown).children(note === null ? [] : [lineEl(note.text, colorOf(p.t, note.tone), 0).pt(CONTROL_GAP)]);
+}
+
+// src/paint-since.ts
+import { div as div40 } from "gpui-kit";
+import { h_flex as h_flex22, v_flex as v_flex19 } from "gpui-base";
+var choiceTextEl = ({ text, why }, t) => why === null ? div40().min_w(0).whitespace_normal().child(text) : h_flex22().min_w(0).flex_wrap().whitespace_normal().children([...wordEls(text, t.foreground), ...wordEls(why, t.muted)]);
 function choiceEl(c, p, isInert) {
   const key = `${c.id} field`;
   const height = p.heights.get(key) ?? 0;
   const opening = { isOpen: height > 0, startsAt: boxOpensAt(p, key, height, enterDelayMs(height)) };
-  const field = c.field ? div39().w_full().pt(CONTROL_GAP).child(fieldEl(c.field, p, 0, isInert, opening, c.id)) : div39();
+  const field = c.field ? div40().w_full().pt(CONTROL_GAP).child(fieldEl(c.field, p, 0, isInert, opening, c.id)) : div40();
   const buttons = c.field === null ? c.buttons : [];
-  return v_flex18().child(choiceTextEl(c, p.t)).children(c.feedback ? [feedbackEl(c.id, c.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, 0)] : []);
+  return v_flex19().child(choiceTextEl(c, p.t)).children(c.feedback ? [feedbackEl(c.id, c.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, 0)] : []);
 }
-var sentenceEl = ({ mark, text }, t) => h_flex21().items_start().child(markEl(mark, t)).child(div39().flex_1().min_w(0).whitespace_normal().child(text));
+var sentenceEl = ({ mark, text }, t) => h_flex22().items_start().child(markEl(mark, t)).child(div40().flex_1().min_w(0).whitespace_normal().child(text));
 function sinceEl(b, p, isInert) {
   const { t } = p;
   const { partEl } = partsOf4("since", b.id, null, p);
   const { toggle } = b;
   const inset = lineInsetOf(!b.isAtText);
   const canPress = toggle !== null && !isInert;
-  const titleText = div39().min_w(0).whitespace_normal().child(b.title);
-  const titleLine = h_flex21().items_start().child(partEl("name", toggle === null ? titleText.text_color(t.muted) : titleText.font_semibold())).children(toggle === null ? [] : [foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })]);
-  const title = div39().id(`since ${b.id}`).px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(canPress, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
+  const titleText = div40().min_w(0).whitespace_normal().child(b.title);
+  const titleLine = h_flex22().items_start().child(partEl("name", toggle === null ? titleText.text_color(t.muted) : titleText.font_semibold())).children(toggle === null ? [] : [foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })]);
+  const title = div40().id(`since ${b.id}`).px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(canPress, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
     if (toggle !== null && p.takesClick(e, foldOf(toggle.does)))
       p.press(toggle, cx, e.modifiers.alt);
   })).child(slidEl(titleLine, `indent ${b.id} title`, inset, p));
-  const sentences = v_flex18().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div39().text_color(t.muted).child(b.later)]);
-  const decided = v_flex18().gap(SMALL_GAP).children(b.decidedTitle === null ? [] : [div39().text_color(t.muted).child(b.decidedTitle)]).child(v_flex18().gap(ITEM_GAP).children(b.decided.map((c) => choiceEl(c, p, isInert))));
+  const sentences = v_flex19().gap(SMALL_GAP).children(b.sentences.map((x) => sentenceEl(x, t))).children(b.later === null ? [] : [div40().text_color(t.muted).child(b.later)]);
+  const decided = v_flex19().gap(SMALL_GAP).children(b.decidedTitle === null ? [] : [div40().text_color(t.muted).child(b.decidedTitle)]).child(v_flex19().gap(ITEM_GAP).children(b.decided.map((c) => choiceEl(c, p, isInert))));
   const texts = [...b.sentences.length > 0 ? [sentences] : [], ...b.decided.length > 0 ? [decided] : []];
-  return v_flex18().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(isOver, cx))).child(title).child(partEl("under", div39().when(texts.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(v_flex18().gap(CONTROL_GAP).children(texts), `indent ${b.id} text`, inset, p)))));
+  return v_flex19().id(`since-note ${b.id}`).when(!isInert, (e) => e.on_hover((isOver, cx) => p.overNote(isOver, cx))).child(title).child(partEl("under", div40().when(texts.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).child(slidEl(v_flex19().gap(CONTROL_GAP).children(texts), `indent ${b.id} text`, inset, p)))));
 }
 
 // src/paint-blocks.ts
 function prEl(b, p, isInert) {
   const { t } = p;
-  const title = h_flex22().items_start().child(div40().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div40().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
+  const title = h_flex23().items_start().child(div41().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div41().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
   const statusParts = (l) => [
-    ...p.isNarrow ? [div40().flex_none().text_color(t.muted).child(b.number)] : [],
+    ...p.isNarrow ? [div41().flex_none().text_color(t.muted).child(b.number)] : [],
     ...l.status ? [statusPartEl(l.status.text).text_color(colorOf(t, l.status.tone))] : [],
     ...l.unlisted.map((u) => statusPartEl(u).text_color(t.muted))
   ];
@@ -27820,18 +28106,18 @@ function prEl(b, p, isInert) {
     result: (f) => feedbackEl(b.id, f, p)
   });
   const warning = warningBoxEl(b.id, b.warning, p, (text) => lineEl(text, colorOf(t, "error"), 0).pt(CONTROL_GAP));
-  return v_flex19().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div40().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
+  return v_flex20().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div41().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex19().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex22().gap(CONTROL_GAP).items_center().when(b.areButtonsFirst !== true, (e) => e.child(div40().flex_1().min_w(0).whitespace_normal().child(b.text ?? ""))).when(b.buttons.length > 0, (e) => e.child(h_flex22().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex20().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex23().gap(CONTROL_GAP).items_center().when(b.areButtonsFirst !== true, (e) => e.child(div41().flex_1().min_w(0).whitespace_normal().child(b.text ?? ""))).when(b.buttons.length > 0, (e) => e.child(h_flex23().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
   if (fade === null)
     return [];
   const name = `count ${b.id}`;
-  const el = div40().id(name).pl(SMALL_GAP).text_color(p.t.muted).child(`${fade.count}`);
+  const el = div41().id(name).pl(SMALL_GAP).text_color(p.t.muted).child(`${fade.count}`);
   return [fadeEl(el, name, fade.opacity, fade, p)];
 }
 function headingEl(b, p, isInert) {
@@ -27839,13 +28125,13 @@ function headingEl(b, p, isInert) {
     return labelEl2(b, p, isInert);
   const { t } = p;
   if (b.aside !== undefined)
-    return h_flex22().flex_wrap().justify_between().gap_x(INSET).pl(p.edge).pr(p.edge).child(div40().flex_none().font_semibold().child(b.text)).child(div40().flex_none().font_family(p.mono).text_color(t.muted).child(b.aside));
-  const buttons = h_flex22().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD));
-  return h_flex22().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div40().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div40().flex_1()).when(b.result !== undefined, (e) => e.child(div40().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div40().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+    return h_flex23().flex_wrap().justify_between().gap_x(INSET).pl(p.edge).pr(p.edge).child(div41().flex_none().font_semibold().child(b.text)).child(div41().flex_none().font_family(p.mono).text_color(t.muted).child(b.aside));
+  const buttons = h_flex23().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD));
+  return h_flex23().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div41().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div41().flex_1()).when(b.result !== undefined, (e) => e.child(div41().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div41().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 function namedFoldEl(text, chevron, color) {
   const words = text.split(" ").filter((word) => word);
-  return h_flex22().flex_wrap().min_w(0).children([
+  return h_flex23().flex_wrap().min_w(0).children([
     ...wordEls(words.slice(0, -1).join(" "), color),
     lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(color), [chevron])
   ]);
@@ -27862,11 +28148,11 @@ function foldEl(b, p, isInert) {
   };
   const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert });
   const text = namedFoldEl(b.text, chevron, b.isAtEdge ? t.foreground : t.muted);
-  const line = h_flex22().id(`fold press ${b.id}`).min_w(0).items_start().px(FILL_PAD).mx(-FILL_PAD).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
+  const line = h_flex23().id(`fold press ${b.id}`).min_w(0).items_start().px(FILL_PAD).mx(-FILL_PAD).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
     if (p.takesClick(e, foldOf(press.does)))
       p.press(press, cx, e.modifiers.alt);
   })).child(text);
-  return nestedEl(h_flex22(), `fold ${b.id}`, b.depth, p).pl(p.edge + (b.isAtEdge ? 0 : MARK_W)).py(padOf(b)).items_start().child(line);
+  return nestedEl(h_flex23(), `fold ${b.id}`, b.depth, p).pl(p.edge + (b.isAtEdge ? 0 : MARK_W)).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -27895,6 +28181,8 @@ function blockEl(b, p) {
     return foldEl(b, p, isInert);
   if (b.kind === "since")
     return sinceEl(b, p, isInert);
+  if (b.kind === "result")
+    return resultEl2(b, p, isInert);
   if (b.kind === "rule")
     return ruleEl(b, p);
   if (b.kind === "field") {
@@ -27903,15 +28191,15 @@ function blockEl(b, p) {
     const height = p.heights.get(b.id);
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0);
     const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, startsAt } : keepsButtonsFade;
-    return nestedEl(div40(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).child(fieldEl(b.field, p, 0, isLeaving, opening));
+    return nestedEl(div41(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).child(fieldEl(b.field, p, 0, isLeaving, opening));
   }
   if (b.kind === "note")
     return noteEl(b, p, (b.buttons ?? []).map((x) => buttonEl(x, p, isLeaving)), b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []);
   if (b.kind === "caption")
-    return div40().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text);
+    return div41().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text);
   if (b.kind === "banner")
     return bannerEl(b.banner, p, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.id, b.feedback, p) : null, b.after, b.areButtonsUnder === true);
-  return div40();
+  return div41();
 }
 
 // src/pane-notes.ts
@@ -28086,6 +28374,7 @@ function* workOutPage(host, env, cx, isShort) {
     projects,
     isCursorElsewhere: runRows !== null && runRows.selectedKey !== null,
     named: pages.named,
+    results: host.scopes.results,
     paneWidth: host.paneWidth,
     listHeight: next.listHeight
   };
@@ -28386,7 +28675,7 @@ function* workOutPage(host, env, cx, isShort) {
 }
 
 // src/paint-steps.ts
-import { div as div41 } from "gpui-kit";
+import { div as div42 } from "gpui-kit";
 
 // src/paint-context.ts
 function paneContext(cx, ask, askLater = ask) {
@@ -28752,7 +29041,7 @@ class PaneSteps {
     if (!this.work.isChecking())
       this.setCalls(cx);
     if (latest === null)
-      return div41();
+      return div42();
     const { page, undrawn } = latest;
     const screen = page.screen(page.rows.map((row) => this.viewOf(row.key)));
     if (undrawn.has(PANE)) {
@@ -28810,7 +29099,7 @@ class PaneSteps {
   }
   drawRow(key) {
     const draw = this.latest?.draws.get(key);
-    const el = draw?.() ?? div41();
+    const el = draw?.() ?? div42();
     if (draw)
       this.shows.set(key, draw);
     this.latest?.undrawn.delete(key);
@@ -30393,6 +30682,46 @@ class ReadRound {
   }
 }
 
+// src/result-pictures.ts
+var COPY = "copy";
+
+class ResultPictures {
+  pictures;
+  copies = new ReadGate;
+  constructor(pictures) {
+    this.pictures = pictures;
+  }
+  check({ view, machine }, cx, now) {
+    const { pictures } = this;
+    const result = view?.statusPage.goal?.result ?? null;
+    if (pictures === null || !result?.picture)
+      return;
+    const { path } = result.picture;
+    if (!pictures.isDue(path, machine, now, result.givenAt))
+      return;
+    this.copies.run(`${COPY} ${path}`, true, cx, async (copyCx) => {
+      await pictures.copy(path, machine, result.givenAt);
+      copyCx.notify();
+    });
+  }
+  drawnIn(blocks, machine) {
+    return blocks.flatMap((b) => {
+      if (b.kind !== "result" || b.picture === null)
+        return b;
+      const shown = this.shownOf(b, b.picture.path, machine);
+      const opensCopy = b.opens === "picture";
+      if (shown === null)
+        return opensCopy ? { ...b, buttons: [{ ...b.buttons[0], isOut: true }] } : b;
+      if ("path" in shown)
+        return { ...b, picture: { ...b.picture, copy: shown.path } };
+      return opensCopy ? [] : { ...b, picture: null };
+    });
+  }
+  shownOf({ givenAt }, path, machine) {
+    return this.pictures?.shownOf(path, machine, givenAt) ?? null;
+  }
+}
+
 // src/list-host.ts
 var providerHomeMismatch = (provider, key, home) => provider.entryOf(key)?.homeKey !== home;
 
@@ -31382,6 +31711,7 @@ var STAYS = new Set([
   "step",
   "previews",
   "open-point",
+  "open-result",
   "pr-open",
   "thread-open",
   "log"
@@ -31855,6 +32185,7 @@ class ScopeController {
   presses = { nextId: 1 };
   putAway;
   icons;
+  results;
   goToAsk;
   all = new ScopedList(this);
   runs = new Map;
@@ -31866,6 +32197,7 @@ class ScopeController {
     this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store);
     this.putAway = new PutAwayRows(hooks.app ?? {});
     this.icons = new SpaceIcons(hooks.app ?? {}, hooks.iconIo ?? null);
+    this.results = new ResultPictures(hooks.pictures ?? null);
     this.goToAsk = new GoToAsk(hooks.app ?? {});
     const pane = {
       provider: this.provider,
@@ -31922,6 +32254,8 @@ class ScopeController {
     });
   }
   preparePart(pages, cx) {
+    if (pages.page !== undefined)
+      this.results.check(pages.page, cx, Date.now());
     if (this.provider.summarizePressed())
       return true;
     const shown = this.shownOn(pages);
@@ -32064,11 +32398,11 @@ class PointsOpener {
 }
 
 // src/paint-points-window.ts
-import { div as div47 } from "gpui-kit";
+import { div as div48 } from "gpui-kit";
 
 // src/paint-points-art.ts
-import { div as div42, image as image2 } from "gpui-kit";
-import { v_flex as v_flex20 } from "gpui-base";
+import { div as div43, image as image3 } from "gpui-kit";
+import { v_flex as v_flex21 } from "gpui-base";
 
 // src/point-layers.ts
 var LAYER_FADE_MS = 180;
@@ -32306,42 +32640,42 @@ function inkOver(art, t) {
   const paper = paperOf(art, t);
   return { paper, ink: contrastRatio(LIGHT_INK, paper) >= contrastRatio(DARK_INK, paper) ? LIGHT_INK : DARK_INK };
 }
-function pictureEl(key, { path, small, size, edge }, { art }) {
-  const room = div42().absolute().left(0).top(BAR_H).w(art.width).h(art.height);
+function pictureEl2(key, { path, small, size, edge }, { art }) {
+  const room = div43().absolute().left(0).top(BAR_H).w(art.width).h(art.height);
   if (size === null)
-    return room.child(image2(path).absolute().inset_0().size_full());
+    return room.child(image3(path).absolute().inset_0().size_full());
   const { width, height, isScrolled } = fitIn(size, art);
-  const box = div42().relative().flex_none().w(width).h(height).when(edge !== null, (e) => e.child(image2(small).absolute().left(SMALL_INSET).top(SMALL_INSET).w(width - 2 * SMALL_INSET).h(height - 2 * SMALL_INSET))).child(image2(path).absolute().left(0).top(0).w(width).h(height));
+  const box = div43().relative().flex_none().w(width).h(height).when(edge !== null, (e) => e.child(image3(small).absolute().left(SMALL_INSET).top(SMALL_INSET).w(width - 2 * SMALL_INSET).h(height - 2 * SMALL_INSET))).child(image3(path).absolute().left(0).top(0).w(width).h(height));
   if (isScrolled)
-    return room.child(v_flex20().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
-  return room.child(v_flex20().size_full().items_center().justify_center().child(box));
+    return room.child(v_flex21().id(`scroll ${key}`).size_full().overflow_y_scroll().items_center().child(box));
+  return room.child(v_flex21().size_full().items_center().justify_center().child(box));
 }
 function wordsEl(art, { art: room }, t) {
   const width = room.width * WORDS_WIDTH;
   const sizes = wordSizes(art, { width, height: room.height });
   const { ink } = inkOver(art, t);
-  const lineEl = (text, size, line) => div42().w_full().text_size(size).line_height(`${Math.round(size * line)}px`).whitespace_normal().child(text);
-  return div42().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex20().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex20().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
+  const lineEl = (text, size, line) => div43().w_full().text_size(size).line_height(`${Math.round(size * line)}px`).whitespace_normal().child(text);
+  return div43().absolute().left(0).top(BAR_H).w(room.width).h(room.height).child(v_flex21().id(`scroll ${art.key}`).size_full().overflow_y_scroll().items_center().child(v_flex21().flex_none().w(width).min_h(room.height).justify_center().gap(Math.round(sizes.text * 0.8)).text_color(ink).when(art.number !== null, (e) => e.child(lineEl(String(art.number), sizes.text, WORDS_LINE.text).text_color(t.muted))).child(lineEl(art.name, sizes.name, WORDS_LINE.name).font_weight(700)).when(art.text.trim() !== "", (e) => e.child(lineEl(art.text, sizes.text, WORDS_LINE.text).opacity(0.75))).when(art.why !== null, (e) => e.child(lineEl(art.why ?? "", 14, 1.45).text_color(t.muted)))));
 }
 function innerEl(art, layout, t, isWaitTold) {
   if (art.is === "picture")
-    return pictureEl(art.key, art.picture, layout);
+    return pictureEl2(art.key, art.picture, layout);
   if (art.is === "words")
     return wordsEl(art, layout, t);
-  return v_flex20().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
+  return v_flex21().size_full().items_center().justify_center().text_size(14).text_color(t.muted).when(isWaitTold, (e) => e.child("Getting the picture…"));
 }
 function pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold, open }) {
   const height = layout.height - layout.bandHeight;
-  return div42().id("points art").absolute().left(0).top(0).w(layout.width).h(height).overflow_hidden().children(layers.map(({ art, id, opacity }) => div42().id(`art ${id}`).absolute().left(0).top(0).w(layout.width).h(height).bg(paperOf(art, t)).opacity(opacity).when(!isAtOnce, (e) => e.transition("opacity", LAYER_FADE_MS)).child(innerEl(art, layout, t, isWaitTold)))).when(open !== null, (e) => e.on_click((event, cx) => open?.(event, cx)));
+  return div43().id("points art").absolute().left(0).top(0).w(layout.width).h(height).overflow_hidden().children(layers.map(({ art, id, opacity }) => div43().id(`art ${id}`).absolute().left(0).top(0).w(layout.width).h(height).bg(paperOf(art, t)).opacity(opacity).when(!isAtOnce, (e) => e.transition("opacity", LAYER_FADE_MS)).child(innerEl(art, layout, t, isWaitTold)))).when(open !== null, (e) => e.on_click((event, cx) => open?.(event, cx)));
 }
 
 // src/paint-points-band.ts
-import { div as div44, image as image3 } from "gpui-kit";
-import { Textarea as Textarea3, h_flex as h_flex24, v_flex as v_flex21 } from "gpui-base";
+import { div as div45, image as image4 } from "gpui-kit";
+import { Textarea as Textarea3, h_flex as h_flex25, v_flex as v_flex22 } from "gpui-base";
 
 // src/paint-points-parts.ts
-import { div as div43 } from "gpui-kit";
-import { h_flex as h_flex23 } from "gpui-base";
+import { div as div44 } from "gpui-kit";
+import { h_flex as h_flex24 } from "gpui-base";
 var OUT_OPACITY2 = 0.35;
 var EDGE_SHARE = 0.3;
 function pillFills({ ink, paper }, isFilled, isOn) {
@@ -32358,13 +32692,13 @@ function pillFills({ ink, paper }, isFilled, isOn) {
 }
 function pillEl({ id, label, tip, isFilled = false, isPlain = false, isOn = false, maxW, press }, { ink, paper }) {
   const fills = pillFills({ ink, paper }, isFilled, isOn);
-  const el = h_flex23().id(id).flex_none().h(PILL_H).px(isPlain ? 12 : 15).items_center().justify_center().rounded_full().border_1().border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, EDGE_SHARE)).when(isFilled || isOn, (e) => e.bg(fills.rest)).text_color(isFilled ? paper : ink).text_size(TEXT).font_weight(500).whitespace_nowrap().accessibility_label(label).when(tip !== undefined, (e) => e.tooltip(tip ?? "")).when(maxW === undefined, (e) => e.child(label)).when(maxW !== undefined, (e) => e.flex_shrink_1().min_w(0).max_w(maxW ?? 0).child(div43().min_w(0).truncate().child(label)));
+  const el = h_flex24().id(id).flex_none().h(PILL_H).px(isPlain ? 12 : 15).items_center().justify_center().rounded_full().border_1().border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, EDGE_SHARE)).when(isFilled || isOn, (e) => e.bg(fills.rest)).text_color(isFilled ? paper : ink).text_size(TEXT).font_weight(500).whitespace_nowrap().accessibility_label(label).when(tip !== undefined, (e) => e.tooltip(tip ?? "")).when(maxW === undefined, (e) => e.child(label)).when(maxW !== undefined, (e) => e.flex_shrink_1().min_w(0).max_w(maxW ?? 0).child(div44().min_w(0).truncate().child(label)));
   if (press === null)
     return el.opacity(OUT_OPACITY2).disabled(true);
   return el.hover((s) => s.bg(fills.hover)).active((s) => s.bg(fills.held)).on_click(press);
 }
 function badgeEl(sign, fill, ink) {
-  return div43().absolute().right(-3).bottom(-4).p(2).rounded_full().bg(ink).child(div43().w(17).h(17).rounded_full().bg(fill).text_color(ink).text_size(11).font_weight(700).line_height("17px").text_center().child(sign));
+  return div44().absolute().right(-3).bottom(-4).p(2).rounded_full().bg(ink).child(div44().w(17).h(17).rounded_full().bg(fill).text_color(ink).text_size(11).font_weight(700).line_height("17px").text_center().child(sign));
 }
 
 // src/paint-points-band.ts
@@ -32379,10 +32713,10 @@ function thumbInnerEl(art, name, box, t) {
   if (art.is === "picture" && !(art.picture.size && isTall(art.picture.size))) {
     const { small, size, edge } = art.picture;
     const place = size === null ? { left: 0, top: 0, ...box } : coverOf(size, box);
-    return div44().size_full().bg(edge ?? t.background).child(image3(small).absolute().left(place.left - 1).top(place.top - 1).w(place.width).h(place.height));
+    return div45().size_full().bg(edge ?? t.background).child(image4(small).absolute().left(place.left - 1).top(place.top - 1).w(place.width).h(place.height));
   }
   const words = thumbWords(art.is === "loading" ? "" : name, box);
-  return div44().size_full().bg(flatten(t.raised, t.background)).p(words.pad).overflow_hidden().text_size(words.size).line_height(`${words.line}px`).text_color(t.foreground).whitespace_nowrap().children(words.lines.map((line) => div44().child(line)));
+  return div45().size_full().bg(flatten(t.raised, t.background)).p(words.pad).overflow_hidden().text_size(words.size).line_height(`${words.line}px`).text_color(t.foreground).whitespace_nowrap().children(words.lines.map((line) => div45().child(line)));
 }
 function thumbEl(point, i, band, box) {
   const { page, t, acts, thumbOf } = band;
@@ -32390,11 +32724,11 @@ function thumbEl(point, i, band, box) {
   const mark = point.mark === null ? null : MARKS[point.mark];
   const says = [point.number === null ? null : `Point ${point.number}`, point.name, mark?.says ?? null];
   const label = says.filter((s) => s !== null).join(", ");
-  const ringed = div44().p(RING.gap).border_2().border_color(isShown ? t.foreground : t.background).rounded(9).child(div44().id(`thumb picture ${point.name}`).relative().w(box.width).h(box.height).rounded(5).overflow_hidden().border_1().border_color(mixInto(t.foreground, t.background, THUMB_EDGE)).opacity(isShown ? 1 : OTHER_OPACITY).hover((s) => s.opacity(1)).child(thumbInnerEl(thumbOf(point), point.name, box, t)));
-  return div44().id(`thumb ${point.name}`).relative().flex_none().accessibility_label(label).tooltip(point.name).child(ringed).when(mark !== null, (e) => mark ? e.child(badgeEl(mark.sign, colorOf(t, mark.tone), t.background)) : e).on_click(acts.on([{ type: "point-show", name: point.name }]));
+  const ringed = div45().p(RING.gap).border_2().border_color(isShown ? t.foreground : t.background).rounded(9).child(div45().id(`thumb picture ${point.name}`).relative().w(box.width).h(box.height).rounded(5).overflow_hidden().border_1().border_color(mixInto(t.foreground, t.background, THUMB_EDGE)).opacity(isShown ? 1 : OTHER_OPACITY).hover((s) => s.opacity(1)).child(thumbInnerEl(thumbOf(point), point.name, box, t)));
+  return div45().id(`thumb ${point.name}`).relative().flex_none().accessibility_label(label).tooltip(point.name).child(ringed).when(mark !== null, (e) => mark ? e.child(badgeEl(mark.sign, colorOf(t, mark.tone), t.background)) : e).on_click(acts.on([{ type: "point-show", name: point.name }]));
 }
-var stripEl = (band, box) => h_flex24().absolute().left(band.layout.middle.left).bottom(band.layout.middle.bottom).w(band.layout.middle.width).h(band.layout.middle.height).items_center().justify_center().gap(THUMB_GAP).children(band.page.points.map((p, i) => thumbEl(p, i, band, box)));
-var fieldEl2 = (state, { layout, t, acts }) => h_flex24().id("points comment").absolute().left(layout.field.left).bottom(layout.field.bottom).w(layout.field.width).min_h(FIELD_H).items_end().rounded(10).border_1().border_color(t.input).bg(flatten(t.raised, t.background)).text_size(14).line_height("20px").child(div44().flex_1().min_w(0).pl(14).pr(8).py(9).child(Textarea3.new(state).w_full())).child(div44().flex_none().p(4).child(pillEl({
+var stripEl = (band, box) => h_flex25().absolute().left(band.layout.middle.left).bottom(band.layout.middle.bottom).w(band.layout.middle.width).h(band.layout.middle.height).items_center().justify_center().gap(THUMB_GAP).children(band.page.points.map((p, i) => thumbEl(p, i, band, box)));
+var fieldEl2 = (state, { layout, t, acts }) => h_flex25().id("points comment").absolute().left(layout.field.left).bottom(layout.field.bottom).w(layout.field.width).min_h(FIELD_H).items_end().rounded(10).border_1().border_color(t.input).bg(flatten(t.raised, t.background)).text_size(14).line_height("20px").child(div45().flex_1().min_w(0).pl(14).pr(8).py(9).child(Textarea3.new(state).w_full())).child(div45().flex_none().p(4).child(pillEl({
   id: "points done",
   label: "Done",
   tip: "Done (Enter)",
@@ -32404,9 +32738,9 @@ var fieldEl2 = (state, { layout, t, acts }) => h_flex24().id("points comment").a
 function sidesEl({ page, t, acts }) {
   const sideEl = (label, isBefore) => {
     const isShown = page.isBefore === isBefore;
-    return h_flex24().id(`points ${label}`).h(PILL_H - 6).px(11).items_center().rounded_full().text_size(13).font_weight(500).text_color(isShown ? t.background : t.foreground).when(isShown, (e) => e.bg(t.foreground)).when(!isShown, (e) => e.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t)))).accessibility_label(label).tooltip(`${label} (B)`).child(label).on_click(acts.on([{ type: "point-flip", isBefore }], "sides"));
+    return h_flex25().id(`points ${label}`).h(PILL_H - 6).px(11).items_center().rounded_full().text_size(13).font_weight(500).text_color(isShown ? t.background : t.foreground).when(isShown, (e) => e.bg(t.foreground)).when(!isShown, (e) => e.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t)))).accessibility_label(label).tooltip(`${label} (B)`).child(label).on_click(acts.on([{ type: "point-flip", isBefore }], "sides"));
   };
-  return h_flex24().flex_none().h(PILL_H).px(2).items_center().rounded(PILL_H / 2).border_1().border_color(t.input).child(sideEl("Before", true)).child(sideEl("After", false));
+  return h_flex25().flex_none().h(PILL_H).px(2).items_center().rounded(PILL_H / 2).border_1().border_color(t.input).child(sideEl("Before", true)).child(sideEl("After", false));
 }
 function answersEl({ page, t, acts }, inks) {
   const point = page.points[page.at];
@@ -32417,7 +32751,7 @@ function answersEl({ page, t, acts }, inks) {
     if (isOk) {
       const green = { ink: colorOf(t, "success"), paper: inks.paper };
       const pill = { id: "points ok", label: isOn ? "✓ OK" : "OK", tip: "OK (O)", press: acts.on([event]) };
-      return div44().flex_none().child(pillEl(pill, isOn ? green : inks).min_w(64));
+      return div45().flex_none().child(pillEl(pill, isOn ? green : inks).min_w(64));
     }
     return pillEl({ id: "points say", label, tip: "Comment (C)", isPlain: true, isOn, press: acts.on([event]) }, inks);
   });
@@ -32427,7 +32761,7 @@ function pointsBandEl(band) {
   const { controls, thumb } = layout;
   const inks = { ink: t.foreground, paper: flatten(t.background, t.background) };
   const hasSides = Boolean(page.points[page.at]?.before);
-  return v_flex21().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex24().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
+  return v_flex22().id("points band").absolute().left(0).bottom(0).w_full().h(layout.bandHeight).bg(inks.paper).when(field === null && thumb !== null, (e) => thumb ? e.child(stripEl(band, thumb)) : e).child(h_flex25().absolute().right(BAND_EDGE).bottom(controls.bottom).w(controls.width).h(controls.height).items_center().justify_end().gap(8).when(hasSides, (e) => e.child(sidesEl(band))).when(opening !== null, (e) => opening ? e.child(pillEl({
     id: "points open",
     label: opening.button.label,
     maxW: OPEN_MAX_W,
@@ -32437,40 +32771,40 @@ function pointsBandEl(band) {
 var pointsFieldEl = (band) => band.field ? [fieldEl2(band.field, band)] : [];
 
 // src/paint-points-bar.ts
-import { div as div45 } from "gpui-kit";
-import { h_flex as h_flex25 } from "gpui-base";
+import { div as div46 } from "gpui-kit";
+import { h_flex as h_flex26 } from "gpui-base";
 function pointsBarEl(page, left, inks, acts) {
   const { title, note, allGood, send } = page;
   const sendEl = (id, s, isFilled) => {
     const press = s.press && acts.press(button(id, s.label, "primary", { is: "press", press: s.press, effects: [], kind: null }));
     return pillEl({ id, label: s.label, isFilled, press }, inks);
   };
-  return h_flex25().absolute().left(0).top(0).w_full().h(BAR_H).pl(left).pr(14).gap(8).items_center().text_color(inks.ink).child(pillEl({
+  return h_flex26().absolute().left(0).top(0).w_full().h(BAR_H).pl(left).pr(14).gap(8).items_center().text_color(inks.ink).child(pillEl({
     id: "points back",
     label: "‹ Back",
     tip: "Back (Esc)",
     isPlain: true,
     press: acts.on([{ type: "leave-points" }])
-  }, inks)).child(div45().flex_1().min_w(0).truncate().text_size(HEAD_TEXT).font_weight(600).child(title)).when(note !== null, (e) => e.child(div45().flex_shrink_1().min_w(0).truncate().text_size(TEXT).child(note ?? ""))).when(allGood !== null, (e) => allGood ? e.child(sendEl("points all good", allGood, false)) : e).child(sendEl("points send", send, true));
+  }, inks)).child(div46().flex_1().min_w(0).truncate().text_size(HEAD_TEXT).font_weight(600).child(title)).when(note !== null, (e) => e.child(div46().flex_shrink_1().min_w(0).truncate().text_size(TEXT).child(note ?? ""))).when(allGood !== null, (e) => allGood ? e.child(sendEl("points all good", allGood, false)) : e).child(sendEl("points send", send, true));
 }
 
 // src/paint-points-caption.ts
-import { div as div46 } from "gpui-kit";
-import { h_flex as h_flex26, v_flex as v_flex22 } from "gpui-base";
+import { div as div47 } from "gpui-kit";
+import { h_flex as h_flex27, v_flex as v_flex23 } from "gpui-base";
 var PAD_Y = 4;
 var ZOOM_SLACK = 0.5;
 var FADE_H = 18;
 function lineEl3(line, t) {
   const color = line.tone === "changed" ? colorOf(t, "needsYou") : line.tone === "error" ? colorOf(t, "error") : supportingOf(t);
-  const words = div46().text_color(color).whitespace_normal().child(line.text);
-  return line.isComment ? h_flex26().items_start().child(responseArrowEl(color)).child(words.flex_1().min_w(0)) : words;
+  const words = div47().text_color(color).whitespace_normal().child(line.text);
+  return line.isComment ? h_flex27().items_start().child(responseArrowEl(color)).child(words.flex_1().min_w(0)) : words;
 }
 function pointsCaptionEl({ key, number, name, lines, height, layout, t, measured }) {
   const { width, bottom, height: room } = layout.caption;
   const isLonger = height !== null && height > room + ZOOM_SLACK;
   const paper = flatten(t.background, t.background);
-  const words = v_flex22().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex26().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div46().flex_none().text_color(t.muted).child(String(number)))).child(div46().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
-  return div46().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex22().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
+  const words = v_flex23().id("points words").w_full().flex_none().min_h(room).justify_center().pl(BAND_EDGE).pr(8).pt(PAD_Y).pb(isLonger ? FADE_H : PAD_Y).text_size(14).line_height("20px").when(name !== null, (e) => e.child(h_flex27().items_start().gap(9).pb(2).text_size(16).line_height("22px").when(number !== null, (n) => n.child(div47().flex_none().text_color(t.muted).child(String(number)))).child(div47().min_w(0).font_weight(600).text_color(t.foreground).whitespace_normal().child(name ?? "")))).children(lines.map((l) => lineEl3(l, t))).on_size_change(measured);
+  return div47().id("points caption").absolute().left(0).bottom(bottom).w(width + BAND_EDGE).h(room).overflow_hidden().bg(paper).child(v_flex23().id(`points words ${key}`).size_full().overflow_y_scroll().child(words)).when(isLonger, (e) => e.child(edgeFade(t.background, false).id("points words fade").absolute().left(0).right(0).bottom(0).h(FADE_H)));
 }
 
 // src/points-caption.ts
@@ -32787,7 +33121,7 @@ class PointsWindow {
     const { t, zoom } = paintEnvOf(this.herdr.theme(), this.herdr.settings());
     const { page, point, acts, opening } = this;
     const paper = flatten(t.background, t.background);
-    const root = div47().id("points window").relative().size_full().overflow_hidden().bg(paper).key_context(CONTEXT).track_focus(this.focus).on_action(BACK, (_e, own) => this.back(own)).on_key_down((e, own) => this.onKey(e, own)).on_size_change((_size, own) => own.notify());
+    const root = div48().id("points window").relative().size_full().overflow_hidden().bg(paper).key_context(CONTEXT).track_focus(this.focus).on_action(BACK, (_e, own) => this.back(own)).on_key_down((e, own) => this.onKey(e, own)).on_size_change((_size, own) => own.notify());
     if (page === null || point === null)
       return root;
     this.copyPictures(page, cx);
@@ -32882,7 +33216,7 @@ var COPY_MS = 1e4;
 var FETCH_MS = 60000;
 var RETRY_MS = 30000;
 var TIDY = 'umask 077; mkdir -p "$1" && chmod 700 "$1" && find "$1" -type f -mtime +1 -delete';
-var COPY = `umask 077; if [ -s "$2" ]; then touch "$2"; else [ -f "$1" ] || exit ${MISSING_CODE}; cp "$1" "$2.$$" && mv "$2.$$" "$2"; fi`;
+var COPY2 = `umask 077; if [ -s "$2" ]; then touch "$2"; else [ -f "$1" ] || exit ${MISSING_CODE}; cp "$1" "$2.$$" && mv "$2.$$" "$2"; fi`;
 var DECODE = 'umask 077; base64 -d < "$1" > "$2.$$" && mv "$2.$$" "$2"; code=$?; rm -f "$1"; exit $code';
 var DESCRIBE = `file -b "$1"; case "$1" in *.svg) head -c 2048 "$1" ;; *.webp) sips -g pixelWidth -g pixelHeight "$1" | awk '/pixel/ { print $2 }' | paste -s -d x - ;; esac`;
 var SMALL_SIDE = 360;
@@ -32902,7 +33236,7 @@ function hashOf(text) {
   return hash.toString(36);
 }
 var nameOf = (path) => path.split("/").at(-1) ?? "";
-var keyOf5 = (path, machine) => `${machine ?? ""} ${path}`;
+var keyOf5 = (path, machine, givenAt) => [machine ?? "", path, ...givenAt === undefined ? [] : [givenAt]].join(" ");
 var notCopied = (machine) => ({
   problem: machine === null ? "it could not be copied" : `it could not be fetched from ${machine}`
 });
@@ -32910,23 +33244,29 @@ var notCopied = (machine) => ({
 class PointPictures {
   io;
   kept = new Map;
+  newest = new Map;
   isTidy = false;
   fetches = 0;
   constructor(io) {
     this.io = io;
   }
-  shownOf(path, machine) {
-    return this.kept.get(keyOf5(path, machine))?.shown ?? null;
+  shownOf(path, machine, givenAt) {
+    return this.kept.get(keyOf5(path, machine, givenAt))?.shown ?? null;
   }
-  isDue(path, machine, now) {
-    const kept = this.kept.get(keyOf5(path, machine));
+  copyOf(path, machine) {
+    return this.newest.get(keyOf5(path, machine)) ?? null;
+  }
+  isDue(path, machine, now, givenAt) {
+    const kept = this.kept.get(keyOf5(path, machine, givenAt));
     return kept === undefined || "problem" in kept.shown && now - kept.at >= RETRY_MS;
   }
-  async copy(path, machine) {
-    const key = keyOf5(path, machine);
+  async copy(path, machine, givenAt) {
+    const key = keyOf5(path, machine, givenAt);
     const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`;
     const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine));
     this.kept.set(key, { shown, at: Date.now() });
+    if ("path" in shown)
+      this.newest.set(keyOf5(path, machine), joinPath(this.io.home(), shown.path));
   }
   async copied(path, machine, drawn) {
     const { io } = this;
@@ -32935,7 +33275,7 @@ class PointPictures {
     if (!this.isTidy)
       await io.run(script(TIDY, joinPath(io.home(), FOLDER)), opts);
     this.isTidy = true;
-    const code = machine === null ? (await io.run(script(COPY, path, copy), opts)).code : await this.fetched(path, machine, copy);
+    const code = machine === null ? (await io.run(script(COPY2, path, copy), opts)).code : await this.fetched(path, machine, copy);
     if (code === MISSING_CODE)
       return { problem: "the file is missing" };
     if (code !== 0)
@@ -32954,7 +33294,7 @@ class PointPictures {
   async fetched(path, machine, copy) {
     const { io } = this;
     const opts = { cwd: "/", timeoutMs: COPY_MS };
-    if ((await io.run(script(COPY, "", copy), opts)).code === 0)
+    if ((await io.run(script(COPY2, "", copy), opts)).code === 0)
       return 0;
     const read = `[ -f "$1" ] || exit ${MISSING_CODE}; base64 < "$1"`;
     const { code, stdout } = await io.runOn(machine)(script(read, path), { ...opts, timeoutMs: FETCH_MS });
@@ -33040,12 +33380,19 @@ function typedIoOn(calls) {
 function herdrIo(calls) {
   const herdrRun = runOn(calls, null);
   const queueIo = queueIoOn(calls, null);
+  const pictures = new PointPictures({
+    home: () => calls.appHome(),
+    run: herdrRun,
+    runOn: (machine) => runOn(calls, machine),
+    write: (path, text) => calls.writeTextFile(path, text, null)
+  });
   const hereIo = (projectFolder, machine, cx) => ({
     machine,
     run: herdrRun,
     runThere: runOn(calls, machine),
     home: calls.home(),
     projectFolder,
+    copiedHere: (path) => pictures.copyOf(path, machine),
     copy: (text) => cx.write_to_clipboard(text)
   });
   const typedIo = typedIoOn(calls);
@@ -33054,12 +33401,7 @@ function herdrIo(calls) {
     queueIo,
     typedIo,
     sameIo,
-    pictures: new PointPictures({
-      home: () => calls.appHome(),
-      run: herdrRun,
-      runOn: (machine) => runOn(calls, machine),
-      write: (path, text) => calls.writeTextFile(path, text, null)
-    }),
+    pictures,
     hereIo,
     run: herdrRun,
     placeOn: placesOn(calls, queueIo, (m) => queueIoOn(calls, m))
@@ -33574,6 +33916,7 @@ class Inbox extends View2 {
     store: Inbox.store,
     app: herdr,
     iconIo: { home: appHome, run: herdrRun },
+    pictures,
     pages: () => this.shownNext.kept.values()
   });
   undrawn = firstMemory(new PanePages(this));

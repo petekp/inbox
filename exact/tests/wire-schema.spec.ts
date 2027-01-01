@@ -20,7 +20,7 @@ import {
   WIRE_SHAPE_FINGERPRINT,
 } from '../wire-schema'
 
-const modelSource = ['../points-model.contract', '../model.contract']
+const modelSource = ['../points-model.contract', '../goal-model.contract', '../model.contract']
   .map(path => readFileSync(resolve(import.meta.dir, path), 'utf8'))
   .join('\n')
 

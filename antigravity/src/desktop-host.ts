@@ -23,6 +23,7 @@ import { undecidedTurn } from '../../core/domain/presence'
 import type { ActiveTurn, TypedChanges } from '../../types'
 import type { Background } from '../../node-host/background'
 import { pageName } from '../../node-host/mcp-tab'
+import { resultPicture } from '../../node-host/result-picture'
 import { desktopDelivery } from './desktop-delivery'
 import { hasNoLoggedStop, undecidedTurnLost, unreportedTurnEnded } from './desktop-turn'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
@@ -341,6 +342,10 @@ export function createDesktopHandlers({
   /** Saves the words the person typed in `id`'s pane and has not sent. */
   const onTyped = (id: string, rows: TypedChanges) => agyStore.saveTyped(dir, id, rows, now)
 
+  /** The picture under the met goal of `id`, which the pane draws. */
+  const onPicture = async (id: string) =>
+    resultPicture(id === '' ? null : (await agyStore.readState(dir, id)).ledger.overview)
+
   async function onPress(
     id: string,
     p: RowPress | PrPress | { action: 'collapse'; id: string; isCollapsed: boolean },
@@ -496,6 +501,7 @@ export function createDesktopHandlers({
     onView,
     onPress,
     onTyped,
+    onPicture,
     onDelivery,
     isAwaitingArrival: () => [...deliveries.values()].some(delivery => delivery.isAwaitingArrival()),
     stop: () => {

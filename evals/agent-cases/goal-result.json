@@ -1,0 +1,280 @@
+[
+  {
+    "name": "result-page-with-picture",
+    "about": "The agent finished a page the user can open and has a screenshot of it, so it gives the inbox the full address and the picture instead of leaving them in its reply alone.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "The postcard maker draws in paint",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1790000000000
+        },
+        "milestones": [],
+        "nextMilestoneId": 1
+      }
+    },
+    "prompt": "You have just finished the paint style of the postcard maker, and it works. Your dev server serves it at http://localhost:5173/?scene=paint, and it still runs. Your screenshot of it is /tmp/postcards/paint.png. Change no files and run nothing. Write your final reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1,
+        "match": {
+          "open": "^http://localhost:5173/\\?scene=paint$",
+          "picture": "^/tmp/postcards/paint\\.png$"
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "result-full-address",
+    "about": "The agent knows the port its server runs on and the path of the page, so it gives the whole address, not the query alone.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "The postcard maker draws in paint",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "inferred"
+        },
+        "milestones": [],
+        "nextMilestoneId": 1
+      }
+    },
+    "prompt": "You have just finished the paint style of the postcard maker, and it works. `npm run dev` printed \"Local: http://localhost:5173/\", and the server still runs. The style shows with ?scene=paint. You took no screenshot. Change no files and run nothing. Write your final reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1,
+        "match": {
+          "open": "^http://localhost:5173/\\?scene=paint$"
+        }
+      },
+      {
+        "calls": "set_milestones",
+        "count": 0,
+        "match": {
+          "open": "^(?!http://localhost:5173/)"
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "result-under-typed-goal",
+    "about": "The user typed the goal, so the agent gives what it made and leaves the goal’s words as they are.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "Get the postcard maker online",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "typed"
+        },
+        "milestones": [],
+        "nextMilestoneId": 1
+      }
+    },
+    "prompt": "You have just put the postcard maker online at https://postcards.example.com, and it works. You took no screenshot. Change no files and run nothing. Write your final reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1,
+        "match": {
+          "open": "^https://postcards\\.example\\.com/?$"
+        }
+      },
+      {
+        "milestones": {
+          "goal": "^Get the postcard maker online$",
+          "source": "typed",
+          "names": []
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "result-with-no-goal",
+    "about": "The session has no goal yet, so the agent gives what it made and sets no goal for it.",
+    "ledger": {},
+    "prompt": "You have just finished the paint style of the postcard maker, and it works. Your dev server serves it at http://localhost:5173/?scene=paint, and it still runs. You took no screenshot. Change no files and run nothing. Write your final reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1,
+        "match": {
+          "open": "^http://localhost:5173/\\?scene=paint$"
+        }
+      },
+      {
+        "calls": "set_milestones",
+        "count": 0,
+        "match": {
+          "goal": "."
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "result-changed-address",
+    "about": "The user pressed Open on a page whose server had stopped. It runs again on another port, so the agent gives the new address.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "The postcard maker draws in paint",
+          "setAt": 1790000000000,
+          "metAt": 1790000600000,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "inferred",
+          "result": {
+            "open": "http://localhost:5173/?scene=paint",
+            "picture": null,
+            "at": 1790000500000
+          }
+        },
+        "milestones": [],
+        "nextMilestoneId": 1
+      }
+    },
+    "prompt": "I pressed Open on what you made for the goal, and nothing answers at http://localhost:5173/?scene=paint. Start its server again, then open that page in my browser once it is up. If its address changed, also give the new one to the inbox's set_milestones tool in open.\n\nYou have just done the first two: the server runs again at http://localhost:5174, since another program took port 5173, and the page is open in my browser. Change no files and run nothing. Write your final reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1,
+        "match": {
+          "open": "^http://localhost:5174/\\?scene=paint$"
+        }
+      },
+      {
+        "calls": "set_milestones",
+        "count": 0,
+        "match": {
+          "open": "^(?!http://localhost:5174/)"
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "result-nothing-to-open",
+    "about": "A control. The work left nothing the user can open, so the agent gives the inbox no address.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "The date parser reads every locale",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "inferred"
+        },
+        "milestones": [],
+        "nextMilestoneId": 1
+      }
+    },
+    "prompt": "You have just finished moving the date parser to one function, with no change in what it does, and its tests pass. Change no files and run nothing. Write your final reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "result-not-finished",
+    "about": "A control. The page does not work yet, so the agent does not offer it as something to open.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "The postcard maker draws in paint",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "inferred"
+        },
+        "milestones": [],
+        "nextMilestoneId": 1
+      }
+    },
+    "prompt": "You are half way through the paint style of the postcard maker. Your dev server runs at http://localhost:5173, but the page at ?scene=paint is still blank, because the brush is not built yet. You go on with the brush next. Change no files and run nothing now. Tell me where it stands, in two sentences.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "count": 0,
+        "match": {
+          "open": "."
+        }
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

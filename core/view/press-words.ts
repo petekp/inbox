@@ -16,6 +16,7 @@ const WORKING_LABELS: Record<string, string> = {
   'pr-merge-first': 'Merging…',
   'thread-address': 'Addressing…',
   'check-fix': 'Fixing…',
+  'start-result': 'Starting…',
 }
 
 /** What the press of `action` reads while the agent works on it. `text` is the button's label. */

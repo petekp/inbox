@@ -19,6 +19,7 @@ import type { LineBlock, NoteBlock } from './note-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { GoalBlock, ProjectBlock, ProjectIcon, WorkBlock } from './project-block'
 import type { ChoiceLine, ChoiceReason } from './choice-block'
+import type { ResultBlock } from './result-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
 import type { PrNumber } from './pr-number'
@@ -429,6 +430,7 @@ export type Block =
   | SinceBlock
   | ChoiceLine
   | ChoiceReason
+  | ResultBlock
   | ProjectBlock
   | GoalBlock
   | WorkBlock

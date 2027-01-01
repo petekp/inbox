@@ -1,6 +1,7 @@
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
 import { isGoalBarShown, SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells } from '../../core/view/goal-bar'
 import type { GoalBar, GoalEdit, GoalSegment } from '../../core/view/goal-bar'
+import type { GoalResultView } from '../../core/view/goal-result-view'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import type { GoalBlock } from '../../core/view/status-goal-page'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
@@ -25,16 +26,29 @@ export const goalEntry = (id: string | null, draw: (d: Draw, isSelected: boolean
 
 /**
  * The goal's section, first on every page that is not empty: its heading row with the goal's buttons at the right edge,
- * then the goal's text or the line that says no goal is set, its progress bar and its Prev line. While the person types
- * a goal, the field takes the text's place, and the buttons leave.
+ * then the goal's text or the line that says no goal is set, its progress bar and its Prev line, then the button that
+ * opens what a met goal made. While the person types a goal, the field takes the text's place, and the buttons leave.
  */
 export function goalEntries(page: StatusPage, bar: GoalBar | null, edit: GoalEdit): Entry[] {
   const g = page.goal
   const keys = edit === 'typing' ? [] : goalKeyPlan(page)
   const heading = { title: g?.label ?? GOAL_HEADING, mark: g?.mark ?? null }
 
-  return [headingEntry(heading, keys), goalEntry(null, d => titleLines(page, bar, edit, d))]
+  const result = g?.result && isGoalBarShown(edit) ? [resultEntry(g.result)] : []
+
+  return [headingEntry(heading, keys), goalEntry(null, d => titleLines(page, bar, edit, d)), ...result]
 }
+
+/** The button that opens what the met goal made, and why its last press opened nothing. */
+const resultEntry = ({ id, key, note }: GoalResultView): Entry =>
+  goalEntry(id, (d, isSelected) => [
+    ...pageButtonLines({ id, keys: [key] }, d, isSelected),
+    ...(note === null
+      ? []
+      : indented(note.text, PAGE_TEXT_AT, d.width, STATUS_TEXT_LINES, t =>
+          note.tone === 'error' ? d.style.tone('error', t) : d.style.dim(t),
+        )),
+  ])
 
 /** A heading row with the goal's buttons, if any. */
 export const headingEntry = (heading: GoalHeading, keys: StatusKey[]): Entry =>
