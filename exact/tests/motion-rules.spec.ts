@@ -27,7 +27,7 @@ const emptyFrame: Result<'advanceMotion'> = {
   deadline: 0,
 }
 
-test('advanceMotion emits boolean hasPanel and joins local feedback by row id and version', () => {
+test('advanceMotion emits boolean hasPanel and joins local feedback by row id and version, on a row that is sending too', () => {
   const openAsk = view.asks.find(row => row.waiting)?.id ?? ''
   const openFind = view.findings.find(row => row.waiting)?.id ?? ''
   const selectedPr = view.prLines.find(row => (row.kind === 'thread' || row.kind === 'check') && row.waiting)?.id ?? ''
@@ -40,7 +40,7 @@ test('advanceMotion emits boolean hasPanel and joins local feedback by row id an
     openAsk,
     openFind,
     selectedPr,
-    '',
+    askRow.id,
     '',
     emptyFrame,
     1000,
@@ -91,6 +91,7 @@ test('advanceMotion emits boolean hasPanel and joins local feedback by row id an
   }
 
   expect(frame.asks.flatMap(g => g.rows).find(r => r.id === askRow.id)).toMatchObject({
+    isSending: true,
     localText: 'Copied command',
     localFailed: false,
   })

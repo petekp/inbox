@@ -26,10 +26,10 @@ fn keepsAgeRoom(row: Row): bool = row.age != "" or row.state == "settled"
 fn isTitleOpening(row: VisualRow, replyRow: string): bool = isRowOpen(row, replyRow) and (row.phase == "opening" or row.target != "open")
 fn isTitleMoving(row: VisualRow, replyRow: string, still: bool): bool = not still and (isRowOpen(row, replyRow) ? isTitleOpening(row, replyRow) : row.phase == "closing" or row.phase == "settling")
 
-fn sendingLine(row: VisualRow, points: string): string = row.localText != "" or row.row.state == "settled" ? "" : points != "" ? points : row.isSending ? "Sending…" : ""
+fn sendingLine(row: VisualRow, points: string): string = row.row.state == "settled" ? "" : points != "" ? points : row.isSending ? "Sending…" : ""
 fn rowNotSent(row: VisualRow, points: string): string = row.row.state == "settled" ? "" : notSentLine(row.row.feedback, sendingLine(row, points))
-fn feedbackLine(row: VisualRow, points: string, isOpen: bool): string = row.row.state == "settled" and row.localText == "" ? row.row.feedback : buttonsLine(row.row.feedback, row.localText, sendingLine(row, points), isOpen or row.row.state == "settled")
-fn hasFeedbackFailed(row: VisualRow, points: string): bool = row.row.state == "settled" and row.localText == "" ? row.row.feedbackTone == "error" : isButtonsLineFailed(row.row.feedback, row.localText, row.localFailed, sendingLine(row, points), row.row.feedbackTone == "error")
+fn feedbackLine(row: VisualRow, points: string, isOpen: bool): string = row.row.state == "settled" ? row.row.feedback : buttonsLine(row.row.feedback, row.localText, sendingLine(row, points), isOpen)
+fn hasFeedbackFailed(row: VisualRow, points: string): bool = row.row.state == "settled" ? row.row.feedbackTone == "error" : isButtonsLineFailed(row.row.feedback, row.localText, row.localFailed, sendingLine(row, points), row.row.feedbackTone == "error")
 // The row a result draws from. A result that leaves keeps its own, so nothing in it moves while it fades.
 shape RowResult
   form: string
@@ -38,7 +38,7 @@ shape RowResult
   isOpen: bool
 
 // A result keeps its place and its words from the press until the row rests, and only "Sending…" gives way to it.
-fn rowResults(row: VisualRow, points: string, isOpen: bool): RowResult[] = sendingLine(row, points) != "" ? [RowResult(form="sending", row=row, points=points, isOpen=isOpen)] : row.row.state == "settled" or feedbackLine(row, points, isOpen) != "" ? [RowResult(form="result", row=row, points=points, isOpen=isOpen)] : []
+fn rowResults(row: VisualRow, points: string, isOpen: bool): RowResult[] = row.localText == "" and sendingLine(row, points) != "" ? [RowResult(form="sending", row=row, points=points, isOpen=isOpen)] : row.row.state == "settled" or feedbackLine(row, points, isOpen) != "" ? [RowResult(form="result", row=row, points=points, isOpen=isOpen)] : []
 
 fn hasResultBox(row: VisualRow, points: string, isOpen: bool): bool = feedbackLine(row, points, isOpen) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
 
