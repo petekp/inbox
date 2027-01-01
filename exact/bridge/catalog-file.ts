@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { sessionDisplayName } from '../../core/domain/session-tree'
-import type { LastRead } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
 import { UNNAMED_SESSION } from '../../core/view/session-short-name'
 import { runtimeRoot } from '../tools/paths'
@@ -13,14 +12,8 @@ const cachePath = resolve(runtimeRoot, 'session-catalog.json')
 let persisted = ''
 
 type Named = { name: string; project: string; location: string; host: string; agent: string }
-type SavedSession = { binding: SessionBinding; named: Named; lastRead?: LastRead }
-
-/** The counts a saved list holds of a session's last read, or none when it holds no valid ones. */
-export function savedLastRead(value: unknown): LastRead | undefined {
-  if (typeof value !== 'object' || value === null || !('asks' in value) || !('prs' in value)) return undefined
-  const { asks, prs } = value
-  return typeof asks === 'number' && typeof prs === 'number' ? { asks, prs } : undefined
-}
+/** `endedFileAt` is when the file of a session that ended last changed. Undefined for a session that had not ended. */
+type SavedSession = { binding: SessionBinding; named: Named; endedFileAt?: number | null }
 
 /** The Herdr sessions the helper listed before it last stopped, of those the `selected` connection can still reach. */
 export async function savedSessions(selected: SessionBinding): Promise<SavedSession[]> {
@@ -65,20 +58,22 @@ export async function savedSessions(selected: SessionBinding): Promise<SavedSess
           host: e.host,
           agent: e.agent,
         },
-        lastRead: savedLastRead(value.lastRead),
+        ...(value.endedFileAt === null || typeof value.endedFileAt === 'number'
+          ? { endedFileAt: value.endedFileAt }
+          : {}),
       },
     ]
   })
 }
 
 export async function saveSessions(
-  sessions: readonly { binding: SessionBinding; entry: Named; lastRead?: LastRead }[],
+  sessions: readonly { binding: SessionBinding; entry: Named; endedFileAt?: number | null }[],
 ) {
   const text = JSON.stringify(
-    sessions.map(({ binding, entry: { name, project, location, host, agent }, lastRead }) => ({
+    sessions.map(({ binding, entry: { name, project, location, host, agent }, endedFileAt }) => ({
       binding,
       entry: { name, project, location, host, agent },
-      lastRead,
+      endedFileAt,
     })),
   )
   if (text === persisted) return

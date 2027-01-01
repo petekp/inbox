@@ -1,65 +1,61 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { afterEach, expect, test } from 'bun:test'
-import { publishedSessionPath } from '../../core/remote/herdr'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { emptySession } from '../../core/view/session-files'
+import { fixtureSession } from '../tools/fixture-state'
+import { bridge, bridgeRoot, herdrHome, outputOf, runtimeFile, SESSION } from './bridge-program'
 
-const SESSION = '11111111-1111-4111-8111-111111111111'
-const bridge = (name: string) => JSON.stringify(resolve(import.meta.dir, '../bridge', name))
+const profile = 'a'.repeat(64)
 let root = ''
 
+beforeEach(async () => {
+  root = await bridgeRoot()
+})
 afterEach(() => rm(root, { recursive: true, force: true }))
 
-async function runtimeFile(name: string, value: unknown) {
-  await writeFile(join(root, name), JSON.stringify(value))
-  await chmod(join(root, name), 0o600)
-}
-
-async function outputOf(program: string, path: string) {
-  await writeFile(join(root, 'program.ts'), program)
-  const run = Bun.spawn([process.execPath, join(root, 'program.ts')], {
-    env: { PATH: path, INBOX_RUNTIME_ROOT: root, XDG_STATE_HOME: join(root, 'state') },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(run.stdout).text(),
-    new Response(run.stderr).text(),
-    run.exited,
-  ])
-  if (code !== 0) throw new Error(stderr)
-  return JSON.parse(stdout.trim())
-}
-
-test('a Codex app that stops answering is named by its Mac, and only while a chat there had something open', async () => {
-  root = await mkdtemp(join('/tmp', 'ixs-'))
+async function withCodexApp(name: string, body: string) {
   const socket = join(root, 'c.sock')
-  const profile = 'a'.repeat(64)
-  await runtimeFile('desktop-hosts.json', [{ socket, profile, name: 'This Mac' }])
-
-  const { up, down, upAgain, quietDown } = await outputOf(
+  await runtimeFile(root, 'desktop-hosts.json', [{ socket, profile, name }])
+  const asking = fixtureSession(Date.now())
+  asking.presence.isTurnRunning = false
+  return outputOf(
+    root,
     `import net from 'node:net';
+import os from 'node:os';
 import { chmodSync, rmSync } from 'node:fs';
-import { selectedView, sessionDirectory } from ${bridge('catalog.ts')};
+import { mock } from 'bun:test';
+let computer = os.hostname();
+mock.module('node:os', () => ({ ...os, default: os, hostname: () => computer }));
+const { selectedView, sessionDirectory } = await import(${bridge('catalog.ts')});
+const { desktopKeyOf } = await import(${bridge('desktop.ts')});
 const socket = ${JSON.stringify(socket)};
-const session = ${JSON.stringify(emptySession())};
-const start = asks => new Promise(ready => {
+const sessions = ${JSON.stringify([emptySession(), asking])};
+const start = (asks, isShared = true) => new Promise(ready => {
   const server = net.createServer(client => client.on('data', data => {
     const { operation } = JSON.parse(String(data));
     const now = Date.now();
     const chat = { id: '${SESSION}', name: 'Fix login', project: '/repo', working: false, available: true, fresh: true, error: '', asks, findings: 0, prs: 0 };
-    const view = { sessionId: '${SESSION}', name: 'Fix login', projectFolder: '/repo', writtenAt: now, serverNow: now, version: '1', isFetchingPrs: false, remoteActions: [], remoteHistoryAfter: 0, receipts: {}, viewers: {}, session, warnings: [] };
-    client.end(JSON.stringify({ ok: true, profile: '${profile}', result: operation === 'list' ? { version: 1, sessions: [chat] } : view }) + '\\n');
+    const view = { sessionId: '${SESSION}', name: 'Fix login', projectFolder: '/repo', writtenAt: now, serverNow: now, version: '1', isFetchingPrs: false, remoteActions: [], remoteHistoryAfter: 0, receipts: {}, viewers: {}, session: sessions[asks], warnings: [] };
+    client.end(JSON.stringify({ ok: true, profile: '${profile}', result: operation === 'list' ? { version: 1, sessions: isShared ? [chat] : [] } : view }) + '\\n');
   }));
   server.listen(socket, () => { chmodSync(socket, 0o600); ready(server); });
 });
 const stop = server => new Promise(done => server.close(() => { rmSync(socket, { force: true }); done(); }));
 const read = async () => {
-  const { error } = await sessionDirectory();
+  const { error, entries } = await sessionDirectory();
   const { banners } = await selectedView('scope:all', 0);
-  return { error, banners: banners.map(b => b.title + ' ' + b.body) };
+  const chat = entries.find(e => e.session === '${SESSION}');
+  return { error, banners: banners.map(b => b.title + ' ' + b.body), key: chat ? desktopKeyOf(chat) : null };
 };
-const asking = await start(1);
+${body}`,
+    `${join(import.meta.dir, 'blocked-hc')}:/usr/bin:/bin`,
+  )
+}
+
+test('a Codex app that stops answering is named by its Mac, and only while a chat there had something open', async () => {
+  const { up, down, upAgain, quietDown } = await withCodexApp(
+    'This Mac',
+    `const asking = await start(1);
 const up = await read();
 await stop(asking);
 const down = await read();
@@ -68,41 +64,58 @@ const upAgain = await read();
 await stop(quiet);
 const quietDown = await read();
 console.log(JSON.stringify({ up, down, upAgain, quietDown }));`,
-    `${join(import.meta.dir, 'blocked-hc')}:/usr/bin:/bin`,
   )
   const nothing = { error: '', banners: [] }
-  expect(up).toEqual(nothing)
-  expect(upAgain).toEqual(nothing)
-  expect(quietDown).toEqual(nothing)
+  expect(up).toMatchObject(nothing)
+  expect(upAgain).toMatchObject(nothing)
+  expect(quietDown).toMatchObject(nothing)
   expect(down.banners).toHaveLength(1)
   expect(down.banners[0]).toContain("Can't reach the Codex app on ")
   expect(down.banners[0]).toContain('"Fix login"')
   expect(down.error).toContain('the Codex app on ')
-  expect(JSON.stringify(down)).not.toContain('This Mac')
+  expect(JSON.stringify([down.error, down.banners])).not.toContain('This Mac')
 })
 
-test('a Mac too slow to answer keeps its last loaded sessions, and one that refuses reads as disconnected', async () => {
-  root = await mkdtemp(join('/tmp', 'ixs-'))
-  const appHome = join(root, 'app')
-  const terminal = { address: 't1', state: 'live', foreground: { argv: ['claude'] } }
-  const listed = { ...terminal, status: { app: 'claude-code', state: 'idle' }, labels: { 'inbox.session': SESSION } }
-  await runtimeFile('session-connection.json', { session: SESSION, terminal: 't1', socket: join(root, 's'), appHome })
-  const path = publishedSessionPath(appHome, SESSION)
-  await mkdir(resolve(path, '..'), { recursive: true })
-  const envelope = { format: 1, host: 'claude-code', agent: 'Claude', sessionId: SESSION, terminal: 't1' }
-  await writeFile(path, JSON.stringify({ ...envelope, writtenAt: Date.now(), session: emptySession() }))
-  const hc = join(root, 'hc')
-  await writeFile(
-    hc,
-    `#!/bin/sh
-case "$(cat ${join(root, 'mode')})" in slow) exec sleep 30 ;; refused) echo 'not connected' >&2; exit 1 ;; esac
-case "$(cat)" in *machine.list*) result='{"machines":[]}' ;; *) result='${JSON.stringify({ terminals: [listed] })}' ;; esac
-echo '{"jsonrpc":"2.0","id":1,"result":'"$result"'}'
-`,
+test('a helper that starts while Codex is closed warns when the only chats it saved have ended', async () => {
+  await withCodexApp(
+    'Studio',
+    `const shared = await start(0);
+await read();
+await stop(shared);
+const unshared = await start(0, false);
+await read();
+await stop(unshared);
+console.log('{}');`,
   )
-  await chmod(hc, 0o700)
+  const { banners } = await withCodexApp('Studio', 'console.log(JSON.stringify(await read()));')
+  expect(banners).toHaveLength(1)
+  expect(banners[0]).toContain("Can't reach the Codex app on Studio")
+})
+
+for (const [name, first] of [
+  ['', 'office'],
+  ['This Mac', 'This Mac'],
+] as const)
+  test(`a chat keeps its key when the network renames a computer set up as "${name}"`, async () => {
+    const keyOn = (computer: string) =>
+      withCodexApp(
+        name,
+        `computer = '${computer}';
+const server = await start(0);
+const { key } = await read();
+await stop(server);
+console.log(JSON.stringify(key));`,
+      )
+    expect(await keyOn('office')).toBe(`codex-desktop:${first}:${SESSION}`)
+    expect(await keyOn('cafe')).toBe(`codex-desktop:${first}:${SESSION}`)
+  })
+
+test('a Mac too slow to answer keeps its last loaded sessions, and one that refuses reads as disconnected', async () => {
+  const { file, published } = await herdrHome(root)
+  await Bun.write(file, published(emptySession()))
 
   const { answered, slow, refused } = await outputOf(
+    root,
     `import { writeFileSync } from 'node:fs';
 import { sessionDirectory } from ${bridge('catalog.ts')};
 const read = async mode => {

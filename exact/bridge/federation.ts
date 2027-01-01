@@ -1,16 +1,16 @@
-import type { SessionKey, SessionRole, SessionState, SessionSummary } from '../../core/domain/session-tree'
+import type { SessionKey, SessionState, SessionSummary } from '../../core/domain/session-tree'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
-import { isQuiet, type DegradedSource, type LastRead, type ScopedUnavailableCause } from '../../core/view/degraded'
 import { SPACE_LABEL, spaceOn } from '../../core/remote/herdr-labels'
+import { isQuiet, type DegradedSource, type LastRead, type ScopedUnavailableCause } from '../../core/view/degraded'
 import { settledRowsOf } from '../../core/view/scoped-settled'
-import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
-import type { HostBinding, SessionBinding } from './binding'
+import { SessionLeftError, type HostBinding, type SessionBinding } from './binding'
 import type { Terminal } from './core'
-import { desktopBinding, desktopDirectory, desktopSource } from './desktop'
+import { desktopBinding, desktopDirectory, desktopKeyOf, desktopSource, type NeverRead } from './desktop'
+import { emptyFederatedSummary } from './empty-summary'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { macName } from './mac-name'
 import { onePerSession } from './one-per-session'
@@ -20,7 +20,8 @@ import type { SettledSource } from './scoped-settled'
 import { withParents, type HerdrMember } from './session-parents'
 import { MissingInbox, UnreadableInbox } from './read-inbox'
 import { HostUnreachableError } from './remote'
-import { currentView, type CurrentView } from './view'
+import { currentView, isReadFailed, type CurrentView } from './view'
+import { hasFileHere, lastKnownOf, readWithoutHerdr } from './without-herdr'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 type HerdrMeta = ParentClaims
@@ -41,53 +42,6 @@ export function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): n
   return a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
 }
 
-export function emptyFederatedSummary(o: {
-  sessionKey: SessionKey
-  sessionId: string
-  provider: SessionSummary['provider']
-  client: string
-  host: string
-  name: string
-  agent: string
-  role: SessionRole | null
-  explicitParentKey: SessionKey | null
-  nativeParentKey: SessionKey | null
-  state: SessionState
-  reason: string
-  now: number
-}): SessionSummary {
-  return {
-    format: 1,
-    sessionKey: o.sessionKey,
-    sessionId: o.sessionId,
-    provider: o.provider,
-    client: o.client,
-    host: o.host,
-    name: o.name,
-    project: null,
-    agent: o.agent,
-    role: o.role ?? 'standalone',
-    explicitParentKey: o.explicitParentKey,
-    nativeParentKey: o.nativeParentKey,
-    state: o.state,
-    writtenAt: o.now,
-    pid: null,
-    goal: null,
-    head: null,
-    isTurnRunning: false,
-    isStopped: false,
-    stopReason: null,
-    counts: { needsYou: 0, findings: 0, prs: 0 },
-    asks: [],
-    findings: [],
-    prs: [],
-    delegates: [],
-    unreachableSince: o.state === 'unreachable' ? o.now : null,
-    unreachableWhy: o.state === 'unreachable' ? o.reason || 'Host unreachable' : null,
-    capabilities: { canFocus: false, remoteActions: [] },
-  }
-}
-
 /**
  * Grace window for a newly opened Herdr terminal whose agent has not written its first published Inbox file yet.
  * Sessions within this window that were never previously read and have matching app homes stay unread without a warning
@@ -102,16 +56,11 @@ type HerdrCatalogEntry = {
   unavailable?: ScopedUnavailableCause
   missing?: boolean
   hadReadable?: boolean
-  lastRead?: LastRead
   createdMs?: number
   homeMismatch?: boolean
   /** False for an agent whose terminal has no `inbox.session` label. All leaves it out, as the Herdr pane does. */
   hasInbox?: boolean
 }
-
-/** Whether the session's host could not read its saved inbox, so the view lists no rows. */
-const isReadFailed = ({ sync: { ledger } }: SessionView): boolean =>
-  ledger.is === 'unavailable' && ledger.why === 'read-failed'
 
 const herdrKeyOf = (binding: SessionBinding): SessionKey =>
   sessionKeyOf('herdr', binding.machine ?? 'local', binding.session || binding.terminal)
@@ -128,11 +77,29 @@ function isNewUnwrittenSession(
   )
 }
 
+/** What a summary takes from a session's file as it was read. */
+const readParts = (
+  {
+    envelope,
+    projectFolder,
+    session,
+    openDialog,
+  }: Pick<CurrentView, 'projectFolder' | 'session' | 'openDialog'> & {
+    envelope: Pick<CurrentView['envelope'], 'agent' | 'writtenAt' | 'remoteActions'>
+  },
+  now: number,
+) => ({
+  ...{ project: projectFolder, agent: envelope.agent, writtenAt: envelope.writtenAt || now, session },
+  ...{ openDialog: openDialog ?? null, canFocus: false, remoteActions: envelope.remoteActions ?? [] },
+})
+
 /** The sessions to read. `herdrEntries` lists the Herdr ones in the order the helper first found them. */
 export type ListedSessions = {
   herdrEntries: ReadonlyMap<string, HerdrCatalogEntry>
   metaById: ReadonlyMap<string, HerdrMeta>
   terminals: readonly Terminal[]
+  /** Herdr on this computer, while nothing says which sessions it runs. */
+  herdrNeverRead?: readonly NeverRead[]
 }
 
 /** Every listed session's summary, with what its own page says of its rows. */
@@ -167,7 +134,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
   }
   const readOnlyKeys = new Set<SessionKey>()
   const notTakingPressesKeys = new Set<SessionKey>()
-  const degradedBySource = new Map<string, DegradedSource & { quietSessionKeys: SessionKey[] }>()
+  const degradedBySource = new Map<string, Required<Omit<DegradedSource, 'called'>> & { called?: string }>()
 
   const herdrMembers = new Map<SessionKey, HerdrMember>()
   for (const [catalogId, { binding, entry }] of herdrEntries) {
@@ -181,18 +148,24 @@ export async function readSessions(opts: ListedSessions, now: number) {
   const addDegraded = (
     source: Pick<DegradedSource, 'provider' | 'host' | 'cause' | 'why' | 'called'>,
     sessionKey: SessionKey,
-    lastRead: LastRead | undefined,
+    { lastRead, isShown = false }: { lastRead?: LastRead; isShown?: boolean },
   ) => {
     const key = `${source.provider}\0${source.host}\0${source.cause}`
-    const known = degradedBySource.get(key) ?? { ...source, since: now, affectedSessionKeys: [], quietSessionKeys: [] }
+    const known = degradedBySource.get(key) ?? {
+      ...{ ...source, since: now },
+      ...{ affectedSessionKeys: [], quietSessionKeys: [], shownSessionKeys: [] },
+    }
     known.affectedSessionKeys.push(sessionKey)
     if (isQuiet(lastRead)) known.quietSessionKeys.push(sessionKey)
+    if (isShown) known.shownSessionKeys.push(sessionKey)
     degradedBySource.set(key, known)
   }
   /** A source with no known session. The key it gets keeps it off every page but All sessions. */
   const addUnreadSource = (source: Pick<DegradedSource, 'provider' | 'host' | 'called'>, why: string) =>
-    addDegraded({ ...source, cause: 'unreachable', why }, `${source.provider}:${source.host}:error`, undefined)
+    addDegraded({ ...source, cause: 'unreachable', why }, `${source.provider}:${source.host}:error`, {})
   const mac = await macName()
+  for (const source of opts.herdrNeverRead ?? [])
+    addUnreadSource({ provider: 'herdr', ...source }, 'Herdr has not answered yet.')
 
   const localSummaries: SessionSummary[] = []
   await Promise.all([
@@ -203,102 +176,65 @@ export async function readSessions(opts: ListedSessions, now: number) {
       const meta = opts.metaById.get(catalogId)
       idByKey.set(sessionKey, catalogId)
 
-      const idleSummary = () =>
-        emptyFederatedSummary({
-          sessionKey,
-          sessionId: entry.session,
-          provider: 'herdr',
-          client: entry.agent,
-          host: entry.host,
-          name: entry.name,
-          agent: entry.agent,
-          role: meta?.role ?? null,
-          explicitParentKey: null,
-          nativeParentKey: null,
-          state: 'idle',
-          reason: '',
-          now,
-        })
+      const described = {
+        ...{ sessionKey, sessionId: entry.session, provider: 'herdr', client: entry.agent, host: entry.host },
+        ...{ name: entry.name, explicitParentKey: null, nativeParentKey: null },
+      }
+      const role = meta?.role ?? undefined
+      const addWithoutRows = (state: SessionState, reason = '') =>
+        summaries.push(
+          emptyFederatedSummary({ ...described, agent: entry.agent, role: role ?? null, state, reason, now }),
+        )
 
-      const addDegradedSession = (cause: DegradedSource['cause'], why: string) => {
-        summaries.push(idleSummary())
-        addDegraded({ provider: 'herdr', host: entry.host, cause, why }, sessionKey, catalogRecord.lastRead)
+      const addSource = (
+        cause: DegradedSource['cause'],
+        why: string,
+        read: { lastRead?: LastRead; isShown?: boolean },
+      ) => {
+        const isHerdrHere = cause === 'unreachable' && binding.machine === undefined
+        const called = isHerdrHere ? { called: `Herdr on ${mac}` } : {}
+        addDegraded({ provider: 'herdr', host: entry.host, cause, why, ...called }, sessionKey, read)
       }
 
-      const addUnreachable = (why: string) => {
-        const called = binding.machine === undefined ? { called: `Herdr on ${mac}` } : {}
-        const source = { provider: 'herdr', host: entry.host, cause: 'unreachable' as const, why, ...called }
-        addDegraded(source, sessionKey, catalogRecord.lastRead)
+      const addDegradedSession = async (cause: DegradedSource['cause'], why: string) => {
+        addWithoutRows(cause === 'unreachable' ? 'unreachable' : 'idle', why)
+        addSource(cause, why, { lastRead: await lastKnownOf(binding) })
       }
 
-      const handleMissing = (why: string) => {
+      /** Shows what the session's file holds while Herdr does not answer. Nothing can be sent there until it does. */
+      const addWithoutHerdr = async (why: string) => {
+        const fromFile = hasFileHere(binding) ? await readWithoutHerdr(binding).catch(() => null) : null
+        if (fromFile === null) return addDegradedSession('unreachable', why)
+        const { read, view, counts } = fromFile
+        summaries.push(sessionSummaryOf({ ...described, role, ...readParts(read, now), view }))
+        readOnlyKeys.add(sessionKey)
+        if (counts === null) readFailedKeys.push(sessionKey)
+        addSource('unreachable', why, { lastRead: counts ?? undefined, isShown: counts !== null })
+      }
+
+      const handleMissing = async (why: string) => {
         if (isNewUnwrittenSession(catalogRecord, now)) {
-          summaries.push(idleSummary())
+          addWithoutRows('idle')
           unreadSessionKeys.push(sessionKey)
           return
         }
         if (!catalogRecord.hadReadable && !catalogRecord.homeMismatch) withoutInboxKeys.push(sessionKey)
-        addDegradedSession('missing', why)
+        await addDegradedSession('missing', why)
       }
 
       if (entry.state === 'ended') {
         readFailedKeys.push(sessionKey)
-        summaries.push(
-          emptyFederatedSummary({
-            sessionKey,
-            sessionId: entry.session,
-            provider: 'herdr',
-            client: entry.agent,
-            host: entry.host,
-            name: entry.name,
-            agent: entry.agent,
-            role: meta?.role ?? null,
-            explicitParentKey: null,
-            nativeParentKey: null,
-            state: 'ended',
-            reason: entry.reason,
-            now,
-          }),
-        )
+        addWithoutRows('ended', entry.reason)
         return
       }
-      if (entry.state === 'disconnected') {
-        summaries.push(
-          emptyFederatedSummary({
-            sessionKey,
-            sessionId: entry.session,
-            provider: 'herdr',
-            client: entry.agent,
-            host: entry.host,
-            name: entry.name,
-            agent: entry.agent,
-            role: meta?.role ?? null,
-            explicitParentKey: null,
-            nativeParentKey: null,
-            state: 'unreachable',
-            reason: entry.reason,
-            now,
-          }),
-        )
-        addUnreachable(entry.reason)
-        return
-      }
-      if (unreadable !== undefined) {
-        addDegradedSession(unreadable.cause, unreadable.why)
-        return
-      }
-      if (missing) {
-        handleMissing(entry.reason || 'session file is missing')
-        return
-      }
-      if (unavailable !== undefined) {
-        addDegradedSession(unavailable, entry.reason || unavailable)
-        return
-      }
-      if (entry.state === 'unsupported' || entry.state === 'unavailable') {
-        addDegradedSession('read-failed', entry.reason || 'session is unavailable')
-        return
-      }
+      if (entry.state === 'disconnected') return addWithoutHerdr(entry.reason)
+      if (unreadable !== undefined) return addDegradedSession(unreadable.cause, unreadable.why)
+      if (missing) return handleMissing(entry.reason || 'session file is missing')
+      if (unavailable !== undefined) return addDegradedSession(unavailable, entry.reason || unavailable)
+      const isNotReadYet = entry.state === 'unavailable'
+      if (isNotReadYet) return addWithoutHerdr(entry.reason)
+      if (entry.state === 'unsupported')
+        return addDegradedSession('read-failed', entry.reason || 'session is unavailable')
 
       try {
         const current = await currentView(0, binding, false, '', undefined, false)
@@ -312,58 +248,14 @@ export async function readSessions(opts: ListedSessions, now: number) {
             : entry.readOnly
         if (isReadOnly) readOnlyKeys.add(sessionKey)
         if (current.envelope.isNotTakingPresses) notTakingPressesKeys.add(sessionKey)
-        summaries.push(
-          sessionSummaryOf({
-            sessionKey,
-            sessionId: entry.session,
-            provider: 'herdr',
-            client: entry.agent,
-            host: entry.host,
-            name: entry.name,
-            project: current.projectFolder,
-            agent: current.envelope.agent,
-            role: meta?.role ?? undefined,
-            explicitParentKey: null,
-            nativeParentKey: null,
-            writtenAt: current.envelope.writtenAt || now,
-            session: current.session,
-            view: current.view,
-            openDialog: current.openDialog ?? null,
-            canFocus: false,
-            remoteActions: current.envelope.remoteActions ?? [],
-          }),
-        )
+        summaries.push(sessionSummaryOf({ ...described, role, ...readParts(current, now), view: current.view }))
       } catch (error) {
-        if (error instanceof UnreadableInbox) {
-          addDegradedSession(error.unreadable.cause, error.unreadable.why)
-          return
-        }
-        if (error instanceof MissingInbox) {
-          handleMissing(error.message)
-          return
-        }
-        if (error instanceof HostUnreachableError) {
-          summaries.push(
-            emptyFederatedSummary({
-              sessionKey,
-              sessionId: entry.session,
-              provider: 'herdr',
-              client: entry.agent,
-              host: entry.host,
-              name: entry.name,
-              agent: entry.agent,
-              role: meta?.role ?? null,
-              explicitParentKey: null,
-              nativeParentKey: null,
-              state: 'unreachable',
-              reason: error.message,
-              now,
-            }),
-          )
-          addUnreachable(error.message)
-          return
-        }
-        addDegradedSession('read-failed', 'could not read session')
+        if (error instanceof UnreadableInbox) return addDegradedSession(error.unreadable.cause, error.unreadable.why)
+        if (error instanceof MissingInbox) return handleMissing(error.message)
+        if (error instanceof HostUnreachableError) return addDegradedSession('unreachable', error.message)
+        const didHerdrFail = !(error instanceof SessionLeftError)
+        if (didHerdrFail && hasFileHere(binding)) return addWithoutHerdr('Herdr did not answer.')
+        await addDegradedSession('read-failed', 'could not read session')
       }
     }),
     desktopDirectory()
@@ -375,31 +267,19 @@ export async function readSessions(opts: ListedSessions, now: number) {
             knownSessionIds.add(entry.session)
             const binding: HostBinding | null = await desktopBinding(entry.id)
             if (!binding) return
-            const sessionKey = sessionKeyOf('codex-desktop', entry.host, entry.session)
+            const sessionKey = desktopKeyOf(entry)
             idByKey.set(sessionKey, entry.id)
             const { called, lastRead } = await desktopSource(entry.id)
+            const described = {
+              ...{ sessionKey, sessionId: entry.session, provider: 'codex-desktop', client: 'codex', host: entry.host },
+              ...{ name: entry.name, role: 'standalone' as const, explicitParentKey: null, nativeParentKey: null },
+            }
             const addWithoutRows = (state: SessionState, reason: string) =>
-              summaries.push(
-                emptyFederatedSummary({
-                  sessionKey,
-                  sessionId: entry.session,
-                  provider: 'codex-desktop',
-                  client: 'codex',
-                  host: entry.host,
-                  name: entry.name,
-                  agent: entry.agent,
-                  role: 'standalone',
-                  explicitParentKey: null,
-                  nativeParentKey: null,
-                  state,
-                  reason,
-                  now,
-                }),
-              )
+              summaries.push(emptyFederatedSummary({ ...described, agent: entry.agent, state, reason, now }))
             const addDegradedChat = (cause: 'unreachable' | 'read-failed', why: string) => {
               addWithoutRows(cause === 'unreachable' ? 'unreachable' : 'idle', why)
               const source = { provider: 'codex-desktop', host: entry.host, cause, why, called }
-              addDegraded(source, sessionKey, lastRead)
+              addDegraded(source, sessionKey, { lastRead })
             }
             if (entry.state === 'ended') {
               readFailedKeys.push(sessionKey)
@@ -421,27 +301,7 @@ export async function readSessions(opts: ListedSessions, now: number) {
               keepOwn(sessionKey, current)
               if (isReadFailed(current.view)) readFailedKeys.push(sessionKey)
               if (!current.canPublish) readOnlyKeys.add(sessionKey)
-              summaries.push(
-                sessionSummaryOf({
-                  sessionKey,
-                  sessionId: entry.session,
-                  provider: 'codex-desktop',
-                  client: 'codex',
-                  host: entry.host,
-                  name: entry.name,
-                  project: current.projectFolder,
-                  agent: current.envelope.agent,
-                  role: 'standalone',
-                  explicitParentKey: null,
-                  nativeParentKey: null,
-                  writtenAt: current.envelope.writtenAt || now,
-                  session: current.session,
-                  view: current.view,
-                  openDialog: current.openDialog ?? null,
-                  canFocus: false,
-                  remoteActions: current.envelope.remoteActions ?? [],
-                }),
-              )
+              summaries.push(sessionSummaryOf({ ...described, ...readParts(current, now), view: current.view }))
             } catch (error) {
               addDegradedChat(
                 'read-failed',

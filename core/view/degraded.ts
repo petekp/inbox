@@ -32,14 +32,18 @@ export type DegradedSource = {
   affectedSessionKeys: SessionKey[]
   /** The affected sessions that `isQuiet` when last read. Any other affected session may have a row waiting. */
   quietSessionKeys?: SessionKey[]
+  /** The affected sessions whose rows the page has, as they last published them. It has no row of any other one. */
+  shownSessionKeys?: SessionKey[]
   /** What does not answer, in the words of a notice, as in "the Codex app on Studio". Without it, a notice names `host`. */
   called?: string
 }
 
-type AffectedSession = { name: string; opens: OpensIn; isQuiet: boolean }
+type AffectedSession = { name: string; opens: OpensIn; isQuiet: boolean; isShown: boolean }
 
 /** A degraded source as a view holds it, with the sessions in its scope that the source affects. */
-export type ScopedDegradedSource = Omit<DegradedSource, 'quietSessionKeys'> & { sessions: AffectedSession[] }
+export type ScopedDegradedSource = Omit<DegradedSource, 'quietSessionKeys' | 'shownSessionKeys'> & {
+  sessions: AffectedSession[]
+}
 
 /** How many asks and PR rows a session listed when it was last read. */
 export type LastRead = { asks: number; prs: number }
@@ -50,7 +54,7 @@ export const isQuiet = (last: LastRead | undefined): boolean => last !== undefin
 /** The causes where the agent wrote its file again since the last read, so what waits there now was never known. */
 const WRITTEN_SINCE: readonly DegradedSource['cause'][] = ['newer', 'damaged', 'too-large']
 
-/** Whether the page may lack a row from the source that waits on the person. Only such a source gets a notice. */
+/** Whether a row from the source may wait on the person that they cannot see or act on here. Only then it gets a notice. */
 const mayHideRow = ({ sessions }: ScopedDegradedSource): boolean =>
   sessions.length === 0 || sessions.some(s => !s.isQuiet)
 
@@ -219,10 +223,15 @@ export function unreadableSummaryText(cause: UnreadableCause, agent: string, sur
   }
 }
 
-/** Herdr's page keeps the rows it last read of a machine that does not answer. The iPhone and web page has none of them. */
+/**
+ * Herdr's page keeps the rows it last read of a machine that does not answer. The iPhone and web page has only those of
+ * a session it could read without that machine's Herdr.
+ */
 function unreachableBody(sources: readonly ScopedDegradedSource[], surface: NoticeSurface): string {
-  if (surface === 'herdr') return 'This page shows what the sessions there last published. It keeps trying.'
-  const names = [...new Set(sources.flatMap(d => d.sessions.map(s => s.name)))]
+  const hasEveryRow = sources.every(d => d.sessions.length > 0 && d.sessions.every(s => s.isShown))
+  if (surface === 'herdr' || hasEveryRow)
+    return 'This page shows what the sessions there last published. It keeps trying.'
+  const names = [...new Set(sources.flatMap(d => d.sessions.filter(s => !s.isShown).map(s => s.name)))]
   const missing = names.length === 0 ? 'rows' : `rows from ${namesText(names)}`
   const isCodexDown = sources.some(d => d.provider === 'codex-desktop')
   return `This page may be missing ${missing}. ${isCodexDown ? 'If Codex is closed there, open it.' : 'It keeps trying.'}`
@@ -269,9 +278,10 @@ export function consolidateDegraded(
   explicit: readonly DegradedSource[],
   scopedSummaries: readonly SessionSummary[],
 ): ScopedDegradedSource[] {
-  type Described = Omit<DegradedSource, 'affectedSessionKeys' | 'quietSessionKeys'>
+  type Described = Omit<DegradedSource, 'affectedSessionKeys' | 'quietSessionKeys' | 'shownSessionKeys'>
   type Source = Described & { keys: Set<SessionKey> }
   const quietKeys = new Set(explicit.flatMap(d => d.quietSessionKeys ?? []))
+  const shownKeys = new Set(explicit.flatMap(d => d.shownSessionKeys ?? []))
   const bySource = new Map<string, Source>()
   const add = (d: Described, keys: readonly SessionKey[]) => {
     const { provider, host, cause, why, since, called } = d
@@ -311,6 +321,7 @@ export function consolidateDegraded(
           name: sessionDisplayName(s.name),
           opens: opensIn(s.agent, d.provider),
           isQuiet: quietKeys.has(s.sessionKey) && !WRITTEN_SINCE.includes(d.cause),
+          isShown: shownKeys.has(s.sessionKey),
         })),
     }))
     .sort(

@@ -4,7 +4,8 @@ import { parentClaims, type ParentClaims } from '../../core/remote/session-paren
 import type { Result } from '../app.contract'
 import type { SessionBinding } from './binding'
 import type { Terminal } from './core'
-import { emptyFederatedSummary } from './federation'
+import { desktopKeyOf } from './desktop'
+import { emptyFederatedSummary } from './empty-summary'
 import { onePerSession } from './one-per-session'
 import { withParents, type HerdrMember } from './session-parents'
 
@@ -45,7 +46,7 @@ export function findCoordinatorRoots(
   const keyOf = (entry: DirectoryEntry): SessionKey => {
     const binding = herdrOf(entry.id)?.binding
     if (binding) return sessionKeyOf('herdr', binding.machine ?? 'local', binding.session || binding.terminal)
-    return localSummaryById?.(entry.id)?.sessionKey ?? sessionKeyOf('codex-desktop', entry.host, entry.session)
+    return localSummaryById?.(entry.id)?.sessionKey ?? desktopKeyOf(entry)
   }
   const combined = onePerSession(
     withInbox,

@@ -99,7 +99,7 @@ To stop the demo agent, run `bun run agent:stop`. Stop the helper by its process
 
 ## Connect an existing agent session
 
-The helper reads `.scratch/exact-prototype/session-connection.json` when it starts. This selects the Core to browse and the default session. Catalog metadata is saved privately in `session-catalog.json` beside it to retain ended and disconnected identities across helper restarts. Without that file, it follows the isolated demo. To select an existing session, the file needs these fields:
+The helper reads `.scratch/exact-prototype/session-connection.json` when it starts. This selects the Core to browse and the default session. Catalog metadata is saved privately in `session-catalog.json` beside it to retain ended and disconnected identities across helper restarts. How much waited in each session when it was last read is saved beside it in `last-reads.json`. Without that file, it follows the isolated demo. To select an existing session, the file needs these fields:
 
 - `session`: the terminal's current `inbox.session` label.
 - `terminal`: its local Core address.

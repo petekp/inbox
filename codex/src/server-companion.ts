@@ -1,3 +1,5 @@
+import { AGENT_NAMES } from '../../core/domain/client-features'
+import { summaryAskCount } from '../../core/remote/summary'
 import { mapFiles } from '../../core/runtime/file-batches'
 import { isMaybeStale } from '../../core/view/band'
 import { reconcileUpdateStatus } from './update'
@@ -57,7 +59,7 @@ export function makeCompanion(
             name: entry.name || basename(state.root) || 'Codex chat',
             project: state.root,
             working: state.presence.isTurnRunning,
-            asks: view.needsYou.count,
+            asks: summaryAskCount(state, view, null, AGENT_NAMES.codex),
             findings: view.findings.count,
             prs: view.prs.count,
             writtenAt: savedAt,

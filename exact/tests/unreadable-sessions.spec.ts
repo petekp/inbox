@@ -6,8 +6,9 @@ import { dirname, join, resolve } from 'node:path'
 import { publishedSessionPath } from '../../core/remote/herdr'
 import { PUBLISH_LIMIT_BYTES } from '../../core/remote/publish-limit'
 import type { Unreadable } from '../../core/remote/unreadable'
-import type { LastRead, ScopedUnavailableCause } from '../../core/view/degraded'
+import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { NEW_SESSION_GRACE_MS } from '../bridge/federation'
+import { noteLastRead } from '../bridge/last-read'
 import { federatedScopedView } from '../bridge/opened-fleet'
 import { localCatalogId } from '../bridge/local-sessions'
 import { MissingInbox, readInbox, UnreadableInbox } from '../bridge/read-inbox'
@@ -36,7 +37,6 @@ function listed(
     unavailable?: ScopedUnavailableCause
     missing?: boolean
     hadReadable?: boolean
-    lastRead?: LastRead
     createdMs?: number
     homeMismatch?: boolean
     hasInbox?: boolean
@@ -61,7 +61,6 @@ function listed(
       ...(opts.unavailable ? { unavailable: opts.unavailable } : {}),
       ...(opts.missing ? { missing: true } : {}),
       ...(opts.hadReadable ? { hadReadable: true } : {}),
-      ...(opts.lastRead ? { lastRead: opts.lastRead } : {}),
       ...(opts.createdMs !== undefined ? { createdMs: opts.createdMs } : {}),
       ...(opts.homeMismatch ? { homeMismatch: true } : {}),
       hasInbox: opts.hasInbox ?? true,
@@ -122,34 +121,33 @@ test('All warns about a session it cannot read only when an ask or a PR may wait
       ...{ scopeId: SCOPE_ALL_ID, mode: 'mobile', herdrEntries: new Map(sessions) },
       ...{ metaById: new Map(), terminals: [], now: 20_000 },
     })
-    expect(all.asksEmptyTitle).not.toBe('Nothing needed')
+    expect(all.asksEmptyTitle).not.toBe('All caught up')
     return all.banners.map(b => `${b.title} ${b.body}`)
   }
-  const nothing = { asks: 0, prs: 0 }
+  const lastRead = async (asks: number, prs: number, ...[, { binding }]: ReturnType<typeof listed>) =>
+    noteLastRead(binding, { asks, prs }, null)
+  const quietAway = listed('Quiet away', 'disconnected', { machine: 'attic' })
+  const quietLost = listed('Quiet lost', 'unavailable', { missing: true, hadReadable: true })
+  const asksAway = listed('Asks away', 'disconnected', { machine: 'buildbox' })
+  const hasPr = listed('Has a PR', 'disconnected')
+  const wroteSince = listed('Wrote since', 'unavailable', { unreadable: { cause: 'newer', why: 'format 99' } })
+  await lastRead(0, 0, ...quietAway)
+  await lastRead(0, 0, ...quietLost)
+  await lastRead(0, 0, ...wroteSince)
+  await lastRead(1, 0, ...asksAway)
+  await lastRead(0, 1, ...hasPr)
 
-  expect(
-    await bannersOf(
-      listed('Quiet away', 'disconnected', { machine: 'buildbox', lastRead: nothing }),
-      listed('Quiet lost', 'unavailable', { missing: true, hadReadable: true, lastRead: nothing }),
-    ),
-  ).toEqual([])
+  expect(await bannersOf(quietAway, quietLost)).toEqual([])
 
-  const [ask, ...others] = await bannersOf(
-    listed('Quiet away', 'disconnected', { machine: 'attic', lastRead: nothing }),
-    listed('Asks away', 'disconnected', { machine: 'buildbox', lastRead: { asks: 1, prs: 0 } }),
-  )
+  const [ask, ...others] = await bannersOf(quietAway, asksAway)
   expect(others).toEqual([])
   expect(ask).toContain("Can't reach buildbox.")
   expect(ask).toContain('"Asks away"')
   expect(ask).not.toMatch(/attic|Quiet/)
 
-  expect(await bannersOf(listed('Has a PR', 'disconnected', { lastRead: { asks: 0, prs: 1 } }))).toHaveLength(1)
+  expect(await bannersOf(hasPr)).toHaveLength(1)
   expect(await bannersOf(listed('Never read', 'disconnected'))).toHaveLength(1)
-  expect(
-    await bannersOf(
-      listed('Wrote since', 'unavailable', { unreadable: { cause: 'newer', why: 'format 99' }, lastRead: nothing }),
-    ),
-  ).toHaveLength(1)
+  expect(await bannersOf(wroteSince)).toHaveLength(1)
 })
 
 test('All keeps new unwritten sessions quiet as reading while flagging stale, previously-read, and mismatched missing files', async () => {
