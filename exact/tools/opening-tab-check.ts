@@ -12,8 +12,8 @@ type Inbox = Result<'loadInbox'>
 type Clocked = Window & {
   isHidden: boolean
   tabsDrawn: string[]
-  /** Moves the page's clock on, and ends each wait that is then over. */
-  passTime: (ms: number) => void
+  /** Moves the page's clock on, and ends each wait that is then over, unless the computer slept through that time. */
+  passTime: (ms: number, isAsleep: boolean) => void
   /** Lists the tab the page draws as chosen, when it is another than the last listed. */
   noteTab: () => void
 }
@@ -49,10 +49,11 @@ const startClock = () => {
     waits.delete(id)
     endWait(id)
   }) as typeof clearTimeout
-  page.passTime = ms => {
+  page.passTime = (ms, isAsleep) => {
     laterBy += ms
     page.tabsDrawn = []
     sessionStorage.setItem('later', String(laterBy))
+    if (isAsleep) return
     const isOver = ([, wait]: [number, { endsAt: number }]) => wait.endsAt <= Date.now()
     for (const [id, { run }] of [...waits].filter(isOver).sort(([, a], [, b]) => a.endsAt - b.endsAt)) {
       if (!waits.has(id)) continue
@@ -104,7 +105,8 @@ export async function checkOpeningTab(
     await page.getByTestId('tab-status').click()
     await Bun.sleep(STILL_MS)
   }
-  const passTime = (ms: number) => page.evaluate(ms => (window as unknown as Clocked).passTime(ms), ms)
+  const passTime = (ms: number, isAsleep = false) =>
+    page.evaluate(([ms, isAsleep]) => (window as unknown as Clocked).passTime(ms, isAsleep), [ms, isAsleep] as const)
   /** Opens the page again with its clock that much later. The page that closes sees none of that time. */
   const openAgainAfter = async (ms: number) => {
     await page.evaluate(
@@ -112,12 +114,6 @@ export async function checkOpeningTab(
       ms,
     )
     await page.goto(origin)
-  }
-  const comeBackAfter = async (ms: number) => {
-    await page.getByTestId(`rail-${SCOPE_ALL_ID}`).click()
-    await Bun.sleep(STILL_MS)
-    await passTime(ms)
-    await page.getByTestId(`rail-${session}`).click()
   }
 
   /** Hides the page or shows it, and gives the page's time then. A browser first shows the last picture a hidden page drew. */
@@ -146,14 +142,22 @@ export async function checkOpeningTab(
       const { places }: Result<'loadNavigation'> = JSON.parse(new TextDecoder().decode(file.contents))
       return places.find(place => place.id === session)?.leftAt ?? 0
     }, session)
-  const waitUntilLeftSaved = async (hiddenAt: number) => {
+  const waitUntilLeftSaved = async (leftAfter: number) => {
     for (const end = Date.now() + DRAW_LIMIT_MS; Date.now() < end; await Bun.sleep(50))
-      if ((await savedLeftAt()) >= hiddenAt) return
-    throw new Error('The page was hidden, and the app did not save when the person left it.')
+      if ((await savedLeftAt()) >= leftAfter) return
+    throw new Error('The person left the session, and the app did not save when.')
   }
-  const hideFor = async (ms: number) => {
-    await waitUntilLeftSaved(await setHidden(true))
+  const comeBackAfter = async (ms: number) => {
+    const leftAfter = await page.evaluate(() => Date.now())
+    await page.getByTestId(`rail-${SCOPE_ALL_ID}`).click()
+    await waitUntilLeftSaved(leftAfter)
+    await Bun.sleep(STILL_MS)
     await passTime(ms)
+    await page.getByTestId(`rail-${session}`).click()
+  }
+  const hideFor = async (ms: number, isAsleep = false) => {
+    await waitUntilLeftSaved(await setHidden(true))
+    await passTime(ms, isAsleep)
     await Bun.sleep(STILL_MS)
     await setHidden(false)
   }
@@ -192,6 +196,9 @@ export async function checkOpeningTab(
   await expectOpensOn('status', 'Shown again within a minute')
   await hideFor(TAB_KEPT_MS * 2)
   await expectOpensOn('asks', 'Shown again after a minute with a question waiting')
+  await pickStatus()
+  await hideFor(TAB_KEPT_MS * 2, true)
+  await expectOpensOn('asks', 'Shown again after the computer slept with a question waiting', 'status')
   await pickStatus()
   hasAsks = false
   await openAgainAfter(TAB_KEPT_MS * 2)
