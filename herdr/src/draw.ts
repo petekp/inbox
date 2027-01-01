@@ -25,6 +25,7 @@ import { pressReadingBlocks } from './draw-press-reading'
 import type { PressReadingScreen } from './draw-press-reading'
 import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
+import { unsentText } from '../../core/view/band'
 import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
 import { rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { takesPrPress } from '../../core/remote/remote-actions'
@@ -316,7 +317,8 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
   const unreadSessions = under?.page.unreadSessions ?? 0
-  const namesUnsent = tab === 'needsYou' && typeof under?.gaps.unsent === 'string'
+  const unsent = unsentText(screen.view.lastActions) ?? under?.gaps.unsent ?? null
+  const namesUnsent = tab === 'needsYou' && unsent !== null
   const empty = emptyTab(screen.view, {
     tab,
     agent: screen.agent,

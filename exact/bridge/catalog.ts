@@ -323,6 +323,7 @@ export function sessionDirectory() {
           id => bridgeLocalProvider.summaryByCatalogId(id),
           latestTerminals,
           recordOf,
+          hasUnreadSource,
         )
         const scopeEntries = buildScopeEntries(deduped, coordinatorRoots, recordOf, hasUnreadSource)
         return {

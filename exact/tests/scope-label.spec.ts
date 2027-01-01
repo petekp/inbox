@@ -42,11 +42,10 @@ test('the entry for several sessions names a message that waits in one of them, 
   expect(buildScopeEntries(members, [], recordOf)[0]).toMatchObject(named)
 })
 
-test('a Fleet’s list entry names a message that waits in a session it runs', () => {
-  const members = [entry('harbor'), entry('pier')]
+function harborFleet(recordOf: RecordOf, hasUnreadSource?: boolean) {
   const claims = (labels: string[]) => ({ role: 'coordinator' as const, labels, herdr: null, domain: null })
-  const roots = findCoordinatorRoots(
-    members,
+  return findCoordinatorRoots(
+    [entry('harbor'), entry('pier')],
     new Map([
       ['harbor', claims([])],
       ['pier', claims(['harbor'])],
@@ -57,13 +56,19 @@ test('a Fleet’s list entry names a message that waits in a session it runs', (
     }),
     undefined,
     [],
-    recordsOf({ pier: { unsent: 'Fix' } }),
+    recordOf,
+    hasUnreadSource,
   )
+}
 
-  expect(roots).toMatchObject([{ name: 'harbor', attention: 'Not sent until you write in pier: Fix', fresh: true }])
+test('a Fleet’s list entry names a message that waits in a session it runs', () => {
+  const named = { name: 'harbor', attention: 'Not sent until you write in pier: Fix', fresh: true }
+  expect(harborFleet(recordsOf({ pier: { unsent: 'Fix' } }))).toMatchObject([named])
 })
 
-test('the entry for All sessions may be out of date while a source of sessions was never read', () => {
+test('the entries for All sessions and a Fleet may be out of date while a source of sessions was never read', () => {
+  expect(harborFleet(recordsOf({}))).toMatchObject([{ attention: '', fresh: true }])
+  expect(harborFleet(recordsOf({}), true)).toMatchObject([{ attention: '', fresh: false }])
   expect(buildScopeEntries([entry('quiet')], [], recordsOf({}))[0]).toMatchObject({ attention: '', fresh: true })
   expect(buildScopeEntries([entry('quiet')], [], recordsOf({}), true)[0]).toMatchObject({ attention: '', fresh: false })
 })

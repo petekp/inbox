@@ -43,6 +43,7 @@ export function findCoordinatorRoots(
   localSummaryById?: (catalogId: string) => SessionSummary | undefined,
   terminals: readonly Terminal[] = [],
   recordOf: RecordOf = () => undefined,
+  hasUnreadSource = false,
 ): CoordinatorRoot[] {
   const withInbox = listed.filter(entry => herdrOf(entry.id)?.hasInbox !== false)
   const keyOf = (entry: DirectoryEntry): SessionKey => {
@@ -94,7 +95,7 @@ export function findCoordinatorRoots(
             ? 'working'
             : entry.state
       const own = isReadable(entry) ? entry.attention : ''
-      const label = scopeLabel(members, { asks, state, own }, recordOf)
+      const label = scopeLabel(members, { asks, state, own }, recordOf, hasUnreadSource)
       roots.push({ catalogId: entry.id, name: sessionDisplayName(entry.name), asks, state, ...label })
     }
   }

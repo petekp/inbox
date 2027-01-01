@@ -89,3 +89,16 @@ for (const [page, open] of [
     expect(textOn(panel)).toContain('May be out of date')
     expect(textOn(panel).filter(text => NOTHING.includes(text))).toEqual([])
   })
+
+test('a coordinator’s Asks names its own reply that waits while a session it runs cannot be read', async () => {
+  const panel = await onQuietSessions()
+  toTab(panel, 'needsYou')
+  await change(panel, LEAD, () => ({ lastActions: { f1: fixOnFinding } }))
+  expect(textOn(panel)).toContain('Not sent until you write: Use the smaller anchor')
+
+  sessionFiles.set(pathOf(SAME_ID), '[]')
+  await reread(panel)
+  const beside = textOn(panel)
+  expect(beside.join(' ')).toContain('is damaged.')
+  expect(beside).toContain('Not sent until you write: Use the smaller anchor')
+})

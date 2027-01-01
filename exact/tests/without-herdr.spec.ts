@@ -1,7 +1,10 @@
-import { rm } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
+import { writeLocalSummary } from '../../core/remote/local-provider'
 import { emptySession } from '../../core/view/session-files'
+import { nodePublishFiles } from '../../node-host/atomic-write'
 import { fixtureSession } from '../tools/fixture-state'
 import { bridge, bridgeRoot, herdrHome, outputOf, SESSION } from './bridge-program'
 
@@ -15,6 +18,8 @@ type Seen = {
   listed: number
   attention: string
   allAttention: string
+  isAllFresh: boolean | null
+  status: string
   asks: number
   banners: string[]
   empty: string
@@ -66,12 +71,15 @@ for (const step of ${JSON.stringify(steps)}) {
   if (step.read === 'all') await Bun.sleep(TERMINALS_KEPT_MS);
   const entries = step.read === 'all' ? [] : (await sessionDirectory()).entries;
   const entry = entries.find(e => e.session === '${SESSION}');
+  const all = entries.find(e => e.id === 'scope:all');
   const view = step.read === 'list' ? null : await selectedView('scope:all', 0);
   seen.push({
     state: entry?.state ?? null,
     listed: entry?.asks ?? 0,
     attention: entry?.attention ?? '',
-    allAttention: entries.find(e => e.id === 'scope:all')?.attention ?? '',
+    allAttention: all?.attention ?? '',
+    isAllFresh: all?.fresh ?? null,
+    status: view?.statusDetail ?? '',
     asks: view?.asks.length ?? 0,
     banners: view?.banners.map(b => b.title + ' ' + b.body) ?? [],
     empty: view?.asksEmptyTitle ?? '',
@@ -83,17 +91,38 @@ process.exit(0);`,
   )
 }
 
+const quietLocal = (changes: Partial<SessionSummary> = {}) =>
+  writeLocalSummary({ ...nodePublishFiles, read: path => readFile(path, 'utf8') }, join(root, 'state/inbox'), {
+    ...{ format: 1, sessionKey: sessionKeyOf('local', 'local', 'pier'), sessionId: 'pier', provider: 'local' },
+    ...{ client: 'claude-code', host: 'local', name: 'pier', project: '/code/pier', agent: 'Claude' },
+    ...{ role: 'standalone', nativeParentKey: null, explicitParentKey: null, state: 'idle' },
+    ...{ writtenAt: Date.now(), pid: process.pid, goal: null, head: null },
+    ...{ isTurnRunning: false, isStopped: false, stopReason: null },
+    counts: { needsYou: 0, findings: 0, prs: 0 },
+    ...{ asks: [], findings: [], prs: [], delegates: [], unreachableSince: null, unreachableWhy: null },
+    capabilities: { canFocus: false, remoteActions: [] },
+    ...changes,
+  })
+
 const QUIET_FIRST: Step = { herdr: 'up', file: 'quiet', read: 'list and all' }
 
-test('the list names a message that waits, also while Herdr refuses, and All sessions says where it waits', async () => {
-  const [up, refused] = await seenBy([
-    { herdr: 'up', file: 'holding', read: 'list and all' },
-    { herdr: 'refused', read: 'list and all' },
-  ])
+test('the list names a message that waits, and All sessions says where it waits', async () => {
+  const [up] = await seenBy([{ herdr: 'up', file: 'holding', read: 'list and all' }])
   expect(up?.attention).toBe('Not sent until you write: Fix')
   expect(up?.allAttention).toMatch(/^Not sent until you write in .+: Fix$/)
   expect(up?.empty).toBe(up?.allAttention)
-  expect(refused?.attention).toBe('Not sent until you write: Fix')
+  expect(up?.status).toBe(`1 session · 0 running · ${up?.allAttention}`)
+})
+
+test('All sessions may be out of date while Herdr was never read, or while a local session may miss rows', async () => {
+  await quietLocal()
+  const [neverRead] = await seenBy([{ herdr: 'refused', read: 'list' }])
+  const [quiet] = await seenBy([{ herdr: 'up', file: 'quiet', read: 'list' }])
+  await quietLocal({ mayMissRows: true })
+  const [behind] = await seenBy([{ herdr: 'up', read: 'list' }])
+
+  expect([neverRead, quiet, behind].map(s => s?.allAttention)).toEqual(['', '', ''])
+  expect([neverRead, quiet, behind].map(s => s?.isAllFresh)).toEqual([false, true, false])
 })
 
 for (const read of ['list and all', 'all'] as const)
@@ -140,6 +169,7 @@ for (const herdr of ['refused', 'slow'] as const) {
     expect(started?.banners).toHaveLength(1)
     expect(started?.banners[0]).toContain("Can't reach Herdr on ")
     expect(started?.empty).toBe('May be out of date')
+    expect(started?.status).toBe('0 sessions · 0 running')
   }, 40_000)
 }
 
