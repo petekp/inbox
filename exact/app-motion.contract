@@ -28,7 +28,12 @@ members App
   state keptReplyOf = ""
   state keptReply = PaneReply(isShown=false, isApart=false, title="", canSend=false, isOut=false, message="")
   state keptSaved: SavedReplyLine[] = []
-  derive drawnReply = isFrameBehind and keptReplyOf == replyId and replyId != "" ? keptReply : paneReply
+  derive isReplyKept = isFrameBehind and keptReplyOf == replyId and replyId != ""
+  derive drawnReply = isReplyKept ? keptReply : paneReply
+  // Send takes up no more or less room in any state, so in a field that stays where it is, it changes at once. Its kept
+  // form can be older than what the page last drew, and would undo a change for a moment.
+  derive isReplyMoving = keptReply.isShown != paneReply.isShown or keptReply.isApart != paneReply.isApart
+  derive drawnSend = isReplyKept and isReplyMoving ? keptReply : paneReply
   derive drawnSaved = isFrameBehind ? keptSaved : replyPlan.lines
   task topDrawn when not isFrameBehind and keptTopKey != topKey key=topKey
     after(1, keepTop)
