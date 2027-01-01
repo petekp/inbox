@@ -102,11 +102,11 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 }
 
 /**
- * An ask's row as the Asks tab and All draw it: selecting it opens its command, its context, the session it came from,
- * its answers, each with its note, and its buttons, and pressing it again collapses it. `context` is that session's
- * goal. A row on All, and a project's question on an empty tab, has `card`: `source` is the line under its title, which
- * stays while the row is open when it `isPlainSource`, and `isOwn` leaves out the "From" line of a row whose session
- * the page names above it. A pull request's row has what it needs as its `source`, open or closed.
+ * An ask's row as the Asks tab and All draw it: selecting it opens the session it came from, on the line under its
+ * title, its command, its context, its answers, each with its note, and its buttons, and pressing it again collapses it.
+ * `context` is that session's goal. A row on All has `card`: `source` is the line under its title, open or closed, and
+ * `isOwn` leaves out the session of a row that the page names above it. A pull request's row has what it needs as its
+ * `source`. A project's question on an empty tab has `openLead`, which that line says first once the row is open.
  */
 export function askRowBlock(
   row: ScopedAskRow,
@@ -116,11 +116,10 @@ export function askRowBlock(
     actions: Map<string, ScopedActionTarget>
     entry: RowSession | undefined
     age: string | null
-    card?: { source: string | null; isOwn: boolean; isPlainSource?: true }
+    card?: { source: string | null; isOwn: boolean }
     /** The group whose heading the row is under. */
     group?: ScopedGroup
-    /** The project's name on the row's first line. */
-    nameAbove?: string
+    openLead?: string
     opens?: SessionKey
     context: string | null
   },
@@ -138,9 +137,11 @@ export function askRowBlock(
   const connector = isOpen ? scopedConnector(row, isAllShown) : null
   const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
-  const isNamedByFromLine = isOpen && card?.isOwn === false && !card.isPlainSource
   const { pr } = row.ask
-  const source = pr ? row.ask.context : isNamedByFromLine ? null : (card?.source ?? null)
+  const source = (pr ? row.ask.context : card?.source) || null
+  const isSourceFirst = source !== null && o.openLead === undefined
+  const lead = isSourceFirst ? source : (o.openLead ?? null)
+  const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group }) : null
   const contextLine = (text: string | null): BodyLine[] => (text ? [{ part: 'context', text, tone: 'muted' }] : [])
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const buttons = isOpen
@@ -164,11 +165,11 @@ export function askRowBlock(
     row.ask.recReason && !answerTree ? [{ part: 'note', text: `Recommended: ${row.ask.recReason}`, tone: 'muted' }] : []
   const body: BodyLine[] = isOpen
     ? [
+        ...(from && !isSourceFirst ? fromLines(from, lead) : []),
         ...(row.ask.command ? [commandLine(row.ask.command)] : []),
         ...contextLine(o.context),
         ...contextLine(pr ? null : row.ask.context),
         ...(connector === 'results' ? [] : reasonLines),
-        ...(card?.isOwn ? [] : fromLines(rowFrom(row, { group: o.group, nameAbove: o.nameAbove }))),
         ...(connector === 'results' ? [resultsLine(buttons), ...reasonLines] : answerLines(answers)),
       ]
     : []
@@ -180,8 +181,8 @@ export function askRowBlock(
     mark: scopedAskMark(row),
     title: row.ask.title,
     age: o.age,
-    ...(source ? { source } : {}),
-    ...(pr || card?.isPlainSource ? { isPlainSource: true as const } : {}),
+    ...(source ? { source, isPlainSource: true as const } : {}),
+    ...(from && isSourceFirst ? { from } : {}),
     ...(o.opens ? { opens: o.opens } : {}),
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, local, row.ask.feedback) ?? stopLineOf(row),
     settled: null,

@@ -16552,8 +16552,7 @@ var TITLE_LEVEL_PARTS = [
   "context",
   "detail",
   "file",
-  "prText",
-  "from"
+  "prText"
 ];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);

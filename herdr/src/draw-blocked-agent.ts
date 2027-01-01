@@ -2,19 +2,22 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { PageBlockedAgent } from '../../core/view/coordinator-page'
 import type { RowBlock } from './blocks'
 import { button, GO_THERE } from './blocks'
+import type { RowFrom } from '../../core/view/scoped-from'
 import { fromLines } from './draw-scoped-buttons'
 import type { PageRows } from './draw-scoped-rows'
 
 /**
  * An agent that waits in its own terminal, among the rows of session `holderKey`, which is null where nothing above the
- * row names a session. `under` is the line under its title. The row opens to why the agent waits, the session that
- * started it when that is not the holder, and the way there.
+ * row names a session. `under` is the line under its title, and `openLead` what that line says first once the row is
+ * open. The line ends with the session that started the agent when that is not the holder. The row opens to why the
+ * agent waits and the way there.
  */
 export function blockedAgentBlock(
   agent: PageBlockedAgent,
   holderKey: SessionKey | null,
   under: string | null,
   o: PageRows,
+  openLead?: string,
 ): RowBlock {
   const { id, startedBy } = agent
   const sessionKey = agent.opens ?? holderKey
@@ -31,7 +34,8 @@ export function blockedAgentBlock(
       preconditions: [],
       focusTerminal: terminal,
     })
-  const starter = startedBy === null || startedBy.sessionKey === holderKey ? null : startedBy
+  const isStartedElsewhere = startedBy !== null && startedBy.sessionKey !== holderKey
+  const from: RowFrom = isStartedElsewhere ? startedBy.from : { name: null, origin: null }
 
   return {
     kind: 'row',
@@ -41,7 +45,7 @@ export function blockedAgentBlock(
     mark: agent.mark,
     title: agent.title,
     age: null,
-    ...(under === null ? {} : { source: under, isPlainSource: true as const }),
+    ...(under === null ? {} : { source: under, isPlainSource: true as const, ...(isOpen ? { from } : {}) }),
     ...(agent.opens === null ? {} : { opens: agent.opens }),
     feedback: null,
     settled: null,
@@ -50,8 +54,8 @@ export function blockedAgentBlock(
     isSelected,
     ...(isCollapsed ? { isCollapsed: true as const } : {}),
     body: [
+      ...(isOpen && under === null ? fromLines(from, openLead) : []),
       ...(isOpen && agent.summary ? [{ part: 'context' as const, text: agent.summary, tone: 'muted' as const }] : []),
-      ...(starter && isOpen ? fromLines(starter.from) : []),
     ],
     buttons: isOpen && terminal ? [button(buttonId, GO_THERE, 'normal', { is: 'focusTerminal' })] : [],
     field: null,

@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test'
 
+import { DOT } from '../../core/view/rows'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS } from '../../core/view/timing'
 import {
   HERE,
@@ -332,7 +333,7 @@ test('a closed project shows its icon and its question, and names itself only to
   const row = scopedRow(WORKER, 'd11')
   const { title, icon } = rowOn(panel, row)
   const isLabelled = () => allOf(panel.paint()).some(n => n.label === `t7, asks: ${title}`)
-  const namesProject = () => rowOn(panel, row).body.some(line => line.part === 'context' && line.text === 't7')
+  const namesProject = () => rowOn(panel, row).body.some(line => line.from?.lead === 't7')
   expect(icon).toMatchObject({ name: 't7', letter: 'T', picture: null })
   expect(isLabelled()).toBe(true)
   expect(namesProject()).toBe(false)
@@ -340,7 +341,11 @@ test('a closed project shows its icon and its question, and names itself only to
   openRow(panel, row)
   expect(isLabelled()).toBe(false)
   expect(namesProject()).toBe(true)
-  expect(rowOn(panel, row).body.some(line => line.part === 'from')).toBe(false)
+  expect(
+    rowOn(panel, row)
+      .body[0]?.text.split(DOT)
+      .filter(part => part === 't7'),
+  ).toHaveLength(1)
   openRow(panel, row)
   expect(namesProject()).toBe(false)
 })

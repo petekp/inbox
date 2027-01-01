@@ -121,7 +121,7 @@ test('each pair of neighboring parts in the row cases draws the gap listed for i
 })
 
 test('a row with a connector steps in everything but its title and the text that explains it, and a row without one steps in nothing', () => {
-  const parts: RowPart[] = [...ROW_PARTS, 'prText', 'from']
+  const parts: RowPart[] = [...ROW_PARTS, 'prText']
 
   expect(parts.filter(part => isSteppedIn(part, null))).toEqual([])
   expect(parts.filter(part => !isSteppedIn(part, 'results'))).toEqual(
@@ -136,7 +136,6 @@ test('a row with a connector steps in everything but its title and the text that
     'detail',
     'file',
     'prText',
-    'from',
   ])
 })
 
