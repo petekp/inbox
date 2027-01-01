@@ -8,7 +8,7 @@ import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK, UNDRAWN_EVENTS, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
-import { checkOuts, sendPress, timePress, type LookContext, type PressedButton } from './look-presses'
+import { checkOuts, fadeLines, sendPress, timePress, type LookContext, type PressedButton } from './look-presses'
 import type { PagePane } from './page-pane'
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
@@ -45,6 +45,7 @@ export class SessionPage {
   private isBack = false
   /** The next read for the presses still out. */
   outTimer: Timer | null = null
+  fadeTimer: Timer | null = null
   /** The row or PR the controller moved to, until a draw shows its tab. */
   revealed: { tab: ShownTab; id: string } | null = null
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
@@ -361,6 +362,7 @@ export class SessionPage {
       this.opening.isSettled = true
       this.pane.moving(this, now)
     }
+    const wasOnNote = this.ui.listInput?.isOnNote === true
     const applied = applyEvents(this.ui, view, events, now)
     // A press Herdr stops here keeps its id, so the next one gets another.
     this.ui = { ...this.ui, nextPressId: applied.ui.nextPressId }
@@ -373,7 +375,10 @@ export class SessionPage {
     for (const send of sends) send()
     if (this.isCurrent()) scheduleWake(this, applied.nextWakeAt, view, cx)
     else this.ui = closed(this.ui, now)
-    const isDrawn = !events.every(e => UNDRAWN_EVENTS.has(e.type))
+    const hasLeftNote = wasOnNote && this.ui.listInput?.isOnNote !== true
+    if (hasLeftNote) fadeLines(this, this.queue, cx)
+    const isNoticeDue = hasLeftNote && this.pane.notice.waitsForPointer
+    const isDrawn = isNoticeDue || !events.every(e => UNDRAWN_EVENTS.has(e.type))
 
     return this.hearEnds(cx) || this.isShownNew || isDrawn
   }

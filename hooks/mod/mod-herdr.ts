@@ -33,8 +33,9 @@ import { answerHerdrAsk, answeringOf, askHerdrAgain, herdrAskOf, isHerdrAskOpen 
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
-import { mod } from './mod-state'
+import { mod, paneState } from './mod-state'
 import { herdrFiles } from './mod-herdr-files'
+import { messageEndsAt } from '../../core/view/message-ends'
 import { sessionView } from '../../core/view/session-view'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -188,7 +189,7 @@ export function stopHerdrAsk() {
 
 /**
  * Shows the install question in `ask` and redraws the pane. While it asks, it checks every `PRESS_POLL_MS` whether
- * another session answered it, and an answer's result leaves after `SETTLED_MS`.
+ * another session answered it. An answer's result leaves by `messageEndsAt`.
  */
 function showAsk(ask: HerdrAsk | null) {
   mod.herdrAsk = ask
@@ -207,8 +208,21 @@ function showAsk(ask: HerdrAsk | null) {
       })
     })
   }
-  if (ask?.is === 'answered') askCheck = calls.after(SETTLED_MS, () => isShown() && showAsk(null))
+  if (ask?.is === 'answered') void endAnswer(calls, isShown)
   redraw()
+}
+
+/** Takes the answer's result off the banner once `messageEndsAt` says so, so no row moves while the person uses the pane. */
+async function endAnswer(calls: HerdrCalls, isShown: () => boolean): Promise<void> {
+  const shownAt = await calls.now()
+  const check = async () => {
+    const now = await calls.now()
+    if (!isShown()) return
+    const endsAt = messageEndsAt(shownAt, paneState.listInput, now)
+    if (endsAt === null) showAsk(null)
+    else askCheck = calls.after(endsAt - now, () => void check())
+  }
+  await check()
 }
 
 /** Answers the install question with Install or Don't install, and shows the result on its banner. */

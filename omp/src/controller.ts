@@ -4,7 +4,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
 import { asksStop, READING_TEXT } from '../../core/view/banners'
-import type { Holds } from '../../core/view/timing'
+import type { Holds, ListInput } from '../../core/view/timing'
 import type { ShownTab } from '../../core/view/tabs'
 import { choicesInView } from '../../core/view/choice-lines'
 import { notesOf, restoredUi } from '../../core/view/ui-controller'
@@ -29,6 +29,8 @@ export type PanelSource = {
   resume(holds: Holds): Promise<string | null>
   /** Answers the question before omp installs the inbox's Herdr mod. */
   answerHerdr?(isYes: boolean): Promise<void>
+  /** Takes how to read the person's use of this panel, which then stands for the one open. */
+  followInput?(listInput: () => ListInput | null): void
   /** Saves the row `id` as collapsed or expanded. */
   collapse(id: string, isCollapsed: boolean): Promise<void>
   /** The controller state an earlier panel of this session kept, or null. */
@@ -299,6 +301,7 @@ export function createPanel(deps: PanelDeps): Panel {
     },
     async start() {
       if (isDisposed || stops.length > 0) return
+      source.followInput?.(() => ui.listInput)
       stops.push(source.onChange(() => void refresh()))
       const prs = timers.every(() => source.fetchPrsWhenDue(ui.tab === 'prs'), PR_POLL_MS)
       stops.push(() => timers.stop(prs))

@@ -205,7 +205,7 @@ class TabState {
   isActive = handoff === null
   requestedPage: string | null = null
   updateError: { page: string; text: string } | null = null
-  /** The Herdr question as this tab's last press left it, drawn in place of the server's until `SETTLED_MS` after the answer. */
+  /** The Herdr question as this tab's last press left it, drawn in place of the server's until the answer's result leaves. */
   herdrAsk: HerdrAsk | null = null
   /** Why the tab's last Install press failed. */
   herdrFailure: string | null = null

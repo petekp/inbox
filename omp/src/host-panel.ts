@@ -310,6 +310,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     },
     resume: holds => inbox.resume(ctx, holds),
     answerHerdr: herdrAsk.answer,
+    followInput: herdrAsk.followInput,
     collapse: (id, isCollapsed) => inbox.collapse(ctx, id, isCollapsed),
     savedUi: () => inbox.savedUi(ctx),
     keepUi: (ui, holds) => inbox.keepUi(ctx, ui, holds),

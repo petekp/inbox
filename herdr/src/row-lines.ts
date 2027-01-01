@@ -4,7 +4,7 @@ import { mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
 import { responseLabel } from '../../core/view/rows'
 import type { RecoveredReply } from './typed-files'
 import { tintStepsAfter } from '../../core/view/arrivals'
-import { messageEndsAt } from '../../core/view/message-ends'
+import { messageEndsAt, messageWakeAt } from '../../core/view/message-ends'
 import type { ListInput } from '../../core/view/timing'
 import { isDoneResult } from '../../core/view/feedback'
 import type { RowPress } from '../../core/domain/presses'
@@ -112,12 +112,14 @@ export class RowLines {
     if (shown?.source === line.source) this.shownAtOf.set(shown, at)
   }
 
-  /** When the next line that `fadeFrom` timed leaves its row, or null when none waits. */
+  /** When the next line that `fadeFrom` timed leaves its row, or null when none has a time to wait for. */
   nextFadeAt(listInput: ListInput | null, now: number): number | null {
     if (this.shownAtOf.size === 0) return null
     const ends = Object.values(this.all).flatMap(line => {
       const at = this.shownAtOf.get(line)
-      return at === undefined ? [] : [messageEndsAt(at, listInput, now) ?? now]
+      if (at === undefined) return []
+      const isOver = messageEndsAt(at, listInput, now) === null
+      return isOver ? [now] : (messageWakeAt(at, listInput, now) ?? [])
     })
 
     return ends.length > 0 ? Math.min(...ends) : null
