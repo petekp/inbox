@@ -4,7 +4,7 @@ import type { ScopedGroup } from './scoped-groups'
 
 /**
  * What the line under the title of an open row of another session ends with: the session's name, or null where the
- * heading above the row already gives the name, then the session's agent and machine as `scopedRowOrigin` gives them.
+ * heading above the row already gives the name, then the session's agent and machine, with the same dot between each part.
  */
 export type RowFrom = { name: string | null; origin: string | null }
 
@@ -24,7 +24,7 @@ export function rowFrom(
 
   return {
     name: isNamedByGroup ? null : row.shortName,
-    origin: scopedRowOrigin(row.host, row.shownAgent, localHost),
+    origin: scopedRowOrigin(row.host, row.shownAgent, localHost, DOT),
   }
 }
 

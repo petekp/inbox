@@ -102,7 +102,7 @@ describe('the agent label on pages of several sessions', () => {
     expect(textOf(titledOnWeb)).toBe(`Design tool${DOT}Claude`)
     for (const s of namesNothing) expect(textOf(s)).toBe(`Design tool${DOT}Claude`)
     expect(textOf(namelessOnWeb)).toBe(`Agent session${DOT}Claude`)
-    expect(textOf(untitled)).toBe(`Worker session${DOT}Codex · box`)
+    expect(textOf(untitled)).toBe(`Worker session${DOT}Codex${DOT}box`)
     expect(textOf(untitled, { localHost: 'box' })).toBe(`Worker session${DOT}Codex`)
     expect(textOf(named, { lead: 'Holds up Ship' })).toBe(`Holds up Ship${DOT}Design planner${DOT}Claude`)
     expect(textOf(named, { lead: 'Design planner' })).toBe(`Design planner${DOT}Claude`)

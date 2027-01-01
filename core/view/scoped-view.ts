@@ -507,11 +507,14 @@ function agentName(agent: string): string | null {
 }
 
 /** The row's agent, when the page names it, and its host, when it is not this machine. */
-export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {
-  const parts: string[] = []
-  if (shownAgent) parts.push(shownAgent)
-  if (host && !isDefaultHost(host, localHost)) parts.push(host.trim())
-  return parts.length > 0 ? parts.join(' · ') : null
+export function scopedRowOrigin(
+  host: string,
+  shownAgent: string | null,
+  localHost?: string | null,
+  dot = ' · ',
+): string | null {
+  const machine = host && !isDefaultHost(host, localHost) ? host.trim() : null
+  return [shownAgent, machine].filter(Boolean).join(dot) || null
 }
 
 /** A status node's session name, with its agent when the page names it and its host when it is not this machine. */
