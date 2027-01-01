@@ -1,11 +1,14 @@
+import { isChoiceId } from '../domain/choices'
 import { pressesOf } from '../domain/kept-presses'
 import { tintStepsAfter, titleTintEndsAt } from './arrivals'
 import { choiceListedAt } from './choice-lines'
+import { cancelEndsAt } from './choice-reply'
 import { prMarkId } from './pr-rows'
 import { reviewWaitChangeAt } from './review-wait'
 import { allRows, type SettledState } from './rows'
 import { PRESS_TIMEOUT_MS, showsRunningMark, type SessionView } from './session-view'
 import { isRowTab } from './tabs'
+import { messageEndsAt } from './message-ends'
 import {
   earliestOf,
   FOLD_QUIET_MS,
@@ -66,16 +69,18 @@ function frameWakeAt(ui: UiState, view: SessionView, now: number): number | null
 }
 
 /**
- * When the Status page's note or its line of choices next changes on the clock: as the note ends or a choice leaves, or
- * as the person's use of the page stops, which keeps what has ended there and a new choice out.
+ * When the Status page's note or its line of choices next changes on the clock: as the note ends, a choice leaves or the
+ * space of Cancel under a choice closes, or as the person's use of the page stops, which keeps what has ended there and
+ * a new choice out.
  */
 function noteChangesAt(ui: UiState, view: SessionView, now: number): number | null {
   const endsAt = [view.steps?.note?.endsAt ?? null, view.steps?.decided?.endsAt ?? null]
   const { listInput } = ui
-  const quietAt = listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS
+  const stopsAt = listInput === null || listInput.isOnNote ? null : listInput.last + FOLD_QUIET_MS
   const isStatusShown = ui.tab === 'overview' && ui.shownSince !== null
+  const cancelsEnd = Object.entries(view.lastActions).flatMap(([id, l]) => (isChoiceId(id) ? [cancelEndsAt(l)] : []))
 
-  return earliestOf([...endsAt, isStatusShown ? quietAt : null].filter(at => at !== null && at > now))
+  return earliestOf([...endsAt, ...cancelsEnd, isStatusShown ? stopsAt : null].filter(at => at !== null && at > now))
 }
 
 /**
@@ -90,10 +95,13 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
   const cursor = isRowTab(ui.tab) ? ui.selection[ui.tab] : null
   const isHolding = hasHeldArrivals(ui) || Object.keys(ui.heldClose).length > 0
   const folding = settled.map(({ id, state }) => (isFirstRead ? { ...state, at: ui.undoSeen[id] ?? now } : state))
+  const messageEnd = ({ at }: { at: number }) => messageEndsAt(at, ui.listInput, now)
   const times: (number | null)[] = [
     ...lasts.flatMap(l => (l.delivery?.state === 'queued' ? [queuedSentAt(l) + QUEUED_AFTER_MS] : [])),
     ...lasts.flatMap(l =>
-      l.result === undefined ? [] : [l.result.at + (l.result.state === 'pending' ? PRESS_TIMEOUT_MS : SETTLED_MS)],
+      l.result === undefined
+        ? []
+        : [l.result.state === 'pending' ? l.result.at + PRESS_TIMEOUT_MS : messageEnd(l.result)],
     ),
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) =>
@@ -111,9 +119,8 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
     ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,
-    ...Object.values(ui.notes).map(n => n.at + SETTLED_MS),
-    ...Object.values(ui.errors).map(e => e.at + SETTLED_MS),
-    ui.notice === null ? null : ui.notice.at + SETTLED_MS,
+    ...[...Object.values(ui.notes), ...Object.values(ui.errors)].map(messageEnd),
+    ui.notice === null ? null : messageEnd(ui.notice),
     ui.restoring === null ? null : ui.restoring.at + SETTLED_MS,
     ...Object.values(ui.collapses).map(c => c.at + COLLAPSE_WAIT_MS),
     ...ui.demoReplies.map(d => d.dueAt),
@@ -133,9 +140,6 @@ export function nextWakeAt(ui: UiState, view: SessionView, now: number): number 
   return earliestOf(times.filter(t => t !== null && t > now))
 }
 
-const alive = <T extends { at: number }>(byId: Record<string, T>, ms: number, now: number) =>
-  Object.fromEntries(Object.entries(byId).filter(([, x]) => now < x.at + ms))
-
 /** Drops what has run its time: notes, errors, the notice, Undo's wait for its row, and collapses never shown. */
 export function expired(ui: UiState, view: SessionView, now: number): UiState {
   const collapses = Object.fromEntries(
@@ -144,11 +148,15 @@ export function expired(ui: UiState, view: SessionView, now: number): UiState {
     ),
   )
 
+  const isShown = ({ at }: { at: number }) => messageEndsAt(at, ui.listInput, now) !== null
+  const shown = <T extends { at: number }>(byId: Record<string, T>) =>
+    Object.fromEntries(Object.entries(byId).filter(([, message]) => isShown(message)))
+
   return {
     ...ui,
-    notes: alive(ui.notes, SETTLED_MS, now),
-    errors: alive(ui.errors, SETTLED_MS, now),
-    notice: ui.notice !== null && now < ui.notice.at + SETTLED_MS ? ui.notice : null,
+    notes: shown(ui.notes),
+    errors: shown(ui.errors),
+    notice: ui.notice !== null && isShown(ui.notice) ? ui.notice : null,
     restoring: ui.restoring !== null && now < ui.restoring.at + SETTLED_MS ? ui.restoring : null,
     collapses,
   }

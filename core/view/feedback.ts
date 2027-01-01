@@ -1,4 +1,4 @@
-import type { LocalResult, RowNote, LastAction, Turns, Finding, PressKind } from '../../types'
+import type { LocalResult, RowNote, LastAction, Finding, PressKind } from '../../types'
 import { isAwaitingReply, isFoldingPress } from '../domain/last-actions'
 import { isPrRowId, isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
@@ -6,7 +6,8 @@ import { isAnswered, isAskedAbout } from '../domain/responses'
 import { isFailedPress, isMessagePress, pressesOf } from '../domain/kept-presses'
 import { retryOf } from './pressed'
 import { noteText } from './press-reducer'
-import { SETTLED_MS, pendingDeliveryAt, COMPARE_LIMIT_MS, queuedSentAt } from './timing'
+import { pendingDeliveryAt, COMPARE_LIMIT_MS, queuedSentAt } from './timing'
+import { messageEndsAt, type PressTurns } from './message-ends'
 import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, responseLabel } from './rows'
 import type { Look, RowView, RowState, SendStep } from './rows'
 import { responseWords } from './response'
@@ -128,11 +129,12 @@ export function feedbackOf(
   id: string,
   last: LastAction | undefined,
   note: RowNote | undefined,
-  turns: Turns,
+  turns: PressTurns,
   now: number,
   reportedAt?: number,
 ): Feedback | null {
-  if (note && now - note.at < SETTLED_MS && note.at >= Math.max(last?.at ?? 0, last?.result?.at ?? 0))
+  const isNoteShown = note !== undefined && messageEndsAt(note.at, turns.listInput ?? null, now) !== null
+  if (isNoteShown && note.at >= Math.max(last?.at ?? 0, last?.result?.at ?? 0))
     return { is: 'note', note: note.note, at: note.at }
   const statuses = pressesOf(last).flatMap((press): Status[] => {
     const f = pressStatus(id, press, turns, now, reportedAt)
@@ -152,13 +154,14 @@ export function feedbackOf(
 export function pressStatus(
   id: string,
   last: LastAction,
-  turns: Turns,
+  turns: PressTurns,
   now: number,
   reportedAt?: number,
 ): Feedback | null {
   if (last.kind === 'local') {
     const { result } = last
-    return result && (result.state !== 'done' || now - result.at < SETTLED_MS) ? { is: 'local', result } : null
+    const isOver = result?.state === 'done' && messageEndsAt(result.at, turns.listInput ?? null, now) === null
+    return result && !isOver ? { is: 'local', result } : null
   }
   const delivery = last.delivery
   const pending = pendingDeliveryAt(last, now)
@@ -212,7 +215,7 @@ export function feedbackIn(
   state: RowState,
   last: LastAction | undefined,
   note: RowNote | undefined,
-  turns: Turns,
+  turns: PressTurns,
   now: number,
   reportedAt?: number,
 ): Feedback | null {

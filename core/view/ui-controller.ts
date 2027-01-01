@@ -2,7 +2,8 @@ import type { SessionView } from './session-view'
 import { GOAL_KEYS_ID } from './status-keys'
 import { isSuggestionId } from './suggested-goals'
 import { isRowTab } from './tabs'
-import { hasTypedWords, hasWords, SETTLED_MS, withListInput, withPointerOnNote } from './timing'
+import { messageEndsAt } from './message-ends'
+import { hasTypedWords, hasWords, withListInput, withPointerOnNote } from './timing'
 import { dueDemoReplies, expired, nextWakeAt, seenSettled } from './ui-controller-clock'
 import {
   closeField,
@@ -334,12 +335,12 @@ export const notesOf = (ui: UiState): Record<string, RowNote> => ui.notes
 export function rowErrorOf(ui: UiState, id: string, now: number): string | null {
   const error = ui.errors[id]
 
-  return error !== undefined && now < error.at + SETTLED_MS ? error.text : null
+  return error !== undefined && messageEndsAt(error.at, ui.listInput, now) !== null ? error.text : null
 }
 
 /** The line under the tabs for a press whose row is gone, while it shows. */
 export function noticeOf(ui: UiState, now: number): UiState['notice'] {
-  return ui.notice !== null && now < ui.notice.at + SETTLED_MS ? ui.notice : null
+  return ui.notice !== null && messageEndsAt(ui.notice.at, ui.listInput, now) !== null ? ui.notice : null
 }
 
 /** Whether a state holds what the person would lose with it: a draft with words, or a reply still on its way. */

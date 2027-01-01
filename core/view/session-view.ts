@@ -15,6 +15,7 @@ import { sendingIds } from '../domain/point-sends'
 import { withoutResults } from '../domain/kept-presses'
 import { isPrRowId, isReplyAction } from '../domain/presses'
 import { feedbackOf, prTabHoldSince } from './feedback'
+import { pressTurnsOf, type PressTurns } from './message-ends'
 import { MARK_LEGEND } from './help'
 import { earliestOf, NO_HOLDS } from './timing'
 import { inboxView, perTurnStatus } from './view'
@@ -39,7 +40,7 @@ import type { StatusPage } from './status-page'
 import type { Holds } from './timing'
 import type { OtherMachine } from '../domain/other-machine'
 import type { ShownTab } from './tabs'
-import type { LastAction, LocalResult, RowNote, Session, Turns } from '../../types'
+import type { LastAction, LocalResult, RowNote, Session } from '../../types'
 import { withDrawableText } from '../domain/text'
 
 export const PRESS_TIMEOUT_MS = 60_000
@@ -69,8 +70,8 @@ export type SessionView = InboxView & {
   sendingReplies?: string[]
   /** The delivery ids of the messages under way that carry answers to a question's points. */
   sendingAnswers?: string[]
-  /** The turn counts each row's feedback reads, as "Explaining…" until the reply to its press. */
-  turns: Turns
+  /** What each row's feedback reads: the turn counts, as for "Explaining…" until the reply to its press, and the person's use of the list. */
+  turns: PressTurns
   prs: PrTab
   statusPage: StatusPage
   /** The Status tab's page: what is left of the goal, whom each step waits on, and what needs the person. */
@@ -151,6 +152,7 @@ export function undrawableView(
   const lastActions = withoutStalePending(s.lastActions, now)
   const sync = viewSync(s, now, inputs)
   const collapsed = collapsedRows(s)
+  const turns = pressTurnsOf({ presence: s.presence, lastActions }, holds, notes, now)
 
   const linked = sessionPrs(s)
   const inbox = inboxView({
@@ -158,7 +160,7 @@ export function undrawableView(
     lastActions,
     sent: s.sent,
     notes,
-    turns: s.presence,
+    turns,
     sessionPrs: linked,
     prViews: s.prViews.views,
     settleWindowMs,
@@ -171,7 +173,7 @@ export function undrawableView(
     otherMachine,
   })
 
-  const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
+  const prs = prTabOf(s, lastActions, turns, now, holds, settleWindowMs, sync.gh)
   const sendingReplies = s.sent.flatMap(send => {
     const last = send.row ? lastActions[send.row] : undefined
     const isSending =
@@ -184,11 +186,11 @@ export function undrawableView(
   })
   const underWay = sendingIds(s.sent)
   const sendingAnswers = Object.values(lastActions).some(last => last.points || last.earlierSends) ? underWay : []
-  const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now)
+  const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns }, now)
   const steps = stepsPage(s, now, linkTargets, sync, null, holds)
   const choiceIds = steps.decided?.choices.map(c => c.id) ?? []
   const page = statusPage(s, now, sync.turn, linkTargets)
-  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], s.presence, now, otherMachine)
+  const result = goalResultView(l.overview, lastActions[GOAL_RESULT_ID], turns, now, otherMachine)
   const rowIds = [
     ...allRows(inbox).map(r => r.id),
     GOAL_KEYS_ID,
@@ -201,7 +203,7 @@ export function undrawableView(
     ...(sendingAnswers.length > 0 && { sendingAnswers }),
     ...inbox,
     lastActions,
-    turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
+    turns,
     prs,
     statusPage: { ...page, goal: page.goal && { ...page.goal, result } },
     steps,
@@ -231,6 +233,7 @@ export function showsRunningMark(v: SessionView, shown: ShownTab, isHelpShown: b
 function prTabOf(
   s: Session,
   lastActions: Record<string, LastAction>,
+  turns: PressTurns,
   now: number,
   { shownSince, timesAway, listInput, undoShown, undoOut }: Holds,
   settleWindowMs: number,
@@ -238,7 +241,7 @@ function prTabOf(
 ): PrTab {
   const pressOutSince = earliestOf(
     Object.entries(lastActions).map(([id, last]) =>
-      isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, undefined, s.presence, now)) : null,
+      isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, undefined, turns, now)) : null,
     ),
   )
   const placing = {
@@ -261,17 +264,12 @@ function prTabOf(
     branchRef: s.prViews.branchRef,
     count: drawn.filter(d => d.state.is === 'open' && prNeedsYou(d.pr, isSent) && !asked.has(d.pr.ref)).length,
     olderText: olderPrsText(s.prViews, s.ledger),
-    order: prOrderView(
-      s.ledger.prOrder,
-      drawn,
-      { lastActions, turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied }, now },
-      shownSince,
-    ),
+    order: prOrderView(s.ledger.prOrder, drawn, { lastActions, turns, now }, shownSince),
     gh,
     refresh: prRefreshView(
       { ...s.prViews, isGhMissing: s.prViews.isGhMissing === true },
       s.ledger,
-      { lastActions, turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied }, now },
+      { lastActions, turns, now },
       shownSince,
     ),
     clear: prClearActions(s.prViews, s.ledger),

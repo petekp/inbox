@@ -61,11 +61,11 @@ test('while the session is not taking presses, a press is refused at once and wr
   expect(queue.lines[rowId]?.source.is).toBe('local')
   expect(queue.lines[rowId]?.tone).toBe('muted')
   expect(endedOf(queue)).toEqual([{ uiPressId: 2, outcome: { error: null, note: null, isUnconfirmed: false } }])
-  expect(queue.fadesAt()).toBe(NOW + SETTLED_MS)
+  expect(queue.fadesAt(null)).toBe(NOW + SETTLED_MS)
   clock.now = NOW + SETTLED_MS
-  queue.fade()
+  queue.fade(null)
   expect(queue.lines[rowId]?.text).toBe(`Not sent: ${AGENT} isn't picking up what you press here.`)
-  expect(queue.fadesAt()).toBeNull()
+  expect(queue.fadesAt(null)).toBeNull()
   expect(queue.send(notTaking, press, { ...opts('Open plan', 'local', 3), effects: open }).is).toBe('sent')
 })
 

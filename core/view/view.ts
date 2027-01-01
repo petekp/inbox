@@ -3,7 +3,6 @@ import type {
   LastAction,
   RowNote,
   Session,
-  Turns,
   Closed,
   ClosedFinding,
   Item,
@@ -32,6 +31,7 @@ import { optionDescriptionsOf, isWaitingRow, shortOutcome, holdsUpLineOf, ROW_CO
 import type { RowView, RowState } from './rows'
 import { closedRowState, handOffState, withSentAt, withUndoSpace } from './settled-state'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressLabel, pressUnderWaySince, rowAgeAt } from './feedback'
+import type { PressTurns } from './message-ends'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
 import type { LedgerSync } from './sync-state'
@@ -52,7 +52,7 @@ export type ViewInput = {
   /** The messages sent and not yet matched to a prompt, which tell a send still running from one that may be lost. */
   sent: Session['sent']
   notes: Record<string, RowNote>
-  turns: Turns
+  turns: PressTurns
   sessionPrs: SessionPrs
   /** The PRs as a fetch last read them, which the rows of the PRs that need the person draw. */
   prViews?: PrViews['views']

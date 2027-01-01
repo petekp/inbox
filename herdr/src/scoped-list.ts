@@ -17,7 +17,7 @@ import type { HostActions, ScopeContext } from './scope-context'
 import { sessionInputs, withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
-import { dropPassed, openHere } from './scoped-open-here'
+import { dropPassed, openHere, resultsInUse } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 import { SettledViews } from './settled-views'
 import { NEW_ROWS_ID } from './still-all'
@@ -307,7 +307,8 @@ export class ScopedList {
       const ioOf = (runCx: ScopeContext) =>
         hereIo(entry?.readable?.projectFolder ?? null, entry?.machine ?? null, runCx)
       const start = (body: (runCx: ScopeContext) => Promise<void>) => this.sends.startPress(errorKey, cx, body)
-      if (openHere(this.localResults, errorKey, press, opens, { entry, cx, ioOf, start })) cx.notify()
+      const listInput = () => this.settled.ui.listInput
+      if (openHere(this.localResults, errorKey, press, opens, { entry, cx, ioOf, start, listInput })) cx.notify()
       return
     }
     const uiPressId = presses.nextId++
@@ -397,8 +398,9 @@ export class ScopedList {
       isOpening: this.isOpening || (isSortedAfresh && typing === null),
       pressErrors,
       localResults,
+      resultsInUse: resultsInUse(localResults, this.settled.ui.listInput, now),
       drafts,
-      resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors),
+      resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors, this.settled.ui.listInput),
       lastRowIds: this.drawn.rowIds,
       lastProjects,
       putAway: this.host.putAway.drawInput({ lastProjects, typing }, this.settled.ui, now),

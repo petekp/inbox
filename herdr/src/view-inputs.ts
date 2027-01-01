@@ -1,9 +1,11 @@
-import { CHOICE_KEPT_MS } from '../../core/domain/choices'
+import { CHOICE_KEPT_MS, isChoiceId } from '../../core/domain/choices'
 import { closedAt } from '../../core/domain/ledger-close'
 import { lastHereOf, movesOf, noteEndsAt } from '../../core/domain/presence'
+import { cancelEndsAt } from '../../core/view/choice-reply'
+import { messageDueTimes } from '../../core/view/message-ends'
 import { isHeldSend } from '../../core/view/pressed'
 import { readUnderLook } from '../../core/view/shown-absence'
-import { isSeenAt, isShownSince, lastCameAt, type Holds } from '../../core/view/timing'
+import { isListInUseSince, isSeenAt, isShownSince, lastCameAt, type Holds } from '../../core/view/timing'
 import { notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
@@ -58,13 +60,20 @@ export function noteEndTimes(s: Session, now: number): PlacingTime[] {
   return [...new Set([...ends, ...moves, ...known])].map(at => ({ at, isHeld: false, mayBeOnItsWay: false }))
 }
 
+/** When each message of `s` and `notes` ends by its own time, and each Cancel on a reply to a choice. */
+const messageEnds = ({ lastActions }: Session, notes: ViewInputs['notes']): number[] => [
+  ...messageDueTimes(lastActions, notes),
+  ...Object.entries(lastActions).flatMap(([id, last]) => (isChoiceId(id) ? [cancelEndsAt(last)] : [])),
+]
+
 /**
  * A key that is the same for two inputs only when a view reads them alike. It holds every input whole but three. Of
  * `shownSince` and `timesAway`, a view reads only which of `times` the person saw pass, and whether the first is null
  * while a message is held. It also reads which changes of `stopsWork` came after the person did.
  * `listInput` keeps a row closed at a time they saw in place, or a note that ended then, and a choice made then off the
- * page. It also keeps the space of the Cancel of a message on its way. With none of these a view reads none of it. The
- * key also holds when the person moved on from the note of `s` under the look.
+ * page. It also keeps the space of the Cancel of a message on its way, and what `messageEnds` times, when the person used
+ * the list as its time ended. With none of these a view reads none of it. The key also holds when the person moved on from
+ * the note of `s` under the look.
  */
 export function viewInputsKey(
   { holds, notes: rowNotes }: ViewInputs,
@@ -75,7 +84,9 @@ export function viewInputsKey(
   const notes = [rowNotes, readUnderLook(s, holds)?.at ?? null]
   const cameAt = lastCameAt(holds)
   const wordChanges = s.ledger.items.flatMap(i => i.stopsWorkChangedAt ?? []).filter(at => isShownSince(at, cameAt))
-  const sendInput = times.some(t => t.mayBeOnItsWay) ? [listInput] : []
+  const isUsedAt = (at: number) => isListInUseSince(listInput, at, at)
+  const readsInput = times.some(t => t.mayBeOnItsWay) || messageEnds(s, rowNotes).some(isUsedAt)
+  const sendInput = readsInput ? [listInput] : []
   if (shownSince === null) return JSON.stringify([whole, notes, false, wordChanges, ...sendInput])
 
   let isCancelShown = false

@@ -4,6 +4,8 @@ import { mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
 import { responseLabel } from '../../core/view/rows'
 import type { RecoveredReply } from './typed-files'
 import { tintStepsAfter } from '../../core/view/arrivals'
+import { messageEndsAt } from '../../core/view/message-ends'
+import type { ListInput } from '../../core/view/timing'
 import { isDoneResult } from '../../core/view/feedback'
 import type { RowPress } from '../../core/domain/presses'
 import { isSamePart } from '../../core/view/draft-parts'
@@ -20,8 +22,8 @@ const isMessageUnsent = (line: RowLine): boolean => line.source.is === 'notSent'
 /** The lines ended presses leave on their rows, by row id. `all` is a new record each time one changes. */
 export class RowLines {
   all: Readonly<Record<string, RowLine>> = {}
-  /** When each line of opens the look ran with no host to tell leaves its row. */
-  private readonly fadesAtOf = new Map<RowLine, number>()
+  /** Since when each line of opens the look ran with no host to tell shows on its row, which it leaves by `messageEndsAt`. */
+  private readonly shownAtOf = new Map<RowLine, number>()
 
   private readonly restored = new Map<string, { reply: RecoveredReply; line: RowLine }>()
 
@@ -104,29 +106,28 @@ export class RowLines {
     else if (line.unsent) this.all = { ...before, [rowId]: besideUnsent(before[rowId] ?? null, line) }
   }
 
-  /** Takes away the opens' line that row `rowId` shows, `line`, at `at`, if it still shows it then. */
-  fadeAt(rowId: string, line: RowLine, at: number): void {
+  /** Times the opens' line that row `rowId` shows from `at`, `line`, so it leaves the row if it still shows it then. */
+  fadeFrom(rowId: string, line: RowLine, at: number): void {
     const shown = this.all[rowId]
-    if (shown?.source === line.source) this.fadesAtOf.set(shown, at)
+    if (shown?.source === line.source) this.shownAtOf.set(shown, at)
   }
 
-  /** When the next line that `fadeAt` timed leaves its row, or null when none waits. */
-  nextFadeAt(): number | null {
-    if (this.fadesAtOf.size === 0) return null
-    let next: number | null = null
-    for (const line of Object.values(this.all)) {
-      const at = this.fadesAtOf.get(line)
-      if (at !== undefined && (next === null || at < next)) next = at
-    }
+  /** When the next line that `fadeFrom` timed leaves its row, or null when none waits. */
+  nextFadeAt(listInput: ListInput | null, now: number): number | null {
+    if (this.shownAtOf.size === 0) return null
+    const ends = Object.values(this.all).flatMap(line => {
+      const at = this.shownAtOf.get(line)
+      return at === undefined ? [] : [messageEndsAt(at, listInput, now) ?? now]
+    })
 
-    return next
+    return ends.length > 0 ? Math.min(...ends) : null
   }
 
-  /** When the tint of a line that `fadeAt` timed next takes a step, or null when none fades. No read records its result. */
+  /** When the tint of a line that `fadeFrom` timed next takes a step, or null when none fades. No read records its result. */
   nextTintStepAt(now: number): number | null {
-    if (this.fadesAtOf.size === 0) return null
+    if (this.shownAtOf.size === 0) return null
     const steps = Object.values(this.all).flatMap(line =>
-      this.fadesAtOf.has(line) && line.source.is === 'local' && isDoneResult(line.source)
+      this.shownAtOf.has(line) && line.source.is === 'local' && isDoneResult(line.source)
         ? tintStepsAfter(line.source.result.at, now)
         : [],
     )
@@ -134,11 +135,13 @@ export class RowLines {
   }
 
   /** Takes away each line whose time ended by `now`. */
-  fade(now: number): void {
-    if (this.fadesAtOf.size === 0) return
-    for (const [rowId, line] of Object.entries(this.all))
-      if ((this.fadesAtOf.get(line) ?? Infinity) <= now) this.set(rowId, null)
+  fade(listInput: ListInput | null, now: number): void {
+    if (this.shownAtOf.size === 0) return
+    for (const [rowId, line] of Object.entries(this.all)) {
+      const at = this.shownAtOf.get(line)
+      if (at !== undefined && messageEndsAt(at, listInput, now) === null) this.set(rowId, null)
+    }
     const shown = new Set(Object.values(this.all))
-    for (const line of this.fadesAtOf.keys()) if (!shown.has(line)) this.fadesAtOf.delete(line)
+    for (const line of this.shownAtOf.keys()) if (!shown.has(line)) this.shownAtOf.delete(line)
   }
 }
