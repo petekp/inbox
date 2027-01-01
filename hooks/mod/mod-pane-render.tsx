@@ -406,6 +406,12 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const hasListRoom = areTabsFixed && !isInline && isTabRowFit && !demoNotice && !statusBlock
   const tree = (scroll: SiteScroll) => (
     <Box flexDirection="column" minHeight={scroll.bodyRows} backgroundColor={pal.body}>
+      {/* When the focus moves up the tree, the terminal scrolls the pane until the element it reaches is the top line. From above, it leaves a line in view where it is. So this Button comes before every reply field. */}
+      {look === 'desktop' ? null : (
+        <Box display="none">
+          <Button key={FOCUS_REST_KEY} plain label="Inbox" onPress={() => undefined} />
+        </Box>
+      )}
       {sightClient(client)}
       {hasRail ? (
         <Box flexDirection="row" flexGrow={1}>
@@ -448,7 +454,6 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       {/* Desktop takes no keys: a Button's hotkey does nothing there, so it gets neither the list of keys nor the hidden Buttons. */}
       {look === 'desktop' ? null : (
         <Box display="none">
-          <Button key={FOCUS_REST_KEY} plain label="Inbox" onPress={() => undefined} />
           {keyBindings(viewKeys)}
           {keyBindings([...rowKeys, ...herdrAskKeys()], KEY_BINDING_SUFFIX)}
         </Box>
