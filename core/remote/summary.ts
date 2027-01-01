@@ -22,6 +22,7 @@ import { lostTurn } from '../domain/presence'
 import { clipLabel, drawableText } from '../domain/text'
 import { resumeOf, stopText } from '../view/banners'
 import { takesRemoteResume } from './remote-actions'
+import { isMaybeStale, unsentWords } from '../view/band'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone, hasAge, isWithAgent } from '../view/feedback'
 import { askedPrs, needsYouRows } from '../view/needs-you'
@@ -400,6 +401,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     : null
 
   const pressOutcomes = latestOutcomes(input.pressOutcomes, 16)
+  const unsent = unsentWords(view.lastActions)
 
   return {
     format: 1,
@@ -431,6 +433,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     },
     asks,
     findings,
+    ...(unsent === null ? {} : { unsent }),
+    ...(isMaybeStale(view.sync.ledger) ? { mayMissRows: true as const } : {}),
     handedOff,
     settled: toSummarySettled(s),
     prs,

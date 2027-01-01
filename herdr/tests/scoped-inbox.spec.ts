@@ -287,6 +287,8 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
       isMultiSession: true,
       marksChildStatusSeen: false,
       canSayNothingNeeded: false,
+      unsent: [],
+      mayMissRows: false,
       degradedSources: list.degraded.map(d => ({ ...d, sessions: [] })),
       unreadSessions: 0,
       terminals: [],

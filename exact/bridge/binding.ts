@@ -1,6 +1,7 @@
 import type { DesktopBinding } from './desktop'
 import { remoteHost } from './remote'
 import { forgetRemoteClock } from './remote-clock'
+import { createHash } from 'node:crypto'
 import { basename, isAbsolute, resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { isClientId } from '../../core/domain/client-features'
@@ -20,6 +21,12 @@ export type SessionBinding = CoreEndpoint & {
 }
 
 export type HostBinding = SessionBinding | DesktopBinding
+
+/** The id the session list gives a Herdr session, which holds while it keeps its terminal. */
+export const catalogIdOf = (b: SessionBinding): string =>
+  createHash('sha256')
+    .update(JSON.stringify([b.socket, b.appHome, b.terminal, b.session, ...(b.machine ? [b.machineId] : [])]))
+    .digest('hex')
 
 const saved: unknown = await readFile(resolve(runtimeRoot, 'session-connection.json'), 'utf8').then(
   text => JSON.parse(text),

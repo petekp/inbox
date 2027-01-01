@@ -177,6 +177,7 @@ test('Exact federation honors fleet.parent and regroups domain delegates onto th
     asks: 3,
     state: 'waiting',
     attention: 'Asks 3',
+    fresh: true,
   })
   expect(domainRoots.find(r => r.catalogId === endedCoordId)).toBeUndefined()
 
@@ -247,7 +248,7 @@ test('the Fleet picker counts no asks of a member that ended, disconnected or ru
   ])
 
   expect(findCoordinatorRoots(all, meta, herdrBindings(all))).toEqual([
-    { catalogId: root.id, name: 's-root', asks: 0, state: 'active', attention: '' },
+    { catalogId: root.id, name: 's-root', asks: 0, state: 'active', attention: '', fresh: true },
   ])
 })
 
@@ -283,7 +284,9 @@ test('the Fleet picker counts a live child’s asks on its coordinator, and the 
   const roots = findCoordinatorRoots([coord, child], meta, herdrBindings([coord, child]))
   const scopeEntries = buildScopeEntries([coord, child], roots)
 
-  expect(roots).toEqual([{ catalogId: coord.id, name: 's-coord', asks: 2, state: 'waiting', attention: 'Asks 2' }])
+  expect(roots).toEqual([
+    { catalogId: coord.id, name: 's-coord', asks: 2, state: 'waiting', attention: 'Asks 2', fresh: true },
+  ])
   expect(scopeEntries[1]).toMatchObject({ name: 's-coord', asks: 2 })
 })
 

@@ -8,6 +8,7 @@ import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import { ITEM_GAP_PT } from '../../core/view/layout'
 import { ROW_COPY } from '../../core/view/rows'
 import type { SameFindings } from '../../core/view/same-findings'
+import { scopedNothingText, sessionGaps } from '../../core/view/scoped-nothing'
 import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
@@ -19,6 +20,7 @@ import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion, scopedRowsVersion } from './render-version'
 import type { ProjectSource } from './project-list'
+import { scopeLabel, type RecordOf } from './scope-label'
 import { rowsWithNeighbors, toneColor } from './row-view'
 import { NO_STEPS } from './steps-view'
 import { NO_SUGGESTED } from './suggested-view'
@@ -39,7 +41,7 @@ const SCOPE_FLEET_RE = /^scope:fleet:([a-f0-9]{64})$/
 
 function emptyScopedSession(scoped: ScopedView): EmptyTabView {
   return {
-    sync: { ledger: scoped.canSayNothingNeeded ? { is: 'fresh' } : { is: 'unavailable', why: 'read-failed' } },
+    sync: { ledger: { is: 'fresh' } },
     statusPage: {
       isEmpty: scoped.status.nodes.length === 0,
       goal: null,
@@ -176,7 +178,10 @@ export function buildScopeEntries(
     asks: number
     state: DirectoryEntry['state']
     attention: string
+    fresh: boolean
   }[],
+  recordOf: RecordOf = () => undefined,
+  hasUnreadSource = false,
 ): DirectoryEntry[] {
   if (combined.length === 0) return []
   const live = combined.filter(e => e.state !== 'ended')
@@ -184,6 +189,7 @@ export function buildScopeEntries(
   const totalAsks = countSource.reduce((sum, e) => sum + e.asks, 0)
   const anyWaiting = countSource.some(e => e.state === 'waiting') || totalAsks > 0
   const anyWorking = countSource.some(e => e.state === 'working')
+  const state = anyWaiting ? 'waiting' : anyWorking ? 'working' : 'active'
   const allEntry: DirectoryEntry = {
     id: SCOPE_ALL_ID,
     session: SCOPE_ALL_ID,
@@ -192,11 +198,10 @@ export function buildScopeEntries(
     location: '',
     host: 'scope',
     agent: live.length > 0 ? `${live.length} active` : plural(combined.length, 'session', 'sessions'),
-    state: anyWaiting ? 'waiting' : anyWorking ? 'working' : 'active',
+    state,
     reason: '',
     asks: totalAsks,
-    attention: totalAsks > 0 ? `Asks ${totalAsks}` : '',
-    fresh: true,
+    ...scopeLabel(countSource, { asks: totalAsks, state, own: '' }, recordOf, hasUnreadSource),
     readOnly: false,
     duplicate: false,
   }
@@ -212,7 +217,7 @@ export function buildScopeEntries(
     reason: '',
     asks: root.asks,
     attention: root.attention,
-    fresh: true,
+    fresh: root.fresh,
     readOnly: false,
     duplicate: false,
   }))
@@ -330,6 +335,7 @@ export function projectScopedSnapshot(
 
   const tabCounts = { needsYou: openRows(asks).length, findings: openRows(findings).length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
+  const gaps = sessionGaps(scoped)
   const hasEmptyTab = [asks, findings, prLines].some(rows => rows.length === 0)
   const others = (hasEmptyTab || input.others?.hasOpenRow ? input.others?.list() : null) ?? null
   const projects = others?.projects ?? []
@@ -341,6 +347,7 @@ export function projectScopedSnapshot(
     drawn: asks.length,
     hasBlocker: false,
     unreadSessions: scoped.unreadSessions,
+    gaps,
     listedProjects,
   })
   const findsEmpty = emptyTab(emptySource, {
@@ -349,6 +356,7 @@ export function projectScopedSnapshot(
     drawn: findings.length,
     hasBlocker: false,
     unreadSessions: scoped.unreadSessions,
+    gaps,
     listedProjects,
   })
   const prsEmpty = emptyTab(emptySource, {
@@ -389,7 +397,11 @@ export function projectScopedSnapshot(
     asksEmptyHint: isListed
       ? ''
       : (asksEmpty?.hint ??
-        (scoped.counts.running > 0 ? `${scoped.counts.running} running` : 'All sessions in this scope are clear.')),
+        (scoped.counts.running > 0
+          ? `${scoped.counts.running} running`
+          : scoped.canSayNothingNeeded
+            ? 'All sessions in this scope are clear.'
+            : '')),
     findsEmptyTitle: findsEmpty?.title ?? '',
     findsEmptyHint: isListed
       ? ''
@@ -416,7 +428,13 @@ export function projectScopedSnapshot(
     statusHasGoal: true,
     statusIsMet: scoped.counts.asks === 0 && scoped.counts.running === 0 && scoped.canSayNothingNeeded,
     statusTitle: scopeName,
-    statusDetail: `${plural(scoped.counts.sessions, 'session', 'sessions')} · ${scoped.counts.running} running · ${scoped.counts.asks} waiting`,
+    statusDetail: [
+      plural(scoped.counts.sessions, 'session', 'sessions'),
+      `${scoped.counts.running} running`,
+      scoped.counts.asks > 0 ? `${scoped.counts.asks} waiting` : scopedNothingText(scoped, '0 waiting'),
+    ]
+      .filter(part => part !== null)
+      .join(' · '),
     statusSegments: [],
     statusBarLabel: '',
     statusNotes: [],

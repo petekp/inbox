@@ -155,15 +155,19 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
 
 /**
  * A named line says its name, then what it does now, cut before the arrow. In a narrow pane what it does goes on a line
- * of its own when it does not fit beside the name. A line that only leads to a session's page has no mark. A step wraps.
+ * of its own when it does not fit beside the name. A line that only leads to a session's page has no mark, and one with
+ * no name starts at the panel's edge. A step wraps.
  * The › of a page sits at the line's end, and the chevron of a fold after its words, as every fold's does.
  */
 export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { partEl } = partsOf('work', b.id, null, p)
   const { opens, toggle } = b
+  const isSentenceLink = b.isLink && b.name === null
+  const isStep = b.name === null && !b.isLink
+  const isSentenceToPress = isSentenceLink && opens !== null
   const text = div()
-    .text_color(b.name === null ? t.foreground : t.muted)
+    .text_color(isStep ? t.foreground : isSentenceToPress ? supportingOf(t) : t.muted)
     .child(b.text)
   const nameEl = (name: string) =>
     div()
@@ -211,7 +215,7 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
     .pl(p.edge)
     .py(padOf(b))
     .items_start()
-    .child(partEl('mark', b.isLink ? div().flex_none().w(MARK_W) : dotEl(b.isWorking, t)))
+    .when(!isSentenceLink, e => e.child(partEl('mark', b.isLink ? div().flex_none().w(MARK_W) : dotEl(b.isWorking, t))))
     .child(words)
     .when(opens !== null, e => e.child(pageArrowEl(faintOf(t)).ml(INSET)))
   const press = (cx: Parameters<Paint['open']>[1], isAll: boolean) => {
@@ -220,8 +224,9 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   }
   const isPressable = opens !== null || toggle !== null
   if (!isPressable) return line
-  const label = [b.name, b.aside, b.text, b.isWorking ? 'working' : 'not working'].filter(Boolean).join(', ')
-  const isCameFrom = opens !== null && p.leftKey === opens
+  const activity = isSentenceLink ? null : b.isWorking ? 'working' : 'not working'
+  const label = [b.name, b.aside, b.text, activity].filter(Boolean).join(', ')
+  const isCameFrom = opens !== null && p.leftKey === opens && b.isMarkedElsewhere !== true
   const turns = foldOf(toggle?.does)
   const layers = pressLayers({ b, label, press, turns, isSelected: b.isSelected, isCameFrom }, [], p, isInert)
 

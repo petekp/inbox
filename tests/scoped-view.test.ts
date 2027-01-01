@@ -13,13 +13,13 @@ import {
   scopedNodeTitle,
   scopedRowKey,
   scopedRowOrigin,
-  type ScopeChip,
   type ScopedAskRow,
   type ScopedFindingRow,
   type ScopedPrRow,
   type ScopedStatusNode,
   type ScopedView,
 } from '../core/view/scoped-view'
+import type { ScopeChip } from '../core/view/scope-chips'
 
 function ask(overrides: Partial<SummaryAsk> = {}): SummaryAsk {
   return {

@@ -15,6 +15,17 @@ import type { PageRows } from './draw-scoped-rows'
 import { scopedSettledBlock } from './draw-scoped-settled'
 import type { WorkBlock } from './project-block'
 
+export const mutedLine = (id: string, text: string): Block => ({
+  kind: 'note',
+  id,
+  text,
+  tone: 'muted',
+  isHead: false,
+  isAtEdge: true,
+  isStrong: false,
+  depth: 0,
+})
+
 /** A block of the page before the selection is known. `stop` says what the cursor stops on: a row, a line that opens, or null for neither. */
 type ProjectItem = { id: string; stop: 'row' | 'line' | null; block: (o: PageRows) => Block }
 
@@ -28,21 +39,23 @@ const foldItem = (id: string, text: string, isOpen: boolean): ProjectItem =>
 
 type Work = Pick<WorkBlock, 'id' | 'isWorking' | 'text'> & Partial<WorkBlock>
 
+export const workBlock = (work: Work): WorkBlock => ({
+  kind: 'work',
+  isProject: false,
+  depth: 0,
+  tree: [],
+  name: null,
+  aside: null,
+  opens: null,
+  toggle: null,
+  isUnfolded: false,
+  isLink: false,
+  isSelected: false,
+  ...work,
+})
+
 function workItem(work: Work): ProjectItem {
-  const block: WorkBlock = {
-    kind: 'work',
-    isProject: false,
-    depth: 0,
-    tree: [],
-    name: null,
-    aside: null,
-    opens: null,
-    toggle: null,
-    isUnfolded: false,
-    isLink: false,
-    isSelected: false,
-    ...work,
-  }
+  const block = workBlock(work)
   const isPressable = block.opens !== null || block.toggle !== null
 
   return {

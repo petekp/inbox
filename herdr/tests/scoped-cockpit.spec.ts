@@ -44,6 +44,8 @@ test("drawAllScreen lists a coordinator's asks once, under its goal, with no Fin
     isMultiSession: true,
     marksChildStatusSeen: false,
     canSayNothingNeeded: false,
+    unsent: [],
+    mayMissRows: false,
     unreadSessions: 0,
     terminals: [],
     degradedSources: [],
