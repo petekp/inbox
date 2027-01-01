@@ -2,7 +2,7 @@
 
 Part of [the look map](../looks.md#who-owns-each-rule).
 
-A press that tells the agent something, such as an answer, sends one message. Try again sends a new message with a new delivery id, also when its words are the same. A message is in one state at a time, and only the functions below move it. They are in `core/runtime/message-moves.ts`, except the ones that hold and release a message, which are in `core/runtime/held-sends.ts` and `core/runtime/held-waits.ts`. All five looks draw the state of the row's latest message, so a change to a move shows in every look.
+A press that tells the agent something, such as an answer, sends one message. Try again sends a new message with a new delivery id, also when its words are the same. A Merge that was not sent offers Merge alone, which sends a new message for the commit shown (`core/view/pr-press.ts:retryAction`). A message is in one state at a time, and only the functions below move it. They are in `core/runtime/message-moves.ts`, except the ones that hold and release a message, which are in `core/runtime/held-sends.ts` and `core/runtime/held-waits.ts`. All five looks draw the state of the row's latest message, so a change to a move shows in every look.
 
 | State | `delivery.state` | `sent` record | The row reads | The question it answers | Cancel | Try again |
 | --- | --- | --- | --- | --- | --- | --- |

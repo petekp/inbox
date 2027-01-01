@@ -310,8 +310,9 @@ export function prPlan(row: RowPresses, actions: PrAction[], outside: OutsideSes
   return { actions: shown, sessionKey: sessionKeyOf(reason, outside) }
 }
 
+/** Try again, for a hand-off that was not sent. A merge has none, since Merge beside it sends the same message. */
 export function retryAction(retry: { press: PrPress; kind: PressKind } | null): PlannedPrAction[] {
-  return retry
+  return retry && !isMergePress(retry.press)
     ? [{ press: retry.press, label: 'Try again', kind: retry.kind, emphasis: 'normal', icon: 'retry', isRetry: true }]
     : []
 }
