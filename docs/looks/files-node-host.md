@@ -7,6 +7,7 @@ Part of [the look map](../looks.md#files).
 | `node-host/atomic-write.ts` | Shared Node adapter. Private directory (`0o700`) and file (`0o600`) helpers, atomic temp-write + rename with temp cleanup on failure (`atomicWritePrivateFile`), and `nodePublishFiles`. |
 | `node-host/transcript-file.ts` | Codex and Antigravity read a bounded part of a transcript with `plainBytesBefore`. `transcriptText` skips the first line when the read starts partway through the file. |
 | `node-host/pid.ts` | Shared Node adapter. `isPidRunning`, which checks whether a local OS process is running, and `processStartedAt`, when it started, from `ps`. |
+| `node-host/open-files.ts` | Shared Node adapter. `openFiles`: the paths of the files a process holds open, from `/proc` or `lsof`. |
 | `node-host/herdr-log.ts` | Shared Node adapter. `herdrLog`, writing bounded diagnostics to `herdr.log` in the state folder with private file modes. |
 | `node-host/command-log.ts` | Shared Node adapter. `nodeCommandStore`, `commandsPath` and `removeCommands`, backing Codex, omp and agy session command logs over `core/runtime/command-store.ts`. |
 | `node-host/herdr-panel.ts` | Shared Node adapter. `openPanelIn` and `openPanelBeside`: open the Herdr look to the right of a Node host's app terminal, or focus the panel there, with `herdrPanelOpener` for a host with no inbox of its own. agy's `/inbox`, the Codex CLI's `$inbox:open` and the first-ask open call it. |

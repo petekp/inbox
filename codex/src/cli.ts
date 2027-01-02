@@ -17,11 +17,12 @@ export const BUNDLED_CLI = '/Applications/ChatGPT.app/Contents/Resources/codex-c
 const MAX_ANCESTORS = 8
 
 /**
- * The codex process that is `startPid` or one of its ancestors, with its binary's full path, or null. A hook's own
+ * The codex process that is `startPid` or one of its ancestors, or null. `cli` is its binary's full path, or null for a
+ * native Codex started by its name, which `ps` shows with no folder. A hook's own
  * parent can be a shell or a node process, and Codex 0.169 runs threads in a daemon that outlives the CLI that started
  * it, so the running codex can sit a few levels up.
  */
-export async function ancestorCodex(exec: Run, startPid: number): Promise<{ pid: number; cli: string } | null> {
+export async function ancestorCodex(exec: Run, startPid: number): Promise<{ pid: number; cli: string | null } | null> {
   let pid = startPid
   for (let level = 0; level < MAX_ANCESTORS && pid > 1; level++) {
     const r = await exec(['ps', '-o', 'ppid=,comm=', '-p', String(pid)], { cwd: '/', timeoutMs: 5000 }).catch(
@@ -30,7 +31,7 @@ export async function ancestorCodex(exec: Run, startPid: number): Promise<{ pid:
     const match = r && r.code === 0 ? /^\s*(\d+)\s+(.+?)\s*$/.exec(r.stdout) : null
     const [, parent, command] = match ?? []
     if (!parent || !command) return null
-    if (/^\/(.*\/)?codex$/.test(command)) return { pid, cli: command }
+    if (/^(\/(.*\/)?)?codex$/.test(command)) return { pid, cli: command.startsWith('/') ? command : null }
     pid = Number(parent)
   }
 
