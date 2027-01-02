@@ -36,6 +36,10 @@ export const panelWaitMs = (waits: boolean) => SPACE_OPEN_MS + (waits ? LEAVE_FA
 const isOpenFormUnseen = (before: TitleMove, now: number) =>
   before.phase === 'opening' && !before.fromWhole && now - before.since < panelWaitMs(before.waits)
 
+/** Whether a row that Undo brought back shows nothing of its new form yet, so a close now still leaves the settled form. */
+const isReturnUnseen = (before: Visual, now: number) =>
+  before.leavesSettled && before.phase === 'opening' && now - before.since < panelWaitMs(before.waits)
+
 type TitleMove = Drawn & { waits: boolean; fromWhole: boolean; fromAged: boolean; row: { age: string; state?: string } }
 
 /** Whether a moving row's title still draws the form it leaves (`titleChange`). */
@@ -157,7 +161,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
           targetOf(row),
           isCrossing || recorded.added.rows.includes(row.id),
         )
-        const wasSettled = prior?.target === 'settled' || prior?.target === 'undoing'
+        const wasSettled = prior !== undefined && (isSettledForm(prior.target) || isReturnUnseen(prior, now))
         const leavesSettled = prior?.since === stepped?.since ? prior?.leavesSettled === true : wasSettled
         if (prior && losesUndo(prior.row, row)) isLeaving = true
         if (prior && stepped && losesButton(prior, stepped)) isLeaving = true

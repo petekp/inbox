@@ -2,7 +2,7 @@ import type { SessionKey, SummaryRowFeedback } from '../../core/domain/session-t
 import { feedbackOf, feedbackText, notSentOf } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { scopedWithGoThere, type NamedBy } from '../../core/view/go-there'
-import { ROW_COPY } from '../../core/view/rows'
+import { DOT, ROW_COPY } from '../../core/view/rows'
 import {
   ownRowOf,
   prAskPage,
@@ -13,7 +13,7 @@ import {
 } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import { holdsUp } from '../../core/view/scoped-cards'
-import { rowFrom } from '../../core/view/scoped-from'
+import { askLines, rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { stopResumeLine } from '../../core/view/scoped-resume'
 import type { BodyLine, Field, RowBlock } from './blocks'
@@ -103,9 +103,10 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 /**
  * An ask's row as the Asks tab and All draw it: selecting it opens the session it came from, on the line under its
  * title, its command, its context and its buttons (`controlLines`), and pressing it again collapses it.
- * `context` is that session's goal. A row on All has `card`: `source` is the line under its title, open or closed, and
- * `isOwn` leaves out the session of a row that the page names above it. A pull request's row has what it needs as its
- * `source`. A project's question on an empty tab has `openLead`, which that line says first once the row is open.
+ * `context` is that session's goal. A row on All has `card`: `source` is the line under its title, open or closed.
+ * `isOwn` leaves out the session of a row under its own goal, and `isNamedAbove` says that the page gives its name there.
+ * A pull request's row has what it needs as its `source`. A project's question on an empty tab has `openLead`, which that
+ * line says first once the row is open.
  */
 export function askRowBlock(
   row: ScopedAskRow,
@@ -115,7 +116,7 @@ export function askRowBlock(
     actions: Map<string, ScopedActionTarget>
     entry: RowSession | undefined
     age: string | null
-    card?: { source: string | null; isOwn: boolean }
+    card?: { source: string | null; isOwn: boolean; isNamedAbove: boolean }
     /** The group whose heading the row is under. */
     group?: ScopedGroup
     openLead?: string
@@ -133,10 +134,11 @@ export function askRowBlock(
   const named = own?.item ? (ui.namedBy?.(row.sessionKey, own.item) ?? null) : null
   const local = ui.localResults.get(blockId)
   const { pr } = row.ask
-  const source = (pr ? row.ask.context : card?.source) || null
+  const { title, under, isNamedByTitle } = askLines(row, o.openLead !== undefined || card?.isNamedAbove)
+  const source = (pr ? under : [under, card?.source].filter(Boolean).join(DOT)) || null
   const isSourceFirst = source !== null && o.openLead === undefined
   const lead = isSourceFirst ? source : (o.openLead ?? null)
-  const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group }) : null
+  const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group, isNamedByTitle }) : null
   const contextLine = (text: string | null): BodyLine[] => (text ? [{ part: 'context', text, tone: 'muted' }] : [])
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const options = scopedAskOptions(row)
@@ -181,7 +183,7 @@ export function askRowBlock(
     id: blockId,
     depth: 0,
     mark: scopedAskMark(row),
-    title: row.ask.title,
+    title,
     age: o.age,
     ...(source ? { source, isPlainSource: true as const } : {}),
     ...(from && isSourceFirst ? { from } : {}),

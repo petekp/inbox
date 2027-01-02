@@ -11,6 +11,11 @@ use changedTint, nameBasis, partSlide, partStep, rowBgFade, rowExit, rowLayout, 
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
+// Whether row `r` has the line's `title` under its own: a stopped session's row has its name as the title, over why it stopped.
+fn isNamedOver(r: Row, title: string): bool = r.holdsUpParts.length > 0 and r.holdsUpParts.map(part => part.text).join("") == title
+// Row `r` under a line that already says `title`.
+fn withoutTitle(r: Row, title: string): Row = isNamedOver(r, title) ? Row(r, holdsUpParts=[]) : r
+
 component StatusTitle
   props
     s: StatusLine
@@ -42,7 +47,7 @@ component StatusTitle
         if s.owner != ""
           text s.owner flex-shrink=0 max-width="100%" color=s.ownerColor
     else
-      match first(asks)
+      match first(asks.filter(r => not isNamedOver(r, s.title)))
         case some(panel)
           column color=nameColor
             ClampedInlineText(parts=panel.titleParts, maxLines=0, bold=s.bold)
@@ -94,6 +99,7 @@ component StatusRowView
     isReplyOut: bool
     replyMessage: string
     onEdit: action
+    onCaret: action
     onDiscard: action
     onCancel: action
     onFieldLeft: action
@@ -216,7 +222,7 @@ component StatusRowView
                       ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and (readOnly or (isSendingRow and a.key == submittedKey)))), held=pending, waiting=false, testId="", onPress=onItem(a))
               for panel in asks.filter(r => open and r.state != "settled") key=panel.id
                 column margin-left=-24 -exact-exit-animation=rowExit(reduced)
-                  RowPanel(panel=panel, opening=opening, waits=waits, retryArriving=false, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == panel.id), replyArriving=replyArriving, replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+                  RowPanel(panel=withoutTitle(panel, s.title), opening=opening, waits=waits, retryArriving=false, replyWaits=waits, holds=holds, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, rowPoints=rowPoints, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == panel.id), replyArriving=replyArriving, replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, isReplyOut=isReplyOut, replyMessage=replyMessage, onEdit=onEdit, onCaret=onCaret, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
               for f in refusedHere key=f.row
                 row id=`${prefix}-result-${f.row}` padding-top=2 min-height=20 box-sizing="content-box" margin-left=(match first(asks) { case some(r) => partStep("result", r.hasTree), case none => 0 }) animation=rowPanelEntry(reduced, true, false) -exact-exit-animation=rowExit(reduced)
                   ResultText(line=f.text, color="tone.error", testId=`feedback-${f.row}`)

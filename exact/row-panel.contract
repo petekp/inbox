@@ -39,6 +39,7 @@ component RowPanel
     isReplyOut: bool
     replyMessage: string
     onEdit: action
+    onCaret: action
     onDiscard: action
     onCancel: action
     onFieldLeft: action
@@ -67,6 +68,6 @@ component RowPanel
         column position="relative" padding-left=partStep("field", panel.hasTree) padding-top=8 -exact-exit-animation=rowExit(reduced)
           if panel.hasTree
             FieldBranch(above=8)
-          ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isReplyOut=isReplyOut, isPressOut=pending, isMoving=(guarded or isListGliding), arriving=replyArriving, waits=replyWaits, holds=holds, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+          ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isReplyOut=isReplyOut, isPressOut=pending, isMoving=(guarded or isListGliding), arriving=replyArriving, waits=replyWaits, holds=holds, message=replyMessage, tab=replyTab, onEdit=onEdit, onCaret=onCaret, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
       for reason in reasons.filter((x, i) => x != "" and not reasons.slice(0, i).includes(x)) key=reason
         text reason selectionchange=onSelection(reason) font-size=12 color="ink.muted" padding-left=partStep("result", panel.hasTree) padding-top=4

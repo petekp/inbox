@@ -384,6 +384,8 @@ test('an open row of another session names it on the line under its title, with 
   ])
   expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
     ['Fix', 'a'],
+    ['Something else', 'v'],
+    ['Later', 'q'],
     ['Reply', 't'],
     ['Dismiss', 'x'],
   ])
