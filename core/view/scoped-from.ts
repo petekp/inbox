@@ -10,22 +10,37 @@ export type RowFrom = { name: string | null; agent: string | null; machine: stri
 
 export const FROM_NOWHERE: RowFrom = { name: null, agent: null, machine: null }
 
+/**
+ * The title of an ask's row, and the line that shows under it open or closed. A pull request's row has what it needs
+ * there. A stopped session's has its name as the title and why it stopped there, unless `isNamedAbove`.
+ */
+export function askLines(
+  { ask, stoppedName }: Pick<ScopedAskRow, 'ask' | 'stoppedName'>,
+  isNamedAbove = false,
+): { title: string; under: string | null } {
+  if (stoppedName !== null && !isNamedAbove) return { title: stoppedName, under: ask.title }
+
+  return { title: ask.title, under: ask.pr ? ask.context : null }
+}
+
 /** Whether `line` gives `name` as one of its parts, alone or after its project's owner. */
 const isNamedIn = (line: string, name: string): boolean =>
   line.split(DOT).some(part => part === name || part.endsWith(`/${name}`))
 
 /**
  * Where `row` came from, as the end of the line under its title. It leaves out the name of a session that the heading of
- * the row's `group` already gives.
+ * the row's `group` or its own title already gives.
  */
 export function rowFrom(
-  row: Pick<ScopedAskRow | ScopedFindingRow, 'sessionKey' | 'shortName' | 'host' | 'shownAgent'>,
+  row: Pick<ScopedAskRow | ScopedFindingRow, 'sessionKey' | 'shortName' | 'host' | 'shownAgent'> &
+    Partial<Pick<ScopedAskRow, 'stoppedName'>>,
   { group, localHost }: { group?: ScopedGroup; localHost?: string | null } = {},
 ): RowFrom {
   const isNamedByGroup = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey)
+  const isNamedByTitle = row.stoppedName != null
 
   return {
-    name: isNamedByGroup ? null : row.shortName,
+    name: isNamedByGroup || isNamedByTitle ? null : row.shortName,
     agent: row.shownAgent,
     machine: shownMachine(row.host, localHost),
   }

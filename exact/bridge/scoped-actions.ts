@@ -1,8 +1,8 @@
 import { FINDING_GROUPS } from '../../core/view/help'
-import { shortAgo, type ActionIcon, type RowView } from '../../core/view/rows'
+import { DOT, shortAgo, type ActionIcon, type RowView } from '../../core/view/rows'
 import { scopedWithGoThere } from '../../core/view/go-there'
 import { fromLineRoom, NO_LINE_ROOM, type FromLineRoom } from '../../core/view/from-line-room'
-import { fromParts, rowFrom } from '../../core/view/scoped-from'
+import { askLines, fromParts, rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { prName } from '../../core/domain/forge'
 import { actionId } from '../../core/domain/press-labels'
@@ -345,8 +345,10 @@ export function askRowToInboxRow(
     return button && label !== null ? [{ id: `${idx}:${label}`, label, button, body: [], reason }] : []
   })
 
+  const { title, under } = askLines(row)
+  const holdsUp = ask.holdsUp.length > 0 ? `Holds up ${ask.holdsUp.join(', ')}` : ''
   const detail = [ask.pr ? null : ask.context, points ? null : ask.pointLines].filter(Boolean).join('\n')
-  const lineUnder = ask.pr ? (ask.context ?? '') : ask.holdsUp.length > 0 ? `Holds up ${ask.holdsUp.join(', ')}` : ''
+  const lineUnder = ask.pr ? (under ?? '') : [under, holdsUp].filter(Boolean).join(DOT)
 
   return {
     id: drawnRow,
@@ -356,7 +358,7 @@ export function askRowToInboxRow(
     previous: '',
     collapse: '',
     kind: ask.kind === 'task' || ask.kind === 'pr' ? ask.kind : 'question',
-    title: ask.title,
+    title,
     detail,
     context: ask.command ?? row.goal ?? '',
     recommendation: ask.recReason ? `${ask.rec ?? 'Recommended'}: ${ask.recReason}` : '',
@@ -368,7 +370,7 @@ export function askRowToInboxRow(
     actions: withoutLocalActions(buttons),
     shownActions: buttons,
     allActions: buttons,
-    titleParts: inlineParts(ask.title),
+    titleParts: inlineParts(title),
     detailParts: detail ? inlineParts(detail) : [],
     contextParts: ask.command ? commandParts(ask.command) : inlineParts(row.goal ?? ''),
     holdsUpParts: inlineParts(lineUnder),

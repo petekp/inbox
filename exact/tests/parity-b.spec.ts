@@ -145,13 +145,17 @@ describe('Parity PR B', () => {
     })
 
     const permRow = view.asks.find(row => row.title === 'Allow npm test?')
-    const stopRow = view.asks.find(row => row.title === 'Stopped: Rate limit reached')
+    const stopRow = view.asks.find(row => row.title === 'API Server')
     const soloAsk = view.asks.find(row => row.title === 'Keep default timeout?')
     const soloFinding = view.findings.find(row => row.title === 'Unused timeout constant')
 
     expect([permRow?.fromName, permRow?.fromOrigin]).toEqual(['API Server', `${DOT}build-box`])
     expect(permRow?.context).toBe('')
-    expect([stopRow?.fromName, stopRow?.fromOrigin]).toEqual(['API Server', `${DOT}build-box`])
+    expect([stopRow?.holdsUpParts.map(part => part.text).join(''), stopRow?.fromName, stopRow?.fromOrigin]).toEqual([
+      'Stopped: Rate limit reached',
+      '',
+      `${DOT}build-box`,
+    ])
     expect([soloAsk?.fromName, soloAsk?.fromOrigin]).toEqual(['', ''])
     expect([soloFinding?.fromName, soloFinding?.fromOrigin]).toEqual(['', ''])
   })
@@ -484,7 +488,7 @@ describe('Parity PR B', () => {
     })
 
     const scopedPermAsk = scoped.asks.find(r => r.title === 'Allow npm test?')
-    const scopedStopAsk = scoped.asks.find(r => r.title === 'Stopped: API overloaded')
+    const scopedStopAsk = scoped.asks.find(r => r.title === 'Mixed session')
     const scopedTaskAsk = scoped.asks.find(r => r.title === 'Sign the release tag')
     expect(scopedPermAsk?.mark).toBe('◆')
     expect(scopedPermAsk?.markTone).toBe('needsYou')
@@ -496,11 +500,12 @@ describe('Parity PR B', () => {
     expect(scopedTaskAsk?.markTone).toBe('tasks')
 
     const statusPerm = scoped.statusRows.find(r => r.kind === 'ask' && r.title === 'Allow npm test?')
-    const statusStop = scoped.statusRows.find(r => r.kind === 'ask' && r.title === 'Stopped: API overloaded')
+    const statusStop = scoped.statusRows.find(r => r.kind === 'ask' && r.title === 'Mixed session')
     const statusTask = scoped.statusRows.find(r => r.kind === 'ask' && r.title === 'Sign the release tag')
     expect(statusPerm?.mark).toBe('◆')
     expect(statusPerm?.color).toBe(toneColor('needsYou'))
     expect(statusStop?.mark).toBe('!')
+    expect(statusStop?.detail).toBe('Stopped: API overloaded')
     expect(statusStop?.color).toBe(toneColor('error'))
     expect(statusTask?.mark).toBe('□')
     expect(statusTask?.color).toBe(toneColor('tasks'))

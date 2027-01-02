@@ -286,20 +286,16 @@ export function projectsPage(
   const isNameShared = (name: string) =>
     repoNames.filter(repo => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1
 
-  type Among = { hasSeveralGoals: boolean; hasSeveralSessions: boolean }
   type Ranked = ProjectGoal & { rank: number; at: number; writtenAt: number }
-  const goalOf = (owner: Owner, { hasSeveralGoals, hasSeveralSessions }: Among): Ranked => {
+  const goalOf = (owner: Owner, hasSeveralGoals: boolean): Ranked => {
     const { node, held } = owner
     const stepNames = new Map(node.steps.filter(s => s.state !== 'done').map(s => [s.id, s.name]))
     const name = sessionDisplayName(node.sessionName)
     const holding = new Map<string, ProjectRow[]>()
     const listed = goalRows(owner, agents, view).map((r): ProjectRow => {
       const steps = heldStepsOf(owner, r).filter(id => stepNames.has(id))
-      const isNamed = hasSeveralSessions && r.is === 'ask' && r.row.ask.kind === 'stop'
-      const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null]
       const held = steps.length > 0 ? PROJECTS_COPY.holdsUp(steps.map(id => stepNames.get(id) ?? '')) : null
-      const under = [...parts, held].filter(Boolean).join(' · ')
-      const row = { ...r, under: under || null, holds: steps }
+      const row = { ...r, under: held, holds: steps }
       if (isOpenRow(r)) steps.forEach(id => holding.set(id, [...(holding.get(id) ?? []), row]))
       return row
     })
@@ -348,11 +344,8 @@ export function projectsPage(
 
   const projects = [...byProject].map(([id, owners]) => {
     const everyHeld = owners.flatMap(o => o.held)
-    const among = {
-      hasSeveralGoals: owners.length > 1,
-      hasSeveralSessions: everyHeld.length > 1,
-    }
-    const goals = owners.map(o => goalOf(o, among)).sort(byNeed)
+    const hasSeveralGoals = owners.length > 1
+    const goals = owners.map(o => goalOf(o, hasSeveralGoals)).sort(byNeed)
     const [first] = goals
     if (!first) throw new Error(`project ${id} has no session`)
     const repo = owners.map(o => repoOf(o.node)).find(r => r !== null) ?? null
@@ -363,11 +356,11 @@ export function projectsPage(
     const isQuiet = (g: Ranked) => {
       const wasOnShow = shownBefore.has(FORM.goal(g))
       const isStill = shownBefore.has(FORM.quiet(g)) || !g.isWorking
-      return isOpen && among.hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill
+      return isOpen && hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill
     }
     const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0]
     const does = owners.find(o => o.node.sessionKey === latest?.sessionKey)?.node
-    const unread = among.hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread
+    const unread = hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread
     const idle = unread === null ? PROJECTS_COPY.idle : null
     const text = does && sessionSentence(does)
 

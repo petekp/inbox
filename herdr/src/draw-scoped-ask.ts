@@ -2,7 +2,7 @@ import type { SessionKey, SummaryRowFeedback } from '../../core/domain/session-t
 import { feedbackOf, feedbackText, notSentOf } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { scopedWithGoThere, type NamedBy } from '../../core/view/go-there'
-import { ROW_COPY } from '../../core/view/rows'
+import { DOT, ROW_COPY } from '../../core/view/rows'
 import {
   ownRowOf,
   prAskPage,
@@ -14,7 +14,7 @@ import {
 } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import { holdsUp } from '../../core/view/scoped-cards'
-import { rowFrom } from '../../core/view/scoped-from'
+import { askLines, rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { stopResumeLine } from '../../core/view/scoped-resume'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
@@ -138,7 +138,8 @@ export function askRowBlock(
   const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
   const { pr } = row.ask
-  const source = (pr ? row.ask.context : card?.source) || null
+  const { title, under } = askLines(row, card?.isOwn)
+  const source = (pr ? under : [under, card?.source].filter(Boolean).join(DOT)) || null
   const isSourceFirst = source !== null && o.openLead === undefined
   const lead = isSourceFirst ? source : (o.openLead ?? null)
   const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group }) : null
@@ -179,7 +180,7 @@ export function askRowBlock(
     id: blockId,
     depth: 0,
     mark: scopedAskMark(row),
-    title: row.ask.title,
+    title,
     age: o.age,
     ...(source ? { source, isPlainSource: true as const } : {}),
     ...(from && isSourceFirst ? { from } : {}),

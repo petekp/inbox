@@ -231,7 +231,7 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
         session('Website', ROOT),
       ])
       const step = stepIn(page, 'Sails up')
-      expect(step.rows, kind).toContainEqual(['Linen?', 'Sails'])
+      expect(step.rows, kind).toContainEqual(kind === 'stop' ? ['Sails', 'Linen?'] : ['Linen?', 'Sails'])
       expect(page.summary, kind).toBe(kind === 'question' ? '“Sails up” waits for you.' : null)
     }
   })
