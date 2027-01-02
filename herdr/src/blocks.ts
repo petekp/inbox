@@ -92,7 +92,7 @@ export type Button = {
   hotkey: string | null
   does: Does
   /** A follow-up, which a row draws in one group after its other buttons, so the group wraps to the next line as a unit. */
-  isFollowUp?: true
+  isFollowUp?: boolean
   /** What it does for the person, which says where its row puts it (`controlLines`). */
   role?: ControlRole
   /** It waits behind "Something else", where no line of its row draws it. */

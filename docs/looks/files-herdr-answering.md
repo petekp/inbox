@@ -14,3 +14,5 @@ These Herdr look files open the next question, bring it into view and lock its a
 | `herdr/src/paint-row-panel.ts` | Herdr adapter. Paints the panel of an open row: its body lines, its buttons or text field, and the status under them. Each part reports its height to `ButtonPlaces`. |
 | `herdr/src/paint-render-host.ts` | Herdr adapter. What the pane gives each step that works out its page, and what a key acts on. |
 | `herdr/src/pane-fit.ts` | Herdr adapter. Whether the pane is narrow and the list's room, at zoom 1, and the size callback that reports both. |
+| `herdr/src/row-buttons.ts` | Herdr adapter. `rowButtons`: the buttons of a session's own row, in its plan's order, each with what its press does and its role for `core/view/row-controls.ts`. |
+| `herdr/src/control-lines.ts` | Herdr adapter. `controlLines`: the lines an open row's buttons stand on, on every page, with "Something else", Later and the reasons Explain shows. `withLineEnd` puts another button in Later's place. |

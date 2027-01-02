@@ -40,8 +40,6 @@ export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
       emphasis: 'primary' | 'normal' | 'quiet'
       hotkey: string | null
       pending?: boolean
-      /** A recommended answer's label without the "(recommended)" `label` adds, for a look that drops it where it does not fit. */
-      unmarkedLabel?: string
       /** A step's kind on its own session's page: a `local` one runs on the device that draws it, any other goes to that session. */
       kind?: PressKind
       icon?: ActionIcon
@@ -185,7 +183,6 @@ export function scopedAskButtons(
       label: actionLabel({ label: option, isPrimary: isRecommended }),
       emphasis: isRecommended ? 'primary' : 'normal',
       hotkey: CHOICE_KEYS[lettersBeforeAnswers + i] ?? null,
-      ...(isRecommended ? { unmarkedLabel: option } : {}),
     }
   })
   if (ask.kind === 'dialog' || ask.kind === 'permission') return canGoToSession ? goToSession : answers

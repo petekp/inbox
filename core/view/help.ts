@@ -167,6 +167,7 @@ export const SOMETHING_ELSE_KEY = 'v'
 
 /** Puts the open row off for later and opens the next one, in the same looks. */
 export const LATER_KEY = 'q'
+
 /** Collapses the selected row, or expands it once collapsed. */
 export const COLLAPSE_KEY = 'z'
 /**

@@ -10,14 +10,17 @@ const isFoldUnsaved = ({ type }: RowView): boolean => type === 'dialog' || type 
 
 const wordsOf = ({ title, noteLine }: RowView): string => JSON.stringify([title, noteLine])
 
-/** The rows put off that only the look knows about, without those that left or now ask something else. */
+/** The look with the rows put off that only it knows about, less those that left or now ask something else, and their folds. */
 export function withPutOffSettled(ui: UiState, view: SessionView): UiState {
   const { putOff } = ui
   if (putOff === undefined) return ui
   const words = new Map(allRows(view).map(r => [r.id, wordsOf(r)]))
-  const kept = Object.entries(putOff).filter(([id, was]) => words.get(id) === was)
+  const isKept = (id: string) => putOff[id] === undefined || words.get(id) === putOff[id]
+  if (Object.keys(putOff).every(isKept)) return ui
+  const keptOf = <V>(byId: Readonly<Record<string, V>>) =>
+    Object.fromEntries(Object.entries(byId).filter(([id]) => isKept(id)))
 
-  return kept.length === Object.keys(putOff).length ? ui : { ...ui, putOff: Object.fromEntries(kept) }
+  return { ...ui, putOff: keptOf(putOff), collapses: keptOf(ui.collapses) }
 }
 
 /**

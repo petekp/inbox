@@ -85,6 +85,37 @@ const buttonOn = (panel: Panel, rowId: string, label = ANSWER): Painted => {
 }
 const answeredRows = () => pressesSent().map(p => p.row)
 
+test('on All, a question put off for later opens the next one and never comes back in the run, and no answer goes to it', async () => {
+  const { openRow, press } = await onElevenQuestions(600)
+  const putOff: (string | null)[] = []
+  const answered: (string | null)[] = []
+  for (const [i] of [...NINE, ...TWO].entries()) {
+    const isLater = i % 3 === 1
+    ;(isLater ? putOff : answered).push(openRow())
+    await press(isLater ? 'q' : 'a')
+  }
+  expect([...putOff, ...answered].toSorted()).toEqual([...NINE, ...TWO].toSorted())
+  await press('a')
+  expect(answeredRows()).toEqual(answered)
+}, 60_000)
+
+test('on All, a question put off for later waits in the run again once the agent rewrites it', async () => {
+  const { panel, openRow, press } = await onElevenQuestions(600)
+  const [first, second, ...others] = NINE
+  if (first === undefined || second === undefined) throw new Error('two questions are missing')
+  await press('q')
+  await press('q')
+  const file = JSON.parse(sessionFiles.get(pathOf(HERE)) ?? '')
+  const { items } = file.session.ledger
+  file.session.ledger.items = items.map((i: { id: string }) => (i.id === first ? { ...i, ask: 'Is it ready now?' } : i))
+  sessionFiles.set(pathOf(HERE), JSON.stringify(file))
+  await reread(panel)
+  for (const _ of [...others, ...TWO]) await press('a')
+  expect(openRow()).toBe(first)
+  await press('a')
+  expect(answeredRows()).toEqual([...others, ...TWO, first])
+}, 60_000)
+
 for (const height of [400, 700])
   test(`in a list ${height} high, each answer opens the next question with its button in view, past the three a goal shows and into the next project`, async () => {
     const { list, openRow, press } = await onElevenQuestions(height)

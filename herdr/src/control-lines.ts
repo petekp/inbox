@@ -81,8 +81,11 @@ export function controlLines(buttons: readonly Button[], o: ControlsOf): { body:
     isRecommended: b.role === 'answer' && b.emphasis === 'primary',
   }))
   const placed = rowControls(o.kind, controls)
-  const links = placed.links.map(c => c.button)
-  const main = placed.main.map(c => c.button)
+  const links = placed.links.map(c => ({ ...c.button, emphasis: 'quiet' as const }))
+  const isOnlyReply = o.kind === 'question' && !buttons.some(b => b.role === 'answer')
+  const main = placed.main.map(({ button: b, role }) =>
+    isOnlyReply && role === 'reply' ? { ...b, emphasis: 'primary' as const, isFollowUp: false } : b,
+  )
   const lines = placed.lines.map(c => c.button)
   const quiet = placed.quiet.map(c => c.button)
   const isFieldOnMain = isTyping && (o.kind === 'plain' || placed.main.some(c => c.role === 'reply'))

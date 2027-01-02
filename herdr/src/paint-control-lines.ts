@@ -25,7 +25,7 @@ function answerEl(b: Button, p: Paint, isInert: boolean): Element {
     .min_w(0)
     .gap(SMALL_GAP)
     .px(FILL_PAD)
-    .mx(-FILL_PAD)
+    .ml(-FILL_PAD)
     .py(LINE_REACH)
     .my(-LINE_REACH)
     .rounded(FILL_RADIUS)

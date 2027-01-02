@@ -6,7 +6,6 @@ const { RESPONSE_LEAD_PT } = await import('../../core/view/layout')
 const {
   BOX_RADIUS,
   BUTTON_H,
-  BUTTON_LABEL_X,
   EDGE,
   FILL_INSET,
   FILL_RADIUS,
@@ -138,7 +137,11 @@ function insideFaults(b: Boxed): string[][] {
   return faults
 }
 
+const isButton = (n: Painted) => n.id?.startsWith('button ') === true
+const isAnswerLine = (b: Boxed) => isButton(b.node) && !isBordered(b.node) && b.right === EDGE
+
 function besideFaults(b: Boxed, holder: Drawn | null): string[][] {
+  if (isAnswerLine(b)) return []
   const [left, right] = [less(b.left, holder?.left ?? 0), less(b.right, holder?.right ?? 0)]
   const where = holder ? nameOf(holder) : 'the pane'
   const isUneven = left !== null && right !== null && differ(left, right) && !isStep(left - right)
@@ -169,8 +172,6 @@ const cornerFaults = (b: Drawn, drawn: Drawn[]): string[][] =>
 
     return isWrong ? [['corner', `${inner.box.radius}, ${left} inside a corner of ${outer.box.radius}`]] : []
   })
-
-const isButton = (n: Painted) => n.id?.startsWith('button ') === true
 
 function namedCorner({ node: n }: Drawn): number {
   if (linesOf(n).length === 4) {
@@ -216,7 +217,13 @@ function lineFaults(b: Boxed, lines: Lines[]): string[][] {
     isOff(fromStep, l => start === null || isStart(start, [l]))
   )
     faults.push(['line', `starts at ${b.left}, ${b.nested} nested`])
-  if (b.right !== null && !isEndPill && b.right <= EDGE && isOff(b.right, l => end === null || isEnd(end, [l])))
+  if (
+    b.right !== null &&
+    !isEndPill &&
+    !isAnswerLine(b) &&
+    b.right <= EDGE &&
+    isOff(b.right, l => end === null || isEnd(end, [l]))
+  )
     faults.push(['line', `ends at ${b.right}`])
   if (start !== null && !isPill && !isStart(start, lines)) faults.push(['line', `its text starts at ${start}`])
   if (end !== null && !isEndPill && end < EDGE + MARK_W && !isEnd(end, lines))
@@ -224,15 +231,6 @@ function lineFaults(b: Boxed, lines: Lines[]): string[][] {
 
   return faults
 }
-
-const isUnderLabel = (text: Drawn, drawn: Drawn[]) =>
-  drawn.some(({ node, left, bottom }) => {
-    const isPill = isBordered(node) && node.style.isCentered === true
-    const drop = less(text.top, bottom)
-    const isNext = drop !== null && drop >= 0 && drop < LINE_HEIGHT
-
-    return isPill && isNext && left !== null && text.inner.left === left + BUTTON_LABEL_X
-  })
 
 const isAfterArrow = (text: Drawn, drawn: Drawn[], lines: Lines[]) =>
   drawn.some(
@@ -258,7 +256,7 @@ function textFaults(d: Drawn, drawn: Drawn[], lines: Lines[]): string[][] {
   const icon = isSectionTitle(d.node) ? iconUnder(d, drawn) : null
   if (left !== null && icon !== null && differ(left, icon))
     faults.push(['title', `starts at ${left}, and the icon under it at ${icon}`])
-  if (left !== null && !isStart(left, lines) && !isUnderLabel(d, drawn) && !isAfterArrow(d, drawn, lines))
+  if (left !== null && !isStart(left, lines) && !isAfterArrow(d, drawn, lines))
     faults.push(['text', `starts at ${left}`])
   if (right !== null && right < EDGE + MARK_W && !isEnd(right, lines)) faults.push(['text', `ends at ${right}`])
 

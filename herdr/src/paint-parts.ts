@@ -51,7 +51,7 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * fades. A button that takes no clicks shows no hover or pressed change. Nor does one that is locked, whose clicks are
  * dropped here, so they never reach the row around it. A button that `canWrap` narrows to its line
  * and wraps its label onto more lines, growing a line's height for each. A timed button keeps one line, since its time
- * left fills it. A button on a tinted fill, such as a banner's, names that fill as `under`.
+ * left fills it. A quiet button that opens something reads as a link, underlined. A button on a tinted fill, such as a banner's, names that fill as `under`.
  */
 export function buttonEl(
   planned: Button,
@@ -92,7 +92,15 @@ export function buttonEl(
     .when(left !== undefined, e =>
       left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t, p.heights.widthOf(timedWidthKey(b.id)))) : e,
     )
-    .child(isWrapping ? div().min_w(0).whitespace_normal().child(b.label) : labelEl(b))
+    .child(
+      isWrapping
+        ? div()
+            .min_w(0)
+            .whitespace_normal()
+            .when(!isPill && b.isOpening === true, e => e.underline())
+            .child(b.label)
+        : labelEl(b),
+    )
     .when(b.isOpening === true, e => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)))
   const shaped = !isPill
     ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS)

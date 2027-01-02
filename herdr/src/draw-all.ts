@@ -115,8 +115,8 @@ const hasStop = (items: ReturnType<typeof projectsItems>, id: string | null): bo
 /**
  * The row All opens, or null while the cursor is on one of its lines. The selected row stays open while it is there. Once
  * a press settled it or the person put it off, the next one opens, and after the last one the run goes on from the top,
- * to those the person skipped. It passes over a row they folded or responded to, one that closed elsewhere, and one whose session can't be
- * reached.
+ * to those the person skipped. It passes over a row they folded or responded to, one that closed elsewhere, and one
+ * whose session can't be reached.
  */
 function rowToOpen(view: ScopedView, projects: readonly Project[], o: ListScreen): string | null {
   const { selectedKey, lookup, shownOrder = [], expandedFolds } = o
@@ -195,7 +195,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const items = projectsItems(projects, expandedFolds)
   const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some(p => p.isOpen)
   const unsentLines = hasNothingLine ? unsentBlocks(live, selectedKey) : []
-  const isShown = isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey)
+  const isShown = !isPassed(o) && (isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey))
   const effectiveSelected = isShown ? selectedKey : page.pickedId
   const ui = {
     selectedKey: effectiveSelected,

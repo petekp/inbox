@@ -19,7 +19,7 @@ export type ControlsKind = 'question' | 'task' | 'finding' | 'plain'
 const STEPS_SHOWN = 3
 
 /**
- * Where a row's buttons go, from the top: `links` on a line of their own, `main` as buttons, `lines` as plain text with
+ * Where a row's buttons go, from the top: `links` as quiet text on a line of their own, `main` as buttons, `lines` as plain text with
  * a line each, and `quiet` on one line. With `isFolding`, `lines` and `quiet` wait until the person asks for them.
  */
 type RowControls<T> = { links: T[]; main: T[]; lines: T[]; quiet: T[]; isFolding: boolean }

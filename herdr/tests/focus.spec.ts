@@ -199,7 +199,7 @@ test('a click anywhere on an open row folds it, except on or just beside its but
   const nodeOf = (isIt: (n: Painted) => boolean) => allOf(row()).find(isIt)!
   const button = (label: string) => () => nodeOf(n => n.label === label)
   const guardOf = (target: () => Painted) => () => target().parent!
-  const lineOfButtons = () => button('Reply')().parent!.parent!
+  const lineOfButtons = () => button('Explain')().parent!.parent!
   const field = () => nodeOf(n => n.field !== null)
   const title = () => nodeOf(n => n.id === rowId.replace(/^row /, 'title text '))
   const open = () => {
