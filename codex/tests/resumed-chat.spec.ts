@@ -24,19 +24,26 @@ const CHAT = '01a2be68-0000-7000-8000-000000000001'
 const LATER_CHAT = '01a2be68-0000-7000-8000-000000000002'
 const NOW = 1_800_000_000_000
 const ENDED_PID = 999_999
+const rolloutOf = (chat: string) => `rollout-2027-01-01T10-00-00-${chat}.jsonl`
+const lockOf = (chat: string) => `thread-writer-locks/${chat}.lock`
 
 const metaRow = (originator: string) => JSON.stringify({ type: 'session_meta', payload: { id: CHAT, originator } })
 
 async function endedChat(
   t: TestContext,
-  { command = `/opt/bin/codex resume ${CHAT}`, rows = [metaRow('codex_cli')], change = (s: SessionState) => s } = {},
+  {
+    command = `/opt/bin/codex resume ${CHAT}`,
+    rows = [metaRow('codex_cli')],
+    held = [lockOf(CHAT)],
+    change = (s: SessionState) => s,
+  } = {},
 ) {
   const home = await mkdtemp(join(tmpdir(), 'codex-resumed-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const dir = join(home, 'data')
   const env = { HOME: home, HERDR_APP_HOME: join(home, 'herdr'), HC_TERMINAL_ID: 't1' }
   const run: Run = async (args, options) =>
-    args[0] === 'lsof'
+    args[0]?.endsWith('lsof')
       ? nodeRun(args, options)
       : { code: 0, stdout: args[0] === 'ps' ? `${command}\n` : '', stderr: '' }
   const log = () => undefined
@@ -65,15 +72,15 @@ async function endedChat(
 
   const hold = async (name: string) => {
     await mkdir(join(home, 'thread-writer-locks'), { recursive: true })
-    const held = await open(join(home, name), 'a')
-    t.after(() => held.close())
+    const file = await open(join(home, name), 'a')
+    t.after(() => file.close())
   }
+  for (const name of held) await hold(name)
 
   return {
     dir,
     publish,
-    hold,
-    claim: (id: string, pid = process.pid) => herdrTerminal(env, 'codex', run, dir, pid, log)?.start(id),
+    claim: (id: string, pid: number | null = process.pid) => herdrTerminal(env, 'codex', run, dir, pid, log)?.start(id),
     isPublished: () => existsSync(join(home, 'herdr', 'inbox', 'sessions', `${CHAT}.json`)),
   }
 }
@@ -90,30 +97,37 @@ test('a chat Herdr resumed is published before its first prompt', async t => {
 })
 
 for (const command of ['codex resume --last', '/opt/bin/codex --no-daemon resume'])
-  test(`a chat "${command}" opened is published once its Codex holds it and no other open`, async t => {
-    const chat = await endedChat(t, { command })
+  for (const held of [[rolloutOf(CHAT)], [lockOf(CHAT)], [rolloutOf(CHAT), lockOf(CHAT)]])
+    test(`a chat "${command}" opened is published while its Codex holds ${held.join(' and ')}`, async t => {
+      const chat = await endedChat(t, { command, held })
+      await chat.publish()
+      assert.equal(chat.isPublished(), true)
+    })
+
+for (const [what, command, held] of [
+  ['its Codex holds no chat', 'codex resume --last', []],
+  ['its Codex holds another chat too', 'codex resume --last', [rolloutOf(CHAT), lockOf(LATER_CHAT)]],
+  ['its Codex forked it', `codex resume ${CHAT}`, [lockOf(LATER_CHAT)]],
+  ['no person is in the run', 'codex exec resume --last', [rolloutOf(CHAT)]],
+] as const)
+  test(`a chat stays ended when ${what}`, async t => {
+    const chat = await endedChat(t, { command, held: [...held] })
     await chat.publish()
     assert.equal(chat.isPublished(), false)
-
-    await chat.hold(`rollout-2027-01-01T10-00-00-${CHAT}.jsonl`)
-    await chat.hold(`thread-writer-locks/${CHAT}.lock`)
-    await chat.publish()
-    assert.equal(chat.isPublished(), true)
   })
 
-test('a chat stays ended when its Codex also holds another open', async t => {
-  const switched = await endedChat(t, { command: 'codex resume --last' })
-  await switched.hold(`rollout-2027-01-01T10-00-00-${CHAT}.jsonl`)
-  await switched.hold(`thread-writer-locks/${LATER_CHAT}.lock`)
-  await switched.publish()
-  assert.equal(switched.isPublished(), false)
-})
-
-test('a chat a run with no person holds open stays ended', async t => {
-  const chat = await endedChat(t, { command: 'codex exec resume --last' })
-  await chat.hold(`rollout-2027-01-01T10-00-00-${CHAT}.jsonl`)
+test('a chat whose turn runs in this Codex keeps it, when its hook could not tell the pid', async t => {
+  const chat = await endedChat(t)
+  await chat.claim(CHAT, null)
+  await updateState(
+    chat.dir,
+    CHAT,
+    s => ({ ...turnStarted(s, NOW), endedAt: null }),
+    () => NOW,
+  )
   await chat.publish()
-  assert.equal(chat.isPublished(), false)
+
+  assert.equal((await readState(chat.dir, CHAT)).presence.isTurnRunning, true)
 })
 
 test('a native Codex started by its name is found above a hook', async () => {
