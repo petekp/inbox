@@ -106,9 +106,10 @@ export const plainAsk = (ask: string): string => plainText(ask, () => true)
 
 /** The target of a step written as one Markdown link, or the step as it is. */
 export function stepText(step: string): string {
-  const [link] = step.trim().matchAll(LINK)
+  const written = drawableText(step).trim()
+  const [link] = written.matchAll(LINK)
 
-  return link?.[2] !== undefined && link[0] === step.trim() ? link[2] : step
+  return link?.[2] !== undefined && link[0] === written ? link[2] : step
 }
 
 /** `text` with each Unicode escape an agent wrote out as plain characters, such as \u21a9 for "↩", decoded. */

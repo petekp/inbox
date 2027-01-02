@@ -13,6 +13,7 @@ import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-t
 import { refreshStatus } from '../core/runtime/status-records'
 import { after, NO_ASKS } from './status-helpers'
 import { fakeHost } from './session-fake-host'
+import type { SessionStatus } from '../types'
 
 test('a GOAL or RETIRE line from a call that read the Status before the person removed a goal changes nothing, and its other lines apply', () => {
   const o = after(
@@ -119,14 +120,15 @@ describe('a finished step that Undo brings back', () => {
   ]
   const undone = (saying: string, meanwhile: string) => {
     const from = after(begun, saying, 25)
-    return [
-      restoreGoal(after(removeGoal(from, 30), meanwhile, 40)),
-      undoStart(after(startSuggestion(from, SUGGESTION, 30), meanwhile, 40)),
-    ].map(o => {
-      const step = o.milestones.find(m => m.id === 'm1')
-      if (o.goal?.text !== 'Import ready to demo' || step === undefined) throw new Error('Undo brought no goal back')
-      return { hasStep: isInUse(step), waiting: notInYet(o).map(w => w.stillNeeds) }
-    })
+    const answers = meanwhile.split('\n\n')
+    const later = (o: SessionStatus) => answers.reduce((x, answer, n) => after(x, answer, 40 + n), o)
+    return [restoreGoal(later(removeGoal(from, 30))), undoStart(later(startSuggestion(from, SUGGESTION, 30)))].map(
+      o => {
+        const step = o.milestones.find(m => m.id === 'm1')
+        if (o.goal?.text !== 'Import ready to demo' || step === undefined) throw new Error('Undo brought no goal back')
+        return { hasStep: isInUse(step), waiting: notInYet(o).map(w => w.stillNeeds) }
+      },
+    )
   }
 
   test('waits for nothing once its work has reached the person meanwhile', () => {
@@ -141,8 +143,13 @@ describe('a finished step that Undo brings back', () => {
       'SET: s1 | working | more to write',
       `DONE: s2 | tested | ${NEED}`,
       'DROP: s2 | not wanted',
+      'SET: s2 | working | big files\n\nDONE: s2 | handles big files',
     ])
       for (const { hasStep } of undone(onStep, meanwhile))
         expect({ meanwhile, hasStep }).toEqual({ meanwhile, hasStep: false })
+
+    const inText = 'DONE: s1 | written\nDONE: s2 | CSV works\nDONE: m1 | files import, not released'
+    for (const { hasStep } of undone(inText, 'SET: s1 | working | wording\n\nDONE: s1 | wording fixed'))
+      expect(hasStep).toBe(false)
   })
 })

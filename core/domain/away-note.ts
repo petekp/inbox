@@ -113,10 +113,14 @@ const isHourPast = (call: AwayCall, now: number): boolean => now - call.askedAt 
 
 /**
  * Whether a person who came back at `cameAt` still gets the call for that return. Another look within the hour after a
- * return's call is the same return, and one that failed is not tried again for a look.
+ * return's call is the same return, and one that failed is not tried again for a look. A call of another window that
+ * missed work here is not the one for this return, even when it came after `cameAt`.
  */
-export function isReturnCallLeft(call: AwayCall | null, cameAt: number | null, now: number): boolean {
+export function isReturnCallLeft(note: AwayNote | undefined, cameAt: number | null, now: number): boolean {
+  const call = note?.call ?? null
   if (cameAt === null || call === null) return cameAt !== null
+  const isWorkMissed = (note?.held ?? note?.answer)?.missesFrom !== undefined
+  if (isWorkMissed && !call.isOnReturn) return true
 
   return call.askedAt < cameAt && (!call.isOnReturn || (call.outcome === 'answered' && isHourPast(call, now)))
 }
@@ -142,7 +146,7 @@ export function awayCallDue(s: Session, now: number, viewerLooks: readonly numbe
   const newest = note?.held ?? note?.answer
   if (isAwayCallRunning(note, now) || !hasUncoveredChange(o, absence, coveredTo(newest), now)) return null
   const cameAt = cameBackAt(absence, looksUnderWay(o, viewerLooks))
-  if (isReturnCallLeft(call, cameAt, now)) return 'return'
+  if (isReturnCallLeft(note, cameAt, now)) return 'return'
   const { isTurnRunning, isUpdating, turnsStarted } = s.presence
   const isReplyUnread = isTurnRunning || isUpdating || s.pending.length > 0
   const isTooSoon = call !== null && !isHourPast(call, now)

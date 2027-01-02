@@ -979,7 +979,7 @@ export type AwayCall = {
  * answer was dropped, because the saved work did not bear it out or the answer had too many. Absent when none was.
  *
  * `read` is the work the call read, for a host where another window of the session can take the answer over. In the
- * answer that window holds, `missesFrom` is when the first work changed that the call did not read and its own copy has.
+ * answer that window holds, `missesFrom` is when the first work of its own copy changed that no sentence or call covers.
  */
 export type AwayAnswer = {
   sentences: AwaySentence[]
@@ -991,9 +991,15 @@ export type AwayAnswer = {
 
 /**
  * Work a call read, by its name key. `id` is its id in the session copy that holds the answer, absent when that copy has
- * no such work or an earlier build wrote it. `still-to-come` is finished work the person does not have yet.
+ * no such work. `facts` is its status, where it stands and what it still needs. An earlier build wrote neither, and a
+ * window that still runs one reads `state`, where `still-to-come` is finished work the person does not have yet.
  */
-export type AwayWorkRead = { id?: string; name: string; state: 'open' | 'still-to-come' | 'in-use' | 'dropped' }
+export type AwayWorkRead = {
+  id?: string
+  name: string
+  facts?: string
+  state: 'open' | 'still-to-come' | 'in-use' | 'dropped'
+}
 
 /** What tells the person what changed since `since`, when they were last here. */
 export type AwayNote = {

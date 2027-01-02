@@ -207,7 +207,8 @@ export function withPastStepDone(o: SessionStatus, op: Extract<Op, { kind: 'done
 
 /**
  * The finished step `m` as the person has it, once the work that finished it has reached them since `since`, or null
- * when nothing shows that it did. `serves` links the work to its step.
+ * when nothing shows that it did. `serves` links the work to its step. Finished work that did not finish again changes
+ * only in what it still needs, as `writeStillNeeds` saves it, so its change then says that it arrived.
  */
 function reachedSince(
   o: SessionStatus,
@@ -219,17 +220,17 @@ function reachedSince(
   if (!isWaiting) return null
   const isLeftBefore = (s: Subject) => s.status === 'dropped' && s.changedAt <= since
   const work = o.subjects.filter(s => serves[s.id] === m.id && !isLeftBefore(s))
-  const newest = work.toSorted((x, y) => y.changedAt - x.changedAt)[0]
-  const hasReached = newest !== undefined && newest.changedAt > since && work.every(s => s.into === null && isInUse(s))
-  if (!hasReached) return null
+  const isAllInUse = work.every(s => s.into === null && isInUse(s))
+  const arrived = work.find(s => s.changedAt > since && (s.closedAt ?? Infinity) <= since)
+  if (!isAllInUse || arrived === undefined) return null
   const { stillNeeds: _, ...reached } = m
 
-  return isInUse(reached) ? reached : { ...reached, text: newest.text }
+  return isInUse(reached) ? reached : { ...reached, text: arrived.text }
 }
 
 /**
  * The milestones of `before` that an Undo brings back into `o`, with what happened to them since `since`, when they
- * were taken away: each finished one as its past step says, and without its wait once its work has reached the person.
+ * were taken away: each finished one as its past step says, or else without its wait once its work has reached the person.
  */
 export const withNewsSince = (
   o: SessionStatus,
@@ -238,7 +239,7 @@ export const withNewsSince = (
 ): Milestone[] =>
   before.milestones.map(m => {
     const past = o.pastSteps?.find(x => x.id === m.id)
-    if (m.status === 'done' && past !== undefined && past.changedAt > m.changedAt) return past
+    if (m.status === 'done' && past !== undefined) return past.changedAt > m.changedAt ? past : m
 
     return reachedSince(o, m, before.serves, since) ?? m
   })

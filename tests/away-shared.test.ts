@@ -194,7 +194,7 @@ describe('two windows on one session', () => {
     expect([a.note()?.later, b.note()?.later]).toEqual([null, null])
   })
 
-  test('count work as covered only when the call read it as far on, by its name in each window', async () => {
+  test('count work as covered only when the call read the same of it, by its name in each window', async () => {
     const later = async (inA: Partial<Milestone> | null, inB: Partial<Milestone>) => {
       const { a, b } = twoWindows()
       if (inA) a.hold({ id: 'm2', name: 'Photo import', ...inA })
@@ -207,8 +207,9 @@ describe('two windows on one session', () => {
     const waits = { stillNeeds: 'the next install' }
 
     expect(await later({}, {})).toBeNull()
-    expect(await later({}, open)).toBeNull()
-    expect(await later({}, waits)).toBeNull()
+    expect(await later({}, open)).toBe(LATER)
+    expect(await later({}, waits)).toBe(LATER)
+    expect(await later({}, { text: 'photos import, albums left' })).toBe(LATER)
     expect(await later(open, {})).toBe(LATER)
     expect(await later(waits, {})).toBe(LATER)
     expect(await later({ name: 'Photo export' }, {})).toBe(LATER)
@@ -266,6 +267,12 @@ describe('two windows on one session', () => {
     expect((await shownIn(line, waits, { id: 'm7', ...waits })).shown).toEqual([next])
     expect((await shownIn(line, waits, { id: 'm7', ...open })).shown).toEqual([])
     expect((await shownIn(line, waits, { id: 'm7' })).shown).toEqual([])
+    const review = { stillNeeds: 'a privacy review' }
+    expect((await shownIn(line, waits, { id: 'm7', ...review })).shown).toEqual([])
+    const queued = { status: 'queued' as const, closedAt: null }
+    expect((await shownIn(line, queued, { id: 'm7', ...open })).shown).toEqual([])
+    const both = [{ id: 'm7' }, { id: 'm8', ...open }]
+    expect(await shownIn(use, {}, ...both)).toEqual({ shown: [photos], later: LATER })
     const wrong = 'WRONG | m2 | Photo import loses the date of each picture.'
     expect((await shownIn(wrong, open, { id: 'm7', ...waits })).shown).toEqual([])
   })
@@ -299,6 +306,39 @@ describe('two windows on one session', () => {
     for (const window of [a, c]) window.finishMore()
     await a.check()
     expect(a.sentences()).toEqual(wrote)
+  })
+
+  test('make their own call on the return when both have the Status open and the other window wrote of its own work', async () => {
+    const { clock, asked, answers, a, b } = twoWindows('USE | m2 | You can import photos.')
+    answers.b = 'USE | m3 | You can sort photos.'
+    clock.now += MIN
+    for (const window of [a, b]) window.look()
+    a.hold({ id: 'm2', name: 'Photo import', changedAt: clock.now })
+    b.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+    clock.now += MIN
+    await a.check()
+    await b.check()
+    for (let n = 0; n < 3; n++) {
+      clock.now += MIN
+      await a.check()
+      await b.check()
+    }
+    expect(asked).toEqual(['a', 'b'])
+    for (const window of [a, b]) window.leave()
+    expect([a.sentences(), b.sentences()]).toEqual([['You can import photos.'], ['You can sort photos.']])
+  })
+
+  test('keep what they wrote of work that a newer answer of another window did not read', async () => {
+    const { clock, answers, a, b } = twoWindows('USE | m2 | You can import photos.')
+    answers.a = 'NOTHING'
+    b.hold({ id: 'm2', name: 'Photo import' })
+    await b.check()
+    clock.now += AWAY_CALL_EVERY_MS
+    for (const window of [a, b]) window.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+    await a.check()
+    await b.check()
+    expect(b.note()?.sentences.map(x => x.text)).toEqual(['You can import photos.'])
+    expect(b.note()?.later).toBeNull()
   })
 
   test('each make their own call for a different absence', async () => {

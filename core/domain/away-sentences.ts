@@ -7,7 +7,7 @@ import type {
   SessionStatus,
   SubjectStatus,
 } from '../../types'
-import { awayWorkOf, movedAt, workCited } from './away-note'
+import { awayWorkOf, coveredTo, movedAt, workCited } from './away-note'
 import type { AwayWork } from './away-note'
 import { hasSameWords, isFiledForLater, isOpen, nameKey, NL, stem, stems, VERSION, words } from './status-limits'
 import { sliceHead } from './text'
@@ -144,94 +144,77 @@ const stateOf = (x: AwayWork): AwayWorkRead['state'] => {
   return isInUse(x) ? 'in-use' : 'still-to-come'
 }
 
+/** Work `x` as a call reads it. */
+const workRead = (x: AwayWork): AwayWorkRead & { id: string } => ({
+  id: x.id,
+  name: nameKey(x.name),
+  state: stateOf(x),
+  facts: [STATUS_WORDS[x.status], x.text, needsOf(x)].map(oneLine).join(' | '),
+})
+
 /**
  * The work a call about `absence` is for, as its answer keeps it. It holds the work that `AWAY_WORK_CHARS` cuts too, so
  * two windows with the same work agree on what the answer covers.
  */
-export const awayWorkRead = (o: SessionStatus, absence: Absence): AwayWorkRead[] =>
-  workToTell(o, absence).map(x => ({ id: x.id, name: nameKey(x.name), state: stateOf(x) }))
+export const awayWorkRead = (o: SessionStatus, absence: Absence): (AwayWorkRead & { id: string })[] =>
+  workToTell(o, absence).map(workRead)
 
-/** Work another window's call read, with the work of its name here. */
-type WorkMatch = { theirs: AwayWorkRead; here: AwayWork[] }
-
-/**
- * Each work of `read` with the work here that has its name. Where that name stands for the same states in both windows,
- * as a step under way beside its finished work does, only the work in the same state counts.
- */
-function matchesOf(read: readonly AwayWorkRead[], o: SessionStatus, absence: Absence): WorkMatch[] {
-  const told = workToTell(o, absence)
-  const all = awayWorkOf(o)
-  const named = (work: AwayWork[], name: string) => work.filter(x => nameKey(x.name) === name)
-
-  return read.map(theirs => {
-    const { name, state } = theirs
-    const namesakes = named(told, name)
-    const states = new Set(namesakes.map(stateOf))
-    const statesRead = new Set(read.filter(r => r.name === name).map(r => r.state))
-    const areStatesSame = states.size === statesRead.size && [...states].every(x => statesRead.has(x))
-    if (areStatesSame) return { theirs, here: namesakes.filter(x => stateOf(x) === state) }
-
-    return { theirs, here: namesakes.length > 0 ? namesakes : named(all, name) }
-  })
-}
-
-/** A sentence of another window's answer, citing the work here. `isTrueHere` says whether that work bears it out. */
-type SentenceHere = { sentence: AwaySentence; isTrueHere: boolean }
+const isSameWork = (a: AwayWorkRead, b: AwayWorkRead): boolean =>
+  a.facts !== undefined && a.name === b.name && a.facts === b.facts
 
 /**
- * `sentence` about the work here that `matches` gives. What they can use may wait here until that work reaches them. What
- * comes next or went wrong is true only of work in the state the call read.
- */
-function sentenceHere(
-  sentence: AwaySentence,
-  matches: readonly WorkMatch[],
-  o: SessionStatus,
-  pieces: readonly AwayPiece[],
-): SentenceHere {
-  const cited = sentence.cites.map(id => matches.find(({ theirs }) => theirs.id === id))
-  const known = cited.filter(x => x !== undefined)
-  const here = { ...sentence, cites: [...new Set(known.flatMap(x => x.here.map(w => w.id)))] }
-  const isAllHere = known.length === cited.length && known.every(x => x.here.length > 0)
-  const areStatesSame = known.every(x => x.here.every(w => stateOf(w) === x.theirs.state))
-  const mayWait = sentence.kind === 'use-now'
-
-  return { sentence: here, isTrueHere: isAllHere && (mayWait || areStatesSame) && isSentenceGrounded(here, o, pieces) }
-}
-
-/**
- * `answer`, from a call that another window made, for the copy `o` of this one. Each window gives its work its own ids,
- * so a sentence is matched to the work here by name, and left out when that work does not bear it out.
+ * `answer`, from a call that another window made, for the copy `o` of this one, which holds `own` so far. Each window
+ * gives its work its own ids, so work of the same name that says the same is the same work. A sentence stays only when
+ * all the work it tells of is here.
  *
- * The call covers work of this copy when it read work of that name in the same state or further on and no sentence about
- * it is left out, or when the person has read of it here. An answer with a sentence whose work it does not name, as an
- * earlier build wrote it, covers none.
+ * The call covers the work here that it read and left no sentence out about. Of other work, the sentences of `own` stay.
+ * `missesFrom` is the first change that neither covers and the person has not read of here.
  */
-export function answerTaken(answer: AwayAnswer, o: SessionStatus, absence: Absence): AwayAnswer {
+export function answerTaken(
+  answer: AwayAnswer,
+  own: AwayAnswer | null,
+  o: SessionStatus,
+  absence: Absence,
+): AwayAnswer {
   const { missesFrom: _, read = [], ...rest } = answer
-  const matches = matchesOf(read, o, absence)
-  const taken = answer.sentences.map(x => sentenceHere(x, matches, o, absence.note?.pieces ?? []))
-  const leftOut = new Set(taken.flatMap(x => (x.isTrueHere ? [] : x.sentence.cites)))
-  const ids = new Set(read.map(r => r.id))
-  const isWorkNamed = answer.sentences.every(x => x.cites.every(id => ids.has(id)))
-  const isRead = (x: AwayWork) => {
-    const state = stateOf(x)
-    const states = read.filter(r => r.name === nameKey(x.name)).map(r => r.state)
-    const isReadFurtherOn = state === 'open' || (state === 'still-to-come' && states.includes('in-use'))
-    return states.includes(state) || (states.length > 0 && isReadFurtherOn)
-  }
-  const isCovered = (x: AwayWork) => isWorkNamed && isRead(x) && !leftOut.has(x.id)
-  const toldTo = Math.max(absence.at, absence.note?.seenTo ?? -Infinity)
-  const missed = awayWorkOf(o)
-    .filter(x => movedAt(x) > toldTo && movedAt(x) <= answer.coversTo && !isCovered(x))
+  const work = awayWorkRead(o, absence)
+  const matches = read.map(theirs => ({ theirs, here: work.filter(w => isSameWork(theirs, w)) }))
+  const sentencesHere = answer.sentences.map(sentence => {
+    const cited = sentence.cites.map(id => matches.find(({ theirs }) => theirs.id === id)?.here ?? [])
+    const here = { ...sentence, cites: [...new Set(cited.flatMap(works => works.map(w => w.id)))] }
+    const isWorkHere = cited.every(works => works.length > 0)
+
+    return { here, isTrueHere: isWorkHere && isSentenceGrounded(here, o, absence.note?.pieces ?? []) }
+  })
+  const leftOut = new Set(sentencesHere.flatMap(({ here, isTrueHere }) => (isTrueHere ? [] : here.cites)))
+  const idsRead = new Set(read.map(r => r.id))
+  const isWorkNamed = answer.sentences.every(x => x.cites.every(id => idsRead.has(id)))
+  const isCovered = (x: AwayWork) =>
+    isWorkNamed && !leftOut.has(x.id) && read.some(theirs => isSameWork(theirs, workRead(x)))
+  const covered = new Set(awayWorkOf(o).flatMap(x => (isCovered(x) ? [x.id] : [])))
+
+  const seenTo = Math.max(absence.at, absence.note?.seenTo ?? -Infinity)
+  const ownTo = coveredTo(own) ?? -Infinity
+  const uncovered = awayWorkOf(o)
+    .filter(x => !covered.has(x.id))
     .map(movedAt)
+    .filter(at => at > seenTo && at <= answer.coversTo)
+  const missed = uncovered.filter(at => at > ownTo)
+  const ownKept = currentSentences(own, o).filter(x => x.cites.some(id => !covered.has(id)))
+  const sentences = [...sentencesHere.flatMap(({ here, isTrueHere }) => (isTrueHere ? [here] : [])), ...ownKept]
+  const isOwnPartial = own?.isPartial === true && uncovered.some(at => at <= ownTo)
+  const readHere = matches.flatMap(({ theirs, here }): AwayWorkRead[] => {
+    const { id: __, ...unnamed } = theirs
+    return here.length === 0 ? [unnamed] : here
+  })
+  const idsHere = new Set(readHere.map(r => r.id))
+  const ownRead = (own?.read ?? []).filter(r => r.id !== undefined && !idsHere.has(r.id))
 
   return {
     ...rest,
-    sentences: taken.flatMap(x => (x.isTrueHere ? [x.sentence] : [])),
-    ...(leftOut.size > 0 ? { isPartial: true as const } : {}),
-    read: matches.flatMap(({ theirs: { name, state }, here }) =>
-      here.length === 0 ? [{ name, state }] : here.map(({ id }) => ({ id, name, state })),
-    ),
+    sentences: sentences.slice(0, AWAY_SENTENCES),
+    ...(isOwnPartial || sentences.length > AWAY_SENTENCES ? { isPartial: true as const } : {}),
+    read: [...readHere, ...ownRead],
     ...(missed.length === 0 ? {} : { missesFrom: Math.min(...missed) }),
   }
 }

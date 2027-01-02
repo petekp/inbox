@@ -205,7 +205,7 @@ async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAw
     const own = noteAbout(x, absence.at)
     const held = own?.held ?? own?.answer ?? null
     const isHeldAlready = theirs.written !== null && held !== null && held.coversTo >= theirs.written.coversTo
-    const taken = theirs.written && o ? answerTaken(theirs.written, o, absence) : theirs.written
+    const taken = theirs.written && o ? answerTaken(theirs.written, held, o, absence) : theirs.written
     const answer = isHeldAlready ? held : taken
     const call = answer?.missesFrom === undefined ? theirs.call : { ...theirs.call, isOnReturn: false }
 
