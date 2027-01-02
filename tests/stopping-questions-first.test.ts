@@ -194,9 +194,9 @@ describe('a coordinator’s page', () => {
     }
     const opened = pageOf([...held, newerStops])
 
-    expect(namesOn(opened)).toEqual(['halted', 'dialog', newerStops.title, 'Own, goes on'])
-    expect(namesOn(pageOf(held, opened.order))).toEqual(['halted', 'dialog', 'Own, goes on'])
-    expect(namesOn(pageOf(held))).toEqual(['Own, goes on', 'halted', 'dialog'])
+    expect(namesOn(opened)).toEqual(['Sails', 'dialog', newerStops.title, 'Own, goes on'])
+    expect(namesOn(pageOf(held, opened.order))).toEqual(['Sails', 'dialog', 'Own, goes on'])
+    expect(namesOn(pageOf(held))).toEqual(['Own, goes on', 'Sails', 'dialog'])
   })
 })
 

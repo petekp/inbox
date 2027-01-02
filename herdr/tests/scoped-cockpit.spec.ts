@@ -16,6 +16,7 @@ test("drawAllScreen lists a coordinator's asks once, under its goal, with no Fin
     sessionName: 'Active',
     shortName: 'Active',
     parentName: null,
+    stoppedName: null,
     lineage: [] as string[],
     host: 'local',
     shownAgent: null,

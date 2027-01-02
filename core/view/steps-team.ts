@@ -9,7 +9,7 @@ import type { StatusAskRow } from './status-page-parts'
 
 /**
  * Something that waits on the person in a session a coordinator runs. `ask` names its row on the coordinator's Asks
- * tab, and `from` the session it is in.
+ * tab, and `from` the session it is in. A stopped session has its name as `text` and why it stopped as `from`.
  */
 export type TeamNeed = Pick<StatusAskRow, 'mark' | 'tone' | 'text' | 'ask'> & {
   from: string | null
@@ -120,12 +120,15 @@ export function teamOf(
       tone: row.ask.kind === 'task' ? ('tasks' as const) : ('needsYou' as const),
       kind: row.ask.kind === 'question' || row.ask.kind === 'task' ? row.ask.kind : ('other' as const),
     }
+    const name = nameOf.get(row.sessionKey) ?? sessionDisplayName(row.sessionName)
+    const isStop = row.ask.kind === 'stop'
+
     return {
       mark,
       tone,
-      text: row.ask.title,
+      text: isStop ? name : row.ask.title,
       ask: { id: scopedAskId(row), kind },
-      from: nameOf.get(row.sessionKey) ?? sessionDisplayName(row.sessionName),
+      from: isStop ? row.ask.title : name,
       childId: helperFor(row),
       isHolding: holdsUp(row),
       leads: page.leads.has(scopedAskId(row)),
