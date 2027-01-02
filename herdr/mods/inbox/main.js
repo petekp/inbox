@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T01:14:26.487Z. 1515561 characters follow.
+// Built at 2027-01-02T01:49:42.234Z. 1516433 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -10407,11 +10407,14 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
     const lin = lineages.get(s.sessionKey);
     const lineage = lin?.names ?? [];
     const isPermission = ask.kind === "permission";
+    const isPagesOwn = input.scope.kind === "fleet" && input.scope.rootKey === s.sessionKey;
+    const isNamedStop = ask.kind === "stop" && isMultiSession && !isPagesOwn;
+    const shortName = sessionShortName(s.name, s.head);
     return {
       key: scopedRowKey(s.sessionKey, ask.id),
       sessionKey: s.sessionKey,
       sessionName: s.name,
-      shortName: sessionShortName(s.name, s.head),
+      shortName,
       parentName: lineage.at(-1) ?? null,
       lineage,
       lineageKeys: lin?.keys ?? [],
@@ -10420,6 +10423,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
       goal: isPermission ? null : s.goal,
       tier: askUrgencyTier(ask),
       ask: inWords(s, ask),
+      stoppedName: isNamedStop ? nameUnderSession(shortName, lineage.map((n) => sessionDisplayName(n))) : null,
       canFocus: s.capabilities.canFocus,
       autoExpand: false,
       remoteActions: s.capabilities.remoteActions
@@ -11283,12 +11287,14 @@ function teamOf(page, children, host, terminals, isMissingSome) {
       tone: row.ask.kind === "task" ? "tasks" : "needsYou",
       kind: row.ask.kind === "question" || row.ask.kind === "task" ? row.ask.kind : "other"
     };
+    const name = nameOf.get(row.sessionKey) ?? sessionDisplayName(row.sessionName);
+    const isStop = row.ask.kind === "stop";
     return {
       mark,
       tone,
-      text: row.ask.title,
+      text: isStop ? name : row.ask.title,
       ask: { id: scopedAskId(row), kind },
-      from: nameOf.get(row.sessionKey) ?? sessionDisplayName(row.sessionName),
+      from: isStop ? row.ask.title : name,
       childId: helperFor(row),
       isHolding: holdsUp(row),
       leads: page.leads.has(scopedAskId(row))
@@ -15383,11 +15389,20 @@ var sideBySideOf = (answers, answerRow) => answerRow ? { sideBySide: { optionIds
 
 // ../core/view/scoped-from.ts
 var FROM_NOWHERE = { name: null, agent: null, machine: null };
+function askLines({ ask, stoppedName }, isNamedElsewhere = false) {
+  if (stoppedName !== null && !isNamedElsewhere)
+    return { title: stoppedName, under: ask.title, isNamedByTitle: true };
+  return { title: ask.title, under: ask.pr ? ask.context : null, isNamedByTitle: false };
+}
 var isNamedIn2 = (line, name) => line.split(DOT).some((part) => part === name || part.endsWith(`/${name}`));
-function rowFrom(row, { group, localHost } = {}) {
+function rowFrom(row, {
+  group,
+  localHost,
+  isNamedByTitle = false
+} = {}) {
   const isNamedByGroup = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey);
   return {
-    name: isNamedByGroup ? null : row.shortName,
+    name: isNamedByGroup || isNamedByTitle ? null : row.shortName,
     agent: row.shownAgent,
     machine: shownMachine(row.host, localHost)
   };
@@ -15826,10 +15841,11 @@ function askRowBlock(row, o) {
   const answerTree = scopedAnswerTree(row, isAllShown);
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }));
   const { pr } = row.ask;
-  const source = (pr ? row.ask.context : card?.source) || null;
+  const { title, under, isNamedByTitle } = askLines(row, o.openLead !== undefined || card?.isNamedAbove);
+  const source = (pr ? under : [under, card?.source].filter(Boolean).join(DOT)) || null;
   const isSourceFirst = source !== null && o.openLead === undefined;
   const lead = isSourceFirst ? source : o.openLead ?? null;
-  const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group }) : null;
+  const from = isOpen && !card?.isOwn ? rowFrom(row, { group: o.group, isNamedByTitle }) : null;
   const contextLine = (text) => text ? [{ part: "context", text, tone: "muted" }] : [];
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
   const buttons = isOpen ? plannedButtons(scopedWithGoThere(scopedAskButtons(row, hasGoThere, isAllShown, own, true), named), {
@@ -15861,7 +15877,7 @@ function askRowBlock(row, o) {
     id: blockId,
     depth: 0,
     mark: scopedAskMark(row),
-    title: row.ask.title,
+    title,
     age: o.age,
     ...source ? { source, isPlainSource: true } : {},
     ...from && isSourceFirst ? { from } : {},
@@ -17582,18 +17598,15 @@ function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => 
   }
   const repoNames = [...byProject.values()].flatMap(([first]) => first ? [repoOf(first.node)] : []);
   const isNameShared = (name) => repoNames.filter((repo) => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1;
-  const goalOf = (owner, { hasSeveralGoals, hasSeveralSessions }) => {
+  const goalOf = (owner, hasSeveralGoals) => {
     const { node, held } = owner;
     const stepNames = new Map(node.steps.filter((s) => s.state !== "done").map((s) => [s.id, s.name]));
     const name = sessionDisplayName(node.sessionName);
     const holding = new Map;
     const listed = goalRows(owner, agents, view).map((r) => {
       const steps = heldStepsOf(owner, r).filter((id) => stepNames.has(id));
-      const isNamed = hasSeveralSessions && r.is === "ask" && r.row.ask.kind === "stop";
-      const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null];
       const held = steps.length > 0 ? PROJECTS_COPY.holdsUp(steps.map((id) => stepNames.get(id) ?? "")) : null;
-      const under = [...parts, held].filter(Boolean).join(" · ");
-      const row = { ...r, under: under || null, holds: steps };
+      const row = { ...r, under: held, holds: steps };
       if (isOpenRow(r))
         steps.forEach((id) => holding.set(id, [...holding.get(id) ?? [], row]));
       return row;
@@ -17643,11 +17656,8 @@ function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => 
   const byNeed = (a, b) => a.rank - b.rank || b.at - a.at || a.name.localeCompare(b.name);
   const projects = [...byProject].map(([id, owners]) => {
     const everyHeld = owners.flatMap((o) => o.held);
-    const among = {
-      hasSeveralGoals: owners.length > 1,
-      hasSeveralSessions: everyHeld.length > 1
-    };
-    const goals = owners.map((o) => goalOf(o, among)).sort(byNeed);
+    const hasSeveralGoals = owners.length > 1;
+    const goals = owners.map((o) => goalOf(o, hasSeveralGoals)).sort(byNeed);
     const [first] = goals;
     if (!first)
       throw new Error(`project ${id} has no session`);
@@ -17659,11 +17669,11 @@ function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => 
     const isQuiet = (g) => {
       const wasOnShow = shownBefore.has(FORM.goal(g));
       const isStill = shownBefore.has(FORM.quiet(g)) || !g.isWorking;
-      return isOpen && among.hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill;
+      return isOpen && hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill;
     };
     const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0];
     const does = owners.find((o) => o.node.sessionKey === latest?.sessionKey)?.node;
-    const unread = among.hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread;
+    const unread = hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread;
     const idle = unread === null ? PROJECTS_COPY.idle : null;
     const text = does && sessionSentence(does);
     return {
@@ -32375,7 +32385,7 @@ var sessionItem = (g, at) => workItem({
   text: g.sentence ?? g.goal ?? doesOf3(g),
   opens: g.sessionKey
 });
-function rowBlock2(r, g, o) {
+function rowBlock2(r, g, isGoalNamed, o) {
   const { under } = r;
   if (r.is === "agent")
     return { ...blockedAgentBlock(r.agent, g.sessionKey, under, o), isTitleWhole: true };
@@ -32384,6 +32394,7 @@ function rowBlock2(r, g, o) {
     return scopedSettledBlock(row, row.settled, o, under === null ? {} : { source: under });
   const entry = o.lookup(row.sessionKey);
   addReplyTarget(o.replyTargets, row, entry);
+  const isOwn = row.sessionKey === g.sessionKey;
   const block = askRowBlock(row, {
     ui: o.ui,
     isSelected: r.id === o.ui.selectedKey,
@@ -32391,18 +32402,18 @@ function rowBlock2(r, g, o) {
     entry,
     opens: row.sessionKey,
     age: o.clock.ageOf(summaryAgeAt(row.ask)),
-    card: { source: under, isOwn: row.sessionKey === g.sessionKey },
+    card: { source: under, isOwn, isNamedAbove: isOwn && isGoalNamed },
     context: null
   });
   return { ...block, isTitleWhole: true };
 }
-var rowItem = (r, g) => ({
+var rowItem = (r, g, isGoalNamed) => ({
   id: r.id,
   stop: isOpenRow(r) ? "row" : null,
-  block: (o) => rowBlock2(r, g, o)
+  block: (o) => rowBlock2(r, g, isGoalNamed, o)
 });
 var moreFoldId = (sessionKey) => `more ${sessionKey}`;
-function goalItems(g, isOnlyOne, folds) {
+function goalItems(g, { isOnlyOne, isNamedByProject }, folds) {
   const leftId = `left ${g.sessionKey}`;
   const moreId = moreFoldId(g.sessionKey);
   const isMoreShown = folds.has(moreId);
@@ -32410,6 +32421,7 @@ function goalItems(g, isOnlyOne, folds) {
   const unfolds = stepsLeft !== null || !isOnlyOne;
   const isNamed = !isOnlyOne || (g.unreadRoom ?? g.unread) !== null;
   const text = g.goal ?? g.sentence ?? (isNamed ? g.name : null);
+  const isGoalNamed = isNamedByProject || text === g.name;
   const isSentenceApart = g.goal !== null && g.sentence !== null;
   const holdsNothing = text === null && g.rows.length === 0 && g.more.length === 0 && g.underWay.length === 0;
   const does = holdsNothing ? doesOf3(g) : g.sentence;
@@ -32438,9 +32450,9 @@ function goalItems(g, isOnlyOne, folds) {
       })
     ] : [],
     ...folds.has(leftId) && !isOnlyOne ? [goalSessionItem(g)] : [],
-    ...g.rows.map((r) => rowItem(r, g)),
+    ...g.rows.map((r) => rowItem(r, g, isGoalNamed)),
     ...g.more.length > 0 ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isOpenRow).length, g.more.length), isMoreShown)] : [],
-    ...isMoreShown ? g.more.map((r) => rowItem(r, g)) : [],
+    ...isMoreShown ? g.more.map((r) => rowItem(r, g, isGoalNamed)) : [],
     ...g.underWay.map((step) => workItem({ id: step.id, isWorking: step.isRunning, text: step.name })),
     ...(isSentenceApart || holdsNothing) && does !== null ? [workItem({ id: `does ${g.sessionKey}`, isWorking: g.isWorking, text: does })] : []
   ];
@@ -32474,9 +32486,10 @@ function projectItems(p, folds) {
   const only = sessions.length === 1 ? sessions[0] : undefined;
   const quietId = `quiet ${p.id}`;
   const isQuietShown = folds.has(quietId);
+  const isNamedByProject = (g) => p.sessions.length === 1 || p.name === g.name;
   return [
     still({ kind: "project", id: p.id, name: p.name, owner: p.owner, opens: only?.sessionKey ?? null }),
-    ...p.goals.flatMap((g) => goalItems(g, only !== undefined, folds)),
+    ...p.goals.flatMap((g) => goalItems(g, { isOnlyOne: only !== undefined, isNamedByProject: isNamedByProject(g) }, folds)),
     ...p.quiet.length > 0 ? [foldItem(quietId, PROJECTS_COPY.quiet(p.quiet.length), isQuietShown)] : [],
     ...isQuietShown ? p.quiet.map((g) => sessionItem(g)) : []
   ];
