@@ -8,7 +8,7 @@ import type {
   LastHere,
   Session,
 } from '../../types'
-import { awayCallDue, emptyAwayNote, isAwayCallRunning, isNoteWatched } from '../domain/away-note'
+import { awayCallDue, emptyAwayNote, isAwayCallRunning, isNoteWatched, isReturnCallMade } from '../domain/away-note'
 import {
   answerTaken,
   AWAY_SYSTEM,
@@ -209,8 +209,7 @@ async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAw
     const taken = theirs.written && o ? answerTaken(theirs.written, held, o, absence) : theirs.written
     const answer = isHeldAlready ? held : taken
     const isWorkMissed = answer?.missesFrom !== undefined
-    const isOwnMade = own?.call?.isOnReturn === true
-    const call = isWorkMissed ? { ...theirs.call, isOnReturn: isOwnMade } : theirs.call
+    const call = isWorkMissed ? { ...theirs.call, isOnReturn: isReturnCallMade(x, now, looks) } : theirs.call
 
     return withCallMade(x, absence.at, call, isHeldAlready ? null : taken, { now, looks })
   })

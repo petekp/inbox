@@ -328,6 +328,31 @@ describe('two windows on one session', () => {
     expect([a.sentences(), b.sentences()]).toEqual([['You can import photos.'], ['You can sort photos.']])
   })
 
+  test('make a call of its own on a later return, whoever made the one for an earlier return', async () => {
+    const returnsToB = async (isReadInB: boolean) => {
+      const { clock, asked, a, b } = twoWindows()
+      const first = isReadInB ? b : a
+      clock.now += MIN
+      first.look()
+      await first.check()
+      await a.check()
+      await b.check()
+      clock.now += MIN
+      first.leave()
+      clock.now += AWAY_CALL_EVERY_MS
+      a.hold({ id: 'm2', name: 'Photo import', changedAt: clock.now })
+      b.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+      await a.check()
+      await b.check()
+      clock.now += 10 * MIN
+      b.look()
+      await b.check()
+      return asked
+    }
+    expect(await returnsToB(false)).toEqual(['a', 'a', 'b'])
+    expect(await returnsToB(true)).toEqual(['b', 'a', 'b'])
+  })
+
   test('make one call each for the return, then share the one an hour, while both stay open and their work differs', async () => {
     const { clock, asked, a, b } = twoWindows()
     clock.now += MIN

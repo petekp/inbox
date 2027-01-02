@@ -125,6 +125,16 @@ export function isReturnCallLeft(note: AwayNote | undefined, cameAt: number | nu
   return call.askedAt < cameAt && (!call.isOnReturn || (call.outcome === 'answered' && isHourPast(call, now)))
 }
 
+/** Whether the newest call in `s` is one for the return under way, made since the person came back. */
+export function isReturnCallMade(s: Session, now: number, viewerLooks: readonly number[]): boolean {
+  const absence = absenceOf(s, now)
+  const call = absence?.note?.call
+  if (!absence || !call?.isOnReturn) return false
+  const cameAt = cameBackAt(absence, looksUnderWay(s.ledger.overview, viewerLooks))
+
+  return cameAt !== null && call.askedAt >= cameAt
+}
+
 /** Whether `call` gave no answer: it failed, or it ran past its limit. */
 export const hasAwayCallFailed = (note: AwayNote | undefined, now: number): boolean =>
   note?.call != null && note.call.outcome !== 'answered' && !isAwayCallRunning(note, now)
