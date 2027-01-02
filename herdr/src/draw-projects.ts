@@ -108,7 +108,7 @@ const sessionItem = (g: ProjectGoal, at?: { depth: number; tree: TreeStroke[] })
     opens: g.sessionKey,
   })
 
-function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
+function rowBlock(r: ProjectRow, g: ProjectGoal, isGoalNamed: boolean, o: PageRows): Block {
   const { under } = r
   if (r.is === 'agent') return { ...blockedAgentBlock(r.agent, g.sessionKey, under, o), isTitleWhole: true }
   const { row } = r
@@ -116,6 +116,7 @@ function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
   const entry = o.lookup(row.sessionKey)
   addReplyTarget(o.replyTargets, row, entry)
 
+  const isOwn = row.sessionKey === g.sessionKey
   const block = askRowBlock(row, {
     ui: o.ui,
     isSelected: r.id === o.ui.selectedKey,
@@ -123,23 +124,28 @@ function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
     entry,
     opens: row.sessionKey,
     age: o.clock.ageOf(summaryAgeAt(row.ask)),
-    card: { source: under, isOwn: row.sessionKey === g.sessionKey },
+    card: { source: under, isOwn, isNamedAbove: isOwn && isGoalNamed },
     context: null,
   })
 
   return { ...block, isTitleWhole: true }
 }
 
-const rowItem = (r: ProjectRow, g: ProjectGoal): ProjectItem => ({
+/** `isGoalNamed`: whether the page names the goal's session above its rows, or shows no other session with them. */
+const rowItem = (r: ProjectRow, g: ProjectGoal, isGoalNamed: boolean): ProjectItem => ({
   id: r.id,
   stop: isOpenRow(r) ? 'row' : null,
-  block: o => rowBlock(r, g, o),
+  block: o => rowBlock(r, g, isGoalNamed, o),
 })
 
 /** The fold over the rows past the limit of a session's goal. */
 export const moreFoldId = (sessionKey: string): string => `more ${sessionKey}`
 
-function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string>): ProjectItem[] {
+function goalItems(
+  g: ProjectGoal,
+  { isOnlyOne, isOnlySession }: { isOnlyOne: boolean; isOnlySession: boolean },
+  folds: ReadonlySet<string>,
+): ProjectItem[] {
   const leftId = `left ${g.sessionKey}`
   const moreId = moreFoldId(g.sessionKey)
   const isMoreShown = folds.has(moreId)
@@ -147,6 +153,7 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
   const unfolds = stepsLeft !== null || !isOnlyOne
   const isNamed = !isOnlyOne || (g.unreadRoom ?? g.unread) !== null
   const text = g.goal ?? g.sentence ?? (isNamed ? g.name : null)
+  const isGoalNamed = isOnlySession || text === g.name
   const isSentenceApart = g.goal !== null && g.sentence !== null
   const holdsNothing = text === null && g.rows.length === 0 && g.more.length === 0 && g.underWay.length === 0
   const does = holdsNothing ? doesOf(g) : g.sentence
@@ -180,11 +187,11 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
         ]
       : []),
     ...(folds.has(leftId) && !isOnlyOne ? [goalSessionItem(g)] : []),
-    ...g.rows.map(r => rowItem(r, g)),
+    ...g.rows.map(r => rowItem(r, g, isGoalNamed)),
     ...(g.more.length > 0
       ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isOpenRow).length, g.more.length), isMoreShown)]
       : []),
-    ...(isMoreShown ? g.more.map(r => rowItem(r, g)) : []),
+    ...(isMoreShown ? g.more.map(r => rowItem(r, g, isGoalNamed)) : []),
     ...g.underWay.map(step => workItem({ id: step.id, isWorking: step.isRunning, text: step.name })),
     ...((isSentenceApart || holdsNothing) && does !== null
       ? [workItem({ id: `does ${g.sessionKey}`, isWorking: g.isWorking, text: does })]
@@ -228,9 +235,11 @@ function projectItems(p: Project, folds: ReadonlySet<string>): ProjectItem[] {
   const quietId = `quiet ${p.id}`
   const isQuietShown = folds.has(quietId)
 
+  const isOnlySession = p.sessions.length === 1
+
   return [
     still({ kind: 'project', id: p.id, name: p.name, owner: p.owner, opens: only?.sessionKey ?? null }),
-    ...p.goals.flatMap(g => goalItems(g, only !== undefined, folds)),
+    ...p.goals.flatMap(g => goalItems(g, { isOnlyOne: only !== undefined, isOnlySession }, folds)),
     ...(p.quiet.length > 0 ? [foldItem(quietId, PROJECTS_COPY.quiet(p.quiet.length), isQuietShown)] : []),
     ...(isQuietShown ? p.quiet.map(g => sessionItem(g)) : []),
   ]

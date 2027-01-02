@@ -73,7 +73,10 @@ describe('the row of a stopped session', () => {
     explicitParentKey: lead.sessionKey,
   }
   const linesIn = (scope: Parameters<typeof buildScopedView>[0]['scope']) =>
-    buildScopedView({ summaries: [lead, searching], scope, mode: 'desktop' }).asks.map(r => askLines(r))
+    buildScopedView({ summaries: [lead, searching], scope, mode: 'desktop' }).asks.map(r => {
+      const { title, under } = askLines(r)
+      return { title, under }
+    })
 
   test('has the session’s own name as its title beside rows of others, with why it stopped under it', () => {
     expect(linesIn({ kind: 'fleet', rootKey: lead.sessionKey })).toEqual(

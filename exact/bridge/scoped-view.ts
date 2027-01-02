@@ -9,7 +9,6 @@ import { ITEM_GAP_PT } from '../../core/view/layout'
 import { ROW_COPY } from '../../core/view/rows'
 import type { SameFindings } from '../../core/view/same-findings'
 import { scopedNothingText, sessionGaps } from '../../core/view/scoped-nothing'
-import { askLines } from '../../core/view/scoped-from'
 import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
@@ -90,10 +89,8 @@ function projectStatusRows(
       const { askRow } = row
       const id = scopedAskId(askRow)
       const askMark = scopedAskMark(askRow)
-      const { title, under } = askLines(askRow)
-      return makeStatusLine(`scoped-status-ask ${askRow.key}`, plainInline(title), {
+      return makeStatusLine(`scoped-status-ask ${askRow.key}`, plainInline(askRow.ask.title), {
         kind: 'ask',
-        detail: askRow.stoppedName === null ? '' : (under ?? ''),
         spaceAbove,
         depth: row.depth,
         mark: askMark.text,

@@ -500,12 +500,11 @@ describe('Parity PR B', () => {
     expect(scopedTaskAsk?.markTone).toBe('tasks')
 
     const statusPerm = scoped.statusRows.find(r => r.kind === 'ask' && r.title === 'Allow npm test?')
-    const statusStop = scoped.statusRows.find(r => r.kind === 'ask' && r.title === 'Mixed session')
+    const statusStop = scoped.statusRows.find(r => r.kind === 'ask' && r.title === 'Stopped: API overloaded')
     const statusTask = scoped.statusRows.find(r => r.kind === 'ask' && r.title === 'Sign the release tag')
     expect(statusPerm?.mark).toBe('◆')
     expect(statusPerm?.color).toBe(toneColor('needsYou'))
     expect(statusStop?.mark).toBe('!')
-    expect(statusStop?.detail).toBe('Stopped: API overloaded')
     expect(statusStop?.color).toBe(toneColor('error'))
     expect(statusTask?.mark).toBe('□')
     expect(statusTask?.color).toBe(toneColor('tasks'))

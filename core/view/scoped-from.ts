@@ -12,15 +12,16 @@ export const FROM_NOWHERE: RowFrom = { name: null, agent: null, machine: null }
 
 /**
  * The title of an ask's row, and the line that shows under it open or closed. A pull request's row has what it needs
- * there. A stopped session's has its name as the title and why it stopped there, unless `isNamedAbove`.
+ * there. A stopped session's has its name as the title and why it stopped there, unless the page gives its name above
+ * the row, or the row opens with its name.
  */
 export function askLines(
   { ask, stoppedName }: Pick<ScopedAskRow, 'ask' | 'stoppedName'>,
-  isNamedAbove = false,
-): { title: string; under: string | null } {
-  if (stoppedName !== null && !isNamedAbove) return { title: stoppedName, under: ask.title }
+  isNamedElsewhere = false,
+): { title: string; under: string | null; isNamedByTitle: boolean } {
+  if (stoppedName !== null && !isNamedElsewhere) return { title: stoppedName, under: ask.title, isNamedByTitle: true }
 
-  return { title: ask.title, under: ask.pr ? ask.context : null }
+  return { title: ask.title, under: ask.pr ? ask.context : null, isNamedByTitle: false }
 }
 
 /** Whether `line` gives `name` as one of its parts, alone or after its project's owner. */
@@ -32,12 +33,14 @@ const isNamedIn = (line: string, name: string): boolean =>
  * the row's `group` or its own title already gives.
  */
 export function rowFrom(
-  row: Pick<ScopedAskRow | ScopedFindingRow, 'sessionKey' | 'shortName' | 'host' | 'shownAgent'> &
-    Partial<Pick<ScopedAskRow, 'stoppedName'>>,
-  { group, localHost }: { group?: ScopedGroup; localHost?: string | null } = {},
+  row: Pick<ScopedAskRow | ScopedFindingRow, 'sessionKey' | 'shortName' | 'host' | 'shownAgent'>,
+  {
+    group,
+    localHost,
+    isNamedByTitle = false,
+  }: { group?: ScopedGroup; localHost?: string | null; isNamedByTitle?: boolean } = {},
 ): RowFrom {
   const isNamedByGroup = group !== undefined && (group.direct === true || group.sessionKey === row.sessionKey)
-  const isNamedByTitle = row.stoppedName != null
 
   return {
     name: isNamedByGroup || isNamedByTitle ? null : row.shortName,
