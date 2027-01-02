@@ -3515,6 +3515,7 @@ var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 var PICTURE_MAX_SIDE = 8000;
 var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
 var isPicture = (preview) => PICTURE_PATH.test(preview);
+var noPictureText = (problem) => `No picture: ${problem}`;
 var NO_POINT_PICTURES = new Map;
 function pointPicturePaths(raw, fields) {
   const hasOptions = Array.isArray(raw.options) && raw.options.length > 0;
@@ -17159,16 +17160,22 @@ function answerWord(s) {
   return isOk(s) ? "OK" : "commented";
 }
 function pointLine(s) {
-  const { preview } = s.point;
+  const { preview, noPicture } = s.point;
   const words = [preview ? kindOf(preview) : null, answerWord(s)].filter((word) => word !== null);
   const name = `${s.number}. ${oneLine5(s.point.name)}${words.length > 0 ? ` (${words.join(", ")})` : ""}`;
   const text = oneLine5(s.point.text);
-  return text ? `${name}: ${text}` : name;
+  return [text ? `${name}: ${text}` : name, ...noPicture ? [`(${noPictureText(noPicture)})`] : []].join(" ");
 }
 function pointLinesOf(item, last, sending) {
   const points = item ? itemWithSent(item, last, sending).points : undefined;
   return points?.length ? pointStates(points, {}).map(pointLine).join(`
 `) : null;
+}
+var pointBlocks = ({ type, pointLines }) => pointLines ? type === "pr" ? [pointLines] : pointLines.split(`
+`) : [];
+function pointGapRows(rows) {
+  const between = rows.slice(1).map((below, n) => Math.max(rows[n] ?? 0, below) > 1 ? 1 : 0);
+  return rows.length > 0 ? [Math.max(0, ...between), ...between] : [];
 }
 
 // ../core/view/merge-order.ts
@@ -21663,37 +21670,35 @@ function spread(left, right, width) {
 var SEPARATOR = "\xB7";
 var TRAILING_SEPARATOR = / \u00B7$/;
 var BREAKS = /[^\S\xa0]+/;
+function wordPieces(word, width) {
+  const pieces = [];
+  let rest = word;
+  while (rest !== "" && cellWidth(rest) > width) {
+    const piece = cutToCells(rest, width) || (graphemesOf(rest)[0] ?? rest);
+    pieces.push(piece);
+    rest = rest.slice(piece.length);
+  }
+  return rest ? [...pieces, rest] : pieces;
+}
 function wrapText(text, width) {
   const out = [];
   for (const paragraph of text.split(`
 `)) {
     let line = "";
     for (const word of paragraph.split(BREAKS).filter(Boolean)) {
-      const long = cellWidth(word) > width ? cutToCells(word, width - 1) + "\u2026" : word;
-      if (line === "")
-        line = word === SEPARATOR ? "" : long;
-      else if (cellWidth(line) + 1 + cellWidth(long) <= width)
-        line += ` ${long}`;
-      else {
-        out.push(line.replace(TRAILING_SEPARATOR, ""));
-        line = word === SEPARATOR ? "" : long;
+      if (line !== "" && cellWidth(line) + 1 + cellWidth(word) <= width) {
+        line += ` ${word}`;
+        continue;
       }
+      if (line !== "")
+        out.push(line.replace(TRAILING_SEPARATOR, ""));
+      const pieces = word === SEPARATOR ? [] : wordPieces(word, width);
+      line = pieces.pop() ?? "";
+      out.push(...pieces);
     }
     out.push(line.replace(TRAILING_SEPARATOR, ""));
   }
   return out;
-}
-function withLongWordsBroken(text, width) {
-  return text.replace(/(?:\S|\xa0)+/g, (word) => {
-    const pieces = [];
-    let rest = word;
-    while (cellWidth(rest) > width) {
-      const piece = cutToCells(rest, width);
-      pieces.push(piece);
-      rest = rest.slice(piece.length);
-    }
-    return [...pieces, rest].join(" ");
-  });
 }
 function wrapResult(text, width) {
   const lead = responseLeadCells(text);
@@ -21714,7 +21719,8 @@ function fieldKeysLine(labels, at, width, s) {
 }
 function titleLines(title, first, next, maxLines) {
   const [head = ""] = wrapText(title, first);
-  const rest = title.trim().split(BREAKS).slice(head.split(BREAKS).length).join(" ");
+  const words = title.trim().split(BREAKS).join(" ");
+  const rest = words.slice(words.indexOf(head) + head.length).trim();
   if (!rest)
     return [head];
   const after = wrapText(rest, next);
@@ -21767,9 +21773,13 @@ function askTextLines({ row }, partAt, width, s) {
     if (t === null)
       return [];
     const room = Math.max(10, width - partAt(part) - 1);
-    return wrapText(withLongWordsBroken(t, room), room).map((l) => " ".repeat(partAt(part)) + s.dim(l));
+    return wrapText(t, room).map((l) => " ".repeat(partAt(part)) + s.dim(l));
   };
-  return [...text("holdsUp", row.noteLine), ...text("context", row.contextLine), ...text("detail", row.pointLines)];
+  const blocks = pointBlocks(row).map((block) => text("detail", block));
+  const gapRows = pointGapRows(blocks.map((lines) => lines.length));
+  const blank = (rows = 0) => Array(rows).fill("");
+  const points = [...blocks.flatMap((lines, n) => [...blank(gapRows[n]), ...lines]), ...blank(gapRows[0])];
+  return [...text("holdsUp", row.noteLine), ...text("context", row.contextLine), ...points];
 }
 function answerBranches(line, room, s, cell, labelCells) {
   const answers = line.buttons.flatMap((b, index) => b.option ? [{ b, index, note: b.option.note }] : []);
@@ -22250,8 +22260,13 @@ var LEAD_TONES = { error: "error", warning: "needsYou", notice: "key", ask: "key
 function bannerLines(b, width, s, under = []) {
   const text = b.body ? `${b.lead} ${b.body}` : b.lead;
   const lead = (w) => s.tone(LEAD_TONES[b.tone], s.bold(w));
-  let leadWords = b.lead.split(/\s+/).length;
-  const lines = wrapText(text, width - 4).map((line) => line.split(" ").map((w) => leadWords-- > 0 ? lead(w) : w).join(" "));
+  let leadLeft = b.lead.replace(/[^\S\xa0]+/g, "").length;
+  const inLead = (w) => {
+    const isLead = leadLeft > 0;
+    leadLeft -= w.length;
+    return isLead ? lead(w) : w;
+  };
+  const lines = wrapText(text, width - 4).map((line) => line.split(" ").map(inLead).join(" "));
   return boxed([...lines, ...under], b.tone, width, s);
 }
 function herdrAskKeyLines(width, s) {
