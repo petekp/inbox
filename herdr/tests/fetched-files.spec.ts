@@ -346,6 +346,21 @@ test('a preview that changes while one press fetches it stays the newer copy tha
   expect(await readFile(copy, 'utf8')).toBe('newer one')
 })
 
+test('a preview that changes each time it is fetched is only named, and the page opens with the others', async () => {
+  const still = await putThere('still.html', 'still')
+  const moving = await putThere('moving.html', 'x')
+  let changes = 0
+  const runHere: Run = async (argv, opts) => {
+    if (argv.includes(READ_PARTS) && argv.some(arg => arg.includes('moving.html')))
+      await writeFile(moving, 'x'.repeat((changes += 1) + 1))
+    return run(argv, opts)
+  }
+  const page = await previewsPage({ Still: still, Moving: moving })
+  const shown = await readFile(await copyOf(page, { shows: [still, moving], runHere }), 'utf8')
+  expect(shown).toContain(`"elsewhere":"${moving}"`)
+  expect(shown.match(/"preview":/g)).toHaveLength(1)
+})
+
 test('two presses at once on previews with more files than a press brings both open', async () => {
   const folders = ['a', 'b', 'c']
   const previews = await Promise.all(

@@ -98,13 +98,16 @@ done
 [ -n "$joined" ] || find "$copy/files" -type f $keep -delete || exit 1
 printf %s "$states" > "$from/states.json" && mv -f "$from/states.json" "$copy/states.json"`
 
-/** Joins the states in the file $1 with the states $2, and fails when one file has two states. */
+/** Joins the states in the file $1 with the states $2, and fails when one file has two states or a folder's name. */
 const JOINED = `use JSON::PP;
 open(my $file, "<:raw", shift) or exit 1;
 local $/; my $saved = decode_json(<$file>); my $states = decode_json(shift);
 for my $name (keys %$states) {
   exit 1 if exists $saved->{$name} && $saved->{$name} ne $states->{$name};
   $saved->{$name} = $states->{$name};
+}
+for my $above (keys %$saved) {
+  while ($above =~ s{/[^/]*\\z}{}) { exit 1 if exists $saved->{$above} }
 }
 print encode_json($saved);`
 
@@ -144,18 +147,23 @@ print $at, "\\n", substr($text, $at);`
 
 /**
  * Writes the first $2 bytes of the page $1 and then the data in $3 to the page $4, for reading only. Drops what is beside
- * it, other than the folders after $6. Writes nothing when the states in the file $5 are no longer $6.
+ * it, other than the folders after $7. Writes nothing when the states in the file $5 are no longer $6, when one of those
+ * folders is gone, or when another press wrote the page after the folder $7 was made and shows a folder this one lacks.
  */
 const REDRAW = `${NUMBER_OF}
-umask 077; page=$4; beside=$(dirname "$4"); keep=
+umask 077; page=$4; beside=$(dirname "$4"); data=$3; head=$2; from=$1; began=$7; keep=
 [ "$(cat "$5")" = "$6" ] || exit ${OVERTAKEN_CODE}
-mkdir -p "$beside" && { head -c "$2" "$1" && cat "$3"; } > "$3.html" && chmod 400 "$3.html" && mv -f "$3.html" "$page" || exit 1
-shift 6
-for name in "$page" "$@"; do
-  number=$(number_of "$name"); [ -n "$number" ] || exit 1
+shift 7
+for folder in "$@"; do
+  number=$(number_of "$folder"); [ -n "$number" ] || exit ${OVERTAKEN_CODE}
   keep="$keep ! -inum $number"
 done
-find "$beside" -mindepth 1 -maxdepth 1 $keep -exec rm -rf {} +`
+if [ -n "$(find "$page" -newer "$began" 2>/dev/null)" ]; then
+  [ -z "$(find "$beside" -mindepth 1 -maxdepth 1 -type d $keep)" ] || exit ${OVERTAKEN_CODE}
+fi
+mkdir -p "$beside" && { head -c "$head" "$from" && cat "$data"; } > "$data.html" && chmod 400 "$data.html" && mv -f "$data.html" "$page" || exit 1
+number=$(number_of "$page"); [ -n "$number" ] || exit 1
+find "$beside" -mindepth 1 -maxdepth 1 ! -inum "$number" $keep -exec rm -rf {} +`
 
 export const tidyArgv = (store: string) => script(TIDY, [store, MOST_KB])
 export const askedArgv = (store: string) => script(ASKED, [store])
@@ -178,14 +186,14 @@ export const placeArgv = (
 export const namesArgv = (path: string, at: number, most: number) =>
   perl(NAMES, [path, BESIDE_ENDINGS.join('|'), at, most])
 export const comparisonArgv = (path: string) => perl(COMPARISON, [path, COMPARISON_MARKER, 2 * MOST_COMPARISON_BYTES])
-/** Redraws the page `page` of the copy in `folder`, whose files are in `states`. */
+/** Redraws the page `page` of the copy in `folder`, whose files are in `states`, for a press that `asked` dates. */
 export const redrawArgv = (
-  { folder, states, page }: { folder: string; states: string; page: string },
+  { folder, states, page, asked }: { folder: string; states: string; page: string; asked: string },
   head: number,
   data: string,
   to: string,
   shown: readonly string[],
-) => alone(folder, script(REDRAW, [page, head, data, to, `${folder}/states.json`, states, ...shown]))
+) => alone(folder, script(REDRAW, [page, head, data, to, `${folder}/states.json`, states, asked, ...shown]))
 export const dropArgv = (folder: string) => ['rm', '-rf', folder]
 
 function alone(folder: string, argv: readonly string[]): string[] {

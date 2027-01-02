@@ -72,12 +72,14 @@ export type Wanted = {
 
 /**
  * A press being fetched, and the bytes and files it may still bring. `lacks` says whether files that its page loads are
- * left out. `copies` has the copy of each file it fetches, which two previews may share.
+ * left out. `copies` has the copy of each file it fetches, which two previews may share. On the last try, a preview that
+ * still changes is left out.
  */
 type Press = Wanted & {
   room: { bytes: number; files: number }
   lacks: LocalPart['lacks']
   copies: Map<string, Promise<Copied>>
+  isLastTry: boolean
 }
 
 /** The copy on this computer, by its full path, and the files it lacks, or why there is none. */
@@ -138,7 +140,7 @@ export class FetchedFiles {
       asked.stillRunning(LOCAL_MS)
       await this.tidy()
       for (let tries = 0; tries < MOST_TRIES; tries += 1) {
-        const fetched = await this.fetchOnce(asked)
+        const fetched = await this.fetchOnce(asked, tries === MOST_TRIES - 1)
         if (fetched !== null) return fetched
       }
 
@@ -148,18 +150,25 @@ export class FetchedFiles {
     }
   }
 
-  /** Brings the file as it is now, or gives null when it or its copy changed meanwhile. */
-  private async fetchOnce(asked: Wanted): Promise<Fetched | null> {
+  /**
+   * Brings the file as it is now. Gives null when it or its copy changed meanwhile, or when a step here failed and a try is
+   * left, since another press may have dropped the folder that step worked in.
+   */
+  private async fetchOnce(asked: Wanted, isLastTry: boolean): Promise<Fetched | null> {
     const room = { bytes: MOST_PRESS_BYTES, files: MOST_PRESS_FILES }
-    const wanted: Press = { ...asked, room, lacks: undefined, copies: new Map() }
+    const wanted: Press = { ...asked, room, lacks: undefined, copies: new Map(), isLastTry }
     try {
       const copied = await this.copied(wanted, wanted.path)
       const { comparison } = copied
-      const path = comparison === null ? pathOf(copied) : await this.withPreviews(wanted, copied, comparison)
+      const path =
+        comparison === null
+          ? pathOf(copied)
+          : await this.dated(since => this.withPreviews(wanted, copied, comparison, since))
 
       return { path, lacks: wanted.lacks }
     } catch (e) {
-      if (e instanceof Overtaken) return null
+      const isTriedAgain = e instanceof Overtaken || !(e instanceof NotFetched || isLastTry)
+      if (isTriedAgain) return null
       throw e
     }
   }
@@ -177,24 +186,30 @@ export class FetchedFiles {
     return stdout
   }
 
+  /** What `work` gives, with a folder that dates it, which goes once it ends. */
+  private async dated<T>(work: (asked: string) => Promise<T>): Promise<T> {
+    const asked = (await this.done(askedArgv(this.store()))).trim()
+    try {
+      return await work(asked)
+    } finally {
+      await this.run(dropArgv(asked))
+    }
+  }
+
   /**
    * Brings the file at `path` into a folder in `store` and, for a page, what it loads from beside it. A comparison page
    * loads only its previews.
    */
-  private async copied(wanted: Press, path: string, store = this.store()): Promise<Copied> {
-    const asked = (await this.done(askedArgv(this.store()))).trim()
-    try {
+  private copied = (wanted: Press, path: string, store = this.store()): Promise<Copied> =>
+    this.dated(async asked => {
       const found = await this.find(wanted, path)
       const from = [wanted.machine, found.folder.path, found.name].join('\n')
       const key = `${store}\n${from}`
       const copied = wanted.copies.get(key) ?? this.copiedSince(asked, wanted, found, { store, from })
       wanted.copies.set(key, copied)
 
-      return await copied
-    } finally {
-      await this.run(dropArgv(asked))
-    }
-  }
+      return copied
+    })
 
   /** Brings `found` into the copy in `store` of what `from` names, for a press that the folder `asked` dates. */
   private async copiedSince(
@@ -419,6 +434,7 @@ export class FetchedFiles {
     wanted: Press,
     page: Copied,
     { data, at }: NonNullable<Copied['comparison']>,
+    asked: string,
   ): Promise<string> {
     const shown = data.choices.flatMap(choice => {
       const { preview } = recordOf(choice)
@@ -433,7 +449,8 @@ export class FetchedFiles {
       const ends = await Promise.allSettled(
         group.map(async path => {
           const copy = await this.copied(wanted, path, shownIn).catch((e: unknown) => {
-            if (e instanceof NotFetched && !e.isLost) return null
+            const isLeftOut = e instanceof NotFetched ? !e.isLost : e instanceof Overtaken && wanted.isLastTry
+            if (isLeftOut) return null
             throw e
           })
           if (copy !== null) copies.set(path, copy)
@@ -454,7 +471,7 @@ export class FetchedFiles {
     await this.io.write(text, JSON.stringify({ ...data, choices }))
     const to = joinPath(shownIn, page.name)
     const folders = [...copies.values()].map(copy => copy.folder)
-    const from = { folder: page.folder, states: page.states, page: pathOf(page) }
+    const from = { folder: page.folder, states: page.states, page: pathOf(page), asked }
     await this.done(redrawArgv(from, at, text, to, folders)).finally(() => this.run(dropArgv(text)))
 
     return to
