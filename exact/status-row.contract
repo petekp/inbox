@@ -12,9 +12,9 @@ use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
 // Whether row `r` has the line's `title` under its own: a stopped session's row has its name as the title, over why it stopped.
-fn isNamedOver(r: Row, title: string): bool = r.holdsUpParts.filter(part => part.text == title).length > 0
+fn isNamedOver(r: Row, title: string): bool = r.holdsUpParts.length > 0 and r.holdsUpParts.map(part => part.text).join("") == title
 // Row `r` under a line that already says `title`.
-fn withoutTitle(r: Row, title: string): Row = Row(r, holdsUpParts=r.holdsUpParts.filter(part => part.text != title))
+fn withoutTitle(r: Row, title: string): Row = isNamedOver(r, title) ? Row(r, holdsUpParts=[]) : r
 
 component StatusTitle
   props
