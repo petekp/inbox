@@ -74,6 +74,11 @@ export type LastAction = {
    */
   isUnlinked?: true
   /**
+   * The merges of the agent's order, when they were not sent: when the person dismissed the row that said so. No row says
+   * it again, unless Undo of that Dismiss brings it back.
+   */
+  dismissedAt?: number
+  /**
    * A PR's Dismiss: the PR's title, which the Status names a merged or closed PR with. Missing on a Dismiss saved before
    * the inbox kept it.
    */

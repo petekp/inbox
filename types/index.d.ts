@@ -424,7 +424,10 @@ export type PrAsk = {
   needs: string[]
   /** The needs that the person dismissed and that may still stand. The row leaves when nothing else is left. */
   dismissed?: string[]
-  /** On an order's row, the pull requests from its start that the agent can merge now. */
+  /**
+   * On an order's row, the pull requests from its start that the agent can merge now. On a merge's row it is empty while
+   * the row only says why the merge was not sent, and absent otherwise.
+   */
   ready?: { ref: string; headSha: string }[]
   /**
    * On an order's row, why the agent cannot merge a pull request whatever its checks say, by ref. The inbox has not read
@@ -635,6 +638,11 @@ export type LastAction = {
    * Missing on a Dismiss of a linked PR.
    */
   isUnlinked?: true
+  /**
+   * The merges of the agent's order, when they were not sent: when the person dismissed the row that said so. No row says
+   * it again, unless Undo of that Dismiss brings it back.
+   */
+  dismissedAt?: number
   /**
    * A PR's Dismiss: the PR's title, which the Status names a merged or closed PR with. Missing on a Dismiss saved before
    * the inbox kept it.
