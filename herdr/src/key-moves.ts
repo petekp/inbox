@@ -1,15 +1,16 @@
 import { shownTabs } from '../../core/view/tabs'
-import { PRESS_GUARD_MS } from '../../core/view/timing'
-import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
+import { isKeyStop, type Block, type Button } from './blocks'
 import type { DrawMemory } from './draw-memory'
 import { keyMove, rowStepOf, type KeyTab } from './keys'
 import type { LookContext } from './look-presses'
 import type { PaneContext } from './paint-context'
 import { applyKeyEvent, type DrawnOn } from './page-rows'
 import type { ListScroll } from './paint-list'
-import type { DrawnKeys } from './paint-scope'
+import type { DrawnKeys } from './paint-render-host'
 import type { PaneSteps } from './paint-steps'
 import type { PanePages } from './pane-pages'
+import type { TypedKey } from './paint-screen'
+import { isLocked } from './row-lock'
 
 /** What the keys use of the pane. */
 type KeysPane = {
@@ -41,18 +42,6 @@ const aheadOn = ({ page, list }: PanePages): DrawnOn => ({
   runs: null,
 })
 
-const rowIn = (blocks: readonly Block[], rowId: string): RowBlock | undefined =>
-  blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === rowId)
-
-/** Whether row `now` asks something else than `was`, or the key of `button` answers it with other words. */
-function asksAnew(was: RowBlock | undefined, now: RowBlock | undefined, button: Button): boolean {
-  if (was === undefined || now === undefined) return false
-  const before = was.buttons.find(b => b.hotkey === button.hotkey)
-  const isOtherAnswer = before !== undefined && before.label !== button.label
-
-  return was.title !== now.title || isOtherAnswer
-}
-
 /**
  * Runs the move each key makes. While the person's last move to a page or tab is not drawn yet, a key that moves counts
  * from where that move leads, so none is lost: `j` and `k` wait for the rows of that page.
@@ -61,36 +50,18 @@ export class KeyMoves {
   /** How many rows down `j` and `k` moved on a page that is not drawn yet. Up counts below 0. */
   private rowsAhead = 0
 
-  /** The row a key last pressed a button of or submitted the reply of, as it was drawn, and the pane's `movedAt` then. */
-  private pressed: { rowId: string; row: RowBlock | undefined; at: number; movedAt: number } | null = null
-
   constructor(private readonly pane: KeysPane) {}
 
   /**
-   * Whether a key press on row `rowId` comes so soon after one on another row, or on another question of its own, that
-   * the person can't have read it. Reply still opens its field, and the hold ends once the person moves.
+   * Runs `key` on the page `drawn` shows. Gives whether the key does anything there. While a key is held, only one that
+   * moves over the rows or the tabs runs again.
    */
-  private isTooSoonOn(rowId: string, button: Button, blocks: readonly Block[]): boolean {
-    if (this.pressed === null || button.does.is === 'type') return false
-    const { rowId: pressedId, row, at, movedAt } = this.pressed
-    const isJustPressed = Date.now() < at + PRESS_GUARD_MS && this.pane.movedAt === movedAt
-
-    return isJustPressed && (rowId !== pressedId || asksAnew(row, rowIn(blocks, rowId), button))
-  }
-
-  /** Notes that a key just pressed a button of row `rowId` or submitted its reply. */
-  pressedOn(rowId: string, blocks: readonly Block[] = this.pane.blocks): void {
-    this.pressed = { rowId, row: rowIn(blocks, rowId), at: Date.now(), movedAt: this.pane.movedAt }
-  }
-
-  private press(drawn: DrawnKeys, button: Button, rowId: string | null, cx: PaneContext): void {
-    if (rowId !== null && this.isTooSoonOn(rowId, button, drawn.blocks)) return
-    this.pane.pressButton(drawn, button, { isKey: true, isAll: false }, cx)
-    if (rowId !== null) this.pressedOn(rowId, drawn.blocks)
-  }
-
-  /** Runs `key` on the page `drawn` shows. Gives whether the key does anything there. */
-  run(drawn: DrawnKeys, key: string, typing: string | null, cx: PaneContext): boolean {
+  run(
+    drawn: DrawnKeys,
+    { keystroke: key, is_held: isHeld }: TypedKey,
+    typing: string | null,
+    cx: PaneContext,
+  ): boolean {
     const { pane } = this
     const ahead = pane.steps.isPageBehind ? pane.nextPages() : null
     const { place, isHelpShown } = ahead ?? drawn
@@ -104,12 +75,15 @@ export class KeyMoves {
     const tabs = ahead ? tabsOf(ahead) : drawn.tabs
     const isBehind = (blockId?: string) =>
       pane.steps.isBehind(blockId) || (blockId === undefined && drawn.page.hasNewPress)
-    const isOutOfView = (blockId: string) => pane.scroll?.isInView(blockId) === false
+    const isOutOfView = (blockId: string, button?: Button) =>
+      (button ? pane.scroll?.isButtonInView(blockId, button.id) : pane.scroll?.isInView(blockId)) === false
     const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView)
     const { here } = (ahead ?? pane.pages).bar
     const hasNothingToDo = move === null || (move.is === 'here' && here === null)
     if (hasNothingToDo) return false
     cx.stop_propagation()
+    const canRepeat = move.is === 'tab' || (move.is === 'event' && move.event.type === 'step')
+    if (isHeld && !canRepeat) return true
     const showSelected = () => {
       pane.scroll?.showSelected()
       cx.notify()
@@ -125,10 +99,16 @@ export class KeyMoves {
     else if (move.is === 'tab') toPage(pages => pages.pick(move.tab, cx))
     else if (move.is === 'leave') pane.focusTerminal()
     else if (move.is === 'show-selected') showSelected()
-    else if (move.is === 'press') this.press(drawn, move.button, move.rowId, cx)
-    else {
+    else if (move.is === 'show-button') {
+      pane.scroll?.showButton(move.rowId, move.button.id)
+      cx.notify()
+    } else if (move.is === 'press') {
+      const isWaiting = isLocked(pane.drawn.lock, move.button, Date.now())
+      if (!isWaiting) pane.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx)
+    } else {
       applyKeyEvent(typing === null && ahead ? aheadOn(ahead) : drawn, move.event, cx)
-      if (move.event.type === 'step') showSelected()
+      const isUndoOnAll = move.event.type === 'undo-key' && drawn.all !== null
+      if (move.event.type === 'step' || isUndoOnAll) showSelected()
     }
 
     return true

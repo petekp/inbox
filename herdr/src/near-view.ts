@@ -29,6 +29,9 @@ export type ListPart =
   | { is: 'box'; index: number; height: number }
   | { is: 'space'; ids: string[]; height: number }
 
+/** Every one of `items`, for a list that leaves none out. */
+export const wholeParts = (items: readonly ListItem[]): ListPart[] => items.map((_, index) => ({ is: 'block', index }))
+
 /** The part of a list on screen. Lengths are the ones the look sets, at zoom 1. */
 type ListView = {
   place: ListPlace
@@ -40,6 +43,8 @@ type ListView = {
   end: number
   /** The block this draw scrolls into view, or null. */
   aim: string | null
+  /** How far down the list is scrolled once the row that opened has come to its place, or null for where it is now. */
+  restsAt: number | null
   /** Names the width and zoom the blocks wrap at. A height measured at another one is an estimate. */
   wrapsAt: string
 }
@@ -173,9 +178,10 @@ export class NearView {
     this.kept.set(place, kept)
 
     const aimed = placed.find(({ block }) => block.id === view.aim)
-    const shownY = aimed
+    const aimedY = aimed
       ? Math.min(aimed.top - view.start, Math.max(view.y, aimed.bottom + view.end - view.height))
       : view.y
+    const shownY = view.restsAt ?? aimedY
     this.view = { y: shownY, height: view.height }
     const topmostIn = (listEnd: number) => Math.min(shownY, Math.max(0, listEnd + view.end - view.height))
     const from = topmostIn(y)
@@ -249,4 +255,12 @@ function slideOf(id: string, { track, glide, blockSwap }: Tracked): string | nul
     : glide.opensAt === null || glide.shutForMs !== null
 
   return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`
+}
+
+/** The index of the last block drawn under the one at `at`: a PR's last row, or the block itself. */
+export function lastUnder(blocks: readonly Block[], at: number): number {
+  if (blocks[at]?.kind !== 'pr') return at
+  const next = blocks.findIndex((b, i) => i > at && b.kind !== 'heading' && b.kind !== 'row')
+
+  return (next < 0 ? blocks.length : next) - 1
 }

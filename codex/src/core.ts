@@ -147,6 +147,10 @@ export function noteHook(
   return { ...ran, heard }
 }
 
+/** When the chat last heard one of the inbox's hooks, or -Infinity when it heard none. */
+export const lastHookAt = ({ heard }: SessionState): number =>
+  Math.max(...[heard.startAt, heard.promptAt, heard.stopAt].map(at => at ?? -Infinity))
+
 /**
  * Another plugin's Stop hook can send Codex back within the same turn, so the
  * turn ids decide.

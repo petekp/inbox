@@ -2,12 +2,12 @@ import type { ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { NamedBy } from '../../core/view/go-there'
-import { firstWaiting } from '../../core/view/open-row'
-import { PROJECTS_COPY } from '../../core/view/projects-page'
+import { nextInRun } from '../../core/view/open-row'
+import { PROJECTS_COPY, type Project, type ProjectRow } from '../../core/view/projects-page'
 import { scopedNothingText } from '../../core/view/scoped-nothing'
-import type { ShownOrder } from '../../core/view/scoped-cards'
+import { isOpenRow, type ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
-import { scopedAskId } from '../../core/view/scoped-plan'
+import { isScopedRowId, scopedAskId } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS, isApiErrorStop } from '../../core/view/scoped-resume'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import { askGroupHeading } from './draw-ask-groups'
@@ -21,7 +21,7 @@ import { isResumeResultDue } from './resume-all'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 import { scopedWaits } from './scoped-waits'
-import { arrangedPage, closedElsewhere } from './still-all'
+import { arrangedPage, closedElsewhere, isReached } from './still-all'
 import type { StillInputs } from './still-list'
 
 /** What a list of several sessions' rows draws from. */
@@ -99,6 +99,42 @@ function alwaysShownRows(
   return new Set([...view.asks.filter(mayBeLost).map(scopedAskId), ...(broughtBack ?? []), ...(typing ? [typing] : [])])
 }
 
+/** Whether the cursor can be on `id` among `items`. */
+const hasStop = (items: ReturnType<typeof projectsItems>, id: string | null): boolean =>
+  items.some(i => i.stop !== null && i.id === id)
+
+/**
+ * The row All opens, or null while the cursor is on one of its lines. The selected row stays open while it is there. Once
+ * a press settled it, the next one opens, and after the last one the run goes on from the top, to those the person
+ * skipped. It passes over a row they folded or responded to, one that closed elsewhere, and one whose session can't be
+ * reached.
+ */
+function rowToOpen(view: ScopedView, projects: readonly Project[], o: ListScreen): string | null {
+  const { selectedKey, lookup, shownOrder = [], expandedFolds } = o
+  const mayBeOnLine = selectedKey !== null && !isScopedRowId(selectedKey)
+  if (mayBeOnLine && hasStop(projectsItems(projects, expandedFolds), selectedKey)) return null
+  const rows = projects.flatMap(p => p.goals.flatMap(g => [...g.rows, ...g.more]))
+  const at = rows.findIndex(r => r.id === selectedKey)
+  const selected = rows[at]
+  if (selected && isOpenRow(selected)) return selected.id
+  const stillAsked = new Set(o.view.asks.map(scopedAskId))
+  const waits = scopedWaits(
+    rows.map(r => r.id),
+    { ...o, view },
+  )
+  const canOpen = (r: ProjectRow) =>
+    r.is === 'agent' || (isOpenRow(r) && stillAsked.has(r.id) && isReached(lookup(r.row.sessionKey)))
+  const open = new Set(rows.filter(canOpen).map(r => r.id))
+  const lastPlace = shownOrder.findIndex(place => place.id === selectedKey)
+  const before = new Set(shownOrder.slice(0, Math.max(0, lastPlace)).map(place => place.id))
+  const index = selected ? at : rows.filter(r => before.has(r.id)).length
+
+  return nextInRun(
+    waits.map(w => ({ ...w, isWaiting: open.has(w.id) })),
+    index,
+  )
+}
+
 /** A line that says nothing for now, at the height it had. */
 const NO_WORDS = String.fromCharCode(0xa0)
 
@@ -134,6 +170,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     placing: o.placing ?? null,
     isMoreShown: key => expandedFolds.has(moreFoldId(key)),
     alwaysShown: view => alwaysShownRows(view, o),
+    pick: (view, projects) => rowToOpen(view, projects, o),
     bannersOf,
   })
   const { view, projects, order, banners, newRows, closed } = page
@@ -147,9 +184,8 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const items = projectsItems(projects, expandedFolds)
   const hasNothingLine = scopedNothingText(view, PROJECTS_COPY.clear) !== null && !projects.some(p => p.isOpen)
   const unsentLines = hasNothingLine ? unsentBlocks(live, selectedKey) : []
-  const isShown = isOnLine(unsentLines, selectedKey) || items.some(i => i.stop !== null && i.id === selectedKey)
-  const rowIds = items.flatMap(i => (i.stop === 'row' ? [i.id] : []))
-  const effectiveSelected = isShown ? selectedKey : firstWaiting(scopedWaits(rowIds, { ...o, view }))
+  const isShown = isOnLine(unsentLines, selectedKey) || hasStop(items, selectedKey)
+  const effectiveSelected = isShown ? selectedKey : page.pickedId
   const ui = {
     selectedKey: effectiveSelected,
     followedKey: o.followedKey ?? null,

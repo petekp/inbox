@@ -170,30 +170,34 @@ for (const { name, on } of PAGES) {
     }
   }, 60_000)
 
-  test(`a key for the selected row on ${name} shows that row while it is out of view, and acts once it shows`, async () => {
+  test(`a key for the selected row on ${name} shows its button while it is out of view, and acts once it shows`, async () => {
     const { panel, list, pressed } = await windowOn(on, SHORT)
     const [next] = (await pressed('j')).slice(-1)
     list.wheelTo(10_000)
     const away = (await list.frames(2)).at(-1)
     expect(away?.top).toBeLessThan(-(away?.height ?? 0))
-    const back = (await pressed('b')).at(-1)
+    await pressed('b')
     await panel.settle()
     expect(pressesSent()).toEqual([])
-    expect(back && list.isWhole(back)).toBe(true)
+    expect(list.isKeyShown('b')).toBe(true)
     list.press('b')
     await panel.settle()
 
     expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id: next?.id?.split('/').at(-1) } }])
   }, 60_000)
 
-  test(`a key for a row that j just picked on ${name} acts while the rows still move`, async () => {
+  test(`an answer key for a row that j just picked on ${name} sends nothing while the rows still move, and acts once they rest`, async () => {
     for (const framesAfter of [1, 6, 12, 18]) {
-      const { panel, list, pressed } = await windowOn(on, SHORT)
+      const { panel, list, pressed } = await windowOn(on, TALL)
       const picked = (await pressed('j')).at(-1)
       await pressed('j')
       list.press('k')
       await list.frames(framesAfter)
       const sentBefore = pressesSent().length
+      list.press('b')
+      await panel.settle()
+      expect({ framesAfter, sent: pressesSent().slice(sentBefore) }).toEqual({ framesAfter, sent: [] })
+      await list.frames(SETTLED_FRAMES)
       list.press('b')
       await panel.settle()
 
@@ -223,16 +227,16 @@ for (const { name, on } of PAGES)
     }
   }, 60_000)
 
-test('a key shows the whole selected row again after the row j moved from closed out of view', async () => {
+test('a key shows its button again after the row j moved from closed out of view', async () => {
   const { list, pressed } = await windowOn('all', SHORT)
   await pressed('j')
   list.press('j')
   await list.frames(4)
   list.wheelTo(10_000)
   await list.frames(SETTLED_FRAMES)
-  const back = (await pressed('b')).at(-1)
+  await pressed('b')
 
-  expect(back && list.isWhole(back)).toBe(true)
+  expect(list.isKeyShown('b')).toBe(true)
 }, 60_000)
 
 test('a key for a row the list scrolled back to shows it first while only the next draw has it', async () => {
@@ -255,9 +259,12 @@ test('a key for a row the list scrolled back to shows it first while only the ne
   expect(panel.panel.blocks.find(b => b.id === row.id)).toMatchObject({ isCollapsed: true })
 })
 
-test('a key acts on the selected row in a list too low for a line between its fades', async () => {
+test('a second press of a key acts on the selected row in a list too low for a line between its fades', async () => {
   const { panel, list, pressed } = await windowOn('session', 50)
   const row = (await pressed('j')).at(-1)
+  await pressed('b')
+  await panel.settle()
+  expect(pressesSent()).toEqual([])
   list.press('b')
   await panel.settle()
 

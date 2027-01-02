@@ -69,6 +69,16 @@ export function nextToOpen(rows: RowWait[], index: number): { id: string | null;
   return opening.find(r => r.index >= index) ?? opening.findLast(r => r.index < index) ?? { id: null, index: -1 }
 }
 
+/**
+ * The row that opens once the person settled the one at `index`, or the one that was there: the first after it that opens
+ * by itself, else the first from the top, which they skipped.
+ */
+export function nextInRun(rows: RowWait[], index: number): string | null {
+  const next = rows.slice(index).find(opensByItself) ?? rows.find(opensByItself)
+
+  return next?.id ?? null
+}
+
 export function rowAfterClose(rows: RowWait[], closedId: string): string | null {
   const at = rows.findIndex(r => r.id === closedId)
   if (at < 0) return null

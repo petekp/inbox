@@ -171,7 +171,7 @@ export function pressOutLabel(action: PrPress['action'], label: string, f: Feedb
 
 export type MergePress = { action: 'pr-merge' | 'pr-merge-order' | 'pr-merge-first'; ref: string }
 
-const isMergePress = (p: PrPress): p is MergePress =>
+export const isMergePress = (p: PrPress): p is MergePress =>
   p.action === 'pr-merge' || p.action === 'pr-merge-order' || p.action === 'pr-merge-first'
 
 export function isPrStaleReadPress(p: PrPress): p is PrStaleReadPress {
@@ -314,10 +314,11 @@ type PrRetry = { press: PrPress; kind: PressKind } | null
 
 /**
  * Whether a PR block offers Merge, by the status line it shows. Without one, the saved view is ready but not fresh. Then
- * Merge stays only while its press is out, so no button moves, and after a Merge that was not sent.
+ * Merge stays only while its press is out, so no button moves, and after a Merge that was not sent or not confirmed.
  */
 export function isMergeOffered(shown: { status: string } | null, row: RowPresses, retry: PrRetry): boolean {
-  const isPressed = row.out.includes('pr-merge') || (retry !== null && isMergePress(retry.press))
+  const isOnItsWay = row.out.includes('pr-merge') || row.pressing.includes('pr-merge')
+  const isPressed = isOnItsWay || (retry !== null && isMergePress(retry.press))
 
   return shown === null ? isPressed : shown.status === 'ready'
 }

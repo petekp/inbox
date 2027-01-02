@@ -2738,8 +2738,10 @@ var named = (pr) => `${prName(pr.ref, pr.number)} (${pr.url})`;
 function headGuard(pr, sha) {
   return forgeOfRef(pr.ref) === "gitlab" ? `Pass \`--sha ${sha}\` to \`glab mr merge\`, so GitLab refuses a newer head. Also pass \`--auto-merge=false\`, so it merges now rather than when its pipeline passes.` : `Pass \`--match-head-commit ${sha}\` to \`gh pr merge\`, so GitHub refuses a newer head.`;
 }
-var headNamedIn = (message2) => headsNamedIn(message2)[0];
-var headsNamedIn = (message2) => [...message2.matchAll(/ head commit was (\w+)\.\n/g)].flatMap(([, head]) => head ?? []);
+var headNamedIn = (message2) => / head commit was (\w+)\.\n/.exec(message2)?.[1];
+var mergesNamedIn = (message2) => [...message2.matchAll(/Merge .*? \((\S*)\) into .* head commit was (\w+)\.\n/g)].flatMap(
+  ([, url = "", head]) => head ? [{ url, head }] : []
+);
 var prompts = {
   resolve: (pr) => [
     `${named(pr)} conflicts with ${pr.base}. Update its branch from ${pr.base}, resolve the conflicts, and verify.`,
@@ -3382,10 +3384,10 @@ function unreplacedChoices(decided) {
   return decided.filter((d) => last.has(d));
 }
 var standingChoices = (decided) => unreplacedChoices(decided).slice(-DECIDED_KEPT);
-function savedChoices(decided, held) {
+function savedChoices(decided, held2) {
   const standing = standingChoices(decided);
   const isNew = (n) => n >= decided.length - DECIDED_SAVED;
-  return decided.filter((d, n) => isNew(n) || standing.includes(d) || held.has(choiceId(d)));
+  return decided.filter((d, n) => isNew(n) || standing.includes(d) || held2.has(choiceId(d)));
 }
 
 // ../core/domain/away-note.ts
@@ -3481,7 +3483,7 @@ function stepOf(m) {
   const isCurrent2 = m.step !== void 0 && m.step.at >= m.changedAt;
   return isCurrent2 && isOpen(m) ? m.step ?? null : null;
 }
-var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
+var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held2]) => isPicked(ask) && held2.some((id) => id === m.id || o.serves[id] === m.id));
 var doneUnder = (o, m) => o.subjects.filter((s) => s.status === "done" && s.into === null && o.serves[s.id] === m.id);
 var isNeedOnWork = (o, m) => doneUnder(o, m).some((s) => s.stillNeeds);
 function notInYet(o) {
@@ -4073,6 +4075,7 @@ function repliedAtTurnEnd(lastActions, turns, endedAt, how) {
     })
   );
 }
+var isTurnDoneSince = ({ turnsStarted }, { turnsApplied }) => turnsStarted === void 0 || turnsApplied > turnsStarted;
 function isHandedOff(last, turns) {
   return last?.kind === "handoff" && isAwaitingReply(last, turns);
 }
@@ -4153,6 +4156,7 @@ function upgradeLastActions(saved) {
 }
 
 // ../core/domain/preconditions.ts
+var NOTHING_HELD = 0;
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
 var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -4212,17 +4216,18 @@ function askedOf(entry) {
   const steps2 = kind === "task" ? [instructions, helps] : [];
   return shortHash(canonical([kind, ask, options, parts, steps2]));
 }
-function respondedAt(last) {
-  if (last === void 0) return null;
-  const isResponse2 = (press) => isMessagePress(press) || press.action === "check-rerun";
-  const times = pressesOf(last).flatMap((press) => isResponse2(press) ? [press.at] : []);
-  const hasSentAnswers = (last.earlierSends ?? []).length > 0;
-  if (times.length === 0 && !hasSentAnswers) return null;
-  return Math.max(...times, ...hasSentAnswers ? [last.at] : []);
+var isResponsePress = (press) => isMessagePress(press) || press.action === "check-rerun";
+var isStepPress = ({ action }) => action.startsWith("step-");
+function isOverWithRowOpen(press, turns) {
+  const leavesRowOpen = press.action === "explain" || press.action === "discuss" || isStepPress(press);
+  const hasArrived3 = (press.delivery?.state ?? "arrived") === "arrived";
+  return leavesRowOpen && hasArrived3 && !isAwaitingReply(press, turns);
 }
-function hasResponded(last, entry) {
-  if (last === void 0 || respondedAt(last) === null) return false;
-  return last.asked === void 0 || entry === null || last.asked === askedOf(entry);
+var isAsAsked = (last, entry) => last?.asked === void 0 || entry === null || last.asked === askedOf(entry);
+function hasResponded(last, entry, turns) {
+  const hasSentAnswers = (last?.earlierSends ?? []).length > 0;
+  const isResponded = pressesOf(last).some((press) => isResponsePress(press) && !isOverWithRowOpen(press, turns));
+  return (isResponded || hasSentAnswers) && isAsAsked(last, entry);
 }
 var ASKS_ABOUT_ROW = /* @__PURE__ */ new Set(["explain", "compare", "discuss"]);
 function isAskedAbout(last) {
@@ -4231,10 +4236,10 @@ function isAskedAbout(last) {
 }
 function isAnswered(last, entry) {
   const press = pressesOf(last).find(isMessagePress);
-  if (press === void 0 || !hasResponded(last, entry)) return false;
+  if (press === void 0 || !isAsAsked(last, entry)) return false;
   const state = press.delivery?.state ?? "arrived";
   if (state === "held" || state === "queued") return true;
-  const hasMoreToAnswer = entry !== null && hasUnansweredPoint(entry);
+  const hasMoreToAnswer = isStepPress(press) || entry !== null && hasUnansweredPoint(entry);
   return state === "arrived" && !ASKS_ABOUT_ROW.has(press.action) && !hasMoreToAnswer;
 }
 
@@ -6377,6 +6382,70 @@ function sessionKeyOf2(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
 }
 
+// ../core/remote/remote-press.ts
+var REMOTE_PR_ACTIONS = [
+  "thread-address",
+  "thread-draft",
+  "thread-discuss",
+  "pr-conflicts",
+  "pr-ask-review",
+  "pr-address-all",
+  "pr-merge",
+  "pr-fix-all",
+  "pr-merge-order",
+  "pr-merge-first",
+  "pr-dismiss",
+  "pr-undo",
+  "check-fix",
+  "check-rerun",
+  "pr-rank-again",
+  "pr-refresh",
+  "pr-clear-finished"
+];
+var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
+var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
+var MAX_ANSWERS = 2 * MAX_POINTS;
+
+// ../core/remote/remote-actions.ts
+var LEGACY_REMOTE_ACTIONS = [
+  "type",
+  "answer",
+  "done",
+  "address",
+  "undo",
+  "dismiss",
+  "discuss",
+  "explain",
+  "issue",
+  "discard"
+];
+var REMOTE_ACTIONS = [
+  ...LEGACY_REMOTE_ACTIONS,
+  ...REMOTE_PR_ACTIONS,
+  "answer-points",
+  "compare",
+  "step",
+  "remove-goal",
+  "restore-goal",
+  "start-goal",
+  "resume",
+  "open-result"
+];
+var RESUME_LOST_TURN = "resume-lost-turn";
+var REPLY_TO_CHOICE = "reply-to-choice";
+var DISMISS_PR_ASK = "dismiss-pr-ask";
+var CANCEL_NAMES_PRESS = "cancel-names-press";
+var RESUMING_REMOTE_ACTIONS = [
+  ...REMOTE_ACTIONS,
+  RESUME_LOST_TURN,
+  REPLY_TO_CHOICE,
+  DISMISS_PR_ASK,
+  CANCEL_NAMES_PRESS
+];
+function takesRemoteResume(s, remoteActions = []) {
+  return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
+}
+
 // ../core/domain/inbox-rows.ts
 function withoutInboxRows(ledger) {
   const items = ledger.items.filter((i) => !isInboxRow(i));
@@ -6751,20 +6820,20 @@ async function removeSummaryIfUnchanged(files2, path, text3, now) {
     const moved = isMoved ? await files2.read(aside).catch(() => void 0) : null;
     return moved === null ? null : { aside, moved };
   };
-  let held = await takeAside();
-  if (!held) return;
-  if (held.moved === text3) return files2.remove(held.aside);
+  let held2 = await takeAside();
+  if (!held2) return;
+  if (held2.moved === text3) return files2.remove(held2.aside);
   for (let tries = 0; ; tries++) {
-    if (await files2.moveNoReplace(held.aside, path)) return;
-    if (tries === PUT_BACK_TRIES) return files2.remove(held.aside);
+    if (await files2.moveNoReplace(held2.aside, path)) return;
+    if (tries === PUT_BACK_TRIES) return files2.remove(held2.aside);
     const current = await files2.read(path).catch(() => void 0);
     if (current === null) continue;
-    if (!isWrittenBefore(current, held.moved)) return files2.remove(held.aside);
+    if (!isWrittenBefore(current, held2.moved)) return files2.remove(held2.aside);
     const other = await takeAside();
     if (!other) continue;
-    const isOtherOlder = isWrittenBefore(other.moved, held.moved);
-    await files2.remove(isOtherOlder ? other.aside : held.aside);
-    if (!isOtherOlder) held = other;
+    const isOtherOlder = isWrittenBefore(other.moved, held2.moved);
+    await files2.remove(isOtherOlder ? other.aside : held2.aside);
+    if (!isOtherOlder) held2 = other;
   }
 }
 
@@ -7034,30 +7103,6 @@ function withDrawnPrData(s) {
   return { ...s, prViews: { ...s.prViews, views } };
 }
 
-// ../core/remote/remote-press.ts
-var REMOTE_PR_ACTIONS = [
-  "thread-address",
-  "thread-draft",
-  "thread-discuss",
-  "pr-conflicts",
-  "pr-ask-review",
-  "pr-address-all",
-  "pr-merge",
-  "pr-fix-all",
-  "pr-merge-order",
-  "pr-merge-first",
-  "pr-dismiss",
-  "pr-undo",
-  "check-fix",
-  "check-rerun",
-  "pr-rank-again",
-  "pr-refresh",
-  "pr-clear-finished"
-];
-var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
-var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
-var MAX_ANSWERS = 2 * MAX_POINTS;
-
 // ../core/view/collapse.ts
 var latest = (...times) => Math.max(-Infinity, ...times.filter((t) => typeof t === "number"));
 function newsByRow({ ledger, prViews, lastActions }) {
@@ -7291,6 +7336,10 @@ function pressTurnsOf({ presence, lastActions }, { listInput }, notes, now) {
 
 // ../core/view/feedback.ts
 var notSentOf = (f) => f?.is === "notSent" ? f : f?.is === "local" ? f.unsent ?? null : null;
+function besideNotSent(f, saved) {
+  const unsent = notSentOf(saved);
+  return f.is === "local" && unsent ? { ...f, unsent } : f;
+}
 function pressUnderWaySince(f) {
   if (f?.is === "sending") return f.sentAt;
   if (f?.is === "working") return f.at;
@@ -7305,7 +7354,8 @@ var isMessageUnderWay = (f) => f !== null && (isWaiting(f) || f.is === "local" &
 function isWithAgent(row, lastActions) {
   if (row.type === "pr") return isMessageUnderWay(row.feedback);
   const last = lastActions[row.id];
-  return !isAskedAbout(last) && (isMessageUnderWay(row.feedback) || isAnswered(last, row.item));
+  const hasMessage = row.state.is === "handedOff" || isMessageUnderWay(row.feedback);
+  return !isAskedAbout(last) && (hasMessage || isAnswered(last, row.item));
 }
 function shownOf(statuses) {
   const [newest2] = statuses;
@@ -7351,7 +7401,8 @@ function pressStatus(id, last, turns, now, reportedAt) {
   const isUnreported = last.action === "compare" && !(reportedAt !== void 0 && reportedAt >= last.at);
   const isPastLimit = now - last.at >= COMPARE_LIMIT_MS;
   const working = workingLabel(last.action, last.text);
-  const isHandoffWorking = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === void 0;
+  const isHeld = pending === "held";
+  const isHandoffWorking = last.kind === "handoff" && isPrRowId(id) && !isHeld;
   const isWorking = last.kind === "talk" || isHandoffWorking;
   if (isWorking && working && (isAwaiting || isUnreported && !isPastLimit))
     return {
@@ -7360,7 +7411,7 @@ function pressStatus(id, last, turns, now, reportedAt) {
       at: last.at,
       ...last.kind === "handoff" ? { isHandoff: true } : {}
     };
-  if (pending === "sending")
+  if (pending === "sending" || isHeld && isPrRowId(id))
     return {
       is: "sending",
       label: pressLabel("sending", last),
@@ -7401,7 +7452,7 @@ function isFailure(f) {
 }
 var feedbackTone = (f) => isFailure(f) ? "error" : "muted";
 function hasAge(f) {
-  return f.is === "done" || f.is === "working" || f.is === "stillOpen" || f.is === "noComparison" || f.is === "sending" || f.is === "queued" || f.is === "unconfirmed" || f.is === "closed";
+  return f.is !== "notSent" && f.is !== "local" && f.is !== "note";
 }
 function rowAgeAt(last, arrivedAt) {
   return last && hasAge(last) ? last.at : arrivedAt;
@@ -7529,6 +7580,7 @@ function pressOutLabel(action, label, f = null) {
   if (f?.is === "queued") return f.label;
   return action === "check-rerun" ? "Starting a re-run\u2026" : workingLabel(action, label) ?? label;
 }
+var isMergePress = (p) => p.action === "pr-merge" || p.action === "pr-merge-order" || p.action === "pr-merge-first";
 function prRowId(p) {
   if (p.action === "pr-rank-again") return RANK_AGAIN_ID;
   if (p.action === "pr-refresh") return PR_REFRESH_ID;
@@ -7575,15 +7627,34 @@ function prPlan(row, actions, outside) {
   const shown = isRetryRefused(reason, outside) ? actions.filter((a) => a.isRetry !== true) : actions;
   return { actions: shown, sessionKey: sessionKeyOf(reason, outside) };
 }
+function isMergeOffered(shown, row, retry) {
+  const isOnItsWay = row.out.includes("pr-merge") || row.pressing.includes("pr-merge");
+  const isPressed = isOnItsWay || retry !== null && isMergePress(retry.press);
+  return shown === null ? isPressed : shown.status === "ready";
+}
 function retryAction(retry) {
-  return retry ? [{ press: retry.press, label: "Try again", kind: retry.kind, emphasis: "normal", icon: "retry", isRetry: true }] : [];
+  return retry && !isMergePress(retry.press) ? [{ press: retry.press, label: "Try again", kind: retry.kind, emphasis: "normal", icon: "retry", isRetry: true }] : [];
 }
 
 // ../core/view/press-preconditions.ts
-function drawnVersions(s, rowIds, prs) {
+function drawnVersions(s, rowIds, prs, drawn = s.lastActions) {
+  const isDrawnHeld = ([id, last]) => isHeldSend(last) && drawn[id]?.at === last.at;
+  const closed = new Set([...s.ledger.closed, ...s.ledger.closedFindings].map((c) => c.id));
+  const isNothingHeld = (id) => closed.has(id) && !isHeldSend(s.lastActions[id]) && !isHeldSend(drawn[id]);
+  const undoneAt = (id) => {
+    const last = s.lastActions[id];
+    const isOnItsWay = last?.delivery?.state === "queued" || last?.delivery?.state === "unconfirmed";
+    return isOnItsWay ? last.at : NOTHING_HELD;
+  };
   return {
     rows: rowVersions(s, rowIds),
-    prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === void 0 ? [] : [[pr.ref, pr.headSha]]))
+    prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === void 0 ? [] : [[pr.ref, pr.headSha]])),
+    held: {
+      ...Object.fromEntries(rowIds.filter(isNothingHeld).map((id) => [id, undoneAt(id)])),
+      ...Object.fromEntries(
+        Object.entries(s.lastActions).filter(isDrawnHeld).map(([id, last]) => [id, last.at])
+      )
+    }
   };
 }
 
@@ -7921,9 +7992,9 @@ function asItStands(s, last) {
   if (!record) return null;
   return record.phase === "uncertain" ? { ...last, delivery: { ...delivery, state: "unconfirmed" } } : last;
 }
-function withMessageWaiting(s, id, reason, held) {
+function withMessageWaiting(s, id, reason, held2) {
   const record = s.sent.find((x) => x.deliveryId === id);
-  const rows = (held ?? record?.held ?? []).filter(({ row }) => {
+  const rows = (held2 ?? record?.held ?? []).filter(({ row }) => {
     const last = s.lastActions[row];
     return last !== void 0 && isMessage(id)(last);
   });
@@ -8002,6 +8073,7 @@ function needCounts(needs) {
   return { conflicts: count(CONFLICT_NEED), checks: count(CHECK_NEED), comments: count(COMMENT_NEED) };
 }
 var mergeNeed = ({ ref, headSha = "" }) => `merge:${ref}@${headSha}`;
+var isMergeOf = (need, ref) => need.startsWith(mergeNeed({ ref, headSha: "" }));
 var orderNeed = (refs, first) => `order:${refs.join(",")}:${first.ref}@${first.headSha ?? ""}`;
 function mayStillStand(pr, need) {
   if (need === CONFLICT_NEED) return pr.mergeable !== "MERGEABLE";
@@ -8054,10 +8126,10 @@ function needsOffered(item, pr, repo) {
   const [, work = "", named3 = ""] = OFFER.exec(item.ask.trim()) ?? [];
   return namedPrs(named3, [pr.ref], repo).includes(pr.ref) ? needsNamed(work, pr) : [];
 }
-function answersMerge({ how, item, at: at2 }, pr, repo) {
+function answersMerge({ how, item, at: at2 }, ref, since, repo) {
   const isByPerson = how === "answered" || how === "dismissed";
-  if (!isByPerson || item?.kind !== "question" || at2 < (pr.readySince ?? 0)) return false;
-  return /\bmerg/i.test(textOf2(item)) && isNamedIn(item, pr.ref, repo);
+  if (!isByPerson || item?.kind !== "question" || at2 < since) return false;
+  return /\bmerg/i.test(textOf2(item)) && isNamedIn(item, ref, repo);
 }
 
 // ../core/domain/session-repos.ts
@@ -8486,15 +8558,15 @@ function fixMove(ref, needs) {
   const label = comments > 0 ? "Address all" : conflicts > 0 ? "Fix all" : "Fix";
   return { press: { action: "pr-fix-all", ref }, label, needs };
 }
-function mergeMoves({ is, refs, needs, ready = [] }) {
+function mergeMoves({ is, refs, needs, ready }) {
   const [first] = refs;
-  if (first === void 0) return [];
+  if (first === void 0 || ready?.length === 0) return [];
   if (is === "merge") return [{ press: { action: "pr-merge", ref: first }, label: "Merge", needs }];
   const only = prNumberText(first);
-  const merges = ready.map(mergeNeed);
+  const merges = (ready ?? []).map(mergeNeed);
   const alone = refs.length === 1 ? "Merge" : `Merge ${only}`;
-  if (ready.length <= 1) return [{ press: { action: "pr-merge-order", ref: first }, label: alone, needs: merges }];
-  const label = ready.length === refs.length ? `Merge all ${refs.length}` : `Merge the first ${ready.length}`;
+  if (merges.length <= 1) return [{ press: { action: "pr-merge-order", ref: first }, label: alone, needs: merges }];
+  const label = merges.length === refs.length ? `Merge all ${refs.length}` : `Merge the first ${merges.length}`;
   return [
     { press: { action: "pr-merge-order", ref: first }, label, needs: merges },
     { press: { action: "pr-merge-first", ref: first }, label: `Only ${only}`, needs: merges.slice(0, 1) }
@@ -8535,6 +8607,16 @@ function prAskActions(prAsk, row) {
     ...prAsk.is === "order" ? [] : [openMove(ref)]
   ]);
 }
+
+// ../core/view/held-cancel.ts
+var isCancelOffered = ({ delivery }, now) => delivery?.state === "held" && (delivery.waitsForMessage === true || now < delivery.until);
+var cancelKey = (id) => ({
+  press: { action: "undo", id },
+  label: ROW_COPY.cancel,
+  hotkey: UNDO_KEY,
+  kind: "view",
+  emphasis: "quiet"
+});
 
 // ../core/view/pr-tab.ts
 function threadActions(pr, t, presses, outside = null, isUnderAsk = false) {
@@ -8617,10 +8699,11 @@ function checkActions(pr, c, presses, outside = null) {
 }
 function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = null) {
   const row = prMarkPresses(pr, presses);
-  const isReadyShown = shownReadiness(pr, sync, isThreadSent, "Claude")?.status === "ready";
+  const retry = prRetryOf(row.sent, pr.ref, null);
+  const hasMerge = isMergeOffered(shownReadiness(pr, sync, isThreadSent, "Claude"), row, retry);
   const waitingOn = threadsOnYou(pr, isThreadSent).length;
   const moves = [
-    ...isReadyShown ? [
+    ...hasMerge ? [
       {
         press: { action: "pr-merge", ref: pr.ref },
         label: again(row, "pr-merge", "Merge"),
@@ -8643,7 +8726,7 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = nu
     ] : []
   ];
   const actions = withOut(row, [
-    ...retryAction(prRetryOf(row.sent, pr.ref, null)),
+    ...retryAction(retry),
     ...moves.map((m, n) => ({ ...m, emphasis: n === 0 ? "primary" : "normal" })),
     {
       press: { action: "pr-open", ref: pr.ref },
@@ -8659,7 +8742,8 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = nu
         kind: "mark",
         emphasis: "quiet"
       }
-    ]
+    ],
+    ...row.last && isCancelOffered(row.last, presses.now) ? [cancelKey(prMarkId(pr.ref))] : []
   ]);
   return prPlan(row, actions, outside);
 }
@@ -8887,12 +8971,13 @@ async function toolsNeeded(s, mrHostRefusal) {
 }
 
 // ../core/view/merge-order.ts
-function hasEnded({ prViews, lastActions }, ref) {
-  const view = prViews.views[ref];
+function hasEnded(views, lastActions, ref) {
+  const view = views[ref];
   if (view) return view.state !== "OPEN";
   const mark = dismissal(lastActions, ref);
   return mark !== null && prCloseOf(mark).how !== "dismissed";
 }
+var nextInOrder = ({ prOrder }, views, lastActions) => prOrder?.refs.find((ref) => !hasEnded(views, lastActions, ref)) ?? null;
 function standingOrder(s) {
   const { ledger, prViews } = s;
   const order = ledger.prOrder;
@@ -8906,7 +8991,8 @@ function standingOrder(s) {
     if (!own.has(ref)) return "elsewhere";
     return view.isDraft ? "draft" : null;
   };
-  const standing = order.refs.filter((ref) => !hasEnded(s, ref)).map((ref) => ({ ref, hold: holdOf(ref) }));
+  const left = order.refs.filter((ref) => !hasEnded(prViews.views, s.lastActions, ref));
+  const standing = left.map((ref) => ({ ref, hold: holdOf(ref) }));
   return standing.slice(0, standing.findLastIndex(({ hold }) => hold !== "dismissed") + 1);
 }
 function orderGap(s, refs) {
@@ -8965,14 +9051,19 @@ function heldPrRefusal(s, rows, readSince) {
 function prPressRefusal(s, press, readSince) {
   return press.ref === null ? orderRefusal(s, press, readSince) : onePrRefusal(s, { ...press, ref: press.ref }, headNamedIn(press.message), readSince);
 }
+var NO_ADDRESSES = "These PRs have no web address, so Inbox cannot check them together.";
 function orderRefusal(s, press, readSince) {
-  const tracked2 = [...trackedPrRefs(s.prViews, s.ledger)].flatMap((ref) => s.prViews.views[ref] ?? []);
-  const heads = headsNamedIn(press.message);
-  if (heads.length === 0) return "The PRs could not be checked for new commits.";
+  const merges = mergesNamedIn(press.message);
+  if (merges.length === 0) return "The PRs could not be checked for new commits.";
+  const areAlike = merges.filter(({ url }) => url === "").length > 1;
+  if (areAlike) return NO_ADDRESSES;
+  const views = Object.values(s.prViews.views);
   const going = [];
-  for (const head of heads) {
-    const pr = tracked2.find(({ headSha }) => headSha === head);
-    if (!pr) return "A PR in this order has new commits since you pressed.";
+  for (const { url, head } of merges) {
+    const named3 = views.filter((view) => view.url === url);
+    const ranked = named3.filter(({ ref }) => s.ledger.prOrder?.refs.includes(ref));
+    const pr = (url === "" ? ranked.find(({ headSha }) => headSha === head) : void 0) ?? ranked[0] ?? named3[0];
+    if (!pr) return "A PR in this order is no longer tracked in this session.";
     const refusal2 = onePrRefusal(s, { ...press, ref: pr.ref, action: "pr-merge" }, head, readSince);
     if (refusal2 !== null) return refusal2;
     going.push(pr.ref);
@@ -9079,6 +9170,44 @@ function remoteViewerReceipts(leases) {
 
 // ../core/domain/tool-files.ts
 var NO_TOOL_FILES = { ...NO_PATHS, pictures: NO_POINT_PICTURES };
+
+// ../core/view/unsent-merges.ts
+var ORDER_PRESSES = ["pr-merge-order", "pr-merge-first"];
+var isMergeUnsent = (last, actions, turns) => last !== void 0 && actions.includes(last.action) && last.delivery?.state === "failed" && !isTurnDoneSince(last, turns);
+function isMergeQuestionClosed({ closed, prOrder }, since) {
+  const asked = closed.filter((c) => c.item?.prAsk === void 0);
+  return asked.some((c) => prOrder?.refs.some((ref) => answersMerge(c, ref, since, parseRef(ref).repo)));
+}
+function isReasonOver(order, { ledger, lastActions, views }) {
+  const refs = ledger.prOrder?.refs ?? [];
+  const isOtherOrder = order.needs?.some((need) => refs.some((ref) => isMergeOf(need, ref))) === false;
+  const next = nextInOrder(ledger, views, lastActions);
+  const reached = next === null ? refs : refs.slice(0, refs.indexOf(next) + 1);
+  const presses = reached.flatMap((ref) => pressesOf(lastActions[prMarkId(ref)]));
+  const isAnswered3 = presses.some((press) => isMessagePress(press) && press.kind !== "mark" && press.at > order.at);
+  return order.dismissedAt !== void 0 || isOtherOrder || isAnswered3 || isMergeQuestionClosed(ledger, order.at);
+}
+function isOrderUnsent(saved) {
+  const order = saved.lastActions[MERGE_ORDER_ID];
+  if (order === void 0 || !isMergeUnsent(order, ORDER_PRESSES, saved.turns)) return false;
+  return nextInOrder(saved.ledger, saved.views, saved.lastActions) !== null && !isReasonOver(order, saved);
+}
+function unsentRow(saved) {
+  const { ledger, lastActions, views } = saved;
+  if (!isOrderUnsent(saved)) return null;
+  const next = nextInOrder(ledger, views, lastActions);
+  const isOpen2 = (id) => ledger.items.some((i) => i.id === id);
+  const workRow = ledger.items.find((i) => i.prAsk?.is === "work" && i.prAsk.refs[0] === next);
+  return isOpen2(MERGE_ORDER_ID) ? MERGE_ORDER_ID : workRow?.id ?? null;
+}
+function withOrderUnsent(own, id, saved) {
+  const order = saved.lastActions[MERGE_ORDER_ID];
+  if (order === void 0 || own?.is === "note") return own;
+  if (id === MERGE_ORDER_ID) return own?.is === "notSent" && isReasonOver(order, saved) ? null : own;
+  const unsent = unsentRow(saved) === id ? notSentOf(pressStatus(MERGE_ORDER_ID, order, saved.turns, saved.now)) : null;
+  if (unsent === null) return own;
+  return own?.is === "local" ? besideNotSent(own, unsent) : unsent;
+}
 
 // ../core/view/status-links.ts
 var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
@@ -9450,9 +9579,10 @@ var CLOSED = leave("expired", "Closed");
 var OVER = leave("update", "No longer applies");
 var REPLACED = leave("update", "Replaced by a question");
 var mergeAsk = (pr) => `Merge \u201C${pr.title}\u201D?`;
-var orderAsk = (first, count) => {
-  const noun = forgeOfRef(first.ref) === "gitlab" ? "merge requests" : "PRs";
-  return count === 1 ? mergeAsk(first) : `Merge these ${count} ${noun} in this order?`;
+var orderAsk = (first, view, count) => {
+  const noun = forgeOfRef(first) === "gitlab" ? "merge requests" : "PRs";
+  const one = view ? mergeAsk(view) : `Merge ${prNumberText(first)}?`;
+  return count === 1 ? one : `Merge these ${count} ${noun} in this order?`;
 };
 var NEVER_SENT = () => false;
 function factsOf(s, now) {
@@ -9466,6 +9596,7 @@ function factsOf(s, now) {
     isStill: isAgentStill(s, now),
     turnEndedAt: Math.max(lastTurnEnd?.at ?? 0, lastReplyAt ?? 0),
     isSent: threadSentIn(s.lastActions),
+    isOrderUnsent: isOrderUnsent({ ...s, views: s.prViews.views, turns: s.presence }),
     questions: [...agentAsks.filter((i) => i.kind === "question"), ...questionsOnTheirWay(s)],
     tasks: agentAsks.filter((i) => i.kind === "task")
   };
@@ -9482,12 +9613,18 @@ function isHandOffOut({ s }, pr) {
 var isCurrent = (f, pr) => f.isStill && pr.error === null && (pr.fetchedAt ?? 0) > f.turnEndedAt && !isHandOffOut(f, pr);
 var isMergeDue = (f, pr) => isCurrent(f, pr) && pr.readySince !== void 0 && f.now - pr.readySince >= MERGE_ASKED_AFTER_MS;
 var isAsked = (f, asks, pr) => asks.some((item) => isAboutPr(item, pr.ref, f.repo, f.s.ledger.overview));
-var isMerging = ({ s, isStill }, id, action) => !isStill && s.lastActions[id]?.action === action;
+var isMerging = ({ s, isStill }, id, action) => {
+  const last = s.lastActions[id];
+  return last?.action === action && (!isStill || isMessageOnItsWay(last, s));
+};
+var isPrMergeUnsent = ({ s }, ref) => isMergeUnsent(s.lastActions[prMarkId(ref)], ["pr-merge"], s.presence);
+var withoutMerge = ({ ask }, prAsk) => ({ is: "show", ask, prAsk: { ...prAsk, ready: [] } });
 var openRow = (ledger, id) => ledger.items.find((i) => i.id === id && i.prAsk);
 function mergeOrder(f) {
   const order = f.s.ledger.prOrder;
   const standing = standingOrder(f.s);
-  const least = openRow(f.s.ledger, MERGE_ORDER_ID) ? 1 : 2;
+  const isPressed = openRow(f.s.ledger, MERGE_ORDER_ID) !== void 0 || f.isOrderUnsent;
+  const least = isPressed ? 1 : 2;
   if (!order || standing.length < least) return null;
   const blockedAt = standing.findIndex(({ ref, hold }) => {
     const pr = f.own.get(ref);
@@ -9502,7 +9639,7 @@ function mergeOrder(f) {
     ready: mergeable.flatMap(({ ref }) => f.own.get(ref) ?? [])
   };
 }
-var isMergeAnswered = ({ s, repo }, pr) => s.ledger.closed.some((closed) => answersMerge(closed, pr, repo));
+var isMergeAnswered = ({ s, repo }, pr) => s.ledger.closed.some((closed) => answersMerge(closed, pr.ref, pr.readySince ?? 0, repo));
 function mergeVerdict(f, pr, open3, order) {
   const isShown = open3?.prAsk?.is === "merge";
   if (isShown && isMerging(f, prMarkId(pr.ref), "pr-merge")) return STAY;
@@ -9510,6 +9647,8 @@ function mergeVerdict(f, pr, open3, order) {
   const isWanted = isReadyToMerge(pr, f.isSent) && (isShown || isMergeDue(f, pr));
   if (isWanted && !isInOrder && !isMergeAnswered(f, pr) && !isAsked(f, f.tasks, pr))
     return { is: "show", ask: mergeAsk(pr), prAsk: { is: "merge", refs: [pr.ref], needs: [mergeNeed(pr)] } };
+  const isUnsent2 = !isInOrder && isPrMergeUnsent(f, pr.ref);
+  if (open3?.prAsk?.is === "merge" && isUnsent2 && !isReadyToMerge(pr, f.isSent)) return withoutMerge(open3, open3.prAsk);
   return isShown ? OVER : HANDLED;
 }
 var isHandedOver = ({ s }, row) => {
@@ -9524,42 +9663,51 @@ function prVerdict(f, ref, order) {
   if (view?.state === "MERGED") return MERGED;
   if (view && view.state !== "OPEN") return CLOSED;
   const pr = f.own.get(ref);
-  if (!pr) return view || !isTracked ? OVER : STAY;
+  const isMergeOut = isMerging(f, prMarkId(ref), "pr-merge");
+  const isMergeKept = open3?.prAsk?.is === "merge" && (isMergeOut || isPrMergeUnsent(f, ref));
+  if (!pr && view && isTracked && open3?.prAsk && isMergeKept && !isMergeOut) return withoutMerge(open3, open3.prAsk);
+  if (!pr) return isTracked && (!view || isMergeKept) ? STAY : OVER;
   if (isAsked(f, f.questions, pr)) return REPLACED;
   if (open3 && isConflictUnread(pr, open3.prAsk?.needs ?? []) && !isHandedOver(f, open3)) return STAY;
   const isRead = isCurrent(f, pr);
   const needs = workNeeds(pr, isRead ? f.isSent : NEVER_SENT);
   if (needs.length === 0) return mergeVerdict(f, pr, open3, order);
   if (isRead) return { is: "show", ask: pr.title, prAsk: { is: "work", refs: [ref], needs } };
-  return open3?.prAsk?.is === "merge" && !isMerging(f, prMarkId(ref), "pr-merge") ? OVER : STAY;
+  return open3?.prAsk?.is === "merge" && !isMergeKept ? OVER : STAY;
 }
-function orderVerdict(f, order) {
+function orderVerdict(f, order, asked) {
   const open3 = openRow(f.s.ledger, MERGE_ORDER_ID);
   if (!order) {
     const states = open3?.prAsk?.refs.map((ref) => f.s.prViews.views[ref]?.state) ?? [];
     return states.includes("MERGED") ? MERGED : OVER;
   }
   if (order.prs.some((pr) => isAsked(f, f.questions, pr))) return REPLACED;
-  const isOut = ["pr-merge-order", "pr-merge-first"].some((action) => isMerging(f, MERGE_ORDER_ID, action));
+  const isOut = ORDER_PRESSES.some((action) => isMerging(f, MERGE_ORDER_ID, action));
   if (open3 && isOut) return STAY;
   const [first] = order.ready;
   const [next = ""] = order.refs;
   const isNextUnread = order.holds[next] === "unread" || order.holds[next] === "unreadable";
-  if (isNextUnread && open3?.prAsk?.refs[0] === next) return STAY;
-  if (!first) return OVER;
+  const isUnsent2 = f.isOrderUnsent;
+  if (isNextUnread && !isUnsent2 && open3?.prAsk?.refs[0] === next) return STAY;
+  const isWorkAsked = openRow(asked, prMarkId(next))?.prAsk?.is === "work";
+  const isReasonKept = isUnsent2 && !isWorkAsked;
+  if (!first && !isReasonKept) return OVER;
+  const view = first ?? f.s.prViews.views[next];
   const isAnyHandedOver = order.prs.some((pr) => isHandOffOut(f, pr));
-  const isWanted = open3 !== void 0 || isMergeDue(f, first) && !isAnyHandedOver;
-  const isAskedElsewhere = isMergeAnswered(f, first) || order.prs.some((pr) => isAsked(f, f.tasks, pr));
+  const isDue = first !== void 0 && isMergeDue(f, first) && !isAnyHandedOver;
+  const isWanted = open3 !== void 0 || isUnsent2 || isDue;
+  const isAnswered3 = view !== void 0 && isMergeAnswered(f, view);
+  const isAskedElsewhere = isAnswered3 || order.prs.some((pr) => isAsked(f, f.tasks, pr));
   if (!isWanted || isAskedElsewhere) return OVER;
   const { refs, holds } = order;
   const ready = order.ready.map(({ ref, headSha = "" }) => ({ ref, headSha }));
   return {
     is: "show",
-    ask: orderAsk(first, refs.length),
+    ask: orderAsk(next, view, refs.length),
     prAsk: {
       is: "order",
       refs,
-      needs: [orderNeed(order.ranked, first)],
+      needs: [orderNeed(order.ranked, view ?? { ref: next })],
       ready,
       ...Object.keys(holds).length > 0 ? { holds } : {}
     }
@@ -9640,14 +9788,11 @@ function withPrAsksSettled(s, now) {
   const answered = withDeclinedNeeds(s);
   const order = mergeOrder(f);
   const refs = /* @__PURE__ */ new Set([...rows.flatMap((i) => prRowOf(i.id)?.ref ?? []), ...f.own.keys()]);
-  const verdicts = [
-    ...[...refs].map((ref) => [prMarkId(ref), prVerdict(f, ref, order)]),
-    [MERGE_ORDER_ID, orderVerdict(f, order)]
-  ];
-  const ledger = verdicts.reduce(
-    (l, [id, verdict]) => withVerdict(l, id, verdict, f),
+  const asked = [...refs].reduce(
+    (l, ref) => withVerdict(l, prMarkId(ref), prVerdict(f, ref, order), f),
     withDismissalsCurrent(answered, f)
   );
+  const ledger = withVerdict(asked, MERGE_ORDER_ID, orderVerdict(f, order, asked), f);
   return ledger === s.ledger ? s : { ...s, ledger };
 }
 
@@ -9726,13 +9871,6 @@ var changeThis = (id) => ({
   kind: "view",
   emphasis: "normal"
 });
-var cancelReply = (id) => ({
-  press: { action: "undo", id },
-  label: ROW_COPY.cancel,
-  hotkey: UNDO_KEY,
-  kind: "view",
-  emphasis: "quiet"
-});
 var oneLine2 = (words3) => words3.replace(/\s+/g, " ").trim();
 var isReplySent = (last, now) => last.delivery?.state !== "failed" && pendingDeliveryAt(last, now) === null;
 function repliedChoices(lastActions, now, rows) {
@@ -9757,8 +9895,7 @@ function choiceReply(id, { lastActions, sent }, holds, now) {
   if (isUnconfirmed2)
     return { key: changeThis(id), result: { text: deliveryLabel("unconfirmed", words3), tone: "muted" } };
   const text3 = pending === null ? `\u2713 Sent: ${words3}` : deliveryLabel(pending === "held" ? "sending" : pending, words3);
-  const canCancel = last.delivery?.state === "held" && (last.delivery.waitsForMessage || now < last.delivery.until);
-  if (canCancel) return { key: cancelReply(id), result: { text: text3, tone: "muted" } };
+  if (isCancelOffered(last, now)) return { key: cancelKey(id), result: { text: text3, tone: "muted" } };
   const endsAt = cancelEndsAt(last);
   const isStillHeld = last.delivery?.state === "held";
   const keepsKeySpace = isStillHeld || now < endsAt || isHeldUnderHand(endsAt, now, holds);
@@ -10381,7 +10518,9 @@ function inboxView({
     const placing = row.finding ? placingFor.findings : placingFor.needsYou;
     const state = base.is === "settled" ? withUndoSpace(base, placing) : base;
     const last = lastThere(lastActions[row.id], row);
-    const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
+    const own = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
+    const saved = { ledger, lastActions, views: prViews, turns, now };
+    const feedback = state.is === "open" ? withOrderUnsent(own, row.id, saved) : own;
     const actions2 = actionsOf(
       row,
       prAsk ? prPressesOf(row.id, prAsk) : rowPresses(row.id, last, { turns, now }, { reportedAt: row.item?.reportedAt }),
@@ -10389,7 +10528,7 @@ function inboxView({
       undoOut.includes(row.id),
       canScrollConversation
     );
-    const held = state.is === "open" ? heldWorkOf(ledger.overview, row.id) : [];
+    const held2 = state.is === "open" ? heldWorkOf(ledger.overview, row.id) : [];
     const isSettledByLast = state.is === "settled" && last?.at === state.at;
     const lastWhileOpen = isSettledByLast ? null : feedbackOf(row.id, last, void 0, turns, now, row.item?.reportedAt);
     const openAgeAt = (isSettledByLast ? last?.priorAgeAt : void 0) ?? rowAgeAt(lastWhileOpen, row.at);
@@ -10398,11 +10537,11 @@ function inboxView({
       state,
       openAgeAt: state.is === "settled" ? openAgeAt : null,
       feedback,
-      hasResponse: prAsk ? state.is === "handedOff" : hasResponded(lastActions[row.id], row.item ?? row.finding),
+      hasResponse: prAsk ? state.is === "handedOff" : hasResponded(lastActions[row.id], row.item ?? row.finding, turns),
       actions: actions2,
       optionDescriptions: optionDescriptionsOf(row.item, actions2),
       commandLine: null,
-      noteLine: holdsUpLineOf(held.map((s) => s.name)),
+      noteLine: holdsUpLineOf(held2.map((s) => s.name)),
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
       pointLines: state.is === "settled" ? null : pointLinesOf(row.item, lastActions[row.id], sendingAnswers),
       ...prAsk && state.is !== "settled" ? prAskLines(prAsk, prViews) : {}
@@ -11543,12 +11682,12 @@ var TERMINAL_WAIT_MARK = {
 
 // ../core/view/steps-team.ts
 function withTeam(o, { names, needs }) {
-  const held = new Set(needs.flatMap((n) => n.isHolding && n.childId !== null ? [n.childId] : []));
+  const held2 = new Set(needs.flatMap((n) => n.isHolding && n.childId !== null ? [n.childId] : []));
   return {
     ...o,
     children: o.children.map((c) => {
-      const isStaleBlock = c.delegateState === "blocked" && !held.has(c.id);
-      const delegateState = held.has(c.id) ? "blocked" : isStaleBlock ? "working" : c.delegateState;
+      const isStaleBlock = c.delegateState === "blocked" && !held2.has(c.id);
+      const delegateState = held2.has(c.id) ? "blocked" : isStaleBlock ? "working" : c.delegateState;
       return { ...c, name: names.get(c.id) ?? c.name, delegateState };
     })
   };
@@ -11734,9 +11873,9 @@ function stepsPage(s, now, targets, sync, team = null, holds = NO_HOLDS) {
   }) : [];
   const stepOfAsk = new Map(
     items.flatMap((item) => {
-      const held = [item.startsMilestone, ...heldWorkOf(o, item.id).map((w) => w.id)];
+      const held2 = [item.startsMilestone, ...heldWorkOf(o, item.id).map((w) => w.id)];
       const step = openSteps.find(
-        ({ m }) => held.some((id) => id !== void 0 && (id === m.id || o.serves[id] === m.id))
+        ({ m }) => held2.some((id) => id !== void 0 && (id === m.id || o.serves[id] === m.id))
       );
       return step ? [[item.id, step.m.id]] : [];
     })
@@ -11930,18 +12069,6 @@ function standsText(pr, { sync, isSent }) {
   const isReviewerNext = pr.reviewDecision === "CHANGES_REQUESTED";
   return isReviewerNext ? REVIEWER_TEXT : capitalized(reason);
 }
-function pressedMove(pr, action, presses) {
-  const row = prMarkPresses(pr, presses);
-  const isOut = row.out.includes(action);
-  if (!isOut && prRetryOf(row.sent, pr.ref, null)?.press.action !== action) return void 0;
-  return {
-    press: { action, ref: pr.ref },
-    label: again(row, action, PR_READ_FIRST_LABELS[action]),
-    kind: "handoff",
-    emphasis: "normal",
-    isOut
-  };
-}
 function movesOf3(pr, { sync, isSent, presses }) {
   const onPr = prBlockActions(pr, isSent, null, presses, sync).actions;
   const named3 = (actions, ...names) => actions.filter((a) => a.isRetry !== true && names.includes(a.press.action));
@@ -11961,10 +12088,7 @@ function movesOf3(pr, { sync, isSent, presses }) {
       ...a,
       label: again(row, "pr-address-all", PR_READ_FIRST_LABELS["pr-address-all"])
     }));
-  const merge = named3(onPr, "pr-merge");
-  const isReadOld = shownReadiness(pr, sync, isSent, "the agent") === null;
-  const pressedMerge = isReadOld ? pressedMove(pr, "pr-merge", presses) : void 0;
-  return pressedMerge === void 0 ? merge : [pressedMerge];
+  return named3(onPr, "pr-merge");
 }
 function handOffOn(ref, rowId, action) {
   const threadStart = threadRowId(ref, "");
@@ -12031,6 +12155,12 @@ function pressNote(pr, press, presses) {
   if (f === null || !(isFailure(f) || f.is === "unconfirmed")) return null;
   return { text: feedbackText(f, "desktop"), tone: feedbackTone(f) };
 }
+function heldOn(pr, { lastActions, turns, now }) {
+  const rowId = prMarkId(pr.ref);
+  const held2 = pressesOf(lastActions[rowId]).find((press) => isCancelOffered(press, now));
+  const f = held2 ? pressStatus(rowId, held2, turns, now) : null;
+  return f && { state: { text: feedbackText(f, "desktop"), tone: feedbackTone(f) }, key: cancelKey(rowId) };
+}
 function openingOf(last, now) {
   const result = pressesOf(last).find((press) => press.action === "pr-open")?.result;
   if (result === void 0) return null;
@@ -12056,15 +12186,16 @@ function prLineOf(pr, on) {
   const pressShown = next?.press ?? (stands === null ? { action: "pr-merge", ref: pr.ref } : null);
   const note = pressNote(pr, openPress(pr.ref), presses) ?? (pressShown !== null && isLinePress(pressShown) ? pressNote(pr, pressShown, presses) : null);
   const opening = openingOf(last, now);
+  const held2 = heldOn(pr, presses);
   return {
     line: {
       ref: pr.ref,
       number: prNumberText(pr.ref, pr.number),
       title: pr.title,
-      state: note ?? review?.state ?? (stands === null ? null : { text: stands, tone: "muted" }),
+      state: note ?? held2?.state ?? review?.state ?? (stands === null ? null : { text: stands, tone: "muted" }),
       open: openKey(pr.ref, opening),
       opening,
-      key: keyOf2(next, presses) ?? review?.askAgain ?? null
+      key: held2?.key ?? keyOf2(next, presses) ?? review?.askAgain ?? null
     },
     isReviewSaid: review !== null || waitsForApproval(pr, on.isSent) || stands === REVIEWER_TEXT
   };
@@ -12201,7 +12332,8 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     drawnVersions: drawnVersions(
       versionsOf,
       rowIds,
-      prs.drawn.map((d) => d.pr)
+      prs.drawn.map((d) => d.pr),
+      s.lastActions
     )
   };
   return { undrawable };
@@ -12361,7 +12493,9 @@ function tracked(release) {
 function refusedHeld(s, id, reason) {
   const last = s.lastActions[id];
   if (last?.delivery?.state !== "held") return s;
-  const lastActions = { ...s.lastActions, [id]: { ...last, delivery: { state: "failed", reason } } };
+  const { turnsStarted } = s.presence;
+  const refused = { ...last, turnsStarted, delivery: { state: "failed", reason } };
+  const lastActions = { ...s.lastActions, [id]: refused };
   return withPointsSettled({ ...reopenedOnRefusal(s, id, last.at), lastActions }, [id]);
 }
 function releaseRows(host, ids, isEarly, typedBefore = null) {
@@ -12382,12 +12516,12 @@ async function releaseTracked(host, ids, { isEarly, typedBefore }, track, delive
     const presses = pressesIn(saved.lastActions, ids).flatMap((press) => {
       const rows2 = press.flatMap((id) => {
         const last = saved.lastActions[id];
-        const held = last?.delivery;
-        if (!last || held?.state !== "held" || held.until > now && !isEarly) return [];
+        const held2 = last?.delivery;
+        if (!last || held2?.state !== "held" || held2.until > now && !isEarly) return [];
         if (last.commandId && !applied2.has(last.commandId)) return [];
         const isPressedSince = last.at !== before.lastActions[id]?.at;
         if (isPressedSince) return [];
-        return [{ id, last, held }];
+        return [{ id, last, held: held2 }];
       });
       return rows2.length > 0 ? [rows2] : [];
     });
@@ -12437,7 +12571,7 @@ async function releaseTracked(host, ids, { isEarly, typedBefore }, track, delive
           deliveryId,
           phase: "attempting",
           commandIds,
-          held: rows.map(({ id, held }) => ({ row: id, delivery: held })),
+          held: rows.map(({ id, held: held2 }) => ({ row: id, delivery: held2 })),
           ...attemptRunner(host.commands)
         }
       ]
@@ -12604,44 +12738,6 @@ function forkedFrom(child, parent) {
 function isUnseen(s) {
   const { ledger } = s;
   return s.presence.turnsStarted === 0 && s.presence.ledgerState === "current" && s.pending.length === 0 && isBlankLedger(ledger);
-}
-
-// ../core/remote/remote-actions.ts
-var LEGACY_REMOTE_ACTIONS = [
-  "type",
-  "answer",
-  "done",
-  "address",
-  "undo",
-  "dismiss",
-  "discuss",
-  "explain",
-  "issue",
-  "discard"
-];
-var REMOTE_ACTIONS = [
-  ...LEGACY_REMOTE_ACTIONS,
-  ...REMOTE_PR_ACTIONS,
-  "answer-points",
-  "compare",
-  "step",
-  "remove-goal",
-  "restore-goal",
-  "start-goal",
-  "resume",
-  "open-result"
-];
-var RESUME_LOST_TURN = "resume-lost-turn";
-var REPLY_TO_CHOICE = "reply-to-choice";
-var DISMISS_PR_ASK = "dismiss-pr-ask";
-var RESUMING_REMOTE_ACTIONS = [
-  ...REMOTE_ACTIONS,
-  RESUME_LOST_TURN,
-  REPLY_TO_CHOICE,
-  DISMISS_PR_ASK
-];
-function takesRemoteResume(s, remoteActions = []) {
-  return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
 
 // ../core/remote/press-file-checks.ts
@@ -14281,7 +14377,7 @@ function openPanelIn(run2, target, outside, takesFocus = true) {
   const open3 = () => openPanel(nodeCalls(run2), target, takesFocus);
   if (target.appHome === null) return open3();
   return tryWithLock(join9(target.appHome, "inbox", `open-${target.terminal}`), open3, OPEN_LOCK_WAIT_MS).then(
-    (held) => held.acquired ? held.value : OPENING_ELSEWHERE,
+    (held2) => held2.acquired ? held2.value : OPENING_ELSEWHERE,
     (e) => ({
       isShown: false,
       mayBeShown: false,
@@ -15187,16 +15283,16 @@ async function givePressedBefore(names, host, text3, typed, { typedBefore = 0, r
   const isFromPress = s.sent.some((x) => x.text.trim() === text3.trim());
   if (!typed || isFromPress) return null;
   const applied2 = await appliedIn(host, s);
-  const held = Object.entries(s.lastActions).flatMap(([id, last]) => {
+  const held2 = Object.entries(s.lastActions).flatMap(([id, last]) => {
     const isReady = canGoBeside(s, id, last) && (!last.commandId || applied2.has(last.commandId));
     if (last.delivery?.state !== "held" || !isReady) return [];
     if (!last.delivery.waitsForMessage && !isPressedBefore(typed, last.at)) return [];
     return [{ id, last, held: last.delivery }];
   }).sort((a, b) => a.last.at - b.last.at);
   const noteOf = (messages2) => pressedFirstNote(names, [...earlier, ...messages2].join("\n"));
-  const note = noteOf([orderedMessage(s, held, typedBefore)]);
+  const note = noteOf([orderedMessage(s, held2, typedBefore)]);
   const isTooLong = new TextEncoder().encode(note).byteLength > roomBytes;
-  if (held.length === 0 || isTooLong) return null;
+  if (held2.length === 0 || isTooLong) return null;
   const given = [];
   const beside = {
     ...host,
@@ -15206,7 +15302,7 @@ async function givePressedBefore(names, host, text3, typed, { typedBefore = 0, r
       return { state: "accepted", queuedId: null };
     }
   };
-  const ids = held.map((row) => row.id);
+  const ids = held2.map((row) => row.id);
   await releaseRows(beside, ids, true, typedBefore).done;
   return given[0] ?? null;
 }
@@ -16336,7 +16432,7 @@ async function handleHook(stdin, deps) {
     const typed = preview.find((event) => event.kind === "prompt");
     if (typed) {
       const store = agyStore.sessionStore(dir, root, now, async () => void 0);
-      const held = {
+      const held2 = {
         ...store,
         refreshPrs: async () => void 0,
         prsReadAt,
@@ -16345,9 +16441,9 @@ async function handleHook(stdin, deps) {
         settleWindowMs: SETTLED_MS
       };
       const message2 = typedSinceTurn(await store.read(), typed.text, now());
-      const pressedFirst = await givePressedBefore(host, held, typed.text, message2);
+      const pressedFirst = await givePressedBefore(host, held2, typed.text, message2);
       if (pressedFirst) {
-        await pressedBeforeRead(held, pressedFirst.deliveryId);
+        await pressedBeforeRead(held2, pressedFirst.deliveryId);
         applied2.notes.push(pressedFirst.note);
       }
       const queued = queuedBefore(await store.read(), typed.text, message2);

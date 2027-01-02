@@ -105,6 +105,23 @@ test('a Merge whose PR cannot be read when its hold ends sends nothing, and the 
   expect(delivered.length).toBe(1)
 })
 
+test('a Merge that reads Not confirmed can be pressed again, also on an old read of the PR', async () => {
+  const { host } = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), READY)
+  const offered = drawn(await host.read(), await host.now()).block
+  await press(host, MERGE, false, NO_HOLDS)
+  await pastHold(host)
+  await host.update(s => {
+    const last = s.lastActions[MARK]
+    if (!last) throw new Error('The Merge left no press')
+    const delivery = { state: 'unconfirmed', message: 'Merge', id: 'lost' } as const
+
+    return { ...s, sent: [], lastActions: { ...s.lastActions, [MARK]: { ...last, delivery } } }
+  })
+  const old: PrSync = { is: 'stale', since: null, why: 'old' }
+
+  expect(drawn(await host.read(), await host.now(), old).block).toEqual(offered)
+})
+
 test('the undo key on the PRs tab cancels a held Merge until its hold ends', async () => {
   const { host } = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), READY)
   await press(host, MERGE, false, NO_HOLDS)

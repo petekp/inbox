@@ -573,6 +573,8 @@ function isPrecondition(x) {
       return isText(x.row) && isText(x.version);
     case "pr-head-sha":
       return isText(x.ref) && isText(x.sha);
+    case "held-press":
+      return isText(x.row) && typeof x.at === "number" && Number.isFinite(x.at);
     case "expires-at":
       return typeof x.at === "number" && Number.isFinite(x.at);
     default:
@@ -1187,7 +1189,7 @@ function pressFile(text) {
     return valid ? { ok: true, file } : { ok: false, reason: "invalid remote viewer" };
   }
   if (file.format === 2 && file.kind === "command") {
-    const valid = typeof file.id === "string" && /^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(file.id) && typeof file.session === "string" && /^[\w-]{1,100}$/.test(file.session) && isTime(file.issuedAt) && Number.isSafeInteger(file.issuedAt) && file.issuedAt >= 0 && (file.expiresAt === void 0 || isTime(file.expiresAt) && Number.isSafeInteger(file.expiresAt) && file.expiresAt >= 0) && typeof file.expected === "string" && file.expected.length <= 16e3 && isRemoteCommandPress(file.press);
+    const valid = typeof file.id === "string" && /^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(file.id) && typeof file.session === "string" && /^[\w-]{1,100}$/.test(file.session) && isTime(file.issuedAt) && Number.isSafeInteger(file.issuedAt) && file.issuedAt >= 0 && (file.expiresAt === void 0 || isTime(file.expiresAt) && Number.isSafeInteger(file.expiresAt) && file.expiresAt >= 0) && typeof file.expected === "string" && file.expected.length <= 16e3 && isRemoteCommandPress(file.press) && preconditionsOf(file.when) !== null;
     return valid ? { ok: true, file } : { ok: false, reason: "invalid remote command" };
   }
   if (file.format !== HERDR_FORMAT) return { ok: false, reason: `unknown format ${String(file.format)}` };

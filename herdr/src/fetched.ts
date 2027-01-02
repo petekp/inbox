@@ -16,7 +16,7 @@ import type { PressQueue } from './press-queue'
 import type { PageWork } from './paint-page'
 import type { ResultPictures } from './result-pictures'
 import { screenOf, undrawableReadView } from './screen'
-import { paneFit } from './paint-theme'
+import { paneFit } from './pane-fit'
 import { withReadShown } from './shown-press'
 import type { ViewCache } from './view-cache'
 

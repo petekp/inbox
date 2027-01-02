@@ -106,15 +106,20 @@ export function prPressRefusal(s: Session, press: CheckedPress, readSince: numbe
     : onePrRefusal(s, { ...press, ref: press.ref }, headNamedIn(press.message), readSince)
 }
 
+const NO_ADDRESSES = 'These PRs have no web address, so Inbox cannot check them together.'
+
 /** The same for the merges of the agent's order, which go as one message, so one that must not go holds back all. */
 function orderRefusal(s: Session, press: CheckedPress, readSince: number): string | null {
   const merges = mergesNamedIn(press.message)
   if (merges.length === 0) return 'The PRs could not be checked for new commits.'
+  const areAlike = merges.filter(({ url }) => url === '').length > 1
+  if (areAlike) return NO_ADDRESSES
   const views = Object.values(s.prViews.views)
   const going: string[] = []
   for (const { url, head } of merges) {
     const named = views.filter(view => view.url === url)
-    const pr = named.find(({ ref }) => s.ledger.prOrder?.refs.includes(ref)) ?? named[0]
+    const ranked = named.filter(({ ref }) => s.ledger.prOrder?.refs.includes(ref))
+    const pr = (url === '' ? ranked.find(({ headSha }) => headSha === head) : undefined) ?? ranked[0] ?? named[0]
     if (!pr) return 'A PR in this order is no longer tracked in this session.'
     const refusal = onePrRefusal(s, { ...press, ref: pr.ref, action: 'pr-merge' }, head, readSince)
     if (refusal !== null) return refusal
