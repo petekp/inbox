@@ -2,6 +2,8 @@ import { expect, mock } from 'claude-code/testing'
 import type { Mounted } from 'claude-code/testing'
 import { TAB_HEIGHT, tabLinesOf, type TabsProps } from '../hooks/pane/tabs-client'
 import { test } from '../tests/test-with-timeout'
+import { shortAgo } from '../core/view/rows'
+import { plainInline } from '../core/domain/inline'
 import { w, world } from '../tests/hooks-world'
 import { click, PANE } from '../tests/hooks-helpers'
 import type { ModCase } from './mod-case'
@@ -16,8 +18,15 @@ const ALL_ROWS = 2000
 const ESCAPE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g
 const wordsOf = (s: string) => s.replace(ESCAPE, '').replace(/[^\p{L}\p{N}]/gu, '')
 
-const titleOf = (args: Record<string, unknown>) =>
-  wordsOf(String(args.ask ?? args.title ?? '').split('\n')[0] ?? '').slice(0, TITLE_START)
+/**
+ * The start of a recorded title, with a Markdown link as its label alone, since the row draws the address elsewhere. The
+ * escapes go first, since the `[` of one would read as the start of a link.
+ */
+const titleOf = (args: Record<string, unknown>) => {
+  const [line = ''] = String(args.ask ?? args.title ?? '').split('\n')
+
+  return wordsOf(plainInline(line.replace(ESCAPE, ''))).slice(0, TITLE_START)
+}
 
 const tabOf = (args: Record<string, unknown>) => (args.kind === 'finding' ? 'findings' : 'needsYou')
 
@@ -38,6 +47,28 @@ async function drawnTexts(pane: Pane): Promise<string[]> {
   const nodes = [...(await pane.findAll({ type: 'Text' })), ...(await pane.findAll({ type: 'Button' }))]
   const clients = (await pane.findAll({ type: 'Client' })).flatMap(c => stringsOf(c.props.props))
   return [...nodes.map(n => n.text ?? ''), ...clients]
+}
+
+/** The keys `openTitle` and `unselectedLine` in `hooks/pane/pane-row-lines.tsx` give the button that draws a row's title. */
+const TITLE_BUTTON = /^(collapse|title)-/
+/** The key `settledRow` in `hooks/pane/pane-row-parts.tsx` gives a closed row, whose title is no button. */
+const SETTLED_ROW = /^settled-/
+/** The age the terminal draws at the end of a title's first line. Every row is recorded as the case starts. */
+const AGE = new RegExp(`\\s${shortAgo(0)}\\s*$`)
+
+/**
+ * The words the rows' titles can be in. In the terminal they are each open row's title button and each closed row, with
+ * the status drawn beside the title, but without the age, which stands between a title's first two lines.
+ */
+async function titleTexts(pane: Pane, look: ModCase['look'], texts: string[]): Promise<string[]> {
+  if (look === 'desktop') return [wordsOf(texts.join(''))]
+  const buttons = (await pane.findAll({ type: 'Button' })).filter(b => TITLE_BUTTON.test(b.key ?? ''))
+  const settled = (await pane.findAll({ type: 'Box' })).filter(b => SETTLED_ROW.test(b.key ?? ''))
+
+  return [...buttons, ...settled].map(row => {
+    const [first = '', ...rest] = (row.text ?? '').split('\n')
+    return wordsOf([first.replace(AGE, ''), ...rest].join(''))
+  })
 }
 
 const tabBar = async (pane: Pane) => (await pane.find({ key: 'tabs' }))?.props.props as TabsProps | undefined
@@ -119,10 +150,11 @@ export function fuzzMod(cases: { name: string; c: ModCase; requireRecords?: bool
             rule: 'raw-escape',
             detail: `${tab} draws a control character in ${JSON.stringify(t.slice(0, 80))}`,
           })
+        const titles = await titleTexts(pane, c.look, texts)
         const missing = accepted
           .filter(a => tabOf(a) === tab)
           .map(titleOf)
-          .filter(title => title.length >= 4 && !wordsOf(texts.join('')).includes(title))
+          .filter(title => title.length >= 4 && !titles.some(drawn => drawn.includes(title)))
         for (const title of isDrawn ? missing : [])
           failures.push({
             rule: 'title',

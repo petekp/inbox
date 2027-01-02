@@ -140,9 +140,6 @@ export function indented(
   return shown.map(l => ' '.repeat(indent) + paint(l))
 }
 
-const ITALIC = (s: string) => `\x1b[3m${s}\x1b[23m`
-const STRIKE = (s: string) => `\x1b[9m${s}\x1b[29m`
-
 /**
  * A span of the agent's text in the panel's styles, the rest of the line in `paint`. Bold and code draw at full
  * strength, as the terminal draws them, so they stand out of a dim line. A link's label is underlined and its address
@@ -152,8 +149,8 @@ function spanText(span: DrawnSpan, paint: (s: string) => string, s: Style): stri
   if (span.isLinkAddress) return s.dim(span.text)
   if (span.code) return s.tone('code', span.text)
   let text = span.bold ? s.bold(span.text) : paint(span.text)
-  if (span.italic) text = ITALIC(text)
-  if (span.strike) text = STRIKE(text)
+  if (span.italic) text = s.italic(text)
+  if (span.strike) text = s.strike(text)
 
   return span.link ? s.underline(text) : text
 }

@@ -46,6 +46,8 @@ export function styleOf(theme: OmpTheme): Style {
     dim: text => `${ESC}2m${text}${ESC}22m`,
     inverse: theme.inverse.bind(theme),
     underline: theme.underline.bind(theme),
+    italic: text => `${ESC}3m${text}${ESC}23m`,
+    strike: text => `${ESC}9m${text}${ESC}29m`,
     tone: (name: Tone, text) =>
       name === 'sep' || name === 'accent' || name === 'code'
         ? theme.fg(THEME_COLOR[name], text)
