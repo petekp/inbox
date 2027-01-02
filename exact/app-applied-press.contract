@@ -14,7 +14,7 @@ members App
   derive applied = match first(appliedPresses.slice(-1)) { case some(last) => last, case none => AppliedPress(key="", row="") }
   derive drawnKey = submittedKey != "" ? submittedKey : applied.key
   derive drawnRow = submittedKey != "" ? submittedRow : applied.row
-  derive isDrawnKeyApplied = drawnKey != "" and (hasConfirmedReceipt or drawnKey == settlingKey or drawnKey == applied.key) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
+  derive isDrawnKeyApplied = drawnKey != "" and (hasConfirmedReceipt or isUndoApplied or drawnKey == settlingKey or drawnKey == applied.key) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
   derive isDrawnKeyOut = isSendingRow or isDrawnKeyApplied
   // A row whose press was still out when the next one started draws its button as pressed until the list no longer offers
   // it, or for 3 seconds when it still does.
