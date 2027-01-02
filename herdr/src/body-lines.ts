@@ -7,9 +7,16 @@ import type { Sizes } from './heights'
 
 /**
  * A run of body lines a row added, by `bodyKey`, and when. `later` says the run grew at its end while its box opened,
- * as when Explain follows "Something else" at once: how many lines it had before, and when it grew.
+ * as when Explain follows "Something else" at once: how many lines it had before, and when it grew. `cameAtRowEnd` says
+ * the body ended the row in the draw before, with no status or text field under it.
  */
-export type AddedLines = { keys: string[]; at: number; cameAt: number; later?: { from: number; cameAt: number } }
+export type AddedLines = {
+  keys: string[]
+  at: number
+  cameAt: number
+  cameAtRowEnd: boolean
+  later?: { from: number; cameAt: number }
+}
 
 const comesUntil = (a: AddedLines): number => (a.later?.cameAt ?? a.cameAt) + LINE_COMES_MS
 
@@ -30,8 +37,8 @@ export type DroppedLines = {
 export const droppedBox = (d: DroppedLines, id: string): { box: string; lines: string } =>
   d.wasOpening ? { box: addedId(id), lines: addedLinesId(id) } : { box: droppedId(id), lines: droppedLinesId(id) }
 
-/** An open row's body as a draw leaves it for the next one to compare with. */
-export type DrawnBody = Pick<RowBlock, 'body' | 'buttons'> & { hasField: boolean }
+/** An open row's body as a draw leaves it for the next one to compare with. `endsRow` says nothing was drawn under it. */
+export type DrawnBody = Pick<RowBlock, 'body' | 'buttons'> & { hasField: boolean; endsRow: boolean }
 
 /** How long a status that comes above a row's buttons takes to come: its box opening, then the line fading in. */
 export const LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS
@@ -62,12 +69,13 @@ export function addedAt(keys: string[], added: AddedLines): number {
  */
 function stepAdded(
   was: AddedLines | undefined,
-  last: string[] | undefined,
+  lastBody: DrawnBody | undefined,
   keys: string[],
   now: number,
   isAtOnce: boolean,
 ): AddedLines | null {
   if (isAtOnce) return null
+  const last = lastBody?.body.map(bodyKey)
   const isOpening = was !== undefined && now < comesUntil(was) && addedAt(keys, was) >= 0
   const isLonger = last !== undefined && keys.length > last.length
   if (isOpening && !isLonger) return was
@@ -78,7 +86,12 @@ function stepAdded(
   while (tail < last.length - head && keys[keys.length - 1 - tail] === last[last.length - 1 - tail]) tail++
 
   if (head + tail < last.length) return isOpening ? was : null
-  const run = { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now }
+  const run = {
+    keys: keys.slice(head, keys.length - tail),
+    at: head,
+    cameAt: now,
+    cameAtRowEnd: lastBody?.endsRow === true,
+  }
   if (!isOpening) return run
   const isAtEnd = head === was.at + was.keys.length
 
@@ -125,7 +138,13 @@ function stepDropped(
  * down as the row's box grows. Dropped lines fade out while their box holds, then the box shuts, so the lines under
  * them glide up. Lines that come or go with the text field, which takes the place of a line of buttons, do so at once.
  */
-export function stepBodies(blocks: Block[], last: Bodies, now: number, isAtOnce: boolean) {
+export function stepBodies(
+  blocks: Block[],
+  last: Bodies,
+  now: number,
+  isAtOnce: boolean,
+  isStatusUnder: (r: RowBlock) => boolean,
+) {
   const bodies = new Map<string, DrawnBody>()
   const added = new Map<string, AddedLines>()
   const dropped = new Map<string, DroppedLines>()
@@ -134,11 +153,11 @@ export function stepBodies(blocks: Block[], last: Bodies, now: number, isAtOnce:
     const keys = b.body.map(bodyKey)
     const lastBody = last.bodies.get(b.id)
     const hasField = b.field !== null
-    bodies.set(b.id, { body: b.body, buttons: b.buttons, hasField })
+    bodies.set(b.id, { body: b.body, buttons: b.buttons, hasField, endsRow: !hasField && !isStatusUnder(b) })
     const comesAtOnce = isAtOnce || (lastBody !== undefined && lastBody.hasField !== hasField)
     const d = stepDropped(last.dropped.get(b.id), last.added.get(b.id), lastBody, keys, now, comesAtOnce)
     if (d) return (dropped.set(b.id, d), { ...b, droppedLines: d })
-    const a = stepAdded(last.added.get(b.id), lastBody?.body.map(bodyKey), keys, now, comesAtOnce)
+    const a = stepAdded(last.added.get(b.id), lastBody, keys, now, comesAtOnce)
     if (a) added.set(b.id, a)
     return a ? { ...b, addedLines: a } : b
   })

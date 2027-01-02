@@ -302,7 +302,7 @@ export function holdLinesAbove(
 
     return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld
   })
-  const withAdded = stepBodies(shown, last, now, isAtOnce)
+  const withAdded = stepBodies(shown, last, now, isAtOnce, isStatusUnder)
   const ends = [...next.values()].flatMap(k =>
     isComing(k?.line, now)
       ? [k.line.cameAt + NEXT_FRAME_MS, k.line.cameAt + LINE_COMES_MS].filter(at => at > now)

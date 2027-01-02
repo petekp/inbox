@@ -73,6 +73,30 @@ function fitsBeside(pills: readonly Button[], more: Button, end: Button, p: Pain
 /** Where a line of row `rowId`'s buttons goes: `left` from the row's edge, `above` under the part above, on `width`. */
 type LinePlace = { rowId: string; left: number; above: number; width: number; endGap: number | undefined }
 
+/** The buttons of a line `l` of row `rowId`, and whether "Something else" and the button at its end take a line under the filled ones. */
+function placedOn(l: BodyLine, buttons: readonly Button[], { rowId, left, width }: LinePlace, p: Paint) {
+  const onLine = (l.optionIds ?? []).flatMap(id => buttons.find(b => b.id === id) ?? [])
+  const end = buttons.find(b => b.id === l.endId)
+  const more = onLine.find(b => b.id === moreId(rowId))
+  const pills = onLine.filter(b => b !== more)
+  const isMoreUnder =
+    end !== undefined &&
+    more !== undefined &&
+    pills.length > 0 &&
+    fitsBeside(pills, more, end, p, width - left) === false
+
+  return { onLine, end, more, pills, isMoreUnder }
+}
+
+/** How much more space body line `l` takes under it when it ends the row, with the `endGap` of `place`, than when a line follows it. */
+export function endSpaceOf(l: BodyLine, buttons: readonly Button[], place: LinePlace, p: Paint): number {
+  if (l.optionIds === undefined || place.endGap === undefined) return 0
+  const { onLine, isMoreUnder } = placedOn(l, buttons, place, p)
+  const endsInPill = l.part === 'answerLine' || (!isMoreUnder && onLine.some(b => b.emphasis !== 'quiet'))
+
+  return endsInPill ? place.endGap : place.endGap - CONTROL_GAP
+}
+
 /**
  * A body line that draws buttons of its row: an answer on a line of its own, or a line of buttons, which wraps, with
  * the button of `endId` at the right end of its first line. When "Something else" and that button do not both fit beside
@@ -81,25 +105,25 @@ type LinePlace = { rowId: string; left: number; above: number; width: number; en
 export function controlLineEl(
   l: BodyLine,
   buttons: readonly Button[],
-  { rowId, left, above, width, endGap }: LinePlace,
+  place: LinePlace,
   p: Paint,
   isInert: boolean,
 ): Element {
-  const onLine = (l.optionIds ?? []).flatMap(id => buttons.find(b => b.id === id) ?? [])
+  const { left, above, width, endGap } = place
+  const { onLine, end, more, pills, isMoreUnder } = placedOn(l, buttons, place, p)
   if (l.part === 'answerLine')
     return h_flex()
       .pl(left)
       .pt(above)
       .mb(endGap ?? 0)
       .children(onLine.map(b => answerEl(b, p, isInert)))
-  const end = buttons.find(b => b.id === l.endId)
   const endKey = end && buttonWidthKey(end)
   const endRoom = endKey === undefined ? 0 : (p.heights.widthOf(endKey) ?? 0) + CONTROL_GAP
   const lineOf = (on: Button[], gap: number) => buttonsEl(on, p, left, isInert, gap, undefined, width - endRoom, endGap)
   if (end === undefined || endKey === undefined) return lineOf(onLine, above)
-  const endSpaceOf = (on: Button[]) =>
+  const endTrimOf = (on: Button[]) =>
     endGap === undefined || on.some(b => b.emphasis !== 'quiet') ? 0 : endGap - CONTROL_GAP
-  const endEl = (on: Button[]) => div().flex_none().mb(endSpaceOf(on)).on_size_change(p.sizeReport(endKey, true))
+  const endEl = (on: Button[]) => div().flex_none().mb(endTrimOf(on)).on_size_change(p.sizeReport(endKey, true))
   const withEnd = (on: Button[], gap: number) =>
     h_flex()
       .items_start()
@@ -111,10 +135,7 @@ export function controlLineEl(
           lineEndButtonEls([end], p, isInert, FILL_PAD).map(el => buttonGuardEl(el, end, p, isInert, false)),
         ),
       )
-  const more = onLine.find(b => b.id === moreId(rowId))
-  const pills = onLine.filter(b => b !== more)
-  const isOnTwoLines = more !== undefined && pills.length > 0 && fitsBeside(pills, more, end, p, width - left) === false
-  if (!isOnTwoLines) return withEnd(onLine, above)
+  if (!isMoreUnder || more === undefined) return withEnd(onLine, above)
 
   return v_flex()
     .child(buttonsEl(pills, p, left, isInert, above, undefined, width))

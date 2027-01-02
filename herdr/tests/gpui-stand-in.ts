@@ -16,7 +16,7 @@ import type { Handler, Painted, SpringConfig } from './painted'
 import { StandInScroll } from './scroll-stand-in'
 import { type NestedViewClass, StandInEntity } from './stand-in-entity'
 import { SizeReports } from './size-reports'
-import { SIDES } from './stand-in-sides'
+import { LIMITS, SIDES } from './stand-in-sides'
 import { newBox, styleBox } from './stand-in-box'
 import { boundTo, type KeyBinding } from './stand-in-keys'
 import { askForPage } from './whole-work'
@@ -254,8 +254,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'h' || key === 'w' || key === 'gap' || key === 'top' || key === 'bottom' || key === 'left')
             node.style[key] = size
           if (key === 'opacity') node.style.opacity = size
-          if (key === 'max_w' && typeof first === 'number') node.style.maxW = first
-          if (key === 'min_w' && typeof first === 'number') node.style.minW = first
+          const limit = LIMITS[key]
+          if (limit && typeof first === 'number') node.style[limit] = first
           if (key === 'flex_1') node.style.isGrowing = true
           if (key === 'flex_shrink') node.style.shrink = size
           if (key === 'max_h') node.style.maxH = size

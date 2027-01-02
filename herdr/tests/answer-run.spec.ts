@@ -483,3 +483,18 @@ test('a cursor on a line opens no question, so the hidden ones stay behind their
   expect(isOnLine()).toBe(true)
   expect(shownRows()).toEqual(before)
 }, 60_000)
+
+test('"Something else" and "Show less" move the height of their row one way only', async () => {
+  const { list, goTo } = await onElevenQuestions(640)
+  await goTo('n1')
+  const heights = async () => {
+    list.press('v')
+    return (await list.frames(SETTLED_FRAMES)).map(shown => shown.height)
+  }
+  const opening = await heights()
+  const shutting = await heights()
+  expect(opening).toEqual([...opening].sort((a, b) => a - b))
+  expect(shutting).toEqual([...shutting].sort((a, b) => b - a))
+  expect(shutting.at(-1)).toBe(opening[0])
+  expect(shutting[0]).toBe(opening.at(-1))
+})

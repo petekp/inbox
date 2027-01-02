@@ -4,6 +4,7 @@ import { div } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
 import { isAnswerLine } from './blocks'
 import type { BodyLine, RowBlock, Tone } from './blocks'
+import type { DroppedLines } from './body-lines'
 import { HOLD_MS } from './block-glide'
 import { isStatusUnder } from './held-line'
 import { addedAt, bodyKey, droppedBox } from './body-lines'
@@ -300,12 +301,16 @@ function droppedEls(r: RowBlock, lines: BodyLine[], els: Element[][], p: Paint, 
 const addedFrom = (r: RowBlock, lines: BodyLine[]): number =>
   r.addedLines ? addedAt(lines.map(bodyKey), r.addedLines) : -1
 
-/** Whether the lines open row `r` added are the last of `lines`. */
-export function endsInAdded(r: RowBlock, lines: BodyLine[]): boolean {
+/** Where the lines open row `r` added start in `lines`, when they are the last of them, or -1. */
+export function addedEndFrom(r: RowBlock, lines: BodyLine[]): number {
   const from = addedFrom(r, lines)
 
-  return from >= 0 && from + (r.addedLines?.keys.length ?? 0) === lines.length
+  return from >= 0 && from + (r.addedLines?.keys.length ?? 0) === lines.length ? from : -1
 }
+
+/** As `addedEndFrom`, for the lines the row dropped, `d`. */
+export const droppedEndFrom = (d: DroppedLines, lines: BodyLine[]): number =>
+  d.at + d.lines.length === lines.length ? d.at : -1
 
 /**
  * A row's body lines, `els` drawn for `lines`, a group for each line, with the lines the open row added, as

@@ -16,14 +16,14 @@ import { bodyLineEl } from './paint-body-line'
 import { controlsOpening, fieldEl } from './paint-field'
 import { panelFadeEl } from './paint-panel-fade'
 import { boxOpensAt, fadeEl } from './paint-parts'
-import { addedLinesEls, endsInAdded } from './paint-row-lines'
+import { addedEndFrom, addedLinesEls, droppedEndFrom } from './paint-row-lines'
 import { openFromLineEl } from './paint-source-line'
 import { padOf } from './paint-gaps'
 import { fitEl } from './paint-space'
 import { BOX_RADIUS, CONTROL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { resultTintOf } from './paint-title-tint'
-import { controlLineEl } from './paint-control-lines'
+import { controlLineEl, endSpaceOf } from './paint-control-lines'
 import { ownPressEl } from './paint-guard'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import { contentWidth } from './row-columns'
@@ -64,8 +64,9 @@ const NO_BUTTONS = { above: 0, buttons: [] }
  * A row's body lines, each `partGap` under the part above, from `titleEnd`, the title's last part. The stopped
  * warning's box, from `warn`, goes above the first line of buttons. Returns the lines, the last part they draw and
  * whether they hold the warning's box. Each line is one of the panel's `parts`. `endGap` is the space under a line of
- * buttons that ends the row. Buttons that fade out of a row that stays open, as `isStillOpen` says of `from`, take no press
- * and keep it from the row. A last line of buttons with a status under it goes in the box of `controlsKey`.
+ * buttons that ends the row. The line above a run the row added or dropped at its end keeps that space under it, and the
+ * run's first line sits that much closer, so the row's height ends where the run's box leaves it. Buttons that fade out
+ * of a row that stays open, as `isStillOpen` says of `from`, take no press and keep it from the row. A last line of buttons with a status under it goes in the box of `controlsKey`.
  */
 function bodyEls(
   from: RowBlock,
@@ -83,15 +84,22 @@ function bodyEls(
   const shown = withDropped(from, from.body)
   const dropped = shown === from.body ? null : (from.droppedLines ?? null)
   const width = contentWidth(from, p)
-  const isTrimmedByBox = dropped === null && endsInAdded(from, shown)
-  const endTrim = endGap === undefined ? 0 : endGap - CONTROL_GAP
+  const runAt = dropped ? droppedEndFrom(dropped, shown) : addedEndFrom(from, shown)
+  const isTrimmedByBox = dropped === null && runAt >= 0
+  const endsInButtons = shown.at(-1)?.optionIds !== undefined
+  const endTrim = endGap === undefined || !endsInButtons ? 0 : endGap - CONTROL_GAP
+  const addedGap = from.addedLines?.cameAtRowEnd ? LINE_LEADING_PT : undefined
+  const keptGap = isTrimmedByBox ? addedGap : endGap
+  const place = { rowId: from.id, left: x.text, above: 0, width, endGap: keptGap }
+  const keptEnd = shown[runAt - 1]
+  const spaceOverRun = keptEnd ? endSpaceOf(keptEnd, from.buttons, place, p) : 0
   let end = titleEnd
   let isWarned = false
   const els = shown.map((l, n) => {
     const name = bodyKey(l)
     const isButtons = l.optionIds !== undefined
     const warning = isButtons && !isWarned ? warn(partPt(end, l.part), partPt('status', l.part)) : null
-    const above = warning ? 0 : partPt(end, l.part)
+    const above = warning ? 0 : partPt(end, l.part) - (n === runAt ? spaceOverRun : 0)
     isWarned ||= isButtons
     end = l.part
     if (l.from) return [parts.el(name, [openFromLineEl(l.from, { above, left: x.text, room: width - x.text }, p)])]
@@ -99,15 +107,11 @@ function bodyEls(
     const isDropped = dropped?.lines.includes(l) === true
     const buttons = isDropped ? dropped.buttons : from.buttons
     const isLast = n === shown.length - 1
+    const isOverRun = n === runAt - 1
+    const ownGap = isOverRun ? keptGap : isLast && !isTrimmedByBox ? endGap : undefined
     const isKeptFromRow = isInert ? isStillOpen : isDropped
     const line = (gap: number) => {
-      const el = controlLineEl(
-        l,
-        buttons,
-        { rowId: from.id, left: x.text, above: gap, width, endGap: isLast && !isTrimmedByBox ? endGap : undefined },
-        p,
-        isInert || isDropped,
-      )
+      const el = controlLineEl(l, buttons, { ...place, above: gap, endGap: ownGap }, p, isInert || isDropped)
 
       return isKeptFromRow ? ownPressEl(el, p) : el
     }
