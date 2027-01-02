@@ -149,7 +149,7 @@ The Herdr look is a Herdr app mod that draws the session a host publishes. This 
 The Exact Web and iOS looks (`exact-web` and `exact-ios`) are early alpha clients built under `exact/` that read published Herdr sessions and opted-in Codex companion sessions through the helper in `exact/bridge/server.ts`. Their tables compare them with the Codex tab, and the structure check reads `differences-exact-web*.md` and `differences-exact-ios*.md`.
 
 - [Exact Web (early alpha)](looks/differences-exact-web.md)
-- [Replies in both Exact apps](looks/differences-exact-replies.md)
+- [Replies and Asks in both Exact apps](looks/differences-exact-replies.md)
 - [Exact iOS (early alpha)](looks/differences-exact-ios.md)
 
 ## Adding a host

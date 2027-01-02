@@ -73,8 +73,11 @@ members App
   action keepReplyOpen
     if isWritingToSettledRow
       apartReply = replyId
+  // On the iPhone, a row takes the focus as its field leaves it. Until the new field has the focus, only a field can take it.
+  derive isFieldReplaced = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
   action noteFocus(field: string)
-    focusedField = field
+    if not isFieldReplaced or field.startsWith("reply-")
+      focusedField = field
   // A field that is removed leaves its name here, so the field that takes its place gets the focus.
   derive isFieldGone = not replyVisible and focusedField.startsWith("reply-")
   task replyFieldClosed when isFieldGone
@@ -83,11 +86,11 @@ members App
     if isFieldGone
       focusedField = ""
   derive replyField = replyFieldId(drawnReply.isApart or replyIsGoal, nav.tab)
-  derive isFocusLeftBehind = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
-  task replyFieldMoved when isFocusLeftBehind
+  task replyFieldMoved when isFieldReplaced
     after(1, followReplyField)
   action followReplyField
-    if isFocusLeftBehind
+    if isFieldReplaced
+      focusedField = replyField
       focus(replyField)
       setSelectionRange(replyField, draft.length, draft.length)
   task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField

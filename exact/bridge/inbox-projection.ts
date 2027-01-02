@@ -160,13 +160,13 @@ export async function projectInbox(
     [groups.asks, groups.findings].some(rows => rows.length === 0)
   const others = hasEmptyTab || source.others?.hasOpenRow ? source.others?.list() : null
   const listedProjects = source.others?.isOfSession ? (others?.projects.length ?? 0) : undefined
-  const isCutOff = shownStopOf(state)?.kind === 'cut-off'
+  const hasStop = shownStopOf(state) !== null
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
       tab,
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
-      hasBlocker: tab === 'needsYou' && (source.waiting || isCutOff),
+      hasBlocker: tab === 'needsYou' && (source.waiting || hasStop),
       listedProjects,
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
