@@ -236,7 +236,7 @@ test('a reply on another session’s row closes the coordinator’s own field, k
   const panel = await openedOn(LEAD)
   panel.click(buttonOf(panel, OWN, 'Reply'))
   panel.panel.page.apply([{ type: 'edit-draft', id: 'd11', text: 'Harbor first' }], panel.cx as never)
-  panel.click(buttonOf(panel, OTHER, 'Explain'))
+  panel.click(buttonOf(panel, OTHER, 'Dismiss'))
   await panel.settle()
 
   const { typing, drafts } = panel.panel.page.ui

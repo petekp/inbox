@@ -14,6 +14,7 @@ import { rowsOutsideFolds, stepsFolds } from '../../core/view/steps-rows'
 import { shownTabs } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
+import { reasonsId } from '../src/control-lines'
 import { tabBlocks, tabCells } from '../src/draw'
 import { outsideOf } from '../src/draw-prs'
 import { readSession } from '../../core/remote/herdr-read'
@@ -23,11 +24,11 @@ import { helpVersionOf } from '../src/screen'
 import { freshUi } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK, lookUiOf } from '../src/controller'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, finishedScreen, uiOn } from './fixtures'
-import { plannedLabels } from './planned-labels'
+import { drawnLines, plannedLines } from './planned-labels'
 
 const rowsOf = (blocks: Block[]) => blocks.filter((b): b is RowBlock => b.kind === 'row')
 
-test('a selected row draws its buttons in the shared key plan order', () => {
+test('a selected row has every button of the shared key plan once, in the places the shared row controls give', () => {
   const screen = demoScreen()
   const { view } = screen
   const rows = [...view.needsYou.questions, ...view.needsYou.tasks, ...view.findings.rows].filter(
@@ -41,7 +42,7 @@ test('a selected row draws its buttons in the shared key plan order', () => {
         optionsShown: isAllShown ? [row.id] : [],
       })
       const drawn = rowsOf(tabBlocks(screen, ui)).find(b => b.id === row.id)!
-      expect(drawn.buttons.map(b => b.label)).toEqual(plannedLabels(ui, view, row))
+      expect(drawnLines(drawn)).toEqual(plannedLines(ui, view, row))
     }
 })
 
@@ -151,20 +152,22 @@ test('a selected question draws why it came up under its title, and a collapsed 
   expect(collapsed.body.some(l => l.text === question.contextLine)).toBe(false)
 })
 
-test('a selected question with described answers draws its context over its answers, and joins its answers with a connector', () => {
+test('a selected question draws its context over its recommended answer, and what the agent wrote about its answers only once Explain shows it', () => {
   const screen = demoScreen()
   const question = screen.view.needsYou.questions.find(r => r.id === 'd11')!
-  const selected = rowsOf(tabBlocks(screen, uiOn('needsYou', { selected: question.id }))).find(
-    b => b.id === question.id,
-  )!
-  const texts = selected.body.map(l => l.optionIds?.join() ?? l.text)
-  const pinch = selected.buttons.find(b => b.label.startsWith('Pinch'))!
-  expect(texts[0]).toBe(question.noteLine ?? question.contextLine ?? undefined)
-  expect(pinch.isOption).toBe(true)
-  const note = selected.body[texts.indexOf(pinch.id) + 1]!
-  expect(note.tone).toBe('muted')
-  expect(note.text).toContain('Recommended: a flick fires by accident while walking')
-  expect(selected.connector).toBe('answers')
+  const bodyOf = (optionsShown: string[]) =>
+    rowsOf(tabBlocks(screen, uiOn('needsYou', { selected: question.id, optionsShown }))).find(
+      b => b.id === question.id,
+    )!
+  const folded = bodyOf([])
+  const pinch = folded.buttons.find(b => b.label === 'Pinch')!
+  expect(folded.body[0]?.text).toBe(question.noteLine ?? question.contextLine ?? undefined)
+  expect(folded.body.findLast(l => l.optionIds)?.optionIds).toContain(pinch.id)
+  const reasons = (body: RowBlock['body']) => body.filter(l => l.part === 'reason').map(l => [l.lead, l.text, l.tone])
+  expect(reasons(folded.body)).toEqual([])
+  expect(reasons(bodyOf([question.id]).body)).toEqual([])
+  const [first] = reasons(bodyOf([question.id, reasonsId(question.id)]).body)
+  expect(first).toEqual(['Pinch', expect.stringContaining('a flick fires by accident while walking'), 'muted'])
 })
 
 test('the tabs follow the shared tab plan, with their counts', () => {

@@ -2370,6 +2370,8 @@ var HELP_COPY = {
 var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionLabel(version, isNextBuild)}`;
 var UNDO_KEY = "u";
 var NOT_NOW_KEY = "n";
+var SOMETHING_ELSE_KEY = "v";
+var LATER_KEY = "q";
 var COLLAPSE_KEY = "z";
 var FOLD_ALL_KEY = "w";
 var HERE_KEY = ".";
@@ -2432,6 +2434,8 @@ function helpKeys(look) {
         collapseKey,
         foldAllKey,
         undoKey,
+        { keys: SOMETHING_ELSE_KEY, does: "Show or hide the selected row's other answers and actions" },
+        { keys: LATER_KEY, does: "Put the selected row off for later, and open the next one" },
         { keys: NOT_NOW_KEY, does: "Put away another project's open question on an empty tab" },
         ...PR_TAB_HELP_KEYS,
         { keys: "?", does: "Open or close help" },
@@ -19718,6 +19722,10 @@ function nextToOpen(rows, index) {
   const opening = rows.flatMap((r, i) => opensByItself(r) ? [{ id: r.id, index: i }] : []);
   return opening.find((r) => r.index >= index) ?? opening.findLast((r) => r.index < index) ?? { id: null, index: -1 };
 }
+function nextInRun(rows, index) {
+  const next = rows.slice(index).find(opensByItself) ?? rows.find(opensByItself);
+  return next?.id ?? null;
+}
 
 // ../core/view/ui-controller-selection.ts
 function handedOffIds(ui, view) {
@@ -19725,8 +19733,9 @@ function handedOffIds(ui, view) {
   const isWaitingOnHost = (r) => replying.has(r.id) && !isReplyTaken(ui, view, r);
   return allRows(view).flatMap((r) => r.state.is === "handedOff" && !isWaitingOnHost(r) ? [r.id] : []);
 }
+var omitted = (byId, id) => Object.fromEntries(Object.entries(byId).filter(([key]) => key !== id));
 function savedCollapsedOf(ui, view) {
-  const collapsed = new Set(view.collapsed);
+  const collapsed = new Set([...view.collapsed, ...Object.keys(ui.putOff ?? {})]);
   for (const [id, c] of Object.entries(ui.collapses)) {
     if (c.isCollapsed)
       collapsed.add(id);
@@ -19907,6 +19916,8 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing });
   }
   let next = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } };
+  if (!isCollapsed && ui.putOff !== undefined)
+    next = { ...next, putOff: omitted(ui.putOff, id) };
   if (isCollapsed && next.repliedOn?.id === id)
     next = { ...next, repliedOn: null };
   if (isHandedOff && isRowTab(tab))
@@ -20906,6 +20917,34 @@ function readPoints2(ui, view, now) {
   return next;
 }
 
+// ../core/view/put-off.ts
+var isFoldUnsaved = ({ type }) => type === "dialog" || type === "pr";
+var wordsOf = ({ title, noteLine }) => JSON.stringify([title, noteLine]);
+function withPutOffSettled(ui, view) {
+  const { putOff } = ui;
+  if (putOff === undefined)
+    return ui;
+  const words = new Map(allRows(view).map((r) => [r.id, wordsOf(r)]));
+  const isKept = (id) => putOff[id] === undefined || words.get(id) === putOff[id];
+  if (Object.keys(putOff).every(isKept))
+    return ui;
+  const keptOf = (byId) => Object.fromEntries(Object.entries(byId).filter(([id]) => isKept(id)));
+  return { ...ui, putOff: keptOf(putOff), collapses: keptOf(ui.collapses) };
+}
+function putOffRow(ui, view, id, by, now) {
+  const { tab } = ui;
+  if (!isRowTab(tab))
+    return withCommands(ui);
+  const folded = collapseRow(ui, view, id, true, now);
+  const row = allRows(view).find((r) => r.id === id);
+  const noted = row && isFoldUnsaved(row) ? { ...folded.ui, putOff: { ...ui.putOff, [id]: wordsOf(row) } } : folded.ui;
+  const waits = tabWaits(noted, view, tab);
+  const nextId = nextInRun(waits, waits.findIndex((r) => r.id === id) + 1);
+  const opened = selectRow(noted, view, tab, nextId, by, now);
+  const reveal = nextId === null ? [] : [{ kind: "reveal", tab, id: nextId, closedId: id }];
+  return withCommands(opened, ...folded.commands, ...reveal);
+}
+
 // ../core/view/ui-controller-step.ts
 function stepStartOnPr(view, id, by, ids) {
   const prs = openPrViews(view.prs.drawn);
@@ -20967,6 +21006,7 @@ var PERSON_EVENTS = new Set([
   "collapse",
   "status-fold",
   "show-options",
+  "put-off",
   "fold-all",
   "open-field",
   "edit-draft",
@@ -20985,7 +21025,10 @@ var PERSON_EVENTS = new Set([
   "list-input"
 ]);
 var STARTS_OVER = new Set(["opened", "reset", "demo"]);
-var turned = (list, x) => list.includes(x) ? list.filter((y) => y !== x) : [...list, x];
+function optionsTurned(shown, id, isShown) {
+  const others = shown.filter((x) => x !== id);
+  return isShown ?? others.length === shown.length ? [...others, id] : others;
+}
 function resetUi(ui, now) {
   const fresh = freshUi(ui.config, ui.tab);
   return {
@@ -20998,7 +21041,8 @@ function resetUi(ui, now) {
     drafts: ui.drafts,
     discarded: ui.discarded,
     statusUnfolded: withDecidedReset(ui.statusUnfolded),
-    optionsShown: ui.optionsShown
+    optionsShown: ui.optionsShown,
+    ...ui.putOff && { putOff: ui.putOff }
   };
 }
 function withoutDemo(ui) {
@@ -21026,7 +21070,7 @@ function restoredUi(ui) {
   };
 }
 function read(ui, view, host, now) {
-  const recorded = recordTabs(withEmptiedLineShut(ui, view), view, host, now);
+  const recorded = recordTabs(withEmptiedLineShut(withPutOffSettled(ui, view), view), view, host, now);
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) };
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now), (next) => withCommands(readPoints2(next, view, now)));
@@ -21104,7 +21148,9 @@ function handle(ui, view, e, now) {
     case "status-fold":
       return foldStatus(ui, view, e.id, e.isOpen, now);
     case "show-options":
-      return withCommands({ ...ui, optionsShown: turned(ui.optionsShown, e.id) });
+      return withCommands({ ...ui, optionsShown: optionsTurned(ui.optionsShown, e.id, e.isShown ?? null) });
+    case "put-off":
+      return putOffRow(ui, view, e.id, e.by, now);
     case "fold-all":
       return foldAll2(ui, view, e.isOpening, now);
     case "open-field":
@@ -26433,11 +26479,11 @@ ${host.intro}
 
 When a choice can be inferred from the work or is easy to undo, make it and say what you chose. When you ask the user to decide something, say which option you recommend and why, in one clause ("I'd go with B: it keeps the old API"). If you cannot recommend one, say what would decide it.
 
-Before you hand the user a step, take it yourself when your tools reach it, such as running a command or checking a page. When a step needs the user's OK, such as merging, releasing or messaging someone, ask for it as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
+Take any step your tools reach yourself. When a step needs the user's OK (merging, releasing, messaging someone), ask it as a question first, and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
 
-When you ask the user to do something, such as review a page, sign in or run a command, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you. When you ask to run a job, say what runs, where, and its cost in money or time.
+When you ask the user to do something, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you. When asking to run a job, say what runs, where, and its cost in money or time.
 
-Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its likely answers as options and the one you recommend. Record an act you hold until the user says so the same way.${host.askRules === null ? "" : ` ${host.askRules}`} Ask a question you can offer no answers to in your reply only. Record a step only the user can take as a task, with steps. A check whose outcome you need, such as whether a fix works in the running app, is a task too, with the outcomes as options.
+Ask in your reply as a direct question and record it in that turn with ${host.recordTool}: a decision, an approval, information you need, or a step you hold until they agree (with options and rec).${host.askRules === null ? "" : ` ${host.askRules}`} Ask a question you can offer no answers to in your reply only. Record user-only steps as a task with steps; checks needing an outcome get outcomes as options.
 
 A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Name any other finding in one sentence of 20 words or fewer.
 
@@ -26449,12 +26495,12 @@ ${host.needsPlanRule ? `${planRule(host.milestonesTool)}
 - Progress, status, or an approach you tried and dropped: say it.
 - Something only the user can do or decide, such as an approval, a sign-in or a choice: ask it, and record it as a question or task.
 
-The latest "inbox:" text beside the user's prompt is the current state. It lists every open item and finding with its id, such as (close id: i35), and anything it does not list is closed. Check it before telling the user that something is open or waits on them. The user never sees the ids, so never write one to them: name an item or finding by what it says, as "the deploy task" or "the migration finding".
+The latest "inbox:" text beside the user's prompt is the current state with close ids like (close id: i35); anything unlisted is closed. Check it before saying something is open. Never write an id to the user: name items by what they say ("the deploy task").
 
 Close with ${host.closeTool}:
-- When the user's message answers an open item, close it first, before other work, with their answer, and say in your reply what you took their answer to be.
-- When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it or the user asks you to close it, not when they put it off.
-The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`;
+- When the user answers an open item, close it first with their answer and say what you took it to be.
+- Close done or moot items with a short reason. Close a finding only when fixed or asked to, never when put off.
+Never close a question with an answer of your own.`;
 }
 var planRule = (milestonesTool) => `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${milestonesTool}, one milestone for each phase. A question about the plan, or a message that only names its phases, sets nothing. When you finish something the user can open, such as a page, a file or an app (an app is shown in Finder), give it in that turn with the same tool, also when no goal is set: its full address or path in open, and a screenshot in picture when you have one.`;
 var CLAUDE_CODE2 = {

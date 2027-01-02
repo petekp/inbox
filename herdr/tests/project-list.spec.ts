@@ -58,7 +58,7 @@ test('an empty Asks tab lists only the projects that need the person, and a ques
   panel.click(buttonOf(panel, first, 'Flick'))
   expect(titleOf(panel)).toBe(ownName)
   expect(shown(panel)).toEqual([HERE_EMPTY, first])
-  expect(rowOn(panel, first).settled?.label).toBe('↳ Sending: Flick')
+  expect(rowOn(panel, first).settled?.label).toBe('Sending: Flick')
   await panel.settle()
   sentOnlyTo(WORKER, 'd11')
 
@@ -143,7 +143,7 @@ test('an open row that says what it holds up keeps its text in place as its answ
 
   panel.click(buttonOf(panel, row, 'Flick'))
   const after = spaceAbove()
-  expect(rowOn(panel, row).settled?.label).toBe('↳ Sending: Flick')
+  expect(rowOn(panel, row).settled?.label).toBe('Sending: Flick')
   expect(after).toBe(before)
 })
 
@@ -188,7 +188,7 @@ test('an answered row and its Cancel are still there after a look at the other t
   settled(panel)
   toTab(panel, 'needsYou')
   settled(panel)
-  expect(rowOn(panel, first).settled?.label).toBe('↳ Sending: Flick')
+  expect(rowOn(panel, first).settled?.label).toBe('Sending: Flick')
   panel.press('u')
   await panel.settle()
   expect(pressesSent().length).toBe(sent + 1)
@@ -203,7 +203,7 @@ test('an answered row and its Cancel are still there after a look at another ter
   await goTo(panel, LEAD)
   await goTo(panel, HERE)
   settled(panel)
-  expect(rowOn(panel, first).settled?.label).toBe('↳ Sending: Flick')
+  expect(rowOn(panel, first).settled?.label).toBe('Sending: Flick')
 })
 
 test('a row left open closes as the person goes to another terminal, so the page’s own question takes the keys', async () => {

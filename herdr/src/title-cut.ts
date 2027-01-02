@@ -1,7 +1,7 @@
 import { cutAtWord, wordCuts } from '../../core/domain/text'
 import { LINE_PT } from '../../core/view/layout'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
-import { isOpenRow } from './blocks'
+import { isAnswerLine, isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import type { ChoiceLine } from './choice-block'
 import type { Sizes } from './heights'
@@ -143,10 +143,12 @@ const hasIcon = (r: TitledBlock): boolean => r.kind === 'row' && r.icon !== unde
 
 /**
  * The form a row's title rests in when the row is not open, settled or not, so its words keep their lines as the row
- * settles and as its result goes on. A project's row keeps to one line, cut at its end.
+ * settles and as its result goes on. A project's row keeps to one line, cut at its end, and so does an answered row.
  */
 export const shortTitleOf = (r: TitledBlock, sizes: Sizes): ShortTitle =>
-  hasIcon(r) ? { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT } : cutTitleOf(r, sizes)
+  hasIcon(r) || isAnswerLine(r)
+    ? { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT }
+    : cutTitleOf(r, sizes)
 
 /** What a row's title glide reads of a block in a draw: whether it is open, and its resting height. */
 export type TitleRest = { isOpen: boolean; height: number }

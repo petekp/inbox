@@ -16,6 +16,7 @@ import {
   undoKey,
 } from './ui-controller-reply'
 import { lostCommentsSeed, pointsStep, readPoints } from './ui-controller-points'
+import { putOffRow, withPutOffSettled } from './put-off'
 import { releasedDrafts } from './ui-controller-sent-drafts'
 import { selectRestored } from './ui-controller-restored'
 import {
@@ -85,6 +86,7 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'collapse',
   'status-fold',
   'show-options',
+  'put-off',
   'fold-all',
   'open-field',
   'edit-draft',
@@ -106,7 +108,12 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
 /** The events that start the look over, after a time it may not have drawn. */
 const STARTS_OVER: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type']>(['opened', 'reset', 'demo'])
 
-const turned = <T>(list: readonly T[], x: T): T[] => (list.includes(x) ? list.filter(y => y !== x) : [...list, x])
+/** `shown` with row `id`'s options shown or folded, or turned the other way when `isShown` is null. */
+function optionsTurned(shown: readonly string[], id: string, isShown: boolean | null): string[] {
+  const others = shown.filter(x => x !== id)
+
+  return (isShown ?? others.length === shown.length) ? [...others, id] : others
+}
 
 /** The demo switched on or off: the look starts over as it opens, and keeps drafts, discards and every fold but the choices'. */
 function resetUi(ui: UiState, now: number): UiState {
@@ -123,6 +130,7 @@ function resetUi(ui: UiState, now: number): UiState {
     discarded: ui.discarded,
     statusUnfolded: withDecidedReset(ui.statusUnfolded),
     optionsShown: ui.optionsShown,
+    ...(ui.putOff && { putOff: ui.putOff }),
   }
 }
 
@@ -157,7 +165,7 @@ export function restoredUi(ui: UiState): UiState {
 }
 
 function read(ui: UiState, view: SessionView, host: UiState['host'], now: number): UiStep {
-  const recorded = recordTabs(withEmptiedLineShut(ui, view), view, host, now)
+  const recorded = recordTabs(withEmptiedLineShut(withPutOffSettled(ui, view), view), view, host, now)
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now)
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) }
 
@@ -268,7 +276,9 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'status-fold':
       return foldStatus(ui, view, e.id, e.isOpen, now)
     case 'show-options':
-      return withCommands({ ...ui, optionsShown: turned(ui.optionsShown, e.id) })
+      return withCommands({ ...ui, optionsShown: optionsTurned(ui.optionsShown, e.id, e.isShown ?? null) })
+    case 'put-off':
+      return putOffRow(ui, view, e.id, e.by, now)
     case 'fold-all':
       return foldAll(ui, view, e.isOpening, now)
     case 'open-field':

@@ -234,7 +234,7 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     issue: 925,
     isOpen: false,
     case: herdr(demo, [
-      { is: 'click', on: 'button', n: 7, label: 'Pinch (recommended)' },
+      { is: 'click', on: 'button', n: 7, label: 'Pinch' },
       { is: 'wait', ms: 4287 },
     ]),
   },
@@ -273,7 +273,7 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     isOpen: false,
     case: {
       ...herdr(demo, [
-        { is: 'click', on: 'button', n: 7, label: 'Pinch (recommended)' },
+        { is: 'click', on: 'button', n: 7, label: 'Pinch' },
         { is: 'wait', ms: 5387 },
         { is: 'click', on: 'button', n: 7, label: 'Reply' },
         { is: 'key', key: 'a' },
@@ -329,10 +329,11 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
             '✓ Done · Undo … ↵ ❯',
             '設定画面の名前を変更しますか',
           ],
+          rec: 'Fix the flaky test',
           context: '',
         },
       },
-      { is: 'click', on: 'button', n: 4, label: 'All 6 options' },
+      { is: 'click', on: 'button', n: 4, label: 'Something else' },
     ]),
   },
   {

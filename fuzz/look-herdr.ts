@@ -10,7 +10,9 @@ import type { SessionView } from '../core/view/session-view'
 import { notesOf } from '../core/view/ui-controller'
 import { holdsOf } from '../core/view/ui-controller-reply'
 import type { LookUi } from '../herdr/src/draw'
+import { CONTROLS_COPY } from '../core/view/row-controls'
 import { type Case, type Ev, missedClick } from './case'
+import { blockOfNode, isVisible, pickOf } from './herdr-nodes'
 import { fuzzHost } from './host'
 import { isAgentEv, runAgent } from './agent'
 
@@ -121,6 +123,9 @@ type Timer = { at: number; every: number | null; fn: (cx: unknown) => void; isCa
  * it always is live. Input targets that frame's tree.
  */
 const INPUT_GAP_MS = 1
+
+/** How long a person looks at what "Something else" opened before they press one of its buttons. */
+const UNFOLDED_MS = 400
 
 /** How often the pointer moves while the person uses the list. */
 const BROWSE_STEP_MS = 300
@@ -317,6 +322,19 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     drawDue()
   }
 
+  /** Opens the selected row's "Something else" first when it folds the button `e` names, as a person has to. */
+  const unfoldFor = async (e: Ev, i: number) => {
+    if (e.is !== 'click' || e.on !== 'button' || e.label === undefined || buttonFor(e).button) return
+    const { label } = e
+    const row = p.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
+    if (row?.kind !== 'row' || !row.buttons.some(b => b.isFolded && b.label.includes(label))) return
+    inputStarts.push({ after: i, at: clock - START })
+    await apply({ is: 'click', on: 'button', n: 0, label: CONTROLS_COPY.more }, { block: null })
+    drawSoon(true)
+    await wait(UNFOLDED_MS)
+    await waitForShown()
+  }
+
   /** Waits until the button `e` presses takes presses, as a press on a locked one would try nothing. */
   const waitForUnlocked = async (e: Ev) => {
     const { lock } = p.panel.drawn
@@ -337,6 +355,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     for (const [i, e] of c.events.entries()) {
       if (isPersonEv(e)) {
         await waitForShown()
+        await unfoldFor(e, i)
         await waitForUnlocked(e)
       }
       after = i
@@ -471,26 +490,4 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   }
 }
 
-/**
- * Whether a person can see a node: no box around it is set to no opacity. A box set to no height is not hidden, since a
- * box that fits its content holds no height until Herdr measures it a draw later.
- */
-function isVisible(n: Painted): boolean {
-  for (let up: Painted | null = n; up; up = up.parent) if (up.style.opacity === 0) return false
-  return true
-}
-
-/** The block a drawn node belongs to: the id of the nearest box around it, as the frame stand-in names a text's block. */
-function blockOfNode(n: Painted): string | null {
-  for (let up: Painted | null = n; up; up = up.parent) if (up.id?.startsWith('box ')) return up.id.slice(4)
-  return null
-}
-
 const isPersonEv = (e: Ev): boolean => e.is === 'key' || e.is === 'click' || e.is === 'type'
-
-function pickOf(targets: Painted[], e: { n: number; label?: string }): Painted | undefined {
-  const { label } = e
-  if (label !== undefined) return targets.find(t => t.id?.includes(label) || t.label?.includes(label))
-
-  return targets[e.n % Math.max(1, targets.length)]
-}

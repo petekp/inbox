@@ -23,7 +23,7 @@ const said = new WeakMap<ScopedAskRow['ask'], string>()
  * What an ask says, without its buttons, what a press checks or brings, the time its age counts from, what it holds
  * up, and whether its agent has stopped. The buttons of a pull request's row count, since they name what it needs.
  */
-export function saidBy({ ask }: ScopedAskRow): string {
+export function saidBy({ ask }: Pick<ScopedAskRow, 'ask'>): string {
   const known = said.get(ask)
   if (known !== undefined) return known
   const {

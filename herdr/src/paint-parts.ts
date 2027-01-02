@@ -6,7 +6,6 @@ import { TASK_MARK } from '../../core/view/help'
 import { BUTTON_LABEL, waitingOver } from '../../core/view/tones'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
-import { actionLabel } from '../../core/view/rows'
 import type { Button, Mark } from './blocks'
 import {
   BUTTON_H,
@@ -52,8 +51,7 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * fades. A button that takes no clicks shows no hover or pressed change. Nor does one that is locked, whose clicks are
  * dropped here, so they never reach the row around it. A button that `canWrap` narrows to its line
  * and wraps its label onto more lines, growing a line's height for each. A timed button keeps one line, since its time
- * left fills it. A button on a tinted fill, such as a banner's, names that fill as `under`. A recommended answer on a
- * line `room` wide draws its label as `shownLabel` says.
+ * left fills it. A quiet button that opens something reads as a link, underlined. A button on a tinted fill, such as a banner's, names that fill as `under`.
  */
 export function buttonEl(
   planned: Button,
@@ -61,13 +59,11 @@ export function buttonEl(
   isInert = false,
   canWrap = false,
   under?: Theme[keyof Theme],
-  room?: number,
 ): Element {
   const { t } = p
   const drawnAt = p.drawnAt()
   const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= drawnAt
   const b: Button = isTimeOver ? { ...planned, isSpent: true } : planned
-  const label = shownLabel(b, p, room)
   const isPill = b.emphasis !== 'quiet'
   const runsOutAt = b.runsOutAt
   const left = b.isSpent ? undefined : p.timeLeft.get(b.id)
@@ -96,7 +92,15 @@ export function buttonEl(
     .when(left !== undefined, e =>
       left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t, p.heights.widthOf(timedWidthKey(b.id)))) : e,
     )
-    .child(isWrapping ? div().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }))
+    .child(
+      isWrapping
+        ? div()
+            .min_w(0)
+            .whitespace_normal()
+            .when(!isPill && b.isOpening === true, e => e.underline())
+            .child(b.label)
+        : labelEl(b),
+    )
     .when(b.isOpening === true, e => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)))
   const shaped = !isPill
     ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS)
@@ -158,53 +162,6 @@ export const lineEndButtonEls = (buttons: Button[], p: Paint, isInert: boolean, 
   })
 
 /**
- * The key a recommended answer's whole label, drawn hidden on one line, reports its width under. It names the label,
- * so an answer whose label or recommendation changes reads no width measured for another label.
- */
-export const markedKey = (b: Pick<Button, 'id' | 'label'>) => `marked ${b.id} ${b.label}`
-
-/**
- * Each recommended answer's whole label on one line, in its button's padding and border, drawn at no opacity and no
- * height over a `relative` box, as the look's other measuring copies are. Its width says whether the label fits its
- * line, as `shownLabel` reads it.
- */
-export const markedLabelEls = (buttons: Button[], p: Paint): Element[] =>
-  buttons.flatMap(b =>
-    b.unmarkedLabel === undefined
-      ? []
-      : [
-          h_flex()
-            .id(markedKey(b))
-            .absolute()
-            .top(0)
-            .left(0)
-            .opacity(0)
-            .h(0)
-            .whitespace_nowrap()
-            .font_weight(BUTTON_LABEL.weight)
-            .px(BUTTON_PAD_X)
-            .border_1()
-            .child(b.label)
-            .on_size_change(p.sizeReport(markedKey(b), true)),
-        ],
-  )
-
-/**
- * The label a button draws on a line `room` wide. A recommended answer draws its whole label where that fits on one
- * line, else its label without "(recommended)", as `actionLabel` decides. It draws without until the whole label has
- * measured, so a narrow line never wraps it first.
- */
-function shownLabel(b: Button, p: Paint, room: number | undefined): string {
-  if (b.unmarkedLabel === undefined || room === undefined) return b.label
-  const width = p.heights.widthOf(markedKey(b))
-
-  return actionLabel(
-    { label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut },
-    () => width !== undefined && width <= room,
-  )
-}
-
-/**
  * The label, over hidden copies of the button's other labels, which hold the width of the widest. One with a `labelEnd`
  * is cut before it on a line too narrow for both, and is set flush right, so the end follows its last letter.
  */
@@ -223,7 +180,7 @@ function labelEl(b: Button): Element | string {
 }
 
 /** A button's label while its press is out, over `under` and, in a timed button, over the fill of its time left. */
-function waitingOf(t: Theme, under: Theme[keyof Theme], isTimed: boolean): Theme[keyof Theme] {
+export function waitingOf(t: Theme, under: Theme[keyof Theme], isTimed: boolean): Theme[keyof Theme] {
   const box = flatten(under, t.background)
   const page = isTimed ? flatten(timeLeftFillOf(t), box) : box
 
@@ -234,8 +191,7 @@ function waitingOf(t: Theme, under: Theme[keyof Theme], isTimed: boolean): Theme
  * The buttons wrap by line, and a button wider than its line wraps its label. The quiet buttons that come last stay on
  * the last pill's line as far as they fit (`besidePillCount`). The rest share one group, and in it the follow-ups share
  * another, which wraps to the next line whole. `isInert` may name the buttons that take no press, and `shown` wraps a
- * button as its line draws it. `width` is the width of the box the line fills, which says whether a recommended
- * answer's whole label fits on one line. `endGap` is the space under the buttons when they end a row: under a pill all
+ * button as its line draws it. `width` is the width of the box the line fills. `endGap` is the space under the buttons when they end a row: under a pill all
  * of it, and under a last line of quiet buttons less, since their boxes hold space under their labels. It changes no
  * button's place. A button that takes presses keeps them from an open row around it, and so does the space between two
  * lines (`paint-guard.ts`).
@@ -255,7 +211,6 @@ export const buttonsEl = (
   const others = buttons.filter(b => !b.isFollowUp)
   const lastPill = others.findLastIndex(b => b.emphasis !== 'quiet')
   const upToLastPill = others.slice(0, lastPill + 1)
-  const recommended = others.filter(b => b.unmarkedLabel !== undefined)
   const room = width === undefined ? undefined : Math.max(0, width - indent)
 
   const quietCount = others.length - upToLastPill.length
@@ -269,7 +224,7 @@ export const buttonsEl = (
   const quietAtEnd = others.slice(firstLines.length)
 
   const otherEl = (b: Button) => {
-    const el = buttonEl(b, p, inertOf(b), true, undefined, room).when(areWidthsRead, e =>
+    const el = buttonEl(b, p, inertOf(b), true).when(room !== undefined && !isAnyTimed, e =>
       e.on_size_change(p.sizeReport(buttonWidthKey(b), true)),
     )
 
@@ -293,7 +248,6 @@ export const buttonsEl = (
     .pt(above)
     .pl(indent)
     .mb((endGap ?? 0) - CONTROL_GAP)
-    .when(recommended.length > 0, e => e.relative().children(markedLabelEls(recommended, p)))
     .children(firstLines.map(firstLinesEl))
     .when(quietAtEnd.length + followUps.length > 0, e =>
       e.child(

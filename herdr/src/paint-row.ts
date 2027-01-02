@@ -6,7 +6,7 @@ import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
 import { ENTER_FADE_MS } from '../../core/view/row-motion'
-import { isOpenRow } from './blocks'
+import { isAnswerLine, isOpenRow } from './blocks'
 import type { RowBlock } from './blocks'
 import { INSET, hoverFillOf, pressedFillOf, pressedOverOf, selectedFillOf } from './paint-theme'
 import type { Paint } from './paint-theme'
@@ -37,7 +37,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const isPressable = r.isSelectable && !isInert
   const swap = m?.swap ?? null
   const shown = swap?.from ?? r
-  const x = rowColumns(r, p)
+  const x = rowColumns(r)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
   const widestAge = shown.age === null ? undefined : p.heights.widthOf(widestAgeKey(r.id))
   const ageFit = ageFitOf(r, shown, widestAge, p)
@@ -47,11 +47,18 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, widestAge ?? 0)
   const fill = ROW_FILL
   const isMeasuring = ageFit === 'measuring'
+  const isOtherTitle = isAnswerLine(shown) !== isAnswerLine(r)
+  const title = titleTextEl(isOtherTitle ? shown : r, p, titleColorOf(r, p))
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
     .when(!r.isAtEdge, e => e.child(r.icon ? iconEl(r, r.icon, t) : shownMark))
-    .child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
+    .child(
+      titleBoxEl(
+        r,
+        unseenWhile(isMeasuring, swap?.isTitleSwapped ? swapFadeEl({ ...swap, ...swap.title }, title) : title),
+      ),
+    )
     .when(ageFit !== null, e => e.child(widestWordEl(r, p)))
     .when(shown.age !== null, e => e.child(widestAgeEl(r, p)))
     .children(beside.map(a => unseenWhile(isMeasuring, a)))
@@ -146,10 +153,11 @@ function ageFitOf(
   p: Paint,
 ): 'beside' | 'under' | 'measuring' | null {
   if (shown.age === null) return null
+  if (isAnswerLine(r)) return 'beside'
   const word = p.heights.widthOf(widestWordKey(r.id))
   const isOneLine = !isOpenRow(r) && shortTitleOf(r, p.heights).isOneLine
   if (word === undefined || widestAge === undefined) return isOneLine ? null : 'measuring'
-  const titleRoom = contentWidth(r, p) - rowColumns(r, p).text
+  const titleRoom = contentWidth(r, p) - rowColumns(r).text
 
   return word > titleRoom - INSET - widestAge + 0.5 ? 'under' : 'beside'
 }

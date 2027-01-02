@@ -7,7 +7,8 @@ import { SESSION_CARD_COPY, type CardRow } from '../../core/view/scoped-cards'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { FOLD_QUIET_MS, SETTLED_MS, type ListInput } from '../../core/view/timing'
-import { button, isKeyStop, isOpenRow, type Block, type BodyLine, type Button, type RowBlock } from './blocks'
+import { button, isKeyStop, isOpenRow, type Block, type BodyLine, type RowBlock } from './blocks'
+import { withLineEnd } from './control-lines'
 import { addReplyTarget } from './draw-ask-groups'
 import { blockedAgentBlock } from './draw-blocked-agent'
 import { idsIn } from './draw-coordinator'
@@ -108,14 +109,14 @@ function putAwayTarget(id: string, row: CardRow, is: PutAwayPress['is'], closedA
   return { id, sessionKey, label: '', preconditions: [], putAway, ...(closedAt && { closedAt }) }
 }
 
-/** An open row's Not now, after its own buttons. A row with an open field has none. */
-function notNowButtons(row: CardRow, open: RowBlock, { canSave }: PutAwayDraw, actions: PageRows['actions']): Button[] {
-  const isOpen = open.isSelected && open.isCollapsed !== true && open.field === null
-  if (!isOpen || !canSave || !canPutAway(row)) return []
+/** `r` with Not now in the place of Later while it is open, since either one leaves it for another time. One with an open field has neither. */
+function withNotNow(row: CardRow, r: RowBlock, { canSave }: PutAwayDraw, actions: PageRows['actions']): RowBlock {
+  if (!isOpenRow(r) || !canSave || !canPutAway(row)) return r
+  if (r.field !== null) return withLineEnd(r, null)
   const id = `${row.id} not-now`
   actions.set(id, putAwayTarget(id, row, 'not-now'))
 
-  return [button(id, PUT_AWAY_COPY.notNow, 'quiet', { is: 'nothing' }, NOT_NOW_KEY)]
+  return withLineEnd(r, button(id, PUT_AWAY_COPY.notNow, 'quiet', { is: 'nothing' }, NOT_NOW_KEY))
 }
 
 /** The row in the place it had, just after Not now, with its Undo. */
@@ -145,9 +146,8 @@ function rowOf(project: ListedProject, pageKey: SessionKey, putAway: PutAwayDraw
   const { row } = project
   const settling = putAway.settling.find(s => s.row.id === row.id && s.row.asked === askedBy(row))
   if (settling) return putAwayBlock(project, settling, o)
-  const block = waitingBlock(project, pageKey, o)
 
-  return { ...block, buttons: [...block.buttons, ...notNowButtons(row, block, putAway, o.actions)] }
+  return withNotNow(row, waitingBlock(project, pageKey, o), putAway, o.actions)
 }
 
 /** A project the person can't press: one whose session can't be read, or one where nothing waits any more. */

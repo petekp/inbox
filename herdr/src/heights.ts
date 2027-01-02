@@ -210,7 +210,8 @@ export const statusLineId = (id: string, n: number): string => `status above ${i
 export const aboveId = (id: string): string => `above ${id}`
 export const aboveLineId = (id: string): string => `above line ${id}`
 
-/** The keys the options an open row adds are measured under: their box as it opens, and the options in it. */
+/** The keys the lines an open row adds are measured under: their box as it opens, the lines in it, and those that join them. */
+export const laterLinesId = (id: string): string => `later ${id}`
 export const addedId = (id: string): string => `added ${id}`
 export const addedLinesId = (id: string): string => `added lines ${id}`
 export const droppedId = (id: string): string => `dropped ${id}`

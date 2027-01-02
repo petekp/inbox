@@ -5,9 +5,8 @@ import type { RowView } from '../core/view/rows'
 import type { SessionView } from '../core/view/session-view'
 import { allOf } from '../herdr/tests/gpui-stand-in'
 import { SHOWN_OPACITY } from '../herdr/tests/frame-grid'
-import { plannedLabels } from '../herdr/tests/planned-labels'
+import { drawnLines, plannedLines } from '../herdr/tests/planned-labels'
 import { type Step, framesOf } from '../herdr/tests/frames'
-import type { RowBlock } from '../herdr/src/blocks'
 import type { Failure } from './failure'
 import { START } from './look-herdr'
 import type { HerdrDraw, HerdrRun } from './look-herdr'
@@ -51,13 +50,13 @@ function restingFailures(d: HerdrDraw, input: string): Failure[] {
     const row = views.get(b.id)
     const isTyping = d.ui.typing === b.id
     if (row?.state.is !== 'open' || isTyping) continue
-    const drawn = (b as RowBlock).buttons.map(x => x.label)
-    const planned = plannedLabels(d.ui, view, row)
-    if (drawn.join('|') !== planned.join('|'))
+    const drawn = drawnLines(b)
+    const planned = plannedLines(d.ui, view, row)
+    if (drawn.join('\n') !== planned.join('\n'))
       out.push({
         ...at,
         rule: 'plan-order',
-        detail: `row ${b.id} draws [${drawn.join(', ')}], its plan is [${planned.join(', ')}]`,
+        detail: `row ${b.id} draws [${drawn.join(' / ')}], its plan is [${planned.join(' / ')}]`,
       })
   }
   const waits = listWaits(view)

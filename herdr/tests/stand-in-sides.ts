@@ -14,3 +14,5 @@ export const SIDES: Record<string, Side[]> = {
   mr: ['mr'],
   mx: ['ml', 'mr'],
 }
+
+export const LIMITS: Record<string, 'maxW' | 'minH' | 'minW'> = { max_w: 'maxW', min_h: 'minH', min_w: 'minW' }

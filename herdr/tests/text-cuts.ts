@@ -57,9 +57,12 @@ export const shownTexts = (placed: Map<Painted, Box>) =>
 
 export function cutTexts(placed: Map<Painted, Box>, slides: Slides): { node: Painted; share: number }[] {
   return clippedTexts(placed, slides).flatMap(({ node: n, b, top, bottom }) => {
-    const line = b.height / linesOf(n)
-    const isCut =
-      bottom > top && (isThroughLetters(top - b.top, line) || isThroughLetters(b.top + b.height - bottom, line))
+    const line = n.style.h === undefined ? b.height / linesOf(n) : LINE_HEIGHT
+    const space = (b.height - line * linesOf(n)) / 2
+    const hiddenAbove = top - b.top - space
+    const hiddenBelow = b.top + b.height - space - bottom
+    const isAnyShown = Math.min(hiddenAbove, hiddenBelow) < line && bottom > top
+    const isCut = isAnyShown && (isThroughLetters(hiddenAbove, line) || isThroughLetters(hiddenBelow, line))
 
     return isCut ? [{ node: n, share: (bottom - top) / b.height }] : []
   })

@@ -1,48 +1,29 @@
 import './gpui-stand-in'
 import { expect, setDefaultTimeout, test } from 'bun:test'
-import { rowKeyPlan } from '../../core/view/action-plan'
-import { openRowColumns } from '../../core/view/layout'
-import { isSteppedIn, partPairs, partPt, rowParts } from '../../core/view/row-parts'
-import type { AnswersForm, RowPart } from '../../core/view/row-parts'
+import { partPairs, partPt, rowParts } from '../../core/view/row-parts'
+import type { RowPart } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import { baseIdOf, caseName, caseRow, commandCases, rowCases } from '../../tests/row-part-cases'
 import type { RowCase } from '../../tests/row-part-cases'
-import { allOf } from './gpui-stand-in'
+import type { RowBlock } from '../src/blocks'
+import { reasonsId } from '../src/control-lines'
 import type { Painted } from './gpui-stand-in'
 import { demoScreen, uiOn } from './fixtures'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
 const { edgesOf } = await import('./box-edges')
-const { BUTTON_LABEL_X, EDGE, LINE_HEIGHT, MARK_W } = await import('../src/paint-theme')
+const { EDGE, LINE_HEIGHT, MARK_W } = await import('../src/paint-theme')
 
 setDefaultTimeout(60_000)
 
-const ANSWER_W = 60
 const WIDE_ROOM = 1000
 const NARROW_ROOM = 100
-
-function answersOf(row: RowView, isWide: boolean): AnswersForm | null {
-  const { options, answerRow, connector } = rowKeyPlan(row, false)
-  if (connector === null) return null
-  if (connector === 'results') return { is: 'side by side', hasReason: false }
-  if (answerRow && isWide) return { is: 'side by side', hasReason: answerRow.recLine !== null }
-
-  return { is: 'stacked', hasNotes: options.map(o => o.note !== null) }
-}
 
 const isIn = (n: Painted, box: Painted): boolean => {
   for (let up: Painted | null = n; up; up = up.parent) if (up === box) return true
   return false
-}
-
-function topOf(buttonId: string, placed: ReturnType<typeof layoutAtRest>['placed']): number {
-  const node = [...placed.keys()].find(n => n.id === `button ${buttonId}`)
-  const box = node && placed.get(node)
-  if (!box) throw new Error(`the button ${buttonId} is not drawn`)
-
-  return box.top
 }
 
 const rootOf = (n: Painted): Painted => (n.parent ? rootOf(n.parent) : n)
@@ -77,100 +58,81 @@ function rowOf(c: RowCase): RowView {
   return caseRow(c, base, screen.now)
 }
 
-function drawnParts(c: RowCase): { gaps: number[]; lefts: number[] } {
+const shownCases = () =>
+  [...rowCases(), ...commandCases()].flatMap(c => [false, true].map(isAllShown => ({ c, isAllShown })))
+
+type ShownCase = ReturnType<typeof shownCases>[number]
+
+const nameOf = ({ c, isAllShown }: ShownCase) => `${caseName(c)}${isAllShown ? ', everything shown' : ''}`
+
+function partsOf(c: RowCase, block: RowBlock): RowPart[] {
+  const text = rowParts(rowOf(c), {
+    answers: null,
+    hasTitleStatus: c.feedback === 'above',
+    hasStatus: false,
+    hasButtons: false,
+    isTyping: false,
+    hasResult: false,
+    hasCopy: false,
+  })
+  const controls = block.body.flatMap(l => (l.optionIds || l.part === 'reason' ? [l.part] : []))
+
+  return [
+    ...text,
+    ...controls,
+    ...(c.typing ? (['field'] as const) : []),
+    ...(c.feedback === 'under' ? (['result'] as const) : []),
+  ]
+}
+
+function drawnRow({ c, isAllShown }: ShownCase): { gaps: number[]; lefts: number[]; parts: RowPart[] } {
   const row = rowOf(c)
   const list = { question: 'questions', task: 'tasks', finding: null }[c.kind]
   const view = list
     ? { ...screen.view, needsYou: { ...screen.view.needsYou, questions: [], tasks: [], [list]: [row] } }
     : { ...screen.view, findings: { ...screen.view.findings, rows: [row] } }
   const tab = c.kind === 'finding' ? 'findings' : 'needsYou'
-  const ui = uiOn(tab, { selected: row.id, typing: c.typing ? row.id : null })
-  const widths = Object.fromEntries(rowKeyPlan(row, false).options.map((_, n) => [`answer ${row.id} ${n}`, ANSWER_W]))
-  const { placed } = layoutAtRest(tabBlocks({ ...screen, view }, ui), widths, c.isWide ? WIDE_ROOM : NARROW_ROOM)
+  const optionsShown = isAllShown ? [row.id, reasonsId(row.id)] : []
+  const blocks = tabBlocks(
+    { ...screen, view },
+    uiOn(tab, { selected: row.id, typing: c.typing ? row.id : null, optionsShown }),
+  )
+  const block = blocks.find(b => b.id === row.id)
+  if (block?.kind !== 'row') throw new Error(`${row.id} is not drawn`)
+  const { placed } = layoutAtRest(blocks, {}, c.isWide ? WIDE_ROOM : NARROW_ROOM)
   const nodes = [...placed.keys()]
   const flow = (n: Painted) => n.kids.filter(k => !k.style.isAbsolute)
   const panel = nodes.find(n => n.id === `panel ${row.id}`)
   const rest = nodes.find(n => panel !== undefined && n.kids.includes(panel))
-  const parts = [
+  const drawn = [
     nodes.find(n => n.id === `title ${row.id}`)!,
     ...(rest ? flow(rest).flatMap(n => (n === panel ? flow(n).flatMap(part => flow(part)) : [n])) : []),
   ]
   const top = (n: Painted) => placed.get(n)!.top + (n.style.pt ?? 0)
-  const bottom = (n: Painted) => placed.get(n)!.top + placed.get(n)!.height - (n.style.pb ?? 0)
+  const bottom = (n: Painted) =>
+    placed.get(n)!.top + placed.get(n)!.height - (n.style.pb ?? 0) + Math.min(0, n.style.mb ?? 0)
 
-  const below = parts.slice(1)
+  const below = drawn.slice(1)
   const gaps = below.flatMap((n, i) => {
-    const above = parts[i]
+    const above = drawn[i]
     return above ? [top(n) - bottom(above)] : []
   })
 
-  return { gaps, lefts: leftsOf(below) }
+  return { gaps, lefts: leftsOf(below), parts: partsOf(c, block) }
 }
 
-function plannedParts(c: RowCase): RowPart[] {
-  const row = rowOf(c)
+test('each part of an open question, task and finding sits partGap under the part above, wide and narrow, folded and with everything shown', () => {
+  const cases = shownCases().map(c => ({ name: nameOf(c), ...drawnRow(c) }))
 
-  return rowParts(row, {
-    answers: answersOf(row, c.isWide),
-    hasTitleStatus: c.feedback === 'above',
-    hasStatus: false,
-    hasButtons: true,
-    isTyping: c.typing,
-    hasResult: c.feedback === 'under',
-    hasCopy: false,
-  })
-}
-
-const expectedGaps = (c: RowCase) => partPairs(plannedParts(c)).map(([above, below]) => partPt(above, below))
-
-function expectedLeft(part: RowPart, c: RowCase): number {
-  const { step } = openRowColumns(c.isWide ? WIDE_ROOM : NARROW_ROOM)
-  const isUnderButton = part === 'note' || part === 'reason'
-  const { connector } = rowKeyPlan(rowOf(c), false)
-
-  return MARK_W + (isSteppedIn(part, connector) ? step : 0) + (isUnderButton ? BUTTON_LABEL_X : 0)
-}
-
-test('each part of an open question, task and finding sits partGap under the part above, wide and narrow', () => {
-  const cases = [...rowCases(), ...commandCases()]
-
-  expect(cases.map(c => ({ name: caseName(c), gaps: drawnParts(c).gaps }))).toEqual(
-    cases.map(c => ({ name: caseName(c), gaps: expectedGaps(c) })),
+  expect(cases.map(({ name, gaps }) => ({ name, gaps }))).toEqual(
+    cases.map(({ name, parts }) => ({ name, gaps: partPairs(parts).map(([above, below]) => partPt(above, below)) })),
   )
 })
 
-test('the text that explains an open row starts at its title’s left edge, and its answers and buttons one step in only when a connector leads to them', () => {
-  const cases = [...rowCases(), ...commandCases()]
+test('everything in an open row starts at its title’s left edge, wide and narrow, folded and with everything shown', () => {
+  const cases = shownCases().map(c => ({ name: nameOf(c), lefts: drawnRow(c).lefts }))
 
-  expect(cases.map(c => ({ name: caseName(c), lefts: drawnParts(c).lefts }))).toEqual(
-    cases.map(c => ({
-      name: caseName(c),
-      lefts: plannedParts(c)
-        .slice(1)
-        .map(part => expectedLeft(part, c)),
-    })),
-  )
-})
-
-test('buttons on a connector that do not fit one line wrap, each line at one left edge on a branch of its own', () => {
-  const [results] = rowCases(['task']).filter(c => c.results && !c.typing)
-  if (!results) throw new Error('no case has results')
-  const row = rowOf(results)
-  const view = { ...screen.view, needsYou: { ...screen.view.needsYou, questions: [], tasks: [row] } }
-  const blocks = tabBlocks({ ...screen, view }, uiOn('needsYou', { selected: row.id }))
-  const [block] = blocks.flatMap(b => (b.kind === 'row' ? [b] : []))
-  const buttons = block?.buttons ?? []
-  const drawnAt = (room: number) => {
-    const widths = Object.fromEntries(buttons.map(b => [`answer ${b.id}`, ANSWER_W]))
-    const { placed } = layoutAtRest(blocks, widths, room)
-    const [first] = placed.keys()
-    const arms = first ? allOf(rootOf(first)).filter(n => n.style.isAbsolute && n.style.h === 1) : []
-
-    return { arms: arms.length, lines: new Set(buttons.map(b => topOf(b.id, placed))).size }
-  }
-
-  expect(drawnAt(WIDE_ROOM)).toEqual({ arms: 2, lines: 2 })
-  expect(drawnAt(NARROW_ROOM)).toEqual({ arms: buttons.length, lines: buttons.length })
+  expect(cases).toEqual(cases.map(({ name, lefts }) => ({ name, lefts: lefts.map(() => MARK_W) })))
 })
 
 test('a review thread’s fold note draws each of its parts on its own, so its lines break between parts and never at a dot', () => {

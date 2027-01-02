@@ -278,8 +278,6 @@ export const LINK_PAD = SMALL_GAP
 /** A field's side padding, and a row's title to its age. */
 export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT
-/** A pill button's label, in from the button's edge: its border and its side padding. */
-export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
 /** A text button's side padding, which its left margin takes back so its label sits where the text would. */
 export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
 /** How far a row's fill sits in from the panel's edges. */

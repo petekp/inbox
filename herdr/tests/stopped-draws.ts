@@ -5,7 +5,7 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { FOLD_ALL_KEY } from '../../core/view/help'
 import { emptySession } from '../../core/view/session-files'
 import type { Item, Session } from '../../types'
-import { toAll, toTab, writtenPresses } from './agents'
+import { isNamed, showEveryOther, toAll, toTab, writtenPresses } from './agents'
 import { countedMod, steps } from './counted-mod'
 import { NOW } from './fixtures'
 import { allOf, appModules, copyPlace, hostTasks, openPanel, sessionFiles, setExtraTerminals } from './gpui-stand-in'
@@ -64,8 +64,8 @@ export function pageWaitingFor(panel: Panel): void {
 export function rowStopped(panel: Panel, blockId: string): { root: Painted; letDraw: () => void } {
   const { steps: pageSteps } = panel.panel
   const key = pageSteps.onScreen?.rows.find(row => row.blockId === blockId)?.key ?? ''
-  const { rows } = pageSteps as unknown as { rows: Map<string, { view: { render(): unknown } }> }
-  const view = rows.get(key)?.view
+  const { views } = pageSteps as unknown as { views: { get(key: string): { view: { render(): unknown } } | undefined } }
+  const view = views.get(key)?.view
   if (!view) throw new Error(`${blockId} has no view`)
   const render = view.render.bind(view)
   view.render = () => appModules['gpui-kit'].div()
@@ -89,7 +89,7 @@ export function nodeIn(root: Painted, is: (n: Painted) => boolean, what: string)
 export const buttonIn = (root: Painted, rowId: string, label: string) =>
   nodeIn(
     nodeIn(root, n => n.id === `row ${rowId}`, rowId),
-    n => n.label === label,
+    n => isNamed(n.label, label),
     `${label} on ${rowId}`,
   )
 
@@ -159,6 +159,8 @@ export async function openOn(on: PageOn): Promise<Panel> {
     panel.paint()
     await panel.settle()
   }
+  showEveryOther(panel)
+  panel.paint()
 
   return panel
 }

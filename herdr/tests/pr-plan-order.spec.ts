@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { prCheckId, prMarkId, prSyncOf, prThreadId, splitFollowUps, threadSentIn } from '../../core/view/pr-rows'
 import { checkActions, prBlockActions, threadActions } from '../../core/view/pr-tab'
 import type { PrPlan } from '../../core/view/pr-press'
+import { CONTROLS_COPY } from '../../core/view/row-controls'
 import type { Block, RowBlock } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
 import { outsideOf } from '../src/draw-prs'
@@ -42,6 +43,6 @@ test('the PRs tab draws each PR’s and each selected row’s buttons in the sha
         .filter(c => prCheckId(pr, c) === row.id)
         .map(c => planLabels(checkActions(pr, c, presses, outsideOf(screen)))),
     ])
-    expect(planned).toEqual([selected.buttons.map(b => b.label)])
+    expect(planned.map(labels => [...labels, CONTROLS_COPY.later])).toEqual([selected.buttons.map(b => b.label)])
   }
 })
