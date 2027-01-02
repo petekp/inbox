@@ -186,8 +186,9 @@ export const isAwayCallDue = async <S extends Session>(host: AwayStore<S>): Prom
   (await dueNow(host)) !== null
 
 /**
- * Takes over the newer call another window made about the same absence, with what it wrote. One that did not read all of
- * this window's work does not count as the call for a return here, so that this window makes its own.
+ * Takes over the newer call another window made about the same absence, with what it wrote, unless this window holds an
+ * answer that covers as much, as when that call failed and its window shared the answer it had. One that did not read
+ * all of this window's work does not count as the call for a return here, so that this window makes its own.
  */
 async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAwayCalls): Promise<void> {
   const [s, now] = await Promise.all([host.read(), host.now()])
@@ -201,10 +202,14 @@ async function takeShared<S extends Session>(host: AwayHost<S>, shared: SharedAw
   const looks = await viewerLooks(host, now)
   await host.update(x => {
     const o = x.ledger.overview
-    const written = theirs.written && o ? answerTaken(theirs.written, o, absence) : theirs.written
-    const call = written?.missesFrom === undefined ? theirs.call : { ...theirs.call, isOnReturn: false }
+    const own = noteAbout(x, absence.at)
+    const held = own?.held ?? own?.answer ?? null
+    const isHeldAlready = theirs.written !== null && held !== null && held.coversTo >= theirs.written.coversTo
+    const taken = theirs.written && o ? answerTaken(theirs.written, o, absence) : theirs.written
+    const answer = isHeldAlready ? held : taken
+    const call = answer?.missesFrom === undefined ? theirs.call : { ...theirs.call, isOnReturn: false }
 
-    return withCallMade(x, absence.at, call, written, { now, looks })
+    return withCallMade(x, absence.at, call, isHeldAlready ? null : taken, { now, looks })
   })
 }
 

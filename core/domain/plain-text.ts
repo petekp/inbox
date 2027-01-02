@@ -4,7 +4,7 @@
 import type { Help } from '../../types'
 import { parseInline } from './inline'
 import { linkTarget } from './step-forms'
-import { clipLabel } from './text'
+import { clipLabel, drawableText } from './text'
 
 const LINK_NAME_CHARS = 64
 
@@ -89,11 +89,11 @@ function withBareCode(text: string): string {
 }
 
 /**
- * `text` without its Markdown markers. The characters inside code survive, and cleaning a clean text changes nothing.
- * A link `takesLink` refuses keeps its address after its label.
+ * `text` without its terminal controls and Markdown markers. The characters inside code survive, and cleaning a clean
+ * text changes nothing. A link `takesLink` refuses keeps its address after its label.
  */
 export function plainText(text: string, takesLink: TakesLink = () => false): string {
-  let plain = text
+  let plain = drawableText(text)
   for (;;) {
     const next = withBareCode(withoutMarkers(plain, takesLink))
     if (next === plain || next.trim() === '') return plain

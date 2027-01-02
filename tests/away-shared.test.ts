@@ -215,16 +215,90 @@ describe('two windows on one session', () => {
     expect(await later(null, { changedAt: 1, closedAt: 1 })).toBeNull()
   })
 
-  test('take an answer that does not say what it read, as an earlier build wrote it, as covering every change', async () => {
-    const { engine, a, b } = twoWindows()
-    b.hold({ id: 'm2', name: 'Photo import' })
+  test('show no sentence of an answer that does not say which work it is about, as an earlier build wrote it', async () => {
+    type Shared = Record<string, { written: { read?: { id?: string }[] } }>
+    const forget: ((written: { read?: { id?: string }[] }) => void)[] = [
+      written => delete written.read,
+      written => written.read?.forEach(work => delete work.id),
+    ]
+    for (const change of forget) {
+      const { clock, asked, engine, a, b } = twoWindows()
+      await a.check()
+      const calls = (await engine.store.get('away:calls')) as Shared
+      if (calls.s1) change(calls.s1.written)
+      await engine.store.set('away:calls', calls)
+      await b.check()
+      expect(b.sentences()).toEqual([])
+      clock.now += MIN
+      b.look()
+      await b.check()
+      expect(asked).toEqual(['a', 'b'])
+      expect(b.note()?.sentences.map(x => x.text)).toEqual([AWAY_TEXT])
+    }
+  })
+
+  test('show a sentence only of their own work of that name, whatever id it has', async () => {
+    const photos = 'You can import photos.'
+    const shownIn = async (line: string, inA: Partial<Milestone>, ...inB: (Partial<Milestone> & { id: string })[]) => {
+      const { a, b } = twoWindows(line)
+      a.hold({ id: 'm2', name: 'Photo import', ...inA })
+      for (const work of inB) b.hold({ name: 'Photo import', ...work })
+      await a.check()
+      await b.check()
+      expect(a.sentences()).toHaveLength(1)
+      return { shown: b.note()?.sentences.map(x => x.text) ?? [], later: b.note()?.later }
+    }
+    const open = { status: 'working' as const, closedAt: null }
+    const waits = { stillNeeds: 'the next install' }
+    const use = `USE | m2 | ${photos}`
+
+    expect(await shownIn(use, {}, { id: 'm7' })).toEqual({ shown: [photos], later: null })
+    expect(await shownIn(use, {}, { id: 'm7' }, { id: 'm2', name: 'Dark theme' })).toEqual({
+      shown: [photos],
+      later: LATER,
+    })
+    expect((await shownIn(use, {}, { id: 'm2', name: 'Photo export' })).shown).toEqual([])
+    expect((await shownIn(use, {}, { id: 'm7', ...waits }, { id: 'm2', name: 'Dark theme' })).shown).toEqual([])
+    expect((await shownIn(use, {}, { id: 'm7', ...open })).shown).toEqual([])
+
+    const next = 'Photo import comes with the next install.'
+    const line = `NEXT | m2 | ${next}`
+    expect((await shownIn(line, waits, { id: 'm7', ...waits })).shown).toEqual([next])
+    expect((await shownIn(line, waits, { id: 'm7', ...open })).shown).toEqual([])
+    expect((await shownIn(line, waits, { id: 'm7' })).shown).toEqual([])
+    const wrong = 'WRONG | m2 | Photo import loses the date of each picture.'
+    expect((await shownIn(wrong, open, { id: 'm7', ...waits })).shown).toEqual([])
+  })
+
+  test('leave out what another window wrote of a version that their own work does not name', async () => {
+    const { a, b } = twoWindows('USE | m2 | You can import photos in 2.4.1.')
+    a.hold({ id: 'm2', name: 'Photo import', text: 'photos import in 2.4.1' })
+    b.hold({ id: 'm2', name: 'Photo import', text: 'photos import in 2.4.0' })
     await a.check()
-    const calls = (await engine.store.get('away:calls')) as Record<string, { written: { read?: unknown } }>
-    delete calls.s1?.written.read
-    await engine.store.set('away:calls', calls)
     await b.check()
-    expect(b.sentences()).toEqual([AWAY_TEXT])
-    expect(b.note()?.later).toBeNull()
+    expect(a.sentences()).toHaveLength(1)
+    expect(b.sentences()).toEqual([])
+  })
+
+  test('keep their own sentences when another window fails to write new ones and shares those it took', async () => {
+    const { clock, asked, answers, open, a, b } = twoWindows('USE | m1, m2 | You can import photos and work offline.')
+    const c = open('c')
+    a.hold({ id: 'm2', name: 'Photo import' })
+    b.hold({ id: 'm3', name: 'Photo export' })
+    c.hold({ id: 'm9', name: 'Photo import' })
+    await a.check()
+    await b.check()
+    const wrote = a.sentences()
+    expect([wrote?.length, b.sentences()]).toEqual([1, []])
+    answers.b = 'no answer'
+    clock.now += MIN
+    b.look()
+    await b.check()
+    expect(asked).toEqual(['a', 'b'])
+    clock.now = NOW + 2 * AWAY_CALL_EVERY_MS
+    for (const window of [a, c]) window.finishMore()
+    await a.check()
+    expect(a.sentences()).toEqual(wrote)
   })
 
   test('each make their own call for a different absence', async () => {

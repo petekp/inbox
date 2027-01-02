@@ -71,6 +71,19 @@ describe('plainText', () => {
 })
 
 describe('an agent record', () => {
+  test('draws the plain words of a title with color codes, with and without a link', () => {
+    const cases: [string, string, string][] = [
+      ['\x1b[31mred\x1b[0m text [link](https://example.com/a)', 'red text link', 'Seen twice. (https://example.com/a)'],
+      ['\x1b[1m**Bold**\x1b[0m and \x1b[32mgreen\x1b[0m', 'Bold and green', 'Seen twice.'],
+      ['[\x1b[4mlink\x1b[0m](\x1b[34mhttps://example.com/a\x1b[0m)', 'link', 'Seen twice. (https://example.com/a)'],
+    ]
+    for (const [title, words, detail] of cases)
+      expect(record({ kind: 'finding', title, detail: 'Seen twice.' }).ledger.findings[0]).toMatchObject({
+        title: words,
+        detail,
+      })
+  })
+
   test('draws a link as its label and adds a button that opens it', () => {
     const { ledger } = record({
       kind: 'question',

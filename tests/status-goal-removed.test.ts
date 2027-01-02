@@ -1,10 +1,13 @@
-import { expect } from 'claude-code/testing'
+import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { isInUse } from '../core/domain/away-sentences'
+import { startSuggestion, undoStart } from '../core/domain/goal-suggestions'
 import { parseStatus } from '../core/domain/status'
 import { removeGoal, restoreGoal, setTypedGoal } from '../core/domain/status-goal-ops'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
+import { notInYet } from '../core/domain/status-steps'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
 import { refreshStatus } from '../core/runtime/status-records'
@@ -92,4 +95,54 @@ test('a Status call that read a removed goal applies its GOAL line and ends the 
   const o = (await host.read()).ledger.overview
 
   expect({ goal: o?.goal?.text, removed: o?.goalRemoved }).toEqual({ goal: 'CSV uploads ready to ship', removed: null })
+})
+
+describe('a finished step that Undo brings back', () => {
+  const NEED = 'the next release'
+  const SUGGESTION = { text: 'Shop open', evidence: 'themes are drawn', steps: ['Theme list', 'Theme prices'] }
+  const begun = after(
+    null,
+    [
+      'NEW: working | Guide | being written',
+      'NEW: working | Import | CSV works',
+      'GOAL: Import ready to demo | working Import works; queued Error messages',
+      'SERVES: s1 | m1',
+      'SERVES: s2 | m1',
+    ].join('\n'),
+    20,
+  )
+  const SAYINGS = [
+    `DONE: s1 | written\nDONE: s2 | CSV works | ${NEED}\nDONE: m1 | files import`,
+    `DONE: s1 | written\nDONE: s2 | CSV works\nDONE: m1 | files import | ${NEED}`,
+    `DONE: s1 | written\nDONE: s2 | CSV works | ${NEED}\nDONE: m1 | files import, not released`,
+    `DROP: s1 | not wanted\nDONE: s2 | CSV works | ${NEED}\nDONE: m1 | files import | ${NEED}`,
+  ]
+  const undone = (saying: string, meanwhile: string) => {
+    const from = after(begun, saying, 25)
+    return [
+      restoreGoal(after(removeGoal(from, 30), meanwhile, 40)),
+      undoStart(after(startSuggestion(from, SUGGESTION, 30), meanwhile, 40)),
+    ].map(o => {
+      const step = o.milestones.find(m => m.id === 'm1')
+      if (o.goal?.text !== 'Import ready to demo' || step === undefined) throw new Error('Undo brought no goal back')
+      return { hasStep: isInUse(step), waiting: notInYet(o).map(w => w.stillNeeds) }
+    })
+  }
+
+  test('waits for nothing once its work has reached the person meanwhile', () => {
+    for (const saying of SAYINGS)
+      for (const result of undone(saying, 'DONE: s2 | released in 2.4'))
+        expect({ saying, ...result }).toEqual({ saying, hasStep: true, waiting: [] })
+  })
+
+  test('still waits while nothing shows that its work has', () => {
+    const [, onStep = ''] = SAYINGS
+    for (const meanwhile of [
+      'SET: s1 | working | more to write',
+      `DONE: s2 | tested | ${NEED}`,
+      'DROP: s2 | not wanted',
+    ])
+      for (const { hasStep } of undone(onStep, meanwhile))
+        expect({ meanwhile, hasStep }).toEqual({ meanwhile, hasStep: false })
+  })
 })

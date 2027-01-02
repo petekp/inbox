@@ -205,11 +205,42 @@ export function withPastStepDone(o: SessionStatus, op: Extract<Op, { kind: 'done
   return { ...o, pastSteps: o.pastSteps?.map(m => (m === step ? { ...done, changedAt: now } : m)) }
 }
 
-/** The `milestones` an Undo brings back, each finished one as its past step says since. */
-export const withPastNews = (o: SessionStatus, milestones: readonly Milestone[]): Milestone[] =>
-  milestones.map(m => {
+/**
+ * The finished step `m` as the person has it, once the work that finished it has reached them since `since`, or null
+ * when nothing shows that it did. `serves` links the work to its step.
+ */
+function reachedSince(
+  o: SessionStatus,
+  m: Milestone,
+  serves: SessionStatus['serves'],
+  since: number,
+): Milestone | null {
+  const isWaiting = m.status === 'done' && needOfStep(m) !== ''
+  if (!isWaiting) return null
+  const isLeftBefore = (s: Subject) => s.status === 'dropped' && s.changedAt <= since
+  const work = o.subjects.filter(s => serves[s.id] === m.id && !isLeftBefore(s))
+  const newest = work.toSorted((x, y) => y.changedAt - x.changedAt)[0]
+  const hasReached = newest !== undefined && newest.changedAt > since && work.every(s => s.into === null && isInUse(s))
+  if (!hasReached) return null
+  const { stillNeeds: _, ...reached } = m
+
+  return isInUse(reached) ? reached : { ...reached, text: newest.text }
+}
+
+/**
+ * The milestones of `before` that an Undo brings back into `o`, with what happened to them since `since`, when they
+ * were taken away: each finished one as its past step says, and without its wait once its work has reached the person.
+ */
+export const withNewsSince = (
+  o: SessionStatus,
+  before: Pick<SessionStatus, 'milestones' | 'serves'>,
+  since: number,
+): Milestone[] =>
+  before.milestones.map(m => {
     const past = o.pastSteps?.find(x => x.id === m.id)
-    return m.status === 'done' && past !== undefined && past.changedAt > m.changedAt ? past : m
+    if (m.status === 'done' && past !== undefined && past.changedAt > m.changedAt) return past
+
+    return reachedSince(o, m, before.serves, since) ?? m
   })
 
 /** `o` with its done milestones and what each still needs kept, before a change of goal takes the milestones away. */

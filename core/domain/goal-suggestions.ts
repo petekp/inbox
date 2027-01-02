@@ -15,7 +15,7 @@ import {
 } from './status-limits'
 import { withoutLinksTo } from './status-milestone-work'
 import { hasRunningGoal } from './status-next-goal'
-import { withFinishedKept, withPastNews } from './status-steps'
+import { withFinishedKept, withNewsSince } from './status-steps'
 
 /** The most suggestions a Status keeps: the one the page leads with, and two more. */
 export const SUGGESTIONS_MAX = 3
@@ -162,7 +162,7 @@ export function undoStart(o: SessionStatus): SessionStatus {
   return {
     ...rest,
     ...before,
-    milestones: withPastNews(o, before.milestones),
+    milestones: withNewsSince(o, before, goalStarted.startedAt),
     serves,
     goalRefused: null,
     undoneGoals: undone.slice(-REMOVED_KEPT),

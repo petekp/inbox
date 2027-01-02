@@ -25,7 +25,7 @@ Part of [the look map](../looks.md#files).
 | `core/view/pr-ended.ts` | Shared module. `endedLinkedPrs`: which PRs the Status links to work merged or closed, for the Status call and for the PR's line on the page. |
 | `core/domain/status-link-rules.ts` | Shared module. The Status system text's rules for LINK lines: asks, running work and open PRs. |
 | `core/domain/status-head-ops.ts` | Shared module. When a HEAD line replaces the head, and when an answer clears the head's description. |
-| `core/domain/status-goal-ops.ts` | Shared module. How an answer and the goal's presses change the goal: GOAL and RETIRE lines, MILESTONE and SERVES lines, milestones moved by id, met, Remove goal and its Undo, and a typed goal. |
+| `core/domain/status-goal-ops.ts` | Shared module. How an answer and the goal's presses change the goal: GOAL and RETIRE lines, MILESTONE and SERVES lines, milestones moved by id, met, Remove goal and its Undo, which brings each finished step back with what happened to it since, and a typed goal. |
 | `core/domain/status-inferred-goal.ts` | Shared module. The goal a GOAL line sets, with its milestones. |
 | `core/domain/status-late-answer.ts` | Shared module. `lateAnswer`: the lines of a Status answer that judged a goal or milestone that changed after the call read it. |
 | `core/domain/status-not-started.ts` | Shared module. Saves work as queued while its text says only that it has not started and no helper works on it. |

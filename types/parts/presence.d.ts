@@ -67,8 +67,11 @@ export type AwayAnswer = {
   missesFrom?: number
 }
 
-/** Work a call read, by its name key. `still-to-come` is finished work the person does not have yet. */
-export type AwayWorkRead = { name: string; state: 'open' | 'still-to-come' | 'in-use' | 'dropped' }
+/**
+ * Work a call read, by its name key. `id` is its id in the session copy that holds the answer, absent when that copy has
+ * no such work or an earlier build wrote it. `still-to-come` is finished work the person does not have yet.
+ */
+export type AwayWorkRead = { id?: string; name: string; state: 'open' | 'still-to-come' | 'in-use' | 'dropped' }
 
 /** What tells the person what changed since `since`, when they were last here. */
 export type AwayNote = {
