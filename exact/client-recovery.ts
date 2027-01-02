@@ -133,6 +133,7 @@ export async function nextRecovery(
   const queued: Result<'loadRecovery'>['queued'] = []
   const typedGoals: Result<'loadRecovery'>['typedGoals'] = []
   const doubted: string[] = []
+  const ended: string[] = []
   if (!selected)
     return {
       revision: 0,
@@ -147,13 +148,17 @@ export async function nextRecovery(
       queued,
       typedGoals,
       doubted,
+      ended,
     }
   let finished: Pending | undefined
   for (const action of pending) {
     const isReply = isKeptReply(action)
     if (finished && !isReply) continue
     const state = await inspect(action).catch(() => '')
-    if (isFinalState(state)) finished ??= action
+    if (isFinalState(state)) {
+      finished ??= action
+      ended.push(action.id)
+    }
     const isOnItsWay = state === 'submitted'
     const isUnchecked = state === ''
     const isInDoubt = state === 'unconfirmed' || (isFinalState(state) && state !== 'confirmed')
@@ -175,6 +180,7 @@ export async function nextRecovery(
     queued,
     typedGoals,
     doubted,
+    ended,
   }
 }
 

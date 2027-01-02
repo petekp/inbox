@@ -36,9 +36,24 @@ members App
   action forgetShownSent
     if isShownSentOver
       shownSent = ""
-  derive sentReplies = savedReplies.sent.concat(submittedReply).filter(q => q.draft.startsWith(`${selectedSession}:`))
+  // The host can end a reply while another press holds the slot. One it took is neither sent nor unsent any more, and one that
+  // failed is unsent, unless the person typed other words in its field since.
+  derive everySend = savedReplies.sent.concat(submittedReply)
+  derive endedReplies = everySend.filter(q => recovery.session == selectedSession and q.id != receiptId and recovery.ended.includes(q.id) and (not recovery.doubted.includes(q.id) or draftFor(drafts, q.draft).text == q.text))
+  derive takenReplies = endedReplies.filter(q => not recovery.doubted.includes(q.id))
+  derive openSends = everySend.filter(q => not endedReplies.map(e => e.id).includes(q.id))
+  derive openDrafts = drafts.filter(d => takenReplies.filter(q => q.draft == d.id and q.revision == d.revision and q.text == d.text).length == 0)
+  derive sentReplies = openSends.filter(q => q.draft.startsWith(`${selectedSession}:`))
   derive sentWords = sentReplies.map(q => sendWords(q.draft, q.text))
+  // One failed check is most often followed by one that works.
   derive isEverySendInDoubt = disconnected or isCheckFailing
+  state isEveryDoubtSteady = false
+  task everyDoubtStays when isEverySendInDoubt and not isEveryDoubtSteady
+    after(2000, noteEveryDoubt)
+  task everyDoubtEnds when isEveryDoubtSteady and not isEverySendInDoubt
+    after(1, noteEveryDoubt)
+  action noteEveryDoubt
+    isEveryDoubtSteady = isEverySendInDoubt
   // A reply whose own delivery is in doubt stays so after another press takes the slot.
   state doubtedIds: string[] = []
   derive nextDoubtedIds = savedReplies.sent.filter(q => q.draft == submittedDraft ? isSendInDoubt and not isCheckFailing : doubtedIds.includes(q.id)).map(q => q.id)
@@ -46,7 +61,7 @@ members App
     after(1, noteDoubts)
   action noteDoubts
     doubtedIds = nextDoubtedIds
-  derive doubtedWords = sentReplies.filter(q => isEverySendInDoubt or (q.draft == submittedDraft ? isSendInDoubt : recovery.doubted.includes(q.id) or doubtedIds.includes(q.id))).map(q => sendWords(q.draft, q.text))
+  derive doubtedWords = sentReplies.filter(q => isEveryDoubtSteady or (q.draft == submittedDraft ? isSendInDoubt : recovery.doubted.includes(q.id) or doubtedIds.includes(q.id))).map(q => sendWords(q.draft, q.text))
   // Several replies can be on their way. Each row that the page draws says so for its own, until the delivery is in doubt.
   derive pageRows = matchingInbox and not helpShown ? sentReplies.map(q => draftFor(drafts, q.draft).row).filter(row => row != "" and row != "goal" and not settledRows(inbox).includes(row) and (nav.tab == "status" ? row.startsWith("choice-") or row == statusOpenAsk or row == openListed : isDrawnOn(inbox, nav.tab, row, openListed, statusOpenAsk, activePlace.options))) : []
   derive lastOnWay = isReplyOnWay ? [RowPoints(row=submittedRow, count="", sending=sendingWords(submittedText), stack=[])] : []
@@ -59,21 +74,22 @@ members App
   state sendStarts: SendStart[] = []
   state agedSends: string[] = []
   derive startedWords = sendStarts.map(s => s.words)
-  derive unstartedSends = sentWords.filter(words => not startedWords.includes(words))
-  derive endedSends = startedWords.concat(agedSends).filter(words => not sentWords.includes(words))
+  derive everySentWords = openSends.map(q => sendWords(q.draft, q.text))
+  derive unstartedSends = everySentWords.filter(words => not startedWords.includes(words))
+  derive endedSends = startedWords.concat(agedSends).filter(words => not everySentWords.includes(words))
   task sendsChange when draftsLoaded and unstartedSends.length + endedSends.length > 0 key=unstartedSends.concat(endedSends).join("|")
     after(1, noteSends)
   action noteSends
     let now = performanceNow()
-    sendStarts = sendStarts.filter(s => sentWords.includes(s.words)).concat(unstartedSends.map(words => SendStart(words=words, at=now)))
-    agedSends = agedSends.filter(words => sentWords.includes(words))
+    sendStarts = sendStarts.filter(s => everySentWords.includes(s.words)).concat(unstartedSends.map(words => SendStart(words=words, at=now)))
+    agedSends = agedSends.filter(words => everySentWords.includes(words))
   derive settledWords = matchingInbox ? sentReplies.filter(q => settledFeedback(inbox).filter(r => r.id == draftFor(drafts, q.draft).row and r.feedback.includes(sendingWords(q.text))).length > 0).map(q => sendWords(q.draft, q.text)) : []
-  derive waitingSends = sentWords.filter(words => not agedSends.includes(words) and not doubtedWords.includes(words))
+  derive waitingSends = sentWords.filter(words => not agedSends.includes(words))
   task sendsAge when waitingSends.length + settledWords.length > 0
     every(250, noteAgedSends)
   action noteAgedSends
     let now = performanceNow()
-    let aged = sendStarts.filter(s => waitingSends.includes(s.words) and not settledWords.includes(s.words) and now - s.at >= 2750).map(s => s.words)
+    let aged = sendStarts.filter(s => waitingSends.includes(s.words) and not settledWords.includes(s.words) and (doubtedWords.includes(s.words) or now - s.at >= 2750)).map(s => s.words)
     if settledWords.length > 0
       sendStarts = sendStarts.map(s => settledWords.includes(s.words) ? SendStart(words=s.words, at=now) : s)
     if aged.length + settledWords.length > 0
