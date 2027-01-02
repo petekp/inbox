@@ -8,7 +8,7 @@ import { isHeldSend } from './pressed'
 /**
  * What a press from a view is checked against: each drawn row's version by row id, each drawn PR's head commit by ref,
  * and when each press whose message is held was made, by row id. A closed row with no held message, which can offer
- * Undo, has `NOTHING_HELD`. The view an older host serves has no `held`, or only the held presses.
+ * Undo, has `NOTHING_HELD`, unless a message of it may still come back to wait. The view an older host serves has no `held`, or only the held presses.
  */
 export type DrawnVersions = {
   rows: Record<string, string>
@@ -28,7 +28,9 @@ export function drawnVersions(
 ): DrawnVersions {
   const isDrawnHeld = ([id, last]: [string, LastAction]) => isHeldSend(last) && drawn[id]?.at === last.at
   const closed = new Set([...s.ledger.closed, ...s.ledger.closedFindings].map(c => c.id))
-  const isNothingHeld = (id: string) => closed.has(id) && !isHeldSend(s.lastActions[id]) && !isHeldSend(drawn[id])
+  const mayBeHeldAgain = (last: LastAction | undefined) => isHeldSend(last) || last?.delivery?.state === 'queued'
+  const isNothingHeld = (id: string) =>
+    closed.has(id) && !mayBeHeldAgain(s.lastActions[id]) && !mayBeHeldAgain(drawn[id])
 
   return {
     rows: rowVersions(s, rowIds),

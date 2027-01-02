@@ -25,7 +25,7 @@ import { declinedOf, questionsOnTheirWay, withDeclinedNeeds } from './pr-asks-an
 import { MERGE_ORDER_ID, prCheckId, prMarkId, prRowOf, prThreadId, threadSentIn } from './pr-rows'
 import { isWholePrSend } from './pr-press'
 import { ownOpenPrs, trackedPrRefs } from './pr-views'
-import { isMergeUnsent, ORDER_PRESSES } from './unsent-merges'
+import { isMergeUnsent, isOrderUnsent, ORDER_PRESSES } from './unsent-merges'
 
 /** How long a row that left can come back in its old place, so the rows under it do not move. */
 const SAME_PLACE_MS = 60_000
@@ -64,6 +64,7 @@ type Facts = {
   /** When the agent last ended a turn. A pull request read before then may miss what the turn did. */
   turnEndedAt: number
   isSent: IsThreadSent
+  isOrderUnsent: boolean
   /** The agent's open questions, without the inbox's own rows, and those whose answer has not reached it. */
   questions: Item[]
   /** The agent's open tasks. */
@@ -82,6 +83,7 @@ function factsOf(s: Session, now: number): Facts {
     isStill: isAgentStill(s, now),
     turnEndedAt: Math.max(lastTurnEnd?.at ?? 0, lastReplyAt ?? 0),
     isSent: threadSentIn(s.lastActions),
+    isOrderUnsent: isOrderUnsent({ ...s, views: s.prViews.views, turns: s.presence }),
     questions: [...agentAsks.filter(i => i.kind === 'question'), ...questionsOnTheirWay(s)],
     tasks: agentAsks.filter(i => i.kind === 'task'),
   }
@@ -123,8 +125,6 @@ const isMerging = ({ s, isStill }: Facts, id: string, action: string): boolean =
 const isPrMergeUnsent = ({ s }: Facts, ref: string): boolean =>
   isMergeUnsent(s.lastActions[prMarkId(ref)], ['pr-merge'], s.presence)
 
-const isOrderUnsent = ({ s }: Facts): boolean => isMergeUnsent(s.lastActions[MERGE_ORDER_ID], ORDER_PRESSES, s.presence)
-
 /** The merge row `open` as it is, without the merge, since its pull request is not ready. It says why nothing was sent. */
 const withoutMerge = ({ ask }: Item, prAsk: PrAsk): Verdict => ({ is: 'show', ask, prAsk: { ...prAsk, ready: [] } })
 
@@ -137,7 +137,7 @@ const openRow = (ledger: Ledger, id: string): Item | undefined => ledger.items.f
 function mergeOrder(f: Facts) {
   const order = f.s.ledger.prOrder
   const standing = standingOrder(f.s)
-  const isPressed = openRow(f.s.ledger, MERGE_ORDER_ID) !== undefined || isOrderUnsent(f)
+  const isPressed = openRow(f.s.ledger, MERGE_ORDER_ID) !== undefined || f.isOrderUnsent
   const least = isPressed ? 1 : 2
   if (!order || standing.length < least) return null
   const blockedAt = standing.findIndex(({ ref, hold }) => {
@@ -218,10 +218,10 @@ function orderVerdict(f: Facts, order: MergeOrder, asked: Ledger): Verdict {
   const [first] = order.ready
   const [next = ''] = order.refs
   const isNextUnread = order.holds[next] === 'unread' || order.holds[next] === 'unreadable'
-  const isUnsent = isOrderUnsent(f)
+  const isUnsent = f.isOrderUnsent
   if (isNextUnread && !isUnsent && open?.prAsk?.refs[0] === next) return STAY
   const isWorkAsked = openRow(asked, prMarkId(next))?.prAsk?.is === 'work'
-  const isReasonKept = open !== undefined && isUnsent && !isWorkAsked
+  const isReasonKept = isUnsent && !isWorkAsked
   if (!first && !isReasonKept) return OVER
   const view = first ?? f.s.prViews.views[next]
   const isAnyHandedOver = order.prs.some(pr => isHandOffOut(f, pr))
