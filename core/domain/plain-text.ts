@@ -4,7 +4,7 @@
 import type { Help } from '../../types'
 import { parseInline } from './inline'
 import { linkTarget } from './step-forms'
-import { clipLabel } from './text'
+import { clipLabel, drawableText, TERMINAL_CONTROL } from './text'
 
 const LINK_NAME_CHARS = 64
 
@@ -88,11 +88,8 @@ function withBareCode(text: string): string {
   )
 }
 
-/**
- * `text` without its Markdown markers. The characters inside code survive, and cleaning a clean text changes nothing.
- * A link `takesLink` refuses keeps its address after its label.
- */
-export function plainText(text: string, takesLink: TakesLink = () => false): string {
+/** `text`, which holds no terminal control, without its markers. */
+function plainWords(text: string, takesLink: TakesLink): string {
   let plain = text
   for (;;) {
     const next = withBareCode(withoutMarkers(plain, takesLink))
@@ -101,14 +98,44 @@ export function plainText(text: string, takesLink: TakesLink = () => false): str
   }
 }
 
+/** `plain` with the terminal controls of `written`, the text it was read from, each after the characters it followed there. */
+function withControls(plain: string, written: string): string {
+  let text = ''
+  let done = 0
+  let at = 0
+  let from = 0
+  for (const { 0: control, index } of written.matchAll(TERMINAL_CONTROL)) {
+    for (; from < index; from += 1) if (written[from] === plain[at]) at += 1
+    text += plain.slice(done, at) + control
+    done = at
+    from = index + control.length
+  }
+  text += plain.slice(done)
+
+  return drawableText(text) === plain ? text : plain
+}
+
+/**
+ * `text` without its Markdown markers. The characters inside code survive, and cleaning a clean text changes nothing. A
+ * link `takesLink` refuses keeps its address after its label. Terminal controls stay, since an answer sends an option as
+ * the agent wrote it. `drawableText` drops them where a look draws the text.
+ */
+export function plainText(text: string, takesLink: TakesLink = () => false): string {
+  const drawn = drawableText(text)
+  const plain = plainWords(drawn, takesLink)
+
+  return drawn === text ? plain : withControls(plain, text)
+}
+
 /** An ask as its row shows it, for comparing one an agent wrote with a saved one. */
 export const plainAsk = (ask: string): string => plainText(ask, () => true)
 
 /** The target of a step written as one Markdown link, or the step as it is. */
 export function stepText(step: string): string {
-  const [link] = step.trim().matchAll(LINK)
+  const written = drawableText(step).trim()
+  const [link] = written.matchAll(LINK)
 
-  return link?.[2] !== undefined && link[0] === step.trim() ? link[2] : step
+  return link?.[2] !== undefined && link[0] === written ? link[2] : step
 }
 
 /** `text` with each Unicode escape an agent wrote out as plain characters, such as \u21a9 for "↩", decoded. */

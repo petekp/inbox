@@ -6,6 +6,7 @@ import { applyUpdate } from '../core/domain/ledger-update'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { plainText } from '../core/domain/plain-text'
 import { parseReply } from '../core/domain/reply-parse'
+import { drawableText } from '../core/domain/text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recordById } from '../core/runtime/record-by-id'
 import { recordItem } from '../core/runtime/record-tool'
@@ -65,12 +66,43 @@ describe('plainText', () => {
       '* - ## Nested',
       '[[a](https://example.com/a)](https://example.com/b)',
       '**a *b* c** `[x](https://example.com)`',
+      '\x1b[31m**a**\x1b[0m [b](https://example.com) `\x1b[1mc\x1b[0m`',
     ]
     for (const text of texts) expect(plainText(plainText(text))).toBe(plainText(text))
+  })
+
+  test('removes the markers beside a color code, and keeps the code where it stood', () => {
+    const cases: [string, string][] = [
+      ['\x1b[31m- item\x1b[0m', '\x1b[31mitem\x1b[0m'],
+      ['a\x1b[31m_b_\x1b[0mc', 'a\x1b[31m_b_\x1b[0mc'],
+      ['*\x1b[31m*Merge**\x1b[0m it', '\x1b[31mMerge\x1b[0m it'],
+    ]
+    for (const [written, plain] of cases) expect(plainText(written)).toBe(plain)
   })
 })
 
 describe('an agent record', () => {
+  test('keeps the color codes of a title beside its plain words, and draws the words without them', () => {
+    const cases: [string, string, string][] = [
+      ['\x1b[31mred\x1b[0m text [link](https://example.com/a)', 'red text link', 'Seen twice. (https://example.com/a)'],
+      ['\x1b[1m**Bold**\x1b[0m and \x1b[32mgreen\x1b[0m', 'Bold and green', 'Seen twice.'],
+      ['[\x1b[4mlink\x1b[0m](\x1b[34mhttps://example.com/a\x1b[0m)', 'link', 'Seen twice. (https://example.com/a)'],
+    ]
+    for (const [title, words, detail] of cases) {
+      const [finding] = record({ kind: 'finding', title, detail: 'Seen twice.' }).ledger.findings
+      expect(finding?.title).toContain('\x1b[')
+      expect(drawableText(finding?.title ?? '')).toBe(words)
+      expect(finding?.detail).toBe(detail)
+    }
+  })
+
+  test('keeps the color codes of an option beside its link, since an answer sends it as written', () => {
+    const option = '\x1b[1mWait\x1b[0m for [the fix](https://example.com/a)'
+    const [item] = record({ kind: 'question', ask: 'Ship it?', options: [option, 'No'] }).ledger.items
+    expect(item?.options).toEqual(['\x1b[1mWait\x1b[0m for the fix', 'No'])
+    expect(item?.helps).toEqual([{ kind: 'link', url: 'https://example.com/a', name: 'the fix' }])
+  })
+
   test('draws a link as its label and adds a button that opens it', () => {
     const { ledger } = record({
       kind: 'question',

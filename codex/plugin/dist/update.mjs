@@ -1426,7 +1426,7 @@ function inPrOrder(prs, ranked = [], isOwn = () => true) {
 }
 var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
 function readableComment(body) {
-  return body.replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
+  return drawableText(body).replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
 }
 function commentLine(body) {
   return readableComment(body).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>)\s*/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ");
@@ -2524,7 +2524,8 @@ var INLINE = new RegExp(
   ].join("|"),
   "g"
 );
-function parseInline(text3, outer = {}) {
+function parseInline(written, outer = {}) {
+  const text3 = drawableText(written);
   const spans = [];
   let at2 = 0;
   for (const m of text3.matchAll(INLINE)) {
@@ -2586,13 +2587,32 @@ function withBareCode(text3) {
     (code, block, span) => MARKER_CHARS.test(span ?? block ?? "") ? code : bareCode(code, block, span)
   );
 }
-function plainText(text3, takesLink = () => false) {
+function plainWords(text3, takesLink) {
   let plain = text3;
   for (; ; ) {
     const next = withBareCode(withoutMarkers(plain, takesLink));
     if (next === plain || next.trim() === "") return plain;
     plain = next;
   }
+}
+function withControls(plain, written) {
+  let text3 = "";
+  let done = 0;
+  let at2 = 0;
+  let from = 0;
+  for (const { 0: control, index } of written.matchAll(TERMINAL_CONTROL)) {
+    for (; from < index; from += 1) if (written[from] === plain[at2]) at2 += 1;
+    text3 += plain.slice(done, at2) + control;
+    done = at2;
+    from = index + control.length;
+  }
+  text3 += plain.slice(done);
+  return drawableText(text3) === plain ? text3 : plain;
+}
+function plainText(text3, takesLink = () => false) {
+  const drawn = drawableText(text3);
+  const plain = plainWords(drawn, takesLink);
+  return drawn === text3 ? plain : withControls(plain, text3);
 }
 
 // ../core/domain/status-agent-plan.ts
@@ -3331,9 +3351,19 @@ function isNoteWatched(o, absence, viewerLooks2) {
   return looks.length > 0 && cameBackAt(absence, looks) !== null;
 }
 var isHourPast = (call, now) => now - call.askedAt >= AWAY_CALL_EVERY_MS;
-function isReturnCallLeft(call, cameAt, now) {
+function isReturnCallLeft(note, cameAt, now) {
+  const call = note?.call ?? null;
   if (cameAt === null || call === null) return cameAt !== null;
+  const isWorkMissed = (note?.held ?? note?.answer)?.missesFrom !== void 0;
+  if (isWorkMissed && !call.isOnReturn) return true;
   return call.askedAt < cameAt && (!call.isOnReturn || call.outcome === "answered" && isHourPast(call, now));
+}
+function isReturnCallMade(s, now, viewerLooks2) {
+  const absence = absenceOf(s, now);
+  const call = absence?.note?.call;
+  if (!absence || !call?.isOnReturn) return false;
+  const cameAt = cameBackAt(absence, looksUnderWay(s.ledger.overview, viewerLooks2));
+  return cameAt !== null && call.askedAt >= cameAt;
 }
 var hasAwayCallFailed = (note, now) => note?.call != null && note.call.outcome !== "answered" && !isAwayCallRunning(note, now);
 function awayCallDue(s, now, viewerLooks2 = []) {
@@ -3345,7 +3375,7 @@ function awayCallDue(s, now, viewerLooks2 = []) {
   const newest2 = note?.held ?? note?.answer;
   if (isAwayCallRunning(note, now) || !hasUncoveredChange(o, absence, coveredTo(newest2), now)) return null;
   const cameAt = cameBackAt(absence, looksUnderWay(o, viewerLooks2));
-  if (isReturnCallLeft(call, cameAt, now)) return "return";
+  if (isReturnCallLeft(note, cameAt, now)) return "return";
   const { isTurnRunning, isUpdating, turnsStarted } = s.presence;
   const isReplyUnread = isTurnRunning || isUpdating || s.pending.length > 0;
   const isTooSoon = call !== null && !isHourPast(call, now);
@@ -3449,20 +3479,49 @@ var stateOf = (x) => {
   if (x.status === "dropped") return "dropped";
   return isInUse(x) ? "in-use" : "still-to-come";
 };
-var awayWorkRead = (o, absence) => workToTell(o, absence).map((x) => ({ name: nameKey(x.name), state: stateOf(x) }));
-function answerTaken(answer, o, absence) {
-  const { missesFrom: _, ...taken } = answer;
-  const { read } = taken;
-  if (read === void 0) return taken;
-  const isRead = (x) => {
-    const state = stateOf(x);
-    const states = read.filter((r) => r.name === nameKey(x.name)).map((r) => r.state);
-    const isReadFurtherOn = state === "open" || state === "still-to-come" && states.includes("in-use");
-    return states.includes(state) || states.length > 0 && isReadFurtherOn;
+var workRead = (x) => ({
+  id: x.id,
+  name: nameKey(x.name),
+  state: stateOf(x),
+  facts: [STATUS_WORDS[x.status], x.text, needsOf(x)].map(oneLine).join(" | ")
+});
+var awayWorkRead = (o, absence) => workToTell(o, absence).map(workRead);
+var isSameWork = (a, b) => a.facts !== void 0 && a.name === b.name && a.facts === b.facts;
+function answerTaken(answer, own, o, absence) {
+  const { missesFrom: _, read = [], ...rest } = answer;
+  const work = awayWorkRead(o, absence);
+  const matches = read.map((theirs) => ({ theirs, here: work.filter((w) => isSameWork(theirs, w)) }));
+  const sentencesHere = answer.sentences.map((sentence) => {
+    const cited = sentence.cites.map((id) => matches.find(({ theirs }) => theirs.id === id)?.here ?? []);
+    const here = { ...sentence, cites: [...new Set(cited.flatMap((works) => works.map((w) => w.id)))] };
+    const isWorkHere = cited.every((works) => works.length > 0);
+    return { here, isTrueHere: isWorkHere && isSentenceGrounded(here, o, absence.note?.pieces ?? []) };
+  });
+  const leftOut = new Set(sentencesHere.flatMap(({ here, isTrueHere }) => isTrueHere ? [] : here.cites));
+  const idsRead = new Set(read.map((r) => r.id));
+  const isWorkNamed = answer.sentences.every((x) => x.cites.every((id) => idsRead.has(id)));
+  const isCovered = (x) => isWorkNamed && !leftOut.has(x.id) && read.some((theirs) => isSameWork(theirs, workRead(x)));
+  const covered = new Set(awayWorkOf(o).flatMap((x) => isCovered(x) ? [x.id] : []));
+  const seenTo = Math.max(absence.at, absence.note?.seenTo ?? -Infinity);
+  const ownTo = coveredTo(own) ?? -Infinity;
+  const uncovered = awayWorkOf(o).filter((x) => !covered.has(x.id)).map(movedAt).filter((at2) => at2 > seenTo && at2 <= answer.coversTo);
+  const missed = uncovered.filter((at2) => at2 > ownTo);
+  const ownKept = currentSentences(own, o).filter((x) => x.cites.some((id) => !covered.has(id)));
+  const sentences = [...sentencesHere.flatMap(({ here, isTrueHere }) => isTrueHere ? [here] : []), ...ownKept];
+  const isOwnPartial = own?.isPartial === true && uncovered.some((at2) => at2 <= ownTo);
+  const readHere = matches.flatMap(({ theirs, here }) => {
+    const { id: __, ...unnamed } = theirs;
+    return here.length === 0 ? [unnamed] : here;
+  });
+  const idsHere = new Set(readHere.map((r) => r.id));
+  const ownRead = (own?.read ?? []).filter((r) => r.id !== void 0 && !idsHere.has(r.id));
+  return {
+    ...rest,
+    sentences: sentences.slice(0, AWAY_SENTENCES),
+    ...isOwnPartial || sentences.length > AWAY_SENTENCES ? { isPartial: true } : {},
+    read: [...readHere, ...ownRead],
+    ...missed.length === 0 ? {} : { missesFrom: Math.min(...missed) }
   };
-  const toldTo = Math.max(absence.at, absence.note?.seenTo ?? -Infinity);
-  const missed = awayWorkOf(o).filter((x) => movedAt(x) > toldTo && movedAt(x) <= answer.coversTo && !isRead(x)).map(movedAt);
-  return missed.length === 0 ? taken : { ...taken, missesFrom: Math.min(...missed) };
 }
 var isStillToCome = (x) => x.status !== "dropped" && !isInUse(x);
 function isSentenceCurrent(sentence, o) {
@@ -5761,8 +5820,8 @@ function withQueuedWhereUnstarted(o, before, isRunning2) {
 }
 function withUnstartedQueued(o, last, now) {
   const work = withQueuedWhereUnstarted(o, last, (c) => isChildRunning(c, now));
-  const isSameWork = work.subjects.every((s, i) => s === o.subjects[i]) && work.milestones.every((m, i) => m === o.milestones[i]);
-  return isSameWork ? o : { ...o, ...work };
+  const isSameWork2 = work.subjects.every((s, i) => s === o.subjects[i]) && work.milestones.every((m, i) => m === o.milestones[i]);
+  return isSameWork2 ? o : { ...o, ...work };
 }
 
 // ../core/domain/status-upgrade.ts
@@ -6120,7 +6179,9 @@ function isSentence(v) {
 }
 function isWorkRead(v) {
   const work = fieldsOf2(v);
-  return work !== null && typeof work.name === "string" && isKeyOf(work.state, WORK_STATES);
+  if (work === null) return false;
+  const areTextsKnown = [work.id, work.facts].every((x) => x === void 0 || typeof x === "string");
+  return typeof work.name === "string" && isKeyOf(work.state, WORK_STATES) && areTextsKnown;
 }
 function isCall(v) {
   const call = fieldsOf2(v);
@@ -9326,8 +9387,8 @@ var isNamedIn = (item, ref, repo) => namedPrs(textOf2(item), [ref], repo).some((
 function isAboutPr(item, ref, repo, status) {
   const heldUp = status?.askSubjects[item.id] ?? [];
   const linked = status?.prSubjects[ref] ?? [];
-  const isSameWork = status?.subjects.some((s) => heldUp.includes(s.id) && linked.includes(s.id)) === true;
-  return isSameWork || isNamedIn(item, ref, repo);
+  const isSameWork2 = status?.subjects.some((s) => heldUp.includes(s.id) && linked.includes(s.id)) === true;
+  return isSameWork2 || isNamedIn(item, ref, repo);
 }
 var OFFER = /^(?:should I|shall I|can I|do you want me to|want me to|would you like me to) (?:fix|address|resolve) (.+?) (?:on|in|of) (?:(?:PR|MR|pull request|merge request) )?(\S+)\?$/i;
 function needsNamed(work, pr) {
@@ -12044,7 +12105,7 @@ function toldOf(o, absence, now) {
   const hasFailed = hasAwayCallFailed(note, now);
   if (absence.read !== null) return hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
   const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []);
-  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now);
+  const isCallLeft = isReturnCallLeft(note, cameAt, now);
   const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS;
   if (isCallComing) return titled(SUMMING_UP_TEXT);
   return isCallLeft || hasFailed ? titled(FAILED_TEXT) : readOf(newest2);
@@ -16250,9 +16311,14 @@ async function takeShared(host, shared) {
   const looks = await viewerLooks(host, now);
   await host.update((x) => {
     const o = x.ledger.overview;
-    const written = theirs.written && o ? answerTaken(theirs.written, o, absence) : theirs.written;
-    const call = written?.missesFrom === void 0 ? theirs.call : { ...theirs.call, isOnReturn: false };
-    return withCallMade(x, absence.at, call, written, { now, looks });
+    const own = noteAbout(x, absence.at);
+    const held2 = own?.held ?? own?.answer ?? null;
+    const isHeldAlready = theirs.written !== null && held2 !== null && held2.coversTo >= theirs.written.coversTo;
+    const taken = theirs.written && o ? answerTaken(theirs.written, held2, o, absence) : theirs.written;
+    const answer = isHeldAlready ? held2 : taken;
+    const isWorkMissed = answer?.missesFrom !== void 0;
+    const call = isWorkMissed ? { ...theirs.call, isOnReturn: isReturnCallMade(x, now, looks) } : theirs.call;
+    return withCallMade(x, absence.at, call, isHeldAlready ? null : taken, { now, looks });
   });
 }
 async function tellAway(host) {

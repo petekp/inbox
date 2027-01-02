@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T06:18:37.685Z. 1535366 characters follow.
+// Built at 2027-01-02T06:41:50.485Z. 1537883 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1810,9 +1810,13 @@ function cameBackAt(absence, looks) {
   return onReturn.length === 0 ? null : Math.min(...onReturn);
 }
 var isHourPast = (call, now) => now - call.askedAt >= AWAY_CALL_EVERY_MS;
-function isReturnCallLeft(call, cameAt, now) {
+function isReturnCallLeft(note, cameAt, now) {
+  const call = note?.call ?? null;
   if (cameAt === null || call === null)
     return cameAt !== null;
+  const isWorkMissed = (note?.held ?? note?.answer)?.missesFrom !== undefined;
+  if (isWorkMissed && !call.isOnReturn)
+    return true;
   return call.askedAt < cameAt && (!call.isOnReturn || call.outcome === "answered" && isHourPast(call, now));
 }
 var hasAwayCallFailed = (note, now) => note?.call != null && note.call.outcome !== "answered" && !isAwayCallRunning(note, now);
@@ -1889,9 +1893,24 @@ function withinKept(steps) {
   const oldestInUse = new Set(steps.filter((m) => needOfStep(m) === "").slice(0, over));
   return steps.filter((m) => !oldestInUse.has(m)).slice(-PAST_STEPS_KEPT);
 }
-var withPastNews = (o, milestones) => milestones.map((m) => {
+function reachedSince(o, m, serves, since) {
+  const isWaiting = m.status === "done" && needOfStep(m) !== "";
+  if (!isWaiting)
+    return null;
+  const isLeftBefore = (s) => s.status === "dropped" && s.changedAt <= since;
+  const work = o.subjects.filter((s) => serves[s.id] === m.id && !isLeftBefore(s));
+  const isAllInUse = work.every((s) => s.into === null && isInUse(s));
+  const arrived = work.find((s) => s.changedAt > since && (s.closedAt ?? Infinity) <= since);
+  if (!isAllInUse || arrived === undefined)
+    return null;
+  const { stillNeeds: _, ...reached } = m;
+  return isInUse(reached) ? reached : { ...reached, text: arrived.text };
+}
+var withNewsSince = (o, before, since) => before.milestones.map((m) => {
   const past = o.pastSteps?.find((x) => x.id === m.id);
-  return m.status === "done" && past !== undefined && past.changedAt > m.changedAt ? past : m;
+  if (m.status === "done" && past !== undefined)
+    return past.changedAt > m.changedAt ? past : m;
+  return reachedSince(o, m, before.serves, since) ?? m;
 });
 var withFinishedKept = (o) => withPastSteps(withNeedsOnWork(o));
 function withNeedsOnWork(o) {
@@ -1989,7 +2008,7 @@ function restoreGoal(o) {
   return {
     ...withoutWaitingResult(o),
     goal: r.goal,
-    milestones: withPastNews(o, r.milestones),
+    milestones: withNewsSince(o, r, r.removedAt),
     serves,
     askSubjects: r.askSubjects,
     prSubjects: r.prSubjects,
@@ -2105,7 +2124,7 @@ function undoStart(o) {
   return {
     ...rest,
     ...before,
-    milestones: withPastNews(o, before.milestones),
+    milestones: withNewsSince(o, before, goalStarted.startedAt),
     serves,
     goalRefused: null,
     undoneGoals: undone.slice(-REMOVED_KEPT)
@@ -2629,7 +2648,8 @@ var INLINE = new RegExp([
   String.raw`(?<![\w/.-])_(?=[^\s/.])([^_\n]+?)(?<=[^\s/(,])_(?![\w/-]|\.\w)`,
   String.raw`\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)`
 ].join("|"), "g");
-function parseInline(text, outer = {}) {
+function parseInline(written, outer = {}) {
+  const text = drawableText(written);
   const spans = [];
   let at = 0;
   for (const m of text.matchAll(INLINE)) {
@@ -2696,7 +2716,7 @@ function withBareCode(text) {
     return bare;
   return text.replace(CODE, (code, block, span) => MARKER_CHARS.test(span ?? block ?? "") ? code : bareCode(code, block, span));
 }
-function plainText(text, takesLink = () => false) {
+function plainWords(text, takesLink) {
   let plain = text;
   for (;; ) {
     const next = withBareCode(withoutMarkers(plain, takesLink));
@@ -2704,6 +2724,27 @@ function plainText(text, takesLink = () => false) {
       return plain;
     plain = next;
   }
+}
+function withControls(plain, written) {
+  let text = "";
+  let done = 0;
+  let at = 0;
+  let from = 0;
+  for (const { 0: control, index } of written.matchAll(TERMINAL_CONTROL)) {
+    for (;from < index; from += 1)
+      if (written[from] === plain[at])
+        at += 1;
+    text += plain.slice(done, at) + control;
+    done = at;
+    from = index + control.length;
+  }
+  text += plain.slice(done);
+  return drawableText(text) === plain ? text : plain;
+}
+function plainText(text, takesLink = () => false) {
+  const drawn = drawableText(text);
+  const plain = plainWords(drawn, takesLink);
+  return drawn === text ? plain : withControls(plain, text);
 }
 
 // ../core/domain/milestone-offer.ts
@@ -3148,7 +3189,7 @@ function inPrOrder(prs, ranked = [], isOwn = () => true) {
 }
 var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
 function readableComment(body) {
-  return body.replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
+  return drawableText(body).replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
 }
 function commentLine(body) {
   return readableComment(body).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>)\s*/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ");
@@ -8584,7 +8625,10 @@ function isSentence(v) {
 }
 function isWorkRead(v) {
   const work = fieldsOf2(v);
-  return work !== null && typeof work.name === "string" && isKeyOf(work.state, WORK_STATES);
+  if (work === null)
+    return false;
+  const areTextsKnown = [work.id, work.facts].every((x) => x === undefined || typeof x === "string");
+  return typeof work.name === "string" && isKeyOf(work.state, WORK_STATES) && areTextsKnown;
 }
 function isCall(v) {
   const call = fieldsOf2(v);
@@ -9224,7 +9268,7 @@ function toldOf(o, absence, now) {
   if (absence.read !== null)
     return hasFailed ? titled(FAILED_TEXT) : readOf(newest);
   const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []);
-  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now);
+  const isCallLeft = isReturnCallLeft(note, cameAt, now);
   const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS;
   if (isCallComing)
     return titled(SUMMING_UP_TEXT);
@@ -30405,6 +30449,45 @@ class RowView extends View {
   }
 }
 
+// src/paint-row-views.ts
+var newView = (cx, Class, props) => cx.new(Class, props);
+
+class RowViews {
+  drawRow;
+  views = new Map;
+  onScreen = new Set;
+  replaced = [];
+  offScreen = [];
+  constructor(drawRow) {
+    this.drawRow = drawRow;
+  }
+  get(key) {
+    return this.views.get(key);
+  }
+  drawAnew(key, isReplaced, cx) {
+    const kept = this.views.get(key);
+    if (kept && !isReplaced)
+      return cx.notify(kept);
+    this.views.set(key, newView(cx, RowView, { draw: () => this.drawRow(key) }));
+    if (kept)
+      this.replaced.push(kept);
+  }
+  paneDrew(keys) {
+    this.onScreen = new Set(keys);
+    this.offScreen.push(...this.replaced.splice(0));
+  }
+  releaseUnshown(page) {
+    for (const view of this.offScreen.splice(0))
+      view.release();
+    const gone = [...this.views].filter(([key]) => !page.has(key) && !this.onScreen.has(key));
+    for (const [key, view] of gone) {
+      this.views.delete(key);
+      view.release();
+    }
+    return gone.map(([key]) => key);
+  }
+}
+
 // src/step-tries.ts
 var CALL_LIMIT_MS = 500;
 var WAITS_MS = [150, 500, 1500, 5000, 1e4];
@@ -30503,13 +30586,12 @@ var CALL_MS = 50;
 var MOST_DROPPED = 2;
 var PANE = "the pane itself";
 var MOST_DRAWS_AGAIN = 3;
-var newView = (cx, Class, props) => cx.new(Class, props);
 
 class PaneSteps {
   work;
   latest = null;
   onScreen = null;
-  rows = new Map;
+  views = new RowViews((key) => this.drawRow(key));
   shows = new Map;
   tries = new StepTries;
   half = null;
@@ -30529,7 +30611,6 @@ class PaneSteps {
   cutDraws = 0;
   isDrawAgainSet = false;
   stuck = new Set;
-  replaced = [];
   ends = new RowEnds;
   isInRow = false;
   clicks = new ClickRun;
@@ -30676,6 +30757,7 @@ class PaneSteps {
       if (latest.isAllNew)
         latest.leaving = [...this.going];
       undrawn.delete(PANE);
+      this.views.paneDrew(latest.draws.keys());
       this.stuck.delete(PANE);
     } else
       page.drawnAgain(cx);
@@ -30717,7 +30799,7 @@ class PaneSteps {
     this.isAnew = true;
   }
   viewOf(key) {
-    const view = this.rows.get(key);
+    const view = this.views.get(key);
     if (view === undefined)
       throw new Error(`no view for the row ${key}`);
     return view;
@@ -30832,16 +30914,10 @@ class PaneSteps {
     this.isStepForPerson = false;
     const draws = new Map(page.rows.map((row) => [row.key, row.draw]));
     const changed = [...draws].flatMap(([key, draw]) => this.isDrawnBy(key, draw) ? [] : [key]);
-    for (const key of changed) {
-      const kept = this.rows.get(key);
-      const isStuck = this.stuck.has(key);
-      if (kept && isStuck)
-        this.replaced.push(kept);
-      if (kept && !isStuck)
-        cx.notify(kept);
-      else
-        this.rows.set(key, newView(cx, RowView, { draw: () => this.drawRow(key) }));
-    }
+    const wasPaneDrawn = this.latest?.undrawn.has(PANE) !== true;
+    for (const key of changed)
+      this.views.drawAnew(key, wasPaneDrawn && this.stuck.has(key), cx);
+    this.releaseUnshown(draws);
     const undrawn = new Set([PANE, ...changed]);
     const isAllNew = changed.length === draws.size;
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] };
@@ -30849,7 +30925,11 @@ class PaneSteps {
     cx.notify();
     if (!this.work.isChecking())
       for (const row of page.rows)
-        this.ends.set(row, () => this.rows.get(row.key), cx);
+        this.ends.set(row, () => this.views.get(row.key), cx);
+  }
+  releaseUnshown(draws) {
+    for (const key of this.views.releaseUnshown(draws))
+      this.shows.delete(key);
   }
   isDrawnBy(key, draw) {
     const { latest } = this;
@@ -30874,15 +30954,7 @@ class PaneSteps {
       return this.setStep(cx);
     }
     this.tries.starts("drew", cx);
-    for (const [key, view] of this.rows) {
-      if (latest.draws.has(key))
-        continue;
-      this.rows.delete(key);
-      this.shows.delete(key);
-      view.release();
-    }
-    for (const view of this.replaced.splice(0))
-      view.release();
+    this.releaseUnshown(latest.draws);
     for (const held of undrawn.size === 0 ? latest.leaving : []) {
       this.going.delete(held);
       held.release();
@@ -30909,7 +30981,7 @@ class PaneSteps {
     if (!this.isUndrawn)
       return;
     for (const key of this.latest?.undrawn ?? []) {
-      const view = this.rows.get(key);
+      const view = this.views.get(key);
       if (view)
         cx.notify(view);
     }
