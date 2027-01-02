@@ -35,7 +35,7 @@ export function dash(value: string | undefined): string | null {
  * BEL or ST, a CSI sequence, any other escape sequence, and then any C0 control but tab and newline, DEL and any C1
  * control. An OSC string writes the clipboard (OSC 52) or a link (OSC 8).
  */
-const TERMINAL_CONTROL = new RegExp(
+export const TERMINAL_CONTROL = new RegExp(
   [
     String.raw`(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)`,
     String.raw`(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]`,

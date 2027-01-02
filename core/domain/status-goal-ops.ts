@@ -27,7 +27,7 @@ import {
 } from './status-limits'
 import { withoutWaitingResult } from './goal-result'
 import { inferredGoal } from './status-inferred-goal'
-import { withFinishedKept, withPastNews, writeStillNeeds } from './status-steps'
+import { withFinishedKept, withNewsSince, writeStillNeeds } from './status-steps'
 import { linksWith, withWorkMoved } from './status-work-links'
 
 /** The share of a GOAL line's words, as stems, that a goal must hold for the line to restate it. */
@@ -363,7 +363,7 @@ export function restoreGoal(o: SessionStatus): SessionStatus {
   return {
     ...withoutWaitingResult(o),
     goal: r.goal,
-    milestones: withPastNews(o, r.milestones),
+    milestones: withNewsSince(o, r, r.removedAt),
     serves,
     askSubjects: r.askSubjects,
     prSubjects: r.prSubjects,

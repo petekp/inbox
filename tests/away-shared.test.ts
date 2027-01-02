@@ -194,7 +194,7 @@ describe('two windows on one session', () => {
     expect([a.note()?.later, b.note()?.later]).toEqual([null, null])
   })
 
-  test('count work as covered only when the call read it as far on, by its name in each window', async () => {
+  test('count work as covered only when the call read the same of it, by its name in each window', async () => {
     const later = async (inA: Partial<Milestone> | null, inB: Partial<Milestone>) => {
       const { a, b } = twoWindows()
       if (inA) a.hold({ id: 'm2', name: 'Photo import', ...inA })
@@ -207,23 +207,177 @@ describe('two windows on one session', () => {
     const waits = { stillNeeds: 'the next install' }
 
     expect(await later({}, {})).toBeNull()
-    expect(await later({}, open)).toBeNull()
-    expect(await later({}, waits)).toBeNull()
+    expect(await later({}, open)).toBe(LATER)
+    expect(await later({}, waits)).toBe(LATER)
+    expect(await later({}, { text: 'photos import, albums left' })).toBe(LATER)
     expect(await later(open, {})).toBe(LATER)
     expect(await later(waits, {})).toBe(LATER)
     expect(await later({ name: 'Photo export' }, {})).toBe(LATER)
     expect(await later(null, { changedAt: 1, closedAt: 1 })).toBeNull()
   })
 
-  test('take an answer that does not say what it read, as an earlier build wrote it, as covering every change', async () => {
-    const { engine, a, b } = twoWindows()
-    b.hold({ id: 'm2', name: 'Photo import' })
+  test('show no sentence of an answer that does not say which work it is about, as an earlier build wrote it', async () => {
+    type Shared = Record<string, { written: { read?: { id?: string }[] } }>
+    const forget: ((written: { read?: { id?: string }[] }) => void)[] = [
+      written => delete written.read,
+      written => written.read?.forEach(work => delete work.id),
+    ]
+    for (const change of forget) {
+      const { clock, asked, engine, a, b } = twoWindows()
+      await a.check()
+      const calls = (await engine.store.get('away:calls')) as Shared
+      if (calls.s1) change(calls.s1.written)
+      await engine.store.set('away:calls', calls)
+      await b.check()
+      expect(b.sentences()).toEqual([])
+      clock.now += MIN
+      b.look()
+      await b.check()
+      expect(asked).toEqual(['a', 'b'])
+      expect(b.note()?.sentences.map(x => x.text)).toEqual([AWAY_TEXT])
+    }
+  })
+
+  test('show a sentence only of their own work of that name, whatever id it has', async () => {
+    const photos = 'You can import photos.'
+    const shownIn = async (line: string, inA: Partial<Milestone>, ...inB: (Partial<Milestone> & { id: string })[]) => {
+      const { a, b } = twoWindows(line)
+      a.hold({ id: 'm2', name: 'Photo import', ...inA })
+      for (const work of inB) b.hold({ name: 'Photo import', ...work })
+      await a.check()
+      await b.check()
+      expect(a.sentences()).toHaveLength(1)
+      return { shown: b.note()?.sentences.map(x => x.text) ?? [], later: b.note()?.later }
+    }
+    const open = { status: 'working' as const, closedAt: null }
+    const waits = { stillNeeds: 'the next install' }
+    const use = `USE | m2 | ${photos}`
+
+    expect(await shownIn(use, {}, { id: 'm7' })).toEqual({ shown: [photos], later: null })
+    expect(await shownIn(use, {}, { id: 'm7' }, { id: 'm2', name: 'Dark theme' })).toEqual({
+      shown: [photos],
+      later: LATER,
+    })
+    expect((await shownIn(use, {}, { id: 'm2', name: 'Photo export' })).shown).toEqual([])
+    expect((await shownIn(use, {}, { id: 'm7', ...waits }, { id: 'm2', name: 'Dark theme' })).shown).toEqual([])
+    expect((await shownIn(use, {}, { id: 'm7', ...open })).shown).toEqual([])
+
+    const next = 'Photo import comes with the next install.'
+    const line = `NEXT | m2 | ${next}`
+    expect((await shownIn(line, waits, { id: 'm7', ...waits })).shown).toEqual([next])
+    expect((await shownIn(line, waits, { id: 'm7', ...open })).shown).toEqual([])
+    expect((await shownIn(line, waits, { id: 'm7' })).shown).toEqual([])
+    const review = { stillNeeds: 'a privacy review' }
+    expect((await shownIn(line, waits, { id: 'm7', ...review })).shown).toEqual([])
+    const queued = { status: 'queued' as const, closedAt: null }
+    expect((await shownIn(line, queued, { id: 'm7', ...open })).shown).toEqual([])
+    const both = [{ id: 'm7' }, { id: 'm8', ...open }]
+    expect(await shownIn(use, {}, ...both)).toEqual({ shown: [photos], later: LATER })
+    const wrong = 'WRONG | m2 | Photo import loses the date of each picture.'
+    expect((await shownIn(wrong, open, { id: 'm7', ...waits })).shown).toEqual([])
+  })
+
+  test('leave out what another window wrote of a version that their own work does not name', async () => {
+    const { a, b } = twoWindows('USE | m2 | You can import photos in 2.4.1.')
+    a.hold({ id: 'm2', name: 'Photo import', text: 'photos import in 2.4.1' })
+    b.hold({ id: 'm2', name: 'Photo import', text: 'photos import in 2.4.0' })
     await a.check()
-    const calls = (await engine.store.get('away:calls')) as Record<string, { written: { read?: unknown } }>
-    delete calls.s1?.written.read
-    await engine.store.set('away:calls', calls)
     await b.check()
-    expect(b.sentences()).toEqual([AWAY_TEXT])
+    expect(a.sentences()).toHaveLength(1)
+    expect(b.sentences()).toEqual([])
+  })
+
+  test('keep their own sentences when another window fails to write new ones and shares those it took', async () => {
+    const { clock, asked, answers, open, a, b } = twoWindows('USE | m1, m2 | You can import photos and work offline.')
+    const c = open('c')
+    a.hold({ id: 'm2', name: 'Photo import' })
+    b.hold({ id: 'm3', name: 'Photo export' })
+    c.hold({ id: 'm9', name: 'Photo import' })
+    await a.check()
+    await b.check()
+    const wrote = a.sentences()
+    expect([wrote?.length, b.sentences()]).toEqual([1, []])
+    answers.b = 'no answer'
+    clock.now += MIN
+    b.look()
+    await b.check()
+    expect(asked).toEqual(['a', 'b'])
+    clock.now = NOW + 2 * AWAY_CALL_EVERY_MS
+    for (const window of [a, c]) window.finishMore()
+    await a.check()
+    expect(a.sentences()).toEqual(wrote)
+  })
+
+  test('make their own call on the return when both have the Status open and the other window wrote of its own work', async () => {
+    const { clock, asked, answers, a, b } = twoWindows('USE | m2 | You can import photos.')
+    answers.b = 'USE | m3 | You can sort photos.'
+    clock.now += MIN
+    for (const window of [a, b]) window.look()
+    a.hold({ id: 'm2', name: 'Photo import', changedAt: clock.now })
+    b.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+    clock.now += MIN
+    await a.check()
+    await b.check()
+    for (let n = 0; n < 3; n++) {
+      clock.now += MIN
+      await a.check()
+      await b.check()
+    }
+    expect(asked).toEqual(['a', 'b'])
+    for (const window of [a, b]) window.leave()
+    expect([a.sentences(), b.sentences()]).toEqual([['You can import photos.'], ['You can sort photos.']])
+  })
+
+  test('make a call of its own on a later return, whoever made the one for an earlier return', async () => {
+    const returnsToB = async (isReadInB: boolean) => {
+      const { clock, asked, a, b } = twoWindows()
+      const first = isReadInB ? b : a
+      clock.now += MIN
+      first.look()
+      await first.check()
+      await a.check()
+      await b.check()
+      clock.now += MIN
+      first.leave()
+      clock.now += AWAY_CALL_EVERY_MS
+      a.hold({ id: 'm2', name: 'Photo import', changedAt: clock.now })
+      b.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+      await a.check()
+      await b.check()
+      clock.now += 10 * MIN
+      b.look()
+      await b.check()
+      return asked
+    }
+    expect(await returnsToB(false)).toEqual(['a', 'a', 'b'])
+    expect(await returnsToB(true)).toEqual(['b', 'a', 'b'])
+  })
+
+  test('make one call each for the return, then share the one an hour, while both stay open and their work differs', async () => {
+    const { clock, asked, a, b } = twoWindows()
+    clock.now += MIN
+    for (const window of [a, b]) window.look()
+    for (let minute = 0; minute < 10 * 60; minute += 5) {
+      clock.now += 5 * MIN
+      a.hold({ id: 'm2', name: 'Photo import', changedAt: clock.now })
+      b.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+      await a.check()
+      await b.check()
+    }
+    expect(asked.slice(0, 2)).toEqual(['a', 'b'])
+    expect(asked.length).toBeLessThanOrEqual(12)
+  })
+
+  test('keep what they wrote of work that a newer answer of another window did not read', async () => {
+    const { clock, answers, a, b } = twoWindows('USE | m2 | You can import photos.')
+    answers.a = 'NOTHING'
+    b.hold({ id: 'm2', name: 'Photo import' })
+    await b.check()
+    clock.now += AWAY_CALL_EVERY_MS
+    for (const window of [a, b]) window.hold({ id: 'm3', name: 'Photo sort', changedAt: clock.now })
+    await a.check()
+    await b.check()
+    expect(b.note()?.sentences.map(x => x.text)).toEqual(['You can import photos.'])
     expect(b.note()?.later).toBeNull()
   })
 

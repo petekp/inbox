@@ -383,6 +383,11 @@ describe('parseInline', () => {
       { text: 'docs', link: 'https://example.com/a' },
       { text: '.' },
     ])
+    expect(parseInline('\x1b[31mred\x1b[0m \x1b[1mtext [docs](https://example.com/a)\x1b[0m.')).toEqual([
+      { text: 'red text ' },
+      { text: 'docs', link: 'https://example.com/a' },
+      { text: '.' },
+    ])
     expect(parseInline('a ** b, 2 * 3 * 4, snake_case_name, [x](javascript:alert(1)) and `open')).toEqual([
       { text: 'a ** b, 2 * 3 * 4, snake_case_name, [x](javascript:alert(1)) and `open' },
     ])
