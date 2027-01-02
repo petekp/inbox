@@ -2,6 +2,7 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
+import { CONTROLS_COPY } from '../../core/view/row-controls'
 import { SLIDE_MS } from '../src/slide'
 import {
   LEAD,
@@ -19,6 +20,7 @@ import {
   pathOf,
   reread,
   scopedRow,
+  showEveryOther,
   startedAfresh,
   toAll,
   writeAsks,
@@ -212,7 +214,7 @@ const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: 
   },
   'a press on a row': {
     act: panel => panel.click(found(activePage(panel.drawOnce()), ASK)),
-    shows: panel => allOf(found(activePage(panel.drawOnce()), ASK)).some(n => n.label === 'Reply'),
+    shows: panel => allOf(found(activePage(panel.drawOnce()), ASK)).some(n => n.label === CONTROLS_COPY.more),
   },
   'the answer to a press': {
     act: panel => panel.panel.steps.hand(cx => cx.notify()),
@@ -237,6 +239,8 @@ test('a reply typed while its page slides in shows at each key', async () => {
   panel.click(found(activePage(panel.drawOnce()), ASK))
   await panel.settle()
   for (let frames = 0; frames < 6; frames += 1) drawAfter(panel, FRAME_MS)
+  showEveryOther(panel)
+  drawAfter(panel, FRAME_MS)
   const reply = allOf(found(activePage(panel.drawOnce()), ASK)).find(n => n.label === 'Reply')
   if (reply === undefined) throw new Error('Reply is not drawn')
   panel.click(reply)

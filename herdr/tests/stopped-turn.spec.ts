@@ -5,7 +5,7 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { demoSession } from '../../core/view/demo'
 import { SETTLED_MS } from '../../core/view/timing'
-import { HERE, nameOn } from './agents'
+import { HERE, nameOn, showEveryOther } from './agents'
 import { steps } from './counted-mod'
 import { NOW } from './fixtures'
 import {
@@ -63,6 +63,8 @@ async function openedBeside(): Promise<Panel> {
   panel.paint()
   await panel.settle()
   await panel.panel.scopes.provider.refresh(panel.cx as never, false, clock)
+  panel.paint()
+  showEveryOther(panel)
   panel.paint()
   later(1_000)
 
@@ -366,6 +368,8 @@ test('a list the look sends to its top stays where it is on screen until a draw 
 test('a field opened on a session the pane just turned to stays open', async () => {
   const panel = await openedBeside()
   focusTerminal('t5')
+  panel.paint()
+  showEveryOther(panel)
   panel.click(buttonIn(panel.paint(), 'd11', 'Reply'))
   panel.paint()
 

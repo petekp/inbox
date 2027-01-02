@@ -26,9 +26,11 @@ import {
   pressesSent,
   reread,
   scopedRow,
+  showEveryOther,
   startedAfresh,
   toAll,
   toTab,
+  waitForLock,
   writeAsks,
 } from './agents'
 import { allOf, hostTasks, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
@@ -142,8 +144,8 @@ const pages = {
   'the empty page of another session': onEmptyPage,
 }
 const presses = [
-  { what: 'an answer', press: answers, row: ROW, id: 'd11', label: '↳ Sending: Flick', draft: null },
-  { what: 'a typed reply', press: replies, row: ROW, id: 'd11', label: '↳ Sending: Ship it', draft: 'Ship it' },
+  { what: 'an answer', press: answers, row: ROW, id: 'd11', label: 'Sending: Flick', draft: null },
+  { what: 'a typed reply', press: replies, row: ROW, id: 'd11', label: 'Sending: Ship it', draft: 'Ship it' },
   { what: 'a Fix', press: fixes, row: FINDING, id: 'd22', label: 'Sending: Fix', draft: null },
 ]
 
@@ -220,6 +222,8 @@ for (const [where, open] of Object.entries({ 'All sessions': onAll, 'a coordinat
     await panel.settle()
     expect(pressesSent()).toEqual([{ folder: folderOf(WORKER), row: 'd11' }])
     later(PRESS_GUARD_MS + 1)
+    showEveryOther(panel)
+    waitForLock(panel, later)
     panel.press('b', panel.paint())
     await panel.settle()
     expect(pressesSent()).toHaveLength(2)
@@ -313,7 +317,7 @@ test('a row being sent on a coordinator’s page counts neither in its tab nor i
   if (tab === undefined) throw new Error('the tab shows no count')
   answers(panel)
   paintUpdate(panel)
-  expect(blockOf(panel, ROW)?.settled?.label).toBe('↳ Sending: Flick')
+  expect(blockOf(panel, ROW)?.settled?.label).toBe('Sending: Flick')
   wait(panel, 1_000)
   expect(countsOf()).toEqual({ tab: tab - 1, rows: rows - 1 })
 })

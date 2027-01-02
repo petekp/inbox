@@ -1,4 +1,4 @@
-import type { RowBlock } from './blocks'
+import { isAnswerLine, type RowBlock } from './blocks'
 import type { RowMotion } from './motion'
 import type { Paint } from './paint-theme'
 
@@ -26,7 +26,7 @@ export function settledLabelHeight(id: string, m: RowMotion | undefined, p: Pain
  * then springs with it, as one move. A row still drawing the form it leaves draws no such box.
  */
 export function settledLabelRise(r: RowBlock, m: RowMotion | undefined, p: Paint): number {
-  if (!r.settled || m?.swap?.from != null) return 0
+  if (!r.settled || isAnswerLine(r) || m?.swap?.from != null) return 0
   const to = settledLabelHeight(r.id, m, p)
   const drawn = p.heights.get(settledLabelBoxId(r.id))
 

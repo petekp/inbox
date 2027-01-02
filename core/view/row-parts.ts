@@ -19,8 +19,9 @@ import type { RowView } from './rows'
  * - `result`: a press's status under the buttons that were pressed.
  * - `copy`: the Codex tab's box to copy from when the clipboard failed.
  * A PR row's lines under its title, such as a comment and its reply, are `prText`, and the line of a settled row's
- * Cancel or Undo, under its result, is `undo`, which starts where `core/view/response.ts:resultWordsPt` says. `rowParts`
- * lists neither of them.
+ * Cancel or Undo, under its result, is `undo`, which starts where `core/view/response.ts:resultWordsPt` says. An answer
+ * that Herdr draws as plain text on a line of its own is an `answerLine`, as `core/view/row-controls.ts` places it.
+ * `rowParts` lists none of these.
  */
 export const ROW_PARTS = [
   'title',
@@ -41,7 +42,7 @@ export const ROW_PARTS = [
   'copy',
 ] as const
 
-export type RowPart = (typeof ROW_PARTS)[number] | 'prText'
+export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'answerLine'
 /** A part that draws under another: any but the title, and a settled row's `undo`. */
 export type LowerPart = Exclude<RowPart, 'title'> | 'undo'
 
@@ -130,7 +131,8 @@ const GAP_ABOVE: Record<LowerPart, (above: RowPart) => PartGap> = {
     TITLE_PARTS.includes(above) ? gap('control') : above === 'answer' || above === 'note' ? gap('item') : gap('child'),
   note: () => gap('list'),
   answers: above => (above === 'answers' ? WRAPPED_LINE : TITLE_PARTS.includes(above) ? gap('control') : gap('child')),
-  reason: () => gap('list'),
+  answerLine: above => gap(above === 'answerLine' ? 'list' : 'control'),
+  reason: above => gap(above === 'buttons' || above === 'answerLine' ? 'control' : 'list'),
   status: () => UNDER_TEXT,
   buttons: above => (above === 'buttons' ? WRAPPED_LINE : above === 'status' ? gap('list') : UNDER_TEXT),
   field: above => (above === 'status' ? gap('list') : UNDER_TEXT),

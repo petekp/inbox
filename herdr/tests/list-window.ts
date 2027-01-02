@@ -128,7 +128,9 @@ export class ListWindow {
     const row = [...this.placed.keys()].find(node => node.id === `row ${rowId}`)
     const button = row && allOf(row).find(node => node.label === label)
     const { top, height } = this.placeOf(node => node === button)
-    return top > EDGE - 1 && top + height < this.height - END_SPACE + 1
+    const over = Math.min(0, button?.style.mt ?? 0)
+    const under = Math.min(0, button?.style.mb ?? 0)
+    return top - over > EDGE - 1 && top + height + under < this.height - END_SPACE + 1
   }
 
   isKeyShown(key: string) {

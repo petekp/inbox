@@ -17,7 +17,7 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * its own, as a selected row's.
  */
 const TREE_LINE_SHARE = 0.2
-export const lineColor = (t: Theme, under: Theme[keyof Theme] = t.background) =>
+const lineColor = (t: Theme, under: Theme[keyof Theme] = t.background) =>
   mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE)
 
 /** Where a nesting column at depth 0 runs, in a list whose text starts at `EDGE`. */

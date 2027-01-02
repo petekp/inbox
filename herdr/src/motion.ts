@@ -8,7 +8,14 @@ import { NEXT_FRAME_MS, isShownAtOnce, leaveHoldUntil } from './block-glide'
 import { closeFadeMs, panelShownOf, panelShowsWhole, bringsStatusUnder } from './panel-steps'
 import { holdsShape, reshapedAs } from './reshape-hold'
 import { movedOf } from './moved-blocks'
-import { closeAfterTurnBack, isTurnedBackOpen, stepSwap, swapWaitsUntil } from './form-swap'
+import {
+  closeAfterTurnBack,
+  isReopenUnmeasured,
+  isTurnedBackOpen,
+  leaveSwap,
+  stepSwap,
+  swapWaitsUntil,
+} from './form-swap'
 import { heldForm } from './held-form'
 import { trackedTimes } from './tracked-times'
 import type { PageWork } from './paint-page'
@@ -124,8 +131,11 @@ export function* moveRows(
     const shown = closingFrom ? 0 : old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1
     const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null
     const from = closingFrom ?? old?.block
-    swaps.set(b.id, stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id)))
+    swaps.set(b.id, leaveSwap(stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id)), now))
   }
+  const isReopening = stepping.some(
+    b => targetOf(b) === 'open' && isReopenUnmeasured(swaps.get(b.id) ?? null, heightOf(restId(b.id)), now),
+  )
   const closeHoldsUntil = Math.max(
     0,
     ...[...swaps.values()].map(swapWaitsUntil),
@@ -157,6 +167,7 @@ export function* moveRows(
     isFieldPressed,
     isHolding,
     isGliding,
+    isReopening,
     holdsUntil,
     closeHoldsUntil,
     opensRow,

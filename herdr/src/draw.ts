@@ -1,22 +1,6 @@
 import { stoppingFirst } from '../../core/domain/ask-order'
-import type { RowPress } from '../../core/domain/presses'
-import { isPrPress } from '../../core/view/pr-press'
-import type { PrPress } from '../../core/view/pr-press'
 import type { RowView } from '../../core/view/rows'
-import {
-  ROW_COPY,
-  actionLabel,
-  fieldExit,
-  replyHint,
-  rowMark,
-  rowTitle,
-  shortAgo,
-  waitingCount,
-} from '../../core/view/rows'
-import { rowKeyPlan, rowPlanWarning } from '../../core/view/action-plan'
-import type { PlannedKey, RowKeyPlan } from '../../core/view/action-plan'
-import { withGoThere } from '../../core/view/go-there'
-import { localEffects } from '../../core/domain/help-steps'
+import { ROW_COPY, fieldExit, rowMark, rowTitle, shortAgo, waitingCount } from '../../core/view/rows'
 import { bannerOf, tabBarBanners } from '../../core/view/banners'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
 import type { HooksTrust } from '../../core/view/hooks-trust'
@@ -36,20 +20,19 @@ import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { footerError } from '../../core/view/view'
-import { pointsButton, pointsLabel } from '../../core/view/points-page'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { NamedSession } from '../../core/domain/named-session'
-import type { Item, PressKind, Session } from '../../types'
-import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
-import { button, commandLine, emptyBlock, sessionButtons } from './blocks'
-import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
-import { commentBlocks, outsideOf, askPrDoes, prTabBlocks } from './draw-prs'
+import type { Item, Session } from '../../types'
+import { button, commandLine, emptyBlock } from './blocks'
+import type { Block, BodyLine, Field, RowBlock } from './blocks'
+import { commentBlocks, prTabBlocks } from './draw-prs'
 import { groupsOf, type Group } from './tab-rows'
 import { runPrs, stepsUnder, type CoordinatorRows } from './draw-coordinator'
 import { listedCount, withProjects, type ProjectRows } from './draw-project-list'
 import { groupHeading, openCount } from './row-groups'
 import { markOf, settledRowBlock } from './draw-settled'
 import { rowStatus } from './row-status'
+import { openRowButtons, settledRowButtons } from './row-buttons'
 import { prEffectsOf } from './draw-status-pr'
 import { prLineOut } from './pr-line-out'
 import type { PrPresses } from './pr-line-out'
@@ -124,79 +107,6 @@ export type LookScreen = {
   keepSteps?: KeepSteps | null
 }
 
-type DoesScreen = Pick<LookScreen, 'agent' | 'view'>
-
-/** What a row's press does. A Local step lists its opens and copies, which the look runs itself. */
-function rowDoes(row: RowView, press: RowPress | PrPress, kind: PressKind, { agent, view }: DoesScreen): Does {
-  if (isPrPress(press)) return askPrDoes(view, press, kind)
-  if (press.action === 'type') return { is: 'type', rowId: row.id, text: '', hint: replyHint(row, agent) }
-  if (press.action === 'discard') return { is: 'leave', rowId: row.id, isDiscard: true }
-  const effects = kind === 'local' ? localEffects(row, press) : []
-
-  return { is: 'press', press, effects, kind }
-}
-
-/**
- * The row's buttons in the plan's order: its options or its results, which the connector leads to, then its keys, then
- * its follow-ups.
- */
-function rowButtons(row: RowView, plan: RowKeyPlan, screen: DoesScreen, points: Button | null = null): Button[] {
-  const { options, results, keys, more, sessionKey } = plan
-  const answers = options.map((o, n): Button => ({
-    ...button(
-      `${row.id} ${n}`,
-      actionLabel(o.action),
-      o.action.emphasis,
-      rowDoes(row, o.action.press, o.action.kind, screen),
-      o.hotkey ?? null,
-    ),
-    isOut: o.action.isOut,
-    isOption: true,
-    ...(o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}),
-  }))
-
-  const keyButton = (k: PlannedKey, n: number): Button => {
-    const id = `${row.id} ${options.length + n}`
-    if (k.slot === 'allOptions')
-      return button(id, k.label, k.emphasis, { is: 'view', change: { showOptions: row.id } }, k.hotkey ?? null)
-    if (k.slot === 'retry') return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, screen))
-    const { action } = k
-    const does = rowDoes(row, action.press, action.kind, screen)
-
-    return {
-      ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
-      isOut: action.isOut,
-      ...(action.isFollowUp ? { isFollowUp: true as const } : {}),
-      ...(action.icon === 'open' ? { isOpening: true as const } : {}),
-    }
-  }
-
-  const isReply = (k: PlannedKey) => 'action' in k && k.action.press.action === 'type'
-  const isPreviews = (k: PlannedKey) => 'action' in k && k.action.press.action === 'previews'
-  const lineOf = (k: PlannedKey, n: number) => {
-    if (points && isPreviews(k)) return []
-    const drawn = keyButton(k, results.length + n)
-    return points && isReply(k) ? [points, drawn] : [drawn]
-  }
-
-  return [
-    ...answers,
-    ...results.map((k, n): Button => ({ ...keyButton(k, n), isOption: true })),
-    ...sessionButtons(row.id, sessionKey),
-    ...[...keys, ...more].flatMap(lineOf),
-  ]
-}
-
-/** The way to the page of the row's points, with how many are answered, or null on a row that has none. */
-function pointsButtonOf(row: RowView, ui: LookUi, view: SessionView): Button | null {
-  const points = pointsButton(ui, view, row)
-  if (!points) return null
-  const { hotkey, event } = points
-  const emphasis = row.item?.options.length ? 'normal' : 'primary'
-
-  return button(`${row.id} points`, pointsLabel(points), emphasis, { is: 'points', event }, hotkey)
-}
-
 /** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */
 function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send): Field {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
@@ -210,7 +120,7 @@ function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send
   }
 }
 
-function rowBody(row: RowView, answers: BodyLine[]): BodyLine[] {
+function rowBody(row: RowView): BodyLine[] {
   const detail = row.detail ?? (row.type === 'pr' ? row.pointLines : null) ?? ''
   const lines: BodyLine[] = [
     ...(row.commandLine ? [commandLine(row.commandLine)] : []),
@@ -218,10 +128,9 @@ function rowBody(row: RowView, answers: BodyLine[]): BodyLine[] {
     { part: 'context', text: row.contextLine ?? '', tone: 'muted' },
     { part: 'detail', text: detail, ...spansOf(detail), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
-    ...answers,
   ]
 
-  return lines.filter(l => l.text || l.lead || l.optionIds)
+  return lines.filter(l => l.text || l.lead)
 }
 
 /** How long ago the row's press was made, once it has an age, else how long ago the row arrived. */
@@ -233,24 +142,18 @@ function rowAge(row: RowView, now: number): string | null {
 
 function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: LookScreen): RowBlock {
   const { state, feedback: f } = row
-  const isAllShown = ui.optionsShown.includes(row.id)
   const isCollapsed = screen.view.collapsed.includes(row.id)
   if (state.is === 'settled') {
     const age = row.openAgeAt === null ? null : shortAgo(screen.now - row.openAgeAt)
     const settled = settledRowBlock(row, state, { id: row.id, undoId: `${row.id} undo`, age })
-    const plan = rowKeyPlan(row, isAllShown, outsideOf(screen))
-    const buttons = [...rowButtons(row, plan, screen), ...settled.buttons]
+    const buttons = [...settledRowButtons(row, screen), ...settled.buttons]
     return { ...settled, ...(isCollapsed && { isCollapsed }), buttons }
   }
   const text = rowFeedbackText(row, LOOK)
   const isSelected = row.id === selected
   const isOpen = isSelected && !isCollapsed
   const isTyping = ui.typing === row.id
-  const named = isOpen && row.item ? (screen.named?.(row.item) ?? null) : null
-  const plan = isOpen ? withGoThere(rowKeyPlan(row, isAllShown, outsideOf(screen)), named) : null
-  const buttons = plan ? rowButtons(row, plan, screen, pointsButtonOf(row, ui, screen.view)) : []
-  const answers = plan?.options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note })) ?? []
-  const warning = plan ? rowPlanWarning(plan, screen.isSendHeld, text) : null
+  const open = isOpen ? openRowButtons(row, ui, screen, text) : null
 
   return {
     kind: 'row',
@@ -266,12 +169,10 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     isSelectable: true,
     isSelected,
     ...(isCollapsed && { isCollapsed }),
-    body: plan ? rowBody(row, plan.results.length > 0 ? [resultsLine(buttons)] : answerLines(answers)) : [],
-    ...(plan?.connector ? { connector: plan.connector } : {}),
-    ...(plan ? sideBySideOf(answers, plan.answerRow) : {}),
-    buttons: isTyping ? buttons.filter(b => b.isOption) : buttons,
+    body: open ? [...rowBody(row), ...open.body] : [],
+    buttons: open?.buttons ?? [],
     field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === 'discard') : null,
-    ...(warning && { warning }),
+    ...(open?.warning && { warning: open.warning }),
   }
 }
 

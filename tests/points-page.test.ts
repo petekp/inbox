@@ -379,7 +379,7 @@ test('Answer each point is on a row of several sessions only where the look draw
   const row = buildScopedView({ summaries: [summary], scope: { kind: 'all' } }).asks.find(r => r.ask.id === 'i1')
   if (!row) throw new Error('no row for the question')
   const drawn = (hasPointsPage: boolean) => {
-    const buttons = scopedAskButtons(row, false, true, ownRowOf(view, 'i1'), hasPointsPage)
+    const buttons = scopedAskButtons(row, false, ownRowOf(view, 'i1'), hasPointsPage)
 
     return {
       main: buttons.filter(b => b.emphasis === 'primary').map(b => b.label),

@@ -7,7 +7,8 @@ import { localEffects } from '../../core/domain/help-steps'
 import { pointsButton, pointsLabel } from '../../core/view/points-page'
 import type { PrPress } from '../../core/view/pr-press'
 import { askHeadCheck } from '../../core/view/press-preconditions'
-import type { Connector } from '../../core/view/row-parts'
+import { answerName } from '../../core/view/answer-names'
+import { roleOfPress } from '../../core/view/row-controls'
 import type { RowView } from '../../core/view/rows'
 import { fromParts, type RowFrom } from '../../core/view/scoped-from'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
@@ -37,7 +38,7 @@ function pressKindOf(press: RowPress | PrPress): PressKind {
 export const replyHintTo = (sessionName: string): string => `Reply to ${sessionName}…`
 
 /** The id of the button of a scoped row's answer `n`, in the plan's order. */
-export const answerButtonId = (rowKey: string, n: number): string => `${rowKey} opt-${n}`
+const answerButtonId = (rowKey: string, n: number): string => `${rowKey} opt-${n}`
 
 type HereOf = { entry: RowSession | undefined; own?: RowView | null; openUrl?: string; prNumber?: number }
 
@@ -69,8 +70,8 @@ export function plannedButtons(
     actions: Map<string, ScopedActionTarget>
     /** How the opens and copies the look ran for the row went. */
     local?: LocalResult
-    /** What the row's connector leads to, which its lines draw in place of its line of buttons. */
-    connector?: Connector
+    /** The ask's answers as its agent wrote them, which say what each answer's button reads. */
+    options?: readonly string[]
     /** The pull request of the row, when it stands for one. */
     prAsk?: SummaryPrAsk
   } & HereOf,
@@ -93,6 +94,7 @@ export function plannedButtons(
           { is: 'type', rowId: o.blockId, text: '', hint: replyHintTo(o.sessionName) },
           hotkey,
         ),
+        role: 'reply',
       }
     if (step.is === 'answer-points') {
       const event = { type: 'open-points', id: o.rowId } as const
@@ -106,14 +108,6 @@ export function plannedButtons(
         hotkey,
       )
     }
-    if (step.is === 'all-options')
-      return {
-        ...button(`${rowKey} all-options`, step.label, step.emphasis, {
-          is: 'view',
-          change: { showOptions: o.blockId },
-        }),
-        ...(step.isResult ? { isOption: true as const } : {}),
-      }
     if (step.is === 'go-to-ask')
       return button(`${rowKey} named`, GO_THERE, step.emphasis, { is: 'goToAsk', to: step.to }, hotkey)
     if (step.is === 'go-to-session') {
@@ -127,10 +121,10 @@ export function plannedButtons(
       })
       return button(id, GO_THERE, step.emphasis, { is: 'focusTerminal' }, hotkey)
     }
-    const { press, label, emphasis, kind = pressKindOf(press) } = step
+    const { press, emphasis, kind = pressKindOf(press) } = step
+    const label = press.action === 'answer' ? answerName(o.options ?? [], press.option) : step.label
     const id = idOf(press)
     const opens = kind === 'local' ? hereEffectsOf(press, o) : []
-    const isTreeAnswer = press.action === 'answer' && o.connector === 'answers'
     actions.set(id, {
       id,
       sessionKey: o.sessionKey,
@@ -146,9 +140,8 @@ export function plannedButtons(
         step.pending ||
         isRunningHere(o.local, outAction(press)) ||
         isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
-      ...(step.isResult || isTreeAnswer ? { isOption: true as const } : {}),
+      role: step.icon === 'retry' ? 'unblock' : roleOfPress(press.action),
       ...(step.icon === 'open' ? { isOpening: true as const } : {}),
-      ...(step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}),
     }
   })
 }

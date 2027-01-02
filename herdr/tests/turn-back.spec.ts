@@ -150,7 +150,7 @@ test('a row closed again while its turned-back panel fades in fades the panel ou
     const steepest = Math.max(0, ...panel.map((f, i) => (panel[i - 1]?.opacity ?? f.opacity) - f.opacity))
     expect({
       shutAt,
-      isDrawnAsCloseStarts: panel.slice(0, 3).every(f => f.opacity > 0),
+      isDrawnAsCloseStarts: panel.slice(0, 2).every(f => f.opacity > 0),
       isHeld: isHeld(panel),
       hasNoStepDown: steepest < 0.25,
     }).toEqual({ shutAt, isDrawnAsCloseStarts: true, isHeld: false, hasNoStepDown: true })

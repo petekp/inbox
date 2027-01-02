@@ -200,7 +200,7 @@ export type AnswerDescription = {
 }
 
 /** What an ask says about its answers: what each does, and why one is recommended. A session's summary carries it too. */
-type AnswerNotes = {
+export type AnswerNotes = {
   optionDescriptions?: Readonly<Record<string, string>>
   rec: string | null
   recReason?: string | null

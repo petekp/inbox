@@ -32,7 +32,7 @@ beforeEach(startedAfresh)
 const SETTLED_FRAMES = 60
 const CANCEL_GONE_FRAMES = 480
 const READING_FRAMES = 180
-const ANSWER = 'Leave it gone (recommended)'
+const ANSWER = 'Leave it gone'
 
 const names = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`)
 const NINE = names('n', 9)
@@ -84,6 +84,37 @@ const buttonOn = (panel: Panel, rowId: string, label = ANSWER): Painted => {
   return button
 }
 const answeredRows = () => pressesSent().map(p => p.row)
+
+test('on All, a question put off for later opens the next one and never comes back in the run, and no answer goes to it', async () => {
+  const { openRow, press } = await onElevenQuestions(600)
+  const putOff: (string | null)[] = []
+  const answered: (string | null)[] = []
+  for (const [i] of [...NINE, ...TWO].entries()) {
+    const isLater = i % 3 === 1
+    ;(isLater ? putOff : answered).push(openRow())
+    await press(isLater ? 'q' : 'a')
+  }
+  expect([...putOff, ...answered].toSorted()).toEqual([...NINE, ...TWO].toSorted())
+  await press('a')
+  expect(answeredRows()).toEqual(answered)
+}, 60_000)
+
+test('on All, a question put off for later waits in the run again once the agent rewrites it', async () => {
+  const { panel, openRow, press } = await onElevenQuestions(600)
+  const [first, second, ...others] = NINE
+  if (first === undefined || second === undefined) throw new Error('two questions are missing')
+  await press('q')
+  await press('q')
+  const file = JSON.parse(sessionFiles.get(pathOf(HERE)) ?? '')
+  const { items } = file.session.ledger
+  file.session.ledger.items = items.map((i: { id: string }) => (i.id === first ? { ...i, ask: 'Is it ready now?' } : i))
+  sessionFiles.set(pathOf(HERE), JSON.stringify(file))
+  await reread(panel)
+  for (const _ of [...others, ...TWO]) await press('a')
+  expect(openRow()).toBe(first)
+  await press('a')
+  expect(answeredRows()).toEqual([...others, ...TWO, first])
+}, 60_000)
 
 for (const height of [400, 700])
   test(`in a list ${height} high, each answer opens the next question with its button in view, past the three a goal shows and into the next project`, async () => {
@@ -314,6 +345,50 @@ test('a click on a locked answer leaves the other buttons to the next click', as
   expect(newRows()).toBeUndefined()
 }, 60_000)
 
+const OLD = 'Leave it gone'
+const NEW = 'Show it on page 1'
+
+async function rewrittenOnItsPage() {
+  const panel = await openedOn(LEAD)
+  await write(panel, LEAD, ['n1'])
+  const list = new ListWindow(panel, 700)
+  await list.frames(SETTLED_FRAMES)
+  const rewritten = JSON.parse(withQuestions(LEAD, ['n1']))
+  const [question] = rewritten.session.ledger.items
+  const options = names('Show it on page ', 9)
+  rewritten.session.ledger.items = [{ ...question, ask: 'Where does it show?', options, rec: null }]
+  sessionFiles.set(pathOf(LEAD), JSON.stringify(rewritten))
+  await reread(panel)
+  await list.frames(2)
+  const drawn = (label: string) => allOf(found(panel.drawOnce(), 'row n1')).find(n => n.label === label)
+
+  return { panel, list, drawn }
+}
+
+test('a question the agent rewrites to a longer one takes no answer until its new answers show whole', async () => {
+  const { panel, list, drawn } = await rewrittenOnItsPage()
+  await list.frames(PRESS_GUARD_MS / 16)
+  list.press('a')
+  await list.frames(SETTLED_FRAMES)
+  expect(pressesSent()).toEqual([])
+  const answer = drawn(NEW)
+  if (!answer) throw new Error(`n1 draws no ${NEW}`)
+  panel.click(answer)
+  await panel.settle()
+  expect(answeredRows()).toEqual(['n1'])
+}, 60_000)
+
+test('a click on an answer that fades out as the agent rewrites its question neither answers nor folds it', async () => {
+  const { panel, list, drawn } = await rewrittenOnItsPage()
+  const old = drawn(OLD)
+  if (!old) throw new Error(`n1 draws no ${OLD}`)
+  panel.click(old)
+  await list.frames(2)
+  expect(pressesSent()).toEqual([])
+  const offersNew = expect.arrayContaining([expect.objectContaining({ label: NEW })])
+  expect(panel.panel.blocks).toContainEqual(expect.objectContaining({ id: 'n1', buttons: offersNew }))
+}, 60_000)
+
 const answeredFive = async (height = 400) => {
   const run = await onElevenQuestions(height)
   for (const id of NINE.slice(0, 5)) {
@@ -326,7 +401,7 @@ const answeredFive = async (height = 400) => {
 const spread = (tops: readonly number[]) => Math.max(...tops) - Math.min(...tops)
 
 test('the open question holds still when the lines above it change long after it opened', async () => {
-  const { panel, list } = await answeredFive()
+  const { panel, list } = await answeredFive(340)
   const tops: number[] = []
   for (let i = 0; i < CANCEL_GONE_FRAMES; i += 1) {
     list.point()
@@ -378,9 +453,8 @@ test.each([
 test.each([0, -40])(
   'a typed reply sent after a scroll of %i brings the next question into view, where it stays',
   async by => {
-    const { panel, list, openRow } = await answeredFive()
-    panel.click(buttonOn(panel, idOf(HERE, 'n6'), 'Reply'))
-    await list.frames(SETTLED_FRAMES)
+    const { panel, list, openRow, press } = await answeredFive(340)
+    await press('t')
     const state = panel.panel.input?.state
     if (!state) throw new Error('no reply is open')
     typeIn(state, 'Ship it')
@@ -409,3 +483,18 @@ test('a cursor on a line opens no question, so the hidden ones stay behind their
   expect(isOnLine()).toBe(true)
   expect(shownRows()).toEqual(before)
 }, 60_000)
+
+test('"Something else" and "Show less" move the height of their row one way only', async () => {
+  const { list, goTo } = await onElevenQuestions(640)
+  await goTo('n1')
+  const heights = async () => {
+    list.press('v')
+    return (await list.frames(SETTLED_FRAMES)).map(shown => shown.height)
+  }
+  const opening = await heights()
+  const shutting = await heights()
+  expect(opening).toEqual([...opening].sort((a, b) => a - b))
+  expect(shutting).toEqual([...shutting].sort((a, b) => b - a))
+  expect(shutting.at(-1)).toBe(opening[0])
+  expect(shutting[0]).toBe(opening.at(-1))
+})

@@ -1587,6 +1587,11 @@ export type UiState = {
   } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
   /**
+   * The rows the person put off for later that no session saves a fold of, by id, with what each said then. Missing
+   * while there are none.
+   */
+  putOff?: Record<string, string>
+  /**
    * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open
    * it, and folds again once the cursor leaves it.
    */

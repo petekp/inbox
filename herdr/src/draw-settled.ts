@@ -1,5 +1,15 @@
 import { feedbackTone, rowFeedbackText } from '../../core/view/feedback'
-import { actionLabel, closedMarkTone, rowMark, rowTitle, settledLabel } from '../../core/view/rows'
+import { answerName, saysQuestion } from '../../core/view/answer-names'
+import { responseWords } from '../../core/view/response'
+import {
+  ROW_COPY,
+  actionLabel,
+  closedMarkTone,
+  outcomeLabel,
+  rowMark,
+  rowTitle,
+  settledLabel,
+} from '../../core/view/rows'
 import type { ResultMark, RowView, SettledState } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { button } from './blocks'
@@ -25,8 +35,24 @@ function undoButtons(row: RowView, state: SettledState, undoId: string): Button[
   ]
 }
 
+/** Whether an answer, picked or typed, or the person's own close settled the row, and not a hand-off such as Fix. */
+const isAnswered = ({ isResponse, reply, offersUndo, undoLabel }: SettledState): boolean =>
+  isResponse === true || reply !== undefined || (offersUndo && undoLabel === ROW_COPY.undo)
+
+/** What the line of an answered row reads: what the person chose, by its name, then what the row asked. */
+function answerLine(row: RowView, state: SettledState): { label: string; asked: string | null } {
+  const options = row.item?.options ?? []
+  const picked = options.find(o => outcomeLabel({ outcome: o }) === state.label)
+  const name = picked === undefined ? state.label : answerName(options, picked)
+  const line = settledLabel({ ...state, label: name })
+  const title = rowTitle(row, 'herdr')
+
+  return { label: responseWords(line) ?? line, asked: saysQuestion(state.reply ?? name, title) ? null : title }
+}
+
 /**
- * A settled row, as every page of the look draws it: its title, what the press did, and its Undo. It takes no cursor.
+ * A settled row, as every page of the look draws it, with its Undo: an answered row on one line (`answerLine`), and any
+ * other as its title and what the press did. It takes no cursor.
  */
 export function settledRowBlock(row: RowView, state: SettledState, place: SettledPlace): RowBlock {
   const { feedback } = row
@@ -43,7 +69,7 @@ export function settledRowBlock(row: RowView, state: SettledState, place: Settle
     isAgeHidden: true,
     feedback: text && feedback ? { text, tone: feedbackTone(feedback), source: feedback } : null,
     settled: {
-      label: settledLabel(state),
+      ...(isAnswered(state) ? answerLine(row, state) : { label: settledLabel(state) }),
       markTint: markTone === 'muted' ? null : markTone,
       at: state.at,
       keepsUndoSpace: state.keepsUndoSpace === true,
