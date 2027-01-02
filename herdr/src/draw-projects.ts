@@ -143,7 +143,7 @@ export const moreFoldId = (sessionKey: string): string => `more ${sessionKey}`
 
 function goalItems(
   g: ProjectGoal,
-  { isOnlyOne, isOnlySession }: { isOnlyOne: boolean; isOnlySession: boolean },
+  { isOnlyOne, isNamedByProject }: { isOnlyOne: boolean; isNamedByProject: boolean },
   folds: ReadonlySet<string>,
 ): ProjectItem[] {
   const leftId = `left ${g.sessionKey}`
@@ -153,7 +153,7 @@ function goalItems(
   const unfolds = stepsLeft !== null || !isOnlyOne
   const isNamed = !isOnlyOne || (g.unreadRoom ?? g.unread) !== null
   const text = g.goal ?? g.sentence ?? (isNamed ? g.name : null)
-  const isGoalNamed = isOnlySession || text === g.name
+  const isGoalNamed = isNamedByProject || text === g.name
   const isSentenceApart = g.goal !== null && g.sentence !== null
   const holdsNothing = text === null && g.rows.length === 0 && g.more.length === 0 && g.underWay.length === 0
   const does = holdsNothing ? doesOf(g) : g.sentence
@@ -235,11 +235,13 @@ function projectItems(p: Project, folds: ReadonlySet<string>): ProjectItem[] {
   const quietId = `quiet ${p.id}`
   const isQuietShown = folds.has(quietId)
 
-  const isOnlySession = p.sessions.length === 1
+  const isNamedByProject = (g: ProjectGoal) => p.sessions.length === 1 || p.name === g.name
 
   return [
     still({ kind: 'project', id: p.id, name: p.name, owner: p.owner, opens: only?.sessionKey ?? null }),
-    ...p.goals.flatMap(g => goalItems(g, { isOnlyOne: only !== undefined, isOnlySession }, folds)),
+    ...p.goals.flatMap(g =>
+      goalItems(g, { isOnlyOne: only !== undefined, isNamedByProject: isNamedByProject(g) }, folds),
+    ),
     ...(p.quiet.length > 0 ? [foldItem(quietId, PROJECTS_COPY.quiet(p.quiet.length), isQuietShown)] : []),
     ...(isQuietShown ? p.quiet.map(g => sessionItem(g)) : []),
   ]

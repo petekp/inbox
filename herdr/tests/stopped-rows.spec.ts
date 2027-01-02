@@ -51,6 +51,17 @@ test('All says which of a project’s sessions stopped, unless the page names th
     [WHY, null],
   ])
   expect(wordsOn([sails])).toEqual([[WHY, null]])
+  expect(
+    wordsOn([
+      session('Lead', null, { asks: stopped.asks, goal: 'Ship' }),
+      session('Crew', 'Lead', { asks: stopped.asks }),
+    ]),
+  ).toEqual(
+    expect.arrayContaining([
+      [WHY, null],
+      ['Crew', WHY],
+    ]),
+  )
 })
 
 test('an empty tab says why a session stopped beside its project, and which session it is once the row is open', () => {
