@@ -12720,6 +12720,31 @@ function pressTurnsOf({ presence, lastActions }, { listInput }, notes, now) {
   return keepsMessage && listInput !== null ? { ...turns, listInput } : turns;
 }
 
+// ../core/view/local-result-words.ts
+var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
+var VERBS = {
+  open: { pending: "Opening", done: "Opened", failed: "open" },
+  copy: { pending: "Copying", done: "Copied", failed: "copy" },
+  "refresh-prs": { pending: "Refreshing", done: "Refreshed", failed: "refresh" },
+  rerun: { pending: "Starting a re-run of", done: "Started a re-run of", failed: "start a re-run of" },
+  scroll: { pending: "Showing", done: "Shown", failed: "show" }
+};
+var LACKS = { some: ", some files missing", maybe: ", some files may be missing" };
+var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}${p.lacks === undefined ? "" : LACKS[p.lacks]}`;
+var partsText = (parts) => parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
+function localText(r, look, there) {
+  const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
+  const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
+  const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
+  if (r.state === "pending")
+    return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}\u2026`;
+  const text = partsText(parts);
+  if (r.state === "failed")
+    return text;
+  const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
+  return `${text}${isCommand ? `. ${runIt(look, there)}` : ""}`;
+}
+
 // ../core/view/feedback.ts
 var notSentOf = (f) => f?.is === "notSent" ? f : f?.is === "local" ? f.unsent ?? null : null;
 function besideNotSent(f, saved) {
@@ -12886,28 +12911,6 @@ function statusPlaces(f, isOpen) {
   return isStatusUnderActions(f, isOpen) ? { atTitle: null, underActions: f } : { atTitle: f, underActions: null };
 }
 var holdsStatusWhileOut = (kind) => kind === "mark";
-var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
-var VERBS = {
-  open: { pending: "Opening", done: "Opened", failed: "open" },
-  copy: { pending: "Copying", done: "Copied", failed: "copy" },
-  "refresh-prs": { pending: "Refreshing", done: "Refreshed", failed: "refresh" },
-  rerun: { pending: "Starting a re-run of", done: "Started a re-run of", failed: "start a re-run of" },
-  scroll: { pending: "Showing", done: "Shown", failed: "show" }
-};
-var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
-var partsText = (parts) => parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
-function localText(r, look, there) {
-  const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
-  const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
-  const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
-  if (r.state === "pending")
-    return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}\u2026`;
-  const text = partsText(parts);
-  if (r.state === "failed")
-    return text;
-  const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
-  return `${text}${isCommand ? `. ${runIt(look, there)}` : ""}`;
-}
 function feedbackText(f, look, there = null) {
   switch (f.is) {
     case "note":
@@ -31662,7 +31665,7 @@ function withDrawnPrData(s) {
 }
 
 // ../core/remote/herdr-press-file.ts
-var isRanPart = (x) => isRecord4(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
+var isRanPart = (x) => isRecord4(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean" && (x.lacks === undefined || x.lacks === "some" || x.lacks === "maybe");
 var isLookFile = (file) => ("look" in file);
 var isPrsShownFile = (file) => ("prsShown" in file);
 var isStatusShownFile = (file) => ("statusShown" in file);

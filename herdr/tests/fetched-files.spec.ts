@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
+import { READ_PARTS } from '../../core/domain/agent-file-read'
 import type { Run } from '../../core/domain/gh'
 import { previewPageText } from '../../core/domain/option-previews'
 import { demoSession } from '../../core/view/demo'
@@ -69,10 +70,10 @@ const putThere = async (name: string, content: string | Uint8Array) => {
 
 const fetchesMade = async () => (await readFile(join(folder, 'calls'), 'utf8')).split('\n').length - 1
 
-function fetching(path: string, { shows = [] as string[], runThere = run } = {}) {
+function fetching(path: string, { shows = [] as string[], runThere = run, runHere = run } = {}) {
   const files = new FetchedFiles({
     appHome: () => appHome,
-    run,
+    run: runHere,
     runOn: () => runThere,
     write: (to, text) => writeFile(to, text, { flag: 'wx' }),
   })
@@ -180,6 +181,77 @@ test('a page built again takes a folder where a file was, and a file where a fol
   expect(await readFile(join(dirname(copy), 'a.js'), 'utf8')).toBe('file again')
 })
 
+test('a page that loads more files than one press brings opens with the first ones, and says that some are missing', async () => {
+  const names = Array.from({ length: 2600 }, (_, i) => `art/picture ${i}.png`)
+  await mkdir(join(there, 'site', 'art'), { recursive: true })
+  await Promise.all(names.map(name => writeFile(join(there, 'site', name), name)))
+  const page = names.map(name => `<img src="${name}">`).join('')
+  const path = await putThere('site/index.html', page)
+  let calls = 0
+  const runThere: Run = (argv, opts) => {
+    calls += 1
+    return run(argv, opts)
+  }
+  const fetched = await fetching(path, { runThere })
+  if ('why' in fetched) throw new Error(fetched.why)
+  expect(fetched.lacks).toBe('some')
+  expect(await readdir(join(dirname(fetched.path), 'art'))).toHaveLength(199)
+  expect(await readFile(join(dirname(fetched.path), 'art/picture 198.png'), 'utf8')).toBe('art/picture 198.png')
+  expect(calls).toBeLessThan(4)
+})
+
+test('a page says that files may be missing when it names more than a press reads, and nothing when it has them all', async () => {
+  const site = async (count: number) => {
+    const names = Array.from({ length: count }, (_, i) => `"gone-${i}.png"`)
+    const fetched = await fetching(await putThere('site/index.html', `"a.png" ${names.join(' ')}`))
+    if ('why' in fetched) throw new Error(fetched.why)
+    return fetched.lacks
+  }
+  await putThere('site/a.png', 'a')
+  expect(await site(600)).toBe(undefined)
+  expect(await site(6000)).toBe('maybe')
+})
+
+test('of two presses on a file the agent still writes, the one that read it first does not replace the newer copy', async () => {
+  const path = await putThere('site/index.html', '<img src="one.png">')
+  await putThere('site/one.png', 'one')
+  await putThere('site/two.png', 'two')
+  let hasRead = () => {}
+  let goOn = () => {}
+  const isRead = new Promise<void>(resolve => (hasRead = resolve))
+  const mayGoOn = new Promise<void>(resolve => (goOn = resolve))
+  const runHere: Run = async (argv, opts) => {
+    const answer = await run(argv, opts)
+    if (argv.includes(READ_PARTS)) {
+      hasRead()
+      await mayGoOn
+    }
+    return answer
+  }
+  const slow = copyOf(path, { runHere })
+  await isRead
+  await writeFile(path, '<img src="two.png"><p>Newer</p>')
+  const copy = await copyOf(path)
+  goOn()
+  expect(await slow).toBe(copy)
+  expect(await readFile(copy, 'utf8')).toBe('<img src="two.png"><p>Newer</p>')
+  expect((await readdir(dirname(copy))).sort()).toEqual(['index.html', 'two.png'])
+  await copyOf(path)
+  expect(await readFile(copy, 'utf8')).toBe('<img src="two.png"><p>Newer</p>')
+})
+
+test('presses made together on a file that keeps changing leave a copy the next press brings up to date', async () => {
+  const path = await putThere('plan.md', 'start')
+  for (let round = 0; round < 4; round += 1) {
+    const presses = [0, 1, 2].map(async n => {
+      await writeFile(path, `${round} ${n} ${'x'.repeat(50_000 * (3 - n))}`)
+      return fetching(path)
+    })
+    await Promise.all(presses)
+    expect(await readFile(await copyOf(path), 'utf8')).toBe(await readFile(path, 'utf8'))
+  }
+})
+
 test('files of one name from two folders have a copy each', async () => {
   const copies = await Promise.all(['Ab', 'BA'].map(async name => copyOf(await putThere(name + '/plan.md', name))))
   expect(await Promise.all(copies.map(copy => readFile(copy, 'utf8')))).toEqual(['Ab', 'BA'])
@@ -244,6 +316,63 @@ test('a previews page shows the copies of the previews its question recorded, an
     ['Gone', gone],
   ] as const)
     expect([named(name)?.preview, named(name)?.elsewhere]).toEqual([undefined, path])
+})
+
+const previewsPage = (optionPreviews: Record<string, string>) => {
+  const item = demoSession(NOW, AGENT).ledger.items.find(i => i.kind === 'question')
+  if (!item) throw new Error('the demo has no question')
+  const options = Object.keys(optionPreviews)
+  const template = '<plaintext id="compare-data" hidden>'
+  return putThere(
+    'state/previews.html',
+    previewPageText(template, { ...item, points: undefined, options, optionPreviews }),
+  )
+}
+
+test('a preview that changes while one press fetches it stays the newer copy that another press brought', async () => {
+  const preview = await putThere('one.html', 'older')
+  const page = await previewsPage({ One: preview })
+  let isFirst = true
+  const runHere: Run = async (argv, opts) => {
+    if (isFirst && argv.includes(READ_PARTS) && argv.some(arg => arg.includes('one.html'))) {
+      isFirst = false
+      await writeFile(preview, 'newer one')
+      await copyOf(page, { shows: [preview] })
+    }
+    return run(argv, opts)
+  }
+  const shown = await readFile(await copyOf(page, { shows: [preview], runHere }), 'utf8')
+  const copy = /"preview":"([^"]+)"/.exec(shown)?.[1] ?? ''
+  expect(await readFile(copy, 'utf8')).toBe('newer one')
+})
+
+test('a preview that changes each time it is fetched is only named, and the page opens with the others', async () => {
+  const still = await putThere('still.html', 'still')
+  const moving = await putThere('moving.html', 'x')
+  let changes = 0
+  const runHere: Run = async (argv, opts) => {
+    if (argv.includes(READ_PARTS) && argv.some(arg => arg.includes('moving.html')))
+      await writeFile(moving, 'x'.repeat((changes += 1) + 1))
+    return run(argv, opts)
+  }
+  const page = await previewsPage({ Still: still, Moving: moving })
+  const shown = await readFile(await copyOf(page, { shows: [still, moving], runHere }), 'utf8')
+  expect(shown).toContain(`"elsewhere":"${moving}"`)
+  expect(shown.match(/"preview":/g)).toHaveLength(1)
+})
+
+test('two presses at once on previews with more files than a press brings both open', async () => {
+  const folders = ['a', 'b', 'c']
+  const previews = await Promise.all(
+    folders.map(async folder => {
+      const names = Array.from({ length: 90 }, (_, i) => `${i}.png`)
+      await Promise.all(names.map(name => putThere(`${folder}/${name}`, folder + name)))
+      return putThere(`${folder}/index.html`, names.map(name => `<img src="${name}">`).join(''))
+    }),
+  )
+  const page = await previewsPage(Object.fromEntries(previews.map((path, i) => [`Option ${i}`, path])))
+  const both = await Promise.all([fetching(page, { shows: previews }), fetching(page, { shows: previews })])
+  expect(both.map(fetched => ('why' in fetched ? fetched.why : fetched.lacks))).toEqual(['some', 'some'])
 })
 
 test('copies go after a day without a press', async () => {

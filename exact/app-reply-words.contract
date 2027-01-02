@@ -4,14 +4,17 @@ use isDrawnOn from "./app-refused-press.contract"
 
 fn sendName(draft: string, revision: number): string = `${draft} ${revision}`
 fn sendWords(draft: string, text: string): string = `${draft} ${text}`
-// As the host words it once it has the reply, and once it is done with it.
-fn sendingWords(text: string): string = `Sending: ${text.trim().split("\n").join(" ")}`
-fn takenWords(text: string): string = `↳ ${text.trim().split("\n").join(" ")}`
+// As the host words it once it has the reply, and once it is done with it. The summary of all sessions cuts long words.
+fn oneLine(text: string): string = text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(w => w != "").join(" ")
+fn sendingWords(text: string): string = `Sending: ${oneLine(text)}`
+fn isLineOf(line: string, words: string): bool = line == words or (line.endsWith("…") and words.startsWith(line.slice(0, line.length - 1)))
 
 // When the page first listed a sent reply, by the page's own clock.
 shape SendStart
   words: string
   at: number
+  // The row already said the same words, from an earlier reply.
+  isRepeat: bool
 
 // Where a sent reply's words show until the host has them: on the row, in the open field, or under Saved replies.
 members App
@@ -42,6 +45,8 @@ members App
   derive everySend = savedReplies.sent.concat(submittedReply)
   derive endedReplies = everySend.filter(q => recovery.session == selectedSession and q.id != receiptId and recovery.ended.includes(q.id) and (not recovery.doubted.includes(q.id) or draftFor(drafts, q.draft).text == q.text))
   derive takenReplies = endedReplies.filter(q => not recovery.doubted.includes(q.id))
+  // Another press can hold the slot as the host takes the reply, and the draft then goes only after it.
+  derive isFieldTaken = takenReplies.filter(q => q.draft == replyId and q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
   derive openSends = everySend.filter(q => not endedReplies.map(e => e.id).includes(q.id))
   derive openDrafts = drafts.filter(d => takenReplies.filter(q => q.draft == d.id and q.revision == d.revision and q.text == d.text).length == 0)
   derive sentReplies = openSends.filter(q => q.draft.startsWith(`${selectedSession}:`))
@@ -67,7 +72,9 @@ members App
   derive pageRows = matchingInbox and not helpShown ? sentReplies.map(q => draftFor(drafts, q.draft).row).filter(row => row != "" and row != "goal" and not settledRows(inbox).includes(row) and (nav.tab == "status" ? row.startsWith("choice-") or row == statusOpenAsk or row == openListed : isDrawnOn(inbox, nav.tab, row, openListed, statusOpenAsk, activePlace.options))) : []
   derive lastOnWay = isReplyOnWay ? [RowPoints(row=submittedRow, count="", sending=sendingWords(submittedText), stack=[])] : []
   derive earlierOnRows = sentReplies.filter(q => q.draft != submittedDraft and not doubtedWords.includes(sendWords(q.draft, q.text)) and pageRows.includes(draftFor(drafts, q.draft).row))
-  derive earlierOnWay = earlierOnRows.filter(q => rowsIn(inbox).filter(r => r.id == draftFor(drafts, q.draft).row and r.feedback == takenWords(q.text)).length == 0)
+  derive saidByHost = matchingInbox ? sentReplies.filter(q => rowsIn(inbox).filter(r => r.id == draftFor(drafts, q.draft).row and isLineOf(r.feedback, `↳ ${oneLine(q.text)}`)).length > 0).map(q => sendWords(q.draft, q.text)) : []
+  derive repeatedWords = sendStarts.filter(s => s.isRepeat).map(s => s.words)
+  derive earlierOnWay = earlierOnRows.filter(q => not saidByHost.includes(sendWords(q.draft, q.text)) or repeatedWords.includes(sendWords(q.draft, q.text)))
   derive replyOnRow = lastOnWay.concat(earlierOnWay.map(q => RowPoints(row=draftFor(drafts, q.draft).row, count="", sending=sendingWords(q.text), stack=[])))
   derive wordsOnRows = earlierOnRows.map(q => sendWords(q.draft, q.text)).concat(isReplyOnWay and pageRows.includes(submittedRow) ? [sendWords(submittedDraft, submittedText)] : [])
   // A reply reads as unconfirmed from its send until the device reads that the host took it, which is most often a moment
@@ -83,9 +90,9 @@ members App
     after(1, noteSends)
   action noteSends
     let now = performanceNow()
-    sendStarts = sendStarts.filter(s => everySentWords.includes(s.words)).concat(unstartedSends.map(words => SendStart(words=words, at=now)))
+    sendStarts = sendStarts.filter(s => everySentWords.includes(s.words)).concat(unstartedSends.map(words => SendStart(words=words, at=now, isRepeat=saidByHost.includes(words))))
     agedSends = agedSends.filter(words => everySentWords.includes(words))
-  derive settledWords = matchingInbox ? sentReplies.filter(q => settledFeedback(inbox).filter(r => r.id == draftFor(drafts, q.draft).row and r.feedback.includes(sendingWords(q.text))).length > 0).map(q => sendWords(q.draft, q.text)) : []
+  derive settledWords = matchingInbox ? sentReplies.filter(q => settledFeedback(inbox).filter(r => r.id == draftFor(drafts, q.draft).row and (r.feedback.includes(sendingWords(q.text)) or isLineOf(r.feedback, `↳ ${sendingWords(q.text)}`))).length > 0).map(q => sendWords(q.draft, q.text)) : []
   derive waitingSends = sentWords.filter(words => not agedSends.includes(words))
   task sendsAge when waitingSends.length + settledWords.length > 0
     every(250, noteAgedSends)
@@ -93,7 +100,7 @@ members App
     let now = performanceNow()
     let aged = sendStarts.filter(s => waitingSends.includes(s.words) and not settledWords.includes(s.words) and (doubtedWords.includes(s.words) or now - s.at >= 2750)).map(s => s.words)
     if settledWords.length > 0
-      sendStarts = sendStarts.map(s => settledWords.includes(s.words) ? SendStart(words=s.words, at=now) : s)
+      sendStarts = sendStarts.map(s => settledWords.includes(s.words) ? SendStart(s, at=now) : s)
     if aged.length + settledWords.length > 0
       agedSends = agedSends.filter(words => not settledWords.includes(words)).concat(aged)
   derive shownWords = waitingSends.concat(wordsOnRows).concat(replyVisible and isSentShown ? [sendWords(replyId, activeDraft.text)] : [])

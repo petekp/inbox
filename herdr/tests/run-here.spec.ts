@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
 
+import { partsText } from '../../core/view/local-result-words'
 import { pendingResult } from '../../core/view/pressed'
-import { isRunHere, runHere } from '../src/run-here'
+import type { LocalPart } from '../../types'
+import { isRunHere, ranParts, runHere } from '../src/run-here'
 import type { HereIo } from '../src/run-here'
 import { NOW } from './fixtures'
 
@@ -68,6 +70,32 @@ test('for a session on another machine, the look opens its own copy of a file, a
   expect(await run('docs/plan.md')).toBeNull()
   expect(asked).toEqual(['docs/plan.md'])
   expect(ran.at(-1)).toEqual(['open', '/home/me/app/inbox/plan.md'])
+})
+
+test('a page that came without some of its files opens, and its row and the press file say so', async () => {
+  const open = [{ kind: 'open', target: 'site/index.html', name: 'index.html' }] as const
+  const press = async (lacks: LocalPart['lacks']) => {
+    const io: HereIo = {
+      machine: 'box',
+      run: async argv => ({ code: 0, stdout: argv[0] === 'sh' ? `file\n${argv.at(-1)}\nend` : '', stderr: '' }),
+      runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
+      home: '/home/me',
+      projectFolder: '/work/app',
+      fetch: async () => ({ path: '/home/me/app/inbox/index.html', lacks }),
+      copy: () => undefined,
+    }
+    const result = await runHere([...open], pendingResult([...open], NOW), io)
+    return [result.state, partsText(result.parts), ranParts(result)]
+  }
+  const ran = { kind: 'open' as const, name: 'index.html', isCommand: false }
+
+  expect(await press(undefined)).toEqual(['done', 'Opened index.html', [ran]])
+  expect(await press('some')).toEqual(['done', 'Opened index.html, some files missing', [{ ...ran, lacks: 'some' }]])
+  expect(await press('maybe')).toEqual([
+    'done',
+    'Opened index.html, some files may be missing',
+    [{ ...ran, lacks: 'maybe' }],
+  ])
 })
 
 test('a page on this computer opens only once its server answers, and a public one opens unasked', async () => {

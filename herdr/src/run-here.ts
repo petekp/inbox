@@ -4,7 +4,7 @@ import { NOTHING_ANSWERS } from '../../core/domain/goal-result'
 import { ANSWER_ARGV, isAnswered, openTarget } from '../../core/domain/open-targets'
 import { isLoopbackLink } from '../../core/domain/other-machine'
 import type { Effect } from '../../core/view/press-reducer'
-import type { LocalResult } from '../../types'
+import type { LocalPart, LocalResult } from '../../types'
 import type { RanPart } from '../../core/remote/herdr-press-file'
 import { isAbsolutePathOn } from '../../core/domain/local-paths'
 import type { Fetched, Wanted } from './fetched-files'
@@ -73,8 +73,12 @@ export type RunHere = (
 
 const ANSWER_TIMEOUT_MS = 5_000
 
-/** Runs one open or copy, and gives why it could not, or null. */
-async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
+/** Runs one open or copy, and gives why it could not, or null. `lacking` hears what the copy of a page lacks. */
+async function runEffect(
+  e: HereEffect,
+  io: HereIo,
+  lacking: (lacks: LocalPart['lacks']) => void,
+): Promise<string | null> {
   const copy = (text: string) => {
     io.copy(text)
     return null
@@ -87,7 +91,9 @@ async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
     if (isAnyLink(e.target)) return `it is on ${io.machine}`
     const stillRunning = io.stillRunning ?? (() => undefined)
     const fetched = await io.fetch({ path: e.target, shows: e.shows ?? [], stillRunning })
-    return 'why' in fetched ? fetched.why : openTarget(io.run, fetched.path, '/', io.home)
+    if ('why' in fetched) return fetched.why
+    lacking(fetched.lacks)
+    return openTarget(io.run, fetched.path, '/', io.home)
   }
   const answer =
     e.needsServer === true ? await io.run(ANSWER_ARGV(e.target), { cwd: '/', timeoutMs: ANSWER_TIMEOUT_MS }) : null
@@ -103,7 +109,10 @@ async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
 export async function runHere(effects: readonly HereEffect[], pending: LocalResult, io: HereIo): Promise<LocalResult> {
   const parts = pending.parts.map(p => ({ ...p }))
   for (const [i, e] of effects.entries()) {
-    const error = await runEffect(e, io)
+    const error = await runEffect(e, io, lacks => {
+      const part = parts[i]
+      if (part !== undefined && lacks !== undefined) parts[i] = { ...part, lacks }
+    })
     if (error === null) continue
     parts[i] = { ...parts[i]!, error }
     return { ...pending, state: 'failed', parts: parts.slice(0, i + 1) }
@@ -128,6 +137,6 @@ export const firstError = (r: LocalResult): string | null => r.parts.find(p => p
 
 /** The opens and copies a result names, for the press file to tell the host what the look ran. */
 export const ranParts = (r: LocalResult): RanPart[] =>
-  r.parts.flatMap(({ kind, name, isCommand }) =>
-    kind === 'open' || kind === 'copy' ? [{ kind, name, isCommand }] : [],
+  r.parts.flatMap(({ kind, name, isCommand, lacks }) =>
+    kind === 'open' || kind === 'copy' ? [{ kind, name, isCommand, ...(lacks === undefined ? {} : { lacks }) }] : [],
   )
