@@ -15,7 +15,7 @@ const TYPECHECK_PROJECTS = [
  */
 const ALLOWED_DOUBLE_CASTS = [
   {
-    file: 'herdr/src/paint-steps.ts',
+    file: 'herdr/src/paint-row-views.ts',
     match: 'cx as unknown as MakesViews',
     why: 'gpui-kit Context lacks the view-constructor signature for dynamic RowView creation.',
   },
@@ -210,7 +210,7 @@ export function checkTypeSafety(root, errors) {
   const files = prodFiles(rootDir)
   const matchedAllowed = new Set()
   const isFullRepo =
-    existsSync(join(rootDir, 'omp/src/host.ts')) && existsSync(join(rootDir, 'herdr/src/paint-steps.ts'))
+    existsSync(join(rootDir, 'omp/src/host.ts')) && existsSync(join(rootDir, 'herdr/src/paint-row-views.ts'))
   const texts = new Map()
   for (const path of files) {
     texts.set(path, readFileSync(join(rootDir, path), 'utf8'))
