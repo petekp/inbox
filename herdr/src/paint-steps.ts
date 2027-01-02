@@ -271,6 +271,7 @@ export class PaneSteps {
       page.shown(cx)
       if (latest.isAllNew) latest.leaving = [...this.going]
       undrawn.delete(PANE)
+      this.views.paneDrew(latest.draws.keys())
       this.stuck.delete(PANE)
     } else page.drawnAgain(cx)
 
@@ -449,10 +450,8 @@ export class PaneSteps {
     const draws = new Map(page.rows.map(row => [row.key, row.draw]))
     const changed = [...draws].flatMap(([key, draw]) => (this.isDrawnBy(key, draw) ? [] : [key]))
     const wasPaneDrawn = this.latest?.undrawn.has(PANE) !== true
-    if (wasPaneDrawn) this.views.releaseReplaced()
     for (const key of changed) this.views.drawAnew(key, wasPaneDrawn && this.stuck.has(key), cx)
-    const onScreen = new Set(this.onScreen?.rows.map(row => row.key))
-    this.releaseUnless(key => draws.has(key) || onScreen.has(key))
+    this.releaseUnshown(draws)
     const undrawn = new Set([PANE, ...changed])
     const isAllNew = changed.length === draws.size
     this.latest = { page, draws, undrawn, isDrawn: false, isAllNew, leaving: [] }
@@ -461,8 +460,8 @@ export class PaneSteps {
     if (!this.work.isChecking()) for (const row of page.rows) this.ends.set(row, () => this.views.get(row.key), cx)
   }
 
-  private releaseUnless(isShown: (key: string) => boolean): void {
-    for (const key of this.views.releaseUnless(isShown)) this.shows.delete(key)
+  private releaseUnshown(draws: Latest['draws']): void {
+    for (const key of this.views.releaseUnshown(draws)) this.shows.delete(key)
   }
 
   private isDrawnBy(key: string, draw: PageRow['draw']): boolean {
@@ -486,8 +485,7 @@ export class PaneSteps {
       return this.setStep(cx)
     }
     this.tries.starts('drew', cx)
-    this.releaseUnless(key => latest.draws.has(key))
-    this.views.releaseReplaced()
+    this.releaseUnshown(latest.draws)
     for (const held of undrawn.size === 0 ? latest.leaving : []) {
       this.going.delete(held)
       held.release()

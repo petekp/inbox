@@ -19,9 +19,10 @@ export function paneOn(clock: HostTasks) {
   const pane = {
     pages: [] as { at: number; isShort: boolean; isCut: boolean }[],
     rowDraws: [] as number[],
-    cutsLeft: { page: 0, prepare: 0, row: 0, pane: 0 },
+    cutsLeft: { page: 0, prepare: 0, row: 0, pane: 0, shown: 0 },
     liveViews: 0,
     viewsMade: 0,
+    releasedOnScreen: 0,
     keyOfPage: (_page: number): string => 'row',
     leavesOut: false,
     hasRow: false,
@@ -39,6 +40,8 @@ export function paneOn(clock: HostTasks) {
   }
   let isHidden = false
   let isDrawAsked = false
+  let onScreen: unknown[] = []
+  let inDraw: unknown[] = []
   const cut = (part: keyof typeof pane.cutsLeft, ms = CUT_MS) => {
     if (pane.cutsLeft[part] === 0) return
     pane.cutsLeft[part] -= 1
@@ -75,11 +78,12 @@ export function paneOn(clock: HostTasks) {
       pickedAgain: () => (pane.isAtRest ? again() : null),
       heldUntil: () => pane.heldUntil,
       picksAgainAt: () => null,
-      screen: rows => (cut('pane', 50), rows.forEach(drawRow), div()),
+      screen: rows => (cut('pane', 50), (inDraw = rows), rows.forEach(drawRow), div()),
       leaving: { rows: [], els: () => [], memory: {} as never },
       rest: () => {},
       shown: () => {
         pane.calls.push('shown')
+        cut('shown', 50)
         pane.drawnPages.push(drawn)
         sight.shown()
       },
@@ -118,6 +122,7 @@ export function paneOn(clock: HostTasks) {
     setTime()
     try {
       steps.render(cx)
+      onScreen = inDraw
     } catch (error) {
       if (!(error instanceof Error) || error.message !== 'interrupted') throw error
     }
@@ -140,7 +145,13 @@ export function paneOn(clock: HostTasks) {
       view.init(props, cx)
       pane.liveViews += 1
       pane.viewsMade += 1
-      return Object.assign(view, { release: () => void (pane.liveViews -= 1) })
+      const made = Object.assign(view, {
+        release: () => {
+          pane.liveViews -= 1
+          if (onScreen.includes(made)) pane.releasedOnScreen += 1
+        },
+      })
+      return made
     },
   } as unknown as Context
 
