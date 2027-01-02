@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2027-01-02T06:41:50.485Z. 1537883 characters follow.
+// Built at 2027-01-02T06:54:36.956Z. 1542460 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -4948,6 +4948,31 @@ function withQueued(last, effects) {
   return send ? { ...last, delivery: { state: "queued", message: send.text } } : last;
 }
 
+// ../core/view/local-result-words.ts
+var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
+var VERBS = {
+  open: { pending: "Opening", done: "Opened", failed: "open" },
+  copy: { pending: "Copying", done: "Copied", failed: "copy" },
+  "refresh-prs": { pending: "Refreshing", done: "Refreshed", failed: "refresh" },
+  rerun: { pending: "Starting a re-run of", done: "Started a re-run of", failed: "start a re-run of" },
+  scroll: { pending: "Showing", done: "Shown", failed: "show" }
+};
+var LACKS = { some: ", some files missing", maybe: ", some files may be missing" };
+var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}${p.lacks === undefined ? "" : LACKS[p.lacks]}`;
+var partsText = (parts) => parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
+function localText(r, look, there) {
+  const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
+  const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
+  const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
+  if (r.state === "pending")
+    return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}…`;
+  const text = partsText(parts);
+  if (r.state === "failed")
+    return text;
+  const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
+  return `${text}${isCommand ? `. ${runIt(look, there)}` : ""}`;
+}
+
 // ../core/view/press-words.ts
 var WORKING_LABELS = {
   explain: "Explaining…",
@@ -5157,28 +5182,6 @@ function statusPlaces(f, isOpen) {
   return isStatusUnderActions(f, isOpen) ? { atTitle: null, underActions: f } : { atTitle: f, underActions: null };
 }
 var holdsStatusWhileOut = (kind) => kind === "mark";
-var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
-var VERBS = {
-  open: { pending: "Opening", done: "Opened", failed: "open" },
-  copy: { pending: "Copying", done: "Copied", failed: "copy" },
-  "refresh-prs": { pending: "Refreshing", done: "Refreshed", failed: "refresh" },
-  rerun: { pending: "Starting a re-run of", done: "Started a re-run of", failed: "start a re-run of" },
-  scroll: { pending: "Showing", done: "Shown", failed: "show" }
-};
-var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
-var partsText = (parts) => parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
-function localText(r, look, there) {
-  const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
-  const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
-  const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
-  if (r.state === "pending")
-    return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}…`;
-  const text = partsText(parts);
-  if (r.state === "failed")
-    return text;
-  const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
-  return `${text}${isCommand ? `. ${runIt(look, there)}` : ""}`;
-}
 function feedbackText(f, look, there = null) {
   switch (f.is) {
     case "note":
@@ -15605,7 +15608,7 @@ function isRunHere(effects, projectFolder, machine = null, appHome = null) {
 var isPublicLink = (target) => /^https?:\/\//i.test(target) && !isLoopbackLink(target);
 var isAnyLink = (target) => /^[a-z][a-z0-9+.-]+:/i.test(target);
 var ANSWER_TIMEOUT_MS = 5000;
-async function runEffect(e, io) {
+async function runEffect(e, io, lacking) {
   const copy = (text) => {
     io.copy(text);
     return null;
@@ -15622,7 +15625,10 @@ async function runEffect(e, io) {
       return;
     });
     const fetched = await io.fetch({ path: e.target, shows: e.shows ?? [], stillRunning });
-    return "why" in fetched ? fetched.why : openTarget(io.run, fetched.path, "/", io.home);
+    if ("why" in fetched)
+      return fetched.why;
+    lacking(fetched.lacks);
+    return openTarget(io.run, fetched.path, "/", io.home);
   }
   const answer = e.needsServer === true ? await io.run(ANSWER_ARGV(e.target), { cwd: "/", timeoutMs: ANSWER_TIMEOUT_MS }) : null;
   const isSilent = answer !== null && !isAnswered(answer.code, answer.stdout);
@@ -15631,7 +15637,11 @@ async function runEffect(e, io) {
 async function runHere(effects, pending, io) {
   const parts = pending.parts.map((p) => ({ ...p }));
   for (const [i, e] of effects.entries()) {
-    const error = await runEffect(e, io);
+    const error = await runEffect(e, io, (lacks) => {
+      const part = parts[i];
+      if (part !== undefined && lacks !== undefined)
+        parts[i] = { ...part, lacks };
+    });
     if (error === null)
       continue;
     parts[i] = { ...parts[i], error };
@@ -15646,7 +15656,7 @@ var failedResult = (pending, error) => ({
 });
 var unfinished = (pending, until) => failedResult(pending, `it did not finish within ${Math.round((until - pending.at) / 1000)} seconds`);
 var firstError = (r) => r.parts.find((p) => p.error !== null)?.error ?? null;
-var ranParts = (r) => r.parts.flatMap(({ kind, name, isCommand }) => kind === "open" || kind === "copy" ? [{ kind, name, isCommand }] : []);
+var ranParts = (r) => r.parts.flatMap(({ kind, name, isCommand, lacks }) => kind === "open" || kind === "copy" ? [{ kind, name, isCommand, ...lacks === undefined ? {} : { lacks } }] : []);
 
 // src/press-start.ts
 class PressStart {
@@ -35296,17 +35306,8 @@ var hasType = (types, name) => Object.hasOwn(types, extensionOf(name));
 var besideType = (name) => hasType(BESIDE_TYPES, name) ? BESIDE_TYPES[extensionOf(name)] ?? null : null;
 var isPicture2 = (name) => hasType(PICTURES, name);
 var isPage = (name) => /^html?$/.test(extensionOf(name));
-var LONGEST_NAME = 300;
 var MOST_NAMES = 5000;
 var FILE_END = new RegExp(`\\.(?:${BESIDE_ENDINGS.join("|")})(?=[\\s"'\`()<>,;?#\\\\]|$)`, "gi");
-var QUOTED_START = /["'`()<>\n]/;
-var BARE_START = /[\s"'`()<>=,;\\]/;
-function nameEndingAt(text, end, start) {
-  let from = end;
-  while (from > 0 && end - from < LONGEST_NAME && !start.test(text.charAt(from - 1)))
-    from -= 1;
-  return text.slice(from, end).trim();
-}
 var decoded = (text) => {
   try {
     return decodeURIComponent(text);
@@ -35335,23 +35336,13 @@ function besidePath(path) {
   const isHidden = clean.split("/").some((part) => part === "" || part.startsWith("."));
   return isHidden || besideType(clean) === null ? null : clean;
 }
-function namedFiles(text, from = "") {
-  const plain = text.replaceAll("&amp;", "&");
-  const written = [];
-  let found = 0;
-  for (const match of plain.matchAll(FILE_END)) {
-    if (++found > MOST_NAMES)
-      break;
-    const end = match.index + match[0].length;
-    written.push(nameEndingAt(plain, end, QUOTED_START), nameEndingAt(plain, end, BARE_START));
-  }
+function besideNames(written, from = "") {
   const folder = from.split("/").slice(0, -1).join("/") || ".";
-  const names = new Set(written.flatMap((name) => {
+  return new Set(written.flatMap((name) => {
     const isElsewhere = /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(name);
     const path = isElsewhere ? null : besidePath(cleanPath(`${folder}/${decoded(name)}`));
     return path === null ? [] : [path];
   }));
-  return { names, hasMore: found > MOST_NAMES };
 }
 
 // src/fetched-scripts.ts
@@ -35366,10 +35357,18 @@ for copy in $(ls -t); do
   size=$(du -sk "$copy" | cut -f 1); total=$((total + size))
   [ "$total" -le "$2" ] || [ "$total" -eq "$size" ] || rm -rf "./$copy"
 done`;
+var LOCK_SECONDS = 20;
+var ALONE = `use Fcntl ":flock"; $^F = 255;
+open(my $held, "<", shift) or exit 1;
+alarm ${LOCK_SECONDS}; flock($held, LOCK_EX) or exit 1; alarm 0;
+exec @ARGV;`;
+var OVERTAKEN_CODE = 9;
+var ASKED = 'mktemp -d "$1/.asked.XXXXXX"';
 var START2 = `umask 077; name=$(printf %s "$2" | shasum -a 256 | cut -c 1-32); [ -n "$name" ] || exit 1
-copy=$1/$name; mkdir -p "$copy/files" && echo "$copy" && mktemp -d "$copy/new.XXXXXX" || exit 1
-[ -f "$copy/states.json" ] || exit 0
-cat "$copy/states.json" && echo && cd "$copy/files" && find . -type f ! -newer ../states.json`;
+copy=$1/$name; mkdir -p "$copy/files" && exec /usr/bin/perl -e "$3" "$copy" sh -c "$4" sh "$copy"`;
+var HELD = `umask 077; echo "$1" && mktemp -d "$1/new.XXXXXX" || exit 1
+[ -f "$1/states.json" ] || exit 0
+cat "$1/states.json" && echo && cd "$1/files" && find . -type f ! -newer ../states.json`;
 var FETCH = `umask 077; machine=$1; seconds=$2; all=$3; shift 3
 hc=$(command -v hc) || hc=$HOME/.local/bin/hc
 "$hc" exec --on "$machine" --timeout "$seconds" python3 -c "$@" >> "$all" </dev/null || exit
@@ -35383,7 +35382,12 @@ while [ $# -gt 0 ]; do
 done
 rm -f "$all"`;
 var PLACE2 = `${NUMBER_OF}
-umask 077; from=$1; copy=$2; states=$3; download=$4; keep=; shift 4
+umask 077; from=$1; copy=$2; states=$3; download=$4; asked=$5; joined=$6; keep=; shift 6
+if [ -n "$(find "$copy/states.json" -newer "$asked" 2>/dev/null)" ]; then
+  if [ "$(cat "$copy/states.json")" = "$states" ]; then joined=
+  else states=$(/usr/bin/perl -e "$joined" "$copy/states.json" "$states") || exit ${OVERTAKEN_CODE}; fi
+else joined=; fi
+for name in "$@"; do [ -e "$from/files/$name" ] || [ -e "$copy/files/$name" ] || exit ${OVERTAKEN_CODE}; done
 for name in "$@"; do
   file=$from/files/$name; to=$copy/files/$name
   if [ -e "$file" ]; then
@@ -35396,18 +35400,37 @@ for name in "$@"; do
   number=$(number_of "$to"); [ -n "$number" ] || exit 1
   keep="$keep ! -inum $number"
 done
-find "$copy/files" -type f $keep -delete || exit 1
+[ -n "$joined" ] || find "$copy/files" -type f $keep -delete || exit 1
 printf %s "$states" > "$from/states.json" && mv -f "$from/states.json" "$copy/states.json"`;
-var NAMES = `my ($path, $endings, $most) = @ARGV;
-open(my $file, "<:raw", $path) or exit 1;
-local $/; my $text = <$file>; my $found = 0;
-while ($text =~ /\\.(?:$endings)(?=[\\s"\\x27\\x60()<>,;?#\\\\]|\\z)/gi) {
-  last if ++$found > $most;
-  my $end = $+[0]; my $start = $end > 900 ? $end - 900 : 0;
-  my $name = substr($text, $start, $end - $start);
-  $name =~ s/.*["\\x27\\x60()<>\\n]//s;
-  print $name, "\\n";
-}`;
+var JOINED = `use JSON::PP;
+open(my $file, "<:raw", shift) or exit 1;
+local $/; my $saved = decode_json(<$file>); my $states = decode_json(shift);
+for my $name (keys %$states) {
+  exit 1 if exists $saved->{$name} && $saved->{$name} ne $states->{$name};
+  $saved->{$name} = $states->{$name};
+}
+for my $above (keys %$saved) {
+  while ($above =~ s{/[^/]*\\z}{}) { exit 1 if exists $saved->{$above} }
+}
+print encode_json($saved);`;
+var LONGEST_NAME_BYTES = 900;
+var SPACE = "\\s|\\xc2\\xa0|\\xe1\\x9a\\x80|\\xe2\\x80[\\x80-\\x8a\\xa8\\xa9\\xaf]|\\xe2\\x81\\x9f|\\xe3\\x80\\x80|\\xef\\xbb\\xbf";
+var NAMES = `my ($path, $endings, $at, $most) = @ARGV;
+open(my $file, "<:raw", $path) or exit ${OVERTAKEN_CODE};
+local $/; my $text = <$file>; $text =~ s/&amp;/&/g;
+my %seen; my $found = 0; my $next = 0; pos($text) = $at;
+while ($text =~ /\\.(?:$endings)(?=${SPACE}|["\\x27\\x60()<>,;?#\\\\]|\\z)/gi) {
+  if ($found++ == $most) { $next = $at; last }
+  my $end = $at = $+[0]; my $start = $end > ${LONGEST_NAME_BYTES} ? $end - ${LONGEST_NAME_BYTES} : 0;
+  my $quoted = substr($text, $start, $end - $start);
+  $quoted =~ s/.*["\\x27\\x60()<>\\n]//s; $quoted =~ s/^(?:${SPACE})+//;
+  my $bare = $quoted; $bare =~ s/.*(?:${SPACE}|[=,;\\\\])//s;
+  for my $name ($quoted, $bare) {
+    next if $name =~ /^(?:[a-z][a-z0-9+.-]*:|\\/)/i || $seen{$name}++;
+    print $name, "\\n";
+  }
+}
+print $next, "\\n";`;
 var COMPARISON = `my ($path, $marker, $most) = @ARGV;
 open(my $file, "<:raw", $path) or exit 1;
 local $/; my $text = <$file>; my $at = rindex($text, $marker);
@@ -35416,51 +35439,40 @@ $at += length($marker);
 exit 1 if length($text) - $at > $most;
 print $at, "\\n", substr($text, $at);`;
 var REDRAW = `${NUMBER_OF}
-umask 077; page=$4; beside=$(dirname "$4"); keep=
-mkdir -p "$beside" && { head -c "$2" "$1" && cat "$3"; } > "$3.html" && chmod 400 "$3.html" && mv -f "$3.html" "$page" || exit 1
-shift 4
-for name in "$page" "$@"; do
-  number=$(number_of "$name"); [ -n "$number" ] || exit 1
+umask 077; page=$4; beside=$(dirname "$4"); data=$3; head=$2; from=$1; began=$7; keep=
+[ "$(cat "$5")" = "$6" ] || exit ${OVERTAKEN_CODE}
+shift 7
+for folder in "$@"; do
+  number=$(number_of "$folder"); [ -n "$number" ] || exit ${OVERTAKEN_CODE}
   keep="$keep ! -inum $number"
 done
-find "$beside" -mindepth 1 -maxdepth 1 $keep -exec rm -rf {} +`;
+if [ -n "$(find "$page" -newer "$began" 2>/dev/null)" ]; then
+  [ -z "$(find "$beside" -mindepth 1 -maxdepth 1 -type d $keep)" ] || exit ${OVERTAKEN_CODE}
+fi
+mkdir -p "$beside" && { head -c "$head" "$from" && cat "$data"; } > "$data.html" && chmod 400 "$data.html" && mv -f "$data.html" "$page" || exit 1
+number=$(number_of "$page"); [ -n "$number" ] || exit 1
+find "$beside" -mindepth 1 -maxdepth 1 ! -inum "$number" $keep -exec rm -rf {} +`;
 var tidyArgv = (store) => script(TIDY, [store, MOST_KB]);
-var startArgv = (store, from) => script(START2, [store, from]);
+var askedArgv = (store) => script(ASKED, [store]);
+var startArgv = (store, from) => script(START2, [store, from, ALONE, HELD]);
 var fetchArgv = (machine, seconds, all, python, args) => script(FETCH, [machine, seconds, all, python, ...args]);
 var splitArgv = (all, into, files) => script(SPLIT, [all, into, ...files.flatMap((f) => [f.name, f.start + 1, f.size])]);
-var placeArgv = (from, copy, states, isDownload, names) => script(PLACE2, [from, copy, states, isDownload ? "yes" : "", ...names]);
-var namesArgv = (path) => perl(NAMES, [path, BESIDE_ENDINGS.join("|"), MOST_NAMES]);
+var placeArgv = (copy, states, isDownload, names) => alone(copy.folder, script(PLACE2, [copy.fresh, copy.folder, states, isDownload ? "yes" : "", copy.asked, JOINED, ...names]));
+var namesArgv = (path, at, most) => perl(NAMES, [path, BESIDE_ENDINGS.join("|"), at, most]);
 var comparisonArgv = (path) => perl(COMPARISON, [path, COMPARISON_MARKER, 2 * MOST_COMPARISON_BYTES]);
-var redrawArgv = (page, head, data, to, shown) => script(REDRAW, [page, head, data, to, ...shown]);
+var redrawArgv = ({ folder, states, page, asked }, head, data, to, shown) => alone(folder, script(REDRAW, [page, head, data, to, `${folder}/states.json`, states, asked, ...shown]));
 var dropArgv = (folder) => ["rm", "-rf", folder];
+function alone(folder, argv) {
+  return perl(ALONE, [folder, ...argv]);
+}
 function perl(text, args) {
   return ["/usr/bin/perl", "-e", text, ...args.map(String)];
 }
 
-// src/fetched-files.ts
-var MB = 1024 * 1024;
-var MOST_FILE_BYTES = 100 * MB;
-var MOST_PRESS_BYTES = 200 * MB;
-var MOST_PRESS_FILES = 200;
-var MOST_ASKED = 100;
+// src/found-files.ts
 var LONGEST_PLACE = 1000;
-var PART_BYTES = 4 * MB;
+var PART_BYTES = 4 * 1024 * 1024;
 var MOST_IN_PART = 50;
-var PART_MS = 30000;
-var FIND_MS = 15000;
-var LOCAL_MS = 30000;
-var PREVIEWS_AT_ONCE = 4;
-
-class NotFetched extends Error {
-  why;
-  isLost;
-  constructor(why, isLost = false) {
-    super(why);
-    this.why = why;
-    this.isLost = isLost;
-  }
-}
-var pathOf3 = ({ folder, name }) => joinPath(folder, "files", name);
 var isText2 = (value) => typeof value === "string";
 function parsed3(text) {
   try {
@@ -35477,15 +35489,6 @@ function foundFile(value) {
 }
 var isPlainName = (name) => name !== "" && name !== "." && name !== ".." && !/[/\0]/.test(name);
 var placeText = (path) => path.replace(/\p{Cc}+/gu, " ").slice(0, LONGEST_PLACE);
-function takesRoom({ room }, file) {
-  const hasRoom = file.size <= MOST_FILE_BYTES && file.size <= room.bytes && room.files > 0;
-  if (hasRoom) {
-    room.bytes -= file.size;
-    room.files -= 1;
-  }
-  return hasRoom;
-}
-var megabytes = (bytes) => `${Math.ceil(bytes / MB)} MB`;
 function partsOf5(files) {
   const parts = [];
   for (const { name, size, state } of files) {
@@ -35504,6 +35507,45 @@ function partsOf5(files) {
   return parts;
 }
 
+// src/fetched-files.ts
+var MB = 1024 * 1024;
+var MOST_FILE_BYTES = 100 * MB;
+var MOST_PRESS_BYTES = 200 * MB;
+var MOST_PRESS_FILES = 200;
+var MOST_ASKED = 500;
+var MOST_ASKED_CHARS = 30000;
+var MOST_READ = 125;
+var MOST_TRIES3 = 3;
+var PART_MS = 30000;
+var FIND_MS = 15000;
+var LOCAL_MS = 30000;
+var PREVIEWS_AT_ONCE = 4;
+
+class NotFetched extends Error {
+  why;
+  isLost;
+  constructor(why, isLost = false) {
+    super(why);
+    this.why = why;
+    this.isLost = isLost;
+  }
+}
+
+class Overtaken extends Error {
+}
+var pathOf3 = ({ folder, name }) => joinPath(folder, "files", name);
+var megabytes = (bytes) => `${Math.ceil(bytes / MB)} MB`;
+function takesRoom(press, file) {
+  const { room } = press;
+  const hasRoom = file.size <= MOST_FILE_BYTES && file.size <= room.bytes && room.files > 0;
+  if (hasRoom) {
+    room.bytes -= file.size;
+    room.files -= 1;
+  } else
+    press.lacks = "some";
+  return hasRoom;
+}
+
 class FetchedFiles {
   io;
   fetches = 0;
@@ -35514,33 +35556,66 @@ class FetchedFiles {
     await this.run(tidyArgv(this.store()));
   }
   async fetch(asked) {
-    const wanted = { ...asked, room: { bytes: MOST_PRESS_BYTES, files: MOST_PRESS_FILES } };
     try {
-      wanted.stillRunning(LOCAL_MS);
+      asked.stillRunning(LOCAL_MS);
       await this.tidy();
-      const copied = await this.copied(wanted, wanted.path);
-      return {
-        path: copied.comparison === null ? pathOf3(copied) : await this.withPreviews(wanted, copied, copied.comparison)
-      };
+      for (let tries = 0;tries < MOST_TRIES3; tries += 1) {
+        const fetched = await this.fetchOnce(asked, tries === MOST_TRIES3 - 1);
+        if (fetched !== null)
+          return fetched;
+      }
+      return { why: "it kept changing while Inbox fetched it" };
     } catch (e) {
       return { why: e instanceof NotFetched ? e.why : "Inbox could not save it on this computer" };
+    }
+  }
+  async fetchOnce(asked, isLastTry) {
+    const room = { bytes: MOST_PRESS_BYTES, files: MOST_PRESS_FILES };
+    const wanted = { ...asked, room, lacks: undefined, copies: new Map, isLastTry };
+    try {
+      const copied = await this.copied(wanted, wanted.path);
+      const { comparison } = copied;
+      const path = comparison === null ? pathOf3(copied) : await this.dated((since) => this.withPreviews(wanted, copied, comparison, since));
+      return { path, lacks: wanted.lacks };
+    } catch (e) {
+      const isTriedAgain = e instanceof Overtaken || !(e instanceof NotFetched || isLastTry);
+      if (isTriedAgain)
+        return null;
+      throw e;
     }
   }
   store = () => joinPath(this.io.appHome(), "inbox", "fetched");
   run = (argv) => this.io.run(argv, { cwd: "/", timeoutMs: LOCAL_MS });
   async done(argv) {
     const { code, stdout, stderr } = await this.run(argv);
+    if (code === OVERTAKEN_CODE)
+      throw new Overtaken;
     if (code !== 0)
       throw new Error(stderr);
     return stdout;
   }
-  async copied(wanted, path, store = this.store()) {
+  async dated(work) {
+    const asked = (await this.done(askedArgv(this.store()))).trim();
+    try {
+      return await work(asked);
+    } finally {
+      await this.run(dropArgv(asked));
+    }
+  }
+  copied = (wanted, path, store = this.store()) => this.dated(async (asked) => {
     const found = await this.find(wanted, path);
     const from = [wanted.machine, found.folder.path, found.name].join(`
 `);
+    const key = `${store}
+${from}`;
+    const copied = wanted.copies.get(key) ?? this.copiedSince(asked, wanted, found, { store, from });
+    wanted.copies.set(key, copied);
+    return copied;
+  });
+  async copiedSince(asked, wanted, found, { store, from }) {
     if (!takesRoom(wanted, found))
       throw new NotFetched("it is more than one press fetches");
-    const copy = await this.started(store, from);
+    const copy = { ...await this.started(store, from), asked };
     try {
       await this.take(wanted, copy, found.folder, [found]);
       const main = this.localPath(copy, found.name);
@@ -35550,8 +35625,8 @@ class FetchedFiles {
       const states = JSON.stringify(Object.fromEntries(copy.taken));
       wanted.stillRunning(LOCAL_MS);
       const isDownload = isShownInFinderByType(found.name);
-      await this.done(placeArgv(copy.fresh, copy.folder, states, isDownload, [...copy.taken.keys()]));
-      return { folder: copy.folder, name: found.name, comparison };
+      await this.done(placeArgv(copy, states, isDownload, [...copy.taken.keys()]));
+      return { folder: copy.folder, name: found.name, states, comparison };
     } finally {
       await this.run(dropArgv(copy.fresh));
     }
@@ -35576,8 +35651,10 @@ class FetchedFiles {
     const isProgram = kind !== "file" || isProgramType(file.name);
     if (isProgram)
       throw new NotFetched(`it is a program on ${machine}, at ${at}`);
-    if (file.size > MOST_FILE_BYTES)
+    if (file.size > MOST_FILE_BYTES) {
+      wanted.lacks = "some";
       throw new NotFetched(`it is ${megabytes(file.size)}, and Inbox fetches files up to ${megabytes(MOST_FILE_BYTES)}. It is on ${machine} at ${at}`);
+    }
     return { ...file, folder: { path: folder, number } };
   }
   unread = (machine) => new NotFetched(`Inbox could not read it on ${machine}`);
@@ -35604,7 +35681,7 @@ class FetchedFiles {
     return { folder, fresh, held: new Map(held), taken: new Map };
   }
   localPath({ folder, fresh, held, taken }, name) {
-    return joinPath(held.get(name) === taken.get(name) ? folder : fresh, "files", name);
+    return pathOf3({ folder: held.get(name) === taken.get(name) ? folder : fresh, name });
   }
   async take(wanted, copy, folder, files) {
     const due = files.filter((f) => copy.held.get(f.name) !== f.state);
@@ -35631,43 +35708,71 @@ class FetchedFiles {
     const argv = fetchArgv(machine, PART_MS / 1000, all, READ_PARTS, args);
     const { code, stdout } = await this.io.run(argv, { cwd: "/", timeoutMs: PART_MS + 5000 });
     if (code === CHANGED_CODE2)
-      throw new NotFetched("it changed while Inbox fetched it");
+      throw new Overtaken;
     const isWhole = code === 0 && Number(stdout.trim()) === bytes;
     if (!isWhole)
       throw new NotFetched(`the connection to ${machine} stopped before all of it came`, true);
   }
   async takeBeside(wanted, copy, page) {
     const seen = new Set;
-    let due = await this.namesIn(copy, page.name);
-    while (due.length > 0) {
-      for (const name of due)
-        seen.add(name);
-      const fitting = (await this.besideFiles(wanted, page.folder, due)).filter((file) => takesRoom(wanted, file));
+    let sources = [page.name];
+    while (sources.length > 0) {
+      const fitting = await this.besideFiles(wanted, copy, page.folder, sources, seen);
       await this.take(wanted, copy, page.folder, fitting);
-      const named = [];
-      for (const { name } of fitting)
-        if (name.toLowerCase().endsWith(".css"))
-          named.push(...await this.namesIn(copy, name));
-      due = [...new Set(named)].filter((name) => !seen.has(name));
+      sources = fitting.map((file) => file.name).filter((name) => name.toLowerCase().endsWith(".css"));
     }
   }
-  async besideFiles(wanted, folder, names) {
+  async besideFiles(wanted, copy, folder, sources, seen) {
+    const { room } = wanted;
     const files = [];
-    for (let i = 0;i < names.length; i += MOST_ASKED) {
-      const asked = new Set(names.slice(i, i + MOST_ASKED));
-      const answer = await this.ask(wanted, FIND_BESIDE, [folder.path, folder.number, JSON.stringify([...asked])]);
-      for (const value of Array.isArray(answer) ? answer : []) {
-        const file = foundFile(value);
-        if (file !== null && asked.delete(file.name))
-          files.push(file);
+    let due = [];
+    let dueChars = 0;
+    const askForDue = async () => {
+      const found = await this.foundBeside(wanted, folder, due);
+      files.push(...found.filter((file) => takesRoom(wanted, file)));
+      due = [];
+      dueChars = 0;
+    };
+    for (const source of sources) {
+      let at = 0;
+      for (let read = 0;read < MOST_NAMES; read += MOST_READ) {
+        const isFull = room.files === 0 && wanted.lacks === "some";
+        if (isFull)
+          return files;
+        const { written, next } = await this.namesIn(copy, source, at);
+        for (const name of besideNames(written, source)) {
+          if (seen.has(name))
+            continue;
+          seen.add(name);
+          if (due.length === MOST_ASKED || dueChars + name.length > MOST_ASKED_CHARS)
+            await askForDue();
+          due.push(name);
+          dueChars += name.length;
+        }
+        at = next;
+        if (at === 0)
+          break;
       }
+      if (at > 0)
+        wanted.lacks ??= "maybe";
     }
+    if (due.length > 0)
+      await askForDue();
     return files;
   }
-  async namesIn(copy, name) {
-    const written = new Set((await this.done(namesArgv(this.localPath(copy, name)))).split(`
-`));
-    return [...new Set([...written].flatMap((text) => [...namedFiles(text, name).names]))];
+  async foundBeside(wanted, folder, names) {
+    const asked = new Set(names);
+    const answer = await this.ask(wanted, FIND_BESIDE, [folder.path, folder.number, JSON.stringify(names)]);
+    return (Array.isArray(answer) ? answer : []).flatMap((value) => {
+      const file = foundFile(value);
+      return file !== null && asked.delete(file.name) ? [file] : [];
+    });
+  }
+  async namesIn(copy, source, at) {
+    const printed = await this.done(namesArgv(this.localPath(copy, source), at, MOST_READ));
+    const written = printed.trimEnd().split(`
+`);
+    return { next: Number(written.pop()), written };
   }
   async comparisonOf(path) {
     const { code, stdout } = await this.run(comparisonArgv(path));
@@ -35685,7 +35790,7 @@ class FetchedFiles {
       throw tooLarge;
     }
   }
-  async withPreviews(wanted, page, { data, at }) {
+  async withPreviews(wanted, page, { data, at }, asked) {
     const shown = data.choices.flatMap((choice) => {
       const { preview } = recordOf4(choice);
       return isText2(preview) && preview.startsWith("/") ? [preview] : [];
@@ -35695,15 +35800,19 @@ class FetchedFiles {
     const shownIn = joinPath(page.folder, "shown");
     for (let i = 0;i < due.length; i += PREVIEWS_AT_ONCE) {
       const group = due.slice(i, i + PREVIEWS_AT_ONCE);
-      await Promise.all(group.map(async (path) => {
+      const ends = await Promise.allSettled(group.map(async (path) => {
         const copy = await this.copied(wanted, path, shownIn).catch((e) => {
-          if (e instanceof NotFetched && !e.isLost)
+          const isLeftOut = e instanceof NotFetched ? !e.isLost : e instanceof Overtaken && wanted.isLastTry;
+          if (isLeftOut)
             return null;
           throw e;
         });
         if (copy !== null)
           copies.set(path, copy);
       }));
+      const failed = ends.find((end) => end.status === "rejected");
+      if (failed)
+        throw failed.reason;
     }
     const choices = data.choices.map((choice) => {
       const { preview, ...rest } = recordOf4(choice);
@@ -35717,7 +35826,8 @@ class FetchedFiles {
     await this.io.write(text, JSON.stringify({ ...data, choices }));
     const to = joinPath(shownIn, page.name);
     const folders = [...copies.values()].map((copy) => copy.folder);
-    await this.done(redrawArgv(pathOf3(page), at, text, to, folders)).finally(() => this.run(dropArgv(text)));
+    const from = { folder: page.folder, states: page.states, page: pathOf3(page), asked };
+    await this.done(redrawArgv(from, at, text, to, folders)).finally(() => this.run(dropArgv(text)));
     return to;
   }
 }
