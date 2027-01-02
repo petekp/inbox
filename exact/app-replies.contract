@@ -92,7 +92,7 @@ members App
     if isFieldReplaced
       focusedField = replyField
       focus(replyField)
-      setSelectionRange(replyField, draft.length, draft.length)
+      setSelectionRange(replyField, caretOf == replyId ? caretStart : draft.length, caretOf == replyId ? caretEnd : draft.length)
   task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField
     after(1, placeCaretAtEnd)
   // A saved reply can unfold the line that holds its choice, so its field is drawn only after the press asked for focus.
