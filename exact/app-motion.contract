@@ -1,5 +1,6 @@
-use expandedRow from "./model.contract"
+use SavedReplyLine, expandedRow from "./model.contract"
 use VisualFrame from "./visual.contract"
+use PaneReply from "./reply-pane.contract"
 use listedRowOn from "./app-project-list.contract"
 
 // A timer takes only a fixed time, so a wait runs as a few of these steps instead of a check every 50 ms.
@@ -18,6 +19,32 @@ members App
   mutation nextFrame as shape VisualFrame queue then applyVisualFrame
   task updateMotion when matchingInbox and visualFrame.signature != motionKey key=motionKey
     after(1, updateMotion)
+  // The rows follow a change one draw after the page has read it. The reply field and the saved replies above the rows
+  // keep their last form until then, so that both move at once: the two slide apart, and a gap between them shows as a bump.
+  derive isFrameBehind = (nav.tab == "asks" or nav.tab == "findings") and openListed == "" and matchingInbox and visualFrame.session == selectedSession and visualFrame.signature != motionKey
+  derive paneReply = PaneReply(isShown=replyVisible, isApart=replyIsDetached, title=activeDraft.title, canSend=canSendReply and not isReplyQueued, isOut=replyWaiting or isReplyQueued, message=replyNotice)
+  derive topKey = `${replyId}:${paneReply.isShown}:${paneReply.isApart}:${paneReply.title}:${paneReply.canSend}:${paneReply.isOut}:${paneReply.message}:${replyPlan.lines.map(l => `${l.id} ${l.isSent} ${l.text}`).join("|")}`
+  state keptTopKey = ""
+  state keptReplyOf = ""
+  state keptReply = PaneReply(isShown=false, isApart=false, title="", canSend=false, isOut=false, message="")
+  state keptSaved: SavedReplyLine[] = []
+  derive isReplyKept = isFrameBehind and keptReplyOf == replyId and replyId != ""
+  derive drawnReply = isReplyKept ? keptReply : paneReply
+  // Send takes up no more or less room in any state, so in a field that stays where it is, it changes at once. Its kept
+  // form can be older than what the page last drew, and would undo a change for a moment.
+  derive isReplyMoving = keptReply.isShown != paneReply.isShown or keptReply.isApart != paneReply.isApart
+  derive drawnSend = isReplyKept and isReplyMoving ? keptReply : paneReply
+  derive drawnSaved = isFrameBehind ? keptSaved : replyPlan.lines
+  task topDrawn when not isFrameBehind and keptTopKey != topKey key=topKey
+    after(1, keepTop)
+  action keepTop
+    if not isFrameBehind
+      keepDrawnTop()
+  action keepDrawnTop
+    keptTopKey = topKey
+    keptReplyOf = replyId
+    keptReply = paneReply
+    keptSaved = replyPlan.lines
   state motionWait = 40
   state motionSteps = 0
   derive isMotionDue = matchingInbox and visualFrame.session == selectedSession and visualFrame.deadline > 0
@@ -48,6 +75,8 @@ members App
       case some(value)
         if value.session == selectedSession and value.signature == motionKey
           visualFrame = value
+          // The press can end before the next draw, and the field would then wait a second time in the form it just left.
+          keepDrawnTop()
           motionWait = motionStep(value.deadline - time.epochAtZero - performanceNow())
       case none
         visualFrame = visualFrame

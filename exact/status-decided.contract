@@ -34,6 +34,7 @@ component StatusDecided
     isReplyOut: bool
     replyMessage: string
     onEdit: action
+    onCaret: action
     onDiscard: action
     onCancel: action
     onFieldLeft: action
@@ -86,7 +87,7 @@ component StatusDecided
                     text open.note color=(open.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
                   if replyRow == open.id and open.command == "reply"
                     column padding-top=8 align-items="stretch"
-                      ReplyPane(discardLabel=discardLabel, hint=line.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isReplyOut=isReplyOut, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+                      ReplyPane(discardLabel=discardLabel, hint=line.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isReplyOut=isReplyOut, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onCaret=onCaret, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
                   // Cancel once its time ran out: the button fades out, and only its space is left.
                   else if open.command == "spent"
                     row padding-top=8 aria-hidden=true
