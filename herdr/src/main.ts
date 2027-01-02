@@ -45,7 +45,8 @@ import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
 import { hasOwnRow, pressDrawnButton, typingListOf, type DrawnOn } from './page-rows'
 import { paintEnvOf } from './paint-env'
-import { workOutPage, type DrawnKeys } from './paint-scope'
+import { workOutPage } from './paint-scope'
+import type { DrawnKeys } from './paint-render-host'
 import type { TypedKey } from './paint-screen'
 import { PaneSteps } from './paint-steps'
 import { ScopeController } from './scope-controller'
@@ -366,10 +367,9 @@ export default class Inbox extends View implements PagePane {
       this.isTypedOn = true
       this.scroll?.showSelected()
     }
-    const onSubmit = () => this.keyMoves.pressedOn(typing)
     const hint = this.drawn.hints[typing]
     const { steps } = this
-    this.input = openField({ rowId: typing, page, list, hint, onEdit, onSubmit, steps }, hasKeys, focusedTerminal)
+    this.input = openField({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal)
     this.replyDue = null
     if (hasKeys) this.input.state.focus()
     if (isMove) this.scroll?.showSelected()
@@ -443,6 +443,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: LookContext): void {
+    this.scroll?.pressed(button, on.all !== null)
     pressDrawnButton(this, on, button, by, cx)
   }
 
@@ -467,7 +468,7 @@ export default class Inbox extends View implements PagePane {
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
     const isReplyDue = typing !== null && typing === this.replyDue
     if (isReplyDue && typeAhead({ rowId: typing, page, list }, pressed, cx)) return cx.stop_propagation()
-    if (!this.keyMoves.run(drawn, key, typing, cx)) this.isTypedOn ||= typing !== null
+    if (!this.keyMoves.run(drawn, pressed, typing, cx)) this.isTypedOn ||= typing !== null
   }
 
   /** Goes to `terminal`, or the terminal the last finished draw followed. */

@@ -51,8 +51,8 @@ const topEls = ({ bar, tabs, banners, note }: PageTop, p: Paint): Element[] => [
   ),
 ]
 
-/** A key as the person pressed it, and the character it types. */
-export type TypedKey = Pick<KeyEvent, 'keystroke' | 'key_char'>
+/** A key as the person pressed it, the character it types, and whether it repeats because the person holds it. */
+export type TypedKey = Pick<KeyEvent, 'keystroke' | 'key_char' | 'is_held'>
 
 type PaneArgs = {
   root: ReturnType<typeof rootScreenEl>

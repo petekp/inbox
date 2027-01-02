@@ -2,8 +2,7 @@ import { expect, setSystemTime, test } from 'bun:test'
 
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import { isOpenRow } from '../src/blocks'
-import { PRESS_GUARD_MS } from '../../core/view/timing'
-import { found, openHelp } from './agents'
+import { found, openHelp, waitForLock } from './agents'
 import { NOW } from './fixtures'
 import { allOf, focusTerminal, giveKeysElsewhere, keysHolder, openPanel, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -11,7 +10,7 @@ import type { Painted } from './gpui-stand-in'
 setSystemTime(new Date(NOW))
 
 let clock = NOW
-const pastGuard = () => setSystemTime(new Date((clock += PRESS_GUARD_MS + 1)))
+const later = (ms: number) => setSystemTime(new Date((clock += ms)))
 
 const idsOf = (root: Painted, prefix: string) =>
   allOf(root).flatMap(n => (n.id?.startsWith(prefix) && n.click ? [n.id] : []))
@@ -107,8 +106,8 @@ test('a press on a row with a status line above its buttons keeps the buttons on
     return underTitle.kids.findIndex(k => allOf(k).some(n => n.label === 'Explain'))
   }
   const before = buttonsLine()
+  waitForLock(panel, later)
   const explain = allOf(byId(panel.paint(), 'row d18')!).find(n => n.label === 'Explain')!
-  pastGuard()
   panel.click(explain)
   await panel.settle()
   expect(panel.panel.page.queue.outs.map(o => o.rowId)).toEqual(['d18'])
@@ -137,7 +136,7 @@ test('a reply sent before the panel follows another terminal is still out when i
   const rowId = openRowWithReply(panel)
   panel.click(allOf(byId(panel.paint(), rowId)!).find(n => n.label === 'Reply')!)
   typeIn(panel.panel.input!.state, 'Ran it and it passed')
-  pastGuard()
+  waitForLock(panel, later)
   panel.click(allOf(byId(panel.paint(), rowId)!).find(n => n.label === 'Send')!)
   await panel.settle()
   expect(Object.values(panel.panel.page.ui.sentReplies).map(t => t.text)).toEqual(['Ran it and it passed'])
@@ -156,7 +155,7 @@ test('a click on an open row’s title collapses it and closes its reply field, 
   const pressReply = () => panel.click(allOf(byId(panel.paint(), rowId)!).find(n => n.label === 'Reply')!)
   pressReply()
   typeIn(panel.panel.input!.state, 'Ran it and it passed')
-  pastGuard()
+  waitForLock(panel, later)
   panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title text '))!)
   expect(panel.panel.page.ui.typing).toBeNull()
   expect(allOf(byId(panel.paint(), rowId)!).some(n => n.label === 'Reply')).toBe(false)
@@ -173,7 +172,7 @@ test('a row folded with its reply field open keeps the field and its words above
   const { state } = panel.panel.input!
   typeIn(state, 'Ran it and it passed')
   await panel.settle()
-  pastGuard()
+  waitForLock(panel, later)
   panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title text '))!)
   const closing = row()
   expect(closing.some(n => n.label === 'Send')).toBe(true)
@@ -203,9 +202,9 @@ test('a click anywhere on an open row folds it, except on or just beside its but
   const field = () => nodeOf(n => n.field !== null)
   const title = () => nodeOf(n => n.id === rowId.replace(/^row /, 'title text '))
   const open = () => {
-    pastGuard()
+    waitForLock(panel, later)
     if (!isOpen()) panel.click(row())
-    pastGuard()
+    waitForLock(panel, later)
   }
 
   for (const whole of [row, title, lineOfButtons]) {
@@ -254,13 +253,13 @@ test('a click anywhere on an open row folds it, except on or just beside its but
     }
     throw new Error('no row with answers')
   }
-  pastGuard()
+  waitForLock(panel, later)
   openRowWithReply(panel)
   const answer = answerOf()
-  pastGuard()
+  waitForLock(panel, later)
   if (!allOf(byId(panel.paint(), answer.id)!).some(n => n.id === `button ${answer.buttonId}`))
     panel.click(byId(panel.paint(), answer.id)!)
-  pastGuard()
+  waitForLock(panel, later)
   const option = () => allOf(byId(panel.paint(), answer.id)!).find(n => n.id === `button ${answer.buttonId}`)!
   const reachedFrom = (node: Painted) => allOf(panel.mouseDown(node)).some(n => n.id === answer.id)
   expect(reachedFrom(option().parent!)).toBe(false)

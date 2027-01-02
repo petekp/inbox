@@ -80,6 +80,11 @@ export class UnseenSpace {
     return isRoomForLine ? seen >= Math.min(LINE_PT, span.bottom - span.top) : seen > 0
   }
 
+  /** Where the last draw had block `id` come to rest, or undefined for one it did not have. */
+  spanOf(id: string): Readonly<Span> | undefined {
+    return this.spans.get(id)
+  }
+
   /** Whether block `id` starts above or below the lines of `window` that show between the edge fades, or 'in' it. */
   sideOf(id: string, { y, height }: Window): 'above' | 'in' | 'below' {
     const span = this.spans.get(id)

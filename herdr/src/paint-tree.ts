@@ -178,18 +178,16 @@ export const fieldBranchEl = (el: Element, { above, trunkTop, color }: ControlsP
 }
 
 /**
- * A connected row's buttons under its answers or results, on the connector's last branches, one for each line they
- * take. `endGap` is the space under them when they end the row, less under text buttons, as `buttonsEl` says.
+ * `lines` of a connected row's buttons under its answers or results, on the connector's last branches. `endGap` is the space under them when they end the row, less under text buttons, as `buttonsEl` says.
  */
 export function controlBranchEls(
-  actions: Button[],
+  lines: Button[][],
   at: ControlsPlace & { endGap: number },
   p: Paint,
   x: RowColumns,
   isInert: boolean,
 ): Element[] {
   const { endGap, ...top } = at
-  const lines = branchLines(actions, p, x)
   const isTextAtEnd = lines.at(-1)?.every(b => b.emphasis === 'quiet') ?? false
   const spaceUnder = isTextAtEnd && endGap > 0 ? endGap - CONTROL_GAP : endGap
   const between = partPt('buttons', 'buttons')
