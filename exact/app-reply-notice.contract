@@ -8,7 +8,9 @@ members App
   derive isReplySaidByRow = not isReplyRowOpening and replyTabMatches and openListed == "" and not replyIsDetached and ((isSendingRow and submittedDraft == replyId) or earlierOnRows.filter(q => q.draft == replyId).length > 0)
   derive isRefusalUnderField = replyRefusal != "" and not isWhySaid and not hasReplyFailed(inbox.statusDecided, activeDraft.row)
   derive sendingNotice = replyIsGoal ? "Saving goal…" : isSentShown ? "Not confirmed yet." : isReplySaidByRow ? "" : "Sending…"
-  derive closedNotice = replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : ""
+  // The reply that closed the row stays in its field until the host is known to have it.
+  derive isSentInField = sentReplies.filter(q => q.draft == replyId and q.text == draft and q.revision == activeDraft.revision).length > 0
+  derive closedNotice = not replyIsDetached ? "" : isSentInField ? "Not confirmed yet." : "This has closed. Copy your words to use them elsewhere, or discard them."
   derive isSessionEnded = connectionLabel == "Ended"
   // Why a press cannot go out while the page is disconnected.
   derive disconnectedWhy = isSessionEnded ? "This session has ended. Your reply is kept on this device." : "Reconnect to send. Your reply is kept."
