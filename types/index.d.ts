@@ -691,6 +691,11 @@ export type LocalPart = {
   isCommand: boolean
   /** Null until it ran, and when it worked. */
   error: string | null
+  /**
+   * On a page opened from a copy of another machine's files: `some` when files it loads were left out, `maybe` when it
+   * names more than Inbox looked for. Missing when it has them all, and on a result an earlier build saved.
+   */
+  lacks?: 'some' | 'maybe'
 }
 
 /**

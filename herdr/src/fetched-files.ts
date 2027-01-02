@@ -4,18 +4,33 @@ import { FILE_REFUSALS } from '../../core/domain/file-text'
 import type { Run } from '../../core/domain/gh'
 import { joinPath } from '../../core/domain/local-paths'
 import { isProgramType, isShownInFinderByType } from '../../core/domain/open-targets'
-import { isPage, isPicture, namedFiles } from '../../core/domain/page-files'
+import { besideNames, isPage, isPicture, MOST_NAMES } from '../../core/domain/page-files'
+import type { LocalPart } from '../../types'
 import {
+  askedArgv,
   comparisonArgv,
   dropArgv,
   fetchArgv,
   namesArgv,
+  OVERTAKEN_CODE,
   placeArgv,
   redrawArgv,
   splitArgv,
   startArgv,
   tidyArgv,
 } from './fetched-scripts'
+import {
+  foundFile,
+  isPlainName,
+  isText,
+  parsed,
+  partsOf,
+  placeText,
+  recordOf,
+  type Folder,
+  type Found,
+  type FoundFile,
+} from './found-files'
 
 const MB = 1024 * 1024
 /** The largest file a press fetches. */
@@ -23,12 +38,13 @@ const MOST_FILE_BYTES = 100 * MB
 /** The most one press brings: a page with the files it loads, and the previews it shows with theirs. */
 const MOST_PRESS_BYTES = 200 * MB
 const MOST_PRESS_FILES = 200
-/** How many names one call asks the machine for, since a command may only be so long. */
-const MOST_ASKED = 100
-const LONGEST_PLACE = 1000
-/** How much one call brings. Herdr cuts what a command prints at 8 MB, and a call must end in time on a slow network. */
-const PART_BYTES = 4 * MB
-const MOST_IN_PART = 50
+/** How many names one call asks the machine for, and how long they may be together, since a command may only be so long. */
+const MOST_ASKED = 500
+const MOST_ASKED_CHARS = 30_000
+/** How many names the look reads at once, each in two forms, since reading them holds up its draws. */
+const MOST_READ = 125
+/** How often a press fetches, when each time the file or its copy changed meanwhile. */
+const MOST_TRIES = 3
 const PART_MS = 30_000
 const FIND_MS = 15_000
 const LOCAL_MS = 30_000
@@ -54,11 +70,20 @@ export type Wanted = {
   stillRunning: (withinMs: number) => void
 }
 
-/** A press being fetched, and the bytes and files it may still bring. */
-type Press = Wanted & { room: { bytes: number; files: number } }
+/**
+ * A press being fetched, and the bytes and files it may still bring. `lacks` says whether files that its page loads are
+ * left out. `copies` has the copy of each file it fetches, which two previews may share. On the last try, a preview that
+ * still changes is left out.
+ */
+type Press = Wanted & {
+  room: { bytes: number; files: number }
+  lacks: LocalPart['lacks']
+  copies: Map<string, Promise<Copied>>
+  isLastTry: boolean
+}
 
-/** The copy on this computer, by its full path, or why there is none. */
-export type Fetched = { path: string } | { why: string }
+/** The copy on this computer, by its full path, and the files it lacks, or why there is none. */
+export type Fetched = { path: string; lacks?: LocalPart['lacks'] } | { why: string }
 
 /** Why a file did not come. `isLost` says the machine stopped answering, so no other file would come either. */
 class NotFetched extends Error {
@@ -70,74 +95,29 @@ class NotFetched extends Error {
   }
 }
 
-type FoundFile = { name: string; size: number; state: string }
-/** The folder a file was found in, by its path and its number on disk. */
-type Folder = { path: string; number: string }
-type Found = FoundFile & { folder: Folder }
+/** The file, or its copy here, changed since this press asked for it. */
+class Overtaken extends Error {}
 
-/** A copy being brought up to date: its folder, this fetch's folder in it, and the files of each. */
-type Copy = { folder: string; fresh: string; held: Map<string, string>; taken: Map<string, string> }
+/** A copy being brought up to date: its folder, this fetch's folder in it, the folder that dates it, and the files of each. */
+type Copy = { folder: string; fresh: string; asked: string; held: Map<string, string>; taken: Map<string, string> }
 
-/** Where the copy of one file is, and for a comparison page its data and where in the file that starts. */
-type Copied = { folder: string; name: string; comparison: { data: Comparison; at: number } | null }
+/** Where the copy of one file is, its files' states, and for a comparison page its data and where in the file that starts. */
+type Copied = { folder: string; name: string; states: string; comparison: { data: Comparison; at: number } | null }
 
-const pathOf = ({ folder, name }: Copied) => joinPath(folder, 'files', name)
+const pathOf = ({ folder, name }: Pick<Copied, 'folder' | 'name'>) => joinPath(folder, 'files', name)
 
-const isText = (value: unknown): value is string => typeof value === 'string'
+const megabytes = (bytes: number) => `${Math.ceil(bytes / MB)} MB`
 
-function parsed(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
-}
-
-const recordOf = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-
-function foundFile(value: unknown): FoundFile | null {
-  const { name, size, state } = recordOf(value)
-  const isSize = typeof size === 'number' && Number.isSafeInteger(size) && size >= 0
-
-  return isText(name) && isText(state) && isSize ? { name, size, state } : null
-}
-
-const isPlainName = (name: string) => name !== '' && name !== '.' && name !== '..' && !/[/\0]/.test(name)
-
-/** A path the machine gave, as one line of a row. */
-const placeText = (path: string) => path.replace(/\p{Cc}+/gu, ' ').slice(0, LONGEST_PLACE)
-
-/** Takes the room `file` needs from what the press has left, or gives false when it does not fit. */
-function takesRoom({ room }: Press, file: FoundFile): boolean {
+/** Takes the room `file` needs from what the press has left, or gives false and notes it as left out when it does not fit. */
+function takesRoom(press: Press, file: FoundFile): boolean {
+  const { room } = press
   const hasRoom = file.size <= MOST_FILE_BYTES && file.size <= room.bytes && room.files > 0
   if (hasRoom) {
     room.bytes -= file.size
     room.files -= 1
-  }
+  } else press.lacks = 'some'
 
   return hasRoom
-}
-
-const megabytes = (bytes: number) => `${Math.ceil(bytes / MB)} MB`
-
-/** Cuts `files` into parts of one call each: a file's name, its state, where the part starts and its length. */
-function partsOf(files: readonly FoundFile[]): { pieces: [string, string, number, number][]; bytes: number }[] {
-  const parts: ReturnType<typeof partsOf> = []
-  for (const { name, size, state } of files) {
-    for (let start = 0; start < size;) {
-      const last = parts.at(-1)
-      const hasRoom = last !== undefined && last.bytes < PART_BYTES && last.pieces.length < MOST_IN_PART
-      const part = hasRoom ? last : { pieces: [], bytes: 0 }
-      if (!hasRoom) parts.push(part)
-      const length = Math.min(size - start, PART_BYTES - part.bytes)
-      part.pieces.push([name, state, start, length])
-      part.bytes += length
-      start += length
-    }
-  }
-
-  return parts
 }
 
 /**
@@ -156,17 +136,40 @@ export class FetchedFiles {
 
   /** Brings the file a press opens, and gives its copy. */
   async fetch(asked: Wanted): Promise<Fetched> {
-    const wanted = { ...asked, room: { bytes: MOST_PRESS_BYTES, files: MOST_PRESS_FILES } }
     try {
-      wanted.stillRunning(LOCAL_MS)
+      asked.stillRunning(LOCAL_MS)
       await this.tidy()
-      const copied = await this.copied(wanted, wanted.path)
-
-      return {
-        path: copied.comparison === null ? pathOf(copied) : await this.withPreviews(wanted, copied, copied.comparison),
+      for (let tries = 0; tries < MOST_TRIES; tries += 1) {
+        const fetched = await this.fetchOnce(asked, tries === MOST_TRIES - 1)
+        if (fetched !== null) return fetched
       }
+
+      return { why: 'it kept changing while Inbox fetched it' }
     } catch (e) {
       return { why: e instanceof NotFetched ? e.why : 'Inbox could not save it on this computer' }
+    }
+  }
+
+  /**
+   * Brings the file as it is now. Gives null when it or its copy changed meanwhile, or when a step here failed and a try is
+   * left, since another press may have dropped the folder that step worked in.
+   */
+  private async fetchOnce(asked: Wanted, isLastTry: boolean): Promise<Fetched | null> {
+    const room = { bytes: MOST_PRESS_BYTES, files: MOST_PRESS_FILES }
+    const wanted: Press = { ...asked, room, lacks: undefined, copies: new Map(), isLastTry }
+    try {
+      const copied = await this.copied(wanted, wanted.path)
+      const { comparison } = copied
+      const path =
+        comparison === null
+          ? pathOf(copied)
+          : await this.dated(since => this.withPreviews(wanted, copied, comparison, since))
+
+      return { path, lacks: wanted.lacks }
+    } catch (e) {
+      const isTriedAgain = e instanceof Overtaken || !(e instanceof NotFetched || isLastTry)
+      if (isTriedAgain) return null
+      throw e
     }
   }
 
@@ -177,20 +180,46 @@ export class FetchedFiles {
   /** Runs a command here that must work, and gives what it printed. */
   private async done(argv: string[]): Promise<string> {
     const { code, stdout, stderr } = await this.run(argv)
+    if (code === OVERTAKEN_CODE) throw new Overtaken()
     if (code !== 0) throw new Error(stderr)
 
     return stdout
+  }
+
+  /** What `work` gives, with a folder that dates it, which goes once it ends. */
+  private async dated<T>(work: (asked: string) => Promise<T>): Promise<T> {
+    const asked = (await this.done(askedArgv(this.store()))).trim()
+    try {
+      return await work(asked)
+    } finally {
+      await this.run(dropArgv(asked))
+    }
   }
 
   /**
    * Brings the file at `path` into a folder in `store` and, for a page, what it loads from beside it. A comparison page
    * loads only its previews.
    */
-  private async copied(wanted: Press, path: string, store = this.store()): Promise<Copied> {
-    const found = await this.find(wanted, path)
-    const from = [wanted.machine, found.folder.path, found.name].join('\n')
+  private copied = (wanted: Press, path: string, store = this.store()): Promise<Copied> =>
+    this.dated(async asked => {
+      const found = await this.find(wanted, path)
+      const from = [wanted.machine, found.folder.path, found.name].join('\n')
+      const key = `${store}\n${from}`
+      const copied = wanted.copies.get(key) ?? this.copiedSince(asked, wanted, found, { store, from })
+      wanted.copies.set(key, copied)
+
+      return copied
+    })
+
+  /** Brings `found` into the copy in `store` of what `from` names, for a press that the folder `asked` dates. */
+  private async copiedSince(
+    asked: string,
+    wanted: Press,
+    found: Found,
+    { store, from }: { store: string; from: string },
+  ): Promise<Copied> {
     if (!takesRoom(wanted, found)) throw new NotFetched('it is more than one press fetches')
-    const copy = await this.started(store, from)
+    const copy = { ...(await this.started(store, from)), asked }
     try {
       await this.take(wanted, copy, found.folder, [found])
       const main = this.localPath(copy, found.name)
@@ -199,16 +228,16 @@ export class FetchedFiles {
       const states = JSON.stringify(Object.fromEntries(copy.taken))
       wanted.stillRunning(LOCAL_MS)
       const isDownload = isShownInFinderByType(found.name)
-      await this.done(placeArgv(copy.fresh, copy.folder, states, isDownload, [...copy.taken.keys()]))
+      await this.done(placeArgv(copy, states, isDownload, [...copy.taken.keys()]))
 
-      return { folder: copy.folder, name: found.name, comparison }
+      return { folder: copy.folder, name: found.name, states, comparison }
     } finally {
       await this.run(dropArgv(copy.fresh))
     }
   }
 
   /** What the machine has at `path`, or why it is not fetched. */
-  private async find(wanted: Wanted, path: string): Promise<Found> {
+  private async find(wanted: Press, path: string): Promise<Found> {
     const { machine } = wanted
     const printed = recordOf(await this.ask(wanted, FIND_AGENT_FILE, [path, wanted.projectFolder ?? '']))
     const { kind, refused, folder, number } = printed
@@ -226,10 +255,12 @@ export class FetchedFiles {
     if (file === null || !isPlainName(file.name) || !isText(folder) || !isText(number)) throw this.unread(machine)
     const isProgram = kind !== 'file' || isProgramType(file.name)
     if (isProgram) throw new NotFetched(`it is a program on ${machine}, at ${at}`)
-    if (file.size > MOST_FILE_BYTES)
+    if (file.size > MOST_FILE_BYTES) {
+      wanted.lacks = 'some'
       throw new NotFetched(
         `it is ${megabytes(file.size)}, and Inbox fetches files up to ${megabytes(MOST_FILE_BYTES)}. It is on ${machine} at ${at}`,
       )
+    }
 
     return { ...file, folder: { path: folder, number } }
   }
@@ -250,7 +281,7 @@ export class FetchedFiles {
   }
 
   /** Starts a fetch into the copy in `store` of what `from` names. */
-  private async started(store: string, from: string): Promise<Copy> {
+  private async started(store: string, from: string): Promise<Omit<Copy, 'asked'>> {
     const [folder = '', fresh = '', states = '', ...unchanged] = (await this.done(startArgv(store, from))).split('\n')
     if (!fresh.startsWith(joinPath(folder, 'new.'))) throw new Error('no folder for the fetch')
     const names = new Set(unchanged.map(name => name.replace(/^\.\//, '')))
@@ -262,7 +293,7 @@ export class FetchedFiles {
   }
 
   private localPath({ folder, fresh, held, taken }: Copy, name: string): string {
-    return joinPath(held.get(name) === taken.get(name) ? folder : fresh, 'files', name)
+    return pathOf({ folder: held.get(name) === taken.get(name) ? folder : fresh, name })
   }
 
   /** Brings the `files` in `folder` that the copy does not hold in the state they are in now. */
@@ -297,7 +328,7 @@ export class FetchedFiles {
     const args = [folder.path, folder.number, JSON.stringify(pieces)]
     const argv = fetchArgv(machine, PART_MS / 1000, all, READ_PARTS, args)
     const { code, stdout } = await this.io.run(argv, { cwd: '/', timeoutMs: PART_MS + 5_000 })
-    if (code === CHANGED_CODE) throw new NotFetched('it changed while Inbox fetched it')
+    if (code === CHANGED_CODE) throw new Overtaken()
     const isWhole = code === 0 && Number(stdout.trim()) === bytes
     if (!isWhole) throw new NotFetched(`the connection to ${machine} stopped before all of it came`, true)
   }
@@ -305,37 +336,77 @@ export class FetchedFiles {
   /** Brings the files that the page `page` and its style files name, while they fit. One that is not there is left out. */
   private async takeBeside(wanted: Press, copy: Copy, page: Found): Promise<void> {
     const seen = new Set<string>()
-    let due = await this.namesIn(copy, page.name)
-    while (due.length > 0) {
-      for (const name of due) seen.add(name)
-      const fitting = (await this.besideFiles(wanted, page.folder, due)).filter(file => takesRoom(wanted, file))
+    let sources = [page.name]
+    while (sources.length > 0) {
+      const fitting = await this.besideFiles(wanted, copy, page.folder, sources, seen)
       await this.take(wanted, copy, page.folder, fitting)
-      const named: string[] = []
-      for (const { name } of fitting)
-        if (name.toLowerCase().endsWith('.css')) named.push(...(await this.namesIn(copy, name)))
-      due = [...new Set(named)].filter(name => !seen.has(name))
+      sources = fitting.map(file => file.name).filter(name => name.toLowerCase().endsWith('.css'))
     }
   }
 
-  /** The files of `names` that the machine has in `folder`, each once. */
-  private async besideFiles(wanted: Press, folder: Folder, names: readonly string[]): Promise<FoundFile[]> {
+  /**
+   * The files at or under `folder` that the copy's files `sources` name, while they fit. Adds each name to `seen`, and
+   * skips those already there. Stops once a file is left out for want of room for another, so a page that names thousands
+   * opens without asking for each, and at the most names read from one file.
+   */
+  private async besideFiles(
+    wanted: Press,
+    copy: Copy,
+    folder: Folder,
+    sources: readonly string[],
+    seen: Set<string>,
+  ): Promise<FoundFile[]> {
+    const { room } = wanted
     const files: FoundFile[] = []
-    for (let i = 0; i < names.length; i += MOST_ASKED) {
-      const asked = new Set(names.slice(i, i + MOST_ASKED))
-      const answer = await this.ask(wanted, FIND_BESIDE, [folder.path, folder.number, JSON.stringify([...asked])])
-      for (const value of Array.isArray(answer) ? answer : []) {
-        const file = foundFile(value)
-        if (file !== null && asked.delete(file.name)) files.push(file)
-      }
+    let due: string[] = []
+    let dueChars = 0
+    const askForDue = async () => {
+      const found = await this.foundBeside(wanted, folder, due)
+      files.push(...found.filter(file => takesRoom(wanted, file)))
+      due = []
+      dueChars = 0
     }
+    for (const source of sources) {
+      let at = 0
+      for (let read = 0; read < MOST_NAMES; read += MOST_READ) {
+        const isFull = room.files === 0 && wanted.lacks === 'some'
+        if (isFull) return files
+        const { written, next } = await this.namesIn(copy, source, at)
+        for (const name of besideNames(written, source)) {
+          if (seen.has(name)) continue
+          seen.add(name)
+          if (due.length === MOST_ASKED || dueChars + name.length > MOST_ASKED_CHARS) await askForDue()
+          due.push(name)
+          dueChars += name.length
+        }
+        at = next
+        if (at === 0) break
+      }
+      if (at > 0) wanted.lacks ??= 'maybe'
+    }
+    if (due.length > 0) await askForDue()
 
     return files
   }
 
-  private async namesIn(copy: Copy, name: string): Promise<string[]> {
-    const written = new Set((await this.done(namesArgv(this.localPath(copy, name)))).split('\n'))
+  /** The files of `names` that the machine has in `folder`, each once. */
+  private async foundBeside(wanted: Press, folder: Folder, names: readonly string[]): Promise<FoundFile[]> {
+    const asked = new Set(names)
+    const answer = await this.ask(wanted, FIND_BESIDE, [folder.path, folder.number, JSON.stringify(names)])
 
-    return [...new Set([...written].flatMap(text => [...namedFiles(text, name).names]))]
+    return (Array.isArray(answer) ? answer : []).flatMap(value => {
+      const file = foundFile(value)
+
+      return file !== null && asked.delete(file.name) ? [file] : []
+    })
+  }
+
+  /** The next `MOST_READ` names of files written in the copy's file `source` from `at`, and where to go on, or 0. */
+  private async namesIn(copy: Copy, source: string, at: number): Promise<{ written: string[]; next: number }> {
+    const printed = await this.done(namesArgv(this.localPath(copy, source), at, MOST_READ))
+    const written = printed.trimEnd().split('\n')
+
+    return { next: Number(written.pop()), written }
   }
 
   /** The comparison the page at `path` holds, and where its data starts, or null for any other page. */
@@ -363,6 +434,7 @@ export class FetchedFiles {
     wanted: Press,
     page: Copied,
     { data, at }: NonNullable<Copied['comparison']>,
+    asked: string,
   ): Promise<string> {
     const shown = data.choices.flatMap(choice => {
       const { preview } = recordOf(choice)
@@ -374,15 +446,18 @@ export class FetchedFiles {
     const shownIn = joinPath(page.folder, 'shown')
     for (let i = 0; i < due.length; i += PREVIEWS_AT_ONCE) {
       const group = due.slice(i, i + PREVIEWS_AT_ONCE)
-      await Promise.all(
+      const ends = await Promise.allSettled(
         group.map(async path => {
           const copy = await this.copied(wanted, path, shownIn).catch((e: unknown) => {
-            if (e instanceof NotFetched && !e.isLost) return null
+            const isLeftOut = e instanceof NotFetched ? !e.isLost : e instanceof Overtaken && wanted.isLastTry
+            if (isLeftOut) return null
             throw e
           })
           if (copy !== null) copies.set(path, copy)
         }),
       )
+      const failed = ends.find(end => end.status === 'rejected')
+      if (failed) throw failed.reason
     }
     const choices = data.choices.map(choice => {
       const { preview, ...rest } = recordOf(choice)
@@ -396,7 +471,8 @@ export class FetchedFiles {
     await this.io.write(text, JSON.stringify({ ...data, choices }))
     const to = joinPath(shownIn, page.name)
     const folders = [...copies.values()].map(copy => copy.folder)
-    await this.done(redrawArgv(pathOf(page), at, text, to, folders)).finally(() => this.run(dropArgv(text)))
+    const from = { folder: page.folder, states: page.states, page: pathOf(page), asked }
+    await this.done(redrawArgv(from, at, text, to, folders)).finally(() => this.run(dropArgv(text)))
 
     return to
   }
