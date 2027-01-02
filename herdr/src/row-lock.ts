@@ -26,10 +26,11 @@ export const isLockable = (button: Button): boolean =>
 
 /**
  * When the lines of an open row the agent rewrote show whole, or a fade after they start while their height is not measured.
- * 0 when none fade in.
+ * 0 when none fade in, or when they ask the same, as after a text field closes.
  */
-function rewriteShownAt(swap: FormSwap | null): number {
+function rewriteShownAt(swap: FormSwap | null, asks: Asks): number {
   if (swap === null || swap.from.settled !== null || !isOpenRow(swap.from)) return 0
+  if (isSameAsk(asksOf(swap.from), asks)) return 0
   const endsAt = swapEndsAt(swap)
 
   return endsAt === Infinity ? swap.showsAt + ENTER_FADE_MS : endsAt
@@ -53,7 +54,7 @@ export function rowLockOf(
   const asks = asksOf(row)
   const buttonIds = new Set([...row.buttons, ...(row.field?.buttons ?? [])].filter(isLockable).map(b => b.id))
   const tracked = rows.get(row.id)
-  const shownAt = rewriteShownAt(tracked?.swap ?? null)
+  const shownAt = rewriteShownAt(tracked?.swap ?? null, asks)
   if (last?.rowId === row.id && isSameAsk(last.asks, asks))
     return { ...last, asks, buttonIds, until: Math.max(last.until, shownAt) }
   const track = tracked?.track

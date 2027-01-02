@@ -72,9 +72,9 @@ export function plannedLines(ui: LookUi, view: SessionView, row: RowView): strin
   const isPointsAlone = points !== null && names.length === 0
   const kind: ControlsKind = isPointsAlone || row.type === 'pr' || row.type === 'dialog' ? 'plain' : row.type
   const placed = rowControls(kind, controls)
-  const placedCount = [placed.links, placed.main, placed.lines, placed.quiet].flat().length
-  if (placedCount !== controls.length)
-    throw new Error(`${row.id} plans ${controls.length} buttons and places ${placedCount}`)
+  const places = [placed.links, placed.main, placed.lines, placed.quiet].flat()
+  const misplaced = controls.filter(c => places.filter(p => p === c).length !== 1)
+  if (misplaced.length > 0) throw new Error(`${row.id} does not place once: ${misplaced.map(c => c.label).join(', ')}`)
   const isOpen = !placed.isFolding || ui.optionsShown.includes(row.id)
   const labels = (of: readonly Planned[]) => of.map(c => c.label)
   const main = [...labels(placed.main), ...(placed.isFolding ? [isOpen ? less : more] : [])]

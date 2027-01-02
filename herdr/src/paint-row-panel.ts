@@ -179,7 +179,8 @@ export function panelEl(
   const fieldGap = warning ? 0 : partPt(body.end, 'field')
   const fieldLine = (f: Field) => {
     const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under !== null)
-    const el = fieldEl(f, p, x.text, isInert, opening, r.id, BOX_RADIUS)
+    const drawn = fieldEl(f, p, x.text, isInert, opening, r.id, BOX_RADIUS)
+    const el = isInert && isStillOpen ? ownPressEl(drawn, p) : drawn
 
     return under ? controlsBoxEl(controlsKey, fieldGap, el, p) : el.pt(fieldGap).mb(LINE_LEADING_PT)
   }
