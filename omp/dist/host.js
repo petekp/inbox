@@ -32049,8 +32049,9 @@ async function startPress(host, asked, isStale, holds, commandId, when = [], pre
     const lasts = withRan(r.lasts, rowId, ran?.parts);
     const pressLasts = firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts;
     const withCommand = (id, last) => {
-      const isEarlierPress = last.at === here.lastActions[id]?.at;
-      return commandId && !isEarlierPress ? { ...last, commandId } : last;
+      const isMadeByCommand = last.at === at;
+      const isHeldAgain = isHeldSend(last) && !isHeldSend(here.lastActions[id]);
+      return commandId && (isMadeByCommand || isHeldAgain) ? { ...last, commandId } : last;
     };
     const undoneId = !isPrPress(p) && p.action === "undo" ? undoneCommand(s, rowId) : undefined;
     const next = {
