@@ -22,7 +22,8 @@ function paneOn(clock: HostTasks) {
   const pane = {
     pages: [] as { at: number; isShort: boolean; isCut: boolean }[],
     rowDraws: [] as number[],
-    cutsLeft: { page: 0, prepare: 0, row: 0 },
+    cutsLeft: { page: 0, prepare: 0, row: 0, pane: 0 },
+    liveViews: 0,
     leavesOut: false,
     hasRow: false,
     nextAt: null as number | null,
@@ -75,7 +76,7 @@ function paneOn(clock: HostTasks) {
       pickedAgain: () => (pane.isAtRest ? again() : null),
       heldUntil: () => pane.heldUntil,
       picksAgainAt: () => null,
-      screen: rows => (rows.forEach(drawRow), div()),
+      screen: rows => (cut('pane', 50), rows.forEach(drawRow), div()),
       leaving: { rows: [], els: () => [], memory: {} as never },
       rest: () => {},
       shown: () => {
@@ -116,7 +117,11 @@ function paneOn(clock: HostTasks) {
     if (isHidden || !isDrawAsked) return
     isDrawAsked = false
     setTime()
-    steps.render(cx)
+    try {
+      steps.render(cx)
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'interrupted') throw error
+    }
   }
   const cx = {
     notify: () => {
@@ -134,7 +139,8 @@ function paneOn(clock: HostTasks) {
     new: (Class: new () => View & { init(props: unknown, cx: unknown): void }, props: unknown) => {
       const view = new Class()
       view.init(props, cx)
-      return Object.assign(view, { release: () => undefined })
+      pane.liveViews += 1
+      return Object.assign(view, { release: () => void (pane.liveViews -= 1) })
     },
   } as unknown as Context
 
@@ -253,6 +259,31 @@ test('a row that never finishes its draw holds back no later page', async () => 
   const drawn = pane.rowDraws.length
   await clock.advance(60_000)
   expect(pane.rowDraws.length).toBe(drawn)
+})
+
+test.each(['cut off', 'hidden'])('a pane whose every draw is %s keeps at most two views of a row', async why => {
+  const { clock, pane } = await opened()
+  pane.hasRow = true
+  pane.cutsLeft.row = Infinity
+  pane.ask()
+  await clock.advance(5_000)
+  if (why === 'cut off') pane.cutsLeft.pane = Infinity
+  else {
+    pane.show(false)
+    pane.ask()
+    pane.sight.looked(false)
+  }
+  for (let n = 0; n < 50; n += 1) {
+    pane.ask()
+    await clock.advance(6_000)
+  }
+  expect(pane.pages.length).toBeGreaterThan(40)
+  expect(pane.liveViews).toBeLessThanOrEqual(2)
+  pane.cutsLeft = { page: 0, prepare: 0, row: 0, pane: 0 }
+  pane.show(true)
+  pane.press()
+  await clock.advance(20_000)
+  expect(pane.liveViews).toBe(1)
 })
 
 test('a page that left out rows after a cut is followed by a longer one after the same wait', async () => {

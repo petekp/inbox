@@ -455,9 +455,10 @@ export class PaneSteps {
     this.isStepForPerson = false
     const draws = new Map(page.rows.map(row => [row.key, row.draw]))
     const changed = [...draws].flatMap(([key, draw]) => (this.isDrawnBy(key, draw) ? [] : [key]))
+    const wasPaneDrawn = this.latest?.undrawn.has(PANE) !== true
     for (const key of changed) {
       const kept = this.rows.get(key)
-      const isStuck = this.stuck.has(key)
+      const isStuck = wasPaneDrawn && this.stuck.has(key)
       if (kept && isStuck) this.replaced.push(kept)
       if (kept && !isStuck) cx.notify(kept)
       else this.rows.set(key, newView(cx, RowView, { draw: () => this.drawRow(key) }))
@@ -521,7 +522,8 @@ export class PaneSteps {
 
   /**
    * Asks again for the draws Herdr cut off. After a few of them `drew` goes on without those rows, so one row cannot hold
-   * back every later page. Each such row gets a new view with the next page, whose sizes Herdr reports again.
+   * back every later page. Each such row gets a new view with the next page, whose sizes Herdr reports again. The
+   * page after one the pane never drew keeps its views, since only a finished draw of the pane lets go of a replaced one.
    */
   private drawAgain(cx: Context): void {
     this.isDrawAgainSet = false
