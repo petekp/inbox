@@ -35,12 +35,13 @@ async function resumedChat(run: Run, codexPid: number): Promise<string | null> {
   return held?.length === 1 ? (held[0] ?? null) : null
 }
 
-/** Whether a turn of `saved` started in process `codexPid`, so the chat is already open in it. */
+/** Whether a turn of `saved` started or ended in process `codexPid`, so the chat is already open in it. */
 async function hasRunIn(saved: SessionState, codexPid: number): Promise<boolean> {
-  const { turnStartedAt } = saved.presence
+  const { turnStartedAt, lastTurnEnd } = saved.presence
+  const lastTurnAt = Math.max(turnStartedAt ?? 0, lastTurnEnd?.at ?? 0)
   const startedAt = await processStartedAt(codexPid)
 
-  return typeof turnStartedAt === 'number' && startedAt !== null && turnStartedAt >= startedAt
+  return startedAt !== null && lastTurnAt >= startedAt
 }
 
 /**

@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import type { Run } from '../core/domain/gh'
 
 const LSOF_TIMEOUT_MS = 5_000
-/** macOS keeps it in a folder that a program started outside a shell may not have on its PATH. */
 const LSOF = process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof'
 
 /** A file a process closed while its links were read has none. */

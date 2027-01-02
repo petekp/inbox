@@ -24,6 +24,7 @@ const CHAT = '01a2be68-0000-7000-8000-000000000001'
 const LATER_CHAT = '01a2be68-0000-7000-8000-000000000002'
 const NOW = 1_800_000_000_000
 const ENDED_PID = 999_999
+const UNREADABLE_PID = 999_998
 const rolloutOf = (chat: string) => `rollout-2027-01-01T10-00-00-${chat}.jsonl`
 const lockOf = (chat: string) => `thread-writer-locks/${chat}.lock`
 
@@ -59,12 +60,12 @@ async function endedChat(
   )
   await before?.end(CHAT)
   const herdr = herdrOnWrite(env, run, dir, () => NOW, log)
-  const publish = () =>
+  const publish = (codexPid = process.pid) =>
     publishResumedChat({
       env,
       run,
       dir,
-      codexPid: process.pid,
+      codexPid,
       now: () => NOW,
       onWrite: async s => herdr?.(s),
       log,
@@ -116,18 +117,34 @@ for (const [what, command, held] of [
     assert.equal(chat.isPublished(), false)
   })
 
-test('a chat whose turn runs in this Codex keeps it, when its hook could not tell the pid', async t => {
-  const chat = await endedChat(t)
-  await chat.claim(CHAT, null)
-  await updateState(
-    chat.dir,
-    CHAT,
-    s => ({ ...turnStarted(s, NOW), endedAt: null }),
-    () => NOW,
-  )
-  await chat.publish()
+test('a chat its command names is published when the files of its Codex cannot be read', async t => {
+  const chat = await endedChat(t, { held: [] })
+  await chat.publish(UNREADABLE_PID)
+  assert.equal(chat.isPublished(), true)
+})
 
-  assert.equal((await readState(chat.dir, CHAT)).presence.isTurnRunning, true)
+test('a chat whose hook could not tell the pid is left alone once it had a turn in this Codex, and published when its last turn was in an earlier one', async t => {
+  const isRunning = (s: SessionState, at: number) => turnStarted(s, at)
+  const hasEnded = (s: SessionState, at: number) => ({
+    ...s,
+    presence: { ...s.presence, lastTurnEnd: { turn: 1, at, how: 'finished' as const } },
+  })
+  for (const withTurn of [isRunning, hasEnded])
+    for (const isEarlier of [false, true]) {
+      const chat = await endedChat(t)
+      await chat.claim(CHAT, null)
+      const at = isEarlier ? 1 : Date.now()
+      await updateState(
+        chat.dir,
+        CHAT,
+        s => ({ ...withTurn(s, at), endedAt: null }),
+        () => at,
+      )
+      const before = await readState(chat.dir, CHAT)
+      await chat.publish()
+      assert.equal(chat.isPublished(), isEarlier)
+      if (!isEarlier) assert.deepEqual(await readState(chat.dir, CHAT), before)
+    }
 })
 
 test('a native Codex started by its name is found above a hook', async () => {
